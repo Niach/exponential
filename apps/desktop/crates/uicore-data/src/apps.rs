@@ -57,18 +57,28 @@ impl App {
     }
 }
 
+/// #EDE-375: the variable eDE's shell keeps the person's own environment
+/// in (`ede_protocol::process::PERSON_ENV`): the shell itself runs on the
+/// default XDG folders, the entries it lists are the person's.
+pub const PERSON_ENV: &str = "EDE_PERSON_ENV";
+
 /// `$XDG_DATA_HOME/applications`, then every `$XDG_DATA_DIRS/applications`;
-/// the first file of an id wins, as the specification says.
+/// the first file of an id wins, as the specification says. In eDE's shell
+/// both are the person's ([`PERSON_ENV`]): data reads only, and the shell
+/// launches an entry in the person's environment anyway.
 pub fn data_dirs() -> Vec<PathBuf> {
+    let person: std::collections::BTreeMap<String, String> = std::env::var(PERSON_ENV).ok().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    data_dirs_with(|name| person.get(name).cloned().or_else(|| std::env::var(name).ok()))
+}
+
+/// [`data_dirs`] over `var` (a variable's value, `None` = unset).
+pub fn data_dirs_with(var: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    let home = std::env::var_os("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+    let home = var("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| var("HOME").map(|h| PathBuf::from(h).join(".local/share")));
     if let Some(h) = home {
         dirs.push(h);
     }
-    let system = std::env::var("XDG_DATA_DIRS").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let system = var("XDG_DATA_DIRS").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     dirs.extend(system.split(':').filter(|s| !s.is_empty()).map(PathBuf::from));
     // Flatpak and snap exports, when the data dirs do not list them.
     for extra in ["/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop"] {
@@ -531,6 +541,29 @@ pub fn filter(apps: &[App], query: &str) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-375: the shell runs on the default XDG folders; the start menu
+    /// still lists what the person's own XDG_DATA_DIRS hold (a user
+    /// Flatpak), read from the person's saved environment.
+    #[test]
+    fn a_user_flatpak_entry_shows_from_the_persons_data_dirs() {
+        let tmp = std::env::temp_dir().join(format!("uicore-data-person-{}", std::process::id()));
+        let exports = tmp.join("home/.local/share/flatpak/exports/share");
+        std::fs::create_dir_all(exports.join("applications")).unwrap();
+        std::fs::write(exports.join("applications/org.example.Calc.desktop"), CALC).unwrap();
+        let person = serde_json::json!({"XDG_DATA_DIRS": format!("{}:/usr/local/share:/usr/share", exports.display())}).to_string();
+        let shell_env = [("HOME", tmp.join("home").display().to_string()), ("XDG_DATA_DIRS", "/usr/local/share:/usr/share".to_string()), (PERSON_ENV, person)];
+        let var = |name: &str| {
+            let saved: std::collections::BTreeMap<String, String> = shell_env.iter().find(|(k, _)| *k == PERSON_ENV).and_then(|(_, v)| serde_json::from_str(v).ok()).unwrap_or_default();
+            saved.get(name).cloned().or_else(|| shell_env.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()))
+        };
+        let dirs = data_dirs_with(var);
+        assert!(dirs.contains(&exports), "{dirs:?}");
+        assert!(scan_in(&dirs, false).apps.iter().any(|a| a.id == "org.example.Calc.desktop" && a.name == "Calculator"));
+        let shell_only = data_dirs_with(|name| shell_env.iter().find(|(k, _)| *k == name && *k != PERSON_ENV).map(|(_, v)| v.clone()));
+        assert!(!shell_only.contains(&exports), "the shell's own folders alone would miss it");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     const CALC: &str = "[Desktop Entry]\nType=Application\nName=Calculator\nComment=Do sums\nExec=gnome-calculator %U\nIcon=/nonexistent/calc.png\nKeywords=math;arithmetic;\nCategories=Utility;\n";
 

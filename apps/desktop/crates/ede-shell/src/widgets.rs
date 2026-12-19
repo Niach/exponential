@@ -71,8 +71,8 @@ pub struct Widgets {
 }
 
 /// The weather's state file: the last forecast, across restarts.
-fn cached_path() -> PathBuf {
-    crate::clipboard::data_dir().join("widgets-weather.json")
+fn cached_path() -> Option<PathBuf> {
+    crate::clipboard::data_dir().map(|d| d.join("widgets-weather.json"))
 }
 
 pub fn provider() -> MetNorway {
@@ -83,7 +83,7 @@ impl Widgets {
     /// The layout shell.json keeps (`widgets`), the last forecast.
     pub fn open(saved: &Value, sampler_tx: Option<mpsc::Sender<Visible>>) -> Widgets {
         let layout = saved.get("widgets").cloned().and_then(|v| serde_json::from_value::<WidgetLayout>(v).ok()).unwrap_or_default();
-        let cached = std::fs::read_to_string(cached_path()).ok().and_then(|t| serde_json::from_str::<Cached>(&t).ok());
+        let cached = cached_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Cached>(&t).ok());
         let weather_not_before = cached.as_ref().map(|c| weather::not_before(c, 0));
         Widgets {
             layout,
@@ -215,8 +215,10 @@ impl Widgets {
                 let jitter = (now.wrapping_mul(2654435761) % 600_000) as u64;
                 self.weather_not_before = Some(weather::not_before(&cached, jitter));
                 if let Ok(text) = serde_json::to_string(&cached) {
-                    let _ = std::fs::create_dir_all(crate::clipboard::data_dir());
-                    let _ = std::fs::write(cached_path(), text);
+                    if let (Some(dir), Some(path)) = (crate::clipboard::data_dir(), cached_path()) {
+                        let _ = std::fs::create_dir_all(dir);
+                        let _ = std::fs::write(path, text);
+                    }
                 }
                 self.cached = Some(cached);
             }

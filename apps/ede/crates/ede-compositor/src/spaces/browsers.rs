@@ -639,7 +639,15 @@ impl Ede {
         datas.extend(std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute() && *dir != datas[0]));
         let persons = Persons { home: &home, configs: &configs, datas: &datas, cwd };
         let own = callers_profile(browser.kind, &argv[browser.at + 1..], &|dir| persons.profile(dir)).map_err(|why| Failure::new(ErrorCode::Invalid, &why))?;
-        let dir = if own { None } else { profile_dir(&browser, &home, &self.spaces.home_of(space), std::process::id(), space.id.as_str()) };
+        // App-wrappers.md 17.2: a service's browser keeps its profile in the
+        // service's kept home; a snap's or a Flatpak's would be in the
+        // app's own data, removed at the close: refused, saying so.
+        let kept = space.profile.as_ref().filter(|_| space.service.is_some()).map(|profile| profile.join(super::service::HOME));
+        if kept.is_some() && !matches!(browser.kind, Kind::Electron) && browser.packaging != Packaging::System {
+            return Err(Failure::new(ErrorCode::Forbidden, &format!("{} is a snap's or a Flatpak's browser: in a wrapper's space its profile would not be kept (it would live in the app's own data, removed when the space closes); a wrapper runs a browser of the system", browser.name)));
+        }
+        let space_home = kept.unwrap_or_else(|| self.spaces.home_of(space));
+        let dir = if own { None } else { profile_dir(&browser, &home, &space_home, std::process::id(), space.id.as_str()) };
         let argv = with_profile(&argv, &browser, dir.as_deref(), space.software_rendering);
         let Some(dir) = dir else { return Ok(argv) };
         if browser.packaging != Packaging::System {

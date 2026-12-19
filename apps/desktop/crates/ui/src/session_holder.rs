@@ -61,11 +61,24 @@ fn account_changed(event: api::AuthEvent, cx: &mut App) {
     }
 }
 
-/// A holder command from the shell; `false`: `datagram` is none.
-pub(crate) fn command(datagram: &str, cx: &mut App) -> bool {
+/// A holder command datagram on the link socket; `false`: `datagram` is
+/// none. #EDE-375: refused, never run: the socket cannot tell who sent it,
+/// and the shell sends its commands over the session bus (since desktop
+/// 0.14.186, #EXP-2464), which the compositor's brokered pair will carry
+/// (#EDE-375 (i)).
+pub(crate) fn command(datagram: &str, _cx: &mut App) -> bool {
     let Some(command) = Command::parse(datagram) else { return false };
-    run_command(command, cx);
+    log::warn!("[holder] a holder command on the link socket refused: {}", command_name(&command));
     true
+}
+
+fn command_name(command: &Command) -> &'static str {
+    match command {
+        Command::SignOut { .. } => "sign-out",
+        Command::Approve { .. } => "approve",
+        Command::Remove { .. } => "remove",
+        Command::Reconnect => "reconnect",
+    }
 }
 
 /// #EDE-227: a holder command, off the link socket or the session bus.
@@ -219,6 +232,20 @@ pub(crate) fn open_connect() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-375: a holder command on the link socket is taken off the
+    /// socket (no link is made of it) and never run.
+    #[gpui::test]
+    fn a_holder_command_on_the_link_socket_is_refused(cx: &mut gpui::TestAppContext) {
+        for c in [Command::SignOut { account: "a".into() }, Command::Approve { account: "a".into(), install: "i".into(), code: "c".into() }, Command::Remove { account: "a".into(), install: "i".into(), code: "c".into() }, Command::Reconnect] {
+            assert!(cx.update(|cx| super::command(&c.to_datagram(), cx)), "consumed: {c:?}");
+        }
+        assert!(!cx.update(|cx| super::command("exponential://issue/EXP-1", cx)), "a link is no command");
+        let source = include_str!("session_holder.rs");
+        let body = &source[source.find("pub(crate) fn command(").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(!body.contains("run_command"), "the datagram path runs nothing");
+    }
 
     #[test]
     fn the_shell_is_told_the_rows_or_the_waiting_code() {

@@ -154,10 +154,13 @@ impl Principal {
 pub struct Own {
     /// The compositor itself and a test's stand-ins.
     pub pids: Vec<u32>,
-    /// The children the compositor started (its helpers, the lock client):
-    /// theirs only while the compositor is the
-    /// process's parent (a pid used again is someone else's).
-    pub children: Vec<u32>,
+    /// The children the compositor started (its helpers, the lock client),
+    /// each as `(pid, start)` read at its spawn and dropped in the step
+    /// that reaps it (#EDE-375 (i): [`crate::helpers::Spawned`]): theirs
+    /// only while the process with that pid has that start time and the
+    /// compositor is its parent (a pid used again is someone else's, even
+    /// another child of the compositor's).
+    pub children: Vec<(u32, u64)>,
     /// eDE's installed binaries by file ([`Installed`]) too: only while the
     /// session's units start them. With `[session] helpers = "compositor"`
     /// (P14) they are the compositor's children and hold their channel.
@@ -168,7 +171,7 @@ impl Own {
     /// `peer` is the compositor's own (no prompt, root).
     pub fn holds(&self, peer: &Peer, installed: &Installed) -> bool {
         let parent = peer.parent.as_ref().map(|(pid, _)| *pid);
-        self.pids.contains(&peer.pid) || (self.children.contains(&peer.pid) && parent == Some(std::process::id())) || (self.by_file && edes_own(peer, installed))
+        self.pids.contains(&peer.pid) || (self.children.contains(&(peer.pid, peer.start)) && parent == Some(std::process::id())) || (self.by_file && edes_own(peer, installed))
     }
 }
 
@@ -728,7 +731,10 @@ pub struct Policy {
     pub control: crate::config::Control,
     /// P14: `[session] helpers = "units"`, the session's units start the
     /// helpers again (and `services.sock` comes back). As `[control]`: only
-    /// from here.
+    /// from here. #EDE-375 (i): the named residual: units start no app on a
+    /// channel and no shell on a marked one, so no holder pair is made;
+    /// eDE's shell and portal pass by file (`exponential-device.service`)
+    /// and the session bus serves the shell by uid.
     pub session: crate::config::Session,
     /// #EDE-323: `[input] virtual_devices`, input devices made through
     /// `/dev/uinput` (by name) that reach a sealed prompt as hardware does:
@@ -1001,6 +1007,7 @@ pub struct Gate {
     /// a real session's; none = nothing is trusted for a unit.
     pub manager: Option<crate::user_manager::Access>,
     /// Tests: where `ptrace_scope` is read (else [`crate::signed::PTRACE_SCOPE`]).
+    #[cfg(feature = "testing")]
     pub ptrace_scope_path: Option<PathBuf>,
     /// Tests: names the daemon may also start with (the test's own
     /// environment; [`crate::signed::DAEMON_ENV`]).
@@ -1035,6 +1042,20 @@ impl std::fmt::Debug for Gate {
 }
 
 impl Gate {
+    /// Where `kernel.yama.ptrace_scope` is read: a test's file
+    /// ([`Gate::ptrace_scope_path`]), else [`crate::signed::PTRACE_SCOPE`].
+    #[cfg(feature = "testing")]
+    pub fn ptrace_scope_file(&self) -> &Path {
+        self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE))
+    }
+
+    /// Where `kernel.yama.ptrace_scope` is read: the kernel's file, always
+    /// (no build but a test's can point it elsewhere).
+    #[cfg(not(feature = "testing"))]
+    pub fn ptrace_scope_file(&self) -> &Path {
+        Path::new(crate::signed::PTRACE_SCOPE)
+    }
+
     /// The policy in force now (read at every root `hello`: an entry added
     /// with sudo counts at once); a file that does not qualify is logged
     /// and ignored.
@@ -1093,7 +1114,7 @@ impl Gate {
             dirs: self.cli_dirs.clone(),
             mapped: mapped.clone(),
         });
-        let ptrace_scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
+        let ptrace_scope = crate::signed::ptrace_scope(self.ptrace_scope_file());
         Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope, watch: self.unit_watch.clone(), lasting: self.lasting_stand_in.unwrap_or(crate::unit_watch::LASTING), env_extra: self.env_extra_stand_in.clone() })
     }
 
@@ -1167,7 +1188,7 @@ impl Gate {
                 self.refusals.insert((pid, start), crate::signed::Refusal::Injected);
             })?;
         if signed {
-            let scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
+            let scope = crate::signed::ptrace_scope(self.ptrace_scope_file());
             if scope < 1 {
                 let why = format!("kernel.yama.ptrace_scope is {scope} now: any program of the person's may attach to it");
                 tracing::warn!(pid, "a process trusted for the screen is no longer proven: {why}");
@@ -1846,7 +1867,7 @@ mod tests {
         let comm = std::fs::read_to_string(format!("/proc/{ppid}/comm")).unwrap();
         assert_eq!(starter(&peer, None), format!("{} (process {ppid})", shown(comm.trim())));
         // A child of the compositor counts by pids alone.
-        let mine = Own { children: vec![peer.pid], ..Own::default() };
+        let mine = Own { children: vec![(peer.pid, peer.start)], ..Own::default() };
         assert!(!mine.holds(&peer, &installed), "its parent is not the compositor, path or none");
     }
 

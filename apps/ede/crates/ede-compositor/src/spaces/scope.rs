@@ -86,9 +86,20 @@ impl Ede {
             return fail(ErrorCode::Forbidden, "needs the space capability");
         }
         let bound = self.desk_of_scope(&Scope::Space(session.clone()));
+        // App-wrappers.md 17.1 (#494 B1): a service's space answers only a
+        // grant bound to that service, whatever session the grant names.
+        if let Some(refused) = bound.and_then(|desk| self.service_space_refused(desk, &grant.token)) {
+            return Err(refused);
+        }
+        let service_grant = self.service_of_grant(&grant.token).cloned();
         match request {
             Request::Hello { .. } => unreachable!("hello is answered before the scope"),
-            Request::CreateSpace { width, height } => Ok(Scoped::Reply(Some((serde_json::to_value(self.space_create(session, width, height)?).unwrap(), None)))),
+            Request::CreateSpace { width, height, service } => Ok(Scoped::Reply(Some((serde_json::to_value(self.space_create(session, width, height, service, service_grant.as_ref())?).unwrap(), None)))),
+            // App-wrappers.md 17.3: the graceful stop of its service space's app.
+            Request::StopApp { grace_ms } => {
+                let Some(desk) = bound else { return fail(ErrorCode::NotFound, "this grant has no space") };
+                self.service_stop(desk, grace_ms, caller).map(Scoped::Reply)
+            }
             Request::ListSpaces => Ok(Scoped::Reply(Some((serde_json::to_value(self.space_infos(Some(session))).unwrap(), None)))),
             // #EXP-1514 (D 10): its session's turn runs.
             Request::SpaceBusy => {
@@ -116,6 +127,9 @@ impl Ede {
                 match request {
                     Request::Launch { argv, env, cwd } => {
                         let app = argv.first().cloned().unwrap_or_default();
+                        // App-wrappers.md 17.2: a service space runs the one app its grant pins.
+                        let asked = ede_protocol::ServicePin { argv: argv.clone(), env: env.clone(), cwd: cwd.clone() };
+                        let service = self.service_launch_check(desk, &asked, service_grant.as_ref())?.is_some();
                         // #EDE-162: a space that draws on the GPU starts its
                         // programs with the GPU (F3's switch off), from the
                         // first one on, whose user manager keeps that
@@ -123,7 +137,7 @@ impl Ede {
                         if self.space_gpu_allowed(desk) {
                             self.set_space_software_rendering(desk, false);
                         }
-                        let launched = self.space_launch(desk, argv, env, cwd)?;
+                        let launched = self.space_launch(desk, argv, env, cwd, service)?;
                         // #EDE-162: a GPU space watches how it starts.
                         self.space_net_launched(desk, launched.pid, &app);
                         Ok(Scoped::Reply(Some((serde_json::to_value(launched).unwrap(), None))))
@@ -134,7 +148,7 @@ impl Ede {
             }
             // `in_space` refused these above; named so that a new op has to
             // be placed here by hand.
-            Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::ListKeyboardLayouts | Request::SetKeyboardLayout { .. } | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::HoldInput | Request::ReleaseInput | Request::Subscribe | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::SetOutput { .. } | Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken | Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } | Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } | Request::PickRegion { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } | Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenRunHolds { .. } | Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::VoiceListening { .. } | Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => fail(ErrorCode::Forbidden, "not an op of an agent space"),
+            Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::ListKeyboardLayouts | Request::SetKeyboardLayout { .. } | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::HoldInput | Request::ReleaseInput | Request::Subscribe | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::SetOutput { .. } | Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken | Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } | Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } | Request::PickRegion { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } | Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenRunHolds { .. } | Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ListScreenRows | Request::PlaceAllowAgain { .. } | Request::VoiceListening { .. } | Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } | Request::DeleteServiceProfile { .. } | Request::HolderRegister | Request::HolderPair => fail(ErrorCode::Forbidden, "not an op of an agent space"),
         }
     }
 }

@@ -39,11 +39,13 @@ pub fn requests(window: &WindowId) -> Vec<Request> {
         Request::MoveToWorkspace { window: w(), index: 1 },
         Request::SetOutput { name: "HEADLESS-1".into(), mode: None, scale: Some(2.0), position: None, transform: None, primary: None },
         Request::Subscribe,
-        Request::MintGrant { session_id: SessionId::new("other").unwrap(), run_id: None, capabilities: vec![Capability::Capture], expires_at: None },
+        Request::MintGrant { session_id: SessionId::new("other").unwrap(), run_id: None, capabilities: vec![Capability::Capture], expires_at: None, service: None },
         Request::RevokeGrant { token: Token::new("0".repeat(64)).unwrap() },
         Request::OpenChannel { session_id: None, capabilities: vec![], expires_at: None },
         Request::OpenWayland,
         Request::HelperHello,
+        Request::HolderRegister,
+        Request::HolderPair,
         Request::OpenServices { capabilities: vec![Capability::System] },
         Request::OpenSecretPrompt { kind: ede_protocol::secret::PromptKind::Approve },
         Request::TakeSecretRequest,
@@ -57,6 +59,8 @@ pub fn requests(window: &WindowId) -> Vec<Request> {
         Request::VoiceListening { listening: true },
         Request::ListScreenRuns,
         Request::TakeBackScreen { session: SessionId::new("run-x").unwrap() },
+        Request::ListScreenRows,
+        Request::PlaceAllowAgain { places: vec![] },
         Request::SecretFillTarget { space: 1 },
         Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
         Request::UnbindShortcuts { owner: "p".into() },
@@ -68,7 +72,7 @@ pub fn requests(window: &WindowId) -> Vec<Request> {
         Request::ClipboardHistory { space: None },
         Request::ClipboardClear { space: None },
         Request::LaunchToken,
-        Request::CreateSpace { width: 640, height: 480 },
+        Request::CreateSpace { width: 640, height: 480, service: None },
         Request::DestroySpace { space: space() },
         Request::ControlSpace { space: space(), control: ede_protocol::SpaceControl::Paused, view: None },
         Request::ParkSession { session: None, parked: None },
@@ -81,10 +85,12 @@ pub fn requests(window: &WindowId) -> Vec<Request> {
         Request::SpaceReadiness,
         Request::SpaceBusy,
         Request::SpaceAccessibility,
+        Request::StopApp { grace_ms: 1000 },
+        Request::DeleteServiceProfile { key: "wrapper:x@1/0".into() },
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 68, "one request per op at least");
+    assert_eq!(ops.len(), 74, "one request per op at least");
     all
 }
 
@@ -93,14 +99,15 @@ pub fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::Hello { .. } | Request::ListWindows | Request::ListOutputs | Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } => {}
         Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::ListKeyboardLayouts | Request::SetKeyboardLayout { .. } | Request::Capture { .. } | Request::Input { .. } | Request::PointerPosition | Request::HoldInput => {}
         Request::ReleaseInput | Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } => {}
-        Request::MoveToWorkspace { .. } | Request::SetOutput { .. } | Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => {}
+        Request::MoveToWorkspace { .. } | Request::SetOutput { .. } | Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::HolderRegister | Request::HolderPair => {}
         Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } => {}
         Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => {}
         Request::ClipboardText | Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenRunHolds { .. } | Request::ListSpaces | Request::Launch { .. } => {}
         Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility | Request::PickRegion { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}
-        Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } | Request::VoiceListening { .. } | Request::ListScreenRuns | Request::TakeBackScreen { .. } => {}
+        Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } | Request::VoiceListening { .. } | Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ListScreenRows | Request::PlaceAllowAgain { .. } => {}
+        Request::StopApp { .. } | Request::DeleteServiceProfile { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}
     }
     std::mem::discriminant(request)

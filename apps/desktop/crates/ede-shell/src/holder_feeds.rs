@@ -7,8 +7,9 @@
 //! taskbar's session area: `crate::sessions_area`). The shell keeps the last ones and builds the menu
 //! from them on every change, so opening it does no work.
 //!
-//! Opening a page (`page`), the issue search (`search`) and the
-//! Assistant's composer (`ask`) are one-shot calls on the same bus.
+//! Opening a page (`page`) and the issue search (`search`) are one-shot
+//! calls on the same bus; #EDE-360 the Assistant's chat is the shell's own
+//! window (`crate::assistant_chat`).
 
 use std::{sync::mpsc, time::Duration};
 
@@ -25,6 +26,20 @@ impl HolderFeeds {
     /// The tree's roots (none without a holder).
     pub fn tree(&self) -> &[Value] {
         self.feeds["tree"].as_array().map_or(&[], Vec::as_slice)
+    }
+
+    /// #EDE-375 (i): what the holder says of the login. Signed out only
+    /// when the holder says so (feeds with no account); no feeds = no
+    /// holder answers (no pair yet, the app stuck or gone, Yama 0).
+    pub fn state(&self) -> crate::system_settings::HolderState {
+        use crate::system_settings::HolderState;
+        if !self.feeds.is_object() {
+            HolderState::Unreachable
+        } else if self.feeds["account"].is_null() {
+            HolderState::SignedOut
+        } else {
+            HolderState::SignedIn
+        }
     }
 
     /// The holder is on a Local desktop: its tree is the desktop's.
@@ -52,28 +67,6 @@ pub fn keep(kept: &mut HolderFeeds, now: HolderFeeds) {
         *kept = now;
     }
 }
-
-/// #EDE-306: the member's Assistant, resolved by the holder (`assistant`
-/// key: back to the login from a Local desktop, then its Assistant); an
-/// older holder refuses that key, so then `fallback`, the feeds' own key.
-pub fn open_assistant(fallback: String, token: Option<String>) {
-    std::thread::spawn(move || {
-        let path = path();
-        match api::bus::call(&path, &Request::Page { key: ASSISTANT_KEY.into(), activation_token: token.clone() }) {
-            Ok(Reply::Done) => {}
-            Ok(_) if fallback != ASSISTANT_KEY => {
-                if let Err(e) = api::bus::call(&path, &Request::Page { key: fallback.clone(), activation_token: token }) {
-                    tracing::warn!(key = %fallback, "holder page: {e}");
-                }
-            }
-            Ok(reply) => tracing::warn!(?reply, "holder Assistant"),
-            Err(e) => tracing::warn!("holder Assistant: {e}"),
-        }
-    });
-}
-
-/// The holder's page key for the member's Assistant (#EDE-306).
-pub const ASSISTANT_KEY: &str = "assistant";
 
 const RETRY: Duration = Duration::from_secs(2);
 const RETRY_UNSUPPORTED: Duration = Duration::from_secs(60);
@@ -131,16 +124,6 @@ pub fn open_page(key: String, token: Option<String>) {
     std::thread::spawn(move || {
         if let Err(e) = api::bus::call(&path(), &Request::Page { key: key.clone(), activation_token: token }) {
             tracing::warn!(%key, "holder page: {e}");
-        }
-    });
-}
-
-/// The composer's text to the global Assistant; #EDE-239: its one window
-/// comes forward with `token`.
-pub fn ask(text: String, token: Option<String>) {
-    std::thread::spawn(move || {
-        if let Err(e) = api::bus::call(&path(), &Request::Ask { text, activation_token: token }) {
-            tracing::warn!("holder ask: {e}");
         }
     });
 }
@@ -226,6 +209,15 @@ mod tests {
 
     fn feeds(v: Value) -> HolderFeeds {
         HolderFeeds { feeds: v }
+    }
+
+    /// #EDE-375 (i): signed out only when the holder says so.
+    #[test]
+    fn signed_out_only_when_the_holder_says_so() {
+        use crate::system_settings::HolderState;
+        assert_eq!(HolderFeeds::default().state(), HolderState::Unreachable, "no holder answers");
+        assert_eq!(feeds(json!({"tree": [], "account": null})).state(), HolderState::SignedOut);
+        assert_eq!(feeds(json!({"tree": [], "account": {"email": "a@b"}})).state(), HolderState::SignedIn);
     }
 
     #[test]

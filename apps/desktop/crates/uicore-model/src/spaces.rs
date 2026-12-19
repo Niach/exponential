@@ -1,9 +1,10 @@
 //! #EXP-2024: the live view of an agent's space on Exponential Desktop: the
-//! taskbar's Agent spaces list (`/spaces`) and the pinned view's box
-//! (`/spaceView`), pure projections of what the compositor lists and the
-//! session rows the shell's accounts hold. Locked by
-//! `packages/uicore/fixtures/spaces.json` (its `$comment` is the spec;
-//! `spaceRows` and `spaceView` in `packages/uicore/src/spaces.ts`).
+//! rows (`/spaces`), the computer-use tray (`/cuTray`) and #EDE-369's Agent
+//! spaces window (`/agentSpaces`: its grid of live tiles and one space full
+//! screen), pure projections of what the compositor lists and the session
+//! rows the shell's accounts hold. Locked by
+//! `packages/uicore/fixtures/spaces.json` (its `$comment` is the spec; the
+//! TypeScript reference is `packages/uicore/src/spaces.ts`).
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -119,47 +120,124 @@ pub struct Display {
     pub scale: f64,
 }
 
-/// The pinned view's box: the whole layer (`width` × `height`: the header
-/// on the picture inside the border), the picture's box, the pixels a capture is shrunk to,
-/// whether it is the large size and whether the large size fits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SpaceView {
+/// #EDE-369: the window's content box (logical px) and its display's scale.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SpaceBox {
     pub width: u32,
     pub height: u32,
-    pub picture: Extent,
-    pub pixels: Extent,
-    pub large: bool,
-    pub can_grow: bool,
-    /// #EDE-353: the whole display.
-    pub fullscreen: bool,
+    pub scale: f64,
 }
 
-/// The pinned view's box for a space of `space` on `display`; #EDE-353:
-/// `fullscreen` = the whole display, the picture all of it under the header.
-pub fn space_view(space: Extent, display: Display, large: bool, fullscreen: bool) -> SpaceView {
+/// A picture's box in the window (logical px from the content's top left).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// #EDE-369: the grid of live tiles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpaceGrid {
+    pub columns: u32,
+    pub rows: u32,
+    pub scroll: bool,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub tile: Extent,
+    pub picture: Extent,
+    pub pixels: Extent,
+    pub rects: Vec<Rect>,
+}
+
+/// #EDE-369: one space full screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpaceFull {
+    pub index: usize,
+    pub count: usize,
+    pub position: String,
+    pub previous: Option<String>,
+    pub next: Option<String>,
+    pub picture: Rect,
+    pub pixels: Extent,
+}
+
+fn constant_f64(key: &str) -> f64 {
+    fixture()["constants"][key].as_f64().unwrap_or_else(|| panic!("spaces.json constants.{key}"))
+}
+
+/// #EDE-369: the size the Agent spaces window opens at on `display`.
+pub fn space_window(display: Display) -> Extent {
     let layout = shell_layout();
-    let (header, border) = (constant("header"), constant("border"));
-    let aspect = if space.width > 0 && space.height > 0 { space.height as f64 / space.width as f64 } else { 10.0 / 16.0 };
+    let window = &fixture()["constants"]["window"];
+    let (w, h) = (window["width"].as_u64().unwrap_or(0) as u32, window["height"].as_u64().unwrap_or(0) as u32);
     let room_w = display.width.saturating_sub(2 * layout.panel_margin);
     let room_h = display.height.saturating_sub(layout.taskbar_height + 2 * layout.panel_margin);
-    let picture_h = |w: u32| (w as f64 * aspect).round() as u32;
-    let fits = |w: u32| header + picture_h(w) + 2 * border <= room_h;
-    let mut base = constant("maxWidth").min(display.width / 3);
-    if !fits(base) {
-        base = ((room_h.saturating_sub(header + 2 * border)) as f64 / aspect).floor() as u32;
+    Extent { width: w.min(room_w), height: h.min(room_h) }
+}
+
+fn device(v: u32, scale: f64) -> u32 {
+    (v as f64 * scale).round() as u32
+}
+
+/// #EDE-369: the grid of `count` live tiles in the window's `content`.
+pub fn space_grid(count: usize, content: SpaceBox) -> SpaceGrid {
+    let (pad, gap, border, footer, most) = (constant("gridPadding"), constant("gridGap"), constant("tileBorder"), constant("tileFooter"), constant("gridColumns"));
+    let aspect = constant_f64("tileAspect");
+    if count == 0 {
+        return SpaceGrid { columns: 0, rows: 0, scroll: false, x: 0, y: 0, width: 0, height: 0, tile: Extent::default(), picture: Extent::default(), pixels: Extent::default(), rects: Vec::new() };
     }
-    let can_grow = 2 * base + 2 * border <= room_w && fits(2 * base);
-    let large = large && can_grow && !fullscreen;
-    let width = if large { 2 * base } else { base };
-    let device = |v: u32, cap: u32| {
-        let px = (v as f64 * display.scale).round() as u32;
-        if cap > 0 { px.min(cap) } else { px }
+    let room_w = content.width.saturating_sub(2 * pad);
+    let room_h = content.height.saturating_sub(2 * pad);
+    let count32 = count as u32;
+    // (columns, rows, picture, tile, height) at `columns`.
+    let sized = |columns: u32| {
+        let width = room_w.saturating_sub((columns - 1) * gap) / columns;
+        let inner = width.saturating_sub(2 * border);
+        let picture = Extent { width: inner, height: (inner as f64 * aspect).round() as u32 };
+        let rows = count32.div_ceil(columns);
+        let tile = Extent { width, height: picture.height + footer + 2 * border };
+        (columns, rows, picture, tile, rows * tile.height + (rows - 1) * gap)
     };
-    let (box_w, box_h) = if fullscreen { (display.width, display.height) } else { (width + 2 * border, header + picture_h(width) + 2 * border) };
-    let picture = Extent { width: box_w.saturating_sub(2 * border), height: box_h.saturating_sub(header + 2 * border) };
-    let pixels = Extent { width: device(picture.width, space.width), height: device(picture.height, space.height) };
-    SpaceView { width: box_w, height: box_h, picture, pixels, large, can_grow, fullscreen }
+    let last = count32.min(most);
+    let (columns, rows, picture, tile, height) = (1..=last).map(sized).find(|s| s.4 <= room_h).unwrap_or_else(|| sized(last));
+    let scroll = height > room_h;
+    let width = columns * tile.width + (columns - 1) * gap;
+    let (x, y) = (pad as i32, pad as i32);
+    let rects = if scroll {
+        Vec::new()
+    } else {
+        (0..count32)
+            .map(|i| Rect {
+                x: x + ((i % columns) * (tile.width + gap) + border) as i32,
+                y: y + ((i / columns) * (tile.height + gap) + border) as i32,
+                width: picture.width,
+                height: picture.height,
+            })
+            .collect()
+    };
+    let pixels = Extent { width: device(picture.width, content.scale), height: device(picture.height, content.scale) };
+    SpaceGrid { columns, rows, scroll, x, y, width, height, tile, picture, pixels, rects }
+}
+
+/// #EDE-369: space `current` of `ids` (the rows' order) full screen in the
+/// window's `content`; `None` = it is no longer listed.
+pub fn space_full(ids: &[String], current: &str, content: SpaceBox) -> Option<SpaceFull> {
+    let at = ids.iter().position(|id| id == current)?;
+    let bar = constant("fullBar");
+    let picture = Rect { x: 0, y: bar as i32, width: content.width, height: content.height.saturating_sub(bar) };
+    Some(SpaceFull {
+        index: at + 1,
+        count: ids.len(),
+        position: copy("position").replace("{i}", &(at + 1).to_string()).replace("{n}", &ids.len().to_string()),
+        previous: at.checked_sub(1).map(|i| ids[i].clone()),
+        next: ids.get(at + 1).cloned(),
+        picture,
+        pixels: Extent { width: device(picture.width, content.scale), height: device(picture.height, content.scale) },
+    })
 }
 
 /// #EDE-266: who drives a space (the compositor's `control`).
@@ -211,51 +289,70 @@ pub struct TrayInput {
     pub controls: HashMap<String, SpaceControl>,
     #[serde(default)]
     pub sessions: Vec<TraySession>,
-    #[serde(default)]
-    pub watching: Option<String>,
-    /// #EDE-272: the sessions the person stopped (parked), oldest first.
-    #[serde(default)]
-    pub stopped: Vec<StoppedInput>,
-    /// #EDE-340: the screen permissions in force, in the compositor's order.
+    /// #EDE-340: the chats' runs in force (one per root and permission, the
+    /// compositor's order).
     #[serde(default)]
     pub screens: Vec<ScreenInput>,
+    /// #EDE-340: the chats that read without a run, first read first.
+    #[serde(default)]
+    pub reads: Vec<ReadInput>,
+    /// #EDE-340: the stopped chats (the grants service's holds), oldest first.
+    #[serde(default)]
+    pub stopped: Vec<StoppedInput>,
 }
 
-/// #EDE-340: a screen permission in force: its chat (the pinned root) and
-/// that chat's title as the shell reads it (`None` = it cannot be read).
+/// #EDE-340: a chat's run in force, by its pinned root; `title` as the shell
+/// resolved it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScreenInput {
     pub session: String,
     #[serde(default)]
     pub title: Option<String>,
+    pub permission: String,
 }
 
-/// #EDE-340: a screen permission's row in the tray, with Stop.
+/// #EDE-340: a chat's newest read without a run (`at` = `HH:MM`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadInput {
+    pub session: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    pub permission: String,
+    pub at: String,
+}
+
+/// #EDE-340: a chat's row in the permissions group, with Stop.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrayScreen {
     pub session: String,
+    pub short: String,
     pub title: String,
     pub subtitle: String,
     pub stop: TrayAction,
 }
 
-/// A parked session as the shell resolved it (a row's title and chat).
+/// #EDE-340: a stopped chat, by its pinned root.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoppedInput {
     pub session: String,
     #[serde(default)]
     pub title: Option<String>,
-    #[serde(default)]
-    pub subtitle: Option<String>,
 }
 
-/// A parked session's row in the tray, with Allow computer use again.
+/// #EDE-340: a stopped chat's row; its Allow again is the compositor's
+/// (Tier A), so the shell leaves the place empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrayStopped {
     pub session: String,
+    pub short: String,
     pub title: String,
-    pub subtitle: Option<String>,
-    pub allow: TrayAction,
+    pub subtitle: String,
+    pub allow: Sealed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sealed {
+    pub sealed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,8 +369,9 @@ pub struct TrayState {
     pub variant: String,
 }
 
+/// #EDE-369: a space's tile (the window's grid, its full screen, the tray's selection).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TraySelected {
+pub struct SpaceTile {
     pub id: String,
     pub session: String,
     pub title: String,
@@ -281,11 +379,16 @@ pub struct TraySelected {
     pub control: SpaceControl,
     pub state: TrayState,
     pub now: Option<String>,
-    pub trace: Vec<TraceLine>,
-    pub watching: bool,
-    pub watch: TrayAction,
     pub pause: Option<TrayAction>,
     pub take: TrayAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraySelected {
+    #[serde(flatten)]
+    pub tile: SpaceTile,
+    pub trace: Vec<TraceLine>,
+    pub open: TrayAction,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -305,8 +408,10 @@ pub struct Tray {
     pub rows: Vec<TrayRow>,
     pub selected: Option<TraySelected>,
     pub menu: Vec<Value>,
-    pub stopped: Vec<TrayStopped>,
     pub screens: Vec<TrayScreen>,
+    pub stopped: Vec<TrayStopped>,
+    /// Danny's Stop sentence at the group's head, while it has a row.
+    pub scope: Option<String>,
 }
 
 fn copy(key: &str) -> String {
@@ -316,6 +421,44 @@ fn copy(key: &str) -> String {
 fn tray_action(key: &str) -> TrayAction {
     let icon = fixture()["constants"]["trayIcons"][key].as_str().unwrap_or_else(|| panic!("spaces.json trayIcons.{key}"));
     TrayAction { label: copy(key), icon: icon.to_string(), value: key.to_string() }
+}
+
+/// The holder's steps of a row's session: its entry's last `trayTrace` lines.
+fn trace_of(row: &SpaceRow, sessions: &[TraySession]) -> Vec<TraceLine> {
+    let keep = constant("trayTrace") as usize;
+    sessions.iter().find(|s| s.id == row.session || s.stop.contains(&row.session)).map(|e| e.trace[e.trace.len().saturating_sub(keep)..].to_vec()).unwrap_or_default()
+}
+
+fn tile_of(row: &SpaceRow, input: &TrayInput) -> SpaceTile {
+    let control = input.controls.get(&row.id).copied().unwrap_or_default();
+    let now = trace_of(row, &input.sessions).iter().rev().find(|line| line.status == "running").map(|line| line.title.clone());
+    let key = control.key();
+    let constants = &fixture()["constants"];
+    let state = TrayState {
+        label: copy(key),
+        icon: constants["trayIcons"][key].as_str().unwrap_or_default().to_string(),
+        variant: constants["trayVariants"][key].as_str().unwrap_or_default().to_string(),
+    };
+    SpaceTile {
+        id: row.id.clone(),
+        session: row.session.clone(),
+        title: row.title.clone(),
+        subtitle: row.subtitle.clone(),
+        control,
+        state,
+        now,
+        pause: match control {
+            SpaceControl::Agent => Some(tray_action("pause")),
+            SpaceControl::Paused => Some(tray_action("resume")),
+            SpaceControl::Person => None,
+        },
+        take: tray_action(if control == SpaceControl::Person { "handBack" } else { "takeOver" }),
+    }
+}
+
+/// #EDE-369: every space's tile in the rows' order (`selected` is not read).
+pub fn space_tiles(input: &TrayInput) -> Vec<SpaceTile> {
+    input.rows.iter().map(|row| tile_of(row, input)).collect()
 }
 
 /// #EDE-266: the computer-use tray (`cuTray`).
@@ -328,46 +471,14 @@ pub fn cu_tray(input: &TrayInput) -> Tray {
         1 => copy("spaceOne"),
         n => copy("spaceMany").replace("{n}", &n.to_string()),
     };
-    let selected = pick.map(|pick| {
-        let control = input.controls.get(&pick.id).copied().unwrap_or_default();
-        let entry = input.sessions.iter().find(|s| s.id == pick.session || s.stop.contains(&pick.session));
-        let keep = constant("trayTrace") as usize;
-        let trace: Vec<TraceLine> = entry.map(|e| e.trace[e.trace.len().saturating_sub(keep)..].to_vec()).unwrap_or_default();
-        let now = trace.iter().rev().find(|line| line.status == "running").map(|line| line.title.clone());
-        let watching = input.watching.as_deref() == Some(pick.session.as_str());
-        let key = control.key();
-        let constants = &fixture()["constants"];
-        let state = TrayState {
-            label: copy(key),
-            icon: constants["trayIcons"][key].as_str().unwrap_or_default().to_string(),
-            variant: constants["trayVariants"][key].as_str().unwrap_or_default().to_string(),
-        };
-        TraySelected {
-            id: pick.id.clone(),
-            session: pick.session.clone(),
-            title: pick.title.clone(),
-            subtitle: pick.subtitle.clone(),
-            control,
-            state,
-            now,
-            trace,
-            watching,
-            watch: tray_action(if watching { "unwatch" } else { "watch" }),
-            pause: match control {
-                SpaceControl::Agent => Some(tray_action("pause")),
-                SpaceControl::Paused => Some(tray_action("resume")),
-                SpaceControl::Person => None,
-            },
-            take: tray_action(if control == SpaceControl::Person { "handBack" } else { "takeOver" }),
-        }
-    });
+    let selected = pick.map(|pick| TraySelected { tile: tile_of(pick, input), trace: trace_of(pick, &input.sessions), open: tray_action("open") });
     let item = |a: &TrayAction| serde_json::json!({"label": a.label, "value": a.value, "icon": a.icon});
     let mut menu = match &selected {
         None => Vec::new(),
         Some(s) => {
-            let mut menu = vec![item(&s.watch)];
-            menu.extend(s.pause.as_ref().map(item));
-            menu.push(item(&s.take));
+            let mut menu = vec![item(&s.open)];
+            menu.extend(s.tile.pause.as_ref().map(item));
+            menu.push(item(&s.tile.take));
             menu.push(serde_json::json!({"kind": "separator"}));
             let mut stop = item(&tray_action("stop"));
             stop["destructive"] = Value::Bool(true);
@@ -375,15 +486,18 @@ pub fn cu_tray(input: &TrayInput) -> Tray {
             menu
         }
     };
-    // #EDE-340: one row per chat with a screen permission in force (its
-    // first entry), each with Stop.
+    // #EDE-340: the permissions group, one row per chat (its pinned root):
+    // the runs, then the chats that only read, then the stopped chats.
+    let title = |t: &Option<String>| t.as_deref().map(trimmed).filter(|t| !t.is_empty()).map_or_else(|| copy("chatUntitled"), str::to_string);
+    let short = |s: &str| s.chars().take(8).collect::<String>();
     let mut screens: Vec<TrayScreen> = Vec::new();
-    for s in &input.screens {
-        if screens.iter().any(|r| r.session == s.session) {
+    let runs = input.screens.iter().map(|s| (&s.session, &s.title, if s.permission == "voiceScreenRead" { copy("screenReads") } else { copy("screenAllowed") }));
+    let reads = input.reads.iter().map(|r| (&r.session, &r.title, copy(if r.permission == "voiceScreenRead" { "readVoice" } else { "readMemory" }).replace("{time}", &r.at)));
+    for (session, t, subtitle) in runs.chain(reads) {
+        if input.stopped.iter().any(|s| &s.session == session) || screens.iter().any(|s| &s.session == session) {
             continue;
         }
-        let title = s.title.as_deref().map(trimmed).filter(|t| !t.is_empty()).map_or_else(|| copy("chatUntitled"), str::to_string);
-        screens.push(TrayScreen { session: s.session.clone(), title, subtitle: copy("screenAllowed"), stop: TrayAction { value: "takeBack".into(), ..tray_action("stop") } });
+        screens.push(TrayScreen { session: session.clone(), short: short(session), title: title(t), subtitle, stop: TrayAction { value: "takeBack".into(), ..tray_action("stop") } });
     }
     if !screens.is_empty() && !menu.is_empty() {
         menu.push(serde_json::json!({"kind": "separator"}));
@@ -391,21 +505,8 @@ pub fn cu_tray(input: &TrayInput) -> Tray {
     for s in &screens {
         menu.push(serde_json::json!({"label": s.stop.label, "value": format!("takeBack:{}", s.session), "icon": s.stop.icon, "destructive": true, "detail": s.title}));
     }
-    // #EDE-272: the parked sessions, each with Allow computer use again.
-    let stopped: Vec<TrayStopped> = input
-        .stopped
-        .iter()
-        .map(|s| {
-            let title = s.title.as_deref().map(trimmed).filter(|t| !t.is_empty()).map_or_else(|| copy("stoppedUntitled"), str::to_string);
-            TrayStopped { session: s.session.clone(), title, subtitle: s.subtitle.clone(), allow: tray_action("allow") }
-        })
-        .collect();
-    if !stopped.is_empty() && !menu.is_empty() {
-        menu.push(serde_json::json!({"kind": "separator"}));
-    }
-    for s in &stopped {
-        menu.push(serde_json::json!({"label": s.allow.label, "value": format!("allow:{}", s.session), "icon": s.allow.icon, "detail": s.title}));
-    }
-    let rows = rows.iter().map(|r| TrayRow { row: r.clone(), selected: selected.as_ref().is_some_and(|s| s.id == r.id) }).collect();
-    Tray { count, shown: count > 0 || !stopped.is_empty() || !screens.is_empty(), badge, list: count > 1, rows, selected, menu, stopped, screens }
+    let stopped: Vec<TrayStopped> = input.stopped.iter().map(|s| TrayStopped { session: s.session.clone(), short: short(&s.session), title: title(&s.title), subtitle: copy("stopped"), allow: Sealed { sealed: true } }).collect();
+    let group = !screens.is_empty() || !stopped.is_empty();
+    let rows = rows.iter().map(|r| TrayRow { row: r.clone(), selected: selected.as_ref().is_some_and(|s| s.tile.id == r.id) }).collect();
+    Tray { count, shown: count > 0 || group, badge, list: count > 1, rows, selected, menu, screens, stopped, scope: group.then(|| copy("stopScope")) }
 }

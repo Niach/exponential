@@ -352,6 +352,15 @@ impl Cache {
         self.holds.iter().any(|(_, p)| *p == to_grants(permission))
     }
 
+    /// #EDE-340: every chat held for any permission (the tray's stopped
+    /// rows), by id.
+    pub fn held_roots(&self) -> Vec<Root> {
+        let mut roots: Vec<Root> = self.holds.iter().map(|(r, _)| r.clone()).collect();
+        roots.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        roots.dedup();
+        roots
+    }
+
     pub fn held(&self, root: &Root, permission: Permission) -> bool {
         self.holds.contains(&(root.clone(), to_grants(permission)))
     }

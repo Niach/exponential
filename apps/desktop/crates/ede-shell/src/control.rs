@@ -38,6 +38,13 @@ pub fn held() -> bool {
     BASE.get().is_some_and(|base| base.lock().unwrap_or_else(|p| p.into_inner()).is_some())
 }
 
+/// #EDE-375 (i): `f` on the inherited channel itself (the one the
+/// compositor marked for this start: only it pairs with the holder);
+/// `None` = no channel (a shell its unit started).
+pub fn with_base<R>(f: impl FnOnce(&mut Client) -> R) -> Option<R> {
+    BASE.get()?.lock().unwrap_or_else(|p| p.into_inner()).as_mut().map(f)
+}
+
 /// A new connection holding the shell's grant: a channel opened on the
 /// inherited one, else (a shell its unit started) the token file's.
 pub fn connect() -> Result<Client, Error> {

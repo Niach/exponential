@@ -50,13 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-18-screen-permission-rows",
-    date: "2026-12-18",
-    title: "Exponential Desktop: see and stop every screen permission in the computer-use tray",
-    summary: "Exponential Desktop: the computer-use icon in the taskbar has a row for every chat that may use your screen right now, with Stop.",
-    body: r##"- **A row per chat**: while a session may use your screen, the computer-use icon in the taskbar lists its chat, also when it has no agent space (your Assistant, a session placed on your screen).
-- **Stop** takes the screen back from that chat at once. Another Exponential chat, including one this chat wrote to, can still use the screen until you stop it too. Agent spaces go on.
-- **It goes by itself** when nothing of the chat uses your screen any more: the reply is over, you press Esc while it types or clicks, lock the screen, switch Computer use off or set the Work screen to Agent space only."##,
+    id: "2026-12-19-ede-holder-pair",
+    date: "2026-12-19",
+    title: "Exponential Desktop: the shell reaches the app only over the desktop's own channel",
+    summary: "Exponential Desktop's shell now talks to the Exponential app only over a channel the desktop opens between the two, and the app is protected from other programs inspecting it.",
+    body: r##"- **Settings and the panel**: Settings' Exponential pages, the start menu, the session area and the voice tray reach the Exponential app only over a channel the desktop opens between the two, so another program you run cannot send them in your name. They work as before.
+- **The app is protected**: other programs can no longer inspect the Exponential app or read its memory. Its stall reports list its threads only, without stacks; crash reports are unchanged.
+- **Computer use**: works as before.
+- **"Can't reach Exponential" in Settings**: on a computer where any program may inspect another (kernel.yama.ptrace_scope is 0) the desktop does not connect the two; set it to 1."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

@@ -1,38 +1,64 @@
 //! #EDE-69: what says "computer use in progress" in a host without a banner
 //! of its own (the `exponential` daemon, `exponential code`): a system
 //! notification with the banner's words (`fixtures/computer-use-banner.json`)
-//! for as long as the hold lasts. The IDE's observer
-//! ([`crate::set_presence_observer`]) takes its place.
+//! for as long as the banner lasts (every call on the person's screen,
+//! #EXP-2842). The IDE's observer ([`crate::set_presence_observer`]) takes
+//! its place. A notification the server took confirms the banner
+//! ([`crate::Banner::visible`]); without one no call reaches the screen.
 
 use std::sync::{mpsc, Arc};
 
 use serde_json::Value;
 
-use crate::host::Presence;
+use crate::host::{Banner, Presence};
 
 const FIXTURE: &str = include_str!("../../../../../packages/domain-contract/fixtures/computer-use-banner.json");
 
-/// The notification's title and text for the run `label`.
-fn words(label: &str) -> (String, String) {
+fn copy(key: &str) -> String {
     let fixture: Value = serde_json::from_str(FIXTURE).expect("computer-use-banner.json parses");
-    let copy = |key: &str| fixture["copy"][key].as_str().expect("the banner's copy").to_string();
-    let way_out = format!("{} {}", copy("key"), copy("abort"));
-    let body = if label.is_empty() { way_out } else { format!("{label} · {way_out}") };
+    fixture["copy"][key].as_str().expect("the banner's copy").to_string()
+}
+
+/// The notification's title and text for the run `label`; the way out
+/// only while the person's input is held (Esc is caught only then).
+fn words(label: &str, holds: bool) -> (String, String) {
+    let way_out = holds.then(|| format!("{} {}", copy("key"), copy("abort")));
+    let body = match (label.is_empty(), way_out) {
+        (true, Some(way_out)) => way_out,
+        (false, Some(way_out)) => format!("{label} · {way_out}"),
+        (_, None) => label.to_string(),
+    };
     (copy("title"), body)
+}
+
+/// #EXP-2842: what a screen call answers when the banner did not show.
+pub(crate) fn refusal() -> String {
+    copy("refusal")
 }
 
 /// The observer: it never waits for the desktop (the hold's thread calls it).
 pub(crate) fn presence() -> Presence {
-    let (tx, rx) = mpsc::channel::<Option<String>>();
+    let (tx, rx) = mpsc::channel::<Option<Banner>>();
     let started = std::thread::Builder::new().name("computer-use-notice".into()).spawn(move || {
         let mut shown = None;
-        while let Ok(label) = rx.recv() {
-            match label {
-                Some(label) => {
-                    let (title, body) = words(&label);
-                    shown = os::show(&title, &body, shown.take());
+        // The words on screen now: a banner told again with the same ones
+        // is confirmed without a second notification.
+        let mut on_screen: Option<(String, String)> = None;
+        while let Ok(banner) = rx.recv() {
+            match banner {
+                Some(banner) => {
+                    let words = words(&banner.label, banner.holds);
+                    if on_screen.as_ref() != Some(&words) {
+                        let (ok, now) = os::show(&words.0, &words.1, shown.take());
+                        shown = now;
+                        on_screen = ok.then_some(words);
+                    }
+                    banner.visible(on_screen.is_some());
                 }
-                None => os::close(shown.take()),
+                None => {
+                    on_screen = None;
+                    os::close(shown.take());
+                }
             }
         }
     });
@@ -68,8 +94,15 @@ mod os {
         Ok((bus, id))
     }
 
-    pub(super) fn show(title: &str, body: &str, shown: Option<Shown>) -> Option<Shown> {
-        notify(shown, title, body).inspect_err(|err| log::warn!("[computer] no notice of computer use: {err}")).ok()
+    /// Whether the server took it, and the handle to replace or close it.
+    pub(super) fn show(title: &str, body: &str, shown: Option<Shown>) -> (bool, Option<Shown>) {
+        match notify(shown, title, body) {
+            Ok(shown) => (true, Some(shown)),
+            Err(err) => {
+                log::warn!("[computer] no notice of computer use: {err}");
+                (false, None)
+            }
+        }
     }
 
     pub(super) fn close(shown: Option<Shown>) {
@@ -86,14 +119,20 @@ mod os {
 
     /// Through `osascript` (the daemon is no app bundle); the words are its
     /// arguments, never script. macOS takes it down by itself.
-    pub(super) fn show(title: &str, body: &str, _shown: Option<Shown>) -> Option<Shown> {
+    pub(super) fn show(title: &str, body: &str, _shown: Option<Shown>) -> (bool, Option<Shown>) {
         let script = "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run";
-        match std::process::Command::new("/usr/bin/osascript").args(["-e", script, title, body]).status() {
-            Ok(status) if status.success() => {}
-            Ok(status) => log::warn!("[computer] no notice of computer use: osascript {status}"),
-            Err(err) => log::warn!("[computer] no notice of computer use: {err}"),
-        }
-        None
+        let ok = match std::process::Command::new("/usr/bin/osascript").args(["-e", script, title, body]).status() {
+            Ok(status) if status.success() => true,
+            Ok(status) => {
+                log::warn!("[computer] no notice of computer use: osascript {status}");
+                false
+            }
+            Err(err) => {
+                log::warn!("[computer] no notice of computer use: {err}");
+                false
+            }
+        };
+        (ok, None)
     }
 
     pub(super) fn close(_shown: Option<Shown>) {}
@@ -103,9 +142,11 @@ mod os {
 mod os {
     pub(super) type Shown = ();
 
-    pub(super) fn show(title: &str, body: &str, _shown: Option<Shown>) -> Option<Shown> {
-        log::warn!("[computer] {title}: {body}");
-        None
+    /// #EXP-2842: no notification here, so no banner: the run does not get
+    /// the screen.
+    pub(super) fn show(title: &str, body: &str, _shown: Option<Shown>) -> (bool, Option<Shown>) {
+        log::warn!("[computer] no banner can be shown here ({title}: {body})");
+        (false, None)
     }
 
     pub(super) fn close(_shown: Option<Shown>) {}
@@ -117,7 +158,10 @@ mod tests {
 
     #[test]
     fn the_notice_says_the_banners_words() {
-        assert_eq!(words("EXP-1"), ("Computer use in progress".into(), "EXP-1 · Esc to abort".into()));
-        assert_eq!(words("").1, "Esc to abort");
+        assert_eq!(words("EXP-1", true), ("Computer use in progress".into(), "EXP-1 · Esc to abort".into()));
+        assert_eq!(words("", true).1, "Esc to abort");
+        // #EXP-2842: no hold, no Esc.
+        assert_eq!(words("EXP-1", false).1, "EXP-1");
+        assert!(refusal().contains("banner"));
     }
 }

@@ -333,6 +333,9 @@ fn role_hold() {
     }
 }
 
+/// A wrapper's key whose profile computer use may not delete.
+const KEPT_KEY: &str = "wrapper:kept@1/0";
+
 /// The asking role: hello with the root token (and again, when asked to),
 /// then the ops of `computer-use` it was told to try.
 #[test]
@@ -391,10 +394,14 @@ fn role_ask() {
         let run = client.mint(SessionId::new("cu-run").unwrap(), vec![Capability::Capture, Capability::Ui], None);
         r("mint_run", run.as_ref().map(|_| ()).map_err(|e| Error::Protocol(e.to_string())));
         r("mint_space", client.mint(SessionId::new("cu-space").unwrap(), vec![Capability::Space], None).map(|_| ()));
+        // App-wrappers.md 17.1: a grant bound to a service is the root principal's alone.
+        let service = ede_protocol::ServiceGrant { key: KEPT_KEY.into(), label: "Kept".into(), pin: ede_protocol::ServicePin { argv: vec!["/bin/true".into()], ..Default::default() }, stop_grace_ms: 1_000 };
+        r("mint_service", client.mint_service(SessionId::new("cu-wrap").unwrap(), service, None).map(|_| ()));
         println!("\n@@ list_spaces {}", client.spaces().map_or_else(code, |s| s.len().to_string()));
         if let Ok(space) = std::env::var("EDE172_FOREIGN_SPACE") {
             r("destroy_foreign", client.destroy_space(ede_protocol::SpaceId::new(space).unwrap()));
         }
+        r("delete_service_profile", client.delete_service_profile(KEPT_KEY));
         if let Ok(grant) = std::env::var("EDE172_FOREIGN_GRANT") {
             r("revoke_foreign", client.revoke_grant(&Token::new(grant).unwrap()));
         }
@@ -734,9 +741,14 @@ fn computer_use_is_held_to_what_the_app_does() {
         ede.spaces.get(desk).unwrap().id.as_str().to_string()
     });
     let foreign_grant = h.ipc().mint(SessionId::new("someone").unwrap(), vec![Capability::Ui], None).unwrap().token;
+    // A wrapper's kept profile, which computer use may not delete.
+    let kept = dir.path().join("wrapper-homes");
+    ede_compositor::spaces::service::open_profile(&kept, KEPT_KEY).unwrap();
+    let root = kept.clone();
+    h.with(move |ede| ede.spaces.services.homes = Some(root));
     let app = copy_as(&dir.path().join("a"), "exp-desktop", b"");
     let cu = run(&h, &asks, &app, "cu", &[("EDE172_FOREIGN_SPACE", foreign_space.clone()), ("EDE172_FOREIGN_GRANT", foreign_grant.as_str().to_string())], Some((true, Duration::ZERO)));
-    for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "mint_person", "revoke_foreign", "screen_permission"] {
+    for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "mint_person", "mint_service", "revoke_foreign", "screen_permission"] {
         assert_eq!(said(&cu, refused), "Forbidden", "{refused}: {:?}", cu.lines);
     }
     assert_eq!(said(&cu, "mint_mixed"), "Invalid", "a space grant is [space] alone, for anyone");
@@ -745,6 +757,9 @@ fn computer_use_is_held_to_what_the_app_does() {
     }
     assert_eq!(said(&cu, "list_spaces"), "0", "another lineage's space is not listed");
     assert_eq!(said(&cu, "destroy_foreign"), "NotFound");
+    // App-wrappers.md 17.2: computer use owns no service; a wrapper's profile stays.
+    assert_eq!(said(&cu, "delete_service_profile"), "Forbidden");
+    assert!(kept.join(ede_compositor::spaces::service::profile_name(KEPT_KEY)).join("config").is_dir(), "computer use deleted a wrapper's profile");
     assert!(h.with(move |ede| ede.spaces.iter().any(|s| s.id.as_str() == foreign_space)), "it is still there");
     assert!(!h.with(|ede| ede.is_locked()) && h.with(move |ede| ede.ipc.grants.iter().any(|g| g.token == foreign_grant)));
 }
@@ -846,15 +861,19 @@ fn edes_own_binaries_pass_only_as_the_compositors_children() {
     let helpers = Own { pids: vec![std::process::id()], children: vec![], by_file: false };
     let Verdict::Refuse(why) = gate.verdict(Some(&peer), &as_shell, &helpers, &none, None) else { panic!("eDE's file, not started by the compositor, passed") };
     assert!(why.contains("the compositor did not start it"), "{why}");
-    let child = Own { children: vec![ours.id()], ..helpers.clone() };
+    let child = Own { children: vec![(ours.id(), peer.start)], ..helpers.clone() };
     assert_eq!(gate.verdict(Some(&peer), &as_shell, &child, &none, None), Verdict::Grant(Principal::Root), "the compositor's child");
     assert!(!gate.needs_hash(&peer, &as_shell, &none), "eDE's own file is never hashed");
     // A listed pid run by someone else: its parent is not the compositor.
     let out = Command::new("/bin/sh").arg("-c").arg(format!("{} 30 >/dev/null 2>&1 & echo $!", sleep.display())).output().unwrap();
     let theirs: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
     let their_peer = peer_running(theirs, &sleep);
-    let listed = Own { children: vec![theirs], ..helpers.clone() };
+    let listed = Own { children: vec![(theirs, their_peer.start)], ..helpers.clone() };
     assert!(matches!(gate.verdict(Some(&their_peer), &as_shell, &listed, &none, None), Verdict::Refuse(_)), "a pid in the list whose parent is not the compositor");
+    // #EDE-375 (i): the compositor's own child, but another start time
+    // (its pid used again): not ours.
+    let reused = Own { children: vec![(ours.id(), peer.start.wrapping_add(1))], ..helpers.clone() };
+    assert!(matches!(gate.verdict(Some(&peer), &as_shell, &reused, &none, None), Verdict::Refuse(_)), "a listed pid with another start time");
     // Safety: signalling the sleep this test started through sh.
     unsafe { libc::kill(theirs as libc::pid_t, libc::SIGKILL) };
     let _ = ours.kill();
@@ -970,7 +989,8 @@ fn the_component_is_a_helper_where_it_is_installed() {
     assert!(ede_compositor::helpers::app_spec(&app.display().to_string()).is_none(), "not installed: not started");
     std::fs::write(&app, b"").unwrap();
     let spec = ede_compositor::helpers::app_spec(&app.display().to_string()).unwrap();
-    assert_eq!((spec.name.as_str(), spec.argv.clone(), spec.channel, spec.wayland), (ede_compositor::helpers::APP, vec![app.display().to_string()], None, None), "its own Wayland connection, the root token by its pid");
+    let channel = Some(ede_compositor::helpers::Channel::Child { session: ede_compositor::helpers::APP.into(), capabilities: vec![] });
+    assert_eq!((spec.name.as_str(), spec.argv.clone(), spec.channel, spec.wayland), (ede_compositor::helpers::APP, vec![app.display().to_string()], channel, None), "its own Wayland connection, the root token by its pid and start, and (#EDE-375 (i)) its own channel with no capability");
 }
 
 /// A policy file that root does not own (here: the test's), group-writable

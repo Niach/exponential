@@ -126,6 +126,8 @@ where
                 .map(OutputElements::Surface),
         );
     };
+    // #EDE-340: before the layer map's lock (finding the tray popup takes it).
+    let allow_again = state.allow_again_elements(renderer, output, redact);
     let layers = layer_map_for_output(output);
     // The popups of a layer (the panel's menu) sit above every surface of
     // that layer, not only their parent: a toast mapped after the panel
@@ -185,6 +187,10 @@ where
     // compositor's order, whatever layer or popup the shell asks for.
     let sealed = |l: &smithay::desktop::LayerSurface| upper(l) && crate::sealed::layer_origin(l).sealed;
     draw(renderer, &mut elements, &sealed);
+    // #EDE-340: the tray's "Allow again", the compositor's own (Tier A),
+    // above the shell's popup and below every sealed surface; never in a
+    // capture.
+    elements.extend(allow_again.into_iter().map(OutputElements::Texture));
     draw(renderer, &mut elements, &|l| upper(l) && !sealed(l));
     // #EDE-297: a frame button's tooltip, above the windows and below
     // every layer above them (#EDE-213: never above a sealed one). Under a

@@ -90,7 +90,13 @@ impl Ede {
         }
         match event {
             InputEvent::Keyboard { event, .. } => self.keyboard_key(event.key_code(), event.state(), event.time().millis()),
-            InputEvent::PointerMotion { event, .. } => self.person_pointer_relative(event.delta(), event.delta_unaccel(), event.time()),
+            // #EDE-340: only these two are the person's own device moving
+            // the pointer ("Allow again" arms on them alone).
+            InputEvent::PointerMotion { event, .. } => {
+                self.screen_run.allow_again.real_now = true;
+                self.person_pointer_relative(event.delta(), event.delta_unaccel(), event.time());
+                self.screen_run.allow_again.real_now = false;
+            }
             InputEvent::PointerMotionAbsolute { event, .. } => {
                 // #EDE-318/317: onto the primary output, the device's
                 // corner turned as the output is.
@@ -99,9 +105,18 @@ impl Ede {
                 let transform = output.current_transform();
                 let size = transform.invert().transform_size(geo.size);
                 let pos = transform.transform_point_in(event.position_transformed(size), &size.to_f64()) + geo.loc.to_f64();
+                self.screen_run.allow_again.real_now = true;
                 self.person_pointer_motion_to(pos, event.time().millis());
+                self.screen_run.allow_again.real_now = false;
             }
-            InputEvent::PointerButton { event, .. } => self.person_pointer_button(event.button_code(), event.state(), event.time().millis()),
+            InputEvent::PointerButton { event, .. } => {
+                // #EDE-340: the tray's "Allow again" takes the person's
+                // real button only (this event comes from their device).
+                if self.allow_again_button(event.button_code(), event.state() == ButtonState::Pressed) {
+                    return;
+                }
+                self.person_pointer_button(event.button_code(), event.state(), event.time().millis())
+            }
             // Held (#EDE-23): the person's wheel reaches no window.
             InputEvent::PointerAxis { .. } if !self.person_presses() => {}
             InputEvent::PointerAxis { event, .. } => {
@@ -154,10 +169,13 @@ impl Ede {
     pub fn pointer_motion_to(&mut self, pos: Point<f64, Logical>, time: u32) {
         let pos = self.clamp_to_outputs(pos);
         let pointer = self.desk.seat.get_pointer().unwrap();
+        let from = pointer.current_location();
         let under = self.surface_under(pos);
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time: smithay::backend::input::InputTime::from_millis(time) });
         pointer.frame(self);
         self.frame_tip_track(pos);
+        // #EDE-340: every motion of the person's pointer, real or driven.
+        self.allow_again_motion(from);
     }
 
     /// #EDE-103: a raise, a map or a close changes what lies under a still

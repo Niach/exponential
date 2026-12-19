@@ -236,3 +236,10 @@ mod team_general;
 mod tools;
 mod voice;
 mod widget;
+
+/// #EDE-375: the signed-in member on a store holding the desktop row
+/// (`row-1`), for `device_settings`' own tests.
+#[cfg(target_os = "linux")]
+pub(crate) fn seeded_device(cx: &mut gpui::App) {
+    device::seeded(device::desktop_row(), cx);
+}

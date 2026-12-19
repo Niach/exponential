@@ -59,6 +59,18 @@ struct Catalogue {
     categories: Vec<SettingsCategoryDef>,
     modules: Vec<SettingsModule>,
     aliases: BTreeMap<String, String>,
+    #[serde(rename = "holderUnreachable")]
+    holder_unreachable: HolderUnreachable,
+}
+
+/// #EDE-375: what a holder module shows when the bus refuses its page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HolderUnreachable {
+    pub title: String,
+    pub line: String,
+    /// #EDE-375 (i): the line when the compositor pairs no app because of
+    /// Yama (`kernel.yama.ptrace_scope` 0).
+    pub yama: String,
 }
 
 fn catalogue() -> &'static Catalogue {
@@ -69,6 +81,11 @@ fn catalogue() -> &'static Catalogue {
 /// The window's title on the grid.
 pub fn settings_title() -> &'static str {
     &catalogue().title
+}
+
+/// #EDE-375: a holder module's words when its page is refused.
+pub fn holder_unreachable() -> &'static HolderUnreachable {
+    &catalogue().holder_unreachable
 }
 
 /// The catalogue, in the grid's order.

@@ -1,0 +1,83 @@
+# #EDE-369 (concept A, Danny 2026-12-18): the Agent spaces window, every agent space on this machine
+# live in one normal eDE window (app id at.exponential.space-view, eDE's frame: dragged, resized,
+# snapped, maximized, to another display; its own taskbar entry), titled "Agent spaces · n". It replaces
+# #EXP-2024's pinned corner view and #EDE-352/#EDE-353's one-space window. Super+G toggles it, the tray's
+# footer opens it (All spaces; Open = that space full screen), and so does the start menu's Agent spaces.
+# THE GRID (packages/uicore/fixtures/spaces.json `spaceGrid` over the window's box, /agentSpaces/grid):
+# one tile per space, the widest whose rows fit the window (at its opening size 1 fills it, 2 side by
+# side, 3-4 make 2x2, 5-6 3x2, then rows of 4; past the window they scroll). A tile is the space's live picture (the shell's capture loop; the
+# compositor draws the agent's pointer into it) with the state badge at its top left (Live, Paused,
+# Taken over: the tray's words), the session's title and the running step under it, and Take over
+# (Hand back while taken over), Full screen and Stop; an outline in strokeActive while the person drives
+# the space, their pointer through the tile's picture (a press there keys the space). A double press on
+# a picture or its Full screen opens the space FULL SCREEN (`spaceFull`): the window full screen on its
+# display, over the taskbar, a slim bar centred at the top (All spaces, the state, the title and step,
+# previous / i of n / next, Take over or Hand back, Stop, Exit full screen) over the picture fitted to
+# the rest. Escape, All spaces and Exit full screen go back to the grid. Stop ends the space and parks its
+# session's computer use (the tray's Stop). No spaces: No agent spaces. Captures of the person's screen
+# show the window black (the compositor knows it by its app id from the shell).
+surface("agent-spaces", extensions={ede: {window: {title: "Agent spaces", appId: "at.exponential.space-view", size: {width: 1160, height: 860}}, functions: ["ede_cu"]}})
+$/agentSpaces/count = 0
+$/agentSpaces/current = null
+$/agentSpaces/full = null
+$/agentSpaces/fullscreen = false
+$/agentSpaces/grid = {columns: 1, rows: 0, scroll: false, x: 20, y: 20, width: 0, height: 0, tile: {width: 0, height: 0}, picture: {width: 0, height: 0}, pixels: {width: 0, height: 0}, rects: []}
+$/agentSpaces/open = false
+$/agentSpaces/rows = []
+$/agentSpaces/tiles = []
+$/agentSpaces/title = "Agent spaces"
+root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: "100%", backgroundColor: "$color.background", overflow: "hidden"}, children=[spaces_none, spaces_scroll, spaces_full])
+spaces_none = Box(style={display: "flex", flexDirection: "column", justifyContent: "center", flexGrow: 1, minHeight: 0}, children=[spaces_none_state], visible=eq(a=$/agentSpaces/count, b=0))
+spaces_none_state = EmptyState(icon="nav-computer", title="No agent spaces", size="page")
+spaces_scroll = ScrollArea(direction="vertical", style={flexGrow: 1, minHeight: 0}, children=[spaces_grid], visible=and(values=[not(value=$/agentSpaces/fullscreen), not(value=eq(a=$/agentSpaces/count, b=0))]))
+# A Grid's `columns` takes no binding, so the shell hands the tiles over in rows (`/agentSpaces/rows`, spaceGrid's columns each, the last padded with fillers): every cell is an equal share of its row.
+spaces_grid = Box(style={display: "flex", flexDirection: "column", width: "100%", gap: 16, padding: 20}, children=_template($/agentSpaces/rows, grid_row, key="id"))
+grid_row = Box(style={display: "flex", flexDirection: "row", gap: 16}, children=_template($tiles, cell, key="id"))
+cell = Box(style={display: "flex", flexDirection: "column", flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0}, children=[tile])
+tile = Box(style={position: "relative", display: "flex", flexDirection: "column", borderRadius: "$radius.lg", borderWidth: 1, borderColor: "$color.border", backgroundColor: "$color.card", overflow: "hidden"}, children=[tile_picture_box, tile_foot, tile_ring], visible=not(value=$filler))
+tile_picture_box = Box(style={position: "relative", width: "100%", aspectRatio: 1.6, backgroundColor: "$color.background"}, pressable=true, children=[tile_picture, tile_starting, tile_badges], on={press: ede_cu(action="tile", space=$id)})
+tile_picture = Image(src=$picture, alt=$title, fit="contain", fallback="nav-computer", style={width: "100%", height: "100%"}, visible=eq(a=$tileState, b="live"))
+tile_starting = Box(style={display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: "$spacing.md", width: "100%", height: "100%"}, children=[tile_starting_skeleton, tile_starting_text], visible=eq(a=$tileState, b="starting"))
+tile_starting_skeleton = Skeleton(width="60%", rows=3)
+tile_starting_text = Text(text="Starting…", variant="muted")
+tile_badges = Box(style={position: "absolute", top: 8, left: 8, display: "flex", flexDirection: "row"}, children=[tile_live, tile_paused, tile_person])
+tile_live = Badge(text=$state/label, icon="circle-dot", variant="destructive", visible=eq(a=$control, b="agent"))
+tile_paused = Badge(text=$state/label, icon="pause", variant="secondary", visible=eq(a=$control, b="paused"))
+tile_person = Badge(text=$state/label, icon="hand", visible=eq(a=$control, b="person"))
+tile_foot = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.xs", height: 52, paddingLeft: "$spacing.sm", paddingRight: "$spacing.xs", flexShrink: 0}, children=[tile_texts, tile_take_tip, tile_back, tile_full_tip, tile_stop_tip])
+tile_texts = Stack(direction="vertical", gap="none", style={flexGrow: 1, minWidth: 0}, children=[tile_title, tile_now])
+tile_title = Text(text=$title, variant="label", lines=1)
+tile_now = Text(text=$now, variant="muted", lines=1, visible=not(value=eq(a=$now, b=null)))
+tile_take_tip = Tooltip(content=$take/label, children=[tile_take], visible=not(value=eq(a=$control, b="person")))
+tile_take = Button(label=$take/label, icon=$take/icon, variant="ghost", size="icon", on={press: ede_cu(action=$take/value, space=$id)})
+tile_back = Button(label=$take/label, icon=$take/icon, variant="outline", size="sm", visible=eq(a=$control, b="person"), on={press: ede_cu(action=$take/value, space=$id)})
+tile_full_tip = Tooltip(content="Full screen", children=[tile_full])
+tile_full = Button(label="Full screen", icon="ui-fullscreen", variant="ghost", size="icon", on={press: ede_cu(action="full", space=$id)})
+tile_stop_tip = Tooltip(content="Stop", children=[tile_stop])
+tile_stop = Button(label="Stop", icon="ui-stop", variant="ghost", size="icon", on={press: ede_cu(action="stop", space=$id)})
+tile_ring = Box(style={position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: "$radius.lg", borderWidth: 2, borderColor: "$color.strokeActive"}, visible=eq(a=$control, b="person"))
+spaces_full = Box(style={display: "flex", flexDirection: "column", flexGrow: 1, minHeight: 0}, children=[full_bar_row, full_picture], visible=$/agentSpaces/fullscreen)
+full_bar_row = Box(style={display: "flex", flexDirection: "row", justifyContent: "center", alignItems: "center", height: 72, flexShrink: 0}, children=[full_bar])
+full_bar = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", height: 48, paddingLeft: "$spacing.xs", paddingRight: "$spacing.xs", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[full_all, full_sep, full_state, full_texts, full_sep_two, full_previous_tip, full_position, full_next_tip, full_sep_three, full_take, full_stop_tip, full_exit_tip])
+full_all = Button(label="All spaces", icon="ui-back", variant="ghost", size="sm", on={press: ede_cu(action="grid")})
+full_sep = Separator(orientation="vertical", style={height: 24})
+full_state = Box(style={display: "flex", flexDirection: "row", alignItems: "center", alignSelf: "center"}, children=[full_live, full_paused, full_person])
+full_live = Badge(text=$/agentSpaces/current/state/label, icon="circle-dot", variant="destructive", visible=eq(a=$/agentSpaces/current/control, b="agent"))
+full_paused = Badge(text=$/agentSpaces/current/state/label, icon="pause", variant="secondary", visible=eq(a=$/agentSpaces/current/control, b="paused"))
+full_person = Badge(text=$/agentSpaces/current/state/label, icon="hand", visible=eq(a=$/agentSpaces/current/control, b="person"))
+full_texts = Stack(direction="vertical", gap="none", style={width: 260}, children=[full_title, full_now])
+full_title = Text(text=$/agentSpaces/current/title, variant="label", lines=1)
+full_now = Text(text=$/agentSpaces/current/now, variant="muted", lines=1, visible=not(value=eq(a=$/agentSpaces/current/now, b=null)))
+full_sep_two = Separator(orientation="vertical", style={height: 24})
+full_previous_tip = Tooltip(content="Previous space", children=[full_previous])
+full_previous = Button(label="Previous space", icon="ui-chevron-left", variant="ghost", size="icon", disabled=eq(a=$/agentSpaces/full/previous, b=null), on={press: ede_cu(action="full", space=$/agentSpaces/full/previous)})
+full_position = Text(text=$/agentSpaces/full/position, variant="muted")
+full_next_tip = Tooltip(content="Next space", children=[full_next])
+full_next = Button(label="Next space", icon="ui-chevron-right", variant="ghost", size="icon", disabled=eq(a=$/agentSpaces/full/next, b=null), on={press: ede_cu(action="full", space=$/agentSpaces/full/next)})
+full_sep_three = Separator(orientation="vertical", style={height: 24})
+full_take = Button(label=$/agentSpaces/current/take/label, icon=$/agentSpaces/current/take/icon, size="sm", on={press: ede_cu(action=$/agentSpaces/current/take/value, space=$/agentSpaces/current/id)})
+full_stop_tip = Tooltip(content="Stop", children=[full_stop])
+full_stop = Button(label="Stop", icon="ui-stop", variant="ghost", size="icon", on={press: ede_cu(action="stop", space=$/agentSpaces/current/id)})
+full_exit_tip = Tooltip(content="Exit full screen", children=[full_exit])
+full_exit = Button(label="Exit full screen", icon="ui-fullscreen-exit", variant="ghost", size="icon", on={press: ede_cu(action="grid")})
+full_picture = Image(src=$/agentSpaces/current/picture, alt=$/agentSpaces/current/title, fit="contain", fallback="nav-computer", style={flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 0, width: "100%"})

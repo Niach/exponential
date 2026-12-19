@@ -160,3 +160,42 @@ fn an_empty_space_shows_the_dimmed_ground_and_its_label() {
     assert!(settled(&h, desk) > drawn, "the ground coming back is new pixels");
     assert_eq!(capture(&h, desk).at(40, 40), panel);
 }
+
+/// #EDE-369: a space's capture shows the space's own cursor, the built-in
+/// arrow with its hotspot (1, 1) under the pointer, once the pointer was
+/// moved there; never before. A move of it is new pixels: the serial moves
+/// (a `since` capture draws again), a still one moves nothing.
+#[test]
+fn a_spaces_capture_shows_its_own_cursor_once_its_pointer_moved() {
+    const WHITE_ENOUGH: u32 = 0xf0;
+    let (h, _dir) = start_with_spaces(&[(800, 600)]);
+    let (desk, mut b) = space_with_a_client(&h);
+    let window = b.toplevel("b");
+    wait_for(&mut b, |b| b.state.toplevels[0].size.0 > 0);
+    b.draw_configured(&window, 64, 64, RED);
+    let drawn = settled(&h, desk);
+    // Its pointer never moved: no cursor at all.
+    assert!(capture(&h, desk).pixels.iter().all(|p| *p == RED), "no cursor before the pointer moved");
+
+    let drive = |x: f64, y: f64| h.with(move |state| state.drive_pointer_motion(desk, (x, y).into(), 0).expect("a driven motion"));
+    let white = |p: u32| [p >> 16, p >> 8, p].iter().all(|c| c & 0xff >= WHITE_ENOUGH);
+    drive(100.0, 80.0);
+    let placed = settled(&h, desk);
+    assert!(placed > drawn, "the cursor showing is new pixels");
+    let frame = capture(&h, desk);
+    // The arrow's outline (white) at the hotspot, its fill (black) inside.
+    assert!(white(frame.at(100, 80)), "the arrow's tip under the pointer: {:#x}", frame.at(100, 80));
+    assert_eq!(frame.at(104, 89), BLACK, "the arrow's fill");
+    assert_eq!(frame.at(98, 78), RED, "nothing above and left of the hotspot");
+    assert_eq!(frame.at(300, 300), RED);
+    assert_eq!(settled(&h, desk), placed, "a still cursor is no damage");
+
+    drive(300.0, 200.0);
+    let moved = settled(&h, desk);
+    assert!(moved > placed, "a moved cursor is new pixels");
+    let frame = capture(&h, desk);
+    assert_eq!((frame.at(100, 80), frame.at(104, 89)), (RED, RED), "nothing left where it was");
+    assert!(white(frame.at(300, 200)));
+    assert_eq!(frame.at(304, 209), BLACK);
+    assert_eq!(settled(&h, desk), moved);
+}

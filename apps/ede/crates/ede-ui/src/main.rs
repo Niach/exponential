@@ -125,6 +125,10 @@ fn run(dir: PathBuf, factory: PathBuf, args: &[String], control: Control) -> Res
             if control.is_none() && ede_protocol::process::helpers_spawned() {
                 return Err("no channel: this session's compositor starts the shell's supervisor itself ([session] helpers = \"compositor\"); one started by hand is not it".into());
             }
+            // #EDE-375: the installed supervisor runs the installed shell
+            // alone: its command line is how the app tells the shell.
+            #[cfg(target_os = "linux")]
+            ede_protocol::installed::supervisable(&rest[1])?;
             let (ui, changes) = open()?;
             print_changes(&changes);
             let supervisor = ede_ui::supervise::Supervisor::new(ui, rest[1..].to_vec(), |report| {

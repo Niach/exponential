@@ -9923,6 +9923,27 @@
       }
     },
     {
+      "id": "ede-chat",
+      "group": "ede",
+      "title": "Exponential Desktop · Assistant chat",
+      "blurb": "The Assistant's chat as the shell's own window (apps/ede/ui/chat.express, #EDE-360): ONE window like System Settings (the taskbar's Assistant, Super+A, the start menu's ask and the Voice tray's Open chat bring it up), drawn from the shared chat model (packages/uicore/fixtures/chat.json) over the holder's data: the person's bubbles right, the Assistant's left under its brand mark, a session card, a waiting question with its options, the composer. Sample data in the golden.",
+      "order": 10,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "chat"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-settings",
       "group": "ede",
       "title": "Exponential Desktop · System Settings",
@@ -10081,7 +10102,7 @@
       "group": "ede",
       "title": "Exponential Desktop · Agents settings",
       "blurb": "#EDE-359: System Settings › Exponential › Agents is the Exponential app's own Agents page (the Lead Assistant, rotation accounts, the team's agents, Events), served by the holder over the session bus and drawn in the Settings window (no app dialog); its stack switcher picks Coding CLIs, its team Select shows with two or more teams. The golden draws the app's bench page (ede-shell/src/demo/holder-docs.json).",
-      "order": 32,
+      "order": 40,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10105,7 +10126,7 @@
       "group": "ede",
       "title": "Exponential Desktop · An agent's settings",
       "blurb": "#EDE-359: an agent's page inside System Settings › Agents (a row's press opens it, Back returns): the app's own page (identity, Runs on, model, voice, instructions, Delete), its writes the app's, its confirms the Settings window's AlertDialog; its trigger list stays in the app. The golden draws the app's bench page.",
-      "order": 33,
+      "order": 41,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10129,7 +10150,7 @@
       "group": "ede",
       "title": "Exponential Desktop · Account settings",
       "blurb": "#EDE-359 / #EDE-328: System Settings › Exponential › Account (also Account Details and Online Accounts) in the Settings window: eDE's own Exponential group (this desktop's sign-in, Connect, Sign out), then the app's own Account page (identity, timezone, sign-in methods and passkeys, privacy, Danger zone) served by the holder; Change email is a page of the module, its confirms the window's. Never the app's Settings behind the window.",
-      "order": 34,
+      "order": 42,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10153,7 +10174,7 @@
       "group": "ede",
       "title": "Exponential Desktop · Voice settings",
       "blurb": "#EDE-359: System Settings › Exponential › Voice in the Settings window: the app's own Voice page (voice device, agent, push-to-talk shortcut recorder, wake word, language, the voice clip), served by the holder, its writes the app's.",
-      "order": 35,
+      "order": 43,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10177,7 +10198,7 @@
       "group": "ede",
       "title": "Exponential Desktop · This Device settings",
       "blurb": "#EDE-359: System Settings › Exponential › This Device in the Settings window: the app's own device page (name and icon, Default device, the readiness block with Computer use, genUI, the agent defaults, the Danger zone) as ONE genUI document the IDE draws too, served by the holder, its writes the app's; CI runner is its second tab.",
-      "order": 36,
+      "order": 44,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10224,7 +10245,7 @@
       "id": "ede-agent-spaces",
       "group": "ede",
       "title": "Exponential Desktop · Background computer use",
-      "blurb": "#EDE-266: the taskbar's computer-use status icon (only while an agent space exists on this machine; it replaces #EXP-2024's Agent spaces list) opens its popup above it (apps/ede/ui/cu-tray.express, Cinnamon's applet left click; a right click = the applet menu): the space's live tile under its state badge (Live, Paused, Taken over), its session's title, the running step and the last steps, Stop (ends the space, never its session, and parks the session's computer use, #EDE-272: it stays as a stopped row with Allow computer use again until the person allows it), Pause, Watch (the pinned view) and Take over (the person drives the space through the view); with several spaces a row per space picks one; #EDE-340: above them a row per screen permission in force, with its end time and Stop (sample spaces, steps and picture in the golden; captures of the person's screen show the popup black, so the golden captures unredacted).",
+      "blurb": "#EDE-266: the taskbar's computer-use status icon (only while an agent space exists on this machine; it replaces #EXP-2024's Agent spaces list) opens its popup above it (apps/ede/ui/cu-tray.express, Cinnamon's applet left click; a right click = the applet menu): the space's live tile under its state badge (Live, Paused, Taken over), its session's title, the running step and the last steps, Stop (ends the space, never its session, and stops the session's chat, #EDE-340: it stays as a stopped row until the person allows it again), Pause, All spaces (#EDE-369: the Agent spaces window), Open (that window with the space full screen) and Take over (the person drives the space through its picture there); with several spaces a row per space picks one; #EDE-340: above them the permissions group: Danny's Stop sentence, a row per chat using the screen with its short id and Stop, and a stopped chat whose Allow again the compositor draws itself over the place its row leaves empty (only for the shell it started, so not in this golden; sample spaces, steps and picture in the golden; captures of the person's screen show the popup black, so the golden captures unredacted).",
       "order": 9,
       "ede": {
         "size": "1280x720",
@@ -10246,18 +10267,18 @@
       }
     },
     {
-      "id": "ede-space-view",
+      "id": "ede-agent-spaces-window",
       "group": "ede",
-      "title": "Exponential Desktop · a pinned space view",
-      "blurb": "#EXP-2024: the pinned live view of an agent's space (apps/ede/ui/space-view.express): a normal window (#EDE-352: eDE's frame, moved, resized, to another display) that opens sized by the display (640 or a third of its width, the space's aspect), the session's title with the full-screen and the close button over the space as the shell's capture loop pictures it (a sample picture in the golden; captures of the person's screen show it black, so the golden captures unredacted).",
+      "title": "Exponential Desktop · Agent spaces window",
+      "blurb": "#EDE-369 (concept A): the Agent spaces window (apps/ede/ui/agent-spaces.express), a normal window (eDE's frame: moved, resized, to another display) titled Agent spaces · n with every agent space a live tile in a grid (uicore spaces.json spaceGrid: the widest tiles whose rows fit the window, 2×2 for four at its opening size on a 1080p display): the picture with the state badge (Live, Paused, Taken over), the session's title and running step, Take over or Hand back, Full screen and Stop, an outline while the person drives the space (sample spaces and pictures in the golden; captures of the person's screen show it black, so the golden captures unredacted). Super+G, the tray's All spaces and the start menu open it.",
       "order": 23,
       "ede": {
         "size": "1280x720",
         "open": [
-          "space-view"
+          "agent-spaces"
         ],
         "env": {
-          "EDE_SHELL_DEMO_SPACES": "view",
+          "EDE_SHELL_DEMO_SPACES": "window",
           "EDE_SHELL_SHOT_UNREDACTED": "1"
         },
         "settleMs": 2500
@@ -10271,18 +10292,18 @@
       }
     },
     {
-      "id": "ede-space-view-fullscreen",
+      "id": "ede-agent-space-full",
       "group": "ede",
-      "title": "Exponential Desktop · a space view full screen",
-      "blurb": "#EDE-353: the pinned space view after its full-screen button: its window full screen, over the taskbar, the session's title with Exit full screen and Close over the space's picture fitted to the rest (Escape or the button bring it back to its corner; captures of the person's screen show it black, so the golden captures unredacted).",
+      "title": "Exponential Desktop · an agent space full screen",
+      "blurb": "#EDE-369: one agent space full screen (a double press on a tile or its Full screen): the Agent spaces window full screen on its display, over the taskbar, a slim bar centred at the top (All spaces, the state badge, the title and step, previous / 1 of 4 / next, Take over, Stop, Exit full screen) over the space's picture fitted to the rest; Escape goes back to the grid (captures of the person's screen show it black, so the golden captures unredacted).",
       "order": 31,
       "ede": {
         "size": "1280x720",
         "open": [
-          "space-view"
+          "agent-spaces"
         ],
         "env": {
-          "EDE_SHELL_DEMO_SPACES": "fullscreen",
+          "EDE_SHELL_DEMO_SPACES": "full",
           "EDE_SHELL_SHOT_UNREDACTED": "1"
         },
         "settleMs": 2500

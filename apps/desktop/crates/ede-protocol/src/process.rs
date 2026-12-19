@@ -212,6 +212,129 @@ pub fn read_stripped_handoff(value: &str) -> Vec<(std::ffi::OsString, std::ffi::
 /// the person goes without them unless the person had them ([`PERSON_ENV`]).
 pub const PINNED_NAMES: [&str; 3] = ["VK_LOADER_LAYERS_DISABLE", "VK_LOADER_LAYERS_ALLOW", "VK_IMPLICIT_LAYER_PATH"];
 
+/// Their values: no implicit Vulkan layer but Mesa's own device_select,
+/// only from the system's layer directories (the compositor's `PINNED`).
+pub const PINNED: [(&str, &str); 3] = [
+    ("VK_LOADER_LAYERS_DISABLE", "~implicit~"),
+    ("VK_LOADER_LAYERS_ALLOW", "VK_LAYER_MESA_device_select"),
+    ("VK_IMPLICIT_LAYER_PATH", "/usr/local/share/vulkan/implicit_layer.d:/usr/share/vulkan/implicit_layer.d:/etc/vulkan/implicit_layer.d"),
+];
+
+/// #EDE-375: what the installed supervisor passes on to the shell, by exact
+/// name: the session's, the compositor's hand-over and the locale. The
+/// shell draws through wgpu/Vulkan, Mesa and EGL and runs GIO, and reads
+/// `EDE_*`/`EXP_*` switches (demo, apps and data folders, tokens): none of
+/// that is on it, so the person's programs cannot steer the shell itself.
+pub const SHELL_ALLOWED: [&str; 26] = [
+    "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "XAUTHORITY",
+    "AT_SPI_BUS_ADDRESS", "RUST_LOG", "RUST_BACKTRACE", "XCURSOR_THEME", "XCURSOR_SIZE", "NOTIFY_SOCKET", "INVOCATION_ID",
+    "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "MANAGERPID", crate::CONTROL_FD_ENV, HELPERS_ENV,
+    "XDG_SEAT", "XDG_VTNR", "XDG_CURRENT_DESKTOP",
+];
+
+/// …and by prefix: the login's session and the locale; nothing else.
+pub const SHELL_ALLOWED_PREFIXES: [&str; 2] = ["XDG_SESSION_", "LC_"];
+
+/// The shell's own `PATH`; the person's goes into [`PERSON_ENV`].
+pub const SHELL_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// The shell's XDG search folders, the specification's defaults; the
+/// person's go into [`PERSON_ENV`].
+pub const SHELL_XDG_DIRS: [(&str, &str); 2] = [("XDG_DATA_DIRS", "/usr/local/share:/usr/share"), ("XDG_CONFIG_DIRS", "/etc/xdg")];
+
+/// The XDG base folders under `HOME`: the shell keeps one only at its default.
+pub const XDG_HOMES: [(&str, &str); 4] = [("XDG_DATA_HOME", ".local/share"), ("XDG_CONFIG_HOME", ".config"), ("XDG_CACHE_HOME", ".cache"), ("XDG_STATE_HOME", ".local/state")];
+
+/// #EDE-375: `base` as the installed supervisor starts the shell with it:
+/// [`SHELL_ALLOWED`] and [`SHELL_ALLOWED_PREFIXES`] kept, `PATH`
+/// ([`SHELL_PATH`]), the XDG search folders ([`SHELL_XDG_DIRS`]) and
+/// [`PINNED`] set, an XDG base folder ([`XDG_HOMES`]) only at its default,
+/// `XDG_RUNTIME_DIR` the login's own or a private given one
+/// ([`login_runtime_dir`]) and the
+/// session bus only at `unix:path=$XDG_RUNTIME_DIR/bus`; everything
+/// else of the person's (their `PATH` and XDG folders too) saved in
+/// [`PERSON_ENV`], on top of what it already held, for the apps the shell
+/// launches as the person ([`as_the_person`]). Dev builds keep theirs (the
+/// supervisor calls this only when it is the installed one).
+pub fn shell_env(base: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let base: Vec<_> = base.into_iter().collect();
+    let given = base.iter().find(|(k, _)| k == "XDG_RUNTIME_DIR").map(|(_, v)| v.to_string_lossy().into_owned());
+    let runtime = login_runtime_dir(given.as_deref());
+    shell_env_with(base, runtime)
+}
+
+/// The shell's runtime folder: the login's own `/run/user/<uid>`, else
+/// (a login without systemd) `given`, the one the shell was started with;
+/// either only when it is a directory of this user's with mode 0700
+/// ([`private_dir_of`]), never a symlink.
+pub fn login_runtime_dir(given: Option<&str>) -> Option<String> {
+    #[cfg(unix)]
+    {
+        // Safety: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        pick_runtime_dir(&format!("/run/user/{uid}"), given, uid)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = given;
+        None
+    }
+}
+
+/// [`login_runtime_dir`] with `login`, the login's own folder, for `uid`.
+#[cfg(unix)]
+pub fn pick_runtime_dir(login: &str, given: Option<&str>, uid: u32) -> Option<String> {
+    if std::fs::symlink_metadata(login).is_ok() {
+        return private_dir_of(login, uid).then(|| login.to_string());
+    }
+    given.filter(|g| !g.is_empty() && private_dir_of(g, uid)).map(|g| g.trim_end_matches('/').to_string()).filter(|g| !g.is_empty())
+}
+
+/// Whether `path` (not followed) is a directory owned by `uid`, mode 0700.
+#[cfg(unix)]
+pub fn private_dir_of(path: &str, uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o777 == 0o700)
+}
+
+/// [`shell_env`] with `runtime`, the shell's `XDG_RUNTIME_DIR` ([`login_runtime_dir`]);
+/// the person's own, when it differs, is theirs ([`PERSON_ENV`]).
+pub fn shell_env_with(base: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>, runtime: Option<String>) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    use std::collections::BTreeMap;
+    let allowed = |name: &str| SHELL_ALLOWED.contains(&name) || SHELL_ALLOWED_PREFIXES.iter().any(|p| name.starts_with(p));
+    let base: Vec<(String, String)> = base.into_iter().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
+    let get = |name: &str| base.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).filter(|v| !v.is_empty());
+    let home = get("HOME");
+    let bus = runtime.as_ref().map(|dir| format!("unix:path={dir}/bus"));
+    let mut person: BTreeMap<String, String> = BTreeMap::new();
+    let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = Vec::new();
+    for (name, value) in &base {
+        let at_default = XDG_HOMES.iter().find(|(k, _)| k == name).map(|(_, rel)| home.as_ref().is_some_and(|h| std::path::Path::new(h).join(rel) == std::path::Path::new(value)));
+        if name == PERSON_ENV {
+            // Below: what the compositor saved is the person's own value.
+        } else if PINNED_NAMES.contains(&name.as_str()) {
+            // Ours again below; never the person's.
+        } else if name == "XDG_RUNTIME_DIR" && runtime.as_ref() == Some(value) {
+            // Set below, the login's own.
+        } else if allowed(name) || at_default == Some(true) || (name == "DBUS_SESSION_BUS_ADDRESS" && bus.as_ref() == Some(value)) {
+            env.push((name.into(), value.into()));
+        } else {
+            person.insert(name.clone(), value.clone());
+        }
+    }
+    if let Some(saved) = get(PERSON_ENV).and_then(|v| serde_json::from_str::<BTreeMap<String, String>>(&v).ok()) {
+        person.extend(saved);
+    }
+    if let Some(runtime) = runtime {
+        env.push(("XDG_RUNTIME_DIR".into(), runtime.into()));
+    }
+    env.push(("PATH".into(), SHELL_PATH.into()));
+    env.extend(SHELL_XDG_DIRS.iter().map(|(k, v)| ((*k).into(), (*v).into())));
+    env.extend(PINNED.iter().map(|(k, v)| ((*k).into(), (*v).into())));
+    env.push((PERSON_ENV.into(), serde_json::to_string(&person).unwrap_or_default().into()));
+    env
+}
+
 /// #EDE-172 (P4): `command` (an app the person launches from a helper)
 /// starts in the person's environment, not the helper's pinned one: the
 /// pins go and what [`PERSON_ENV`] saved comes back. A process with no
@@ -326,6 +449,112 @@ mod tests {
     }
 
     use super::*;
+
+    /// #EDE-375: the shell gets the allow list and the pins; the rest is
+    /// the person's, kept for what it launches.
+    #[test]
+    fn the_shell_gets_an_allow_list_and_the_person_keeps_the_rest() {
+        let base = [
+            ("HOME", "/home/p"), ("WAYLAND_DISPLAY", "wayland-1"), ("XDG_RUNTIME_DIR", "/run/user/1000"), ("LC_TIME", "de_AT.UTF-8"), ("EDE_CONTROL_FD", "4"),
+            ("VK_INSTANCE_LAYERS", "VK_LAYER_evil"), ("LD_PRELOAD", "/tmp/x.so"), ("GIO_EXTRA_MODULES", "/tmp/gio"), ("GTK_THEME", "Adwaita:dark"),
+            ("VK_LOADER_LAYERS_ALLOW", "VK_LAYER_evil"), (PERSON_ENV, r#"{"QT_QPA_PLATFORMTHEME":"gtk3"}"#),
+        ];
+        let env: std::collections::BTreeMap<String, String> = shell_env_with(base.iter().map(|(k, v)| ((*k).into(), (*v).into())), Some("/run/user/1000".into())).into_iter().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
+        for kept in ["HOME", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "LC_TIME", "EDE_CONTROL_FD"] {
+            assert!(env.contains_key(kept), "{kept}");
+        }
+        for gone in ["VK_INSTANCE_LAYERS", "LD_PRELOAD", "GIO_EXTRA_MODULES", "GTK_THEME"] {
+            assert!(!env.contains_key(gone), "{gone}");
+        }
+        assert_eq!(env["VK_LOADER_LAYERS_ALLOW"], "VK_LAYER_MESA_device_select", "pinned, not the person's");
+        let person: std::collections::BTreeMap<String, String> = serde_json::from_str(&env[PERSON_ENV]).unwrap();
+        assert_eq!(person.get("GTK_THEME").map(String::as_str), Some("Adwaita:dark"), "the person's, for what the shell launches");
+        assert_eq!(person.get("QT_QPA_PLATFORMTHEME").map(String::as_str), Some("gtk3"), "what was already saved stays");
+        assert!(!person.contains_key("VK_LOADER_LAYERS_ALLOW"), "a pin is never the person's");
+    }
+
+    /// #EDE-375: the person's programs never steer the shell itself: its
+    /// switches, tokens, data folder and a planted `PATH` stay out of the
+    /// shell's own environment; an app it launches gets them back.
+    #[test]
+    fn the_shell_runs_on_its_own_names_and_a_launched_app_on_the_persons() {
+        let base = [
+            ("HOME", "/home/p"), ("XDG_RUNTIME_DIR", "/run/user/1000"), ("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "Exponential"), ("LANG", "de_AT.UTF-8"),
+            ("EDE_CONTROL_FD", "3"), ("EDE_HELPERS_SPAWNED", "1"), ("WAYLAND_SOCKET", "4"),
+            ("EDE_FACTORY_APPS_DIR", "/tmp/apps"), ("EDE_APPS_DIR", "/tmp/apps"), ("EDE_SHELL_DEMO", "1"), ("EDE_SHELL_SETTINGS_PAGE", "x"), ("EDE_TOKEN", "t"),
+            ("EXP_DATA_DIR", "/tmp/exp"), ("EXP_FORCE_CRASH", "1"), ("EXPONENTIAL_DESKTOP_SOCKET", "/tmp/s"),
+            ("PATH", "/tmp/planted:/usr/bin"), ("XDG_DATA_DIRS", "/tmp/planted-share:/usr/share"), ("XDG_CONFIG_DIRS", "/tmp/xdg"), ("XDG_MENU_PREFIX", "evil-"),
+            ("XDG_DATA_HOME", "/home/p/.local/share"), ("XDG_CONFIG_HOME", "/tmp/conf"),
+            ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/fake-bus"),
+        ];
+        let pairs = shell_env_with(base.iter().map(|(k, v)| ((*k).into(), (*v).into())), Some("/run/user/1000".into()));
+        let env: std::collections::BTreeMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
+        for gone in ["EDE_FACTORY_APPS_DIR", "EDE_APPS_DIR", "EDE_SHELL_DEMO", "EDE_SHELL_SETTINGS_PAGE", "EDE_TOKEN", "EXP_DATA_DIR", "EXP_FORCE_CRASH", "EXPONENTIAL_DESKTOP_SOCKET", "XDG_MENU_PREFIX", "XDG_CONFIG_HOME", "DBUS_SESSION_BUS_ADDRESS"] {
+            assert!(!env.contains_key(gone), "{gone} reached the shell");
+        }
+        for kept in ["HOME", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "LANG", "EDE_CONTROL_FD", "EDE_HELPERS_SPAWNED", "WAYLAND_SOCKET", "XDG_DATA_HOME"] {
+            assert_eq!(env.get(kept).map(String::as_str), base.iter().find(|(k, _)| *k == kept).map(|(_, v)| *v), "{kept}");
+        }
+        assert_eq!(env["PATH"], SHELL_PATH, "the shell's own PATH, never a planted one");
+        assert_eq!(env["XDG_DATA_DIRS"], "/usr/local/share:/usr/share");
+        assert_eq!(env["XDG_CONFIG_DIRS"], "/etc/xdg");
+        let bus = shell_env([("XDG_RUNTIME_DIR", "/run/user/1000"), ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")].iter().map(|(k, v)| ((*k).into(), (*v).into())));
+        assert!(bus.iter().any(|(k, v)| k == "DBUS_SESSION_BUS_ADDRESS" && v == "unix:path=/run/user/1000/bus"), "the login's own bus stays");
+        let planted = shell_env_with([("XDG_RUNTIME_DIR", "/tmp/planted"), ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/planted/bus")].iter().map(|(k, v)| ((*k).into(), (*v).into())), Some("/run/user/1000".into()));
+        assert!(planted.iter().any(|(k, v)| k == "XDG_RUNTIME_DIR" && v == "/run/user/1000"), "the login's runtime folder, never the person's");
+        assert!(!planted.iter().any(|(k, _)| k == "DBUS_SESSION_BUS_ADDRESS"), "a bus in a planted folder");
+        let saved: std::collections::BTreeMap<String, String> = serde_json::from_str(&planted.iter().find(|(k, _)| k == PERSON_ENV).unwrap().1.to_string_lossy()).unwrap();
+        assert_eq!(saved.get("XDG_RUNTIME_DIR").map(String::as_str), Some("/tmp/planted"), "the person's, for what the shell launches");
+
+        // An app the shell launches: the person's PATH and folders, back.
+        let mut command = std::process::Command::new("true");
+        command.env_clear().envs(pairs.iter().cloned());
+        as_the_person_with(&mut command, Some(env[PERSON_ENV].clone()));
+        let launched: std::collections::BTreeMap<String, String> = command.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_string_lossy().into_owned()))).collect();
+        assert_eq!(launched["PATH"], "/tmp/planted:/usr/bin");
+        assert_eq!(launched["XDG_DATA_DIRS"], "/tmp/planted-share:/usr/share");
+        assert_eq!(launched["XDG_CONFIG_HOME"], "/tmp/conf");
+        assert_eq!(launched["EXP_DATA_DIR"], "/tmp/exp");
+        assert!(!launched.contains_key(PERSON_ENV));
+    }
+    /// #EDE-375: the login's `/run/user/<uid>`; without it (no systemd) the
+    /// given folder, only when it is the user's own with mode 0700.
+    #[cfg(unix)]
+    #[test]
+    fn the_runtime_folder_is_the_logins_or_a_private_given_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let uid = unsafe { libc::getuid() };
+        let tmp = tempfile_dir();
+        let login = tmp.join("run-user");
+        let given = tmp.join("given");
+        std::fs::create_dir(&given).unwrap();
+        std::fs::set_permissions(&given, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let (login_s, given_s) = (login.to_string_lossy().into_owned(), given.to_string_lossy().into_owned());
+        assert_eq!(pick_runtime_dir(&login_s, Some(&given_s), uid), Some(given_s.clone()), "no login folder: the given private one");
+        std::fs::set_permissions(&given, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(pick_runtime_dir(&login_s, Some(&given_s), uid), None, "a readable one is refused");
+        std::fs::set_permissions(&given, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(pick_runtime_dir(&login_s, Some(&given_s), uid.wrapping_add(1)), None, "another user's is refused");
+        let link = tmp.join("link");
+        std::os::unix::fs::symlink(&given, &link).unwrap();
+        assert_eq!(pick_runtime_dir(&login_s, Some(&link.to_string_lossy()), uid), None, "a symlink is refused");
+        assert_eq!(pick_runtime_dir(&login_s, None, uid), None);
+        std::fs::create_dir(&login).unwrap();
+        std::fs::set_permissions(&login, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(pick_runtime_dir(&login_s, Some(&given_s), uid), Some(login_s.clone()), "the login's own wins");
+        std::fs::set_permissions(&login, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(pick_runtime_dir(&login_s, Some(&given_s), uid), None, "a login folder that is not private: none, not the given one");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(unix)]
+    fn tempfile_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("ede-protocol-runtime-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], ""));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
     #[cfg(target_os = "linux")]
     use std::process::{Command, Stdio};
 

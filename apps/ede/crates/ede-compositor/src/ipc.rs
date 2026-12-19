@@ -63,6 +63,11 @@ pub const ROOT_SESSION: &str = "exponential-shell";
 /// #EDE-172: what an anonymous connection's hello names as its session.
 pub const ANONYMOUS_SESSION: &str = "anonymous";
 
+/// #494 re-review 2 (the lead's (a)): the session namespace of app
+/// wrappers (`epilot_wrap::ede` names a service's session
+/// `wrapper-<sha256(key)[..16]>`): no plain grant is minted there.
+pub const WRAPPER_SESSIONS: &str = "wrapper-";
+
 #[derive(Debug, Default)]
 pub struct Ipc {
     pub grants: Vec<Grant>,
@@ -81,9 +86,18 @@ pub struct Ipc {
     /// #EDE-327: the watch on the screen permission's store.
     screen_watch: Option<smithay::reexports::calloop::RegistrationToken>,
     cu_sessions: std::collections::HashSet<SessionId>,
+    /// App-wrappers.md 17.1: the service each `[space]` grant minted with
+    /// one is bound to, by the grant's token; pruned whenever a grant ends.
+    services: std::collections::HashMap<Token, ede_protocol::ServiceGrant>,
+    /// #494 re-review 2: every session that ever had a service binding
+    /// this login (no plain grant for it, ever).
+    service_sessions: std::collections::HashSet<SessionId>,
     /// #EDE-316: the connections the shell opened on its own channel's
     /// grant ([`Ede::ipc_is_shell`]).
     shell_conns: std::collections::HashSet<u64>,
+    /// #EDE-375 (i): the brokered holder pair ([`Ede::holder_register`],
+    /// [`Ede::holder_pair`]).
+    holder: HolderPairs,
     /// The gate's channel on the loop, made on first use.
     consent_tx: Option<smithay::reexports::calloop::channel::Sender<ConsentEvent>>,
     clients: Vec<Conn>,
@@ -133,6 +147,27 @@ pub(crate) enum ConsentEvent {
     /// #EDE-327 (piece B): the grants service answered `request`.
     Grants { request: ede_grants::wire::Request, answer: Result<ede_grants::wire::Reply, String> },
 }
+
+/// #EDE-375 (i): who may be paired, and the pairs' generations.
+#[derive(Debug, Default)]
+struct HolderPairs {
+    /// The registered app's connection: one registration at a time; it
+    /// ends with that connection.
+    registered: Option<u64>,
+    /// The channel the shell's supervisor opened for this start, and the
+    /// supervisor's own channel it was opened on (the SHELL helper's).
+    shell: Option<(u64, u64)>,
+    /// Monotonic for the compositor's life (the login's), bumped on every pair.
+    generation: u64,
+    /// When the last pair was made (pairs are rate-limited).
+    paired_at: Option<std::time::Instant>,
+    /// Tests: `kernel.yama.ptrace_scope` as given, not read.
+    #[cfg(feature = "testing")]
+    ptrace_scope: Option<u32>,
+}
+
+/// Pairs no faster than this: a shell that keeps asking gets [`ErrorCode::Conflict`].
+const PAIR_EVERY: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// A bound grant (#EDE-172): never taken by its token, it lives on its
 /// connections.
@@ -307,6 +342,56 @@ impl Ipc {
         self.grants.iter().find(|g| &g.token == token)
     }
 
+    /// App-wrappers.md 17.1: the service grant `token` is bound to, while
+    /// that grant lives (not ended, not expired at `now`).
+    pub(crate) fn service_of(&self, token: &Token, now: i64) -> Option<&ede_protocol::ServiceGrant> {
+        self.grant(token).filter(|g| g.expires_at.is_none_or(|e| now < e))?;
+        self.services.get(token)
+    }
+
+    /// Whether `token` still has a service binding (a test's view).
+    #[doc(hidden)]
+    pub fn service_bound(&self, token: &Token) -> bool {
+        self.services.contains_key(token)
+    }
+
+    /// Whether `token` is bound to service `key`.
+    pub(crate) fn bound_to(&self, token: &Token, key: &str) -> bool {
+        self.services.get(token).is_some_and(|s| s.key == key)
+    }
+
+    /// #494 re-review 2: why a mint for `session` is refused because of a
+    /// wrapper: a plain grant on a wrapper's session (the `wrapper-`
+    /// namespace, or a session that has or had a binding), or a binding of
+    /// `key` on a session that computer use made or that holds a plain
+    /// grant.
+    pub(crate) fn wrapper_mint_refused(&self, session: &SessionId, key: Option<&str>, now: i64) -> Option<String> {
+        use ede_protocol::WRAPPER_SPACE;
+        let Some(key) = key else {
+            if session.as_str().starts_with(WRAPPER_SESSIONS) {
+                return Some(format!("{WRAPPER_SPACE}: {WRAPPER_SESSIONS}* sessions are app wrappers'; a grant there is bound to its service"));
+            }
+            if self.service_sessions.contains(session) {
+                return Some(format!("{WRAPPER_SPACE}: this session is (or was) an app wrapper's; a grant there is bound to its service"));
+            }
+            return None;
+        };
+        if self.cu_sessions.contains(session) {
+            return Some(format!("{WRAPPER_SPACE}: computer use made this session; a wrapper needs a session of its own"));
+        }
+        let plain = self.grants.iter().any(|g| &g.session_id == session && g.expires_at.is_none_or(|e| now < e) && !self.bound_to(&g.token, key));
+        plain.then(|| format!("{WRAPPER_SPACE}: this session holds a grant not bound to this service; a wrapper needs a session of its own"))
+    }
+
+    /// The service bindings of grants that are gone go too.
+    pub(crate) fn prune_services(&mut self) {
+        if self.services.is_empty() {
+            return;
+        }
+        let live: std::collections::HashSet<&Token> = self.grants.iter().map(|g| &g.token).collect();
+        self.services.retain(|t, _| live.contains(t));
+    }
+
     /// #EDE-172: a bound grant's token is its id, never a way in.
     pub fn is_bound(&self, token: &Token) -> bool {
         self.bound.contains_key(token)
@@ -332,6 +417,7 @@ impl Ipc {
         self.bound.retain(|t, _| !tokens.contains(t));
         let live: std::collections::HashSet<Token> = self.grants.iter().map(|g| g.token.clone()).collect();
         self.bound.retain(|t, _| live.contains(t));
+        self.prune_services();
         for c in self.clients.iter_mut().filter(|c| c.channel && c.token.as_ref().is_some_and(|t| tokens.contains(t))) {
             c.kill();
         }
@@ -532,6 +618,124 @@ impl Ede {
         self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::peer::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
     }
 
+    /// #EDE-375 (i): `id` is the SHELL helper's own channel (its
+    /// supervisor's, root's) while that helper runs.
+    fn ipc_is_shell_supervisor(&self, id: u64) -> bool {
+        self.helpers.running.iter().any(|r| r.spec.name == crate::helpers::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
+    }
+
+    /// #EDE-375 (i): `id` is the channel the compositor started the
+    /// Exponential app with, while its spawn record lives
+    /// ([`crate::helpers::Helpers::app_process`]): the mark dies in the step
+    /// that reaps the child. Only that connection: not one opened from it,
+    /// not a grant minted on it.
+    fn ipc_is_app_channel(&self, id: u64) -> bool {
+        self.helpers.app_process().is_some() && self.helpers.running.iter().any(|r| r.spec.name == crate::helpers::APP && r.child.is_some() && r.conn == Some(id))
+    }
+
+    /// Tests: the pairs made so far ([`Ede::holder_pair`]).
+    #[doc(hidden)]
+    pub fn holder_generation(&self) -> u64 {
+        self.ipc.holder.generation
+    }
+
+    /// Tests: the newest connection registered as the holder, as the app's
+    /// marked channel's `holder_register` does.
+    #[cfg(feature = "testing")]
+    #[doc(hidden)]
+    pub fn register_newest_as_holder(&mut self) {
+        self.ipc.holder.registered = self.ipc.clients.iter().map(|c| c.id).max();
+    }
+
+    /// Tests: `kernel.yama.ptrace_scope` as `scope`, not read.
+    #[cfg(feature = "testing")]
+    #[doc(hidden)]
+    pub fn set_ptrace_scope(&mut self, scope: u32) {
+        self.ipc.holder.ptrace_scope = Some(scope);
+    }
+
+    /// `kernel.yama.ptrace_scope` (a test's value, else read now where the
+    /// Mute check reads it, [`crate::consent::Gate::ptrace_scope_file`];
+    /// none = 0).
+    #[cfg(feature = "testing")]
+    fn holder_ptrace_scope(&self) -> u32 {
+        self.ipc.holder.ptrace_scope.unwrap_or_else(|| crate::signed::ptrace_scope(self.ipc.consent.ptrace_scope_file()))
+    }
+
+    /// `kernel.yama.ptrace_scope`, read now (none = 0).
+    #[cfg(not(feature = "testing"))]
+    fn holder_ptrace_scope(&self) -> u32 {
+        crate::signed::ptrace_scope(self.ipc.consent.ptrace_scope_file())
+    }
+
+    /// #EDE-375 (i) ([`Request::HolderRegister`]): the app channel `id`
+    /// becomes the login's holder, once while it lives; the shell's marked
+    /// channel hears [`events::HOLDER_READY`].
+    fn holder_register(&mut self, id: u64) -> Result<(), Failure> {
+        if !self.ipc_is_app_channel(id) {
+            return Err(fail(ErrorCode::Forbidden, "only the channel the compositor started the Exponential app with registers the holder"));
+        }
+        let scope = self.holder_ptrace_scope();
+        if scope < 1 {
+            return Err(fail(ErrorCode::Forbidden, &format!("kernel.yama.ptrace_scope is {scope}: any program of the person's may attach to the app, so it gets no pair")));
+        }
+        if self.ipc.holder.registered.is_some() {
+            return Err(fail(ErrorCode::Conflict, "a holder is registered already"));
+        }
+        self.ipc.holder.registered = Some(id);
+        tracing::info!(conn = id, "the Exponential app registered as the holder");
+        if let Some((shell, _)) = self.ipc.holder.shell {
+            self.holder_event(shell, events::HOLDER_READY, serde_json::Value::Null, None);
+        }
+        Ok(())
+    }
+
+    /// #EDE-375 (i) ([`Request::HolderPair`]): a new pair between the
+    /// shell's marked channel `id` and the registered app: the app's end
+    /// goes to it as [`events::HOLDER_PEER`], the shell's is answered.
+    /// Both made close-on-exec; the compositor keeps no copy.
+    fn holder_pair(&mut self, id: u64) -> Result<(u64, OwnedFd), Failure> {
+        let marked = self.ipc.holder.shell.is_some_and(|(shell, supervisor)| shell == id && self.ipc_is_shell_supervisor(supervisor));
+        if !marked {
+            return Err(fail(ErrorCode::Forbidden, "only the channel the shell's supervisor opened for this start pairs with the holder"));
+        }
+        // Asked on every pair, not only at the registration: Yama lowered
+        // since, or the app reaped before its connection dropped, ends the
+        // registration (the shell names the cause).
+        let scope = self.holder_ptrace_scope();
+        if scope < 1 {
+            self.ipc.holder.registered = None;
+            return Err(fail(ErrorCode::Unavailable, &format!("kernel.yama.ptrace_scope is {scope}: the Exponential app gets no pair")));
+        }
+        if self.ipc.holder.registered.is_some_and(|app| !self.ipc_is_app_channel(app)) {
+            tracing::info!("the registered holder is no longer the app the compositor started");
+            self.ipc.holder.registered = None;
+        }
+        let Some(app) = self.ipc.holder.registered else {
+            return Err(fail(ErrorCode::NotFound, "no holder is registered (holder.ready says when)"));
+        };
+        if self.ipc.holder.paired_at.is_some_and(|at| at.elapsed() < PAIR_EVERY) {
+            return Err(fail(ErrorCode::Conflict, "paired a moment ago: ask again"));
+        }
+        // std's pair is SOCK_CLOEXEC on both ends.
+        let (shell_end, app_end) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
+        self.ipc.holder.generation += 1;
+        let generation = self.ipc.holder.generation;
+        self.ipc.holder.paired_at = Some(std::time::Instant::now());
+        if !self.holder_event(app, events::HOLDER_PEER, serde_json::json!({ "generation": generation }), Some(OwnedFd::from(app_end))) {
+            self.ipc.holder.registered = None;
+            return Err(fail(ErrorCode::NotFound, "the holder went"));
+        }
+        tracing::info!(generation, "the shell and the holder were paired");
+        Ok((generation, OwnedFd::from(shell_end)))
+    }
+
+    /// `kind` (with `fd`) to connection `id` alone, subscribed or not.
+    fn holder_event(&mut self, id: u64, kind: &str, data: serde_json::Value, fd: Option<OwnedFd>) -> bool {
+        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), kind, now_ms(), EVENT_SOURCE, None, data);
+        self.ipc_send_with(id, &Message::Event { event: envelope }, None, fd)
+    }
+
     /// Tests: the newest connection speaks as the computer-use principal
     /// (the app the person allowed), as the consent gate's yes makes it.
     #[cfg(feature = "testing")]
@@ -639,6 +843,14 @@ impl Ede {
         let held = self.ipc.clients.iter().find(|c| c.id == id && c.channel).and_then(|c| c.token.clone());
         self.ipc.clients.retain(|c| c.id != id);
         self.ipc.shell_conns.remove(&id);
+        // #EDE-375 (i): a registration and a marked shell channel end with
+        // their connection (the pair's ends are the processes' own).
+        if self.ipc.holder.registered == Some(id) {
+            self.ipc.holder.registered = None;
+        }
+        if self.ipc.holder.shell.is_some_and(|(shell, supervisor)| shell == id || supervisor == id) {
+            self.ipc.holder.shell = None;
+        }
         self.screen_run_conn_dropped(id);
         // #EDE-172: a bound grant lives on its connections; with the last
         // one it ends, and what was opened on it with it.
@@ -1123,7 +1335,7 @@ impl Ede {
                     // #EDE-125: any space, for `system` alone.
                     CaptureTarget::Space { .. } if !grant.admits(Capability::System, now) => return Err(fail(ErrorCode::Forbidden, "another's space needs the system capability")),
                     CaptureTarget::Space { space } => {
-                        let desk = self.spaces.iter().find(|s| s.id == space && (principal == Principal::Root || self.ipc.cu_sessions.contains(&s.owner))).map(|s| s.desk.id).ok_or_else(|| fail(ErrorCode::NotFound, "no such space"))?;
+                        let desk = self.spaces.iter().find(|s| s.id == space && (principal == Principal::Root || (s.service.is_none() && self.ipc.cu_sessions.contains(&s.owner)))).map(|s| s.desk.id).ok_or_else(|| fail(ErrorCode::NotFound, "no such space"))?;
                         return self.space_capture(desk, since, crate::spaces::scope::Caller { conn: id, call: call_id }, false);
                     }
                     CaptureTarget::Window { window } => {
@@ -1267,9 +1479,27 @@ impl Ede {
                 self.request_lock();
                 json(serde_json::Value::Null)
             }
-            Request::MintGrant { session_id, run_id, capabilities, expires_at } => {
+            Request::MintGrant { session_id, run_id, capabilities, expires_at, service } => {
                 if let Some(why) = crate::spaces::scope::mint_refused(&session_id, &capabilities) {
                     return Err(fail(ErrorCode::Invalid, why));
+                }
+                // App-wrappers.md 17.1 (#494 B1): only the root principal
+                // binds a space grant to a service; computer use never.
+                if let Some(why) = self.ipc.wrapper_mint_refused(&session_id, service.as_ref().map(|s| s.key.as_str()), now) {
+                    return Err(fail(ErrorCode::Forbidden, &why));
+                }
+                if let Some(service) = &service {
+                    if principal != Principal::Root {
+                        return Err(fail(ErrorCode::Forbidden, "only the root principal mints a grant bound to a service; computer use mints none"));
+                    }
+                    if let Some(why) = crate::spaces::service::service_grant_refused(service, &capabilities) {
+                        return Err(fail(ErrorCode::Invalid, &why));
+                    }
+                    // One service per session: its space is that service's.
+                    let other = self.ipc.services.iter().any(|(t, s)| s.key != service.key && self.ipc.grant(t).is_some_and(|g| g.session_id == session_id));
+                    if other {
+                        return Err(fail(ErrorCode::Forbidden, &format!("{}: this session is bound to another service", ede_protocol::WRAPPER_SPACE)));
+                    }
                 }
                 if let Some(extra) = capabilities.iter().find(|c| !grant.capabilities.contains(c)) {
                     return Err(fail(ErrorCode::Forbidden, &format!("cannot grant {}: not held", extra.as_str())));
@@ -1300,6 +1530,11 @@ impl Ede {
                     }
                 }
                 self.ipc.grants.push(minted.clone());
+                if let Some(service) = service {
+                    self.ipc.prune_services();
+                    self.ipc.service_sessions.insert(minted.session_id.clone());
+                    self.ipc.services.insert(minted.token.clone(), service);
+                }
                 json(serde_json::to_value(minted).unwrap())
             }
             Request::RevokeGrant { token } => {
@@ -1327,6 +1562,7 @@ impl Ede {
                     self.ipc.end_children(&token);
                 }
                 self.ipc.grants.retain(|g| g.token != token);
+                self.ipc.prune_services();
                 // #EDE-125: a space ends with its session's last space grant.
                 if let Scope::Space(session) = scope {
                     self.space_grant_revoked(&session);
@@ -1345,12 +1581,13 @@ impl Ede {
             Request::ListSpaces => {
                 let mut spaces = self.space_infos(None);
                 if principal == Principal::ComputerUse {
-                    spaces.retain(|s| self.ipc.cu_sessions.contains(&s.session_id));
+                    // #494 re-review 2: never a wrapper's space.
+                    spaces.retain(|s| s.service.is_none() && self.ipc.cu_sessions.contains(&s.session_id));
                 }
                 json(serde_json::to_value(spaces).unwrap())
             }
             Request::DestroySpace { space } => {
-                if principal == Principal::ComputerUse && !self.spaces.iter().any(|s| s.id == space && self.ipc.cu_sessions.contains(&s.owner)) {
+                if principal == Principal::ComputerUse && !self.spaces.iter().any(|s| s.id == space && s.service.is_none() && self.ipc.cu_sessions.contains(&s.owner)) {
                     return Err(fail(ErrorCode::NotFound, "no such space"));
                 }
                 self.space_destroy(None, &space)?;
@@ -1392,7 +1629,20 @@ impl Ede {
                 if !matches!(principal, Principal::Root | Principal::ComputerUse) {
                     return Err(fail(ErrorCode::Forbidden, "an app's own root connection only"));
                 }
-                json(serde_json::to_value(self.screen_run_holds(id, &session, &root, permission)).unwrap())
+                // As `ConfirmScreenRun`: a channel opened under another
+                // session (with no capability) reads no holds.
+                if grant.session_id.as_str() != ROOT_SESSION {
+                    return Err(fail(ErrorCode::Forbidden, "only the root grant's holders read a run's holds"));
+                }
+                let holds = self.screen_run_holds(id, &session, &root, permission);
+                // #EDE-340: a chat's Screen memory read (never the app's own
+                // capturer): its row in the tray, with Stop. A voice check is
+                // no read: a spoken turn checks when it is classified, and
+                // its read is its accepted registration (`register_screen_run`).
+                if holds.allowed && permission == ede_protocol::Permission::ScreenMemoryRead && session.as_str() != ede_protocol::CAPTURER {
+                    self.screen_read_seen(&root, permission);
+                }
+                json(serde_json::to_value(holds).unwrap())
             }
             // #EDE-327 (piece B): Settings' switch for an app's permission.
             Request::ScreenPermissionSwitch { app, permission, on } => {
@@ -1430,7 +1680,19 @@ impl Ede {
                 Ok(None)
             }
             // Only a space grant has a space to make or to launch into.
-            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Err(fail(ErrorCode::Forbidden, "a space grant only")),
+            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility | Request::StopApp { .. } => Err(fail(ErrorCode::Forbidden, "a space grant only")),
+            // App-wrappers.md 17.2: a wrapper's uninstall, by key.
+            Request::DeleteServiceProfile { key } => {
+                // Only the root principal, which alone binds grants to
+                // services: computer use never wipes a wrapper's sign-ins
+                // (its lineage reaches only its own spaces, and a service is
+                // nobody's lineage).
+                if principal != Principal::Root {
+                    return Err(fail(ErrorCode::Forbidden, "computer use owns no service: a wrapper's profile is not its to delete"));
+                }
+                let deleted = self.service_delete_profile(&key)?;
+                json(serde_json::json!({ "deleted": deleted }))
+            }
             // #EDE-127: the polkit agent asks before it shows the person a prompt.
             Request::SpaceOfProcess { pid } => json(serde_json::to_value(self.process_answer(pid)).unwrap()),
             // #EXP-1514 (#EXP-2011, the flip): from what holds now (`spaces::readiness`).
@@ -1466,6 +1728,12 @@ impl Ede {
                 // #EDE-316: the shell's channel on its own (root) grant is the shell's too.
                 if opened.token == grant.token && self.ipc_is_shell(id) {
                     self.ipc.shell_conns.insert(opened_conn);
+                }
+                // #EDE-375 (i): opened on the SHELL helper's own channel (its
+                // supervisor's, for the shell it starts): this start's shell
+                // channel, the only one that pairs. Not one opened from it.
+                if self.ipc_is_shell_supervisor(id) {
+                    self.ipc.holder.shell = Some((opened_conn, id));
                 }
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                     c.pending_fd = Some(OwnedFd::from(theirs));
@@ -1550,14 +1818,21 @@ impl Ede {
             // #EDE-340: the computer-use tray's rows and their Stop: the
             // shell the compositor started, by connection. No other holder
             // of the root grant learns which trees are registered.
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the screen permissions in force or takes one back")),
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ListScreenRows | Request::PlaceAllowAgain { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the screen permissions in force or takes one back")),
             Request::ListScreenRuns => json(serde_json::to_value(self.screen_run_infos()).unwrap()),
+            Request::ListScreenRows => json(serde_json::to_value(self.screen_rows()).unwrap()),
+            // #EDE-340: where "Allow again" goes; nothing here allows.
+            Request::PlaceAllowAgain { places } => {
+                self.place_allow_again(places);
+                json(serde_json::Value::Null)
+            }
             Request::TakeBackScreen { session } => {
                 // A row's Stop: the row names the pinned root; the whole
                 // tree is taken back (as Escape). An id the compositor
                 // never pinned or registered takes nothing back.
                 if self.screen_run_known(&session) {
                     self.screen_run_taken_back(&session, "the tray's Stop");
+                    self.screen_runs_changed();
                 }
                 json(serde_json::to_value(self.screen_run_infos()).unwrap())
             }
@@ -1601,6 +1876,17 @@ impl Ede {
                 };
                 let (name, pid) = helper.or(lock).ok_or_else(|| fail(ErrorCode::Forbidden, "only the channel the compositor started a helper with"))?;
                 json(serde_json::json!({"helper": name, "pid": pid}))
+            }
+            Request::HolderRegister => {
+                self.holder_register(id)?;
+                json(serde_json::Value::Null)
+            }
+            Request::HolderPair => {
+                let (generation, fd) = self.holder_pair(id)?;
+                if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
+                    c.pending_fd = Some(fd);
+                }
+                json(serde_json::json!({ "generation": generation }))
             }
             Request::OpenWayland => {
                 let fd = self.helper_wayland_for(id).ok_or_else(|| fail(ErrorCode::Forbidden, "only the channel the compositor started a helper with asks for a Wayland connection"))?;
@@ -1688,6 +1974,7 @@ impl Ede {
     pub fn screen_permission_off(&mut self, app: &ede_grants::App, permission: ede_protocol::Permission) {
         self.ipc.consent.switch_off(app, permission);
         self.grants_flush();
+        self.screen_reads_forget(permission);
         let ids: Vec<u64> = self.ipc.clients.iter().filter(|c| !c.dead && c.subscribed).filter(|c| c.peer.as_ref().is_some_and(|p| self.ipc.consent.app_of(p.pid, p.start).as_ref() == Some(app))).map(|c| c.id).collect();
         let changed = serde_json::to_value(ede_protocol::PermissionsChanged { permission, state: ede_protocol::PermissionState::Withdrawn }).unwrap_or_default();
         let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), "permissions_changed", now_ms(), EVENT_SOURCE, None, changed);
@@ -1714,9 +2001,13 @@ impl Ede {
         let Ok(root) = SessionId::new(root) else { return };
         let tree: Vec<SessionId> = self.screen_run.roots.iter().filter(|(_, r)| **r == root).map(|(s, _)| s.clone()).collect();
         self.screen_run.taken_back.remove(&root);
+        // #EDE-340: a space's Stop parked its session (#EDE-272): the same
+        // Allow again lets it make and drive spaces again.
+        self.spaces.parked.retain(|s| *s != root && !tree.contains(s));
         for s in tree {
             self.screen_run.taken_back.remove(&s);
         }
+        self.screen_runs_changed();
     }
 
     pub fn screen_permission(&self) -> ede_protocol::ScreenPermission {
@@ -1919,7 +2210,7 @@ impl Ede {
             // #EDE-327: its own permission is the person's say.
             Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } => true,
             // #EDE-340: the shell's tray alone.
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } => true,
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ListScreenRows | Request::PlaceAllowAgain { .. } => true,
             Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };
@@ -2063,11 +2354,13 @@ impl Ede {
     }
 
     fn consent_own(&self) -> crate::consent::Own {
+        // #EDE-375 (i): by (pid, start) as read at the spawn; a child whose
+        // start could not be read then is not ours (fail closed).
         let lock = match &self.lock {
-            crate::lock::LockState::Sealed(s) => s.child.as_ref().map(std::process::Child::id),
+            crate::lock::LockState::Sealed(s) => s.child.as_ref().and(s.spawned).map(|sp| (sp.pid, sp.start)),
             _ => None,
         };
-        let helpers = self.helpers.running.iter().filter_map(|r| r.child.as_ref().map(std::process::Child::id));
+        let helpers = self.helpers.running.iter().filter(|r| r.child.is_some()).filter_map(|r| r.spawned).map(|sp| (sp.pid, sp.start));
         crate::consent::Own {
             pids: [Some(std::process::id()), self.sealed_stand_in, self.shell_stand_in].into_iter().flatten().collect(),
             children: helpers.chain(lock).collect(),
@@ -2371,7 +2664,9 @@ impl Ede {
         }
     }
 
-    fn grants_answered(&mut self, request: ede_grants::wire::Request, answer: Result<ede_grants::wire::Reply, String>) {
+    /// The grants service answered `request` (tests: a service's answer
+    /// without the service).
+    pub fn grants_answered(&mut self, request: ede_grants::wire::Request, answer: Result<ede_grants::wire::Reply, String>) {
         let was_loaded = self.ipc.consent.grants.loaded;
         self.grants_read(request, answer);
         // The first full read this login (after an unavailable spell too):
@@ -2409,10 +2704,15 @@ impl Ede {
             (Request::Entries {}, Err(why)) => read_failed(self, "entries", &why),
             (Request::Holds {}, Ok(reply)) => {
                 self.ipc.consent.grants.holds(reply.holds.unwrap_or_default());
+                // #EDE-340 (the VM rows): the stopped chats are the
+                // service's holds, read after a restart or a login, often
+                // after the shell first asked: it hears they changed.
+                self.screen_runs_changed();
             }
             (Request::Holds {}, Err(why)) => read_failed(self, "holds", &why),
             (request, Ok(_)) => {
                 self.ipc.consent.grants.kept(&request);
+                self.screen_runs_changed();
                 match &request {
                     Request::Withdraw { app, permission } => self.grants_off_answered(app, *permission, false, Ok(())),
                     Request::Grant { app, permission, .. } => self.grants_off_answered(app, *permission, true, Ok(())),

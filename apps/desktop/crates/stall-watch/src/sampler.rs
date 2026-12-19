@@ -144,6 +144,13 @@ impl Sampler for PlatformSampler {
         use std::io::Write as _;
 
         task_table(out);
+        // #EDE-375 (i): eDE's component refuses ptrace (no other program of
+        // the person's reads it): no tool attaches, the table is the report.
+        // Safety: a plain prctl query on this process.
+        if unsafe { libc::prctl(libc::PR_GET_DUMPABLE) } == 0 {
+            let _ = writeln!(out, "\nsampler: the task table above is all there is: this process refuses ptrace, so no stacks");
+            return;
+        }
         // The tool stops every thread while it reads, this one included:
         // `timeout` (its parent, not traced) ends a tool that hangs.
         const TIMEOUT: &std::ffi::CStr = c"/usr/bin/timeout";

@@ -206,6 +206,13 @@ impl Supervisor {
     fn spawn(&mut self) -> io::Result<()> {
         let dir = self.ui.lock().unwrap_or_else(|p| p.into_inner()).dir().to_path_buf();
         let mut command = Command::new(&self.command[0]);
+        // #EDE-375: the installed supervisor starts the shell on an allow
+        // list (the app tells the shell by its supervisor, so the shell's
+        // environment must be the supervisor's choice, not the person's).
+        #[cfg(target_os = "linux")]
+        if ede_protocol::installed::is_installed_self() {
+            command.env_clear().envs(ede_protocol::process::shell_env(std::env::vars_os()));
+        }
         command.args(&self.command[1..]).env("EDE_UI_DIR", &dir).stdout(Stdio::piped()).stdin(Stdio::null());
         #[cfg(target_os = "linux")]
         self.hand_over(&mut command)?;

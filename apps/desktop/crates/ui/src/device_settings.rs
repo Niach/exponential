@@ -465,6 +465,10 @@ pub struct DeviceSettingsView {
     pending_default: Option<bool>,
     /// #EDE-359: team shares that arrived mid-write, in order.
     pending_sharing: Vec<(String, bool)>,
+    /// #EDE-375: the account the last section write started on: what was
+    /// parked behind it is that account's, and is dropped when another
+    /// account is signed in by the time it would go out.
+    parked_for: Option<String>,
     /// The sections whose last write failed (FEED-79: each was a toast).
     section_errors: HashMap<String, SharedString>,
     /// A finished command's device-reported SUCCESS message, per key.
@@ -649,6 +653,7 @@ impl DeviceSettingsView {
             pending_push: None,
             pending_default: None,
             pending_sharing: Vec::new(),
+            parked_for: None,
             section_errors: HashMap::new(),
             section_notes: HashMap::new(),
             tracked: Vec::new(),
@@ -896,6 +901,7 @@ impl DeviceSettingsView {
             return;
         };
         self.busy_section = Some(section);
+        self.parked_for = queries::active_account(cx).map(|account| account.id);
         self.set_error(section, None, cx);
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -935,11 +941,26 @@ impl DeviceSettingsView {
     /// Replay the oldest parked section now that the executor is free; its
     /// own completion drains the next one.
     fn drain_queued(&mut self, cx: &mut gpui::Context<Self>) {
+        self.forget_parked_unless(queries::active_account(cx).map(|account| account.id));
         // #EDE-359: a parked section with nothing left to write starts no
         // write, so the next one goes at once (else it would wait forever).
         while !self.queued.is_empty() && self.busy_section.is_none() {
             self.drain_one(cx);
         }
+    }
+
+    /// #EDE-375: drops the parked writes when `account` is not the one
+    /// they were made on (a sign-out, another account): a share parked for
+    /// the old account's team never goes out with the new account's client.
+    fn forget_parked_unless(&mut self, account: Option<String>) {
+        if self.queued.is_empty() || self.parked_for == account {
+            return;
+        }
+        log::info!("[device settings] the account changed: {} parked writes dropped", self.queued.len());
+        self.queued.clear();
+        self.pending_sharing.clear();
+        self.pending_default = None;
+        self.pending_push = None;
     }
 
     fn drain_one(&mut self, cx: &mut gpui::Context<Self>) {
@@ -2118,6 +2139,37 @@ pub(crate) fn headless_event(page: &Entity<DeviceSettingsView>, event: api::bus:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-375: writes parked on one account are dropped once another is
+    /// signed in; on the same account they still go out.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn parked_writes_of_another_account_are_dropped() {
+        let mut cx = crate::shell_bench::headless();
+        let view = cx.update(|cx| {
+            crate::init(cx);
+            let store = sync::Store::open(cx, None, None);
+            cx.set_global(store);
+            crate::settings_bench::seeded_device(cx);
+            cx.new(|cx| DeviceSettingsView::headless("row-1".into(), DevicePart::General, Rc::new(|_| {}), cx))
+        });
+        cx.run_until_parked();
+        let park = |view: &Entity<DeviceSettingsView>, account: &str, cx: &mut gpui::HeadlessAppContext| {
+            cx.update(|cx| {
+                view.update(cx, |this, cx| {
+                    this.busy_section = None;
+                    this.parked_for = Some(account.to_string());
+                    this.pending_sharing = vec![("t1".into(), true)];
+                    this.queued = vec!["sharing"];
+                    this.drain_queued(cx);
+                    (this.busy_section, this.queued.len(), this.pending_sharing.len())
+                })
+            })
+        };
+        assert_eq!(park(&view, "another-account", &mut cx), (None, 0, 0), "nothing of the old account's goes out");
+        assert_eq!(park(&view, "acc", &mut cx), (Some("sharing"), 0, 0), "the same account's share goes out");
+        std::mem::forget((view, cx));
+    }
 
     #[test]
     fn online_window_clamps_negative_ages_and_fails_closed() {

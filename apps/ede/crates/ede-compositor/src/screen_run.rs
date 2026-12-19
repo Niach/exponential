@@ -113,7 +113,11 @@ pub struct ScreenRuns {
     #[doc(hidden)]
     pub held_for_tests: HashSet<(u32, u64)>,
     /// #EDE-340: the rows the shell was last told of (`screen_runs.changed`).
-    told: Vec<ScreenRunInfo>,
+    told: ede_protocol::ScreenRows,
+    /// #EDE-340: the chats that read without a run ([`crate::allow_again`]).
+    pub reads: Vec<crate::allow_again::Read>,
+    /// #EDE-340: the tray's "Allow again", drawn here.
+    pub allow_again: crate::allow_again::AllowAgain,
 }
 
 impl ScreenRuns {
@@ -293,6 +297,10 @@ impl Ede {
             tracing::info!(session = %session, run = %run.as_str(), root = %root_said, app = %app, permission = ?permission, reason, "a run's registration for the person's screen was refused");
             return screen_run::Answer::no(reason);
         }
+        // #EDE-340: a voice run's accepted registration is its chat's read
+        // for the tray (its run row while registered, "Read your screen at"
+        // after); a bare `voiceScreenRead` check never is.
+        let voice_read = root.clone().filter(|_| permission == Permission::VoiceScreenRead);
         if let Some(root) = root {
             if self.screen_run.roots.insert(session.clone(), root.clone()).is_none() {
                 tracing::info!(session = %session, root = %root, app = %app, "a session's root is pinned");
@@ -310,15 +318,19 @@ impl Ede {
         }
         tracing::info!(session = %session, run = %run.as_str(), app = %app, permission = ?permission, spoken, "a run registered for the person's screen");
         self.screen_run.registered.push(Registration { session, run, conn, app, permission, spoken });
-        self.screen_runs_changed();
+        match voice_read {
+            Some(root) => self.screen_read_seen(&root, Permission::VoiceScreenRead),
+            None => self.screen_runs_changed(),
+        }
         screen_run::Answer::yes()
     }
 
     /// Tests only (feature `testing`): the harness's process holds the
-    /// two registrable permissions. Without the feature: never.
+    /// three permissions (two registrable, and Screen memory's checked
+    /// read). Without the feature: never.
     #[cfg(feature = "testing")]
     fn held_for_tests(&self, pid: u32, start: u64, permission: Permission) -> bool {
-        matches!(permission, Permission::ComputerUse | Permission::VoiceScreenRead) && self.screen_run.held_for_tests.contains(&(pid, start))
+        matches!(permission, Permission::ComputerUse | Permission::VoiceScreenRead | Permission::ScreenMemoryRead) && self.screen_run.held_for_tests.contains(&(pid, start))
     }
 
     #[cfg(not(feature = "testing"))]
@@ -406,13 +418,23 @@ impl Ede {
     /// process outside an agent space (Mute never fails). The login's
     /// generation after it, or why not.
     pub(crate) fn set_voice_listening(&mut self, conn: u64, listening: bool) -> Result<u64, &'static str> {
-        let Some((pid, start, exe)) = self.ipc.conn_peer(conn).map(|p| (p.pid, p.start, p.exe_path())) else {
+        let Some((pid, start, exe, file)) = self.ipc.conn_peer(conn).map(|p| (p.pid, p.start, p.exe_path(), p.exe.as_ref().map(|e| (e.dev, e.ino)))) else {
             return Err("a connection with no process the compositor read");
         };
         if self.space_of_process(pid).is_some() {
             return Err("an agent space never says whether the person's app listens");
         }
-        let app = self.hearing_app(pid, start, exe);
+        let mut app = self.hearing_app(pid, start, exe.clone(), file);
+        // #459 (reader): a Mute from the app the compositor started stands
+        // even while it is not taken at its word (Yama, a tracer, not
+        // plainly the person's): by its spawn record alone, for `false`
+        // only. Its `true` keeps every condition, so it stays muted until
+        // they hold again or it restarts (the closed side). Never for an
+        // app known by file: a failed recheck there may be an injection and
+        // leaves no standing state.
+        if app.is_none() && !listening && self.helpers.app_process().is_some_and(|a| (a.pid, a.start) == (pid, start)) {
+            app = Some(exe.map(|p| p.display().to_string()).unwrap_or_else(|| format!("pid {pid}")));
+        }
         if listening && app.is_none() {
             return Err("only the signed Exponential app says it listens");
         }
@@ -442,11 +464,56 @@ impl Ede {
     /// The signed app's identity (its executable) if `(pid, start)` is it,
     /// after [`crate::consent::Gate::recheck`] (`screen_withdrawn`'s
     /// predicate); a peer the compositor never examined is not.
-    fn hearing_app(&mut self, pid: u32, start: u64, exe: Option<std::path::PathBuf>) -> Option<String> {
+    fn hearing_app(&mut self, pid: u32, start: u64, exe: Option<std::path::PathBuf>, file: Option<(u64, u64)>) -> Option<String> {
         // Safety: getuid has no preconditions; the person's processes are the compositor's user's.
         let uid = unsafe { libc::getuid() };
         let signed = self.ipc.consent.recheck(pid, start, uid).is_ok() && matches!(self.ipc.consent.examined(pid, start), Some(crate::consent::Examined::SignedApp));
-        (signed || self.app_for_tests(pid, start)).then(|| exe.map(|p| p.display().to_string()).unwrap_or_else(|| format!("pid {pid}")))
+        (signed || self.app_child(pid, start, file, uid) || self.app_for_tests(pid, start)).then(|| exe.map(|p| p.display().to_string()).unwrap_or_else(|| format!("pid {pid}")))
+    }
+
+    /// #459: process `(pid, start)`, executing `file`, is the Exponential
+    /// app the compositor started itself (`[session] helpers =
+    /// "compositor"`): root at the compositor and never examined, so no
+    /// `SignedApp`. Known from the spawn record
+    /// ([`crate::helpers::Helpers::app_process`]), never from what the
+    /// process says, with Yama at least 1 and no tracer, and then by one of
+    /// two proofs, as the app is now (#EDE-375: it makes itself
+    /// non-dumpable after its first round trip, and a compositor without
+    /// CAP_SYS_PTRACE then reads neither its executable nor its mappings):
+    /// One status read must show it plainly the person's
+    /// ([`plainly_the_persons`]): an exec of a setuid, setgid or
+    /// file-capability binary leaves a process non-dumpable too.
+    /// - non-dumpable: its `/proc/<pid>` files are root's while it runs as the
+    ///   person. An exec makes a process dumpable again, so it executed
+    ///   nothing since it made itself so;
+    /// - dumpable: the file it executes is the one the spec named (an exec
+    ///   or a swapped file fails) and it wrote no code ([`crate::consent::recheck`]).
+    pub(crate) fn app_child(&self, pid: u32, start: u64, file: Option<(u64, u64)>, uid: u32) -> bool {
+        let Some(app) = self.helpers.app_process() else { return false };
+        if (app.pid, app.start) != (pid, start) {
+            return false;
+        }
+        if crate::signed::ptrace_scope(self.ipc.consent.ptrace_scope_file()) < 1 {
+            tracing::warn!(pid, "kernel.yama.ptrace_scope is 0: the app the compositor started is not taken at its word");
+            return false;
+        }
+        let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else { return false };
+        // Safety: getgid has no preconditions.
+        let gid = unsafe { libc::getgid() };
+        if let Err(why) = plainly_the_persons(&status, uid, gid) {
+            tracing::warn!(pid, "the app the compositor started is not taken at its word: {why}");
+            return false;
+        }
+        let non_dumpable = uid != 0 && std::fs::metadata(format!("/proc/{pid}/status")).is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0);
+        if non_dumpable {
+            // Still the same process: its start did not change while read.
+            return crate::peer::stat_of(pid).is_some_and(|(now, _)| now == start);
+        }
+        if app.exe.is_none() || file != app.exe {
+            tracing::warn!(pid, "the app the compositor started no longer executes the file it was started from");
+            return false;
+        }
+        crate::consent::recheck(pid, start, None, uid, None).inspect_err(|why| tracing::warn!(pid, "the app the compositor started is no longer as it was started: {why}")).is_ok()
     }
 
     #[cfg(feature = "testing")]
@@ -538,8 +605,7 @@ impl Ede {
 
     /// #EDE-340: the screen permissions in force, for the computer-use
     /// tray: one row per (pinned root, permission) of the registrations, in
-    /// the order they were made. No end time: a registration has none
-    /// (`until` stays for a later one).
+    /// the order they were made. No end time: a registration has none.
     pub fn screen_run_infos(&self) -> Vec<ScreenRunInfo> {
         let mut rows: Vec<ScreenRunInfo> = Vec::new();
         for y in &self.screen_run.registered {
@@ -559,16 +625,83 @@ impl Ede {
     /// #EDE-340: the compositor knows `session` as a pinned root or a
     /// registered or pinned session (a row's Stop names one).
     pub(crate) fn screen_run_known(&self, session: &SessionId) -> bool {
-        self.screen_run.roots.iter().any(|(s, r)| s == session || r == session) || self.screen_run.registered.iter().any(|y| &y.session == session)
+        self.screen_run.roots.iter().any(|(s, r)| s == session || r == session) || self.screen_run.registered.iter().any(|y| &y.session == session) || self.screen_read_known(session)
     }
 
     /// #EDE-340: tells the shell when the rows changed (no data: it reads
     /// them, `list_screen_runs`).
-    fn screen_runs_changed(&mut self) {
-        let now = self.screen_run_infos();
+    pub(crate) fn screen_runs_changed(&mut self) {
+        let now = self.screen_rows();
         if now != self.screen_run.told {
             self.screen_run.told = now;
+            // A stopped chat's Allow again (drawn here) comes or goes with
+            // it, and one that comes stands anew from now.
+            self.render_hint = true;
+            self.allow_again_steady(std::time::Instant::now());
             self.emit_to_shell(ede_protocol::events::SCREEN_RUNS, serde_json::Value::Null);
         }
+    }
+}
+
+/// #459 (reader): `/proc/<pid>/status` shows a process that runs plainly as
+/// the person: no tracer, all four `Uid:` (real, effective, saved,
+/// filesystem) `uid`, all four `Gid:` `gid`, and no permitted or effective
+/// capability. Else why not.
+pub(crate) fn plainly_the_persons(status: &str, uid: u32, gid: u32) -> Result<(), &'static str> {
+    let field = |name: &str| status.lines().find_map(|l| l.strip_prefix(name)).map(str::trim);
+    if field("TracerPid:") != Some("0") {
+        return Err("it is traced");
+    }
+    let all = |name: &str, want: u32| field(name).is_some_and(|v| {
+        let ids: Vec<&str> = v.split_whitespace().collect();
+        ids.len() == 4 && ids.iter().all(|id| id.parse::<u32>().ok() == Some(want))
+    });
+    if !all("Uid:", uid) {
+        return Err("it does not run as the person (real, effective, saved and filesystem uid)");
+    }
+    if !all("Gid:", gid) {
+        return Err("its groups are not the person's (real, effective, saved and filesystem gid)");
+    }
+    let none = |name: &str| field(name).and_then(|v| u64::from_str_radix(v, 16).ok()) == Some(0);
+    if !none("CapPrm:") || !none("CapEff:") {
+        return Err("it holds capabilities");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod plain_tests {
+    use super::plainly_the_persons;
+
+    fn status(uid: &str, gid: &str, prm: &str, eff: &str, tracer: &str) -> String {
+        format!("Name:\texponential-app\nTracerPid:\t{tracer}\nUid:\t{uid}\nGid:\t{gid}\nCapInh:\t0000000000000000\nCapPrm:\t{prm}\nCapEff:\t{eff}\nCapBnd:\t000001ffffffffff\n")
+    }
+
+    const PLAIN: [&str; 2] = ["1000\t1000\t1000\t1000", "1000\t1000\t1000\t1000"];
+    const NONE: &str = "0000000000000000";
+
+    #[test]
+    fn a_plain_process_of_the_persons_passes() {
+        assert_eq!(plainly_the_persons(&status(PLAIN[0], PLAIN[1], NONE, NONE, "0"), 1000, 1000), Ok(()));
+    }
+
+    /// An exec of a setuid, setgid or file-capability binary keeps the
+    /// process non-dumpable: each is refused.
+    #[test]
+    fn a_setuid_setgid_or_capable_exec_is_refused() {
+        for (uid, gid, prm, eff, tracer, why) in [
+            ("1000\t0\t1000\t0", PLAIN[1], NONE, NONE, "0", "effective uid"),
+            ("1000\t1000\t0\t1000", PLAIN[1], NONE, NONE, "0", "saved uid"),
+            ("1000\t1000\t1000\t0", PLAIN[1], NONE, NONE, "0", "filesystem uid"),
+            ("0\t0\t0\t0", PLAIN[1], NONE, NONE, "0", "root"),
+            (PLAIN[0], "1000\t5\t5\t5", NONE, NONE, "0", "setgid"),
+            (PLAIN[0], PLAIN[1], "0000000000002000", NONE, "0", "CapPrm (cap_net_raw)"),
+            (PLAIN[0], PLAIN[1], NONE, "0000000000002000", "0", "CapEff"),
+            (PLAIN[0], PLAIN[1], NONE, NONE, "4242", "traced"),
+            ("1000\t1000\t1000", PLAIN[1], NONE, NONE, "0", "a short Uid line"),
+        ] {
+            assert!(plainly_the_persons(&status(uid, gid, prm, eff, tracer), 1000, 1000).is_err(), "{why}");
+        }
+        assert!(plainly_the_persons("Name:\tx\n", 1000, 1000).is_err(), "no fields: refused");
     }
 }

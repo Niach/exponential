@@ -13,6 +13,11 @@
 //! - **Who:** both ends read the other's peer credentials (`SO_PEERCRED`):
 //!   a peer of another user is cut off before its first line is read, and
 //!   a client talks to no holder of another user.
+//! - **The pair (#EDE-375 (i)):** in eDE the compositor brokers a socket
+//!   pair between the shell and the app it started; the shell dials every
+//!   connection over it ([`pair_only`], [`set_pair`]), the app serves the
+//!   newest ([`serve_pair`], [`Peer::paired`]) and answers the shell nowhere
+//!   else.
 //! - **Raising a window:** [`Request::Open`] carries the launch token the
 //!   shell minted for the press ([`ede_protocol`]'s `launch_token`); the
 //!   holder hands it to xdg-activation, so its window takes the keyboard
@@ -459,6 +464,11 @@ impl DocBoard {
 pub struct Peer {
     pub pid: u32,
     pub uid: u32,
+    /// #EDE-375 (i): the connection came over the pair the compositor
+    /// brokered between eDE's shell and this holder ([`serve_pair`]), not
+    /// the socket file; `pid` is 0 then (the pair's credentials are the
+    /// compositor's, never asked).
+    pub paired: bool,
 }
 
 /// `stream`'s peer (`SO_PEERCRED`).
@@ -472,7 +482,7 @@ pub fn peer(stream: &UnixStream) -> io::Result<Peer> {
     if rc != 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(Peer { pid: cred.pid as u32, uid: cred.uid })
+    Ok(Peer { pid: cred.pid as u32, uid: cred.uid, paired: false })
 }
 
 /// `stream`'s peer (`getpeereid`; no pid here).
@@ -484,7 +494,7 @@ pub fn peer(stream: &UnixStream) -> io::Result<Peer> {
     if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(Peer { pid: 0, uid })
+    Ok(Peer { pid: 0, uid, paired: false })
 }
 
 fn own_uid() -> u32 {
@@ -528,11 +538,15 @@ pub fn serve_connection(stream: UnixStream, handle: &(dyn Fn(&Peer, Request) -> 
     if !same_user(&peer) {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("a bus peer of uid {} (pid {})", peer.uid, peer.pid)));
     }
+    serve_lines(stream, &peer, handle)
+}
+
+fn serve_lines(stream: UnixStream, peer: &Peer, handle: &(dyn Fn(&Peer, Request) -> Reply + Send + Sync)) -> io::Result<()> {
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
     while let Some(request) = read_line::<Request>(&mut reader)? {
         let reply = match request {
-            Ok(request) => handle(&peer, request),
+            Ok(request) => handle(peer, request),
             Err(_) => Reply::Unsupported,
         };
         write_line(&mut writer, &reply)?;
@@ -540,14 +554,21 @@ pub fn serve_connection(stream: UnixStream, handle: &(dyn Fn(&Peer, Request) -> 
     Ok(())
 }
 
+/// What answers the bus's requests (one for the socket file and the pair).
+pub type Handler = Arc<dyn Fn(&Peer, Request) -> Reply + Send + Sync>;
+
 /// Binds the bus at `path` (a dead holder's socket file goes first: call
 /// it holding the lock) and answers every connection with `handle`, each on
 /// a thread of its own.
 pub fn serve(path: &Path, handle: impl Fn(&Peer, Request) -> Reply + Send + Sync + 'static) -> io::Result<()> {
+    serve_handler(path, Arc::new(handle))
+}
+
+/// [`serve`] with a [`Handler`] the caller keeps (for [`serve_pair`]).
+pub fn serve_handler(path: &Path, handle: Handler) -> io::Result<()> {
     let _ = std::fs::remove_file(path);
     let listener = UnixListener::bind(path)?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    let handle: Arc<dyn Fn(&Peer, Request) -> Reply + Send + Sync> = Arc::new(handle);
     std::thread::Builder::new().name("exp-bus".into()).spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
@@ -566,13 +587,24 @@ pub fn serve(path: &Path, handle: impl Fn(&Peer, Request) -> Reply + Send + Sync
 pub struct Client {
     reader: BufReader<UnixStream>,
     writer: UnixStream,
-    /// The holder, as the kernel says.
+    /// The holder, as the kernel says (over the pair: this uid, pid 0,
+    /// `paired`).
     pub holder: Peer,
 }
 
 impl Client {
     /// Connects to the bus at `path`; refuses a holder of another user.
+    /// #EDE-375 (i): in eDE's shell ([`pair_only`]) every connection comes
+    /// over the compositor's pair instead and `path` is not asked.
     pub fn connect(path: &Path, timeout: Duration) -> io::Result<Client> {
+        #[cfg(target_os = "linux")]
+        if pair::PAIR_ONLY.load(std::sync::atomic::Ordering::SeqCst) {
+            let stream = pair::dial_pair()?;
+            stream.set_read_timeout(Some(timeout))?;
+            stream.set_write_timeout(Some(timeout))?;
+            let holder = Peer { pid: 0, uid: own_uid(), paired: true };
+            return Ok(Client { writer: stream.try_clone()?, reader: BufReader::new(stream), holder });
+        }
         let stream = UnixStream::connect(path)?;
         stream.set_read_timeout(Some(timeout))?;
         stream.set_write_timeout(Some(timeout))?;
@@ -639,7 +671,8 @@ impl Client {
 /// #EDE-359: one page event on a connection of its own: `Ok(Ok(()))`
 /// handed over, `Ok(Err(reason))` refused (an older holder: `unsupported`).
 pub fn doc_event(path: &Path, key: &str, event: DocEvent) -> io::Result<Result<(), String>> {
-    Ok(match call(path, &Request::DocEvent { key: key.to_string(), event })? {
+    let request = Request::DocEvent { key: key.to_string(), event };
+    Ok(match call(path, &request)? {
         Reply::Done => Ok(()),
         Reply::Refused { message } => Err(message),
         Reply::Unsupported => Err("unsupported".into()),
@@ -647,6 +680,254 @@ pub fn doc_event(path: &Path, key: &str, event: DocEvent) -> io::Result<Result<(
     })
 }
 
+// #EDE-375 (i): the pair the compositor brokers between eDE's shell and the
+// holder (`holder_register` / `holder_pair` / `holder.peer`, ede-protocol).
+//
+// The pair itself is a dialer: the shell writes one byte on it, the holder
+// answers it with one byte and a descriptor (`SCM_RIGHTS`), its end of a
+// fresh stream pair it serves as one bus connection ([`Peer::paired`]).
+// Every descriptor here is made close-on-exec and received close-on-exec
+// (`MSG_CMSG_CLOEXEC`); neither end asks the pair's credentials. The
+// holder serves only the newest pair: a newer one shuts the older and every
+// connection dialed over it.
+
+#[cfg(target_os = "linux")]
+pub use pair::{pair_generation, pair_only, serve_pair, set_pair, wait_pair_end};
+
+#[cfg(target_os = "linux")]
+mod pair {
+    use super::*;
+
+    pub(super) static PAIR_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// The shell's pair (its generation and its end).
+    static DIALER: std::sync::Mutex<Option<(u64, UnixStream)>> = std::sync::Mutex::new(None);
+
+    /// The holder's pairs and the connections dialed over them: (newest
+    /// generation, [(generation, id, a handle to shut it)]).
+    static SERVED: std::sync::Mutex<(u64, Vec<(u64, u64, UnixStream)>)> = std::sync::Mutex::new((0, Vec::new()));
+    static NEXT_SERVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+    /// What the dialer asks.
+    const DIAL: u8 = b'c';
+
+    /// #EDE-375 (i), the shell: from now on every [`Client::connect`] (and so
+    /// every [`call`]) comes over the pair ([`set_pair`]), never the socket file;
+    /// unpaired, it fails `NotConnected`.
+    pub fn pair_only() {
+        PAIR_ONLY.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// #EDE-375 (i), the shell: `stream` (its end of pair `generation`, as the
+    /// compositor answered `holder_pair`) is where connections come from now.
+    pub fn set_pair(generation: u64, stream: UnixStream) {
+        let _ = stream.set_read_timeout(Some(CALL_TIMEOUT));
+        let _ = stream.set_write_timeout(Some(CALL_TIMEOUT));
+        *DIALER.lock().unwrap_or_else(|p| p.into_inner()) = Some((generation, stream));
+    }
+
+    /// The shell's pair's generation, `None` = unpaired (it ended, or none yet).
+    pub fn pair_generation() -> Option<u64> {
+        DIALER.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|(generation, _)| *generation)
+    }
+
+    /// Blocks until the shell's pair `generation` ends: `true` = the holder
+    /// closed it (it went, or serves a newer one), `false` = this end let it
+    /// go (a dial failed on it) or it is not the current one.
+    pub fn wait_pair_end(generation: u64) -> bool {
+        let watched = {
+            let dialer = DIALER.lock().unwrap_or_else(|p| p.into_inner());
+            match dialer.as_ref() {
+                Some((current, stream)) if *current == generation => stream.try_clone().ok(),
+                _ => None,
+            }
+        };
+        let Some(stream) = watched else { return false };
+        let mut fds = [libc::pollfd { fd: std::os::fd::AsRawFd::as_raw_fd(&stream), events: libc::POLLRDHUP, revents: 0 }];
+        loop {
+            // Safety: one valid pollfd for the length passed.
+            let n = unsafe { libc::poll(fds.as_mut_ptr(), 1, 1000) };
+            if n > 0 && fds[0].revents & (libc::POLLRDHUP | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+                break;
+            }
+            if pair_generation() != Some(generation) {
+                return false;
+            }
+        }
+        let mut dialer = DIALER.lock().unwrap_or_else(|p| p.into_inner());
+        if dialer.as_ref().is_some_and(|(current, _)| *current == generation) {
+            *dialer = None;
+        }
+        true
+    }
+
+    /// A new bus connection over the shell's pair.
+    pub(super) fn dial_pair() -> io::Result<UnixStream> {
+        let mut dialer = DIALER.lock().unwrap_or_else(|p| p.into_inner());
+        let Some((_, pair)) = dialer.as_mut() else {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "not paired with the holder"));
+        };
+        let dialed = (|| {
+            pair.write_all(&[DIAL])?;
+            recv_fd(pair)?.ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "the holder closed the pair"))
+        })();
+        match dialed {
+            Ok(fd) => Ok(UnixStream::from(fd)),
+            Err(e) => {
+                // A pair that failed once is not used again: the shell pairs anew.
+                *dialer = None;
+                Err(e)
+            }
+        }
+    }
+
+    /// #EDE-375 (i), the holder: serve pair `generation` (its end, from the
+    /// compositor's `holder.peer`) with `handle`: each dial is one connection
+    /// of its own ([`Peer::paired`]). An older pair and what was dialed over
+    /// it are shut; a pair older than the newest is refused.
+    pub fn serve_pair(stream: UnixStream, generation: u64, handle: Handler) -> io::Result<()> {
+        let id = NEXT_SERVED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        {
+            let mut served = SERVED.lock().unwrap_or_else(|p| p.into_inner());
+            if generation <= served.0 {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("pair {generation} is not newer than {}", served.0)));
+            }
+            served.0 = generation;
+            served.1.retain(|(older, _, stream)| {
+                let keep = *older >= generation;
+                if !keep {
+                    let _ = stream.shutdown(std::net::Shutdown::Both);
+                }
+                keep
+            });
+            served.1.push((generation, id, stream.try_clone()?));
+        }
+        std::thread::Builder::new().name("exp-bus-pair".into()).spawn(move || {
+            let mut pair = stream;
+            let mut byte = [0u8; 1];
+            while matches!(io::Read::read(&mut pair, &mut byte), Ok(1)) && byte[0] == DIAL {
+                if let Err(e) = dialed(&mut pair, generation, &handle) {
+                    log::info!("[bus] pair {generation}: {e}");
+                    break;
+                }
+            }
+            forget_served(id);
+            let _ = pair.shutdown(std::net::Shutdown::Both);
+            log::info!("[bus] pair {generation} ended");
+        })?;
+        Ok(())
+    }
+
+    /// One dial on pair `generation`: a fresh connection, served, its other end
+    /// sent back.
+    fn dialed(pair: &mut UnixStream, generation: u64, handle: &Handler) -> io::Result<()> {
+        let (ours, theirs) = UnixStream::pair()?;
+        let id = NEXT_SERVED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        {
+            let mut served = SERVED.lock().unwrap_or_else(|p| p.into_inner());
+            if served.0 != generation {
+                return Err(io::Error::other("a newer pair serves the shell"));
+            }
+            served.1.push((generation, id, ours.try_clone()?));
+        }
+        send_fd(pair, std::os::fd::AsFd::as_fd(&theirs))?;
+        drop(theirs);
+        let handle = handle.clone();
+        std::thread::Builder::new().name("exp-bus-conn".into()).spawn(move || {
+            let peer = Peer { pid: 0, uid: own_uid(), paired: true };
+            if let Err(err) = serve_lines(ours, &peer, &*handle) {
+                log::info!("[bus] a paired connection ended: {err}");
+            }
+            forget_served(id);
+        })?;
+        Ok(())
+    }
+
+    fn forget_served(id: u64) {
+        SERVED.lock().unwrap_or_else(|p| p.into_inner()).1.retain(|(_, served, _)| *served != id);
+    }
+
+    /// One byte with `fd` (`SCM_RIGHTS`).
+    fn send_fd(stream: &UnixStream, fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
+        use std::os::fd::AsRawFd as _;
+        let raw = fd.as_raw_fd();
+        let mut byte = [DIAL];
+        let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
+        // Safety: CMSG_SPACE of one descriptor, computed by libc.
+        let space = unsafe { libc::CMSG_SPACE(std::mem::size_of::<libc::c_int>() as u32) } as usize;
+        let mut control = vec![0u8; space];
+        // Safety: a zeroed msghdr filled with buffers that outlive the call.
+        let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control.as_mut_ptr().cast();
+        msg.msg_controllen = space as _;
+        // Safety: the control buffer holds one header of CMSG_LEN(int).
+        unsafe {
+            let cmsg = libc::CMSG_FIRSTHDR(&msg);
+            (*cmsg).cmsg_level = libc::SOL_SOCKET;
+            (*cmsg).cmsg_type = libc::SCM_RIGHTS;
+            (*cmsg).cmsg_len = libc::CMSG_LEN(std::mem::size_of::<libc::c_int>() as u32) as _;
+            std::ptr::write_unaligned(libc::CMSG_DATA(cmsg).cast::<libc::c_int>(), raw);
+        }
+        // Safety: a valid socket and the message above.
+        if unsafe { libc::sendmsg(stream.as_raw_fd(), &msg, libc::MSG_NOSIGNAL) } != 1 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// One byte and the descriptor that came with it, received close-on-exec;
+    /// `Ok(None)` = the end of the stream.
+    fn recv_fd(stream: &UnixStream) -> io::Result<Option<std::os::fd::OwnedFd>> {
+        use std::os::fd::{AsRawFd as _, FromRawFd as _};
+        let mut byte = [0u8; 1];
+        let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
+        // Safety: CMSG_SPACE of one descriptor, computed by libc.
+        let space = unsafe { libc::CMSG_SPACE(std::mem::size_of::<libc::c_int>() as u32) } as usize;
+        let mut control = vec![0u8; space];
+        // Safety: a zeroed msghdr filled with buffers that outlive the call.
+        let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control.as_mut_ptr().cast();
+        msg.msg_controllen = space as _;
+        // Safety: a valid socket and the message above.
+        let n = unsafe { libc::recvmsg(stream.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC) };
+        if n < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if n == 0 {
+            return Ok(None);
+        }
+        let mut got = None;
+        // Safety: walking the headers the kernel wrote into `control`.
+        unsafe {
+            let mut cmsg = libc::CMSG_FIRSTHDR(&msg);
+            while !cmsg.is_null() {
+                if (*cmsg).cmsg_level == libc::SOL_SOCKET && (*cmsg).cmsg_type == libc::SCM_RIGHTS {
+                    let count = ((*cmsg).cmsg_len as usize - libc::CMSG_LEN(0) as usize) / std::mem::size_of::<libc::c_int>();
+                    for i in 0..count {
+                        let fd = std::ptr::read_unaligned(libc::CMSG_DATA(cmsg).cast::<libc::c_int>().add(i));
+                        let owned = std::os::fd::OwnedFd::from_raw_fd(fd);
+                        if got.is_none() {
+                            got = Some(owned);
+                        }
+                    }
+                }
+                cmsg = libc::CMSG_NXTHDR(&msg, cmsg);
+            }
+        }
+        // Checked once what came is owned: a refused answer's descriptors close.
+        if msg.msg_flags & libc::MSG_CTRUNC != 0 {
+            return Err(io::Error::other("a descriptor was cut off"));
+        }
+        if byte[0] != DIAL {
+            return Err(io::Error::other("the holder answered a dial with another byte"));
+        }
+        got.map(Some).ok_or_else(|| io::Error::other("the holder answered a dial without a descriptor"))
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -703,6 +984,47 @@ mod tests {
         assert_eq!(serde_json::to_value(&holder).unwrap(), serde_json::json!({"op": "holder", "command": {"do": "sign-out", "account": "a"}}));
         assert_eq!(serde_json::to_value(Reply::Hello { version: 1, pid: 7, role: Role::Component }).unwrap(), serde_json::json!({"reply": "hello", "version": 1, "pid": 7, "role": "component"}));
         assert_eq!(serde_json::from_value::<Reply>(serde_json::json!({"reply": "done"})).unwrap(), Reply::Done);
+    }
+
+    /// #EDE-375 (i): over the compositor's pair every dial is a connection
+    /// of its own, served as `paired`; a newer pair shuts the older one and
+    /// what was dialed over it; an older generation is refused; a dial
+    /// arrives close-on-exec.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_holder_serves_the_newest_pair_only() {
+        use std::os::fd::AsRawFd as _;
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let handle: Handler = Arc::new(move |peer: &Peer, request| {
+            log.lock().unwrap().push((peer.paired, request));
+            Reply::Done
+        });
+        let dial = || {
+            let stream = pair::dial_pair().unwrap();
+            stream.set_read_timeout(Some(CALL_TIMEOUT)).unwrap();
+            Client { writer: stream.try_clone().unwrap(), reader: BufReader::new(stream), holder: Peer { pid: 0, uid: own_uid(), paired: true } }
+        };
+        let (shell, app) = UnixStream::pair().unwrap();
+        serve_pair(app, 1, handle.clone()).unwrap();
+        set_pair(1, shell);
+        let mut first = dial();
+        // Safety: F_GETFD on a descriptor this test owns.
+        assert_ne!(unsafe { libc::fcntl(first.writer.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC, 0, "a dialed connection is close-on-exec");
+        assert_eq!(first.call(&Request::Hello).unwrap(), Reply::Done);
+        assert_eq!(seen.lock().unwrap().as_slice(), &[(true, Request::Hello)], "served as paired");
+
+        let (shell, app) = UnixStream::pair().unwrap();
+        serve_pair(app, 2, handle.clone()).unwrap();
+        assert!(wait_pair_end(1), "the holder closed the older pair");
+        assert_eq!(pair_generation(), None, "the older pair ended");
+        assert!(first.call(&Request::Hello).is_err(), "a connection dialed over the older pair is shut");
+        set_pair(2, shell);
+        assert_eq!(dial().call(&Request::Handover).unwrap(), Reply::Done);
+
+        let (_shell, app) = UnixStream::pair().unwrap();
+        assert!(serve_pair(app, 1, handle).is_err(), "an older generation is refused");
+        assert_eq!(seen.lock().unwrap().len(), 2);
     }
 
     #[test]

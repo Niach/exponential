@@ -129,8 +129,14 @@ pub fn best_icon(data: &[u32], want: u32) -> Option<(u32, u32, Vec<u8>)> {
     Some((pick.0, pick.1, rgba))
 }
 
+/// #EDE-375: the icon cache lives in the runtime folder only; without one
+/// there is none (never a shared `/tmp` path).
 fn write_png(class: &str, w: u32, h: u32, rgba: &[u8]) -> Option<PathBuf> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("exponential-shell/window-icons");
+    write_png_in(std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from), class, w, h, rgba)
+}
+
+fn write_png_in(runtime: Option<PathBuf>, class: &str, w: u32, h: u32, rgba: &[u8]) -> Option<PathBuf> {
+    let dir = runtime?.join("exponential-shell/window-icons");
     std::fs::create_dir_all(&dir).ok()?;
     let safe: String = class.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' }).collect();
     let path = dir.join(format!("{safe}.png"));
@@ -148,6 +154,15 @@ fn write_png(class: &str, w: u32, h: u32, rgba: &[u8]) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-375: no runtime folder, no icon cache (never `/tmp`).
+    #[test]
+    fn with_no_runtime_folder_no_icon_is_written() {
+        assert_eq!(write_png_in(None, "x", 1, 1, &[0, 0, 0, 255]), None);
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_png_in(Some(dir.path().to_path_buf()), "x", 1, 1, &[0, 0, 0, 255]).unwrap();
+        assert!(path.starts_with(dir.path()) && path.is_file());
+    }
 
     #[test]
     fn picks_the_smallest_icon_at_least_as_big_as_wanted() {

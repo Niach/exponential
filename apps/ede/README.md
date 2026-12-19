@@ -79,8 +79,10 @@ switcher), `ede_alt_tab_select {window}` (a hovered Alt-Tab tile selects it), an
 `~/.config/exponential-desktop/shell.json`), `ede_taskbar {app}` (Mint's
 click: launch, focus, minimize, or the previews of a group),
 `ede_taskbar_scroll {app, direction}`, `ede_previews {app|null}`,
-`ede_start_menu {open?, query?, category?}`, `ede_chat` (the Assistant: the
-Exponential app's one window on its page key, #EDE-239), `ede_workspace {index}`,
+`ede_start_menu {open?, query?, category?}`, `ede_chat` (#EDE-360: no action = the
+Assistant's chat, the shell's own window drawing `chat.express` over the holder's page
+`assistant` / `chat:<root>` (the bus's `doc`); `{action: send | draft | stop | new | open |
+answer}` from that window, the presses going back as `doc-event`s), `ede_workspace {index}`,
 `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
 (#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:
@@ -104,7 +106,7 @@ chips, `sessions-panel.express` on a click), the applets, the tray, the computer
 (#EDE-266: while an agent space exists; `cu-tray.express` on a click: the space's live tile, its
 session's steps, Stop, Pause, Watch and Take over / Hand back, which drive the compositor's
 `control_space`; #EDE-272: Stop also parks the session's computer use, `park_session`, so its
-agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click; #EDE-310: a row's right click = Open, Take over, Close; the tile and the pinned view say Starting… before the first frame, the view Space closed after its space ended; a space with no window is captured as the person's ground, dimmed, with Idle, never black), the Voice status icon (#EDE-267: on the voice
+agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click; #EDE-310: a row's right click = Open, Take over, Close; the tile says Starting… before the first frame; #EDE-369: the footer's All spaces and Open = the Agent spaces window (agent-spaces.express, Super+G, the start menu's Agent spaces: every space a live tile, one full screen); a space with no window is captured as the person's ground, dimmed, with Idle, never black), the Voice status icon (#EDE-267: on the voice
 device, fed by the holder's voice board; `voice-tray.express` on a click: Call the Assistant, the call's
 wave, lines, Mute, Open chat, End; the tray's own rows on a right click), the bell and the clock),
 `start-menu.express` (the start button's popup: Mint's three columns and the
@@ -156,7 +158,9 @@ workspace's windows (Shift or the arrow keys reverse; Mint's look and
 (the key above Tab) cycles the focused app's windows, releasing Alt
 focuses the selected window (restoring a minimized one), Escape cancels, a
 click on a tile picks it; **Super** alone toggles the menu (its search box
-takes the keyboard); **Ctrl+Alt+Up** toggles Expo and **Ctrl+Alt+Down**
+takes the keyboard); **Super+G** toggles the Agent spaces window
+(`spaces.toggle`, #EDE-369: a shell window, no fallback without one);
+**Ctrl+Alt+Up** toggles Expo and **Ctrl+Alt+Down**
 Scale (`expo.toggle`, `scale.toggle`, #EDE-49: the shell's overlays, no
 fallback without one); **Print** saves `~/Pictures/Screenshots/Screenshot
 <date>.png`; **Ctrl+Alt+T** opens the terminal; the **volume, microphone
@@ -221,7 +225,39 @@ needed any more.
   launch token it minted for the press, which the component hands to
   xdg-activation, so the window the link lands in comes to the front; Sign
   out, Approve and Remove come as `holder`. The link socket stays for
-  releases that only know it.
+  releases that only know it, for links only: a holder command on it is
+  refused (#EDE-375).
+- **Who may ask (#EDE-375):** the shell's requests (pages, their events,
+  `search`, `ask`, `stop`, `answer`, `voice-act`, the feeds, windows and
+  voice tray, the holder's Sign out, Approve and Remove) go only over a
+  socket pair the compositor brokers between the shell and the app
+  (#EDE-375 (i)). Before it, any process of the person's uid outside a
+  space could send them; now the shell is told only by the compositor's
+  pair, and the bus serves none of them: on the socket file the component
+  answers `hello`, `open` and `handover` and nothing else. The app the compositor started takes the channel it
+  was started with first (close-on-exec), refuses ptrace after its first
+  Wayland and control round trips, and only then sends `holder_register`
+  on that channel (once per channel; refused while
+  `kernel.yama.ptrace_scope` is 0, and the shell's holder pages then say
+  why). The shell asks `holder_pair` on the channel its supervisor opened
+  for this start, the only one the compositor marks: it gets its end in the
+  reply, the app gets its own as `holder.peer`; each pair is a new
+  generation, the app serves only the newest, and after a pair ends the
+  shell pairs again on `holder.ready`. Over the pair each request is a
+  connection of its own the app hands back (`SCM_RIGHTS`, close-on-exec);
+  neither end asks the pair's credentials. Holder commands on the link
+  socket are refused. **Units mode** (`[session] helpers = "units"`,
+  `exponential-device.service`): no channel, no pair; the bus serves the
+  shell by uid there and root's policy names eDE's binaries by file (the
+  named residual).
+  The installed supervisor starts the shell on exact names
+  (`process::shell_env`: the session's, the compositor's hand-over, the
+  locale), a fixed `PATH`, the default XDG search folders, an XDG base
+  folder only at its default, `XDG_RUNTIME_DIR` the login's own
+  `/run/user/<uid>` (its owner, 0700; without one, the given folder under
+  the same rule; never a `/tmp` fallback) and the session bus only at
+  `$XDG_RUNTIME_DIR/bus`; no `EDE_*`/`EXP_*` switch of the person's
+  reaches it. The rest goes to the apps it launches (`EDE_PERSON_ENV`).
 - **Migration:** nothing moves (same data directory: same install, same
   device row). A standalone app started while the component runs hands its
   link over the bus and exits; one that runs when the component starts is
@@ -1905,20 +1941,53 @@ registration governs CONTROL and its own captures:
 for every tree with a registration for the person's screen, also for a run
 without an agent space: one per (pinned root, permission), in the order
 they were made. `list_screen_runs` answers them: `[{session, permission,
-spoken, until}]`, `session` = the tree's pinned root (never a run's own
+spoken}]`, `session` = the tree's pinned root (never a run's own
 session; the shell names the row by the root's title), `permission`
 `computerUse` or `voiceScreenRead` (absent = `computerUse`), `spoken` = one
-of them was made for a spoken turn, `until` (epoch ms) = no registration has
-one today (absent). `screen_runs.changed` (no data) tells the shell to read
+of them was made for a spoken turn; no row has an end time (a permission
+lasts until it is withdrawn or stopped). `list_screen_rows` answers the
+whole permissions group: `{runs, reads, stopped}`: `runs` as above;
+`reads` = the chats that READ without a run (`screenMemoryRead`,
+`voiceScreenRead`), recorded at each `allowed` answer of the per-read check
+by the pinned root (never the app's own capturer) and forgotten 2 minutes
+(`READ_SHOWN_SECS`) after the newest, at a withdrawal in Settings and at a
+restart, `[{session, permission, at}]` (`at` = epoch ms cut to the minute,
+first read first); `stopped` = the stopped chats' roots, the grants
+service's holds of this login. `screen_runs.changed` (no data) tells the shell to read
 again, at every change of the rows (a registration, its end, a take-back,
 the lock, Agent space only, a closing event); it also reads with every list
 of the spaces (2 s with a space, 10 s without), which heals a word lost
 with a connection. `take_back_screen {session}` is the row's Stop:
 `screen_run_taken_back` on the tree that root names, as the person's Escape
 (every registration in it ends at once with its grants, and it is refused
-`taken_back`); nothing is parked: the tree's agent spaces go on. A Stop on
-an id the compositor never pinned or registered does nothing. Both ops and
-the event are the shell's alone, by connection (the shell the compositor
+`taken_back`), and holds `computerUse`, `screenMemoryRead` and
+`voiceScreenRead` for that root through the grants service (so a restart
+keeps the stop; a logout ends it); the tree's agent spaces go on, a space's
+Stop (`park_session`) holds its chat the same way. A Stop on an id the
+compositor never pinned, registered or saw read does nothing. **Allow
+again** is no op: the compositor draws it itself (Tier A, black in every
+capture) over each stopped row of the shell's tray popup, at the place the
+shell names (`place_allow_again {places: [{session, x, y, width, height}]}`,
+popup-local, at most 320 x 48, one per chat; a place outside the popup or
+for a chat that is not stopped is dropped; none while locked or under a
+fullscreen window), and only a press and release of the person's real seat
+on it counts (never the `input` op, bindings, an agent's seat, a held seat,
+the lock): it releases that chat's holds (`Ede::screen_allow_again`). As
+the sealed prompts' arming, a button counts only once its place and chat
+stood unchanged and visible for 500 ms AND the person's own device (the
+backend's motion events, nothing else) then moved the pointer INTO it; any
+other motion of the person's pointer (an agent driving the desk, the
+`input` op's person path, a warp) disarms it, a driven motion between the
+press and the release spoils the click, and a new place, a moved or resized
+popup re-arms the wait. The shell sends a place only where it is drawn
+whole inside its own row. What stays: the compositor knows only the chat's
+root id, so a COMPROMISED shell could draw one chat's button beside another
+chat's title; an agent merely driving the shell cannot move a button under
+the person's pointer or click it for them. Only the person's own MOUSE (or touchpad) arms and presses it: touch and
+tablet input do not reach it (the compositor's input handles neither yet),
+so a person with only a touch screen clears a Stop by logging out (real
+touch under the same rules is on #EDE-340's list). A VT switch away or
+back makes every button stand anew; eDE does not blank outputs (no DPMS). The ops and the event are the shell's alone, by connection (the shell the compositor
 started): the app, any other holder of the root grant, a run, a space grant
 and an anonymous connection are refused. The rows need a new shell and a
 new compositor, which ship in one package: an older shell never asks, an
@@ -2104,6 +2173,16 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   (anonymous and shared memory of their slice) plus one still space (1 GiB:
   a browser page measured 0.5 to 0.9 GB) fits under 90 % of their
   `MemoryMax`.
+- **Wrapper spaces** (`[spaces] wrappers`, 0 = off; docs/spec/app-wrappers.md
+  17): a wrapper's app keeps its profile in
+  `$XDG_DATA_HOME/exponential-desktop/wrapper-homes`. Limits: the data
+  directory above it must be the person's and closed to others, but a
+  group-writable one passes when its group is the person's own primary
+  group; without a user manager the pid is the app (what it
+  forked does not hold the key); a profile nested deeper than 128
+  directories is not deleted; the profiles are out of agents' reach only
+  once agent sessions are sandboxed (#EDE-145), so `wrappers` stays 0
+  until then.
 - **Over its limit, a space loses its biggest program** (#EDE-192). A
   space's `MemoryMax` is where the kernel ends a program, inside the
   space's own slice, at once, whether or not systemd-oomd runs. No slice
@@ -2639,6 +2718,7 @@ cpu_quota = 50        # percent of all cores, for all spaces together
 memory_max = 50       # percent of the memory, for all spaces together
 space_memory_max = 30 # percent of the memory for one space (at least 2 GiB, never more than memory_max)
 tasks_max = 4096      # processes and threads of one space
+wrappers = 0          # service spaces at once (an app wrapper's app, docs/spec/app-wrappers.md 17), beside max; 0 = off
 
 [space_gpu]           # the GPU agent spaces render on (#EDE-162)
 device = "auto"       # or "software", or a render node: "/dev/dri/renderD128" (taken whatever its driver)
