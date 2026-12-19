@@ -27,6 +27,20 @@ impl HolderFeeds {
         self.feeds["tree"].as_array().map_or(&[], Vec::as_slice)
     }
 
+    /// #EDE-375 (i): what the holder says of the login. Signed out only
+    /// when the holder says so (feeds with no account); no feeds = no
+    /// holder answers (no pair yet, the app stuck or gone, Yama 0).
+    pub fn state(&self) -> crate::system_settings::HolderState {
+        use crate::system_settings::HolderState;
+        if !self.feeds.is_object() {
+            HolderState::Unreachable
+        } else if self.feeds["account"].is_null() {
+            HolderState::SignedOut
+        } else {
+            HolderState::SignedIn
+        }
+    }
+
     /// The holder is on a Local desktop: its tree is the desktop's.
     pub fn on_local(&self) -> bool {
         self.feeds["onLocal"].as_bool() == Some(true)
@@ -226,6 +240,15 @@ mod tests {
 
     fn feeds(v: Value) -> HolderFeeds {
         HolderFeeds { feeds: v }
+    }
+
+    /// #EDE-375 (i): signed out only when the holder says so.
+    #[test]
+    fn signed_out_only_when_the_holder_says_so() {
+        use crate::system_settings::HolderState;
+        assert_eq!(HolderFeeds::default().state(), HolderState::Unreachable, "no holder answers");
+        assert_eq!(feeds(json!({"tree": [], "account": null})).state(), HolderState::SignedOut);
+        assert_eq!(feeds(json!({"tree": [], "account": {"email": "a@b"}})).state(), HolderState::SignedIn);
     }
 
     #[test]

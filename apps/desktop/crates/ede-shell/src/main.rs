@@ -5922,9 +5922,10 @@ fn main() {
                 }
                 if let Some(feeds) = holder_feeds_rx.try_iter().last() {
                     holder_feeds::keep(&mut s.borrow_mut().holder_feeds, feeds);
-                    // #EDE-275: the Exponential modules follow the holder's account.
-                    let signed_in = !s.borrow().holder_feeds.feeds["account"].is_null();
-                    s.borrow_mut().settings_nav.set_holder(signed_in);
+                    // #EDE-275: the Exponential modules follow the holder's account;
+                    // #EDE-375 (i): signed out only when the holder says so.
+                    let state = s.borrow().holder_feeds.state();
+                    s.borrow_mut().settings_nav.set_holder(state);
                     settings_feed(&s);
                     cx.update(|cx| model_changed(&s, cx));
                     dirty = true;

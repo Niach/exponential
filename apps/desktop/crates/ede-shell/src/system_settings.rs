@@ -18,6 +18,17 @@ pub const APP_ID: &str = "at.exponential.settings";
 /// The grid's categories, in `settings.express`'s `grid` List order.
 pub const GRID_CATEGORIES: [&str; 5] = ["appearance", "preferences", "hardware", "exponential", "administration"];
 
+/// #EDE-375 (i): what the shell knows of the holder: it answers signed in
+/// or signed out, or it does not answer (no pair: the app stuck or gone,
+/// Yama 0); then the Exponential modules say they cannot reach the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HolderState {
+    SignedIn,
+    #[default]
+    SignedOut,
+    Unreachable,
+}
+
 /// The window's place and the tools found on this machine.
 #[derive(Debug, Clone, Default)]
 pub struct Nav {
@@ -27,6 +38,8 @@ pub struct Nav {
     /// #EDE-359: the holder pages a holder module's page opened inside it
     /// (an agent from the Agents index), the last one shown; back pops.
     pub doc_stack: Vec<String>,
+    /// #EDE-375 (i): see [`HolderState`].
+    pub holder: HolderState,
 }
 
 impl Nav {
@@ -45,7 +58,12 @@ impl Nav {
             let opened = crate::settings_pages::demo_module();
             installed.extend(settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder && opened.as_deref() == Some(m.id.as_str())).map(|m| m.id.clone()));
         }
-        Self { state: SettingsState::default(), installed, doc_stack: Vec::new() }
+        let mut nav = Self { state: SettingsState::default(), installed, doc_stack: Vec::new(), holder: HolderState::SignedOut };
+        // #EDE-375 (i): until the holder answers, nothing says signed out.
+        if !demo {
+            nav.set_holder(HolderState::Unreachable);
+        }
+        nav
     }
 
     /// One step; the new place is kept, a command to launch handed back.
@@ -101,11 +119,17 @@ impl Nav {
     /// #EDE-275: the holder can open its pages (an account is signed in):
     /// the Exponential category's modules open the holder's windows, else
     /// their page in the window says Connect Exponential.
-    pub fn set_holder(&mut self, signed_in: bool) {
+    /// #EDE-375 (i): unreachable, a holder module still follows its page
+    /// (which lands as unreachable) and a page module opens in the window
+    /// saying so; only a holder that says signed out shows Connect.
+    pub fn set_holder(&mut self, holder: HolderState) {
+        self.holder = holder;
         let pages: Vec<String> = settings_modules().iter().filter(|m| matches!(m.kind, SettingsKind::Page | SettingsKind::Holder)).map(|m| m.id.clone()).collect();
         self.installed.retain(|id| !pages.contains(id));
-        if signed_in {
-            self.installed.extend(pages);
+        match holder {
+            HolderState::SignedIn => self.installed.extend(pages),
+            HolderState::Unreachable => self.installed.extend(settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder).map(|m| m.id.clone())),
+            HolderState::SignedOut => {}
         }
     }
 
@@ -130,6 +154,7 @@ impl Nav {
             SettingsKind::Module => "module",
             SettingsKind::Later => "later",
             SettingsKind::Launch => "missing",
+            SettingsKind::Page if self.holder == HolderState::Unreachable => "unreachable",
             SettingsKind::Page => "signedOut",
             SettingsKind::Holder if self.installed.contains(&m.id) => "holder",
             SettingsKind::Holder => "signedOut",
@@ -222,14 +247,37 @@ mod tests {
         nav.step(&SettingsEvent::Open { id: "firewall".into() });
         assert_eq!(nav.feed()["kind"], "missing", "a launch module without its tool");
         assert_eq!(nav.feed()["command"], "gufw");
-        nav.set_holder(false);
+        nav.set_holder(HolderState::SignedOut);
         nav.step(&SettingsEvent::Open { id: "voice".into() });
         assert_eq!(nav.feed()["kind"], "signedOut", "signed out: Connect Exponential in the window");
-        nav.set_holder(true);
+        nav.set_holder(HolderState::SignedIn);
         let opened = nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
         assert_eq!((opened.page.as_deref(), nav.feed()["inModule"].as_bool()), (Some("device-settings:"), Some(false)), "signed in: the holder's window, the grid here");
-        nav.set_holder(false);
+        nav.set_holder(HolderState::SignedOut);
         assert!(!nav.installed.iter().any(|id| id == "computer-use"));
+    }
+
+    /// #EDE-375 (i): the Exponential modules in the holder's three states:
+    /// signed out only when the holder says so; while no holder answers (no
+    /// pair: the app stuck or gone, Yama 0) a holder module follows its page
+    /// (which lands as unreachable) and a page module says it cannot reach
+    /// the app, never Connect.
+    #[test]
+    fn the_exponential_modules_in_the_holders_three_states() {
+        let mut nav = Nav::probe(false);
+        assert_eq!(nav.holder, HolderState::Unreachable, "until the holder answers nothing says signed out");
+        nav.step(&SettingsEvent::Open { id: "agents".into() });
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:agents")), "unreachable: the page is followed and lands as unreachable");
+        let opened = nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
+        assert_eq!((opened.page, nav.feed()["kind"].as_str()), (None, Some("unreachable")), "unreachable: no window to hand over, the module says so");
+        nav.set_holder(HolderState::SignedOut);
+        assert_eq!(nav.feed()["kind"], "signedOut", "the holder says signed out: Connect");
+        nav.step(&SettingsEvent::Link { target: "~/settings/agents".into() });
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key()), (Some("signedOut"), None));
+        nav.set_holder(HolderState::SignedIn);
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:agents")));
+        let opened = nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
+        assert_eq!(opened.page.as_deref(), Some("device-settings:"), "signed in: the holder's window");
     }
 
     /// #EDE-301: the jump list (All + each category with its hits) and the
@@ -261,7 +309,7 @@ mod tests {
         let mut nav = Nav::default();
         nav.step(&SettingsEvent::Open { id: "agents".into() });
         assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key()), (Some("signedOut"), None), "signed out: Connect Exponential");
-        nav.set_holder(true);
+        nav.set_holder(HolderState::SignedIn);
         assert_eq!((nav.feed()["kind"].as_str(), nav.feed()["doc"].as_str()), (Some("holder"), Some("settings:agents")));
         nav.go("settings:agent:a1");
         assert_eq!((nav.doc_key().as_deref(), nav.feed()["inDoc"].as_bool()), (Some("settings:agent:a1"), Some(true)));
@@ -289,7 +337,7 @@ mod tests {
         let place = nav.place();
         nav.go("settings:agent:a1");
         assert_ne!(nav.place(), place, "so is a page opened inside it");
-        nav.set_holder(false);
+        nav.set_holder(HolderState::SignedOut);
         assert_eq!(nav.doc_key(), None, "signing out drops the page");
     }
 

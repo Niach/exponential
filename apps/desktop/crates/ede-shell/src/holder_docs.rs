@@ -147,7 +147,8 @@ impl State {
         json!({
             "unreachable": unreachable,
             "unreachableTitle": words.title,
-            "unreachableLine": if self.doc["yama"] == true { &words.yama } else { &words.line },
+            // #EDE-375 (i): the shell's reason for no pair: Yama names itself.
+            "unreachableLine": if self.doc["yama"] == true || crate::holder_pair::yama_refused() { &words.yama } else { &words.line },
             "dialog": {
                 "open": dialog.is_object(),
                 "seq": dialog["seq"].as_u64().unwrap_or_default(),
@@ -367,8 +368,10 @@ fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<
                         }
                     }
                 }
-                // #EDE-375 (i): no pair with the app (none runs, or Yama 0).
-                Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
+                // #EDE-375 (i): no pair with the app (none runs, or Yama 0),
+                // or a dial it did not answer (stuck): a few in a row = the
+                // page cannot reach the app.
+                Err(_) => {
                     unpaired += 1;
                     if unpaired < UNPAIRED_TRIES {
                         RETRY / 2
@@ -379,7 +382,6 @@ fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<
                         RETRY
                     }
                 }
-                Err(_) => RETRY,
             };
             std::thread::sleep(pause);
         }

@@ -19,7 +19,7 @@
 # holder module (Agents) is the Exponential app's own settings page, served by the holder over the
 # session bus and drawn in `mod_holder` (a host leaf: the app's genUI document, its writes the app's);
 # /holderDoc {key, ready, unreachable, unreachableTitle, unreachableLine, teams, team, multiTeam} feeds its loading rows,
-# its refused state (#EDE-375: uicore system-settings.json `holderUnreachable`) and the header's team Select
+# its refused state (#EDE-375: uicore system-settings.json `holderUnreachable`; #EDE-375 (i) also a page module's, kind `unreachable`, while no holder answers) and the header's team Select
 # (ede_doc {action: team, value}, shown with two or more teams) and the page's confirm (a Dialog with the AlertDialog's look,
 # ede_doc {action: dialog, ok, seq}). A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
@@ -842,7 +842,7 @@ holder_dialog_cancel = Button(label="Cancel", variant="outline", on={press: ede_
 holder_dialog_ok = Button(label=$/holderDoc/dialog/ok, variant="default", visible=not(value=$/holderDoc/dialog/danger), on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
 holder_dialog_danger = Button(label=$/holderDoc/dialog/ok, variant="destructive", visible=$/holderDoc/dialog/danger, on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
 mod_holder_loading = Skeleton(rows=6, rowHeight=46, visible=and(values=[eq(a=$/settings/kind, b="holder"), not(value=$/holderDoc/ready), not(value=$/holderDoc/unreachable)]))
-mod_holder_unreachable = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[holder_unreachable_icon, holder_unreachable_title, holder_unreachable_line], visible=and(values=[eq(a=$/settings/kind, b="holder"), $/holderDoc/unreachable]))
+mod_holder_unreachable = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[holder_unreachable_icon, holder_unreachable_title, holder_unreachable_line], visible=or(values=[and(values=[eq(a=$/settings/kind, b="holder"), $/holderDoc/unreachable]), eq(a=$/settings/kind, b="unreachable")]))
 holder_unreachable_icon = Icon(name="ui-warning", size="xl", tone="neutral")
 holder_unreachable_title = Text(text=$/holderDoc/unreachableTitle, variant="title")
 holder_unreachable_line = Text(text=$/holderDoc/unreachableLine, variant="muted")
