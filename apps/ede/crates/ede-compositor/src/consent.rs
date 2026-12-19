@@ -660,7 +660,10 @@ pub enum NotDefault {
 
 pub fn not_default_variable(why: &str) -> NotDefault {
     if let Some(rest) = why.strip_prefix("it started with ") {
-        let name = rest.split([',', '=']).next().unwrap_or(rest).trim();
+        // The first word: a value refusal reads "<NAME> names <path>, …"
+        // (split at a space only: a name carrying a new line is not cut to
+        // a plain-looking part of itself).
+        let name = rest.split([',', '=']).next().unwrap_or(rest).trim_start().split(' ').next().unwrap_or_default();
         return if plain_name(name) { NotDefault::Variable(name.to_string()) } else { NotDefault::Unnamed };
     }
     if why.starts_with("it runs on ") {
@@ -1800,7 +1803,9 @@ mod tests {
         }
         assert_eq!(not_default_variable("it started with HTTPS_PROXY"), NotDefault::Variable("HTTPS_PROXY".into()));
         assert_eq!(not_default_variable("it started with EXP_DEV_SERVER=https://x"), NotDefault::Variable("EXP_DEV_SERVER".into()));
-        assert_eq!(not_default_variable("it started with A\nRefused: B"), NotDefault::Unnamed);
+        assert_eq!(not_default_variable("it started with A\u{202e}B"), NotDefault::Unnamed);
+        assert_eq!(not_default_variable("it started with E327\nRUN ME"), NotDefault::Unnamed, "never a plain-looking part of an odd name");
+        assert_eq!(not_default_variable("it started with XDG_CONFIG_DIRS names /home/p/x, neither the system's nor"), NotDefault::Variable("XDG_CONFIG_DIRS".into()), "a value refusal names its variable");
         assert_eq!(not_default_variable("it runs on /home/p/x\u{202e}, not /home/p/.local/share/exponential"), NotDefault::Directory);
         assert_eq!(shown_capped("a\nb\u{202e}"), "a\\nb\\u{202e}");
         let long = shown_capped(&"x".repeat(1000));
