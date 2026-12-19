@@ -852,6 +852,12 @@ pub struct ScreenPermission {
     /// the grants service keeps it (Settings' rows and switches).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<ScreenGrant>,
+    /// #EDE-327 (the retake): this desktop cannot read the person's answers
+    /// now (the grants service refused it, cannot be reached, or has not
+    /// answered its first read in time): Settings says so
+    /// (`settings.unavailable`) instead of its empty line. Never "no rows".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grants_unavailable: bool,
 }
 
 /// #EDE-327 (piece B): one app's answer for one permission.

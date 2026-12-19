@@ -513,6 +513,13 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
                     }
                     (None, Ok(())) => return (Examined::SignedDaemon(version), why, None, None),
                     (Some(yama), _) => return (Examined::Unproven(format!("the CLI's signed release {version}, yet not trusted: {yama}")), why, reason, refusal),
+                    // The retake (the architect): what its service's
+                    // environment holds is a setting, told as `not_defaults`
+                    // (named from its own start environment), not as a start
+                    // outside the service.
+                    (None, Err(e)) if refusal == Some(Refusal::NotDaemonService) && crate::user_manager::environment_refusal(&e) => {
+                        return (Examined::Unproven(format!("the CLI's signed release {version}, not on its defaults: its service's environment: {e}")), why, None, Some(Refusal::NotDefaults));
+                    }
                     (None, Err(e)) => return (Examined::Unproven(format!("the CLI's signed release {version}, not as its unit starts it: {e}")), why, reason, refusal),
                 }
             }
@@ -660,8 +667,14 @@ pub enum NotDefault {
 
 pub fn not_default_variable(why: &str) -> NotDefault {
     if let Some(rest) = why.strip_prefix("it started with ") {
-        let name = rest.split([',', '=']).next().unwrap_or(rest).trim();
-        return if plain_name(name) { NotDefault::Variable(name.to_string()) } else { NotDefault::Unnamed };
+        // The name up to the examination's own phrasings only: nothing,
+        // "=<value>", ", <next name>", " names <path>…", " is …". Any other
+        // remainder (a name holding a space, "FOO BAR") is the program's
+        // own text: not named, nor a plain-looking part of it.
+        let end = rest.find([',', '=', ' ']).unwrap_or(rest.len());
+        let (name, tail) = rest.split_at(end);
+        let ours = tail.is_empty() || tail.starts_with('=') || tail.starts_with(", ") || tail.starts_with(" names ") || tail.starts_with(" is ");
+        return if ours && plain_name(name) { NotDefault::Variable(name.to_string()) } else { NotDefault::Unnamed };
     }
     if why.starts_with("it runs on ") {
         return NotDefault::Directory;
@@ -1800,7 +1813,14 @@ mod tests {
         }
         assert_eq!(not_default_variable("it started with HTTPS_PROXY"), NotDefault::Variable("HTTPS_PROXY".into()));
         assert_eq!(not_default_variable("it started with EXP_DEV_SERVER=https://x"), NotDefault::Variable("EXP_DEV_SERVER".into()));
-        assert_eq!(not_default_variable("it started with A\nRefused: B"), NotDefault::Unnamed);
+        assert_eq!(not_default_variable("it started with A\u{202e}B"), NotDefault::Unnamed);
+        assert_eq!(not_default_variable("it started with E327\nRUN ME"), NotDefault::Unnamed, "never a plain-looking part of an odd name");
+        assert_eq!(not_default_variable("it started with FOO BAR"), NotDefault::Unnamed, "a name holding a space");
+        assert_eq!(not_default_variable("it started with EVIL Allow"), NotDefault::Unnamed);
+        assert_eq!(not_default_variable("it started with FOO,BAR"), NotDefault::Unnamed);
+        assert_eq!(not_default_variable("it started with SOMETHING_NEW, OTHER"), NotDefault::Variable("SOMETHING_NEW".into()), "the first of its list");
+        assert_eq!(not_default_variable("it started with DBUS_SESSION_BUS_ADDRESS is not this session's"), NotDefault::Variable("DBUS_SESSION_BUS_ADDRESS".into()));
+        assert_eq!(not_default_variable("it started with XDG_CONFIG_DIRS names /home/p/x, neither the system's nor"), NotDefault::Variable("XDG_CONFIG_DIRS".into()), "a value refusal names its variable");
         assert_eq!(not_default_variable("it runs on /home/p/x\u{202e}, not /home/p/.local/share/exponential"), NotDefault::Directory);
         assert_eq!(shown_capped("a\nb\u{202e}"), "a\\nb\\u{202e}");
         let long = shown_capped(&"x".repeat(1000));
