@@ -866,6 +866,10 @@ pub(crate) struct Hosts {
     /// screen's last ten minutes): their question for the person's screen
     /// says so, and only their yes ever covers it.
     remembers: Mutex<HashSet<String>>,
+    /// #EXP-2818: those of them that are a CALL's own session: they read
+    /// only while this desk's own microphone holds their call
+    /// ([`screen_run::call_is_here`]).
+    call_readers: Mutex<HashSet<String>>,
     /// #EXP-2804: the runs the person's Esc aborted on their screen, as
     /// the person's host tells them (on its lock thread); their yes is
     /// dropped at the next call ([`Hosts::settle_escapes`]).
@@ -1402,6 +1406,7 @@ impl Hosts {
             return;
         }
         self.remembers.lock().unwrap().remove(session_id);
+        self.call_readers.lock().unwrap().remove(session_id);
         // The run ended: so did its voice conversation.
         self.voice_over(Some(session_id));
         if self.home(session_id).is_none() {
@@ -1410,12 +1415,23 @@ impl Hosts {
         }
     }
 
+    /// #EXP-2818: `session_id`, a CALL's own session, holds screen memory
+    /// ([`Hosts::set_remembers`] too).
+    pub(crate) fn set_call_reader(&self, session_id: &str) {
+        self.call_readers.lock().unwrap().insert(session_id.to_string());
+    }
+
+    /// A call's session whose call this desk's microphone does not hold.
+    fn call_elsewhere(&self, session_id: &str) -> bool {
+        self.call_readers.lock().unwrap().contains(session_id) && !screen_run::call_is_here(session_id)
+    }
+
     /// #EXP-2818: the voice conversation of `session_id`'s running turn:
     /// the screen-memory reader's, and the turn began with an utterance.
     fn talks(&self, session_id: &str) -> Option<String> {
         let reader = self.remembers.lock().unwrap().contains(session_id);
         let spoken = self.rows.lock().unwrap().get(session_id).is_some_and(|row| screen_run::voice_spoke(session_id, row));
-        if reader && spoken { screen_run::voice_of(session_id) } else { None }
+        if reader && spoken && !self.call_elsewhere(session_id) { screen_run::voice_of(session_id) } else { None }
     }
 
     /// #EXP-2818: `session_id`'s voice conversation ended (`None` = every
@@ -1455,6 +1471,11 @@ impl Hosts {
         self.settle_escapes();
         if self.space_only() {
             return Some(tools::error(screen_run::MEMORY_SPACE_ONLY));
+        }
+        // A call reads only while this desk's microphone holds it, on
+        // every desktop, and nothing is asked.
+        if self.call_elsewhere(session_id) {
+            return Some(tools::error(screen_run::MEMORY_CALL_ELSEWHERE));
         }
         let confirm = self.confirm();
         if !confirm.needed() {
@@ -2984,6 +3005,74 @@ mod tests {
         assert!(fake.held.lock().unwrap().is_empty());
         assert_eq!(screen_run::voice_of("talk-b"), None);
         assert!(third != second);
+    }
+
+    /// #EXP-2818 (decided): a CALL's own session reads the stored screen
+    /// under one yes for the call, as the conversation it belongs to does.
+    /// ATTACK: only while this desk's own microphone holds that call. A
+    /// call session a program started on the server with the member's key
+    /// while no call is on this desk, a call streamed in from a phone, the
+    /// web or another desktop, one dialled out and one that is over read
+    /// nothing and ask nothing, also where no desktop asks (macOS, Windows,
+    /// X11). A call started again after the hang-up is another
+    /// conversation: asked.
+    #[test]
+    fn a_calls_session_reads_only_while_this_desks_microphone_holds_the_call() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 3]));
+        crate::set_run_origin("call-a", "queued by another agent session", false);
+        hosts.set_remembers("call-a", true);
+        hosts.set_call_reader("call-a");
+        // Not this desk's microphone (yet, or ever).
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert_eq!(refused(hosts.memory_gate("call-a", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
+        assert_eq!(asked(&fake), 0, "nothing is asked of a desk nobody sits at");
+        hosts.turn_ended("call-a");
+        // This desk's microphone holds the call: one yes for the call.
+        screen_run::call_here("call-a", true);
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert!(hosts.memory_gate("call-a", "Call").is_none());
+        let call = voiced(&fake).expect("the call is the voice conversation");
+        hosts.turn_ended("call-a");
+        assert_eq!(fake.kept.lock().unwrap().last(), Some(&true));
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert!(hosts.memory_gate("call-a", "Call").is_none());
+        assert_eq!(voiced(&fake), Some(call.clone()));
+        assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
+        // The hang-up, in a turn: the yes ends at the desktop at once and
+        // the session reads no more.
+        // (as `voice_call_ended` does: the conversation, then the call)
+        hosts.voice_over(Some("call-a"));
+        screen_run::call_here("call-a", false);
+        assert!(fake.held.lock().unwrap().is_empty(), "the call's yes ended with the call");
+        assert_eq!(refused(hosts.memory_gate("call-a", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
+        hosts.turn_ended("call-a");
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert_eq!(refused(hosts.memory_gate("call-a", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
+        assert_eq!(asked(&fake), 2);
+        hosts.turn_ended("call-a");
+        // The same session's call again, right away: another conversation.
+        screen_run::call_here("call-a", true);
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert!(hosts.memory_gate("call-a", "Call").is_none());
+        assert!(voiced(&fake).is_some_and(|again| again != call), "a new id");
+        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "asked, never continued");
+        assert_eq!(asked(&fake), 3);
+        hosts.voice_over(Some("call-a"));
+        screen_run::call_here("call-a", false);
+
+        // Where no desktop asks, the same rule stands.
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::default());
+        hosts.set_remembers("call-b", true);
+        hosts.set_call_reader("call-b");
+        assert_eq!(refused(hosts.memory_gate("call-b", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
+        screen_run::call_here("call-b", true);
+        assert!(hosts.memory_gate("call-b", "Call").is_none());
+        screen_run::call_here("call-b", false);
+        assert_eq!(asked(&fake), 0);
+        // The run's end forgets that it was a call's.
+        hosts.set_remembers("call-b", false);
+        assert!(hosts.call_readers.lock().unwrap().is_empty());
     }
 
     /// ATTACK (#EXP-2818, review): the spoken mark is the utterance's own

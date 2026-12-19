@@ -284,12 +284,19 @@ fn admit(server: &emcp::Server, id: &emcp::SessionId, session_id: &str, mark: &d
 /// `get_screenshots`; `Err` while screen memory is off. A grant held over
 /// a stop answers `copy.off` until screen memory is on again.
 pub fn grant(session_id: &str) -> Result<Grant, String> {
+    grant_of(session_id, false)
+}
+
+/// [`grant`]; `call` = the session is a CALL's own (#EXP-2818): it reads
+/// only while this desk's own microphone holds that call
+/// (`epilot::set_screen_memory_reader_of`).
+pub fn grant_of(session_id: &str, call: bool) -> Result<Grant, String> {
     if RUNNING.lock().unwrap().is_none() {
         return Err(fixture::copy("off").to_string());
     }
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let live = live()?;
-    admit(&live.server, &id, session_id, &|session_id| epilot::set_screen_memory_reader(session_id, true))
+    admit(&live.server, &id, session_id, &|session_id| epilot::set_screen_memory_reader_of(session_id, call))
 }
 
 /// The run ended: its token is dead.

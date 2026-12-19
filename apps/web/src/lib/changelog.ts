@@ -35,6 +35,15 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **It goes by itself** when the permission ends: the reply is over, you press Esc while it types or clicks, lock the screen or switch Computer use off.`,
   },
   {
+    id: `2026-12-18-voice-call-yes`,
+    date: `2026-12-19`,
+    title: `Exponential Desktop: one yes for a call with your Assistant`,
+    summary: `Exponential Desktop: in a call with your Assistant on this computer's microphone, its screen prompt asks once for the call, for up to 30 minutes, and it can look at Screen memory.`,
+    body: `- **Calls**: when you call your Assistant and the microphone is this computer's, Exponential Desktop asks once for the call ("For this voice conversation, for up to 30 minutes") instead of at every reply. When you hang up, Screen memory closes at once and the next call asks again.
+- **Screen memory in a call**: with that yes your Assistant can also look at the last 10 minutes of your screen during the call.
+- **Not from elsewhere**: a call you make from a phone, the web or another computer never reads this computer's Screen memory, and nothing is asked here.`,
+  },
+  {
     id: `2026-12-18-voice-conversation-yes`,
     date: `2026-12-19`,
     title: `Exponential Desktop: one yes for a voice conversation with your Assistant`,
