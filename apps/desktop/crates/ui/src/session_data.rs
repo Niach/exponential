@@ -222,10 +222,15 @@ pub(crate) fn team_agent_defs(team_id: &str, cx: &App) -> Vec<domain::rows::Agen
 /// synced team the viewer is in (each as `agents_in_team` lists it, deduped
 /// by id, team order), so the New composer's tabs match web and phones.
 pub(crate) fn member_agent_defs(cx: &App) -> Vec<domain::rows::AgentDefRow> {
+    let me = crate::queries::active_account(cx).map(|account| account.user_id);
+    member_agent_defs_of(me, cx)
+}
+
+/// [`member_agent_defs`] for the viewer `me`.
+pub(crate) fn member_agent_defs_of(me: Option<String>, cx: &App) -> Vec<domain::rows::AgentDefRow> {
     let Some(store) = Store::try_global(cx) else {
         return Vec::new();
     };
-    let me = crate::queries::active_account(cx).map(|account| account.user_id);
     let team_ids = synced_team_ids(cx);
     let team_refs: Vec<&str> = team_ids.iter().map(String::as_str).collect();
     let agents = store.collections().agents.read(cx);

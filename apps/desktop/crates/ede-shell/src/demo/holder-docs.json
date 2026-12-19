@@ -3863,5 +3863,496 @@
         "canDelete": true
       }
     }
+  },
+  "new": {
+    "surfaceId": "ede-new-composer",
+    "root": {
+      "id": "new-composer",
+      "component": "Box",
+      "style": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": 8,
+        "padding": 16,
+        "width": "100%"
+      },
+      "children": [
+        {
+          "id": "nc_top",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "row",
+            "alignItems": "center",
+            "gap": 4
+          },
+          "children": [
+            {
+              "id": "new-composer-tabs",
+              "component": "Tabs",
+              "props": {
+                "tabs": [
+                  {
+                    "label": "Issue",
+                    "value": "issue",
+                    "icon": "nav-create-issue"
+                  },
+                  {
+                    "label": "Assistant",
+                    "value": "agent:assistant",
+                    "icon": "brand-exponential"
+                  },
+                  {
+                    "label": "CRM",
+                    "value": "agent:crm",
+                    "icon": "briefcase",
+                    "iconColor": "#6366f1"
+                  },
+                  {
+                    "label": "Invoices",
+                    "value": "agent:invoices",
+                    "icon": "file-text",
+                    "iconColor": "#14b8a6"
+                  },
+                  {
+                    "label": "Leave planner",
+                    "value": "agent:leave",
+                    "icon": "calendar",
+                    "iconColor": "#0ea5e9"
+                  }
+                ],
+                "value": "issue",
+                "variant": "quiet"
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "tab"
+                  }
+                }
+              },
+              "style": {
+                "flexShrink": 1,
+                "minWidth": 0
+              }
+            },
+            {
+              "id": "new-composer-more",
+              "component": "Menu",
+              "props": {
+                "items": [
+                  {
+                    "label": "Discard draft",
+                    "value": "discard",
+                    "icon": "ui-close"
+                  }
+                ],
+                "align": "start"
+              },
+              "children": [
+                {
+                  "id": "nc_more_button",
+                  "component": "Button",
+                  "props": {
+                    "icon": "ui-more",
+                    "variant": "ghost",
+                    "size": "icon"
+                  }
+                }
+              ],
+              "on": {
+                "select": {
+                  "event": {
+                    "name": "more"
+                  }
+                }
+              }
+            },
+            {
+              "id": "nc_top_space",
+              "component": "Box",
+              "style": {
+                "flexGrow": 1
+              }
+            },
+            {
+              "id": "nc_teams",
+              "component": "Select",
+              "props": {
+                "name": "new-composer-teams",
+                "title": "Teams",
+                "multiple": true,
+                "triggerVariant": "subtle",
+                "align": "end",
+                "placeholder": "All teams",
+                "countLabel": "{count} teams",
+                "value": "all",
+                "options": [
+                  {
+                    "label": "All teams",
+                    "value": "all"
+                  },
+                  {
+                    "label": "Acme",
+                    "value": "acme",
+                    "section": "Teams"
+                  },
+                  {
+                    "label": "Side project",
+                    "value": "side",
+                    "section": "Teams"
+                  }
+                ]
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "teams"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "new-composer-field",
+          "component": "Composer",
+          "props": {
+            "placeholder": "Add description…",
+            "value": {
+              "@path": "/draft/text"
+            },
+            "attachments": true,
+            "submitLabel": "Create issue"
+          },
+          "on": {
+            "submit": {
+              "event": {
+                "name": "submit"
+              }
+            },
+            "change": {
+              "event": {
+                "name": "text",
+                "context": {
+                  "text": {
+                    "@path": "/draft/text"
+                  }
+                }
+              }
+            },
+            "attach": {
+              "event": {
+                "name": "attach"
+              }
+            }
+          },
+          "slots": {
+            "above": {
+              "id": "nc_above",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "gap": 8,
+                "paddingLeft": 10,
+                "paddingRight": 10
+              },
+              "children": [
+                {
+                  "id": "new-composer-title",
+                  "component": "Input",
+                  "props": {
+                    "label": "Issue title",
+                    "name": "title",
+                    "variant": "bare",
+                    "placeholder": "Issue title",
+                    "value": {
+                      "@path": "/draft/title"
+                    }
+                  },
+                  "style": {
+                    "fontSize": 16,
+                    "fontWeight": 600
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "new-composer-row",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "row",
+            "alignItems": "center",
+            "gap": 4,
+            "paddingLeft": 4
+          },
+          "children": [
+            {
+              "id": "nc_board",
+              "component": "Select",
+              "props": {
+                "triggerVariant": "subtle",
+                "name": "new-composer-board",
+                "label": "Board",
+                "placeholder": "Choose board",
+                "value": "mobile",
+                "options": [
+                  {
+                    "label": "Mobile App",
+                    "selectedLabel": "Acme › Mobile App",
+                    "value": "mobile",
+                    "icon": "code",
+                    "hint": "APP",
+                    "section": "Acme"
+                  },
+                  {
+                    "label": "Ideas",
+                    "selectedLabel": "Side project › Ideas",
+                    "value": "ideas",
+                    "icon": "square-kanban",
+                    "hint": "IDEA",
+                    "section": "Side project"
+                  }
+                ],
+                "title": "Create in"
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "pick",
+                    "context": {
+                      "slot": "board"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "nc_status",
+              "component": "Select",
+              "props": {
+                "triggerVariant": "subtle",
+                "name": "new-composer-status",
+                "label": "Status",
+                "title": "Status",
+                "placeholder": "Status",
+                "value": "builtin:backlog",
+                "options": [
+                  {
+                    "label": "Backlog",
+                    "value": "builtin:backlog",
+                    "icon": "circle-dashed",
+                    "iconColor": "#A1A1AA"
+                  },
+                  {
+                    "label": "In Progress",
+                    "value": "builtin:in_progress",
+                    "icon": "progress-2-4",
+                    "iconColor": "#FACC15"
+                  },
+                  {
+                    "label": "In Review",
+                    "value": "builtin:in_review",
+                    "icon": "progress-3-4",
+                    "iconColor": "#22C55E"
+                  },
+                  {
+                    "label": "Done",
+                    "value": "builtin:done",
+                    "icon": "circle-check",
+                    "iconColor": "#3B82F6"
+                  },
+                  {
+                    "label": "Cancelled",
+                    "value": "builtin:cancelled",
+                    "icon": "circle-x",
+                    "iconColor": "#A1A1AA"
+                  }
+                ]
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "pick",
+                    "context": {
+                      "slot": "status"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "nc_priority",
+              "component": "Select",
+              "props": {
+                "triggerVariant": "subtle",
+                "name": "new-composer-priority",
+                "label": "Priority",
+                "title": "Priority",
+                "placeholder": "Priority",
+                "value": "none",
+                "options": [
+                  {
+                    "label": "Urgent",
+                    "value": "urgent",
+                    "icon": "triangle-alert",
+                    "iconColor": "#EF4444"
+                  },
+                  {
+                    "label": "High",
+                    "value": "high",
+                    "icon": "signal-high",
+                    "iconColor": "#F97316"
+                  },
+                  {
+                    "label": "Medium",
+                    "value": "medium",
+                    "icon": "signal-medium",
+                    "iconColor": "#FACC15"
+                  },
+                  {
+                    "label": "Low",
+                    "value": "low",
+                    "icon": "signal-low",
+                    "iconColor": "#3B82F6"
+                  },
+                  {
+                    "label": "No priority",
+                    "value": "none",
+                    "icon": "minus",
+                    "iconColor": "#A1A1AA"
+                  }
+                ]
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "pick",
+                    "context": {
+                      "slot": "priority"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "nc_assignee",
+              "component": "Select",
+              "props": {
+                "name": "new-composer-assignee",
+                "label": "Assignee",
+                "title": "Assignee",
+                "placeholder": "Assignee",
+                "searchable": true,
+                "value": "unassigned",
+                "options": [
+                  {
+                    "label": "Unassigned",
+                    "value": "unassigned",
+                    "icon": "ui-assignee"
+                  },
+                  {
+                    "label": "Alex",
+                    "value": "u1",
+                    "icon": "ui-assignee"
+                  },
+                  {
+                    "label": "Sam",
+                    "value": "u2",
+                    "icon": "ui-assignee"
+                  },
+                  {
+                    "label": "CRM",
+                    "value": "agent:crm",
+                    "icon": "briefcase",
+                    "section": "Agents",
+                    "iconColor": "#6366f1"
+                  },
+                  {
+                    "label": "Invoices",
+                    "value": "agent:invoices",
+                    "icon": "file-text",
+                    "section": "Agents",
+                    "iconColor": "#14b8a6"
+                  },
+                  {
+                    "label": "Leave planner",
+                    "value": "agent:leave",
+                    "icon": "calendar",
+                    "section": "Agents",
+                    "iconColor": "#0ea5e9"
+                  }
+                ],
+                "triggerVariant": "subtle"
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "pick",
+                    "context": {
+                      "slot": "assignee"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "nc_labels",
+              "component": "Select",
+              "props": {
+                "name": "new-composer-labels",
+                "label": "Labels",
+                "title": "Labels",
+                "placeholder": "Labels",
+                "multiple": true,
+                "searchable": true,
+                "countLabel": "{count} labels",
+                "value": "",
+                "options": [
+                  {
+                    "label": "Bug",
+                    "value": "l1",
+                    "icon": "tag",
+                    "iconColor": "#ef4444"
+                  },
+                  {
+                    "label": "Performance",
+                    "value": "l2",
+                    "icon": "tag",
+                    "iconColor": "#3b82f6"
+                  }
+                ],
+                "triggerVariant": "subtle"
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "pick",
+                    "context": {
+                      "slot": "labels"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "data": {
+      "draft": {
+        "title": "",
+        "text": "Profiled on a mid-range device, most of the time goes to the font load before the first frame."
+      }
+    },
+    "seeds": {
+      "draft": 0
+    },
+    "hasContent": true,
+    "busy": false
   }
 }

@@ -85,7 +85,7 @@ use crate::surface::{glass_pill, PillMode, PillSize};
 // #EXP-2696: THE New composer's half of this view (tabs, team filter, the
 // Issue tab, the `new:` draft's state).
 #[path = "chat_screen_new.rs"]
-mod new_host;
+pub(crate) mod new_host;
 
 /// The page's one field: wide, rounded, Enter sends and Shift+Enter breaks a
 /// line — the steer composer's rhythm, on a page with nothing else on it.

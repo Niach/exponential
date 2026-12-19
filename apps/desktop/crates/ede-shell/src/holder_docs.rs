@@ -60,6 +60,8 @@ pub struct State {
     /// The last `go` / `toast` seq taken, per page.
     gone: HashMap<String, u64>,
     toasted: HashMap<String, u64>,
+    /// #EDE-361: the seq of each seeded data key (`seeds`) the view took.
+    seeded: HashMap<String, u64>,
 }
 
 pub type Shared = Rc<RefCell<State>>;
@@ -146,6 +148,19 @@ impl State {
         })
     }
 
+    /// #EDE-361: drops from `data` the seeded keys whose seq the view took.
+    fn take_seeds(&mut self, data: &mut serde_json::Map<String, Value>) {
+        let Some(seeds) = self.doc["seeds"].as_object() else { return };
+        for (key, seq) in seeds {
+            let seq = seq.as_u64().unwrap_or_default();
+            if self.seeded.get(key) == Some(&seq) {
+                data.remove(key);
+            } else {
+                self.seeded.insert(key.clone(), seq);
+            }
+        }
+    }
+
     /// The page's view, built (or brought up to date) from the document.
     fn view(&mut self, shared: &Shared, window: &mut Window, cx: &mut App) -> Option<Entity<SurfaceView>> {
         let key = self.key.clone()?;
@@ -167,6 +182,7 @@ impl State {
                 let view = cx.new(|cx| SurfaceView::new(options, window, cx));
                 self.view = Some(view.clone());
                 self.root = Value::Null;
+                self.seeded.clear();
                 self.dirty = true;
                 view
             }
@@ -186,7 +202,11 @@ impl State {
             }
             self.root = root;
         }
-        let data = self.doc["data"].as_object().cloned().unwrap_or_default();
+        let mut data = self.doc["data"].as_object().cloned().unwrap_or_default();
+        // #EDE-361: a seeded key (the composer's text, typed in this view)
+        // is taken only when its seq moves: an echo of what the person
+        // typed never writes over what they type now.
+        self.take_seeds(&mut data);
         view.update(cx, |v, cx| {
             for (k, value) in data {
                 let _ = v.set_data(&format!("/{k}"), Some(value), cx);
@@ -222,6 +242,16 @@ impl PageHost {
         state.try_borrow().map(|s| s.key.as_deref() == Some(self.key.as_str())).unwrap_or(true)
     }
 
+    /// #EDE-361: files for the page, as their paths (the holder runs as the
+    /// same person and reads them itself; the bus carries no bytes).
+    fn send_files(&self, paths: Vec<std::path::PathBuf>) {
+        let paths: Vec<String> = paths.iter().filter_map(|p| p.to_str().map(String::from)).collect();
+        if paths.is_empty() {
+            return;
+        }
+        self.send(DocEvent::Action { name: "ede-files".into(), event: "attach".into(), component_id: String::new(), context: json!({}), payload: Some(json!({"paths": paths})) });
+    }
+
     fn send(&self, event: DocEvent) {
         let key = self.key.clone();
         std::thread::spawn(move || {
@@ -244,11 +274,35 @@ impl HostPlugin for PageHost {
         uicore_gpui::glyphs::paint(name, size, color, &crate::assets::icon_path, cx)
     }
 
-    fn on_action(&self, event: &ActionEvent, _cx: &mut App) {
+    fn on_action(&self, event: &ActionEvent, cx: &mut App) {
         if !self.followed() {
             return;
         }
+        // #EDE-361: a Composer's attach control: the shell's file chooser;
+        // the picks go to the page as their paths. A paste or a drop came
+        // with its files already (`on_upload`).
+        if event.name == "attach" {
+            if event.payload.as_ref().is_none_or(|p| p.get("files").is_none()) {
+                let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
+                let host = PageHost { key: self.key.clone(), state: self.state.clone() };
+                cx.spawn(async move |_| {
+                    if let Ok(Ok(Some(paths))) = rx.await {
+                        host.send_files(paths);
+                    }
+                })
+                .detach();
+            }
+            return;
+        }
         self.send(doc_event_of_action(event));
+    }
+
+    /// #EDE-361: a paste or a drop on the page's Composer.
+    fn on_upload(&self, event: &eui_gpui::host::UploadEvent, _cx: &mut App) {
+        if !self.followed() {
+            return;
+        }
+        self.send_files(event.paths.clone());
     }
 
     fn on_input(&self, event: &InputEvent, _cx: &mut App) {
@@ -348,6 +402,21 @@ mod tests {
     }
 
     #[test]
+    fn a_seeded_key_lands_once_per_seq() {
+        let mut state = State { key: Some("new".into()), ..State::default() };
+        let take = |state: &mut State, doc: Value| -> Vec<String> {
+            state.doc = doc;
+            let mut data = state.doc["data"].as_object().cloned().unwrap_or_default();
+            state.take_seeds(&mut data);
+            data.keys().cloned().collect()
+        };
+        let doc = |seq: u64| json!({"data": {"draft": {"text": "a"}, "other": 1}, "seeds": {"draft": seq}});
+        assert_eq!(take(&mut state, doc(1)), ["draft", "other"]);
+        assert_eq!(take(&mut state, doc(1)), ["other"], "the echo is dropped");
+        assert_eq!(take(&mut state, doc(2)), ["draft", "other"], "a new seed lands");
+    }
+
+    #[test]
     fn the_demo_pages_are_the_apps_documents() {
         for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1"] {
             let doc = demo_doc(key);
@@ -355,6 +424,10 @@ mod tests {
             assert!(doc["data"]["pane"].is_object(), "{key}: its projection");
             assert!(serde_json::from_value::<NestedNode>(doc["root"].clone()).is_ok(), "{key}: a tree the view takes");
         }
+        // #EDE-361: the New composer, built from the catalogue by the holder.
+        let doc = demo_doc("new");
+        assert!(serde_json::from_value::<NestedNode>(doc["root"].clone()).is_ok(), "new: a tree the view takes");
+        assert!(doc["data"]["draft"].is_object() && doc["seeds"]["draft"].is_u64(), "new: its draft, seeded");
     }
 
     #[test]
