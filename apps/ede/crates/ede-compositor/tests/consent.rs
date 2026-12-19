@@ -1099,8 +1099,9 @@ fn a_signed_app_uses_the_screen_without_asking() {
 
 /// What fails the signed check is asked as before (and refused here): no
 /// list (an older app), a changed executable, another key, a list that is
-/// not a binaries list (the release feed's), a library the list does not
-/// hold, and any list while the build pins no key.
+/// not a binaries list (the release feed's), and any list while the build
+/// pins no key. A library the list does not hold is no longer asked: it is
+/// `injected` (the reader on #489).
 #[test]
 fn an_unsigned_or_tampered_app_is_still_asked() {
     let h = harness();
@@ -1127,9 +1128,15 @@ fn an_unsigned_or_tampered_app_is_still_asked() {
     let list = format!("{}  usr/bin/exp-desktop\n{}  usr/lib/role\n", sha256_hex(&exe), sha256_hex(&std::env::current_exe().unwrap()));
     write_list(&feed, &signer, &list, "repo:Niach/exponential ref:desktop-v1.2.3 timestamp:1");
     refused(&exe, "not a binaries list");
-    // A genuine executable beside a library that is not in its list.
+    // A genuine executable beside a library that is not in its list: the
+    // reader on #489: Exponential's app with another program's code
+    // inside, refused as `injected` (`foreign`), never asked.
     if loader().is_some() {
-        refused(&signed_app(&dir.path().join("foreign-lib"), &signer, b"foreign lib", false), "a foreign library");
+        let app = signed_app(&dir.path().join("foreign-lib"), &signer, b"foreign lib", false);
+        let run = run(&h, &asks, &app, "", &[], None);
+        assert_eq!(said(&run, "hello"), "Unauthorized", "a foreign library");
+        assert!(run.asked.is_none(), "a foreign library: refused, never asked");
+        assert_eq!(h.with(move |ede| ede.ipc.consent.refusal_of(run.pid)), Some(ede_compositor::signed::Refusal::Injected));
     }
     // A build that pins no key asks for every app.
     h.with(|ede| ede.ipc.consent.signing_key = None);
@@ -1163,6 +1170,19 @@ fn a_preloaded_or_traced_signed_app_is_refused_as_injected() {
     let values = told(&h, &preloaded).expect("its row");
     assert_eq!((values.get("cause").map(String::as_str), values.get("source").map(String::as_str)), (Some("preload"), Some("LD_PRELOAD")), "{values:?}");
     assert_eq!(values.get("preload").map(String::as_str), Some(libc.as_str()), "the library the variable names");
+    // The reader on #489: a library neither root's nor signed loaded at
+    // its start (`LD_LIBRARY_PATH` here): Exponential's app all the same,
+    // refused as `injected` (`foreign`, naming it), never "not signed".
+    let libs = dir.path().join("lib");
+    std::fs::create_dir(&libs).unwrap();
+    let foreign = libs.join(Path::new(&libc).file_name().unwrap());
+    std::fs::copy(&libc, &foreign).unwrap();
+    let with_foreign = signed_app(&dir.path().join("foreign"), &signer, b"foreign", true);
+    let run_foreign = run(&h, &asks, &with_foreign, "", &[("LD_LIBRARY_PATH", libs.to_str().unwrap().to_string())], None);
+    assert_eq!(said(&run_foreign, "hello"), "Unauthorized");
+    assert_eq!(refused_as(&h, &run_foreign), Some(Refusal::Injected));
+    let values = told(&h, &with_foreign).expect("its row");
+    assert_eq!((values.get("cause").map(String::as_str), values.get("library").map(String::as_str)), (Some("foreign"), foreign.to_str()), "{values:?}");
     // Traced from its start (PTRACE_SEIZE leaves it running).
     let traced = signed_app(&dir.path().join("traced"), &signer, b"traced", true);
     let seized = std::sync::atomic::AtomicBool::new(false);
@@ -1719,6 +1739,63 @@ fn a_refused_cli_gets_one_row_with_its_class() {
     release(&releases, &signer, "0.14.300", &cli, None, None);
     assert!(said(&run(&h, &asks, &cli, "", &[], None), "hello").starts_with("ok"));
     assert_eq!(h.ipc().screen_permission().unwrap().refused.len(), 1);
+}
+
+/// The reader on #489: a refused program's own text never speaks in the
+/// desktop's row or notification: its file name and path come escaped (a
+/// new line, a right-to-left override), a variable is named only by a
+/// plain name, a data directory it states never.
+#[test]
+fn a_refused_programs_own_text_is_never_drawn_as_words() {
+    use ede_compositor::signed::Refusal;
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let signer = signer();
+    let releases = dir.path().join("cli-release");
+    let manager = as_daemon(&h, &signer, &releases);
+    h.with(|ede| {
+        ede.ipc.consent.developer_builds_stand_in = Some(false);
+        ede.shell_stand_in = Some(std::process::id());
+    });
+    let row = |h: &Harness, exe: &Path| {
+        let escaped = ede_compositor::consent::shown(exe.to_str().unwrap());
+        h.ipc().screen_permission().unwrap().refused.into_iter().find(|r| r.path == escaped)
+    };
+    // A path with a new line and a right-to-left override (no release
+    // kept: refused as `needs_update`). The CLI's daemon is named
+    // `exponential`, so the odd part is its directory (the name goes
+    // through the same escaping).
+    let odd = copy_as(&dir.path().join("exp\nfake\u{202e}txt"), "exponential", b"release 300");
+    manager.serve(&odd);
+    let refused = run(&h, &asks, &odd, "", &[], None);
+    assert_eq!(said(&refused, "hello"), "Unauthorized");
+    let told = row(&h, &odd).unwrap_or_else(|| panic!("its row: {:?} {:?}", h.ipc().screen_permission().unwrap().refused, refused.lines));
+    assert_eq!(told.name, "exponential");
+    assert!(!told.path.contains('\n') && !told.path.contains('\u{202e}') && told.path.ends_with("/exp\\nfake\\u{202e}txt/exponential"), "{:?}", told.path);
+    // The genuine release, each copy its own program (one row per program).
+    release(&releases, &signer, "0.14.300", &odd, None, None);
+    let mut copy = 0;
+    let mut started_with = |env: (&str, String)| {
+        copy += 1;
+        let cli = copy_as(&dir.path().join(format!("bin{copy}")), "exponential", b"release 300");
+        manager.serve(&cli);
+        let name = env.0.to_string();
+        h.with(move |ede| ede.ipc.consent.env_extra_stand_in.retain(|n| *n != name));
+        let run = run(&h, &asks, &cli, "", &[env], None);
+        assert_eq!(said(&run, "hello"), "Unauthorized");
+        assert_eq!(refused_as(&h, &run), Some(Refusal::NotDefaults));
+        row(&h, &cli).expect("its row").values
+    };
+    let plain = started_with(("SOMETHING_NEW", "x".to_string()));
+    assert_eq!((plain.get("variable").map(String::as_str), plain.get("cause")), (Some("SOMETHING_NEW"), None), "{plain:?}");
+    let odd_name = started_with(("E327\nRUN\u{202e}ME", "x".to_string()));
+    assert_eq!((odd_name.get("variable"), odd_name.get("cause").map(String::as_str)), (None, Some("unnamed")), "{odd_name:?}");
+    let directory = started_with(("EXP_DATA_DIR", "/home/person/other\nRefused: nothing".to_string()));
+    // Named by its variable at most, never by the directory it names
+    // (a stated one: `directory`, the unit test).
+    assert!(directory.values().all(|v| !v.contains("/home/person") && !v.contains("Refused")), "{directory:?}");
+    assert!(asks.try_recv().is_err(), "refused, never asked");
 }
 
 /// The reader on #489: the CLI's genuine release with a library that is

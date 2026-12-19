@@ -424,7 +424,8 @@ impl Injection {
     /// itself (nothing else is read).
     pub fn library(why: &str) -> Option<String> {
         let rest = why.strip_prefix(MAPS)?;
-        let end = [", which is ", " (deleted)"].iter().filter_map(|cut| rest.find(cut)).min().unwrap_or(rest.len());
+        // The last: a path holding one of these is named whole.
+        let end = [", which is ", " (deleted)"].iter().filter_map(|cut| rest.rfind(cut)).max().unwrap_or(rest.len());
         Some(rest[..end].to_string()).filter(|l| !l.is_empty())
     }
 }
@@ -1054,6 +1055,7 @@ mod tests {
             assert_eq!(Injection::library(foreign).as_deref(), Some(library), "{foreign}");
         }
         assert_eq!(Injection::library("it is traced (by process 4)"), None);
+        assert_eq!(Injection::library("it maps /home/p/a, which is b (deleted)/lib.so, which is neither the system's nor signed").as_deref(), Some("/home/p/a, which is b (deleted)/lib.so"), "cut at the last");
         for unknown in ["its status cannot be read", "its status has no TracerPid", "its environment cannot be read", "its mappings cannot be read"] {
             assert_eq!(Injection::of(unknown).cause(), None, "{unknown}");
         }

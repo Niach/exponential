@@ -405,6 +405,13 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
                 (None, None) => return (Examined::SignedApp, why, None, None),
                 (Some(yama), None) => return (Examined::Unproven(format!("the signed app, yet not trusted: {yama}")), why, None, Some(Refusal::PtraceOpen)),
             },
+            // The reader on #489: the signed app with another program's
+            // code inside (a foreign library, a tracer, a preload) is
+            // Exponential's all the same: `injected` by its cause, never
+            // "not signed".
+            Err(e) if matches!(crate::signed::Injection::of(&e), crate::signed::Injection::Foreign | crate::signed::Injection::Traced | crate::signed::Injection::Preload(_)) => {
+                return (Examined::Injected(e), why, None, Some(Refusal::Injected));
+            }
             Err(e) => {
                 why.push(format!("not the signed app: {e}"));
                 refusal = Some(Refusal::NotSigned);
@@ -637,18 +644,51 @@ pub fn runs_on_defaults(said: Option<&ede_protocol::RunsOn>, home: Option<&str>)
     Ok(())
 }
 
-/// #EDE-327 (piece B): what [`runs_on_defaults`] refused, named for the
-/// person: the variable (`EXP_SERVER`, `XDG_DATA_HOME`), else the data
-/// directory it runs on.
-pub fn not_default_variable(why: &str) -> String {
-    if let Some(rest) = why.strip_prefix("it started with ") {
-        return rest.split([',', '=']).next().unwrap_or(rest).trim().to_string();
-    }
-    if let Some(rest) = why.strip_prefix("it runs on ") {
-        return rest.split(", not ").next().unwrap_or(rest).to_string();
-    }
-    why.to_string()
+/// #EDE-327 (piece B): what [`runs_on_defaults`] refused, as the row
+/// names it. The reader on #489: only a plain variable name is named; a
+/// data directory (the program's own statement) never is, nor a name that
+/// could carry words of its own (spaces, new lines, bidi controls).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotDefault {
+    /// `values.variable`, the fixture's `sentence`.
+    Variable(String),
+    /// `values.cause = directory`.
+    Directory,
+    /// `values.cause = unnamed`.
+    Unnamed,
 }
+
+pub fn not_default_variable(why: &str) -> NotDefault {
+    if let Some(rest) = why.strip_prefix("it started with ") {
+        let name = rest.split([',', '=']).next().unwrap_or(rest).trim();
+        return if plain_name(name) { NotDefault::Variable(name.to_string()) } else { NotDefault::Unnamed };
+    }
+    if why.starts_with("it runs on ") {
+        return NotDefault::Directory;
+    }
+    NotDefault::Unnamed
+}
+
+/// `^[A-Za-z_][A-Za-z0-9_]{0,63}$`: a variable's name as the row may show it.
+pub fn plain_name(name: &str) -> bool {
+    let b = name.as_bytes();
+    !b.is_empty() && b.len() <= 64 && (b[0].is_ascii_alphabetic() || b[0] == b'_') && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+}
+
+/// The reader on #489: a program's own text in a row or notification
+/// ([`shown`]: escaped), at most [`SHOWN_CAP`] characters.
+pub fn shown_capped(text: &str) -> String {
+    let text = shown(text);
+    if text.chars().count() <= SHOWN_CAP {
+        return text;
+    }
+    let mut out: String = text.chars().take(SHOWN_CAP - 1).collect();
+    out.push('…');
+    out
+}
+
+/// At most this many characters of a program's own text in a row.
+pub const SHOWN_CAP: usize = 256;
 
 /// #EDE-327 (piece B; the architect, the picture turn): the library the
 /// preload variable `var` (`LD_PRELOAD`, `LD_AUDIT`) of process `pid`
@@ -659,7 +699,7 @@ pub fn preload_of(pid: u32, var: &str) -> Option<String> {
     let value = environ.split(|b| *b == 0).find_map(|v| v.strip_prefix(var.as_bytes())?.strip_prefix(b"="))?;
     let value = String::from_utf8_lossy(value);
     let first = value.split([' ', ':']).find(|s| !s.is_empty())?;
-    Some(shown(first))
+    Some(shown_capped(first))
 }
 
 /// The policy file's entries ([`POLICY_PATH`]).
@@ -1232,11 +1272,13 @@ impl Gate {
             return None;
         }
         let path = peer.exe_path().unwrap_or_default();
-        let path = path.display().to_string();
+        // The reader on #489: a file name may carry new lines and bidi
+        // controls: drawn escaped.
+        let name = shown(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        let path = shown(&path.display().to_string());
         if self.told.iter().any(|t| t.path == path) {
             return None;
         }
-        let name = path.rsplit('/').next().unwrap_or(&path).to_string();
         let mut values = std::collections::BTreeMap::new();
         match class {
             crate::signed::Refusal::Injected => {
@@ -1253,7 +1295,7 @@ impl Gate {
                 if injection == crate::signed::Injection::Foreign {
                     if let Some(Examined::Injected(why)) = self.examined.get(&(peer.pid, peer.start)) {
                         if let Some(library) = crate::signed::Injection::library(why) {
-                            values.insert("library".to_string(), shown(&library));
+                            values.insert("library".to_string(), shown_capped(&library));
                         }
                     }
                 }
@@ -1278,10 +1320,23 @@ impl Gate {
                 // The variable named for the person: by name (the
                 // examination refused values already, and named them in
                 // its log; the start environment is fixed after exec).
-                if let Some(Err(why)) = self.runs_on.get(&(peer.pid, peer.start)) {
-                    values.insert("variable".to_string(), not_default_variable(&why.detail));
+                let named = if let Some(Err(why)) = self.runs_on.get(&(peer.pid, peer.start)) {
+                    not_default_variable(&why.detail)
                 } else if let Err(why) = crate::signed::daemon_environ(peer.pid, &self.env_extra_stand_in) {
-                    values.insert("variable".to_string(), not_default_variable(&why));
+                    not_default_variable(&why)
+                } else {
+                    NotDefault::Unnamed
+                };
+                match named {
+                    NotDefault::Variable(name) => {
+                        values.insert("variable".to_string(), name);
+                    }
+                    NotDefault::Directory => {
+                        values.insert("cause".to_string(), "directory".to_string());
+                    }
+                    NotDefault::Unnamed => {
+                        values.insert("cause".to_string(), "unnamed".to_string());
+                    }
                 }
             }
             _ => {}
@@ -1736,6 +1791,22 @@ impl Gate {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_programs_own_text_is_named_only_as_plain_text() {
+        use super::{not_default_variable, plain_name, shown_capped, NotDefault, SHOWN_CAP};
+        assert!(plain_name("SSL_CERT_FILE") && plain_name("_x1") && plain_name(&"A".repeat(64)));
+        for odd in ["", "1X", "A B", "A\nB", "A\u{202e}B", "Ä", &"A".repeat(65)] {
+            assert!(!plain_name(odd), "{odd:?}");
+        }
+        assert_eq!(not_default_variable("it started with HTTPS_PROXY"), NotDefault::Variable("HTTPS_PROXY".into()));
+        assert_eq!(not_default_variable("it started with EXP_DEV_SERVER=https://x"), NotDefault::Variable("EXP_DEV_SERVER".into()));
+        assert_eq!(not_default_variable("it started with A\nRefused: B"), NotDefault::Unnamed);
+        assert_eq!(not_default_variable("it runs on /home/p/x\u{202e}, not /home/p/.local/share/exponential"), NotDefault::Directory);
+        assert_eq!(shown_capped("a\nb\u{202e}"), "a\\nb\\u{202e}");
+        let long = shown_capped(&"x".repeat(1000));
+        assert_eq!((long.chars().count(), long.ends_with('…')), (SHOWN_CAP, true));
+    }
+
     use super::*;
 
     /// The reader on #468: a parent whose executable cannot be read (eDE's
