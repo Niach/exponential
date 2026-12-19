@@ -74,7 +74,8 @@ One issue refuses the whole document; the last good version stays.
 | `/services/<domain>` | A [service](#services-mcp) snapshot. |
 | `/outputs` | Displays: modes, scale, position. |
 | `/spaces` | The machine's agent spaces: `count` and `rows` (`id`, `session`, `title`, `subtitle`, `picture`). |
-| `/spaceView` | The pinned space view: `session`, `title`, `picture`, `large`, `canGrow`, `size`, `pictureSize`. |
+| `/agentSpaces` | The Agent spaces window: `open`, `title`, `count`, `grid`, `tiles`, `rows` (the tiles in the grid's rows), `fullscreen`, `current`, `full`. |
+| `/cuTray` | The computer-use tray: the selected space, its steps, picture and actions. |
 | `/config` | `compositor.toml`. |
 | `/user` | The person. |
 
@@ -99,7 +100,7 @@ One issue refuses the whole document; the last good version stays.
 | `ede_service` | `{domain, action, args}` |
 | `ede_output` | `{name, mode?, scale?}`, applied live and saved to `[[outputs]]` |
 | `ede_config` | the `compositor.toml` sections to write (`keyboard`, `theme`), then a reload |
-| `ede_space` | `{session \| null, size?: large \| default}`: pins a session's space view, sizes it, or puts it away |
+| `ede_cu` | `{action, space?, session?}`: the tray's and the Agent spaces window's presses (`all`, `open`, `full`, `grid`, `tile`, `takeOver`, `handBack`, `pause`, `resume`, `stop`, `allow`) |
 | `ede_space_close` | `{space}`: ends that agent space (never its session) |
 
 ## Services MCP

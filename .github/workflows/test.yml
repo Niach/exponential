@@ -856,12 +856,14 @@ jobs:
       - uses: ./.github/actions/cargo-fetch
         with:
           dir: apps/ede
+      # App-wrappers.md 17.2 (#494): a wrapper's key waits for its launch's
+      # scope to empty, and a forced stop is `cgroup.kill` of that scope.
       - name: A space's launches under a real user manager; its GPU-asking apps draw in software
         working-directory: apps/ede
         env:
           EDE_EXPECT_USER_MANAGER: '1'
           EDE_EXPECT_SOFTWARE_RENDERING: '1'
-        run: cargo test --locked -p ede-compositor --test space_slice_real --test space_session_real --test space_render
+        run: cargo test --locked -p ede-compositor --test space_slice_real --test space_session_real --test space_service_real --test space_render
       - name: The space guard on this kernel (#EDE-146..148, sudo makes device nodes and runs the guard)
         working-directory: apps/ede
         env:

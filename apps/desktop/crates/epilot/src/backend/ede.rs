@@ -459,7 +459,15 @@ static ALLOWED_TURNS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(D
 /// on a root connection of its own, on a thread: `cancelled` (the run's
 /// end, its turn stopped) shuts that connection, which closes the prompt.
 /// An eDE without the op is [`Answer::Unavailable`], never a yes.
-pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+///
+/// #EXP-2818: `memory` = the question also names the app's screen memory;
+/// whether the yes was given to those words is the compositor's to say
+/// ([`screen_run_holds`]).
+///
+/// `voice` = the turn's voice conversation: the compositor asks for the
+/// conversation and keeps its time ([`crate::screen_run::Confirm::ask`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
     let ids = SessionId::new(run).map_err(|err| err.to_string()).and_then(|id| {
         let turn = RunId::new(question).map_err(|err| err.to_string())?;
         let continued = continues.map(RunId::new).transpose().map_err(|err| err.to_string())?;
@@ -484,9 +492,10 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, s
         Err(err) => return Answer::Unavailable(format!("eDE: {err}")),
     };
     let summary = summary.to_string();
+    let voice = voice.map(str::to_string);
     let (tx, rx) = std::sync::mpsc::channel();
     let asking = std::thread::Builder::new().name("computer-use-screen-run".into()).spawn(move || {
-        let said = root.continue_screen_run(id, turn, continued, &summary);
+        let said = root.ask_screen_run_of(id, turn, continued, &summary, memory, voice.as_deref());
         let _ = tx.send((said, root));
     });
     if let Err(err) = asking {
@@ -513,6 +522,27 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, s
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
         }
+    }
+}
+
+/// #EXP-2818: does `run`'s yes for turn `question` hold at the compositor
+/// now (`screen_run_holds`: never a prompt), and was it given in the words
+/// that include screen memory? `Err` = it does not hold. An eDE older than
+/// the op cannot have asked in those words: `Ok(false)`, the live screen
+/// only.
+pub(crate) fn screen_run_holds(session: &Session, run: &str, question: &str) -> Result<bool, String> {
+    let id = SessionId::new(run).map_err(|err| err.to_string())?;
+    let turn = RunId::new(question).map_err(|err| err.to_string())?;
+    let mut root = session.connect_token(session.root_token()?)?;
+    match root.screen_run_holds(id, turn) {
+        Ok(answer) if answer.allowed => Ok(answer.memory),
+        Ok(answer) => Err(match answer.reason.as_deref() {
+            Some("locked") => "their screen is locked".to_string(),
+            Some(ede_protocol::prompt::screen_run::TAKEN_BACK) => crate::screen_run::TAKEN_BACK_WHY.to_string(),
+            _ => "their desktop ended it".to_string(),
+        }),
+        Err(ede_protocol::Error::Unsupported(_)) => Ok(false),
+        Err(err) => Err(format!("eDE ({}): {err}", session.socket.display())),
     }
 }
 
@@ -746,6 +776,35 @@ impl Session {
         let mut root = self.connect_token(self.root_token()?)?;
         let session = SessionId::new(run).map_err(|err| err.to_string())?;
         root.park_session(Some((session, parked))).map(|_| ()).map_err(|err| err.to_string())
+    }
+
+    /// #EXP-2818, the VM check of `screen_run_holds` ([`crate::vm_run`]):
+    /// the answer on a root connection (what the app asks).
+    #[cfg(test)]
+    pub(crate) fn vm_holds(&self, run: &str, question: &str) -> Result<ede_protocol::prompt::screen_run::Answer, String> {
+        let mut root = self.connect_token(self.root_token()?)?;
+        root.screen_run_holds(SessionId::new(run).map_err(|err| err.to_string())?, RunId::new(question).map_err(|err| err.to_string())?).map_err(|err| err.to_string())
+    }
+
+    /// #EXP-2818, the VM check: what `screen_run_holds` answers on `space_run`'s
+    /// space grant (`Some`) or on an anonymous connection (`None`): the
+    /// refusal's code, or what went through.
+    #[cfg(test)]
+    pub(crate) fn vm_holds_refused(&self, space_run: Option<&str>, run: &str, question: &str) -> String {
+        let client = match space_run {
+            Some(space_run) => self.connect_space(space_run, SPACE_TIMING),
+            None => Client::anonymous_at(&self.socket).map_err(|err| self.said(err)),
+        };
+        let mut client = match client {
+            Ok(client) => client,
+            Err(err) => return format!("no connection: {err}"),
+        };
+        let (Ok(session), Ok(turn)) = (SessionId::new(run), RunId::new(question)) else { return "bad ids".to_string() };
+        match client.screen_run_holds(session, turn) {
+            Err(ede_protocol::Error::Failed(failure)) => format!("{:?}", failure.code),
+            Err(err) => format!("error: {err}"),
+            Ok(answer) => format!("went through: {answer:?}"),
+        }
     }
 
     fn connect_as(&self, run: Option<&str>) -> Result<Client, String> {

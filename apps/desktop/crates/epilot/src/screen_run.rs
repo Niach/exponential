@@ -58,7 +58,26 @@ pub(crate) trait Confirm: Send + Sync {
     /// `cancelled` says so.
     /// `continues` = the previous turn's id whose yes the desktop parked
     /// ([`carries_over`]): it may answer yes without a prompt.
-    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer;
+    ///
+    /// #EXP-2818: `memory` = the yes shall also cover the app's screen
+    /// memory (the screen's last ten minutes): the desktop's prompt says so
+    /// in its own words. Whether a yes was given to those words is read
+    /// back with [`Confirm::holds`], never assumed.
+    ///
+    /// `voice` = the turn is a spoken one of this voice conversation
+    /// ([`voice_of`]; only ever with `memory`): the desktop asks for the
+    /// conversation, in its own words, and continues that yes for the
+    /// conversation's next turns until its 30 minutes are over. The time
+    /// and the binding are the desktop's; this side only names the
+    /// conversation and ends the yes when the conversation ends.
+    #[allow(clippy::too_many_arguments)]
+    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer;
+    /// #EXP-2818: does `run`'s yes hold at the desktop right now? Never a
+    /// prompt. `Ok(true)` = it holds and was given in the words that include
+    /// screen memory; `Ok(false)` = it holds for the live screen only (asked
+    /// without them, or by a desktop older than them); `Err` = it does not
+    /// hold (the desktop ended it, or cannot say): why.
+    fn holds(&self, session: &str, run: &str) -> Result<bool, String>;
     /// The run's yes ends (its turn's or its own end, Esc, Stop, the
     /// switch going off): the desktop drops it too. `keep` = only the
     /// turn ended and the chat may go on: the desktop ends the turn's
@@ -74,8 +93,12 @@ impl Confirm for Desktop {
         crate::backend::confirms_screen_runs()
     }
 
-    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
-        crate::backend::confirm_screen_run(session, run, summary, continues, cancelled)
+    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+        crate::backend::confirm_screen_run(session, run, summary, continues, memory, voice, cancelled)
+    }
+
+    fn holds(&self, session: &str, run: &str) -> Result<bool, String> {
+        crate::backend::screen_run_holds(session, run)
     }
 
     fn end(&self, session: &str, run: &str, keep: bool) {
@@ -160,6 +183,86 @@ pub(crate) fn carries_over(session: &str) -> bool {
     CARRY_OVER && ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|(_, own)| *own)
 }
 
+/// #EXP-2818: the voice conversations of this device's microphone, per
+/// session: the id the desktop binds the conversation's yes to, and the
+/// `messages` rows its utterances were stored as (the newest
+/// [`UTTERANCES_KEPT`]). A turn is a spoken one only when the row that
+/// opened it is one of them: a typed message, a steer, an answered card or
+/// a message a program sent with the person's key right after an utterance
+/// is another row, and an utterance nothing was sent for leaves nothing.
+///
+/// A voice conversation begins with the first utterance this device's
+/// microphone sends to the session (push to talk, the wake word) and ENDS,
+/// whichever comes first, when: listening ends or changes here (voice
+/// switched off or moved to another device, another agent or language,
+/// sign-out, Mute, the speech worker gone), a call takes the microphone,
+/// the session's run ends (its screen memory is handed back), Computer use
+/// is switched off, the app quits. The next utterance begins another one,
+/// with another id: its turn is asked. The END OF AN UTTERANCE (the push to
+/// talk key let go, the wake turn heard) and a pause in speaking, however
+/// long, end nothing: only the desktop's 30 minutes do then.
+static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (String, std::collections::VecDeque<String>)>>> = std::sync::LazyLock::new(Default::default);
+
+/// How many of a conversation's utterances are remembered.
+const UTTERANCES_KEPT: usize = 32;
+
+/// #EXP-2818: the call sessions whose call THIS process's own microphone
+/// holds now ([`crate::voice_call_began`]): only such a call's session
+/// reads the stored screen. A call streamed in from a phone, the web or
+/// another desktop, and one dialled to another desktop, are never here.
+static CALLS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+
+/// [`crate::voice_call_began`] (`true`) and [`crate::voice_call_ended`].
+pub(crate) fn call_here(session: &str, on: bool) {
+    let mut calls = CALLS.lock().unwrap_or_else(|p| p.into_inner());
+    if on {
+        calls.insert(session.to_string());
+    } else {
+        calls.remove(session);
+    }
+}
+
+/// This process's own microphone holds `session`'s call now.
+pub(crate) fn call_is_here(session: &str) -> bool {
+    CALLS.lock().unwrap_or_else(|p| p.into_inner()).contains(session)
+}
+
+/// [`crate::voice_said`].
+pub(crate) fn voice_said(session: &str, message: &str) {
+    let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
+    let (_, said) = voices.entry(session.to_string()).or_insert_with(|| (run_id(), Default::default()));
+    said.push_back(message.to_string());
+    if said.len() > UTTERANCES_KEPT {
+        said.pop_front();
+    }
+}
+
+/// The `messages` row `message` is an utterance of `session`'s voice
+/// conversation.
+pub(crate) fn voice_spoke(session: &str, message: &str) -> bool {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|(_, said)| said.iter().any(|id| id == message))
+}
+
+/// The sessions that have a voice conversation now.
+pub(crate) fn voice_sessions() -> Vec<String> {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).keys().cloned().collect()
+}
+
+/// `session`'s voice conversation, as the desktop is told it.
+pub(crate) fn voice_of(session: &str) -> Option<String> {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(id, _)| id.clone())
+}
+
+/// `session`'s voice conversation ended (`None` = every session's): the
+/// sessions that had one.
+pub(crate) fn voice_ended(session: Option<&str>) -> Vec<String> {
+    let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
+    match session {
+        Some(session) => voices.remove(session).map(|_| session.to_string()).into_iter().collect(),
+        None => voices.drain().map(|(session, _)| session).collect(),
+    }
+}
+
 /// A fresh, unguessable id for one turn's question.
 pub(crate) fn run_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
@@ -189,6 +292,29 @@ pub(crate) const DECLINED: &str = "The person did not allow this run on their sc
 /// After the person's Esc or the tray's Stop, or a prompt nobody answered.
 pub(crate) const WITHDRAWN: &str = "The person's screen is closed to this run for the rest of this turn: their desktop ended the yes (it locked, sat idle, or another turn of this chat asked). Nothing was done; tell them what you need.";
 pub(crate) const ENDED_THIS_TURN: &str = "The person's screen is closed to this run for the rest of this turn (they pressed Esc or Stop, or did not answer). Nothing was done; tell them what you need.";
+
+/// #EXP-2818: screen memory under "Agent space only": refused, nothing asked.
+pub(crate) const MEMORY_SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run sees the person's screen here, its last ten minutes included, and nothing was asked. Only the person can change that setting.";
+
+/// #EXP-2818: a call's session whose call this desk's microphone does not
+/// hold (streamed in from a phone, the web or another desktop, or over).
+pub(crate) const MEMORY_CALL_ELSEWHERE: &str = "This call's microphone is not this computer's (or the call is over): the person is not at this screen, so its last ten minutes are closed to this call and nothing was asked. No stored screenshot was read.";
+
+/// #EXP-2818: the turn's yes was given without the words that include the
+/// last ten minutes (asked before screen memory was this run's, or by an
+/// Exponential Desktop older than them).
+pub(crate) const MEMORY_NOT_ASKED: &str = "The person's yes for this turn does not cover what was on their screen earlier (they were not asked that, or their Exponential Desktop is too old to ask it). No stored screenshot was read. You may look at their screen as it is now; for the last ten minutes, ask again in your next turn.";
+
+/// #EDE-340: how the desktop says that the person took their screen back
+/// from the run (its refusals carry the words), and the reason for it
+/// [`memory_ended`] names.
+pub(crate) const TAKEN_BACK_WORDS: &str = "took their screen back";
+pub(crate) const TAKEN_BACK_WHY: &str = "they took their screen back";
+
+/// #EXP-2818: the desktop ended the turn's yes (or cannot say that it holds).
+pub(crate) fn memory_ended(why: &str) -> String {
+    format!("The person's yes for their screen no longer holds ({why}). No stored screenshot was read; tell them what you need.")
+}
 
 /// "Agent space only": refused before anything is asked.
 pub(crate) const SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run works on the person's screen here, and nothing was asked. Keep working in your agent space; only the person can change that setting.";
@@ -226,6 +352,17 @@ pub(crate) mod tests {
         pub kept: Mutex<Vec<bool>>,
         /// Ask waits until `cancelled` says so (a prompt nobody answers).
         pub hang: bool,
+        /// #EXP-2818: per question, whether it named screen memory.
+        pub memory_asked: Mutex<Vec<bool>>,
+        /// #EXP-2818: a desktop older than the screen-memory words: its
+        /// yes never covers them.
+        pub old_desktop: bool,
+        /// #EXP-2818: the yes the desktop holds now: (session, run, given
+        /// with the screen-memory words). `end` drops it; a test ends it
+        /// as the desktop would (the lock) by clearing it.
+        pub held: Mutex<Vec<(String, String, bool)>>,
+        /// #EXP-2818: per question, the voice conversation it named.
+        pub voiced: Mutex<Vec<Option<String>>>,
     }
 
     impl FakeConfirm {
@@ -239,9 +376,11 @@ pub(crate) mod tests {
             self.needed
         }
 
-        fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+        fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+            self.voiced.lock().unwrap().push(voice.map(str::to_string));
             self.asked.lock().unwrap().push((session.to_string(), run.to_string(), summary.to_string()));
             self.continued.lock().unwrap().push(continues.map(str::to_string));
+            self.memory_asked.lock().unwrap().push(memory);
             if self.hang {
                 while !cancelled() {
                     std::thread::sleep(std::time::Duration::from_millis(5));
@@ -249,13 +388,47 @@ pub(crate) mod tests {
                 return Answer::Cancelled;
             }
             let mut answers = self.answers.lock().unwrap();
-            if answers.is_empty() { Answer::Declined } else { answers.remove(0) }
+            let answer = if answers.is_empty() { Answer::Declined } else { answers.remove(0) };
+            if answer == Answer::Allowed {
+                let mut held = self.held.lock().unwrap();
+                held.retain(|(of, _, _)| of != session);
+                held.push((session.to_string(), run.to_string(), memory && !self.old_desktop));
+            }
+            answer
+        }
+
+        fn holds(&self, session: &str, run: &str) -> Result<bool, String> {
+            self.held.lock().unwrap().iter().find(|(of, turn, _)| of == session && turn == run).map(|(_, _, memory)| *memory).ok_or_else(|| "it ended".to_string())
         }
 
         fn end(&self, session: &str, run: &str, keep: bool) {
+            if !keep {
+                self.held.lock().unwrap().retain(|(of, turn, _)| !(of == session && turn == run));
+            }
             self.ended.lock().unwrap().push((session.to_string(), run.to_string()));
             self.kept.lock().unwrap().push(keep);
         }
+    }
+
+    /// #EXP-2818: utterance after utterance is ONE conversation (the same
+    /// id) until it ends; the next one is another.
+    #[test]
+    fn utterances_are_one_voice_conversation_until_it_ends() {
+        voice_said("voices-a", "m1");
+        let first = voice_of("voices-a").unwrap();
+        assert!(voice_spoke("voices-a", "m1") && !voice_spoke("voices-a", "m2") && !voice_spoke("voices-b", "m1"), "only the row the utterance was stored as");
+        voice_said("voices-a", "m2");
+        assert_eq!(voice_of("voices-a"), Some(first.clone()));
+        for n in 0..UTTERANCES_KEPT {
+            voice_said("voices-a", &format!("n{n}"));
+        }
+        assert!(!voice_spoke("voices-a", "m1") && voice_spoke("voices-a", "n0"), "the oldest are forgotten");
+        assert_eq!(voice_ended(Some("voices-a")), ["voices-a"]);
+        assert_eq!(voice_of("voices-a"), None);
+        assert!(!voice_spoke("voices-a", "n0"), "nothing of an ended conversation is a spoken turn");
+        voice_said("voices-a", "m3");
+        assert!(voice_of("voices-a").is_some_and(|second| second != first));
+        voice_ended(Some("voices-a"));
     }
 
     #[test]

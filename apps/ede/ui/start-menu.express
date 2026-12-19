@@ -1,7 +1,8 @@
 # Exponential Desktop's factory start menu (#EDE-52, #EDE-258): Cinnamon's menu carrying the IDE's
 # sidebar tree, opened from the taskbar's Exponential button bottom-left (or Super) as a popup surface
 # above it, 860×620, with the keyboard. A narrow left sidebar holds the favourites (the taskbar's pins,
-# /shell/startMenu/favourites, ede_launch) at the top and lock / log out / power at the bottom. The main
+# /shell/startMenu/favourites, ede_launch) at the top and Agent spaces (#EDE-369: the Agent spaces window,
+# ede_cu {action: all}) / lock / log out / power at the bottom. The main
 # column has the search box on top (/shell/startMenu/query) beside the person (/user), then two columns:
 # the CATEGORIES (/shell/startMenu/nav/categories, uicore shell.json startMenuNav: the holder's tree roots
 # Assistant, Home, Needs you, Chats, Drafts, Devices, each team, then Local (sidebar-tree.json edeLocal),
@@ -17,7 +18,7 @@
 # category shows the global Assistant's recent messages (/shell/startMenu/assistant, the holder's feed)
 # and a composer into it ({ask: <text>}). No team switcher and no rail on eDE (#EDE-238): the tree is
 # the navigation.
-surface("start-menu", extensions={ede: {popup: {parent: "taskbar", anchor: "start", placement: "top-start", size: {width: 860, height: 620}}, functions: ["ede_launch", "ede_lock", "ede_logout", "ede_power", "ede_open_document", "ede_start_menu"]}})
+surface("start-menu", extensions={ede: {popup: {parent: "taskbar", anchor: "start", placement: "top-start", size: {width: 860, height: 620}}, functions: ["ede_launch", "ede_lock", "ede_logout", "ede_power", "ede_open_document", "ede_start_menu", "ede_cu"]}})
 $/shell/startMenu/assistant = null
 $/shell/startMenu/ask = ""
 $/shell/startMenu/favourites = []
@@ -34,7 +35,9 @@ favourite = Tooltip(content=$name, side="right", children=[favourite_button])
 favourite_button = Box(style={display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: "$radius.md"}, pressable=true, children=[favourite_icon, favourite_glyph], on={press: ede_launch(app=$id)})
 favourite_icon = Image(src=$icon, alt=$name, fit="contain", width=24, height=24, fallback="nav-apps", visible=cond(if=$icon, then=true, else=false))
 favourite_glyph = Icon(name="nav-apps", size="default", visible=not(value=cond(if=$icon, then=true, else=false)))
-power_column = Stack(direction="vertical", gap="xs", align="center", children=[lock_tip, logout_tip, power_tip])
+power_column = Stack(direction="vertical", gap="xs", align="center", children=[spaces_tip, lock_tip, logout_tip, power_tip])
+spaces_tip = Tooltip(content="Agent spaces", children=[spaces])
+spaces = Button(label="Agent spaces", icon="layout-grid", variant="ghost", size="icon", on={press: ede_cu(action="all")})
 lock_tip = Tooltip(content="Lock screen", children=[lock])
 lock = Button(label="Lock screen", icon="ede-lock", variant="ghost", size="icon", on={press: ede_lock()})
 logout_tip = Tooltip(content="Log out", children=[logout])

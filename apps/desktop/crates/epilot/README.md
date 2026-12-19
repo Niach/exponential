@@ -54,7 +54,11 @@ epilot::on_abort("run-1", Arc::new(|| cancel_the_turn()));
 //               "headers": { "Authorization": "Bearer ${EXP_COMPUTER_TOKEN}" } } }
 
 // Observe: the lock engages (Some(label)) and releases (None).
-epilot::set_presence_observer(|label| show_or_hide_banner(label));
+// Say when it really is on screen: until then every screen call is refused.
+epilot::set_presence_observer(|banner| match banner {
+    Some(banner) => { show_banner(&banner.label, banner.holds); banner.visible(is_on_screen()); }
+    None => hide_banner(),
+});
 
 epilot::turn_started("run-1");                 // the person's next message: an abort is answered
 epilot::revoke("run-1");                       // the run ended: token dead, lock released if last
@@ -74,7 +78,7 @@ display picture.
 | `grant(session_id, label) -> Grant` | start the endpoint once, mint the run's token (an earlier one of the same run dies) |
 | `space_offer() -> SpaceOffer`, `grant_space(session_id, label)` | Exponential Desktop's agent spaces: whether one is offered now (`Offered`, `No(SpaceBlock)`, `Unknown`; from a cache, never waiting), and a run admitted into one (its first call asks the desktop again and makes no space unless it says ready) |
 | `revoke`, `turn_started`, `on_abort`, `shutdown`, `running()` | the run's lifecycle |
-| `set_presence_observer(Fn(Option<String>))` | the host's banner hook; called at once with the current state. Without one (a headless daemon) a system notification says the same words while the hold lasts |
+| `set_presence_observer(Fn(Option<Banner>))` | the host's banner hook; called at once with the current state. `Some` from a run's first screen call, looking included, until 30 s after its last (`holds` = the person's input is held). Every call waits up to 5 s for `Banner::visible(true)`, else it answers `bannerNotShown` and does nothing. Without an observer (a headless daemon) a system notification says the same words; a notification the desktop took counts as visible, and where there is none (Windows) screen calls are refused |
 | `SERVER_NAME` (`"computer"`), `TOKEN_ENV` (`"EXP_COMPUTER_TOKEN"`) | the MCP config key and the env var the config names; a host may use its own env var name, the crate never reads it |
 | `displays()`, `pixel_size`, `screen_layout`, `screen_state`, `banner_display`, `set_work_display`, `picked_display_id` | the display picture (work screen) |
 | `screen_view()`, `focused_window()`, `visible::*` | the window list (focused window, top window per display, a raw screenshot), shared with `epilot-screen` |

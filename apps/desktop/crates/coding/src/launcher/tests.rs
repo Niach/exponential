@@ -1336,7 +1336,15 @@ fn screen_memory_needs_a_private_voice_conversation() {
     req.session.shared = true;
     assert!(!screen_memory_allowed(&req), "a team-visible conversation never gets it");
     let mut mcp = ResolvedMcp::default();
-    assert!(!attach_screen_memory(false, &mut mcp, "sess-s"));
+    // #EXP-2818: a call's own session, only when the server says so.
+    let mut call = session_request(row("sess-call", None), &[]);
+    call.brief.call = true;
+    assert!(!screen_memory_allowed(&call), "an older server: a call never reads");
+    call.brief.screen_memory = true;
+    assert!(screen_memory_allowed(&call));
+    call.session.shared = true;
+    assert!(!screen_memory_allowed(&call));
+    assert!(!attach_screen_memory(false, false, &mut mcp, "sess-s"));
     assert!(mcp.servers.is_empty());
 }
 
