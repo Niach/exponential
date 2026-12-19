@@ -51,14 +51,15 @@ pub enum Mode {
 }
 
 pub fn run(mode: Mode) {
+    // #EXP-2820: first: the PTY trampoline execs here and never returns.
+    coding::disclaim_agent_spawns();
     // #EDE-375 (i): eDE's component takes the channel the compositor
-    // started it with before anything else (close-on-exec first).
+    // started it with next, before any thread or child (close-on-exec
+    // first).
     #[cfg(target_os = "linux")]
     if mode == Mode::Component {
         holder_pair::take();
     }
-    // #EXP-2820: first: the PTY trampoline execs here and never returns.
-    coding::disclaim_agent_spawns();
     // #EXP-2353: before any thread, so every thread's allocations share a
     // couple of arenas instead of one each.
     allocator::tune();
