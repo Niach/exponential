@@ -576,28 +576,54 @@ fn screen_run_holds(session: &Session, run: &str, root: &str, permission: crate:
 /// number, so what was learned on the old one is asked again
 /// ([`crate::hearing::Hearing`]).
 struct Line {
-    held: Option<(PathBuf, Client)>,
+    /// The connection, its desktop's socket, and that socket file's identity
+    /// when it was opened (a desktop that restarts makes a new file).
+    held: Option<(PathBuf, Client, Option<(u64, u64)>)>,
     number: u64,
 }
 
 static LINE: LazyLock<Mutex<Line>> = LazyLock::new(|| Mutex::new(Line { held: None, number: 0 }));
 
+/// The socket file's identity (device, inode); `None` = it is not there.
+fn socket_file(socket: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(socket).ok().map(|file| (file.dev(), file.ino()))
+}
+
+impl Line {
+    /// The held connection is `session`'s desktop as it stands now.
+    fn stands(&self, session: &Session) -> bool {
+        self.held.as_ref().is_some_and(|(socket, _, file)| *socket == session.socket && *file == socket_file(&session.socket))
+    }
+}
+
+/// [`crate::hearing::Wire::connection`]: the number the next say goes out
+/// on, without saying anything. The held connection's while its desktop
+/// stands; the next number once that desktop's socket is another file (it
+/// restarted), is gone, or another desktop answers.
+pub(crate) fn voice_connection(session: &Session) -> u64 {
+    let line = lock(&LINE);
+    if line.stands(session) { line.number } else { line.number + 1 }
+}
+
 /// [`crate::backend::DesktopWire`]: one say on the held connection, or on a
-/// new one when it is gone or another desktop's. A sender needs no grant:
-/// the desktop takes the peer for the app by its own examination.
+/// new one when its desktop does not stand any more or the line broke. A
+/// sender needs no grant: the desktop takes the peer for the app by its own
+/// examination.
 pub(crate) fn voice_listening(session: &Session, listening: bool) -> (crate::hearing::Said, u64) {
     use crate::hearing::Said;
     let mut line = lock(&LINE);
     for fresh in [false, true] {
-        if fresh || line.held.as_ref().is_none_or(|(socket, _)| *socket != session.socket) {
+        if fresh || !line.stands(session) {
             line.number += 1;
+            let file = socket_file(&session.socket);
             line.held = match Client::anonymous_at(&session.socket) {
-                Ok(client) => Some((session.socket.clone(), client)),
+                Ok(client) => Some((session.socket.clone(), client, file)),
                 Err(err) => return (Said::Failed(session.said(err)), line.number),
             };
         }
         let number = line.number;
-        let Some((_, client)) = line.held.as_mut() else { continue };
+        let Some((_, client, _)) = line.held.as_mut() else { continue };
         match client.voice_listening(listening) {
             Ok(_) => return (Said::Taken, number),
             // A desktop from before it keeps none: its checks name no

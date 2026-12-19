@@ -3150,6 +3150,10 @@ mod tests {
                 self.0.push(listening);
                 (if listening { Said::Forbidden("only the signed Exponential app says it listens".into()) } else { Said::Taken }, 1)
             }
+
+            fn connection(&mut self) -> u64 {
+                1
+            }
         }
         let (hosts, _fake) = reader_on_the_persons_screen("ear-own");
         voice_turn(&hosts, "ear-own", "ear-own-1", true, Opener::Own);

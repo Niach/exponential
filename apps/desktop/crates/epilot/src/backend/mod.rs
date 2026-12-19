@@ -777,6 +777,14 @@ impl crate::hearing::Wire for DesktopWire {
         let _ = listening;
         (crate::hearing::Said::Nothing, 0)
     }
+
+    fn connection(&mut self) -> u64 {
+        #[cfg(target_os = "linux")]
+        if let Some(Ok(desktop)) = ede::session() {
+            return ede::voice_connection(&desktop);
+        }
+        0
+    }
 }
 
 /// #EXP-2804: `run`'s registration ends; the desktop drops it too.

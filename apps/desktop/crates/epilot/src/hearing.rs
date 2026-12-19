@@ -27,21 +27,33 @@ pub(crate) enum Said {
     Failed(String),
 }
 
-/// The wire to the desktop: one say, and the number of the connection it
-/// went out on (a new number = a new connection, or another desktop).
+/// The wire to the desktop.
 pub(crate) trait Wire {
+    /// One say, and the number of the connection it went out on (a new
+    /// number = a new connection: the desktop restarted, the line broke,
+    /// another desktop).
     fn say(&mut self, listening: bool) -> (Said, u64);
+    /// The number the next say would go out on, WITHOUT saying anything: it
+    /// changes when the desktop behind the held connection is gone.
+    fn connection(&mut self) -> u64;
 }
 
-/// What the app last said, and whether the desktop takes it for a hearing
-/// app on this connection.
+/// What the app last said, where, and whether the desktop there takes it
+/// for a hearing app.
 #[derive(Debug, Default)]
 pub(crate) struct Hearing {
     /// The standing state: `Some(false)` = the person muted.
     state: Option<bool>,
-    /// Set ONLY by the desktop's Forbidden answer to a "listening", for the
-    /// connection it came on; a new connection asks again.
-    undeclared: Option<u64>,
+    /// The connection the standing state was last said on.
+    said_on: Option<u64>,
+    /// The connection a "listening" of this process was TAKEN on: there the
+    /// desktop takes it for a hearing app, and the same state said twice
+    /// changes nothing. A "not listening" proves nothing (the desktop takes
+    /// it from anyone), so after one on a new connection this is unknown.
+    declared: Option<u64>,
+    /// The connection a "listening" was refused on (Forbidden): there this
+    /// process is an undeclared sender. Set by nothing else.
+    refused: Option<u64>,
     /// A desktop answered at all: there is one to say things again to.
     pub(crate) reached: bool,
 }
@@ -49,26 +61,32 @@ pub(crate) struct Hearing {
 impl Hearing {
     fn say(&mut self, wire: &mut dyn Wire, listening: bool) -> Result<(), String> {
         let (said, connection) = wire.say(listening);
-        if self.undeclared.is_some_and(|on| on != connection) {
-            self.undeclared = None;
-        }
         match said {
             Said::Taken => {
                 self.reached = true;
+                self.said_on = Some(connection);
                 if listening {
-                    self.undeclared = None;
+                    self.declared = Some(connection);
+                    self.refused = None;
+                } else if self.declared != Some(connection) {
+                    self.declared = None;
                 }
                 Ok(())
             }
-            Said::Nothing => Ok(()),
+            Said::Nothing => {
+                self.said_on = Some(connection);
+                Ok(())
+            }
             // Only a refused "listening" says this process is no hearing
             // app there; a refused "not listening" is a failure to show.
             Said::Forbidden(why) if listening => {
                 self.reached = true;
-                if self.undeclared != Some(connection) {
+                self.said_on = Some(connection);
+                self.declared = None;
+                if self.refused != Some(connection) {
                     log::info!("[voice] the desktop does not take this app for the one that hears the person ({why}): its Mute closes what runs and does not last there");
                 }
-                self.undeclared = Some(connection);
+                self.refused = Some(connection);
                 Ok(())
             }
             Said::Forbidden(why) | Said::Failed(why) => Err(why),
@@ -86,24 +104,32 @@ impl Hearing {
 
     /// A closing event that is not Mute: "not listening", then "listening"
     /// again unless the person muted (or the desktop refuses this process
-    /// that word anyway).
+    /// that word on this connection anyway).
     pub(crate) fn closing(&mut self, wire: &mut dyn Wire) -> Result<(), String> {
         self.say(wire, false)?;
-        if self.state != Some(false) && self.undeclared.is_none() {
+        if self.state != Some(false) && (self.refused.is_none() || self.refused != self.said_on) {
             self.state = Some(true);
             self.say(wire, true)?;
         }
         Ok(())
     }
 
-    /// The timer: the standing state said again, so a restarted desktop
-    /// learns it (the same state twice changes nothing for a declared app).
-    /// Never for an undeclared sender.
+    /// The timer. The standing state is said again
+    /// - ONCE on every new connection (the desktop restarted, or another
+    ///   one answers now): a desktop that takes the app must learn a Mute
+    ///   that stands, whatever the old one said of this process; and
+    /// - on a connection where the desktop takes this process for a hearing
+    ///   app, every time (the same state twice changes nothing there, and a
+    ///   line that broke is found).
+    /// Never twice on one connection for a sender not known to be declared:
+    /// each repeated "not listening" would be a new closing event.
     pub(crate) fn again(&mut self, wire: &mut dyn Wire) -> Result<(), String> {
-        match self.state {
-            Some(listening) if self.undeclared.is_none() => self.say(wire, listening),
-            _ => Ok(()),
+        let Some(listening) = self.state else { return Ok(()) };
+        let connection = wire.connection();
+        if self.said_on != Some(connection) || self.declared == Some(connection) {
+            return self.say(wire, listening);
         }
+        Ok(())
     }
 }
 
@@ -122,6 +148,10 @@ mod tests {
         fn say(&mut self, listening: bool) -> (Said, u64) {
             self.told.push(listening);
             (if listening { self.listening.clone() } else { Said::Taken }, self.connection)
+        }
+
+        fn connection(&mut self) -> u64 {
+            self.connection
         }
     }
 
@@ -175,6 +205,38 @@ mod tests {
         assert_eq!(desk.told[before..], [false]);
     }
 
+    /// A Mute that stands reaches a NEW desktop: the app was refused on
+    /// connection 1 and the person muted; then the desktop restarts (or
+    /// another one answers) and would take the app. The timer says the Mute
+    /// once on the new connection, although it is quiet on the old one, and
+    /// not again until the desktop is known to take the app.
+    #[test]
+    fn a_standing_mute_is_said_once_on_a_new_connection() {
+        let (mut hearing, mut desk) = (Hearing::default(), desk(Said::Forbidden("no".into())));
+        assert_eq!(hearing.muted(&mut desk, false), Ok(()));
+        assert_eq!(hearing.muted(&mut desk, true), Ok(()));
+        assert_eq!(hearing.again(&mut desk), Ok(()));
+        assert_eq!(desk.told, [true, false], "refused on connection 1: the timer is quiet there");
+        desk.connection = 2;
+        desk.listening = Said::Taken;
+        assert_eq!(hearing.again(&mut desk), Ok(()));
+        assert_eq!(desk.told, [true, false, false], "the new desktop hears the Mute");
+        for _ in 0..3 {
+            assert_eq!(hearing.again(&mut desk), Ok(()));
+        }
+        assert_eq!(desk.told.len(), 3, "once: a not-listening proves nothing about this sender");
+        // Unmuted there, the app is taken: from then on the timer speaks.
+        assert_eq!(hearing.muted(&mut desk, false), Ok(()));
+        assert_eq!(hearing.again(&mut desk), Ok(()));
+        assert_eq!(desk.told[3..], [true, true]);
+        // And a listening state reaches a new connection the same way.
+        desk.connection = 3;
+        desk.listening = Said::Forbidden("no".into());
+        assert_eq!(hearing.again(&mut desk), Ok(()));
+        assert_eq!(hearing.again(&mut desk), Ok(()));
+        assert_eq!(desk.told[5..], [true], "asked once on connection 3, refused, quiet again");
+    }
+
     /// Only the Forbidden answer to a "listening" makes a sender undeclared:
     /// a transport error is shown and the timer goes on; a new connection
     /// asks again; an accepted "listening" ends it.
@@ -188,12 +250,17 @@ mod tests {
         let told = desk.told.len();
         assert_eq!(hearing.again(&mut desk), Ok(()));
         assert_eq!(desk.told.len(), told, "undeclared now: the timer is quiet");
-        // The desktop restarted (a new connection) and takes the app now.
-        desk.connection = 2;
+        // An accepted "listening" ends it: the timer says the state again.
         desk.listening = Said::Taken;
-        assert_eq!(hearing.muted(&mut desk, true), Ok(()));
+        assert_eq!(hearing.muted(&mut desk, false), Ok(()));
         assert_eq!(hearing.again(&mut desk), Ok(()));
-        assert_eq!(desk.told[told..], [false, false], "declared again: the timer says the state again");
+        assert_eq!(desk.told[told..], [true, true], "declared: the timer says the state again");
+        // A "not listening" proves nothing: a fresh app that mutes first is
+        // not known to be declared, so the timer does not repeat it.
+        let (mut fresh, mut other) = (Hearing::default(), Desk { listening: Said::Taken, told: Vec::new(), connection: 1 });
+        assert_eq!(fresh.muted(&mut other, true), Ok(()));
+        assert_eq!(fresh.again(&mut other), Ok(()));
+        assert_eq!(other.told, [false], "said once, not again");
         // A desktop that keeps none of it: nothing shown, nothing latched.
         let mut hearing = Hearing::default();
         desk.listening = Said::Nothing;
