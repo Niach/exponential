@@ -2610,7 +2610,7 @@ fn prepare_session(
     let profile_dir = match &sandbox {
         // #EXP-2231: the sandbox's HOME holds its login, trust and transcripts.
         Some(sandbox) => Some(crate::session_sandbox::config_dir(&sandbox.home, agent).0),
-        None => crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), options.account.as_deref()),
+        None => crate::agent_profiles::run_config_dir(&deps.data_dir, Some(agent), options.account.as_deref()),
     };
     if agent == CodingAgent::Codex {
         let trust_root = workspace
@@ -3057,7 +3057,7 @@ fn prepare_resume(
     let sandbox_profile = sandbox.as_ref().map(|sandbox| crate::session_sandbox::config_dir(&sandbox.home, agent).0);
     let profile_dir = match &sandbox_profile {
         Some(dir) => Some(dir.clone()),
-        None => crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), options.account.as_deref()),
+        None => crate::agent_profiles::run_config_dir(&deps.data_dir, Some(agent), options.account.as_deref()),
     };
     let repos_root = match &sandbox {
         Some(sandbox) => sandbox.dirs.repos_root(),
@@ -3075,7 +3075,8 @@ fn prepare_resume(
                 ),
             }));
         }
-        if let (Some(target), None) = (&resume_account, &profile_dir) {
+        let known = profile_dir.is_some() || crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), resume_account.as_deref()).is_some();
+        if let (Some(target), false) = (&resume_account, known) {
             return Ok(Prepared::Disabled(DisabledReason::AccountSwitchRefused {
                 message: format!("That account ({target}) is not set up on this machine."),
             }));
@@ -3273,7 +3274,7 @@ fn prepare_resume(
     let acp_native = record.agent_native_session_id.clone();
     let source_profile_dir = match &sandbox_profile {
         Some(dir) => Some(dir.clone()),
-        None => crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), recorded_account.as_deref()),
+        None => crate::agent_profiles::run_config_dir(&deps.data_dir, Some(agent), recorded_account.as_deref()),
     };
     // EXP-1280: a fresh-context approval reopens nothing — the transcript
     // stays where it is, the new conversation starts from the brief and the
@@ -4118,7 +4119,7 @@ pub fn prepare_agent_shell(
     // the clone anyway).
     // EXP-792: a shell on a profile trusts + runs inside that profile's dir.
     let profile_dir =
-        crate::agent_profiles::account_dir(&deps.data_dir, Some(agent), options.account.as_deref());
+        crate::agent_profiles::run_config_dir(&deps.data_dir, Some(agent), options.account.as_deref());
     if agent == CodingAgent::Codex {
         crate::codex_trust::ensure_trusted(&clone, profile_dir.as_deref());
     }

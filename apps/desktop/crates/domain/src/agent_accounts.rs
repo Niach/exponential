@@ -102,6 +102,12 @@ impl Usage {
     pub fn fresh(&self, now_ms: i64) -> bool {
         !self.stale && now_ms.saturating_sub(self.fetched_at_ms) <= FRESH_MS
     }
+
+    /// The highest percent it knows: [`Self::peak_percent`] or either
+    /// named window's, whichever a reader filled.
+    pub fn highest(&self) -> u8 {
+        [self.five_hour, self.weekly].iter().flatten().map(|window| window.percent).fold(self.peak_percent, u8::max)
+    }
 }
 
 /// One agent account on one computer.
@@ -135,7 +141,7 @@ impl AccountRow {
 
     /// A fresh window at or past [`LIMIT_PERCENT`] (`limitHit`).
     pub fn limit_hit(&self, now_ms: i64) -> bool {
-        self.usage.as_ref().is_some_and(|usage| usage.fresh(now_ms) && usage.peak_percent >= LIMIT_PERCENT)
+        self.usage.as_ref().is_some_and(|usage| usage.fresh(now_ms) && usage.highest() >= LIMIT_PERCENT)
     }
 
     /// What is wrong with it, if anything ([`status`]).
@@ -341,6 +347,15 @@ mod tests {
         };
         assert_eq!(account.status(1_000 + FRESH_MS), Some(LoginStatus::Limit));
         assert_eq!(account.status(1_001 + FRESH_MS), None, "old numbers call no limit");
+        // A full window counts whichever field a reader filled.
+        let usage = account.usage.as_mut().unwrap();
+        usage.peak_percent = 0;
+        assert_eq!(account.status(1_000), None);
+        account.usage.as_mut().unwrap().weekly = Some(Window { percent: 100, resets_at_ms: None });
+        assert_eq!(account.status(1_000), Some(LoginStatus::Limit), "weekly at 100");
+        account.usage.as_mut().unwrap().weekly = None;
+        account.usage.as_mut().unwrap().five_hour = Some(Window { percent: 100, resets_at_ms: None });
+        assert_eq!(account.status(1_000), Some(LoginStatus::Limit), "five hours at 100");
         account.usage.as_mut().unwrap().stale = true;
         assert_eq!(account.status(1_000), None);
         account.usage = None;

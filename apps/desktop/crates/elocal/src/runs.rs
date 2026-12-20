@@ -46,20 +46,26 @@ use serde_json::{json, Map, Value};
 use crate::desktops::LocalDesktop;
 use crate::time;
 
-/// The CLIs this machine can run, in the default's order: Claude, Codex.
-/// #AOS-1: on the machine's account `store` (`eagent::accounts`), the one
-/// every host shares: the CLIs' own logins on this computer are linked in
-/// place first, then a CLI counts when it is installed and has a login
-/// there that is not known to be signed out.
+/// The CLIs this machine can run, the default first: on the machine's
+/// account `store` (`eagent::accounts`, #AOS-1), the one every host shares.
+/// Every installed CLI runs; one with a usable login there comes first. A run
+/// on a CLI with none fails with "Sign in to … on this computer first." (its
+/// session says so). Spawns nothing but the CLIs' checks: the hosts link the
+/// CLIs' own logins (`AccountStore::link_found`) off their UI.
 pub fn installed_runners(store: &AccountStore) -> Vec<Arc<dyn Runner>> {
+    let mut runners: Vec<AcpRunner> =
+        eagent::agent::CodingAgent::ALL.into_iter().map(|agent| AcpRunner::new(agent, store.clone())).filter(AcpRunner::available).collect();
+    // Stable: Claude before Codex among equals.
+    runners.sort_by_key(|runner| !runner.signed_in());
+    runners.into_iter().map(|r| Arc::new(r) as Arc<dyn Runner>).collect()
+}
+
+/// #AOS-1: links the CLIs' own logins on this computer into `store`, in
+/// place (`AccountStore::link_found`; it asks each CLI who is signed in, so
+/// never on a UI thread).
+pub fn link_cli_logins(store: &AccountStore) {
     let path_env = eagent::spawn::login_path();
     store.link_found(|agent| eagent::install::resolve_program(agent, &path_env), &path_env);
-    eagent::agent::CodingAgent::ALL
-        .into_iter()
-        .map(|agent| AcpRunner::new(agent, store.clone()))
-        .filter(AcpRunner::available)
-        .map(|r| Arc::new(r) as Arc<dyn Runner>)
-        .collect()
 }
 
 /// One run the runner controls (the ACP session, or a test double).
@@ -135,12 +141,17 @@ impl AcpRunner {
         Self { agent: AcpAgent::with_program(agent, program).with_store(store) }
     }
 
-    /// Is the CLI installed, with a login in the store not known to be
-    /// signed out?
+    /// Is the CLI installed?
     pub fn available(&self) -> bool {
+        self.agent.local().check().ok
+    }
+
+    /// Has it a login in the store that is not known to be signed out or
+    /// in need of a new sign-in?
+    pub fn signed_in(&self) -> bool {
+        use eagent::accounts::Health;
         let local = self.agent.local();
-        let usable = local.store().is_some_and(|store| store.usage(local.agent()).iter().any(|login| login.health != eagent::accounts::Health::SignedOut));
-        usable && local.check().ok
+        local.store().is_some_and(|store| store.usage(local.agent()).iter().any(|login| matches!(login.health, Health::Ok | Health::Unknown)))
     }
 }
 

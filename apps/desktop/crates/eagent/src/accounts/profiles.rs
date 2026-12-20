@@ -151,12 +151,27 @@ pub fn read_index(dir: &Path, agent: CodingAgent) -> ProfileIndex {
     index
 }
 
+thread_local! {
+    static TEST_CLI_HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Tests (this crate's and its callers'): the CLIs' own homes on this
+/// thread are `<root>/<CLAUDE_CONFIG_DIR|CODEX_HOME>`, never the person's.
+#[doc(hidden)]
+pub fn set_test_cli_homes(root: Option<&Path>) {
+    TEST_CLI_HOME.with(|home| *home.borrow_mut() = root.map(Path::to_path_buf));
+    for agent in CodingAgent::ALL {
+        if let Some(dir) = root.and_then(|_| cli_home(agent)) {
+            let _ = std::fs::create_dir_all(dir);
+        }
+    }
+}
+
 /// #AOS-1: the CLI's own home as the CLI resolves it in this process's
 /// environment: `$CLAUDE_CONFIG_DIR|~/.claude`, `$CODEX_HOME|~/.codex`.
 pub fn cli_home(agent: CodingAgent) -> Option<PathBuf> {
     let var = config_env_var(agent)?;
-    #[cfg(test)]
-    if let Some(home) = tests::CLI_HOME.with(|home| home.borrow().clone()) {
+    if let Some(home) = TEST_CLI_HOME.with(|home| home.borrow().clone()) {
         return Some(home.join(var));
     }
     if let Some(dir) = std::env::var_os(var).filter(|dir| !dir.is_empty()) {
@@ -313,17 +328,32 @@ pub fn link_found(dir: &Path, agent: CodingAgent, email: &str, now_iso: &str) ->
     }
     let mut index = read_index(dir, agent);
     let mut emails = read_emails(dir, agent);
+    let same = |seen: &str| seen.trim().eq_ignore_ascii_case(email);
+    // One agent + one email = one account: an own profile's address, or
+    // one the person unlinked, is never (or no longer) the linked row's.
+    let taken = index.unlinked.iter().any(|seen| same(seen))
+        || index.profiles.iter().any(|profile| !profile.linked && emails.get(&profile.id).is_some_and(|seen| same(seen)));
     if let Some(linked) = index.profiles.iter().find(|profile| profile.linked).cloned() {
+        if taken {
+            // The CLI signed in as an account we already have: the row goes
+            // (nothing of the CLI's is touched); a later new address links again.
+            index.profiles.retain(|profile| profile.id != linked.id);
+            if index.active.as_deref() == Some(linked.id.as_str()) {
+                index.active = None;
+            }
+            write_index(dir, agent, &index)?;
+            if emails.remove(&linked.id).is_some() {
+                write_emails(dir, agent, &emails)?;
+            }
+            return Ok(None);
+        }
         if emails.get(&linked.id).map(String::as_str) != Some(email) {
             emails.insert(linked.id.clone(), email.to_string());
             write_emails(dir, agent, &emails)?;
         }
         return Ok(Some(linked));
     }
-    let same = |seen: &str| seen.trim().eq_ignore_ascii_case(email);
-    if index.unlinked.iter().any(|seen| same(seen))
-        || index.profiles.iter().any(|profile| emails.get(&profile.id).is_some_and(|seen| same(seen)))
-    {
+    if taken {
         return Ok(None);
     }
     let root = agent_root(dir, agent);
@@ -453,17 +483,9 @@ pub(crate) mod tests {
         profile
     }
 
-    thread_local! {
-        /// The CLIs' homes in this test thread: `<dir>/<config var>`.
-        pub(crate) static CLI_HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
-    }
-
     /// The CLIs' own homes under `dir` for this thread's test.
     pub(crate) fn cli_homes(dir: &Path) {
-        CLI_HOME.with(|home| *home.borrow_mut() = Some(dir.join("cli")));
-        for agent in CodingAgent::ALL {
-            std::fs::create_dir_all(cli_home(agent).unwrap()).unwrap();
-        }
+        set_test_cli_homes(Some(&dir.join("cli")));
     }
 
     /// #AOS-1: the CLI's own login is linked in place: no dir of ours, no
@@ -507,6 +529,14 @@ pub(crate) mod tests {
         emails.insert("0000000a".into(), "Me@X.at".into());
         write_emails(&dir, agent, &emails).unwrap();
         assert_eq!(link_found(&dir, agent, "me@x.at", "now").unwrap(), None, "same agent + same email");
+        assert!(link_found(&dir, agent, "work@x.at", "now").unwrap().is_some());
+        assert_eq!(list(&dir, agent).len(), 2);
+        // The CLI signs in as the own profile's account: the linked row goes,
+        // never two rows of one agent + email.
+        assert_eq!(link_found(&dir, agent, " ME@x.at", "now").unwrap(), None);
+        assert_eq!(list(&dir, agent).iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["0000000a"]);
+        assert!(cli_home(agent).unwrap().is_dir(), "the CLI's home untouched");
+        // A new address again: linked again.
         assert!(link_found(&dir, agent, "work@x.at", "now").unwrap().is_some());
         // A linked row whose CLI home went is not listed.
         std::fs::remove_dir_all(cli_home(agent).unwrap()).unwrap();

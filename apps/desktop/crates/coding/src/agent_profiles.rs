@@ -133,7 +133,10 @@ pub fn mirror(data_dir: &Path, agent: CodingAgent, ids: &[String], emails: &[(St
             create_private_dir(&dir)?;
             link_conversation_store(agent, &dir)?;
         }
-        index.profiles.push(before.profiles.iter().find(|profile| profile.id == *id).cloned().unwrap_or_else(|| AgentProfile::own(id.clone(), crate::agent_accounts::now_iso())));
+        // #AOS-1: a mirrored login lives in its own dir here: never linked.
+        let mut profile = before.profiles.iter().find(|profile| profile.id == *id).cloned().unwrap_or_else(|| AgentProfile::own(id.clone(), crate::agent_accounts::now_iso()));
+        profile.linked = false;
+        index.profiles.push(profile);
     }
     index.active = index.active.filter(|id| index.profiles.iter().any(|profile| &profile.id == id));
     if index != before && (!index.profiles.is_empty() || !before.profiles.is_empty()) {
@@ -146,6 +149,14 @@ pub fn mirror(data_dir: &Path, agent: CodingAgent, ids: &[String], emails: &[(St
         write_emails(data_dir, agent, &known)?;
     }
     Ok(())
+}
+
+/// Tests: the CLI's own login of `agent` linked as `email`, its home under
+/// `<data_dir>/cli` (never the person's).
+#[cfg(test)]
+pub(crate) fn link_for_test(data_dir: &Path, agent: CodingAgent, email: &str) -> AgentProfile {
+    eagent::accounts::profiles::set_test_cli_homes(Some(&data_dir.join("cli")));
+    eagent::accounts::profiles::link_found(&machine(data_dir), agent, email, "now").unwrap().expect("linked")
 }
 
 /// [`create`] under a FIXED id — tests that need a known profile id.
@@ -198,8 +209,22 @@ pub fn adopt_dir_as(data_dir: &Path, agent: CodingAgent, staging: &Path, linked:
     let mut index = read_index(data_dir, agent);
     let root = agent_root(data_dir, agent);
     create_private_dir(&root)?;
-    let linked = linked.filter(|id| index.profiles.iter().any(|profile| profile.linked && profile.id == *id && !root.join(id).exists()));
+    let requested = linked.filter(|id| index.profiles.iter().any(|profile| profile.linked && profile.id == *id));
+    let linked = requested.filter(|id| !root.join(id).exists());
     let id = linked.map_or_else(|| fresh_id(&root), str::to_string);
+    if let Some(gone) = requested.filter(|gone| *gone != id) {
+        // Its id is taken on disk (a leftover): the sign-in still REPLACES the
+        // linked row (one agent + email = one profile), under a fresh id.
+        index.profiles.retain(|profile| profile.id != gone);
+        if index.active.as_deref() == Some(gone) {
+            index.active = Some(id.clone());
+        }
+        let machine = machine(data_dir);
+        let mut emails = eagent::accounts::profiles::read_emails(&machine, agent);
+        if emails.remove(gone).is_some() {
+            eagent::accounts::profiles::write_emails(&machine, agent, &emails)?;
+        }
+    }
     std::fs::rename(staging, root.join(&id))?;
     if agent == CodingAgent::Claude {
         // EXP-1794: a sign-in's dir rarely holds a conversation, but whatever
@@ -329,17 +354,18 @@ pub fn store(data_dir: &Path) -> eagent::accounts::AccountStore {
     eagent::accounts::AccountStore::new(machine(data_dir))
 }
 
-/// #AOS-1: link the CLIs' own logins on this computer in place
-/// ([`eagent::accounts::AccountStore::link_found`]).
-pub fn link_found(data_dir: &Path, settings: &crate::Settings) -> Vec<(CodingAgent, AgentProfile)> {
-    store(data_dir)
-        .link_found(|agent| settings.resolved_path_for(agent), &terminal::pty::login_path())
-}
-
 /// [`profile_dir`] over a launch's `account` slot: an unpinned slot → `None`,
 /// a non-builtin (external) agent → `None`.
 pub fn account_dir(data_dir: &Path, agent: Option<CodingAgent>, account: Option<&str>) -> Option<PathBuf> {
     eagent::accounts::profiles::account_dir(&machine(data_dir), agent, account)
+}
+
+/// #AOS-1: the config dir a run on `account` READS ([`account_dir`], but
+/// `None` for a linked login: it runs on the CLI's own ambient config, so
+/// trust, onboarding and transcripts are looked up there, as for no profile).
+pub fn run_config_dir(data_dir: &Path, agent: Option<CodingAgent>, account: Option<&str>) -> Option<PathBuf> {
+    let dir = account_dir(data_dir, agent, account)?;
+    (!is_linked(data_dir, agent?, account?.trim())).then_some(dir)
 }
 
 /// The one env pair a profile run carries — `(CLAUDE_CONFIG_DIR|CODEX_HOME,
@@ -551,6 +577,57 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// #AOS-1: a linked login is known (a launch may name it) but a run on it
+    /// reads the CLI's own ambient config: no dir of ours to trust or seed.
+    #[test]
+    fn a_linked_login_runs_on_the_clis_own_config() {
+        let dir = temp_dir("linked-run");
+        let linked = link_for_test(&dir, CodingAgent::Claude, "me@x.at");
+        let own = create(&dir, CodingAgent::Claude).unwrap();
+        let home = eagent::accounts::profiles::cli_home(CodingAgent::Claude).unwrap();
+        assert_eq!(account_dir(&dir, Some(CodingAgent::Claude), Some(&linked.id)), Some(home));
+        assert_eq!(run_config_dir(&dir, Some(CodingAgent::Claude), Some(&linked.id)), None);
+        assert_eq!(config_root(&dir, CodingAgent::Claude, &linked.id), None);
+        assert_eq!(run_config_dir(&dir, Some(CodingAgent::Claude), Some(&own.id)), profile_dir(&dir, CodingAgent::Claude, &own.id));
+        assert!(launch_env(&dir, CodingAgent::Claude, Some(&linked.id)).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #AOS-1: a space's mirror makes its own copy of every login (never a
+    /// linked row there); the host's CLI home is never written.
+    #[test]
+    fn a_mirrored_login_is_never_linked() {
+        let dir = temp_dir("linked-mirror");
+        let linked = link_for_test(&dir, CodingAgent::Codex, "me@x.at");
+        let home = eagent::accounts::profiles::cli_home(CodingAgent::Codex).unwrap();
+        mirror(&dir, CodingAgent::Codex, std::slice::from_ref(&linked.id), &[]).unwrap();
+        assert!(!is_linked(&dir, CodingAgent::Codex, &linked.id));
+        let own = profile_dir(&dir, CodingAgent::Codex, &linked.id).unwrap();
+        assert_ne!(own, home);
+        assert!(own.is_dir());
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0, "the CLI's home untouched");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #AOS-1: signing in as a linked login's address REPLACES the row (one
+    /// agent + email = one profile), even when its id is taken on disk.
+    #[test]
+    fn a_sign_in_replaces_the_linked_row() {
+        let dir = temp_dir("linked-adopt");
+        let linked = link_for_test(&dir, CodingAgent::Codex, "me@x.at");
+        note_last_used(&dir, CodingAgent::Codex, &linked.id).unwrap();
+        // A leftover dir under the linked row's id.
+        create_private_dir(&agent_root(&dir, CodingAgent::Codex).join(&linked.id)).unwrap();
+        let staging = staging_dir(&dir, CodingAgent::Codex).unwrap();
+        let adopted = adopt_dir_as(&dir, CodingAgent::Codex, &staging, Some(&linked.id)).unwrap();
+        assert_ne!(adopted.id, linked.id);
+        assert!(!adopted.linked);
+        let ids: Vec<String> = list(&dir, CodingAgent::Codex).into_iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec![adopted.id.clone()], "the linked row is gone");
+        assert_eq!(active_profile(&dir, CodingAgent::Codex), Some(adopted.id));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// EXP-909: the launch slot and the usage side name the same login; the

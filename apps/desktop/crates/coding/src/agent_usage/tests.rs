@@ -3398,3 +3398,23 @@ fn a_lived_in_claude_login_a_switched_run_left_is_removed() {
     live::reset();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #AOS-1 — a LINKED login (the CLI's own, in place) is read, never kept
+/// warm: no claude keep-alive, no codex refreshing probe. A refresh would
+/// rotate the CLI's own credential (the #EXP-1532 class).
+#[test]
+fn a_linked_login_is_read_but_never_refreshed() {
+    let dir = usage_dir("linked");
+    let linked = crate::agent_profiles::link_for_test(&dir, CodingAgent::Codex, "me@x.at");
+    let eligible = BTreeMap::from([
+        (usage_cache::entry_key("codex", MAIN), true),
+        (usage_cache::entry_key("codex", &linked.id), true),
+    ]);
+    let targets = usage_targets(&dir, &codex_named_report(), &eligible, &usage_cache::UsageCache::default(), 1_800_000_000, Forced::None);
+    let target = targets.iter().find(|target| target.profile == linked.id).expect("the linked login is read");
+    assert!(target.linked && target.dir.is_none() && target.may_poll);
+    assert!(!target.may_refresh());
+    let own = targets.iter().find(|target| target.profile == MAIN).unwrap();
+    assert!(!own.linked && own.may_refresh());
+    let _ = std::fs::remove_dir_all(&dir);
+}

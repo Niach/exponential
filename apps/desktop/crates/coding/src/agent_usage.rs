@@ -805,6 +805,7 @@ fn collect_target(
     // here) is deliberately left to expire — keeping a credential warm is
     // the machine asserting it needs it, and this machine does not.
     let keep_alive = agent == CodingAgent::Codex
+        && target.may_refresh()
         && usage_cache::refresh_due(&entry, now)
         && (target.active || {
             let used = used_logins
@@ -832,6 +833,7 @@ fn collect_target(
     // EXP-1607: a token-only login has no browser login to keep warm.
     let claude_refresh = agent == CodingAgent::Claude
         && !target.token_usage
+        && target.may_refresh()
         && usage_cache::claude_refresh_due(&entry, now);
     // ONE refresh actor per login, MACHINE-WIDE: the shared poll floors
     // keep the two processes from spending two requests, but a refresh
@@ -1320,6 +1322,14 @@ pub fn remove_profile(
 // EXP-808 — which logins a pass touches
 // ---------------------------------------------------------------------------
 
+impl UsageTarget {
+    /// Whether a pass may refresh this login's credential (claude's
+    /// keep-alive, codex's refreshing probe): never a linked login's.
+    fn may_refresh(&self) -> bool {
+        !self.linked
+    }
+}
+
 /// One LOGIN a collection pass looks at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct UsageTarget {
@@ -1342,6 +1352,10 @@ struct UsageTarget {
     /// scope, so its windows come from its runs' live frames and, between
     /// runs, from the rationed CLI probe ([`token_probe`]).
     token_usage: bool,
+    /// #AOS-1: the CLI's own login, linked in place: read only. Never a
+    /// keep-alive or a refresh here (that would rotate the CLI's own
+    /// credential, the #EXP-1532 class); the CLI refreshes it when it runs.
+    linked: bool,
     /// A person (or a popover) asked for THIS login's numbers this pass.
     forced: bool,
 }
@@ -1417,6 +1431,7 @@ fn usage_targets(
             let key = usage_cache::entry_key(agent.id(), &profile.id);
             // #AOS-1: `None` for a linked login = the CLI's own home.
             let dir = crate::agent_profiles::config_root(data_dir, agent, &profile.id);
+            let linked = crate::agent_profiles::is_linked(data_dir, agent, &profile.id);
             // A login the profile probe never judged is never read — unless
             // it holds a valid long-lived token (EXP-1607): the probe judges
             // the browser login only, and the token answers on its own.
@@ -1438,6 +1453,7 @@ fn usage_targets(
                 active: is_active,
                 may_poll: is_active || first_read,
                 token_usage,
+                linked,
                 forced: false,
             });
             if let (false, Some(entry)) = (is_active, entry) {

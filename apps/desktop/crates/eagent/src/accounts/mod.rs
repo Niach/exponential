@@ -171,7 +171,7 @@ pub fn usage_snapshot(profiles_dir: &Path, cache_dir: &Path, agent: CodingAgent,
             // its browser login's cache row says — runs spend the token, so
             // a dead refresh grant never takes it out of the rotation.
             let persisted = agent == CodingAgent::Claude
-                && profiles::profile_dir(profiles_dir, agent, &profile.id)
+                && profiles::config_root(profiles_dir, agent, &profile.id)
                     .and_then(|dir| setup_token::valid(&dir))
                     .is_some();
             let health = match persisted {
