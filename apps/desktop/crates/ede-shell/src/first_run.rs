@@ -453,6 +453,9 @@ pub enum Step {
     Import,
     Appearance,
     Connect,
+    /// Exponential's one screen permission (#EXP-2898), Settings › Computer
+    /// Use's switch.
+    ComputerUse,
     Done,
 }
 
@@ -463,12 +466,13 @@ impl Step {
             Step::Import => "import",
             Step::Appearance => "appearance",
             Step::Connect => "connect",
+            Step::ComputerUse => "computer-use",
             Step::Done => "done",
         }
     }
 
     pub fn parse(id: &str) -> Option<Step> {
-        [Step::Welcome, Step::Import, Step::Appearance, Step::Connect, Step::Done].into_iter().find(|s| s.id() == id)
+        [Step::Welcome, Step::Import, Step::Appearance, Step::Connect, Step::ComputerUse, Step::Done].into_iter().find(|s| s.id() == id)
     }
 }
 
@@ -515,7 +519,7 @@ impl Wizard {
         if !self.desktops.is_empty() {
             steps.push(Step::Import);
         }
-        steps.extend([Step::Appearance, Step::Connect, Step::Done]);
+        steps.extend([Step::Appearance, Step::Connect, Step::ComputerUse, Step::Done]);
         steps
     }
 
@@ -784,7 +788,10 @@ mod tests {
         assert_eq!(w.step, Step::Connect);
         assert_eq!(w.feed("a@b.c")["account"], "a@b.c");
         w.next();
-        assert_eq!((w.step, w.feed("")["index"].as_u64()), (Step::Done, Some(4)));
+        assert_eq!((w.step, w.feed("")["step"].as_str()), (Step::ComputerUse, Some("computer-use")));
+        assert_eq!(Step::parse("computer-use"), Some(Step::ComputerUse));
+        w.next();
+        assert_eq!((w.step, w.feed("")["index"].as_u64()), (Step::Done, Some(5)));
         w.next();
         assert_eq!(w.step, Step::Done, "Done is the last");
     }

@@ -268,8 +268,9 @@ fn main() -> ExitCode {
         commands::update::maybe_auto_update_and_reexec();
     }
 
-    // EXP-1196: a host whose Computer use switch is on asks the OS
-    // permissions now, not mid-run.
+    // EXP-1196: a host learns its Computer use switch at start. It asks the
+    // OS for permissions only when the switch is turned on (the daemon's
+    // switch watch), never at launch (#EXP-2805).
     if matches!(command, "code" | "run" | "daemon") {
         let data_dir = context::data_dir();
         // #EXP-2818: the plain screen memory files an older desktop app
@@ -279,9 +280,6 @@ fn main() -> ExitCode {
         // NEW-59: the Work screen the computer hub gates by.
         coding::computer::set_work_display(settings.computer_use_display_id.clone());
         coding::computer::set_switch(settings.computer_use);
-        if settings.computer_use {
-            coding::computer::prepare_in_background();
-        }
     }
 
     let result = match command {

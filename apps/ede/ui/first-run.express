@@ -2,15 +2,17 @@
 # a taskbar entry, Escape and × close it), opened at the first login of a new install in place of
 # the Connect dialog, and again from Settings › General. Steps: Welcome, Import (only when another
 # desktop is installed with something eDE can take), Appearance (Settings' Themes rows), Connect
-# Exponential (Connect's own parts, skippable) and Done (what was taken). The host feeds /firstRun
-# {step welcome|import|appearance|connect|done, index, first, hasImport, desktops [{id, name, items
+# Exponential (Connect's own parts, skippable), Computer Use (#EXP-2898: Exponential's one screen permission, the
+# same switch, binding /pages/privacy/screen and ede_settings {page: privacy, key: screen} as System Settings ›
+# Computer Use) and Done (what was taken). The host feeds /firstRun
+# {step welcome|import|appearance|connect|computer-use|done, index, first, hasImport, desktops [{id, name, items
 # [{id, label, icon, value, checked}]}], anyChecked, imported [{id, label, icon, value}], account}
 # and takes ede_first_run {action: next|back|toggle|finish, item, checked}. Import only READS
 # Cinnamon (dconf org.cinnamon), GNOME (org.gnome.shell) and KDE (the Plasma panel file, kxkbrc,
 # KScreen); what it takes goes into eDE's own pins, [keyboard] and outputs, the display layout
 # through the Display page's Keep / Revert (/display/confirm). Labels are existing copy: the start
 # menu's Favourites and the Settings module names. Its own words are the step titles only.
-surface("first-run", extensions={ede: {window: {title: "Welcome", appId: "at.exponential.first-run", size: {width: 840, height: 560}}, functions: ["set", "ede_first_run", "ede_connect", "ede_config", "ede_output"]}})
+surface("first-run", extensions={ede: {window: {title: "Welcome", appId: "at.exponential.first-run", size: {width: 840, height: 560}}, functions: ["set", "ede_first_run", "ede_connect", "ede_config", "ede_output", "ede_settings"]}})
 $/connect/instance = "https://app.exponential.at"
 $/connecting/code = ""
 $/connecting/email = ""
@@ -20,14 +22,15 @@ $/connecting/state = "idle"
 $/connecting/uri = ""
 $/config/theme = {bridge: true, summary: "", gtk: "", icons: "", cursor: "", font: "", monospace: "", font_size: 10, fontSizeText: "10", options: {gtk: [], icons: [], cursor: [], font: [], monospace: [], fontSize: []}}
 $/display/confirm = {open: false, name: "", seconds: 0, caption: ""}
+$/pages/privacy = {screen: false}
 $/firstRun = {step: "welcome", index: 0, first: true, hasImport: false, desktops: [], anyChecked: false, imported: [], account: ""}
 root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: 560, backgroundColor: "$color.background"}, children=[fr_body, fr_footer])
 fr_body = Box(style={display: "flex", flexDirection: "row", flexGrow: 1, minHeight: 0}, children=[fr_side, fr_main])
 fr_side = Box(style={display: "flex", flexDirection: "column", width: 232, flexShrink: 0, padding: "$spacing.lg", borderRightWidth: 1, borderColor: "$color.border"}, children=[fr_steps, fr_steps_short])
-fr_steps = Stepper(orientation="vertical", current=$/firstRun/index, steps=[{label: "Welcome"}, {label: "Import"}, {label: "Appearance"}, {label: "Connect Exponential"}, {label: "Done"}], visible=$/firstRun/hasImport)
-fr_steps_short = Stepper(orientation="vertical", current=$/firstRun/index, steps=[{label: "Welcome"}, {label: "Appearance"}, {label: "Connect Exponential"}, {label: "Done"}], visible=not(value=$/firstRun/hasImport))
+fr_steps = Stepper(orientation="vertical", current=$/firstRun/index, steps=[{label: "Welcome"}, {label: "Import"}, {label: "Appearance"}, {label: "Connect Exponential"}, {label: "Computer Use"}, {label: "Done"}], visible=$/firstRun/hasImport)
+fr_steps_short = Stepper(orientation="vertical", current=$/firstRun/index, steps=[{label: "Welcome"}, {label: "Appearance"}, {label: "Connect Exponential"}, {label: "Computer Use"}, {label: "Done"}], visible=not(value=$/firstRun/hasImport))
 fr_main = ScrollArea(style={flexGrow: 1, minWidth: 0}, children=[fr_column])
-fr_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.lg", padding: "$spacing.xl"}, children=[display_confirm, step_welcome, step_import, step_appearance, step_connect, step_done])
+fr_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.lg", padding: "$spacing.xl"}, children=[display_confirm, step_welcome, step_import, step_appearance, step_connect, step_computer_use, step_done])
 display_confirm = Card(title="Keep these display settings?", children=[display_confirm_caption, display_confirm_actions], visible=cond(if=$/display/confirm/open, then=true, else=false))
 display_confirm_caption = Text(text=$/display/confirm/caption, variant="muted")
 display_confirm_actions = Toolbar(children=[display_revert, display_keep])
@@ -91,6 +94,11 @@ connect_done_hint = Text(text="Your teams are in Exponential.", variant="body")
 connect_failed = Stack(direction="vertical", gap="md", children=[connect_error, connect_retry], visible=eq(a=$/connecting/state, b="failed"))
 connect_error = Alert(title="Could not connect", message=$/connecting/error, type="error")
 connect_retry = Button(label="Try again", variant="outline", on={press: ede_connect(action="cancel")})
+step_computer_use = Stack(direction="vertical", gap="lg", children=[cu_title, cu_screen_f], visible=eq(a=$/firstRun/step, b="computer-use"))
+cu_title = Heading(text="Computer Use", level="h3")
+cu_screen_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[cu_exponential])
+cu_exponential = SettingsRow(label="Exponential", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[cu_exponential_c])
+cu_exponential_c = Switch(label="", name="screen", checked=$/pages/privacy/screen, on={change: ede_settings(key="screen", page="privacy", value=$/pages/privacy/screen)})
 step_done = Stack(direction="vertical", gap="lg", children=[done_title, done_imported], visible=eq(a=$/firstRun/step, b="done"))
 done_title = Heading(text="Done", level="h3")
 done_imported = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[done_list], visible=not(value=eq(a=len(value=$/firstRun/imported), b=0)))
@@ -101,6 +109,6 @@ fr_back_slot = Box(children=[fr_back])
 fr_back = Button(label="Back", variant="ghost", icon="ui-chevron-left", visible=and(values=[not(value=$/firstRun/first), not(value=eq(a=$/firstRun/step, b="done"))]), on={press: ede_first_run(action="back")})
 fr_forward = Stack(direction="horizontal", gap="sm", align="center", children=[fr_skip, fr_next, fr_import, fr_finish])
 fr_skip = Button(label="Skip", variant="ghost", visible=or(values=[and(values=[eq(a=$/firstRun/step, b="import"), not(value=$/firstRun/anyChecked)]), and(values=[eq(a=$/firstRun/step, b="connect"), eq(a=$/firstRun/account, b="")])]), on={press: ede_first_run(action="next")})
-fr_next = Button(label="Next", variant="default", visible=or(values=[eq(a=$/firstRun/step, b="welcome"), eq(a=$/firstRun/step, b="appearance"), and(values=[eq(a=$/firstRun/step, b="connect"), not(value=eq(a=$/firstRun/account, b=""))])]), on={press: ede_first_run(action="next")})
+fr_next = Button(label="Next", variant="default", visible=or(values=[eq(a=$/firstRun/step, b="welcome"), eq(a=$/firstRun/step, b="appearance"), eq(a=$/firstRun/step, b="computer-use"), and(values=[eq(a=$/firstRun/step, b="connect"), not(value=eq(a=$/firstRun/account, b=""))])]), on={press: ede_first_run(action="next")})
 fr_import = Button(label="Import", variant="default", visible=and(values=[eq(a=$/firstRun/step, b="import"), $/firstRun/anyChecked]), on={press: ede_first_run(action="next")})
 fr_finish = Button(label="Done", variant="default", visible=eq(a=$/firstRun/step, b="done"), on={press: ede_first_run(action="finish")})

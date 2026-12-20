@@ -2619,8 +2619,17 @@
         "file": "shots/ede-first-run-appearance/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 16222,
-        "sha256": "24a4e77bb2aec2cc3404b7a3a08a641ba2167ad6e011faa056b3e7987d83b0fb"
+        "bytes": 16738,
+        "sha256": "f7dbfb1d0a766875193ae5598cb6a022dbc63b66cffd53de73e0011532e1f6bc"
+      }
+    },
+    "ede-first-run-computer-use": {
+      "ede": {
+        "file": "shots/ede-first-run-computer-use/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 12664,
+        "sha256": "401919f7072c0ccf0197b70f6b36c9835c72999205134fa5f98e39aa32f99fcb"
       }
     },
     "ede-first-run-connect": {
@@ -2628,8 +2637,8 @@
         "file": "shots/ede-first-run-connect/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 15540,
-        "sha256": "48cca2eaf9eac07786f22e5e8767524651a8bcbf87445c5e72c1e26cbf3201df"
+        "bytes": 16316,
+        "sha256": "7a509d9ed9b0895dd37d4d98136801fdfc3a39e8a1157d6fc816c8e9efc46b64"
       }
     },
     "ede-first-run-done": {
@@ -2637,8 +2646,8 @@
         "file": "shots/ede-first-run-done/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 13686,
-        "sha256": "5d0e0a82f2e3be3944faa1f2bc48a855cf109f4ca6ed1822b72b26bac22419c5"
+        "bytes": 14550,
+        "sha256": "ecadd1c4037702014f9b83fbd77d0f11f1f075387421cd4ae952ed278e1b915d"
       }
     },
     "ede-first-run-import": {
@@ -2646,8 +2655,8 @@
         "file": "shots/ede-first-run-import/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 21054,
-        "sha256": "9f91c26b36c891d3852f73d206aa10ca1edd878adb54bb07350de240d2f7d89a"
+        "bytes": 21806,
+        "sha256": "fa2afce5bc8cad9b72fb5684961c4ddb8400b00da74ec76a8422ec1e4b710a52"
       }
     },
     "ede-first-run-welcome": {
@@ -2655,8 +2664,8 @@
         "file": "shots/ede-first-run-welcome/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 10552,
-        "sha256": "db01ad5e01f659ad04017f539cf1d977b96646b5b0369055b9ee7d3bc15b8c29"
+        "bytes": 11238,
+        "sha256": "c1f0daccb418c089d0b541ce2778b8a75178992a7999df597e47c5b4fee9e473"
       }
     },
     "ede-history": {

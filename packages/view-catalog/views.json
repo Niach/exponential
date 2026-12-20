@@ -10840,6 +10840,30 @@
       }
     },
     {
+      "id": "ede-first-run-computer-use",
+      "group": "ede",
+      "title": "Exponential Desktop · First run · Computer Use",
+      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: Computer Use, Exponential's one screen permission (#EXP-2898), the same switch as System Settings › Computer Use.",
+      "order": 51,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "first-run"
+        ],
+        "env": {
+          "EDE_SHELL_FIRST_RUN_STEP": "computer-use"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-first-run-done",
       "group": "ede",
       "title": "Exponential Desktop · First run · Done",

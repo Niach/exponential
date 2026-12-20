@@ -2158,6 +2158,8 @@ fn first_run_show(shell: &SharedShell, cx: &mut App) {
         }
     }
     shell.borrow_mut().feed.set("/config", settings::config_json());
+    // Its Computer Use step reads the screen permission as it is now.
+    shell.borrow_mut().feed.set("/pages", settings_pages::pages_json());
     first_run_feed(shell);
     dialog_show(shell, first_run::DOCUMENT, first_run::APP_ID, cx);
     refresh(shell, cx);
