@@ -2523,13 +2523,22 @@
         "sha256": "bff5f8f6671a439ea0fb568629f7d0e67a1b616605f1d87fe2727e377279df15"
       }
     },
+    "ede-board": {
+      "ede": {
+        "file": "shots/ede-board/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 31702,
+        "sha256": "67c194ffa0eba2aa64d73c23174e3b3d357396d31ecdee2f727eddd5aae4e7e2"
+      }
+    },
     "ede-chat": {
       "ede": {
         "file": "shots/ede-chat/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 17920,
-        "sha256": "b6cc3500d3851432635ed5ed56d42e72a2853f0e56ed63182fda8a5a32c409fa"
+        "bytes": 17530,
+        "sha256": "4900649d8c4ef9eb3de16d4ee865337a6d1486c4609d5021a3b53cf20e62a144"
       }
     },
     "ede-composer": {
@@ -2566,6 +2575,15 @@
         "height": 720,
         "bytes": 12386,
         "sha256": "c8dcbc5947105d4329bf17b2e43d9a9669335cffe589d503b5d0729cf7acb540"
+      }
+    },
+    "ede-issue": {
+      "ede": {
+        "file": "shots/ede-issue/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 34470,
+        "sha256": "e937cab819cadd39c42242b00f1f447927f9c772204041eb23abec4406b918b2"
       }
     },
     "ede-notification-center": {

@@ -1,6 +1,6 @@
 # Exponential Desktop's agent chat (#EDE-65 lane I): THE chat both hosts draw, the IDE's Agent page
 # and conversation as one genUI document. #EDE-360: eDE's shell draws it as the Assistant's ONE
-# window (#EDE-239's singleton, like System Settings; app id at.exponential.assistant): the taskbar's
+# window (#EDE-239's singleton, like System Settings; app id at.exponential.page, #EDE-363: one taskbar button with the shell's other Exponential windows): the taskbar's
 # Assistant button, Super+A, the start menu's ask and the Voice tray's Open chat bring it up over the
 # holder's data (its page `assistant` or `chat:<root>`, the bus's `doc`; presses = `doc-event`), the
 # draft staying in the shell. It binds /chatting, the chat model (packages/uicore/fixtures/chat.express, uicore-model
@@ -89,7 +89,7 @@
 # drawn` on the same indent; their `gap` is 8. A frame's inner events go out like a show card's
 # (ede_chat card {messageId: its row id, name, context}); the host posts EVERY one as the person's
 # message with THE action card (a reply's text as its body), a too-large one is the toast.
-surface("chat", extensions={ede: {window: {title: "Assistant", appId: "at.exponential.assistant", size: {width: 960, height: 620}}, functions: ["ede_chat"]}})
+surface("chat", extensions={ede: {window: {title: "Assistant", appId: "at.exponential.page", size: {width: 960, height: 620}}, functions: ["ede_chat"]}})
 $/chat/draft = ""
 $/chatFind/query = ""
 $/chatMenu/open = false

@@ -283,6 +283,14 @@ pub(crate) mod ede_chat_express;
 pub(crate) mod ede_composer;
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_chat_work;
+/// #EDE-363: diffs in eDE's shell documents as genUI `Diff`s.
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_diff;
+/// #EDE-363: an issue and a board as eDE's shell draws them.
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_issue;
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_board;
 /// #EDE-239: the taskbar's session area (the sidebar's Active band).
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_sessions;

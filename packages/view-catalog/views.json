@@ -9965,6 +9965,48 @@
       }
     },
     {
+      "id": "ede-issue",
+      "group": "ede",
+      "title": "Exponential Desktop \u00b7 Issue",
+      "blurb": "#EDE-363: an issue as the shell's own window (issue.express, one per issue): the start menu's issue hits, exponential://issue/<identifier> and a sub-issue's row open it through the shell's link router, with no app window. The holder builds the app's issue view from the catalogue over its store and keeps its writes (the page `issue:<identifier>`): the identifier over the title, THE property Selects, the description, sub-issues and relations, sessions, pull requests with their checks and genUI Diffs, the activity and THE Composer. The golden draws Acme's APP-5 (ede-shell/src/demo/holder-docs.json).",
+      "order": 22,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "issue:APP-5"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-board",
+      "group": "ede",
+      "title": "Exponential Desktop \u00b7 Board",
+      "blurb": "#EDE-363: a board as the shell's own window (board.express, one per board): the start menu's tree opens it through the shell's link router, with no app window. The holder builds the app's board from the catalogue over its store (the page `board:<id>`): the pill Tabs All issues \u00b7 My issues, one collapsible Section per status and THE Row per issue; a row opens the issue's window. The golden draws Acme's Mobile App board (ede-shell/src/demo/holder-docs.json).",
+      "order": 35,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "board:mobile"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-settings",
       "group": "ede",
       "title": "Exponential Desktop · System Settings",

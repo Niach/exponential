@@ -8,7 +8,9 @@
 //! * a run of tool calls = a `Trace`: one `TraceItem` per call (the IDE's
 //!   Trace line, `steer::trace`), a run of several under its group caption
 //!   (`tool_group_summary`); a settled call that printed or edited opens on
-//!   its output or diff as a `CodeBlock` (a `Diff` once genUI has one);
+//!   its output as a `CodeBlock`, its diff as one genUI `Diff` per file
+//!   (#EDE-363, `crate::ede_diff`; a diff no file reads from stays a
+//!   `CodeBlock`);
 //! * a workflow = THE Work card (`steer::work_card`): a `Card` with the
 //!   header (`Icon`, name, the muted kind · progress · elapsed, a `Spinner`
 //!   while it runs), the segment bar (`Box`es) and its rows as a `Trace`.
@@ -62,6 +64,8 @@ struct Line {
     status: &'static str,
     /// A `CodeBlock`'s `(code, language, failed)`.
     body: Option<(String, &'static str, bool)>,
+    /// The call's file (an edit's detail): a hunks-only diff's path.
+    path: Option<String>,
     /// The call's kind and detail for the group caption (`None` = not a call).
     call: Option<(&'static str, Option<String>, bool)>,
 }
@@ -111,14 +115,14 @@ pub(crate) fn blocks(events: &[ActivityEvent], working: bool, now_ms: i64) -> Ve
             FeedKind::Thought { running, duration_ms, .. } => {
                 let model = steer::trace::trace_reasoning(*running && working, *duration_ms);
                 run_key.get_or_insert_with(|| format!("i{index}"));
-                run.push(Line { title: model.title, icon: model.icon, status: if *running && working { "running" } else { "done" }, body: None, call: None });
+                run.push(Line { title: model.title, icon: model.icon, status: if *running && working { "running" } else { "done" }, body: None, path: None, call: None });
             }
             FeedKind::Subagent { workflow_id: None, status, title, agent_type, .. } => {
                 let running = *status == SubagentStatus::Started && working;
                 let label = title.as_deref().filter(|title| !title.trim().is_empty()).unwrap_or(agent_type);
                 let model = steer::trace::trace_subagent(label, running, false, None);
                 run_key.get_or_insert_with(|| format!("i{index}"));
-                run.push(Line { title: model.title, icon: model.icon, status: if running { "running" } else { "done" }, body: None, call: None });
+                run.push(Line { title: model.title, icon: model.icon, status: if running { "running" } else { "done" }, body: None, path: None, call: None });
             }
             FeedKind::Narration { .. } | FeedKind::UserMessage { .. } | FeedKind::Question(_) | FeedKind::ApiError { .. } | FeedKind::Compaction => {
                 close(&mut run, &mut run_key, &mut run_at, &mut out);
@@ -158,7 +162,7 @@ fn tool_line(item: &FeedItem, working: bool) -> Line {
         (_, Some(diff)) if settled => Some((diff, "diff", false)),
         _ => None,
     };
-    Line { title, icon, status, body, call: Some((kind, detail.clone(), *failed)) }
+    Line { title, icon, status, body, path: detail.clone(), call: Some((kind, detail.clone(), *failed)) }
 }
 
 fn trace_item(id: String, line: Line) -> Value {
@@ -166,6 +170,12 @@ fn trace_item(id: String, line: Line) -> Value {
     let mut node = json!({"id": id, "component": "TraceItem"});
     if let Some((code, language, failed)) = line.body {
         props["collapsible"] = json!(true);
+        let diffs = if language == "diff" { crate::ede_diff::nodes(&format!("{id}_diff"), &code, line.path.as_deref(), Some(DIFF_LINES)) } else { Vec::new() };
+        if !diffs.is_empty() {
+            node["children"] = Value::Array(diffs);
+            node["props"] = props;
+            return node;
+        }
         let mut code_props = json!({"code": code, "language": language, "size": "sm", "header": false, "copyable": true, "maxLines": if language == "diff" { DIFF_LINES } else { OUTPUT_LINES }});
         if failed {
             code_props["variant"] = json!("destructive");
@@ -400,6 +410,19 @@ mod tests {
         // The session stopped: nothing runs any more.
         let settled = super::blocks(&events, false, 200);
         assert_eq!(settled[1].surface["root"]["children"][0]["props"]["status"], "done");
+    }
+
+    #[test]
+    fn an_edit_opens_on_a_diff_per_file() {
+        let edited = |diff: &str| ActivityEvent::ToolUpdate { id: "e1".into(), status: Some(ToolUpdateStatus::Completed), diff: Some(diff.into()), output: None, at: None, preview: None, script: None };
+        let events = vec![tool("e1", ToolKind::Edit, "src/lib.rs", 100), edited("@@ -1 +1 @@\n-a\n+b\n")];
+        let line = &blocks(&events, false, 200)[0].surface["root"]["children"][0];
+        assert_eq!(line["children"][0]["component"], "Diff", "a hunks-only diff is the edited file's");
+        assert_eq!(line["children"][0]["props"]["path"], "src/lib.rs");
+        assert_eq!(line["children"][0]["props"]["maxLines"], DIFF_LINES);
+        let events = vec![tool("e1", ToolKind::Edit, "", 100), edited("@@ -1 +1 @@\n-a\n+b\n")];
+        let line = &blocks(&events, false, 200)[0].surface["root"]["children"][0];
+        assert_eq!(line["children"][0]["component"], "CodeBlock", "no file to name: the text as it came");
     }
 
     #[test]

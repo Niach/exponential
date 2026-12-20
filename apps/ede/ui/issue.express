@@ -1,0 +1,17 @@
+# Exponential Desktop's issue window (#EDE-363): an issue as the shell's own window, one per issue
+# (`issue:<identifier>`: the start menu's issue hits, exponential://issue/<identifier>, a sub-issue or
+# relation row, the New composer's Create; an open one comes to the front, a minimized one is restored).
+# The holder (the Exponential app, the one store) builds the issue view from the catalogue and keeps
+# its reads and writes (ui::ede_issue, the page `issue:<identifier>` of the bus's `doc`; presses and
+# typing = `doc-event`): the identifier over the title, THE property Selects as pills, the
+# description, the sub-issues and relations, the sessions, the pull requests with their checks and
+# genUI Diffs, the activity and THE Composer. The shell draws its document in `page_holder` (a host
+# leaf, holder_docs) in the app's theme, a Skeleton until it is in. Its windows group under one
+# taskbar button (app id at.exponential.page) with each page's icon and title (#EDE-237).
+surface("issue", extensions={ede: {window: {title: "Issue", appId: "at.exponential.page", size: {width: 960, height: 760}}, functions: ["ede_close_document"]}})
+root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: "100%", backgroundColor: "$color.background"}, children=[page_scroll])
+page_scroll = ScrollArea(direction="vertical", style={flexGrow: 1, minHeight: 0, minWidth: 0}, children=[page_column])
+page_column = Box(style={display: "flex", flexDirection: "column", width: "100%", maxWidth: 880, alignSelf: "center"}, children=[page_holder, page_loading])
+page_holder = Embed(surface={root: {id: "page_root", component: "Box"}}, visible=false)
+page_loading = Box(style={padding: "$spacing.lg"}, children=[page_skeleton])
+page_skeleton = Skeleton(rows=6, rowHeight=40)

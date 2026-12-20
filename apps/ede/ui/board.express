@@ -1,0 +1,15 @@
+# Exponential Desktop's board window (#EDE-363): a board as the shell's own window, one per board
+# (`board:<id>`: the start menu's tree, a link; an open one comes to the front, a minimized one is
+# restored). The holder (the Exponential app, the one store) builds the board from the catalogue over
+# its reads (ui::ede_board, the page `board:<id>` of the bus's `doc`; presses = `doc-event`): the pill
+# Tabs All issues · My issues N, one collapsible Section per status (its glyph, name, count) and THE
+# Row per issue (status glyph, identifier, title, labels, assignee); a row opens the issue's window.
+# The shell draws its document in `page_holder` (a host leaf, holder_docs) in the app's theme, a
+# Skeleton until it is in. Its windows group with the issue windows (app id at.exponential.page).
+surface("board", extensions={ede: {window: {title: "Board", appId: "at.exponential.page", size: {width: 1120, height: 760}}, functions: ["ede_close_document"]}})
+root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: "100%", backgroundColor: "$color.background"}, children=[page_scroll])
+page_scroll = ScrollArea(direction="vertical", style={flexGrow: 1, minHeight: 0, minWidth: 0}, children=[page_column])
+page_column = Box(style={display: "flex", flexDirection: "column", width: "100%"}, children=[page_holder, page_loading])
+page_holder = Embed(surface={root: {id: "page_root", component: "Box"}}, visible=false)
+page_loading = Box(style={padding: "$spacing.lg"}, children=[page_skeleton])
+page_skeleton = Skeleton(rows=8, rowHeight=40)

@@ -9318,5 +9318,1224 @@
     },
     "hasContent": true,
     "busy": false
+  },
+  "issue:APP-5": {
+    "surfaceId": "ede-issue",
+    "root": {
+      "id": "issue_root",
+      "component": "Box",
+      "style": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "$spacing.lg",
+        "padding": "$spacing.lg"
+      },
+      "children": [
+        {
+          "id": "issue_head",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "xs",
+            "align": "stretch"
+          },
+          "children": [
+            {
+              "id": "issue_crumb",
+              "component": "Text",
+              "props": {
+                "text": "APP-5 · Mobile App",
+                "variant": "caption"
+              }
+            },
+            {
+              "id": "issue_title",
+              "component": "Text",
+              "props": {
+                "text": "Reduce cold start below 800 ms",
+                "variant": "title"
+              }
+            }
+          ]
+        },
+        {
+          "id": "issue_props",
+          "component": "Stack",
+          "props": {
+            "direction": "horizontal",
+            "gap": "sm",
+            "wrap": true,
+            "align": "center"
+          },
+          "children": [
+            {
+              "id": "prop_status",
+              "component": "Select",
+              "props": {
+                "triggerVariant": "button",
+                "name": "issue-status",
+                "label": "Status",
+                "title": "Status",
+                "placeholder": "Status",
+                "value": "builtin:in_progress",
+                "options": [
+                  {
+                    "label": "Backlog",
+                    "value": "builtin:backlog",
+                    "icon": "circle-dashed",
+                    "iconColor": "#A1A1AA"
+                  },
+                  {
+                    "label": "In Progress",
+                    "value": "builtin:in_progress",
+                    "icon": "progress-2-4",
+                    "iconColor": "#FACC15"
+                  },
+                  {
+                    "label": "In Review",
+                    "value": "builtin:in_review",
+                    "icon": "progress-3-4",
+                    "iconColor": "#22C55E"
+                  },
+                  {
+                    "label": "Done",
+                    "value": "builtin:done",
+                    "icon": "circle-check",
+                    "iconColor": "#3B82F6"
+                  },
+                  {
+                    "label": "Cancelled",
+                    "value": "builtin:cancelled",
+                    "icon": "circle-x",
+                    "iconColor": "#A1A1AA"
+                  }
+                ]
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "pick",
+                    "context": {
+                      "slot": "status"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "prop_priority",
+              "component": "Select",
+              "props": {
+                "triggerVariant": "button",
+                "name": "issue-priority",
+                "label": "Priority",
+                "title": "Priority",
+                "placeholder": "Priority",
+                "value": "urgent",
+                "options": [
+                  {
+                    "label": "Urgent",
+                    "value": "urgent",
+                    "icon": "triangle-alert",
+                    "iconColor": "#EF4444"
+                  },
+                  {
+                    "label": "High",
+                    "value": "high",
+                    "icon": "signal-high",
+                    "iconColor": "#F97316"
+                  },
+                  {
+                    "label": "Medium",
+                    "value": "medium",
+                    "icon": "signal-medium",
+                    "iconColor": "#FACC15"
+                  },
+                  {
+                    "label": "Low",
+                    "value": "low",
+                    "icon": "signal-low",
+                    "iconColor": "#3B82F6"
+                  },
+                  {
+                    "label": "No priority",
+                    "value": "none",
+                    "icon": "minus",
+                    "iconColor": "#A1A1AA"
+                  }
+                ]
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "pick",
+                    "context": {
+                      "slot": "priority"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "prop_assignee",
+              "component": "Select",
+              "props": {
+                "name": "issue-assignee",
+                "label": "Assignee",
+                "title": "Assignee",
+                "placeholder": "Assignee",
+                "searchable": true,
+                "value": "u2",
+                "options": [
+                  {
+                    "label": "Unassigned",
+                    "value": "unassigned",
+                    "icon": "ui-assignee"
+                  },
+                  {
+                    "label": "Alex",
+                    "value": "u1",
+                    "icon": "ui-assignee"
+                  },
+                  {
+                    "label": "Sam",
+                    "value": "u2",
+                    "icon": "ui-assignee"
+                  },
+                  {
+                    "label": "CRM",
+                    "value": "agent:crm",
+                    "icon": "briefcase",
+                    "section": "Agents",
+                    "iconColor": "#6366f1"
+                  },
+                  {
+                    "label": "Invoices",
+                    "value": "agent:invoices",
+                    "icon": "file-text",
+                    "section": "Agents",
+                    "iconColor": "#14b8a6"
+                  },
+                  {
+                    "label": "Leave planner",
+                    "value": "agent:leave",
+                    "icon": "calendar",
+                    "section": "Agents",
+                    "iconColor": "#0ea5e9"
+                  }
+                ],
+                "triggerVariant": "button"
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "pick",
+                    "context": {
+                      "slot": "assignee"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "prop_labels",
+              "component": "Select",
+              "props": {
+                "name": "issue-labels",
+                "label": "Labels",
+                "title": "Labels",
+                "placeholder": "Labels",
+                "multiple": true,
+                "searchable": true,
+                "countLabel": "{count} labels",
+                "value": "l2",
+                "options": [
+                  {
+                    "label": "Bug",
+                    "value": "l1",
+                    "icon": "tag",
+                    "iconColor": "#ef4444"
+                  },
+                  {
+                    "label": "Performance",
+                    "value": "l2",
+                    "icon": "tag",
+                    "iconColor": "#3b82f6"
+                  }
+                ],
+                "triggerVariant": "button"
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "pick",
+                    "context": {
+                      "slot": "labels"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "issue_description",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "xs",
+            "align": "stretch"
+          },
+          "children": [
+            {
+              "id": "issue_description_text",
+              "component": "Markdown",
+              "props": {
+                "text": "Startup profiling shows most of the time goes into the sync bootstrap, not rendering.\n\n- [x] Profile app launch end-to-end\n- [x] Defer shape subscribe until after first frame\n- [ ] Lazy-load the markdown editor\n- [ ] Cache the last board snapshot for instant paint\n\nTarget is `<800ms` cold on a mid-range device."
+              }
+            },
+            {
+              "id": "issue_description_edit",
+              "component": "Stack",
+              "props": {
+                "direction": "horizontal",
+                "justify": "start"
+              },
+              "children": [
+                {
+                  "id": "issue_description_edit_button",
+                  "component": "Button",
+                  "props": {
+                    "label": "Edit",
+                    "icon": "ui-edit",
+                    "variant": "ghost",
+                    "size": "sm"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "edit"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "issue_subs",
+          "component": "Section",
+          "props": {
+            "title": "Sub-issues",
+            "icon": "relation-sub-issue",
+            "caption": "1/1"
+          },
+          "children": [
+            {
+              "id": "sub_i21",
+              "component": "Row",
+              "props": {
+                "title": "Defer shape subscribe until after first frame",
+                "identifier": "APP-21",
+                "pressable": true
+              },
+              "slots": {
+                "leading": {
+                  "id": "sub_i21_status",
+                  "component": "Icon",
+                  "props": {
+                    "name": "circle-check",
+                    "size": "sm",
+                    "color": "#3B82F6"
+                  }
+                },
+                "trailing": {
+                  "id": "sub_i21_end",
+                  "component": "Stack",
+                  "props": {
+                    "direction": "horizontal",
+                    "gap": "sm",
+                    "align": "center"
+                  },
+                  "children": [
+                    {
+                      "id": "sub_i21_assignee",
+                      "component": "Avatar",
+                      "props": {
+                        "name": "Sam",
+                        "size": "sm",
+                        "seed": "u2"
+                      }
+                    }
+                  ]
+                }
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "identifier": "APP-21"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "issue_rel_blocking",
+          "component": "Section",
+          "props": {
+            "title": "Blocking",
+            "count": 1,
+            "icon": "relation-section"
+          },
+          "children": [
+            {
+              "id": "rel_blocking_i9",
+              "component": "Row",
+              "props": {
+                "title": "Offline queue for issue edits",
+                "identifier": "APP-9",
+                "pressable": true
+              },
+              "slots": {
+                "leading": {
+                  "id": "rel_blocking_i9_status",
+                  "component": "Icon",
+                  "props": {
+                    "name": "circle-dashed",
+                    "size": "sm",
+                    "color": "#A1A1AA"
+                  }
+                }
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "identifier": "APP-9"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "issue_sessions",
+          "component": "Section",
+          "props": {
+            "title": "Sessions",
+            "count": 1,
+            "icon": "nav-chats"
+          },
+          "children": [
+            {
+              "id": "session_s1",
+              "component": "Row",
+              "props": {
+                "title": "Profile the cold start",
+                "icon": "ci-running",
+                "pressable": true,
+                "meta": "2 days ago"
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "key": "chat:s1"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "issue_prs",
+          "component": "Section",
+          "props": {
+            "title": "Pull requests",
+            "count": 1,
+            "icon": "pr-open"
+          },
+          "children": [
+            {
+              "id": "pr_p1",
+              "component": "Row",
+              "props": {
+                "title": "#482 Defer the shape subscribe until after first frame",
+                "icon": "pr-open",
+                "pressable": true,
+                "open": false,
+                "meta": "open",
+                "subtitle": "exp/app-5 → master"
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "pr",
+                    "context": {
+                      "id": "p1"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "issue_activity",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "md",
+            "align": "stretch"
+          },
+          "children": [
+            {
+              "id": "issue_activity_title",
+              "component": "Text",
+              "props": {
+                "text": "Activity (2)",
+                "variant": "label"
+              }
+            },
+            {
+              "id": "comment_c1",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "gap": "$spacing.xs",
+                "paddingLeft": "0"
+              },
+              "children": [
+                {
+                  "id": "comment_c1_head",
+                  "component": "Row",
+                  "props": {
+                    "title": "Alex",
+                    "density": "compact",
+                    "meta": "2 days ago"
+                  },
+                  "slots": {
+                    "leading": {
+                      "id": "comment_c1_avatar",
+                      "component": "Avatar",
+                      "props": {
+                        "name": "Alex",
+                        "size": "sm",
+                        "seed": "u1"
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "comment_c1_body",
+                  "component": "Markdown",
+                  "props": {
+                    "text": "Profiled on a mid-range device: the shape subscribe alone is **410 ms**. Deferring it until after first frame gets us to ~750 ms cold."
+                  }
+                }
+              ]
+            },
+            {
+              "id": "comment_c2",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "gap": "$spacing.xs",
+                "paddingLeft": "$spacing.xl"
+              },
+              "children": [
+                {
+                  "id": "comment_c2_head",
+                  "component": "Row",
+                  "props": {
+                    "title": "Sam",
+                    "density": "compact",
+                    "meta": "2 days ago"
+                  },
+                  "slots": {
+                    "leading": {
+                      "id": "comment_c2_avatar",
+                      "component": "Avatar",
+                      "props": {
+                        "name": "Sam",
+                        "size": "sm",
+                        "seed": "u2"
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "comment_c2_body",
+                  "component": "Markdown",
+                  "props": {
+                    "text": "Nice find. I'll take the board snapshot cache."
+                  }
+                }
+              ]
+            },
+            {
+              "id": "issue_comment",
+              "component": "Composer",
+              "props": {
+                "placeholder": "Leave a comment…",
+                "value": {
+                  "@path": "/comment"
+                },
+                "busy": false,
+                "submitLabel": "Comment"
+              },
+              "on": {
+                "submit": {
+                  "event": {
+                    "name": "submit"
+                  }
+                },
+                "change": {
+                  "event": {
+                    "name": "text",
+                    "context": {
+                      "text": {
+                        "@path": "/comment"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "data": {
+      "title": "Reduce cold start below 800 ms",
+      "description": "Startup profiling shows most of the time goes into the sync bootstrap, not rendering.\n\n- [x] Profile app launch end-to-end\n- [x] Defer shape subscribe until after first frame\n- [ ] Lazy-load the markdown editor\n- [ ] Cache the last board snapshot for instant paint\n\nTarget is `<800ms` cold on a mid-range device.",
+      "comment": ""
+    },
+    "seeds": {
+      "title": 1,
+      "description": 1,
+      "comment": 0
+    },
+    "title": "APP-5 Reduce cold start below 800 ms",
+    "identifier": "APP-5",
+    "teamId": "acme"
+  },
+  "board:mobile": {
+    "surfaceId": "ede-board",
+    "root": {
+      "id": "board_root",
+      "component": "Stack",
+      "props": {
+        "direction": "vertical",
+        "gap": "sm",
+        "align": "stretch"
+      },
+      "children": [
+        {
+          "id": "board_head",
+          "component": "Box",
+          "style": {
+            "padding": "$spacing.sm"
+          },
+          "children": [
+            {
+              "id": "board_tabs",
+              "component": "Tabs",
+              "props": {
+                "tabs": [
+                  {
+                    "label": "All issues",
+                    "value": "all"
+                  },
+                  {
+                    "label": "My issues",
+                    "value": "mine"
+                  }
+                ],
+                "value": "all",
+                "variant": "pill"
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "tab"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "board_groups",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "none",
+            "align": "stretch"
+          },
+          "children": [
+            {
+              "id": "group_builtin:backlog",
+              "component": "Section",
+              "props": {
+                "title": "Backlog",
+                "count": 3,
+                "collapsible": true,
+                "open": true,
+                "tree": false
+              },
+              "slots": {
+                "leading": {
+                  "id": "group_builtin:backlog_glyph",
+                  "component": "Icon",
+                  "props": {
+                    "name": "circle-dashed",
+                    "size": "sm",
+                    "color": "#A1A1AA"
+                  }
+                }
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "fold",
+                    "context": {
+                      "status": "builtin:backlog"
+                    }
+                  }
+                }
+              },
+              "children": [
+                {
+                  "id": "row_i6",
+                  "component": "Row",
+                  "props": {
+                    "title": "Push notification deep links open the wrong tab",
+                    "identifier": "APP-6",
+                    "pressable": true
+                  },
+                  "slots": {
+                    "leading": {
+                      "id": "row_i6_status",
+                      "component": "Icon",
+                      "props": {
+                        "name": "circle-dashed",
+                        "size": "sm",
+                        "color": "#A1A1AA"
+                      }
+                    },
+                    "trailing": {
+                      "id": "row_i6_end",
+                      "component": "Stack",
+                      "props": {
+                        "direction": "horizontal",
+                        "gap": "sm",
+                        "align": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "row_i6_label_l1",
+                          "component": "Chip",
+                          "props": {
+                            "label": "Bug",
+                            "shape": "pill",
+                            "dot": "#ef4444"
+                          }
+                        },
+                        {
+                          "id": "row_i6_assignee",
+                          "component": "Avatar",
+                          "props": {
+                            "name": "Alex",
+                            "size": "sm",
+                            "seed": "u1"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "open",
+                        "context": {
+                          "identifier": "APP-6"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "row_i7",
+                  "component": "Row",
+                  "props": {
+                    "title": "Add drag-and-drop reordering on the board",
+                    "identifier": "APP-7",
+                    "pressable": true
+                  },
+                  "slots": {
+                    "leading": {
+                      "id": "row_i7_status",
+                      "component": "Icon",
+                      "props": {
+                        "name": "circle-dashed",
+                        "size": "sm",
+                        "color": "#A1A1AA"
+                      }
+                    },
+                    "trailing": {
+                      "id": "row_i7_end",
+                      "component": "Stack",
+                      "props": {
+                        "direction": "horizontal",
+                        "gap": "sm",
+                        "align": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "row_i7_assignee",
+                          "component": "Avatar",
+                          "props": {
+                            "name": "Sam",
+                            "size": "sm",
+                            "seed": "u2"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "open",
+                        "context": {
+                          "identifier": "APP-7"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "row_i9",
+                  "component": "Row",
+                  "props": {
+                    "title": "Offline queue for issue edits",
+                    "identifier": "APP-9",
+                    "pressable": true
+                  },
+                  "slots": {
+                    "leading": {
+                      "id": "row_i9_status",
+                      "component": "Icon",
+                      "props": {
+                        "name": "circle-dashed",
+                        "size": "sm",
+                        "color": "#A1A1AA"
+                      }
+                    }
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "open",
+                        "context": {
+                          "identifier": "APP-9"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "group_builtin:in_progress",
+              "component": "Section",
+              "props": {
+                "title": "In Progress",
+                "count": 3,
+                "collapsible": true,
+                "open": true,
+                "tree": true
+              },
+              "slots": {
+                "leading": {
+                  "id": "group_builtin:in_progress_glyph",
+                  "component": "Icon",
+                  "props": {
+                    "name": "progress-2-4",
+                    "size": "sm",
+                    "color": "#FACC15"
+                  }
+                }
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "fold",
+                    "context": {
+                      "status": "builtin:in_progress"
+                    }
+                  }
+                }
+              },
+              "children": [
+                {
+                  "id": "row_i5",
+                  "component": "Row",
+                  "props": {
+                    "title": "Reduce cold start below 800 ms",
+                    "identifier": "APP-5",
+                    "pressable": true
+                  },
+                  "slots": {
+                    "leading": {
+                      "id": "row_i5_status",
+                      "component": "Icon",
+                      "props": {
+                        "name": "progress-2-4",
+                        "size": "sm",
+                        "color": "#FACC15"
+                      }
+                    },
+                    "trailing": {
+                      "id": "row_i5_end",
+                      "component": "Stack",
+                      "props": {
+                        "direction": "horizontal",
+                        "gap": "sm",
+                        "align": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "row_i5_label_l2",
+                          "component": "Chip",
+                          "props": {
+                            "label": "Performance",
+                            "shape": "pill",
+                            "dot": "#3b82f6"
+                          }
+                        },
+                        {
+                          "id": "row_i5_assignee",
+                          "component": "Avatar",
+                          "props": {
+                            "name": "Sam",
+                            "size": "sm",
+                            "seed": "u2"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "open",
+                        "context": {
+                          "identifier": "APP-5"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "row_i21",
+                  "component": "Row",
+                  "props": {
+                    "title": "Defer shape subscribe until after first frame",
+                    "identifier": "APP-21",
+                    "pressable": true,
+                    "depth": 1
+                  },
+                  "slots": {
+                    "leading": {
+                      "id": "row_i21_status",
+                      "component": "Icon",
+                      "props": {
+                        "name": "circle-check",
+                        "size": "sm",
+                        "color": "#3B82F6"
+                      }
+                    },
+                    "trailing": {
+                      "id": "row_i21_end",
+                      "component": "Stack",
+                      "props": {
+                        "direction": "horizontal",
+                        "gap": "sm",
+                        "align": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "row_i21_assignee",
+                          "component": "Avatar",
+                          "props": {
+                            "name": "Sam",
+                            "size": "sm",
+                            "seed": "u2"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "open",
+                        "context": {
+                          "identifier": "APP-21"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "row_i3",
+                  "component": "Row",
+                  "props": {
+                    "title": "Dark mode contrast pass across settings",
+                    "identifier": "APP-3",
+                    "pressable": true
+                  },
+                  "slots": {
+                    "leading": {
+                      "id": "row_i3_status",
+                      "component": "Icon",
+                      "props": {
+                        "name": "progress-2-4",
+                        "size": "sm",
+                        "color": "#FACC15"
+                      }
+                    },
+                    "trailing": {
+                      "id": "row_i3_end",
+                      "component": "Stack",
+                      "props": {
+                        "direction": "horizontal",
+                        "gap": "sm",
+                        "align": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "row_i3_assignee",
+                          "component": "Avatar",
+                          "props": {
+                            "name": "Alex",
+                            "size": "sm",
+                            "seed": "u1"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "open",
+                        "context": {
+                          "identifier": "APP-3"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "group_builtin:in_review",
+              "component": "Section",
+              "props": {
+                "title": "In Review",
+                "count": 1,
+                "collapsible": true,
+                "open": true,
+                "tree": false
+              },
+              "slots": {
+                "leading": {
+                  "id": "group_builtin:in_review_glyph",
+                  "component": "Icon",
+                  "props": {
+                    "name": "progress-3-4",
+                    "size": "sm",
+                    "color": "#22C55E"
+                  }
+                }
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "fold",
+                    "context": {
+                      "status": "builtin:in_review"
+                    }
+                  }
+                }
+              },
+              "children": [
+                {
+                  "id": "row_i14",
+                  "component": "Row",
+                  "props": {
+                    "title": "Group board issues by assignee",
+                    "identifier": "APP-14",
+                    "pressable": true
+                  },
+                  "slots": {
+                    "leading": {
+                      "id": "row_i14_status",
+                      "component": "Icon",
+                      "props": {
+                        "name": "progress-3-4",
+                        "size": "sm",
+                        "color": "#22C55E"
+                      }
+                    },
+                    "trailing": {
+                      "id": "row_i14_end",
+                      "component": "Stack",
+                      "props": {
+                        "direction": "horizontal",
+                        "gap": "sm",
+                        "align": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "row_i14_assignee",
+                          "component": "Avatar",
+                          "props": {
+                            "name": "Alex",
+                            "size": "sm",
+                            "seed": "u1"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "open",
+                        "context": {
+                          "identifier": "APP-14"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "group_builtin:done",
+              "component": "Section",
+              "props": {
+                "title": "Done",
+                "count": 1,
+                "collapsible": true,
+                "open": true,
+                "tree": false
+              },
+              "slots": {
+                "leading": {
+                  "id": "group_builtin:done_glyph",
+                  "component": "Icon",
+                  "props": {
+                    "name": "circle-check",
+                    "size": "sm",
+                    "color": "#3B82F6"
+                  }
+                }
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "fold",
+                    "context": {
+                      "status": "builtin:done"
+                    }
+                  }
+                }
+              },
+              "children": [
+                {
+                  "id": "row_i16",
+                  "component": "Row",
+                  "props": {
+                    "title": "Fix flaky scroll restore on the issue list",
+                    "identifier": "APP-16",
+                    "pressable": true
+                  },
+                  "slots": {
+                    "leading": {
+                      "id": "row_i16_status",
+                      "component": "Icon",
+                      "props": {
+                        "name": "circle-check",
+                        "size": "sm",
+                        "color": "#3B82F6"
+                      }
+                    },
+                    "trailing": {
+                      "id": "row_i16_end",
+                      "component": "Stack",
+                      "props": {
+                        "direction": "horizontal",
+                        "gap": "sm",
+                        "align": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "row_i16_label_l1",
+                          "component": "Chip",
+                          "props": {
+                            "label": "Bug",
+                            "shape": "pill",
+                            "dot": "#ef4444"
+                          }
+                        },
+                        {
+                          "id": "row_i16_assignee",
+                          "component": "Avatar",
+                          "props": {
+                            "name": "Sam",
+                            "size": "sm",
+                            "seed": "u2"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "open",
+                        "context": {
+                          "identifier": "APP-16"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "data": {},
+    "title": "Mobile App",
+    "icon": null,
+    "teamId": "acme"
   }
 }

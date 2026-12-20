@@ -114,6 +114,8 @@ mod holder_windows;
 mod holder_feeds;
 mod assistant_chat;
 mod composer;
+mod link_router;
+mod pages;
 mod holder_docs;
 mod voice_tray;
 mod issues;
@@ -542,6 +544,9 @@ struct Shell {
     /// opener asked for until the page is in, whether the dialog shows and
     /// whether a send closed it.
     composer_doc: holder_docs::Shared,
+    /// #EDE-363: the page windows' holder pages, by window name (an
+    /// issue's, a board's; shared with the hosts drawing them).
+    page_docs: PageDocs,
     composer_open: Option<Option<String>>,
     composer_shown: bool,
     composer_sent: bool,
@@ -564,16 +569,23 @@ struct Host {
     holder_doc: holder_docs::Shared,
     /// #EDE-361: the New composer's holder page (its own cell, likewise).
     composer_doc: holder_docs::Shared,
+    /// #EDE-363: the page windows' holder pages (likewise).
+    page_docs: PageDocs,
     /// The hosted-popups hook fires inside a view update, while the shell
     /// may be borrowed: it reports over its own channel, never through the shell.
     hosted_tx: mpsc::Sender<HostedReport>,
 }
+
+/// #EDE-363: the page windows' holder pages, by window name.
+type PageDocs = Rc<RefCell<HashMap<String, holder_docs::Shared>>>;
 
 /// Does `document`'s header list `function`? (Tier C: a document grants no
 /// privileges; `exponential-ui` refuses such a document already, this is the
 /// shell's own check.)
 fn allowed(shell: &Shell, document: &str, function: &str) -> bool {
     let ui = shell.ui.lock().unwrap_or_else(|p| p.into_inner());
+    // #EDE-363: a page window is its base document.
+    let document = pages::base_document(document).unwrap_or(document);
     ui.document(document).is_some_and(|d| d.surface.functions().iter().any(|f| f == function))
 }
 
@@ -625,8 +637,31 @@ fn minimize(ede: &mut ede_protocol::Client, id: ede_protocol::WindowId) -> Resul
 }
 
 fn document(shell: &Shell, name: &str) -> Option<Document> {
+    if let Some(base) = pages::base_document(name) {
+        return page_document(shell, name, base);
+    }
     let mut doc = shell.ui.lock().unwrap_or_else(|p| p.into_inner()).document(name).cloned()?;
     drawn(&mut doc);
+    Some(doc)
+}
+
+/// #EDE-363: a page window: its base document under the page's key, titled
+/// after the page, its Skeleton until the page is in.
+fn page_document(shell: &Shell, name: &str, base: &str) -> Option<Document> {
+    let mut doc = shell.ui.lock().unwrap_or_else(|p| p.into_inner()).document(base).cloned()?;
+    doc.name = name.to_string();
+    let page = shell.page_docs.borrow().get(name).cloned();
+    let (ready, title) = match page {
+        Some(page) => {
+            let page = page.borrow();
+            (page.doc.is_object(), pages::title(name, &page.doc))
+        }
+        None => (false, pages::title(name, &Value::Null)),
+    };
+    if let SurfaceHeader::Window { window, .. } = &mut doc.surface {
+        window.title = title;
+    }
+    pages::show(&mut doc, ready);
     Some(doc)
 }
 
@@ -677,6 +712,11 @@ impl HostPlugin for Host {
         if self.document == composer::DOCUMENT && component_id == composer::LEAF {
             return holder_docs::leaf_height(&self.composer_doc, width, window, cx);
         }
+        // #EDE-363: a page window's holder page.
+        if component_id == pages::LEAF && pages::base_document(&self.document).is_some() {
+            let page = self.page_docs.borrow().get(&self.document).cloned()?;
+            return holder_docs::leaf_height(&page, width, window, cx);
+        }
         if self.document != system_settings::DOCUMENT || component_id != holder_docs::LEAF {
             return None;
         }
@@ -692,6 +732,10 @@ impl HostPlugin for Host {
         }
         if self.document == composer::DOCUMENT && component_id == composer::LEAF {
             return holder_docs::leaf(&self.composer_doc, window, cx);
+        }
+        if component_id == pages::LEAF && pages::base_document(&self.document).is_some() {
+            let page = self.page_docs.borrow().get(&self.document).cloned()?;
+            return holder_docs::leaf(&page, window, cx);
         }
         if self.document != system_settings::DOCUMENT || component_id != holder_docs::LEAF {
             return None;
@@ -1688,6 +1732,10 @@ fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
         composer_landed(shell, key, doc, cx);
         return;
     }
+    if pages::base_document(key).is_some() {
+        page_landed(shell, key, doc, cx);
+        return;
+    }
     let holder_doc = shell.borrow().holder_doc.clone();
     let asks = holder_doc.borrow_mut().landed(key, doc);
     if let Some((title, detail)) = asks.toast {
@@ -2284,7 +2332,13 @@ fn issue_open(shell: &SharedShell, source: Option<(uicore_model::SourceKind, Str
         Some((uicore_model::SourceKind::Team, _)) => holder_back_from_local(shell, cx),
         _ => {}
     }
-    ide_open(shell, Some(&issues::issue_deep_link(identifier)));
+    // #EDE-363: the login's issue is the shell's issue window; a Local
+    // desktop's stays the app's (its records are there).
+    if on_local(shell) {
+        ide_open(shell, Some(&issues::issue_deep_link(identifier)));
+        return;
+    }
+    page_show(shell, &link_router::issue_key(identifier), cx);
 }
 
 /// The Exponential app on `link` (its single-instance socket), else started.
@@ -2407,6 +2461,8 @@ fn app_icon(shell: &Shell, app: &str) -> String {
         .and_then(|a| a.icon.clone())
         // #EDE-227: eDE's component has no start menu entry; its icon is the theme's.
         .or_else(|| EXPONENTIAL_APPS.contains(&app).then(|| apps::icon_file(app)).flatten())
+        // #EDE-363: the shell's page windows wear the app's icon.
+        .or_else(|| (app == pages::APP_ID).then(|| apps::icon_file(EXPONENTIAL_APPS[0])).flatten())
         .or_else(|| shell.x11_hints.cached(app).and_then(|h| h.icon.clone()))
         .map(|p| format!("file://{}", p.display()))
         .unwrap_or_default()
@@ -2437,7 +2493,7 @@ fn app_name(shell: &Shell, app: &str) -> String {
     app_entry(shell, app)
         .map(|a| a.name.clone())
         // #EDE-227: eDE's component (no start menu entry).
-        .or_else(|| EXPONENTIAL_APPS.contains(&app).then(|| "Exponential".to_string()))
+        .or_else(|| (EXPONENTIAL_APPS.contains(&app) || app == pages::APP_ID).then(|| "Exponential".to_string()))
         .or_else(|| shell.windows.iter().filter(|w| w.app_id.as_deref() == Some(app)).find_map(|w| w.title.clone().filter(|t| !t.is_empty())))
         .unwrap_or_else(|| app.to_string())
 }
@@ -3186,6 +3242,7 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
     previews_refresh(shell);
     overlays_refresh(shell);
     composer_window(shell, cx);
+    pages_reap(shell);
     agent_spaces_window(shell, cx);
     // A window closed or renamed under the switcher: its tiles follow, and
     // the last one gone closes it.
@@ -3382,7 +3439,8 @@ fn previews_refresh(shell: &SharedShell) {
     let mut s = shell.borrow_mut();
     let value = {
         let s = &*s;
-        previews_feed(&s.model, &s.holder_windows, |app| app_icon(s, app), |id| s.thumbnails.get(id).cloned().unwrap_or_default())
+        let own_page = |title: &str| own_window_concept(s, title);
+        previews_feed(&s.model, &s.holder_windows, own_page, |app| app_icon(s, app), |id| s.thumbnails.get(id).cloned().unwrap_or_default())
     };
     s.feed.set("/previews", value);
 }
@@ -3391,7 +3449,7 @@ fn previews_refresh(shell: &SharedShell) {
 /// window's title and icon over its picture. #EDE-237: an Exponential page
 /// window wears its page's concept icon (`concept`, from the holder), any
 /// other window its app's icon.
-fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, icon: impl Fn(&str) -> String, thumbnail: impl Fn(&str) -> String) -> Value {
+fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, own_page: impl Fn(&str) -> Option<&'static str>, icon: impl Fn(&str) -> String, thumbnail: impl Fn(&str) -> String) -> Value {
     let Some(key) = model.taskbar.previews.clone() else {
         return json!({"app": null, "windows": []});
     };
@@ -3402,6 +3460,8 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, ico
         .into_iter()
         .map(|w| {
             let page = holder.page(&w.app, &w.title);
+            // #EDE-363: the shell's own page windows wear their page's icon too.
+            let own = (w.app == pages::APP_ID).then(|| own_page(&w.title)).flatten();
             json!({
                 "id": w.id,
                 "title": w.title,
@@ -3410,8 +3470,8 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, ico
                 "thumbnail": thumbnail(&w.id),
                 "icon": app_icon,
                 // A hidden Icon still names a concept.
-                "page": page.is_some(),
-                "concept": page.map_or_else(|| "nav-apps".to_string(), |page| page.icon.clone()),
+                "page": page.is_some() || own.is_some(),
+                "concept": own.map(String::from).or_else(|| page.map(|page| page.icon.clone())).unwrap_or_else(|| "nav-apps".to_string()),
                 "team": page.and_then(|page| page.team.clone()),
             })
         })
@@ -3459,7 +3519,7 @@ fn chat_show(shell: &SharedShell, page: &str, cx: &mut App) {
     }
     chat_changed(shell, cx);
     if shell.borrow().surfaces.is_open(assistant_chat::DOCUMENT) {
-        let id = shell.borrow().model.windows.iter().find(|w| w.app == assistant_chat::APP_ID).map(|w| w.id.clone());
+        let id = own_window(&shell.borrow(), assistant_chat::DOCUMENT);
         match id.and_then(|id| ede_protocol::WindowId::new(&id).ok()) {
             Some(id) => {
                 with_ede(shell, |ede| ede.focus(id));
@@ -3661,7 +3721,7 @@ fn composer_show(shell: &SharedShell, tab: Option<&str>, cx: &mut App) {
         composer_send_open(shell);
     }
     if shell.borrow().surfaces.is_open(composer::DOCUMENT) {
-        let id = shell.borrow().model.windows.iter().find(|w| w.app == COMPOSER_APP_ID).map(|w| w.id.clone());
+        let id = own_window(&shell.borrow(), composer::DOCUMENT);
         match id.and_then(|id| ede_protocol::WindowId::new(&id).ok()) {
             Some(id) => {
                 with_ede(shell, |ede| ede.focus(id));
@@ -3681,8 +3741,44 @@ fn composer_show(shell: &SharedShell, tab: Option<&str>, cx: &mut App) {
     refresh(shell, cx);
 }
 
-/// The composer window's app id (composer.express).
-const COMPOSER_APP_ID: &str = "at.exponential.composer";
+/// The composer window's app id (composer.express; #EDE-363: the shared
+/// one of the shell's Exponential windows).
+const COMPOSER_APP_ID: &str = pages::APP_ID;
+
+/// The composer window's title (composer.express).
+const COMPOSER_TITLE: &str = "New";
+
+/// #EDE-363: the title a shell-drawn Exponential window carries now (they
+/// share one app id: the title tells them apart).
+fn own_window_title(shell: &Shell, name: &str) -> String {
+    if name == assistant_chat::DOCUMENT {
+        return shell.chat.data["input"]["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Assistant").to_string();
+    }
+    if name == composer::DOCUMENT {
+        return COMPOSER_TITLE.to_string();
+    }
+    let doc = shell.page_docs.borrow().get(name).map(|page| page.borrow().doc.clone()).unwrap_or(Value::Null);
+    pages::title(name, &doc)
+}
+
+/// #EDE-363: the compositor's window of the shell's Exponential window
+/// `name` (its app id and title).
+fn own_window(shell: &Shell, name: &str) -> Option<String> {
+    let title = own_window_title(shell, name);
+    shell.model.windows.iter().find(|w| w.app == pages::APP_ID && w.title == title).map(|w| w.id.clone())
+}
+
+/// #EDE-363: the concept icon of a shell-drawn Exponential window titled
+/// `title` (its taskbar thumbnail).
+fn own_window_concept(shell: &Shell, title: &str) -> Option<&'static str> {
+    if own_window_title(shell, assistant_chat::DOCUMENT) == title && shell.surfaces.is_open(assistant_chat::DOCUMENT) {
+        return Some("action-chat");
+    }
+    if title == COMPOSER_TITLE && shell.surfaces.is_open(composer::DOCUMENT) {
+        return Some("nav-create-issue");
+    }
+    shell.page_docs.borrow().iter().find(|(name, page)| pages::title(name, &page.borrow().doc) == title).map(|(name, _)| pages::concept(name))
+}
 
 /// #EDE-361: the holder's page followed while the dialog shows.
 fn composer_feed(shell: &SharedShell, follow: bool) {
@@ -3760,6 +3856,143 @@ fn composer_window(shell: &SharedShell, cx: &mut App) {
     };
     if gone {
         composer_closed(shell, cx);
+    }
+}
+
+/// #EDE-363: THE link router's entry: an `exponential://` link or a page
+/// key (a start menu row, a holder page's `go`, #EDE-362's rows) opens the
+/// shell's own window for it where one is ported, else the Exponential
+/// app's (`link_router`).
+fn link_open(shell: &SharedShell, link: &str, cx: &mut App) {
+    let route = if link.contains("://") { link_router::route_link(link) } else { link_router::route_page(link) };
+    tracing::info!(?route, "link");
+    route_open(shell, link, route, cx);
+}
+
+fn route_open(shell: &SharedShell, link: &str, route: link_router::Route, cx: &mut App) {
+    use link_router::Route;
+    // A Local desktop keeps its own store: its issues and New stay the app's.
+    let local = on_local(shell);
+    match route {
+        Route::Composer(tab) if !local => composer_show(shell, tab, cx),
+        Route::Issue(id) if !local => page_show(shell, &link_router::issue_key(&id), cx),
+        Route::Board(id) if !local => page_show(shell, &link_router::board_key(&id), cx),
+        Route::Composer(_) => hand_off(shell, link),
+        Route::Issue(id) => hand_off(shell, &issues::issue_deep_link(&id)),
+        Route::Chat(page) => chat_show(shell, &page, cx),
+        Route::Settings(page) => settings_open_page(shell, &page, cx),
+        // As on master: a link is the app's to resolve (a slug too), a
+        // page key goes the holder's way below.
+        Route::Board(_) if link.contains("://") => hand_off(shell, link),
+        Route::Board(id) => {
+            let token = start_menu_token(shell);
+            holder_back_from_local(shell, cx);
+            holder_feeds::open_page(link_router::board_key(&id), token);
+        }
+        Route::Holder(key) => {
+            let token = start_menu_token(shell);
+            // #EDE-258: a Local desktop's holder goes back to the account first.
+            holder_back_from_local(shell, cx);
+            holder_feeds::open_page(key, token);
+        }
+        Route::App(url) => hand_off(shell, &url),
+    }
+}
+
+/// #EDE-363: the page window `key` (`issue:<identifier>`, `board:<id>`) on
+/// screen: an open one comes to the front (restored when minimized), else
+/// it opens over the holder's page of that key.
+fn page_show(shell: &SharedShell, key: &str, cx: &mut App) {
+    if pages::base_document(key).is_none() {
+        return;
+    }
+    settings_reap(shell);
+    if shell.borrow().surfaces.is_open(key) {
+        page_focus(shell, key, cx);
+        return;
+    }
+    let (page, tx) = {
+        let s = shell.borrow();
+        let page = s.page_docs.borrow_mut().entry(key.to_string()).or_default().clone();
+        (page, s.holder_doc_tx.clone())
+    };
+    page.borrow_mut().follow(Some(key.to_string()), &tx);
+    {
+        let mut s = shell.borrow_mut();
+        let known: Vec<String> = s.windows.iter().map(|w| w.id.to_string()).collect();
+        s.focus_next.arm(&[pages::APP_ID], known, Instant::now());
+    }
+    open_on_demand(shell, key, cx);
+    refresh(shell, cx);
+}
+
+/// #EDE-363: an open page window to the front (by its title among the page
+/// windows; the compositor restores a minimized one).
+fn page_focus(shell: &SharedShell, key: &str, cx: &mut App) {
+    let id = own_window(&shell.borrow(), key);
+    match id.and_then(|id| ede_protocol::WindowId::new(&id).ok()) {
+        Some(id) => {
+            with_ede(shell, |ede| ede.focus(id));
+        }
+        None => {
+            shell.borrow().surfaces.activate(key, cx);
+        }
+    }
+}
+
+/// #EDE-363: a page window's holder page landed: its title and Skeleton
+/// follow, a failed write toasts, a row's press opens where it goes.
+fn page_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
+    let Some(page) = shell.borrow().page_docs.borrow().get(key).cloned() else { return };
+    let before = {
+        let page = page.borrow();
+        (page.doc.is_object(), pages::title(key, &page.doc))
+    };
+    let asks = page.borrow_mut().landed(key, doc);
+    let after = {
+        let page = page.borrow();
+        (page.doc.is_object(), pages::title(key, &page.doc))
+    };
+    if let Some((title, detail)) = asks.toast {
+        toast(shell, &title, &detail, cx);
+    }
+    if before.0 != after.0 {
+        let drawn = {
+            let s = shell.borrow();
+            document(&s, key).map(|doc| (drawn_now(&s, &doc), s.feed.clone()))
+        };
+        if let Some((doc, feed)) = drawn {
+            shell.borrow_mut().surfaces.redraw(&doc, &feed, cx);
+        }
+    }
+    if before.1 != after.1 {
+        shell.borrow().surfaces.set_title(key, &after.1, cx);
+        previews_refresh(shell);
+    }
+    let view = shell.borrow().surfaces.region(key).map(|r| r.view.clone());
+    if let Some(view) = view {
+        uicore_gpui::inline::host_leaf_resized(&view, pages::LEAF, cx);
+    }
+    if let Some(go) = asks.go {
+        link_open(shell, &go, cx);
+    }
+    refresh(shell, cx);
+}
+
+/// #EDE-363: page windows closed from their frame follow no page any more.
+fn pages_reap(shell: &SharedShell) {
+    let gone: Vec<(String, holder_docs::Shared)> = {
+        let s = shell.borrow();
+        let docs = s.page_docs.borrow();
+        docs.iter().filter(|(name, _)| !s.surfaces.is_open(name)).map(|(name, page)| (name.clone(), page.clone())).collect()
+    };
+    if gone.is_empty() {
+        return;
+    }
+    let tx = shell.borrow().holder_doc_tx.clone();
+    for (name, page) in gone {
+        page.borrow_mut().follow(None, &tx);
+        shell.borrow().page_docs.borrow_mut().remove(&name);
     }
 }
 
@@ -4041,10 +4274,8 @@ fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
     } else if let Some(key) = text("page") {
         close(shell, "start-menu", cx);
         dispatch(shell, ShellEvent::StartMenuClose, cx);
-        let token = start_menu_token(shell);
-        // #EDE-258: a Local desktop's holder goes back to the account first.
-        holder_back_from_local(shell, cx);
-        holder_feeds::open_page(key, token);
+        // #EDE-363: THE link router (a board: its shell window).
+        link_open(shell, &key, cx);
     } else if let Some(identifier) = text("issue") {
         let source = issues::issue_source(&json!({"source": target["source"], "sourceId": target["sourceId"]}));
         close(shell, "start-menu", cx);
@@ -6096,14 +6327,16 @@ fn main() {
         let shell_cell: Rc<RefCell<Option<SharedShell>>> = Rc::new(RefCell::new(None));
         let holder_doc: holder_docs::Shared = Rc::default();
         let composer_doc: holder_docs::Shared = Rc::default();
+        let page_docs: PageDocs = Rc::default();
         let plugin_for: uicore_gpui::PluginFor = {
             let cell = shell_cell.clone();
             let hosted_tx = hosted_tx.clone();
             let holder_doc = holder_doc.clone();
             let composer_doc = composer_doc.clone();
+            let page_docs = page_docs.clone();
             Rc::new(move |document: &str| {
                 let shell = cell.borrow().clone().expect("the shell exists before a surface opens");
-                Rc::new(Host { shell, document: document.to_string(), holder_doc: holder_doc.clone(), composer_doc: composer_doc.clone(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
+                Rc::new(Host { shell, document: document.to_string(), holder_doc: holder_doc.clone(), composer_doc: composer_doc.clone(), page_docs: page_docs.clone(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
             })
         };
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
@@ -6213,6 +6446,7 @@ fn main() {
             holder_doc: holder_doc.clone(),
             holder_doc_tx,
             composer_doc,
+            page_docs,
             composer_open: None,
             composer_shown: false,
             composer_sent: false,
@@ -6491,13 +6725,10 @@ fn main() {
                     // exponential:// links: the sign-in's return is its own,
                     // every other link the app's.
                     let mine = s.borrow_mut().connect.callback(&url);
-                    // #EDE-361: New and New issue are the shell's composer
-                    // (the login's; a Local desktop's stay the app's).
-                    let composer = composer::link_tab(&url).filter(|_| !on_local(&s));
-                    if let Some(tab) = composer {
-                        cx.update(|cx| composer_show(&s, tab, cx));
-                    } else if !mine {
-                        cx.update(|_| hand_off(&s, &url));
+                    // #EDE-363: every other link through THE link router
+                    // (#EDE-361's New and New issue included).
+                    if !mine {
+                        cx.update(|cx| link_open(&s, &url, cx));
                     }
                 }
                 // #EDE-226: the app asks for the sign-in (its login is Connect).
@@ -6646,6 +6877,9 @@ fn main() {
                 assistant_open(&shell, cx);
             } else if name == composer::DOCUMENT {
                 composer_show(&shell, None, cx);
+            } else if pages::base_document(&name).is_some() {
+                // #EDE-363: the goldens' issue and board windows (`--open issue:<id>`).
+                page_show(&shell, &name, cx);
             } else if name == spaces::VIEW {
                 // The goldens: the demo's window (EDE_SHELL_DEMO_SPACES=window|full).
                 if !shell.borrow().spaces.window_wanted() {
@@ -7426,7 +7660,7 @@ mod previews {
         model.taskbar.previews = Some("at.exponential".into());
         let meta = |title: &str, icon: &str| api::bus::WindowMeta { key: title.into(), kind: "k".into(), icon: icon.into(), title: title.into(), team: Some("Exponential".into()), team_id: None };
         let holder = super::holder_windows::HolderWindows { app_id: "at.exponential".into(), windows: vec![meta("Desktop", "nav-boards"), meta("EXP-1 Crash", "ui-issue")] };
-        let feed = previews_feed(&model, &holder, |app| format!("icon:{app}"), |id| format!("thumb:{id}"));
+        let feed = previews_feed(&model, &holder, |_| None, |app| format!("icon:{app}"), |id| format!("thumb:{id}"));
         let windows = feed["windows"].as_array().unwrap();
         assert_eq!(windows.len(), 3, "only the hovered app's windows");
         assert_eq!(windows[0]["concept"], "nav-boards");
@@ -7437,7 +7671,27 @@ mod previews {
         // No page told for it: the app's icon alone.
         assert_eq!((windows[0]["page"].as_bool(), windows[2]["page"].as_bool()), (Some(true), Some(false)));
         assert_eq!(windows[2]["icon"], "icon:at.exponential");
-        assert_eq!(previews_feed(&ShellState::default(), &holder, |_| String::new(), |_| String::new())["windows"], serde_json::json!([]));
+        assert_eq!(previews_feed(&ShellState::default(), &holder, |_| None, |_| String::new(), |_| String::new())["windows"], serde_json::json!([]));
+    }
+
+    /// #EDE-363: the shell's own page windows group under one button and
+    /// wear their page's icon and title.
+    #[test]
+    fn page_windows_wear_their_pages_icon() {
+        use uicore_model::{ShellState, ShellWindow};
+        let window = |id: &str, title: &str| ShellWindow { id: id.into(), app: super::pages::APP_ID.into(), title: title.into(), focused: false, workspace: 0, minimized: false, urgent: false };
+        let mut model = ShellState::default();
+        model.windows = vec![window("w1", "EXP-1 Crash"), window("w2", "Mobile App"), window("w3", "Loading")];
+        model.taskbar.previews = Some(super::pages::APP_ID.into());
+        let own = |title: &str| match title {
+            "EXP-1 Crash" => Some("ui-issue"),
+            "Mobile App" => Some("nav-boards"),
+            _ => None,
+        };
+        let feed = previews_feed(&model, &Default::default(), own, |_| "icon".into(), |_| String::new());
+        let windows = feed["windows"].as_array().unwrap();
+        assert_eq!(windows.iter().map(|w| w["concept"].as_str().unwrap()).collect::<Vec<_>>(), ["ui-issue", "nav-boards", "nav-apps"]);
+        assert_eq!(windows.iter().map(|w| w["page"].as_bool().unwrap()).collect::<Vec<_>>(), [true, true, false]);
     }
 
     /// #EDE-276: ungrouped, a window's button previews that window alone.
@@ -7449,7 +7703,7 @@ mod previews {
         model.windows = vec![window("w1"), window("w2")];
         model = reduce(&model, &ShellEvent::TaskbarGrouped { grouped: false });
         model = reduce(&model, &ShellEvent::TaskbarPreviews { key: Some("w2".into()) });
-        let feed = previews_feed(&model, &Default::default(), |app| format!("icon:{app}"), |id| format!("thumb:{id}"));
+        let feed = previews_feed(&model, &Default::default(), |_| None, |app| format!("icon:{app}"), |id| format!("thumb:{id}"));
         let windows = feed["windows"].as_array().unwrap();
         assert_eq!(windows.iter().map(|w| w["id"].as_str().unwrap()).collect::<Vec<_>>(), ["w2"]);
         assert_eq!(windows[0]["icon"], "icon:nemo");

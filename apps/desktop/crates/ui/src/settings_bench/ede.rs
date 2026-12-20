@@ -2,7 +2,8 @@
 //! the documents the headless panes publish in the bench's states. The
 //! shell's `EDE_SHELL_DEMO` goldens draw them; regenerate with
 //! `cargo test -p ui ede_demo_docs -- --ignored`. #EDE-361 adds the New
-//! composer (`new`).
+//! composer (`new`), #EDE-363 an issue and a board (`issue:APP-5`,
+//! `board:mobile`).
 
 use super::*;
 use crate::ede_docs::DocPage;
@@ -47,6 +48,11 @@ fn docs() -> Value {
         // `new-composer-issue` shot shows it.
         composer_seed(cx);
         docs.insert("new".into(), crate::ede_composer::demo_doc("u1", "issue", "", COMPOSER_TEXT, cx));
+        // #EDE-363: Acme's Mobile App board and its issue APP-5, as the
+        // app's `board` and `issue-detail` shots show them.
+        issue_seed(cx);
+        docs.insert("issue:APP-5".into(), crate::ede_issue::demo_doc("APP-5", cx));
+        docs.insert("board:mobile".into(), crate::ede_board::demo_doc("mobile", cx));
         Value::Object(docs)
     });
     std::mem::forget(cx);
@@ -82,6 +88,49 @@ fn composer_seed(cx: &mut gpui::App) {
     ]), cx);
 }
 
+/// #EDE-363: the Mobile App board's issues (the app's `board` shot), APP-5's
+/// description, sub-issue, comments, session and pull request.
+fn issue_seed(cx: &mut gpui::App) {
+    fn seed<T: sync::ShapeRow + serde::de::DeserializeOwned>(collection: &gpui::Entity<sync::Collection<T>>, rows: Value, cx: &mut gpui::App) {
+        collection.update(cx, |c, cx| {
+            for row in rows.as_array().expect("rows") {
+                let row: T = serde_json::from_value(row.clone()).expect("a store row");
+                c.seed(row.key(), row);
+            }
+            cx.notify();
+        });
+    }
+    let c = sync::Store::global(cx).collections().clone();
+    let issue = |n: u32, title: &str, status: &str, priority: &str, assignee: Option<&str>| {
+        serde_json::json!({"id": format!("i{n}"), "board_id": "mobile", "number": n, "identifier": format!("APP-{n}"), "title": title, "status": status, "priority": priority, "assignee_id": assignee, "created_at": "2026-12-12T09:00:00Z", "updated_at": "2026-12-16T09:00:00Z"})
+    };
+    let mut five = issue(5, "Reduce cold start below 800 ms", "in_progress", "urgent", Some("u2"));
+    five["description"] = serde_json::json!(ISSUE_DESCRIPTION);
+    seed(&c.issues, serde_json::json!([
+        issue(6, "Push notification deep links open the wrong tab", "backlog", "urgent", Some("u1")),
+        issue(7, "Add drag-and-drop reordering on the board", "backlog", "high", Some("u2")),
+        issue(9, "Offline queue for issue edits", "backlog", "medium", None),
+        five,
+        issue(3, "Dark mode contrast pass across settings", "in_progress", "high", Some("u1")),
+        issue(14, "Group board issues by assignee", "in_review", "medium", Some("u1")),
+        issue(16, "Fix flaky scroll restore on the issue list", "done", "high", Some("u2")),
+        issue(21, "Defer shape subscribe until after first frame", "done", "medium", Some("u2")),
+    ]), cx);
+    seed(&c.issue_labels, serde_json::json!([{"id": "il1", "issue_id": "i5", "label_id": "l2"}, {"id": "il2", "issue_id": "i6", "label_id": "l1"}, {"id": "il3", "issue_id": "i16", "label_id": "l1"}]), cx);
+    seed(&c.issue_relations, serde_json::json!([{"id": "r1", "issue_id": "i5", "related_issue_id": "i21", "type": "parent"}, {"id": "r2", "issue_id": "i5", "related_issue_id": "i9", "type": "blocks"}]), cx);
+    seed(&c.sessions, serde_json::json!([{"id": "s1", "team_id": "acme", "root_id": "s1", "title": "Profile the cold start", "status": "active", "busy": true, "shared": true, "created_at": "2026-12-17T09:00:00Z", "updated_at": "2026-12-17T12:00:00Z"}]), cx);
+    seed(&c.session_issues, serde_json::json!([{"id": "si1", "session_id": "s1", "issue_id": "i5"}]), cx);
+    seed(&c.pull_requests, serde_json::json!([{"id": "p1", "team_id": "acme", "number": 482, "title": "Defer the shape subscribe until after first frame", "state": "open", "head": "exp/app-5", "base": "master", "checks_state": "success", "created_at": "2026-12-17T12:00:00Z"}]), cx);
+    seed(&c.pull_request_issues, serde_json::json!([{"id": "pi1", "pull_request_id": "p1", "issue_id": "i5"}]), cx);
+    seed(&c.comments, serde_json::json!([
+        {"id": "c1", "issue_id": "i5", "author_id": "u1", "audience": "team", "body": "Profiled on a mid-range device: the shape subscribe alone is **410 ms**. Deferring it until after first frame gets us to ~750 ms cold.", "created_at": "2026-12-17T10:00:00Z"},
+        {"id": "c2", "issue_id": "i5", "author_id": "u2", "parent_id": "c1", "audience": "team", "body": "Nice find. I'll take the board snapshot cache.", "created_at": "2026-12-17T11:00:00Z"},
+    ]), cx);
+}
+
+/// APP-5's description (the app's `issue-detail` shot's).
+const ISSUE_DESCRIPTION: &str = "Startup profiling shows most of the time goes into the sync bootstrap, not rendering.\n\n- [x] Profile app launch end-to-end\n- [x] Defer shape subscribe until after first frame\n- [ ] Lazy-load the markdown editor\n- [ ] Cache the last board snapshot for instant paint\n\nTarget is `<800ms` cold on a mid-range device.";
+
 /// Writes the demo pages (an `#[ignore]`d generator; the shell's test
 /// checks the keys).
 #[test]
@@ -93,6 +142,8 @@ fn ede_demo_docs() {
         assert!(doc["root"].is_object() && doc["data"]["pane"].is_object(), "{key} has a document and its data: {doc}");
     }
     assert!(docs["new"]["root"].is_object() && docs["new"]["data"]["draft"].is_object(), "the composer has a document and its draft");
+    assert!(docs["issue:APP-5"]["root"].is_object() && docs["issue:APP-5"]["data"]["title"] == "Reduce cold start below 800 ms", "the issue has a document and its title");
+    assert!(docs["board:mobile"]["root"].is_object(), "the board has a document");
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ede-shell/src/demo/holder-docs.json");
     std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&docs).expect("json"))).expect("the demo pages");
 }

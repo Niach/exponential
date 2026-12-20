@@ -791,7 +791,7 @@ fn agent_model(composer: &Composer, agent: &domain::rows::AgentDefRow, mode: Com
 }
 
 /// A pick's value: a Select's `{value}` payload (or its context's).
-fn picked(payload: &Option<Value>, context: &Value) -> Option<String> {
+pub(crate) fn picked(payload: &Option<Value>, context: &Value) -> Option<String> {
     let value = payload.as_ref().and_then(|p| p.get("value")).or_else(|| context.get("value"))?;
     Some(match value {
         Value::String(s) => s.clone(),

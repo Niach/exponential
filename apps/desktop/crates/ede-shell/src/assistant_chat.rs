@@ -22,8 +22,9 @@ use uicore_model::chat::{ChatGroup, ChatInput, ChatRowInput};
 /// The document (`apps/ede/ui/chat.express`).
 pub const DOCUMENT: &str = "chat";
 
-/// The window's app id: the taskbar's Assistant button names its window.
-pub const APP_ID: &str = "at.exponential.assistant";
+/// The window's app id (#EDE-363: every shell-drawn Exponential window's,
+/// one taskbar button; the window is found by its title).
+pub const APP_ID: &str = crate::pages::APP_ID;
 
 /// The member's Assistant conversation (the holder resolves it).
 pub const ASSISTANT_PAGE: &str = "assistant";
