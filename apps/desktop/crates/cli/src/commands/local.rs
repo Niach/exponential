@@ -61,10 +61,11 @@ fn run_session(args: &[String]) -> CommandResult {
     let desktop = Arc::new(desktops.open_desktop(&id).map_err(|err| anyhow!(err))?);
     // Runs here unless the daemon (or an app) holds the desktop already.
     let store = coding::agent_profiles::store(&data_dir);
+    elocal::runs::link_cli_logins(&store);
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let runs = match elocal::runs::LocalRuns::start_first_cli(Arc::clone(&desktop), cwd, &store) {
         Some(runs) => Some(runs.map_err(|err| anyhow!(err))?),
-        None => bail!("No agent can run here: install Claude Code or Codex and sign in to it."),
+        None => bail!("No agent can run here: install Claude Code or Codex."),
     };
     let mut send = api::sessions::SendInput::default();
     send.team_id = Some(desktop.executor.team_id().to_string());

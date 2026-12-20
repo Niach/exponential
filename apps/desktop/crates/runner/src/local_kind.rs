@@ -9,7 +9,7 @@
 //!   connected later is the root backend on the same dir, so it registers
 //!   the same computer;
 //! - links the agent CLIs' own logins on this computer in place
-//!   (`coding::agent_profiles::link_found`, never a copy, #EXP-1532) and
+//!   (`AccountStore::link_found`, never a copy, #EXP-1532) and
 //!   keeps their usage read (the same pass and cache as the Exponential
 //!   worker's, whose cross-process floor keeps the two from double-reading);
 //! - runs the Local desktops' sessions (`elocal::runs::LocalRuns`) on the
@@ -172,8 +172,7 @@ impl LocalHost {
     pub fn tick(&mut self) {
         if self.last_look.is_none_or(|at| at.elapsed() >= LOOK_EVERY) {
             self.last_look = Some(Instant::now());
-            let settings = coding::Settings::load(&coding::Settings::default_path(&self.machine_dir));
-            coding::agent_profiles::link_found(&self.machine_dir, &settings);
+            elocal::runs::link_cli_logins(&coding::agent_profiles::store(&self.machine_dir));
             self.start_desktops();
         }
         if self.last_usage.is_none_or(|at| at.elapsed() >= USAGE_EVERY) {
@@ -326,6 +325,7 @@ mod tests {
     #[test]
     fn a_fresh_machine_with_no_login_runs_a_local_session() {
         let dir = temp_dir("fresh");
+        eagent::accounts::profiles::set_test_cli_homes(Some(&dir.join("cli")));
         assert!(api::accounts::AuthStore::load(dir.clone()).signed_in_accounts().is_empty());
         let desktops = elocal::Desktops::open(dir.join("desktops")).unwrap();
         let echo = Arc::new(Echo::default());
@@ -369,6 +369,7 @@ mod tests {
     #[test]
     fn connecting_exponential_later_keeps_the_device_and_the_logins() {
         let dir = temp_dir("connect");
+        eagent::accounts::profiles::set_test_cli_homes(Some(&dir.join("cli")));
         let kinds = Kinds::new(vec![Arc::new(crate::exponential_kind::ExponentialKind), Arc::new(LocalKind::default())]);
         assert_eq!(crate::machine::layout(&dir, &kinds), Ok(crate::machine::Layout::Sole(runner_core::backends::implicit_entry(&LocalKind::default()))));
         let echo = Arc::new(Echo::default());
