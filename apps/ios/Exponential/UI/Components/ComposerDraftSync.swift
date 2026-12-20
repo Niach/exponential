@@ -79,21 +79,6 @@ final class ComposerDrafts {
         }) ?? []
     }
 
-    /// #EXP-2696: whether a key has a synced row, live (the New button's dot).
-    func exists(accountId: String, key: String) -> AsyncValueObservation<Bool>? {
-        guard let pool = try? db.pool(forAccountId: accountId) else { return nil }
-        return ValueObservation
-            .tracking { db in
-                try Bool.fetchOne(
-                    db,
-                    sql: #"SELECT EXISTS(SELECT 1 FROM "composer_drafts" WHERE "key" = ?)"#,
-                    arguments: [key]
-                ) ?? false
-            }
-            .removeDuplicates()
-            .values(in: pool)
-    }
-
     /// The synced text of one key, live (nil = no row).
     func synced(accountId: String, key: String) -> AsyncValueObservation<String?>? {
         guard let pool = try? db.pool(forAccountId: accountId) else { return nil }

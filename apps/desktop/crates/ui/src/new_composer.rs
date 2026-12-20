@@ -12,9 +12,8 @@
 //! - the BOTTOM ROW: the Selects in a quiet row UNDER the box, ellipsizing
 //!   then scrolling behind a fade, cross-fading on a tab switch; `+` and
 //!   send / Create stay in the box and never shrink ([`bottom_row`]);
-//! - the DRAFT: the one `new:<userId>` row, its dot on the New button and
-//!   the "Draft saved · Reopen" toast ([`draft_key`], [`has_draft`],
-//!   [`draft_saved_toast`]).
+//! - the DRAFT: the one `new:<userId>` row and the "Draft saved · Reopen"
+//!   toast, no dot on the New button ([`draft_target`], [`draft_saved_toast`]).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -578,31 +577,10 @@ pub(crate) fn create_label() -> SharedString {
     SharedString::from(NEW_COMPOSER.copy.create_issue.clone())
 }
 
-/// The New composer's draft key: `new:<userId>` (None = signed out).
-pub(crate) fn draft_key(cx: &App) -> Option<String> {
-    draft_target(cx).map(|target| target.key())
-}
-
 /// The New composer's draft target.
 pub(crate) fn draft_target(cx: &App) -> Option<domain::composer_draft::Target> {
     let me = crate::queries::active_account(cx)?.user_id;
     Some(domain::composer_draft::Target::new(domain::composer_draft::Kind::New, me))
-}
-
-/// The New button's draft DOT shows (a `new:` row, or content this client
-/// has not written yet).
-pub(crate) fn has_draft(cx: &App) -> bool {
-    draft_key(cx).is_some_and(|key| crate::composer_drafts::has_draft(&key, cx))
-}
-
-/// The DOT itself (`new-button-draft-dot`): 6 px, the primary colour.
-pub(crate) fn draft_dot(cx: &App) -> AnyElement {
-    div()
-        .id(SharedString::from(NEW_COMPOSER.test_ids.dot.clone()))
-        .size(px(6.))
-        .rounded_full()
-        .bg(cx.theme().primary)
-        .into_any_element()
 }
 
 /// "Draft saved · Reopen": a closing composer kept its draft; Reopen opens

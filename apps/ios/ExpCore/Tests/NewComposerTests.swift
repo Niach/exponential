@@ -56,7 +56,7 @@ final class NewComposerTests: XCTestCase {
             "expand": NewComposer.TestIds.expand, "close": NewComposer.TestIds.close,
             "title": NewComposer.TestIds.title, "field": NewComposer.TestIds.field,
             "bottomRow": NewComposer.TestIds.bottomRow, "plus": NewComposer.TestIds.plus,
-            "action": NewComposer.TestIds.action, "dot": NewComposer.TestIds.dot,
+            "action": NewComposer.TestIds.action,
         ])
         let presentation = try XCTUnwrap(fixture["presentation"] as? [String: Double])
         XCTAssertEqual(presentation, [

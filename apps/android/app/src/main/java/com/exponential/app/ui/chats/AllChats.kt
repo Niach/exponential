@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.stateIn
  * runs, on the server it came from ([accountOf]).
  */
 interface ChatsModel {
-    val newDraft: StateFlow<Boolean>
     val chatsBadge: StateFlow<NavBadges.Badge>
     val agents: StateFlow<List<SessionTree.AgentRow>>
     val needsYou: StateFlow<NeedsYouRead>
@@ -128,7 +127,6 @@ class AllChats(
     private fun <K, V> maps(pick: (ChatsViewModel) -> StateFlow<Map<K, V>>): StateFlow<Map<K, V>> =
         merged(pick) { all -> all.fold(emptyMap()) { acc, m -> acc + m } }
 
-    override val newDraft = merged({ it.newDraft }) { all -> all.any { it } }
     override val chatsBadge = merged({ it.chatsBadge }) { NavBadges.sumBadges(it) }
     override val agents = lists { it.agents }
     override val needsYou = merged({ it.needsYou }) { all ->

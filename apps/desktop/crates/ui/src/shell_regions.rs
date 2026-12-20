@@ -2288,17 +2288,6 @@ impl TabBarRegion {
         self.apply(&value, false, cx);
     }
 
-    /// #EXP-2696: where the strip's + (THE New button) sits (region
-    /// coordinates: x, y, width).
-    fn new_button_frame(&self, cx: &App) -> Option<(f32, f32, f32)> {
-        let view = self.view.read(cx);
-        view.placed_nodes()
-            .iter()
-            .filter(|n| n.owner.as_deref() == Some("ide_tabs") && n.part.as_deref() == Some("new"))
-            .find_map(|n| view.frame(n.index))
-            .map(|f| (f.x, f.y, f.w))
-    }
-
     /// Where the strip's controls end (region coordinates): its tabs, their
     /// closes, the + and the +N. Right of this the band is empty.
     fn strip_right(&self, cx: &App) -> f32 {
@@ -2395,10 +2384,6 @@ impl Render for TabBarRegion {
                     with_panel(window, cx, |panel, window, cx| panel.close_every_tab(window, cx));
                 }))
             });
-        let dot = crate::new_composer::has_draft(cx)
-            .then(|| self.new_button_frame(cx))
-            .flatten()
-            .map(|(x, y, w)| div().absolute().left(gpui::px(x + w - 9.)).top(gpui::px(y + 3.)).child(crate::new_composer::draft_dot(cx)));
         // A wrapper, so the strip's own listeners (the genUI view's, the
         // context menu) run before the stop below.
         div()
@@ -2416,9 +2401,6 @@ impl Render for TabBarRegion {
                 }
             })
             .child(strip)
-            // #EXP-2696 (new-composer.json): THE New button's draft DOT while
-            // the New composer keeps a draft.
-            .children(dot)
     }
 }
 

@@ -7,7 +7,7 @@ import XCTest
 /// `EXP_CHECKS_DIR/ios-<check>.png`:
 ///   (a) a send from the Assistant tab opens its chat with the message;
 ///   (b) Create on the Issue tab opens the new issue;
-///   (c) Back with text keeps the draft (toast + the New button's dot) and
+///   (c) Back with text keeps the draft (toast) and
 ///       reopening restores the tab, the title and the text.
 final class NewComposerChecks: XCTestCase {
     private var dir: String? { ProcessInfo.processInfo.environment["EXP_CHECKS_DIR"] }
@@ -122,7 +122,6 @@ final class NewComposerChecks: XCTestCase {
         dismissKeyboard(app)
         app.buttons["BackButton"].firstMatch.tap()
         expect(app.staticTexts["Draft saved"].firstMatch, within: Wait.nav, "Back showed no Draft saved toast")
-        expect(anyElement(app, identified: "new-button-draft-dot"), within: Wait.nav, "The New button has no draft dot")
         save("draft-saved")
         // New › Chat names no tab: the draft's own (Issue) comes back with
         // its title and text.

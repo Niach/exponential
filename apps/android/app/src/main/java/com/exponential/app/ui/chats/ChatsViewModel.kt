@@ -103,19 +103,6 @@ class ChatsViewModel @Inject constructor(
 
     private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
-    /** #EXP-2696: the viewer's New composer keeps a draft (`new:<userId>`): New wears its dot. */
-    override val newDraft: StateFlow<Boolean> = combine(dbFlow, screenUserId) { db, me -> db to me }
-        .flatMapLatest { (db, me) ->
-            if (db == null || me == null) {
-                flowOf(false)
-            } else {
-                db.composerDraftDao().observeByKey(
-                    com.exponential.app.domain.ComposerDraft.Target(com.exponential.app.domain.ComposerDraft.Kind.New, me).key,
-                ).map { it != null }
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
     private val ownedTeams: Flow<Set<String>> =
         com.exponential.app.data.ownedTeamIdsFlow(dbFlow, screenUserId)
 

@@ -1799,11 +1799,9 @@ private fun AuthenticatedNav(
         // The lit tab keeps through the bar's exit (a detail lights none).
         val lit = remember { mutableStateOf(page.tab) }
         if (page.tab != null) lit.value = page.tab
-        val newDraft by chatsVm.newDraft.collectAsStateWithLifecycle()
         PhoneDock(
             selected = lit.value,
             newOpen = newOpen,
-            newDraft = newDraft,
             moreOpen = moreOpen,
             badges = dockBadges(chatsVm, assistant, chatsBadge, ciBadge),
             onSelect = { tab ->

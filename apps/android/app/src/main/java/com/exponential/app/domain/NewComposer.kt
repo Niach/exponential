@@ -20,7 +20,6 @@ object NewComposer {
         const val BOTTOM_ROW = "new-composer-row"
         const val PLUS = "new-composer-plus"
         const val ACTION = "new-composer-action"
-        const val DOT = "new-button-draft-dot"
     }
 
     object Copy {

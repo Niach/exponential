@@ -10,8 +10,7 @@
     "field": "new-composer-field",
     "bottomRow": "new-composer-row",
     "plus": "new-composer-plus",
-    "action": "new-composer-action",
-    "dot": "new-button-draft-dot"
+    "action": "new-composer-action"
   },
   "copy": {
     "issue": "Issue",

@@ -28,7 +28,6 @@ pub struct NewComposerTestIds {
     pub bottom_row: String,
     pub plus: String,
     pub action: String,
-    pub dot: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -466,7 +465,6 @@ mod tests {
         let spec = &*NEW_COMPOSER;
         assert_eq!(spec.copy.all_teams, "All teams");
         assert_eq!(spec.tabs.max_visible.wide, 7);
-        assert_eq!(spec.test_ids.dot, "new-button-draft-dot");
     }
 
     #[test]

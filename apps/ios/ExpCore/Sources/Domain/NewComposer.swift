@@ -48,7 +48,6 @@ public enum NewComposer {
         public static let bottomRow = "new-composer-row"
         public static let plus = "new-composer-plus"
         public static let action = "new-composer-action"
-        public static let dot = "new-button-draft-dot"
     }
 
     /// Fixture `presentation`.

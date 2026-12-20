@@ -75,8 +75,6 @@ import {
   WhatsNewCard,
 } from "@/components/whats-new"
 import { openNewComposer } from "@/lib/launch-dialog-store"
-import { useComposerDraftKeys } from "@/hooks/use-composer-draft"
-import { NEW_COMPOSER } from "@exp/domain-contract/new-composer"
 
 // EXP-317: the cross-client nav glyphs come from the shared registry
 // (packages/icons/icons.json) so web, desktop, iOS and Android agree.
@@ -117,10 +115,6 @@ export function TeamSidebar({
   const navigate = useNavigate()
   const [joinTeamOpen, setJoinTeamOpen] = useState(false)
   const [addDeviceOpen, setAddDeviceOpen] = useState(false)
-  // #EXP-2696 (new-composer.json): THE one New button opens THE New
-  // composer (floating); its DOT while the `new:` draft has content.
-  const draftKeys = useComposerDraftKeys()
-  const newDraft = me ? draftKeys.has(`new:${me}`) : false
   const [whatsNewOpen, setWhatsNewOpen] = useState(false)
   // #EXP-2124: the account row's right-click opens its click menu.
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -229,19 +223,12 @@ export function TeamSidebar({
                   <Button
                     variant="default"
                     size="icon"
-                    className="relative size-8 shrink-0"
+                    className="size-8 shrink-0"
                     aria-label="New"
                     data-testid="sidebar-new"
                     onClick={() => openNewComposer()}
                   >
                     <NavCreateIssueIcon className="size-4" />
-                    {newDraft && (
-                      <span
-                        data-testid={NEW_COMPOSER.testIds.dot}
-                        aria-label={NEW_COMPOSER.copy.draftSaved}
-                        className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-background bg-amber-400"
-                      />
-                    )}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>New</TooltipContent>

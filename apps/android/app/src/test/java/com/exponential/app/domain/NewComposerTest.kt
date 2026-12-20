@@ -66,7 +66,7 @@ class NewComposerTest {
             "root" to NewComposer.TestIds.ROOT, "tabs" to NewComposer.TestIds.TABS, "more" to NewComposer.TestIds.MORE,
             "teamFilter" to NewComposer.TestIds.TEAM_FILTER, "expand" to NewComposer.TestIds.EXPAND, "close" to NewComposer.TestIds.CLOSE,
             "title" to NewComposer.TestIds.TITLE, "field" to NewComposer.TestIds.FIELD, "bottomRow" to NewComposer.TestIds.BOTTOM_ROW,
-            "plus" to NewComposer.TestIds.PLUS, "action" to NewComposer.TestIds.ACTION, "dot" to NewComposer.TestIds.DOT,
+            "plus" to NewComposer.TestIds.PLUS, "action" to NewComposer.TestIds.ACTION,
         )
         assertEquals(ids.keys, ourIds.keys)
         for ((key, value) in ourIds) assertEquals(key, ids.str(key), value)

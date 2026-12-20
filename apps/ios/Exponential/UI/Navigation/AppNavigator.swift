@@ -675,8 +675,6 @@ struct MainNavigator: View {
     @State private var moreMenuOpen = false
     /// #EXP-2665: the More menu's CI row = the jobs running now (muted).
     @State private var ciBadge = NavBadges.Value.none
-    /// #EXP-2696: the New composer holds a saved draft (the New cell's dot).
-    @State private var newComposerDraft = false
     /// #EXP-2696 plan v4: the phone's New composer, laid OVER the page it was
     /// opened on (a chat tab = a docked sheet, the Issue tab = full screen).
     @State private var composer: PhoneComposer?
@@ -769,14 +767,6 @@ struct MainNavigator: View {
                 try? await Task.sleep(for: .seconds(60))
                 badgeNow = Date()
             }
-        }
-        // #EXP-2696: the New composer's draft row (`new:<userId>`).
-        .task(id: "\(deps.auth.activeAccountId ?? "")/\(deps.auth.userId ?? "")") {
-            newComposerDraft = false
-            guard let accountId = deps.auth.activeAccountId, let me = deps.auth.userId,
-                  let values = deps.composerDrafts.exists(accountId: accountId, key: ComposerDraft.Target.new(me).key)
-            else { return }
-            do { for try await exists in values { newComposerDraft = exists } } catch {}
         }
         // #EXP-2665: the More menu's CI badge (nav-badges.json `ci`).
         .task(id: deps.auth.activeAccountId) {
@@ -973,7 +963,6 @@ struct MainNavigator: View {
                     chatsBadge: NavBadges.sumBadges([sessionLists.chatsBadge] + accountScopes.others.map(\.sessionLists.chatsBadge)),
                     assistantBadge: sessionLists.assistantBadge,
                     issueEnabled: composeTarget != nil,
-                    newDraft: newComposerDraft,
                     newOpen: $newMenuOpen,
                     moreOpen: $moreMenuOpen,
                     moreItems: Chats.Shell.MoreMenu.items(available: Self.morePages),
