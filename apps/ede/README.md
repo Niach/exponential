@@ -86,7 +86,11 @@ answer}` from that window, the presses going back as `doc-event`s), `ede_launch 
 issue}` (#EDE-361: the shell's New composer dialog, `composer.express`, drawing the holder's page
 `new` (the bus's `doc`, its presses and typing `doc-event`s); `exponential://new[-issue]` opens it
 too; a Local desktop keeps the app's), `ede_workspace {index}`,
-`ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
+`ede_first_run {action: open | next | back | toggle | finish, item?, checked?}` (#EDE-303: the
+first-run wizard, `first-run.express`, a dialog at a new install's first login and from Settings ›
+General: Welcome, Import, Appearance, Connect Exponential, Done; Import reads Cinnamon, GNOME and
+KDE settings (dconf, their files) and never writes them, taking pins, keyboard layouts and the
+display layout into eDE's own files), `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
 (#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:
 the session area's applet menu and panel, done by the holder over the session bus);

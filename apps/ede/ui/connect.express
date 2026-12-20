@@ -9,7 +9,7 @@
 # The host feeds /connecting {state idle|browser|code|done|failed, code, uri, email, error}; the
 # instance is the document's own data (/connect/instance). On success the account joins accounts.json
 # (the IDE's too) and its teams show in Exponential (#EXP-2782: no switcher). #EDE-226: it is the one sign-in of the login, shown
-# at the first one and in Settings, exactly one account; an install that waits for approval then shows
+# in Settings (#EDE-303: a new install's first login shows the first-run wizard, whose Connect step has its parts), exactly one account; an install that waits for approval then shows
 # so with its code (install-trust.json's waiting state, /installs).
 surface("connect", extensions={ede: {window: {title: "Connect Exponential", appId: "at.exponential.connect", size: {width: 480, height: 232}}, functions: ["set", "ede_connect", "ede_close_document"]}})
 $/connect/instance = "https://app.exponential.at"

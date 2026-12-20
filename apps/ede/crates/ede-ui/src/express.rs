@@ -51,6 +51,7 @@ pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_device", &["action"]),
     ("ede_display", &["action", "dx", "dy", "edge", "event", "name", "x", "y"]),
     ("ede_doc", &["action", "ok", "seq", "value"]),
+    ("ede_first_run", &["action", "checked", "item"]),
     ("ede_focus", &["window"]),
     ("ede_history", &["action"]),
     ("ede_install", &["action", "code", "id"]),

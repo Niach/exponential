@@ -31,7 +31,7 @@ fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
 }
 
-fn config_home() -> PathBuf {
+pub(crate) fn config_home() -> PathBuf {
     env_path("XDG_CONFIG_HOME").unwrap_or_else(|| home().join(".config"))
 }
 
@@ -39,8 +39,12 @@ fn config_dirs() -> Vec<PathBuf> {
     std::env::var_os("XDG_CONFIG_DIRS").filter(|v| !v.is_empty()).map(|v| std::env::split_paths(&v).collect()).unwrap_or_else(|| vec![PathBuf::from("/etc/xdg")])
 }
 
-fn data_dirs() -> Vec<PathBuf> {
-    let mut dirs = vec![env_path("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share"))];
+pub(crate) fn data_home() -> PathBuf {
+    env_path("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share"))
+}
+
+pub(crate) fn data_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![data_home()];
     dirs.extend(std::env::var_os("XDG_DATA_DIRS").filter(|v| !v.is_empty()).map(|v| std::env::split_paths(&v).collect::<Vec<_>>()).unwrap_or_else(|| vec![PathBuf::from("/usr/local/share"), PathBuf::from("/usr/share")]));
     dirs
 }
@@ -156,6 +160,13 @@ pub fn handle(args: &Value) -> Result<Handled, String> {
         }
         other => Err(format!("{other}: the compositor applies no such setting yet")),
     }
+}
+
+/// #EDE-303: `gsettings get <schema> <key>` (reads dconf, never a write;
+/// the first-run wizard's Import).
+pub(crate) fn gsettings_get(schema: &str, key: &str) -> Option<String> {
+    let out = Command::new("gsettings").args(["get", schema, key]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 fn run(program: &str, args: &[&str]) -> Result<(), String> {
@@ -318,6 +329,11 @@ pub fn parse_users(text: &str) -> Vec<Value> {
 // ---- keyboard layouts: xkb's evdev.lst ----------------------------------------
 
 const XKB_LAYOUTS: &str = "/usr/share/X11/xkb/rules/evdev.lst";
+
+/// The xkb layouts' names (`{label, value}`), as the Keyboard page lists them.
+pub(crate) fn xkb_layouts() -> Vec<Value> {
+    std::fs::read_to_string(XKB_LAYOUTS).map(|t| parse_layouts(&t)).unwrap_or_default()
+}
 
 /// The `! layout` block of `evdev.lst` (`  us              English (US)`)
 /// as Select options sorted by name.

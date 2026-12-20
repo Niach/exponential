@@ -1,0 +1,106 @@
+# Exponential Desktop's first-run wizard (#EDE-303): a dialog window of the shell (eDE's frame,
+# a taskbar entry, Escape and × close it), opened at the first login of a new install in place of
+# the Connect dialog, and again from Settings › General. Steps: Welcome, Import (only when another
+# desktop is installed with something eDE can take), Appearance (Settings' Themes rows), Connect
+# Exponential (Connect's own parts, skippable) and Done (what was taken). The host feeds /firstRun
+# {step welcome|import|appearance|connect|done, index, first, hasImport, desktops [{id, name, items
+# [{id, label, icon, value, checked}]}], anyChecked, imported [{id, label, icon, value}], account}
+# and takes ede_first_run {action: next|back|toggle|finish, item, checked}. Import only READS
+# Cinnamon (dconf org.cinnamon), GNOME (org.gnome.shell) and KDE (the Plasma panel file, kxkbrc,
+# KScreen); what it takes goes into eDE's own pins, [keyboard] and outputs, the display layout
+# through the Display page's Keep / Revert (/display/confirm). Labels are existing copy: the start
+# menu's Favourites and the Settings module names. Its own words are the step titles only.
+surface("first-run", extensions={ede: {window: {title: "Welcome", appId: "at.exponential.first-run", size: {width: 840, height: 560}}, functions: ["set", "ede_first_run", "ede_connect", "ede_config", "ede_output"]}})
+$/connect/instance = "https://app.exponential.at"
+$/connecting/code = ""
+$/connecting/email = ""
+$/connecting/error = ""
+$/connecting/instance = ""
+$/connecting/state = "idle"
+$/connecting/uri = ""
+$/config/theme = {bridge: true, summary: "", gtk: "", icons: "", cursor: "", font: "", monospace: "", font_size: 10, fontSizeText: "10", options: {gtk: [], icons: [], cursor: [], font: [], monospace: [], fontSize: []}}
+$/display/confirm = {open: false, name: "", seconds: 0, caption: ""}
+$/firstRun = {step: "welcome", index: 0, first: true, hasImport: false, desktops: [], anyChecked: false, imported: [], account: ""}
+root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: 560, backgroundColor: "$color.background"}, children=[fr_body, fr_footer])
+fr_body = Box(style={display: "flex", flexDirection: "row", flexGrow: 1, minHeight: 0}, children=[fr_side, fr_main])
+fr_side = Box(style={display: "flex", flexDirection: "column", width: 232, flexShrink: 0, padding: "$spacing.lg", borderRightWidth: 1, borderColor: "$color.border"}, children=[fr_steps, fr_steps_short])
+fr_steps = Stepper(orientation="vertical", current=$/firstRun/index, steps=[{label: "Welcome"}, {label: "Import"}, {label: "Appearance"}, {label: "Connect Exponential"}, {label: "Done"}], visible=$/firstRun/hasImport)
+fr_steps_short = Stepper(orientation="vertical", current=$/firstRun/index, steps=[{label: "Welcome"}, {label: "Appearance"}, {label: "Connect Exponential"}, {label: "Done"}], visible=not(value=$/firstRun/hasImport))
+fr_main = ScrollArea(style={flexGrow: 1, minWidth: 0}, children=[fr_column])
+fr_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.lg", padding: "$spacing.xl"}, children=[display_confirm, step_welcome, step_import, step_appearance, step_connect, step_done])
+display_confirm = Card(title="Keep these display settings?", children=[display_confirm_caption, display_confirm_actions], visible=cond(if=$/display/confirm/open, then=true, else=false))
+display_confirm_caption = Text(text=$/display/confirm/caption, variant="muted")
+display_confirm_actions = Toolbar(children=[display_revert, display_keep])
+display_revert = Button(label="Revert", variant="outline", on={press: ede_output(action="revert")})
+display_keep = Button(label="Keep changes", on={press: ede_output(action="keep")})
+step_welcome = Box(style={display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "$spacing.md", minHeight: 380}, children=[welcome_icon, welcome_title], visible=eq(a=$/firstRun/step, b="welcome"))
+welcome_icon = Icon(name="brand-exponential", size="xl", tone="neutral")
+welcome_title = Heading(text="Welcome", level="h2")
+step_import = Stack(direction="vertical", gap="lg", children=[import_title, import_desktops], visible=eq(a=$/firstRun/step, b="import"))
+import_title = Heading(text="Import", level="h3")
+import_desktops = Stack(direction="vertical", gap="lg", children=_template($/firstRun/desktops, import_desktop, key="id"))
+import_desktop = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[import_desktop_t, import_desktop_f])
+import_desktop_t = Text(text=$name, variant="title")
+import_desktop_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[import_items])
+import_items = List(gap="none", divided=true, children=_template($items, import_item, key="id"))
+import_item = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[import_item_check, import_item_icon, import_item_text])
+import_item_check = Checkbox(label="", name="import", checked=$checked, on={change: ede_first_run(action="toggle", item=$id, checked=$checked)})
+import_item_icon = Icon(name=$icon, size="sm", style={color: "$color.mutedForeground"})
+import_item_text = Box(style={display: "flex", flexDirection: "column", flexGrow: 1, minWidth: 0}, children=[import_item_label, import_item_value])
+import_item_label = Text(text=$label, variant="label")
+import_item_value = Text(text=$value, variant="caption", truncate="end", style={color: "$color.mutedForeground"})
+step_appearance = Stack(direction="vertical", gap="lg", children=[appearance_title, themes_main_f], visible=eq(a=$/firstRun/step, b="appearance"))
+appearance_title = Heading(text="Appearance", level="h3")
+themes_main_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[theme_desktop, themes_main_s1, theme_gtk, themes_main_s2, theme_icons, themes_main_s3, theme_cursor])
+theme_desktop = Row(title="Preset", value="Exponential", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
+themes_main_s1 = Separator()
+theme_gtk = SettingsRow(label="Applications", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[theme_gtk_c])
+theme_gtk_c = Select(name="theme_gtk_c", options=$/config/theme/options/gtk, value=$/config/theme/gtk, style={width: 240}, on={change: ede_config(theme={gtk: $/config/theme/gtk})})
+themes_main_s2 = Separator()
+theme_icons = SettingsRow(label="Icons", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[theme_icons_c])
+theme_icons_c = Select(name="theme_icons_c", options=$/config/theme/options/icons, value=$/config/theme/icons, style={width: 240}, on={change: ede_config(theme={icons: $/config/theme/icons})})
+themes_main_s3 = Separator()
+theme_cursor = SettingsRow(label="Mouse pointer", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[theme_cursor_c])
+theme_cursor_c = Select(name="theme_cursor_c", options=$/config/theme/options/cursor, value=$/config/theme/cursor, style={width: 240}, on={change: ede_config(theme={cursor: $/config/theme/cursor})})
+step_connect = Stack(direction="vertical", gap="lg", children=[connect_title, connect_signed, connect_parts], visible=eq(a=$/firstRun/step, b="connect"))
+connect_title = Heading(text="Connect Exponential", level="h3")
+connect_signed = Stack(direction="vertical", gap="xs", children=[connect_done_text, connect_signed_email, connect_done_hint], visible=not(value=eq(a=$/firstRun/account, b="")))
+connect_signed_email = Text(text=$/firstRun/account, variant="title", lines=1)
+connect_parts = Stack(direction="vertical", gap="md", children=[connect_idle, connect_browser_wait, connect_code, connect_failed], visible=eq(a=$/firstRun/account, b=""))
+connect_idle = Stack(direction="vertical", gap="md", children=[connect_instance, connect_actions], visible=eq(a=$/connecting/state, b="idle"))
+connect_instance = Input(label="Instance", name="instance", type="url", placeholder="https://app.exponential.at", value=$/connect/instance)
+connect_actions = Stack(direction="horizontal", gap="sm", align="center", children=[connect_browser, connect_code_instead])
+connect_browser = Button(label="Continue in the browser", icon="brand-exponential", variant="default", on={press: ede_connect(action="start", instance=$/connect/instance)})
+connect_code_instead = Button(label="Use a code instead", variant="outline", on={press: ede_connect(action="code", instance=$/connect/instance)})
+connect_browser_wait = Stack(direction="vertical", gap="md", children=[connect_browser_text, connect_browser_hint, connect_browser_actions], visible=eq(a=$/connecting/state, b="browser"))
+connect_browser_text = Text(text="Finish signing in in your browser.", variant="body")
+connect_browser_hint = Text(text=$/connecting/instance, variant="muted", lines=1)
+connect_browser_actions = Stack(direction="horizontal", gap="sm", align="center", children=[connect_browser_code, connect_browser_cancel])
+connect_browser_code = Button(label="Use a code instead", variant="outline", on={press: ede_connect(action="code")})
+connect_browser_cancel = Button(label="Cancel", variant="ghost", on={press: ede_connect(action="cancel")})
+connect_code = Stack(direction="vertical", gap="md", children=[connect_code_value, connect_code_where, connect_code_uri, connect_code_actions, connect_code_waiting], visible=eq(a=$/connecting/state, b="code"))
+connect_code_value = Text(text=$/connecting/code, variant="title", align="center")
+connect_code_where = Text(text="Enter this code at", variant="muted", align="center")
+connect_code_uri = Text(text=$/connecting/uri, variant="label", align="center", lines=1)
+connect_code_actions = Stack(direction="horizontal", gap="sm", align="center", justify="center", children=[connect_code_open, connect_code_cancel])
+connect_code_open = Button(label="Open the page", icon="ui-external-link", variant="default", on={press: ede_connect(action="open")})
+connect_code_cancel = Button(label="Cancel", variant="ghost", on={press: ede_connect(action="cancel")})
+connect_code_waiting = Text(text="Waiting for the approval…", variant="muted", align="center")
+connect_done_text = Text(text="Connected as", variant="muted")
+connect_done_hint = Text(text="Your teams are in Exponential.", variant="body")
+connect_failed = Stack(direction="vertical", gap="md", children=[connect_error, connect_retry], visible=eq(a=$/connecting/state, b="failed"))
+connect_error = Alert(title="Could not connect", message=$/connecting/error, type="error")
+connect_retry = Button(label="Try again", variant="outline", on={press: ede_connect(action="cancel")})
+step_done = Stack(direction="vertical", gap="lg", children=[done_title, done_imported], visible=eq(a=$/firstRun/step, b="done"))
+done_title = Heading(text="Done", level="h3")
+done_imported = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[done_list], visible=not(value=eq(a=len(value=$/firstRun/imported), b=0)))
+done_list = List(gap="none", divided=true, children=_template($/firstRun/imported, done_row, key="id"))
+done_row = Row(title=$label, icon=$icon, value=$value, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
+fr_footer = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: "$spacing.sm", paddingLeft: "$spacing.lg", paddingRight: "$spacing.lg", paddingTop: "$spacing.sm", paddingBottom: "$spacing.sm", borderTopWidth: 1, borderColor: "$color.border"}, children=[fr_back_slot, fr_forward])
+fr_back_slot = Box(children=[fr_back])
+fr_back = Button(label="Back", variant="ghost", icon="ui-chevron-left", visible=and(values=[not(value=$/firstRun/first), not(value=eq(a=$/firstRun/step, b="done"))]), on={press: ede_first_run(action="back")})
+fr_forward = Stack(direction="horizontal", gap="sm", align="center", children=[fr_skip, fr_next, fr_import, fr_finish])
+fr_skip = Button(label="Skip", variant="ghost", visible=or(values=[and(values=[eq(a=$/firstRun/step, b="import"), not(value=$/firstRun/anyChecked)]), and(values=[eq(a=$/firstRun/step, b="connect"), eq(a=$/firstRun/account, b="")])]), on={press: ede_first_run(action="next")})
+fr_next = Button(label="Next", variant="default", visible=or(values=[eq(a=$/firstRun/step, b="welcome"), eq(a=$/firstRun/step, b="appearance"), and(values=[eq(a=$/firstRun/step, b="connect"), not(value=eq(a=$/firstRun/account, b=""))])]), on={press: ede_first_run(action="next")})
+fr_import = Button(label="Import", variant="default", visible=and(values=[eq(a=$/firstRun/step, b="import"), $/firstRun/anyChecked]), on={press: ede_first_run(action="next")})
+fr_finish = Button(label="Done", variant="default", visible=eq(a=$/firstRun/step, b="done"), on={press: ede_first_run(action="finish")})

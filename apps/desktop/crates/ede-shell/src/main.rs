@@ -122,6 +122,7 @@ mod issues;
 mod person_only;
 mod assets;
 mod connect;
+mod first_run;
 mod session_account;
 mod control;
 mod dbus;
@@ -480,6 +481,8 @@ struct Shell {
     workspaces: accounts::Workspaces,
     /// #EDE-56: Connect Exponential's state.
     connect: connect::Connect,
+    /// #EDE-303: the first-run wizard's step and what Import found.
+    first_run: first_run::Wizard,
     /// #EDE-226: the installs waiting for approval, as the holder tells it.
     installs: session_account::Installs,
     /// #EDE-293: this device as the server sees it (the holder's store).
@@ -1354,6 +1357,13 @@ impl HostPlugin for Host {
                 let (action, id, code) = (arg("action"), arg("id"), arg("code"));
                 cx.defer(move |cx| install_press(&shell, &action, id, code, cx));
             }
+            // #EDE-303: the first-run wizard's presses.
+            "ede_first_run" => {
+                let arg = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+                let (action, item) = (arg("action"), arg("item"));
+                let checked = args.get("checked").and_then(Value::as_bool).unwrap_or(false);
+                cx.defer(move |cx| first_run_press(&shell, &action, &item, checked, cx));
+            }
             // #EDE-56: Connect Exponential.
             "ede_connect" => {
                 let args = args.clone();
@@ -2070,6 +2080,8 @@ fn account_changed(shell: &SharedShell, event: api::AuthEvent, cx: &mut App) {
     }
     accounts_feed(shell);
     installs_follow(shell, cx);
+    // #EDE-303: the wizard's Connect step follows the sign-in.
+    first_run_feed(shell);
 }
 
 /// `/accounts` (one at most) and whether its sign-out runs.
@@ -2128,6 +2140,138 @@ fn dialog_show(shell: &SharedShell, document: &str, app_id: &str, cx: &mut App) 
     open_on_demand(shell, document, cx);
 }
 
+/// #EDE-303: the first-run wizard on screen (a dialog window); a new one
+/// starts at Welcome and looks for the other desktops' settings off the
+/// main thread (the goldens: the sample, at `EDE_SHELL_FIRST_RUN_STEP`).
+fn first_run_show(shell: &SharedShell, cx: &mut App) {
+    if !shell.borrow().surfaces.is_open(first_run::DOCUMENT) {
+        if shell.borrow().demo {
+            let mut s = shell.borrow_mut();
+            s.first_run.start(first_run::demo_desktops());
+            if let Some(step) = std::env::var("EDE_SHELL_FIRST_RUN_STEP").ok().as_deref().and_then(first_run::Step::parse) {
+                while s.first_run.step != step && s.first_run.step != first_run::Step::Done {
+                    s.first_run.next();
+                }
+            }
+        } else {
+            shell.borrow_mut().first_run.start(Vec::new());
+            first_run_scan(shell, cx);
+        }
+    }
+    shell.borrow_mut().feed.set("/config", settings::config_json());
+    first_run_feed(shell);
+    dialog_show(shell, first_run::DOCUMENT, first_run::APP_ID, cx);
+    refresh(shell, cx);
+}
+
+/// `/firstRun` from the wizard and the signed-in account.
+fn first_run_feed(shell: &SharedShell) {
+    let mut s = shell.borrow_mut();
+    let account = s.workspaces.session_account().map(|a| a.email).unwrap_or_default();
+    let feed = s.first_run.feed(&account);
+    s.feed.set("/firstRun", feed);
+}
+
+/// #EDE-303: the installed desktops' settings, read (never written) on a
+/// background thread; they reach Import while the wizard is still open.
+fn first_run_scan(shell: &SharedShell, cx: &mut App) {
+    let (apps, connected): (Vec<(String, String)>, Vec<String>) = {
+        let s = shell.borrow();
+        let apps = s.menu_apps.iter().map(|a| (a.id.clone(), a.name.clone())).collect();
+        let connected = s.feed.get("/outputs").and_then(Value::as_array).into_iter().flatten().filter_map(|o| o["name"].as_str().map(String::from)).collect();
+        (apps, connected)
+    };
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let found = cx
+            .background_executor()
+            .spawn(async move {
+                let layouts = settings_pages::xkb_layouts();
+                let app_name = |id: &str| apps.iter().find(|(a, _)| a == id).map(|(_, n)| n.clone());
+                let layout_name = |code: &str| layouts.iter().find(|l| l["value"].as_str() == Some(code)).and_then(|l| l["label"].as_str().map(String::from));
+                let src = first_run::Sources {
+                    config_home: settings_pages::config_home(),
+                    data_home: settings_pages::data_home(),
+                    data_dirs: settings_pages::data_dirs(),
+                    gsettings: &settings_pages::gsettings_get,
+                    app_name: &app_name,
+                    layout_name: &layout_name,
+                    connected,
+                };
+                first_run::scan(&src)
+            })
+            .await;
+        tracing::info!(desktops = ?found.iter().map(|d| d.id).collect::<Vec<_>>(), "first run: the installed desktops");
+        let _ = cx.update(|cx| {
+            let open = shell.borrow().surfaces.is_open(first_run::DOCUMENT);
+            if open && shell.borrow_mut().first_run.found(found) {
+                first_run_feed(&shell);
+                refresh(&shell, cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// #EDE-303: a press in the wizard (`ede_first_run {action}`).
+fn first_run_press(shell: &SharedShell, action: &str, item: &str, checked: bool, cx: &mut App) {
+    match action {
+        "open" => return first_run_show(shell, cx),
+        "next" => {
+            let take = shell.borrow_mut().first_run.next();
+            if !take.is_empty() && !shell.borrow().demo {
+                first_run_take(shell, take, cx);
+            }
+        }
+        "back" => shell.borrow_mut().first_run.back(),
+        "toggle" => shell.borrow_mut().first_run.toggle(item, checked),
+        "finish" => return close(shell, first_run::DOCUMENT, cx),
+        other => tracing::warn!(other, "unknown first-run action"),
+    }
+    first_run_feed(shell);
+    refresh(shell, cx);
+}
+
+/// #EDE-303: Import's picks into eDE's own settings, the way Settings
+/// writes them: the pins, `[keyboard]`, the outputs (through Keep / Revert).
+fn first_run_take(shell: &SharedShell, take: Vec<first_run::Found>, cx: &mut App) {
+    for found in take {
+        match found {
+            first_run::Found::Apps(apps) => {
+                for app in apps {
+                    dispatch(shell, ShellEvent::TaskbarPin { app }, cx);
+                }
+                pins_persist(shell);
+            }
+            first_run::Found::Keyboard { layout, variant } => match settings::persist_config(&json!({"keyboard": {"layout": layout, "variant": variant}})) {
+                Ok(()) => {
+                    with_ede(shell, |ede| ede.call(ede_protocol::Request::ReloadConfig));
+                    shell.borrow_mut().feed.set("/config", settings::config_json());
+                }
+                Err(e) => failed_action(shell, "save", "the setting", &e, cx),
+            },
+            first_run::Found::Display(monitors) => {
+                let outputs = shell.borrow().feed.get("/outputs").and_then(Value::as_array).cloned().unwrap_or_default();
+                let changes: Vec<_> = {
+                    let s = shell.borrow();
+                    first_run::display_changes(&monitors, &outputs).into_iter().map(|(name, wanted)| (name.clone(), current_output_setting(&s, &name), wanted)).collect()
+                };
+                if !changes.is_empty() {
+                    let step = shell.borrow_mut().display_confirm.change_many(changes);
+                    display_step(shell, step, cx);
+                }
+                if let Some(primary) = monitors.iter().find(|m| m.primary).filter(|m| outputs.iter().any(|o| o["name"].as_str() == Some(m.connector.as_str()))) {
+                    with_ede(shell, |ede| ede.set_output_with(&primary.connector, &ede_protocol::OutputSet { primary: Some(true), ..Default::default() }));
+                    if let Err(e) = settings::persist_primary(&primary.connector) {
+                        tracing::warn!("compositor.toml: {e}");
+                    }
+                }
+                outputs_refresh_relayout(shell, cx);
+            }
+        }
+    }
+}
+
 /// #EDE-305: the Log out question, a dialog window over the windows (the
 /// start menu that asked closes).
 fn logout_ask(shell: &SharedShell, cx: &mut App) {
@@ -2143,6 +2287,12 @@ const LOGOUT_APP_ID: &str = "at.exponential.logout";
 /// #EDE-226: Connect with the sign-in's result, still on the instance it was for.
 fn connect_reopen(shell: &SharedShell, cx: &mut App) {
     if shell.borrow().surfaces.is_open("connect") {
+        return;
+    }
+    // #EDE-303: the first-run wizard's Connect step shows the result in place;
+    // a sign-in started anywhere else gets Connect as before.
+    if shell.borrow().surfaces.is_open(first_run::DOCUMENT) && shell.borrow().first_run.step == first_run::Step::Connect {
+        dialog_show(shell, first_run::DOCUMENT, first_run::APP_ID, cx);
         return;
     }
     let instance = shell.borrow().connect.instance.clone();
@@ -2487,6 +2637,7 @@ fn shell_window_concept(app: &str) -> Option<&'static str> {
         HISTORY_APP => Some("ui-history"),
         connect::APP_ID => Some("brand-exponential"),
         LOGOUT_APP_ID => Some("nav-sign-out"),
+        first_run::APP_ID => Some("nav-getting-started"),
         _ => None,
     }
 }
@@ -6353,7 +6504,7 @@ fn main() {
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
         let host: Box<dyn uicore_gpui::ShellHost> = if options.windowed { Box::new(WindowedHost) } else { Box::new(LayerShellHost::default()) };
         let mut surfaces = Surfaces::new(host, theme, plugin_for, on_frame, "at.exponential.ede.shell");
-        surfaces.set_dialogs(&[connect::DOCUMENT, LOGOUT_DOCUMENT, composer::DOCUMENT]);
+        surfaces.set_dialogs(&[connect::DOCUMENT, LOGOUT_DOCUMENT, composer::DOCUMENT, first_run::DOCUMENT]);
         // #EDE-316: the person-only snapshots reach the built-in documents alone.
         surfaces.withhold(person_only::ROOT, Rc::new(person_only::sees));
         let shell: SharedShell = Rc::new(RefCell::new(Shell {
@@ -6421,6 +6572,7 @@ fn main() {
             tray: Vec::new(),
             workspaces,
             connect,
+            first_run: first_run::Wizard::default(),
             installs,
             device: if demo { device_applet::demo(now_ms()) } else { Default::default() },
             device_id: None,
@@ -6611,7 +6763,7 @@ fn main() {
             let mut minute = clock::time();
             let (mut tray_pending, mut last_tray) = (false, Instant::now());
             let mut last_installs = Instant::now();
-            let mut first_login = !demo && connect::first_login(&config_dir, s.borrow().workspaces.session_account().is_some());
+            let mut first_login = !demo && first_run::first_login(&config_dir, s.borrow().workspaces.session_account().is_some());
             loop {
                 let mut dirty = false;
                 while let Ok(changes) = changes_rx.try_recv() {
@@ -6760,12 +6912,12 @@ fn main() {
                         dirty = true;
                     }
                 }
-                // #EDE-226: nobody signed in yet on this machine's eDE: Connect
-                // shows at the first login, once.
+                // #EDE-303: a new install's first login opens the first-run
+                // wizard (its Connect step is the sign-in), once.
                 if first_login && s.borrow().surfaces.is_open("taskbar") {
                     first_login = false;
-                    tracing::info!("the first login: Connect Exponential");
-                    cx.update(|cx| connect_show(&s, cx));
+                    tracing::info!("the first login: the first-run wizard");
+                    cx.update(|cx| first_run_show(&s, cx));
                     dirty = true;
                 }
                 while let Ok(event) = connect_rx.try_recv() {
@@ -6888,6 +7040,8 @@ fn main() {
                 assistant_open(&shell, cx);
             } else if name == composer::DOCUMENT {
                 composer_show(&shell, None, cx);
+            } else if name == first_run::DOCUMENT {
+                first_run_show(&shell, cx);
             } else if pages::base_document(&name).is_some() {
                 // #EDE-363: the goldens' issue and board windows (`--open issue:<id>`).
                 page_show(&shell, &name, cx);

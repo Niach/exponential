@@ -22,7 +22,7 @@
 # (ede_doc {action: team, value}, shown with two or more teams) and the page's confirm (a Dialog with the AlertDialog's look,
 # ede_doc {action: dialog, ok, seq}). A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
-surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_doc", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share", "ede_lock"]}})
+surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_doc", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share", "ede_lock", "ede_first_run"]}})
 $/accounts = []
 $/account/signingOut = false
 $/config/diagnostics/send = true
@@ -323,12 +323,14 @@ general_x11 = SettingsRow(label="Sharp X11 applications when scaled", stackBelow
 general_x11_c = Switch(label="", name="x11sharp", checked=$/config/display/xwayland_native_scaling, on={change: ede_config(display={xwayland_native_scaling: $/config/display/xwayland_native_scaling})})
 general_session = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[general_session_t, general_session_f])
 general_session_t = Text(text="Session", variant="title")
-general_session_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[general_startup, general_session_s1, general_lock, general_session_s2, general_notify])
+general_session_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[general_startup, general_session_s1, general_lock, general_session_s2, general_notify, general_session_s3, general_first_run])
 general_session_s1 = Separator()
 general_session_s2 = Separator()
+general_session_s3 = Separator()
 general_startup = Row(title="Startup Applications", icon="rocket", value=concat(values=[len(value=filter(items=$/pages/startup/entries, where={enabled: true})), " on"]), pressable=true, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46}, on={press: ede_settings_nav(action="link", target="startup-applications")})
 general_lock = Row(title="Screen lock", icon="lock", pressable=true, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46}, on={press: ede_settings_nav(action="link", target="screensaver")})
 general_notify = Row(title="Notifications", icon="bell", value=concat(values=[$/notifications/count, " in history"]), pressable=true, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46}, on={press: ede_settings_nav(action="link", target="notifications")})
+general_first_run = Row(title="Welcome", icon="nav-getting-started", pressable=true, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46}, on={press: ede_first_run(action="open")})
 general_apps = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[general_apps_t, general_apps_f])
 general_apps_t = Text(text="Applications", variant="title")
 general_apps_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[general_defaults, general_apps_s1, general_windows, general_apps_s2, general_workspaces])

@@ -67,6 +67,11 @@
       "seq",
       "value"
     ],
+    "ede_first_run": [
+      "action",
+      "checked",
+      "item"
+    ],
     "ede_focus": [
       "window"
     ],

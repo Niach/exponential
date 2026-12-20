@@ -10654,6 +10654,126 @@
       }
     },
     {
+      "id": "ede-first-run-welcome",
+      "group": "ede",
+      "title": "Exponential Desktop · First run · Welcome",
+      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: the Exponential mark and the step list (Welcome, Import, Appearance, Connect Exponential, Done).",
+      "order": 44,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "first-run"
+        ],
+        "env": {
+          "EDE_SHELL_FIRST_RUN_STEP": "welcome"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-first-run-import",
+      "group": "ede",
+      "title": "Exponential Desktop · First run · Import",
+      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: the installed desktops (the sample: Cinnamon and KDE Plasma) with a checkbox per item eDE can take: Favourites (the taskbar's pins and the menu's favourites), Keyboard (the layouts), Display (the saved layout for the outputs connected now); read only, never written.",
+      "order": 45,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "first-run"
+        ],
+        "env": {
+          "EDE_SHELL_FIRST_RUN_STEP": "import"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-first-run-appearance",
+      "group": "ede",
+      "title": "Exponential Desktop · First run · Appearance",
+      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: Settings' Themes rows: the preset, applications, icons and the mouse pointer.",
+      "order": 46,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "first-run"
+        ],
+        "env": {
+          "EDE_SHELL_FIRST_RUN_STEP": "appearance"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-first-run-connect",
+      "group": "ede",
+      "title": "Exponential Desktop · First run · Connect Exponential",
+      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: Connect's own parts (the instance, the browser or a code), skippable.",
+      "order": 47,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "first-run"
+        ],
+        "env": {
+          "EDE_SHELL_FIRST_RUN_STEP": "connect"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-first-run-done",
+      "group": "ede",
+      "title": "Exponential Desktop · First run · Done",
+      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: what Import took, each from its desktop.",
+      "order": 48,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "first-run"
+        ],
+        "env": {
+          "EDE_SHELL_FIRST_RUN_STEP": "done"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "record-form-field-states",
       "group": "coding",
       "title": "Record form field states",
