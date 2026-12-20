@@ -1,11 +1,11 @@
 //! #EXP-2751 (phase 3 of the generic runner, #EXP-2748): the machine host.
-//! `exponential daemon` reads the machine's backend registry
-//! ([`runner_core::backends::Registry`]) and hosts it:
+//! `exponential daemon` hosts the machine's backends: the registry's
+//! ([`runner_core::backends::Registry`]) plus the kinds every machine runs
+//! with no entry (#AOS-1: `local`, the computer's own agents with no login,
+//! [`runner_core::backends::Kind::implicit`]):
 //!
-//! - **no registry** (every install from before #EXP-2751): the daemon loop
-//!   as ever, on the one signed-in account ([`Layout::Legacy`]);
-//! - **one backend, the root one**: that backend's worker in this process
-//!   ([`Layout::Sole`], [`WorkerMode::Sole`]): the same loop, the same files;
+//! - **one backend** (a machine with nothing registered: only `local`): its
+//!   worker in this process ([`Layout::Sole`], [`WorkerMode::Sole`]);
 //! - **several**: this process supervises one worker process per backend
 //!   (`daemon --backend <id>`, [`WorkerMode::Managed`]), each with its own
 //!   data dir as `EXP_DATA_DIR`, and owns the machine's pidfile. A worker
@@ -13,12 +13,18 @@
 //!   stopped; a new build on disk re-execs the host (its workers keep running
 //!   and are adopted through their `worker.pid`).
 //!
+//! A machine with no registry file whose kind finds its backend outside it
+//! (an Exponential account signed in before there were backends, or since:
+//! [`runner_core::backends::Kind::adopt`]) gets that backend registered as
+//! its root the first time the host looks ([`layout`]); there is no
+//! registry-less daemon loop.
+//!
 //! Whenever the layout changes under a running host (`backends add`,
-//! `backends remove`), the process hosting the old layout stops and starts
-//! again as the new one.
+//! `backends remove`, an adopted sign-in), the process hosting the old
+//! layout stops and starts again as the new one.
 //!
 //! Nothing here knows a backend kind: the kinds come from the binary
-//! ([`runner_core::backends::Kinds`]), the legacy loop as a closure.
+//! ([`runner_core::backends::Kinds`]).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -49,24 +55,39 @@ const TICK_EVERY: Duration = Duration::from_secs(5);
 /// How a machine's backends are hosted.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Layout {
-    /// No registry, or an empty one: the daemon as before #EXP-2751.
-    Legacy,
-    /// One backend, the root one: its worker in the host's process.
+    /// One backend: its worker in the host's process.
     Sole(Entry),
-    /// Several (or one that is not the root): one worker process each.
+    /// Several: one worker process each.
     Supervised(Registry),
 }
 
-/// The layout `data_dir`'s registry asks for.
-pub fn layout(data_dir: &Path) -> Result<Layout, String> {
-    Ok(match Registry::load(data_dir)? {
-        None => Layout::Legacy,
-        Some(registry) if registry.backends.is_empty() => Layout::Legacy,
-        Some(registry) if registry.backends.len() == 1 && registry.backends[0].root => {
-            Layout::Sole(registry.backends[0].clone())
-        }
-        Some(registry) => Layout::Supervised(registry),
+/// The layout `data_dir` asks for under `kinds`: the registry's backends
+/// plus the implicit kinds'. A machine with no registry file registers what
+/// a kind adopts first ([`runner_core::backends::Kind::adopt`]; only the
+/// host calls this, so only the host writes).
+pub fn layout(data_dir: &Path, kinds: &Kinds) -> Result<Layout, String> {
+    let registry = match Registry::load(data_dir)? {
+        Some(registry) => registry,
+        None => adopt(data_dir, kinds)?,
+    };
+    let hosted = kinds.hosted(&registry);
+    Ok(match hosted.backends.as_slice() {
+        [] => return Err("this build hosts no backend kind".to_string()),
+        [only] => Layout::Sole(only.clone()),
+        _ => Layout::Supervised(hosted),
     })
+}
+
+/// A machine with no registry: the root a kind adopts, saved (nothing to
+/// adopt = an empty registry, not saved, so a later sign-in is adopted too).
+fn adopt(data_dir: &Path, kinds: &Kinds) -> Result<Registry, String> {
+    let mut registry = Registry::default();
+    if let Some(root) = kinds.iter().find_map(|kind| kind.adopt(data_dir)) {
+        log::info!("backend `{}` ({}): registered as this machine's root", root.id, root.kind);
+        registry.add(root)?;
+        registry.save(data_dir)?;
+    }
+    Ok(registry)
 }
 
 /// The machine data dir: [`MACHINE_DATA_DIR_VAR`] in a managed worker, else
@@ -78,16 +99,16 @@ pub fn machine_data_dir() -> PathBuf {
         .unwrap_or_else(api::default_data_dir)
 }
 
-/// `exponential daemon`: hosts the machine's layout. `legacy` = the daemon
-/// loop of a machine with no registry.
-pub fn host(
-    kinds: &Kinds,
-    label: Option<String>,
-    legacy: impl FnOnce(Option<String>) -> anyhow::Result<ExitCode>,
-) -> anyhow::Result<ExitCode> {
+/// `exponential daemon`: hosts the machine's layout. #AOS-1: the machine
+/// key exists before any backend starts, so every backend (and a later
+/// Exponential sign-in) proves the same computer.
+pub fn host(kinds: &Kinds, label: Option<String>) -> anyhow::Result<ExitCode> {
     let data_dir = api::default_data_dir();
-    match layout(&data_dir).map_err(|err| anyhow!(err))? {
-        Layout::Legacy => legacy(label),
+    std::fs::create_dir_all(&data_dir).with_context(|| format!("create {}", data_dir.display()))?;
+    if api::device_identity::cli_device_key(&data_dir).is_none() {
+        log::warn!("this machine has no readable machine key: its backends register without one");
+    }
+    match layout(&data_dir, kinds).map_err(|err| anyhow!(err))? {
         Layout::Sole(entry) => run_here(kinds, entry, WorkerMode::Sole, data_dir, label),
         Layout::Supervised(_) => supervise(kinds, &data_dir, label),
     }
@@ -97,9 +118,7 @@ pub fn host(
 /// started it.
 pub fn worker(kinds: &Kinds, id: &str, label: Option<String>) -> anyhow::Result<ExitCode> {
     let data_dir = machine_data_dir();
-    let registry = Registry::load(&data_dir)
-        .map_err(|err| anyhow!(err))?
-        .ok_or_else(|| anyhow!("no backend registry in {}", data_dir.display()))?;
+    let registry = kinds.hosted(&Registry::load(&data_dir).map_err(|err| anyhow!(err))?.unwrap_or_default());
     let entry = registry.get(id).cloned().ok_or_else(|| anyhow!("no backend `{id}` is registered"))?;
     run_here(kinds, entry, WorkerMode::Managed, data_dir, label)
 }
@@ -111,7 +130,7 @@ fn run_here(kinds: &Kinds, entry: Entry, mode: WorkerMode, data_dir: PathBuf, la
             .get(&entry.kind)
             .ok_or_else(|| anyhow!("backend `{}`: this build cannot run `{}` backends", entry.id, entry.kind))?,
     );
-    let worker = Worker::new(entry, mode, data_dir, label);
+    let worker = Worker::new(entry, mode, data_dir, label).with_kinds(kinds.clone());
     std::fs::create_dir_all(&worker.dir).with_context(|| format!("create {}", worker.dir.display()))?;
     if mode == WorkerMode::Managed && !worker.entry.root && api::default_data_dir() != worker.dir {
         bail!(
@@ -144,9 +163,10 @@ fn first_of_kind<'a>(registry: &'a Registry, kind: &str) -> Option<&'a Entry> {
     registry.backends.iter().find(|entry| entry.kind == kind)
 }
 
-/// Whether the host itself looks for updates: no registered backend's
-/// worker does ([`backends::Kind::updates_runner`]; a machine with only ARC).
-fn host_updates(kinds: &Kinds, registry: &Registry) -> bool {
+/// Whether the host itself looks for updates: no hosted backend's worker
+/// does ([`backends::Kind::updates_runner`]; a machine with only ARC or
+/// only `local`).
+pub fn host_updates(kinds: &Kinds, registry: &Registry) -> bool {
     !registry.backends.iter().any(|entry| kinds.get(&entry.kind).is_some_and(|kind| kind.updates_runner()))
 }
 
@@ -154,24 +174,23 @@ fn host_updates(kinds: &Kinds, registry: &Registry) -> bool {
 /// does not host as it is means a restart ([`Self::changed`]).
 pub struct LayoutWatch {
     machine_dir: PathBuf,
+    kinds: Kinds,
     expect: Expect,
     last: Instant,
 }
 
 enum Expect {
-    Legacy,
     Sole(Entry),
     Managed(Entry),
 }
 
 impl LayoutWatch {
-    pub fn new(machine_dir: PathBuf, worker: Option<&Worker>) -> Self {
-        let expect = match worker {
-            None => Expect::Legacy,
-            Some(worker) if worker.mode == WorkerMode::Sole => Expect::Sole(worker.entry.clone()),
-            Some(worker) => Expect::Managed(worker.entry.clone()),
+    pub fn new(machine_dir: PathBuf, kinds: Kinds, worker: &Worker) -> Self {
+        let expect = match worker.mode {
+            WorkerMode::Sole => Expect::Sole(worker.entry.clone()),
+            WorkerMode::Managed => Expect::Managed(worker.entry.clone()),
         };
-        Self { machine_dir, expect, last: Instant::now() }
+        Self { machine_dir, kinds, expect, last: Instant::now() }
     }
 
     pub fn machine_dir(&self) -> PathBuf {
@@ -186,18 +205,16 @@ impl LayoutWatch {
         }
         self.last = Instant::now();
         match &self.expect {
-            Expect::Legacy | Expect::Sole(_) => {
-                let Ok(now) = layout(&self.machine_dir) else { return false };
-                match (&self.expect, &now) {
-                    (Expect::Legacy, Layout::Legacy) => false,
-                    (Expect::Sole(entry), Layout::Sole(now)) => entry != now,
-                    _ => true,
-                }
-            }
+            // The sole worker IS the host: it adopts and re-reads.
+            Expect::Sole(entry) => match layout(&self.machine_dir, &self.kinds) {
+                Ok(Layout::Sole(now)) => entry != &now,
+                Ok(Layout::Supervised(_)) => true,
+                Err(_) => false,
+            },
             // A managed worker restarts on a change of its own entry (its
             // policy); the host stops it when the entry goes.
             Expect::Managed(entry) => match Registry::load(&self.machine_dir) {
-                Ok(Some(registry)) => registry.get(&entry.id).is_some_and(|now| now != entry),
+                Ok(registry) => self.kinds.hosted(&registry.unwrap_or_default()).get(&entry.id).is_some_and(|now| now != entry),
                 _ => false,
             },
         }
@@ -237,7 +254,7 @@ fn supervise(kinds: &Kinds, data_dir: &Path, label: Option<String>) -> anyhow::R
     let binary = crate::self_update::BinaryStamp::now();
     let mut children: HashMap<String, Child> = HashMap::new();
     let mut down: HashMap<String, Down> = HashMap::new();
-    let mut registry = match layout(data_dir) {
+    let mut registry = match layout(data_dir, kinds) {
         Ok(Layout::Supervised(registry)) => registry,
         _ => Registry::default(),
     };
@@ -259,7 +276,7 @@ fn supervise(kinds: &Kinds, data_dir: &Path, label: Option<String>) -> anyhow::R
         std::thread::sleep(Duration::from_secs(1));
         if last_layout.elapsed() >= LAYOUT_CHECK {
             last_layout = Instant::now();
-            match layout(data_dir) {
+            match layout(data_dir, kinds) {
                 Ok(Layout::Supervised(now)) => {
                     if now != registry {
                         log::info!("backends now: {}", now.ids().join(", "));
@@ -470,51 +487,6 @@ mod tests {
         dir
     }
 
-    #[test]
-    fn the_layout_follows_the_registry() {
-        let dir = temp_dir("layout");
-        assert_eq!(layout(&dir), Ok(Layout::Legacy));
-        let mut registry = Registry::default();
-        registry.save(&dir).unwrap();
-        assert_eq!(layout(&dir), Ok(Layout::Legacy));
-        registry.add(entry("home", true)).unwrap();
-        registry.save(&dir).unwrap();
-        assert_eq!(layout(&dir), Ok(Layout::Sole(entry("home", true))));
-        registry.add(entry("work", false)).unwrap();
-        registry.save(&dir).unwrap();
-        assert!(matches!(layout(&dir), Ok(Layout::Supervised(_))));
-        // A lone backend that is not the root runs supervised (its data is
-        // in its own dir, not the machine's).
-        registry.remove("home");
-        registry.save(&dir).unwrap();
-        assert!(matches!(layout(&dir), Ok(Layout::Supervised(_))));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_running_host_sees_a_layout_it_does_not_host() {
-        let dir = temp_dir("watch");
-        let mut legacy = LayoutWatch::new(dir.clone(), None);
-        legacy.last -= LAYOUT_CHECK;
-        assert!(!legacy.changed());
-        let mut registry = Registry::default();
-        registry.add(entry("home", true)).unwrap();
-        registry.add(entry("work", false)).unwrap();
-        registry.save(&dir).unwrap();
-        legacy.last -= LAYOUT_CHECK;
-        assert!(legacy.changed(), "a legacy daemon restarts into the host");
-
-        let worker = Worker::new(entry("work", false), WorkerMode::Managed, dir.clone(), None);
-        let mut managed = LayoutWatch::new(dir.clone(), Some(&worker));
-        managed.last -= LAYOUT_CHECK;
-        assert!(!managed.changed());
-        registry.backends[1].agents.parse_spec("claude=work").unwrap();
-        registry.save(&dir).unwrap();
-        managed.last -= LAYOUT_CHECK;
-        assert!(managed.changed(), "a changed policy restarts the worker");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     /// A kind that is never the root and leaves updates to the host (ARC).
     struct Guest;
 
@@ -539,18 +511,123 @@ mod tests {
         }
     }
 
+    /// An Exponential-like kind that adopts a root while `signed_in` says so.
+    struct Account(Arc<std::sync::atomic::AtomicBool>);
+
+    impl backends::Kind for Account {
+        fn name(&self) -> &'static str {
+            "exponential"
+        }
+        fn usage(&self) -> &'static str {
+            ""
+        }
+        fn configure(&self, _: &Path, _: &[String]) -> Result<serde_json::Value, String> {
+            Ok(serde_json::json!({}))
+        }
+        fn suggest_id(&self, _: &serde_json::Value) -> String {
+            "home".to_string()
+        }
+        fn may_be_root(&self) -> bool {
+            true
+        }
+        fn updates_runner(&self) -> bool {
+            true
+        }
+        fn describe(&self, _: &Entry) -> String {
+            String::new()
+        }
+        fn adopt(&self, _: &Path) -> Option<Entry> {
+            self.0.load(std::sync::atomic::Ordering::SeqCst).then(|| entry("home", true))
+        }
+        fn run(&self, _: Worker) -> Result<u8, String> {
+            Ok(backends::EXIT_OK)
+        }
+    }
+
+    fn kinds(signed_in: &Arc<std::sync::atomic::AtomicBool>) -> Kinds {
+        Kinds::new(vec![
+            Arc::new(Account(Arc::clone(signed_in))),
+            Arc::new(Guest),
+            Arc::new(crate::local_kind::LocalKind::default()),
+        ])
+    }
+
+    fn local() -> Entry {
+        backends::implicit_entry(&crate::local_kind::LocalKind::default())
+    }
+
+    /// #AOS-1: a machine with nothing registered and nobody signed in hosts
+    /// `local` alone, in its own process; a sign-in later is adopted as the
+    /// root (saved), and from there `local` runs beside it.
+    #[test]
+    fn the_layout_follows_the_registry_with_local_always_there() {
+        let dir = temp_dir("layout");
+        let signed_in = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let kinds = kinds(&signed_in);
+        assert_eq!(layout(&dir, &kinds), Ok(Layout::Sole(local())));
+        assert!(Registry::load(&dir).unwrap().is_none(), "nothing adopted: nothing written");
+        signed_in.store(true, std::sync::atomic::Ordering::SeqCst);
+        let Ok(Layout::Supervised(hosted)) = layout(&dir, &kinds) else { panic!("an adopted root runs beside local") };
+        assert_eq!(hosted.ids(), vec!["home", "local"]);
+        assert_eq!(Registry::load(&dir).unwrap().unwrap().ids(), vec!["home"], "the root is saved, local never is");
+        // Signed out again: the registry stays as saved (no re-adoption).
+        signed_in.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(matches!(layout(&dir, &kinds), Ok(Layout::Supervised(_))));
+        // A registry file with only another kind: nothing is adopted.
+        let other = temp_dir("layout-guest");
+        let mut registry = Registry::default();
+        registry.add(Entry { kind: "guest".to_string(), ..entry("arc", false) }).unwrap();
+        registry.save(&other).unwrap();
+        signed_in.store(true, std::sync::atomic::Ordering::SeqCst);
+        let Ok(Layout::Supervised(hosted)) = layout(&other, &kinds) else { panic!() };
+        assert_eq!(hosted.ids(), vec!["arc", "local"]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn a_running_host_sees_a_layout_it_does_not_host() {
+        let dir = temp_dir("watch");
+        let signed_in = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let kinds = kinds(&signed_in);
+        let sole = Worker::new(local(), WorkerMode::Sole, dir.clone(), None);
+        let mut alone = LayoutWatch::new(dir.clone(), kinds.clone(), &sole);
+        alone.last -= LAYOUT_CHECK;
+        assert!(!alone.changed());
+        signed_in.store(true, std::sync::atomic::Ordering::SeqCst);
+        alone.last -= LAYOUT_CHECK;
+        assert!(alone.changed(), "a sign-in restarts the lone local host into the supervisor");
+
+        let mut registry = Registry::load(&dir).unwrap().unwrap();
+        registry.add(entry("work", false)).unwrap();
+        registry.save(&dir).unwrap();
+        let worker = Worker::new(entry("work", false), WorkerMode::Managed, dir.clone(), None);
+        let mut managed = LayoutWatch::new(dir.clone(), kinds.clone(), &worker);
+        managed.last -= LAYOUT_CHECK;
+        assert!(!managed.changed());
+        registry.backends[1].agents.parse_spec("claude=work").unwrap();
+        registry.save(&dir).unwrap();
+        managed.last -= LAYOUT_CHECK;
+        assert!(managed.changed(), "a changed policy restarts the worker");
+        let worker = Worker::new(local(), WorkerMode::Managed, dir.clone(), None);
+        let mut local_watch = LayoutWatch::new(dir.clone(), kinds, &worker);
+        local_watch.last -= LAYOUT_CHECK;
+        assert!(!local_watch.changed(), "the implicit entry never changes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_guest_backend_leaves_the_chores_and_the_updates_to_others() {
         let dir = temp_dir("guest");
         let guest = Entry { kind: "guest".to_string(), ..entry("arc", false) };
         let mut registry = Registry::default();
         registry.add(guest).unwrap();
-        let kinds = Kinds::new(vec![Arc::new(crate::exponential_kind::ExponentialKind), Arc::new(Guest)]);
-        assert!(host_updates(&kinds, &registry), "only the host can update this machine");
+        let kinds = Kinds::new(vec![Arc::new(crate::exponential_kind::ExponentialKind), Arc::new(Guest), Arc::new(crate::local_kind::LocalKind::default())]);
+        assert!(host_updates(&kinds, &kinds.hosted(&registry)), "only the host can update this machine");
         registry.add(entry("home", true)).unwrap();
         registry.add(entry("work", false)).unwrap();
         registry.save(&dir).unwrap();
-        assert!(!host_updates(&kinds, &registry), "the account's worker updates it");
+        assert!(!host_updates(&kinds, &kinds.hosted(&registry)), "the account's worker updates it");
         // The guest is first in the registry: the first account still does the chores.
         let chores = |entry: Entry| runs_machine_chores(&Worker::new(entry, WorkerMode::Managed, dir.clone(), None));
         assert!(chores(entry("home", true)));

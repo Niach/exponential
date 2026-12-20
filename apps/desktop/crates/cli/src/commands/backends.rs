@@ -17,7 +17,11 @@ use crate::context;
 
 /// The backend kinds this binary runs.
 pub fn kinds() -> Kinds {
-    Kinds::new(vec![Arc::new(runner::exponential_kind::ExponentialKind), Arc::new(super::arc::kind())])
+    Kinds::new(vec![
+        Arc::new(runner::exponential_kind::ExponentialKind),
+        Arc::new(super::arc::kind()),
+        Arc::new(runner::local_kind::LocalKind::default()),
+    ])
 }
 
 const USAGE: &str = "\
@@ -56,15 +60,8 @@ fn print_usage() {
 fn list() -> CommandResult {
     let data_dir = context::data_dir();
     let kinds = kinds();
-    let Some(registry) = Registry::load(&data_dir).map_err(|err| anyhow!(err))? else {
-        println!("No backends registered: the daemon runs this machine's one signed-in account.");
-        println!("Add one with `exponential backends add exponential --account <email>`.");
-        return Ok(ExitCode::SUCCESS);
-    };
-    if registry.backends.is_empty() {
-        println!("No backends registered.");
-        return Ok(ExitCode::SUCCESS);
-    }
+    // #AOS-1: what the daemon hosts: the registry's plus the local backend.
+    let registry = kinds.hosted(&Registry::load(&data_dir).map_err(|err| anyhow!(err))?.unwrap_or_default());
     for entry in &registry.backends {
         let what = kinds.get(&entry.kind).map_or_else(|| "(not runnable by this build)".to_string(), |kind| kind.describe(entry));
         let dir = Registry::data_dir_of(entry, &data_dir);
@@ -136,7 +133,9 @@ pub fn register(data_dir: &Path, kind: &dyn backends::Kind, config: serde_json::
         }
         return Ok((new.id, false));
     }
-    let taken = registry.ids();
+    // #AOS-1: the implicit kinds' ids (`local`) are taken too.
+    let hosted = kinds.hosted(&registry);
+    let taken = hosted.ids();
     let id = match id {
         Some(id) if !backends::valid_id(&id) => bail!("`{id}` is not a backend id (1–32 of a-z, 0-9 and -)"),
         Some(id) if taken.contains(&id.as_str()) => bail!("a backend `{id}` is already registered"),

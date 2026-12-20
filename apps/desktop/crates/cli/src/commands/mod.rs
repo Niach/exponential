@@ -7,6 +7,7 @@ pub mod bundle;
 pub mod code;
 pub mod computer_use;
 pub mod daemon;
+pub mod local;
 pub mod devices;
 pub mod doctor;
 pub mod login;

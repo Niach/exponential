@@ -125,6 +125,7 @@ Commands:
   daemon [--foreground] [--label <name>]  Run the device daemon (runs the sessions queued here)
   daemon install|uninstall|status         Manage the systemd/launchd service
   backends list|add|remove                The backends this machine's daemon runs (several accounts at once)
+  local run [--agent claude|codex] <prompt>  A session on this computer's own agents (no account needed)
   arc [pair|agent|voice|doctor|…]         Answer your ARC from this machine (also: `arcd`)
   update [--auto on|off]                  Self-update now, or switch auto-update
   lane ask|state|release|status           The device job queue (lane.sh asks through it)
@@ -308,6 +309,7 @@ fn main() -> ExitCode {
         "models" => commands::models::run(rest),
         "bundle" => commands::bundle::run(rest),
         "daemon" => commands::daemon::run(rest),
+        "local" => commands::local::run(rest),
         "update" => commands::update::run(rest),
         "lane" => commands::lane::run(rest),
         "sweep-target" => commands::sweep_target::run(rest),

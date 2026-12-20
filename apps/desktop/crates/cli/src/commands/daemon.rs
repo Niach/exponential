@@ -42,9 +42,9 @@ fn run_daemon(args: &[String]) -> CommandResult {
     let kinds = super::backends::kinds();
     match backend {
         Some(id) => runner::machine::worker(&kinds, &id, label_flag),
-        // #EXP-2751: the machine's backends as `backends.json` lists them;
-        // without one, the daemon as ever.
-        None => runner::machine::host(&kinds, label_flag, runner::daemon::run),
+        // #EXP-2751: the machine's backends as `backends.json` lists them,
+        // and (#AOS-1) the local backend every machine runs.
+        None => runner::machine::host(&kinds, label_flag),
     }
 }
 
@@ -89,10 +89,9 @@ fn install(args: &[String]) -> CommandResult {
     // `--label` bakes the machine name into the service invocation.
     let label = take_value(&mut args, "--label").filter(|value| !value.is_empty());
     reject_unknown_flags(&args)?;
-    // Fail fast while interactive instead of from inside the service.
-    if !super::backends::prepare_install(&context::data_dir())? {
-        let _ = context::load()?;
-    }
+    // #AOS-1: no sign-in needed: the local backend runs this computer's
+    // agents without one.
+    super::backends::prepare_install(&context::data_dir())?;
     let exe = service_exec()?;
     // EXP-1111: a re-install (the installer re-run over a new binary)
     // restarts the running daemon onto it — unless that would kill live
