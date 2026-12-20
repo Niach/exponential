@@ -12,7 +12,9 @@
 //! UNREAD (the inbox has no archive: dismissing a row marks it read, as the
 //! IDE's row press and mark-all-read do; it stays in the IDE's inbox, dimmed).
 //! Opening a row hands off to the Exponential app on that item
-//! (`exponential://issue/<IDENT>`, `exponential://session/<id>`).
+//! (`exponential://issue/<IDENT>`, `exponential://session/<id>`); #EDE-362:
+//! a session's row of the login's account opens the shell's chat window on
+//! its chat instead (`chat`, the root its store knows).
 
 use std::collections::{HashMap, HashSet};
 
@@ -52,6 +54,10 @@ pub struct InboxItem {
     pub created_ms: i64,
     /// Where opening it hands off to (None = it only marks read).
     pub link: Option<String>,
+    /// #EDE-362: the chat (root) of the session it names, when this
+    /// account's store holds that session: the shell's chat window opens on
+    /// it instead of the app.
+    pub chat: Option<String>,
 }
 
 /// One account's synced rows, as far as the tray reads them.
@@ -137,6 +143,7 @@ pub fn inbox_items(rows: &AccountRows, read_locally: &HashSet<String>) -> Vec<In
     let teams: HashMap<&str, &str> = rows.teams.iter().map(|t| (t.id.as_str(), t.name.as_str())).collect();
     let boards: HashMap<&str, &Board> = rows.boards.iter().map(|b| (b.id.as_str(), b)).collect();
     let issues: HashMap<&str, &Issue> = rows.issues.iter().map(|i| (i.id.as_str(), i)).collect();
+    let roots: HashMap<&str, &str> = rows.sessions.iter().map(|s| (s.id.as_str(), s.root_id_or_self())).collect();
     let mut unread: Vec<&Notification> = rows.notifications.iter().filter(|n| n.read_at.is_none() && !read_locally.contains(&n.id)).collect();
     unread.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     let team_name = |id: Option<&str>| id.and_then(|id| teams.get(id)).map(|n| n.to_string()).unwrap_or_else(|| "Exponential".to_string());
@@ -162,15 +169,16 @@ pub fn inbox_items(rows: &AccountRows, read_locally: &HashSet<String>) -> Vec<In
                     body: n.title.clone().unwrap_or_default(),
                     created_ms: ms(n.created_at.as_deref()),
                     link: Some(issue_link(&issue.identifier)),
+                    chat: None,
                 });
             }
             None => {
                 if !issueless_renderable(kind) {
                     continue;
                 }
-                let link = match inbox_row_target(kind, None, n.session_id.as_deref(), n.device_id.as_deref()) {
-                    InboxRowTarget::Session { session_id } => Some(session_link(&session_id, None)),
-                    _ => None,
+                let (link, chat) = match inbox_row_target(kind, None, n.session_id.as_deref(), n.device_id.as_deref()) {
+                    InboxRowTarget::Session { session_id } => (Some(session_link(&session_id, None)), roots.get(session_id.as_str()).map(|root| root.to_string())),
+                    _ => (None, None),
                 };
                 out.push(InboxItem {
                     key: format!("{KEY_PREFIX}{}", n.id),
@@ -181,6 +189,7 @@ pub fn inbox_items(rows: &AccountRows, read_locally: &HashSet<String>) -> Vec<In
                     body: n.body.clone().unwrap_or_default(),
                     created_ms: ms(n.created_at.as_deref()),
                     link,
+                    chat,
                 });
             }
         }
@@ -434,6 +443,7 @@ pub fn demo_inbox(now_ms: i64) -> Vec<InboxItem> {
             body: "Mira commented: works on 0.2.7, closing after the release".into(),
             created_ms: now_ms - 4 * 60_000,
             link: Some(issue_link("FEED-212")),
+            chat: None,
         },
         InboxItem {
             key: format!("{KEY_PREFIX}demo-2"),
@@ -444,6 +454,7 @@ pub fn demo_inbox(now_ms: i64) -> Vec<InboxItem> {
             body: "The flaky upload test now retries once.".into(),
             created_ms: now_ms - 75 * 60_000,
             link: Some(session_link("demo-session", None)),
+            chat: Some("demo-session".into()),
         },
     ]
 }

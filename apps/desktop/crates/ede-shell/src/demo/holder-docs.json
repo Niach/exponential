@@ -16321,5 +16321,905 @@
     "title": "Mobile App",
     "icon": null,
     "teamId": "acme"
+  },
+  "chats": {
+    "surfaceId": "ede-chats",
+    "root": {
+      "id": "chats_page",
+      "component": "Stack",
+      "props": {
+        "direction": "vertical",
+        "gap": "md"
+      },
+      "style": {
+        "padding": "$spacing.lg",
+        "width": "100%"
+      },
+      "children": [
+        {
+          "id": "chats_head",
+          "component": "Stack",
+          "props": {
+            "direction": "horizontal",
+            "align": "center",
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "chats_title",
+              "component": "Heading",
+              "props": {
+                "text": "Chats",
+                "level": "h3"
+              }
+            },
+            {
+              "id": "chats_head_fill",
+              "component": "Box",
+              "style": {
+                "flexGrow": 1
+              }
+            },
+            {
+              "id": "chats-mark-all-read",
+              "component": "Button",
+              "props": {
+                "label": "Mark all read",
+                "icon": "notification-mark-read",
+                "variant": "ghost",
+                "size": "sm",
+                "disabled": false
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "markAllRead"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "chats_agents",
+          "component": "Section",
+          "props": {
+            "title": "Agents"
+          },
+          "children": [
+            {
+              "id": "chat-row-agent-assistant",
+              "component": "Row",
+              "props": {
+                "title": "Assistant",
+                "subtitle": "The nightly build is green again.",
+                "meta": "09:12",
+                "icon": "brand-exponential",
+                "pressable": true
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "key": "assistant"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "chat-row-agent-crm",
+              "component": "Row",
+              "props": {
+                "title": "CRM",
+                "subtitle": "",
+                "meta": "",
+                "icon": "settings-agents",
+                "pressable": true
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "key": "new:agent:crm"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "chats_section_NeedsYou",
+          "component": "Section",
+          "props": {
+            "title": "Needs you"
+          },
+          "children": [
+            {
+              "id": "chat-row-s1",
+              "component": "Row",
+              "props": {
+                "title": "EDE-232 start menu tree",
+                "subtitle": "Plan: one tray for the inbox",
+                "meta": "2m",
+                "icon": "action-chat",
+                "pressable": true
+              },
+              "slots": {
+                "trailing": {
+                  "id": "chat-row-s1.needs",
+                  "component": "Icon",
+                  "props": {
+                    "name": "nav-needs-you",
+                    "size": "sm",
+                    "tone": "warning"
+                  }
+                }
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "key": "chat:s1"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "chats_section_Working",
+          "component": "Section",
+          "props": {
+            "title": "Working"
+          },
+          "children": [
+            {
+              "id": "chat-row-s2",
+              "component": "Row",
+              "props": {
+                "title": "Fix CI on #3590",
+                "subtitle": "Running cargo test -p uicore-model",
+                "meta": "5m",
+                "icon": "action-chat",
+                "pressable": true
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "key": "chat:s2"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "chats_section_Unread",
+          "component": "Section",
+          "props": {
+            "title": "Unread"
+          },
+          "children": [
+            {
+              "id": "chat-row-s3",
+              "component": "Row",
+              "props": {
+                "title": "Release notes",
+                "subtitle": "Drafted the notes for 0.2.61.",
+                "meta": "1h",
+                "icon": "action-chat",
+                "pressable": true
+              },
+              "slots": {
+                "trailing": {
+                  "id": "chat-row-s3.unread",
+                  "component": "CountBadge",
+                  "props": {
+                    "count": 2
+                  }
+                }
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "key": "chat:s3"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "chats_section_Chats",
+          "component": "Section",
+          "props": {
+            "title": "Chats"
+          },
+          "children": [
+            {
+              "id": "chat-archived",
+              "component": "Row",
+              "props": {
+                "title": "Archived",
+                "icon": "ui-archive",
+                "meta": "2",
+                "chevron": "right",
+                "pressable": true
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "archived"
+                  }
+                }
+              }
+            },
+            {
+              "id": "chat-row-s4",
+              "component": "Row",
+              "props": {
+                "title": "Sketch the idea board",
+                "subtitle": "You: keep it to one column",
+                "meta": "Yesterday",
+                "icon": "action-chat",
+                "pressable": true
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "key": "chat:s4"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "chat-row-s5",
+              "component": "Row",
+              "props": {
+                "title": "Onboarding copy pass",
+                "subtitle": "Merged #412.",
+                "meta": "Mon",
+                "icon": "action-chat",
+                "pressable": true
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "key": "chat:s5"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "data": {}
+  },
+  "needs-you": {
+    "surfaceId": "ede-needs-you",
+    "root": {
+      "id": "needs_you_page",
+      "component": "Stack",
+      "props": {
+        "direction": "vertical",
+        "gap": "md"
+      },
+      "style": {
+        "padding": "$spacing.lg",
+        "width": "100%"
+      },
+      "children": [
+        {
+          "id": "pending-installs",
+          "component": "Section",
+          "props": {},
+          "children": [
+            {
+              "id": "install-install-N",
+              "component": "Stack",
+              "props": {
+                "direction": "vertical",
+                "gap": "sm"
+              },
+              "children": [
+                {
+                  "id": "install-install-N-row",
+                  "component": "Row",
+                  "props": {
+                    "title": "Pixel 9",
+                    "subtitle": "HNMBN A0319"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "install-install-N-badge",
+                      "component": "Badge",
+                      "props": {
+                        "text": "New install",
+                        "variant": "secondary"
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "install-install-N-actions",
+                  "component": "Stack",
+                  "props": {
+                    "direction": "horizontal",
+                    "gap": "sm"
+                  },
+                  "style": {
+                    "paddingHorizontal": "$spacing.md",
+                    "paddingBottom": "$spacing.md"
+                  },
+                  "children": [
+                    {
+                      "id": "install-install-N-approve",
+                      "component": "Button",
+                      "props": {
+                        "label": "Approve",
+                        "size": "sm"
+                      },
+                      "on": {
+                        "press": {
+                          "event": {
+                            "name": "approve",
+                            "context": {
+                              "id": "install-N",
+                              "code": "HNMBN A0319"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "id": "install-install-N-remove",
+                      "component": "Button",
+                      "props": {
+                        "label": "Remove",
+                        "size": "sm",
+                        "variant": "ghost"
+                      },
+                      "on": {
+                        "press": {
+                          "event": {
+                            "name": "remove",
+                            "context": {
+                              "id": "install-N",
+                              "code": "HNMBN A0319"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "needs-you",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical"
+          },
+          "style": {
+            "gap": 12.0
+          },
+          "children": [
+            {
+              "id": "needs-you-row-m1",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "gap": 12.0,
+                "padding": 14.0,
+                "borderRadius": 12.0,
+                "borderWidth": 1,
+                "borderColor": "$color.border",
+                "backgroundColor": "$color.card"
+              },
+              "children": [
+                {
+                  "id": "ny-m1-head",
+                  "component": "Stack",
+                  "props": {
+                    "direction": "horizontal",
+                    "align": "center",
+                    "gap": "xs"
+                  },
+                  "children": [
+                    {
+                      "id": "ny-m1-dot",
+                      "component": "Box",
+                      "style": {
+                        "width": 6.0,
+                        "height": 6.0,
+                        "borderRadius": "$radius.full",
+                        "backgroundColor": "$color.warning",
+                        "flexShrink": 0
+                      }
+                    },
+                    {
+                      "id": "ny-m1-caption",
+                      "component": "Text",
+                      "props": {
+                        "text": "Plan · EDE-65 tray · Feedback",
+                        "variant": "caption",
+                        "truncate": "end"
+                      },
+                      "style": {
+                        "flexShrink": 1,
+                        "minWidth": 0
+                      }
+                    },
+                    {
+                      "id": "ny-m1-age",
+                      "component": "Text",
+                      "props": {
+                        "text": "3m",
+                        "variant": "caption"
+                      },
+                      "style": {
+                        "flexShrink": 0
+                      }
+                    },
+                    {
+                      "id": "ny-m1-fill",
+                      "component": "Box",
+                      "style": {
+                        "flexGrow": 1
+                      }
+                    },
+                    {
+                      "id": "decision-card-counter-m1",
+                      "component": "Text",
+                      "props": {
+                        "text": "1 / 3",
+                        "variant": "caption"
+                      },
+                      "style": {
+                        "flexShrink": 0
+                      }
+                    },
+                    {
+                      "id": "decision-card-open-chat-m1",
+                      "component": "Tooltip",
+                      "props": {
+                        "content": "Open chat"
+                      },
+                      "children": [
+                        {
+                          "id": "decision-card-open-chat-m1-button",
+                          "component": "Button",
+                          "props": {
+                            "icon": "action-chat",
+                            "variant": "ghost",
+                            "size": "icon-xs"
+                          },
+                          "on": {
+                            "press": {
+                              "event": {
+                                "name": "open",
+                                "context": {
+                                  "key": "chat:demo-session"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ny-m1-headline",
+                  "component": "Text",
+                  "props": {
+                    "text": "Plan: one tray for the inbox",
+                    "variant": "label"
+                  }
+                },
+                {
+                  "id": "ny-m1-page-title",
+                  "component": "Text",
+                  "props": {
+                    "text": "One tray for the inbox",
+                    "variant": "label"
+                  }
+                },
+                {
+                  "id": "ny-m1-page-0",
+                  "component": "Markdown",
+                  "props": {
+                    "text": "The bell lists the accounts' unread inbox next to the desktop's notifications; a row opens the shell's chat."
+                  },
+                  "style": {
+                    "opacity": 0.8
+                  }
+                },
+                {
+                  "id": "ny-m1-q0",
+                  "component": "Stack",
+                  "props": {
+                    "direction": "vertical",
+                    "gap": "sm"
+                  },
+                  "children": [
+                    {
+                      "id": "ny-m1-q0-prompt",
+                      "component": "Text",
+                      "props": {
+                        "text": "Where should the inbox live?",
+                        "variant": "label"
+                      }
+                    },
+                    {
+                      "id": "ny-m1-q0-options",
+                      "component": "Radio",
+                      "props": {
+                        "name": "ny-m1-q0-options",
+                        "options": [
+                          {
+                            "label": "In the bell",
+                            "value": "In the bell",
+                            "description": "Next to the desktop's notifications"
+                          },
+                          {
+                            "label": "A tray of its own",
+                            "value": "A tray of its own",
+                            "description": null
+                          }
+                        ],
+                        "value": "In the bell"
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "pick",
+                            "context": {
+                              "card": "m1",
+                              "slot": "q1",
+                              "multi": false
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "id": "ny-m1-q0-text",
+                      "component": "Textarea",
+                      "props": {
+                        "label": "Other…",
+                        "name": "ny-m1-q0-text",
+                        "placeholder": "Other…",
+                        "rows": 2,
+                        "autosize": true,
+                        "maxRows": 8,
+                        "variant": "row",
+                        "disabled": false,
+                        "value": {
+                          "@path": "/text/m1/0"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "ny-m1-footer",
+                  "component": "Stack",
+                  "props": {
+                    "direction": "horizontal",
+                    "align": "center",
+                    "gap": "sm"
+                  },
+                  "children": [
+                    {
+                      "id": "ny-m1-footer-fill",
+                      "component": "Box",
+                      "style": {
+                        "flexGrow": 1
+                      }
+                    },
+                    {
+                      "id": "decision-card-dismiss-m1",
+                      "component": "Button",
+                      "props": {
+                        "label": "Dismiss",
+                        "variant": "outline",
+                        "size": "sm",
+                        "disabled": false
+                      },
+                      "on": {
+                        "press": {
+                          "event": {
+                            "name": "secondary",
+                            "context": {
+                              "card": "m1",
+                              "what": "Dismiss"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "id": "decision-card-next-m1",
+                      "component": "Button",
+                      "props": {
+                        "label": "Next",
+                        "size": "sm",
+                        "disabled": false,
+                        "loading": false
+                      },
+                      "on": {
+                        "press": {
+                          "event": {
+                            "name": "primary",
+                            "context": {
+                              "card": "m1"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "needs-you-row-m2",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "gap": 12.0,
+                "padding": 14.0,
+                "borderRadius": 12.0,
+                "borderWidth": 1,
+                "borderColor": "$color.border",
+                "backgroundColor": "$color.card"
+              },
+              "children": [
+                {
+                  "id": "ny-m2-head",
+                  "component": "Stack",
+                  "props": {
+                    "direction": "horizontal",
+                    "align": "center",
+                    "gap": "xs"
+                  },
+                  "children": [
+                    {
+                      "id": "ny-m2-dot",
+                      "component": "Box",
+                      "style": {
+                        "width": 6.0,
+                        "height": 6.0,
+                        "borderRadius": "$radius.full",
+                        "backgroundColor": "$color.warning",
+                        "flexShrink": 0
+                      }
+                    },
+                    {
+                      "id": "ny-m2-caption",
+                      "component": "Text",
+                      "props": {
+                        "text": "Question · Release 1.4 · Side project",
+                        "variant": "caption",
+                        "truncate": "end"
+                      },
+                      "style": {
+                        "flexShrink": 1,
+                        "minWidth": 0
+                      }
+                    },
+                    {
+                      "id": "ny-m2-age",
+                      "component": "Text",
+                      "props": {
+                        "text": "1h",
+                        "variant": "caption"
+                      },
+                      "style": {
+                        "flexShrink": 0
+                      }
+                    },
+                    {
+                      "id": "ny-m2-fill",
+                      "component": "Box",
+                      "style": {
+                        "flexGrow": 1
+                      }
+                    },
+                    {
+                      "id": "decision-card-open-chat-m2",
+                      "component": "Tooltip",
+                      "props": {
+                        "content": "Open chat"
+                      },
+                      "children": [
+                        {
+                          "id": "decision-card-open-chat-m2-button",
+                          "component": "Button",
+                          "props": {
+                            "icon": "action-chat",
+                            "variant": "ghost",
+                            "size": "icon-xs"
+                          },
+                          "on": {
+                            "press": {
+                              "event": {
+                                "name": "open",
+                                "context": {
+                                  "key": "chat:demo-session"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ny-m2-headline",
+                  "component": "Markdown",
+                  "props": {
+                    "text": "Which branch should the release cut from?"
+                  }
+                },
+                {
+                  "id": "ny-m2-qq",
+                  "component": "Stack",
+                  "props": {
+                    "direction": "vertical",
+                    "gap": "sm"
+                  },
+                  "children": [
+                    {
+                      "id": "ny-m2-qq-options",
+                      "component": "Radio",
+                      "props": {
+                        "name": "ny-m2-qq-options",
+                        "options": [
+                          {
+                            "label": "main",
+                            "value": "main",
+                            "description": null
+                          },
+                          {
+                            "label": "release/1.4",
+                            "value": "release/1.4",
+                            "description": null
+                          }
+                        ],
+                        "value": ""
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "pick",
+                            "context": {
+                              "card": "m2",
+                              "slot": "",
+                              "multi": false
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "id": "ny-m2-qq-text",
+                      "component": "Textarea",
+                      "props": {
+                        "label": "Other…",
+                        "name": "ny-m2-qq-text",
+                        "placeholder": "Other…",
+                        "rows": 2,
+                        "autosize": true,
+                        "maxRows": 8,
+                        "variant": "row",
+                        "disabled": false,
+                        "value": {
+                          "@path": "/text/m2/q"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "ny-m2-footer",
+                  "component": "Stack",
+                  "props": {
+                    "direction": "horizontal",
+                    "align": "center",
+                    "gap": "sm"
+                  },
+                  "children": [
+                    {
+                      "id": "ny-m2-footer-fill",
+                      "component": "Box",
+                      "style": {
+                        "flexGrow": 1
+                      }
+                    },
+                    {
+                      "id": "decision-card-dismiss-m2",
+                      "component": "Button",
+                      "props": {
+                        "label": "Dismiss",
+                        "variant": "outline",
+                        "size": "sm",
+                        "disabled": false
+                      },
+                      "on": {
+                        "press": {
+                          "event": {
+                            "name": "secondary",
+                            "context": {
+                              "card": "m2",
+                              "what": "Dismiss"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "id": "decision-card-answer-m2",
+                      "component": "Button",
+                      "props": {
+                        "label": "Send answer",
+                        "size": "sm",
+                        "disabled": true,
+                        "loading": false
+                      },
+                      "on": {
+                        "press": {
+                          "event": {
+                            "name": "primary",
+                            "context": {
+                              "card": "m2"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "data": {
+      "text": {
+        "m1": {},
+        "m2": {}
+      }
+    },
+    "seeds": {
+      "text": 1
+    }
   }
 }

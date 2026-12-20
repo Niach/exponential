@@ -23,7 +23,8 @@
 //! Assistant's chat (`assistant`, `chat:<root>`) in [`open`]; #EDE-361 the
 //! New composer (`new`, [`crate::ede_composer`]); #EDE-363 an issue
 //! (`issue:<identifier>`, [`crate::ede_issue`]) and a board (`board:<id>`,
-//! [`crate::ede_board`]).
+//! [`crate::ede_board`]); #EDE-362 the Chats list (`chats`,
+//! [`crate::ede_chats`]) and Needs you (`needs-you`, [`crate::ede_needs_you`]).
 
 use std::{
     rc::Rc,
@@ -80,13 +81,19 @@ fn open(key: &str, go: Go, changed: Changed, cx: &mut App) -> Option<Box<dyn Doc
     if key == crate::ede_composer::PAGE {
         return crate::ede_composer::open(key, go, changed, cx);
     }
+    if key == crate::ede_chats::PAGE {
+        return crate::ede_chats::open(key, go, changed, cx);
+    }
+    if key == crate::ede_needs_you::PAGE {
+        return crate::ede_needs_you::open(key, go, changed, cx);
+    }
     None
 }
 
 /// How many pages the holder keeps at once (the Settings window, a chat or
-/// two, #EDE-363 the issue and board windows open); the least recently
-/// asked goes first.
-const PAGES: usize = 16;
+/// two, the composer, #EDE-363 the issue and board windows open, #EDE-362
+/// the Chats list and Needs you); the least recently asked goes first.
+const PAGES: usize = 18;
 
 /// One shown page.
 struct Shown {

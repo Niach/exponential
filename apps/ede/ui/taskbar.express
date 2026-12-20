@@ -26,8 +26,8 @@
 # holder tells over the session bus). Right: the applets (network, sound, Bluetooth, battery: each opens its popup
 # document anchored here, #EDE-43), the tray items, Needs you (#EDE-65: only while something waits on
 # the person across the signed-in accounts' teams, /needsYou/count as its badge, or
-# this install waits for approval, /installs/waiting, #EDE-226; #EXP-2779: it opens the
-# Exponential app's Needs you window, the same decision cards as everywhere), the computer-use status icon (#EDE-266: only while an agent space exists on this machine or, #EDE-272, a stopped session waits for Allow computer use again or, #EDE-340, a run may use the screen, /cuTray/shown;
+# this install waits for approval, /installs/waiting, #EDE-226; #EDE-362: it opens the shell's
+# Needs you window, needs-you.express, the same decision cards as everywhere, answered in place), the computer-use status icon (#EDE-266: only while an agent space exists on this machine or, #EDE-272, a stopped session waits for Allow computer use again or, #EDE-340, a run may use the screen, /cuTray/shown;
 # Cinnamon's applet: a left click opens its popup, cu-tray.express anchored here: the space's live tile,
 # its session's steps, Stop, Pause, All spaces, Open, Take over; a right click the applet menu, /cuTray/menu, the
 # same actions: ede_cu {action}; it replaces the Agent spaces list of #EXP-2024), the Voice status icon
@@ -64,7 +64,8 @@
 # over the holder's `sessions`, the band's order), up to three chips (the agent mark, the title, a spinner
 # while it runs, the attention dot while it needs you), then `+N`. A left click opens its panel
 # (sessions-panel.express anchored here: per session the trace, Stop, the waiting card's answers in place,
-# Open), a right click the applet menu (All chats, Needs you: ede_sessions {menu}).
+# Open), a right click the applet menu (All chats, Needs you: ede_sessions {menu}; #EDE-362: the
+# shell's Chats and Needs you windows, chats.express and needs-you.express).
 # #EDE-314: the widgets (ede-widgets' strip, /widgets/strip: CPU, RAM, temperature, GPU, colour picker,
 # weather; added from Add widget, kept in shell.json) left of the status icons: an icon, the reading in
 # tabular figures and a small history line; a press opens its details (applet-widget.express anchored

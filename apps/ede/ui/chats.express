@@ -1,0 +1,17 @@
+# Exponential Desktop's Chats list (#EDE-362): THE Chats page (chats.json, the app's Chats page) as a
+# window of the shell (app id at.exponential.page, grouped with the shell's other Exponential windows; eDE's frame, × closes it, one instance). The session
+# area's All chats (its panel's header and its applet menu) opens it; no app window. The holder (the
+# Exponential app, the one store) builds the list from the catalogue over every member team's chats
+# (ui::ede_chats, the page `chats` of the bus's `doc`; presses = `doc-event`): the heading with Mark all
+# read while a listed chat has an unread reply, the Agents and Apps sections, then the sections (Needs
+# you, Working, Unread, Chats; the Archived entry leads Chats, its page flat behind a back button). The
+# shell draws its document in `page_holder` (a host leaf, holder_docs) in the app's theme, one reading
+# column (the app's `max-w-3xl`). A row opens the shell's chat window on that chat (an agent nobody
+# talked to yet: the New composer on it).
+surface("chats", extensions={ede: {window: {title: "Chats", appId: "at.exponential.page", size: {width: 840, height: 680}}, functions: ["ede_close_document"]}})
+root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: "100%", backgroundColor: "$color.background"}, children=[chats_scroll])
+chats_scroll = ScrollArea(direction="vertical", style={flexGrow: 1, minHeight: 0}, children=[chats_column])
+chats_column = Box(style={display: "flex", flexDirection: "column", width: "100%", maxWidth: 768, alignSelf: "center"}, children=[page_holder, page_loading])
+page_holder = Embed(surface={root: {id: "page_root", component: "Box"}}, visible=false)
+page_loading = Box(style={padding: "$spacing.lg"}, children=[chats_skeleton])
+chats_skeleton = Skeleton(rows=6, rowHeight=52)

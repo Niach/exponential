@@ -10,8 +10,8 @@
 //! the shell's chat window takes a root), `team/`, `local/`, `invite/`,
 //! `login`, `new-issue/<team>`; the page keys `draft:`, `drafts`,
 //! `device:`, `device-settings:`, `repository:`, `app:`, `ci:`, `ci-page`,
-//! `home`, `needs-you`, `chats`, `files`, `source-control`, `session:`,
-//! `agent:`.
+//! `home`, `files`, `source-control`, `session:`, `agent:` (#EDE-362:
+//! `chats` and `needs-you` are the shell's page windows, `pages`).
 
 /// Where a link or page goes.
 #[derive(Debug, Clone, PartialEq, Eq)]

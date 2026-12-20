@@ -38,8 +38,10 @@
 //! `ede_notify_open {id}`, `ede_notify_close {id, toast?}`, `ede_notify_action
 //! {id, key}`, `ede_notify_clear` (an inbox entry's id is `inbox:<id>`),
 //! `ede_needs_you_open {id}` (#EDE-65: both hand off to the Exponential app;
-//! #EXP-2779: the factory tray button opens the app's Needs you window, this
-//! and `ede_install` stay for a person's own document),
+//! #EDE-362: an entry of the login's account opens the shell's chat window
+//! on its chat, other links go the shell's one way for links; the factory
+//! tray button opens the shell's Needs you window, `pages`; this and
+//! `ede_install` stay for a person's own document),
 //! `ede_tray {service, refresh?}`, `ede_tray_menu {service, id}`, `ede_panel_menu {value}`
 //! (#EDE-252: the start button's and the clock's context menus), `ede_open_document
 //! {name, page?}` (#EDE-214: Settings on `page`, #EDE-273 `~/settings/<page>`; open popups close),
@@ -986,16 +988,12 @@ impl HostPlugin for Host {
                 }
             }
             "ede_notify_clear" => cx.defer(move |cx| notifications_clear(&shell, cx)),
-            // #EDE-239: the session area's applet menu and its panel's presses (the holder does them over the bus).
+            // #EDE-239: the session area's applet menu and its panel's presses;
+            // #EDE-362: All chats, Needs you and Open are the shell's windows, Stop and
+            // the answers the holder's over the bus.
             "ede_sessions" => {
                 if let Some(press) = sessions_area::press(args) {
-                    cx.defer(move |cx| {
-                        let token = matches!(press, sessions_area::Press::Menu(_) | sessions_area::Press::Open(_)).then(|| start_menu_token(&shell)).flatten();
-                        if token.is_some() {
-                            close(&shell, "sessions-panel", cx);
-                        }
-                        sessions_area::send(press, token);
-                    });
+                    cx.defer(move |cx| sessions_press(&shell, press, cx));
                 }
             }
             "ede_needs_you_open" => {
@@ -3746,7 +3744,10 @@ fn chat_changed(shell: &SharedShell, cx: &mut App) {
         return;
     }
     if redraw {
-        if let Some(doc) = document(&shell.borrow(), assistant_chat::DOCUMENT) {
+        // Bound first: the scrutinee's borrow would live through the block
+        // (edition 2021) and the redraw's `borrow_mut` panicked (#EDE-362).
+        let doc = document(&shell.borrow(), assistant_chat::DOCUMENT);
+        if let Some(doc) = doc {
             let (doc, feed) = {
                 let s = shell.borrow();
                 (drawn_now(&s, &doc), s.feed.clone())
@@ -4062,6 +4063,8 @@ fn route_open(shell: &SharedShell, link: &str, route: link_router::Route, cx: &m
             holder_back_from_local(shell, cx);
             holder_feeds::open_page(link_router::board_key(&id), token);
         }
+        // #EDE-362: the Chats list and Needs you are the shell's own windows.
+        Route::Holder(key) if !local && pages::base_document(&key).is_some() => page_show(shell, &key, cx),
         Route::Holder(key) => {
             let token = start_menu_token(shell);
             // #EDE-258: a Local desktop's holder goes back to the account first.
@@ -4147,7 +4150,12 @@ fn page_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
         uicore_gpui::inline::host_leaf_resized(&view, pages::LEAF, cx);
     }
     if let Some(go) = asks.go {
-        link_open(shell, &go, cx);
+        // #EDE-362: an agent row nobody talked to yet (the Chats list) is
+        // the New composer on that agent.
+        match go.strip_prefix("new:").filter(|tab| tab.strip_prefix("agent:").is_some_and(|id| !id.is_empty())) {
+            Some(tab) => composer_show(shell, Some(tab), cx),
+            None => link_open(shell, &go, cx),
+        }
     }
     refresh(shell, cx);
 }
@@ -5458,13 +5466,53 @@ fn tray_apply(shell: &SharedShell, items: Vec<inbox::InboxItem>, needs: Vec<inbo
     notifications_changed(shell, cx);
 }
 
-/// An inbox entry's press: marked read, the bell closes, the Exponential
-/// app opens on its issue or session (started when it does not run).
+/// An inbox entry's press: marked read, the bell closes. #EDE-362: a
+/// session's entry of the login's account opens the shell's chat window on
+/// its chat; any other link goes the shell's one way for links (an issue
+/// opens where the router sends it).
 fn inbox_open(shell: &SharedShell, key: &str, cx: &mut App) {
-    let link = shell.borrow().notifications.inbox_item(key).and_then(|i| i.link);
+    let item = shell.borrow().notifications.inbox_item(key);
     inbox_mark_read(shell, key, cx);
     close(shell, "notification-center", cx);
-    ide_open(shell, link.as_deref());
+    let Some(item) = item else { return };
+    if let Some(root) = item.chat.as_deref().filter(|_| holder_account_is(shell, &item.account_id)) {
+        chat_show(shell, &assistant_chat::chat_page(root), cx);
+        return;
+    }
+    if let Some(link) = item.link.as_deref() {
+        link_open(shell, link, cx);
+    }
+}
+
+/// #EDE-362: is `account_id` the login's own account (the holder's store,
+/// the one the shell's chat window and holder pages read), on the login?
+fn holder_account_is(shell: &SharedShell, account_id: &str) -> bool {
+    !on_local(shell) && shell.borrow().workspaces.session_account().is_some_and(|a| a.id == account_id)
+}
+
+/// #EDE-362: the session area's presses: All chats and Needs you are the
+/// shell's own windows, a row's Open its chat window; Stop and the answers
+/// go to the holder over the bus. A Local desktop's (its own store) still
+/// ask the app's pages.
+fn sessions_press(shell: &SharedShell, press: sessions_area::Press, cx: &mut App) {
+    use sessions_area::Press;
+    let opens = matches!(press, Press::Menu(_) | Press::Open(_));
+    if opens {
+        close(shell, "sessions-panel", cx);
+    }
+    if opens && !on_local(shell) {
+        match &press {
+            Press::Menu(menu) if pages::base_document(menu).is_some() => page_show(shell, menu, cx),
+            Press::Open(key) => match link_router::route_page(key) {
+                link_router::Route::Chat(page) => chat_show(shell, &page, cx),
+                _ => tracing::warn!(key, "session area: not a chat"),
+            },
+            _ => {}
+        }
+        return;
+    }
+    let token = opens.then(|| start_menu_token(shell)).flatten();
+    sessions_area::send(press, token);
 }
 
 /// The inbox has no archive: the entry is marked read (the IDE's row press).
@@ -5481,11 +5529,18 @@ fn inbox_toast_hide(shell: &SharedShell, key: &str, cx: &mut App) {
     notifications_changed(shell, cx);
 }
 
-/// A Needs you row: the Exponential app on that chat's card.
+/// A Needs you row (a person's own document's `ede_needs_you_open`).
+/// #EDE-362: the login's row opens the shell's chat window on the chat that
+/// asked; another account's goes the shell's one way for links.
 fn needs_you_open(shell: &SharedShell, key: &str, cx: &mut App) {
-    let link = shell.borrow().needs_you.iter().find(|i| i.key() == key).map(inbox::NeedsYouItem::link);
+    let item = shell.borrow().needs_you.iter().find(|i| i.key() == key).cloned();
     close(shell, "needs-you", cx);
-    ide_open(shell, link.as_deref());
+    let Some(item) = item else { return };
+    if holder_account_is(shell, &item.account_id) {
+        chat_show(shell, &assistant_chat::chat_page(&item.row.root_id), cx);
+        return;
+    }
+    link_open(shell, &item.link(), cx);
 }
 
 /// The outputs as the Displays page binds them (#EDE-14).

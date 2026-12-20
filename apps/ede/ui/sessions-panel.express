@@ -4,8 +4,9 @@
 # /sessions/rows, the band's order): per session its agent mark, title and subtitle (agent · team ·
 # device), Running or Needs you, the working session's last trace lines, and its buttons: Stop (the
 # bus's `stop`, while a session of the chat works), the waiting card's answers in place (a plan's Decline
-# and Approve, a question's options: the bus's `answer`, as the IDE's card buttons send them) and Open (the
-# chat's window, `page`). The header's All chats opens the Chats page.
+# and Approve, a question's options: the bus's `answer`, as the IDE's card buttons send them) and Open
+# (#EDE-362: the shell's chat window on that chat). The header's All chats opens the shell's Chats
+# window (chats.express); no app window.
 surface("sessions-panel", extensions={ede: {popup: {parent: "taskbar", anchor: "sessions_box", placement: "top-end", size: {width: 460, height: 520}}, functions: ["ede_sessions"]}})
 $/sessions/count = 0
 $/sessions/rows = []

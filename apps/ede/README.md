@@ -93,7 +93,12 @@ KDE settings (dconf, their files) and never writes them, taking pins, keyboard l
 display layout into eDE's own files), `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
 (#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:
-the session area's applet menu and panel, done by the holder over the session bus);
+the session area's applet menu and panel; Stop and the answers done by the holder over the
+session bus; #EDE-362: All chats and Needs you are the shell's own windows, `chats.express` and
+`needs-you.express`, drawing the holder's pages `chats` and `needs-you` (the bus's `doc`, their
+presses and typing `doc-event`s: every plan, question and install approval answers in place), Open
+the shell's chat window; a Local desktop keeps the app's pages; the inbox's session rows open the
+chat window too, and the app raises no second desktop notification for what the bell lists);
 `/sessions` feeds the session area (uicore shell.json `sessionArea` over the holder's
 `sessions`, the IDE sidebar's Active band);
 `/expo`, `/scale` and `/history` feed the overlays and the history.

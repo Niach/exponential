@@ -1,5 +1,7 @@
 //! #EDE-363: the shell's page windows: an issue (`issue.express`) and a
-//! board (`board.express`), one window per page. Each window is its base
+//! board (`board.express`), one window per page; #EDE-362 the Chats list
+//! (`chats.express`) and Needs you (`needs-you.express`), one window each,
+//! named as their page (`chats`, `needs-you`). Each window is its base
 //! document opened under the page's key as its name (`issue:<identifier>`,
 //! `board:<id>`), so several are open at once; its one host leaf draws the
 //! holder's page of that key (`holder_docs`, like System Settings' Agents
@@ -23,6 +25,11 @@ pub const LOADING: &str = "page_loading";
 /// The base document of a page window named `name` (`None`: not a page
 /// window).
 pub fn base_document(name: &str) -> Option<&'static str> {
+    match name {
+        "chats" => return Some("chats"),
+        "needs-you" => return Some("needs-you"),
+        _ => {}
+    }
     let (kind, id) = name.split_once(':')?;
     if id.is_empty() {
         return None;
@@ -38,6 +45,8 @@ pub fn base_document(name: &str) -> Option<&'static str> {
 pub fn concept(name: &str) -> &'static str {
     match base_document(name) {
         Some("board") => "nav-boards",
+        Some("chats") => "nav-chats",
+        Some("needs-you") => "nav-needs-you",
         _ => "ui-issue",
     }
 }
@@ -49,6 +58,8 @@ pub fn title(name: &str, doc: &Value) -> String {
         Some(title) => title.to_string(),
         None => match base_document(name) {
             Some("board") => "Board".into(),
+            Some("chats") => "Chats".into(),
+            Some("needs-you") => "Needs you".into(),
             _ => name.split_once(':').map(|(_, id)| id.to_string()).unwrap_or_else(|| "Issue".into()),
         },
     }
@@ -82,6 +93,9 @@ mod tests {
         assert_eq!(base_document("issue:"), None);
         assert_eq!(base_document("issue"), None, "the base document itself is never opened");
         assert_eq!(base_document("settings"), None);
+        assert_eq!(base_document("chats"), Some("chats"));
+        assert_eq!(base_document("needs-you"), Some("needs-you"));
+        assert_eq!(concept("needs-you"), "nav-needs-you");
         assert_eq!(concept("board:b1"), "nav-boards");
         assert_eq!(concept("issue:EXP-1"), "ui-issue");
     }
@@ -97,7 +111,7 @@ mod tests {
     /// node's, so a prop of that name changed nothing.
     #[test]
     fn the_leaf_shows_once_the_page_is_in() {
-        for base in ["issue", "board"] {
+        for base in ["issue", "board", "chats", "needs-you"] {
             let mut doc = uicore_gpui::inline::document(uicore_docs::doc(base).expect(base));
             let seen = |doc: &Document| {
                 let Body::Nested(tree) = &doc.body else { panic!("nested") };

@@ -1,0 +1,19 @@
+# Exponential Desktop's Needs you (#EDE-362): THE Needs you page (needs-you.json, the app's page) as a
+# window of the shell (app id at.exponential.page, grouped with the shell's other Exponential windows; eDE's frame, × closes it, one instance). The
+# taskbar's Needs you button and the session area's applet menu open it; no app window. The holder (the
+# Exponential app, the one store) builds it from the catalogue (ui::ede_needs_you, the page `needs-you`
+# of the bus's `doc`; presses and typing = `doc-event`): the installs waiting for this install's
+# approval on top (the app's own install-trust band: Approve, Remove; this install waiting = its code),
+# then THE decision card per waiting plan and question, answered IN PLACE: its caption (Plan · chat)
+# and age, the step counter, open chat (the shell's chat window), the headline, the current step (a
+# page's title, text and question: Radio for one pick, a Checkbox each for several, the free text; a
+# plan's Review: the answers and Notes) and the footer (Back, Dismiss or Request changes, Next, Approve
+# or Answer). The shell draws its document in `page_holder` (a host leaf, holder_docs) in the
+# app's theme, one reading column.
+surface("needs-you", extensions={ede: {window: {title: "Needs you", appId: "at.exponential.page", size: {width: 840, height: 680}}, functions: ["ede_close_document"]}})
+root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: "100%", backgroundColor: "$color.background"}, children=[needs_you_scroll])
+needs_you_scroll = ScrollArea(direction="vertical", style={flexGrow: 1, minHeight: 0}, children=[needs_you_column])
+needs_you_column = Box(style={display: "flex", flexDirection: "column", width: "100%", maxWidth: 768, alignSelf: "center"}, children=[page_holder, page_loading])
+page_holder = Embed(surface={root: {id: "page_root", component: "Box"}}, visible=false)
+page_loading = Box(style={padding: "$spacing.lg"}, children=[needs_you_skeleton])
+needs_you_skeleton = Skeleton(rows=3, rowHeight=120)

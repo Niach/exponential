@@ -76,13 +76,13 @@ pub(crate) fn pending_row(row: &TrustRow, title: &str) -> Value {
                         "id": format!("install-{id}-approve"),
                         "component": "Button",
                         "props": {"label": copy::APPROVE, "size": "sm"},
-                        "on": {"press": {"event": {"name": EVENT_APPROVE, "context": {"id": id}}}},
+                        "on": {"press": {"event": {"name": EVENT_APPROVE, "context": {"id": id, "code": row.code}}}},
                     },
                     {
                         "id": format!("install-{id}-remove"),
                         "component": "Button",
                         "props": {"label": copy::REMOVE, "size": "sm", "variant": "ghost"},
-                        "on": {"press": {"event": {"name": EVENT_REMOVE, "context": {"id": id}}}},
+                        "on": {"press": {"event": {"name": EVENT_REMOVE, "context": {"id": id, "code": row.code}}}},
                     },
                 ],
             },
@@ -129,7 +129,7 @@ pub(crate) fn row_title(row: &TrustRow, name_of: &dyn Fn(&str) -> Option<String>
 // ---------------------------------------------------------------------------
 
 /// DEV-ONLY: which specimen `EXP_DEV_INSTALL_TRUST` asks for.
-fn dev_specimen() -> Option<String> {
+pub(crate) fn dev_specimen() -> Option<String> {
     std::env::var("EXP_DEV_INSTALL_TRUST").ok().filter(|value| value == "install-approval" || value == "install-waiting" || value == "install-space")
 }
 
@@ -381,8 +381,8 @@ mod tests {
         assert_eq!(actions["style"], json!({"paddingHorizontal": "$spacing.md", "paddingBottom": "$spacing.md"}));
         assert_eq!(actions["children"][0]["props"], json!({"label": "Approve", "size": "sm"}));
         assert_eq!(actions["children"][1]["props"], json!({"label": "Remove", "size": "sm", "variant": "ghost"}));
-        assert_eq!(actions["children"][0]["on"]["press"]["event"], json!({"name": "approve", "context": {"id": "install-N"}}));
-        assert_eq!(actions["children"][1]["on"]["press"]["event"], json!({"name": "remove", "context": {"id": "install-N"}}));
+        assert_eq!(actions["children"][0]["on"]["press"]["event"], json!({"name": "approve", "context": {"id": "install-N", "code": "HNMBN A0319"}}));
+        assert_eq!(actions["children"][1]["on"]["press"]["event"], json!({"name": "remove", "context": {"id": "install-N", "code": "HNMBN A0319"}}));
         let band = pending_tree(&rows(), &|row| row.label.clone().unwrap_or_default());
         assert_eq!((band["id"].as_str(), band["component"].as_str()), (Some("pending-installs"), Some("Section")));
         assert_eq!(band["children"][1]["children"][0]["slots"]["trailing"]["props"]["text"], "Reset");

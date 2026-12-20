@@ -2578,6 +2578,15 @@
         "sha256": "4900649d8c4ef9eb3de16d4ee865337a6d1486c4609d5021a3b53cf20e62a144"
       }
     },
+    "ede-chats": {
+      "ede": {
+        "file": "shots/ede-chats/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 23818,
+        "sha256": "659b50be2c2cfe1a306b5a41cffab4ed60164a42f119ef1fbf8f9ecd2d657130"
+      }
+    },
     "ede-composer": {
       "ede": {
         "file": "shots/ede-composer/ede.webp",
@@ -2666,6 +2675,15 @@
         "height": 720,
         "bytes": 34470,
         "sha256": "e937cab819cadd39c42242b00f1f447927f9c772204041eb23abec4406b918b2"
+      }
+    },
+    "ede-needs-you": {
+      "ede": {
+        "file": "shots/ede-needs-you/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 25436,
+        "sha256": "256319c5c9441e1e0e4be58a1df967ac22eb8abff8690700362a684124a1016f"
       }
     },
     "ede-notification-center": {

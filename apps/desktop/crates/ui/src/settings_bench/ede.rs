@@ -3,7 +3,8 @@
 //! shell's `EDE_SHELL_DEMO` goldens draw them; regenerate with
 //! `cargo test -p ui ede_demo_docs -- --ignored`. #EDE-361 adds the New
 //! composer (`new`), #EDE-363 an issue and a board (`issue:APP-5`,
-//! `board:mobile`).
+//! `board:mobile`), #EDE-362 the Chats list (`chats`) and Needs you
+//! (`needs-you`).
 
 use super::*;
 use crate::ede_docs::DocPage;
@@ -58,6 +59,9 @@ fn docs() -> Value {
         issue_seed(cx);
         docs.insert("issue:APP-5".into(), crate::ede_issue::demo_doc("APP-5", cx));
         docs.insert("board:mobile".into(), crate::ede_board::demo_doc("mobile", cx));
+        // #EDE-362: the Chats list and Needs you, built from the catalogue.
+        docs.insert(crate::ede_chats::PAGE.into(), crate::ede_chats::demo_doc());
+        docs.insert(crate::ede_needs_you::PAGE.into(), crate::ede_needs_you::demo_doc());
         Value::Object(docs)
     });
     std::mem::forget(cx);
@@ -149,6 +153,7 @@ fn ede_demo_docs() {
     assert!(docs["new"]["root"].is_object() && docs["new"]["data"]["draft"].is_object(), "the composer has a document and its draft");
     assert!(docs["issue:APP-5"]["root"].is_object() && docs["issue:APP-5"]["data"]["title"] == "Reduce cold start below 800 ms", "the issue has a document and its title");
     assert!(docs["board:mobile"]["root"].is_object(), "the board has a document");
+    assert!(docs["chats"]["root"].is_object() && docs["needs-you"]["root"].is_object(), "the Chats list and Needs you have their documents");
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ede-shell/src/demo/holder-docs.json");
     std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&docs).expect("json"))).expect("the demo pages");
 }

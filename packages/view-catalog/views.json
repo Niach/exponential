@@ -9965,6 +9965,27 @@
       }
     },
     {
+      "id": "ede-chats",
+      "group": "ede",
+      "title": "Exponential Desktop · Chats",
+      "blurb": "#EDE-362: THE Chats list (chats.json) as the shell's own window: the session area's All chats and its applet menu open it with no app window. The holder builds the app's list from the catalogue over every member team's chats (the page `chats`): the heading with Mark all read, the Agents section, then Needs you, Working, Unread and Chats with the Archived entry; a row opens the shell's chat window. The golden draws the demo list (ede-shell/src/demo/holder-docs.json).",
+      "order": 60,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "chats"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-issue",
       "group": "ede",
       "title": "Exponential Desktop \u00b7 Issue",
@@ -9974,6 +9995,27 @@
         "size": "1280x720",
         "open": [
           "issue:APP-5"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-needs-you",
+      "group": "ede",
+      "title": "Exponential Desktop · Needs you",
+      "blurb": "#EDE-362: THE Needs you page (needs-you.json) as the shell's own window: the taskbar's Needs you button and the session area's applet menu open it with no app window. The holder builds it from the catalogue (the page `needs-you`): the installs waiting for approval on top, then THE decision card per waiting plan and question, answered in place (options, free text, Review with Notes, Approve, Request changes, Answer, Dismiss). The golden draws a pending install, a plan on its first page and a question (ede-shell/src/demo/holder-docs.json).",
+      "order": 61,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "needs-you"
         ],
         "settleMs": 2500
       },

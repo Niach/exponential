@@ -25,7 +25,7 @@ macro_rules! docs {
     };
 }
 
-docs!["agent-spaces", "applet-battery", "applet-bluetooth", "applet-calendar", "applet-clipboard", "applet-device", "applet-drives", "applet-network", "applet-printers", "applet-sound", "applet-widget", "board", "chat", "composer", "connect", "cu-tray", "expo", "first-run", "ground", "history", "issue", "logout", "notification-center", "notifications", "osd", "scale", "sessions-panel", "settings", "sidebar", "start-menu", "switcher", "taskbar", "voice-tray", "widget-picker", "window-menu"];
+docs!["agent-spaces", "applet-battery", "applet-bluetooth", "applet-calendar", "applet-clipboard", "applet-device", "applet-drives", "applet-network", "applet-printers", "applet-sound", "applet-widget", "board", "chat", "chats", "composer", "connect", "cu-tray", "expo", "first-run", "ground", "history", "issue", "logout", "needs-you", "notification-center", "notifications", "osd", "scale", "sessions-panel", "settings", "sidebar", "start-menu", "switcher", "taskbar", "voice-tray", "widget-picker", "window-menu"];
 
 /// #EDE-235: eDE's factory theme (`apps/ede/ui/theme.json`: the Rerusted
 /// palette and eDE's spacing scale), installed beside the documents.

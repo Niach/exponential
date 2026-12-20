@@ -291,6 +291,11 @@ pub(crate) mod ede_diff;
 pub(crate) mod ede_issue;
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_board;
+/// #EDE-362: THE Chats list and Needs you as eDE's shell draws them.
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_chats;
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_needs_you;
 /// #EDE-239: the taskbar's session area (the sidebar's Active band).
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_sessions;

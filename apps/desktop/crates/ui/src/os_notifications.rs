@@ -225,6 +225,27 @@ struct Toast {
     route: Route,
 }
 
+/// #EDE-362: whether eDE's shell inbox renders `row` (ede-shell
+/// `inbox::inbox_items`): an issue row while its issue and that issue's
+/// board are synced, an issue-less row of a kind the inbox renders.
+fn shell_inbox_renders(row: &Notification, cx: &App) -> bool {
+    match row.issue_id.as_deref().filter(|id| !id.is_empty()) {
+        Some(issue_id) => {
+            let collections = Store::global(cx).collections();
+            let board_id = collections.issues.read(cx).get(issue_id).map(|issue| issue.board_id.clone());
+            board_id.is_some_and(|board_id| collections.boards.read(cx).get(&board_id).is_some())
+        }
+        None => matches!(
+            row.kind.as_deref(),
+            Some(
+                domain::contract::NOTIFICATION_TYPE_AGENT_MESSAGE
+                    | domain::contract::NOTIFICATION_TYPE_SESSION_BLOCKED
+                    | domain::contract::NOTIFICATION_TYPE_AGENT_SIGNED_OUT
+            )
+        ),
+    }
+}
+
 /// One row → its own title/body; a burst → "N new notifications" listing
 /// the first titles, routed to the one route they share or else the Inbox.
 fn compose(rows: &[Notification]) -> Option<Toast> {
@@ -579,6 +600,15 @@ impl OsNotifier {
         if !CodingHub::global(cx).read(cx).settings.os_notifications {
             return;
         }
+        // #EDE-362: on Exponential Desktop the shell's bell lists and toasts
+        // the inbox rows it renders (its own read of the account's store):
+        // the component raises no second, duplicate desktop notification
+        // for those, and still raises every other row.
+        let system_rows: Vec<Notification> = if crate::ede_component::is_component() {
+            system_rows.into_iter().filter(|row| !shell_inbox_renders(row, cx)).collect()
+        } else {
+            system_rows
+        };
         let Some(toast) = compose(&system_rows) else {
             return;
         };
