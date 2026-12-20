@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-20-release-0-14-213`,
+    date: `2026-12-20`,
+    title: `Exponential 0.14.213 for Mac, Windows and Linux, iPhone 0.14.160 and Android 0.14.184`,
+    summary: `Computer use on the desktop app is asked once with one switch to take it back, every composer takes 25 images and files, and the iPhone's Devices page opens again.`,
+    body: `- **Computer use, asked once**: on a Mac the system permissions are asked once and kept, grants you gave an earlier version carry over, and the device's Computer use switch takes your screen back at once.
+- **25 per message**: the desktop app, iPhone and Android take up to 25 images and files in one message.
+- **Every signed-in server**: on iPhone and Android, Needs you, Search, New, widgets and share read every server you are signed in to.
+- **iPhone Devices**: the Devices page opens again.
+- **New button**: no draft dot on the New button.`,
+  },
+  {
     id: `2026-12-20-computer-use-simpler`,
     date: `2026-12-20`,
     title: `Computer use, simpler: asked once, one switch, Esc and Stop`,

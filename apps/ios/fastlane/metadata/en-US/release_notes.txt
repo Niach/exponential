@@ -68,3 +68,9 @@
 - Code blocks in chat scroll sideways and have a copy button
 - Design systems in the sidebar and the New list
 - Owners can rename teams, boards and issue prefixes; old links keep working
+- Send up to 25 images and files in one message
+- Needs you, Search, New, widgets and share read every server you are signed in to
+- A signed-out or expired agent login offers Sign in instead of Sign out
+- Devices that can't run CI say so in one line
+- The Devices page opens again
+- No draft dot on the New button

@@ -1,0 +1,3 @@
+- Send up to 25 images and files in one message
+- Every screen reads every server you are signed in to; two servers' Assistant rows name their server
+- No draft dot on the New button
