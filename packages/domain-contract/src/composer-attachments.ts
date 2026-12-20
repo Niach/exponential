@@ -4,17 +4,19 @@
 // Pure: the strip is a list of kinds; classifying a picked file (type, size)
 // stays the platform's, so `add` arrives already classified.
 
+import contractJson from "../contract.json" with { type: "json" }
+
 export type ComposerAttachmentKind = `image` | `file`
 export type ComposerPickKind = ComposerAttachmentKind | `rejected`
 
-/** Images and files each cap at four per message. */
-export const COMPOSER_MAX_IMAGES = 4
-export const COMPOSER_MAX_FILES = 4
+/** #EXP-2900: ONE cap on a message's attachments, images and files
+ *  together (contract `sessionsSend.maxAttachments`, the server's too). */
+export const COMPOSER_MAX_ATTACHMENTS: number = contractJson.sessionsSend.maxAttachments
 
 /** The rejection toasts ×4. */
 export const ATTACHMENT_REJECTED_TOAST = `Images up to 10 MB and files up to 50 MB can be attached`
-export const IMAGE_CAP_TOAST = `Up to ${COMPOSER_MAX_IMAGES} images per message`
-export const FILE_CAP_TOAST = `Up to ${COMPOSER_MAX_FILES} files per message`
+export const IMAGE_CAP_TOAST = `Up to ${COMPOSER_MAX_ATTACHMENTS} images per message`
+export const FILE_CAP_TOAST = `Up to ${COMPOSER_MAX_ATTACHMENTS} files per message`
 
 export const IMAGE_MARKER_PATTERN = /\[Image #(\d+)\]/g
 
@@ -139,6 +141,10 @@ export interface StageInput {
   add: ComposerPickKind[]
   text: string
   caret: number
+  /** A card answer's own per-kind caps (plan-card.json
+   *  `answerAttachmentsCaps`), inside the shared cap; absent = the shared
+   *  cap alone (every composer). */
+  kindCaps?: { images: number; files: number }
 }
 
 export interface StageResult {
@@ -152,9 +158,9 @@ export interface StageResult {
   caret: number
   /** Picks refused for size or type (`rejected`). */
   rejected: number
-  /** Images over the image cap. */
+  /** Images that found the strip full. */
   overflow: number
-  /** Files over the file cap. */
+  /** Files that found the strip full. */
   fileOverflow: number
 }
 
@@ -167,8 +173,9 @@ export function imageCount(strip: readonly ComposerAttachmentKind[]): number {
  *  marker and never count). */
 export function stageAttachments(input: StageInput): StageResult {
   const base = imageCount(input.strip)
-  let imageRoom = Math.max(0, COMPOSER_MAX_IMAGES - base)
-  let fileRoom = Math.max(0, COMPOSER_MAX_FILES - (input.strip.length - base))
+  let room = Math.max(0, COMPOSER_MAX_ATTACHMENTS - input.strip.length)
+  let imageRoom = input.kindCaps ? Math.max(0, input.kindCaps.images - base) : Infinity
+  let fileRoom = input.kindCaps ? Math.max(0, input.kindCaps.files - (input.strip.length - base)) : Infinity
   let rejected = 0
   let overflow = 0
   let fileOverflow = 0
@@ -182,11 +189,12 @@ export function stageAttachments(input: StageInput): StageResult {
       rejected++
       taken.push(false)
     } else if (kind === `image`) {
-      if (imageRoom === 0) {
+      if (room === 0 || imageRoom === 0) {
         overflow++
         taken.push(false)
         continue
       }
+      room--
       imageRoom--
       strip.push(kind)
       taken.push(true)
@@ -194,10 +202,11 @@ export function stageAttachments(input: StageInput): StageResult {
       const inserted = insertImageMarker(text, caret, number)
       text = inserted.text
       caret = inserted.caret
-    } else if (fileRoom === 0) {
+    } else if (room === 0 || fileRoom === 0) {
       fileOverflow++
       taken.push(false)
     } else {
+      room--
       fileRoom--
       strip.push(kind)
       taken.push(true)

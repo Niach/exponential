@@ -2042,6 +2042,43 @@
         "sha256": "832364dc45458fa35314d389fb68abcd044d9768090241b55f47a77dd52073d6"
       }
     },
+    "composer-attachments": {
+      "android": {
+        "file": "shots/composer-attachments/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 15778,
+        "sha256": "97959e6a50459bea268c8354f3adb7e7775cd898df0988651aaefcee2f065275"
+      },
+      "desktop": {
+        "file": "shots/composer-attachments/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 55576,
+        "sha256": "c3392d2883177d5ea9e55d168bbcd37a8057bfa3b504987e7f995e9a788d8140"
+      },
+      "ios": {
+        "file": "shots/composer-attachments/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 16396,
+        "sha256": "00d7f4930510e6fbf5c5975216a660e103df8179e8dbfc0a5476a15603c0bf03"
+      },
+      "web": {
+        "file": "shots/composer-attachments/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 75042,
+        "sha256": "f8baff641597bc06e9e264c25f9b18917c2e933d012e49c0b2d3a119463aafa6"
+      },
+      "web-mobile": {
+        "file": "shots/composer-attachments/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 65782,
+        "sha256": "8bed1dc72e3328e7d19ad1e595f10133797fd61571d3e303b4c20491f02f798d"
+      }
+    },
     "composer-dialog-menu": {
       "desktop": {
         "file": "shots/composer-dialog-menu/desktop.webp",

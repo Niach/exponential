@@ -133,7 +133,7 @@ interface Contract {
     model: string
     codexModel: string
   }
-  startPrompt: { maxLength: number; maxImages: number }
+  startPrompt: { maxLength: number }
   agentTrigger: {
     kindValues: string[]
     maxPerAgent: number
@@ -657,7 +657,6 @@ ${swiftStringArray("codingSessionLaunchKeys", contract.codingSession.launchKeys)
     public static let deviceAgentDefaultsCodexModel: String = "${contract.deviceAgentDefaults.codexModel}"
     public static let deviceComputerUseDefaultsModel: String = "${contract.deviceComputerUseDefaults.model}"
     public static let startPromptMaxLength: Int = ${contract.startPrompt.maxLength}
-    public static let startPromptMaxImages: Int = ${contract.startPrompt.maxImages}
     public static let agentTriggerMaxPerAgent: Int = ${contract.agentTrigger.maxPerAgent}
     public static let agentTriggerCronMax: Int = ${contract.agentTrigger.cronMax}
     public static let agentTriggerTzMax: Int = ${contract.agentTrigger.tzMax}
@@ -844,7 +843,6 @@ ${kotlinStringArray("codingSessionLaunchKeys", contract.codingSession.launchKeys
     const val deviceAgentDefaultsCodexModel: String = "${contract.deviceAgentDefaults.codexModel}"
     const val deviceComputerUseDefaultsModel: String = "${contract.deviceComputerUseDefaults.model}"
     const val startPromptMaxLength: Int = ${contract.startPrompt.maxLength}
-    const val startPromptMaxImages: Int = ${contract.startPrompt.maxImages}
     const val agentTriggerMaxPerAgent: Int = ${contract.agentTrigger.maxPerAgent}
     const val agentTriggerCronMax: Int = ${contract.agentTrigger.cronMax}
     const val agentTriggerTzMax: Int = ${contract.agentTrigger.tzMax}
@@ -1036,7 +1034,6 @@ pub const DEVICE_AGENT_DEFAULTS_MODEL: &str = "${contract.deviceAgentDefaults.mo
 pub const DEVICE_AGENT_DEFAULTS_CODEX_MODEL: &str = "${contract.deviceAgentDefaults.codexModel}";
 pub const DEVICE_COMPUTER_USE_DEFAULTS_MODEL: &str = "${contract.deviceComputerUseDefaults.model}";
 pub const START_PROMPT_MAX_LENGTH: usize = ${contract.startPrompt.maxLength};
-pub const START_PROMPT_MAX_IMAGES: usize = ${contract.startPrompt.maxImages};
 pub const AGENT_TRIGGER_MAX_PER_AGENT: usize = ${contract.agentTrigger.maxPerAgent};
 pub const AGENT_TRIGGER_CRON_MAX: usize = ${contract.agentTrigger.cronMax};
 pub const AGENT_TRIGGER_TZ_MAX: usize = ${contract.agentTrigger.tzMax};

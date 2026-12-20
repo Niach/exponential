@@ -766,12 +766,11 @@ export const mcpEnvNameSchema = mcpVariableNameSchema.refine(
 /**
  * EXP-825: the free text a start carries beside its subject — the chat
  * prompt, or additional instructions for an issue/batch/action run — in the
- * steer-image-message shape (prose, then up to MAX_START_PROMPT_IMAGES
+ * steer-image-message shape (prose, then up to SESSIONS_SEND_MAX_ATTACHMENTS
  * trailing `![image](/api/attachments/<id>)` embed lines). The cap covers
  * the WHOLE string. Parity-locked with contract.json `startPrompt`.
  */
 export const MAX_START_PROMPT = 16384
-export const MAX_START_PROMPT_IMAGES = 4
 export const startPromptSchema = z
   .string()
   .max(MAX_START_PROMPT)
@@ -1698,7 +1697,9 @@ export const messageCardSchema = z
 
 // ── sessions.send (THE entrypoint) ──────────────────────────────────────────
 export const SESSIONS_SEND_TEXT_MAX = 16384
-export const SESSIONS_SEND_MAX_ATTACHMENTS = 10
+/** #EXP-2900: THE one cap on a message's attachments (images and files
+ *  together), the composers' ×4 too (contract `sessionsSend.maxAttachments`). */
+export const SESSIONS_SEND_MAX_ATTACHMENTS = 25
 /** #EXP-2324: an answer's files (plan-card.json `answerAttachmentsCaps`:
  *  four pictures + four files). */
 export const ANSWER_ATTACHMENTS_MAX = 8

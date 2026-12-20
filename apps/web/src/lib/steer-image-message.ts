@@ -4,13 +4,11 @@
 // web, iOS (SteerImageMessage.swift) and Android (SteerImageMessage.kt) — keep
 // the three builders byte-identical. EXP-825: the same shape carries a START's
 // free text (`steer.startSession` `prompt`), so the cap is the contract's.
-import { MAX_START_PROMPT_IMAGES } from "@exp/db-schema/domain"
+// #EXP-2900: images and files share ONE cap (the server's attachmentIds cap);
+// files (50 MB each, the issue Files cap) carry NO positional marker.
+import { SESSIONS_SEND_MAX_ATTACHMENTS } from "@exp/db-schema/domain"
 
-export const MAX_STEER_IMAGES: number = MAX_START_PROMPT_IMAGES
-
-// Wave D: any file rides beside the images, up to four per message (50 MB
-// each, the issue Files cap). Files carry NO positional marker.
-export const MAX_STEER_FILES = 4
+export const MAX_STEER_ATTACHMENTS: number = SESSIONS_SEND_MAX_ATTACHMENTS
 
 /** A non-image attachment on the wire: the server's sanitized filename is
  *  the link text. */

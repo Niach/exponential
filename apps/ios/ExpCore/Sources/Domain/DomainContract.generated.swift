@@ -122,7 +122,7 @@ public enum DomainContract {
     public static let codingSessionComputerUseCap: String = "computer-use-run"
     public static let deviceOnlineWindowMs: Int = 90000
     public static let sessionsSendTextMax: Int = 16384
-    public static let sessionsSendMaxAttachments: Int = 10
+    public static let sessionsSendMaxAttachments: Int = 25
     public static let sessionsSendMaxIssues: Int = 30
     public static let sessionsSendBriefMaxBytes: Int = 65536
     public static let sessionsSendMessageBodyMax: Int = 65536
@@ -134,7 +134,6 @@ public enum DomainContract {
     public static let deviceAgentDefaultsCodexModel: String = "gpt-6.3-astra"
     public static let deviceComputerUseDefaultsModel: String = "haiku"
     public static let startPromptMaxLength: Int = 16384
-    public static let startPromptMaxImages: Int = 4
     public static let agentTriggerMaxPerAgent: Int = 16
     public static let agentTriggerCronMax: Int = 64
     public static let agentTriggerTzMax: Int = 64

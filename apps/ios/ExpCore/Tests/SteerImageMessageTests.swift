@@ -37,8 +37,10 @@ final class SteerImageMessageTests: XCTestCase {
         XCTAssertEqual(SteerImageMessage.build(text: "", attachmentIds: []), "")
     }
 
-    func testMaxImagesMatchesTheOtherClients() {
-        XCTAssertEqual(SteerImageMessage.maxImages, 4)
+    func testMaxAttachmentsIsTheContracts() {
+        // #EXP-2900: images and files together, one cap ×4 and the server's.
+        XCTAssertEqual(SteerImageMessage.maxAttachments, DomainContract.sessionsSendMaxAttachments)
+        XCTAssertEqual(SteerImageMessage.maxAttachments, 25)
     }
 }
 
@@ -258,16 +260,13 @@ final class SteerFileMessageTests: XCTestCase {
         XCTAssertEqual(SteerImageMessage.buildMessage(text: "", imageIds: [], files: []), "")
     }
 
-    func testCapsAtFourFiles() {
-        XCTAssertEqual(SteerImageMessage.maxFiles, 4)
-    }
-
     func testTheCopyIsTheContracts() {
         XCTAssertEqual(
             SteerImageMessage.attachmentRejectedMessage,
             "Images up to 10 MB and files up to 50 MB can be attached"
         )
-        XCTAssertEqual(SteerImageMessage.filesFullMessage, "Up to 4 files per message")
+        XCTAssertEqual(SteerImageMessage.filesFullMessage, "Up to 25 files per message")
+        XCTAssertEqual(SteerImageMessage.imagesFullMessage, "Up to 25 images per message")
     }
 
     // MARK: - parse

@@ -3080,6 +3080,13 @@ impl Render for ChatScreenView {
                     self.refresh_actions(window, cx);
                     self.refresh_slash(cx);
                 }
+                // #EXP-2900 (DEV-ONLY, `EXP_DEV_COMPOSER_ATTACHMENTS`): the
+                // capture's picks, staged as a pick would (after the text,
+                // so the markers follow it at the caret).
+                if let Some(files) = crate::screens::take_dev_composer_attachments() {
+                    self.input.read(cx).focus_handle(cx).focus(window, cx);
+                    self.stage_images(files, window, cx);
+                }
             }
         }
         match self.presentation {

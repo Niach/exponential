@@ -305,17 +305,37 @@
       }
     },
     {
-      "name": "images over four overflow and toast; files still fit",
+      "name": "the 25th attachment fits, the 26th overflows and toasts",
       "input": {
         "strip": [
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
           "image",
           "image",
           "image"
         ],
         "add": [
           "image",
-          "image",
-          "file"
+          "image"
         ],
         "text": "x",
         "caret": 1
@@ -326,35 +346,74 @@
           "image",
           "image",
           "image",
-          "file"
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image"
         ],
         "taken": [
           true,
-          false,
-          true
+          false
         ],
-        "text": "x [Image #4]",
-        "caret": 12,
+        "text": "x [Image #25]",
+        "caret": 13,
         "rejected": 0,
         "overflow": 1,
         "fileOverflow": 0,
         "toasts": [
-          "Up to 4 images per message"
+          "Up to 25 images per message"
         ]
       }
     },
     {
-      "name": "files over four overflow on their own cap",
+      "name": "images and files share the cap: a file that finds it full toasts the files copy",
       "input": {
         "strip": [
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
           "file",
           "file",
           "file",
           "file"
         ],
         "add": [
-          "file",
-          "image"
+          "image",
+          "file"
         ],
         "text": "",
         "caret": 0
@@ -365,11 +424,31 @@
           "file",
           "file",
           "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
           "image"
         ],
         "taken": [
-          false,
-          true
+          true,
+          false
         ],
         "text": "[Image #1]",
         "caret": 10,
@@ -377,7 +456,7 @@
         "overflow": 0,
         "fileOverflow": 1,
         "toasts": [
-          "Up to 4 files per message"
+          "Up to 25 files per message"
         ]
       }
     },
@@ -388,7 +467,28 @@
           "image",
           "image",
           "image",
-          "image"
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file"
         ],
         "add": [
           "image"
@@ -401,7 +501,28 @@
           "image",
           "image",
           "image",
-          "image"
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file"
         ],
         "taken": [
           false
@@ -412,7 +533,7 @@
         "overflow": 1,
         "fileOverflow": 0,
         "toasts": [
-          "Up to 4 images per message"
+          "Up to 25 images per message"
         ]
       }
     }

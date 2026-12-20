@@ -282,7 +282,7 @@
   },
   "sessionsSend": {
     "textMax": 16384,
-    "maxAttachments": 10,
+    "maxAttachments": 25,
     "maxIssues": 30,
     "briefMaxBytes": 65536,
     "messageBodyMax": 65536,
@@ -290,7 +290,7 @@
     "agentInstructionsMaxBytes": 16384,
     "treeMaxDepth": 3,
     "treeMaxSessions": 10,
-    "$comment": "S-3: an AGENT's message to an existing tree (messageSession from an agent tree) reuses that root only while it is not ended or ended < reuseMaxEndedHours ago, its last activity is < reuseMaxIdleHours old and it has < reuseMaxChildren children; otherwise nothing is refused: the result names the fresh-session path (start a new root session with wakeOn).",
+    "$comment": "#EXP-2900: maxAttachments = THE one cap on a chat message's attachments, images and files together: the server's attachmentIds and every composer x4 (web, desktop, eDE, iOS, Android, the share sheets) read it; each reaches the agent as a local file path (the host's manifest), so the CLIs' per-request image limits never cut a message. S-3: an AGENT's message to an existing tree (messageSession from an agent tree) reuses that root only while it is not ended or ended < reuseMaxEndedHours ago, its last activity is < reuseMaxIdleHours old and it has < reuseMaxChildren children; otherwise nothing is refused: the result names the fresh-session path (start a new root session with wakeOn).",
     "reuseMaxEndedHours": 2,
     "reuseMaxIdleHours": 24,
     "reuseMaxChildren": 8
@@ -550,8 +550,7 @@
     "localRetentionDays": 30
   },
   "startPrompt": {
-    "maxLength": 16384,
-    "maxImages": 4
+    "maxLength": 16384
   },
   "steerCommands": {
     "$comment": "NEW-2 (owner 2026-10-21): the composer's `/` menu = the team's PROMPTS (the `prompts` shape, a pick inserts the prompt as the run's first message) plus ONLY these builtins (session 58cb32df, owner 2026-10-23: `/new` = a fresh conversation in the SAME session row: the device's engine clears the CLI's context between turns, claude via its own `/clear`, codex via a new thread; the composer's `/` menu and the agent header menu `New conversation` both send it; NOT the dead CLI-injected `/clear`, which stays hidden); commands the agent CLI injects from outside Exponential (Claude Code skills, plugins) are hidden on every platform. /model <alias> is sent as text (the CLI switches, config_state reports it), /effort <level> = sessions.configure.",

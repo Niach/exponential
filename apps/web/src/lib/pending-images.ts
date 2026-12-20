@@ -4,8 +4,8 @@
 // composer, which has no session store yet. Wave D: any file rides beside
 // the images. An image (accepted type, ≤ 10 MB) drops its EXP-698 positional
 // `[Image #k]` marker at the caret and is renumbered when it leaves the
-// strip; any other file (≤ 50 MB) is a FILE with no marker. Each kind has
-// its own cap of four. No React, no DOM beyond the injectable object-URL
+// strip; any other file (≤ 50 MB) is a FILE with no marker. Both kinds
+// share ONE cap (#EXP-2900: the contract's `sessionsSend.maxAttachments`). No React, no DOM beyond the injectable object-URL
 // factory, so it is unit-testable and the hook stays thin.
 import { type SteerFileRef } from "@/lib/steer-image-message"
 import {
@@ -62,9 +62,9 @@ export interface StagedAttachments {
   caret: number
   /** Files refused for size (or empty). */
   rejected: number
-  /** Accepted images that did not fit under the image cap. */
+  /** Accepted images that found the strip full. */
   overflow: number
-  /** Accepted files that did not fit under the file cap. */
+  /** Accepted files that found the strip full. */
   fileOverflow: number
   /** Attachments (both kinds) that joined the strip. */
   added: number

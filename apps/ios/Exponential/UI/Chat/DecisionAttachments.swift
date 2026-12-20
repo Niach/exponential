@@ -73,6 +73,17 @@ final class DecisionAttachments: ComposerAttachmentStaging {
 
     // MARK: ComposerAttachmentStaging
 
+    /// #EXP-2324: the answer keeps its own caps (plan-card.json
+    /// `answerAttachmentsCaps`, the server's answer check), not the
+    /// composer's shared `maxAttachments`.
+    var attachmentKindCaps: ComposerAttachments.KindCaps? {
+        ComposerAttachments.KindCaps(
+            images: PlanCard.AnswerAttachmentsCaps.images,
+            files: PlanCard.AnswerAttachmentsCaps.files,
+            toast: PlanCard.Copy.answerAttachmentsLimit
+        )
+    }
+
     var stagingText: String { target.flatMap { editors[$0]?.plainText } ?? "" }
     var stagingCaret: Int? { caretAtEnd ? nil : target.flatMap { editors[$0]?.plainTextCaret } }
 
@@ -319,7 +330,8 @@ struct DecisionAnswerField: View {
         .photosPicker(
             isPresented: $photoPicker,
             selection: $photoItems,
-            maxSelectionCount: SteerImageMessage.maxImages,
+            // The answer's image room (≥ 1: 0 = no limit).
+            maxSelectionCount: max(1, attachments.attachmentRoom),
             matching: .images
         )
         .onChange(of: photoItems) { _, items in

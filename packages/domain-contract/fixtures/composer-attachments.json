@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-1841 (Danny 2026-11-14: 'the composer inside a chat should behave like the new-message composer when an image is attached', one composer, the exact same logic): THE attachment strip of EVERY composer x4 — a new chat's (the launch composer, 'To <agent>'), a session's, an agent chat's, the Assistant's, an app editor's — and its positional `[Image #N]` placeholders (EXP-698): web `lib/pending-images.ts` (both `hooks/use-launch-composer.ts` and `components/session-composer.tsx`), desktop `domain::composer_attachments` (ui `composer_images`), iOS ExpCore `ComposerAttachments.swift`, Android `domain/ComposerAttachments.kt`; model = pure `src/composer-attachments.ts`, every mirror replays ALL four case lists and compares the WHOLE expected value. The strip is a list of kinds in order; classifying a picked file stays the platform's (an accepted image type up to 10 MB = `image`, any other file up to 50 MB = `file`, empty or over its cap = `rejected`). ATTACH (picker, paste, drag-and-drop, the share sheet; one pick may carry several files): `stage` takes them in pick order; each TAKEN image drops its marker at the caret (`insert`: a space before it unless the caret is at the start or after whitespace, a space after it unless the caret is at the end or before whitespace) and the caret moves behind it, so several images read `[Image #1] [Image #2]`; numbering continues from the images ALREADY in the strip (image #1 = the strip's first IMAGE; files carry no marker and never count). DROP STATE (#EXP-2253): while a drag CARRYING FILES hovers a composer card (web DataTransfer `Files`, desktop an OS file drop, iPad a drop session, Android a drag from another app), the card paints the drop state: its hairline in `ring` over the `accent` fill (genUI Composer/FileUpload `dragover`, the same look x4); leaving or dropping clears it, a drag without files (text) is the field's own. A drop attaches like a pick: every file in drop order through `stage`. Images and files each cap at FOUR; a pick over a cap or refused stays out and the composer shows `toasts` (in that order) as its error toast. REMOVE (the thumbnail's X): `drop` removes the entry; an image's markers leave the draft (every occurrence; only lines that LOST a marker are tidied: doubled spaces collapse, trailing ones go, and a line that started with it loses its lead space) and every higher marker slides down one (`renumber`), so the numbers keep matching the strip. A file's X leaves the text alone. The CARET after the X (`drop` `caret`, owner 2026-11-14): it stays where it was, moved left by whatever the removal took out before it (a caret right behind the removed placeholder lands where that placeholder began; one inside a marker counts as at its start; a caret before it never moves; a file's X leaves it alone); `renumberWithCaret` carries it through the renumber and the tidying, and the composer puts the field's selection there. A marker the user deleted or typed by hand is just text. SEND: the text goes as typed (markers included, plain text on the wire) with the attachment ids in strip order; the server writes the image embeds and file links (steer-image-message). Nothing else differs between the composers.",
+  "$comment": "#EXP-1841 (Danny 2026-11-14: 'the composer inside a chat should behave like the new-message composer when an image is attached', one composer, the exact same logic): THE attachment strip of EVERY composer x4 — a new chat's (the launch composer, 'To <agent>'), a session's, an agent chat's, the Assistant's, an app editor's — and its positional `[Image #N]` placeholders (EXP-698): web `lib/pending-images.ts` (both `hooks/use-launch-composer.ts` and `components/session-composer.tsx`), desktop `domain::composer_attachments` (ui `composer_images`), iOS ExpCore `ComposerAttachments.swift`, Android `domain/ComposerAttachments.kt`; model = pure `src/composer-attachments.ts`, every mirror replays ALL four case lists and compares the WHOLE expected value. The strip is a list of kinds in order; classifying a picked file stays the platform's (an accepted image type up to 10 MB = `image`, any other file up to 50 MB = `file`, empty or over its cap = `rejected`). ATTACH (picker, paste, drag-and-drop, the share sheet; one pick may carry several files): `stage` takes them in pick order; each TAKEN image drops its marker at the caret (`insert`: a space before it unless the caret is at the start or after whitespace, a space after it unless the caret is at the end or before whitespace) and the caret moves behind it, so several images read `[Image #1] [Image #2]`; numbering continues from the images ALREADY in the strip (image #1 = the strip's first IMAGE; files carry no marker and never count). DROP STATE (#EXP-2253): while a drag CARRYING FILES hovers a composer card (web DataTransfer `Files`, desktop an OS file drop, iPad a drop session, Android a drag from another app), the card paints the drop state: its hairline in `ring` over the `accent` fill (genUI Composer/FileUpload `dragover`, the same look x4); leaving or dropping clears it, a drag without files (text) is the field's own. A drop attaches like a pick: every file in drop order through `stage`. Images and files TOGETHER cap at the contract's `sessionsSend.maxAttachments` (25, #EXP-2900: the server's cap too, one number everywhere); a pick that finds the strip full or is refused stays out (an image toasts the images copy, a file the files copy, both with that number) and the composer shows `toasts` (in that order) as its error toast. REMOVE (the thumbnail's X): `drop` removes the entry; an image's markers leave the draft (every occurrence; only lines that LOST a marker are tidied: doubled spaces collapse, trailing ones go, and a line that started with it loses its lead space) and every higher marker slides down one (`renumber`), so the numbers keep matching the strip. A file's X leaves the text alone. The CARET after the X (`drop` `caret`, owner 2026-11-14): it stays where it was, moved left by whatever the removal took out before it (a caret right behind the removed placeholder lands where that placeholder began; one inside a marker counts as at its start; a caret before it never moves; a file's X leaves it alone); `renumberWithCaret` carries it through the renumber and the tidying, and the composer puts the field's selection there. A marker the user deleted or typed by hand is just text. SEND: the text goes as typed (markers included, plain text on the wire) with the attachment ids in strip order; the server writes the image embeds and file links (steer-image-message). Nothing else differs between the composers.",
   "insert": [
     {
       "name": "an empty draft holds the marker alone",
@@ -306,17 +306,37 @@
       }
     },
     {
-      "name": "images over four overflow and toast; files still fit",
+      "name": "the 25th attachment fits, the 26th overflows and toasts",
       "input": {
         "strip": [
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
           "image",
           "image",
           "image"
         ],
         "add": [
           "image",
-          "image",
-          "file"
+          "image"
         ],
         "text": "x",
         "caret": 1
@@ -327,35 +347,74 @@
           "image",
           "image",
           "image",
-          "file"
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image"
         ],
         "taken": [
           true,
-          false,
-          true
+          false
         ],
-        "text": "x [Image #4]",
-        "caret": 12,
+        "text": "x [Image #25]",
+        "caret": 13,
         "rejected": 0,
         "overflow": 1,
         "fileOverflow": 0,
         "toasts": [
-          "Up to 4 images per message"
+          "Up to 25 images per message"
         ]
       }
     },
     {
-      "name": "files over four overflow on their own cap",
+      "name": "images and files share the cap: a file that finds it full toasts the files copy",
       "input": {
         "strip": [
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
           "file",
           "file",
           "file",
           "file"
         ],
         "add": [
-          "file",
-          "image"
+          "image",
+          "file"
         ],
         "text": "",
         "caret": 0
@@ -366,11 +425,31 @@
           "file",
           "file",
           "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file",
           "image"
         ],
         "taken": [
-          false,
-          true
+          true,
+          false
         ],
         "text": "[Image #1]",
         "caret": 10,
@@ -378,7 +457,7 @@
         "overflow": 0,
         "fileOverflow": 1,
         "toasts": [
-          "Up to 4 files per message"
+          "Up to 25 files per message"
         ]
       }
     },
@@ -389,7 +468,28 @@
           "image",
           "image",
           "image",
-          "image"
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file"
         ],
         "add": [
           "image"
@@ -402,7 +502,28 @@
           "image",
           "image",
           "image",
-          "image"
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "image",
+          "file",
+          "file",
+          "file",
+          "file",
+          "file"
         ],
         "taken": [
           false
@@ -413,7 +534,7 @@
         "overflow": 1,
         "fileOverflow": 0,
         "toasts": [
-          "Up to 4 images per message"
+          "Up to 25 images per message"
         ]
       }
     }

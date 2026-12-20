@@ -3,10 +3,9 @@ import {
   buildSteerImageMessage,
   buildSteerMessage,
   escapeSteerFileName,
-  MAX_STEER_FILES,
   imageMarker,
   insertImageMarker,
-  MAX_STEER_IMAGES,
+  MAX_STEER_ATTACHMENTS,
   parseSteerMessage,
   renumberImageMarkers,
 } from "./steer-image-message"
@@ -37,8 +36,8 @@ describe(`buildSteerImageMessage`, () => {
     expect(buildSteerImageMessage(``, [])).toBe(``)
   })
 
-  it(`caps at four images`, () => {
-    expect(MAX_STEER_IMAGES).toBe(4)
+  it(`caps a message at the contract's attachments cap (#EXP-2900)`, () => {
+    expect(MAX_STEER_ATTACHMENTS).toBe(25)
   })
 })
 
@@ -189,10 +188,6 @@ describe(`buildSteerMessage`, () => {
       buildSteerImageMessage(`fix`, [A, B])
     )
     expect(buildSteerMessage(``, [], [])).toBe(``)
-  })
-
-  it(`caps at four files`, () => {
-    expect(MAX_STEER_FILES).toBe(4)
   })
 })
 

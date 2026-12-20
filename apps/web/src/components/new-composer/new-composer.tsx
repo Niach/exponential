@@ -380,7 +380,7 @@ export function NewComposer({
           )}
         </div>
         {launch.images.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-4 pt-2">
+          <div className="flex gap-2 overflow-x-auto px-4 pt-2 [&>*]:shrink-0">
             <ComposerAttachmentTiles
               attachments={launch.images}
               onRemove={(url) => {

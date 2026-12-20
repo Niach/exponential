@@ -157,6 +157,7 @@ describe(`desktop attribution`, () => {
       `chat-screen`,
       `chat-selection`,
       `chat-transcript`,
+      `composer-attachments`,
       `composer-menu`,
       `composer-skills-menu`,
       `composer-slash-menu`,

@@ -719,9 +719,9 @@ export interface AddDraftImagesResult {
   /** Files refused for size (the "images up to 10 MB and files up to 50 MB"
    *  toast). */
   rejected: number
-  /** Images dropped over MAX_STEER_IMAGES (the "up to N images" toast). */
+  /** Images that found the strip full (MAX_STEER_ATTACHMENTS, the "up to N images" toast). */
   overflow: number
-  /** Files dropped over MAX_STEER_FILES (the "up to N files" toast). */
+  /** Files that found the strip full (the "up to N files" toast). */
   fileOverflow: number
   /** How many attachments (both kinds) joined the strip. */
   added: number

@@ -137,10 +137,19 @@ object PlanCard {
      *  type, [name] = the stored filename). */
     data class AnswerAttachment(val id: String, val name: String, val image: Boolean)
 
-    /** #EXP-2324 `answerAttachmentsCaps` = composer-attachments.json's. */
+    /** #EXP-2324 `answerAttachmentsCaps` (plan-card.json): an answer's own
+     *  caps, NOT the composer's shared message cap (#EXP-2900). */
     object AnswerAttachmentCaps {
-        const val IMAGES = ComposerAttachments.MAX_IMAGES
-        const val FILES = ComposerAttachments.MAX_FILES
+        const val IMAGES = 4
+        const val FILES = 4
+        val STAGE = ComposerAttachments.KindCaps(IMAGES, FILES)
+
+        /** The toasts an answer's stage owes: the refusal, then the
+         *  server's own limit copy once for either kind over its cap. */
+        fun toasts(staged: ComposerAttachments.Staged): List<String> = buildList {
+            if (staged.rejected > 0) add(ComposerAttachments.REJECTED_TOAST)
+            if (staged.overflow + staged.fileOverflow > 0) add(Copy.ANSWER_ATTACHMENTS_LIMIT)
+        }
     }
 
     /** #EXP-2324: the line templates of the answer's attachment block. */

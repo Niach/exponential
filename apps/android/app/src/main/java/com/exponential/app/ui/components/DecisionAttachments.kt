@@ -79,8 +79,8 @@ internal fun DecisionDraft.stage(pick: ComposerPick, target: String?, toast: (St
             val isImage = contentType in INLINE_IMAGE_CONTENT_TYPES
             val kind = ComposerAttachments.classify(isImage, pick.bytes.size.toLong())
             val field = target?.let { fields[it] } ?: TextFieldValue("")
-            val staged = ComposerAttachments.stage(stripKinds(), listOf(kind), field.text, field.selection.end)
-            staged.toasts.forEach(toast)
+            val staged = ComposerAttachments.stage(stripKinds(), listOf(kind), field.text, field.selection.end, PlanCard.AnswerAttachmentCaps.STAGE)
+            PlanCard.AnswerAttachmentCaps.toasts(staged).forEach(toast)
             if (staged.taken.firstOrNull() != true) return
             attachments += PendingAttachment(pick.uri, pick.bytes, pick.filename, contentType, isImage = isImage)
             if (target != null && staged.text != field.text) {

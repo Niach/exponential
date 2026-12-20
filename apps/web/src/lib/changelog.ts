@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-19-25-attachments`,
+    date: `2026-12-19`,
+    title: `Send up to 25 images and files in one message`,
+    summary: `Every chat composer now takes up to 25 images and files together in one message, on the web, the desktop app, Exponential Desktop, iPhone and Android.`,
+    body: `- **25 per message**: attach up to 25 images and files in any mix (it was four images and four files). The share sheet on iPhone and Android takes as many.
+- **All of them reach the agent**: Claude Code and Codex get every one as a file on the machine running the session.
+- **Same limits per file**: images up to 10 MB, files up to 50 MB.`,
+  },
+  {
     id: `2026-12-18-screen-permission-rows`,
     date: `2026-12-19`,
     title: `Exponential Desktop: see and stop every screen permission in the computer-use tray`,

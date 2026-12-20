@@ -9,7 +9,7 @@ import {
   ATTACHMENT_REJECTED_TOAST,
   FILE_CAP_TOAST,
 } from "@/lib/pending-images"
-import { MAX_STEER_FILES, MAX_STEER_IMAGES } from "@/lib/steer-image-message"
+import { MAX_STEER_ATTACHMENTS } from "@/lib/steer-image-message"
 
 // EXP-825: the launch composer stages images exactly like the steer composer
 // does for a live run — same filter, same cap, same positional markers.
@@ -46,15 +46,15 @@ describe(`stagePendingImages`, () => {
     Object.defineProperty(oversized, `size`, { value: 11 * 1024 * 1024 })
     const files = [
       oversized,
-      ...Array.from({ length: MAX_STEER_IMAGES + 1 }, (_, i) =>
+      ...Array.from({ length: MAX_STEER_ATTACHMENTS + 1 }, (_, i) =>
         png(`${i}.png`)
       ),
     ]
     const staged = stagePendingImages([], files, ``, 0, fakeUrl)
     expect(staged.rejected).toBe(1)
     expect(staged.overflow).toBe(1)
-    expect(staged.added).toBe(MAX_STEER_IMAGES)
-    expect(staged.images).toHaveLength(MAX_STEER_IMAGES)
+    expect(staged.added).toBe(MAX_STEER_ATTACHMENTS)
+    expect(staged.images).toHaveLength(MAX_STEER_ATTACHMENTS)
   })
 
   it(`returns the same strip when nothing was added`, () => {
@@ -134,14 +134,15 @@ describe(`files beside images`, () => {
     expect(staged.added).toBe(2)
   })
 
-  it(`caps files at four on their own`, () => {
-    const files = Array.from({ length: MAX_STEER_FILES + 1 }, (_, i) =>
+  it(`images and files share one cap (#EXP-2900)`, () => {
+    const files = Array.from({ length: MAX_STEER_ATTACHMENTS - 1 }, (_, i) =>
       doc(`${i}.txt`, `text/plain`)
     )
-    const staged = stagePendingImages([], [...files, png(`a.png`)], ``, 0, fakeUrl)
+    const staged = stagePendingImages([], [...files, png(`a.png`), doc(`over.txt`, `text/plain`)], ``, 0, fakeUrl)
     expect(staged.fileOverflow).toBe(1)
     expect(staged.overflow).toBe(0)
-    expect(staged.added).toBe(MAX_STEER_FILES + 1)
+    expect(staged.added).toBe(MAX_STEER_ATTACHMENTS)
+    expect(staged.text).toBe(`[Image #1]`)
   })
 
   it(`drops a file without touching the markers, and renumbers by image position`, () => {
@@ -182,6 +183,6 @@ describe(`files beside images`, () => {
     expect(ATTACHMENT_REJECTED_TOAST).toBe(
       `Images up to 10 MB and files up to 50 MB can be attached`
     )
-    expect(FILE_CAP_TOAST).toBe(`Up to 4 files per message`)
+    expect(FILE_CAP_TOAST).toBe(`Up to 25 files per message`)
   })
 })

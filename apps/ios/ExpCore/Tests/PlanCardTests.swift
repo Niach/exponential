@@ -336,8 +336,11 @@ final class PlanCardTests: XCTestCase {
         let caps = try XCTUnwrap(fixture["answerAttachmentsCaps"] as? [String: Any])
         XCTAssertEqual(caps["images"] as? Int, PlanCard.AnswerAttachmentsCaps.images)
         XCTAssertEqual(caps["files"] as? Int, PlanCard.AnswerAttachmentsCaps.files)
-        XCTAssertEqual(PlanCard.AnswerAttachmentsCaps.images, ComposerAttachments.maxImages)
-        XCTAssertEqual(PlanCard.AnswerAttachmentsCaps.files, ComposerAttachments.maxFiles)
+        // #EXP-2900: the answer keeps its own caps, under the composer's shared one.
+        XCTAssertLessThanOrEqual(
+            PlanCard.AnswerAttachmentsCaps.images + PlanCard.AnswerAttachmentsCaps.files,
+            ComposerAttachments.maxAttachments
+        )
         let copy = try XCTUnwrap(fixture["copy"] as? [String: Any])
         XCTAssertEqual(copy["answerAttachmentsLimit"] as? String, PlanCard.Copy.answerAttachmentsLimit)
     }

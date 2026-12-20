@@ -1199,6 +1199,55 @@ pub(crate) fn take_dev_composer_text() -> Option<String> {
     (!TAKEN.swap(true, Ordering::SeqCst)).then_some(text)
 }
 
+/// #EXP-2900 — `EXP_DEV_COMPOSER_ATTACHMENTS=<n>` stages `n` generated
+/// attachments into the same composer `EXP_DEV_COMPOSER_TEXT` types into,
+/// once, through its real pick path (`PendingImages::stage`: markers, the
+/// strip, the cap): `n - 2` small solid-colour PNG pictures, then the files
+/// `spec.pdf` and `logs.txt` (the `composer-attachments` capture, 25 = the
+/// most one message carries).
+pub(crate) fn take_dev_composer_attachments() -> Option<Vec<crate::composer_images::StagedFile>> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    let count: usize = std::env::var("EXP_DEV_COMPOSER_ATTACHMENTS").ok()?.trim().parse().ok().filter(|n| *n > 0)?;
+    if TAKEN.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    Some(dev_composer_attachments(count))
+}
+
+/// The generated picks of [`take_dev_composer_attachments`]: pictures in
+/// hues walked round the wheel, the two files last.
+fn dev_composer_attachments(count: usize) -> Vec<crate::composer_images::StagedFile> {
+    let files = count.min(2);
+    let pictures = count - files;
+    let mut out = Vec::with_capacity(count);
+    for index in 0..pictures {
+        let hue = (index as f32 * 360. / pictures.max(1) as f32) / 60.;
+        let x = 1. - (hue % 2. - 1.).abs();
+        let (r, g, b) = match hue as u32 {
+            0 => (1., x, 0.),
+            1 => (x, 1., 0.),
+            2 => (0., 1., x),
+            3 => (0., x, 1.),
+            4 => (x, 0., 1.),
+            _ => (1., 0., x),
+        };
+        let channel = |value: f32| (60. + value * 150.) as u8;
+        let mut png = Vec::new();
+        let encoded = image::RgbaImage::from_pixel(96, 64, image::Rgba([channel(r), channel(g), channel(b), 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+        if encoded.is_ok() {
+            out.push((format!("screenshot-{}.png", index + 1), "image/png".to_string(), png));
+        }
+    }
+    let named: [(&str, &str, &[u8]); 2] = [
+        ("spec.pdf", "application/pdf", b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n%%EOF\n"),
+        ("logs.txt", "text/plain", b"12:00:01 build started\n12:00:09 build finished\n"),
+    ];
+    out.extend(named.iter().take(files).map(|(name, kind, bytes)| (name.to_string(), kind.to_string(), bytes.to_vec())));
+    out
+}
+
 /// EXP-1649 — `EXP_DEV_COMPOSER_ISSUES=<issue-uuid>[,…]` seeds Home's
 /// composer INLINE with these issues once (the first page composer with a
 /// team and synced shapes): web's `/agent?issues=` deep link, the

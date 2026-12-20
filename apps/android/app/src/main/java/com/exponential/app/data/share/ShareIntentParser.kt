@@ -7,6 +7,7 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import com.exponential.app.domain.MAX_FILE_UPLOAD_BYTES
+import com.exponential.app.domain.MAX_STEER_ATTACHMENTS
 import com.exponential.app.ui.markdown.MarkdownMediaUtils
 import java.io.File
 import java.util.UUID
@@ -48,7 +49,7 @@ data class SharedFile(val uri: Uri, val filename: String, val mime: String)
  * [parse] is suspend and rides every ContentResolver/disk touch on
  * Dispatchers.IO (REV-16): a cloud-backed provider (e.g. Google Photos with
  * "free up device storage") streams the ORIGINAL over the network inside
- * `openInputStream`, so up to [MAX_IMAGES] blocking full-file copies on the
+ * `openInputStream`, so up to [MAX_ATTACHMENTS] blocking full-file copies on the
  * main thread froze the launch frame into an ANR. Copying in a coroutine keeps
  * the grant window — it starts right at intent delivery and the receiving task
  * stays alive while it runs.
@@ -56,7 +57,8 @@ data class SharedFile(val uri: Uri, val filename: String, val mime: String)
 object ShareIntentParser {
 
     private const val INBOX_DIR = "share-inbox"
-    private const val MAX_IMAGES = 10
+    /** #EXP-2900: the ONE message cap, images and files together. */
+    private const val MAX_ATTACHMENTS = MAX_STEER_ATTACHMENTS
     private val STALE_AGE_MS = 24L * 60 * 60 * 1000 // prune cache entries older than a day
 
     fun isShareIntent(intent: Intent?): Boolean = ShareIntentPlan.isShareAction(intent?.action)
@@ -106,7 +108,7 @@ object ShareIntentParser {
                     mimeForExtension = { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) },
                 )
                 val image = ShareIntentPlan.isImage(mime)
-                if (if (image) imageUris.size >= MAX_IMAGES else files.size >= MAX_IMAGES) continue
+                if (imageUris.size + files.size >= MAX_ATTACHMENTS) continue
                 val size = MarkdownMediaUtils.querySize(context, uri)
                 if (!image && size != null && size > MAX_FILE_UPLOAD_BYTES) {
                     oversizeFiles = true

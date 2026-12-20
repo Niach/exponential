@@ -11538,6 +11538,42 @@
       }
     },
     {
+      "id": "composer-attachments",
+      "group": "coding",
+      "title": "Composer · 25 attachments",
+      "blurb": "#EXP-2900: a chat's composer holding the most one message carries, 25 attachments (images and files together, contract `sessionsSend.maxAttachments`): the strip stays inside the box, the text field and send stay usable.",
+      "order": 125,
+      "web": {
+        "route": "/assistant",
+        "anchor": {
+          "testId": "chat-page",
+          "timeoutMs": 30000
+        },
+        "recipe": "attachComposerFiles",
+        "settleMs": 800
+      },
+      "webMobile": "inherit",
+      "ios": {
+        "shot": "sg_composer-attachments",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_composer-attachments",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_COMPOSER_ATTACHMENTS": "25",
+          "EXP_DEV_COMPOSER_TEXT": "Compare these screenshots with the designs"
+        }
+      }
+    },
+    {
       "id": "session-composer",
       "group": "coding",
       "title": "Session composer (an existing chat)",

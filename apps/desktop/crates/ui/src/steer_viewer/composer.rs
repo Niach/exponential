@@ -1102,7 +1102,7 @@ impl SteerSessionView {
     /// composer strip's rules (#EXP-1841 `domain::composer_attachments`,
     /// the launch composer's exactly): an `[Image #k]` marker per image at
     /// the DRAWN field's caret (the document's Composer; the hidden draft
-    /// state's caret is never moved), four images and four files.
+    /// state's caret is never moved), images and files under ONE shared cap (#EXP-2900).
     pub(crate) fn stage_images(
         &mut self,
         images: Vec<composer_images::StagedFile>,

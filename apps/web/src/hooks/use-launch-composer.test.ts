@@ -497,9 +497,10 @@ describe(`useLaunchComposer subject`, () => {
     })
 
     it(`the composer's own cap applies`, () => {
-      const files = [`a`, `b`, `c`, `d`, `e`].map((name) => png(`${name}.png`))
+      // #EXP-2900: 25 attachments per message, images and files together.
+      const files = Array.from({ length: 26 }, (_, n) => png(`${n}.png`))
       const { result } = mount({ issueIds: [], files, pick: `temporary` }, [device], true)
-      expect(result.current.images).toHaveLength(4)
+      expect(result.current.images).toHaveLength(25)
     })
   })
 })

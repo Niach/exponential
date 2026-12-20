@@ -309,7 +309,8 @@ public enum PlanCard {
         }
     }
 
-    /// The answer strip's caps (composer-attachments.json's).
+    /// plan-card.json `answerAttachmentsCaps`: the answer strip's own caps
+    /// (four pictures, four files; not the composer's shared cap).
     public enum AnswerAttachmentsCaps {
         public static let images = 4
         public static let files = 4
