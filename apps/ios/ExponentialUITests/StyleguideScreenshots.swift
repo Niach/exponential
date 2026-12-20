@@ -48,7 +48,7 @@ import XCTest
 ///   sg_new-composer-issue · sg_new-composer-assistant · sg_new-composer-agent ·
 ///   sg_new-composer-device · sg_new-composer-teams · sg_new-composer-context (#EXP-2696) ·
 ///   sg_new-composer-plus · sg_session-composer (#EXP-2763) · sg_new-composer-design (#EXP-2772) ·
-///   sg_new-composer-account (#EXP-2782)
+///   sg_new-composer-account (#EXP-2782) · sg_composer-attachments (#EXP-2900)
 ///
 /// EXP-1295 (Chats v2) repointed the shots whose screens left (Reviews,
 /// the work faces, the Recent sheet, the builtin actions, the action page)
@@ -1457,6 +1457,8 @@ final class StyleguideScreenshots: XCTestCase {
         "new-composer-account",
         // #EXP-2763: an existing chat's composer (no team pick).
         "session-composer",
+        // #EXP-2900: the same composer holding 25 attachments.
+        "composer-attachments",
     ]
 
     /// EXP-1635: the entries whose capture-only screen has another name.
@@ -1577,6 +1579,9 @@ final class StyleguideScreenshots: XCTestCase {
                 // #EXP-2782: a running chat draws no row under its box.
                 expect(anyElement(app, identified: "session-composer-field"), within: Wait.nav, "The session-composer specimen drew no composer")
                 snapshot("sg_session-composer", settle: 2)
+            case "composer-attachments":
+                expect(anyElement(app, identified: "session-composer-field"), within: Wait.nav, "The composer-attachments specimen drew no composer")
+                snapshot("sg_composer-attachments", settle: 2)
             default: snapshot("sg_schedule-picker", settle: 2)
             }
         }
