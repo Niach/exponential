@@ -231,6 +231,10 @@ pub struct Entry {
     /// stay bare. At most one entry; never moves to another.
     #[serde(default, skip_serializing_if = "is_false")]
     pub root: bool,
+    /// #AOS-1: the root the host adopted from the machine's sign-in (not
+    /// added by hand): only it follows the sign-in ([`Kind::follow`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub adopted: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -630,6 +634,7 @@ pub fn implicit_entry(kind: &dyn Kind) -> Entry {
         agents: AgentPolicy::default(),
         added_at: None,
         root: false,
+        adopted: false,
     }
 }
 

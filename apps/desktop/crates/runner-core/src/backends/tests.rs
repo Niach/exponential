@@ -30,6 +30,7 @@ fn entry(id: &str) -> Entry {
         agents: AgentPolicy::default(),
         added_at: None,
         root: false,
+        adopted: false,
     }
 }
 

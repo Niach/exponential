@@ -151,6 +151,7 @@ pub fn register(data_dir: &Path, kind: &dyn backends::Kind, config: serde_json::
         added_at: Some(chrono::Utc::now().to_rfc3339()),
         // The machine's first account keeps its data at the top.
         root: kind.may_be_root() && !has_account(&kinds, &registry),
+        adopted: false,
     };
     let summary = kind.describe(&entry);
     registry.add(entry).map_err(|err| anyhow!(err))?;
@@ -285,6 +286,11 @@ fn remove(args: &[String]) -> CommandResult {
     let data_dir = context::data_dir();
     let entry = unregister(&data_dir, id)?;
     println!("Removed backend `{id}`.");
+    // #AOS-1: with nothing left the daemon adopts the machine's sign-in again.
+    let empty = Registry::load(&data_dir).ok().flatten().is_none_or(|registry| registry.backends.is_empty());
+    if entry.root && empty && runner::machine::adopt_root(&data_dir, &kinds(), &[]).is_some() {
+        println!("This machine is still signed in to Exponential: the daemon serves that account again as its root (sign out to stop it).");
+    }
     if !entry.root {
         println!(
             "Its data stays in {} (delete it once nothing there is needed).",
@@ -315,6 +321,7 @@ mod tests {
             agents: AgentPolicy::default(),
             added_at: None,
             root: false,
+            adopted: false,
         }
     }
 

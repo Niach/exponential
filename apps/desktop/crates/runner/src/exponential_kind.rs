@@ -104,13 +104,14 @@ impl Kind for ExponentialKind {
             agents: Default::default(),
             added_at: Some(chrono::Utc::now().to_rfc3339()),
             root: true,
+            adopted: false,
         })
     }
 
     /// #AOS-1: the adopted root serves the signed-in account: its own signed
     /// out and another the one [`Kind::adopt`] would take, that one.
     fn follow(&self, entry: &Entry, data_dir: &Path) -> Option<Entry> {
-        if !entry.root || entry.kind != KIND {
+        if !entry.root || !entry.adopted || entry.kind != KIND {
             return None;
         }
         let own = entry.config_str(ACCOUNT_ID)?;

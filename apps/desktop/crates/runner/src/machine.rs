@@ -102,6 +102,7 @@ fn adopt(data_dir: &Path, kinds: &Kinds) -> Registry {
 /// `daemon install` all adopt through here.
 pub fn adopt_root(data_dir: &Path, kinds: &Kinds, taken: &[&str]) -> Option<Entry> {
     let mut root = kinds.iter().find_map(|kind| kind.adopt(data_dir))?;
+    root.adopted = true;
     let mut reserved: Vec<&str> = kinds.iter().filter(|kind| kind.implicit()).map(|kind| kind.name()).collect();
     reserved.extend_from_slice(taken);
     root.id = backends::free_id(&root.id, &reserved);
@@ -112,7 +113,8 @@ pub fn adopt_root(data_dir: &Path, kinds: &Kinds, taken: &[&str]) -> Option<Entr
 /// its account signed out and another signed in, it serves that one (saved;
 /// a failed save is logged and tried again on the next check).
 fn follow(data_dir: &Path, kinds: &Kinds, registry: &mut Registry) {
-    let Some(at) = registry.backends.iter().position(|entry| entry.root) else { return };
+    // Only an adopted root follows: one added by hand keeps its account.
+    let Some(at) = registry.backends.iter().position(|entry| entry.root && entry.adopted) else { return };
     let Some(kind) = kinds.get(&registry.backends[at].kind) else { return };
     let Some(now) = kind.follow(&registry.backends[at], data_dir) else { return };
     // An account another backend serves already stays that one's.
@@ -516,6 +518,7 @@ mod tests {
             agents: Default::default(),
             added_at: None,
             root,
+            adopted: false,
         }
     }
 
@@ -667,9 +670,26 @@ mod tests {
         let now = hosted.primary().cloned().unwrap();
         assert_eq!((now.id.as_str(), now.config_str(crate::exponential_kind::ACCOUNT_ID)), (adopted.id.as_str(), Some(b.id.as_str())), "the same root, B's");
         assert_eq!(root(&dir), now, "saved");
+        assert!(now.adopted, "adopted, so it follows");
         // B signed in still: nothing moves.
         assert!(matches!(layout(&dir, &kinds), Ok(Layout::Supervised(_))));
         assert_eq!(root(&dir), now);
+        // A root added by hand (`backends add exponential --account X`) keeps
+        // its account and policy when X signs out and Z signs in.
+        let hand = temp_dir("follow-hand");
+        let (x, z) = (account("x"), account("z"));
+        let auth = AuthStore::load(hand.clone());
+        auth.mirror(&x, Some("token")).unwrap();
+        let mut registry = Registry::default();
+        let mut added = Entry { config: crate::exponential_kind::config_of(&x), ..entry("home", true) };
+        added.agents.parse_spec("claude=work").unwrap();
+        registry.add(added.clone()).unwrap();
+        registry.save(&hand).unwrap();
+        auth.sign_out(&x.id);
+        auth.mirror(&z, Some("token")).unwrap();
+        assert!(matches!(layout(&hand, &kinds), Ok(Layout::Supervised(_))));
+        assert_eq!(root(&hand), added, "never moved to Z");
+        let _ = std::fs::remove_dir_all(&hand);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
