@@ -119,9 +119,7 @@ impl Ede {
         let Some((key, mods, layout)) = found else { return self.inject_keysym(desk, keysym, pressed, bindings, time) };
         let send = |ede: &mut Ede, keycode: Keycode, state: KeyState| -> Result<(), Refused> {
             if bindings {
-                ede.arm.driven = true;
                 ede.keyboard_key(keycode, state, time);
-                ede.arm.driven = false;
                 Ok(())
             } else {
                 ede.drive_key(desk, keycode, state, time, false)

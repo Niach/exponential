@@ -829,32 +829,7 @@ impl SurfaceView {
         Some(next)
     }
 
-    /// #EDE-322: one keyboard focus step with NO wrap (a sealed prompt's
-    /// Tab order stops at its ends): the next (previous) node of the Tab
-    /// order, the first (last) from nothing focused; `None` = it stays.
-    pub fn focus_step_no_wrap(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<u32> {
-        let order = self.focus_order();
-        let next = match self.focused.and_then(|c| order.iter().position(|x| *x == c)) {
-            Some(p) if backwards => p.checked_sub(1).map(|p| order[p])?,
-            Some(p) => *order.get(p + 1)?,
-            None if backwards => *order.last()?,
-            None => *order.first()?,
-        };
-        self.focus_node_by_key(next, window, cx)
-    }
-
-    /// #EDE-322: focus the node `id` from the keyboard (a sealed prompt's
-    /// declining button); `None` when it is not in the Tab order.
-    pub fn focus_id_by_key(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<u32> {
-        let index = self.cache.index_of(id)?;
-        if !self.focus_order().contains(&index) {
-            return None;
-        }
-        self.focus_node_by_key(index, window, cx)
-    }
-
-    /// #EDE-322 (re-check K2): nothing focused any more (a sealed prompt
-    /// disarmed by a stray key).
+    /// #EDE-322: nothing focused any more (a sealed prompt laid out anew).
     pub fn clear_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.blur(cx);
         if let Some(p) = self.focused.take() {
@@ -866,15 +841,6 @@ impl SurfaceView {
     /// #EDE-322: the id of the focused node.
     pub fn focused_id(&self) -> Option<String> {
         self.focused.and_then(|i| self.cache.node(i)).map(|n| n.id.clone())
-    }
-
-    fn focus_node_by_key(&mut self, index: u32, window: &mut Window, cx: &mut Context<Self>) -> Option<u32> {
-        self.keyboard = true;
-        let id = self.cache.node(index)?.id.clone();
-        self.focus_id(&id, window, cx);
-        self.focused = Some(index);
-        cx.notify();
-        Some(index)
     }
 
     /// Focus a node from the keyboard (arrows inside a widget).

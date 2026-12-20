@@ -24,8 +24,8 @@
 //!   own root-token gate, the shell's `shell_edit`): the question and the
 //!   answer (`allow` / `deny`) over the socket the compositor hands this
 //!   process on its channel ([`ede_protocol::prompt`]). As the secret
-//!   prompt's Approve: Allow counts after the person's click, or once the
-//!   prompt is armed their own Tab to it and Enter; Escape answers `deny`.
+//!   prompt's Approve: Allow counts after the person's click, or their
+//!   own Tab to it and Enter; Escape answers `deny`.
 //! - `exponential-sealed secret` (#EDE-316): the secret manager's approval
 //!   and password prompts, started by the compositor alone for the
 //!   `exponential-secrets` service; the request and the answer over a
@@ -52,11 +52,9 @@
 //! and refuses every action from the accessibility bus
 //! (`gpui_linux::refuse_accessibility_actions`); `secret` exports none.
 
-mod arm;
 #[path = "../../assets.rs"]
 mod assets;
 mod control;
-mod keys;
 mod pam;
 mod polkit;
 mod secret;
@@ -97,13 +95,6 @@ impl Render for Surface {
         div()
             .size_full()
             .capture_any_mouse_down(|_, _, _| secret::note_click())
-            // #EDE-322 (review K2): releases and modifiers restart the
-            // keyboard's quiet second too.
-            .capture_key_up(|event, _, _| secret::note_key_up(&event.keystroke.key))
-            .on_modifiers_changed(|event, _, _| {
-                let m = &event.modifiers;
-                secret::note_modifiers(m.shift || m.control || m.alt || m.platform || m.function);
-            })
             // Only a wheel that moved nothing gets here (the view keeps the
             // others): #EXP-2791, the person's scroll of a body already at
             // its end.
@@ -192,13 +183,6 @@ fn open_on(doc: &str, data: Value, acts: mpsc::Sender<Act>, display: Option<Disp
             base.insert(k.clone(), v.clone());
         }
     }
-    // #EDE-322 (PR C): a prompt with the Ctrl+Alt+Delete line is unarmed
-    // until the compositor says the person's chord armed it.
-    let arms = initial.get("arm").is_some();
-    if arms {
-        arm::watch();
-        initial["arm"] = arm::line(false);
-    }
     // #EDE-235: eDE's factory theme as it ships, compiled in: never the
     // person's editable copy (a theme could hide a prompt's words).
     let theme = uicore_docs::factory_theme();
@@ -260,40 +244,8 @@ fn open_on(doc: &str, data: Value, acts: mpsc::Sender<Act>, display: Option<Disp
         let _ = o.handle.update(cx, |_, window, cx| window.focus(&root, cx));
         focus(o, "password", cx);
         secret::set_view(o.view.clone());
-        if arms {
-            follow_arm(o, cx);
-        }
     }
     open
-}
-
-/// #EDE-322 (PR C): the pinned line follows [`arm::armed`] while `open`
-/// shows.
-fn follow_arm(open: &Open, cx: &mut App) {
-    let (handle, view) = (open.handle, open.view.clone());
-    cx.spawn(async move |cx| {
-        let mut shown = false;
-        loop {
-            cx.background_executor().timer(arm::ASK_EVERY).await;
-            let now = arm::armed();
-            if now != shown {
-                shown = now;
-                let view = view.clone();
-                let alive = cx.update(|cx| handle.update(cx, |_, _, cx| view.update(cx, |v, cx| {
-                    let _ = v.set_data("/arm", Some(arm::line(now)), cx);
-                })).is_ok());
-                if !alive {
-                    return;
-                }
-                if now {
-                    tracing::info!("the person's Ctrl+Alt+Delete armed the prompt");
-                }
-            } else if cx.update(|cx| handle.update(cx, |_, _, _| ()).is_err()) {
-                return;
-            }
-        }
-    })
-    .detach();
 }
 
 /// The sealed document `doc`'s tree, its root `w`×`h` in px, and its data.
@@ -351,7 +303,6 @@ fn focus(open: &Open, id: &str, cx: &mut App) {
 }
 
 fn close(open: Open, cx: &mut App) {
-    arm::stop();
     let _ = open.handle.update(cx, |_, window, _| window.remove_window());
 }
 
@@ -697,15 +648,12 @@ fn polkit_agent() {
         cx.set_quit_mode(gpui::QuitMode::Explicit);
         warm(cx);
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
-        // #EDE-322 (PR C): no password is typed before the person's
-        // Ctrl+Alt+Delete armed the prompt. Escape cancels, armed or not,
-        // as on every other sealed prompt (the document binds no Escape).
+        // Escape cancels, as on every other sealed prompt (the document
+        // binds no Escape).
         let escape_tx = acts_tx.clone();
         cx.intercept_keystrokes(move |event, _, cx| {
             if event.keystroke.key == "escape" {
                 let _ = escape_tx.send(Act::Call { name: "sealed_cancel".into(), args: json!({}) });
-                cx.stop_propagation();
-            } else if !arm::armed() {
                 cx.stop_propagation();
             }
         })
@@ -760,9 +708,6 @@ fn polkit_agent() {
                         Act::Call { name, args } => {
                             if let Some((_, open, answer)) = current.as_ref() {
                                 match name.as_str() {
-                                    "sealed_authenticate" if !arm::armed() => {
-                                        tracing::warn!("Authenticate before the person's Ctrl+Alt+Delete armed the prompt was ignored");
-                                    }
                                     "sealed_authenticate" => {
                                         let typed = args.get("password").and_then(Value::as_str).map(String::from).unwrap_or_else(|| password.clone());
                                         cx.update(|cx| set(open, "/busy", json!(true), cx));
@@ -824,8 +769,8 @@ const CONSENT_BODY_MAX: usize = 600;
 
 /// A question; the answer (`allow` / `deny`) back over the compositor's
 /// socket, the exit code 0 or 1. Allow counts only as the person's
-/// ([`secret::answered_by_person`]: their click, or once armed their own
-/// Tab and Enter; the compositor drops virtual devices' input on it):
+/// ([`secret::answered_by_person`]: their click, or their own Tab and
+/// Enter; the compositor drops virtual devices' input on it):
 /// never on a focus nobody moved. Escape denies.
 fn consent(args: &[String]) {
     if !args.is_empty() {
@@ -851,7 +796,7 @@ fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, titl
     run_app(move |cx| {
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
         // #EDE-322: as the secret prompt's Approve ([`secret::guard_keys`]):
-        // the person's click, or once armed their own Tab then Enter;
+        // the person's click, or their own Tab then Enter;
         // Escape denies.
         secret::guard_keys(cx, acts_tx.clone(), || Act::Call { name: "sealed_answer".into(), args: json!({"answer": "deny"}) }, true);
         // Review hardening: the secret prompt's display rule; the labels are
@@ -916,8 +861,8 @@ fn share() {
     let size = ask_size(&ask);
     run_app(move |cx| {
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
-        // #EDE-322: as consent: the person's click, or once armed their own
-        // Tab then Enter; Escape cancels.
+        // #EDE-322: as consent: the person's click, or their own Tab then
+        // Enter; Escape cancels.
         secret::guard_keys(cx, acts_tx.clone(), || Act::Call { name: "sealed_answer".into(), args: json!({"answer": "cancel"}) }, true);
         let data = json!({"title": title, "body": body, "outputs": outputs.clone(), "windows": windows.clone(), "remoteControl": remote, "allow": false, "warning": warning});
         let open = Rc::new(open(SHARE, data, acts_tx, size, cx));

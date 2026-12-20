@@ -23,12 +23,7 @@ use crate::{desk::DeskId, state::Ede};
 impl Ede {
     pub(crate) fn key_on(&mut self, desk: DeskId, keycode: Keycode, state: KeyState, time: u32, bindings: bool) {
         match desk {
-            DeskId::PERSON => {
-                // A driven key: Ctrl+Alt+Delete is kept, arms nothing.
-                self.arm.driven = true;
-                self.key(keycode, state, time, bindings);
-                self.arm.driven = false;
-            }
+            DeskId::PERSON => self.key(keycode, state, time, bindings),
             // A space has no bindings to fire.
             space => self.space_key(space, keycode, state, time),
         }
@@ -76,11 +71,7 @@ impl Ede {
 
     fn space_key(&mut self, id: DeskId, keycode: Keycode, state: KeyState, time: u32) {
         let Some(keyboard) = self.try_desk(id).and_then(|d| d.seat.get_keyboard()) else { return };
-        // #EDE-322 (PR C): a space's Ctrl+Alt+Delete reaches none of its
-        // clients (its seat's keyboard never records it) and arms nothing.
-        if !self.arm_keeps(id, keycode.raw(), &keyboard.modifier_state(), state == KeyState::Pressed) {
-            keyboard.input::<(), _>(self, keycode, state, SERIAL_COUNTER.next_serial(), InputTime::from_millis(time), |_, _, _| FilterResult::Forward);
-        }
+        keyboard.input::<(), _>(self, keycode, state, SERIAL_COUNTER.next_serial(), InputTime::from_millis(time), |_, _, _| FilterResult::Forward);
         self.space_active(id);
     }
 

@@ -146,8 +146,6 @@ pub struct Ede {
     pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
     /// The recovery screen's state ([`crate::recovery`]).
     pub recovery: crate::recovery::Recovery,
-    /// #EDE-322 (PR C): Ctrl+Alt+Delete.
-    pub arm: crate::arm::Arm,
     /// #EDE-297: the frame buttons' tooltip.
     pub frame_tip: crate::frames::FrameTip<(Window, crate::frames::Hit)>,
     /// Why the backend stopped the loop (#EDE-40: the outputs never drew);
@@ -392,7 +390,6 @@ impl Ede {
             xdg_decoration_state: smithay::wayland::shell::xdg::decoration::XdgDecorationState::new_with_filter::<Self, _>(&dh, on_person),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             recovery: crate::recovery::Recovery::default(),
-            arm: crate::arm::Arm::default(),
             frame_tip: Default::default(),
             fatal: None,
             debug_captures: false,

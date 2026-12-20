@@ -484,18 +484,14 @@ impl Ede {
     /// unplugged or resized). A sealed prompt that is not where it was may
     /// have put Allow under the pointer: the press prompts end, no yes
     /// (the asker's next one is a new prompt), and the typed ones (polkit,
-    /// the secret password) wait for the person's next Ctrl+Alt+Delete.
+    /// the secret password) stay.
     /// Called in the same turn of the loop as the change: no press comes
     /// between. A prompt that did not move stays as it is. The askers are
     /// told it was the display ([`ede_protocol::prompt::DISPLAY_CHANGED`]):
     /// never the person's no: [`BUSY_AFTER_NO`] follows, and from an
     /// asker's second in a run [`DISPLAY_BACKOFF`].
     ///
-    /// Read: any other change of the outputs while a sealed prompt is up
-    /// (another output moved, removed, turned, the primary) may put the
-    /// pointer on a prompt that stayed: nothing ends, but no prompt stays
-    /// armed. A prompt whose output another one starts to overlap counts as
-    /// moved.
+    /// A prompt whose output another one starts to overlap counts as moved.
     pub(crate) fn sealed_prompts_moved(&mut self, before: &Before) {
         let geometry = |o: &Output| self.desk.space.output_geometry(o);
         let layout = self.layout_with(geometry);
@@ -506,17 +502,11 @@ impl Ede {
         let now = self.places_with(geometry);
         let moved = before.places.iter().filter(|p| p.0.is_alive()).any(|p| !now.contains(p) || (overlapped(&layout, &p.1) && !overlapped(&before.layout, &p.1)));
         if !moved {
-            if changed && self.sealed_prompt_up() {
-                self.arm.disarm();
-                self.render_hint = true;
-                tracing::info!("the outputs changed while a sealed prompt is up: it is no longer armed");
-            }
             return;
         }
-        self.arm.disarm();
         self.render_hint = true;
         let closed = self.close_prompts(false, true);
-        tracing::warn!(closed, "ended: the display changed: the press prompts that were open ended unanswered, the typed ones are no longer armed");
+        tracing::warn!(closed, "ended: the display changed: the press prompts that were open ended unanswered, the typed ones stay");
     }
 
     /// `output` went away: the sealed prompts on it go to one that is left

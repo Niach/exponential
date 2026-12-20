@@ -375,16 +375,8 @@ fn drawn(r: &Rig) {
     });
 }
 
-/// A sealed layer surface has drawn and its frames settled; #EDE-322 (PR
-/// C): then the person's Ctrl+Alt+Delete armed it, and it settled again.
+/// A sealed layer surface has drawn and its frames settled.
 fn settled(r: &Rig) -> Frame {
-    unarmed(r);
-    chord(&r.h);
-    unarmed(r)
-}
-
-/// [`settled`] without the chord.
-fn unarmed(r: &Rig) -> Frame {
     drawn(r);
     let mut last = r.h.capture(0).pixels;
     wait("the prompt never settled", || {
@@ -482,37 +474,6 @@ fn wheel(h: &Harness, (x, y): (i32, i32), dy: f64) {
 /// Inside the card, clear of every button: its top middle.
 fn inside((left, top, right, _): (i32, i32, i32, i32)) -> (i32, i32) {
     ((left + right) / 2, top + 12)
-}
-
-/// #EDE-322 (PR C): the person's Ctrl+Alt+Delete on their own keyboard,
-/// then the time the prompt takes to hear it armed. The compositor's line
-/// says what it armed.
-fn chord(h: &Harness) {
-    let line = chord_from(h, None);
-    assert!(line.starts_with(ede_protocol::prompt::arm_chord::ARMED_PREFIX), "the chord armed nothing: {line:?}");
-}
-
-/// Ctrl+Alt+Delete from `virtual_device` (`None` = the person's own
-/// keyboard, `Some(trusted)` = a virtual one, as the udev backend tells
-/// it): the compositor's line, taken off the screen again (the frames
-/// compared stay the prompt's alone).
-fn chord_from(h: &Harness, virtual_device: Option<bool>) -> String {
-    let line = h.with(move |ede| {
-        ede.arm.virtual_event = virtual_device;
-        for (key, state) in [(29, KeyState::Pressed), (56, KeyState::Pressed), (111, KeyState::Pressed), (111, KeyState::Released), (56, KeyState::Released), (29, KeyState::Released)] {
-            ede.keyboard_key((key + 8u32).into(), state, 0);
-        }
-        ede.arm.virtual_event = None;
-        ede.render_hint = true;
-        ede.arm.notice.take().map(|n| n.text).unwrap_or_default()
-    });
-    std::thread::sleep(Duration::from_millis(300));
-    line
-}
-
-/// The secret prompt that is open is armed.
-fn secret_armed(h: &Harness) -> bool {
-    h.with(|ede| ede.secret.open.as_ref().is_some_and(|p| ede.arm.armed(p.conn)))
 }
 
 /// The person's key (evdev `key`).
@@ -644,13 +605,6 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     // answer names that window (review W2).
     let space_window = r.h.with(|ede| ede.spaces.iter().flat_map(|s| s.desk.space.elements().map(|w| ede_compositor::ipc::window_id(w).to_string()).collect::<Vec<_>>()).next().expect("the space's window"));
     let fill = |n: u32| -> String { format!(r#"{{"choice":"session","n":{n},"valid":true,"window":"{space_window}"}}"#) };
-    // Review C1: an approval is answered by a press alone: a virtual
-    // keyboard's chord does not arm it (and says so); a trusted one's does.
-    unarmed(&r);
-    assert_eq!(chord_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::NOT_ARMED_VIRTUAL);
-    assert!(!secret_armed(&r.h), "a virtual keyboard armed an approval");
-    assert_eq!(chord_from(&r.h, Some(true)), ede_protocol::prompt::arm_chord::ArmedKind::SecretApprove.virtual_line());
-    assert!(secret_armed(&r.h), "a trusted device's chord armed nothing");
     let now = settled(&r);
     picture(&r.h, "secret-approve-fill");
     let bounds = card(&r.before, &now);
@@ -768,39 +722,17 @@ fn the_approval_reads_to_a_screen_reader_and_answers_the_persons_tab_and_enter()
     eprintln!("DoAction on Allow once: {}", pressed["result"]);
     std::thread::sleep(Duration::from_millis(800));
     assert!(lines(&out).is_empty(), "Enter on a focus nobody moved, GrabFocus or DoAction answered: {:?}", lines(&out));
-    // Re-check K2: a reading pause, Tab Tab Tab (each resting), two
-    // letters, Enter: the letters disarm it and clear the focus.
-    std::thread::sleep(Duration::from_millis(1200));
-    for key in [KEY_TAB, KEY_TAB, KEY_TAB] {
-        tap(&r.h, key);
-        std::thread::sleep(Duration::from_millis(600));
-    }
-    for key in [KEY_K, KEY_E] {
-        tap(&r.h, key);
-        std::thread::sleep(Duration::from_millis(125));
-    }
-    tap(&r.h, KEY_ENTER);
-    std::thread::sleep(Duration::from_millis(800));
-    assert!(lines(&out).is_empty(), "a pause, Tab Tab Tab, two letters, Enter answered: {:?}", lines(&out));
-    let tree = a11y.probe(&["dump"]);
-    assert!(tree["nodes"].as_array().unwrap().iter().all(|n| !focused(n) || n["role"] != "push button"), "a stray key leaves no button focused: {tree}");
-    // Review K2: the first Tab after a quiet keyboard (a second), Enter half
-    // a second after the Tab that focused Allow once, which came half a
-    // second after the one on Deny.
-    std::thread::sleep(Duration::from_millis(1200));
-    let first_tab = Instant::now();
+    // The person's Tab: Deny first, then Allow once; Enter answers it.
     tap(&r.h, KEY_TAB);
     std::thread::sleep(Duration::from_millis(300));
     picture(&r.h, "secret-approve-tab-on-deny");
     let tree = a11y.probe(&["dump"]);
     assert!(nodes(&tree, "Deny").iter().any(|n| focused(n)), "the first Tab reaches Deny, and the tree says so: {tree}");
-    std::thread::sleep((first_tab + Duration::from_millis(700)).saturating_duration_since(Instant::now()));
     tap(&r.h, KEY_TAB);
     std::thread::sleep(Duration::from_millis(300));
     picture(&r.h, "secret-approve-tab-on-allow");
     let tree = a11y.probe(&["dump"]);
     assert!(nodes(&tree, "Allow once").iter().any(|n| focused(n)), "the second Tab reaches Allow once, and the tree says so: {tree}");
-    std::thread::sleep(Duration::from_millis(600));
     tap(&r.h, KEY_ENTER);
     let space_window = r.h.with(|ede| ede.spaces.iter().flat_map(|s| s.desk.space.elements().map(|w| ede_compositor::ipc::window_id(w).to_string()).collect::<Vec<_>>()).next().expect("the space's window"));
     assert_eq!(wait_lines(&out, 2), [format!(r#"{{"choice":"once","n":1,"valid":true,"window":"{space_window}"}}"#), "done".to_string()]);
@@ -1157,18 +1089,6 @@ fn the_password_prompt_hands_the_password_to_its_requester_alone() {
     let mut r = rig();
     let out = r.dir.path().join("password");
     start_asker(&r.h, &Plan { mode: "password".into(), requests: vec![password_frame(2), password_frame(1)], out: out.clone() });
-    // #EDE-322 (PR C): before the person's Ctrl+Alt+Delete nothing is typed.
-    unarmed(&r);
-    picture(&r.h, "secret-password-unarmed");
-    for key in [KEY_F, KEY_A, KEY_K, KEY_E] {
-        tap(&r.h, key);
-    }
-    // (The merge below hands over exactly what was typed after the chord.)
-    // Review C1: a password is typed: a virtual keyboard's chord (a
-    // remapper's is the person's only keyboard) arms it.
-    assert!(!secret_armed(&r.h));
-    assert_eq!(chord_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::ArmedKind::SecretPassword.virtual_line());
-    assert!(secret_armed(&r.h), "a virtual keyboard's chord did not arm the password prompt");
     let empty = settled(&r);
     picture(&r.h, "secret-password");
     let bounds = card(&r.before, &empty);
@@ -1201,43 +1121,32 @@ fn the_password_prompt_hands_the_password_to_its_requester_alone() {
     environment_and_journal(&r, &["fake-1"]);
 }
 
-/// #EDE-322: the display changes under the armed password prompt: it stays,
-/// waits for the next Ctrl+Alt+Delete and takes no key until then.
+/// #EDE-322: the display changes under the password prompt: it stays and
+/// takes the person's keys where it is now.
 #[test]
 #[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
-fn the_password_prompt_waits_for_the_chord_again_after_a_display_change() {
+fn the_password_prompt_stays_through_a_display_change() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let r = rig();
     let out = r.dir.path().join("password");
     start_asker(&r.h, &Plan { mode: "password".into(), requests: vec![password_frame(1)], out: out.clone() });
-    unarmed(&r);
+    settled(&r);
     for (what, change) in [
         ("scale", ede_protocol::OutputSet { scale: Some(1.5), ..Default::default() }),
         ("rotation", ede_protocol::OutputSet { transform: Some("180".into()), ..Default::default() }),
     ] {
-        chord(&r.h);
-        assert!(secret_armed(&r.h), "{what}: the chord did not arm it");
         r.h.ipc().set_output_with("HEADLESS-1", &change).unwrap();
-        assert!(!secret_armed(&r.h), "{what}: still armed where it is now");
         assert!(r.h.with(|ede| ede.secret_prompt_up()), "{what}: the typed prompt went");
-        unarmed(&r);
-        for key in [KEY_F, KEY_A] {
-            tap(&r.h, key);
-        }
-        assert!(lines(&out).is_empty(), "{what}: a key reached it unarmed: {:?}", lines(&out));
     }
-    // Upright at scale 1 again (one more change: unarmed again), then the
-    // person's chord, their keys and their click on Merge.
     r.h.ipc().set_output_with("HEADLESS-1", &ede_protocol::OutputSet { scale: Some(1.0), transform: Some("normal".into()), ..Default::default() }).unwrap();
-    assert!(!secret_armed(&r.h));
     let empty = settled(&r);
     let bounds = card(&r.before, &empty);
     for key in [KEY_K, KEY_E] {
         tap(&r.h, key);
     }
-    let typed = unarmed(&r);
+    let typed = settled(&r);
     click(&r.h, inside(bounds), last_button(&typed, bounds));
-    assert_eq!(wait_lines(&out, 1)[0], "merge:ke", "exactly what was typed after the last chord");
+    assert_eq!(wait_lines(&out, 1)[0], "merge:ke");
 }
 
 /// A request whose digest is not its content's, and one with a name that

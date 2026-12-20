@@ -56,18 +56,9 @@ static ENV: Mutex<()> = Mutex::new(());
 const KEY_ESC: u32 = 1;
 const KEY_TAB: u32 = 15;
 const KEY_ENTER: u32 = 28;
-const KEY_DELETE: u32 = 111;
 const KEY_A: u32 = 30;
 const KEY_SPACE: u32 = 57;
-const KEY_B: u32 = 48;
-const KEY_C: u32 = 46;
-const KEY_D: u32 = 32;
-const KEY_F: u32 = 33;
-const KEY_O: u32 = 24;
-const KEY_S: u32 = 31;
-const KEY_SLASH: u32 = 53;
 const KEY_LEFTCTRL: u32 = 29;
-const KEY_LEFTSHIFT: u32 = 42;
 const BTN_LEFT: u32 = 0x110;
 const BLACK: u32 = 0xff00_0000;
 
@@ -215,16 +206,14 @@ fn turned(t: smithay::utils::Transform) -> OutputChange {
     OutputChange { transform: Some(t), ..Default::default() }
 }
 
-/// A stand-in consent that takes the keyboard, raised by root: drawn, armed
-/// by the person's Ctrl+Alt+Delete. The asker's end.
-fn raise_armed(h: &Harness, root: &mut ede_protocol::Client, out: &std::path::Path) -> UnixStream {
+/// A stand-in consent that takes the keyboard, raised by root: drawn, with
+/// the keyboard. The asker's end.
+fn raise(h: &Harness, root: &mut ede_protocol::Client, out: &std::path::Path) -> UnixStream {
     let _ = std::fs::remove_file(out);
     let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
     prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
     wait("the prompt never drew", || fake::lines(out).iter().any(|l| l == "drawn") && sealed_layers(h) == 1);
     wait("the prompt never took the keyboard", || h.with(|ede| ede.sealed_prompt_with_keyboard().is_some()));
-    ctrl_alt_delete(h);
-    assert!(consent_armed(h), "the chord did not arm it");
     asker
 }
 
@@ -242,9 +231,8 @@ fn ends(h: &Harness, what: &str, asker: UnixStream) {
 
 /// #EDE-322: a press prompt ends, unanswered, when its output moves, changes
 /// mode, scale or rotation, stops being the primary one, starts to be
-/// overlapped or goes away. Read: any other change of the outputs leaves it
-/// up but disarmed; one that changes nothing, or a refused one, leaves it
-/// armed; the socket's `set_output` is refused while it is open.
+/// overlapped or goes away. Any other change of the outputs leaves it up;
+/// the socket's `set_output` is refused while it is open.
 #[test]
 fn a_press_prompt_ends_when_its_output_changes_under_it() {
     use smithay::utils::Transform;
@@ -257,27 +245,24 @@ fn a_press_prompt_ends_when_its_output_changes_under_it() {
     let mut root = h.ipc();
     assert_eq!(h.with(|ede| ede.primary_output().unwrap().name()), "HEADLESS-1");
 
-    let asker = raise_armed(&h, &mut root, &out);
+    let asker = raise(&h, &mut root, &out);
     assert_eq!(code(root.set_output("HEADLESS-2", None, Some(2.0), None).unwrap_err()), ErrorCode::Conflict, "a program moves no output under a press prompt");
     assert_eq!(code(root.call(ede_protocol::Request::ReloadConfig).unwrap_err()), ErrorCode::Conflict, "nor through the config file");
     // Nothing changes: its own values again, a request refused half-way.
     change(&h, "HEADLESS-1", OutputChange { scale: Some(1.0), position: Some((0, 0)), ..Default::default() }).unwrap();
     assert!(change(&h, "HEADLESS-1", OutputChange { mode: Some((640, 480, 60_000)), scale: Some(9.0), ..Default::default() }).is_err());
     assert_eq!(h.with(|ede| (ede.prompts.open.len(), ede.desk.space.output_geometry(&ede.output_named("HEADLESS-1").unwrap()).unwrap().size.w)), (1, 800), "an empty or refused change");
-    assert!(consent_armed(&h), "a change that changed nothing disarmed it");
-    // Another output changes: it stays, disarmed (the pointer may be on it now).
+    // Another output changes: it stays.
     change(&h, "HEADLESS-2", OutputChange { scale: Some(2.0), ..Default::default() }).unwrap();
     assert_eq!(h.with(|ede| ede.prompts.open.len()), 1, "another output's change ended it");
-    assert!(!consent_armed(&h), "still armed after another output changed");
-    ctrl_alt_delete(&h);
     h.with_backend(|ede, backend| backend.add_output(ede, "HEADLESS-3", (640, 480)));
-    assert!(h.with(|ede| ede.prompts.open.len() == 1) && !consent_armed(&h), "a monitor plugged in: up, disarmed");
+    assert!(h.with(|ede| ede.prompts.open.len() == 1), "a monitor plugged in: up");
     h.with_backend(|ede, backend| backend.remove_output(ede, 2));
     drop(asker);
     ended(&h);
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
 
-    let asker = raise_armed(&h, &mut root, &out);
+    let asker = raise(&h, &mut root, &out);
     change(&h, "HEADLESS-2", OutputChange { position: Some((400, 0)), ..Default::default() }).unwrap();
     ends(&h, "another output over it", asker);
     change(&h, "HEADLESS-2", OutputChange { position: Some((800, 0)), ..Default::default() }).unwrap();
@@ -289,18 +274,18 @@ fn a_press_prompt_ends_when_its_output_changes_under_it() {
         ("another mode", "HEADLESS-1", OutputChange { mode: Some((1600, 900, 60_000)), ..Default::default() }),
         ("the primary moved away", "HEADLESS-2", OutputChange { primary: Some(true), ..Default::default() }),
     ] {
-        let asker = raise_armed(&h, &mut root, &out);
+        let asker = raise(&h, &mut root, &out);
         change(&h, name, how).unwrap();
         ends(&h, what, asker);
     }
     let on = h.with(|ede| ede.primary_output().unwrap().name());
-    let asker = raise_armed(&h, &mut root, &out);
+    let asker = raise(&h, &mut root, &out);
     let index = if on == "HEADLESS-1" { 0 } else { 1 };
     h.with_backend(move |ede, backend| backend.remove_output(ede, index));
     ends(&h, "its monitor unplugged", asker);
 
     // And the next one comes up on the output that is left.
-    let asker = raise_armed(&h, &mut root, &out);
+    let asker = raise(&h, &mut root, &out);
     drop(asker);
     ended(&h);
 }
@@ -321,12 +306,12 @@ fn prompts_the_display_ends_in_a_row_back_their_asker_off() {
         wait("the ended prompt's layer stayed", || layers(&h) == 0);
         std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
     };
-    let _first = raise_armed(&h, &mut root, &out);
+    let _first = raise(&h, &mut root, &out);
     end(1.5);
-    let _second = raise_armed(&h, &mut root, &out);
+    let _second = raise(&h, &mut root, &out);
     end(1.0);
     // The second in a row: 3 s (as long as the seat's, gone by now).
-    let _third = raise_armed(&h, &mut root, &out);
+    let _third = raise(&h, &mut root, &out);
     end(1.5);
     // The third: 10 s.
     assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Conflict, "re-asked at once after the third");
@@ -337,7 +322,7 @@ fn prompts_the_display_ends_in_a_row_back_their_asker_off() {
             *at -= ede_compositor::prompts::DISPLAY_WINDOW + ede_compositor::prompts::DISPLAY_BACKOFF[1];
         }
     });
-    let asker = raise_armed(&h, &mut root, &out);
+    let asker = raise(&h, &mut root, &out);
     drop(asker);
     ended(&h);
 }
@@ -1005,56 +990,11 @@ fn inside((left, top, right, _): (i32, i32, i32, i32)) -> (i32, i32) {
     ((left + right) / 2, top + 12)
 }
 
-/// #EDE-322 (PR C): the person's Ctrl+Alt+Delete on their own keyboard,
-/// then the time the prompt takes to hear it armed.
-fn ctrl_alt_delete(h: &Harness) {
-    let line = ctrl_alt_delete_from(h, None);
-    assert!(line.starts_with(ede_protocol::prompt::arm_chord::ARMED_PREFIX), "the chord armed nothing: {line:?}");
-    h.with(|ede| {
-        ede.arm.notice = None;
-        ede.render_hint = true;
-    });
-}
-
-/// Ctrl+Alt+Delete from `virtual_device` (`None` = the person's own
-/// keyboard, `Some(trusted)` = a virtual one, as the udev backend tells
-/// it): the compositor's line (left on screen).
-fn ctrl_alt_delete_from(h: &Harness, virtual_device: Option<bool>) -> String {
-    let line = h.with(move |ede| {
-        ede.arm.virtual_event = virtual_device;
-        for (key, state) in [(KEY_LEFTCTRL, KeyState::Pressed), (KEY_LEFTALT, KeyState::Pressed), (KEY_DELETE, KeyState::Pressed), (KEY_DELETE, KeyState::Released), (KEY_LEFTALT, KeyState::Released), (KEY_LEFTCTRL, KeyState::Released)] {
-            ede.keyboard_key((key + 8).into(), state, 0);
-        }
-        ede.arm.virtual_event = None;
-        ede.arm.notice.as_ref().map(|n| n.text.clone()).unwrap_or_default()
-    });
-    std::thread::sleep(Duration::from_millis(300));
-    line
-}
-
-fn consent_armed(h: &Harness) -> bool {
-    h.with(|ede| ede.prompts.open.first().is_some_and(|p| ede.arm.armed(p.conn)))
-}
-
 /// The person's key (evdev `key`).
 fn tap(h: &Harness, key: u32) {
     h.with(move |ede| {
         ede.keyboard_key((key + 8).into(), KeyState::Pressed, 0);
         ede.keyboard_key((key + 8).into(), KeyState::Released, 0);
-    });
-}
-
-/// The person's `key` with `modifier` held (evdev codes).
-fn tap_with(h: &Harness, modifier: Option<u32>, key: u32) {
-    h.with(move |ede| {
-        if let Some(m) = modifier {
-            ede.keyboard_key((m + 8).into(), KeyState::Pressed, 0);
-        }
-        ede.keyboard_key((key + 8).into(), KeyState::Pressed, 0);
-        ede.keyboard_key((key + 8).into(), KeyState::Released, 0);
-        if let Some(m) = modifier {
-            ede.keyboard_key((m + 8).into(), KeyState::Released, 0);
-        }
     });
 }
 
@@ -1163,14 +1103,13 @@ fn a_sealed_prompt_started_by_anything_else_shows_nothing() {
 }
 
 /// The real consent through the shell's path: it shows sealed; nothing but
-/// the person reaches it. Keys before it is armed (review K2: a quiet
-/// keyboard for a second once it is on screen) answer nothing, even Tab
-/// and Enter; nothing is focused
-/// when it appears, so Enter or Space alone answer nothing; an AT-SPI
-/// client of the person's user reads its tree but its `GrabFocus` on Allow
-/// moves nothing and `DoAction` presses nothing. The person's own Tab
-/// reaches Don't allow, then Allow (the tree says which is focused), and
-/// Enter allows. A second one: a click on Allow allows. A third: Escape
+/// the person reaches it (an agent's keys and pointer, the bindings path, a
+/// capture). Nothing is focused when it appears, so Enter or Space alone
+/// answer nothing; an AT-SPI client of the person's user reads its tree
+/// but its `GrabFocus` on Allow moves nothing and `DoAction` presses
+/// nothing. The person's own Tab reaches Don't allow, then Allow (the tree
+/// says which is focused), and Enter allows. A second one: a click on
+/// Allow allows. A third: Tab and Enter on Don't allow declines. Escape
 /// denies.
 #[test]
 #[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, dbus-daemon, at-spi2 and python3-gi"]
@@ -1184,47 +1123,8 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let mut r = rig(a11y.as_ref().map(|a| a.address.as_str()));
 
     let answer = ask_consent(&r.h);
-    // Someone typing as it appears: Tab and Enter before it is armed.
-    wait("the consent never drew", || sealed_drawn(&r.h));
-    for key in [KEY_TAB, KEY_TAB, KEY_ENTER, KEY_TAB, KEY_ENTER] {
-        tap(&r.h, key);
-    }
-    none_within(&answer, "Tab and Enter before the prompt was armed");
     let now = settled(&r.h);
     picture(&r.h, "consent");
-    // #EDE-322 (PR C): a quiet second, then a rested Tab, Tab and Enter
-    // still answer nothing before the person's Ctrl+Alt+Delete.
-    std::thread::sleep(Duration::from_millis(1200));
-    tap(&r.h, KEY_TAB);
-    std::thread::sleep(Duration::from_millis(700));
-    tap(&r.h, KEY_TAB);
-    std::thread::sleep(Duration::from_millis(700));
-    tap(&r.h, KEY_ENTER);
-    none_within(&answer, "Tab, Tab and Enter without Ctrl+Alt+Delete");
-    // Review C1: consent is answered by a press alone: a virtual keyboard's
-    // chord does not arm it, and the compositor's line says so.
-    assert_eq!(ctrl_alt_delete_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::NOT_ARMED_VIRTUAL);
-    assert!(!consent_armed(&r.h), "a virtual keyboard's chord armed the consent");
-    picture(&r.h, "consent-not-armed-virtual");
-    // Review N3: with Shift too: kept, the negative line, nothing armed.
-    r.h.with(|ede| {
-        for (key, state) in [(KEY_LEFTCTRL, KeyState::Pressed), (KEY_LEFTALT, KeyState::Pressed), (KEY_LEFTSHIFT, KeyState::Pressed), (KEY_DELETE, KeyState::Pressed), (KEY_DELETE, KeyState::Released), (KEY_LEFTSHIFT, KeyState::Released), (KEY_LEFTALT, KeyState::Released), (KEY_LEFTCTRL, KeyState::Released)] {
-            ede.keyboard_key((key + 8).into(), state, 0);
-        }
-    });
-    assert_eq!(r.h.with(|ede| ede.arm.notice.as_ref().map(|n| n.text.clone())).as_deref(), Some(ede_protocol::prompt::arm_chord::NOT_A_PROMPT));
-    assert!(!consent_armed(&r.h), "Ctrl+Alt+Shift+Delete armed the consent");
-    assert_eq!(ctrl_alt_delete_from(&r.h, None), ede_protocol::prompt::arm_chord::ArmedKind::Consent.line(), "review N1: the line names what it armed");
-    assert!(consent_armed(&r.h), "the person's Ctrl+Alt+Delete armed the consent");
-    picture(&r.h, "consent-armed");
-    r.h.with(|ede| {
-        ede.arm.notice = None;
-        ede.render_hint = true;
-    });
-    if let Some(a11y) = a11y.as_ref() {
-        let tree = a11y.probe(&["dump"]);
-        assert!(!nodes(&tree, ede_protocol::prompt::arm_chord::ARMED).is_empty(), "the tree reads the armed line: {tree}");
-    }
     let bounds = card(&r.before, &now);
     nothing_but_the_person(&r.h, bounds);
     if let Some(a11y) = a11y.as_ref() {
@@ -1251,10 +1151,7 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
         none_within(&answer, "an AT-SPI DoAction on Allow");
     }
     assert!(r.h.with(|ede| ede.sealed_prompt_up()));
-    // Review K2: the person's own Tab after a quiet keyboard (a second):
-    // Don't allow first, then Allow; Enter half a second after that Tab.
-    std::thread::sleep(Duration::from_millis(1200));
-    let first_tab = Instant::now();
+    // The person's own Tab: Don't allow first, then Allow; Enter.
     tap(&r.h, KEY_TAB);
     std::thread::sleep(Duration::from_millis(300));
     picture(&r.h, "consent-tab-on-deny");
@@ -1262,8 +1159,6 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
         let tree = a11y.probe(&["dump"]);
         assert!(nodes(&tree, "Don't allow").iter().any(|n| focused(n)), "the first Tab reaches Don't allow, and the tree says so: {tree}");
     }
-    // Re-check K2: the focus rests on Don't allow before the Tab to Allow.
-    std::thread::sleep((first_tab + Duration::from_millis(700)).saturating_duration_since(Instant::now()));
     tap(&r.h, KEY_TAB);
     std::thread::sleep(Duration::from_millis(300));
     picture(&r.h, "consent-tab-on-allow");
@@ -1271,7 +1166,6 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
         let tree = a11y.probe(&["dump"]);
         assert!(nodes(&tree, "Allow").iter().any(|n| focused(n)), "the second Tab reaches Allow, and the tree says so: {tree}");
     }
-    std::thread::sleep(Duration::from_millis(600));
     tap(&r.h, KEY_ENTER);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's Tab and Enter never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
@@ -1281,16 +1175,10 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     // Re-check K2 c: the same asker's next waits a second after a yes.
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_YES);
 
-    // A click on Allow.
+    // A click on Allow, once it is armed (700 ms after its first frame).
     let answer = ask_consent(&r.h);
     let now = settled(&r.h);
     let bounds = card(&r.before, &now);
-    // #EDE-322 (PR C): the click before Ctrl+Alt+Delete answers nothing.
-    std::thread::sleep(Duration::from_millis(800));
-    click(&r.h, inside(bounds), last_button(&now, bounds));
-    none_within(&answer, "a click on Allow without Ctrl+Alt+Delete");
-    ctrl_alt_delete(&r.h);
-    // Armed (700 ms after its first frame) by the time the person clicks.
     std::thread::sleep(Duration::from_millis(800));
     click(&r.h, inside(bounds), last_button(&now, bounds));
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's click never answered"), true);
@@ -1300,49 +1188,10 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     ended(&r.h);
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_YES);
 
-    // Review K2's measured sequences: a typist's Tab, Tab, Enter (8 keys/s)
-    // and Shift or Ctrl Enter on Allow answer nothing; Shift+Tab
-    // from Allow, Enter declines at once.
+    // Tab onto Don't allow, Enter: declined.
     let answer = ask_consent(&r.h);
     settled(&r.h);
-    // Review C1: a device root's policy trusts arms a press prompt.
-    assert_eq!(ctrl_alt_delete_from(&r.h, Some(true)), ede_protocol::prompt::arm_chord::ArmedKind::Consent.virtual_line(), "review L1: never the plain line from a virtual keyboard");
-    assert!(consent_armed(&r.h), "a trusted device's chord did not arm the consent");
-    r.h.with(|ede| {
-        ede.arm.notice = None;
-        ede.render_hint = true;
-    });
-    std::thread::sleep(Duration::from_millis(1200));
-    for key in [KEY_TAB, KEY_TAB, KEY_ENTER] {
-        tap(&r.h, key);
-        std::thread::sleep(Duration::from_millis(125));
-    }
-    none_within(&answer, "a typist's Tab, Tab, Enter");
-    for modifier in [KEY_LEFTSHIFT, KEY_LEFTCTRL] {
-        tap_with(&r.h, Some(modifier), KEY_ENTER);
-        none_within(&answer, "Shift or Ctrl Enter");
-    }
-    // Re-check K2: one reading pause, then a shell's typing: `cd fo<Tab>
-    // <Tab>o/ba<Enter>` at 8 keys/s; `ls<Enter>`, 1.2 s, a quick Tab Tab,
-    // 0.6 s, Enter.
-    std::thread::sleep(Duration::from_millis(1000));
-    for key in [KEY_C, KEY_D, KEY_SPACE, KEY_F, KEY_O, KEY_TAB, KEY_TAB, KEY_O, KEY_SLASH, KEY_B, KEY_A, KEY_ENTER] {
-        tap(&r.h, key);
-        std::thread::sleep(Duration::from_millis(125));
-    }
-    none_within(&answer, "a pause, then `cd fo<Tab><Tab>o/ba<Enter>`");
-    for key in [KEY_L, KEY_S, KEY_ENTER] {
-        tap(&r.h, key);
-        std::thread::sleep(Duration::from_millis(125));
-    }
-    std::thread::sleep(Duration::from_millis(1200));
     tap(&r.h, KEY_TAB);
-    std::thread::sleep(Duration::from_millis(125));
-    tap(&r.h, KEY_TAB);
-    std::thread::sleep(Duration::from_millis(600));
-    tap(&r.h, KEY_ENTER);
-    none_within(&answer, "`ls<Enter>`, a pause, a quick Tab Tab, Enter");
-    tap_with(&r.h, Some(KEY_LEFTSHIFT), KEY_TAB);
     tap(&r.h, KEY_ENTER);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Enter on Don't allow never answered"), false);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
@@ -1393,53 +1242,6 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     });
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
 
-    // Review L1, sequence A: the prompt a positive line names closes while
-    // the line shows: at its next frame the closed line replaces it.
-    use ede_protocol::prompt::arm_chord::{ArmedKind, CLOSED};
-    let line = |h: &Harness| h.with(|ede| ede.arm.notice.as_ref().map(|n| n.text.clone()));
-    let answer = ask_consent(&r.h);
-    settled(&r.h);
-    // The reader on 3ad6ec339a4e: a capture never shows the positive line:
-    // its top band is the same before and after the chord.
-    let top = |h: &Harness| {
-        let f = h.capture_shared(0);
-        f.pixels[..f.width as usize * 80].to_vec()
-    };
-    let before = top(&r.h);
-    assert_eq!(ctrl_alt_delete_from(&r.h, None), ArmedKind::Consent.line());
-    assert!(top(&r.h) == before, "a capture shows the armed line");
-    tap(&r.h, KEY_ESC);
-    assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered"), false);
-    wait("the prompt stayed after its answer", || layers(&r.h) == 0);
-    wait("the positive line outlived its prompt", || {
-        r.h.capture(0);
-        line(&r.h).as_deref() == Some(CLOSED)
-    });
-    picture(&r.h, "consent-closed-line");
-    ended(&r.h);
-    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
-    // Review L1: a prompt that loses the keyboard to another sealed prompt
-    // ends its positive line too.
-    let first = ask_consent(&r.h);
-    settled(&r.h);
-    assert_eq!(ctrl_alt_delete_from(&r.h, None), ArmedKind::Consent.line());
-    let second = ask_consent_with(&r.h, "Install the package list?", "An agent asks to run apt-get update as the super user.");
-    wait("the second consent never showed", || layers(&r.h) == 2);
-    wait("the positive line stayed while another prompt took the keyboard", || {
-        r.h.capture(0);
-        line(&r.h).as_deref() == Some(CLOSED)
-    });
-    r.h.with(|ede| ede.prompts.open.clear());
-    assert!(!first.recv_timeout(Duration::from_secs(10)).unwrap_or(false));
-    assert!(!second.recv_timeout(Duration::from_secs(10)).unwrap_or(false));
-    wait("the prompts stayed after their end", || layers(&r.h) == 0);
-    r.h.with(|ede| {
-        ede.arm.notice = None;
-        ede.render_hint = true;
-    });
-    ended(&r.h);
-    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
-
     // Re-check K4: a writable keyboard plugged in while a press prompt is
     // up ends it, declined (its warning was decided without it).
     let answer = ask_consent(&r.h);
@@ -1465,11 +1267,6 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
         r.app.state.keyboard_focus.as_ref() == Some(&r.window.surface)
     });
     assert!(r.app.state.keys.is_empty(), "the window under the prompt got keys: {:?}", r.app.state.keys);
-}
-
-/// A sealed layer surface has a buffer (its first frame).
-fn sealed_drawn(h: &Harness) -> bool {
-    h.with(|ede| ede.desk.space.outputs().any(|o| smithay::desktop::layer_map_for_output(o).layers().any(|l| ede_compositor::sealed::layer_origin(l).sealed && smithay::backend::renderer::utils::with_renderer_surface_state(l.wl_surface(), |s| s.buffer().is_some()).unwrap_or(false))))
 }
 
 /// The lock screen for a person with a screen reader: the real lock client

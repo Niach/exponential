@@ -77,7 +77,6 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::TakeSecretRequest,
         Request::OpenSealedPrompt { prompt: ede_protocol::prompt::SealedPrompt::Consent },
         Request::TakeSealedRequest,
-        Request::SealedArmed,
         Request::LaunchEntry { entry: "/usr/share/applications/x.desktop".into(), token: None },
         Request::ListScreenRuns,
         Request::ScreenPermission { allowed: None },
@@ -107,7 +106,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 63, "one request per op at least");
+    assert_eq!(ops.len(), 62, "one request per op at least");
     all
 }
 
@@ -122,7 +121,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility | Request::PickRegion { .. } => {}
         Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
-        Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}
+        Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::LaunchEntry { .. } => {}
         Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } => {}
         Request::StopApp { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}

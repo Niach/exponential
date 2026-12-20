@@ -54,8 +54,8 @@ pub fn role() {
     let fd: i32 = std::env::var("WAYLAND_SOCKET").expect("WAYLAND_SOCKET").parse().unwrap();
     // SAFETY: the compositor handed this descriptor to this process.
     let mut wayland = super::Session::connect(unsafe { UnixStream::from_raw_fd(fd) });
-    // `<role>+keyboard`: an Exclusive overlay that takes the keyboard (the
-    // person's Ctrl+Alt+Delete arms it), as the real prompt does.
+    // `<role>+keyboard`: an Exclusive overlay that takes the keyboard, as
+    // the real prompt does.
     let (role, keyboard) = match role.strip_suffix("+keyboard") {
         Some(r) => (r.to_string(), true),
         None => (role, false),

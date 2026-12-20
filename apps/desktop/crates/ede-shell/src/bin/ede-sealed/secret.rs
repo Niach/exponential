@@ -36,10 +36,9 @@
 //!   ([`answered_by_person`]) after their click into the card (the
 //!   pointer moved inside it once armed, the click within
 //!   [`CLICK_COUNTS`]), or, on the approval (as on consent and the share
-//!   chooser), after their Enter on a focus they moved with their own Tab:
-//!   an app-wide keystroke interceptor ([`guard_keys`], ahead of every
-//!   binding) lets Tab, Shift+Tab and Enter through only then, nothing is
-//!   focused when it appears, Space never; Escape declines or cancels. The
+//!   chooser), after their Enter on a focus they moved with their own Tab
+//!   (nothing is focused when it appears; [`guard_keys`]: Space never;
+//!   Escape declines or cancels). The
 //!   compositor refuses driven input on it and drops virtual devices'
 //!   events while it is up, so both come from the person's hardware.
 //!
@@ -77,7 +76,7 @@ use eui_gpui::view::SurfaceView;
 use gpui::{App, Entity};
 use serde_json::{json, Value};
 
-use super::{control, keys, open, run_on, Act, Open, SECRET, SECRET_PASSWORD};
+use super::{control, open, run_on, Act, Open, SECRET, SECRET_PASSWORD};
 
 thread_local! {
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
@@ -87,8 +86,8 @@ thread_local! {
     static MOVED: Cell<bool> = const { Cell::new(false) };
     /// #EDE-322: the person's Enter on the focus they moved, once armed.
     static KEYED: Cell<Option<Instant>> = const { Cell::new(None) };
-    /// #EDE-322 (review K2): the keyboard path's state ([`super::keys`]).
-    static GATE: RefCell<keys::Gate> = RefCell::new(keys::Gate::default());
+    /// The focus is where the person's own Tab put it (no click since).
+    static TABBED: Cell<bool> = const { Cell::new(false) };
     /// The prompt's surface, for the keyboard path's focus moves.
     static VIEW: RefCell<Option<Entity<SurfaceView>>> = const { RefCell::new(None) };
     static PUSHED: Cell<bool> = const { Cell::new(false) };
@@ -97,17 +96,6 @@ thread_local! {
 /// #EDE-322: the prompt's surface (the keyboard path moves its focus).
 pub fn set_view(view: Entity<SurfaceView>) {
     VIEW.with(|v| *v.borrow_mut() = Some(view));
-}
-
-/// #EDE-322 (review K2): a key went up: the keyboard's quiet second
-/// restarts.
-pub fn note_key_up(key: &str) {
-    GATE.with(|g| g.borrow_mut().up(key, Instant::now()));
-}
-
-/// #EDE-322 (review K2): a modifier changed (`held`: one is down now).
-pub fn note_modifiers(held: bool) {
-    GATE.with(|g| g.borrow_mut().modifiers(held, Instant::now()));
 }
 
 /// How long a paste waits for the clipboard's owner.
@@ -126,11 +114,7 @@ pub const ARMED_AFTER: Duration = Duration::from_millis(700);
 /// frame callback), not when it is laid out.
 pub fn note_drawn(window: &mut gpui::Window) {
     if !ASKED.with(|a| a.replace(true)) {
-        window.on_next_frame(|_, _| {
-            let now = Instant::now();
-            SHOWN.with(|s| s.set(Some(now)));
-            GATE.with(|g| g.borrow_mut().shown(now));
-        });
+        window.on_next_frame(|_, _| SHOWN.with(|s| s.set(Some(Instant::now()))));
     }
 }
 
@@ -138,6 +122,9 @@ pub fn note_drawn(window: &mut gpui::Window) {
 /// compositor refuses agents' pointers on it).
 pub fn note_click() {
     CLICKED.with(|c| c.set(Some(Instant::now())));
+    // A click moves the focus too (an unmoved, refused one included): an
+    // Enter on it is no longer on a focus the person's Tab put there.
+    TABBED.with(|t| t.set(false));
 }
 
 /// The pointer is at `at`, `inside` the card or not. The first position
@@ -158,29 +145,9 @@ pub fn note_move(at: (f32, f32), inside: bool) {
     }
 }
 
-/// #EDE-322: is this prompt armed, for `hand`? The pointer: [`ARMED_AFTER`]
-/// has passed since it showed. The keyboard: it was quiet for
-/// [`keys::QUIET`] once the prompt showed ([`keys::Gate::armed`]). Both
-/// only once the person's Ctrl+Alt+Delete armed it (#EDE-322, PR C:
-/// [`super::arm`]).
-pub fn armed_for(hand: Hand) -> bool {
-    let shown = SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER) && super::arm::armed();
-    match hand {
-        Hand::Pointer => shown,
-        Hand::Keyboard => shown && GATE.with(|g| g.borrow_mut().armed(Instant::now())),
-    }
-}
-
-/// What answers a prompt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hand {
-    Pointer,
-    Keyboard,
-}
-
-/// The pointer's arming ([`armed_for`]).
+/// Is this prompt armed: [`ARMED_AFTER`] has passed since it showed?
 pub fn armed() -> bool {
-    armed_for(Hand::Pointer)
+    SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER)
 }
 
 /// Whether a click now is the person's: armed, moved, clicked after it.
@@ -213,10 +180,8 @@ fn keyed_by_person() -> bool {
 /// asks for it again; until then no allowing press counts), a fresh move
 /// of the person's hand inside the card (the first pointer event after
 /// this is only the new starting point) and a click after both.
-/// #EDE-322 (read 3): the keyboard path too: its gate starts over (a quiet
-/// keyboard after the new first frame, then the person's own Tabs) and
-/// the focus goes, so an Enter on the button Tab had reached before the
-/// resize answers nothing.
+/// #EDE-322 (read 3): the keyboard path too: the focus goes, so an Enter
+/// on the button Tab had reached before the resize answers nothing.
 fn rearm(open: &Open, cx: &mut App) {
     rearm_state();
     if let Some(view) = VIEW.with(|v| v.borrow().clone()) {
@@ -232,7 +197,7 @@ fn rearm_state() {
     FIRST_AT.with(|f| f.set(None));
     CLICKED.with(|c| c.set(None));
     KEYED.with(|k| k.set(None));
-    GATE.with(|g| *g.borrow_mut() = keys::Gate::default());
+    TABBED.with(|t| t.set(false));
 }
 
 /// The person's wheel went down over a body that had nowhere left to go.
@@ -550,78 +515,40 @@ pub fn run() {
     }
 }
 
+/// The buttons that allow something.
+const ALLOWING: [&str; 6] = ["allow", "ok", "once", "session", "standing", "accept"];
+
 /// The prompt's keys. Escape sends `escape()`. A press-kind prompt
-/// (`press`: consent, the share chooser, the approval; #EDE-322, review
-/// K2): [`keys::Gate`] decides every key: nothing until the keyboard was
-/// quiet for a second, then the person's Tab and Shift+Tab move the focus
-/// without wrapping (Shift+Tab from nothing onto the declining button),
-/// a fresh plain Enter half a second after the Tab that reached an
-/// allowing button presses it, Enter on the declining button declines;
-/// Space and every other key reach nothing. A password prompt (`press` =
-/// false): Space is typed; Enter and Tab reach nothing.
+/// (`press`: consent, the share chooser, the approval): the person's Tab
+/// moves the focus and Enter presses the focused button; an allowing one
+/// counts only when the person's own Tab focused it (no click since) and
+/// the prompt is [`armed`] ([`enter_counts`]). Space reaches nothing. A
+/// password prompt (`press` = false): Space is typed; Enter and Tab reach
+/// nothing.
 pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, press: bool) {
-    cx.intercept_keystrokes(move |event, window, cx| {
-        let key = event.keystroke.key.as_str();
-        if !press {
-            match key {
-                "escape" => {
-                    let _ = acts.send(escape());
-                    cx.stop_propagation();
-                }
-                "enter" | "tab" => cx.stop_propagation(),
-                // #EDE-322 (PR C): no text before the person's Ctrl+Alt+Delete.
-                _ if !super::arm::armed() => cx.stop_propagation(),
-                _ => {}
-            }
-            return;
+    cx.intercept_keystrokes(move |event, _, cx| match event.keystroke.key.as_str() {
+        "escape" => {
+            let _ = acts.send(escape());
+            cx.stop_propagation();
         }
-        let m = &event.keystroke.modifiers;
-        let mods = keys::Mods { shift: m.shift, other: m.control || m.alt || m.platform || m.function };
-        let view = VIEW.with(|v| v.borrow().clone());
-        let focused = view.as_ref().and_then(|v| v.read(cx).focused_id());
-        let focus = keys::Focus::of(focused.as_deref());
-        // The pointer's arming counts too: no key before it, nor before the
-        // person's Ctrl+Alt+Delete (#EDE-322, PR C).
-        let verdict = if (SHOWN.with(Cell::get).is_some() && super::arm::armed()) || key == "escape" { GATE.with(|g| g.borrow_mut().down(key, mods, focus, Instant::now())) } else {
-            GATE.with(|g| g.borrow_mut().event(Instant::now()));
-            keys::Verdict::Stop
-        };
-        match verdict {
-            keys::Verdict::Pass => {}
-            keys::Verdict::Allow => KEYED.with(|k| k.set(Some(Instant::now()))),
-            keys::Verdict::Decline => {
-                let _ = acts.send(escape());
-                cx.stop_propagation();
-            }
-            keys::Verdict::Stop => cx.stop_propagation(),
-            // Re-check K2 a: any other key clears the focus.
-            keys::Verdict::Disarm => {
-                cx.stop_propagation();
-                if let Some(view) = view {
-                    view.update(cx, |v, cx| v.clear_focus(window, cx));
-                }
-            }
-            keys::Verdict::FocusDeclining => {
-                cx.stop_propagation();
-                if let Some(view) = view {
-                    view.update(cx, |v, cx| {
-                        for id in keys::DECLINING {
-                            if v.focus_id_by_key(id, window, cx).is_some() {
-                                break;
-                            }
-                        }
-                    });
-                }
-            }
-            keys::Verdict::Step { back } => {
-                cx.stop_propagation();
-                if let Some(view) = view {
-                    view.update(cx, |v, cx| v.focus_step_no_wrap(back, window, cx));
-                }
+        "enter" | "tab" if !press => cx.stop_propagation(),
+        "space" if press => cx.stop_propagation(),
+        "tab" => TABBED.with(|t| t.set(true)),
+        "enter" => {
+            let focused = VIEW.with(|v| v.borrow().clone()).and_then(|v| v.read(cx).focused_id());
+            if enter_counts(focused.as_deref()) {
+                KEYED.with(|k| k.set(Some(Instant::now())));
             }
         }
+        _ => {}
     })
     .detach();
+}
+
+/// Does an Enter now, with `focused` focused, count as the person's
+/// allowing press: an allowing button their own Tab focused, armed?
+fn enter_counts(focused: Option<&str>) -> bool {
+    focused.is_some_and(|id| ALLOWING.contains(&id)) && TABBED.with(Cell::get) && armed()
 }
 
 /// Escape on an approval: its Deny, or a change's Refuse.
@@ -1115,44 +1042,13 @@ mod tests {
     }
 
     /// #EDE-322 (read 3): a resize starts the keyboard path over: the
-    /// person's Tab had reached Allow once, the card was laid out again,
-    /// and their next Enter answers nothing.
+    /// person's Enter before it answers nothing after it.
     #[test]
     fn a_resize_rearms_the_keyboard_path() {
-        let plain = keys::Mods::default();
-        let t0 = Instant::now() - Duration::from_secs(10);
-        let at = |ms: u64| t0 + Duration::from_millis(ms);
-        GATE.with(|g| {
-            let mut g = g.borrow_mut();
-            *g = keys::Gate::default();
-            g.shown(t0);
-            assert!(!matches!(g.down("tab", plain, keys::Focus::Nothing, at(1200)), keys::Verdict::Allow));
-            g.up("tab", at(1250));
-            assert!(!matches!(g.down("tab", plain, keys::Focus::Declining, at(1800)), keys::Verdict::Allow));
-            g.up("tab", at(1850));
-        });
         KEYED.with(|k| k.set(Some(Instant::now())));
         assert!(answered_by_person(), "the stand-in Enter before the resize");
         rearm_state();
         assert!(!answered_by_person(), "the Enter before the resize still counts");
-        let enter = GATE.with(|g| {
-            let mut g = g.borrow_mut();
-            g.shown(at(2400));
-            g.down("enter", plain, keys::Focus::Allowing, at(2400))
-        });
-        assert!(!matches!(enter, keys::Verdict::Allow), "Enter on the old focus allowed after a resize: {enter:?}");
-        // The same Enter without the resize answers (the control).
-        let control = GATE.with(|g| {
-            let mut g = g.borrow_mut();
-            *g = keys::Gate::default();
-            g.shown(t0);
-            g.down("tab", plain, keys::Focus::Nothing, at(1200));
-            g.up("tab", at(1250));
-            g.down("tab", plain, keys::Focus::Declining, at(1800));
-            g.up("tab", at(1850));
-            g.down("enter", plain, keys::Focus::Allowing, at(2400))
-        });
-        assert!(matches!(control, keys::Verdict::Allow), "the control did not allow: {control:?}");
     }
 
     #[test]
@@ -1430,17 +1326,16 @@ mod tests {
     }
 
     fn rig(prompt: &ShownPrompt, at: (f32, f32), cx: &mut TestAppContext) -> Rig {
-        for cell in [&SHOWN, &CLICKED] {
+        for cell in [&SHOWN, &CLICKED, &KEYED] {
             cell.with(|c| c.set(None));
         }
+        TABBED.with(|t| t.set(false));
         FIRST_AT.with(|f| f.set(None));
         for cell in [&MOVED, &PUSHED] {
             cell.with(|c| c.set(false));
         }
         // The tests say when it showed, not the first frame.
         ASKED.with(|a| a.set(true));
-        // #EDE-322 (PR C): the person's Ctrl+Alt+Delete armed it.
-        super::super::arm::arm_in_test(true);
         cx.update(gpui_component::init);
         let (tx, acts) = mpsc::channel();
         let open = cx.update(|cx| {
@@ -1601,8 +1496,6 @@ mod tests {
     #[test]
     fn a_refused_enter_never_lets_an_unmoved_click_through() {
         rearm_state();
-        // #EDE-322 (PR C): the person's Ctrl+Alt+Delete armed it.
-        super::super::arm::arm_in_test(true);
         let mut gate = Gate::new(&act_prompt("x", true));
         let look = |offset| Some(Look { window: LAPTOP, width: 392.0, viewport: 400.0, content: 1000.0, offset });
         ASKED.with(|a| a.set(true));
@@ -1631,6 +1524,39 @@ mod tests {
         assert!(counts(AnswerChoice::Once, &gate), "the person's Enter after the end");
     }
 
+    /// The reader on #513 (a): an unmoved click on Allow once is refused
+    /// and leaves the focus on it; the next Enter, with no Tab, allows
+    /// nothing. The control: the person's Tab, Tab, then Enter allows.
+    #[gpui::test]
+    fn an_enter_after_a_refused_click_allows_nothing(cx: &mut TestAppContext) {
+        let mut r = rig(&prompt(session(), Destination::Pipe), LAPTOP, cx);
+        let (x, y, w, h) = r.frame("once");
+        r.cx.simulate_click(point(px(x + w / 2.0), px(y + h / 2.0)), Modifiers::default());
+        assert_eq!(r.answer(), None, "an unmoved click allowed");
+        r.cx.simulate_keystrokes("enter");
+        assert_eq!(r.answer(), None, "Enter on the focus a refused click left allowed");
+        let mut r = rig(&prompt(session(), Destination::Pipe), LAPTOP, cx);
+        r.cx.simulate_keystrokes("tab tab");
+        r.settle();
+        let view = r.open.view.clone();
+        assert_eq!(r.cx.update(|_, cx| view.read(cx).focused_id()).as_deref(), Some("once"), "Tab, Tab reaches Allow once");
+        r.cx.simulate_keystrokes("enter");
+        assert_eq!(r.answer(), Some(AnswerChoice::Once), "the person's Tab, Tab, Enter");
+    }
+
+    /// The reader on #513 (b): an Enter with nothing focused is no press
+    /// of the person's: an unmoved click right after it allows nothing.
+    #[gpui::test]
+    fn an_enter_on_nothing_lets_no_unmoved_click_through(cx: &mut TestAppContext) {
+        let mut r = rig(&prompt(session(), Destination::Pipe), LAPTOP, cx);
+        r.cx.simulate_keystrokes("enter");
+        assert_eq!(r.answer(), None);
+        assert!(!keyed_by_person(), "an Enter on nothing counted as the person's");
+        let (x, y, w, h) = r.frame("once");
+        r.cx.simulate_click(point(px(x + w / 2.0), px(y + h / 2.0)), Modifiers::default());
+        assert_eq!(r.answer(), None, "an unmoved click after an Enter on nothing allowed");
+    }
+
     /// 2: the gate is on the answer, not on the button: every allowing
     /// choice is refused while it holds, whatever sent it; the keys reach
     /// nothing, and the disabled button sends nothing.
@@ -1645,7 +1571,7 @@ mod tests {
         for choice in allowing {
             assert!(!counts(choice, &r.gate), "{choice:?}");
         }
-        for key in ["tab", "enter", "space", "tab", "tab", "enter", "space", "shift-tab", "enter", "ctrl-enter"] {
+        for key in ["enter", "space", "ctrl-enter", "space", "enter"] {
             r.cx.simulate_keystrokes(key);
         }
         r.settle();
@@ -1661,11 +1587,9 @@ mod tests {
         for choice in allowing {
             assert!(counts(choice, &r.gate), "{choice:?} after the end");
         }
-        for key in ["tab", "enter", "space"] {
-            r.cx.simulate_keystrokes(key);
-        }
+        r.cx.simulate_keystrokes("space");
         r.settle();
-        assert!(r.acts.try_recv().is_err(), "a key answered after the end");
+        assert!(r.acts.try_recv().is_err(), "Space answered after the end");
     }
 
     /// 3: while it holds, the policy's words stand beside the actions;
@@ -1928,15 +1852,12 @@ mod tests {
 
     /// #403: at 1280x350 a waiting prompt's body (under its cue) has no
     /// room for one line: it says the screen is too small; every allowing
-    /// button looks held and Deny does not. #EDE-322: with the chord's two
-    /// lines counted a plain use has no room for one line at 350 either
-    /// (the price, on #EDE-316): held, drawn with the reduced footer, Deny
-    /// on the card ([`too_small_keeps_deny_on_the_card_and_the_output`]).
+    /// button looks held and Deny does not. A plain use still fits at 350
+    /// and is not held.
     #[gpui::test]
     fn too_small_holds_every_prompt_and_greys_every_allowing_button(cx: &mut TestAppContext) {
-        let mut plain = rig(&prompt(session(), Destination::Pipe), TOO_SMALL_AT, cx);
-        assert!(plain.gate.held() && plain.gate.reduced, "a plain use at 350: {:?}", plain.gate.last);
-        assert_eq!(plain.click("deny"), Some(AnswerChoice::Deny), "plain: deny at 350");
+        let plain = rig(&prompt(session(), Destination::Pipe), TOO_SMALL_AT, cx);
+        assert!(!plain.gate.held(), "a plain use at 350: {:?}", plain.gate.last);
         for (name, p) in [("reask", reask())] {
             let mut none = rig(&p, TOO_SMALL_AT, cx);
             for id in ["deny", "once", "session"] {
@@ -1958,7 +1879,7 @@ mod tests {
 
     /// #EDE-322 (413560c9's rule, 3f53d17b's re-measure): too small is a
     /// function of the window's size alone, worked out on the FULL layout
-    /// (the arm's two lines counted) whatever was drawn before: a prompt
+    /// whatever was drawn before: a prompt
     /// opened fresh at a height, one swept down from 800 and one swept up
     /// from 280 decide the same at every height, and the footer is drawn
     /// reduced exactly while too small, steady over more looks. Prints the
