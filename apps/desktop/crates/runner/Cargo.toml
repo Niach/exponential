@@ -22,6 +22,9 @@ backend-exponential = { path = "../backend-exponential" }
 api = { path = "../api" }
 domain = { path = "../domain" }
 coding = { path = "../coding" }
+# #AOS-1: the `local` kind: the Local desktops' runs on the machine's account store.
+elocal = { path = "../elocal" }
+eagent = { path = "../eagent" }
 steer = { path = "../steer" }
 chat-store = { path = "../chat-store" }
 # #EXP-2340: the device history index (both hosts run its tailer).

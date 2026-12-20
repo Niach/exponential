@@ -81,6 +81,47 @@ impl Kind for ExponentialKind {
         true
     }
 
+    /// #AOS-1: a machine with no registry whose one account (or the one
+    /// `EXP_ACCOUNT` names) is signed in serves it as the root backend: on
+    /// the machine's data dir, so the device id, the machine key and the
+    /// agent logins the local backend made stay this computer's.
+    fn adopt(&self, data_dir: &Path) -> Option<Entry> {
+        // A Local desktop's account (`local://`) is no Exponential account.
+        let signed_in: Vec<Account> =
+            AuthStore::load(data_dir.to_path_buf()).signed_in_accounts().into_iter().filter(|account| !account.is_local()).collect();
+        let account = match std::env::var("EXP_ACCOUNT").ok().filter(|value| !value.is_empty()) {
+            Some(selector) => find_account(&signed_in, &selector)?,
+            None => match signed_in.as_slice() {
+                [only] => only.clone(),
+                _ => return None,
+            },
+        };
+        let config = config_of(&account);
+        Some(Entry {
+            id: runner_core::backends::free_id(&self.suggest_id(&config), &[crate::local_kind::KIND]),
+            kind: KIND.to_string(),
+            config,
+            agents: Default::default(),
+            added_at: Some(chrono::Utc::now().to_rfc3339()),
+            root: true,
+            adopted: false,
+        })
+    }
+
+    /// #AOS-1: the adopted root serves the signed-in account: its own signed
+    /// out and another the one [`Kind::adopt`] would take, that one.
+    fn follow(&self, entry: &Entry, data_dir: &Path) -> Option<Entry> {
+        if !entry.root || !entry.adopted || entry.kind != KIND {
+            return None;
+        }
+        let own = entry.config_str(ACCOUNT_ID)?;
+        if AuthStore::load(data_dir.to_path_buf()).signed_in_accounts().iter().any(|account| account.id == own) {
+            return None;
+        }
+        let adopted = self.adopt(data_dir)?;
+        Some(Entry { config: adopted.config, ..entry.clone() })
+    }
+
     fn describe(&self, entry: &Entry) -> String {
         let email = entry.config_str("email").unwrap_or("?");
         let instance = entry.config_str("instanceUrl").unwrap_or("?");

@@ -327,19 +327,14 @@ fn trim_allocator() {}
 /// How often the worker returns freed memory ([`trim_allocator`]).
 const TRIM_EVERY: Duration = Duration::from_secs(30);
 
-/// `exponential daemon` on a machine with no backend registry (and a
-/// member's space's host): the loop, until a signal. `label_flag` = its
-/// `--label`.
-pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
+/// A member's space's host (`exponential space daemon`, #EXP-2161): the
+/// loop on the space's one signed-in account, until a signal. A space has
+/// no backends of its own (the machine's host is outside it). `label_flag`
+/// = its `--label`.
+pub fn run_space(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     tune_allocator();
     let ctx = Arc::new(context::load()?);
-    let exit = run_host(ctx, label_flag, None)?;
-    if exit.restart {
-        // #EXP-2751: the machine's backends changed: the new process hosts
-        // them ([`crate::machine::host`]).
-        crate::self_update::exec_self();
-    }
-    Ok(exit.code)
+    Ok(run_host(ctx, label_flag, None)?.code)
 }
 
 /// #EXP-2751: the loop as the worker of one registered backend
@@ -389,7 +384,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let managed = worker.is_some_and(|worker| worker.mode == WorkerMode::Managed);
     let machine_chores = worker.is_none_or(crate::machine::runs_machine_chores);
     let binary = crate::self_update::BinaryStamp::now();
-    let mut layout = crate::machine::LayoutWatch::new(worker.map_or_else(|| ctx.data_dir.clone(), |worker| worker.data_dir.clone()), worker);
+    // A space (no worker) has no layout to watch.
+    let mut layout = worker.map(|worker| crate::machine::LayoutWatch::new(worker.data_dir.clone(), worker.kinds.clone(), worker));
+    let machine_dir = worker.map_or_else(|| ctx.data_dir.clone(), |worker| worker.data_dir.clone());
     let mut restart = false;
     install_signal_handler();
     // #EXP-2750: this host's stop (a signal, or its backend refusing it).
@@ -865,7 +862,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         std::thread::sleep(Duration::from_secs(1));
         // #EXP-2751: the machine's backends changed in a way this process
         // does not host as it is: stop, and start again as they are.
-        if !space && layout.changed() {
+        if layout.as_mut().is_some_and(crate::machine::LayoutWatch::changed) {
             log::info!("the machine's backends changed: restarting the daemon");
             restart = true;
             shutdown.request();
@@ -1516,7 +1513,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                 let installed = if managed {
                     // #EXP-2751: one install per machine, whichever worker
                     // gets there first.
-                    crate::self_update::check_and_install_shared(&layout.machine_dir(), &binary)
+                    crate::self_update::check_and_install_shared(&machine_dir, &binary)
                 } else {
                     crate::self_update::check_and_install()
                 };
@@ -1901,7 +1898,12 @@ fn register_device(
     // first proven key per machine id, and only its holder may share it.
     // #EXP-2161: a space is no machine of its own (never shared).
     let space = api::member_spaces::active();
-    let key = if space { None } else { api::device_identity::cli_device_key(&ctx.data_dir) };
+    // #AOS-1: the computer's one machine key (#EXP-2809).
+    let key = if space {
+        None
+    } else {
+        api::device_identity::machine_key(&ctx.data_dir, &runner_core::backends::machine_dir(&ctx.data_dir))
+    };
     let proof = key
         .as_ref()
         .map(|key| key.proof(&ctx.account.user_id, device_id, &coding::now_iso()));

@@ -266,6 +266,9 @@ fn an_older_arcd_moves_in_beside_the_account_and_back() {
     let installed = machine.run("exponential", &["daemon", "install"]);
     assert!(installed.status.success(), "{}", text(&installed));
     wait("the account's daemon", || runner_core::host::daemon_pid(&machine.data()).is_some());
+    // The host adopts the signed-in account as its root backend (#AOS-1).
+    wait("the adopted account", || machine.ids().len() == 1);
+    let account_only = machine.ids();
     let device = machine.old_arcd();
     let before = files(&machine.old().join("arc"));
 
@@ -275,7 +278,7 @@ fn an_older_arcd_moves_in_beside_the_account_and_back() {
 
     let dry = machine.run("exponential", &["arc", "migrate", "--dry-run"]);
     assert!(dry.status.success() && text(&dry).contains("nothing changed"), "{}", text(&dry));
-    assert!(machine.old_pid().is_some() && machine.ids().is_empty());
+    assert!(machine.old_pid().is_some() && machine.ids() == account_only);
 
     let moved = machine.run("exponential", &["arc", "migrate"]);
     assert!(moved.status.success(), "{}{}", text(&moved), machine.logs());
@@ -312,7 +315,7 @@ fn an_older_arcd_moves_in_beside_the_account_and_back() {
     let back = machine.run("arcd", &["migrate", "--rollback"]);
     assert!(back.status.success(), "{}{}", text(&back), machine.logs());
     wait("the older arcd again", || machine.old_pid().is_some());
-    assert!(machine.worker("arc").is_none() && machine.ids().is_empty());
+    assert!(machine.worker("arc").is_none() && machine.ids() == account_only);
     assert!(!store.exists());
     assert!(std::fs::read_to_string(machine.bin().join("arcd")).unwrap().starts_with("#!"));
     let after = files(&machine.old().join("arc"));

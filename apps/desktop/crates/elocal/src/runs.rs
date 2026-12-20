@@ -780,8 +780,11 @@ impl LocalRuns {
                 // The rows this start was for wait for a new one (no retry loop).
                 let pending = self.pending_rows(session_id);
                 self.refused.lock().expect("refused").insert(session_id.to_string(), pending);
+                // #AOS-1: as a hosted device does (`coding::pickup::say_start_failed`,
+                // bus.json EXP-1536): the reason is the session's reply, which the
+                // chat draws and its listeners hear, then the failed report.
+                self.step("device.reply", json!({"sessionId": session_id, "body": format!("Could not start: {e}")}));
                 self.step("device.report", json!({"sessionId": session_id, "deviceId": self.desktop.executor.device_id(), "status": "idle", "busy": false, "blocked": {"kind": "start_failed"}}));
-                let _ = self.post(session_id, "system", None, &format!("The agent could not start: {e}"), None);
                 false
             }
         }
@@ -1735,6 +1738,45 @@ mod tests {
         let second = send("Claude now");
         wait_for(&changes, || idle(&second));
         assert_eq!(claude.lock().unwrap().as_slice(), ["Claude now"]);
+        runs.stop_all();
+    }
+
+    /// A CLI with no login here: its start fails.
+    struct SignedOut;
+
+    impl Runner for SignedOut {
+        fn id(&self) -> &str {
+            "claude"
+        }
+        fn start(&self, _: Brief, _: HubGrant, _: Arc<dyn EventSink>) -> Result<Box<dyn Run>, String> {
+            Err("Sign in to Claude Code on this computer first.".into())
+        }
+    }
+
+    /// #AOS-1: a start that fails says why as the session's reply (the chat
+    /// draws an agent line, never a system one), then reads failed.
+    #[test]
+    fn a_failed_start_replies_its_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktops = crate::Desktops::open(dir.path()).unwrap();
+        let desktop = Arc::new(desktops.open_desktop(desktops.current().unwrap()).unwrap());
+        let runs = LocalRuns::start_with_runners(desktop.clone(), vec![Arc::new(SignedOut) as Arc<dyn Runner>], dir.path().to_path_buf(), None).unwrap();
+        let changes = runs.changes();
+        let mut input = api::sessions::SendInput::default();
+        input.team_id = Some(desktop.executor.team_id().to_string());
+        input.text = Some("Fix the typo".into());
+        let session = api::sessions::send(&desktop.client(), &input).unwrap().session_id;
+        let failed = || desktop.store.row("sessions", &session).unwrap().unwrap()["blocked"]["kind"] == json!("start_failed");
+        wait_for(&changes, failed);
+        let replies: Vec<(String, String)> = desktop
+            .store
+            .rows("messages")
+            .unwrap()
+            .into_iter()
+            .filter(|row| row["session_id"] == json!(session) && row["author_kind"] != json!("user"))
+            .map(|row| (row["author_kind"].as_str().unwrap_or_default().to_string(), row["body"].as_str().unwrap_or_default().to_string()))
+            .collect();
+        assert_eq!(replies, [("agent".to_string(), "Could not start: Sign in to Claude Code on this computer first.".to_string())]);
         runs.stop_all();
     }
 

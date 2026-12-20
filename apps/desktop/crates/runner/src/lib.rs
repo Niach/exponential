@@ -29,6 +29,7 @@ pub mod exponential_kind;
 pub mod inventory;
 pub mod launch;
 pub mod launch_defaults;
+pub mod local_kind;
 pub mod machine;
 // #EXP-2750: the Exponential backend's (members' spaces, the voice host).
 pub use backend_exponential::members;

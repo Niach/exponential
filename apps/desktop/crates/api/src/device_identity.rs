@@ -152,6 +152,18 @@ pub fn cli_device_key(data_dir: &Path) -> Option<DeviceKey> {
     parse(&encoded).map(|pair| DeviceKey { pair })
 }
 
+/// #AOS-1 (#EXP-2809): THE machine key of a computer: the one in the
+/// machine's data dir (`machine_dir`), minted before any sign-in, so every
+/// backend of the computer proves the same key. A backend dir (`dir`) that
+/// already holds a key of its own from before keeps it: the server pinned
+/// that one for its device id.
+pub fn machine_key(dir: &Path, machine_dir: &Path) -> Option<DeviceKey> {
+    if dir != machine_dir && dir.join("cli-device-key").exists() {
+        return cli_device_key(dir);
+    }
+    cli_device_key(machine_dir)
+}
+
 /// One read of a file, classified — EXP-766: "cannot read" and "not there"
 /// are DIFFERENT answers, and only the second one may mint a new id.
 enum Read<T> {

@@ -231,6 +231,10 @@ pub struct Entry {
     /// stay bare. At most one entry; never moves to another.
     #[serde(default, skip_serializing_if = "is_false")]
     pub root: bool,
+    /// #AOS-1: the root the host adopted from the machine's sign-in (not
+    /// added by hand): only it follows the sign-in ([`Kind::follow`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub adopted: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -484,13 +488,21 @@ pub struct Worker {
     pub dir: PathBuf,
     /// The device label the host was started with (`--label`).
     pub label: Option<String>,
+    /// The kinds the host runs (what its layout is read under).
+    pub kinds: Kinds,
     stop: Arc<AtomicBool>,
 }
 
 impl Worker {
     pub fn new(entry: Entry, mode: WorkerMode, data_dir: PathBuf, label: Option<String>) -> Self {
         let dir = Registry::data_dir_of(&entry, &data_dir);
-        Self { entry, mode, data_dir, dir, label, stop: Arc::new(AtomicBool::new(false)) }
+        Self { entry, mode, data_dir, dir, label, kinds: Kinds::default(), stop: Arc::new(AtomicBool::new(false)) }
+    }
+
+    /// The kinds its host runs.
+    pub fn with_kinds(mut self, kinds: Kinds) -> Self {
+        self.kinds = kinds;
+        self
     }
 
     /// The host asks the worker to stop (its loop returns [`EXIT_OK`]).
@@ -567,6 +579,27 @@ pub trait Kind: Send + Sync {
     fn may_be_root(&self) -> bool {
         false
     }
+    /// #AOS-1: a kind EVERY machine runs, with no registry entry (the
+    /// `local` kind: the computer's own agents, no login). The host adds its
+    /// entry ([`implicit_entry`]) to whatever the registry lists.
+    fn implicit(&self) -> bool {
+        false
+    }
+    /// #AOS-1: a machine with NO registry file (an install from before
+    /// #EXP-2751, or one nothing was added to yet) that already holds this
+    /// kind's backend outside the registry (an Exponential account signed in
+    /// on the machine): the root entry to register for it, which the host
+    /// then saves. Cheap (local files only). The default adopts nothing.
+    fn adopt(&self, _data_dir: &Path) -> Option<Entry> {
+        None
+    }
+    /// #AOS-1: the root `entry` this kind adopted, kept in step with what
+    /// the machine is signed in to: its new entry (same id and policy) when
+    /// that changed (its account signed out, another signed in), else
+    /// `None`. Cheap (local files only). The default never moves.
+    fn follow(&self, _entry: &Entry, _data_dir: &Path) -> Option<Entry> {
+        None
+    }
     /// Whether this kind's worker keeps the machine's runner up to date (it
     /// waits for its own turns to end first). With no such backend the host
     /// checks for updates itself.
@@ -591,9 +624,29 @@ pub trait Kind: Send + Sync {
     fn removed(&self, _entry: &Entry, _data_dir: &Path) {}
 }
 
+/// The entry of an [`Kind::implicit`] kind: its name as its id, never the
+/// root (its data in its own [`backend_dir`]).
+pub fn implicit_entry(kind: &dyn Kind) -> Entry {
+    Entry {
+        id: kind.name().to_string(),
+        kind: kind.name().to_string(),
+        config: serde_json::Value::Object(Default::default()),
+        agents: AgentPolicy::default(),
+        added_at: None,
+        root: false,
+        adopted: false,
+    }
+}
+
 /// The kinds a binary links, by name.
 #[derive(Clone, Default)]
 pub struct Kinds(Vec<Arc<dyn Kind>>);
+
+impl std::fmt::Debug for Kinds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.names()).finish()
+    }
+}
 
 impl Kinds {
     pub fn new(kinds: Vec<Arc<dyn Kind>>) -> Self {
@@ -610,6 +663,27 @@ impl Kinds {
 
     pub fn iter(&self) -> impl Iterator<Item = &Arc<dyn Kind>> {
         self.0.iter()
+    }
+
+    /// What a machine hosts: `registry`'s backends plus the implicit kinds'
+    /// entries ([`Kind::implicit`]) the registry does not name.
+    pub fn hosted(&self, registry: &Registry) -> Registry {
+        let mut hosted = registry.clone();
+        for kind in self.iter().filter(|kind| kind.implicit()) {
+            // #AOS-1: an implicit kind's id is reserved: an entry of another
+            // kind under it (a hand-edited file) is refused, never hiding it.
+            hosted.backends.retain(|entry| {
+                let clash = entry.id == kind.name() && entry.kind != kind.name();
+                if clash {
+                    log_warn(&format!("backend `{}`: the id is reserved for the {} kind; skipped", entry.id, kind.name()));
+                }
+                !clash
+            });
+            if hosted.get(kind.name()).is_none() {
+                hosted.backends.push(implicit_entry(kind.as_ref()));
+            }
+        }
+        hosted
     }
 }
 
