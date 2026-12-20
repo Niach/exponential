@@ -1,0 +1,12 @@
+---
+/* The ARC docs' header: the kit's site header with the ARC site's links. */
+import SiteHeader from "@exp/docs-kit/components/SiteHeader.astro"
+
+const LINKS = [
+  { label: `Home`, href: `https://agentremotecontrols.com/` },
+  { label: `Docs`, href: `/docs/` },
+  { label: `Support`, href: `https://agentremotecontrols.com/support/` },
+]
+---
+
+<SiteHeader menus={[]} links={LINKS} />

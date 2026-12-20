@@ -10,8 +10,8 @@
 //!   what the person allowed);
 //! - an anonymous connection is refused `input`, `capture` and `hold_input`;
 //! - a copy of it named like the app (`exponential`) presenting the file's
-//!   token is asked about, the person (`--consent-answer deny`) says Don't
-//!   allow, and it is refused;
+//!   token is refused with no question (#EXP-2898): even with every
+//!   question answered yes (`--consent-answer allow`);
 //! - the Wayland virtual keyboard and input-method managers are not offered;
 //! - there is no services socket to reach and it holds no socket;
 //! - `ptrace`, `pidfd_getfd` and `/proc/<pid>/environ` of the shell stand-in
@@ -90,8 +90,9 @@ fn a_process_of_the_person_without_a_channel_gets_nothing() {
     let (compositor_end, shell_end) = UnixStream::pair().unwrap();
     let mut compositor = Command::new(env!("CARGO_BIN_EXE_exponential-compositor"));
     // The root token's gate on (P5'; on by default in a real session since
-    // eDE's flip, P14), the person saying Don't allow to every question.
-    compositor.args(["--headless", "800x600", "--no-xwayland", "--safe-mode", "--control-fd", "3", "--consent-answer", "deny"]);
+    // eDE's flip, P14), the person saying Allow to every question: a hello
+    // is never asked about, so it lets nothing in.
+    compositor.args(["--headless", "800x600", "--no-xwayland", "--safe-mode", "--control-fd", "3", "--consent-answer", "allow"]);
     env(&mut compositor);
     at_fd_3(&mut compositor, compositor_end.as_raw_fd());
     let _compositor = Killed(compositor.spawn().unwrap());
@@ -139,7 +140,7 @@ fn a_process_of_the_person_without_a_channel_gets_nothing() {
     assert!(report.lines().any(|l| l.ends_with("DONE")), "the foreign process did not finish: {report}");
 
     let mut failures: Vec<String> = failures.into_iter().map(String::from).collect();
-    // The same, named like the app: asked, refused (the person said no).
+    // The same, named like the app: refused, nobody asked (an Allow would let nothing in).
     let named = dir.path().join("named");
     std::fs::create_dir(&named).unwrap();
     let app_copy = named.join("exponential");
@@ -184,7 +185,7 @@ fn role_shell_stand_in() {
 }
 
 /// A copy of this binary named `exponential` (the CLI's name): it reads
-/// the root token file and says hello with it; the person says no.
+/// the root token file and says hello with it: refused, nobody asked.
 #[test]
 #[ignore = "#EDE-172: a role of the acceptance test"]
 fn role_named_like_the_app() {
@@ -195,7 +196,7 @@ fn role_named_like_the_app() {
     let display = std::env::var("WAYLAND_DISPLAY").unwrap();
     let token = std::fs::read_to_string(ede_protocol::token_path(&runtime, &display)).unwrap();
     match Client::connect(&ede_protocol::socket_path(&runtime, &display), Token::new(token.trim()).unwrap()) {
-        Ok(client) => println!("\nGOT: the file's token from a copy named like the app, refused by the person ({:?})", client.hello.capabilities),
+        Ok(client) => println!("\nGOT: the file's token from a copy named like the app was let in ({:?})", client.hello.capabilities),
         Err(e) => eprintln!("named like the app, refused: {e}"),
     }
     println!("\nDONE");

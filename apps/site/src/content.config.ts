@@ -1,10 +1,10 @@
 import { defineCollection, z } from "astro:content"
-import { docsLoader } from "@astrojs/starlight/loaders"
 import { docsSchema } from "@astrojs/starlight/schema"
+import { docsKitLoader } from "@exp/docs-kit/content/loader.ts"
 
 export const collections = {
   docs: defineCollection({
-    loader: docsLoader(),
+    loader: docsKitLoader(),
     schema: docsSchema({
       extend: z.object({
         /** Reference pages generated from the repo's docs/*.md. */

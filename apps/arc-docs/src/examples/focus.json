@@ -1,0 +1,70 @@
+{
+  "version": "1.0",
+  "root": {
+    "id": "s",
+    "component": "Stack",
+    "props": {
+      "gap": "sm",
+      "align": "center"
+    },
+    "children": [
+      {
+        "id": "l",
+        "component": "Text",
+        "props": {
+          "text": "Focus until",
+          "variant": "label"
+        }
+      },
+      {
+        "id": "t",
+        "component": "Heading",
+        "props": {
+          "text": "10:30",
+          "level": "h1"
+        }
+      },
+      {
+        "id": "a",
+        "component": "Button",
+        "props": {
+          "label": "Done"
+        },
+        "style": {
+          "width": 140
+        },
+        "on": {
+          "press": {
+            "event": {
+              "name": "reply",
+              "context": {
+                "text": "I'm done, end my focus time"
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "b",
+        "component": "Button",
+        "props": {
+          "label": "10 more",
+          "variant": "secondary"
+        },
+        "style": {
+          "width": 140
+        },
+        "on": {
+          "press": {
+            "event": {
+              "name": "reply",
+              "context": {
+                "text": "Give me 10 more minutes"
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -19,7 +19,7 @@
 //! as it comes in ([`crate::peer::Peer`]).
 //!
 //! #EDE-172 (P5', design v3): with the gate on, the root token is honoured
-//! by who presents it ([`crate::consent`]); a connection the person allowed
+//! by who presents it ([`crate::consent`]); Exponential's app or CLI
 //! acts as the `computer-use` principal.
 
 use std::{
@@ -46,7 +46,7 @@ use smithay::{
 };
 
 use crate::{
-    consent::{Key, Principal, Verdict, Waiter},
+    consent::{Key, Principal, Verdict},
     desk::DeskId,
     spaces::scope::{Scope, Scoped},
     state::Ede,
@@ -230,7 +230,7 @@ static CONTROL_FD: std::sync::Mutex<Option<OwnedFd>> = std::sync::Mutex::new(Non
 static TEST_TOKEN_FILE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 /// `--consent-answer allow|deny` (headless and nested only): the gate is on
-/// and this is the person's answer to every question, without a prompt.
+/// and this is the person's answer to the screen question, without a prompt.
 static CONSENT_ANSWER: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
 
 /// `--consent-answer`: see [`CONSENT_ANSWER`].
@@ -521,7 +521,7 @@ impl Ede {
     /// itself: the channel of its `exponential-shell` helper (the
     /// supervisor), or one opened on that channel's own grant (the shell
     /// the supervisor runs). Known by connection, never by a session name:
-    /// a consented `exponential-ctl` or a `control.toml` binary holds the
+    /// a `control.toml` binary holds the
     /// root grant too, and is not the person's shell. (A headless test's
     /// connection made while its `shell_stand_in` is set counts too.)
     pub(crate) fn ipc_is_shell(&self, id: u64) -> bool {
@@ -529,7 +529,7 @@ impl Ede {
     }
 
     /// Tests: the newest connection speaks as the computer-use principal
-    /// (the app the person allowed), as the consent gate's yes makes it.
+    /// (Exponential's app or CLI), as the gate makes it.
     #[doc(hidden)]
     pub fn newest_conn_as_computer_use(&mut self) {
         if let Some(c) = self.ipc.clients.iter_mut().max_by_key(|c| c.id) {
@@ -1581,7 +1581,7 @@ impl Ede {
 
     /// #EDE-172 (P5'): the gate for a root hello on connection `id`:
     /// `Some(principal)` now, `None` = the reply comes later (a hash being
-    /// read, a question to the person), or the refusal. `hash` = the
+    /// read, a signed check), or the refusal. `hash` = the
     /// executable's, read off the loop.
     fn ipc_gate(&mut self, id: u64, call_id: u64, hash: Option<[u8; 32]>) -> Result<Option<Principal>, Failure> {
         let own = self.consent_own();
@@ -1636,17 +1636,12 @@ impl Ede {
             }
         }
         let verdict = self.ipc.consent.verdict(peer, &self.installed, &own, &policy, hash.as_ref());
-        let (pid, start) = peer.map_or((0, 0), |p| (p.pid, p.start));
+        let pid = peer.map_or(0, |p| p.pid);
         match verdict {
             Verdict::Grant(principal) => Ok(Some(principal)),
             Verdict::Refuse(why) => {
                 tracing::warn!(pid, "the root token was refused: {why}");
                 Err(fail(ErrorCode::Unauthorized, &why))
-            }
-            Verdict::Ask(asking) => {
-                self.ipc.consent.waiting.push_back(Waiter { conn: id, call: call_id, pid, start, asking });
-                self.consent_ask_next();
-                Ok(None)
             }
         }
     }
@@ -1715,7 +1710,7 @@ impl Ede {
             ConsentEvent::Checked { pid, start, hash, passed } => {
                 match &passed {
                     Ok(()) => tracing::info!(pid, "a signed Exponential binary: computer use without asking"),
-                    Err(why) => tracing::info!(pid, "not a signed Exponential binary, the person is asked: {why}"),
+                    Err(why) => tracing::info!(pid, "not a signed Exponential binary: {why}"),
                 }
                 self.ipc.consent.checked(pid, start, passed.is_ok());
                 let waiting = self.ipc.consent.checking.remove(&(pid, start)).unwrap_or_default();
@@ -1744,7 +1739,7 @@ impl Ede {
         if self.ipc.consent.open.is_some() {
             return;
         }
-        let Some(asking) = self.ipc.consent.waiting.front().map(|w| w.asking.clone()) else { return };
+        let Some(asking) = self.ipc.consent.waiting.front().cloned() else { return };
         let key = asking.key.clone();
         let (tx, rx) = smithay::reexports::calloop::channel::channel::<bool>();
         let events = self.consent_events();
@@ -1787,21 +1782,18 @@ impl Ede {
         let question = ede_protocol::prompt::Consent::new(asking.title.clone(), asking.body.clone());
         let spawned = std::thread::Builder::new().name("ede-consent-prompt".into()).spawn(move || {
             // #EXP-2898: only "allow" is a yes. No answer at all (the
-            // prompt could not show, or closed) is a no for a hello, but
-            // never Exponential's kept screen answer: that stays unasked.
+            // prompt could not show, or closed) is never Exponential's kept
+            // screen answer: that stays unasked.
             let request = serde_json::to_vec(&question).unwrap_or_default();
             match ede_protocol::prompt::ask(fd, &request) {
-                Err(e) if e.kind() == std::io::ErrorKind::ConnectionAborted => {
-                    let _ = events.send(ConsentEvent::Ended { key, why: e.to_string() });
-                }
                 Ok(Some(answer)) => {
                     let _ = tx.send(answer == b"allow");
                 }
-                Ok(None) | Err(_) if key == Key::Screen => {
-                    let _ = events.send(ConsentEvent::Ended { key, why: "the screen question was not answered".into() });
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionAborted => {
+                    let _ = events.send(ConsentEvent::Ended { key, why: e.to_string() });
                 }
                 Ok(None) | Err(_) => {
-                    let _ = tx.send(false);
+                    let _ = events.send(ConsentEvent::Ended { key, why: "the screen question was not answered".into() });
                 }
             }
         });
@@ -1812,54 +1804,29 @@ impl Ede {
 
     /// #EXP-2898: Exponential's one screen question joins the queue (once:
     /// the mints waiting for it are [`crate::screen_gate`]'s).
-    pub(crate) fn consent_ask_screen(&mut self, conn: u64, call: u64) {
-        if self.ipc.consent.open.as_ref() != Some(&Key::Screen) && !self.ipc.consent.waiting.iter().any(|w| w.asking.key == Key::Screen) {
-            self.ipc.consent.waiting.push_back(Waiter { conn, call, pid: 0, start: 0, asking: crate::screen_gate::asking() });
+    pub(crate) fn consent_ask_screen(&mut self) {
+        if self.ipc.consent.open.as_ref() != Some(&Key::Screen) && !self.ipc.consent.waiting.iter().any(|a| a.key == Key::Screen) {
+            self.ipc.consent.waiting.push_back(crate::screen_gate::asking());
         }
         self.consent_ask_next();
     }
 
-    /// The person answered the open question: every hello waiting for the
-    /// same key gets it; then the next question.
+    /// The person answered the open question; then the next question.
     fn consent_answered(&mut self, key: Key, allowed: bool) {
         if self.ipc.consent.open.as_ref().is_some_and(|open| *open == key) {
             self.ipc.consent.open = None;
         }
-        let waiting = std::mem::take(&mut self.ipc.consent.waiting);
-        let (mine, rest): (Vec<Waiter>, Vec<Waiter>) = waiting.into_iter().partition(|w| w.asking.key == key);
-        self.ipc.consent.waiting = rest.into();
-        if key == Key::Screen {
-            self.screen_answered(Some(allowed));
-            return self.consent_ask_next();
-        }
-        let askers: Vec<(u32, u64)> = mine.iter().map(|w| (w.pid, w.start)).collect();
-        let files: Vec<(u64, u64)> = mine.iter().filter_map(|w| w.asking.file).collect();
-        self.ipc.consent.answered(&key, allowed, &askers, &files);
-        tracing::info!(allowed, "the person answered the consent prompt");
-        for w in mine {
-            if allowed {
-                self.consent_finish(w.conn, w.call, w.asking.grants);
-            } else {
-                self.ipc_reply_later(w.conn, w.call, Err(fail(ErrorCode::Unauthorized, "the person did not allow it")));
-            }
-        }
+        self.ipc.consent.waiting.retain(|a| a.key != key);
+        self.screen_answered(Some(allowed));
         self.consent_ask_next();
     }
 
-    /// No answer could be had (no prompt): the hellos of `key` are refused,
-    /// nothing is remembered (the person said nothing).
+    /// No answer could be had (no prompt): nothing is remembered (the
+    /// person said nothing).
     fn consent_failed(&mut self, key: &Key, why: &str) {
         tracing::warn!("{why}");
-        let waiting = std::mem::take(&mut self.ipc.consent.waiting);
-        let (mine, rest): (Vec<Waiter>, Vec<Waiter>) = waiting.into_iter().partition(|w| w.asking.key == *key);
-        self.ipc.consent.waiting = rest.into();
-        if *key == Key::Screen {
-            self.screen_answered(None);
-            return self.consent_ask_next();
-        }
-        for w in mine {
-            self.ipc_reply_later(w.conn, w.call, Err(fail(ErrorCode::Unavailable, why)));
-        }
+        self.ipc.consent.waiting.retain(|a| a.key != *key);
+        self.screen_answered(None);
         self.consent_ask_next();
     }
 

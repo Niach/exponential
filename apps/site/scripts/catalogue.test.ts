@@ -3,7 +3,7 @@
    variants gallery holds every variant (no cap drops one). */
 import { describe, expect, test } from "bun:test"
 import catalog from "@exponential_app/eui/catalog/core.catalog.json"
-import { CATALOGUE, COMPONENT_DOCS, specimenFor, variantsOf } from "../src/components/eui/components/specimen.ts"
+import { CATALOGUE, COMPONENT_DOCS, specimenFor, variantsOf } from "@exp/docs-kit/components/eui/components/specimen.ts"
 
 const AUTHORABLE = Object.entries(catalog.components as Record<string, { hidden?: boolean }>)
   .filter(([, c]) => !c.hidden)
@@ -40,7 +40,7 @@ describe(`the genUI catalogue`, () => {
 })
 
 test(`withSamples leaves no example.com media in any specimen`, async () => {
-  const { withSamples } = await import(`../src/components/eui/components/specimen.ts`)
+  const { withSamples } = await import(`@exp/docs-kit/components/eui/components/specimen.ts`)
   const all = JSON.stringify(COMPONENT_DOCS.map((d) => withSamples(specimenFor(d))))
   expect(all.match(/https:\/\/example\.com\/[^"]+\.(png|jpe?g|mp3|mp4|wav|webm)/g) ?? []).toEqual([])
   expect(all).toContain(`data:image/png;base64,`)

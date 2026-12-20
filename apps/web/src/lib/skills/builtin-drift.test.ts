@@ -33,7 +33,7 @@ describe(`built-in skills (#VAPP-213)`, () => {
   })
 
   it(`the Motion examples are the site's gallery`, () => {
-    const page = readFileSync(resolve(import.meta.dirname, `../../../../site/src/components/eui/trees.ts`), `utf8`)
+    const page = readFileSync(resolve(import.meta.dirname, `../../../../../packages/docs-kit/src/components/eui/trees.ts`), `utf8`)
     const gallery = [...page.matchAll(/eval\/motion\/fixtures\/dialect\/([a-z0-9-]+)\.json/g)].map((m) => m[1])
     expect(gallery).toEqual([...MOTION_GALLERY])
   })

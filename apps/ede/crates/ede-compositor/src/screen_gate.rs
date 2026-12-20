@@ -5,9 +5,8 @@
 //!   install ([`installed_by_root`]) or a signed release file
 //!   ([`crate::signed::check`]: the AppImage's binaries list, the CLI's kept
 //!   release checksums). It says hello as the computer-use principal with
-//!   no question. Any other program of those names is asked at its hello,
-//!   per login, as before ([`crate::consent`]): a foreign file at the CLI's
-//!   path is asked about.
+//!   no question. Any other program of those names is refused at its hello
+//!   ([`crate::consent`]), with no question.
 //! - **The person's one answer.** "Allow Exponential to use your screen?"
 //!   is asked once for the app and the CLI together, at the first grant a
 //!   chat mints for the person's screen ([`Ede::mint_for_run`]: a mint with
@@ -126,7 +125,7 @@ impl Ede {
             Some(false) => Err(Failure::new(ErrorCode::Forbidden, NOT_ALLOWED)),
             None => {
                 self.screen_gate.waiting.push((conn, call, request.clone()));
-                self.consent_ask_screen(conn, call);
+                self.consent_ask_screen();
                 Ok(Gate::Later)
             }
         }
@@ -229,7 +228,7 @@ pub fn is_run_grant(run_id: Option<&ede_protocol::RunId>, capabilities: &[Capabi
 
 /// The question as the consent prompt asks it.
 pub fn asking() -> crate::consent::Asking {
-    crate::consent::Asking { key: Key::Screen, title: TITLE.into(), body: BODY.into(), grants: crate::consent::Principal::ComputerUse, file: None }
+    crate::consent::Asking { key: Key::Screen, title: TITLE.into(), body: BODY.into() }
 }
 
 #[cfg(test)]

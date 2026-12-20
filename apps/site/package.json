@@ -13,6 +13,7 @@
   "dependencies": {
     "@astrojs/react": "7.1.1",
     "@astrojs/starlight": "0.42.7",
+    "@exp/docs-kit": "workspace:*",
     "@exponential_app/eui": "workspace:*",
     "@exponential_app/eui-bench": "workspace:*",
     "@exponential_app/eui-element": "workspace:*",

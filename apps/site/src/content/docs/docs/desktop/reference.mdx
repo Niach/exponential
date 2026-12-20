@@ -142,9 +142,9 @@ exponential-ctl pointer X Y [--click] [--bindings]             # move, optionall
 
 `--bindings` sends the input as the person's, so it reaches the desktop's own keys (Alt+Tab, Super, the media keys). Protected windows are black in captures and refuse input.
 
-Each `exponential-ctl` process asks the person once whether it may control the desktop. `exponential-ctl session` runs commands from stdin, one per line, and asks once for all of them. A VM or CI machine lists `/usr/bin/exponential-ctl` in `/etc/exponential-desktop/control.toml` with `principal = "root"` and is never asked; `--bindings` needs that.
+In a real Exponential Desktop session `exponential-ctl` is refused unless root's `/etc/exponential-desktop/control.toml` turns the gate off (`[control] consent = false`, for a VM, a CI machine or a dev build) or lists `/usr/bin/exponential-ctl` with `principal = "root"`; `--bindings` needs that. `exponential-ctl session` runs commands from stdin, one per line, on one connection.
 
-The Exponential app and CLI ask once per login, the first time they use the screen. Any other program that presents the control token is refused.
+The Exponential app and CLI are recognised by their file (an install only root can change, or a file in Exponential's signed release list) and are never asked. Any other program that presents the control token is refused.
 
 ## exponential-ui
 

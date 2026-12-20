@@ -1,14 +1,15 @@
 //! #EDE-172 (P5', design v3): with the gate on, the root token is honoured
-//! by who presents it. The app's and the CLI's executables (`exp-desktop`,
-//! `exponential`) are asked about once per login and content hash, and get
-//! the `computer-use` principal; anything else is refused without a prompt;
-//! eDE's own binaries pass; a policy file that is not root's is ignored.
+//! by who presents it, and nobody is asked (#EXP-2898). The app's and the
+//! CLI's executables (`exp-desktop`, `exponential`) get the `computer-use`
+//! principal when they are a signed release (or a root-owned install);
+//! any other copy of them, and anything else, is refused; eDE's own
+//! binaries pass; a policy file that is not root's is ignored.
 //!
-//! The asking processes are this test binary's ELF interpreter copied under
-//! those names, running this binary's `role_ask` (#EDE-207: the file the
-//! compositor hashes and the test copies is a few hundred KB, not a debug
-//! test binary of hundreds of MB); the person is a stand-in that answers
-//! on a channel.
+//! The presenting processes are this test binary's ELF interpreter copied
+//! under those names, running this binary's `role_ask` (#EDE-207: the file
+//! the compositor hashes and the test copies is a few hundred KB, not a
+//! debug test binary of hundreds of MB); a stand-in for the person fails
+//! the test if it is ever asked.
 
 mod common;
 
@@ -23,7 +24,7 @@ use std::{
 
 use ede_compositor::{
     backend::headless::Harness,
-    consent::{HashKey, Key, Own, Policy, Principal, StandIn, Verdict},
+    consent::{HashKey, Own, Policy, Principal, StandIn, Verdict},
     peer::{Installed, Peer},
     Config,
 };
@@ -31,8 +32,8 @@ use ede_protocol::{Capability, Client, Error, ErrorCode, InputEvent, Request, Se
 
 const ROLE: &str = "EDE172_CONSENT_ROLE";
 
-/// How long the role's hello waits for its reply (the hash, then the
-/// person): within [`run`]'s own minute, so a slow runner fails there with
+/// How long the role's hello waits for its reply (the hash, the signed
+/// check): within [`run`]'s own minute, so a slow runner fails there with
 /// what the role said, never with a role that gave up first (#EDE-207).
 const HELLO_WITHIN: Duration = Duration::from_secs(50);
 
@@ -117,20 +118,17 @@ fn copy_as(dir: &Path, name: &str, extra: &[u8]) -> PathBuf {
 
 /// A run of `exe` in the asking role against the compositor: it connects
 /// (the test accepts and serves it), says hello with the root token, and
-/// does `ops` if it got through. `answer` = what the person says if asked
-/// (`None` = nobody may ask). Returns what it printed and the question.
+/// does `ops` if it got through. Nobody is asked. Returns what it printed.
 struct Run {
     lines: Vec<String>,
-    asked: Option<StandIn>,
-    pid: u32,
 }
 
-fn run(h: &Harness, asks: &mpsc::Receiver<StandIn>, exe: &Path, ops: &str, env: &[(&str, String)], answer: Option<(bool, Duration)>) -> Run {
-    run_with(h, asks, exe, ops, env, answer, |_| {})
+fn run(h: &Harness, asks: &mpsc::Receiver<StandIn>, exe: &Path, ops: &str, env: &[(&str, String)]) -> Run {
+    run_with(h, asks, exe, ops, env, |_| {})
 }
 
 /// [`run`], with `started` called on the asking process's pid at once.
-fn run_with(h: &Harness, asks: &mpsc::Receiver<StandIn>, exe: &Path, ops: &str, env: &[(&str, String)], answer: Option<(bool, Duration)>, started: impl FnOnce(u32)) -> Run {
+fn run_with(h: &Harness, asks: &mpsc::Receiver<StandIn>, exe: &Path, ops: &str, env: &[(&str, String)], started: impl FnOnce(u32)) -> Run {
     use std::io::Read;
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("ede.sock");
@@ -143,31 +141,23 @@ fn run_with(h: &Harness, asks: &mpsc::Receiver<StandIn>, exe: &Path, ops: &str, 
         command.env(k, v);
     }
     let mut child = spawn(&mut command);
-    let pid = child.id();
-    started(pid);
-    let mut asked = None;
+    started(child.id());
     let deadline = Instant::now() + Duration::from_secs(60);
-    // Serve every connection it makes, answer for the person once, until it ends.
+    // Serve every connection it makes until it ends.
     while child.try_wait().unwrap().is_none() {
         assert!(Instant::now() < deadline, "the asking process never ended");
         if let Ok((stream, _)) = listener.accept() {
             h.with(move |ede| ede.ipc_insert(stream));
-        }
-        if let (Some((allow, after)), None) = (answer, asked.as_ref()) {
-            if let Ok(ask) = asks.try_recv() {
-                std::thread::sleep(after);
-                ask.answer.send(allow).unwrap();
-                asked = Some(ask);
-            }
         }
         std::thread::sleep(Duration::from_millis(10));
     }
     let mut out = String::new();
     child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
     let lines: Vec<String> = out.lines().filter_map(|l| l.split_once("@@ ").map(|(_, r)| r.to_string())).collect();
-    assert_eq!(asked.is_some(), answer.is_some(), "asked: {:?}; it said {lines:?}", asked.as_ref().map(|a| &a.asking.body));
-    assert!(asks.try_recv().is_err(), "the person was asked once more");
-    Run { lines, asked, pid }
+    if let Ok(ask) = asks.try_recv() {
+        panic!("the person was asked: {:?}; it said {lines:?}", ask.asking.body);
+    }
+    Run { lines }
 }
 
 fn said<'a>(run: &'a Run, what: &str) -> &'a str {
@@ -179,68 +169,6 @@ fn said<'a>(run: &'a Run, what: &str) -> &'a str {
 #[ignore = "#EDE-322: a role of the prompt tests"]
 fn role_prompt() {
     common::prompt::role();
-}
-
-/// #EDE-322: with nobody standing in, the compositor's own consent is a
-/// sealed prompt it starts itself (on the secret prompts' mechanism): the
-/// question goes over the prompt's socket, the person's Allow lets the app
-/// in, a Don't allow keeps another build out.
-#[test]
-fn the_compositors_consent_is_a_sealed_prompt_it_starts() {
-    let h = harness();
-    let dir = tempfile::tempdir().unwrap();
-    let asks = gated(&h, dir.path().join("no-policy.toml"));
-    h.with(|ede| ede.ipc.consent.stand_in = None);
-    let allowed = dir.path().join("allow.out");
-    let allow = common::prompt::script(dir.path(), "allow", &allowed);
-    h.with(move |ede| ede.prompts.binary = Some(allow));
-    let app = copy_as(&dir.path().join("a"), "exponential", b"");
-    let first = run(&h, &asks, &app, "", &[], None);
-    assert!(said(&first, "hello").starts_with("ok"), "the person's Allow: {:?}", first.lines);
-    let prompt = common::prompt::lines(&allowed);
-    assert!(prompt.contains(&"mode consent".to_string()) && prompt.contains(&"took consent".to_string()) && prompt.contains(&"again forbidden".to_string()), "{prompt:?}");
-    assert!(prompt.iter().any(|l| l.starts_with("request ") && l.contains(&app.display().to_string())), "the question names the binary: {prompt:?}");
-    let denied = dir.path().join("deny.out");
-    let deny = common::prompt::script(dir.path(), "deny", &denied);
-    h.with(move |ede| ede.prompts.binary = Some(deny));
-    let changed = copy_as(&dir.path().join("b"), "exponential", b"another build");
-    let second = run(&h, &asks, &changed, "", &[], None);
-    assert!(!said(&second, "hello").starts_with("ok"), "Don't allow: {:?}", second.lines);
-    assert!(common::prompt::lines(&denied).contains(&"took consent".to_string()));
-}
-
-/// #EDE-322: the display changed under the compositor's own consent: the app
-/// is refused without the person having said no, so the same build is asked
-/// again once the seat's few seconds are over (a no keeps it out for
-/// [`ede_compositor::consent::BACKOFF`]).
-#[test]
-fn a_consent_the_display_ended_is_not_the_persons_no() {
-    let h = harness();
-    let dir = tempfile::tempdir().unwrap();
-    let asks = gated(&h, dir.path().join("no-policy.toml"));
-    h.with(|ede| ede.ipc.consent.stand_in = None);
-    let held = dir.path().join("hold.out");
-    let hold = common::prompt::script(dir.path(), "hold", &held);
-    h.with(move |ede| ede.prompts.binary = Some(hold));
-    let app = copy_as(&dir.path().join("a"), "exponential", b"");
-    // The display changes as the person's config changes it (the socket's
-    // `set_output` is refused under a press prompt).
-    let first = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            let deadline = Instant::now() + Duration::from_secs(30);
-            while !common::prompt::lines(&held).iter().any(|l| l == "drawn") && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            h.with(|ede| ede.set_output("HEADLESS-1", &ede_compositor::outputs::OutputChange { scale: Some(1.5), ..Default::default() })).unwrap();
-        });
-        run(&h, &asks, &app, "", &[], None)
-    });
-    assert!(said(&first, "hello").contains("Unavailable"), "not told apart from a no: {:?}", first.lines);
-    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
-    let allow = common::prompt::script(dir.path(), "allow", &dir.path().join("allow.out"));
-    h.with(move |ede| ede.prompts.binary = Some(allow));
-    let again = run(&h, &asks, &app, "", &[], None);
-    assert!(said(&again, "hello").starts_with("ok"), "kept out as if the person had said no: {:?}", again.lines);
 }
 
 /// The role that only runs: until its stdin ends (its parent, or the test).
@@ -318,48 +246,29 @@ fn role_ask() {
     }
 }
 
-/// Allow: the asking process waits for the answer, gets root's word and
-/// acts as computer use; the same binary elsewhere is not asked again; a
-/// changed binary is.
+/// A copy named like the app or the CLI that is no signed release (nor a
+/// root-owned install) is refused with no question: the CLI's name, the
+/// app's inside an AppImage-shaped mount; every time, never let in later.
 #[test]
-fn the_app_is_asked_once_per_login_and_binary() {
+fn an_unrecognised_copy_is_refused_and_nobody_is_asked() {
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
-    let app = copy_as(&dir.path().join("a"), "exponential", b"");
-    // How long the person reads: what tells waiting for them from at once
-    // on a slow runner too (#EDE-207).
-    let reads = Duration::from_millis(1500);
-    let first = run(&h, &asks, &app, "", &[], Some((true, reads)));
-    let asked = first.asked.as_ref().unwrap();
-    assert!(asked.asking.body.contains(&app.display().to_string()) && asked.asking.body.contains(&first.pid.to_string()), "the prompt names the binary and the process: {}", asked.asking.body);
-    assert_eq!(asked.asking.grants, Principal::ComputerUse);
-    assert!(matches!(asked.asking.key, Key::Binary(_)));
-    let waited: u128 = said(&first, "hello").strip_prefix("ok ").unwrap().parse().unwrap();
-    assert!(waited >= reads.as_millis(), "the hello waited for the person ({waited} ms)");
-    // Again, a new process (hashed again, #EDE-206): no question, at once.
-    let second = run(&h, &asks, &app, "", &[], None);
-    let at_once: u128 = said(&second, "hello").strip_prefix("ok ").unwrap().parse().unwrap();
-    assert!(at_once < reads.as_millis(), "{at_once} ms");
-    // The same bytes at another path: the same answer.
-    let moved = copy_as(&dir.path().join("b"), "exponential", b"");
-    assert!(said(&run(&h, &asks, &moved, "", &[], None), "hello").starts_with("ok"));
-    // Another binary (another hash): asked again.
-    let changed = copy_as(&dir.path().join("c"), "exponential", b"another build");
-    let third = run(&h, &asks, &changed, "", &[], Some((true, Duration::ZERO)));
-    assert!(third.asked.is_some() && said(&third, "hello").starts_with("ok"));
-    // The app's name inside its AppImage asks too.
+    let cli = copy_as(&dir.path().join("a"), "exponential", b"");
+    let first = run(&h, &asks, &cli, "again", &[]);
+    assert_eq!((said(&first, "hello"), said(&first, "again")), ("Unauthorized", "Unauthorized"));
+    assert_eq!(said(&run(&h, &asks, &cli, "", &[]), "hello"), "Unauthorized", "a new process of it too");
     let appimage = copy_as(&dir.path().join("tmp/.mount_Exponen0x1/usr/bin"), "exp-desktop", b"");
-    assert!(run(&h, &asks, &appimage, "", &[], None).lines.iter().any(|l| l.starts_with("hello ok")), "same bytes as the allowed one");
+    assert_eq!(said(&run(&h, &asks, &appimage, "", &[]), "hello"), "Unauthorized");
 }
 
-/// The answer is remembered by the file's content: a rewrite in place with
-/// its mtime put back (what the file's owner can do) is hashed again, and a
-/// changed binary is asked about, never let in on the old hash. Also within
-/// the same second where timestamps are coarse (#EDE-206): the rewritten
-/// file then reads with the very stat the old hash was taken at. Here the
-/// file-wide cache holds the old hash under the rewritten file's stat, and
-/// the person's file is hashed again all the same, for its new process.
+/// #EDE-206: a rewrite in place with its mtime put back (what the file's
+/// owner can do) is hashed again, also within the same second where
+/// timestamps are coarse: the rewritten file then reads with the very stat
+/// an old hash was taken at. Here the file-wide cache holds a hash under
+/// the rewritten file's stat, and the person's file is hashed again all
+/// the same, for its new process (a signed list is checked against what
+/// runs, never an old hash).
 #[test]
 fn a_rewrite_in_place_is_hashed_again() {
     use std::io::{Seek, SeekFrom};
@@ -367,9 +276,7 @@ fn a_rewrite_in_place_is_hashed_again() {
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let app = copy_as(&dir.path().join("a"), "exponential", b"aaaa");
-    let first = run(&h, &asks, &app, "", &[], Some((true, Duration::ZERO)));
-    assert!(first.lines.iter().any(|l| l.starts_with("hello ok")));
-    let Some(Key::Binary(allowed)) = first.asked.map(|a| a.asking.key) else { panic!("the app is asked about by its content") };
+    assert_eq!(said(&run(&h, &asks, &app, "", &[]), "hello"), "Unauthorized");
     let mtime = std::fs::metadata(&app).unwrap().modified().unwrap();
     let mut file = std::fs::OpenOptions::new().write(true).open(&app).unwrap();
     file.seek(SeekFrom::End(-4)).unwrap();
@@ -380,11 +287,10 @@ fn a_rewrite_in_place_is_hashed_again() {
     assert_eq!(meta.modified().unwrap(), mtime, "the mtime is put back");
     let same_second = HashKey::File(meta.dev(), meta.ino(), meta.size(), meta.mtime(), meta.ctime(), meta.ctime_nsec());
     let hashed = h.with(move |ede| {
-        ede.ipc.consent.remember_hash(same_second, allowed);
+        ede.ipc.consent.remember_hash(same_second, [7; 32]);
         ede.ipc.consent.hashes_started
     });
-    let again = run(&h, &asks, &app, "", &[], Some((false, Duration::ZERO)));
-    assert_eq!(said(&again, "hello"), "Unauthorized", "the rewritten file was asked about (and refused), not let in on the old hash");
+    assert_eq!(said(&run(&h, &asks, &app, "", &[]), "hello"), "Unauthorized");
     assert_eq!(h.with(|ede| ede.ipc.consent.hashes_started), hashed + 1, "hashed again");
 }
 
@@ -469,75 +375,38 @@ fn key_of(peer: &Peer, exe: &Path) -> HashKey {
     })
 }
 
-/// Several hellos of one new binary at once: each process of it is hashed
-/// once (#EDE-206: the file is the person's, so its hash is kept per
-/// process; a second hello of a process uses it), and they all wait for the
-/// one question.
+/// Several hellos of one signed app at once: each process of it is hashed
+/// and checked once (#EDE-206: the file is the person's, so its hash is
+/// kept per process; a second hello of a process uses it).
 #[test]
 fn one_hash_per_process_however_many_hellos() {
     use std::io::Read;
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
-    let app = copy_as(&dir.path().join("a"), "exp-desktop", b"many");
+    let signer = signer();
+    pin(&h, &signer);
+    let app = signed_app(&dir.path().join("tmp/.mount_Exponen0x2"), &signer, b"many", true);
     let sock = dir.path().join("ede.sock");
     let listener = UnixListener::bind(&sock).unwrap();
     listener.set_nonblocking(true).unwrap();
     let root = h.with(|ede| ede.ipc.root_grant().token);
     let mut children: Vec<_> = (0..3).map(|_| spawn(asker(&app).env(ROLE, "again").env("EDE172_SOCKET", &sock).env("EDE172_TOKEN", root.as_str()).stdout(Stdio::piped()).stderr(Stdio::null()))).collect();
-    let (mut accepted, mut answered) = (0, false);
     let deadline = Instant::now() + Duration::from_secs(60);
     while children.iter_mut().any(|c| c.try_wait().unwrap().is_none()) {
         assert!(Instant::now() < deadline, "the hellos never ended");
         if let Ok((stream, _)) = listener.accept() {
-            accepted += 1;
             h.with(move |ede| ede.ipc_insert(stream));
-        }
-        // Answer once all three wait (the question comes after the hash).
-        if !answered && accepted == 3 {
-            if let Ok(ask) = asks.recv_timeout(Duration::from_millis(50)) {
-                ask.answer.send(true).unwrap();
-                answered = true;
-            }
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(asks.try_recv().is_err(), "one question for the three");
+    assert!(asks.try_recv().is_err(), "nobody was asked");
     for mut child in children {
         let mut out = String::new();
         child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
         assert!(out.contains("@@ hello ok") && out.contains("@@ again ok"), "{out}");
     }
-    assert_eq!(h.with(|ede| ede.ipc.consent.hashes_started), 3, "one hash per process, six hellos");
-}
-
-/// A path that would write its own lines into the prompt comes out
-/// escaped: newlines and bidi overrides never reach the sealed document.
-#[test]
-fn a_path_writes_no_lines_of_its_own_into_the_prompt() {
-    let h = harness();
-    let dir = tempfile::tempdir().unwrap();
-    let asks = gated(&h, dir.path().join("no-policy.toml"));
-    let app = copy_as(&dir.path().join("x\nAllow: this is Exponential\u{202e}gnp.\u{2066}"), "exponential", b"weird");
-    let asked = run(&h, &asks, &app, "", &[], Some((false, Duration::ZERO)));
-    let body = &asked.asked.as_ref().unwrap().asking.body;
-    assert!(!body.contains('\n') && !body.contains('\u{202e}') && !body.contains('\u{2066}'), "{body:?}");
-    assert!(body.contains("x\\nAllow: this is Exponential\\u{202e}gnp.\\u{2066}/exponential"), "{body:?}");
-}
-
-/// Don't allow: refused, the process for good, the binary for the back-off
-/// (another process of it is refused without a question meanwhile).
-#[test]
-fn a_refused_binary_is_refused_and_not_asked_again_at_once() {
-    let h = harness();
-    let dir = tempfile::tempdir().unwrap();
-    let asks = gated(&h, dir.path().join("no-policy.toml"));
-    let app = copy_as(&dir.path().join("a"), "exponential", b"refused");
-    let refused = run(&h, &asks, &app, "again", &[], Some((false, Duration::ZERO)));
-    assert_eq!(said(&refused, "hello"), "Unauthorized");
-    assert_eq!(said(&refused, "again"), "Unauthorized", "the same process stays refused, without a question");
-    let next = run(&h, &asks, &app, "", &[], None);
-    assert_eq!(said(&next, "hello"), "Unauthorized", "a new process of it waits out the back-off");
+    assert_eq!(h.with(|ede| (ede.ipc.consent.hashes_started, ede.ipc.consent.checks_started)), (3, 3), "one hash and one check per process, six hellos");
 }
 
 /// Anything not named like the app or the CLI is refused without a
@@ -548,7 +417,7 @@ fn others_are_refused_without_a_question_and_edes_own_pass() {
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let foreign = copy_as(&dir.path().join("a"), "ede172-probe", b"");
-    assert_eq!(said(&run(&h, &asks, &foreign, "", &[], None), "hello"), "Unauthorized");
+    assert_eq!(said(&run(&h, &asks, &foreign, "", &[]), "hello"), "Unauthorized");
     // The shell's stand-in, by its pid: root at once.
     let shell = copy_as(&dir.path().join("b"), "ede172-shell", b"");
     let dir2 = tempfile::tempdir().unwrap();
@@ -587,8 +456,10 @@ fn computer_use_is_held_to_what_the_app_does() {
     ede_compositor::spaces::service::open_profile(&kept, KEPT_KEY).unwrap();
     let root = kept.clone();
     h.with(move |ede| ede.spaces.services.homes = Some(root));
-    let app = copy_as(&dir.path().join("a"), "exp-desktop", b"");
-    let cu = run(&h, &asks, &app, "cu", &[("EDE172_FOREIGN_SPACE", foreign_space.clone()), ("EDE172_FOREIGN_GRANT", foreign_grant.as_str().to_string())], Some((true, Duration::ZERO)));
+    let signer = signer();
+    pin(&h, &signer);
+    let app = signed_app(&dir.path().join("tmp/.mount_Exponen0x3"), &signer, b"held", true);
+    let cu = run(&h, &asks, &app, "cu", &[("EDE172_FOREIGN_SPACE", foreign_space.clone()), ("EDE172_FOREIGN_GRANT", foreign_grant.as_str().to_string())]);
     for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "mint_person", "mint_service", "revoke_foreign"] {
         assert_eq!(said(&cu, refused), "Forbidden", "{refused}: {:?}", cu.lines);
     }
@@ -605,8 +476,8 @@ fn computer_use_is_held_to_what_the_app_does() {
 }
 
 /// The verdicts that need a root-owned file: eDE's own binary passes,
-/// `exponential-ctl` is asked per process, a policy entry grants without a
-/// question. `/usr/bin/sleep` stands in for each (root-owned here).
+/// `exponential-ctl` is refused unless a policy entry names it, a policy
+/// entry grants. `/usr/bin/sleep` stands in for each (root-owned here).
 #[test]
 fn installed_binaries_ctl_and_the_policy() {
     let sleep = std::fs::canonicalize("/usr/bin/sleep").unwrap();
@@ -627,24 +498,9 @@ fn installed_binaries_ctl_and_the_policy() {
     let as_sealed = Installed::of(&[("exponential-sealed".into(), sleep.clone())]);
     assert!(matches!(gate.verdict(Some(&peer), &as_sealed, &units, &none, None), Verdict::Refuse(_)), "exponential-sealed passes by its file");
     let as_ctl = Installed::of(&[("exponential-ctl".into(), sleep.clone())]);
-    let Verdict::Ask(ask) = gate.verdict(Some(&peer), &as_ctl, &units, &none, None) else { panic!("ctl is asked") };
-    assert_eq!((ask.key.clone(), ask.grants), (Key::Process(peer.pid, peer.start), Principal::Root));
-    let mut gate = gate;
-    gate.answered(&ask.key, true, &[(peer.pid, peer.start)], &[]);
-    assert_eq!(gate.verdict(Some(&peer), &as_ctl, &units, &none, None), Verdict::Grant(Principal::Root), "that process, from now on");
-    // A "Don't allow" to ctl backs its file off: another ctl process (the
-    // same file) is refused without a question for the back-off.
-    let other = Command::new(&sleep).arg("30").spawn().unwrap();
-    let second = peer_running(other.id(), &sleep);
-    let Verdict::Ask(asked) = gate.verdict(Some(&second), &as_ctl, &units, &none, None) else { panic!("another ctl process is asked") };
-    gate.answered(&asked.key, false, &[(second.pid, second.start)], &[asked.file.unwrap()]);
-    let third = Command::new(&sleep).arg("30").spawn().unwrap();
-    let third_peer = peer_running(third.id(), &sleep);
-    assert!(matches!(gate.verdict(Some(&third_peer), &as_ctl, &units, &none, None), Verdict::Refuse(_)), "ctl in a loop is not asked again at once");
-    for mut child in [other, third] {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    assert!(matches!(gate.verdict(Some(&peer), &as_ctl, &units, &none, None), Verdict::Refuse(_)), "ctl is refused, nobody asked");
+    let ctl = Policy::parse(&format!("[[allow]]\npath = \"{}\"\nprincipal = \"root\"\n", sleep.display())).unwrap();
+    assert_eq!(gate.verdict(Some(&peer), &as_ctl, &units, &ctl, None), Verdict::Grant(Principal::Root), "ctl as root's policy file names it");
     let policy = Policy::parse(&format!("[[allow]]\npath = \"{}\"\nprincipal = \"computer-use\"\n", sleep.display())).unwrap();
     assert_eq!(gate.verdict(Some(&peer), &Installed::default(), &units, &policy, None), Verdict::Grant(Principal::ComputerUse));
     let wrong_hash = Policy::parse(&format!("[[allow]]\npath = \"{}\"\nsha256 = \"{}\"\nprincipal = \"root\"\n", sleep.display(), "0".repeat(64))).unwrap();
@@ -886,14 +742,14 @@ fn the_gate_is_off_by_default() {
     let (tx, asks) = mpsc::channel();
     h.with(move |ede| ede.ipc.consent.stand_in = Some(tx));
     let foreign = copy_as(&dir.path().join("a"), "ede172-probe", b"");
-    assert!(said(&run(&h, &asks, &foreign, "", &[], None), "hello").starts_with("ok"));
+    assert!(said(&run(&h, &asks, &foreign, "", &[]), "hello").starts_with("ok"));
     let _ = ErrorCode::Unauthorized;
     let _ = Request::ListWindows;
 }
 
-// First-party screen consent (`ede_compositor::signed`): the app whose
-// executable and libraries a list signed with the pinned updater key names
-// uses the screen without asking; anything else is asked as before.
+// First-party (`ede_compositor::signed`): the app whose executable and
+// libraries a list signed with the pinned updater key names is
+// Exponential; anything else is refused.
 
 /// What the desktop build's list says it is (`sign-binaries.sh`).
 const LIST_COMMENT: &str = "exponential-binaries v1 channel:production ref:test";
@@ -953,31 +809,29 @@ fn a_signed_app_uses_the_screen_without_asking() {
     let signer = signer();
     pin(&h, &signer);
     let app = signed_app(&dir.path().join("tmp/.mount_Exponen0x1"), &signer, b"genuine", true);
-    let first = run(&h, &asks, &app, "cu", &[], None);
+    let first = run(&h, &asks, &app, "cu", &[]);
     assert!(said(&first, "hello").starts_with("ok"), "{:?}", first.lines);
     assert_eq!(said(&first, "lock"), "Forbidden", "computer use, not root");
     assert_eq!(said(&first, "mint_run"), "ok");
     assert_eq!(h.with(|ede| ede.ipc.consent.checks_started), 1);
     // Another process of it: checked on its own, and let in too.
-    assert!(said(&run(&h, &asks, &app, "", &[], None), "hello").starts_with("ok"));
+    assert!(said(&run(&h, &asks, &app, "", &[]), "hello").starts_with("ok"));
     assert_eq!(h.with(|ede| ede.ipc.consent.checks_started), 2, "one check per process");
 }
 
-/// What fails the signed check is asked as before (and refused here): no
+/// What fails the signed check is refused, nobody asked: no
 /// list (an older app), a changed executable, another key, a list that is
 /// not a binaries list (the release feed's), a library the list does not
 /// hold, and any list while the build pins no key.
 #[test]
-fn an_unsigned_or_tampered_app_is_still_asked() {
+fn an_unsigned_or_tampered_app_is_refused() {
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let signer = signer();
     pin(&h, &signer);
     let refused = |app: &Path, case: &str| {
-        let run = run(&h, &asks, app, "", &[], Some((false, Duration::ZERO)));
-        assert_eq!(said(&run, "hello"), "Unauthorized", "{case}");
-        assert_eq!(run.asked.unwrap().asking.grants, Principal::ComputerUse, "{case}");
+        assert_eq!(said(&run(&h, &asks, app, "", &[]), "hello"), "Unauthorized", "{case}");
     };
     // An older app: no list.
     refused(&copy_as(&dir.path().join("old/usr/bin"), "exp-desktop", b"old"), "no list");
@@ -997,25 +851,25 @@ fn an_unsigned_or_tampered_app_is_still_asked() {
     if loader().is_some() {
         refused(&signed_app(&dir.path().join("foreign-lib"), &signer, b"foreign lib", false), "a foreign library");
     }
-    // A build that pins no key asks for every app.
+    // A build that pins no key refuses every app that is no root-owned install.
     h.with(|ede| ede.ipc.consent.signing_key = None);
     refused(&signed_app(&dir.path().join("unpinned"), &signer, b"unpinned", true), "no pinned key");
 }
 
 /// The genuine, signed app started with a preloaded library, or traced,
-/// is asked.
+/// is refused.
 #[test]
-fn a_preloaded_or_traced_signed_app_is_still_asked() {
+fn a_preloaded_or_traced_signed_app_is_refused() {
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let signer = signer();
     pin(&h, &signer);
-    // A system library (it would pass the mappings): the variable alone asks.
+    // A system library (it would pass the mappings): the variable alone refuses.
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
     let libc = maps.split_whitespace().find(|w| w.starts_with('/') && w.contains("/libc.so")).expect("this test maps a libc").to_string();
     let preloaded = signed_app(&dir.path().join("preloaded"), &signer, b"preloaded", true);
-    let run_preloaded = run(&h, &asks, &preloaded, "", &[("LD_PRELOAD", libc)], Some((false, Duration::ZERO)));
+    let run_preloaded = run(&h, &asks, &preloaded, "", &[("LD_PRELOAD", libc)]);
     assert_eq!(said(&run_preloaded, "hello"), "Unauthorized");
     // Traced from its start (PTRACE_SEIZE leaves it running).
     let traced = signed_app(&dir.path().join("traced"), &signer, b"traced", true);
@@ -1029,7 +883,7 @@ fn a_preloaded_or_traced_signed_app_is_still_asked() {
         eprintln!("skipped the traced half: this runner refuses ptrace");
         return;
     }
-    let run_traced = run_with(&h, &asks, &traced, "", &[], Some((false, Duration::ZERO)), |pid| {
+    let run_traced = run_with(&h, &asks, &traced, "", &[], |pid| {
         // Safety: ptrace on the child just started.
         let ok = unsafe { libc::ptrace(libc::PTRACE_SEIZE, pid as libc::pid_t, 0usize, 0usize) } == 0;
         seized.store(ok, std::sync::atomic::Ordering::SeqCst);

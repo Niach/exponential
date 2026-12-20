@@ -3,19 +3,11 @@
    item = an icon and a name; the featured card = a picture and a name. */
 import type { LucideIcon } from "lucide-react"
 import { AppWindow, Bot, Brain, Cpu, Download, GitBranch, LayoutTemplate, Mic, Monitor, MousePointerClick, Network, Plug, Server, Sparkles } from "lucide-react"
-import { LIBRARIES } from "../../lib/libraries.ts"
+import { LIBRARIES } from "@exp/docs-kit/lib/libraries.ts"
 import { LINKS } from "./links.ts"
+import type { NavItem, NavMenu } from "@exp/docs-kit/nav.ts"
 
-export interface NavItem {
-  label: string
-  href: string
-  icon?: LucideIcon
-}
-export interface NavMenu {
-  label: string
-  items: NavItem[]
-  featured: { label: string; href: string; src: string; alt: string }
-}
+export type { NavItem, NavMenu } from "@exp/docs-kit/nav.ts"
 
 const MODULE_ICON: Record<string, LucideIcon> = {
   genui: LayoutTemplate,

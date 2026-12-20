@@ -164,7 +164,7 @@ in place of the old dependency, then `exponential_agent_runtime::` → `eagent::
   distribution repo, Kotlin a Maven Central bundle under `at.exponential`.
 - One tag prefix per lib (`<lib>-v<semver>`), never `v*` (the web image) or
   the native app prefixes.
-- Docs: one docs section per module on exponential.at (`apps/site/src/content/docs/docs/sdk/<module>/`), and
+- Docs: one docs section per module on exponential.at (`packages/docs-kit/content/docs/sdk/<module>/`, shared with the ARC docs), and
   one entry per module in the front page's SDK section.
 - gpui consumers (Exponential desktop, any other gpui app) pin the same zed/gpui and
   gpui-component revisions: see `apps/desktop/crates/eui-gpui/README.md`.

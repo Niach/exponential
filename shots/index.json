@@ -2776,6 +2776,15 @@
         "sha256": "3705e110cc9a5b60e86bd07a7662957931b1f481e257531f425dcacab277bd23"
       }
     },
+    "ede-settings-computer-use": {
+      "ede": {
+        "file": "shots/ede-settings-computer-use/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 14592,
+        "sha256": "538b610a829bdb66e3e33b0a74cb7492fd3bbb93b37060d29c15dab462f66217"
+      }
+    },
     "ede-settings-module": {
       "ede": {
         "file": "shots/ede-settings-module/ede.webp",

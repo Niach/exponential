@@ -642,7 +642,7 @@ fn a_no_keeps_every_next_prompt_away_and_each_asker_counts_alone() {
     ended(&h);
     let said_no = Instant::now();
     assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Share).unwrap_err()), ErrorCode::Conflict, "busy after a no");
-    let other = h.with(|ede| ede.start_sealed_prompt(SealedPrompt::Consent, Asker::Consent(ede_compositor::consent::Key::Process(1, 1))).map(drop).map_err(|f| f.code));
+    let other = h.with(|ede| ede.start_sealed_prompt(SealedPrompt::Consent, Asker::Consent(ede_compositor::consent::Key::Screen)).map(drop).map_err(|f| f.code));
     assert_eq!(other, Err(ErrorCode::Conflict), "another asker is busy too");
     std::thread::sleep((said_no + BUSY_AFTER_NO + Duration::from_millis(100)).saturating_duration_since(Instant::now()));
 
@@ -655,7 +655,7 @@ fn a_no_keeps_every_next_prompt_away_and_each_asker_counts_alone() {
     ended(&h);
     let said_yes = Instant::now();
     assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Conflict, "the same asker right after a yes");
-    let other = h.with(|ede| ede.start_sealed_prompt(SealedPrompt::Consent, Asker::Consent(ede_compositor::consent::Key::Process(1, 1))).map(drop).map_err(|f| f.code));
+    let other = h.with(|ede| ede.start_sealed_prompt(SealedPrompt::Consent, Asker::Consent(ede_compositor::consent::Key::Screen)).map(drop).map_err(|f| f.code));
     assert_eq!(other, Ok(()), "another asker after a yes");
     assert!(said_yes.elapsed() < BUSY_AFTER_YES, "checked within the second");
     // Its asker's end was dropped: that one ended without a yes.
@@ -669,7 +669,7 @@ fn a_no_keeps_every_next_prompt_away_and_each_asker_counts_alone() {
     h.with(move |ede| ede.prompts.binary = Some(hold));
     let held: Vec<_> = (0..MAX_OPEN).map(|_| root.open_sealed_prompt(SealedPrompt::Consent).expect("within root's count")).collect();
     assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Conflict, "root's count is full");
-    let mine = h.with(|ede| ede.start_sealed_prompt(SealedPrompt::Consent, Asker::Consent(ede_compositor::consent::Key::Process(2, 2))));
+    let mine = h.with(|ede| ede.start_sealed_prompt(SealedPrompt::Consent, Asker::Consent(ede_compositor::consent::Key::Screen)));
     assert!(mine.is_ok(), "the compositor's own consent keeps its place: {mine:?}");
     drop(held);
     drop(mine);

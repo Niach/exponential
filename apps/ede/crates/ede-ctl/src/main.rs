@@ -19,18 +19,14 @@
 //! exponential-ctl capture --space ID --png FILE          a space's screen (the root token, or the space's own; with
 //!                                                       the space's own, a notice for its agent comes along)
 //! exponential-ctl session                                the commands above from stdin, one per line, on ONE
-//!                                                       connection (#EDE-172 P7): one question to the person for all
+//!                                                       connection (#EDE-172 P7)
 //! ```
 //!
 //! #EDE-172: in a real Exponential Desktop session (the gate is on unless
 //! root's `/etc/exponential-desktop/control.toml` says `[control] consent =
-//! false`), the
-//! person is asked once per `exponential-ctl` process whether it may control
-//! the desktop: a script that runs many commands runs them through one
-//! `exponential-ctl session` and is asked once. A VM or a CI machine names
-//! `/usr/bin/exponential-ctl` in the root-owned policy file
-//! (`/etc/exponential-desktop/control.toml`, `principal = "root"`) and is
-//! never asked; `--bindings` needs that.
+//! false`), `exponential-ctl` is refused, nobody asked (#EXP-2898). A VM, a
+//! CI machine or a dev build turns the gate off there, or names
+//! `/usr/bin/exponential-ctl` in it (`principal = "root"`).
 //!
 //! With a space's token in `$EDE_TOKEN` the other commands act in that
 //! space: `windows`, `outputs`, `capture`, `key`, `pointer`.
@@ -76,7 +72,7 @@ impl std::error::Error for NothingDrawn {}
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-/// How long the hello waits: the person may be reading the consent prompt.
+/// How long the hello waits.
 const HELLO_WITHIN: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// The next argument, or [`Usage`].
@@ -143,14 +139,14 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    // #EDE-172: with the gate on, the compositor answers this hello once
-    // the person answered its question: give them the time to read it.
+    // #EDE-172: with the gate on, the hello may wait for its executable's
+    // hash.
     let mut ede = match Client::connect_env_waiting(HELLO_WITHIN) {
         Ok(ede) => ede,
         Err(e) => {
             eprintln!("exponential-ctl: {e}");
             if refused(&e) {
-                eprintln!("exponential-ctl: Exponential Desktop did not let exponential-ctl in (the person said Don't allow, or this is not the installed /usr/bin/exponential-ctl). A test machine names it in /etc/exponential-desktop/control.toml.");
+                eprintln!("exponential-ctl: Exponential Desktop did not let exponential-ctl in. A test machine or a dev build says `[control] consent = false` in /etc/exponential-desktop/control.toml, or names /usr/bin/exponential-ctl there.");
             }
             return ExitCode::FAILURE;
         }
@@ -177,8 +173,7 @@ fn refused(e: &ede_protocol::Error) -> bool {
 }
 
 /// `exponential-ctl session` (#EDE-172 P7): every line of stdin is a
-/// command, run on this process's one connection, so the person is asked
-/// once for all of them. A line that fails says so on stderr (`line N:`)
+/// command, run on this process's one connection. A line that fails says so on stderr (`line N:`)
 /// and the next one runs; the exit status is 1 if any failed. Empty lines
 /// and `#` comments are skipped.
 fn session(ede: &mut Client) -> ExitCode {

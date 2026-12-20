@@ -1,0 +1,201 @@
+---
+/* The one header of a docs site built on the kit: Starlight's own parts
+   (title, search, social) plus the site nav. Each menu opens a mega menu on
+   hover or focus (CSS only, so the CSP stays hash-only): an icon + name per
+   item and one featured picture. Below 72rem the nav folds into a
+   full-screen <details> menu. The site passes its map (menus, links, cta). */
+import Default from "@astrojs/starlight/components/Header.astro"
+import { Icon } from "@astrojs/starlight/components"
+import { ChevronDown } from "lucide-react"
+import type { NavItem, NavMenu } from "../nav.ts"
+
+interface Props {
+  menus: NavMenu[]
+  links: NavItem[]
+  cta?: NavItem
+}
+
+const { menus: MENUS, links: LINKS_NAV, cta: SIGN_UP } = Astro.props
+
+const path = Astro.url.pathname
+const current = (href: string) => (path.startsWith(href) ? `page` : undefined)
+---
+
+<div class="exp-header">
+  <Default />
+  <nav class="exp-nav" aria-label="Site">
+    {
+      MENUS.map((menu) => (
+        <div class="exp-mega">
+          <button type="button" class="exp-mega-trigger" aria-haspopup="true">
+            {menu.label}
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+          <div class="exp-mega-panel">
+            <div class="exp-mega-body">
+              <ul class="exp-mega-items">
+                {menu.items.map((item) => (
+                  <li>
+                    <a href={item.href} aria-current={current(item.href)}>
+                      {item.icon && <item.icon size={18} strokeWidth={1.6} aria-hidden="true" />}
+                      {item.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              <a class="exp-mega-featured" href={menu.featured.href}>
+                <img src={menu.featured.src} alt={menu.featured.alt} loading="lazy" decoding="async" />
+                <span>{menu.featured.label} →</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      ))
+    }
+    {LINKS_NAV.map((item) => <a href={item.href} aria-current={current(item.href)}>{item.label}</a>)}
+    {SIGN_UP && <a class="exp-nav-cta" href={SIGN_UP.href}>{SIGN_UP.label}</a>}
+  </nav>
+  <details class="exp-menu">
+    <summary aria-label="Menu"><Icon name="bars" size="1.25rem" /></summary>
+    <nav aria-label="Site">
+      {
+        MENUS.map((menu) => (
+          <section>
+            <h2>{menu.label}</h2>
+            {menu.items.map((item) => (
+              <a href={item.href} aria-current={current(item.href)}>
+                {item.icon && <item.icon size={18} strokeWidth={1.6} aria-hidden="true" />}
+                {item.label}
+              </a>
+            ))}
+          </section>
+        ))
+      }
+      <section>
+        {LINKS_NAV.map((item) => <a href={item.href} aria-current={current(item.href)}>{item.label}</a>)}
+      </section>
+      {SIGN_UP && <a class="exp-nav-cta" href={SIGN_UP.href}>{SIGN_UP.label}</a>}
+    </nav>
+  </details>
+</div>
+
+<style>
+  .exp-header {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    height: 100%;
+  }
+  .exp-header > :global(.header) {
+    flex: 1;
+    min-width: 0;
+  }
+  .exp-nav {
+    display: none;
+  }
+  .exp-nav > a,
+  .exp-mega-trigger {
+    color: var(--sl-color-gray-2);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 150ms ease;
+  }
+  .exp-nav > a:hover,
+  .exp-nav > a[aria-current="page"],
+  .exp-mega:hover .exp-mega-trigger,
+  .exp-mega:focus-within .exp-mega-trigger {
+    color: var(--sl-color-white);
+  }
+  .exp-nav-cta {
+    padding: 0.4rem 0.9rem;
+    border-radius: 0.5rem;
+    background: var(--sl-color-white);
+    color: var(--sl-color-black) !important;
+    font-weight: 500;
+    text-decoration: none;
+    transition: opacity 150ms ease;
+  }
+  .exp-nav-cta:hover {
+    opacity: 0.88;
+  }
+
+  /* ─── The folded menu (under 72rem): full screen under the bar ─── */
+  .exp-menu summary {
+    display: flex;
+    align-items: center;
+    list-style: none;
+    cursor: pointer;
+    color: var(--sl-color-gray-1);
+  }
+  .exp-menu summary::-webkit-details-marker {
+    display: none;
+  }
+  /* One screen tall under the bar. The bar sits at the top of the window,
+     so the nav height places it right whether the containing block is the
+     window or the header (its backdrop blur makes it one). */
+  .exp-menu nav {
+    position: fixed;
+    top: var(--sl-nav-height);
+    left: 0;
+    right: 0;
+    height: calc(100dvh - var(--sl-nav-height));
+    display: flex;
+    flex-direction: column;
+    gap: 1.75rem;
+    padding: 1.5rem var(--sl-nav-pad-x) 3rem;
+    overflow-y: auto;
+    background: var(--sl-color-black);
+    z-index: 10;
+  }
+  .exp-menu section {
+    display: flex;
+    flex-direction: column;
+  }
+  .exp-menu h2 {
+    margin: 0 0 0.5rem;
+    font-size: var(--sl-text-xs);
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--sl-color-gray-3);
+  }
+  .exp-menu section a {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.6rem 0;
+    color: var(--sl-color-gray-1);
+    font-size: var(--sl-text-lg);
+    text-decoration: none;
+  }
+  .exp-menu section a :global(svg) {
+    color: var(--sl-color-gray-2);
+  }
+  .exp-menu section a[aria-current="page"] {
+    color: var(--sl-color-white);
+  }
+  .exp-menu .exp-nav-cta {
+    align-self: stretch;
+    padding: 0.75rem;
+    text-align: center;
+  }
+
+  /* Docs pages under 50rem: Starlight's sidebar button sits at the far end. */
+  @media (max-width: 49.99rem) {
+    :global([data-has-sidebar]) .exp-menu {
+      margin-inline-end: 2.75rem;
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .exp-nav {
+      display: flex;
+      align-items: center;
+      gap: 1.4rem;
+      font-size: var(--sl-text-sm);
+    }
+    .exp-menu {
+      display: none;
+    }
+  }
+</style>

@@ -17,7 +17,7 @@ a page of the first-run wizard.
 | `exponential-session` | What the login screen starts: the session environment (`XDG_CURRENT_DESKTOP=Exponential`, Wayland hints for Firefox/Qt/Electron), `exponential-compositor` on the seat, then `exponential-session.target` (XDG autostart via systemd's generator, polkit agent, gnome-keyring, `exponential-device.service` = `exponential-session --device`: eDE's component `exponential-app` (#EDE-227) when the units start the helpers, else the Exponential app from its launcher entry, restarted when it crashes, so the machine stays an online device; nothing when the CLI daemon's own unit runs). Restarts a crashed compositor; three quick crashes in a row (also across logins) bring it back in safe mode. |
 | `ede-protocol` | The control plane (#NEW-104): wire types, framing and a blocking `Client` for the compositor's socket, on Core's `Capability`/`Grant`/`Failure`/`Envelope`. Computer Use, eos-agent and the shell link it; it lives in `apps/desktop/crates/ede-protocol` (#EDE-51) and this workspace takes it by path. |
 | `exponential-ui` | The shell's genUI on disk (#EDE-9): documents in `~/.config/exponential-desktop/ui` (factory copies in `/usr/share/exponential-desktop/ui`), validated before they apply, hot reloaded, the last good version kept, every edit a git commit, undo = revert. The shell and ede-tools link it; `exponential-ui` is its CLI. |
-| `exponential-ctl` | The command line over `ede-protocol` (#EDE-7): `windows`, `outputs`, `capture --png` (the shots capture and the agent harness in the VM), `key`, `pointer`, `minimize`, `restore`; `session` runs those from stdin, one per line, on one connection (#EDE-172 P7: in a real session the person is asked once per ctl process; a VM or CI machine names `/usr/bin/exponential-ctl` in `/etc/exponential-desktop/control.toml`). |
+| `exponential-ctl` | The command line over `ede-protocol` (#EDE-7): `windows`, `outputs`, `capture --png` (the shots capture and the agent harness in the VM), `key`, `pointer`, `minimize`, `restore`; `session` runs those from stdin, one per line, on one connection (#EDE-172 P7; in a real session it is refused unless root's `/etc/exponential-desktop/control.toml` turns the gate off or names `/usr/bin/exponential-ctl`). |
 | `exponential-compositor` | smithay compositor: floating windows with magnetic edges and edge tiling, fullscreen, xdg-shell, wlr-layer-shell, Xwayland (X11 apps and games), linux-dmabuf, drm-syncobj explicit sync (udev), ext-session-lock, idle notify/inhibit, input methods (input-method-v2, text-input-v3, virtual keyboard), protected surfaces, damage-tracked rendering, `~/.config/exponential-desktop/compositor.toml`. Backends: `winit` (nested, development), `udev` (the real session: DRM/KMS, libinput, hotplug; feature `udev`) and `headless` (CI). |
 | `ede-secrets` | The secrets broker's foundation (#EDE-316, a library; nothing runs yet): the neutral adapter interface (capabilities, value channel, a registry that picks the safest adapter per operation) and the sync keeper for KeePass files shared through Syncthing (conflict copies recognised, backed up outside the synced folder, merged through a `MergeTool` on a working copy, rolled back on any failure). Off by default. `packages/ede/fixtures/secrets-sync.json` locks its names and transitions. |
 | `exponential-secrets` | The secret manager as a process (#EDE-316, crate `ede-secrets-service`): ede-secrets' policy, log, stores and sync keeper behind one lock, a helper of the compositor linked to `exponential-services` by a socket pair the compositor makes, the person's alone. Off by default (see "Secrets" below). |
@@ -510,7 +510,7 @@ window will bind. **Off by default, and no agent reaches it.**
   daemon marked as the person's (`Handed::person`): asked on the channel
   of the shell helper it started itself, or on a channel that helper
   opened on its own grant. Known by connection, never by session name: a
-  consented `exponential-ctl` or a binary named in root's `control.toml`
+  binary named in root's `control.toml`
   holds the root grant too and is refused. The daemon trusts every
   message its intakes deliver because only the compositor holds their
   other ends. The domain is
@@ -757,8 +757,8 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   as before #EDE-143.
 - **Consent** (`exponential-sealed consent`): a question to the person for
   an agent's privileged action, Allow or Don't allow. #EDE-322: on the
-  secret prompts' mechanism; the compositor starts it for its own consent
-  (the root token's gate) and on `open_sealed_prompt {"prompt": "consent"}`
+  secret prompts' mechanism; the compositor starts it for its own question
+  (Exponential's screen question) and on `open_sealed_prompt {"prompt": "consent"}`
   from a root principal holding the shell's grant (the shell's edits), and
   hands the asker its end of a socket pair: the request is a
   `ede_protocol::prompt::Consent` frame, the answer `allow` or `deny`.
@@ -1325,7 +1325,8 @@ can read the file, so in a real session the token is honoured by who
 presents it (the gate is always on there unless root's policy file below
 says `[control] consent = false`; the person's own `compositor.toml` may
 turn it on, never off; a test's or a nested compositor gates nothing unless
-asked: `--consent-answer allow|deny`). The compositor reads the connection's peer when it comes in
+asked: `--consent-answer allow|deny`). Nobody is asked at a `hello`
+(#EXP-2898). The compositor reads the connection's peer when it comes in
 (its pidfd, its executable's `(st_dev, st_ino)`, its user namespace) and,
 at a `hello` with the root token:
 
@@ -1333,24 +1334,21 @@ at a `hello` with the root token:
 |---|---|
 | The compositor's own: the helpers it started (`[session] helpers = "compositor"`, a real session's default since eDE's flip), the lock, the consent prompt. They hold a channel at fd 3 and present no token at all. With `helpers = "units"`, eDE's root-owned `exponential-shell`, `exponential-sealed` and portal by file too | Root, no prompt. A genuine `/usr/bin/exponential-shell` that anything else started is refused |
 | A binary `/etc/exponential-desktop/control.toml` names (root-owned, writable by root only, or it is ignored) | Its principal, no prompt |
-| The root-owned `exponential-ctl` | The sealed consent for every ctl process; Allow = root for that process |
-| The genuine Exponential app: `exp-desktop` whose AppImage carries `usr/share/exponential/binaries.sha256` signed with the updater's minisign key (the build pins it, `EXP_UPDATE_PUBKEY`), its executable and every file it maps executable either root's or in that list, not traced, not started with `LD_PRELOAD`/`LD_AUDIT` (`crate::signed`, checked once per process) | The `computer-use` principal, no prompt |
-| An executable named `exp-desktop` or `exponential` (the app inside its AppImage, the CLI) that is not that | The sealed consent at its first `hello` per login and content hash, naming its path, pid and parent; Allow = the `computer-use` principal for that binary until logout |
-| Anything else | `unauthorized`, logged with its path, no prompt |
+| Exponential: an `exp-desktop` or `exponential` that is a root-owned install, or the genuine app: `exp-desktop` whose AppImage carries `usr/share/exponential/binaries.sha256` signed with the updater's minisign key (the build pins it, `EXP_UPDATE_PUBKEY`), its executable and every file it maps executable either root's or in that list, not traced, not started with `LD_PRELOAD`/`LD_AUDIT` (`crate::signed`, checked once per process) | The `computer-use` principal, no prompt |
+| Anything else (`exponential-ctl` and any other copy named like the app or the CLI included) | `unauthorized`, logged with its path, no prompt |
 
 The `computer-use` principal reads as root (all six capabilities) and is
 held to what the app does: input, capture, windows, grants no wider than
 `{capture, input:person, ui}` or `[space]`, the spaces and grants of its own
 lineage; never `lock`, `logout`, `unlock`, `set_output`, `reload_config`,
-`launch_token`, bindings, `subscribe` or shortcuts. A "Don't allow" refuses
-the asking process for good and the binary for 60 s; nothing is written to
-disk, so a new login asks again. The asking `hello` gets its reply when the
-person answers, one prompt is open at a time, and a capture while it is open
-shows it black. A `hello` with no token is anonymous: `list_outputs` and
-`space_readiness` only.
+`launch_token`, bindings, `subscribe` or shortcuts. A `hello` with no
+token is anonymous: `list_outputs` and `space_readiness` only. Our own dev
+builds, test rigs, the eDE VM and CI machines get in with root's
+`[control] consent = false` below (or an `[[allow]]` entry for one binary,
+e.g. `exponential-ctl`).
 
 ```toml
-# /etc/exponential-desktop/control.toml (sudo; a VM or CI machine, or a yes that outlasts the login)
+# /etc/exponential-desktop/control.toml (sudo; a VM, a CI machine or a dev build)
 [[allow]]
 path = "/usr/bin/exponential-ctl"      # as /proc/<pid>/exe names it
 principal = "root"                     # or "computer-use"
@@ -1383,8 +1381,8 @@ One small module (`ede-compositor/src/screen_gate.rs`) answers three things:
   executable is a root-owned install or a file named in a signed release
   list (the AppImage's binaries list; the CLI's release `SHA256SUMS`, which
   the daemon keeps under `<data>/cli-release/<version>/`). It says hello
-  with no question. Any other program of those names is asked at its hello,
-  per login.
+  with no question. Any other program of those names is refused at its
+  hello, with no question.
 - **The person's one answer.** "Allow Exponential to use your screen?" is
   asked once, for the app and the CLI together, at the first grant a chat
   mints for the person's screen (`mint_for_run`: a mint with a `run_id` and

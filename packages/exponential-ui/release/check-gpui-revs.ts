@@ -7,7 +7,7 @@
 //   packages/exponential-ui/guides/gpui/Cargo.toml + Cargo.lock (the third-party guide app)
 //   samples/exponential-ui/gpui/Cargo.toml + Cargo.lock (the sample app)
 //   (eDE's shell, apps/desktop/crates/ede-shell, is a member of the desktop workspace since #EDE-51)
-//   apps/site/src/content/docs/docs/sdk/genui/guides/gpui.mdx (the install snippet on exponential.at)
+//   packages/docs-kit/content/docs/sdk/genui/guides/gpui.mdx (the install snippet on exponential.at)
 // plus the rust toolchain of the workspace and the guide app. No zed or
 // gpui-kit git source may come back (a second gpui package id splits every
 // gpui type). Text only, no cargo: it runs in the test.yml gate.
@@ -103,7 +103,7 @@ if (VERSION.test(gpuiPre) && VERSION.test(component)) {
     if (existsSync(join(REPO, app, `Cargo.lock`))) checkLock(`${app}/Cargo.lock`)
   }
   checkMentions(`apps/desktop/crates/app/tests/pinned_revs.rs`)
-  checkMentions(`apps/site/src/content/docs/docs/sdk/genui/guides/gpui.mdx`)
+  checkMentions(`packages/docs-kit/content/docs/sdk/genui/guides/gpui.mdx`)
 }
 
 // The compiler the pinned gpui needs: `| rust | \`1.98.1\` |`.

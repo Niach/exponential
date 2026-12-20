@@ -10323,6 +10323,30 @@
       }
     },
     {
+      "id": "ede-settings-computer-use",
+      "group": "ede",
+      "title": "Exponential Desktop · Computer Use settings",
+      "blurb": "#EDE-359: System Settings › Exponential › Computer Use in the Settings window: the desktop's own section first (#EXP-2898: Exponential's one screen permission, the same switch as Privacy › Computer Use), a Separator, then the app's Computer use section (the holder's genUI document: its switch, model and work screen).",
+      "order": 50,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "computer-use"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-agent-spaces",
       "group": "ede",
       "title": "Exponential Desktop · Background computer use",

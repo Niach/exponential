@@ -1,6 +1,6 @@
 /* The plans on /pricing/, all genUI: one Card per plan. */
 import type { NestedNode } from "@exponential_app/eui"
-import EuiSurface from "../eui/EuiSurface.tsx"
+import EuiSurface from "@exp/docs-kit/components/eui/EuiSurface.tsx"
 import { PLANS } from "./plans.ts"
 
 const card = (plan: (typeof PLANS)[number]): NestedNode => ({

@@ -54,6 +54,8 @@
     "psql": "bun --filter @exp/web psql",
     "dev:site": "bun --filter @exp/site dev",
     "build:site": "bun --filter @exp/site build",
+    "dev:arc-docs": "bun --filter @exp/arc-docs dev",
+    "build:arc-docs": "bun --filter @exp/arc-docs build",
     "screenshots:store": "bun run --filter @exp/store-shots screenshots:store",
     "screenshots:pop-sidecars": "bun run --filter @exp/store-shots screenshots:pop-sidecars",
     "screenshots:social": "bun run --filter @exp/web screenshots:social",

@@ -1,0 +1,3 @@
+# The SDK's reference pages, generated from repo markdown (src/reference/sync.ts)
+*.gen.md
+*.gen.mdx
