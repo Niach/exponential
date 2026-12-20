@@ -111,6 +111,8 @@ pub mod upstream_call;
 pub mod hook_call;
 pub mod upstream_events;
 pub mod viewer;
+// #EXP-2900: smaller viewing copies of a message's images for Codex.
+pub mod view_copy;
 /// VAPP-167: the daemon proxies a CLI's viewer over its local socket.
 #[cfg(unix)]
 pub mod viewer_proxy;
