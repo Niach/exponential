@@ -351,7 +351,9 @@ pub(crate) fn init(cx: &mut App) {
         }
     });
     cx.spawn(async move |cx| {
-        let mut switch_on = false;
+        // The first look only records: a launch with the switch already on
+        // is no switch-on and asks the OS for nothing (#EXP-2805).
+        let mut switch = coding::ComputerSwitchWatch::new();
         let mut banner: Option<gpui::WindowHandle<Banner>> = None;
         // EXP-1916: the banner's last word and the display it opened for
         // (`banner_index`).
@@ -361,17 +363,20 @@ pub(crate) fn init(cx: &mut App) {
         let mut hidden = 0;
         loop {
             cx.background_executor().timer(TICK).await;
+            // No coding hub yet (signed out, still starting): the switch
+            // reads off and nothing is observed, so the hub's arrival with
+            // the switch on is the first look, not a switch-on.
             let on = cx.update(|cx| {
-                crate::coding_flow::CodingHub::global_ref(cx)
-                    .is_some_and(|hub| hub.read(cx).settings.computer_use)
+                crate::coding_flow::CodingHub::global_ref(cx).map(|hub| hub.read(cx).settings.computer_use)
             });
-            coding::computer::set_switch(on);
-            if on && !switch_on {
-                coding::computer::prepare_in_background();
-            } else if !on && switch_on {
-                cx.background_executor().spawn(async { coding::computer::shutdown() }).detach();
+            coding::computer::set_switch(on == Some(true));
+            match on.and_then(|on| switch.observe(on)) {
+                Some(coding::ComputerSwitchMove::On) => coding::computer::prepare_in_background(),
+                Some(coding::ComputerSwitchMove::Off) => {
+                    cx.background_executor().spawn(async { coding::computer::shutdown() }).detach();
+                }
+                None => {}
             }
-            switch_on = on;
 
             // #EXP-2842: the host waits for our word that the banner is on
             // screen before any call reaches it: said every tick, from the
