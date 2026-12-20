@@ -10,7 +10,7 @@ use std::sync::{mpsc, Arc};
 
 use serde_json::Value;
 
-use crate::host::{Banner, Presence};
+use crate::core::{Banner, Presence};
 
 const FIXTURE: &str = include_str!("../../../../../packages/domain-contract/fixtures/computer-use-banner.json");
 

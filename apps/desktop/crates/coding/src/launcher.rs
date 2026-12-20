@@ -315,30 +315,6 @@ fn unattended(row: &WorkItem, brief: &SessionBrief) -> bool {
     brief.unattended || is_child_session(row)
 }
 
-/// #EXP-2804 (review 5): who started the session's run, from the row's
-/// own facts (never its title or brief, which whoever queued it wrote): the
-/// per-run prompt for the person's screen says it.
-/// The person's own class only for a row this device's signed-in member
-/// (`user_id`) started: another member's session (a shared one) says so.
-pub fn run_origin(row: &WorkItem, unattended: bool, user_id: &str) -> &'static str {
-    if row.app_id.as_deref().is_some_and(|id| !id.trim().is_empty()) {
-        "queued by an app"
-    } else if row.agent_id.as_deref().is_some_and(|id| !id.trim().is_empty()) {
-        "queued by a team agent"
-    } else if is_child_session(row) {
-        "queued by another agent session"
-    } else if unattended {
-        "run for another agent session"
-    } else if !crate::pickup::is_own_member(user_id, row.user_id.as_deref()) {
-        "started by another member of your team"
-    } else {
-        OWN_RUN_ORIGIN
-    }
-}
-
-/// #EXP-2804: [`run_origin`] of a run the person's own account started.
-pub const OWN_RUN_ORIGIN: &str = "from your account: this computer, the web, a phone or a program with your key";
-
 /// EXP-1292 — the session's OWN branch, `exp/session-<id8>`
 /// ([`SESSION_BRANCH_PREFIX`]): nobody else's, so the session owns (and may
 /// reclaim) its worktree.
@@ -1817,11 +1793,9 @@ fn attach_computer_use(
     team_mcp: &mut ResolvedMcp,
     session_id: &str,
     label: &str,
-    origin: &str,
     had_space: bool,
 ) -> crate::computer_place::Placed {
     use crate::computer_place::{Inputs, Pick, Place, Placed};
-    epilot::set_run_origin(session_id, origin, origin == OWN_RUN_ORIGIN);
     let inputs = Inputs {
         // #EXP-2805 (c): the switch as it works here (held on macOS).
         switch: crate::computer_switch::effective(deps.settings.computer_use),
@@ -1879,9 +1853,7 @@ fn attach_computer_use(
 /// no tool card lands in a team-visible conversation.
 ///
 /// #EXP-2818: or a CALL's own session of that conversation (`call`; the
-/// server says `screen_memory` for it only then, an older server never):
-/// it reads only while this desk's own microphone holds the call
-/// ([`epilot_screen::grant_of`]).
+/// server says `screen_memory` for it only then, an older server never).
 fn screen_memory_allowed(req: &SessionLaunchRequest) -> bool {
     (req.brief.voice_policy || req.brief.call) && req.brief.screen_memory && !req.session.shared
 }
@@ -1892,11 +1864,11 @@ fn screen_memory_allowed(req: &SessionLaunchRequest) -> bool {
 /// the CLI daemon), so such a run launches without. Wired AFTER code mode so
 /// a script never reaches the screenshots. The engine revokes the grant when
 /// the run ends.
-fn attach_screen_memory(allowed: bool, call: bool, team_mcp: &mut ResolvedMcp, session_id: &str) -> bool {
+fn attach_screen_memory(allowed: bool, team_mcp: &mut ResolvedMcp, session_id: &str) -> bool {
     if !allowed {
         return false;
     }
-    match epilot_screen::grant_of(session_id, call) {
+    match epilot_screen::grant(session_id) {
         Ok(grant) => {
             crate::mcp_servers::attach_screen(team_mcp, &grant);
             true
@@ -2624,13 +2596,13 @@ fn prepare_session(
     // the clipboard in the sandbox.
     let computer_use = match &sandbox {
         Some(_) => crate::computer_place::Placed::None(None),
-        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, run_origin(row, unattended(row, &req.brief), &deps.user_id), had_space),
+        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, had_space),
     };
     // #EXP-2524: before code mode, so its scripts may call `generate_ui`.
     let genui = attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
     let code_mode = attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label, sandbox.is_some());
     if sandbox.is_none() {
-        attach_screen_memory(screen_memory_allowed(req), req.brief.call, &mut team_mcp, &session_id);
+        attach_screen_memory(screen_memory_allowed(req), &mut team_mcp, &session_id);
         attach_providers(deps, row, agent, &mut team_mcp, &label);
     }
     sandbox_servers(sandbox.as_mut(), &mut team_mcp);
@@ -3498,7 +3470,7 @@ fn prepare_resume(
     let computer_use = if aside || sandbox.is_some() {
         crate::computer_place::Placed::None(None)
     } else {
-        attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, run_origin(row, unattended(row, &req.brief), &deps.user_id), had_space)
+        attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, had_space)
     };
     // #EXP-2524: before code mode (its scripts may call it); an aside gets
     // no MCP servers at all.
@@ -3506,7 +3478,7 @@ fn prepare_resume(
     let code_mode =
         !aside && attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label, sandbox.is_some());
     if !aside && sandbox.is_none() {
-        attach_screen_memory(screen_memory_allowed(req), req.brief.call, &mut team_mcp, &session_id);
+        attach_screen_memory(screen_memory_allowed(req), &mut team_mcp, &session_id);
         attach_providers(deps, row, agent, &mut team_mcp, &label);
     }
     sandbox_servers(sandbox.as_mut(), &mut team_mcp);

@@ -2699,7 +2699,9 @@ fn watch_computer_switch(settings_path: &std::path::Path) {
     // #EXP-2805 (c): an off drops the held confirmation, whoever wrote it;
     // the grants follow the switch as it works here.
     coding::computer_switch::settle(settings.computer_use);
-    let moved = WATCH.lock().unwrap().observe(coding::computer_switch::effective(settings.computer_use));
+    let on = coding::computer_switch::effective(settings.computer_use);
+    coding::computer::set_switch(on);
+    let moved = WATCH.lock().unwrap().observe(on);
     match moved {
         Some(coding::ComputerSwitchMove::On) => coding::computer::prepare_in_background(),
         Some(coding::ComputerSwitchMove::Off) => {

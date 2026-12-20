@@ -77,7 +77,7 @@ display picture.
 | `prepare()` / `prepare_in_background()` | ask for the permissions and prove the backend opens |
 | `grant(session_id, label) -> Grant` | start the endpoint once, mint the run's token (an earlier one of the same run dies) |
 | `space_offer() -> SpaceOffer`, `grant_space(session_id, label)` | Exponential Desktop's agent spaces: whether one is offered now (`Offered`, `No(SpaceBlock)`, `Unknown`; from a cache, never waiting), and a run admitted into one (its first call asks the desktop again and makes no space unless it says ready) |
-| `revoke`, `turn_started`, `on_abort`, `shutdown`, `running()` | the run's lifecycle |
+| `revoke`, `turn_started`, `stop`, `on_abort`, `shutdown`, `state()` | the run's lifecycle |
 | `set_presence_observer(Fn(Option<Banner>))` | the host's banner hook; called at once with the current state. `Some` from a run's first screen call, looking included, until 30 s after its last (`holds` = the person's input is held). Every call waits up to 5 s for `Banner::visible(true)`, else it answers `bannerNotShown` and does nothing. Without an observer (a headless daemon) a system notification says the same words; a notification the desktop took counts as visible, and where there is none (Windows) screen calls are refused |
 | `SERVER_NAME` (`"computer"`), `TOKEN_ENV` (`"EXP_COMPUTER_TOKEN"`) | the MCP config key and the env var the config names; a host may use its own env var name, the crate never reads it |
 | `displays()`, `pixel_size`, `screen_layout`, `screen_state`, `banner_display`, `set_work_display`, `picked_display_id` | the display picture (work screen) |

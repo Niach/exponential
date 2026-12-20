@@ -607,7 +607,7 @@ fn a_space_that_ended_is_made_anew_and_told() {
 #[test]
 fn a_taken_back_refusal_carries_the_hosts_words() {
     let said = ede_protocol::prompt::screen_run::TAKEN_BACK_REFUSAL;
-    assert!(said.contains(crate::screen_run::TAKEN_BACK_WORDS) && said.contains("(confirm_screen_run)"));
+    assert!(said.contains("(confirm_screen_run)"));
 }
 
 /// #EDE-272: Stop ended the space and parked the session: the next call
@@ -867,7 +867,7 @@ fn a_space_runs_end_sends_no_revoke_and_the_next_run_drives_the_same_space() {
     end_space_run(run);
     assert!(revokes(&faked).is_empty(), "{:?}", logged(&faked));
     let late = open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap();
-    assert_eq!(late, crate::host::ENDED);
+    assert_eq!(late, crate::core::ENDED);
     let next = open_as(&faked.session, Some(admitted(run)), Target::Space(2)).unwrap();
     assert_eq!(next.displays().unwrap()[0].name, "space-1");
     next.mouse_move(2, 2).unwrap();
@@ -923,7 +923,7 @@ fn close_space_closes_while_another_processs_grant_is_live() {
     assert_eq!(tail, [format!("revoke {}", ours.as_str()), "destroy_space space-1".to_string()], "destroy first, then our revoke");
     assert!(!revokes(&faked).contains(&format!("revoke {}", other.token.as_str())));
     assert!(root.spaces().unwrap().is_empty(), "closed whatever grant keeps it");
-    assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::host::ENDED);
+    assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::core::ENDED);
     let _ = std::fs::remove_dir_all(&faked.dir);
 }
 
@@ -1057,7 +1057,7 @@ fn an_end_during_an_arriving_call_leaves_no_grant_and_no_space() {
     let run = "epilot-test-race";
     admit(run, false);
     end_space_run(run);
-    assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::host::ENDED);
+    assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::core::ENDED);
     assert_eq!((mints(&faked), creates(&faked)), (0, 0));
     assert!(!kept(&faked, run));
     let _ = std::fs::remove_dir_all(&faked.dir);
@@ -1081,7 +1081,7 @@ fn a_close_while_a_call_mints_its_grant_leaves_no_grant_and_no_space() {
     close_space(&faked.session, run);
     assert!(!kept(&faked, run), "close_space returned with the space still kept");
     drop(gate);
-    assert_eq!(call.join().unwrap().as_deref(), Some(crate::host::ENDED), "the call went on after the close");
+    assert_eq!(call.join().unwrap().as_deref(), Some(crate::core::ENDED), "the call went on after the close");
     assert!(!kept(&faked, run), "the call kept a closed space again");
     assert_eq!(creates(&faked), 0, "the call made a space after the close");
     let minted: std::collections::HashSet<String> = faked.grants.lock().unwrap().keys().cloned().collect();
@@ -2250,33 +2250,30 @@ fn headless_ede_drives_and_captures() {
     assert_eq!(run.cursor_position().unwrap(), (20, 30));
 }
 
-/// #EXP-2804 against a real headless compositor: `confirm_screen_run`
-/// reaches it and a desktop that cannot show its prompt (no sealed binary
-/// here) is never a yes; a run that stops waiting closes its question, and
+/// Against a real headless compositor: `confirm_screen_run` reaches it
+/// and a desktop that cannot show its prompt (no sealed binary here) is
+/// never a yes; a run that stops waiting closes its question, and
 /// `end_screen_run` for a run without a yes is harmless.
 #[test]
 fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
     let Some((_compositor, session)) = headless_compositor() else { return };
-    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", None, false, None, &|| false);
-    assert!(matches!(answer, Answer::Unavailable(_) | Answer::Busy | Answer::Timeout), "{answer:?}");
+    assert!(confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", &|| false).is_err());
     let started = std::time::Instant::now();
-    let cancelled = confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", None, false, None, &|| true);
-    assert!(cancelled != Answer::Allowed, "{cancelled:?}");
+    assert!(confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", &|| true).is_err());
     assert!(started.elapsed() < Duration::from_secs(5), "a stopped run does not wait for the person");
-    end_screen_run(&session, "epilot-test-screen-run", "q1", false);
+    end_screen_run(&session, "epilot-test-screen-run");
     assert!(lock(&YES_CONNECTIONS).is_empty(), "no yes, no kept connection");
 }
 
-/// #EXP-2804 / #EDE-322: the compositor's reasons as ePilot reads them; a
-/// prompt its display change ended is nobody's no (asked again, nothing
-/// closed for the turn), an unknown reason still a no.
+/// The compositor's reasons as ePilot reads them: only `allowed` is a yes,
+/// an unknown reason is a no.
 #[test]
-fn a_display_change_is_not_the_persons_no() {
+fn only_allowed_is_a_yes() {
     use ede_protocol::prompt::screen_run::Answer as Said;
     let socket = std::path::Path::new("/run/test");
-    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()), memory: false, voice: false }), socket);
-    assert_eq!(said("display_changed"), Answer::DisplayChanged);
-    assert_eq!(said("declined"), Answer::Declined);
-    assert_eq!(said("timeout"), Answer::Timeout);
-    assert_eq!(said("something new"), Answer::Declined, "fail closed");
+    let said = |allowed: bool, reason: &str| answer_of(Ok(Said { allowed, reason: Some(reason.to_string()), memory: false, voice: false }), socket);
+    assert!(said(true, "").is_ok());
+    for reason in ["display_changed", "declined", "timeout", "something new"] {
+        assert!(said(false, reason).is_err(), "{reason}");
+    }
 }

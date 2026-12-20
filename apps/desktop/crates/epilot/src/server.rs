@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-/// What the endpoint asks of the host ([`crate::host::Host`]; a fake in tests).
+/// What the endpoint asks of the host ([`crate::core::Host`]; a fake in tests).
 pub(crate) trait ToolHost: Send + Sync {
     /// The `tools/list` tools array.
     fn tools(&self) -> Result<Value, String>;
@@ -143,7 +143,7 @@ mod tests {
     /// person run reads today's text, byte for byte, and today's tools.
     #[test]
     fn a_space_run_reads_the_space_text_and_tools_a_person_run_the_old_ones() {
-        let hosts = Arc::new(crate::host::Hosts::default());
+        let hosts = Arc::new(crate::core::Hosts::default());
         let server = serve(hosts.clone()).unwrap();
         hosts.admit("p1", crate::backend::Target::Person);
         hosts.admit_space("s1");

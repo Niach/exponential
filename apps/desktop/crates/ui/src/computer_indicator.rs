@@ -540,6 +540,7 @@ pub(crate) fn init(cx: &mut App) {
                 }
             }
             let on = coding::computer_switch::effective(asked);
+            coding::computer::set_switch(on);
             let tick = switch_tick(notice, on, &mut switch_on, &mut prepare_pending);
             if tick.shutdown {
                 cx.background_executor().spawn(async { coding::computer::shutdown() }).detach();

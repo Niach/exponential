@@ -158,7 +158,7 @@ pub(crate) fn list_for(space: bool) -> Value {
         "cwd": { "type": "string", "description": "An absolute directory to start it in (default: the home directory)" } }, "required": ["argv"] } }));
     all.extend(crate::ax::tools());
     // #EXP-2804: and the person's own screen, when the person allows it.
-    all.push(crate::screen_run::tool());
+    all.push(crate::core::use_screen_tool());
     tools
 }
 

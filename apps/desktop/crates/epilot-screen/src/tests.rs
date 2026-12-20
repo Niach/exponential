@@ -236,7 +236,6 @@ fn frames_flow_from_the_capturer_to_get_screenshots_within_the_cap() {
     let store = rig.memory.store.clone();
     let server = server::serve(
         Arc::new(move |name: &str, arguments: &Value| tool::call(Some(&store), name, arguments, engine::now_ms(), &[1, 2])),
-        server::tests::open(),
     )
     .unwrap();
     let token = server.grant(&emcp::SessionId::new("voice-run").unwrap(), "voice-run");
@@ -1330,25 +1329,6 @@ fn an_older_builds_store_goes_before_the_capturer_opens() {
     }
 }
 
-/// #EXP-2818: a grant marks its run as the screen-memory reader BEFORE it
-/// picks an endpoint (#EXP-2805's local one where there is one, else
-/// loopback), so no path hands out the tool without the mark: an unmarked
-/// run is never asked in the words that open the stored screen, and every
-/// one of its calls would be refused.
-#[test]
-fn a_grant_marks_the_reader_on_whichever_endpoint_it_takes() {
-    let server = server::serve(Arc::new(|_: &str, _: &Value| json!({})), server::tests::open()).unwrap();
-    let marked = Mutex::new(Vec::new());
-    let id = emcp::SessionId::new("voice-run").unwrap();
-    let grant = crate::admit(&server, &id, "voice-run", &|session_id| marked.lock().unwrap().push(session_id.to_string()));
-    // Marked whatever the endpoint answered (a local endpoint that cannot
-    // be made is an `Err`, and the run is marked all the same).
-    assert_eq!(marked.lock().unwrap().as_slice(), ["voice-run"]);
-    if let Ok(grant) = grant {
-        assert_eq!(grant.url.starts_with("unix:"), emcp::local::supported(), "{}", grant.url);
-    }
-}
-
 /// ATTACK (#EXP-2818): a run's shell walks the data directory while screen
 /// memory captures and serves. The frames are there for the tool, and the
 /// directory holds nothing: no frame, no title, no index, no temp file.
@@ -1409,10 +1389,3 @@ fn nothing_in_this_crate_writes_a_frame_to_disk() {
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
     assert!(!manifest.contains("rusqlite") && !manifest.contains("sqlite"), "the crate has no database");
 }
-
-// #EXP-2818: the real run in the eDE VM (ignored).
-#[cfg(target_os = "linux")]
-mod vm;
-// #EXP-2818 × #EXP-2805: the same over the local endpoint (ignored).
-#[cfg(target_os = "linux")]
-mod vm_local;

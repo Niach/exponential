@@ -4,7 +4,8 @@
 //! SendInput; on eDE the compositor's `ede-protocol`, #EDE-23), sees the
 //! screen as a fitted screenshot ([`tools`]), and the
 //! person's own input is locked while it works (XInput2 slave grabs, a
-//! CGEventTap, low-level hooks) with Esc as the abort ([`host`]). No
+//! CGEventTap, low-level hooks) with Esc as the abort. Every rule (the
+//! switch, Agent space only, Stop, the banner) lives in [`core`]. No
 //! background mode, no second pointer, no accessibility tree: pixels only.
 //!
 //! The host process (the IDE or the `exponential` daemon) serves ONE
@@ -19,17 +20,13 @@
 
 mod ax;
 mod backend;
-mod host;
+pub mod core;
 mod keys;
 mod notice;
-mod screen_run;
 mod server;
 mod tools;
 
-pub use host::Banner;
-// The eDE VM checks; their helpers exist on Linux only.
-#[cfg(all(test, target_os = "linux"))]
-mod vm_run;
+pub use crate::core::{Banner, State};
 pub mod work_screen;
 pub mod visible;
 
@@ -215,7 +212,7 @@ pub fn screen_layout() -> Option<ScreenLayout> {
 
 struct Live {
     server: emcp::Server,
-    host: Arc<host::Hosts>,
+    host: Arc<crate::core::Hosts>,
 }
 
 /// The process-wide endpoint, started on the first grant. An `Err` (no free
@@ -224,7 +221,7 @@ static LIVE: OnceLock<Result<Live, String>> = OnceLock::new();
 
 fn live() -> Result<&'static Live, String> {
     LIVE.get_or_init(|| {
-        let host = Arc::new(host::Hosts::default());
+        let host = Arc::new(crate::core::Hosts::default());
         let server = server::serve(host.clone())?;
         log::info!("[computer] serving computer use on {}", server.url());
         host.set_presence(PRESENCE.get().cloned().unwrap_or_else(notice::presence));
@@ -258,7 +255,7 @@ pub fn cannot_run(session_id: &str) -> Option<String> {
 }
 
 /// The IDE's banner, registered before the endpoint exists.
-static PRESENCE: OnceLock<host::Presence> = OnceLock::new();
+static PRESENCE: OnceLock<crate::core::Presence> = OnceLock::new();
 
 /// NEW-59: one display as the device reports it (`doctor.displays`) and as
 /// the overlay and the banner place by: its stable `id` (#FEED-161, the
@@ -539,134 +536,8 @@ pub fn grant_space(session_id: &str, label: &str, had_space: bool) -> Result<Gra
     Ok(Grant { url, token: mint(&live.server, &id, label).into() })
 }
 
-/// #EXP-2804: who started `session_id`'s run, from its row (an app, a team
-/// agent, another session, the person's account): the per-run prompt for
-/// the person's screen says it, so a queued run never reads as theirs.
-/// `persons_own` = the person's own account started it (no app, team
-/// agent, other session or trigger): only such a run's yes may carry over
-/// to the chat's next turn.
-pub fn set_run_origin(session_id: &str, origin: &str, persons_own: bool) {
-    screen_run::set_origin(session_id, origin, persons_own);
-}
-
-pub use screen_run::Opener;
-
-/// #EXP-2818: `session_id` was handed (`true`) or lost (`false`) the app's
-/// screen memory (`epilot-screen`'s grant and revoke). Its question for
-/// the person's screen then says that the yes includes the last ten
-/// minutes, and only such a yes opens them ([`screen_memory_gate`]).
-pub fn set_screen_memory_reader(session_id: &str, on: bool) {
-    match (on, LIVE.get()) {
-        // The hub comes up for it: the turn's prompts and its end are
-        // heard from the first turn on.
-        (true, _) => {
-            if let Ok(live) = live() {
-                live.host.set_remembers(session_id, true);
-            }
-        }
-        (false, Some(Ok(live))) => live.host.set_remembers(session_id, false),
-        (false, _) => {}
-    }
-}
-
-/// #EXP-2818: this device's microphone sent an utterance to `session_id`
-/// (push to talk, the wake word) and the server stored it as the
-/// `messages` row `message_id`: its voice conversation began, or goes on,
-/// and only the turn THAT row opens is a spoken one. On Exponential Desktop the screen-memory reader's spoken turns then
-/// ask the person once for the conversation (30 minutes at most, the
-/// desktop's clock) instead of every turn; nothing else changes anywhere.
-pub fn voice_said(session_id: &str, message_id: &str) {
-    screen_run::voice_said(session_id, message_id);
-}
-
-/// #EXP-2818: [`set_screen_memory_reader`] for a CALL's own session
-/// (`call`): it reads the stored screen only while this process's own
-/// microphone holds its call ([`voice_call_began`]); a call streamed in or
-/// dialled out, a daemon's and one that is over read nothing, on every
-/// desktop, and nothing is asked.
-pub fn set_screen_memory_reader_of(session_id: &str, call: bool) {
-    set_screen_memory_reader(session_id, true);
-    if call {
-        if let Some(Ok(live)) = LIVE.get() {
-            live.host.set_call_reader(session_id);
-        }
-    }
-}
-
-/// #EXP-2818: a call whose microphone is THIS device's own (never one
-/// streamed in or dialled out) runs in `session_id`, its own session.
-pub fn voice_call_began(session_id: &str) {
-    screen_run::call_here(session_id, true);
-}
-
-/// #EXP-2818: this process's own microphone holds `session_id`'s call now.
-pub fn voice_call_here(session_id: &str) -> bool {
-    screen_run::call_is_here(session_id)
-}
-
-/// #EXP-2818: that call is over (hung up, failed, the app's end): its
-/// session reads no more, and its voice conversation's yes ends at the
-/// desktop at once.
-pub fn voice_call_ended(session_id: &str) {
-    // The conversation first: its yes is the call's while the call is here.
-    match LIVE.get() {
-        Some(Ok(live)) => live.host.voice_over(Some(session_id)),
-        _ => drop(screen_run::voice_ended(Some(session_id))),
-    }
-    screen_run::call_here(session_id, false);
-}
-
-/// #EXP-2818: `session_id`'s voice conversation now (its id), if this
-/// device's microphone has one with it.
-pub fn voice_conversation(session_id: &str) -> Option<String> {
-    screen_run::voice_of(session_id)
-}
-
-/// #EXP-2818: every voice conversation of this device's microphone ended
-/// (listening ended or changed, Mute, a call took the microphone, sign-out):
-/// their yes ends at the desktop at once, and the next utterance begins
-/// another conversation, which is asked.
-pub fn voice_over() {
-    match LIVE.get() {
-        Some(Ok(live)) => live.host.voice_over(None),
-        _ => drop(screen_run::voice_ended(None)),
-    }
-}
-
-/// #EXP-2818: may `session_id` read the STORED screen (screen memory's
-/// last ten minutes) now? `Err` = the refusal the agent reads; nothing was
-/// read. The same decision as for seeing the person's live screen: on
-/// Exponential Desktop the turn's yes on the compositor's own prompt, asked
-/// in the words that include the last ten minutes and still held at this
-/// read; "Agent space only" = never, nothing asked; on a desktop that
-/// cannot ask (X11, macOS, Windows) the Screen memory switch is the consent.
-/// A hub that cannot start = no.
-pub fn screen_memory_gate(session_id: &str, label: &str) -> Result<(), String> {
-    let live = live()?;
-    match live.host.memory_gate(session_id, label) {
-        None => Ok(()),
-        Some(refused) => Err(refused["content"][0]["text"].as_str().unwrap_or("The person's stored screen is closed to this run.").to_string()),
-    }
-}
-
-/// #EXP-2804: a prompt went into `session_id`'s turn, written by `opener`:
-/// a yes for the person's screen continues into the next turn only when
-/// every prompt of it was the person's own.
-pub fn turn_prompt(session_id: &str, opener: Opener) {
-    turn_prompt_of(session_id, opener, None);
-}
-
-/// #EXP-2818: [`turn_prompt`] with the id of the `messages` row the prompt
-/// is (`None` = no row: a run's seed, a steer): only the turn of a row
-/// this device's microphone sent ([`voice_said`]) is a spoken turn.
-pub fn turn_prompt_of(session_id: &str, opener: Opener, message_id: Option<&str>) {
-    if let Some(Ok(live)) = LIVE.get() {
-        live.host.turn_prompt_of(session_id, opener, message_id);
-    }
-}
-
 /// The run ended: its token is dead, its call in flight stopped (this waits
-/// for it to return, [`host::Host::end`]), its abort state gone, the lock
+/// for it to return, [`core::Host::end`]), its abort state gone, the lock
 /// released when it was the last user. A person run's desktop grant is
 /// revoked with it; a space run's space and kept grant stay with the host
 /// for its session's next run (#EXP-1514, D 5): only [`close_space`], the
@@ -688,11 +559,12 @@ pub fn turn_started(session_id: &str) {
     backend::turn(session_id, true);
 }
 
-/// #EDE-69: the person's Stop of the turn: the run's call in flight stops
-/// like on Esc; its grant and the hold stay (the next turn works on).
-pub fn turn_cancelled(session_id: &str) {
+/// The person stopped the chat `session_id` ([`core::Hosts::stop`]): its
+/// call in flight stops like on Esc, and the person's screen is closed to
+/// it until its next turn; its grant stays (the next turn works on).
+pub fn stop(session_id: &str) {
     if let Some(Ok(live)) = LIVE.get() {
-        live.host.turn_cancelled(session_id);
+        live.host.stop(session_id);
     }
 }
 
@@ -700,10 +572,6 @@ pub fn turn_cancelled(session_id: &str) {
 /// the session's busy flag, which a background task keeps on for hours):
 /// its kept space may give way from now on.
 pub fn turn_ended(session_id: &str) {
-    // #EXP-2804: the turn's yes for the person's screen ends with it.
-    if let Some(Ok(live)) = LIVE.get() {
-        live.host.turn_ended(session_id);
-    }
     backend::turn(session_id, false);
 }
 
@@ -783,7 +651,7 @@ pub fn on_abort(session_id: &str, hook: Arc<dyn Fn() + Send + Sync>) {
 /// on screen ([`Banner::visible`]); until it does, no call reaches the
 /// screen.
 pub fn set_presence_observer(observer: impl Fn(Option<Banner>) + Send + Sync + 'static) {
-    let presence: host::Presence = Arc::new(observer);
+    let presence: crate::core::Presence = Arc::new(observer);
     if PRESENCE.set(presence.clone()).is_err() {
         log::warn!("[computer] a presence observer was already set");
         return;
@@ -887,10 +755,26 @@ pub fn shutdown() {
     backend::revoke_grant();
 }
 
-/// Whether an agent drives the screen right now (the person's input is
-/// locked).
-pub fn running() -> bool {
-    matches!(LIVE.get(), Some(Ok(live)) if live.host.engaged())
+/// The device's Computer use switch ([`set_switch`]).
+static SWITCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The device's Computer use switch as it works here, told by the host
+/// where it sees every move (at once, before [`prepare_in_background`] or
+/// [`shutdown`] run): [`state`] is Off while it is off.
+pub fn set_switch(on: bool) {
+    SWITCH.store(on, std::sync::atomic::Ordering::Release);
+}
+
+/// Computer use now: Off (the switch), Idle, or Acting (an agent looks at
+/// or drives the person's screen).
+pub fn state() -> State {
+    if !SWITCH.load(std::sync::atomic::Ordering::Acquire) {
+        return State::Off;
+    }
+    match LIVE.get() {
+        Some(Ok(live)) if live.host.acting() => State::Acting,
+        _ => State::Idle,
+    }
 }
 
 #[cfg(test)]

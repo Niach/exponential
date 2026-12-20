@@ -709,13 +709,13 @@ fn a_switch_that_is_off_gives_no_grant_whatever_the_session_says() {
     assert_eq!(options.computer_use, Some(true));
     let mut mcp = ResolvedMcp::default();
     use crate::computer_place::Placed;
-    assert_eq!(attach_computer_use(&deps, &options, &mut mcp, "s-1", "EXP-1", "from your account", false), Placed::None(None));
+    assert_eq!(attach_computer_use(&deps, &options, &mut mcp, "s-1", "EXP-1", false), Placed::None(None));
     assert_eq!(mcp, ResolvedMcp::default());
 
     deps.settings.computer_use = true;
     let opted_out = session_launch_options(&row("s-2", None), &base_options(), &deps.settings);
     assert_eq!(opted_out.computer_use, Some(false));
-    assert_eq!(attach_computer_use(&deps, &opted_out, &mut mcp, "s-2", "EXP-2", "from your account", false), Placed::None(None));
+    assert_eq!(attach_computer_use(&deps, &opted_out, &mut mcp, "s-2", "EXP-2", false), Placed::None(None));
     assert_eq!(mcp, ResolvedMcp::default());
 }
 
@@ -929,7 +929,7 @@ fn a_failed_space_grant_is_never_the_screen() {
     on.computer_use = true;
     let options = session_launch_options(&on, &base_options(), &deps.settings);
     let mut mcp = ResolvedMcp::default();
-    let placed = crate::computer_place::with_machine(Rc::new(Refusing), || attach_computer_use(&deps, &options, &mut mcp, "s-refused", "EXP-1", "from your account", false));
+    let placed = crate::computer_place::with_machine(Rc::new(Refusing), || attach_computer_use(&deps, &options, &mut mcp, "s-refused", "EXP-1", false));
     // #FEED-313: the run is told why, and its end says it when it says nothing.
     assert_eq!(placed, crate::computer_place::Placed::None(Some("no free port".to_string())));
     assert_eq!(epilot::cannot_run("s-refused").as_deref(), Some("no free port"));
@@ -951,7 +951,7 @@ fn a_launch_leaves_the_work_screen_pick_alone() {
     // Saved while the launch prepared (the hosts' `set_work_display`).
     epilot::set_work_display(Some("display-2".to_string()));
     let mut mcp = ResolvedMcp::default();
-    attach_computer_use(&deps, &options, &mut mcp, "s-pick", "EXP-1", "from your account", false);
+    attach_computer_use(&deps, &options, &mut mcp, "s-pick", "EXP-1", false);
     epilot::revoke("s-pick");
     assert_eq!(epilot::work_display().as_deref(), Some("display-2"));
 }
@@ -1344,7 +1344,7 @@ fn screen_memory_needs_a_private_voice_conversation() {
     assert!(screen_memory_allowed(&call));
     call.session.shared = true;
     assert!(!screen_memory_allowed(&call));
-    assert!(!attach_screen_memory(false, false, &mut mcp, "sess-s"));
+    assert!(!attach_screen_memory(false, &mut mcp, "sess-s"));
     assert!(mcp.servers.is_empty());
 }
 
@@ -3434,32 +3434,4 @@ fn a_brief_with_memories_writes_the_profiles_memory_dir() {
     assert_eq!(file.parent().unwrap().file_name().unwrap(), "memory");
     assert_eq!(fs::read_to_string(file.with_file_name("MEMORY.md")).unwrap(), "- [ci](ci.md) — CI rules\n");
     assert!(!prepared.acp.system_append.contains("# Team memory"), "claude reads its own memory dir");
-}
-
-/// #EXP-2804 (review 5): the per-run prompt for the person's screen says
-/// who started the run, from the row's facts, never from its title.
-#[test]
-fn the_runs_origin_comes_from_the_rows_facts() {
-    let own_account = "u-own";
-    let mut own = row("s-own", None);
-    own.title = Some("queued by you at this computer".to_string());
-    own.user_id = Some("u-own".to_string());
-    assert_eq!(run_origin(&own, false, own_account), "from your account: this computer, the web, a phone or a program with your key");
-    assert_eq!(run_origin(&own, true, own_account), "run for another agent session");
-    // Another member's session (a shared one) on this device is not yours.
-    let mut theirs = own.clone();
-    theirs.user_id = Some("u-mira".to_string());
-    assert_eq!(run_origin(&theirs, false, own_account), "started by another member of your team");
-    theirs.user_id = None;
-    assert_eq!(run_origin(&theirs, false, own_account), "started by another member of your team", "no starter is nobody's own");
-    let mut child = row("s-child", None);
-    child.parent_id = Some("s-parent".to_string());
-    assert_eq!(run_origin(&child, false, own_account), "queued by another agent session");
-    let mut agent = row("s-agent", None);
-    agent.agent_id = Some("a-1".to_string());
-    assert_eq!(run_origin(&agent, false, own_account), "queued by a team agent");
-    let mut app = row("s-app", None);
-    app.app_id = Some("app-1".to_string());
-    app.agent_id = Some("a-1".to_string());
-    assert_eq!(run_origin(&app, false, own_account), "queued by an app");
 }
