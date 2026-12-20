@@ -99,10 +99,10 @@ impl Nav {
     }
 
     /// #EDE-275: the holder can open its pages (an account is signed in):
-    /// the Exponential category's modules open the holder's windows, else
+    /// the Exponential category's holder modules draw its documents, else
     /// their page in the window says Connect Exponential.
     pub fn set_holder(&mut self, signed_in: bool) {
-        let pages: Vec<String> = settings_modules().iter().filter(|m| matches!(m.kind, SettingsKind::Page | SettingsKind::Holder)).map(|m| m.id.clone()).collect();
+        let pages: Vec<String> = settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder).map(|m| m.id.clone()).collect();
         self.installed.retain(|id| !pages.contains(id));
         if signed_in {
             self.installed.extend(pages);
@@ -130,7 +130,6 @@ impl Nav {
             SettingsKind::Module => "module",
             SettingsKind::Later => "later",
             SettingsKind::Launch => "missing",
-            SettingsKind::Page => "signedOut",
             SettingsKind::Holder if self.installed.contains(&m.id) => "holder",
             SettingsKind::Holder => "signedOut",
         });
@@ -187,16 +186,6 @@ pub fn event_of(args: &Value) -> Option<SettingsEvent> {
     })
 }
 
-/// #EDE-275: a holder page as the bus asks for it: an in-app link
-/// (`~/settings/…`) is `open {link}`, a window key (`device:`) `page {key}`.
-pub fn holder_request(page: &str, token: Option<String>) -> api::bus::Request {
-    if page.starts_with("~/") {
-        api::bus::Request::Open { link: Some(page.to_string()), activation_token: token }
-    } else {
-        api::bus::Request::Page { key: page.to_string(), activation_token: token }
-    }
-}
-
 /// Alt+Left in the window: back, as cinnamon-settings' back button.
 pub fn is_back_key(key: &str, alt: bool, others: bool) -> bool {
     key == "left" && alt && !others
@@ -226,8 +215,8 @@ mod tests {
         nav.step(&SettingsEvent::Open { id: "voice".into() });
         assert_eq!(nav.feed()["kind"], "signedOut", "signed out: Connect Exponential in the window");
         nav.set_holder(true);
-        let opened = nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
-        assert_eq!((opened.page.as_deref(), nav.feed()["inModule"].as_bool()), (Some("device-settings:"), Some(false)), "signed in: the holder's window, the grid here");
+        nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:computer-use")), "#EDE-359: Computer Use is drawn in the window too");
         nav.set_holder(false);
         assert!(!nav.installed.iter().any(|id| id == "computer-use"));
     }
@@ -302,8 +291,6 @@ mod tests {
         assert_eq!(event_of(&json!({"action": "category", "category": "hardware"})), Some(SettingsEvent::Category { id: "hardware".into() }));
         assert_eq!(event_of(&json!({"action": "category"})), Some(SettingsEvent::Category { id: String::new() }));
         assert_eq!(event_of(&json!({"action": "nope"})), None);
-        assert_eq!(holder_request("~/settings/voice", None), api::bus::Request::Open { link: Some("~/settings/voice".into()), activation_token: None });
-        assert_eq!(holder_request("device:", Some("t".into())), api::bus::Request::Page { key: "device:".into(), activation_token: Some("t".into()) });
         assert!(is_back_key("left", true, false));
         assert!(!is_back_key("left", false, false));
         assert!(!is_back_key("left", true, true));

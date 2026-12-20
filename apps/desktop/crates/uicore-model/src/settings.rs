@@ -18,8 +18,6 @@ pub enum SettingsKind {
     Module,
     Later,
     Launch,
-    /// #EDE-275: the holder's own settings page, opened as its window.
-    Page,
     /// #EDE-359: the holder's settings document drawn in this window.
     Holder,
 }
@@ -35,9 +33,6 @@ pub struct SettingsModule {
     pub kind: SettingsKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-    /// #EDE-275: the holder page a `page` module opens (a window key or a `~/` link).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub page: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opens: Option<String>,
     /// #EDE-274: the module's stack switcher (its pages, in order).
@@ -137,7 +132,6 @@ pub enum SettingsEvent {
 pub struct SettingsNavigation {
     pub state: SettingsState,
     pub launch: Option<String>,
-    pub page: Option<String>,
     pub title: String,
 }
 
@@ -172,7 +166,7 @@ pub fn settings_grid(query: &str, installed: &[String]) -> Vec<SettingsCategory>
                     icon: m.icon.clone(),
                     kind: m.kind,
                     later: m.kind == SettingsKind::Later,
-                    installed: !matches!(m.kind, SettingsKind::Launch | SettingsKind::Page | SettingsKind::Holder) || installed.contains(&m.id),
+                    installed: !matches!(m.kind, SettingsKind::Launch | SettingsKind::Holder) || installed.contains(&m.id),
                     r#match: match_of(m, &q),
                 })
                 .collect(),
@@ -195,20 +189,13 @@ fn resolve(id: &str) -> Option<&'static SettingsModule> {
 
 fn result(state: SettingsState, launch: Option<String>) -> SettingsNavigation {
     let title = module(&state.module).map(|m| m.name.clone()).unwrap_or_else(|| settings_title().to_string());
-    SettingsNavigation { state, launch, page: None, title }
-}
-
-fn page_result(state: SettingsState, page: Option<String>) -> SettingsNavigation {
-    SettingsNavigation { page, ..result(state, None) }
+    SettingsNavigation { state, launch, title }
 }
 
 fn open(state: SettingsState, id: &str, installed: &[String]) -> SettingsNavigation {
     let Some(m) = resolve(id) else { return result(state, None) };
     if m.kind == SettingsKind::Launch && installed.contains(&m.id) {
         return result(state, m.command.clone());
-    }
-    if m.kind == SettingsKind::Page && installed.contains(&m.id) {
-        return page_result(state, m.page.clone());
     }
     result(SettingsState { module: m.id.clone(), query: state.query, tab: first_tab(m), category: state.category }, None)
 }
@@ -261,9 +248,6 @@ pub fn settings_navigate(state: &SettingsState, event: &SettingsEvent, installed
             let Some(m) = (!t.is_empty()).then(|| resolve(t)).flatten() else { return result(grid, None) };
             if m.kind == SettingsKind::Launch && installed.contains(&m.id) {
                 return result(grid, m.command.clone());
-            }
-            if m.kind == SettingsKind::Page && installed.contains(&m.id) {
-                return page_result(grid, m.page.clone());
             }
             result(SettingsState { module: m.id.clone(), query: String::new(), tab: first_tab(m), category: String::new() }, None)
         }

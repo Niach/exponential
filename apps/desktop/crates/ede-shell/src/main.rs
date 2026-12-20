@@ -1787,18 +1787,8 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
     if let Some(command) = next.launch.as_deref() {
         person_launch(shell, command);
     }
-    // #EDE-275: an Exponential module is the holder's own page, its window
-    // coming forward with this press's token.
-    if let Some(page) = next.page.clone() {
-        let request = system_settings::holder_request(&page, start_menu_token(shell));
-        std::thread::spawn(move || {
-            if let Err(e) = api::bus::call(&api::bus::socket_path(&api::default_data_dir()), &request) {
-                tracing::warn!(%page, "holder settings page: {e}");
-            }
-        });
-    }
     settings_feed(shell);
-    if show && next.launch.is_none() && next.page.is_none() {
+    if show && next.launch.is_none() {
         settings_show(shell, cx);
     }
     shell.borrow().surfaces.set_title(system_settings::DOCUMENT, &next.title, cx);
