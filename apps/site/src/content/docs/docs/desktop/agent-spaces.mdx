@@ -17,20 +17,19 @@ With **Computer use** on, a session on Exponential Desktop works in an **agent s
 
 A change of the pick applies from a session's next start.
 
-## Your own screen, for one run
+## Your own screen
 
-When you ask an agent about your own screen ("look at what I see", "click this for me"), it can ask to work there too. Exponential Desktop shows its own prompt for that; no program can press it for you, and you confirm it with Ctrl+Alt+Del. **Allow for this run** lets it see and control your screen for that reply. While you keep chatting at the computer, its next reply to a message you typed goes on without asking again; when you have been away for a while, it asks again. A reply to anything else (a teammate's message, another session's report, a CI result, a trigger) asks again, and the prompt says what woke it. **Don't allow** holds for that reply. A session that an app, a team agent, another session or another member started asks every time, and the prompt says who started it.
+Agent spaces need no question. Your own screen does, once:
 
-Screen memory is separate: while it is on, the last ten minutes of your screen are kept only in the app's memory, never in files a run could read.
+- **Asked once.** The first time a chat wants your screen, Exponential Desktop asks "Allow Exponential to use your screen?", for the Exponential app and CLI together. The answer is kept across restarts, logins and updates of Exponential and Exponential Desktop.
+- **One switch.** **Settings › Privacy › Computer Use › Exponential** shows the answer. Switching it off takes your screen back from every chat at once.
+- **Stop per chat.** While chats use your screen, the computer-use icon in the taskbar lists them, each with **Stop**. Stop takes your screen from that chat until you log out; the other chats go on.
+- **Banner and Esc.** While an agent works on your screen the banner shows, and **Esc** takes your keyboard and pointer back and stops it until its next turn.
+- **Agent space only** is a hard no: nothing is asked and no chat works on your screen.
 
-- A session placed on your screen by **Display n** asks the same way before its first step there.
-- **Agent space only** is a hard no: nothing is asked.
-- With **Screen memory** on, your Assistant's prompt adds "This includes what was on your screen in the last 10 minutes (Screen memory)." Its yes then also lets it look at those stored pictures, for that reply. No other session ever gets them, and without your yes your Assistant does not either.
-- When you talk to your Assistant (push to talk or the wake word), its prompt asks once for the voice conversation instead of every reply: "For this voice conversation, for up to 30 minutes", with the button **Allow for this conversation**. It ends 30 minutes after your yes, or sooner when you mute, lock the screen, switch voice or Computer use off, start a call or sign out, or press Esc while it types or clicks; then it asks again. Typed messages and every other session still ask each time.
-- A space that is missing or broken never sends an agent to your screen.
-- This prompt guards Exponential's own screen tools. A program the agent starts from its shell is not held to it yet: it can open windows on your screen without asking.
-- As long as a session may use your screen, the computer-use icon in the taskbar has a row for it: its name, "Screen allowed" (for a voice conversation "Screen allowed until 14:32") and **Stop**, which ends that permission at once. The row stays between two replies while your yes can still carry over, and goes when the permission ends.
-- While it works there, your keyboard and pointer are held only for its steps. **Esc** during such a step, **Stop** in the computer-use tray, locking the screen, logging out or switching Computer use off ends its access at once; the next time, it asks again. The prompt names the ways that work for that agent.
+Exponential is recognised by its file: an install only root can change, or a file named in Exponential's signed release list. Any other program with that name is asked about at each login. The kept answer is a file of yours (`~/.local/state/exponential-desktop/screen.json`); a program running as you could change it, just as it could drive the app.
+
+Screen memory and voice follow the device's **Computer use** switch in Exponential, not this row.
 
 ## What a space is
 

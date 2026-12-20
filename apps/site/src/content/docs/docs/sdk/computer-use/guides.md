@@ -23,6 +23,9 @@ epilot-screen = { git = "https://github.com/Niach/exponential", tag = "epilot-v0
 ## Give a run the computer
 
 ```rust
+// The device's Computer use switch, set where the host sees it move.
+epilot::set_switch(true);                      // epilot::state(): Off, Idle or Acting
+
 // Plan: read readiness without prompting, or ask for every OS permission now.
 match epilot::prepare() {
     epilot::Readiness::Ready => {}
@@ -43,9 +46,10 @@ epilot::set_presence_observer(|banner| match banner {
     None => hide_banner(),
 });
 
-epilot::turn_started("run-1");                 // the person's next message: an abort is answered
+epilot::stop("run-1");                         // the person stopped the chat: its screen closes until its next turn
+epilot::turn_started("run-1");                 // the chat's next turn: an abort or a stop is over
 epilot::revoke("run-1");                       // the run ended: token dead, lock released if last
-epilot::shutdown();                            // the switch went off: every grant ends
+epilot::set_switch(false); epilot::shutdown(); // the switch went off: every grant ends
 ```
 
 `cargo run -p epilot --example host` runs this as a host; `examples/serve.rs` calls every tool by hand.

@@ -77,7 +77,8 @@ display picture.
 | `prepare()` / `prepare_in_background()` | ask for the permissions and prove the backend opens |
 | `grant(session_id, label) -> Grant` | start the endpoint once, mint the run's token (an earlier one of the same run dies) |
 | `space_offer() -> SpaceOffer`, `grant_space(session_id, label)` | Exponential Desktop's agent spaces: whether one is offered now (`Offered`, `No(SpaceBlock)`, `Unknown`; from a cache, never waiting), and a run admitted into one (its first call asks the desktop again and makes no space unless it says ready) |
-| `revoke`, `turn_started`, `stop`, `on_abort`, `shutdown`, `state()` | the run's lifecycle |
+| `set_switch(on)`, `state()` | the device's Computer use switch, set where the host sees it move; `Off`, `Idle` or `Acting` (#EXP-2898: every rule is in `core`) |
+| `revoke`, `turn_started`, `stop`, `on_abort`, `shutdown` | the run's lifecycle |
 | `set_presence_observer(Fn(Option<Banner>))` | the host's banner hook; called at once with the current state. `Some` from a run's first screen call, looking included, until 30 s after its last (`holds` = the person's input is held). Every call waits up to 5 s for `Banner::visible(true)`, else it answers `bannerNotShown` and does nothing. Without an observer (a headless daemon) a system notification says the same words; a notification the desktop took counts as visible, and where there is none (Windows) screen calls are refused |
 | `SERVER_NAME` (`"computer"`), `TOKEN_ENV` (`"EXP_COMPUTER_TOKEN"`) | the MCP config key and the env var the config names; a host may use its own env var name, the crate never reads it |
 | `displays()`, `pixel_size`, `screen_layout`, `screen_state`, `banner_display`, `set_work_display`, `picked_display_id` | the display picture (work screen) |
@@ -119,14 +120,14 @@ agent's own injected events are tagged and pass the lock.
 | --- | --- | --- |
 | macOS | **Accessibility** (input + the event tap lock) and **Screen Recording** (screenshots, window titles); `prepare()` triggers both prompts, `permissions()` reads them | `Readiness::MissingPermission("… is not granted.")` |
 | Linux X11 | a `DISPLAY` (pure-Rust x11rb, nothing at load time: a headless daemon links it too) | `Unsupported("No display session (DISPLAY is not set).")` |
-| Linux eDE | `XDG_CURRENT_DESKTOP` names `Exponential`, the compositor's socket `$XDG_RUNTIME_DIR/exponential-desktop/$WAYLAND_DISPLAY.sock` and its token file (or `EDE_TOKEN`); the person's Allow in the sealed consent, once per login and binary (#EDE-172: the root token is honoured from an executable named `exp-desktop` or `exponential` after it, the first `hello` waiting for the answer); a grant of its own (`capture`, `input:person`) minted on first use; input `input` (keysyms), screenshots `capture`, the lock `hold_input` with the person's Esc as `input.escape` (#EDE-23) | `Unsupported("eDE's control socket is missing …")` |
+| Linux eDE | `XDG_CURRENT_DESKTOP` names `Exponential`, the compositor's socket `$XDG_RUNTIME_DIR/exponential-desktop/$WAYLAND_DISPLAY.sock` and its token file (or `EDE_TOKEN`); the desktop's one answer for Exponential, asked once and kept (`screen_gate`, #EXP-2898); a grant of its own (`capture`, `input:person`) minted on first use; input `input` (keysyms), screenshots `capture`, the lock `hold_input` with the person's Esc as `input.escape` (#EDE-23) | `Unsupported("eDE's control socket is missing …")` |
 | Linux Wayland (other) | not supported yet (sign in to an X11 "on Xorg" session, or eDE) | `Unsupported(…)` |
 | Windows | nothing up front (SendInput, GDI capture, per-monitor DPI awareness set on open) | — |
 
 ## A run's own shell (#EXP-2843)
 
 The lock, the banner and Esc guard the screen tools above, not every program a
-run starts. Exponential's launcher (`coding::session_env`) starts a session's
+run starts. Exponential's launcher (`coding::run_env`) starts a session's
 run without the person's screen addresses (`DISPLAY`, `WAYLAND_DISPLAY`,
 `XAUTHORITY`, and a few compositor sockets), so its shell does not use the
 person's screen by accident or by habit; a hidden display the run brings itself

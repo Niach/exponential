@@ -47,22 +47,25 @@ The host serves it as one loopback MCP server, `computer`. A session gets its UR
 | `key` | One key or combo: Return, ctrl+s, alt+Tab, cmd+space. |
 | `wait` | Let the screen settle (up to 10 s), then take a screenshot. |
 
-## Foreground only
+## The rules
 
-The agent drives the person's real pointer, so the person's own mouse and keyboard are held while it works. Esc takes them back and stops the agent. A run that only looks at the screen leaves them free. Either way a banner shows first: if it cannot be shown, the agent's calls are refused. It goes 30 seconds after the last call.
+The same code on macOS, Windows and Linux (`epilot::core`); the platform parts only drive input and take pictures.
 
-The work screen decides what the agent sees and drives: every display without a fullscreen app, or one display you pick.
+1. **Asked once.** Where the system asks, it asks once whether Exponential (the app and the CLI together) may use your screen: on macOS the two system permissions, on Exponential Desktop one question; Windows and X11 ask nothing ([Agent spaces](/docs/desktop/agent-spaces/)). The device's **Computer use** switch takes it back at once: every grant ends and a call in flight stops. Screen memory and voice follow the same switch.
+2. **Banner and Esc.** While an agent looks at or drives your screen, a banner shows; if it cannot be shown, the call is refused. A driving call holds your keyboard and pointer; **Esc** takes them back and stops the agent until its next turn. A run that only looks leaves them free. The banner goes 30 seconds after the last call.
+3. **Agent space only.** With the Work screen set to **Agent space only**, agents work only in their own agent space and nothing on your screen is asked.
+
+Stopping a chat in the app ends its use of your screen until its next turn (Exponential Desktop's tray Stop holds until you log out). The work screen decides what the agent sees and drives: every display without a fullscreen app, or one display you pick.
 
 ## Screen memory
 
-`epilot-screen` keeps the last 10 minutes of the screen as deduplicated frames, in the desktop app's memory only: no file holds them, so an agent session on the same computer cannot read them from disk. Its one tool, `get_screenshots`, returns up to 4 frames from a moment, each cut to the window the person was in, so a voice agent can see what you are talking about. Off by default; turning it off, quitting the app or restarting it forgets the buffer. On Exponential Desktop the tool answers only after your yes on the desktop's own prompt for that reply, which says that it includes the last 10 minutes; on macOS, Windows and X11 the Screen memory switch is the consent.
+`epilot-screen` keeps the last 10 minutes of the screen as deduplicated frames, in the desktop app's memory only: no file holds them, so an agent session on the same computer cannot read them from disk. Its one tool, `get_screenshots`, returns up to 4 frames from a moment, each cut to the window the person was in, so a voice agent can see what you are talking about. It has its own switch, off by default, and answers only while Computer use is on too; turning either off, quitting the app or restarting it forgets the buffer.
 
 Limits:
 
-- Older desktop versions kept the frames as files in Exponential's data folder, readable by any agent session on that computer. The update deletes those files when the desktop app or the background service first starts. Copies your system already made of them (backups, snapshots) are not touched.
 - A picture your Assistant fetched stays in that conversation's transcript, which is a plain file on the computer. Window titles and app names of frames an assistant fetched are also in this computer's history index.
 - A crash dump can contain the newest frame and the window titles of that moment, not the stored ten minutes.
-- On Windows, on Linux with X11, and on macOS for a program with the Screen Recording permission, any program you run can capture the screen itself. Exponential Desktop is where capture needs the desktop's own grant.
+- On Windows, on Linux with X11, and on macOS for a program with the Screen Recording permission, any program you run can capture the screen itself.
 
 ## Platforms
 
@@ -80,8 +83,9 @@ A build that holds the switch turns Computer use on only after your Mac password
 
 Limits:
 
-- Only builds made with `held-computer-switch` hold the switch. An older signed copy of Exponential does not know this rule and keeps the permissions you gave the app.
-- A program on your Mac can still make the password question appear, and it can reset the wait after a no by restarting the app. Any program can also show a password question that looks the same, or print a similar `sudo` line: answer only if you just asked for it.
+- Only builds made with `held-computer-switch` hold the switch; released builds do not yet, so there the switch is a setting your programs can change.
+- A program on your Mac can still make the password question appear. Any program can also show a password question that looks the same, or print a similar `sudo` line: answer only if you just asked for it.
 - While Computer use is on, sessions with it see and control your Mac without a question per session.
+- An older signed copy of Exponential keeps the permissions you gave the app.
 
 Next: [Guides](/docs/sdk/computer-use/guides/) · [Reference](/docs/sdk/computer-use/reference/)

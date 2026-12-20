@@ -50,13 +50,17 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-19-25-attachments",
-    date: "2026-12-19",
-    title: "Send up to 25 images and files in one message",
-    summary: "Every chat composer now takes up to 25 images and files together in one message, on the web, the desktop app, Exponential Desktop, iPhone and Android.",
-    body: r##"- **25 per message**: attach up to 25 images and files in any mix (it was four images and four files). The share sheet on iPhone and Android takes as many.
-- **All of them reach the agent**: Claude Code and Codex get every one as a file on the machine running the session.
-- **Same limits per file**: images up to 10 MB, files up to 50 MB."##,
+    id: "2026-12-20-computer-use-simpler",
+    date: "2026-12-20",
+    title: "Computer use, simpler: asked once, one switch, Esc and Stop",
+    summary: "Computer use is asked once per app and the answer is kept; one switch takes it back. Exponential Desktop no longer asks at every reply and its prompts no longer need Ctrl+Alt+Delete.",
+    body: r##"- **Asked once**: the first time Exponential (the app and the CLI together) wants your screen, it is asked once and the answer is kept across restarts, logins and updates: on a Mac the two system permissions, on Exponential Desktop one question.
+- **One switch**: the device's Computer use switch takes your screen back at once, and Screen memory and voice follow it. On Exponential Desktop, **Settings › Privacy › Computer Use › Exponential** also takes your screen back from every chat.
+- **Banner, Esc and Stop**: while an agent works on your screen the banner shows and Esc takes your screen back until its next turn. On Exponential Desktop the computer-use icon lists the chats on your screen, each with Stop, which holds until you log out.
+- **Agent space only**: agents work only in their own agent space, and nothing is asked.
+- **No more per-reply questions**: Exponential Desktop no longer asks at every reply, for a voice conversation or for a call, and its prompts answer to a click or Enter without Ctrl+Alt+Delete.
+- **Mac update**: grants you gave to an earlier Exponential carry over; an older copy of the app keeps its permissions too.
+- **Screen tools**: a run reaches its computer use, screen memory and code mode tools with its own token again."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

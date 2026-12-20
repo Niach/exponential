@@ -25,6 +25,19 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-20-computer-use-simpler`,
+    date: `2026-12-20`,
+    title: `Computer use, simpler: asked once, one switch, Esc and Stop`,
+    summary: `Computer use is asked once per app and the answer is kept; one switch takes it back. Exponential Desktop no longer asks at every reply and its prompts no longer need Ctrl+Alt+Delete.`,
+    body: `- **Asked once**: the first time Exponential (the app and the CLI together) wants your screen, it is asked once and the answer is kept across restarts, logins and updates: on a Mac the two system permissions, on Exponential Desktop one question.
+- **One switch**: the device's Computer use switch takes your screen back at once, and Screen memory and voice follow it. On Exponential Desktop, **Settings › Privacy › Computer Use › Exponential** also takes your screen back from every chat.
+- **Banner, Esc and Stop**: while an agent works on your screen the banner shows and Esc takes your screen back until its next turn. On Exponential Desktop the computer-use icon lists the chats on your screen, each with Stop, which holds until you log out.
+- **Agent space only**: agents work only in their own agent space, and nothing is asked.
+- **No more per-reply questions**: Exponential Desktop no longer asks at every reply, for a voice conversation or for a call, and its prompts answer to a click or Enter without Ctrl+Alt+Delete.
+- **Mac update**: grants you gave to an earlier Exponential carry over; an older copy of the app keeps its permissions too.
+- **Screen tools**: a run reaches its computer use, screen memory and code mode tools with its own token again.`,
+  },
+  {
     id: `2026-12-19-25-attachments`,
     date: `2026-12-19`,
     title: `Send up to 25 images and files in one message`,
@@ -32,46 +45,6 @@ export const CHANGELOG: ChangelogEntry[] = [
     body: `- **25 per message**: attach up to 25 images and files in any mix (it was four images and four files). The share sheet on iPhone and Android takes as many.
 - **All of them reach the agent**: Claude Code and Codex get every one as a file on the machine running the session.
 - **Same limits per file**: images up to 10 MB, files up to 50 MB.`,
-  },
-  {
-    id: `2026-12-18-screen-permission-rows`,
-    date: `2026-12-19`,
-    title: `Exponential Desktop: see and stop every screen permission in the computer-use tray`,
-    summary: `Exponential Desktop: the computer-use icon in the taskbar has a row for every session that may use your screen right now, with Stop and, for a voice conversation, the time it ends.`,
-    body: `- **A row per permission**: while a session may use your screen, the computer-use icon in the taskbar lists it by the name its prompt showed, also when it has no agent space (your Assistant, a session placed on your screen).
-- **Until when**: a voice conversation's row says "Screen allowed until 14:32". The time comes from the desktop itself, which also ends the permission.
-- **Stop** ends that permission at once. The session is told, and does not ask again in that reply.
-- **It goes by itself** when the permission ends: the reply is over, you press Esc while it types or clicks, lock the screen or switch Computer use off.`,
-  },
-  {
-    id: `2026-12-18-voice-call-yes`,
-    date: `2026-12-19`,
-    title: `Exponential Desktop: one yes for a call with your Assistant`,
-    summary: `Exponential Desktop: in a call with your Assistant on this computer's microphone, its screen prompt asks once for the call, for up to 30 minutes, and it can look at Screen memory.`,
-    body: `- **Calls**: when you call your Assistant and the microphone is this computer's, Exponential Desktop asks once for the call ("For this voice conversation, for up to 30 minutes") instead of at every reply. When you hang up, Screen memory closes at once and the next call asks again.
-- **Screen memory in a call**: with that yes your Assistant can also look at the last 10 minutes of your screen during the call.
-- **Not from elsewhere**: a call you make from a phone, the web or another computer never reads this computer's Screen memory, and nothing is asked here.`,
-  },
-  {
-    id: `2026-12-18-voice-conversation-yes`,
-    date: `2026-12-19`,
-    title: `Exponential Desktop: one yes for a voice conversation with your Assistant`,
-    summary: `Exponential Desktop: when you talk to your Assistant, its screen prompt asks once for the voice conversation, for up to 30 minutes, instead of at every reply.`,
-    body: `- **One yes while you talk**: when you speak to your Assistant (push to talk or the wake word), Exponential Desktop's prompt asks once: "For this voice conversation, for up to 30 minutes". Its button is **Allow for this conversation**, and it includes the last 10 minutes of Screen memory.
-- **30 minutes at most**: it ends 30 minutes after your yes, not after its last use; then you are asked again.
-- **It ends at once** when you mute, lock the screen, switch voice or Computer use off, start a call or sign out, and on Esc while it types or clicks.
-- **Everything else asks as before**: typed messages, every other session and every coding session.`,
-  },
-  {
-    id: `2026-12-18-screen-memory-yes`,
-    date: `2026-12-19`,
-    title: `Exponential Desktop: your Assistant asks before it looks at screen memory`,
-    summary: `Exponential Desktop: your Assistant reads Screen memory only after your yes on the desktop's own prompt, which now says that it includes the last 10 minutes.`,
-    body: `- **Screen memory on Exponential Desktop**: your Assistant gets the stored pictures of your screen only after your yes on the desktop's own prompt for that reply. The prompt says "This includes what was on your screen in the last 10 minutes (Screen memory)."
-- **One yes**: the same yes covers your screen as it is now and the last 10 minutes. Locking the screen, Esc or Stop ends both.
-- **Agent space only**: nothing is asked and nothing is shown.
-- **Other sessions**: no other session gets screen memory, with or without a yes.
-- **macOS, Windows, X11**: unchanged, the Screen memory switch decides.`,
   },
   {
     id: `2026-12-19-ede-0-2-60`,
