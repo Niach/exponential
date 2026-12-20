@@ -50,7 +50,7 @@ pub enum Mode {
 
 pub fn run(mode: Mode) {
     // #EXP-2820: first: the PTY trampoline execs here and never returns.
-    coding::disclaim_agent_spawns();
+    coding::run_env::install();
     // #EXP-2353: before any thread, so every thread's allocations share a
     // couple of arenas instead of one each.
     allocator::tune();
@@ -96,11 +96,6 @@ pub fn run(mode: Mode) {
     let session_device = ui::take_session_device() || mode == Mode::Component;
     if mode == Mode::Component {
         ui::ede_component::set_component();
-    }
-    // #EXP-2805: a run's relay to a local screen server (`__mcp-bridge
-    // <socket>`, its agent CLI's stdio MCP server): stdin to the socket.
-    if coding::mcp_bridge::requested() {
-        coding::mcp_bridge::run_and_exit();
     }
     // EXP-1287: code mode's script worker (`__codemode-worker`, one
     // child per `exec`): the engine and nothing else, killable by its host.
@@ -215,17 +210,6 @@ pub fn run(mode: Mode) {
     // (self-registration parity with Linux). No-op when run unbundled. macOS
     // needs no single-instance socket — Launch Services delivers exponential:// to the
     // already-running bundle via on_open_urls below.
-    // #EXP-2827: when the stored grant still accepts older builds (the
-    // permission canary), this app's own Screen Recording and Accessibility
-    // are reset before anything asks; the notice explains it first.
-    #[cfg(target_os = "macos")]
-    {
-        let asked = coding::Settings::load(&coding::Settings::default_path(&api::default_data_dir())).computer_use;
-        if macos_integration::permission_epoch_start(asked) {
-            ui::computer_indicator::note_permissions_epoch_reset();
-            coding::screen::hold_starts(true);
-        }
-    }
     #[cfg(target_os = "macos")]
     macos_integration::ensure_scheme_registered();
     #[cfg(target_os = "macos")]

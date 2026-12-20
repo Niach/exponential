@@ -131,15 +131,6 @@ pub fn ticket() -> Ticket {
     Ticket(STOPS.load(Ordering::Acquire))
 }
 
-/// #EXP-2827: while held, a start waits (the update's notice says why macOS
-/// is about to ask before anything asks); a stop meanwhile cancels it.
-static HELD: AtomicBool = AtomicBool::new(false);
-
-/// Hold every start until released (the app, around its update notice).
-pub fn hold_starts(on: bool) {
-    HELD.store(on, Ordering::SeqCst);
-}
-
 /// Start capturing into this process's memory; a no-op while running.
 /// `data_dir` holds no frame: only the capturer's state (the Linux portal's
 /// restore token), and an older build's plain store there is deleted first.
@@ -152,12 +143,6 @@ pub fn start(data_dir: PathBuf) -> Result<(), String> {
 /// ([`CANCELLED`]); one that comes while the capturer opens (the portal's
 /// dialog) does not wait for it: the capturer, once open, is closed at once.
 pub fn start_with(data_dir: PathBuf, ticket: Ticket) -> Result<(), String> {
-    while HELD.load(Ordering::SeqCst) {
-        if STOPS.load(Ordering::Acquire) != ticket.0 {
-            return Err(CANCELLED.to_string());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(500));
-    }
     let state_dir = data_dir.clone();
     start_inner(data_dir, ticket, move || capture::open(&state_dir), Box::new(epilot::visible::screen_look), Box::new(epilot::visible::display_epoch))
 }
@@ -268,12 +253,6 @@ pub fn grant(session_id: &str) -> Result<Grant, String> {
     }
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let live = live()?;
-    // #EXP-2805: the LOCAL endpoint where there is one (the run's own
-    // process tree reaches it; the token never leaves this process).
-    if emcp::local::supported() {
-        let url = live.server.local_url()?;
-        return Ok(Grant { url, token: live.server.grant_local(&id, session_id).into() });
-    }
     Ok(Grant { url: live.server.url().to_string(), token: live.server.grant(&id, session_id).into() })
 }
 

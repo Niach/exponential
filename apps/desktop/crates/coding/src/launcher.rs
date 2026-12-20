@@ -1895,30 +1895,19 @@ fn attach_providers(deps: &CodingDeps, row: &WorkItem, agent: CodingAgent, team_
 /// scripts may call. Returns whether the run got it. BEST-EFFORT like
 /// computer use: a host that cannot bind a loopback port launches without,
 /// with a warning in the log and no section in the prompt.
-///
-/// #EXP-2805: an unsandboxed run's (`sandboxed` false) scripts may reach the
-/// screen (`tools.computer.*`), so its grant is a LOCAL endpoint wherever
-/// there is one ([`codemode::grant_local`]): no code-mode token in the
-/// agent's env. A sandboxed run never has computer use and keeps loopback
-/// HTTP, which its sandbox reaches.
 fn attach_code_mode(
     team_mcp: &mut ResolvedMcp,
     agent_mcp: &AgentMcp,
     personal_key: &str,
     session_id: &str,
     label: &str,
-    sandboxed: bool,
 ) -> bool {
     let Some((upstreams, direct_only)) =
         crate::mcp_servers::codemode_upstreams(agent_mcp, personal_key, session_id, team_mcp)
     else {
         return false;
     };
-    let granted = match !sandboxed && emcp::local::supported() {
-        true => codemode::grant_local(session_id, label, upstreams, direct_only),
-        false => codemode::grant(session_id, label, upstreams, direct_only),
-    };
-    match granted {
+    match codemode::grant(session_id, label, upstreams, direct_only) {
         Ok(grant) => {
             crate::mcp_servers::attach_codemode(team_mcp, &grant);
             true
@@ -2600,7 +2589,7 @@ fn prepare_session(
     };
     // #EXP-2524: before code mode, so its scripts may call `generate_ui`.
     let genui = attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
-    let code_mode = attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label, sandbox.is_some());
+    let code_mode = attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label);
     if sandbox.is_none() {
         attach_screen_memory(screen_memory_allowed(req), &mut team_mcp, &session_id);
         attach_providers(deps, row, agent, &mut team_mcp, &label);
@@ -3476,7 +3465,7 @@ fn prepare_resume(
     // no MCP servers at all.
     let genui = !aside && attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
     let code_mode =
-        !aside && attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label, sandbox.is_some());
+        !aside && attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label);
     if !aside && sandbox.is_none() {
         attach_screen_memory(screen_memory_allowed(req), &mut team_mcp, &session_id);
         attach_providers(deps, row, agent, &mut team_mcp, &label);

@@ -80,8 +80,7 @@ A build that holds the switch turns Computer use on only after your Mac password
 
 Limits:
 
-- Only builds made with `held-computer-switch` hold the switch.
-- New releases are signed so that permissions granted from this version on are tied to it; the app checks at start whether an older copy would still be accepted and, if so, asks you to allow Screen Recording and Accessibility again. Once you allow them again, copies of Exponential made before this update are refused both (shown on the signed release build). A copy that is already running keeps them until it quits; log out or restart your Mac once to be sure. An older copy can still make macOS ask for Exponential again: if macOS asks and you didn't just update, say no. A program on your Mac that interferes at the exact moment Exponential checks can, with luck, hide an older grant; when it fails you are asked again.
+- Only builds made with `held-computer-switch` hold the switch. An older signed copy of Exponential does not know this rule and keeps the permissions you gave the app.
 - A program on your Mac can still make the password question appear, and it can reset the wait after a no by restarting the app. Any program can also show a password question that looks the same, or print a similar `sudo` line: answer only if you just asked for it.
 - While Computer use is on, sessions with it see and control your Mac without a question per session.
 

@@ -18,14 +18,5 @@
     "The label is the session's label (the issue identifier, the action's name); without one the title stands alone. While the hold lasts it is the label of the session that engaged the hold, else of the session that raised the banner.",
     "Esc is the one way out under the hold: the banner is not a target, it takes no click and no focus, and the hold ends on the key itself.",
     "One banner per machine, whatever the number of sessions."
-  ],
-  "updateNotice": {
-    "$comment": "#EXP-2827 + #EXP-2805 (c), macOS desktop only (no other platform has the surface): the first start of a release with a new permission epoch (Info.plist ExpTccEpoch; the app has just reset its own Screen Recording and Accessibility) says why macOS is about to ask, BEFORE anything asks: one alert (the app's existing AlertSpec, OK only, no subtitle), shown once, over the first window. Until it is dismissed the app asks the OS for no permission and raises no Computer use password prompt; after it, the ordinary permission flow, then the password question if Computer use is on. The body follows the build: `heldSwitch` only where the build holds the switch (cargo feature held-computer-switch: switching on asks for the password), `plainSwitch` everywhere else, which names no password because none is asked.",
-    "title": "Computer use",
-    "body": {
-      "heldSwitch": "This update protects Computer use better. macOS will ask you once more for Screen Recording and Accessibility, and for your password if Computer use is on.",
-      "plainSwitch": "This update protects Computer use better. macOS will ask you once more for Screen Recording and Accessibility."
-    },
-    "ok": "Continue"
-  }
+  ]
 }

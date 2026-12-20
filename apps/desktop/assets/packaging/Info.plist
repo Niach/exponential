@@ -20,12 +20,6 @@
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
     <string>${BUILD}</string>
-    <!-- #EXP-2827: the permission epoch. The release's designated requirement
-         names it (info [ExpTccEpoch] = "2"), so Screen Recording and
-         Accessibility granted to this epoch never reach an older signed
-         Exponential; the app resets its own two grants once per epoch. -->
-    <key>ExpTccEpoch</key>
-    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>NSHighResolutionCapable</key>

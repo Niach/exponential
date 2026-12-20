@@ -22,11 +22,6 @@
 //!   `notifications/tools/list_changed` (`subscriptions/listen` on
 //!   2026-07-28), and [`device_events`] holds the `events/stream`s of the
 //!   servers routed to this device (`hub.json` `events`).
-//! - [`local`] (#EXP-2805): LOCAL grants, where who connects is the
-//!   credential (a run's own process tree: on Linux the holder of a
-//!   loopback connection, elsewhere through the `__mcp-bridge` relay its
-//!   agent CLI starts), for the tools no bearer in an agent's environment
-//!   may open.
 //! - `codemode` (feature `codemode`): code mode, `exec` + `describe` over
 //!   a run's other MCP servers (moved in from `crates/codemode`).
 //! - [`contract`]: the eMCP contract of `packages/emcp` (exposes, access,
@@ -43,7 +38,6 @@ pub mod contract;
 pub mod device_call;
 pub mod device_events;
 pub mod hub;
-pub mod local;
 pub mod oauth;
 mod runtime;
 pub mod server;
@@ -54,8 +48,4 @@ pub mod spawn_policy;
 pub use ecore;
 pub use ecore::{DeliveryVerdict, ErrorCode, Failure, SessionId, Token};
 pub use client::{CallOutcome, Client, ClientError, EventStream, StdioUpstream, StreamOutcome, Upstream};
-/// #EXP-2843: the screen/remote-control variables a stdio MCP server is
-/// spawned without; kept equal to `coding::session_env::SCREEN_VARS` (a drift
-/// test in `coding` guards it until the two become one constant).
-pub use client::SCREEN_VARS as STDIO_SCREEN_VARS;
 pub use server::{Caller, RawRequest, RawResponse, RawRoute, Refusal, Server, ServerInfo, ToolProvider};

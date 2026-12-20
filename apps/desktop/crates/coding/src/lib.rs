@@ -65,8 +65,6 @@ pub use eagent::codex_trust;
 pub mod computer_place;
 /// #EXP-2805 (c): the Computer use switch, effectively (held on macOS).
 pub mod computer_switch;
-/// #EXP-2827: the permission epoch and its canary (macOS).
-pub mod tcc_epoch;
 pub mod context_layout;
 pub mod continue_attempts;
 pub mod memory_wait;
@@ -128,6 +126,8 @@ pub mod upstream_revert_guard;
 pub mod wip_save;
 pub mod session_retention;
 pub mod session_env;
+/// #EXP-2898: a run starts without access to the screen (macOS disclaim, the screen variables).
+pub mod run_env;
 /// #EXP-2231: teammates' sessions in a shared device's sandbox.
 pub mod session_sandbox;
 /// #EXP-2231: the git of a device sandbox's paths, in a git-only space.
@@ -156,13 +156,7 @@ pub mod worktree_lifecycle;
 /// (engine, ui, cli) reach it through the launcher crate they already link.
 pub use epilot as computer;
 /// EXP-1236: the device's code-mode server, re-exported for the same reason.
-/// #EXP-2805: the attacks on the local screen servers, as tests.
-#[cfg(all(test, target_os = "linux"))]
-mod local_endpoint_tests;
 pub use codemode;
-/// #EXP-2805: the hosts' `main`s dispatch the local servers' relay
-/// (`mcp_bridge::requested`) before anything else starts.
-pub use emcp::local::bridge as mcp_bridge;
 /// NEW-58: the voice device's screen memory, re-exported for the same reason.
 pub use epilot_screen as screen;
 
@@ -247,42 +241,3 @@ pub use token_refresh::{
 pub use worktree_agents::{
     record_worktree_agent, record_worktree_agent_id, worktree_agents, AGENTS_FILE,
 };
-
-/// #EXP-2820: a host's `main`, FIRST (before any thread):
-/// - started as the PTY trampoline ([`eagent::disclaim::TRAMPOLINE_ARG`]):
-///   become the program disclaimed and never return;
-/// - started in a hidden mode by anything but this same binary
-///   ([`eagent::disclaim::SELF_ONLY_MODES`]: `open -a … --args __ecode-job`):
-///   exit before reading anything;
-/// - otherwise install the disclaiming hooks on every process emcp (stdio
-///   MCP servers, code mode's `local.sh`) and eCode (git, CI steps, repo
-///   commands) start.
-///
-/// On macOS these then answer for their own privacy requests, never with
-/// this app's Screen Recording or Accessibility grant; without the hooks
-/// emcp and eCode refuse to spawn there.
-pub fn disclaim_agent_spawns() {
-    eagent::disclaim::run_trampoline_if_asked();
-    eagent::disclaim::refuse_stranger_modes();
-    emcp::spawn_policy::install(eagent::disclaim::prepare_inherited);
-    ecode::spawn_policy::install(ecode_spawn);
-    genui_local::spawn_policy::install(eagent::disclaim::prepare_inherited);
-    // #EXP-2791: the provider runtime's worker.
-    eengine_provider::spawn_policy::install(|command, cleared| eagent::disclaim::prepare(command, base_env(cleared)));
-}
-
-fn base_env(cleared: bool) -> eagent::disclaim::BaseEnv {
-    if cleared { eagent::disclaim::BaseEnv::Cleared } else { eagent::disclaim::BaseEnv::Inherited }
-}
-
-/// eCode's hook: disclaimed, and a git without its own `PATH` gets the one
-/// with the `git-remote-exp` link (never on the app's own PATH on macOS).
-fn ecode_spawn(command: &mut std::process::Command, cleared: bool) -> std::io::Result<()> {
-    let has_path = command.get_envs().any(|(key, value)| key == "PATH" && value.is_some());
-    if !cleared && !has_path {
-        if let Some(path) = eagent::git_command::helper_path() {
-            command.env("PATH", path);
-        }
-    }
-    eagent::disclaim::prepare(command, base_env(cleared))
-}

@@ -145,114 +145,45 @@ pub trait RawRoute: Send + Sync + 'static {
     fn handle(&self, request: RawRequest) -> RawResponse;
 }
 
-/// One run's grant.
-#[derive(Clone)]
-struct Run {
-    caller: Caller,
-    /// #EXP-2805: reached only on the local endpoint ([`Server::grant_local`]).
-    local: bool,
-    /// #EXP-2805 (Linux): a local run's own path segment on loopback
-    /// ([`crate::local::run_path`]).
-    run_path: Option<String>,
-}
-
 /// Token → run.
 #[derive(Default)]
 struct Grants {
-    runs: Mutex<HashMap<Token, Run>>,
+    runs: Mutex<HashMap<Token, Caller>>,
     /// The tokens [`Server::revoke`] ended, oldest first: their run's next
     /// call is told so instead of a bare 401.
     ended: Mutex<VecDeque<Token>>,
-    /// #EXP-2805: the same for the local endpoint, which knows a run by its
-    /// session, not a token.
-    ended_sessions: Mutex<VecDeque<SessionId>>,
-    /// #EXP-2805: a local grant was ever made here (only then is a
-    /// connection's holder looked up).
-    any_local: std::sync::atomic::AtomicBool,
 }
 
 impl Grants {
-    /// The run a token admits over loopback HTTP: never a local grant.
     fn get(&self, token: &Token) -> Option<Caller> {
-        self.runs.lock().unwrap().get(token).filter(|run| !run.local).map(|run| run.caller.clone())
-    }
-
-    /// The run a token admits from the host process itself, local or not.
-    fn get_any(&self, token: &Token) -> Option<Caller> {
-        self.runs.lock().unwrap().get(token).map(|run| run.caller.clone())
-    }
-
-    /// #EXP-2805: the LOCAL grant `session_id` holds, for a peer the host
-    /// named by who it is.
-    fn of_session(&self, session_id: &SessionId) -> Option<Caller> {
-        self.runs
-            .lock()
-            .unwrap()
-            .values()
-            .find(|run| run.local && run.caller.session_id == *session_id)
-            .map(|run| run.caller.clone())
-    }
-
-    /// #EXP-2805 (Linux): [`Self::of_session`] when the request came to that
-    /// grant's own path segment.
-    #[cfg(target_os = "linux")]
-    fn of_session_at(&self, session_id: &SessionId, run_path: &str) -> Option<Caller> {
-        self.runs
-            .lock()
-            .unwrap()
-            .values()
-            .find(|run| run.local && run.caller.session_id == *session_id && run.run_path.as_deref() == Some(run_path))
-            .map(|run| run.caller.clone())
+        self.runs.lock().unwrap().get(token).cloned()
     }
 
     /// Whether `session_id` holds a grant.
     fn admits(&self, session_id: &SessionId) -> bool {
-        self.runs.lock().unwrap().values().any(|run| run.caller.session_id == *session_id)
-    }
-
-    fn insert(&self, session_id: &SessionId, label: &str, local: bool) -> Token {
-        let token = new_token();
-        if local {
-            self.any_local.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-        let mut runs = self.runs.lock().unwrap();
-        runs.retain(|_, run| run.caller.session_id != *session_id);
-        let run_path = local.then(|| crate::local::run_path(token.as_str()));
-        runs.insert(token.clone(), Run { caller: Caller { session_id: session_id.clone(), label: label.to_string() }, local, run_path });
-        self.ended_sessions.lock().unwrap().retain(|ended| ended != session_id);
-        token
+        self.runs.lock().unwrap().values().any(|run| run.session_id == *session_id)
     }
 
     /// Take the runs `ends` names out; their tokens are remembered as ended.
     fn end(&self, ends: impl Fn(&Caller) -> bool) -> Vec<Caller> {
         let mut gone = Vec::new();
         self.runs.lock().unwrap().retain(|token, run| {
-            let ended = ends(&run.caller);
+            let ended = ends(run);
             if ended {
-                gone.push((token.clone(), run.caller.clone()));
+                gone.push((token.clone(), run.clone()));
             }
             !ended
         });
         let mut ended = self.ended.lock().unwrap();
-        let mut ended_sessions = self.ended_sessions.lock().unwrap();
         let mut runs = Vec::new();
         for (token, run) in gone {
             ended.push_back(token);
-            ended_sessions.push_back(run.session_id.clone());
             runs.push(run);
         }
         while ended.len() > ENDED_KEPT {
             ended.pop_front();
         }
-        while ended_sessions.len() > ENDED_KEPT {
-            ended_sessions.pop_front();
-        }
         runs
-    }
-
-    /// Whether `session_id` held a grant until it was revoked.
-    fn session_ended(&self, session_id: &SessionId) -> bool {
-        self.ended_sessions.lock().unwrap().contains(session_id)
     }
 
     /// Whether `token` was a run's until it was revoked.
@@ -275,10 +206,6 @@ pub struct Server {
     base: String,
     grants: Arc<Grants>,
     provider: Arc<dyn ToolProvider>,
-    /// #EXP-2805: what the local endpoint serves, and that endpoint's
-    /// `unix:` URL once [`Self::local_url`] started it.
-    state: Arc<Listener>,
-    local: std::sync::OnceLock<Result<String, String>>,
 }
 
 impl Server {
@@ -322,51 +249,26 @@ impl Server {
             Arc::new(NeverSessionManager::default()),
             config,
         ));
-        let state = Arc::new(Listener { grants: grants.clone(), service, routes, path: path.to_string(), name: name.clone(), port });
-        let served = state.clone();
+        let state = Arc::new(Listener { grants: grants.clone(), service, routes, path: path.to_string(), name: name.clone() });
         runtime().spawn(accept_loop(
             name,
             move || {
                 let listener = listener.clone();
-                async move { listener.accept().await }
+                async move { listener.accept().await.map(|(stream, _)| stream) }
             },
-            move |(stream, peer): (tokio::net::TcpStream, std::net::SocketAddr)| {
-                let state = served.clone();
+            move |stream| {
+                let state = state.clone();
                 tokio::spawn(async move {
-                    // #EXP-2805: who holds the client end, asked when a
-                    // request needs it (a local grant's run).
-                    #[cfg(target_os = "linux")]
-                    let connection = Arc::new(crate::local::owner::Connection::new(
-                        peer,
-                        stream.local_addr().unwrap_or(peer),
-                    ));
-                    #[cfg(not(target_os = "linux"))]
-                    let _ = peer;
                     let io = hyper_util::rt::TokioIo::new(stream);
                     let service = hyper::service::service_fn(move |request| {
                         let state = state.clone();
-                        #[cfg(target_os = "linux")]
-                        let connection = connection.clone();
-                        async move {
-                            #[cfg(target_os = "linux")]
-                            let response = state.route(request, &connection).await;
-                            #[cfg(not(target_os = "linux"))]
-                            let response = state.route(request).await;
-                            Ok::<_, Infallible>(response)
-                        }
+                        async move { Ok::<_, Infallible>(state.route(request).await) }
                     });
                     let _ = hyper::server::conn::http1::Builder::new().serve_connection(io, service).await;
                 });
             },
         ));
-        Ok(Server {
-            url: format!("http://127.0.0.1:{port}{path}"),
-            base: format!("http://127.0.0.1:{port}"),
-            grants,
-            provider,
-            state,
-            local: std::sync::OnceLock::new(),
-        })
+        Ok(Server { url: format!("http://127.0.0.1:{port}{path}"), base: format!("http://127.0.0.1:{port}"), grants, provider })
     }
 
     /// `http://127.0.0.1:<port>/mcp`.
@@ -381,66 +283,11 @@ impl Server {
 
     /// A fresh token for `session_id`; an earlier one of the same run dies.
     pub fn grant(&self, session_id: &SessionId, label: &str) -> Token {
-        self.grants.insert(session_id, label, false)
-    }
-
-    /// #EXP-2805: [`Self::grant`] for the LOCAL endpoint only
-    /// ([`crate::local`]): the run's own process tree reaches it by who it
-    /// is, the host process with this token; the loopback listener refuses
-    /// the token. Hand the run [`Self::local_url`], never the token.
-    pub fn grant_local(&self, session_id: &SessionId, label: &str) -> Token {
-        self.grants.insert(session_id, label, true)
-    }
-
-    /// #EXP-2805: `unix:<socket>`, the local endpoint, started on the first
-    /// call (an `Err` is remembered: no private socket directory, or a
-    /// platform without one, [`crate::local::supported`]).
-    pub fn local_url(&self) -> Result<String, String> {
-        self.local.get_or_init(|| self.serve_local()).clone()
-    }
-
-    #[cfg(unix)]
-    fn serve_local(&self) -> Result<String, String> {
-        let name = self.state.name.clone();
-        let (listener, path) = crate::local::bind(&name).map_err(|err| format!("Could not start the {name} server's local endpoint: {err}"))?;
-        let listener = Arc::new(listener);
-        let state = self.state.clone();
-        runtime().spawn(accept_loop(
-            format!("{name} (local)"),
-            move || {
-                let listener = listener.clone();
-                async move { listener.accept().await.map(|(stream, _)| stream) }
-            },
-            move |stream: tokio::net::UnixStream| {
-                let state = state.clone();
-                tokio::spawn(async move {
-                    // Who connected, taken now; a peer of another user, or
-                    // one the kernel cannot name, is served nothing.
-                    let Some(peer) = crate::local::Peer::of(&stream).map(Arc::new) else { return };
-                    let io = hyper_util::rt::TokioIo::new(stream);
-                    let service = hyper::service::service_fn(move |request| {
-                        let state = state.clone();
-                        let peer = peer.clone();
-                        async move { Ok::<_, Infallible>(state.route_local(request, &peer).await) }
-                    });
-                    // ONE request per connection: a peer is who it was at
-                    // accept, so a kept connection (its connector gone, the
-                    // pid perhaps another process's) is not served again.
-                    let _ = hyper::server::conn::http1::Builder::new()
-                        .keep_alive(false)
-                        .serve_connection(io, service)
-                        .await;
-                });
-            },
-        ));
-        crate::local::remember_loopback(&path, &self.url);
-        log::info!("[emcp] {name}: local endpoint at {}", path.display());
-        Ok(format!("{}{}", crate::local::URL_PREFIX, path.display()))
-    }
-
-    #[cfg(not(unix))]
-    fn serve_local(&self) -> Result<String, String> {
-        Err("No local endpoints on this platform.".to_string())
+        let token = new_token();
+        let mut runs = self.grants.runs.lock().unwrap();
+        runs.retain(|_, run| run.session_id != *session_id);
+        runs.insert(token.clone(), Caller { session_id: session_id.clone(), label: label.to_string() });
+        token
     }
 
     /// The run's token dies and the provider hears it ended.
@@ -458,7 +305,7 @@ impl Server {
 
     /// The run a token admits.
     pub fn admitted(&self, token: &Token) -> Option<Caller> {
-        self.grants.get_any(token)
+        self.grants.get(token)
     }
 }
 
@@ -502,25 +349,13 @@ struct Listener {
     path: String,
     /// The server's name, for what a revoked run reads.
     name: String,
-    /// The loopback port, the only `Host` a local grant's request may name.
-    port: u16,
 }
 
 impl Listener {
-    async fn route(
-        &self,
-        request: Request<Incoming>,
-        #[cfg(target_os = "linux")] connection: &crate::local::owner::Connection,
-    ) -> Response<Body> {
+    async fn route(&self, request: Request<Incoming>) -> Response<Body> {
         let path = request.uri().path().to_string();
         if let Some((_, route)) = self.routes.iter().find(|(prefix, _)| path.starts_with(prefix.as_str())) {
             return raw(route.clone(), request).await;
-        }
-        // #EXP-2805 (Linux): a local grant's run calls its own path segment.
-        #[cfg(target_os = "linux")]
-        if let Some(run_path) = path.strip_prefix(self.path.as_str()).and_then(|rest| rest.strip_prefix('/')) {
-            let run_path = run_path.to_string();
-            return self.route_holder(request, &run_path, connection).await;
         }
         if path != self.path {
             return status(404);
@@ -536,118 +371,12 @@ impl Listener {
                 false => status(401),
             };
         };
-        self.serve_as(caller, request).await
-    }
-
-    /// #EXP-2805 (Linux): a request to a local grant's own path on loopback.
-    /// It is the session whose run's process HOLDS this connection, and
-    /// only a request no web page can make: a browser the run started holds
-    /// its connections too (W1), so the `Host` must be this server's own
-    /// address, no `Origin` (nor a cross-site `Sec-Fetch-Site`) may come
-    /// with it, a POST must say `application/json` exactly, and no CORS
-    /// preflight is answered. No header grants anything.
-    #[cfg(target_os = "linux")]
-    async fn route_holder(
-        &self,
-        request: Request<Incoming>,
-        run_path: &str,
-        connection: &crate::local::owner::Connection,
-    ) -> Response<Body> {
-        if !self.grants.any_local.load(std::sync::atomic::Ordering::Relaxed) {
-            return status(404);
-        }
-        if !not_from_a_page(&request, self.port) {
-            return status(403);
-        }
-        let Some(session) = connection.session().await else {
-            return status(401);
-        };
-        match self.grants.of_session_at(&session, run_path) {
-            Some(caller) => without_cors(self.serve_as(caller, request).await),
-            None if self.grants.session_ended(&session) => ended(&self.name, request).await,
-            None => status(401),
-        }
-    }
-
-    async fn serve_as(&self, caller: Caller, request: Request<Incoming>) -> Response<Body> {
         let (mut parts, body) = request.into_parts();
         // rmcp hands the request's parts to the handler: the caller rides in
         // their extensions.
         parts.extensions.insert(caller);
         self.service.handle(Request::from_parts(parts, body)).await
     }
-
-    /// #EXP-2805: a request on the local endpoint. The host process itself
-    /// is the grant its bearer names; any other peer is the session the
-    /// host's resolver says it belongs to (an `Authorization` header is
-    /// not read), and that session's grant. Raw routes are not served here.
-    #[cfg(unix)]
-    async fn route_local(&self, request: Request<Incoming>, peer: &crate::local::Peer) -> Response<Body> {
-        if peer.is_self() {
-            let token = request
-                .headers()
-                .get(http::header::AUTHORIZATION)
-                .and_then(|value| value.to_str().ok())
-                .and_then(Token::from_header);
-            return match token.as_ref().and_then(|token| self.grants.get_any(token)) {
-                Some(caller) => self.serve_as(caller, request).await,
-                None if token.is_some_and(|token| self.grants.ended(&token)) => ended(&self.name, request).await,
-                None => status(401),
-            };
-        }
-        if !crate::local::PEERS_ON_SOCKET {
-            return status(401);
-        }
-        let Some(session) = peer.session().await else {
-            return status(401);
-        };
-        match self.grants.of_session(&session) {
-            Some(caller) => self.serve_as(caller, request).await,
-            None if self.grants.session_ended(&session) => ended(&self.name, request).await,
-            None => status(401),
-        }
-    }
-}
-
-/// #EXP-2805 (W1): a request a web page cannot have made. Only MCP's own
-/// methods (OPTIONS, a CORS preflight, is refused), `Host` exactly this
-/// server's `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding names
-/// another host), no `Origin`, `Sec-Fetch-Site` absent or `none`, and a
-/// POST's `Content-Type` exactly `application/json` (a page's simple POST
-/// cannot send it without a preflight).
-#[cfg(target_os = "linux")]
-fn not_from_a_page<B>(request: &Request<B>, port: u16) -> bool {
-    let headers = request.headers();
-    let text = |name: http::header::HeaderName| -> Option<Option<&str>> {
-        headers.get(&name).map(|value| value.to_str().ok().map(str::trim))
-    };
-    let method = request.method();
-    if method != http::Method::POST && method != http::Method::GET && method != http::Method::DELETE {
-        return false;
-    }
-    let own = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
-    let host_ok = headers.get_all(http::header::HOST).iter().count() == 1
-        && matches!(text(http::header::HOST), Some(Some(host)) if own.iter().any(|own| own.eq_ignore_ascii_case(host)));
-    let no_origin = headers.get(http::header::ORIGIN).is_none();
-    let fetch_site_ok = match text(http::header::HeaderName::from_static("sec-fetch-site")) {
-        None => true,
-        Some(site) => site == Some("none"),
-    };
-    let content_ok = method != http::Method::POST
-        || (headers.get_all(http::header::CONTENT_TYPE).iter().count() == 1
-            && matches!(text(http::header::CONTENT_TYPE), Some(Some(kind)) if kind.eq_ignore_ascii_case("application/json")));
-    host_ok && no_origin && fetch_site_ok && content_ok
-}
-
-/// No `Access-Control-*` header ever leaves a local grant's answer.
-#[cfg(target_os = "linux")]
-fn without_cors(mut response: Response<Body>) -> Response<Body> {
-    let cors: Vec<http::header::HeaderName> =
-        response.headers().keys().filter(|name| name.as_str().starts_with("access-control-")).cloned().collect();
-    for name in cors {
-        response.headers_mut().remove(name);
-    }
-    response
 }
 
 /// #EXP-1918: the answer to a run whose grant was revoked (its switch went

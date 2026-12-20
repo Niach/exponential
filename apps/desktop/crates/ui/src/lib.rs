@@ -72,7 +72,7 @@ mod coding_selects;
 mod comment_attachments;
 mod comments;
 mod composer;
-pub mod computer_indicator;
+mod computer_indicator;
 mod composer_dialog;
 mod composer_drafts;
 // #EXP-2696: THE New composer's pieces (new-composer.json).

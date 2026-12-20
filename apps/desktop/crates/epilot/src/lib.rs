@@ -90,12 +90,7 @@ pub use server::SERVER_NAME;
 /// `Bearer ${EXP_COMPUTER_TOKEN}`.
 pub const TOKEN_ENV: &str = "EXP_COMPUTER_TOKEN";
 
-/// What a run needs to reach the endpoint. #EXP-2805: `url` is the host's
-/// LOCAL endpoint (`unix:<socket>`, [`emcp::local`]) on Linux and macOS: the
-/// run's config names [`emcp::local::run_endpoint`] (Linux: loopback with no
-/// header; macOS: the `__mcp-bridge` relay), and `token` stays in this process
-/// (code mode's in-process upstream); never in the agent's env. Windows:
-/// the loopback URL and the token as before.
+/// What a run needs to reach the endpoint.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Grant {
     pub url: String,
@@ -425,29 +420,8 @@ pub fn grant(session_id: &str, label: &str) -> Result<Grant, String> {
     }
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let live = live()?;
-    let url = endpoint(&live.server)?;
     live.host.admit(id.as_str(), backend::Target::Person);
-    Ok(Grant { url, token: mint(&live.server, &id, label).into() })
-}
-
-/// #EXP-2805: the grant's URL: the LOCAL endpoint (`unix:<socket>`; the
-/// run's own process tree reaches the server, never a bearer) wherever
-/// there is one; Windows keeps the loopback URL, where any
-/// program of the person's can already drive the screen itself.
-fn endpoint(server: &emcp::Server) -> Result<String, String> {
-    match emcp::local::supported() {
-        true => server.local_url(),
-        false => Ok(server.url().to_string()),
-    }
-}
-
-/// The run's token for [`endpoint`]: a local grant (the loopback listener
-/// refuses it) wherever there is a local endpoint.
-fn mint(server: &emcp::Server, id: &emcp::SessionId, label: &str) -> emcp::Token {
-    match emcp::local::supported() {
-        true => server.grant_local(id, label),
-        false => server.grant(id, label),
-    }
+    Ok(Grant { url: live.server.url().to_string(), token: live.server.grant(&id, label).into() })
 }
 
 /// #EXP-1514: whether this desktop gives a run an agent space of its own
@@ -530,10 +504,9 @@ pub fn grant_space(session_id: &str, label: &str, had_space: bool) -> Result<Gra
     }
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let live = live()?;
-    let url = endpoint(&live.server)?;
     backend::admit_space(id.as_str(), had_space);
     live.host.admit_space(id.as_str());
-    Ok(Grant { url, token: mint(&live.server, &id, label).into() })
+    Ok(Grant { url: live.server.url().to_string(), token: live.server.grant(&id, label).into() })
 }
 
 /// The run ended: its token is dead, its call in flight stopped (this waits

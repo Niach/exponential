@@ -183,6 +183,7 @@ fn forward_exit_with_drops(
 mod stderr_task {
     use std::io::Read;
     use std::os::fd::AsRawFd;
+    use std::process::ChildStderr;
     use std::sync::Arc;
 
     use tokio::io::unix::AsyncFd;
@@ -192,7 +193,7 @@ mod stderr_task {
     /// Starts the reader as a task on the current runtime; `Err` hands the
     /// pipe back (no runtime here, or the fd would not register) for the
     /// thread instead.
-    pub(super) fn spawn(stderr: super::StderrEnd, redactor: Arc<Redactor>) -> Result<(), super::StderrEnd> {
+    pub(super) fn spawn(stderr: ChildStderr, redactor: Arc<Redactor>) -> Result<(), ChildStderr> {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return Err(stderr);
         };
@@ -259,57 +260,6 @@ mod stderr_task {
 /// before recording the drop count (see [`forward_exit_with_drops`]).
 const READER_DRAIN_GRACE: Duration = Duration::from_secs(2);
 
-/// This process's ends of the agent's stdio. #EXP-2805: on Linux they are
-/// unix socketpairs, not pipes ([`StdioEnds`]); everywhere on unix they are
-/// held as plain files.
-#[cfg(unix)]
-type StdinEnd = std::fs::File;
-#[cfg(unix)]
-type StdoutEnd = std::fs::File;
-#[cfg(unix)]
-type StderrEnd = std::fs::File;
-#[cfg(not(unix))]
-type StdinEnd = std::process::ChildStdin;
-#[cfg(not(unix))]
-type StdoutEnd = std::process::ChildStdout;
-#[cfg(not(unix))]
-type StderrEnd = std::process::ChildStderr;
-
-/// #EXP-2805: the agent's stdin, stdout and stderr as AF_UNIX socketpairs
-/// (Linux). A pipe of the agent's is open to every program of the same
-/// user: `/proc/<agent>/fd/0` opens the pipe's write end and writes the
-/// agent its next prompt, and the stream is the run's whole control
-/// channel (its tools, its screen). A socket under `/proc/<pid>/fd` does
-/// not open (ENXIO), so only this process speaks to the agent. The agent
-/// CLIs read and write a socket like a pipe (an EOF is this end closed).
-#[cfg(target_os = "linux")]
-struct StdioEnds {
-    stdin: (std::os::fd::OwnedFd, std::os::fd::OwnedFd),
-    stdout: (std::os::fd::OwnedFd, std::os::fd::OwnedFd),
-    stderr: Option<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)>,
-}
-
-#[cfg(target_os = "linux")]
-impl StdioEnds {
-    fn new(stderr: bool) -> std::io::Result<StdioEnds> {
-        Ok(StdioEnds { stdin: socket_pair()?, stdout: socket_pair()?, stderr: if stderr { Some(socket_pair()?) } else { None } })
-    }
-}
-
-/// `(this process's end, the child's end)`, both close-on-exec (the child's
-/// is dup'ed onto its stdio, which clears it there).
-#[cfg(target_os = "linux")]
-fn socket_pair() -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
-    use std::os::fd::FromRawFd;
-    let mut fds = [-1 as libc::c_int; 2];
-    // SAFETY: socketpair writes two descriptors into `fds`.
-    if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0, fds.as_mut_ptr()) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: two fresh descriptors this process now owns.
-    Ok(unsafe { (std::os::fd::OwnedFd::from_raw_fd(fds[0]), std::os::fd::OwnedFd::from_raw_fd(fds[1])) })
-}
-
 /// Clonable, mutex-serialized stdin. An adapter writes from the connection
 /// actor AND from spawned turn tasks, so the mutex is load-bearing: two
 /// interleaved half-lines would be unparseable JSON at the other end.
@@ -318,7 +268,7 @@ fn socket_pair() -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)
 /// teardown takes the `ChildStdin` out and drops it, and the EOF that reaches
 /// the child is the first half of the graceful stop.
 #[derive(Clone)]
-pub struct LineWriter(Arc<Mutex<Option<StdinEnd>>>);
+pub struct LineWriter(Arc<Mutex<Option<std::process::ChildStdin>>>);
 
 impl LineWriter {
     /// One line + `\n`, flushed. `line` must not itself contain a newline.
@@ -357,7 +307,7 @@ struct ChildGuard {
     exited: Arc<AtomicBool>,
     /// The same handle [`LineWriter`] writes through: closing it is what the
     /// child reads as "no more requests are coming".
-    stdin: Arc<Mutex<Option<StdinEnd>>>,
+    stdin: Arc<Mutex<Option<std::process::ChildStdin>>>,
     /// The graceful half runs once, whoever asks for it first.
     asked: AtomicBool,
 }
@@ -497,28 +447,13 @@ pub fn spawn_lines(spec: &SpawnSpec, stderr: StderrPolicy) -> std::io::Result<Ch
     if let Some(cwd) = &spec.cwd {
         cmd.current_dir(cwd);
     }
-    cmd.args(&argv[1..]);
-    #[cfg(target_os = "linux")]
-    let (parent_stdin, parent_stdout, parent_stderr) = {
-        let ends = StdioEnds::new(matches!(stderr, StderrPolicy::Log))?;
-        cmd.stdin(Stdio::from(ends.stdin.1)).stdout(Stdio::from(ends.stdout.1));
-        let parent_stderr = match ends.stderr {
-            Some((parent, child)) => {
-                cmd.stderr(Stdio::from(child));
-                Some(parent)
-            }
-            None => {
-                cmd.stderr(Stdio::null());
-                None
-            }
-        };
-        (ends.stdin.0, ends.stdout.0, parent_stderr)
-    };
-    #[cfg(not(target_os = "linux"))]
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(match stderr {
-        StderrPolicy::Drop => Stdio::null(),
-        StderrPolicy::Log => Stdio::piped(),
-    });
+    cmd.args(&argv[1..])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(match stderr {
+            StderrPolicy::Drop => Stdio::null(),
+            StderrPolicy::Log => Stdio::piped(),
+        });
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
@@ -543,31 +478,10 @@ pub fn spawn_lines(spec: &SpawnSpec, stderr: StderrPolicy) -> std::io::Result<Ch
     // never with the app's grants (Screen Recording above all).
     crate::disclaim::prepare(&mut cmd, crate::disclaim::BaseEnv::Inherited)?;
     let mut child = cmd.spawn()?;
-    // The child's ends live in `cmd` until it drops: this process must
-    // not hold them (the agent's EOF on stdout would never come).
-    drop(cmd);
     let pid = child.id();
-    // #EXP-2805: the run's tree reaches its local screen servers by
-    // ancestry; registered before anything can reap the child.
-    let peer_session = session.map(str::to_string);
-    if let Some(session) = &peer_session {
-        crate::run_peers::register(session, pid);
-    }
-    #[cfg(target_os = "linux")]
-    let (stdin, stdout, child_stderr) =
-        (StdinEnd::from(parent_stdin), StdoutEnd::from(parent_stdout), parent_stderr.map(StderrEnd::from));
-    #[cfg(all(unix, not(target_os = "linux")))]
-    let (stdin, stdout, child_stderr) = (
-        StdinEnd::from(std::os::fd::OwnedFd::from(child.stdin.take().expect("stdin piped above"))),
-        StdoutEnd::from(std::os::fd::OwnedFd::from(child.stdout.take().expect("stdout piped above"))),
-        child.stderr.take().map(|stderr| StderrEnd::from(std::os::fd::OwnedFd::from(stderr))),
-    );
-    #[cfg(not(unix))]
-    let (stdin, stdout, child_stderr): (StdinEnd, StdoutEnd, Option<StderrEnd>) = (
-        child.stdin.take().expect("stdin piped above"),
-        child.stdout.take().expect("stdout piped above"),
-        child.stderr.take(),
-    );
+    let stdout = child.stdout.take().expect("stdout piped above");
+    let stdin = child.stdin.take().expect("stdin piped above");
+    let child_stderr = child.stderr.take();
 
     // EXP-758: BOUNDED. A reader thread that can outrun its consumer for
     // ever is a memory leak with a JSON parser in front of it.
@@ -650,9 +564,6 @@ pub fn spawn_lines(spec: &SpawnSpec, stderr: StderrPolicy) -> std::io::Result<Ch
                     ChildExit { code: -1, success: false, signal: None }
                 }
             };
-            if let Some(session) = &peer_session {
-                crate::run_peers::forget(session, pid);
-            }
             // Set BEFORE announcing the exit: the guard must never signal a
             // pid the OS is free to hand to another process.
             exited_in_thread.store(true, Ordering::SeqCst);

@@ -169,8 +169,8 @@ fn every_plain_spawn_is_listed_with_its_reason() {
 fn every_host_installs_the_spawn_policy_first() {
     let root = crates_dir();
     for (file, entry, statement) in [
-        ("app/src/lib.rs", "pub fn run(mode: Mode) {", "coding::disclaim_agent_spawns();"),
-        ("cli/src/main.rs", "fn main() -> ExitCode {", "coding::disclaim_agent_spawns();"),
+        ("app/src/lib.rs", "pub fn run(mode: Mode) {", "coding::run_env::install();"),
+        ("cli/src/main.rs", "fn main() -> ExitCode {", "coding::run_env::install();"),
         // ARC.app starts only its runner: the trampoline is all it needs.
         ("arc-tray/src/main.rs", "fn main() {", "disclaim::run_trampoline_if_asked();"),
     ] {
