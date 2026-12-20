@@ -72,6 +72,9 @@ chat-store = { path = "../chat-store" }
 # #EXP-2751: the session keys of this process's backend (publisher rooms,
 # journals); the pickup's messages in the tests (#EXP-2750).
 runner-core = { path = "../runner-core" }
+# #EXP-2900: a Codex session's viewing copies of big images (`view_copy.rs`);
+# already in the tree (workspace pin), these decoders as ui enables them.
+image = { workspace = true, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 
 [dev-dependencies]
 # EXP-1457: verifies the install-register signature independently of enet-core.
