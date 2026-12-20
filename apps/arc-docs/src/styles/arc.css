@@ -1,0 +1,78 @@
+/* agentremotecontrols.com's look on the kit's theme: light, Inter, the
+   site's ink and blue (web/site/src/style.css in the arc-os repo). Mapped
+   onto Starlight's light-theme variables (white = the darkest ink). */
+:root {
+  --sl-font: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+
+  --sl-color-white: #11130f;
+  --sl-color-gray-1: #1f2421;
+  --sl-color-gray-2: #353b3d;
+  --sl-color-gray-3: #5b6366;
+  --sl-color-gray-4: #8a9194;
+  --sl-color-gray-5: #d9dcda;
+  --sl-color-gray-6: #eef0ee;
+  --sl-color-gray-7: #f7f8f6;
+  --sl-color-black: #ffffff;
+
+  --sl-color-accent-low: #dcebfb;
+  --sl-color-accent: #2f6fcf;
+  --sl-color-accent-high: #1b4a91;
+  --sl-color-text-accent: #2563c4;
+
+  --sl-color-bg-nav: color-mix(in oklab, #ffffff 86%, transparent);
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-hairline-light: rgba(17, 19, 15, 0.07);
+  --sl-color-hairline: rgba(17, 19, 15, 0.1);
+  --sl-color-hairline-shade: rgba(17, 19, 15, 0.16);
+
+  --exp-card: #f7f8f6;
+  --exp-card-stroke: rgba(17, 19, 15, 0.12);
+
+  /* The ARC's two keys, for the pages that name them. */
+  --arc-orange: #f4ac2a;
+  --arc-blue: #478be9;
+}
+
+/* The site's text wordmark (the logo is being revised, #ARC-26). */
+.site-title {
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: -1px;
+  color: var(--sl-color-white);
+}
+
+/* A key named in the text: <kbd class="arc-key orange">orange key</kbd>. */
+.sl-markdown-content kbd.arc-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0 0.45em;
+  border: 1px solid var(--sl-color-hairline-shade);
+  border-radius: 999px;
+  background: var(--sl-color-black);
+  font: inherit;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+.sl-markdown-content kbd.arc-key::before {
+  content: "";
+  width: 0.65em;
+  height: 0.65em;
+  border-radius: 50%;
+}
+.sl-markdown-content kbd.arc-key.orange::before {
+  background: var(--arc-orange);
+}
+.sl-markdown-content kbd.arc-key.blue::before {
+  background: var(--arc-blue);
+}
+
+/* A picture of the round screen: round, on black, at its real proportion. */
+.arc-screen {
+  display: block;
+  width: min(100%, 16rem);
+  margin: 1.5rem auto;
+  border-radius: 50%;
+  background: #080909;
+  box-shadow: 0 0 0 10px #1a1c1b, 0 12px 30px rgba(17, 19, 15, 0.25);
+}

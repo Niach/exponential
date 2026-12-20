@@ -1,0 +1,50 @@
+---
+title: Screens
+description: How a screen for the ARC is made - the round screen, the parts, the limits.
+---
+
+A screen is a small genUI tree in JSON. Your agent writes it, or you do. Your computer (or your phone, for ChatGPT) checks it, lays it out for the round screen and sends the finished drawing to your ARC. Your ARC only paints it.
+
+## The round screen
+
+- The screen is 466 × 466 pixels and round. A drawing is laid out and centred for you inside the circle, with room for **164 × 164** (in the units below).
+- Nothing scrolls. Leave out padding, backgrounds and outer frames.
+- It is black. Use colour only when it means something: success, warning, danger, info.
+
+## The shape
+
+```json
+{"version": "1.0", "root": {"id": "s", "component": "Stack", "props": {"gap": "sm", "align": "center"}, "children": [
+  {"id": "t", "component": "Heading", "props": {"text": "12°", "level": "h1"}},
+  {"id": "n", "component": "Text", "props": {"text": "Rain from 3 pm", "variant": "muted"}}]}}
+```
+
+A part is `{"id", "component", "props", "style", "on", "children"}`. Every `id` is used once. A part can read a value from `data` with `{"@path": "/name"}`.
+
+## The parts
+
+| Part | What it is |
+| --- | --- |
+| `Stack` | Puts parts under or next to each other. |
+| `Heading` | A big line: `h1` holds about 8 characters, `h2` about 11. |
+| `Text` | A line of text: `body`, `title`, `label` or `muted`. |
+| `Icon` | An icon, by name. |
+| `List` with `Row` | Up to three rows, each with a title and a short value on the right. |
+| `Progress` | A bar, 0 to 100. |
+| `Ring` | A ring, 0 to 1. |
+| `Badge` | A small label. |
+| `Button` | Up to two, one or two words each. The first is the likely answer. |
+| `Spinner`, `VoiceWave` | Something is happening; someone is speaking. |
+
+The [Drawing reference](/docs/build/reference/) lists every property, the icons and six examples.
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| Size | 8 KB of JSON |
+| Parts | 128 |
+| Depth | 16 levels |
+| Things you can tap | 32 |
+
+A screen that doesn't fit the circle, or names an icon that doesn't exist, isn't shown at all. The one who sent it is told why.

@@ -1,0 +1,34 @@
+---
+title: Taps and keys
+description: What a tap, the orange key and the blue key do on a screen.
+---
+
+## Taps
+
+Give a `Button` or a `Row` an `on.press`, and it can be tapped:
+
+```json
+{"id": "a", "component": "Button", "props": {"label": "7 pm"},
+ "on": {"press": {"event": {"name": "reply", "context": {"text": "Book 7 pm"}}}}}
+```
+
+The tap goes to your agent as your next words, here "Book 7 pm". Your agent answers it like anything you say, usually with a new screen.
+
+- One tap at a time: your ARC waits until your agent has it.
+- Write the `text` the way you would say it. Without one, your agent reads what was tapped.
+
+## Keys
+
+| Key | On a screen |
+| --- | --- |
+| <kbd class="arc-key orange">Orange</kbd>, short press | Taps the main button: the one `Button` without a `variant` (or `"variant": "default"`). With two such buttons there is no main one. |
+| <kbd class="arc-key orange">Orange</kbd>, held | Talk, as always. |
+| <kbd class="arc-key blue">Blue</kbd> | Leaves the screen. It is never sent to your agent as a tap; the screen stays away until your agent shows a new one. |
+
+## When the connection drops
+
+The screen stays, with **Not connected** at the bottom. Its buttons are dimmed, and a tap only buzzes. Nothing you tap then is sent later. When the connection comes back, the screen is brought up to date.
+
+## What screens can't do
+
+Screens on the ARC don't scroll, and have no text fields, dragging or long presses.

@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { headingSlug as slug, sections } from "@exp/docs-kit/reference/sync.ts"
 import type { ReferenceSource } from "../sync-reference.ts"
 
 /* Docs area (Get started, Apps, Build, Reference): pages generated from
@@ -14,42 +15,12 @@ const REPO = resolve(import.meta.dir, `../../../..`)
 const read = (path: string) => readFileSync(join(REPO, path), `utf8`)
 const link = (href: string, text: string) => `<a href="${href}">${text}</a>`
 
-/** Starlight's (github-slugger's) heading id. */
-const slug = (heading: string) =>
-  heading
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, ``)
-    .replace(/\s/g, `-`)
-
-/** `## N. Title` sections of a markdown file, by number. */
-function sections(markdown: string, level = 2): { heading: string; body: string }[] {
-  const marker = `${`#`.repeat(level)} `
-  const parts = markdown.split(new RegExp(`^(?=${marker})`, `m`)).filter((p) => p.startsWith(marker))
-  return parts.map((part) => {
-    const [first, ...rest] = part.split(`\n`)
-    return { heading: first!.slice(marker.length), body: rest.join(`\n`) }
-  })
-}
-
 /* ── Apps: spec images live at /eapps/ (the old site's URLs) ── */
 const SPEC_IMAGES: Record<string, string> = { "m5-admin.webp": `admin-console.webp` }
 const specImages = (markdown: string) =>
   markdown.replace(/!\[([^\]]*)\]\(apps\/([^)]+\.webp)\)/g, (_, alt: string, file: string) => {
     return `<img src="/eapps/${SPEC_IMAGES[file] ?? file}" alt="${alt.replace(/"/g, `&quot;`)}" loading="lazy" />`
   })
-
-function eappsLimits(): string {
-  const limits = sections(read(`docs/spec/apps.md`)).find((s) => /Performance limits/.test(s.heading))
-  if (!limits) throw new Error(`docs/spec/apps.md lost its "Performance limits" section`)
-  return [
-    `## Limits`,
-    ``,
-    `From ${link(`/docs/reference/spec/apps/#${slug(limits.heading)}`, `the Apps spec`)} (✅ = enforced today, 🆕 = planned).`,
-    limits.body.trimEnd(),
-    ``,
-  ].join(`\n`)
-}
 
 /* ── Spec index ── */
 const SPEC_FILES: { source: string; slug: string; title: string; description: string }[] = [
@@ -337,13 +308,6 @@ export const REFERENCE: ReferenceSource[] = [
     slug: `docs/get-started/self-host`,
     title: `Self-host`,
     description: `Run Exponential on your own server from the published Docker images: install, configure, upgrade, back up.`,
-  },
-  {
-    source: `packages/exponential-ui/docs/package-format.md`,
-    slug: `docs/sdk/apps/reference`,
-    title: `Package reference`,
-    description: `The Apps package format in full: versions, records, expressions, actions, tests, tools, exposes, extensions, the file, and the limits.`,
-    transform: (md) => `${md.trimEnd()}\n\n${eappsLimits()}`,
   },
   ...SPEC_FILES.map((s) => ({ ...s, transform: s.source === `docs/spec/apps.md` ? specImages : undefined })),
   generated(

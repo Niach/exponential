@@ -1,0 +1,48 @@
+---
+title: Connect an agent
+description: Choose who answers your ARC - ChatGPT, Claude Code or Codex on your computer, or your phone.
+---
+
+Your ARC is the remote; the agent is who answers. In the ARC app, open **Agent**. What you choose there answers on all your ARCs.
+
+## Claude Code or Codex on your computer
+
+Your own Claude Code or Codex answers, with the login you already use on your computer. You don't need an account with us.
+
+**You need:** a Mac with Apple silicon or a Linux computer, with Claude Code or Codex installed and signed in.
+
+1. On your computer, open Terminal and run:
+
+   ```sh
+   curl -fsSL https://exponential.at/install.sh | EXP_ARC=1 sh
+   ```
+
+   It installs the program that connects your computer to your ARC and starts it with your computer from then on. Then it shows a code to scan and, under it, a long code that starts with `enet1`.
+2. In the ARC app, open **Agent** and tap **Add a computer**.
+3. Copy the long code from Terminal, paste it into the app and tap **Add**.
+4. Your phone and Terminal both show a short code. If they are the same, tap **It matches** on your phone first, then type `y` in Terminal and press Return.
+
+Your computer has to be on and online for your ARC to reach it. To check everything, run `arcd doctor`. To pair again, run `arcd pair`.
+
+If Terminal says `arcd: command not found`, run the `export PATH=...` line the installer showed, or open a new Terminal window.
+
+If you have more than one login, pick one:
+
+```sh
+arcd agent list
+arcd agent use claude you@example.com <model>
+```
+
+## ChatGPT
+
+1. In the ARC app, open **Agent**, then **ChatGPT**, then **Set up**.
+2. **Add ARC to ChatGPT:** in ChatGPT on the web, open Plugins, add a custom MCP server and paste the address the app shows.
+3. **Enter the code:** ChatGPT opens an ARC page that asks for it. The code works once and for 10 minutes.
+4. **Tell your dot:** send the message the app copied for you to your dot, or to a Work chat.
+5. Tap **Use on all your ARCs**.
+
+What you say to your ARC goes to ChatGPT (OpenAI) as text. **Disconnect** on the same page removes it.
+
+## Your phone
+
+Some phones can run the agent themselves. The app downloads it during setup: 1.2 GB, on Wi-Fi unless you tap **Download anyway**. If your phone can't run it, the app asks you to add a computer.

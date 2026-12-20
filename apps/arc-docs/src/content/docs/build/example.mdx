@@ -1,0 +1,31 @@
+---
+title: "Example: focus time"
+description: One complete screen - what you say, what your agent sends, what your ARC shows and what a tap does.
+---
+
+import { Code } from "@astrojs/starlight/components"
+import focus from "../../../examples/focus.json?raw"
+
+You say: "I want to focus on the report until half past ten."
+
+Your agent answers "Focus time until 10:30" and sends this screen:
+
+<Code code={focus} lang="json" title="focus.json" />
+
+Your ARC shows it:
+
+<img class="arc-screen" src="/docs/build/focus-sim.webp" alt="The ARC's round screen: Focus until, 10:30, a light Done button and a dark 10 more button" width="466" height="466" />
+
+This picture is from the ARC simulator, which runs the ARC's own software on a computer.
+
+## Line by line
+
+- **`Stack`** with `"align": "center"` puts the parts under each other, centred in the circle.
+- **`Text`** `label`: a small line that says what the big one means.
+- **`Heading`** `h1`: the one big thing. It shows the time the focus ends, not a countdown: a screen stays as it is until a new one comes.
+- **Two `Button`s**, 140 wide. **Done** has no `variant`, so it is the main button: a short press of the <kbd class="arc-key orange">orange key</kbd> taps it. **10 more** is `secondary`.
+- **`on.press`** sends a `reply`. A tap on **Done** reaches your agent as "I'm done, end my focus time".
+
+## What a tap does
+
+You tap **10 more**. Your agent hears "Give me 10 more minutes", answers "Until 10:40 then", and sends the same screen with `10:40`.

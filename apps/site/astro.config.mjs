@@ -4,10 +4,15 @@ import { defineConfig } from "astro/config"
 import react from "@astrojs/react"
 import starlight from "@astrojs/starlight"
 import starlightLlmsTxt from "starlight-llms-txt"
-import { euiStyles } from "./src/integrations/eui-styles.ts"
-import { serveConfig } from "./src/integrations/serve-config.ts"
-import { shotStore } from "./src/integrations/shot-store.ts"
+import { fileURLToPath } from "node:url"
+import { euiStyles } from "@exp/docs-kit/integrations/eui-styles.ts"
+import { serveConfig } from "@exp/docs-kit/integrations/serve-config.ts"
+import { shotStore } from "@exp/docs-kit/integrations/shot-store.ts"
+import { SHARED_CONTENT_DIR } from "@exp/docs-kit/content/loader.ts"
+import { REDIRECTS } from "./src/redirects.ts"
 import { SIDEBAR } from "./src/sidebar/index.ts"
+
+const KIT = `@exp/docs-kit`
 
 export default defineConfig({
   site: `https://exponential.at`,
@@ -19,17 +24,18 @@ export default defineConfig({
       description: `The issue tracker where coding agents work in sessions.`,
       logo: { dark: `./public/logo-light.svg`, light: `./public/logo-dark.svg` },
       favicon: `/favicon.ico`,
-      customCss: [`./src/styles/fonts.css`, `./src/styles/theme.css`, `./src/styles/landing.css`, `./src/styles/parts.css`, `./src/styles/docs.css`, `./src/styles/libraries.css`],
+      customCss: [`./src/styles/fonts.css`, `${KIT}/styles/theme.css`, `./src/styles/landing.css`, `${KIT}/styles/parts.css`, `${KIT}/styles/docs.css`, `${KIT}/styles/libraries.css`],
       components: {
         Header: `./src/components/Header.astro`,
-        Head: `./src/components/Head.astro`,
+        Head: `${KIT}/components/Head.astro`,
         Footer: `./src/components/Footer.astro`,
-        ThemeProvider: `./src/components/ThemeProvider.astro`,
-        ThemeSelect: `./src/components/ThemeSelect.astro`,
+        ThemeProvider: `${KIT}/components/ThemeProvider.astro`,
+        ThemeSelect: `${KIT}/components/ThemeSelect.astro`,
       },
       social: [{ icon: `github`, label: `GitHub`, href: `https://github.com/Niach/exponential` }],
       editLink: { baseUrl: `https://github.com/Niach/exponential/edit/master/apps/site/` },
       lastUpdated: false,
+      markdown: { processedDirs: [SHARED_CONTENT_DIR] },
       pagefind: true,
       plugins: [
         starlightLlmsTxt({
@@ -42,6 +48,6 @@ export default defineConfig({
     }),
     react(),
     euiStyles(),
-    serveConfig(),
+    serveConfig({ base: fileURLToPath(new URL(`./serve.base.json`, import.meta.url)), redirects: REDIRECTS }),
   ],
 })

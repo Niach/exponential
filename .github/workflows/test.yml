@@ -162,9 +162,10 @@ jobs:
           # JVM tests replay.
           runner_android='^(apps/runner/android/|packages/(exponential-ui-compose|eengine|icons)/|apps/desktop/crates/(eengine|eengine-ffi|exponential-ui-ffi|eengine-bundle)/|scripts/runner-kits/android\.sh$|apps/android/app/src/main/java/com/exponential/app/ui/icons/|apps/desktop/Cargo\.lock$|\.github/workflows/test\.yml$)'
           echo "runner_android=$(grep -qE "$runner_android" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
-          # exponential.at: the site, what it renders (eUI, Motion's WASM,
-          # the shot store) and the repo markdown its reference pages read.
-          site='^(apps/site/|shots/|docs/|INSTALL\.md$|packages/exponential-ui(-react)?/|apps/web/src/lib/(changelog\.ts|emcp/)|apps/desktop/crates/cli/src/main\.rs$|\.github/workflows/test\.yml$)'
+          # exponential.at and the ARC docs: the sites, their shared kit, what
+          # they render (eUI, Motion's WASM, the shot store) and the repo
+          # markdown their reference pages read.
+          site='^(apps/site/|apps/arc-docs/|packages/docs-kit/|apps/desktop/crates/arc-core/skill/|shots/|docs/|INSTALL\.md$|packages/exponential-ui(-react)?/|apps/web/src/lib/(changelog\.ts|emcp/)|apps/desktop/crates/cli/src/main\.rs$|\.github/workflows/test\.yml$)'
           echo "site=$(grep -qE "$site" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EXP-1677: every package, not the web app's closure: a new package
           # then builds here by default, and a stray run costs ~2 min in parallel.
@@ -1041,6 +1042,9 @@ jobs:
         run: |
           bun run apps/site/scripts/serve.ts 4391 &
           bun run apps/site/scripts/paint-check.ts http://localhost:4391 /tmp/site-shots
+      # The ARC docs (#ARC-81): same kit, served under /docs on agentremotecontrols.com.
+      - run: bun --filter @exp/arc-docs test
+      - run: bun --filter @exp/arc-docs build
       - uses: actions/upload-artifact@v4
         if: always()
         with:

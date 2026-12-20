@@ -13,9 +13,11 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/site/package.json apps/site/package.json
+COPY apps/arc-docs/package.json apps/arc-docs/package.json
 COPY apps/push-relay/package.json apps/push-relay/package.json
 COPY packages/db-schema/package.json packages/db-schema/package.json
 COPY packages/design-tokens/package.json packages/design-tokens/package.json
+COPY packages/docs-kit/package.json packages/docs-kit/package.json
 COPY packages/domain-contract/package.json packages/domain-contract/package.json
 COPY packages/eagent/package.json packages/eagent/package.json
 COPY packages/ecode/package.json packages/ecode/package.json
