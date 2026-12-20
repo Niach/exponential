@@ -2063,6 +2063,20 @@
         "height": 1800,
         "bytes": 16396,
         "sha256": "00d7f4930510e6fbf5c5975216a660e103df8179e8dbfc0a5476a15603c0bf03"
+      },
+      "web": {
+        "file": "shots/composer-attachments/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 75042,
+        "sha256": "f8baff641597bc06e9e264c25f9b18917c2e933d012e49c0b2d3a119463aafa6"
+      },
+      "web-mobile": {
+        "file": "shots/composer-attachments/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 65782,
+        "sha256": "8bed1dc72e3328e7d19ad1e595f10133797fd61571d3e303b4c20491f02f798d"
       }
     },
     "composer-dialog-menu": {
