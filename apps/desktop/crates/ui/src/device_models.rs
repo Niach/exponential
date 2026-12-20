@@ -22,15 +22,13 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use eui_gpui::host::ActionEvent;
-use eui_gpui::view::SurfaceView;
-use gpui::{div, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window};
+use gpui::{div, App, Context, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window};
 use serde_json::{json, Value};
 
 pub use domain::device_models::*;
 use domain::device_models::Context as ModelsContext;
 use domain::rows::DeviceRow;
 
-use crate::ci_run::{mount, show};
 use crate::queries;
 
 /// How often the local page reads the report while it shows.
@@ -269,18 +267,42 @@ pub(crate) struct ModelsSection {
     from: Option<String>,
     merged: Option<DeviceModels>,
     last_render: Option<Instant>,
-    view: Entity<SurfaceView>,
-    last: Value,
+    part: crate::ci_run::Part,
 }
 
 impl ModelsSection {
     pub(crate) fn new(surface_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let part = crate::ci_run::Part::mounted(surface_id, Self::actions(cx), window, cx);
+        Self { source: None, local: None, confirm: None, busy: false, peers: Vec::new(), from: None, merged: None, last_render: None, part }
+    }
+
+    /// #EDE-359: kept for a page's document (no view of its own).
+    pub(crate) fn headless(cx: &mut Context<Self>) -> Self {
+        let part = crate::ci_run::Part::headless(Self::actions(cx));
+        Self { source: None, local: None, confirm: None, busy: false, peers: Vec::new(), from: None, merged: None, last_render: None, part }
+    }
+
+    fn actions(cx: &mut Context<Self>) -> Rc<dyn Fn(ActionEvent, &mut App)> {
         let weak = cx.entity().downgrade();
-        let on_action: Rc<dyn Fn(ActionEvent, &mut App)> = Rc::new(move |event, cx| {
+        Rc::new(move |event, cx| {
             let _ = weak.update(cx, |this, cx| this.on_action(event, cx));
-        });
-        let view = mount(surface_id, on_action, window, cx);
-        Self { source: None, local: None, confirm: None, busy: false, peers: Vec::new(), from: None, merged: None, last_render: None, view, last: Value::Null }
+        })
+    }
+
+    pub(crate) fn part(&self) -> &crate::ci_run::Part {
+        &self.part
+    }
+
+    /// The document as the source reads now (`false` = no block).
+    pub(crate) fn sync(&mut self, cx: &mut Context<Self>) -> bool {
+        self.last_render = Some(Instant::now());
+        self.update_private(cx);
+        let Some(view) = self.view_model() else {
+            return false;
+        };
+        let tree = models_tree(&view, self.page(), self.confirm.as_ref().map(|(_, name)| name.as_str()));
+        self.part.show(tree, cx);
+        true
     }
 
     /// The IDE's own device: reads the in-process report every second while
@@ -316,11 +338,6 @@ impl ModelsSection {
     pub(crate) fn own_report(cx: &App) -> Option<DeviceModels> {
         let data_dir = Self::data_dir(cx)?;
         DeviceModels::parse(Some(&serde_json::to_value(etalk_engine::device_models::report(&data_dir)).ok()?))
-    }
-
-    /// Whether the block shows at all (a reported `models`).
-    pub(crate) fn shows(&self) -> bool {
-        self.view_model().is_some()
     }
 
     fn data_dir(cx: &App) -> Option<PathBuf> {
@@ -533,14 +550,10 @@ impl ModelsSection {
 impl Render for ModelsSection {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "ModelsSection").entered();
-        self.last_render = Some(Instant::now());
-        self.update_private(cx);
-        let Some(view) = self.view_model() else {
+        if !self.sync(cx) {
             return div();
-        };
-        let tree = models_tree(&view, self.page(), self.confirm.as_ref().map(|(_, name)| name.as_str()));
-        show(&self.view, &mut self.last, tree, cx);
-        div().w_full().min_w_0().child(self.view.clone())
+        }
+        div().w_full().min_w_0().children(self.part.view())
     }
 }
 

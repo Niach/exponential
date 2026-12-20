@@ -31,6 +31,7 @@
 pub(crate) mod about;
 // #EXP-1629: what the panes' eUI documents share.
 mod doc;
+pub(crate) mod device_doc;
 // #EXP-1629: the bench's Branch rows (IDE vs genUI `trailing`).
 #[cfg(test)]
 pub(crate) mod branch_row_shots;

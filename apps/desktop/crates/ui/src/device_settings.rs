@@ -2,6 +2,11 @@
 //! `device-settings-dialog.tsx`, opened from a machines row's settings gear
 //! (EXP-909: the row's ONE control).
 //!
+//! #EDE-359: the page is ONE genUI document ([`crate::settings::device_doc`])
+//! the IDE draws in its view and eDE's This Device module draws from the
+//! holder bus ([`DeviceSettingsView::headless`]); its confirms ask in the
+//! window that draws it ([`native_dialog::confirm`]).
+//!
 //! EXP-694: the dialog AUTOSAVES, mirroring the web one — there is no Save
 //! button anywhere. The name settles for [`NAME_SAVE_DEBOUNCE`] (or commits
 //! on blur/Enter); every picker and switch writes on change, the way the
@@ -46,38 +51,20 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{
-    div, px, size, App, AppContext as _, Div, Entity, IntoElement, ParentElement, Render,
-    ScrollHandle, SharedString, Styled, Subscription, Task, Window,
-};
-use gpui_component::{
-    button::{ButtonVariant, ButtonVariants as _},
-    h_flex,
-    input::{InputEvent, InputState},
-    v_flex, ActiveTheme as _, Disableable as _, ElementExt as _, Icon,
-};
+use gpui::{div, App, AppContext as _, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window};
+use gpui_component::button::ButtonVariant;
 use sync::Store;
 
 use coding::device_doctor::{DoctorAction, DoctorState};
 use coding::CodingAgent;
 
 use crate::coding_flow::CodingHub;
-use crate::controls::{glass_input, WebControl as _};
 use crate::device_readiness;
-use crate::coding_selects::{
-    agent_icon, choice_select, effort_choices_for, selected, ChoiceSelect,
-};
 use crate::icons::registry;
-use crate::launch_options::{AgentDefaultsGroup, AgentPill, DefaultsToggle};
 use crate::native_dialog::{self, AlertSpec};
 use crate::queries;
-use crate::surface;
+use crate::settings::device_doc;
 
-/// EXP-862: the dialog's height CAP, never a fixed height: the window FITS
-/// its form (Name, Default device, Sharing, the agent defaults, Remove
-/// device) up to this, or 85% of the opener on a short screen, and the stack
-/// scrolls inside beyond it ([`DeviceSettingsView::fit_window`]).
-const CONTENT_H: f32 = 640.;
 
 /// Queued-command poll cadence while the dialog is open (offline machines
 /// keep their commands queued server-side — poll slowly).
@@ -422,133 +409,136 @@ pub struct DeviceSettingsView {
     device_id: String,
     /// This install's own device row (defaults edit locally through the hub).
     own: bool,
-    name_input: Entity<InputState>,
-    /// EXP-924: the glyph picked in this dialog but not yet echoed back by the
-    /// `devices` shape — the swatch's optimistic value. `None` = show the
-    /// row's (resolved) icon.
+    /// #EDE-359: the name field's draft (the document's `/pane/name`).
+    name_draft: String,
+    /// #EDE-359: `seeds.pane` of the holder document: moves only when the
+    /// row's name replaces the draft, so the shell never takes an echo of
+    /// what the person typed over what they type now (#EDE-361's seeds).
+    name_seed: u64,
+    /// #EDE-359: moves on every labels or hosts entry, so the document
+    /// differs and the shell puts the field back even when a refused
+    /// entry left the stored list as it was.
+    fields_rev: u64,
+    /// EXP-924: the glyph picked here but not yet echoed back by the
+    /// `devices` shape — the picker's optimistic value. `None` = the row's
+    /// (resolved) icon.
     icon_pick: Option<&'static str>,
-    // -- per-agent defaults drafts (the AgentsPane control set, minus paths) --
-    model_select: ChoiceSelect,
-    effort_select: ChoiceSelect,
-    codex_model_select: ChoiceSelect,
-    codex_effort_select: ChoiceSelect,
+    // -- the launch-defaults drafts (the document's pickers) --
+    claude_model: String,
+    claude_effort: String,
+    codex_model: String,
+    codex_effort: String,
     /// EXP-1005: `Settings.auto_rotate_accounts` (claude-only).
     claude_auto_rotate: bool,
-    /// EXP-1196: `Settings.computer_use` — the DEVICE's switch (no agent
-    /// tab owns it), saved with the launch defaults it syncs in.
+    /// EXP-1196: `Settings.computer_use` — the DEVICE's switch, saved with
+    /// the launch defaults it syncs in.
     computer_use: bool,
-    /// EXP-1236: `Settings.computer_use_model` — the alias the run's
-    /// screen-driving subagents run on; the picker row under the switch,
-    /// shown only while it is on, saved through the same defaults write.
-    computer_use_model_select: ChoiceSelect,
-    /// NEW-59: `Settings.computer_use_display_id` — the Work screen picker row
-    /// under the model row (same group, same picker row, only while the
-    /// switch is on). Its options follow the machine's reported displays
-    /// (`doctor.displays`); [`Self::work_screen_options`] = the listed ones.
-    work_screen_select: ChoiceSelect,
+    /// EXP-1236: `Settings.computer_use_model`, the picker row under the
+    /// switch while it is on.
+    computer_use_model: String,
+    /// NEW-59: `Settings.computer_use_display_id` (`None` = Auto), the Work
+    /// screen row under the model row; its options follow the machine's
+    /// reported displays.
+    work_screen: Option<String>,
     work_screen_options: Vec<domain::work_screen::WorkScreenOption>,
     /// #EXP-2524: `Settings.genui_model` (None = Off) and
-    /// `Settings.genui_fallback` (None = the default), saved with the launch
-    /// defaults like `computer_use`.
+    /// `Settings.genui_fallback` (None = the default).
     genui_model: Option<String>,
     genui_fallback: Option<String>,
-    /// #EXP-2524: the genUI block's document ([`genui_tree`]).
-    genui_view: Entity<eui_gpui::view::SurfaceView>,
-    genui_last: serde_json::Value,
     agent_tab: CodingAgent,
     editor_agents: Vec<CodingAgent>,
-    /// The current baseline as a Settings value (drafts overlay it): the
-    /// clamped launch_defaults column, kept LIVE by [`Self::resync`]. EXP-694
-    /// autosave keys off drafted != seeded — a programmatic control rewrite
-    /// (a resync, a rebuilt select) can therefore never echo back as a write.
+    /// The current baseline as a Settings value (drafts overlay it): kept
+    /// LIVE by [`Self::resync`]. EXP-694 autosave keys off drafted != seeded.
     seeded: coding::Settings,
     /// The row label at the last (re)seed — the "has the user diverged?"
-    /// reference for the name input.
+    /// reference for the name field.
     seeded_label: String,
-    /// EXP-694: the label the autosave last SENT — the dedupe that keeps a
-    /// debounce landing next to a blur (or a resync echo) from writing the
-    /// same value twice.
+    /// EXP-694: the label the autosave last SENT.
     last_saved_label: String,
-    /// The pending debounced rename (dropping it cancels — the shell's
-    /// `queue_save_*` idiom).
+    /// The pending debounced rename (dropping it cancels).
     name_save: Option<Task<()>>,
     // -- section state --
     busy_section: Option<&'static str>,
-    /// EXP-694: the dedupe baseline the in-flight section advanced past, under
-    /// the section it belongs to — restored when THAT section's write fails,
-    /// so the same value stays retryable.
+    /// EXP-694: the dedupe baseline the in-flight section advanced past.
     rollback: Option<(&'static str, SectionRollback)>,
-    /// EXP-694: sections whose autosave arrived while another write was in
-    /// flight ([`Self::run_section`] runs one at a time) — replayed when it
-    /// lands, so no change is ever silently dropped.
+    /// EXP-694: sections whose autosave arrived mid-write, replayed after.
     queued: Vec<&'static str>,
     /// EXP-696 (OWN device only): the `defaults_wire` value the row write
-    /// still owes the server after the local save. Held here rather than
-    /// re-derived on replay because the own-device baseline is adopted
-    /// immediately — a replay reading the controls would short-circuit as
-    /// "nothing drafted" and drop the write.
+    /// still owes the server after the local save.
     pending_push: Option<serde_json::Value>,
-    /// The sections whose last write failed (FEED-79: each failure was a
-    /// toast). Kept because a standing failure re-arms the next commit.
+    /// #EDE-359: a default toggle that arrived mid-write (the latest wins).
+    pending_default: Option<bool>,
+    /// #EDE-359: team shares that arrived mid-write, in order.
+    pending_sharing: Vec<(String, bool)>,
+    /// The sections whose last write failed (FEED-79: each was a toast).
     section_errors: HashMap<String, SharedString>,
-    /// A finished command's device-reported SUCCESS message, per key — the
-    /// per-agent Update rows show theirs ("Claude Code updated: …") where a
-    /// worktree removal shows nothing (its row simply vanishes).
+    /// A finished command's device-reported SUCCESS message, per key.
     section_notes: HashMap<String, SharedString>,
     tracked: Vec<TrackedCommand>,
     polling: bool,
-    /// EXP-909: what the Update section compares this device's version
-    /// against — the instance's informational `CLIENT_LATEST_VERSION_CLI`,
-    /// fetched ONCE per dialog (instance config, not device state).
+    /// EXP-909: the instance's `CLIENT_LATEST_VERSION_CLI`, fetched once.
     latest_cli: Option<String>,
-    /// The one-shot guard for [`Self::ensure_latest_loaded`].
     latest_requested: bool,
-    /// A `devices.requestUpdate` in flight — the synced `update_requested_at`
-    /// takes the state over the moment the write lands.
+    /// A `devices.requestUpdate` in flight.
     update_busy: bool,
     /// A `devices.remove` in flight.
     remove_busy: bool,
-    /// #EXP-1770: this machine's readiness block (the shared document).
-    readiness: Entity<crate::settings::readiness::ReadinessBlock>,
     /// #EXP-1804: the machine's CI runner section (runner-settings.json).
     runner: Entity<crate::ci_run::RunnerSection>,
-    /// #EXP-2248: the machine's Models block (device-models.json), after the
-    /// runner section.
+    /// #EXP-2248: the machine's Models block (device-models.json).
     models: Entity<crate::device_models::ModelsSection>,
-    /// #EXP-2582: the device's job queue (devices-list.json `lanes`).
-    lanes: Entity<crate::device_lanes::LanesSection>,
     /// #EXP-2231 (device-sandbox.json): the Sandbox group under Sharing.
     sandbox: Entity<crate::device_sandbox::SandboxSection>,
     /// #EXP-2161: a `devices.setAssistantTeam` in flight, and the members
     /// running their Assistant here (Sharing's `copy.members`).
     assistants_busy: bool,
     members: Entity<crate::member_spaces::MemberSpacesList>,
-    /// EXP-909: the remove landed — the row this dialog configures is gone,
-    /// so the dialog closes on the next frame.
+    /// EXP-909: the remove landed — the page goes back.
     removed: bool,
-    /// The stack's scroll position (view state, so a re-render — every
-    /// autosave, every heartbeat resync — keeps it).
-    settings_scroll: ScrollHandle,
-    /// The fit cap ([`CONTENT_H`] or 85% of the opener).
-    max_height: gpui::Pixels,
-    /// The form's measured height and the scroll pane's, for
-    /// [`Self::fit_window`].
-    content_h: Rc<std::cell::Cell<gpui::Pixels>>,
-    body_h: Rc<std::cell::Cell<gpui::Pixels>>,
-    /// The content height the window was last fitted to.
-    fitted: Option<gpui::Pixels>,
-    /// #EXP-2027 (sidebar-tree.json): the body hosted as a PAGE in the
-    /// content card ([`crate::device_page::DeviceSettingsPage`]): no window
-    /// fit, no scroll pane of its own, a Remove goes back instead of closing.
-    page: bool,
-    /// #EXP-2549: what of the page this view draws (the Settings dialog
-    /// splits THIS device's page into General and CI runner).
+    /// #EXP-2549: what of the page this view draws.
     part: DevicePart,
+    /// #EDE-359: the page's ONE document, drawn by the IDE's view (`None`:
+    /// headless, eDE's This Device module draws it), and the window it
+    /// asks in.
+    view: Option<Entity<eui_gpui::view::SurfaceView>>,
+    window: Option<gpui::AnyWindowHandle>,
+    root: serde_json::Value,
+    data: serde_json::Map<String, serde_json::Value>,
+    /// Where a headless page goes once the device is removed.
+    on_removed: Option<Rc<dyn Fn(&mut App)>>,
     _subscriptions: Vec<Subscription>,
 }
 
+/// The surface id of a device page's document.
+pub(crate) const SURFACE_ID: &str = "device-settings";
+
+/// The lanes' elapsed times move this often while the page shows.
+const LANES_TICK: Duration = Duration::from_secs(10);
+
 impl DeviceSettingsView {
-    fn new(device_row_id: String, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+    /// #EDE-359: the page with no window (eDE's This Device module draws
+    /// its document); `on_removed` runs once the device is removed.
+    pub(crate) fn headless(device_row_id: String, part: DevicePart, on_removed: Rc<dyn Fn(&mut App)>, cx: &mut gpui::Context<Self>) -> Self {
+        let mut view = Self::build(device_row_id, part, cx);
+        view.on_removed = Some(on_removed);
+        view.sync(cx);
+        view
+    }
+
+    /// #EXP-2549: `part` of the page (the Settings dialog's This device ›
+    /// General / CI runner, or another device's whole page).
+    pub(crate) fn new_part(device_row_id: String, part: DevicePart, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        let mut view = Self::build(device_row_id, part, cx);
+        view.mount(window, cx);
+        view
+    }
+
+    /// #EXP-2027: the whole page.
+    pub(crate) fn new_page(device_row_id: String, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        Self::new_part(device_row_id, DevicePart::All, window, cx)
+    }
+
+    fn build(device_row_id: String, part: DevicePart, cx: &mut gpui::Context<Self>) -> Self {
         let collections = Store::global(cx).collections().clone();
         let row = collections
             .devices
@@ -590,142 +580,82 @@ impl DeviceSettingsView {
                 updated_at: None,
             });
         let device_id = row.device_id.clone().unwrap_or_default();
-        let own = device_id
-            == steer::persistent_device_id(&crate::session::AuthContext::global(cx).data_dir);
-
+        let own = device_id == steer::persistent_device_id(&crate::session::AuthContext::global(cx).data_dir);
         let (seeded, editor_agents) = Self::baseline_for(&row, own, cx);
-
-        let name_input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder("Machine name");
-            state.set_value(row.label.clone().unwrap_or_default(), window, cx);
-            state
-        });
-        // ONE model select component for every model row (all four
-        // models, no default row).
-        let model_select = crate::coding_selects::model_select(CodingAgent::Claude, &seeded.claude_model, window, cx);
-        let effort_select = choice_select(
-            effort_choices_for(CodingAgent::Claude),
-            &seeded.claude_effort,
-            window,
-            cx,
-        );
-        let codex_model_select = crate::coding_selects::model_select(CodingAgent::Codex, &seeded.codex_model, window, cx);
-        let codex_effort_select = choice_select(
-            effort_choices_for(CodingAgent::Codex),
-            &seeded.codex_effort,
-            window,
-            cx,
-        );
-        let computer_use_model_select =
-            crate::coding_selects::model_select(CodingAgent::Claude, &seeded.computer_use_model, window, cx);
-        let work_screen_displays = Self::displays_for(Some(&row), own, cx);
+        let displays = Self::displays_for(Some(&row), own, cx);
         let space_offered = Self::space_offered_for(Some(&row), own, cx);
-        let work_screen_options = domain::work_screen::work_screen_options(
-            &work_screen_displays,
-            seeded.computer_use_display_id.as_deref(),
-            space_offered,
-        );
-        let work_screen_select = crate::coding_selects::work_screen_select(
-            &work_screen_displays,
-            seeded.computer_use_display_id.as_deref(),
-            space_offered,
-            window,
-            cx,
-        );
+        let work_screen_options = domain::work_screen::work_screen_options(&displays, seeded.computer_use_display_id.as_deref(), space_offered);
 
         let mut subscriptions = vec![
-            // EXP-490: a devices delta re-renders AND mirrors the new
-            // baseline into the controls while the dialog is open.
-            cx.observe_in(&collections.devices, window, |this: &mut Self, _, window, cx| {
-                this.resync(window, cx);
+            // EXP-490: a devices delta mirrors the new baseline while open.
+            cx.observe(&collections.devices, |this: &mut Self, _, cx| {
+                this.resync(cx);
                 cx.notify();
             }),
         ];
-        if own {
-            // The own device's baseline is the hub settings (fresher than the
-            // row) — and device_sync now converges those in ~a tick, so this
-            // is the live-update feed for the own-device dialog.
-            let hub = CodingHub::global(cx);
-            subscriptions.push(cx.observe_in(
-                &hub,
-                window,
-                |this: &mut Self, _, window, cx| {
-                    this.resync(window, cx);
-                    cx.notify();
-                },
-            ));
+        if let Some(teams) = Some(collections.teams.clone()) {
+            subscriptions.push(cx.observe(&teams, |_: &mut Self, _, cx| cx.notify()));
         }
-        for select in [
-            &model_select,
-            &effort_select,
-            &codex_model_select,
-            &codex_effort_select,
-            &computer_use_model_select,
-            &work_screen_select,
-        ] {
-            // EXP-694 autosave: a picked value IS the save (the guard in
-            // `save_defaults` swallows the programmatic rewrites).
-            subscriptions.push(cx.observe(select, |this: &mut Self, _, cx| {
-                this.save_defaults(cx);
+        if own {
+            // The own device's baseline is the hub settings (fresher than
+            // the row): the live-update feed for the own-device page.
+            let hub = CodingHub::global(cx);
+            subscriptions.push(cx.observe(&hub, |this: &mut Self, _, cx| {
+                this.resync(cx);
                 cx.notify();
             }));
         }
-        // EXP-694: the name saves debounced while typing and immediately on
-        // blur / Enter — no Save button.
-        subscriptions.push(cx.subscribe(&name_input, |this: &mut Self, _, event: &InputEvent, cx| {
-            match event {
-                InputEvent::Change => this.queue_name_save(cx),
-                InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                    this.name_save = None;
-                    this.save_name(cx);
-                }
-                InputEvent::Focus => {}
-            }
-        }));
-        // EXP-694: the debounce's other half. The dialog is a native window —
-        // Escape, the titlebar ✕ and the opener-died sweep all just
-        // `remove_window`, and none of them fires a blur — so a rename typed
-        // inside the 800ms would be dropped on the floor. Flush it as the view
-        // is released (the web dialog's unmount flush / iOS's `.onDisappear`).
+        // EXP-694: the debounce's other half — a rename typed inside the
+        // 800ms goes out as the page is released.
         cx.on_release(|this, cx| this.flush_pending_name(cx)).detach();
-        // #EXP-2524: the genUI block's picks set the drafts and save.
-        let genui_view = {
-            let weak = cx.entity().downgrade();
-            let on_action: Rc<dyn Fn(eui_gpui::host::ActionEvent, &mut App)> = Rc::new(move |event, cx| {
-                let _ = weak.update(cx, |this, cx| this.on_genui_event(&event, cx));
-            });
-            crate::ci_run::mount("device-genui", on_action, window, cx)
-        };
-
+        let runner = cx.new(crate::ci_run::RunnerSection::headless);
+        let models = cx.new(crate::device_models::ModelsSection::headless);
+        let sandbox = cx.new(crate::device_sandbox::SandboxSection::headless);
+        let members = cx.new(|_| crate::member_spaces::MemberSpacesList::empty());
+        subscriptions.push(cx.observe(&runner, |_: &mut Self, _, cx| cx.notify()));
+        subscriptions.push(cx.observe(&models, |_: &mut Self, _, cx| cx.notify()));
+        subscriptions.push(cx.observe(&sandbox, |_: &mut Self, _, cx| cx.notify()));
+        subscriptions.push(cx.observe(&members, |_: &mut Self, _, cx| cx.notify()));
+        // #EXP-2582: the lanes' elapsed times move.
+        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| loop {
+            cx.background_executor().timer(LANES_TICK).await;
+            if this.update(cx, |_, cx| cx.notify()).is_err() {
+                return;
+            }
+        })
+        .detach();
+        let label = row.label.clone().unwrap_or_default();
         Self {
             device_row_id,
             device_id,
             own,
-            name_input,
+            name_draft: label.clone(),
+            name_seed: next_name_seed(),
+            fields_rev: 0,
             icon_pick: None,
-            model_select,
-            effort_select,
-            codex_model_select,
-            codex_effort_select,
+            claude_model: seeded.claude_model.clone(),
+            claude_effort: seeded.claude_effort.clone(),
+            codex_model: seeded.codex_model.clone(),
+            codex_effort: seeded.codex_effort.clone(),
             claude_auto_rotate: seeded.auto_rotate_accounts,
             computer_use: seeded.computer_use,
-            computer_use_model_select,
-            work_screen_select,
+            computer_use_model: seeded.computer_use_model.clone(),
+            work_screen: seeded.computer_use_display_id.clone(),
             work_screen_options,
             genui_model: seeded.genui_model.clone(),
             genui_fallback: seeded.genui_fallback.clone(),
-            genui_view,
-            genui_last: serde_json::Value::Null,
             agent_tab: seeded.default_agent,
             editor_agents,
-            seeded_label: row.label.clone().unwrap_or_default(),
-            last_saved_label: row.label.clone().unwrap_or_default(),
+            seeded_label: label.clone(),
+            last_saved_label: label,
             name_save: None,
             seeded,
             busy_section: None,
             rollback: None,
             queued: Vec::new(),
             pending_push: None,
+            pending_default: None,
+            pending_sharing: Vec::new(),
             section_errors: HashMap::new(),
             section_notes: HashMap::new(),
             tracked: Vec::new(),
@@ -734,38 +664,29 @@ impl DeviceSettingsView {
             latest_requested: false,
             update_busy: false,
             remove_busy: false,
-            readiness: cx.new(|cx| crate::settings::readiness::ReadinessBlock::new("device-readiness", window, cx)),
-            runner: cx.new(|cx| crate::ci_run::RunnerSection::new("device-runner", window, cx)),
-            models: cx.new(|cx| crate::device_models::ModelsSection::new("device-models", window, cx)),
-            lanes: cx.new(|cx| crate::device_lanes::LanesSection::new("device-lanes", window, cx)),
-            sandbox: cx.new(|cx| crate::device_sandbox::SandboxSection::new("device-sandbox-hosts", window, cx)),
+            runner,
+            models,
+            sandbox,
             assistants_busy: false,
-            members: cx.new(|cx| crate::member_spaces::MemberSpacesList::new(window, cx)),
+            members,
             removed: false,
-            settings_scroll: ScrollHandle::new(),
-            max_height: px(CONTENT_H),
-            content_h: Rc::default(),
-            body_h: Rc::default(),
-            fitted: None,
-            page: false,
-            part: DevicePart::All,
+            part,
+            view: None,
+            window: None,
+            root: serde_json::Value::Null,
+            data: serde_json::Map::new(),
+            on_removed: None,
             _subscriptions: subscriptions,
         }
     }
 
-    /// #EXP-2549: `part` of the page (the Settings dialog's This device ›
-    /// General / CI runner, or another device's whole page).
-    pub(crate) fn new_part(device_row_id: String, part: DevicePart, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        let mut view = Self::new_page(device_row_id, window, cx);
-        view.part = part;
-        view
-    }
-
-    /// #EXP-2027: the same body for the device settings PAGE.
-    pub(crate) fn new_page(device_row_id: String, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        let mut view = Self::new(device_row_id, window, cx);
-        view.page = true;
-        view
+    /// The IDE's view of the document (the Settings dialog's layer; the
+    /// Settings search filters it).
+    fn mount(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let host: Rc<dyn eui_gpui::host::HostPlugin> = Rc::new(PageHost { page: cx.entity().downgrade(), inner: crate::exponential_ui_host::IdePlugin { media_origin: String::new(), uploads: None } });
+        self.view = Some(crate::ci_run::mount_host(SURFACE_ID, host, window, cx));
+        self.window = Some(window.window_handle());
+        self.sync(cx);
     }
 
     // -- data ------------------------------------------------------------------
@@ -877,145 +798,6 @@ impl DeviceSettingsView {
             .unwrap_or_default()
     }
 
-    /// NEW-59: re-list the Work screen options when the reported displays
-    /// (or the pick a gone display keeps listed, or #EXP-1514 the space
-    /// offer) moved, and select `pick`.
-    fn refresh_work_screen(
-        &mut self,
-        row: Option<&domain::rows::DeviceRow>,
-        pick: Option<&str>,
-        window: &mut Window,
-        cx: &mut gpui::Context<Self>,
-    ) {
-        let displays = Self::displays_for(row, self.own, cx);
-        let space_offered = Self::space_offered_for(row, self.own, cx);
-        let options = domain::work_screen::work_screen_options(&displays, pick, space_offered);
-        let value = crate::coding_selects::work_screen_value(pick);
-        let listed = self.work_screen_select.read(cx).selected_value().cloned();
-        if options == self.work_screen_options && listed.as_ref() == Some(&value) {
-            return;
-        }
-        let items = crate::coding_selects::work_screen_items(&displays, pick, space_offered);
-        self.work_screen_options = options;
-        self.work_screen_select.update(cx, |select, cx| {
-            select.set_items(items, window, cx);
-            select.set_selected_value(&value, window, cx);
-        });
-    }
-
-    /// EXP-490: mirror the live baseline into the open dialog — the name
-    /// input and (EXP-696) the defaults controls re-seed only while the user
-    /// has NOT diverged from the previous baseline, so a background delta can
-    /// never stomp a draft. (FEED-33: the sharing switches render straight
-    /// off the row, like the default-device toggle, so they need no seed.)
-    ///
-    /// EXP-696: the defaults half used to rewrite UNCONDITIONALLY. On the
-    /// OWN device that fires on every `CodingHub` notify — a doctor re-run,
-    /// an agent-usage probe, a settings save from another pane — and each
-    /// one replayed the old baseline over the user's in-flight pick, so an
-    /// edit to the machine you are sitting at appeared not to stick. The
-    /// divergence guard here is the same one the two sections above have
-    /// always had.
-    fn resync(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        let Some(row) = self.row(cx) else {
-            return; // row deleted — nothing to mirror
-        };
-
-        // EXP-924: the optimistic pick stands only until the row says the
-        // same thing — the write landed, so the swatch renders the SYNCED
-        // value from here on (a failed write drops the pick instead).
-        if self.icon_pick.is_some()
-            && self.icon_pick == Some(crate::icons::device_icon_name(
-                row.icon.as_deref(),
-                row.is_server(),
-            ))
-        {
-            self.icon_pick = None;
-        }
-
-        let label = row.label.clone().unwrap_or_default();
-        if label != self.seeded_label {
-            if self.name_input.read(cx).value().trim() == self.seeded_label.trim() {
-                self.name_input
-                    .update(cx, |input, cx| input.set_value(label.clone(), window, cx));
-                self.last_saved_label = label.clone();
-            }
-            self.seeded_label = label;
-        }
-
-        // NEW-59: the reported displays move with the doctor, not the
-        // baseline: re-list them around the current pick first.
-        let pick = crate::coding_selects::selected_work_screen(&self.work_screen_select, cx);
-        self.refresh_work_screen(Some(&row), pick.as_deref(), window, cx);
-
-        let (baseline, editor_agents) = Self::baseline_for(&row, self.own, cx);
-        if baseline == self.seeded && editor_agents == self.editor_agents {
-            return;
-        }
-        // The tab strip follows the machine's advertisement either way — it
-        // is presentation, not a draft.
-        self.editor_agents = editor_agents;
-        // EXP-696: the user has an unsaved (or failed-and-retryable) pick on
-        // screen that the incoming baseline does not already match — leave
-        // it, exactly as the name input does.
-        // `self.seeded` is deliberately NOT advanced: the standing draft
-        // stays different from the baseline, so its next commit still goes
-        // out. (A draft that HAPPENS to equal the new baseline falls through
-        // and simply adopts it.)
-        let drafted = self.drafted(cx);
-        if drafted != self.seeded && drafted != baseline {
-            if !self.editor_agents.contains(&self.agent_tab) {
-                self.agent_tab = drafted.default_agent;
-            }
-            cx.notify();
-            return;
-        }
-        for (select, value) in [
-            (&self.model_select, baseline.claude_model.clone()),
-            (&self.effort_select, baseline.claude_effort.clone()),
-            (&self.codex_model_select, baseline.codex_model.clone()),
-            (&self.codex_effort_select, baseline.codex_effort.clone()),
-            (
-                &self.computer_use_model_select,
-                baseline.computer_use_model.clone(),
-            ),
-        ] {
-            select.update(cx, |select, cx| {
-                select.set_selected_value(&SharedString::from(value), window, cx)
-            });
-        }
-        self.claude_auto_rotate = baseline.auto_rotate_accounts;
-        self.computer_use = baseline.computer_use;
-        self.genui_model = baseline.genui_model.clone();
-        self.genui_fallback = baseline.genui_fallback.clone();
-        self.refresh_work_screen(Some(&row), baseline.computer_use_display_id.as_deref(), window, cx);
-        if !self.editor_agents.contains(&self.agent_tab) {
-            self.agent_tab = baseline.default_agent;
-        }
-        self.seeded = baseline;
-        cx.notify();
-    }
-
-    /// The drafted launch defaults: the seed baseline with the control
-    /// values overlaid (only launch-default fields matter downstream).
-    fn drafted(&self, cx: &App) -> coding::Settings {
-        // EXP-1158: `default_agent` is the machine's LAST USED agent — only
-        // the device writes it, so the draft carries the baseline's.
-        let mut drafted = self.seeded.clone();
-        drafted.claude_model = selected(&self.model_select, cx);
-        drafted.claude_effort = selected(&self.effort_select, cx);
-        drafted.codex_model = selected(&self.codex_model_select, cx);
-        drafted.codex_effort = selected(&self.codex_effort_select, cx);
-        drafted.auto_rotate_accounts = self.claude_auto_rotate;
-        drafted.computer_use = self.computer_use;
-        drafted.computer_use_model = selected(&self.computer_use_model_select, cx);
-        drafted.computer_use_display_id =
-            crate::coding_selects::selected_work_screen(&self.work_screen_select, cx);
-        drafted.genui_model = self.genui_model.clone();
-        drafted.genui_fallback = self.genui_fallback.clone();
-        drafted
-    }
-
     /// #EXP-2524: a pick in the genUI block lands in its draft and saves
     /// through the launch defaults (EXP-694 autosave), like the Computer use
     /// switch; the Selects' open/close `change` (no value) is ignored.
@@ -1070,48 +852,6 @@ impl DeviceSettingsView {
                 .filter(|label| !label.trim().is_empty())
                 .unwrap_or_else(|| self.device_id.clone()),
         }
-    }
-
-    /// #EXP-2524: the genUI block (genui-model.json LAYOUT), directly after
-    /// the readiness block's Computer use band.
-    fn render_genui(
-        &mut self,
-        row: Option<&domain::rows::DeviceRow>,
-        online: bool,
-        mine: bool,
-        cx: &mut gpui::Context<Self>,
-    ) -> gpui::AnyElement {
-        let ctx = self.genui_context(row, online, mine, cx);
-        let tree = genui_tree(&domain::genui_model::genui_model_view(&ctx));
-        crate::ci_run::show(&self.genui_view, &mut self.genui_last, tree, cx);
-        div().w_full().min_w_0().child(self.genui_view.clone()).into_any_element()
-    }
-
-    /// EXP-1236: the Computer use model picker row — under the readiness
-    /// block's Computer use band (the switch and its permission rows) — and
-    /// NEW-59 the Work screen picker row under it, drawn only while the
-    /// switch is on. The selects' observers save a pick through the launch
-    /// defaults, like the switch.
-    fn computer_use_rows(&self, cx: &App) -> Vec<device_readiness::TailPicker> {
-        if !self.computer_use {
-            return Vec::new();
-        }
-        computer_use_tail(selected(&self.computer_use_model_select, cx), selected(&self.work_screen_select, cx), &self.work_screen_options)
-    }
-
-    /// #EXP-1771: a pick in one of [`Self::computer_use_rows`] lands in its
-    /// select, whose observer saves it (EXP-694 autosave).
-    fn computer_use_pick(cx: &gpui::Context<Self>) -> device_readiness::PickHandler {
-        let view = cx.entity().downgrade();
-        Rc::new(move |slot, value, window, cx| {
-            let _ = view.update(cx, |this, cx| {
-                let select = if slot == 0 { this.computer_use_model_select.clone() } else { this.work_screen_select.clone() };
-                select.update(cx, |select, cx| {
-                    select.set_selected_value(&SharedString::from(value), window, cx);
-                    cx.notify();
-                });
-            });
-        })
     }
 
     fn set_error(&mut self, key: impl Into<String>, message: Option<SharedString>, cx: &mut App) {
@@ -1202,18 +942,35 @@ impl DeviceSettingsView {
     /// Replay the oldest parked section now that the executor is free; its
     /// own completion drains the next one.
     fn drain_queued(&mut self, cx: &mut gpui::Context<Self>) {
-        if self.queued.is_empty() {
-            return;
+        // #EDE-359: a parked section with nothing left to write starts no
+        // write, so the next one goes at once (else it would wait forever).
+        while !self.queued.is_empty() && self.busy_section.is_none() {
+            self.drain_one(cx);
         }
+    }
+
+    fn drain_one(&mut self, cx: &mut gpui::Context<Self>) {
         match self.queued.remove(0) {
             "name" => self.save_name(cx),
             "icon" => self.commit_icon(cx),
             "defaults" => self.save_defaults(cx),
+            "default" => {
+                if let Some(on) = self.pending_default.take() {
+                    self.save_default(on, cx);
+                }
+            }
+            "sharing" => {
+                if !self.pending_sharing.is_empty() {
+                    let (team_id, shared) = self.pending_sharing.remove(0);
+                    if !self.pending_sharing.is_empty() {
+                        self.queue_section("sharing");
+                    }
+                    self.save_sharing(team_id, shared, cx);
+                }
+            }
             _ => {}
         }
     }
-
-    // -- section commits -------------------------------------------------------
 
     /// EXP-694: hold the rename until the typing settles ([`NAME_SAVE_DEBOUNCE`]);
     /// a newer keystroke replaces (and so cancels) the pending task.
@@ -1222,53 +979,6 @@ impl DeviceSettingsView {
             cx.background_executor().timer(NAME_SAVE_DEBOUNCE).await;
             let _ = this.update(cx, |this, cx| this.save_name(cx));
         }));
-    }
-
-    /// EXP-694: pay out what the debounce still owes as the dialog goes away.
-    /// TAKING the task first is what keeps this single-shot and race-free: a
-    /// blur/Enter commit already cleared it, a landed debounce already
-    /// advanced `last_saved_label`, and either way nothing is written twice.
-    /// There is no view left to report to, so the write goes out bare.
-    fn flush_pending_name(&mut self, cx: &mut App) {
-        if self.name_save.take().is_none() {
-            return;
-        }
-        let label = self.name_input.read(cx).value().trim().to_string();
-        if label.is_empty() || label == self.last_saved_label {
-            return;
-        }
-        let Some(trpc) = queries::trpc_client(cx) else {
-            return;
-        };
-        let device_id = self.device_id.clone();
-        cx.background_executor()
-            .spawn(async move {
-                let _ = api::devices::rename(&trpc, &device_id, &label);
-            })
-            .detach();
-    }
-
-    fn save_name(&mut self, cx: &mut gpui::Context<Self>) {
-        let label = self.name_input.read(cx).value().trim().to_string();
-        // A blank name is not a rename, and neither is the value already sent
-        // (a blur landing right behind the debounce).
-        if label.is_empty() || label == self.last_saved_label {
-            return;
-        }
-        if self.busy_section.is_some() {
-            self.queue_section("name");
-            return;
-        }
-        // Advance the dedupe now (a pick made mid-flight still writes
-        // last-wins) but keep what it replaced: a failed write puts it back.
-        let previous = std::mem::replace(&mut self.last_saved_label, label.clone());
-        self.rollback = Some(("name", SectionRollback::Label(previous)));
-        let device_id = self.device_id.clone();
-        self.run_section(
-            "name",
-            move |trpc| api::devices::rename(trpc, &device_id, &label),
-            cx,
-        );
     }
 
     /// EXP-924: the glyph the picker shows as SELECTED — the optimistic pick
@@ -1326,6 +1036,13 @@ impl DeviceSettingsView {
     /// The switches are disabled while a section write is in flight, so a
     /// second toggle never lands on a busy executor.
     fn save_sharing(&mut self, team_id: String, shared: bool, cx: &mut gpui::Context<Self>) {
+        // #EDE-359: a share that lands mid-write (eDE's page, two quick
+        // presses) parks instead of being dropped.
+        if self.busy_section.is_some() {
+            self.pending_sharing.push((team_id, shared));
+            self.queue_section("sharing");
+            return;
+        }
         let device_id = self.device_id.clone();
         self.run_section(
             "sharing",
@@ -1363,6 +1080,13 @@ impl DeviceSettingsView {
     /// toggle, no draft); the server clears the flag on the caller's other
     /// machines and the switch re-renders off the row's Electric echo.
     fn save_default(&mut self, is_default: bool, cx: &mut gpui::Context<Self>) {
+        // #EDE-359: a toggle that lands mid-write parks (the latest wins)
+        // instead of being dropped.
+        if self.busy_section.is_some() {
+            self.pending_default = Some(is_default);
+            self.queue_section("default");
+            return;
+        }
         let device_id = self.device_id.clone();
         self.run_section(
             "default",
@@ -1497,8 +1221,6 @@ impl DeviceSettingsView {
         );
     }
 
-    // -- device commands -------------------------------------------------------
-
     /// Queue an `agent_update` for `agent` on this machine — the agent CLI's
     /// own self-updater, run remotely (the web dialog's twin). Tracked under
     /// `update {agent}` so the outcome message lands under that row.
@@ -1617,11 +1339,6 @@ impl DeviceSettingsView {
         .detach();
     }
 
-    // -- EXP-909: Update + Remove ---------------------------------------------
-    // The two controls the device ROW used to carry (its ⋯ menu): a row has
-    // ONE control now, the gear that opens this dialog, so the predicates and
-    // the confirm copy moved here unchanged.
-
     /// `devices.latestVersions` — the informational `CLIENT_LATEST_VERSION_*`
     /// pair behind the amber nudge, fetched once per dialog. A failure just
     /// means no nudge (the Update button itself gates on the device's own
@@ -1683,47 +1400,6 @@ impl DeviceSettingsView {
         .detach();
     }
 
-    /// FEED-36: "Update now…" ends the machine's live sessions, so it
-    /// confirms first (the web `MyMachines` twin, copy unchanged).
-    fn prompt_update_now(
-        &mut self,
-        label: String,
-        live_sessions: i64,
-        window: &mut Window,
-        cx: &mut gpui::Context<Self>,
-    ) {
-        let view = cx.entity().downgrade();
-        let spec = AlertSpec::new(
-            format!("Update \"{label}\" now?"),
-            format!(
-                "Ends the {live_sessions} live session(s) on this machine (repo-backed sessions can be \
-                 resumed from their session page) and restarts it on the new version."
-            ),
-            "Update now",
-        )
-        .ok_variant(ButtonVariant::Danger)
-        .on_ok(move |_, cx| {
-            if let Some(view) = view.upgrade() {
-                view.update(cx, |this, cx| this.request_update(true, cx));
-            }
-            true
-        });
-        native_dialog::open_alert(window, cx, spec);
-    }
-
-    /// Remove behind a confirm (the prompts fixture's `remove-device`).
-    fn prompt_remove(&mut self, label: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        let view = cx.entity().downgrade();
-        let spec = AlertSpec::from_prompt("Remove device", &domain::prompts::remove_device(&label))
-        .on_ok(move |_, cx| {
-            if let Some(view) = view.upgrade() {
-                view.update(cx, |this, cx| this.remove_device(cx));
-            }
-            true
-        });
-        native_dialog::open_alert(window, cx, spec);
-    }
-
     /// `devices.remove`. The dialog's own window is not reachable from the
     /// confirm's `on_ok` (that runs inside the ALERT window), so the close
     /// rides a flag [`Render`] acts on — the row this dialog edits is gone.
@@ -1758,536 +1434,605 @@ impl DeviceSettingsView {
         .detach();
     }
 
-    // -- render pieces ---------------------------------------------------------
-
-
-    /// EXP-694: one switch row of a grouped stack — the label leading, the
-    /// `Switch` trailing, on the shared 16/12 row rhythm.
-    fn toggle_row(
-        id: &'static str,
-        label: &'static str,
-        checked: bool,
-        on_click: impl Fn(&mut Self, &bool, &mut gpui::Context<Self>) + 'static,
-        cx: &mut gpui::Context<Self>,
-    ) -> Div {
-        surface::glass_toggle_row(
-            label,
-            None,
-            crate::controls::web_switch(id)
-                .checked(checked)
-                .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                    on_click(this, checked, cx);
-                    cx.notify();
-                }))
-                .into_any_element(),
-            cx,
-        )
+    /// NEW-59: re-list the Work screen options when the reported displays
+    /// (or the pick a gone display keeps listed, or #EXP-1514 the space
+    /// offer) moved.
+    fn refresh_work_screen(&mut self, row: Option<&domain::rows::DeviceRow>, cx: &mut gpui::Context<Self>) {
+        let displays = Self::displays_for(row, self.own, cx);
+        let space_offered = Self::space_offered_for(row, self.own, cx);
+        self.work_screen_options = domain::work_screen::work_screen_options(&displays, self.work_screen.as_deref(), space_offered);
     }
 
-    /// The per-agent defaults as the SHARED grouped picker
-    /// ([`AgentDefaultsGroup`], the same component the Start-coding cluster
-    /// and Settings → Agents render): the embedded agent tabs row, Model, the
-    /// agent's effort label, its toggles, then that agent's account + usage
-    /// rows — one inset-grouped stack, no capsule strip, no Save button
-    /// (EXP-694: every control writes through).
-    fn render_defaults_section(
-        &mut self,
-        online: bool,
-        cx: &mut gpui::Context<Self>,
-    ) -> Option<gpui::Div> {
-        let tab_agents = self.editor_agents.clone();
-        // The picked tab can drop out of the editor's set between heartbeats
-        // (a probe failed, a CLI went away): fall back to the first tab for
-        // the PILL AND THE BODY together, never one without the other.
-        let agent_tab = if tab_agents.contains(&self.agent_tab) {
-            self.agent_tab
-        } else {
-            tab_agents.first().copied().unwrap_or(self.agent_tab)
+    /// EXP-490: mirror the live baseline into the open page — the name and
+    /// (EXP-696) the defaults drafts re-seed only while the person has NOT
+    /// diverged from the previous baseline, so a background delta never
+    /// stomps a draft. (The default and sharing switches hold no draft.)
+    fn resync(&mut self, cx: &mut gpui::Context<Self>) {
+        let Some(row) = self.row(cx) else {
+            return; // row deleted — nothing to mirror
         };
-        let active_ix = tab_agents
-            .iter()
-            .position(|agent| *agent == agent_tab)
-            .unwrap_or(0);
-        let clicked = tab_agents.clone();
-        let pills: Vec<AgentPill> = tab_agents
-            .iter()
-            .map(|agent| AgentPill {
-                label: SharedString::from(agent.label()),
-                icon: Some(agent_icon(*agent)),
+        // EXP-924: the optimistic pick stands until the row says the same.
+        if self.icon_pick.is_some() && self.icon_pick == Some(crate::icons::device_icon_name(row.icon.as_deref(), row.is_server())) {
+            self.icon_pick = None;
+        }
+        let label = row.label.clone().unwrap_or_default();
+        if label != self.seeded_label {
+            if self.name_draft.trim() == self.seeded_label.trim() {
+                self.name_draft = label.clone();
+                self.name_seed = next_name_seed();
+                self.last_saved_label = label.clone();
+            }
+            self.seeded_label = label;
+        }
+        // NEW-59: the reported displays move with the doctor.
+        self.refresh_work_screen(Some(&row), cx);
+        let (baseline, editor_agents) = Self::baseline_for(&row, self.own, cx);
+        if baseline == self.seeded && editor_agents == self.editor_agents {
+            return;
+        }
+        self.editor_agents = editor_agents;
+        // EXP-696: a standing draft the new baseline doesn't match stays
+        // (and `seeded` stays, so its next commit still goes out).
+        let drafted = self.drafted(cx);
+        if drafted != self.seeded && drafted != baseline {
+            if !self.editor_agents.contains(&self.agent_tab) {
+                self.agent_tab = drafted.default_agent;
+            }
+            cx.notify();
+            return;
+        }
+        self.claude_model = baseline.claude_model.clone();
+        self.claude_effort = baseline.claude_effort.clone();
+        self.codex_model = baseline.codex_model.clone();
+        self.codex_effort = baseline.codex_effort.clone();
+        self.computer_use_model = baseline.computer_use_model.clone();
+        self.claude_auto_rotate = baseline.auto_rotate_accounts;
+        self.computer_use = baseline.computer_use;
+        self.genui_model = baseline.genui_model.clone();
+        self.genui_fallback = baseline.genui_fallback.clone();
+        self.work_screen = baseline.computer_use_display_id.clone();
+        self.refresh_work_screen(Some(&row), cx);
+        if !self.editor_agents.contains(&self.agent_tab) {
+            self.agent_tab = baseline.default_agent;
+        }
+        self.seeded = baseline;
+        cx.notify();
+    }
+
+    /// The drafted launch defaults: the seed baseline with the drafts
+    /// overlaid (only launch-default fields matter downstream).
+    fn drafted(&self, _cx: &App) -> coding::Settings {
+        // EXP-1158: `default_agent` is the machine's LAST USED agent — only
+        // the device writes it, so the draft carries the baseline's.
+        let mut drafted = self.seeded.clone();
+        drafted.claude_model = self.claude_model.clone();
+        drafted.claude_effort = self.claude_effort.clone();
+        drafted.codex_model = self.codex_model.clone();
+        drafted.codex_effort = self.codex_effort.clone();
+        drafted.auto_rotate_accounts = self.claude_auto_rotate;
+        drafted.computer_use = self.computer_use;
+        drafted.computer_use_model = self.computer_use_model.clone();
+        drafted.computer_use_display_id = self.work_screen.clone();
+        drafted.genui_model = self.genui_model.clone();
+        drafted.genui_fallback = self.genui_fallback.clone();
+        drafted
+    }
+
+    /// EXP-1236 / NEW-59: the Computer use band's model and Work screen rows,
+    /// only while the switch is on.
+    fn computer_use_rows(&self) -> Vec<device_readiness::TailPicker> {
+        if !self.computer_use {
+            return Vec::new();
+        }
+        computer_use_tail(self.computer_use_model.clone(), crate::coding_selects::work_screen_value(self.work_screen.as_deref()).to_string(), &self.work_screen_options)
+    }
+
+    /// EXP-694: pay out what the debounce still owes as the page goes away
+    /// (taking the task keeps it single-shot).
+    fn flush_pending_name(&mut self, cx: &mut App) {
+        if self.name_save.take().is_none() {
+            return;
+        }
+        let label = self.name_draft.trim().to_string();
+        if label.is_empty() || label == self.last_saved_label {
+            return;
+        }
+        let Some(trpc) = queries::trpc_client(cx) else {
+            return;
+        };
+        let device_id = self.device_id.clone();
+        cx.background_executor()
+            .spawn(async move {
+                let _ = api::devices::rename(&trpc, &device_id, &label);
             })
-            .collect();
-        let (model, effort) = match agent_tab {
-            CodingAgent::Claude => (self.model_select.clone(), self.effort_select.clone()),
-            CodingAgent::Codex => (self.codex_model_select.clone(), self.codex_effort_select.clone()),
-        };
-        // #EXP-2549: filter mode keeps the group when one of its rows
-        // matches (each counted).
-        let filtering = crate::settings::filter::active();
-        if filtering {
-            let mut labels = vec!["Model", "Effort"];
-            if agent_tab == CodingAgent::Claude {
-                labels.push("Auto-rotate accounts");
-            }
-            let matched = labels.into_iter().filter(|label| crate::settings::filter::row(label, None)).count();
-            if matched == 0 {
-                return None;
-            }
-        }
-        let mut group = AgentDefaultsGroup::new(
-            "device-defaults",
-            agent_tab,
-            pills,
-            Some(active_ix),
-            move |this: &mut Self, ix, _window, cx| {
-                if let Some(agent) = clicked.get(ix).copied() {
-                    this.agent_tab = agent;
-                    cx.notify();
-                }
-            },
-            model,
-            effort,
-        );
-        if agent_tab == CodingAgent::Claude {
-            group = group
-                // EXP-1005: start on the login with the most headroom and
-                // move a rate-limited run to another one between turns.
-                .toggle(DefaultsToggle::new(
-                    "device-claude-auto-rotate",
-                    "Auto-rotate accounts",
-                    self.claude_auto_rotate,
-                    |this: &mut Self, on, cx| {
-                        this.claude_auto_rotate = on;
-                        this.save_defaults(cx);
-                    },
-                ));
-        }
-        // EXP-1158: no account row — every start runs on the login last
-        // used on that machine.
-        let mut body = v_flex().w_full().gap_2().child(group.render(cx));
-        if !online && !filtering {
-            body = body.child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Applies when the device comes online."),
-            );
-        }
-        // EXP-1259 D8: the inline status (spinner + "Saving").
-        if self.busy_section == Some("defaults") && !filtering {
-            body = body.child(crate::feedback::inline_status(crate::feedback::WORD_SAVING, true, cx));
-        }
-        Some(body)
+            .detach();
     }
 
-    /// FEED-33: the Sharing group — one switch per team the signed-in user
-    /// belongs to, checked when the row's `shared_team_ids` names it. A
-    /// machine can be shared with several teams at once, so this is a set of
-    /// toggles rather than a picker. The rows read straight off the live
-    /// row; a write in flight disables the whole set (one section write at a
-    /// time).
-    fn render_sharing_section(
-        &self,
-        row: Option<&domain::rows::DeviceRow>,
-        cx: &mut gpui::Context<Self>,
-    ) -> Option<Div> {
-        let muted = cx.theme().muted_foreground;
-        let teams = Store::global(cx).collections().teams_sorted(cx);
-        let filtering = crate::settings::filter::active();
-        if teams.is_empty() {
-            return (!filtering).then(|| div().text_xs().text_color(muted).child("Join a team to share this device."));
+    fn save_name(&mut self, cx: &mut gpui::Context<Self>) {
+        let label = self.name_draft.trim().to_string();
+        // A blank name is not a rename, and neither is the value already sent.
+        if label.is_empty() || label == self.last_saved_label {
+            return;
         }
-        let busy = self.busy_section.is_some();
-        // #EXP-2161: the opt-in row reads this machine's doctor item.
-        let doctor = device_readiness::parse(row.and_then(|row| row.doctor.as_ref()));
-        let kind = row.and_then(|row| row.kind.clone()).unwrap_or_default();
+        if self.busy_section.is_some() {
+            self.queue_section("name");
+            return;
+        }
+        let previous = std::mem::replace(&mut self.last_saved_label, label.clone());
+        self.rollback = Some(("name", SectionRollback::Label(previous)));
+        let device_id = self.device_id.clone();
+        self.run_section("name", move |trpc| api::devices::rename(trpc, &device_id, &label), cx);
+    }
+
+    /// FEED-36: "Update now…" ends the machine's live sessions, so it
+    /// confirms first (the web `MyMachines` twin, copy unchanged).
+    fn prompt_update_now(&mut self, label: String, live_sessions: i64, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
         let view = cx.entity().downgrade();
-        let rows: Vec<Div> = teams
-            .into_iter()
-            .flat_map(|team| {
-                let checked = row.is_some_and(|row| row.is_shared_with(&team.id));
-                let team_id = team.id.clone();
-                let team_name = team.name.to_string();
-                // #EXP-2161 (member-space.json UI ×4): under each SHARED
-                // team's switch, members' Assistants; on confirms first.
-                let opt_in_shown = checked && !self.device_id.is_empty() && {
-                    let detail = crate::member_spaces::opt_in_row(row.is_some_and(|row| row.is_assistant_team(&team.id)), &kind, doctor.as_ref()).1;
-                    crate::settings::filter::row(&domain::member_space::MEMBER_SPACE.copy.opt_in, detail.as_deref())
-                };
-                // #EXP-2549: filter mode keeps a team's switch when it matches.
-                let share_shown = crate::settings::filter::row(&team.name, Some(SHARE_CAPTION));
-                let opt_in = opt_in_shown.then(|| {
-                    let on = row.is_some_and(|row| row.is_assistant_team(&team.id));
-                    let (disabled, detail) = crate::member_spaces::opt_in_row(on, &kind, doctor.as_ref());
-                    let (view, team_id) = (view.clone(), team.id.clone());
-                    crate::member_spaces::opt_in_toggle(
-                        SharedString::from(format!("device-settings-assistants-{}", team.id)),
-                        on,
-                        disabled || self.assistants_busy,
-                        detail,
-                        move |next, window, cx| {
-                            let (view, team_id) = (view.clone(), team_id.clone());
-                            if *next {
-                                crate::member_spaces::confirm_opt_in(
-                                    move |cx| {
-                                        let team_id = team_id.clone();
-                                        let _ = view.update(cx, |this, cx| this.save_assistant_team(team_id, true, cx));
-                                    },
-                                    window,
-                                    cx,
-                                );
-                            } else {
-                                let _ = view.update(cx, |this, cx| this.save_assistant_team(team_id, false, cx));
-                            }
-                        },
-                        cx,
-                    )
-                });
-                let share = surface::glass_toggle_row(
-                    team.name.clone(),
-                    None,
-                    crate::controls::web_switch(SharedString::from(format!(
-                        "device-share-{}",
-                        team.id
-                    )))
-                    .checked(checked)
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, checked: &bool, window, cx| {
-                            // #EXP-2231 (device-sandbox.json): the first
-                            // share turns the sandbox on, so it asks first.
-                            if domain::device_sandbox::share_needs_confirm(this.row(cx).as_ref(), *checked) {
-                                let (view, team_id) = (cx.entity().downgrade(), team_id.clone());
-                                let alert = crate::device_sandbox::share_alert(&team_name, move |cx| {
-                                    let team_id = team_id.clone();
-                                    let _ = view.update(cx, |this, cx| this.save_sharing(team_id, true, cx));
-                                });
-                                native_dialog::open_alert(window, cx, alert);
-                                return;
-                            }
-                            this.save_sharing(team_id.clone(), *checked, cx);
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                    cx,
-                );
-                share_shown.then_some(share).into_iter().chain(opt_in)
-            })
-            .collect();
-        if filtering {
-            return (!rows.is_empty()).then(|| v_flex().w_full().gap_1().child(surface::glass_group_rows(rows)));
-        }
-        Some(
-            v_flex()
-                .w_full()
-                .gap_1()
-                .child(surface::glass_group_rows(rows))
-                .child(div().text_xs().text_color(muted).child(SHARE_CAPTION))
-                // #EXP-2161: `copy.members`, one row per member with a space here.
-                .child(self.members.clone()),
+        let spec = AlertSpec::new(
+            format!("Update \"{label}\" now?"),
+            format!(
+                "Ends the {live_sessions} live session(s) on this machine (repo-backed sessions can be \
+                 resumed from their session page) and restarts it on the new version."
+            ),
+            "Update now",
         )
+        .ok_variant(ButtonVariant::Danger);
+        native_dialog::confirm(window, cx, spec, move |cx| {
+            let _ = view.update(cx, |this, cx| this.request_update(true, cx));
+        });
     }
-}
 
-/// FEED-33: the caption under the Sharing group.
-const SHARE_CAPTION: &str = "Teammates of a shared team can start sessions on this device.";
+    /// Remove behind a confirm (the prompts fixture's `remove-device`).
+    fn prompt_remove(&mut self, label: String, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
+        let view = cx.entity().downgrade();
+        let spec = AlertSpec::from_prompt("Remove device", &domain::prompts::remove_device(&label));
+        native_dialog::confirm(window, cx, spec, move |cx| {
+            let _ = view.update(cx, |this, cx| this.remove_device(cx));
+        });
+    }
 
-/// FEED-36: the caption under a QUEUED update — the daemon's own rules for
-/// getting there (EXP-1489: the next pause between turns, at most 10 minutes). Web
-/// `QUEUED_UPDATE_TOOLTIP`, ×4.
-const QUEUED_UPDATE_TOOLTIP: &str = "Live sessions hold this update for at most 10 minutes — \
-     the device then restarts itself and every session continues.";
+    fn label(&self, row: Option<&domain::rows::DeviceRow>) -> String {
+        row.and_then(|row| row.label.clone()).filter(|label| !label.trim().is_empty()).unwrap_or_else(|| self.device_id.clone())
+    }
 
-impl DeviceSettingsView {
-    /// EXP-909: the Update section — SERVER devices only (a desktop app
-    /// updates itself), with the row's predicates unchanged: EXP-420 offers
-    /// the request only when a newer CLI release really exists (or one is
-    /// already in flight), FEED-36 parks it behind live sessions as "Queued"
-    /// and offers "Update now…" on a daemon that advertises the cap. Up to
-    /// date or offline, the row is the version alone.
-    fn render_update_section(
-        &mut self,
-        row: Option<&domain::rows::DeviceRow>,
-        online: bool,
-        server: bool,
-        cx: &mut gpui::Context<Self>,
-    ) -> Div {
-        // EXP-1196: the agent CLI updates moved into the readiness block (a
-        // row's Update action); this section is the DAEMON's alone — and a
-        // desktop updates itself.
-        if !server {
-            return div();
+    // -- the document's events ----------------------------------------------------
+
+    /// A typed name: saved after [`NAME_SAVE_DEBOUNCE`], at once on blur or
+    /// Enter (EXP-694).
+    pub(crate) fn input(&mut self, event: &eui_gpui::host::InputEvent, cx: &mut gpui::Context<Self>) {
+        if event.name != device_doc::NAME {
+            return;
         }
-        let filtering = crate::settings::filter::active();
-        self.ensure_latest_loaded(cx);
-        let muted = cx.theme().muted_foreground;
-        let amber = theme::tokens::YELLOW.to_hsla();
-        let label = row
-            .and_then(|row| row.label.clone())
-            .unwrap_or_else(|| self.device_id.clone());
-        let version = row.and_then(|row| row.version.clone());
-        let latest = self.latest_cli.clone();
-        let outdated = crate::machines::update_available(version.as_deref(), latest.as_deref());
-        let requested = row.is_some_and(|row| row.update_requested_at.is_some());
-        let updating = requested || self.update_busy;
-        // EXP-411: the request is parked behind live sessions on the device —
-        // "Queued" instead of an indefinite "Updating…".
-        let live_sessions = row.and_then(|row| row.active_sessions).unwrap_or(0).max(0);
-        let queued = requested && live_sessions > 0;
-        let can_update = (online && outdated) || updating;
-        let can_update_now = queued && row.is_some();
-
-        let mut controls = h_flex().flex_shrink_0().items_center().gap_1();
-        if can_update {
-            let tooltip: SharedString = if queued {
-                QUEUED_UPDATE_TOOLTIP.into()
-            } else {
-                "Ask the daemon to self-update (it restarts when idle)".into()
-            };
-            controls = controls.child(
-                gpui_component::button::Button::new("device-update")
-                    .ghost()
-                    .web_sm()
-                    .icon(Icon::new(registry::UI_UPDATE))
-                    .label(if queued {
-                        "Queued"
-                    } else if updating {
-                        "Updating…"
-                    } else {
-                        "Update"
-                    })
-                    .loading(updating && !queued)
-                    .text_color(if outdated { amber } else { muted })
-                    .disabled(updating)
-                    .tooltip(tooltip)
-                    .on_click(cx.listener(|this, _, _, cx| this.request_update(false, cx))),
-            );
+        self.name_draft = event.value.as_str().unwrap_or_default().to_string();
+        if event.kind == eui_gpui::host::InputKind::Commit {
+            self.name_save = None;
+            self.save_name(cx);
+        } else {
+            self.queue_name_save(cx);
         }
-        if can_update_now {
-            let confirm_label = label.clone();
-            controls = controls.child(
-                // EXP-1554: web's neutral action Pill — `danger` is now THE
-                // filled destructive button, never a pill paint.
-                surface::glass_pill_button("device-update-now", surface::PillSize::Sm, cx)
-                    .label("Update now…")
-                    .tooltip("End this device's live sessions and restart it on the new version now.")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.prompt_update_now(confirm_label.clone(), live_sessions, window, cx);
-                    })),
-            );
-        }
+    }
 
-        let mut version_line = v_flex().flex_1().min_w_0().gap_0p5().child(
-            div()
-                .w_full()
-                .min_w_0()
-                .truncate()
-                .text_sm()
-                .child(match version.clone() {
-                    Some(version) => SharedString::from(format!("v{version}")),
-                    None => SharedString::from("Version unknown"),
-                }),
-        );
-        if outdated {
-            version_line = version_line.child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .text_color(amber)
-                    .child(SharedString::from(format!(
-                        "Update available: v{}",
-                        latest.unwrap_or_default()
-                    ))),
-            );
+    /// An action of the document; `window` = the IDE's (`None`: headless,
+    /// a confirm asks on the page).
+    pub(crate) fn action(&mut self, event: eui_gpui::host::ActionEvent, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
+        let payload = event.payload.clone().unwrap_or(serde_json::Value::Null);
+        let value = payload.get("value").and_then(serde_json::Value::as_str).map(str::to_string);
+        let checked = payload.get("checked").and_then(serde_json::Value::as_bool);
+        let context = |key: &str| event.context.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
+        let row = self.row(cx);
+        match event.name.as_str() {
+            device_doc::ICON => {
+                if let Some(icon) = value.and_then(|value| registry::DEVICE_ICONS.iter().copied().find(|name| *name == value)) {
+                    self.save_icon(icon, cx);
+                }
+            }
+            device_doc::DEFAULT => {
+                if let Some(on) = checked {
+                    self.save_default(on, cx);
+                }
+            }
+            device_doc::SHARE => {
+                let Some(on) = checked else { return };
+                let team_id = context("team");
+                // #EXP-2231 (device-sandbox.json): the first share turns the
+                // sandbox on, so it asks first.
+                if domain::device_sandbox::share_needs_confirm(row.as_ref(), on) {
+                    let view = cx.entity().downgrade();
+                    native_dialog::confirm(window, cx, crate::device_sandbox::share_alert(&context("name"), |_| {}), move |cx| {
+                        let team_id = team_id.clone();
+                        let _ = view.update(cx, |this, cx| this.save_sharing(team_id, true, cx));
+                    });
+                    return;
+                }
+                self.save_sharing(team_id, on, cx);
+            }
+            device_doc::ASSISTANTS => {
+                let Some(on) = checked else { return };
+                let team_id = context("team");
+                if on {
+                    let view = cx.entity().downgrade();
+                    native_dialog::confirm(window, cx, crate::member_spaces::opt_in_alert(|_| {}), move |cx| {
+                        let team_id = team_id.clone();
+                        let _ = view.update(cx, |this, cx| this.save_assistant_team(team_id, true, cx));
+                    });
+                } else {
+                    self.save_assistant_team(team_id, false, cx);
+                }
+            }
+            device_doc::MEMBER_REMOVE => {
+                let space = context("space");
+                self.members.update(cx, |members, cx| members.remove(space, cx));
+            }
+            device_doc::SANDBOX => {
+                if let Some(on) = checked {
+                    self.sandbox.update(cx, |sandbox, cx| sandbox.switched(on, window, cx));
+                }
+            }
+            device_doc::AGENT_TAB => {
+                if let Some(agent) = value.as_deref().and_then(CodingAgent::parse) {
+                    self.agent_tab = agent;
+                }
+            }
+            device_doc::MODEL | device_doc::EFFORT => {
+                let Some(value) = value else { return };
+                let slot = match (self.agent_tab, event.name.as_str()) {
+                    (CodingAgent::Claude, device_doc::MODEL) => &mut self.claude_model,
+                    (CodingAgent::Claude, _) => &mut self.claude_effort,
+                    (CodingAgent::Codex, device_doc::MODEL) => &mut self.codex_model,
+                    (CodingAgent::Codex, _) => &mut self.codex_effort,
+                };
+                *slot = value;
+                self.save_defaults(cx);
+            }
+            device_doc::AUTO_ROTATE => {
+                if let Some(on) = checked {
+                    self.claude_auto_rotate = on;
+                    self.save_defaults(cx);
+                }
+            }
+            device_doc::UPDATE => self.request_update(false, cx),
+            device_doc::UPDATE_NOW => {
+                let live = row.as_ref().and_then(|row| row.active_sessions).unwrap_or(0).max(0);
+                self.prompt_update_now(self.label(row.as_ref()), live, window, cx);
+            }
+            device_doc::REMOVE => self.prompt_remove(self.label(row.as_ref()), window, cx),
+            EVENT_GENUI_PICK => self.on_genui_event(&event, cx),
+            name if crate::settings::readiness::EVENTS.contains(&name) => {
+                let Some(readiness) = crate::settings::readiness::event(name, &event.context, &payload) else { return };
+                self.readiness_event(readiness, row.as_ref(), window, cx);
+            }
+            name if name.starts_with("runner-") => {
+                let actor = self.runner.read(cx).part().actor();
+                actor(event, cx);
+            }
+            name if name.starts_with("device-model-") => {
+                let actor = self.models.read(cx).part().actor();
+                actor(event, cx);
+            }
+            crate::device_sandbox::HOSTS_EVENT => {
+                let actor = self.sandbox.read(cx).hosts_part().actor();
+                actor(event, cx);
+            }
+            _ => {}
         }
+        cx.notify();
+    }
 
-        // #EXP-2549: filter mode keeps the row when its text matches.
-        if filtering {
-            let version_text = version.as_ref().map(|version| format!("v{version}")).unwrap_or_else(|| "Version unknown".into());
-            let action = if !can_update { "" } else if queued { "Queued" } else if updating { "Updating…" } else { "Update" };
-            if !crate::settings::filter::row("Update", Some(&format!("{version_text} {action}"))) {
-                return div();
+    /// The readiness block's rows: a pill, the Computer use switch, a pick
+    /// in its model / Work screen rows.
+    fn readiness_event(&mut self, event: crate::settings::readiness::Event, row: Option<&domain::rows::DeviceRow>, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
+        use crate::settings::readiness::Event;
+        match event {
+            Event::Action { key, action } => {
+                if !self.own && action == DoctorAction::Update {
+                    // Tracked here so the outcome lands under the row.
+                    if let Some(agent) = device_readiness::agent_for(&key) {
+                        self.queue_agent_update(agent, cx);
+                    }
+                    return;
+                }
+                // #EDE-359: a headless page draws no pill that needs the
+                // app's windows ([`Self::readiness_state`]).
+                if self.own {
+                    device_readiness::run_local_action_in(&key, action, cx);
+                    return;
+                }
+                let Some(window) = window else {
+                    log::info!("[ui] device page: {key} {action:?} needs the app's window");
+                    return;
+                };
+                {
+                    let label = SharedString::from(self.label(row));
+                    device_readiness::run_remote_action(self.device_id.clone(), label, &key, action, window, cx);
+                }
+            }
+            Event::Toggle(on) => {
+                // #EXP-2805 (c): this machine's switch turned on here is the
+                // person's own (the OS prompt confirms it).
+                if on && self.own {
+                    coding::computer_switch::person_switched_on();
+                }
+                self.computer_use = on;
+                self.save_defaults(cx);
+            }
+            Event::Pick { slot, value } => {
+                if slot == 0 {
+                    self.computer_use_model = value;
+                } else {
+                    self.work_screen = domain::work_screen::work_screen_picked_id(&value);
+                }
+                self.save_defaults(cx);
+            }
+            _ => {}
+        }
+    }
+
+    // -- the document ----------------------------------------------------------
+
+    /// The readiness block's rows (`/block`), `None` = no block (this
+    /// machine before its first doctor run).
+    fn readiness_state(&self, row: Option<&domain::rows::DeviceRow>, cx: &mut App) -> Option<serde_json::Value> {
+        use crate::settings::readiness::{project, Facts, Shape};
+        let busy = if self.own {
+            device_readiness::local_busy(cx)
+        } else {
+            self.tracked.iter().filter_map(|command| command.key.strip_prefix("update ").map(str::to_string)).collect()
+        };
+        let mut notes = HashMap::new();
+        for agent in CodingAgent::ALL {
+            if let Some(message) = self.section_notes.get(&format!("update {}", agent.id())) {
+                notes.insert(agent.id().to_string(), message.to_string());
             }
         }
-        let rows = vec![surface::glass_row_shell()
-            .min_w_0()
-            .gap_2()
-            .child(version_line)
-            .child(controls)];
-        let mut body = v_flex()
-            .w_full()
-            .gap_2()
-            .child(surface::glass_section_header("Update", None, cx))
-            .child(surface::glass_group_rows(rows));
-        if queued && !filtering {
-            body = body.child(
-                div()
-                    .text_xs()
-                    .text_color(amber)
-                    .child(QUEUED_UPDATE_TOOLTIP),
-            );
-        }
-        body
-    }
-
-    /// EXP-1196: the readiness block for this dialog's machine — `None`
-    /// when there is none to draw (another machine on an older build, or
-    /// this one before its first doctor run lands). #EXP-1770: the shared
-    /// readiness document.
-    fn render_readiness(
-        &mut self,
-        row: Option<&domain::rows::DeviceRow>,
-        cx: &mut gpui::Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        use crate::settings::readiness::Shape;
-        let local = self.own;
-        let doctor = if local {
+        let tail = self.computer_use_rows();
+        let paths = HashMap::new();
+        let facts = Facts { busy: &busy, toggle: true, notes: &notes, paths: &paths, tail: &tail };
+        let doctor = if self.own {
             CodingHub::global(cx).read(cx).doctor.device.clone()?
         } else {
             match device_readiness::parse(row.and_then(|row| row.doctor.as_ref())) {
                 Some(doctor) => doctor,
-                // An older build (no doctor): no block, but the bare
-                // Computer use switch row stays reachable.
-                None => {
-                    let view = cx.entity().downgrade();
-                    let props = device_readiness::BlockProps {
-                        on_toggle: Some(Rc::new(move |on, _window, cx| {
-                            if on && local {
-                                coding::computer_switch::person_switched_on();
-                            }
-                            let _ = view.update(cx, |this, cx| {
-                                this.computer_use = on;
-                                this.save_defaults(cx);
-                                cx.notify();
-                            });
-                        })),
-                        computer_use_tail: self.computer_use_rows(cx),
-                        on_pick: Some(Self::computer_use_pick(cx)),
-                        ..device_readiness::BlockProps::default()
-                    };
-                    let row = device_readiness::bare_switch_row(self.computer_use);
-                    self.readiness.update(cx, |block, cx| block.show(Shape::Single(&row), props, cx));
-                    return Some(self.readiness.clone().into_any_element());
+                // An older build (no doctor): the bare Computer use switch row.
+                None => return Some(project(Shape::Single(&device_readiness::bare_switch_row(self.computer_use)), &facts)),
+            }
+        };
+        let mut sections = device_readiness::sections(&doctor, self.own, Some(self.computer_use));
+        if self.view.is_none() {
+            // #EDE-359: Sign in runs in the app's own windows (a login tab,
+            // the remote sign-in dialog); a headless page has none to open,
+            // so its row reads only (never a dead pill).
+            for row in sections.iter_mut().flat_map(|section| section.rows.iter_mut()) {
+                if row.pill.is_some_and(|pill| pill.action == DoctorAction::SignIn) {
+                    row.pill = None;
                 }
             }
-        };
-        let view = cx.entity().downgrade();
-        let toggle_view = view.clone();
-        let mut props = if local {
-            device_readiness::local_props(cx)
-        } else {
-            let device_id = self.device_id.clone();
-            let label: SharedString = row
-                .and_then(|row| row.label.clone())
-                .filter(|label| !label.trim().is_empty())
-                .unwrap_or_else(|| self.device_id.clone())
-                .into();
-            device_readiness::BlockProps {
-                on_action: Some(Rc::new(move |key, action, window, cx| match action {
-                    // Tracked here so the outcome lands under the row.
-                    DoctorAction::Update => {
-                        if let Some(agent) = device_readiness::agent_for(key) {
-                            let _ = view.update(cx, |this, cx| this.queue_agent_update(agent, cx));
-                        }
-                    }
-                    _ => device_readiness::run_remote_action(
-                        device_id.clone(),
-                        label.clone(),
-                        key,
-                        action,
-                        window,
-                        cx,
-                    ),
-                })),
-                busy: self
-                    .tracked
-                    .iter()
-                    .filter_map(|command| command.key.strip_prefix("update ").map(str::to_string))
-                    .collect(),
-                ..device_readiness::BlockProps::default()
-            }
-        };
-        // The switch writes `Settings.computer_use` through the dialog's
-        // launch-defaults save (own: the hub + the row; remote: the row).
-        props.on_toggle = Some(Rc::new(move |on, _window, cx| {
-            // #EXP-2805 (c): this machine's switch turned on here is the
-            // person's own (the OS prompt confirms it).
-            if on && local {
-                coding::computer_switch::person_switched_on();
-            }
-            let _ = toggle_view.update(cx, |this, cx| {
-                this.computer_use = on;
-                this.save_defaults(cx);
-                cx.notify();
-            });
-        }));
-        props.computer_use_tail = self.computer_use_rows(cx);
-        props.on_pick = Some(Self::computer_use_pick(cx));
-        for agent in CodingAgent::ALL {
-            if let Some(message) = self.section_notes.get(&format!("update {}", agent.id())) {
-                props.notes.insert(agent.id().to_string(), message.to_string());
-            }
         }
-        let sections = device_readiness::sections(&doctor, local, Some(self.computer_use));
-        self.readiness.update(cx, |block, cx| block.show(Shape::Sections(&sections), props, cx));
-        Some(self.readiness.clone().into_any_element())
+        Some(project(Shape::Sections(&sections), &facts))
     }
 
-    /// EXP-909: the Remove section — the row's old "Remove…" entry, confirm
-    /// copy unchanged. The dialog closes behind a successful remove: the row
-    /// it configures is gone. #EXP-2519 (devices-list.json `dangerZone`):
-    /// the app's Danger zone ×4 (team General's Delete team): the band with
-    /// its label in the danger red over ONE group row, the muted sentence +
-    /// THE small destructive button trailing (web `Button destructive xs`).
-    fn render_remove_section(
-        &self,
-        row: Option<&domain::rows::DeviceRow>,
-        cx: &mut gpui::Context<Self>,
-    ) -> Option<Div> {
-        use domain::devices_list::{DANGER_ZONE_BAND, DANGER_ZONE_BUTTON, DANGER_ZONE_TEXT};
-        // #EXP-2549: filter mode keeps the Danger zone when its row matches.
-        if !crate::settings::filter::row(DANGER_ZONE_BUTTON, Some(DANGER_ZONE_TEXT)) {
-            return None;
+    /// The Update section (EXP-909: server devices only).
+    fn update_doc(&mut self, row: Option<&domain::rows::DeviceRow>, online: bool, cx: &mut gpui::Context<Self>) -> device_doc::Update {
+        self.ensure_latest_loaded(cx);
+        let version = row.and_then(|row| row.version.clone());
+        let outdated = crate::machines::update_available(version.as_deref(), self.latest_cli.as_deref());
+        let requested = row.is_some_and(|row| row.update_requested_at.is_some());
+        let updating = requested || self.update_busy;
+        // EXP-411: parked behind live sessions = "Queued".
+        let live_sessions = row.and_then(|row| row.active_sessions).unwrap_or(0).max(0);
+        let queued = requested && live_sessions > 0;
+        let can_update = (online && outdated) || updating;
+        device_doc::Update {
+            version,
+            available: outdated.then(|| self.latest_cli.clone().unwrap_or_default()),
+            button: can_update.then_some((if queued { "Queued" } else if updating { "Updating…" } else { "Update" }, updating)),
+            tooltip: if queued { QUEUED_UPDATE_TOOLTIP } else { "Ask the daemon to self-update (it restarts when idle)" },
+            now: queued && row.is_some(),
+            queued_caption: queued.then_some(QUEUED_UPDATE_TOOLTIP),
+            amber: device_doc::amber(),
         }
-        let label = row
-            .and_then(|row| row.label.clone())
-            .unwrap_or_else(|| self.device_id.clone());
-        let theme = cx.theme();
-        let band_label = div()
-            .min_w_0()
-            .truncate()
-            .text_sm()
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .text_color(theme.danger)
-            .child(DANGER_ZONE_BAND);
-        let sentence = div()
-            .flex_1()
-            .min_w_0()
-            .text_sm()
-            .text_color(theme.muted_foreground)
-            .child(DANGER_ZONE_TEXT);
-        let button = gpui_component::button::Button::new("device-remove")
-            .accessibility_label(DANGER_ZONE_BUTTON)
-            .danger()
-            .web_xs()
-            .flex_shrink_0()
-            .icon(Icon::new(registry::UI_DELETE))
-            .label(DANGER_ZONE_BUTTON)
-            .disabled(self.remove_busy)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.prompt_remove(label.clone(), window, cx);
-            }));
-        Some(
-            v_flex()
-                .w_full()
-                .child(surface::glass_section_band(Some(band_label.into_any_element()), "", None, cx))
-                .child(surface::glass_group_rows(vec![surface::glass_row_shell()
-                    .min_w_0()
-                    .justify_between()
-                    .child(sentence)
-                    .child(button)])),
-        )
     }
+
+    /// Builds the document as the row and the drafts read now, and shows it
+    /// (the IDE's view, or the headless page's copy).
+    pub(crate) fn sync(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.view.is_none() {
+            self.leave_if_removed(None, cx);
+        }
+        let row = self.row(cx);
+        let online = self.online(cx);
+        let mine = row.as_ref().and_then(|row| row.user_id.clone()).is_some_and(|user_id| queries::active_account(cx).is_some_and(|me| me.user_id == user_id));
+        let mut data = serde_json::Map::new();
+        data.insert("pane".into(), serde_json::json!({"name": self.name_draft}));
+        let mut input = device_doc::PageInput::default();
+        let runner_input = row.clone().map(|device| crate::ci_run::RunnerInput { device, owner: mine, specimen: false });
+        let runner = |this: &mut Self, input: Option<crate::ci_run::RunnerInput>, data: &mut serde_json::Map<String, serde_json::Value>, cx: &mut gpui::Context<Self>| {
+            let input = input?;
+            this.runner.update(cx, |runner, cx| {
+                runner.set_input(input, cx);
+                runner.sync(cx);
+            });
+            let runner = this.runner.read(cx);
+            data.extend(runner.part().data().clone());
+            Some(runner.part().tree().clone())
+        };
+        if self.part == DevicePart::Runner {
+            // #EXP-2549: This device › CI runner = the runner section alone.
+            input.runner = runner(self, runner_input, &mut data, cx);
+        } else {
+            let server = row.as_ref().is_some_and(|row| row.is_server());
+            let cloud = row.as_ref().is_some_and(|row| crate::cloud_device::CloudDeviceSource::view(row, cx).is_some());
+            // #EXP-2369: a cloud device wears the cloud glyph, never pickable.
+            let icon = if cloud { crate::cloud_device::kind_glyph_name().to_string() } else { self.icon_name(row.as_ref()).to_string() };
+            input.identity = Some((icon, mine && !cloud));
+            input.default = Some(row.as_ref().and_then(|row| row.is_default).unwrap_or(false));
+            input.saving = ["name", "icon", "default"].iter().any(|section| self.busy_section == Some(*section));
+            if server {
+                // #EXP-2161: the members list follows this row and its opt-ins.
+                let (row_id, version) = (row.as_ref().map(|row| row.id.clone()), row.as_ref().map(|row| row.assistant_team_ids.join(",")).unwrap_or_default());
+                self.members.update(cx, |members, cx| members.set_device(row_id, version, cx));
+                input.sharing = Some(self.sharing_doc(row.as_ref(), cx));
+                // #EXP-2231: the Sandbox group, right under Sharing.
+                if let Some(row) = row.as_ref().filter(|row| row.device_id.is_some()) {
+                    let sandbox_input = crate::device_sandbox::SandboxInput {
+                        device_id: row.device_id.clone().unwrap_or_default(),
+                        row_id: Some(row.id.clone()),
+                        checked: row.sandbox,
+                        badge: crate::device_sandbox::row_badge(row, cx),
+                        hosts: row.sandbox_hosts.clone(),
+                        owner: mine,
+                        team_owner: false,
+                        specimen: false,
+                        refused: false,
+                    };
+                    input.sandbox = self.sandbox.update(cx, |sandbox, cx| {
+                        sandbox.set_input(sandbox_input, cx);
+                        sandbox.doc(cx)
+                    });
+                    if let Some((_, hosts)) = input.sandbox.as_ref().and_then(|sandbox| sandbox.hosts.as_ref()) {
+                        data.extend(hosts.clone());
+                    }
+                }
+            }
+            // EXP-1196: the readiness block (its Computer use band carries
+            // the device's switch, saved with the launch defaults).
+            if let Some(block) = self.readiness_state(row.as_ref(), cx) {
+                input.readiness = true;
+                data.insert("block".into(), block);
+            }
+            // #EXP-2524: the genUI block after the Computer use band.
+            let ctx = self.genui_context(row.as_ref(), online, mine, cx);
+            input.genui = Some(genui_tree(&domain::genui_model::genui_model_view(&ctx)));
+            // #EXP-2582: the job queue.
+            let doctor = if self.own {
+                CodingHub::global(cx).read(cx).doctor.device.as_ref().and_then(|doctor| serde_json::to_value(doctor).ok())
+            } else {
+                row.as_ref().and_then(|row| row.doctor.clone())
+            };
+            input.lanes = crate::device_lanes::lanes_tree(domain::devices_list::lane_entries(doctor.as_ref()).as_deref(), chrono::Utc::now().timestamp_millis());
+            // The agent defaults: the tab falls back with its body.
+            let agents = self.editor_agents.clone();
+            let tab = if agents.contains(&self.agent_tab) { self.agent_tab } else { agents.first().copied().unwrap_or(self.agent_tab) };
+            let (model, effort) = match tab {
+                CodingAgent::Claude => (self.claude_model.clone(), self.claude_effort.clone()),
+                CodingAgent::Codex => (self.codex_model.clone(), self.codex_effort.clone()),
+            };
+            let defaults = device_doc::Defaults {
+                agents: &agents,
+                tab,
+                model: &model,
+                effort: &effort,
+                auto_rotate: (tab == CodingAgent::Claude).then_some(self.claude_auto_rotate),
+                offline: !online,
+                saving: self.busy_section == Some("defaults"),
+            };
+            if self.part == DevicePart::All {
+                input.runner = runner(self, runner_input, &mut data, cx);
+                // #EXP-2248: the Models section after the runner's.
+                if let Some(row) = row.clone() {
+                    let source = crate::device_models::ModelsSource::Remote { row, owner: mine, online };
+                    let shows = self.models.update(cx, |models, cx| {
+                        models.set_source(source, cx);
+                        models.sync(cx)
+                    });
+                    if shows {
+                        input.models = Some(self.models.read(cx).part().tree().clone());
+                    }
+                }
+            }
+            // EXP-909: Update and Remove are the LAST two sections ×4.
+            if server {
+                input.update = Some(self.update_doc(row.as_ref(), online, cx));
+            }
+            input.danger = row.is_some().then_some(self.remove_busy);
+            input.defaults = Some(defaults);
+            let root = device_doc::document(&input, self.on_removed.is_some(), cx);
+            self.show(root, data, cx);
+            return;
+        }
+        let root = device_doc::document(&input, self.on_removed.is_some(), cx);
+        self.show(root, data, cx);
+    }
+
+    /// FEED-33: one switch per team the member belongs to; #EXP-2161 the
+    /// members' Assistants opt-in under each shared one, then the members.
+    fn sharing_doc(&mut self, row: Option<&domain::rows::DeviceRow>, cx: &mut gpui::Context<Self>) -> device_doc::Sharing {
+        let teams = Store::global(cx).collections().teams_sorted(cx);
+        let busy = self.busy_section.is_some();
+        let doctor = device_readiness::parse(row.and_then(|row| row.doctor.as_ref()));
+        let kind = row.and_then(|row| row.kind.clone()).unwrap_or_default();
+        let teams = teams
+            .into_iter()
+            .map(|team| {
+                let checked = row.is_some_and(|row| row.is_shared_with(&team.id));
+                let opt_in = (checked && !self.device_id.is_empty()).then(|| {
+                    let on = row.is_some_and(|row| row.is_assistant_team(&team.id));
+                    let (disabled, detail) = crate::member_spaces::opt_in_row(on, &kind, doctor.as_ref());
+                    device_doc::OptIn { checked: on, disabled: disabled || self.assistants_busy, detail: detail.filter(|_| disabled) }
+                });
+                device_doc::ShareTeam { id: team.id.clone(), name: team.name.to_string(), checked, disabled: busy, opt_in }
+            })
+            .collect();
+        let (members, removing) = self.members.update(cx, |members, _| members.shown());
+        device_doc::Sharing {
+            teams,
+            members: members.into_iter().map(|(space_id, name)| device_doc::Member { space_id, name }).collect(),
+            removing,
+            saving: self.busy_section == Some("sharing"),
+        }
+    }
+
+    /// Shows `root` and `data` where they changed.
+    fn show(&mut self, root: serde_json::Value, data: serde_json::Map<String, serde_json::Value>, cx: &mut gpui::Context<Self>) {
+        let mut changed = false;
+        if root != self.root {
+            if let Some(view) = &self.view {
+                let mut last = self.root.clone();
+                crate::ci_run::show(view, &mut last, root.clone(), cx);
+            }
+            self.root = root;
+            changed = true;
+        }
+        for (key, value) in &data {
+            if self.data.get(key) == Some(value) {
+                continue;
+            }
+            if let Some(view) = &self.view {
+                crate::ci_run::set_data(view, &format!("/{key}"), value.clone(), cx);
+            }
+            changed = true;
+        }
+        if changed || data.len() != self.data.len() {
+            self.data = data;
+            if self.view.is_none() {
+                // #EDE-359: a headless page's publisher observes it.
+                cx.notify();
+            }
+        }
+    }
+
+    /// #EDE-359: the document as a page of the holder bus carries it.
+    pub(crate) fn document(&self) -> serde_json::Value {
+        serde_json::json!({"surfaceId": SURFACE_ID, "root": self.root, "data": self.data, "seeds": {"pane": self.name_seed}, "rev": self.fields_rev})
+    }
+
+    /// EXP-909: once the remove landed, back to where the person came from.
+    fn leave_if_removed(&mut self, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
+        if !std::mem::take(&mut self.removed) {
+            return;
+        }
+        match (window, self.on_removed.clone()) {
+            (Some(window), _) => window.defer(cx, |window, cx| crate::navigation::go_back(window, cx)),
+            (None, Some(on_removed)) => on_removed(cx),
+            (None, None) => {}
+        }
+    }
+}
+
+/// #EDE-359: a `seeds.pane` no page of this process used before (a page
+/// opened again for the same key must not reuse a seq the shell took).
+fn next_name_seed() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// FEED-79: what a failed section write was doing — the toast's
@@ -2307,291 +2052,75 @@ fn section_failure(key: &str) -> (&'static str, String) {
     }
 }
 
-impl DeviceSettingsView {
-    /// Size the WINDOW to the form (the trigger dialog's fit): its measured
-    /// content plus the chrome around the scroll pane, capped at
-    /// [`Self::max_height`]. Refits only when the content height moved (a
-    /// section growing or shrinking), so a manual drag holds otherwise; never
-    /// touches a maximized or fullscreen window.
-    fn fit_window(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        let content = self.content_h.get();
-        let body = self.body_h.get();
-        if content <= px(0.) || body <= px(0.) || self.fitted == Some(content) {
-            return;
-        }
-        self.fitted = Some(content);
-        // EXP-1557: the in-window dialog's content box, not the window.
-        let Some(current) = crate::native_dialog::dialog_size(window, cx) else {
-            return;
-        };
-        let chrome = (current.height - body).max(px(0.));
-        let target = (content + chrome).min(self.max_height.max(px(360.)));
-        if (target - current.height).abs() <= px(1.) {
-            return;
-        }
-        native_dialog::resize_dialog_keeping_top(window, cx, size(current.width, target));
-    }
-}
+/// FEED-33: the caption under the Sharing group.
+pub(crate) const SHARE_CAPTION: &str = "Teammates of a shared team can start sessions on this device.";
+
+/// FEED-36: the caption under a QUEUED update (EXP-1489: the next pause
+/// between turns, at most 10 minutes). Web `QUEUED_UPDATE_TOOLTIP`, ×4.
+const QUEUED_UPDATE_TOOLTIP: &str = "Live sessions hold this update for at most 10 minutes — \
+     the device then restarts itself and every session continues.";
 
 impl Render for DeviceSettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "DeviceSettingsView").entered();
-        if !self.page {
-            self.fit_window(window, cx);
+        self.leave_if_removed(Some(window), cx);
+        self.sync(cx);
+        match &self.view {
+            Some(view) if !self.root.is_null() => div().w_full().min_w_0().child(view.clone()).into_any_element(),
+            _ => crate::settings::settings_skeleton("device-skeleton", cx),
         }
-        let view_id = cx.entity_id();
-        let (content_slot, body_slot) = (self.content_h.clone(), self.body_h.clone());
-        let row = self.row(cx);
-        let online = self.online(cx);
-        // #EXP-2549: This device › CI runner = the runner section alone.
-        if self.part == DevicePart::Runner {
-            let mine = row.as_ref().and_then(|row| row.user_id.clone()).is_some_and(|user_id| queries::active_account(cx).is_some_and(|me| me.user_id == user_id));
-            return match row {
-                Some(device) => {
-                    let input = crate::ci_run::RunnerInput { device, owner: mine, specimen: false };
-                    self.runner.update(cx, |runner, cx| runner.set_input(input, cx));
-                    div().w_full().min_w_0().child(self.runner.clone()).into_any_element()
-                }
-                None => crate::settings::settings_skeleton("device-runner-skeleton", cx),
-            };
-        }
-        // EXP-909: Remove lives in this dialog now — once it lands, the row
-        // this dialog configures is gone and the dialog goes with it. The
-        // close DEFERS, so calling it from a render is safe (and the confirm's
-        // `on_ok` runs inside the alert window, which cannot close this one).
-        if self.removed {
-            if self.page {
-                // #EXP-2027: the page has no window to close: back to where
-                // the person came from, once.
-                self.removed = false;
-                window.defer(cx, |window, cx| crate::navigation::go_back(window, cx));
-            } else {
-                native_dialog::close_dialog_window(window, cx);
-            }
-        }
-        let muted = cx.theme().muted_foreground;
-        let server = row
-            .as_ref()
-            .map(|row| row.is_server())
-            .unwrap_or(false);
+    }
+}
 
-        // EXP-694: the device's own fields as THREE inset-grouped cards on the
-        // shared 8px group rhythm — the name typed into its row (autosaved, no
-        // Save button), the default-device switch (EXP-622: a straight-through
-        // write, which is now what every control here does), and the sharing
-        // switches (FEED-33: one per team). One card per section, exactly as
-        // the Android/iOS/web dialogs render them.
-        let is_default = row.as_ref().and_then(|row| row.is_default).unwrap_or(false);
-        // EXP-924: the identity row every form on this client shares (board,
-        // action) — the icon picker, then the bare name field. Only the row's
-        // OWNER may write either, so a row that is not mine (or not synced at
-        // all) shows the glyph without a picker hung off it.
-        let icon_name = self.icon_name(row.as_ref());
-        let mine = row
-            .as_ref()
-            .and_then(|row| row.user_id.clone())
-            .is_some_and(|user_id| {
-                queries::active_account(cx).is_some_and(|me| me.user_id == user_id)
+/// The document's events go to the page (in its window, the IDE's).
+struct PageHost {
+    page: gpui::WeakEntity<DeviceSettingsView>,
+    inner: crate::exponential_ui_host::IdePlugin,
+}
+
+impl eui_gpui::host::HostPlugin for PageHost {
+    fn icon(&self, name: &str) -> Option<SharedString> {
+        eui_gpui::host::HostPlugin::icon(&self.inner, name)
+    }
+
+    fn on_unknown(&self, node: &eui_core::surface::PlacedNode) {
+        self.inner.on_unknown(node)
+    }
+
+    fn on_action(&self, event: &eui_gpui::host::ActionEvent, cx: &mut App) {
+        let (page, event) = (self.page.clone(), event.clone());
+        cx.defer(move |cx| {
+            let Some(window) = page.upgrade().and_then(|page| page.read(cx).window) else { return };
+            let _ = window.update(cx, |_, window, cx| {
+                let _ = page.update(cx, |page, cx| page.action(event, Some(window), cx));
             });
-        // #EXP-2369 (cloud-device.json `kindIcons`): a cloud device wears the
-        // cloud glyph, never pickable (`cloud` is never in `deviceIcon`).
-        let cloud = row
-            .as_ref()
-            .is_some_and(|row| crate::cloud_device::CloudDeviceSource::view(row, cx).is_some());
-        let icon_control = if mine && !cloud {
-            let view = cx.entity().clone();
-            crate::board_form::icon_picker(
-                "device-settings",
-                registry::DEVICE_ICONS,
-                Some(icon_name),
-                None,
-                false,
-                move |name, _, cx| {
-                    let Some(name) = name else { return };
-                    view.update(cx, |this, cx| {
-                        this.save_icon(name, cx);
-                        cx.notify();
-                    });
-                },
-                cx,
-            )
-            .into_any_element()
-        } else {
-            // Not mine to change (or a cloud device): the glyph alone, on the same 32px control
-            // rung the picker's trigger occupies, so the row keeps its rhythm.
-            h_flex()
-                .flex_shrink_0()
-                .size(px(crate::controls::CTL_MD_H))
-                .justify_center()
-                .child(
-                    Icon::new(if cloud {
-                        crate::cloud_device::kind_glyph()
-                    } else {
-                        crate::icons::device_icon(Some(icon_name), server)
-                    })
-                    .text_color(muted),
-                )
-                .into_any_element()
-        };
-        let identity_row = surface::glass_row_shell()
-            .gap_2()
-            .child(icon_control)
-            .child(
-                div().flex_1().min_w_0().child(
-                    surface::glass_row_input(glass_input(&self.name_input, window, cx))
-                        .text_left(),
-                ),
-            );
-        // #EXP-2549: in the Settings search (filter mode) only the rows that
-        // match show.
-        let filtering = crate::settings::filter::active();
-        let mut body = v_flex().w_full().gap_2();
-        if crate::settings::filter::row("Machine name", None) {
-            body = body.child(surface::glass_group_rows(vec![identity_row]));
-        }
-        if crate::settings::filter::row("Default device", None) {
-            body = body.child(surface::glass_group_rows(vec![Self::toggle_row(
-                "device-default",
-                "Default device",
-                is_default,
-                move |this, checked, cx| this.save_default(*checked, cx),
-                cx,
-            )]));
-        }
-        if server {
-            // #EXP-2161: the members list follows this row and its opt-ins.
-            let (row_id, version) = (row.as_ref().map(|row| row.id.clone()), row.as_ref().map(|row| row.assistant_team_ids.join(",")).unwrap_or_default());
-            self.members.update(cx, |members, cx| members.set_device(row_id, version, cx));
-            if let Some(sharing) = self.render_sharing_section(row.as_ref(), cx) {
-                body = body.child(sharing);
-            }
-            // #EXP-2231 (device-sandbox.json UI ×4): the Sandbox group,
-            // right under Sharing.
-            if let Some(row) = row.as_ref().filter(|row| row.device_id.is_some()) {
-                let input = crate::device_sandbox::SandboxInput {
-                    device_id: row.device_id.clone().unwrap_or_default(),
-                    row_id: Some(row.id.clone()),
-                    checked: row.sandbox,
-                    badge: crate::device_sandbox::row_badge(row, cx),
-                    hosts: row.sandbox_hosts.clone(),
-                    owner: mine,
-                    team_owner: false,
-                    specimen: false,
-                    refused: false,
-                };
-                self.sandbox.update(cx, |sandbox, cx| sandbox.set_input(input, cx));
-                if crate::device_sandbox::shows_in_filter(row.sandbox) {
-                    body = body.child(self.sandbox.clone());
-                }
-            }
-        }
-        // The autosave says nothing while it succeeds; a write in flight or a
-        // failed one reports under the group it belongs to.
-        for section in ["name", "icon", "default", "sharing"] {
-            if self.busy_section == Some(section) && !filtering {
-                body = body.child(crate::feedback::inline_status(crate::feedback::WORD_SAVING, true, cx));
-            }
-        }
-
-        // Every group in the dialog sits on the SAME 8px rhythm (the ×4
-        // parity look).
-        // EXP-1196: the device readiness block for THIS row's machine (the
-        // live local doctor for our own row, the synced `doctor` for any
-        // other; an older build's NULL draws only the bare Computer use
-        // switch row). Its Computer use band
-        // carries the device's switch, saved with the launch defaults it
-        // syncs in; its rows carry the agent Update / Sign in actions.
-        let body = match self.render_readiness(row.as_ref(), cx) {
-            Some(block) => body.child(block),
-            None => body,
-        };
-        // #EXP-2524 (genui-model.json LAYOUT): the genUI block directly
-        // after the Computer use band (the readiness block's last group).
-        let body = body.child(self.render_genui(row.as_ref(), online, mine, cx));
-        // #EXP-2582 (devices-list.json `lanes`): the job queue after them
-        // (the local doctor for our own row, the synced one for another).
-        let doctor = if self.own {
-            CodingHub::global(cx).read(cx).doctor.device.as_ref().and_then(|doctor| serde_json::to_value(doctor).ok())
-        } else {
-            row.as_ref().and_then(|row| row.doctor.clone())
-        };
-        let shows = self.lanes.update(cx, |lanes, cx| {
-            lanes.set_doctor(doctor.as_ref(), cx);
-            lanes.shows()
         });
-        let body = if shows { body.child(self.lanes.clone()) } else { body };
-        let mut body = match self.render_defaults_section(online, cx) {
-            Some(defaults) => body.child(defaults),
-            None => body,
-        };
-        // #EXP-1804: the CI runner section (runner-settings.json): the owner
-        // writes `ci.setRunner`; a teammate's shared machine reads it.
-        if let Some(row) = row.clone().filter(|_| self.part == DevicePart::All) {
-            // #EXP-2248: the Models section's source (drawn after the runner).
-            let models_source = crate::device_models::ModelsSource::Remote { row: row.clone(), owner: mine, online };
-            let input = crate::ci_run::RunnerInput { device: row, owner: mine, specimen: false };
-            self.runner.update(cx, |runner, cx| runner.set_input(input, cx));
-            body = body.child(self.runner.clone());
-            // #EXP-2248 (device-models.json LAYOUT): the Models section right
-            // after the runner's, from the synced `devices.models` (NULL =
-            // never reported = no section); the owner's actions queue
-            // `devices.modelCommand`.
-            let shows = self.models.update(cx, |models, cx| {
-                models.set_source(models_source, cx);
-                models.shows()
-            });
-            if shows {
-                body = body.child(self.models.clone());
-            }
-        }
-        // EXP-909: Update and Remove are the LAST two sections ×4 — the
-        // device row carries one control now (the gear that opened this), so
-        // these are the only place left that updates or removes a machine.
-        // Desktops update themselves: the daemon row is the server's; the
-        // agent CLI rows (claude/codex self-update) show for both kinds.
-        body = body.child(self.render_update_section(row.as_ref(), online, server, cx));
-        let body = match self.render_remove_section(row.as_ref(), cx) {
-            Some(remove) => body.child(remove),
-            None => body,
-        };
+    }
 
-        // EXP-1020: ONE column. The second one (EXP-762/798) existed to park
-        // the worktrees beside the settings, and a machine's worktrees are a
-        // LOCAL surface now — Settings → Worktrees.
-        // #EXP-2027: the page's scaffold scrolls; the body goes in as it is.
-        if self.page {
-            return div().w_full().min_w_0().child(body).into_any_element();
-        }
-        let body = div().w_full().child(body.pr_2().pb_2()).on_prepaint(move |bounds, _, cx| {
-            if content_slot.get() != bounds.size.height {
-                content_slot.set(bounds.size.height);
-                cx.notify(view_id);
-            }
+    fn on_input(&self, event: &eui_gpui::host::InputEvent, cx: &mut App) {
+        let (page, event) = (self.page.clone(), event.clone());
+        cx.defer(move |cx| {
+            let _ = page.update(cx, |page, cx| page.input(&event, cx));
         });
+    }
+}
 
-        // EXP-762: ONE scroll pane (EXP-1020 dropped the second column). The
-        // dialog is `self_scrolling` (see [`open`]) so this root gets a
-        // DEFINITE height and the pane resolves to the visible height, and
-        // the pane's scroll area is a BLOCK container: nothing inside can be
-        // flex-squeezed the way the shell's `overflow_y_scrollbar` wrapper
-        // squeezed the overflow-clipped agent card (a taffy scroll container
-        // has an automatic minimum size of ZERO, so it was the one thing in
-        // the column that could give — and the rows at its foot were what got
-        // cut).
-        v_flex()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .child(
-                crate::scroll_pane::v_scroll_pane("device-settings-settings", &self.settings_scroll, body)
-                    .on_prepaint(move |bounds, _, cx| {
-                        if body_slot.get() != bounds.size.height {
-                            body_slot.set(bounds.size.height);
-                            cx.notify(view_id);
-                        }
-                    }),
-            )
-            .into_any_element()
+/// #EDE-359: a headless page's events (eDE's This Device module).
+#[cfg(target_os = "linux")]
+pub(crate) fn headless_event(page: &Entity<DeviceSettingsView>, event: api::bus::DocEvent, cx: &mut App) {
+    match crate::ede_docs::action_event(SURFACE_ID, event) {
+        Ok(action) => page.update(cx, |page, cx| {
+            if action.name == crate::device_sandbox::HOSTS_EVENT || action.name == crate::ci_run::EVENT_LABELS {
+                page.fields_rev += 1;
+            }
+            page.action(action, None, cx);
+            page.leave_if_removed(None, cx);
+            page.sync(cx);
+        }),
+        Err(input) => page.update(cx, |page, cx| {
+            page.input(&input, cx);
+            page.sync(cx);
+        }),
     }
 }
 

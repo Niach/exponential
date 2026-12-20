@@ -1762,8 +1762,13 @@ fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
     if let Some((title, detail)) = asks.toast {
         toast(shell, &title, &detail, cx);
     }
+    let was = shell.borrow().settings_nav.place();
     if let Some(go) = asks.go {
         shell.borrow_mut().settings_nav.go(&go);
+    }
+    // #EDE-359: a page opened inside a module starts at its top.
+    if shell.borrow().settings_nav.place() != was {
+        shell.borrow().surfaces.reveal_top(system_settings::DOCUMENT, "body_scroll", cx);
     }
     settings_feed(shell);
     let fed = holder_doc.borrow().feed();
@@ -1779,6 +1784,7 @@ fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
 /// link): a Mint tool launches; `show` = the window comes up (a link).
 fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEvent, show: bool, cx: &mut App) {
     settings_reap(shell);
+    let was = shell.borrow().settings_nav.place();
     let next = shell.borrow_mut().settings_nav.step(&event);
     if let Some(command) = next.launch.as_deref() {
         person_launch(shell, command);
@@ -1801,6 +1807,11 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
     refresh(shell, cx);
     if matches!(event, uicore_model::settings::SettingsEvent::Back) || (show && matches!(event, uicore_model::settings::SettingsEvent::Link { .. })) {
         settings_focus_search(shell, cx);
+    }
+    // #EDE-359: a module (or its tab, or a page inside it) opens at its
+    // top, never at the grid's or the last page's scroll.
+    if shell.borrow().settings_nav.place() != was && !shell.borrow().settings_nav.state.module.is_empty() {
+        shell.borrow().surfaces.reveal_top(system_settings::DOCUMENT, "body_scroll", cx);
     }
     // #EDE-301: the jump list scrolls the grid to the picked category's
     // title (All: back to the top), Plasma's persistent orientation.

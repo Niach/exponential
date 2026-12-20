@@ -10,8 +10,7 @@
 use std::rc::Rc;
 
 use eui_gpui::host::ActionEvent;
-use eui_gpui::view::SurfaceView;
-use gpui::{div, prelude::*, px, AnyElement, App, Context, Div, Entity, SharedString, WeakEntity, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, Context, Div, SharedString, WeakEntity, Window};
 use gpui_component::{h_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _};
 use serde_json::{json, Value};
 
@@ -25,7 +24,7 @@ use crate::surface;
 /// The ids the tests and captures address.
 pub(crate) const TOGGLE_ID: &str = "device-settings-sandbox";
 pub(crate) const HOSTS_ID: &str = "device-sandbox-hosts";
-const HOSTS_EVENT: &str = "sandbox-hosts";
+pub(crate) const HOSTS_EVENT: &str = "sandbox-hosts";
 const HOSTS_PATH: &str = "/hosts";
 
 /// THE card tag frame (web `DEVICE_TAG_CLASS`: the card's `Shared` tag):
@@ -275,19 +274,82 @@ pub(crate) struct SandboxSection {
     pending: Option<bool>,
     busy: bool,
     refused: bool,
-    hosts: Entity<SurfaceView>,
-    last_tree: Value,
+    hosts: crate::ci_run::Part,
     last_hosts: Value,
+}
+
+/// #EDE-359: the Sandbox group as a page's document draws it: the switch
+/// row, then (owner, on) the allowed hosts' own document.
+pub(crate) struct SandboxDoc {
+    pub label: String,
+    pub checked: bool,
+    pub disabled: bool,
+    /// The badge's words when the sandbox can't run here.
+    pub unavailable: Option<String>,
+    pub hosts: Option<(Value, serde_json::Map<String, Value>)>,
 }
 
 impl SandboxSection {
     pub(crate) fn new(surface_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let hosts = crate::ci_run::Part::mounted(surface_id, Self::actions(cx), window, cx);
+        Self { input: None, pending: None, busy: false, refused: false, hosts, last_hosts: Value::Null }
+    }
+
+    /// #EDE-359: kept for a page's document (no view of its own).
+    pub(crate) fn headless(cx: &mut Context<Self>) -> Self {
+        let hosts = crate::ci_run::Part::headless(Self::actions(cx));
+        Self { input: None, pending: None, busy: false, refused: false, hosts, last_hosts: Value::Null }
+    }
+
+    fn actions(cx: &mut Context<Self>) -> Rc<dyn Fn(ActionEvent, &mut App)> {
         let weak = cx.entity().downgrade();
-        let on_action: Rc<dyn Fn(ActionEvent, &mut App)> = Rc::new(move |event, cx| {
+        Rc::new(move |event, cx| {
             let _ = weak.update(cx, |this, cx| this.on_hosts(event, cx));
+        })
+    }
+
+    /// The hosts field's actions (a page routes them here).
+    pub(crate) fn hosts_part(&self) -> &crate::ci_run::Part {
+        &self.hosts
+    }
+
+    /// The group as a page's document draws it (`None` = no device yet).
+    pub(crate) fn doc(&mut self, cx: &mut Context<Self>) -> Option<SandboxDoc> {
+        let input = self.input.clone()?;
+        let checked = self.switch_on();
+        let may_toggle = input.owner || (input.team_owner && !checked);
+        let hosts = (checked && input.owner).then(|| {
+            self.sync_hosts(&input, cx);
+            (self.hosts.tree().clone(), self.hosts.data().clone())
         });
-        let hosts = crate::ci_run::mount(surface_id, on_action, window, cx);
-        Self { input: None, pending: None, busy: false, refused: false, hosts, last_tree: Value::Null, last_hosts: Value::Null }
+        Some(SandboxDoc {
+            label: DEVICE_SANDBOX.copy.toggle.clone(),
+            checked,
+            disabled: !may_toggle || self.busy,
+            unavailable: input.badge.filter(|badge| *badge == SandboxBadge::Unavailable).map(|badge| badge.label().to_string()),
+            hosts,
+        })
+    }
+
+    fn sync_hosts(&mut self, input: &SandboxInput, cx: &mut App) {
+        self.hosts.show(hosts_tree(self.busy, self.refused), cx);
+        let data = json!(input.hosts);
+        if data != self.last_hosts {
+            self.last_hosts = data.clone();
+            self.hosts.set_data(HOSTS_PATH, data, cx);
+        }
+    }
+
+    /// The switch moved on a page (a headless one asks on the page).
+    pub(crate) fn switched(&mut self, next: bool, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        if next {
+            self.write(true, cx);
+            return;
+        }
+        let view = cx.entity().downgrade();
+        native_dialog::confirm(window, cx, off_alert(|_| {}), move |cx| {
+            let _ = view.update(cx, |this, cx| this.write(false, cx));
+        });
     }
 
     /// The device to show (every render of the host).
@@ -338,18 +400,7 @@ impl SandboxSection {
 
     /// The switch moved: on at once, off behind THE destructive confirm.
     fn toggle(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if next {
-            self.write(true, cx);
-            return;
-        }
-        let view = cx.entity().downgrade();
-        native_dialog::open_alert(
-            window,
-            cx,
-            off_alert(move |cx| {
-                let _ = view.update(cx, |this, cx| this.write(false, cx));
-            }),
-        );
+        self.switched(next, Some(window), cx);
     }
 
     fn on_hosts(&mut self, event: ActionEvent, cx: &mut Context<Self>) {
@@ -362,7 +413,7 @@ impl SandboxSection {
         let (hosts, refused) = model::sandbox_hosts_from(&entries);
         self.refused = refused;
         // The stored list goes back into the field: a refused entry leaves it.
-        crate::ci_run::set_data(&self.hosts, HOSTS_PATH, json!(hosts), cx);
+        self.hosts.set_data(HOSTS_PATH, json!(hosts), cx);
         cx.notify();
         if hosts == input.hosts || input.specimen {
             return;
@@ -377,15 +428,6 @@ impl SandboxSection {
         })
         .detach();
     }
-}
-
-/// #EXP-2549: whether the Sandbox group shows in the Settings search's
-/// filter mode (its switch or, when on, its hosts field matches); always
-/// outside it.
-pub(crate) fn shows_in_filter(checked: bool) -> bool {
-    !crate::settings::filter::active()
-        || crate::settings::filter::matches(&DEVICE_SANDBOX.copy.toggle)
-        || (checked && crate::settings::filter::matches(&DEVICE_SANDBOX.copy.hosts))
 }
 
 impl Render for SandboxSection {
@@ -420,13 +462,8 @@ impl Render for SandboxSection {
             rows.push(toggle);
         }
         if checked && input.owner && crate::settings::filter::matches(&DEVICE_SANDBOX.copy.hosts) {
-            crate::ci_run::show(&self.hosts, &mut self.last_tree, hosts_tree(self.busy, self.refused), cx);
-            let data = json!(input.hosts);
-            if data != self.last_hosts {
-                self.last_hosts = data.clone();
-                crate::ci_run::set_data(&self.hosts, HOSTS_PATH, data, cx);
-            }
-            rows.push(div().w_full().min_w_0().px_4().py_3().child(self.hosts.clone()));
+            self.sync_hosts(&input, cx);
+            rows.push(div().w_full().min_w_0().px_4().py_3().children(self.hosts.view()));
         }
         div().id("device-sandbox").w_full().min_w_0().child(surface::glass_group_rows(rows))
     }

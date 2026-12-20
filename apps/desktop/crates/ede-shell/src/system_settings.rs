@@ -63,6 +63,12 @@ impl Nav {
         next
     }
 
+    /// #EDE-359: where the window is (module, tab, the page opened inside
+    /// it): a change opens the body at its top.
+    pub fn place(&self) -> (String, String, Option<String>) {
+        (self.state.module.clone(), self.state.tab.clone(), self.doc_stack.last().cloned())
+    }
+
     /// #EDE-359: the open holder module's page key (`settings:<tab>`, else
     /// `settings:<module>`; a page opened inside it), `None` elsewhere or
     /// signed out.
@@ -220,10 +226,10 @@ mod tests {
         nav.step(&SettingsEvent::Open { id: "voice".into() });
         assert_eq!(nav.feed()["kind"], "signedOut", "signed out: Connect Exponential in the window");
         nav.set_holder(true);
-        let opened = nav.step(&SettingsEvent::Link { target: "~/settings/this-device".into() });
-        assert_eq!((opened.page.as_deref(), nav.feed()["inModule"].as_bool()), (Some("device:"), Some(false)), "signed in: the holder's window, the grid here");
+        let opened = nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
+        assert_eq!((opened.page.as_deref(), nav.feed()["inModule"].as_bool()), (Some("device-settings:"), Some(false)), "signed in: the holder's window, the grid here");
         nav.set_holder(false);
-        assert!(!nav.installed.iter().any(|id| id == "this-device"));
+        assert!(!nav.installed.iter().any(|id| id == "computer-use"));
     }
 
     /// #EDE-301: the jump list (All + each category with its hits) and the
@@ -273,7 +279,16 @@ mod tests {
         nav.go("settings:change-email");
         nav.go("settings:back");
         assert_eq!(nav.doc_key().as_deref(), Some("settings:account"), "a page done returns to its opener");
+        nav.step(&SettingsEvent::Link { target: "~/settings/this-device".into() });
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:this-device"), "#EDE-359: This Device is drawn in the window");
+        nav.step(&SettingsEvent::Tab { value: "ci-runner".into() });
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:ci-runner"));
+        let place = nav.place();
         nav.step(&SettingsEvent::Link { target: "~/settings/agents".into() });
+        assert_ne!(nav.place(), place, "another module is another place: it opens at its top");
+        let place = nav.place();
+        nav.go("settings:agent:a1");
+        assert_ne!(nav.place(), place, "so is a page opened inside it");
         nav.set_holder(false);
         assert_eq!(nav.doc_key(), None, "signing out drops the page");
     }

@@ -169,6 +169,20 @@ pub(crate) fn show(key: &str, cx: &mut App) {
     });
 }
 
+/// The page `key` built again (what it was built from changed under it):
+/// a shown page, or one the board answered `null` for, is dropped and
+/// shown afresh, so the shell's wait takes the new document (or `null`).
+pub(crate) fn reopen(key: &str, cx: &mut App) {
+    let Some(publisher) = cx.try_global::<Docs>().map(|docs| docs.0.clone()) else { return };
+    let boarded = publisher.update(cx, |this, _| {
+        this.pages.retain(|p| p.key != key);
+        !this.board.wants(key)
+    });
+    if boarded {
+        show(key, cx);
+    }
+}
+
 /// The bus's `doc-event`: the shown page `key` takes it.
 pub(crate) fn event(key: &str, event: DocEvent, cx: &mut App) -> Result<(), String> {
     let publisher = publisher(cx);

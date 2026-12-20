@@ -10257,6 +10257,30 @@
       }
     },
     {
+      "id": "ede-settings-this-device",
+      "group": "ede",
+      "title": "Exponential Desktop · This Device settings",
+      "blurb": "#EDE-359: System Settings › Exponential › This Device in the Settings window: the app's own device page (name and icon, Default device, the readiness block with Computer use, genUI, the agent defaults, the Danger zone) as ONE genUI document the IDE draws too, served by the holder, its writes the app's; CI runner is its second tab.",
+      "order": 49,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "this-device"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-agent-spaces",
       "group": "ede",
       "title": "Exponential Desktop · Background computer use",
