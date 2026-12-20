@@ -106,7 +106,7 @@
                 "id": "icon",
                 "component": "Icon",
                 "props": {
-                  "name": "train-front"
+                  "name": "clock"
                 }
               },
               {
@@ -257,7 +257,7 @@
               "id": "icon",
               "component": "Icon",
               "props": {
-                "name": "train-front"
+                "name": "clock"
               }
             },
             {
@@ -319,7 +319,7 @@
               "id": "icon",
               "component": "Icon",
               "props": {
-                "name": "train-front"
+                "name": "clock"
               }
             },
             {

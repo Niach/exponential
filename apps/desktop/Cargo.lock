@@ -4355,6 +4355,7 @@ version = "0.14.213"
 dependencies = [
  "anyhow",
  "api",
+ "arc-proto",
  "backend-arc",
  "backend-exponential",
  "base64 0.22.1",

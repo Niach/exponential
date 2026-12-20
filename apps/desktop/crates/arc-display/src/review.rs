@@ -17,33 +17,42 @@ const TOLERANCE: i32 = 3;
 
 /// Everyday words that are no icon's name → the closest icons there are.
 const CLOSEST: &[(&str, &[&str])] = &[
-    ("rain drizzle shower umbrella wet water", &["droplet", "cloud"]),
-    ("snow fog mist wind weather overcast", &["cloud", "droplet"]),
-    ("storm thunder lightning bolt energy", &["zap", "cloud"]),
-    ("temperature thermometer heat hot", &["flame", "sun"]),
-    ("sunrise sunset clear day", &["sun", "cloud"]),
+    ("rain drizzle shower wet hail", &["cloud-rain", "umbrella", "droplet"]),
+    ("water", &["droplet"]),
+    ("snow ice frost cold", &["snowflake", "cloud"]),
+    ("fog mist haze", &["cloud-fog", "cloud"]),
+    ("windy breeze", &["wind"]),
+    ("weather overcast", &["cloud", "cloud-sun"]),
+    ("storm thunder lightning bolt", &["cloud-lightning", "zap"]),
+    ("energy", &["zap"]),
+    ("temperature heat hot", &["thermometer", "flame"]),
+    ("sunrise sunset clear day", &["sun", "cloud-sun"]),
     ("night sleep bed", &["moon"]),
-    ("timer alarm time stopwatch hour", &["clock", "hourglass", "bell"]),
-    ("train bus bike bicycle taxi fuel parking drive", &["car", "map-pin"]),
+    ("alarm time stopwatch hour", &["timer", "alarm-clock", "clock"]),
+    ("train tram subway metro railway", &["train-front"]),
+    ("coach", &["bus"]),
+    ("bicycle cycling", &["bike"]),
+    ("taxi fuel parking drive", &["car", "map-pin"]),
     ("flight airplane travel", &["plane", "globe"]),
     (
         "navigation route directions walk footprints steps location",
         &["map-pin", "arrow-up", "compass"],
     ),
-    ("turn corner", &["arrow-left", "arrow-right", "corner-down-right"]),
+    ("turn corner", &["corner-up-left", "corner-up-right", "undo-2"]),
     ("home", &["house"]),
     (
-        "food restaurant utensils fork pizza dinner lunch cooking",
-        &["coffee", "store"],
+        "food restaurant fork pizza dinner lunch cooking",
+        &["utensils", "coffee"],
     ),
     ("wine beer drink tea cup", &["coffee", "droplet"]),
     ("euro dollar money cash bank banknote price", &["wallet", "credit-card"]),
     ("shop cart groceries basket", &["shopping-cart", "shopping-bag"]),
     ("lamp light bulb", &["lightbulb"]),
-    ("battery charge", &["battery-medium", "battery-charging"]),
+    ("battery charge", &["battery-full", "battery-low", "battery-charging"]),
     ("speaker sound volume", &["volume-2"]),
     ("tv film movie", &["video", "play", "monitor"]),
-    ("pill medicine doctor health hospital", &["stethoscope", "heart"]),
+    ("medicine tablet", &["pill"]),
+    ("doctor health hospital", &["stethoscope", "heart"]),
     ("fitness workout gym run", &["dumbbell", "activity"]),
     ("tree plant flower garden", &["tree-pine", "leaf"]),
     ("trash delete bin remove", &["trash-2", "x"]),
@@ -59,7 +68,7 @@ const CLOSEST: &[(&str, &[&str])] = &[
     ("email", &["mail"]),
     ("person contact people", &["user", "users"]),
     ("birthday party cake present", &["gift", "star"]),
-    ("like thumbs", &["heart", "check"]),
+    ("like thumbs", &["thumbs-up", "thumbs-down", "heart"]),
     ("news", &["newspaper"]),
     ("delivery parcel box", &["package", "truck"]),
     ("work job meeting", &["briefcase", "calendar"]),
@@ -97,6 +106,7 @@ fn closest(assets: &Assets, name: &str) -> Vec<String> {
                 "notification",
                 "attachment",
                 "ui",
+                "everyday",
             ];
             !own.contains(&n.split('-').next().unwrap_or(""))
         })
@@ -264,7 +274,8 @@ mod tests {
     #[test]
     fn every_example_of_the_skill_is_fine() {
         for example in arc_core::skill::examples() {
-            let surface: Surface = serde_json::from_str(example).unwrap_or_else(|e| panic!("{e}: {example}"));
+            let value: Value = serde_json::from_str(example).unwrap_or_else(|e| panic!("{e}: {example}"));
+            let surface = arc_core::a2ui::surface_arg(&value).unwrap().unwrap();
             surface.check().unwrap();
             assert_eq!(problems(&surface).unwrap(), Vec::<String>::new(), "{example}");
         }
@@ -289,11 +300,16 @@ mod tests {
 
     #[test]
     fn an_unknown_icon_gets_the_closest_ones() {
-        // `cloud-rain` and `bus` are in the pack since #ARC-66's everyday icons.
-        let found = review(json!({ "id": "i", "component": "Icon", "props": { "name": "drizzle" } }));
-        assert_eq!(found, ["There is no icon \"drizzle\". Close ones: droplet, cloud."]);
-        let row = review(json!({ "id": "r", "component": "Row", "props": { "title": "Taxi", "icon": "taxi" } }));
-        assert!(row[0].contains("no icon \"taxi\"") && row[0].contains("car"), "{row:?}");
+        let found = review(json!({ "id": "i", "component": "Icon", "props": { "name": "rain" } }));
+        assert_eq!(
+            found,
+            ["There is no icon \"rain\". Close ones: cloud-rain, umbrella, droplet."]
+        );
+        let row = review(json!({ "id": "r", "component": "Row", "props": { "title": "Bus", "icon": "tram" } }));
+        assert!(
+            row[0].contains("no icon \"tram\"") && row[0].contains("train-front"),
+            "{row:?}"
+        );
         assert_eq!(closest(Assets::embedded(), "qqq").len(), 2);
     }
 

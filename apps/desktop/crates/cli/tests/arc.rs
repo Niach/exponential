@@ -355,3 +355,76 @@ fn a_failed_migration_puts_the_older_arcd_back() {
     assert!(machine.ids().is_empty() && machine.worker("arc").is_none());
     assert!(!machine.data().join("arcd-migration.json").exists());
 }
+
+/// What `exponential arc pair` leaves behind for the phone `n`: its store
+/// under `data` and its entry in the registry, as the running daemon sees a
+/// pairing appear (#ARC-72).
+fn add_pairing(data: &Path, id: &str, n: u8) {
+    use device_registry::{net::now_secs, Approver, Caps, CertRequest, DeviceKind, Registry, Seed};
+    let seed = [n; 32];
+    let device = arc_proto::identity::ed25519_pk(&seed);
+    let approver = Approver::new(Seed::from_bytes([n + 100; 32]).user_key());
+    let request = CertRequest { device, kind: DeviceKind::Runner, caps: Caps::RUNNER, name: "desk".into() };
+    let cert = approver.certify(&request, now_secs(), None).unwrap();
+    let mut registry = Registry::new(approver.user());
+    registry.add_cert(cert.clone()).unwrap();
+    let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    backend_arc::store::Store::of(data, &hex(&device))
+        .save_paired(&backend_arc::store::Paired { seed, cert, registry })
+        .unwrap();
+    let path = data.join("backends.json");
+    let mut backends: Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| json!({ "version": 1, "backends": [] }));
+    backends["backends"].as_array_mut().unwrap().push(json!({ "id": id, "kind": "arc", "config": {
+        "device": hex(&device), "user": hex(&approver.user().0), "name": "desk",
+        "agent": "claude", "cwd": data, "language": "en", "speech": false, "local": true,
+    }}));
+    // As `Registry::save`: never a half-written file.
+    let tmp = data.join("backends.json.new");
+    std::fs::write(&tmp, backends.to_string()).unwrap();
+    std::fs::rename(tmp, path).unwrap();
+}
+
+/// #ARC-72 fault 1: the daemon reads the registry again, so a phone paired
+/// while it runs is answered without a restart, the account's own daemon
+/// included (it turns into the host).
+#[test]
+fn an_arc_paired_while_the_account_daemon_runs_is_answered() {
+    let machine = Machine::new("paired-account");
+    machine.sign_in();
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    wait("the account's daemon", || runner_core::host::daemon_pid(&machine.data()).is_some());
+    // As `exponential arc pair` beside a served account: the account becomes
+    // the root backend first, its data staying in place.
+    let account = AuthStore::load(machine.data()).accounts().remove(0);
+    let root = json!({ "version": 1, "backends": [{
+        "id": "a", "kind": runner::exponential_kind::KIND, "root": true,
+        "config": runner::exponential_kind::config_of(&account),
+    }]});
+    std::fs::write(machine.data().join("backends.json"), root.to_string()).unwrap();
+    add_pairing(&machine.data(), "arc", 1);
+    wait(&format!("the ARC's worker{}", machine.logs()), || machine.worker("arc").is_some());
+    let first = machine.worker("arc").unwrap();
+
+    add_pairing(&machine.data(), "arc-2", 2);
+    wait(&format!("the second ARC's worker{}", machine.logs()), || machine.worker("arc-2").is_some());
+    assert_eq!(machine.worker("arc"), Some(first), "the first ARC goes on");
+    assert!(machine.worker("a").is_some(), "the account runs too{}", machine.logs());
+}
+
+#[test]
+fn an_arc_paired_while_an_arc_only_daemon_runs_is_answered() {
+    let machine = Machine::new("paired-arc");
+    add_pairing(&machine.data(), "arc", 1);
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    wait(&format!("the ARC's worker{}", machine.logs()), || machine.worker("arc").is_some());
+    let first = machine.worker("arc").unwrap();
+
+    add_pairing(&machine.data(), "arc-2", 2);
+    wait(&format!("the second ARC's worker{}", machine.logs()), || machine.worker("arc-2").is_some());
+    assert_eq!(machine.worker("arc"), Some(first), "the first ARC goes on");
+}

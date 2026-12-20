@@ -100,6 +100,9 @@ gif = "0.13"
 base64 = "0.22"
 
 [dev-dependencies]
+# #ARC-72: a second phone's pairing in the ARC tests (tests/arc.rs).
+arc-proto = { path = "../arc-proto" }
+device-registry = { path = "../device-registry" }
 # The tray's screens install (commands/tray/ui.rs).
 eui-core = { path = "../eui-core" }
 # #ERR-29: etalk's log capture, for the voice host's tests of its dead ends.

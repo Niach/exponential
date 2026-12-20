@@ -13,7 +13,7 @@ The screen is round and black, about 3 cm wide, and read at arm's length. A draw
 
 ## Shape
 
-`{"version": "1.0", "root": node}`. A node is `{"id", "component", "props"?, "style"?, "on"?, "children"?}`. Every `id` is used once.
+A2UI 1.0 messages, as a list: `[{"version": "1.0", "updateComponents": {"surfaceId": "arc", "components": [...]}}]`. Each component is flat: `{"id", "component", ...its props, "style"?, "on"?, "children"?}`, and `children` lists ids. The one with the id `root` is drawn. Every `id` is used once. Values can come from the data model with `{"@path": "/x"}` and an `updateDataModel` message; `deleteSurface` clears the screen.
 
 | Component | Props |
 | --- | --- |
@@ -29,64 +29,70 @@ The screen is round and black, about 3 cm wide, and read at arm's length. A draw
 
 **Taps.** `"on": {"press": {"event": {"name": "reply", "context": {"text": "Book 7 pm"}}}}` makes a Button or a Row tappable. The tap comes back as a turn with that text. Show the result with a new screen. For a plain yes or no, ask with the ask tool instead.
 
-**Icons.** activity, arrow-down, arrow-left, arrow-right, arrow-up, arrow-up-right, battery-medium, bell, book-open, briefcase, calendar, camera, car, check, clock, cloud, coffee, credit-card, droplet, dumbbell, flag, flame, gift, globe, headphones, heart, house, image, info, lightbulb, lock, mail, map-pin, message-circle, mic, moon, music, newspaper, package, phone, plane, play, pause, plus, rocket, search, shopping-cart, star, stethoscope, sun, tree-pine, trending-up, triangle-alert, trophy, truck, user, users, volume-2, wallet, wifi, x, zap.
+**Icons.** activity, alarm-clock, arrow-down, arrow-left, arrow-right, arrow-up, arrow-up-right, battery-full, battery-low, battery-medium, bell, bike, book-open, briefcase, bus, calendar, camera, car, check, clock, cloud, cloud-fog, cloud-lightning, cloud-rain, cloud-sun, coffee, corner-up-left, corner-up-right, credit-card, droplet, dumbbell, flag, flame, gift, globe, headphones, heart, house, image, info, lightbulb, lock, mail, map-pin, message-circle, mic, moon, music, newspaper, package, pause, phone, pill, plane, play, plus, rocket, search, shopping-cart, snowflake, star, stethoscope, sun, thermometer, thumbs-down, thumbs-up, timer, train-front, tree-pine, trending-up, triangle-alert, trophy, truck, umbrella, undo-2, user, users, utensils, volume-2, wallet, wifi, wind, x, zap.
 
 ## Examples
 
 A number with its meaning:
 
 ```json
-{"version": "1.0", "root": {"id": "s", "component": "Stack", "props": {"gap": "sm", "align": "center"}, "children": [
-  {"id": "i", "component": "Icon", "props": {"name": "droplet", "size": "xl", "tone": "info"}},
-  {"id": "t", "component": "Heading", "props": {"text": "12°", "level": "h1"}},
-  {"id": "n", "component": "Text", "props": {"text": "Rain from 3 pm", "variant": "muted"}}]}}
+[{"version": "1.0", "updateComponents": {"surfaceId": "arc", "components": [
+  {"id": "root", "component": "Stack", "gap": "sm", "align": "center", "children": ["i", "t", "n"]},
+  {"id": "i", "component": "Icon", "name": "cloud-rain", "size": "xl", "tone": "info"},
+  {"id": "t", "component": "Heading", "text": "12°", "level": "h1"},
+  {"id": "n", "component": "Text", "text": "Rain from 3 pm", "variant": "muted"}]}}]
 ```
 
 What comes next:
 
 ```json
-{"version": "1.0", "root": {"id": "s", "component": "Stack", "props": {"gap": "sm", "align": "center"}, "children": [
-  {"id": "l", "component": "Text", "props": {"text": "Next up", "variant": "label"}},
-  {"id": "t", "component": "Heading", "props": {"text": "Dentist", "level": "h2"}},
-  {"id": "w", "component": "Text", "props": {"text": "Today, 4:30 pm"}},
-  {"id": "n", "component": "Text", "props": {"text": "Leave by 4:05", "variant": "muted"}}]}}
+[{"version": "1.0", "updateComponents": {"surfaceId": "arc", "components": [
+  {"id": "root", "component": "Stack", "gap": "sm", "align": "center", "children": ["l", "t", "w", "n"]},
+  {"id": "l", "component": "Text", "text": "Next up", "variant": "label"},
+  {"id": "t", "component": "Heading", "text": "Dentist", "level": "h2"},
+  {"id": "w", "component": "Text", "text": "Today, 4:30 pm"},
+  {"id": "n", "component": "Text", "text": "Leave by 4:05", "variant": "muted"}]}}]
 ```
 
 A short list:
 
 ```json
-{"version": "1.0", "root": {"id": "s", "component": "Stack", "props": {"gap": "xs", "align": "center"}, "children": [
-  {"id": "l", "component": "Text", "props": {"text": "Today", "variant": "label"}},
-  {"id": "r", "component": "List", "props": {"divided": true}, "style": {"width": "100%"}, "children": [
-    {"id": "a", "component": "Row", "props": {"title": "Standup", "meta": "9:30"}},
-    {"id": "b", "component": "Row", "props": {"title": "Lunch, Mia", "meta": "12:00"}},
-    {"id": "c", "component": "Row", "props": {"title": "Dentist", "meta": "4:30"}}]}]}}
+[{"version": "1.0", "updateComponents": {"surfaceId": "arc", "components": [
+  {"id": "root", "component": "Stack", "gap": "xs", "align": "center", "children": ["l", "r"]},
+  {"id": "l", "component": "Text", "text": "Today", "variant": "label"},
+  {"id": "r", "component": "List", "divided": true, "style": {"width": "100%"}, "children": ["a", "b", "c"]},
+  {"id": "a", "component": "Row", "title": "Standup", "meta": "9:30"},
+  {"id": "b", "component": "Row", "title": "Lunch, Mia", "meta": "12:00"},
+  {"id": "c", "component": "Row", "title": "Dentist", "meta": "4:30"}]}}]
 ```
 
 A choice the user can tap:
 
 ```json
-{"version": "1.0", "root": {"id": "s", "component": "Stack", "props": {"gap": "sm", "align": "center"}, "children": [
-  {"id": "q", "component": "Text", "props": {"text": "Table for two?", "variant": "title"}},
-  {"id": "a", "component": "Button", "props": {"label": "7 pm"}, "style": {"width": 140}, "on": {"press": {"event": {"name": "reply", "context": {"text": "Book 7 pm"}}}}},
-  {"id": "b", "component": "Button", "props": {"label": "8:30 pm", "variant": "secondary"}, "style": {"width": 140}, "on": {"press": {"event": {"name": "reply", "context": {"text": "Book 8:30 pm"}}}}}]}}
+[{"version": "1.0", "updateComponents": {"surfaceId": "arc", "components": [
+  {"id": "root", "component": "Stack", "gap": "sm", "align": "center", "children": ["q", "a", "b"]},
+  {"id": "q", "component": "Text", "text": "Table for two?", "variant": "title"},
+  {"id": "a", "component": "Button", "label": "7 pm", "style": {"width": 140}, "on": {"press": {"event": {"name": "reply", "context": {"text": "Book 7 pm"}}}}},
+  {"id": "b", "component": "Button", "label": "8:30 pm", "variant": "secondary", "style": {"width": 140}, "on": {"press": {"event": {"name": "reply", "context": {"text": "Book 8:30 pm"}}}}}]}}]
 ```
 
 A result:
 
 ```json
-{"version": "1.0", "root": {"id": "s", "component": "Stack", "props": {"gap": "sm", "align": "center"}, "children": [
-  {"id": "i", "component": "Icon", "props": {"name": "check", "size": "xl", "tone": "success"}},
-  {"id": "t", "component": "Text", "props": {"text": "All tests pass", "variant": "title"}},
-  {"id": "b", "component": "Badge", "props": {"text": "214 tests", "variant": "secondary"}, "style": {"alignSelf": "center"}}]}}
+[{"version": "1.0", "updateComponents": {"surfaceId": "arc", "components": [
+  {"id": "root", "component": "Stack", "gap": "sm", "align": "center", "children": ["i", "t", "b"]},
+  {"id": "i", "component": "Icon", "name": "check", "size": "xl", "tone": "success"},
+  {"id": "t", "component": "Text", "text": "All tests pass", "variant": "title"},
+  {"id": "b", "component": "Badge", "text": "214 tests", "variant": "secondary", "style": {"alignSelf": "center"}}]}}]
 ```
 
 How far along:
 
 ```json
-{"version": "1.0", "root": {"id": "s", "component": "Stack", "props": {"gap": "sm", "align": "center"}, "children": [
-  {"id": "l", "component": "Text", "props": {"text": "Steps today", "variant": "label"}},
-  {"id": "t", "component": "Heading", "props": {"text": "8,412", "level": "h1"}},
-  {"id": "p", "component": "Progress", "props": {"value": 84, "tone": "success"}, "style": {"width": 140}},
-  {"id": "n", "component": "Text", "props": {"text": "of 10,000", "variant": "muted"}}]}}
+[{"version": "1.0", "updateComponents": {"surfaceId": "arc", "components": [
+  {"id": "root", "component": "Stack", "gap": "sm", "align": "center", "children": ["l", "t", "p", "n"]},
+  {"id": "l", "component": "Text", "text": "Steps today", "variant": "label"},
+  {"id": "t", "component": "Heading", "text": "8,412", "level": "h1"},
+  {"id": "p", "component": "Progress", "value": 84, "tone": "success", "style": {"width": 140}},
+  {"id": "n", "component": "Text", "text": "of 10,000", "variant": "muted"}]}}]
 ```
