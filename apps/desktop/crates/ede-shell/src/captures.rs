@@ -1163,7 +1163,7 @@ mod tests {
     }
 
     fn held(session: &str) -> ede_protocol::ScreenRunInfo {
-        ede_protocol::ScreenRunInfo { session: SessionId::new(session).unwrap(), label: "Your Assistant".into(), parked: false, voice: false, until: None }
+        ede_protocol::ScreenRunInfo { session: SessionId::new(session).unwrap(), label: "Your Assistant".into() }
     }
 
     /// #EDE-340: the screen permissions come at the connection's start and

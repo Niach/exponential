@@ -24,10 +24,10 @@
 //! without a call, or on Esc.
 //!
 //! Exponential Desktop's agent spaces are the background: a space run has a
-//! host of its own ([`Target::Space`]), no lock, no banner. Until the
-//! compositor's own gate lands (#EXP-2898 PR 2), eDE also wants its
-//! `confirm_screen_run` answered before a run touches the person's screen:
-//! [`Hosts`] asks it once per run, and only there ([`backend::confirms_screen_runs`]).
+//! host of its own ([`Target::Space`]), no lock, no banner. Whether
+//! Exponential may use the person's screen there at all is eDE's own one
+//! question (its `screen_gate`): a run's first grant on the person's seat
+//! waits for it once, and nothing here asks.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, Weak};
@@ -840,6 +840,9 @@ impl ToolHost for Host {
         if !self.in_flight.lock().unwrap().granted.contains(session_id) {
             return tools::error(ENDED);
         }
+        if self.target == Target::Person {
+            backend::label(session_id, label);
+        }
         let backend = match backend::open(self.target, Some(session_id)) {
             Ok(backend) => backend,
             Err(reason) => {
@@ -883,8 +886,6 @@ pub(crate) struct Hosts {
     spaces: std::sync::atomic::AtomicU32,
     /// Each run's use of the person's screen.
     screens: Arc<Mutex<HashMap<String, Screen>>>,
-    /// Who answers eDE's question; `None` = this machine's desktop.
-    gate: Mutex<Option<Arc<dyn Gate>>>,
     /// A test's Work screen pick (`Some(None)` = Auto), instead of the
     /// process's.
     #[cfg(test)]
@@ -894,45 +895,11 @@ pub(crate) struct Hosts {
 /// One run and the person's screen.
 #[derive(Default)]
 struct Screen {
-    /// eDE's yes, for this question id (eDE only).
-    yes: Option<String>,
-    /// Closed until the chat's next turn, and why (a no, the person's Stop,
-    /// the desktop ending the yes).
-    closed: Option<String>,
+    /// Closed until the chat's next turn (the person's Stop, the desktop
+    /// taking the screen back).
+    closed: bool,
     /// A space run's calls go to the person's screen now.
     on_person: bool,
-    /// The open question's stop (the run's end, the person's Stop).
-    asking: Option<Arc<std::sync::atomic::AtomicBool>>,
-}
-
-/// eDE's question before a run touches the person's screen (until #EXP-2898
-/// PR 2 replaces it with the compositor's own gate); a stand-in in tests.
-pub(crate) trait Gate: Send + Sync {
-    /// Whether this desktop asks at all (Exponential Desktop).
-    fn needed(&self) -> bool;
-    /// Ask whether `session`'s run (question id `run`, a fresh one per
-    /// question) may use the person's screen; blocks until the answer or
-    /// `cancelled`. `Err` = the refusal the agent reads.
-    fn ask(&self, session: &str, run: &str, label: &str, cancelled: &dyn Fn() -> bool) -> Result<(), String>;
-    /// That yes ends; the desktop drops it too.
-    fn end(&self, session: &str, run: &str);
-}
-
-/// This machine's desktop.
-struct Desktop;
-
-impl Gate for Desktop {
-    fn needed(&self) -> bool {
-        backend::confirms_screen_runs()
-    }
-
-    fn ask(&self, session: &str, run: &str, label: &str, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
-        backend::confirm_screen_run(session, run, label, cancelled)
-    }
-
-    fn end(&self, session: &str, _run: &str) {
-        backend::end_screen_run(session);
-    }
 }
 
 /// A run with no agent space to go back to.
@@ -966,17 +933,11 @@ impl Hosts {
         };
         // Told outside the map's mutex: the banner may read the host.
         if made && target == Target::Person {
-            // The person's Esc ends a run's yes; the desktop is told off
-            // the lock's thread.
-            let (screens, gate) = (self.screens.clone(), self.gate());
+            // The person's Esc sends a space run back to its space.
+            let screens = self.screens.clone();
             *host.on_abort.lock().unwrap() = Some(Arc::new(move |session_id: &str| {
-                let yes = screens.lock().unwrap().get_mut(session_id).and_then(|screen| {
+                if let Some(screen) = screens.lock().unwrap().get_mut(session_id) {
                     screen.on_person = false;
-                    screen.yes.take()
-                });
-                if let Some(run) = yes {
-                    let (gate, session) = (gate.clone(), session_id.to_string());
-                    let _ = std::thread::Builder::new().name("computer-use-yes-end".into()).spawn(move || gate.end(&session, &run));
                 }
             }));
             if let Some(presence) = self.presence.lock().unwrap().clone() {
@@ -1028,10 +989,6 @@ impl Hosts {
         crate::work_display().as_deref().map(str::trim) == Some(crate::work_screen::SPACE_PICK)
     }
 
-    fn gate(&self) -> Arc<dyn Gate> {
-        self.gate.lock().unwrap().clone().unwrap_or_else(|| Arc::new(Desktop))
-    }
-
     /// The banner hears the person's seat's host (made here when it is not
     /// yet), at once with its state.
     pub(crate) fn set_presence(&self, presence: Presence) {
@@ -1074,16 +1031,15 @@ impl Hosts {
     /// The chat's next turn: an Esc is answered, a closed screen opens again.
     pub(crate) fn turn_started(&self, session_id: &str) {
         if let Some(screen) = self.screens.lock().unwrap().get_mut(session_id) {
-            screen.closed = None;
+            screen.closed = false;
         }
         for host in self.all_of(session_id) {
             host.turn_started(session_id);
         }
     }
 
-    /// The person stopped the chat: its call in flight stops, an open
-    /// question closes, and the person's screen is closed to it until its
-    /// next turn.
+    /// The person stopped the chat: its call in flight stops and the
+    /// person's screen is closed to it until its next turn.
     pub(crate) fn stop(&self, session_id: &str) {
         for host in self.all_of(session_id) {
             host.turn_cancelled(session_id);
@@ -1117,96 +1073,31 @@ impl Hosts {
         self.home(session_id).is_some_and(|target| target != Target::Person)
     }
 
-    /// The run's screen state goes (its end, a new grant, the switch off):
-    /// an open question closes, a yes ends at the desktop.
+    /// The run's screen state goes (its end, a new grant, the switch off).
     fn forget_screen(&self, session_id: &str) {
-        let Some(screen) = self.screens.lock().unwrap().remove(session_id) else { return };
-        if let Some(asking) = screen.asking {
-            asking.store(true, std::sync::atomic::Ordering::Release);
-        }
-        if let Some(run) = screen.yes {
-            self.gate().end(session_id, &run);
-        }
+        self.screens.lock().unwrap().remove(session_id);
     }
 
     /// The person's screen closes to the run until the chat's next turn:
-    /// its calls go back to its own target, an open question closes, a yes
-    /// ends at the desktop.
+    /// its calls go back to its own target and its grants on the person's
+    /// seat end at the desktop.
     fn close_screen(&self, session_id: &str) {
-        let (asking, yes) = {
+        {
             let mut screens = self.screens.lock().unwrap();
             let screen = screens.entry(session_id.to_string()).or_default();
             screen.on_person = false;
-            screen.closed.get_or_insert_with(|| CLOSED.to_string());
-            (screen.asking.take(), screen.yes.take())
-        };
-        if let Some(asking) = asking {
-            asking.store(true, std::sync::atomic::Ordering::Release);
+            screen.closed = true;
         }
-        if let Some(run) = yes {
-            self.gate().end(session_id, &run);
-        }
+        backend::end_run(Target::Person, session_id);
     }
 
-    /// What stands between the run's call and the person's screen: `None`
-    /// = it may go on (the person's host still refuses Agent space only,
-    /// an Esc, a locked screen). Only eDE asks, once per run; a no closes
-    /// the screen until the chat's next turn.
-    fn person_gate(&self, session_id: &str, label: &str) -> Option<Value> {
-        // Closed (a Stop, a no) until the chat's next turn, on every desktop.
-        if let Some(closed) = self.screens.lock().unwrap().get(session_id).and_then(|screen| screen.closed.clone()) {
-            return Some(tools::error(closed));
-        }
-        let gate = self.gate();
-        if !gate.needed() || self.space_only() {
-            return None;
-        }
-        // An Esc answers until the run's next turn; nothing is asked meanwhile.
-        if self.hosts.lock().unwrap().get(&Target::Person).is_some_and(|person| person.aborted(session_id)) {
-            return None;
-        }
-        let (asking, run) = {
-            let mut screens = self.screens.lock().unwrap();
-            let screen = screens.entry(session_id.to_string()).or_default();
-            if screen.yes.is_some() {
-                return None;
-            }
-            if screen.asking.is_some() {
-                return Some(tools::error("The person is being asked for their screen right now. Nothing was done; wait for their answer."));
-            }
-            let asking = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            screen.asking = Some(asking.clone());
-            (asking, uuid::Uuid::new_v4().simple().to_string())
-        };
-        let stopped = || asking.load(std::sync::atomic::Ordering::Acquire);
-        log::info!("[computer] asking the person for their screen for session {session_id}");
-        let answer = gate.ask(session_id, &run, label, &stopped);
-        let mut screens = self.screens.lock().unwrap();
-        let mine = screens.get_mut(session_id).filter(|screen| screen.asking.as_ref().is_some_and(|a| Arc::ptr_eq(a, &asking)));
-        match (mine, answer) {
-            (Some(screen), Ok(())) if !stopped() => {
-                screen.asking = None;
-                screen.yes = Some(run);
-                None
-            }
-            (Some(screen), Err(refusal)) if !stopped() => {
-                screen.asking = None;
-                screen.closed = Some(refusal.clone());
-                Some(tools::error(refusal))
-            }
-            // The run ended, or the person stopped it, while the question waited.
-            (_, answer) => {
-                drop(screens);
-                if answer.is_ok() {
-                    gate.end(session_id, &run);
-                }
-                Some(tools::error(ENDED))
-            }
-        }
+    /// Closed (a Stop) until the chat's next turn, on every desktop.
+    fn closed(&self, session_id: &str) -> Option<Value> {
+        self.screens.lock().unwrap().get(session_id).is_some_and(|screen| screen.closed).then(|| tools::error(CLOSED))
     }
 
     /// The `use_screen` tool: where a space run's next calls go.
-    fn use_screen(&self, session_id: &str, label: &str, home: Target, arguments: &Value) -> Value {
+    fn use_screen(&self, session_id: &str, home: Target, arguments: &Value) -> Value {
         let said = |text: &str, on: &str| json!({ "content": [{ "type": "text", "text": text }], "structuredContent": { "screen": on } });
         match (home, arguments.get("screen").and_then(Value::as_str)) {
             (_, Some(screen)) if screen != "person" && screen != "space" => tools::error("`screen` must be \"person\" or \"space\"."),
@@ -1229,7 +1120,7 @@ impl Hosts {
                 if self.hosts.lock().unwrap().get(&Target::Person).is_some_and(|person| person.aborted(session_id)) {
                     return tools::error(tools::ABORTED);
                 }
-                if let Some(refused) = self.person_gate(session_id, label) {
+                if let Some(refused) = self.closed(session_id) {
                     return refused;
                 }
                 let person = self.host(Target::Person);
@@ -1250,11 +1141,10 @@ impl Hosts {
     }
 }
 
-/// The desktop took the person's screen back from the run (the tray's
-/// Stop, or eDE ending its yes: every such refusal names
-/// `confirm_screen_run` or says "stopped by user").
+/// The desktop took the person's screen back from the run (eDE's tray
+/// Stop: its refusal says "stopped by user").
 fn taken_back(reply: &Value) -> bool {
-    reply["isError"] == true && reply["content"][0]["text"].as_str().is_some_and(|text| text.contains("stopped by user") || text.contains("(confirm_screen_run)"))
+    reply["isError"] == true && reply["content"][0]["text"].as_str().is_some_and(|text| text.contains("stopped by user"))
 }
 
 /// #FEED-313: the run's last try at the screen, for its end's words: a
@@ -1289,11 +1179,11 @@ impl ToolHost for Hosts {
     fn call(&self, session_id: &str, label: &str, name: &str, arguments: Value) -> Value {
         let Some(home) = self.home(session_id) else { return tools::error(ENDED) };
         if name == "use_screen" {
-            return self.use_screen(session_id, label, home, &arguments);
+            return self.use_screen(session_id, home, &arguments);
         }
         let target = self.current(session_id, home);
         if target == Target::Person {
-            if let Some(refused) = self.person_gate(session_id, label) {
+            if let Some(refused) = self.closed(session_id) {
                 return refused;
             }
         }
@@ -1999,36 +1889,10 @@ mod tests {
         assert!(person.in_flight.lock().unwrap().granted.is_empty());
     }
 
-    /// eDE's question, answered from a list (an empty list says no).
-    #[derive(Default)]
-    struct FakeGate {
-        answers: Mutex<Vec<Result<(), String>>>,
-        asked: Mutex<Vec<String>>,
-        ended: Mutex<Vec<String>>,
-        /// A desktop that asks nothing.
-        off: Mutex<bool>,
-    }
-
-    impl Gate for FakeGate {
-        fn needed(&self) -> bool {
-            !*self.off.lock().unwrap()
-        }
-        fn ask(&self, _session: &str, run: &str, _label: &str, _cancelled: &dyn Fn() -> bool) -> Result<(), String> {
-            self.asked.lock().unwrap().push(run.to_string());
-            let mut answers = self.answers.lock().unwrap();
-            if answers.is_empty() { Err("no".to_string()) } else { answers.remove(0) }
-        }
-        fn end(&self, _session: &str, run: &str) {
-            self.ended.lock().unwrap().push(run.to_string());
-        }
-    }
-
-    fn asked_by(answers: Vec<Result<(), String>>) -> (Hosts, Arc<FakeGate>) {
+    fn hosts() -> Hosts {
         let hosts = Hosts::default();
-        let fake = Arc::new(FakeGate { answers: Mutex::new(answers), ..Default::default() });
-        *hosts.gate.lock().unwrap() = Some(fake.clone());
         *hosts.pick.lock().unwrap() = Some(None);
-        (hosts, fake)
+        hosts
     }
 
     fn text(reply: &Value) -> &str {
@@ -2039,98 +1903,62 @@ mod tests {
         json!({ "screen": "person" })
     }
 
-    /// Agent space only is a hard no: `use_screen` is refused `spaceOnly`
-    /// and nothing is asked.
+    /// Agent space only is a hard no: `use_screen` is refused `spaceOnly`.
     #[test]
-    fn agent_space_only_refuses_the_persons_screen_without_asking() {
-        let (hosts, fake) = asked_by(vec![Ok(())]);
+    fn agent_space_only_refuses_the_persons_screen() {
+        let hosts = hosts();
         *hosts.pick.lock().unwrap() = Some(Some(crate::work_screen::SPACE_PICK.to_string()));
         let space = hosts.admit_space("s1");
         let refused = hosts.call("s1", "EXP-1", "use_screen", to_person());
         assert_eq!(text(&refused), SPACE_ONLY);
         assert_eq!(refused["structuredContent"]["kind"], "spaceOnly");
-        hosts.admit("p1", Target::Person);
-        assert!(hosts.person_gate("p1", "EXP-2").is_none(), "the host's own gate answers spaceOnly");
-        assert!(fake.asked.lock().unwrap().is_empty(), "nothing is asked");
         assert_eq!(hosts.of("s1").unwrap().target, space);
     }
 
-    /// On eDE a run reaches the person's screen after one yes, which holds
-    /// for the run across its turns; a no closes the screen until the
-    /// chat's next turn; the run's end ends the yes at the desktop.
+    /// A space run switches to the person's screen and back with nothing
+    /// asked here (eDE asks its own one question at the run's grant).
     #[test]
-    fn edes_yes_is_asked_once_per_run_and_a_no_holds_until_the_next_turn() {
-        let (hosts, fake) = asked_by(vec![Err("declined".to_string()), Ok(())]);
+    fn a_space_run_switches_to_the_persons_screen_and_back() {
+        let hosts = hosts();
         let space = hosts.admit_space("s1");
-        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), "declined");
-        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), "declined");
-        assert_eq!(fake.asked.lock().unwrap().len(), 1, "a no is not asked again in the turn");
-        assert_eq!(hosts.of("s1").unwrap().target, space);
-        hosts.turn_started("s1");
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), ON_PERSON);
         assert_eq!(hosts.of("s1").unwrap().target, Target::Person);
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", json!({ "screen": "space" }))), IN_SPACE);
         assert_eq!(hosts.of("s1").unwrap().target, space);
-        hosts.turn_started("s1");
-        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), ON_PERSON);
-        assert_eq!(fake.asked.lock().unwrap().len(), 2, "the yes holds for the run");
-        let yes = fake.asked.lock().unwrap()[1].clone();
-        ToolHost::end(&hosts, "s1");
-        assert_eq!(fake.ended.lock().unwrap().as_slice(), [yes]);
     }
 
-    /// The person's Stop, the tray's Stop and eDE ending the yes close the
-    /// person's screen until the chat's next turn; the person's Esc ends
-    /// the yes (the next turn asks again).
+    /// The person's Stop and the tray's Stop close the person's screen
+    /// until the chat's next turn, on every desktop; Esc sends a space run
+    /// back to its space.
     #[test]
-    fn stop_and_a_withdrawn_yes_close_the_screen_until_the_next_turn() {
-        let (hosts, fake) = asked_by(vec![Ok(()), Ok(()), Ok(())]);
+    fn stop_closes_the_persons_screen_until_the_next_turn() {
+        let hosts = hosts();
         let space = hosts.admit_space("s1");
         hosts.call("s1", "EXP-1", "use_screen", to_person());
         hosts.stop("s1");
         assert_eq!(hosts.of("s1").unwrap().target, space);
-        assert_eq!(fake.ended.lock().unwrap().len(), 1);
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), CLOSED);
         hosts.turn_started("s1");
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), ON_PERSON);
 
-        assert!(taken_back(&tools::error("eDE (/run/x.sock): conflict: stopped by user: the person pressed Stop")));
-        assert!(taken_back(&tools::error("eDE: forbidden: the person has not allowed this run to see their screen (confirm_screen_run)")));
+        assert!(taken_back(&tools::error("eDE (/run/x.sock): forbidden: stopped by user: the person took their screen back")));
         assert!(!taken_back(&tools::error("The person's screen is locked.")));
 
         let person = hosts.host(Target::Person);
         person.lease("s1", "EXP-1", &tools::tests::FakeBackend::default()).unwrap();
         person.abort();
-        assert_eq!(hosts.of("s1").unwrap().target, space, "Esc ends the yes");
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while fake.ended.lock().unwrap().len() < 2 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert_eq!(fake.ended.lock().unwrap().len(), 2, "and at the desktop");
+        assert_eq!(hosts.of("s1").unwrap().target, space, "Esc sends it back");
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), tools::ABORTED, "not in the aborted turn");
         hosts.turn_started("s1");
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), ON_PERSON);
-        assert_eq!(fake.asked.lock().unwrap().len(), 3, "asked again after the Esc");
-        hosts.shutdown();
-        assert_eq!(fake.ended.lock().unwrap().len(), 3, "the switch off ends the yes");
-    }
 
-    /// Stop is the same everywhere: on a desktop that asks nothing (macOS,
-    /// Windows, X11) the person's screen is closed to the chat until its
-    /// next turn too.
-    #[test]
-    fn stop_closes_the_persons_screen_on_every_desktop() {
-        let (hosts, fake) = asked_by(Vec::new());
-        *fake.off.lock().unwrap() = true;
         hosts.admit("p", Target::Person);
-        assert!(hosts.person_gate("p", "EXP-1").is_none());
+        assert!(hosts.closed("p").is_none());
         hosts.stop("p");
         assert_eq!(text(&hosts.call("p", "EXP-1", "screenshot", json!({}))), CLOSED);
         hosts.turn_started("p");
-        assert!(hosts.person_gate("p", "EXP-1").is_none());
-        assert!(fake.asked.lock().unwrap().is_empty());
+        assert!(hosts.closed("p").is_none());
     }
-
 }
 
 #[cfg(test)]

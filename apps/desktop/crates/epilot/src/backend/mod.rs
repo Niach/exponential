@@ -711,36 +711,12 @@ pub(crate) fn end_run(target: Target, run: &str) {
     let _ = (target, run);
 }
 
-/// Whether a run needs eDE's yes before it reaches the person's screen
-/// here (Exponential Desktop's `confirm_screen_run`, until #EXP-2898 PR 2
-/// replaces it with the compositor's own gate; [`crate::core::Gate`]).
-pub(crate) fn confirms_screen_runs() -> bool {
+/// `run`'s chat is called `label` (eDE's tray names it so).
+pub(crate) fn label(run: &str, label: &str) {
     #[cfg(target_os = "linux")]
-    return ede::session().is_some();
+    ede::label(run, label);
     #[cfg(not(target_os = "linux"))]
-    false
-}
-
-/// Ask eDE whether `run`'s question `question` may use the person's
-/// screen; `Err` = the refusal the agent reads.
-pub(crate) fn confirm_screen_run(run: &str, question: &str, label: &str, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
-    if let Some(session) = ede::session() {
-        return ede::confirm_screen_run(&session?, run, question, label, cancelled);
-    }
-    let _ = (run, question, label, cancelled);
-    Err("This desktop cannot ask the person for their screen. Nothing was done.".to_string())
-}
-
-/// That yes ends; eDE drops it too.
-pub(crate) fn end_screen_run(run: &str) {
-    #[cfg(target_os = "linux")]
-    match ede::session() {
-        Some(Ok(session)) => ede::end_screen_run(&session, run),
-        _ => ede::forget_screen_run(run),
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = run;
+    let _ = (run, label);
 }
 
 /// #EXP-1514: a space run of `run` was admitted ([`crate::grant_space`]).

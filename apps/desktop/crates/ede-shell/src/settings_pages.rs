@@ -61,6 +61,7 @@ pub fn pages_json() -> Value {
         "mouse": mouse_json(),
         "hotcorners": hot_corners_json(&settings::read_table()),
         "screensaver": screensaver_json(&settings::read_table()),
+        "privacy": privacy_json(ede_protocol::ScreenPermission::path().map(|p| ede_protocol::ScreenPermission::read(&p)).unwrap_or_default()),
         "users": {"list": std::fs::read_to_string("/etc/passwd").map(|t| parse_users(&t)).unwrap_or_default()},
     })
 }
@@ -287,6 +288,13 @@ pub fn screensaver_json(t: &toml::Table) -> Value {
         "onSuspend": on_suspend,
         "locker": if command.is_empty() { "Exponential's lock screen".to_string() } else { command.join(" ") },
     })
+}
+
+/// Privacy › Computer Use (#EXP-2898): Exponential's one screen
+/// permission, as the compositor keeps it; the switch writes it through
+/// the compositor (`Request::ScreenPermission`), which takes the screen back.
+pub fn privacy_json(permission: ede_protocol::ScreenPermission) -> Value {
+    json!({"screen": permission.allowed == Some(true)})
 }
 
 /// The people who log in here (`/etc/passwd`: uid 1000 to 59999 with a login shell), by name.
@@ -764,6 +772,7 @@ fn demo_pages() -> Value {
         "mouse": mouse_json(),
         "hotcorners": hot_corners_json(&toml::Table::new()),
         "screensaver": screensaver_json(&toml::Table::new()),
+        "privacy": privacy_json(ede_protocol::ScreenPermission { allowed: Some(true) }),
         "users": {"list": parse_users("root:x:0:0:root:/root:/bin/bash\ndanny:x:1000:1000:Danny,,,:/home/danny:/bin/bash\nguest:x:1001:1001:Guest:/home/guest:/bin/bash\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n")},
     })
 }

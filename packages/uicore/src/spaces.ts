@@ -191,15 +191,14 @@ export interface TrayInput {
   sessions?: TraySession[]
   /** #EDE-272: the sessions the person stopped (parked), oldest first. */
   stopped?: StoppedInput[]
-  /** #EDE-340: the screen permissions in force, in the compositor's order. */
+  /** #EXP-2898: the chats on the person's screen, in the compositor's order. */
   screens?: ScreenInput[]
 }
 
-/** A screen permission in force: the label the prompt showed, its end time (`HH:MM`). */
+/** A chat on the person's screen: its name. */
 export interface ScreenInput {
   session: string
   label: string
-  until?: string | null
 }
 
 export interface TrayScreen {
@@ -311,7 +310,7 @@ export function cuTray(input: TrayInput): Tray {
     ? [item(selected.open), ...(selected.pause ? [item(selected.pause)] : []), item(selected.take), { kind: `separator` }, { ...item(action(`stop`)), destructive: true }]
     : []
   // #EDE-340: the screen permissions in force, each with Stop.
-  const screens: TrayScreen[] = (input.screens ?? []).map((s) => ({ session: s.session, title: s.label, subtitle: s.until ? copy.screenUntil.replaceAll(`{time}`, () => s.until ?? ``) : copy.screenAllowed, stop: { ...action(`stop`), value: `takeBack` } }))
+  const screens: TrayScreen[] = (input.screens ?? []).map((s) => ({ session: s.session, title: s.label, subtitle: copy.screenAllowed, stop: { ...action(`stop`), value: `takeBack` } }))
   if (screens.length > 0 && menu.length > 0) menu.push({ kind: `separator` })
   for (const s of screens) menu.push({ label: s.stop.label, value: `takeBack:${s.session}`, icon: s.stop.icon, destructive: true, detail: s.title })
   // #EDE-272: the parked sessions, each with Allow computer use again.

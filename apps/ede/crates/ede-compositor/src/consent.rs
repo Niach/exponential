@@ -195,6 +195,9 @@ pub enum Key {
     Binary([u8; 32]),
     /// `exponential-ctl`: by the process (pid and start), for its life.
     Process(u32, u64),
+    /// #EXP-2898: Exponential's one screen question ([`crate::screen_gate`]):
+    /// the answer is kept there, never here.
+    Screen,
 }
 
 /// The policy file's entries ([`POLICY_PATH`]).
@@ -516,8 +519,12 @@ impl Gate {
         if !named || !peer.same_userns {
             return Verdict::Refuse(format!("the root token is not honoured from {}", path.display()));
         }
+        // #EXP-2898: Exponential, a root-owned install of it.
+        if crate::screen_gate::installed_by_root(peer) {
+            return Verdict::Grant(Principal::ComputerUse);
+        }
         let Some(hash) = hash else { return Verdict::Refuse("its executable could not be read".into()) };
-        // First-party: the genuine app, by its signed binaries list.
+        // First-party: the genuine app or CLI, by a signed list of its release.
         if self.signed.get(&(peer.pid, peer.start)) == Some(&true) {
             return Verdict::Grant(Principal::ComputerUse);
         }
@@ -542,7 +549,7 @@ impl Gate {
         if edes_own(peer, installed) || installed.is(peer, crate::peer::CTL) {
             return false;
         }
-        (asking_named(peer) && peer.same_userns) || policy.wants_hash(peer)
+        (asking_named(peer) && peer.same_userns && !crate::screen_gate::installed_by_root(peer)) || policy.wants_hash(peer)
     }
 
     /// The person answered `key`: remembered (yes), or the askers refused

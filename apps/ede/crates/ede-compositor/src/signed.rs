@@ -22,6 +22,10 @@
 //!   AppImage's own libraries). A genuine `exp-desktop` beside a library of
 //!   someone else's fails here.
 //!
+//! #EXP-2898: the CLI (`~/.local/bin/exponential`, which updates itself)
+//! passes the same way by a release's signed `SHA256SUMS.txt` it keeps
+//! ([`find_cli_release`]), its mappings root's files only.
+//!
 //! Anything that fails is asked as before (#EDE-172's D2a), and so is an
 //! older app without a list. What this does not stop, as for
 //! [`crate::peer`]: code put into the genuine process later by its parent
@@ -61,13 +65,20 @@ impl List {
     /// `text` signed by `signature` under `key`, with a binaries list's
     /// trusted comment; then parsed (`<hex>  <path>` lines).
     pub fn verified(text: &[u8], signature: &str, key: &str) -> Result<List, String> {
+        let decoded = minisign_verify::Signature::decode(signature).map_err(|e| format!("the list's signature is malformed ({e})"))?;
+        if !decoded.trusted_comment().starts_with(COMMENT) {
+            return Err("the signed file is not a binaries list".into());
+        }
+        List::signed(text, signature, key)
+    }
+
+    /// `text` signed by `signature` under `key` (any list the release key
+    /// signed: a binaries list, a release's `SHA256SUMS.txt`), parsed.
+    pub fn signed(text: &[u8], signature: &str, key: &str) -> Result<List, String> {
         let key = minisign_verify::PublicKey::from_base64(key.trim()).map_err(|e| format!("the pinned key is invalid ({e})"))?;
         let signature = minisign_verify::Signature::decode(signature).map_err(|e| format!("the list's signature is malformed ({e})"))?;
         // Prehashed signatures only, as the updater.
         key.verify(text, &signature, false).map_err(|e| format!("the list's signature does not verify ({e})"))?;
-        if !signature.trusted_comment().starts_with(COMMENT) {
-            return Err("the signed file is not a binaries list".into());
-        }
         let text = std::str::from_utf8(text).map_err(|_| "the list is not text".to_string())?;
         let mut entries = Vec::new();
         for line in text.lines().filter(|l| !l.trim().is_empty()) {
@@ -90,8 +101,10 @@ impl List {
 }
 
 /// Process `pid` (started at `start`, running `exe` whose content hashes
-/// to `exe_hash`) is a genuine, untampered Exponential binary under `key`.
-/// `Err` = why not (logged; the person is asked).
+/// to `exe_hash`) is a genuine, untampered Exponential binary under `key`:
+/// the app inside its AppImage (its binaries list), or the CLI (#EXP-2898:
+/// a release's checksums it keeps, [`find_cli_release`]). `Err` = why not
+/// (logged; the person is asked).
 pub fn check(pid: u32, start: u64, exe: &Exe, exe_hash: &[u8; 32], key: &str) -> Result<(), String> {
     let path = exe.path.to_string_lossy();
     if path.ends_with(" (deleted)") {
@@ -99,17 +112,83 @@ pub fn check(pid: u32, start: u64, exe: &Exe, exe_hash: &[u8; 32], key: &str) ->
     }
     let name = exe.path.file_name().and_then(|n| n.to_str()).ok_or("its executable has no name")?;
     // `<root>/usr/bin/<name>`.
-    let root = exe.path.parent().filter(|d| d.ends_with("usr/bin")).and_then(Path::parent).and_then(Path::parent).ok_or("its executable is not in a usr/bin")?;
-    let list = read_list(root, key)?;
-    if !list.names(&format!("usr/bin/{name}"), exe_hash) {
-        return Err(format!("its executable is not the signed usr/bin/{name}"));
+    let root = exe.path.parent().filter(|d| d.ends_with("usr/bin")).and_then(Path::parent).and_then(Path::parent).filter(|r| r.join(LIST).is_file());
+    match root {
+        Some(root) => {
+            let list = read_list(root, key)?;
+            if !list.names(&format!("usr/bin/{name}"), exe_hash) {
+                return Err(format!("its executable is not the signed usr/bin/{name}"));
+            }
+            untampered(pid, exe, &list)?;
+        }
+        None => {
+            let environ = std::fs::read(format!("/proc/{pid}/environ")).map_err(|e| format!("its environment: {e}"))?;
+            find_cli_release(&cli_release_dirs(&environ), key, &cli_asset(), exe_hash)?;
+            untampered_system(pid, exe, None)?;
+        }
     }
-    untampered(pid, exe, &list)?;
     // Still the process the proc files were read of.
     if crate::peer::stat_of(pid).is_none_or(|(now, _)| now != start) {
         return Err("the process ended".into());
     }
     Ok(())
+}
+
+/// #EXP-2898: the CLI keeps its releases' signed checksums under
+/// `<data dir>/cli-release/<version>/` (`runner::self_update::keep_release_sums`).
+pub const CLI_RELEASES: &str = "cli-release";
+pub const CLI_SUMS: &str = "SHA256SUMS.txt";
+pub const CLI_SUMS_SIGNATURE: &str = "SHA256SUMS.txt.minisig";
+
+/// This machine's CLI release asset (`updater::cli_asset_name`).
+pub fn cli_asset() -> String {
+    format!("exponential-{}-unknown-linux-gnu", std::env::consts::ARCH)
+}
+
+/// Where a CLI process keeps its releases' checksums: the data directory it
+/// was started with (`EXP_DATA_DIR` in its `environ`), else the person's
+/// (`$XDG_DATA_HOME/exponential`, the staging build's beside it).
+pub fn cli_release_dirs(environ: &[u8]) -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut dirs = Vec::new();
+    if let Some(dir) = environ.split(|b| *b == 0).find_map(|v| v.strip_prefix(b"EXP_DATA_DIR=")).filter(|d| !d.is_empty()) {
+        dirs.push(PathBuf::from(std::ffi::OsStr::from_bytes(dir)).join(CLI_RELEASES));
+    }
+    let data = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+    if let Some(data) = data {
+        for name in ["exponential", "exponential-staging"] {
+            dirs.push(data.join(name).join(CLI_RELEASES));
+        }
+    }
+    dirs
+}
+
+/// A kept release under `dirs` whose checksums verify under `key` and name
+/// `asset` with the content `hash`. Who wrote the files does not matter:
+/// only the release key signs a list.
+pub fn find_cli_release(dirs: &[PathBuf], key: &str, asset: &str, hash: &[u8; 32]) -> Result<(), String> {
+    let mut why = String::from("no signed CLI release is kept");
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        for entry in entries.flatten().take(32) {
+            let read = |name: &str| -> Result<Vec<u8>, String> {
+                let mut out = Vec::new();
+                std::fs::File::open(entry.path().join(name)).and_then(|f| f.take(MAX_LIST).read_to_end(&mut out)).map_err(|e| format!("{}: {e}", entry.path().join(name).display()))?;
+                Ok(out)
+            };
+            let named = read(CLI_SUMS).and_then(|text| {
+                let signature = String::from_utf8(read(CLI_SUMS_SIGNATURE)?).map_err(|_| "the signature is not text".to_string())?;
+                let list = List::signed(&text, &signature, key)?;
+                Ok(list.names(asset, hash))
+            });
+            match named {
+                Ok(true) => return Ok(()),
+                Ok(false) => why = format!("its executable is not the {asset} of a kept release"),
+                Err(e) => why = e,
+            }
+        }
+    }
+    Err(why)
 }
 
 /// The verified list under `root` ([`LIST`], [`SIGNATURE`]).

@@ -602,14 +602,6 @@ fn a_space_that_ended_is_made_anew_and_told() {
     let _ = std::fs::remove_dir_all(&faked.dir);
 }
 
-/// #EDE-340: the compositor's refusal of a run the person took their screen
-/// back from carries the words the host tells it by.
-#[test]
-fn a_taken_back_refusal_carries_the_hosts_words() {
-    let said = ede_protocol::prompt::screen_run::TAKEN_BACK_REFUSAL;
-    assert!(said.contains("(confirm_screen_run)"));
-}
-
 /// #EDE-272: Stop ended the space and parked the session: the next call
 /// is ONE tool error "stopped by user" (one `create_space`, no new
 /// space, no retry), as is a new run's first call; once the person
@@ -2248,32 +2240,4 @@ fn headless_ede_drives_and_captures() {
     let run = open_as(&session, Some("epilot-test-person-2"), Target::Person).unwrap();
     run.mouse_move(20, 30).unwrap();
     assert_eq!(run.cursor_position().unwrap(), (20, 30));
-}
-
-/// Against a real headless compositor: `confirm_screen_run` reaches it
-/// and a desktop that cannot show its prompt (no sealed binary here) is
-/// never a yes; a run that stops waiting closes its question, and
-/// `end_screen_run` for a run without a yes is harmless.
-#[test]
-fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
-    let Some((_compositor, session)) = headless_compositor() else { return };
-    assert!(confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", &|| false).is_err());
-    let started = std::time::Instant::now();
-    assert!(confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", &|| true).is_err());
-    assert!(started.elapsed() < Duration::from_secs(5), "a stopped run does not wait for the person");
-    end_screen_run(&session, "epilot-test-screen-run");
-    assert!(lock(&YES_CONNECTIONS).is_empty(), "no yes, no kept connection");
-}
-
-/// The compositor's reasons as ePilot reads them: only `allowed` is a yes,
-/// an unknown reason is a no.
-#[test]
-fn only_allowed_is_a_yes() {
-    use ede_protocol::prompt::screen_run::Answer as Said;
-    let socket = std::path::Path::new("/run/test");
-    let said = |allowed: bool, reason: &str| answer_of(Ok(Said { allowed, reason: Some(reason.to_string()), memory: false, voice: false }), socket);
-    assert!(said(true, "").is_ok());
-    for reason in ["display_changed", "declined", "timeout", "something new"] {
-        assert!(said(false, reason).is_err(), "{reason}");
-    }
 }

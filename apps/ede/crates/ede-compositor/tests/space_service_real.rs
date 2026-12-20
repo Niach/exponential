@@ -20,7 +20,7 @@ use std::{
 
 use common::space::start_with_spaces;
 use ede_compositor::backend::headless::Harness;
-use ede_protocol::{process::spaces_slice, Client, Error, ServiceGrant, ServiceOwner, ServicePin, SessionId, StopOutcome, WRAPPER_BUSY};
+use ede_protocol::{process::spaces_slice, Client, ServiceGrant, ServiceOwner, ServicePin, SessionId, StopOutcome};
 
 const COMPOSITOR: &str = env!("CARGO_BIN_EXE_exponential-compositor");
 const KEY: &str = "wrapper:real-scope@0/0";
@@ -40,13 +40,6 @@ fn alive(pid: u32) -> bool {
 fn pid_in(file: &Path) -> u32 {
     until(&format!("{} was never written", file.display()), Duration::from_secs(20), || std::fs::read_to_string(file).is_ok_and(|t| t.trim().parse::<u32>().is_ok()));
     std::fs::read_to_string(file).unwrap().trim().parse().unwrap()
-}
-
-fn failure<T: std::fmt::Debug>(reply: Result<T, Error>) -> ede_protocol::Failure {
-    match reply {
-        Err(Error::Failed(f)) => f,
-        other => panic!("expected a failure, got {other:?}"),
-    }
 }
 
 fn held(h: &Harness) -> bool {
@@ -121,8 +114,6 @@ fn the_key_waits_for_the_launchs_scope_and_a_forced_stop_kills_the_scope() {
     // Its launcher is gone, the app runs in the scope: the key is held.
     std::thread::sleep(Duration::from_millis(1_500));
     assert!(alive(app) && held(&h), "the key went with the launcher");
-    let busy = failure(h.ipc().delete_service_profile(KEY));
-    assert!(busy.message.starts_with(WRAPPER_BUSY), "{busy:?}");
     // The stop: SIGTERM to the scope (ignored), the grace, then cgroup.kill.
     let at = Instant::now();
     assert_eq!(wrapper.stop_app(1_500).unwrap(), StopOutcome::Forced);

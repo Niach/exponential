@@ -302,7 +302,6 @@ fn role_ask() {
         if let Ok(space) = std::env::var("EDE172_FOREIGN_SPACE") {
             r("destroy_foreign", client.destroy_space(ede_protocol::SpaceId::new(space).unwrap()));
         }
-        r("delete_service_profile", client.delete_service_profile(KEPT_KEY));
         if let Ok(grant) = std::env::var("EDE172_FOREIGN_GRANT") {
             r("revoke_foreign", client.revoke_grant(&Token::new(grant).unwrap()));
         }
@@ -599,8 +598,7 @@ fn computer_use_is_held_to_what_the_app_does() {
     }
     assert_eq!(said(&cu, "list_spaces"), "0", "another lineage's space is not listed");
     assert_eq!(said(&cu, "destroy_foreign"), "NotFound");
-    // App-wrappers.md 17.2: computer use owns no service; a wrapper's profile stays.
-    assert_eq!(said(&cu, "delete_service_profile"), "Forbidden");
+    // App-wrappers.md 17.1: computer use owns no service; a wrapper's profile stays.
     assert!(kept.join(ede_compositor::spaces::service::profile_name(KEPT_KEY)).join("config").is_dir(), "computer use deleted a wrapper's profile");
     assert!(h.with(move |ede| ede.spaces.iter().any(|s| s.id.as_str() == foreign_space)), "it is still there");
     assert!(!h.with(|ede| ede.is_locked()) && h.with(move |ede| ede.ipc.grants.iter().any(|g| g.token == foreign_grant)));

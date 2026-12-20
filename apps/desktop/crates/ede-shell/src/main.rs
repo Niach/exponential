@@ -1309,6 +1309,17 @@ impl HostPlugin for Host {
                     });
                 }
             }
+            // #EXP-2898: Privacy › Computer Use › Exponential: the compositor
+            // keeps the answer; Off takes the screen back from every chat.
+            "ede_settings" if args.get("page").and_then(Value::as_str) == Some("privacy") && args.get("key").and_then(Value::as_str) == Some("screen") => {
+                if let Some(allowed) = args.get("value").and_then(Value::as_bool) {
+                    with_ede(&self.shell, |ede| ede.screen_permission(Some(allowed)));
+                    cx.defer(move |cx| {
+                        shell.borrow_mut().feed.set("/pages", settings_pages::pages_json());
+                        refresh(&shell, cx);
+                    });
+                }
+            }
             "ede_settings" => match settings_pages::handle(args) {
                 Ok(settings_pages::Handled::Applied { reload }) => {
                     if reload {
@@ -7223,7 +7234,7 @@ mod diagnostics {
             "exponential-sealed",
             sealed,
             &["ede_observability::run_crash_monitor_if_requested();"],
-            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share", "sealed-screen-run"],
+            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],
         );
         let reporting = sealed.find("ede_observability::init_with(").expect("consent and share report");
         let gate = sealed.find("let _diagnostics = if matches!(mode, \"secret\" | \"lock\" | \"polkit\") {").expect("the password prompts' gate");

@@ -238,7 +238,7 @@ fn one_pick_at_a_time_and_only_the_persons() {
 
     let mut root = h.ipc();
     let agent: ede_protocol::Grant = serde_json::from_value(
-        root.call(Request::MintGrant { session_id: SessionId::new("agent").unwrap(), run_id: Some(RunId::new("run-1").unwrap()), capabilities: vec![Capability::Capture], expires_at: None, service: None }).unwrap(),
+        root.call(Request::MintGrant { session_id: SessionId::new("agent").unwrap(), run_id: Some(RunId::new("run-1").unwrap()), capabilities: vec![Capability::Capture], expires_at: None, service: None, label: None }).unwrap(),
     )
     .unwrap();
     let refused = h.ipc_with(agent.token).unwrap().pick_region(PickMode::Area);

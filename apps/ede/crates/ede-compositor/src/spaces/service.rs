@@ -6,7 +6,7 @@
 //! 1. **The minted grant.** Only a `[space]` grant the ROOT principal
 //!    minted with a [`ServiceGrant`] (key, label, the pinned launch, the
 //!    stop grace) makes a service's space, of that key alone; computer use
-//!    mints none and deletes no profile. A grant without it reaches no
+//!    mints none. A grant without it reaches no
 //!    service's space at all, not even one of its own session
 //!    ([`Ede::service_space_refused`]). The pinned program is an absolute
 //!    path (the pin binds a file, not a name on `PATH`). No plain grant is
@@ -23,10 +23,7 @@
 //! 3. **Profile.** Its `XDG_CONFIG/DATA/STATE/CACHE_HOME` and its `HOME` are
 //!    in `$XDG_DATA_HOME/exponential-desktop/wrapper-homes/<sha256(key)>`
 //!    (0700), kept across its spaces and the compositor's restarts:
-//!    [`super::close`] never touches it; only
-//!    [`ede_protocol::Request::DeleteServiceProfile`] deletes it, through
-//!    the directory opened without following links ([`delete_profile`]).
-//!    Every directory of it is opened without following a link and must be
+//!    [`super::close`] never touches it. Every directory of it is opened without following a link and must be
 //!    the user's with mode 0700 ([`open_profile`]); the data directory
 //!    above the root the user's and closed to others. One live space per
 //!    key; a closed space's app that has not ended still holds it
@@ -106,10 +103,6 @@ pub const PROFILE: [(&str, &str); 4] = [("XDG_CONFIG_HOME", "config"), ("XDG_CAC
 /// The profile's `HOME` (#494: a wrapped app's dotfiles, `~/.pki` and
 /// what it reads by `HOME` are its own, never the person's).
 pub const HOME: &str = "home";
-
-/// The reader on #494: how deep [`delete_profile`] descends; a profile
-/// nested deeper is refused and kept (a descriptor per level).
-pub const MAX_DEPTH: usize = 128;
 
 /// #494 re-review 1: how many times a stop's kill is tried again (once a
 /// tick, after the grace) before the app is taken as stuck: its stop is
@@ -258,132 +251,6 @@ pub fn open_profile(root: &Path, key: &str) -> Result<PathBuf, Failure> {
         owned_0700(&fd, &shown)?;
     }
     Ok(path)
-}
-
-/// Makes the directory `name` under `dir` its owner's to enter: its very
-/// inode, opened `O_PATH` without following a link, then changed through
-/// that descriptor's `/proc` entry (a path never resolved again).
-fn open_up_at(dir: &OwnedFd, name: &CStr) {
-    // SAFETY: as above; O_PATH needs no permission on the directory itself.
-    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
-    if fd < 0 {
-        return;
-    }
-    // SAFETY: a new descriptor, ours alone.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(format!("/proc/self/fd/{}", fd.as_raw_fd()), std::fs::Permissions::from_mode(0o700));
-}
-
-/// Removes everything inside the directory `dir` (at `depth` below the
-/// profile, at most [`MAX_DEPTH`]), through descriptors
-/// alone: a link is unlinked, never followed; a directory is entered only
-/// by `openat` with `O_NOFOLLOW`. A directory its owner may not enter is
-/// opened up first (a space's user manager leaves `inaccessible/` 000).
-fn empty_dir(dir: &OwnedFd, depth: usize) -> std::io::Result<()> {
-    if depth > MAX_DEPTH {
-        return Err(std::io::Error::other(format!("nested deeper than {MAX_DEPTH} directories: not deleted")));
-    }
-    // fdopendir takes the descriptor: a duplicate of it.
-    // SAFETY: dup of a descriptor we own.
-    let dup = unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
-    if dup < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: fdopendir owns `dup` from here on; closedir closes it.
-    let stream = unsafe { libc::fdopendir(dup) };
-    if stream.is_null() {
-        let e = std::io::Error::last_os_error();
-        // SAFETY: fdopendir failed, so `dup` is still ours to close.
-        unsafe { libc::close(dup) };
-        return Err(e);
-    }
-    let mut names = Vec::new();
-    loop {
-        // SAFETY: readdir on a live stream; the entry is copied out at once.
-        let entry = unsafe { libc::readdir(stream) };
-        if entry.is_null() {
-            break;
-        }
-        // SAFETY: d_name is NUL-terminated.
-        let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_owned();
-        if name.as_bytes() != b"." && name.as_bytes() != b".." {
-            names.push(name);
-        }
-    }
-    // SAFETY: the stream we opened.
-    unsafe { libc::closedir(stream) };
-    for name in names {
-        // SAFETY: fstatat into a zeroed stat, never following a link.
-        let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        if unsafe { libc::fstatat(dir.as_raw_fd(), name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } < 0 {
-            continue;
-        }
-        if st.st_mode & libc::S_IFMT == libc::S_IFDIR {
-            let child = match open_dir_at(dir, &name) {
-                Err(e) if e.raw_os_error() == Some(libc::EACCES) => {
-                    open_up_at(dir, &name);
-                    open_dir_at(dir, &name)
-                }
-                other => other,
-            };
-            match child {
-                Ok(child) => empty_dir(&child, depth + 1)?,
-                // Swapped for a link meanwhile: unlinked as one.
-                Err(e) if matches!(e.raw_os_error(), Some(libc::ELOOP) | Some(libc::ENOTDIR)) => {
-                    // SAFETY: as above.
-                    if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } < 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    continue;
-                }
-                Err(e) => return Err(e),
-            }
-            // SAFETY: as above.
-            if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), libc::AT_REMOVEDIR) } < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        } else {
-            // SAFETY: as above; a link goes, never what it names.
-            if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Deletes service `key`'s profile under `root` through descriptors
-/// alone ([`empty_dir`]); `false` = there was none. A profile that is a
-/// link is unlinked, never followed.
-pub fn delete_profile(root: &Path, key: &str) -> Result<bool, Failure> {
-    let unavailable = |what: &Path, e: std::io::Error| Failure::new(ErrorCode::Unavailable, &format!("{}: {e}", what.display()));
-    let root_fd = match open_dir(root) {
-        Ok(fd) => fd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(unavailable(root, e)),
-    };
-    let name = cstr(&profile_name(key));
-    let path = root.join(profile_name(key));
-    match open_dir_at(&root_fd, &name) {
-        Ok(profile) => {
-            empty_dir(&profile, 0).map_err(|e| unavailable(&path, e))?;
-            // SAFETY: as above.
-            if unsafe { libc::unlinkat(root_fd.as_raw_fd(), name.as_ptr(), libc::AT_REMOVEDIR) } < 0 {
-                return Err(unavailable(&path, std::io::Error::last_os_error()));
-            }
-            Ok(true)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) if matches!(e.raw_os_error(), Some(libc::ELOOP) | Some(libc::ENOTDIR)) => {
-            // SAFETY: as above.
-            if unsafe { libc::unlinkat(root_fd.as_raw_fd(), name.as_ptr(), 0) } < 0 {
-                return Err(unavailable(&path, std::io::Error::last_os_error()));
-            }
-            Ok(true)
-        }
-        Err(e) => Err(unavailable(&path, e)),
-    }
 }
 
 /// Why the caller's variable `name` = `value` is refused for a launch into
@@ -1001,23 +868,6 @@ impl Ede {
         app.within = Some(within);
         Ok(())
     }
-
-    /// `delete_service_profile` (`system`, the root principal): refused
-    /// while the key is held.
-    pub(crate) fn service_delete_profile(&mut self, key: &str) -> Result<bool, Failure> {
-        if let Some(why) = self.service_stuck(key) {
-            return Err(why);
-        }
-        if self.service_key_held(key) {
-            return Err(Failure::new(ErrorCode::Conflict, &format!("{WRAPPER_BUSY}: a space or an app that has not ended yet holds this service's profile")));
-        }
-        let Some(root) = self.spaces.services.homes.clone() else { return Ok(false) };
-        let deleted = delete_profile(&root, key)?;
-        if deleted {
-            tracing::info!("a wrapper's profile was deleted ({})", profile_name(key));
-        }
-        Ok(deleted)
-    }
 }
 
 #[cfg(test)]
@@ -1073,61 +923,6 @@ mod tests {
         std::fs::create_dir_all(root2.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &root2).unwrap();
         assert!(open_profile(&root2, "k3").unwrap_err().message.contains("symbolic link"));
-    }
-
-    #[test]
-    fn deleting_a_profile_never_follows_a_link_out_of_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("homes");
-        let path = open_profile(&root, "k").unwrap();
-        // What is outside, and links to it from inside the profile.
-        let outside = dir.path().join("outside");
-        std::fs::create_dir_all(outside.join("deep")).unwrap();
-        std::fs::write(outside.join("keep.txt"), "keep").unwrap();
-        std::fs::write(outside.join("deep/keep.txt"), "keep").unwrap();
-        std::fs::write(path.join("config/cookies"), "secret").unwrap();
-        std::os::unix::fs::symlink(&outside, path.join("data/to-outside")).unwrap();
-        std::os::unix::fs::symlink(outside.join("keep.txt"), path.join("state/file-link")).unwrap();
-        // A directory its owner may not enter (what a user manager leaves).
-        std::fs::create_dir_all(path.join("cache/inaccessible/dir")).unwrap();
-        std::fs::set_permissions(path.join("cache/inaccessible/dir"), std::fs::Permissions::from_mode(0o000)).unwrap();
-        assert_eq!(delete_profile(&root, "k"), Ok(true));
-        assert!(!path.exists());
-        assert_eq!(std::fs::read_to_string(outside.join("keep.txt")).unwrap(), "keep");
-        assert_eq!(std::fs::read_to_string(outside.join("deep/keep.txt")).unwrap(), "keep");
-        assert_eq!(delete_profile(&root, "k"), Ok(false), "none left");
-
-        // A profile that is a link itself: the link goes, not what it names.
-        std::os::unix::fs::symlink(&outside, root.join(profile_name("k2"))).unwrap();
-        assert_eq!(delete_profile(&root, "k2"), Ok(true));
-        assert!(outside.join("keep.txt").exists() && outside.join("deep/keep.txt").exists());
-        assert!(std::fs::symlink_metadata(root.join(profile_name("k2"))).is_err());
-    }
-
-    /// The reader on #494: the deletion's descent is bounded. A profile
-    /// nested deeper than [`MAX_DEPTH`] is refused (`unavailable`) and kept;
-    /// one within it goes.
-    #[test]
-    fn deleting_a_profile_nested_too_deep_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("homes");
-        let nest = |key: &str, depth: usize| {
-            let path = open_profile(&root, key).unwrap();
-            let mut at = path.join("data");
-            for _ in 0..depth {
-                at.push("d");
-            }
-            std::fs::create_dir_all(&at).unwrap();
-            path
-        };
-        let shallow = nest("shallow", 60);
-        assert_eq!(delete_profile(&root, "shallow"), Ok(true));
-        assert!(!shallow.exists());
-        let deep = nest("deep", 300);
-        let refused = delete_profile(&root, "deep").unwrap_err();
-        assert_eq!(refused.code, ErrorCode::Unavailable, "{refused:?}");
-        assert!(refused.message.contains("deeper"), "{refused:?}");
-        assert!(deep.exists());
     }
 
     #[test]

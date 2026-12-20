@@ -398,6 +398,16 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     ctx.backend.activate();
     // #EXP-1616: `git … exp://` works in every session this daemon starts.
     coding::ecode_helper::install_git_helper(&ctx.data_dir);
+    // #EXP-2898: Exponential Desktop knows this CLI by its release's signed
+    // checksums, kept here (a fetch once per version, off the loop).
+    if cfg!(target_os = "linux") {
+        let data_dir = ctx.data_dir.clone();
+        let _ = std::thread::Builder::new().name("cli-release-sums".into()).spawn(move || {
+            if let Err(err) = crate::self_update::keep_release_sums(&data_dir) {
+                log::warn!("the release's signed checksums were not kept: {err:#}");
+            }
+        });
+    }
     // #EXP-1618: the device's background pusher: every session branch and
     // its uncommitted work reach origin while the run goes on.
     coding::auto_push::ensure_started(&ctx.data_dir);

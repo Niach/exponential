@@ -45,8 +45,6 @@
 //! - **Memory.** [`ManagedApp::memory_current`] reads the space's
 //!   `memory_current` (`list_spaces`, on request) for
 //!   [`crate::UiPort::report`].
-//! - **Uninstall.** [`uninstall`]: the space closed (the port stopped
-//!   first), then the profile deleted by key (`system`).
 //! - **Consent: a seam, not built.** The launch line (the complete argv)
 //!   is to be shown through PR 288's prompt kinds
 //!   ([`ede_protocol::prompt::SealedPrompt::Consent`], words:
@@ -78,15 +76,13 @@ use crate::{Launched, ManagedApp, SpaceHost, SpaceWindow, SpaceWindows, Stopped,
 
 /// The person's side of the control plane the runtime holds (the ROOT
 /// principal's: only it binds a grant to a service, app-wrappers.md 17.1):
-/// what mints the space grant, what connects with one, and the uninstall.
+/// what mints the space grant and what connects with one.
 pub trait Control: Send + Sync {
     /// A `[space]` grant for `session` bound to `service` (its key, label,
     /// pinned launch and stop grace), expiring at `expires_at` (unix ms).
     fn mint_service_grant(&self, session: &SessionId, service: &ServiceGrant, expires_at: i64) -> Result<Token, String>;
     /// A connection holding `token`.
     fn connect(&self, token: &Token) -> Result<Client, String>;
-    /// `delete_service_profile` of `key`.
-    fn delete_service_profile(&self, key: &str) -> Result<(), String>;
 }
 
 /// [`Control`] over a compositor's socket with a token that holds `system`.
@@ -103,11 +99,6 @@ impl Control for SocketControl {
 
     fn connect(&self, token: &Token) -> Result<Client, String> {
         Client::connect(&self.socket, token.clone()).map_err(|e| e.to_string())
-    }
-
-    fn delete_service_profile(&self, key: &str) -> Result<(), String> {
-        let mut root = Client::connect(&self.socket, self.token.clone()).map_err(|e| e.to_string())?;
-        root.delete_service_profile(key).map_err(|e| e.to_string())
     }
 }
 
@@ -519,15 +510,6 @@ impl SpaceHost for EdeSpaceHost {
             managed: Some(Arc::new(Held { live })),
         })
     }
-}
-
-/// The wrapper's uninstall: its port stopped (the app ended gracefully,
-/// the space closed), then its profile deleted by key. The compositor
-/// refuses the delete while a space or an ending app holds the key.
-pub fn uninstall(port: &UiPort, control: &dyn Control, key: &str) -> Result<Stopped, String> {
-    let how = port.stop();
-    control.delete_service_profile(key)?;
-    Ok(how)
 }
 
 #[cfg(test)]

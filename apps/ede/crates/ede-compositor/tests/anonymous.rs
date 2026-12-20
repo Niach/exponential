@@ -67,7 +67,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::MoveToWorkspace { window: w(), index: 1 },
         Request::SetOutput { name: "HEADLESS-1".into(), mode: None, scale: Some(2.0), position: None, transform: None, primary: None },
         Request::Subscribe,
-        Request::MintGrant { session_id: SessionId::new("other").unwrap(), run_id: None, capabilities: vec![Capability::Capture], expires_at: None, service: None },
+        Request::MintGrant { session_id: SessionId::new("other").unwrap(), run_id: None, capabilities: vec![Capability::Capture], expires_at: None, service: None, label: None },
         Request::RevokeGrant { token: Token::new("0".repeat(64)).unwrap() },
         Request::OpenChannel { session_id: None, capabilities: vec![], expires_at: None },
         Request::OpenWayland,
@@ -79,10 +79,8 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::TakeSealedRequest,
         Request::SealedArmed,
         Request::LaunchEntry { entry: "/usr/share/applications/x.desktop".into(), token: None },
-        Request::ConfirmScreenRun { session: SessionId::new("run-x").unwrap(), run: ede_protocol::RunId::new("r1").unwrap(), summary: "x".into(), continues: None, memory: false, voice: None },
-        Request::EndScreenRun { session: SessionId::new("run-x").unwrap(), run: None, keep: false },
-        Request::ScreenRunHolds { session: SessionId::new("run-x").unwrap(), run: ede_protocol::RunId::new("r1").unwrap() },
         Request::ListScreenRuns,
+        Request::ScreenPermission { allowed: None },
         Request::TakeBackScreen { session: SessionId::new("run-x").unwrap() },
         Request::SecretFillTarget { space: 1 },
         Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
@@ -106,11 +104,10 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::SpaceBusy,
         Request::SpaceAccessibility,
         Request::StopApp { grace_ms: 1000 },
-        Request::DeleteServiceProfile { key: "wrapper:x@1/0".into() },
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 66, "one request per op at least");
+    assert_eq!(ops.len(), 63, "one request per op at least");
     all
 }
 
@@ -126,8 +123,8 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}
-        Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::ScreenRunHolds { .. } | Request::ListScreenRuns | Request::TakeBackScreen { .. } => {}
-        Request::StopApp { .. } | Request::DeleteServiceProfile { .. } => {}
+        Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } => {}
+        Request::StopApp { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}
     }
     std::mem::discriminant(request)

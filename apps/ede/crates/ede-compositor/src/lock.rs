@@ -163,8 +163,6 @@ impl Ede {
         // open as the lock begins is closed, declined (its asker reads no
         // answer); none comes back over the lock.
         self.close_prompts_for_lock();
-        // #EXP-2804: the lock takes the screen back from every run.
-        self.screen_run_end_all("the lock", Some("locked"));
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.desk.seat.get_pointer().unwrap();
         // A drag in progress ends; nothing behind the lock keeps input.

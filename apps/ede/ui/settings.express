@@ -59,6 +59,7 @@ $/pages/workspaces/maxText = "9"
 $/pages/workspaces/wrapText = "On"
 $/pages/hotcorners = {corners: [], fullscreen: false}
 $/pages/screensaver = {lockAfter: "600", options: [], onSuspend: true, locker: ""}
+$/pages/privacy = {screen: false}
 $/pages/users/list = []
 $/services = {}
 $/settings = {module: "", query: "", tab: "", category: "", jump: [], title: "System Settings", inModule: false, kind: "", command: "", empty: false, grid: {appearance: {modules: []}, preferences: {modules: []}, hardware: {modules: []}, exponential: {modules: []}, administration: {modules: []}}}
@@ -394,8 +395,9 @@ privacy_screen_s1 = Separator()
 privacy_control = Row(title="Programs that control this desktop", value="Asks each program", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
 privacy_cu = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[privacy_cu_t, privacy_cu_f])
 privacy_cu_t = Text(text="Computer Use", variant="title")
-privacy_cu_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[privacy_agents])
-privacy_agents = Row(title="Agents on this desktop", value="Asked in the Exponential app", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
+privacy_cu_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[privacy_exponential])
+privacy_exponential = SettingsRow(label="Exponential", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[privacy_exponential_c])
+privacy_exponential_c = Switch(label="", name="screen", checked=$/pages/privacy/screen, on={change: ede_settings(key="screen", page="privacy", value=$/pages/privacy/screen)})
 privacy_history = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[privacy_history_t, privacy_history_f])
 privacy_history_t = Text(text="History", variant="title")
 privacy_history_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[privacy_notifications])

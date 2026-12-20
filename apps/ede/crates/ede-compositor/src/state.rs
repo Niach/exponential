@@ -205,8 +205,9 @@ pub struct Ede {
     /// #EDE-322: the consent and share prompts the compositor runs
     /// ([`crate::prompts`]).
     pub prompts: crate::prompts::Prompts,
-    /// #EXP-2804: the per-run screen question and its yeses.
-    pub screen_run: crate::screen_run::ScreenRuns,
+    /// #EXP-2898: the person's one answer for Exponential, and the chats on
+    /// their screen ([`crate::screen_gate`]).
+    pub screen_gate: crate::screen_gate::ScreenGate,
     /// ext-image-copy-capture + wlr-screencopy for the person's own
     /// unsandboxed tools ([`crate::screencopy`]).
     pub screencopy: crate::screencopy::Screencopy,
@@ -408,7 +409,7 @@ impl Ede {
             secret: Default::default(),
             virtual_input: Default::default(),
             prompts: Default::default(),
-            screen_run: Default::default(),
+            screen_gate: Default::default(),
             screencopy: crate::screencopy::Screencopy::new(&dh),
             screen_pick: None,
             pointer_constraints_state: smithay::wayland::pointer_constraints::PointerConstraintsState::new::<Self>(&dh),

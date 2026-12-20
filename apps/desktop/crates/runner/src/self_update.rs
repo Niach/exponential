@@ -102,6 +102,38 @@ pub fn check_and_install() -> anyhow::Result<UpdateOutcome> {
     Ok(UpdateOutcome::Updated { version })
 }
 
+/// #EXP-2898 (#EDE-327): where the signed checksums of the releases this
+/// CLI ran are kept (`<data dir>/cli-release/<version>/`): Exponential
+/// Desktop tells the genuine CLI by them (its content is a line of a list
+/// the release key signed) and asks the person nothing.
+pub const RELEASE_SUMS_DIR: &str = "cli-release";
+
+/// Keeps this release's signed `SHA256SUMS.txt` and its signature under
+/// [`RELEASE_SUMS_DIR`], fetched once per version (a build without a pinned
+/// key keeps none). Only the newest few versions stay.
+pub fn keep_release_sums(data_dir: &std::path::Path) -> anyhow::Result<()> {
+    let Some(key) = updater::pinned_pubkey() else { return Ok(()) };
+    let root = data_dir.join(RELEASE_SUMS_DIR);
+    let dir = root.join(crate::cli_version());
+    if dir.join(updater::SUMS_ASSET).is_file() && dir.join(updater::SIG_ASSET).is_file() {
+        return Ok(());
+    }
+    let tag = format!("{TAG_PREFIX}{}", crate::cli_version());
+    let sums = updater::fetch_bytes(&updater::feed::asset_url(&tag, updater::SUMS_ASSET))?;
+    let signature = String::from_utf8(updater::fetch_bytes(&updater::feed::asset_url(&tag, updater::SIG_ASSET))?).context("the signature is not text")?;
+    updater::verify_sums_signature(&sums, Some(&signature), Some(key))?;
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join(updater::SUMS_ASSET), &sums)?;
+    std::fs::write(dir.join(updater::SIG_ASSET), signature)?;
+    // The newest few stay: an older daemon may still be running.
+    let mut kept: Vec<_> = std::fs::read_dir(&root)?.flatten().filter(|e| e.path().is_dir()).collect();
+    kept.sort_by_key(|e| e.metadata().and_then(|m| m.modified()).ok());
+    for old in kept.iter().rev().skip(3) {
+        let _ = std::fs::remove_dir_all(old.path());
+    }
+    Ok(())
+}
+
 /// #EXP-2751: the binary file this process started from (its size and
 /// modification time, and its inode on Unix), so one backend's worker sees
 /// that another of the machine installed a new build over it.

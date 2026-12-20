@@ -91,9 +91,6 @@ pub enum Asker {
     Grant(Token),
     /// The secrets service the compositor runs (its approval).
     Secrets,
-    /// #EXP-2804: the compositor's own per-run screen question, for the
-    /// connection that asked ([`crate::screen_run`]).
-    ScreenRun(u64),
 }
 
 /// The portal's helper name ([`crate::helpers::session_specs`]).
@@ -361,8 +358,6 @@ impl Ede {
                     });
                 root || portal || unit_portal
             }
-            // #EXP-2804: the compositor's own question alone.
-            SealedPrompt::ScreenRun => false,
         }
     }
 
@@ -429,11 +424,7 @@ impl Ede {
                 self.prompts.answered(&open.asker);
             }
             // Rule 4: both are press prompts; anything but a yes (exit 0).
-            // #EXP-2804: the screen-use question reports its own end
-            // (only the person's no pauses the seat; `crate::screen_run`).
-            if !matches!(open.asker, Asker::ScreenRun(_)) {
-                self.prompts.ended(open.asker.clone(), status.is_some_and(|s| s.success()), Instant::now());
-            }
+            self.prompts.ended(open.asker.clone(), status.is_some_and(|s| s.success()), Instant::now());
             open.child = None;
             let (client, grant) = (open.client.take(), open.grant.take());
             self.end_sealed_prompt(open.conn, grant.as_ref(), client);
@@ -524,11 +515,6 @@ impl Ede {
         }
         self.arm.disarm();
         self.render_hint = true;
-        // #EXP-2804: the screen-use question ends as the display's, not the
-        // person's no nor the asker's silence (no backoff).
-        if let Some(p) = self.screen_run.open.as_mut().filter(|p| p.ended.is_none()) {
-            p.ended = Some(crate::screen_run::DISPLAY_CHANGED);
-        }
         let closed = self.close_prompts(false, true);
         tracing::warn!(closed, "ended: the display changed: the press prompts that were open ended unanswered, the typed ones are no longer armed");
     }

@@ -317,9 +317,6 @@ fn the_profile_and_home_outlive_the_space_and_the_compositor_and_go_only_by_the_
             assert!(!Path::new(&env[var]).starts_with(&root), "{var} = {}", env[var]);
         }
         assert_eq!(env.get("HOME").map(String::as_str), std::env::var("HOME").ok().as_deref());
-        // The uninstall while the space lives: busy.
-        let busy = failure(h.ipc().delete_service_profile(KEY));
-        assert!(busy.message.starts_with(WRAPPER_BUSY), "{busy:?}");
         // The space closes: the app ends, the profile stays.
         assert_eq!(wrapper.stop_app(5_000).unwrap(), StopOutcome::Graceful);
         assert!(!alive(launched.pid));
@@ -337,12 +334,6 @@ fn the_profile_and_home_outlive_the_space_and_the_compositor_and_go_only_by_the_
     until("the app did not find its login", Duration::from_secs(10), || std::fs::read_to_string(format!("{}.seen", second.display())).is_ok_and(|t| t == "signed-in\ndot\n"));
     assert_eq!(wrapper.stop_app(5_000).unwrap(), StopOutcome::Graceful);
     wrapper.destroy_space(space.id).unwrap();
-    // The uninstall (`system`, by key): gone. A space grant may not.
-    let refused = failure(wrapper.delete_service_profile(KEY));
-    assert_eq!(refused.code, ErrorCode::Forbidden);
-    h.ipc().delete_service_profile(KEY).unwrap();
-    assert!(!profile.exists());
-    assert!(root.exists(), "the other wrappers' root stays");
 }
 
 #[test]
@@ -518,7 +509,6 @@ fn sigkill_follows_the_grace_and_a_second_stop_joins_the_first() {
     // During the grace: the app lives and holds the key.
     std::thread::sleep(Duration::from_millis(300));
     assert!(alive(launched.pid) && held(&h, KEY));
-    assert!(failure(h.ipc().delete_service_profile(KEY)).message.starts_with(WRAPPER_BUSY));
     let (outcome, _wrapper) = first.join().unwrap().unwrap();
     assert_eq!(outcome, StopOutcome::Forced);
     assert_eq!(second.join().unwrap().unwrap(), StopOutcome::Forced, "the joined stop has the same answer");
@@ -552,7 +542,6 @@ fn destroy_space_stops_the_app_with_its_grants_grace_first() {
     let mut other = h.ipc_with(bound(&h, "wrap-2", KEY, pin(&sleeper()))).unwrap();
     let busy = failure(other.create_service_space(640, 480, owner(KEY)));
     assert!(busy.code == ErrorCode::Conflict && busy.message.starts_with(WRAPPER_BUSY), "{busy:?}");
-    assert!(failure(h.ipc().delete_service_profile(KEY)).message.starts_with(WRAPPER_BUSY));
     until("the app was cut before its grace", Duration::from_secs(15), || clean(&dump));
     until("the space stayed after its app ended", Duration::from_secs(5), || spaces(&h) == 0);
     assert!(!alive(launched.pid) && !held(&h, KEY));
@@ -725,16 +714,13 @@ fn a_scope_that_never_empties_closes_the_space_and_keeps_the_key_held() {
     // The kill goes on: the file is written again.
     std::fs::remove_file(scope.join("cgroup.kill")).unwrap();
     until("a stuck scope was never killed again", Duration::from_secs(15), || scope.join("cgroup.kill").exists());
-    // A new space of the key and the uninstall see why.
+    // A new space of the key sees why.
     let mut again = h.ipc_with(bound(&h, "wrap-2", KEY, pin(&argv))).unwrap();
     let refused = failure(again.create_service_space(640, 480, owner(KEY)));
     assert!(refused.code == ErrorCode::Conflict && refused.message.starts_with(WRAPPER_STUCK), "{refused:?}");
-    let refused = failure(h.ipc().delete_service_profile(KEY));
-    assert!(refused.code == ErrorCode::Conflict && refused.message.starts_with(WRAPPER_STUCK), "{refused:?}");
-    // It empties at last: the key goes, the uninstall works.
+    // It empties at last: the key goes.
     std::fs::write(scope.join("cgroup.events"), "populated 0\nfrozen 0\n").unwrap();
     until("an emptied scope kept the key", Duration::from_secs(5), || !held(&h, KEY));
-    h.ipc().delete_service_profile(KEY).unwrap();
 }
 
 /// #494 re-review 4: a scope is written to (`cgroup.kill`) and signalled
