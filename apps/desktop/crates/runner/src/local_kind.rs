@@ -146,7 +146,14 @@ pub struct LocalHost {
     runs: HashMap<String, Arc<LocalRuns>>,
     last_look: Option<Instant>,
     last_usage: Option<Instant>,
+    /// #AOS-1: the Settings pages this daemon serves (`crate::pages`).
+    #[cfg(unix)]
+    pages: Option<Arc<crate::pages::Pages>>,
+    last_pages: Option<Instant>,
 }
+
+/// How often the shown pages are built again (their files may have moved).
+const PAGES_EVERY: Duration = Duration::from_secs(3);
 
 impl LocalHost {
     /// The machine's identity minted, the CLIs' logins linked, the
@@ -164,6 +171,18 @@ impl LocalHost {
             runs: HashMap::new(),
             last_look: None,
             last_usage: None,
+            #[cfg(unix)]
+            pages: {
+                let pages = crate::pages::Pages::new(machine_dir);
+                match pages.serve() {
+                    Ok(()) => Some(pages),
+                    Err(err) => {
+                        log::warn!("local backend: the pages socket: {err}");
+                        None
+                    }
+                }
+            },
+            last_pages: None,
         };
         host.tick();
         host
@@ -175,15 +194,32 @@ impl LocalHost {
             elocal::runs::link_cli_logins(&coding::agent_profiles::store(&self.machine_dir));
             self.start_desktops();
         }
+        #[cfg(unix)]
+        if self.last_pages.is_none_or(|at| at.elapsed() >= PAGES_EVERY) {
+            self.last_pages = Some(Instant::now());
+            if let Some(pages) = &self.pages {
+                pages.refresh();
+            }
+        }
         if self.last_usage.is_none_or(|at| at.elapsed() >= USAGE_EVERY) {
             self.last_usage = Some(Instant::now());
             let machine_dir = self.machine_dir.clone();
+            #[cfg(unix)]
+            let shared = self.pages.as_ref().map(|pages| Arc::clone(&pages.shared));
             // Off the loop: the doctor and the usage reads spawn the CLIs.
             let _ = std::thread::Builder::new().name("local-usage".into()).spawn(move || {
                 let settings = coding::Settings::load(&coding::Settings::default_path(&machine_dir));
                 let report = coding::doctor::run_doctor(&settings, &machine_dir);
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs());
                 coding::agent_usage::collect_if_due(&machine_dir, &settings, &report, now);
+                // The Computer use page's displays and agent space.
+                #[cfg(unix)]
+                if let Some(shared) = shared {
+                    let doctor = coding::device_doctor::current(&settings, &machine_dir, &report);
+                    if let Ok(mut slot) = shared.doctor.lock() {
+                        *slot = Some(doctor);
+                    }
+                }
             });
         }
     }

@@ -1,0 +1,212 @@
+//! #AOS-1: the daemon's own Settings pages. The shell asks for
+//! [`api::bus::DAEMON_PAGES`] on the daemon's socket
+//! ([`api::bus::daemon_socket_path`]) with the protocol it asks the app for
+//! its pages ([`api::bus::Request::Doc`] / [`api::bus::Request::DocEvent`]),
+//! so they work with no app and no Exponential account: the agents found on
+//! this computer ([`clis`]) and Computer use ([`computer_use`]).
+//!
+//! A document is `{surfaceId, root, data, go, toast, dialog}` like the app's
+//! (`ui::ede_docs`): `root` = a genUI tree of catalogue components, `data` =
+//! what it binds, `toast` = the last failed write. Gpui-free: each page
+//! reads its files when built and writes them on an event.
+
+pub mod clis;
+pub mod computer_use;
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+use api::bus::{DocBoard, DocEvent, Peer, Reply, Request};
+use serde_json::{json, Value};
+
+/// One page of the daemon.
+pub trait Page: Send {
+    /// Its surface id (the document's `surfaceId`).
+    fn surface(&self) -> &'static str;
+    /// Its document now: `(root, data)`.
+    fn build(&mut self, shared: &Shared) -> (Value, Value);
+    /// An event of its surface; `Err` = the write that failed, as a toast's
+    /// detail.
+    fn event(&mut self, event: DocEvent, shared: &Shared) -> Result<(), String>;
+}
+
+/// What the host knows that a page reads: the machine's last device doctor
+/// (its displays and agent space), refreshed by the host's usage pass.
+#[derive(Default)]
+pub struct Shared {
+    pub doctor: Mutex<Option<coding::device_doctor::DeviceDoctor>>,
+}
+
+struct Shown {
+    page: Box<dyn Page>,
+    toast: Value,
+}
+
+/// The daemon's pages and the board the shell long-polls.
+pub struct Pages {
+    dir: PathBuf,
+    board: DocBoard,
+    shown: Mutex<HashMap<String, Shown>>,
+    seq: Mutex<u64>,
+    pub shared: Arc<Shared>,
+}
+
+impl Pages {
+    pub fn new(dir: &Path) -> Arc<Pages> {
+        Arc::new(Pages { dir: dir.to_path_buf(), board: DocBoard::default(), shown: Mutex::default(), seq: Mutex::new(0), shared: Arc::default() })
+    }
+
+    /// Answers the daemon's socket (unix; the shell is Linux-only).
+    pub fn serve(self: &Arc<Self>) -> std::io::Result<()> {
+        let pages = Arc::clone(self);
+        api::bus::serve(&api::bus::daemon_socket_path(&self.dir), move |peer, request| pages.handle(peer, request))
+    }
+
+    fn open(&self, key: &str) -> Option<Box<dyn Page>> {
+        match key {
+            clis::KEY => Some(Box::new(clis::Clis::new(&self.dir))),
+            computer_use::KEY => Some(Box::new(computer_use::ComputerUse::new(&self.dir))),
+            _ => None,
+        }
+    }
+
+    fn publish(&self, key: &str, shown: &mut Shown) {
+        let (root, data) = shown.page.build(&self.shared);
+        let doc = json!({"surfaceId": shown.page.surface(), "root": root, "data": data, "go": null, "toast": shown.toast, "dialog": null});
+        self.board.set(key, doc);
+    }
+
+    /// The pages shown, built again (their files may have moved): the
+    /// board only wakes the shell when a document changed.
+    pub fn refresh(&self) {
+        let Ok(mut shown) = self.shown.lock() else { return };
+        for (key, page) in shown.iter_mut() {
+            self.publish(key, page);
+        }
+    }
+
+    /// One request of the socket.
+    pub fn handle(&self, _peer: &Peer, request: Request) -> Reply {
+        match request {
+            Request::Doc { key, after } => {
+                if !self.show(&key) {
+                    return Reply::Unsupported;
+                }
+                let (generation, doc) = self.board.wait(&key, after, api::bus::DOC_WAIT);
+                Reply::Doc { generation, key, doc }
+            }
+            Request::DocEvent { key, event } => match self.event(&key, event) {
+                true => Reply::Done,
+                false => Reply::Refused { message: format!("no page {key}") },
+            },
+            _ => Reply::Unsupported,
+        }
+    }
+
+    /// `key` on the board (opened when it was not); `false` = no such page.
+    fn show(&self, key: &str) -> bool {
+        let Ok(mut shown) = self.shown.lock() else { return false };
+        if shown.contains_key(key) {
+            return true;
+        }
+        let Some(page) = self.open(key) else { return false };
+        let mut page = Shown { page, toast: Value::Null };
+        self.publish(key, &mut page);
+        shown.insert(key.to_string(), page);
+        true
+    }
+
+    fn event(&self, key: &str, event: DocEvent) -> bool {
+        if !self.show(key) {
+            return false;
+        }
+        let Ok(mut shown) = self.shown.lock() else { return false };
+        let Some(page) = shown.get_mut(key) else { return false };
+        if let Err(detail) = page.page.event(event, &self.shared) {
+            log::warn!("pages: {key}: {detail}");
+            let seq = {
+                let mut seq = self.seq.lock().expect("seq");
+                *seq += 1;
+                *seq
+            };
+            page.toast = json!({"title": "Couldn't save the change", "detail": detail, "seq": seq});
+        }
+        self.publish(key, page);
+        true
+    }
+}
+
+/// A Select's or a Switch's picked value in an action's payload.
+pub(crate) fn picked(event: &DocEvent) -> Option<(&str, &Value, &Value)> {
+    match event {
+        DocEvent::Action { name, context, payload, .. } => {
+            let value = payload.as_ref().and_then(|payload| payload.get("value").or_else(|| payload.get("checked")))?;
+            Some((name.as_str(), context, value))
+        }
+        DocEvent::Input { .. } => None,
+    }
+}
+
+/// `[{label, value}]` of a choice list.
+pub(crate) fn options(choices: &[(&str, &str)]) -> Value {
+    Value::Array(choices.iter().map(|(label, value)| json!({"label": label, "value": value})).collect())
+}
+
+/// The machine's coding settings: read, changed, saved.
+pub(crate) fn edit_settings(dir: &Path, change: impl FnOnce(&mut coding::Settings)) -> Result<(), String> {
+    let path = coding::Settings::default_path(dir);
+    let mut settings = coding::Settings::load(&path);
+    change(&mut settings);
+    settings.save(&path).map_err(|err| err.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("runner-pages-{tag}-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn doc(pages: &Pages, key: &str) -> Value {
+        match pages.handle(&Peer { pid: 0, uid: 0 }, Request::Doc { key: key.into(), after: None }) {
+            Reply::Doc { doc, .. } => doc,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn act(pages: &Pages, key: &str, name: &str, context: Value, value: Value) {
+        let event = DocEvent::Action { name: name.into(), event: "change".into(), component_id: String::new(), context, payload: Some(json!({"value": value})) };
+        assert_eq!(pages.handle(&Peer { pid: 0, uid: 0 }, Request::DocEvent { key: key.into(), event }), Reply::Done);
+    }
+
+    #[test]
+    fn only_the_daemons_pages_are_answered() {
+        let dir = temp("keys");
+        let pages = Pages::new(&dir);
+        assert_eq!(pages.handle(&Peer { pid: 0, uid: 0 }, Request::Doc { key: "settings:agents".into(), after: None }), Reply::Unsupported);
+        for key in api::bus::DAEMON_PAGES {
+            assert!(doc(&pages, key)["root"].is_object(), "{key}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A pick is written to the machine's settings.json and the page shows it.
+    #[test]
+    fn a_pick_is_saved_and_shown() {
+        let dir = temp("pick");
+        let pages = Pages::new(&dir);
+        act(&pages, clis::KEY, "pick", json!({"field": "codexEffort"}), json!("high"));
+        assert_eq!(coding::Settings::load(&coding::Settings::default_path(&dir)).codex_effort, "high");
+        assert_eq!(doc(&pages, clis::KEY)["data"]["codex"]["effort"], "high");
+        act(&pages, computer_use::KEY, "computerUse", json!({}), json!(true));
+        assert!(coding::Settings::load(&coding::Settings::default_path(&dir)).computer_use);
+        assert_eq!(doc(&pages, computer_use::KEY)["data"]["on"], true);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

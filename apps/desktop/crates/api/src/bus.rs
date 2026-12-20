@@ -129,8 +129,9 @@ pub fn socket_path(data_dir: &Path) -> PathBuf {
 pub const DAEMON_SOCKET: &str = "exp-daemon.bus";
 
 /// The pages the daemon serves (never the app): the agents found on this
-/// computer, Computer use, Voice.
-pub const DAEMON_PAGES: [&str; 3] = ["settings:coding-clis", "settings:computer-use", "settings:voice"];
+/// computer and Computer use. Voice stays the app's (its one reader is the
+/// app's talk host) until a local one exists (#AOS-51).
+pub const DAEMON_PAGES: [&str; 2] = ["settings:coding-clis", "settings:computer-use"];
 
 /// The daemon's pages socket of `data_dir`.
 pub fn daemon_socket_path(data_dir: &Path) -> PathBuf {
