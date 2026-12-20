@@ -840,7 +840,7 @@ export function SessionComposer({
         className="rounded-3xl"
         strip={
           files.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+            <div className="flex items-center gap-2 overflow-x-auto px-3 pt-3 [&>*]:shrink-0">
               <ComposerAttachmentTiles attachments={files} onRemove={pending.remove} />
             </div>
           ) : undefined

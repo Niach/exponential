@@ -784,6 +784,39 @@ async function recipeTypeSessionComposerDraft(page: Page): Promise<void> {
   await page.keyboard.type(`Is the Android release ready to go out today?`)
 }
 
+/** #EXP-2900: the same draft with the most one message carries, 25
+ *  attachments (23 pictures, then 2 files), pasted into the field. */
+async function recipeAttachComposerFiles(page: Page): Promise<void> {
+  const capsule = page.getByTestId(`floating-composer-capsule`).first()
+  const phone = await capsule.waitFor({ timeout: 5_000 }).then(() => true, () => false)
+  if (phone) await capsule.click()
+  const field = page
+    .getByTestId(/^(chat|session)-composer$/)
+    .locator(`textarea`)
+    .first()
+  await field.waitFor({ timeout: 30_000 })
+  await field.focus()
+  await page.keyboard.type(`Compare these screenshots with the designs `)
+  await field.evaluate(async (element) => {
+    const hues = [`#6366f1`, `#0ea5e9`, `#10b981`, `#f59e0b`, `#ef4444`, `#a855f7`]
+    const transfer = new DataTransfer()
+    for (let index = 0; index < 23; index++) {
+      const canvas = document.createElement(`canvas`)
+      canvas.width = 96
+      canvas.height = 96
+      const context = canvas.getContext(`2d`)!
+      context.fillStyle = hues[index % hues.length]!
+      context.fillRect(0, 0, 96, 96)
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), `image/png`))
+      transfer.items.add(new File([blob], `screenshot-${index + 1}.png`, { type: `image/png` }))
+    }
+    transfer.items.add(new File([`%PDF-1.4`], `spec.pdf`, { type: `application/pdf` }))
+    transfer.items.add(new File([`log`], `logs.txt`, { type: `text/plain` }))
+    element.dispatchEvent(new ClipboardEvent(`paste`, { clipboardData: transfer, bubbles: true, cancelable: true }))
+  })
+  await page.getByRole(`button`, { name: `Remove image` }).nth(22).waitFor({ timeout: 15_000 })
+}
+
 /** #EXP-1659: the same + menu with its Skills submenu open (the team's
  *  skills, the two enabled-by-default ones picked). */
 async function recipeOpenComposerSkillsMenu(page: Page): Promise<void> {
@@ -1284,6 +1317,7 @@ export const RECIPES: Record<string, Recipe> = {
   openNewComposerDesign: recipeOpenNewComposerDesign,
   openNewComposerAccount: recipeOpenNewComposerAccount,
   typeSessionComposerDraft: recipeTypeSessionComposerDraft,
+  attachComposerFiles: recipeAttachComposerFiles,
   openComposerSkillsMenu: recipeOpenComposerSkillsMenu,
   openComposerTeamsMenu: recipeOpenComposerTeamsMenu,
   openIssueDraftBoardChip: recipeOpenIssueDraftBoardChip,
