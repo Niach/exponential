@@ -84,7 +84,8 @@ impl Translator {
             return None;
         }
         let profile = check.signed_in_profile.as_deref()?;
-        let config_dir = crate::agent_profiles::profile_dir(data_dir, CodingAgent::Claude, profile)?;
+        // #AOS-1: a linked login has no dir of ours to point at.
+        let config_dir = crate::agent_profiles::config_root(data_dir, CodingAgent::Claude, profile)?;
         Some(Translator {
             program: settings.resolved_path_for(CodingAgent::Claude),
             path_env: terminal::pty::login_path(),

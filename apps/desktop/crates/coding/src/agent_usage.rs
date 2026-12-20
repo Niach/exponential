@@ -1202,6 +1202,10 @@ pub fn sign_out_profile(
     if crate::agent_profiles::get(data_dir, agent, &profile).is_none() {
         return Err(format!("No such {} account on this machine.", agent.id()));
     }
+    // #AOS-1: the CLI's own login (linked) is never signed out from here.
+    if crate::agent_profiles::is_linked(data_dir, agent, &profile) {
+        return Err(crate::agent_login::LINKED_SIGN_OUT.to_string());
+    }
     // #EXP-2815: a login this machine already judged dead (an expired
     // OAuth session, a spent grant) holds nothing a live run can use — every
     // request on it fails — so a run on it never blocks the sign-out.
@@ -1255,7 +1259,8 @@ fn login_is_dead(data_dir: &Path, agent: CodingAgent, profile: &str) -> bool {
 /// `.credentials.json`; codex's file is what its sign-out already deletes).
 /// A keychain-held login (macOS) is out of reach here; the re-probe says so.
 fn drop_stored_credential(data_dir: &Path, agent: CodingAgent, profile: &str) {
-    let Some(home) = crate::agent_profiles::profile_dir(data_dir, agent, profile) else {
+    // #AOS-1: a linked login's home is the CLI's own: never deleted from.
+    let Some(home) = crate::agent_profiles::config_root(data_dir, agent, profile) else {
         return;
     };
     let file = match agent {
@@ -1410,7 +1415,8 @@ fn usage_targets(
         for profile in profiles {
             let is_active = Some(&profile.id) == active.as_ref();
             let key = usage_cache::entry_key(agent.id(), &profile.id);
-            let dir = crate::agent_profiles::profile_dir(data_dir, agent, &profile.id);
+            // #AOS-1: `None` for a linked login = the CLI's own home.
+            let dir = crate::agent_profiles::config_root(data_dir, agent, &profile.id);
             // A login the profile probe never judged is never read — unless
             // it holds a valid long-lived token (EXP-1607): the probe judges
             // the browser login only, and the token answers on its own.
@@ -1582,7 +1588,7 @@ fn apply_health(
 /// so it is usable whatever its browser login says.
 fn holds_valid_token(data_dir: &Path, agent: CodingAgent, profile: &str) -> bool {
     agent == CodingAgent::Claude
-        && crate::agent_profiles::profile_dir(data_dir, agent, profile)
+        && crate::agent_profiles::config_root(data_dir, agent, profile)
             .and_then(|dir| crate::claude_token::valid(&dir))
             .is_some()
 }

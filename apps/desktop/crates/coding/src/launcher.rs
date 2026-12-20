@@ -199,14 +199,15 @@ fn profile_signed_out(
     if check.and_then(|check| check.signed_in_profile.as_deref()) == Some(profile) {
         return false;
     }
-    let Some(dir) = crate::agent_profiles::profile_dir(&deps.data_dir, agent, profile) else {
+    if crate::agent_profiles::profile_dir(&deps.data_dir, agent, profile).is_none() {
         return false;
-    };
+    }
+    let root = crate::agent_profiles::config_root(&deps.data_dir, agent, profile);
     crate::doctor::probe_profile_signed_in(
         agent,
         &deps.settings.resolved_path_for(agent),
         &terminal::pty::login_path(),
-        &dir,
+        root.as_deref(),
     ) == Some(false)
 }
 
@@ -1621,7 +1622,7 @@ pub fn long_lived_env(data_dir: &Path, agent: CodingAgent, account: Option<&str>
     if agent != CodingAgent::Claude {
         return None;
     }
-    let dir = crate::agent_profiles::account_dir(data_dir, Some(agent), account)?;
+    let dir = crate::agent_profiles::config_root(data_dir, agent, account?)?;
     crate::claude_token::env(&dir)
 }
 

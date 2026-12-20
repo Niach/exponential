@@ -94,9 +94,9 @@ pub fn codex_document(store: &Value) -> Option<Value> {
     Some(document)
 }
 
-fn document_of(agent: CodingAgent, dir: &Path) -> Option<Value> {
+fn document_of(agent: CodingAgent, dir: &Path, linked: bool) -> Option<Value> {
     match agent {
-        CodingAgent::Claude => match crate::claude_oauth::read_store(Some(dir)) {
+        CodingAgent::Claude => match crate::claude_oauth::read_store((!linked).then_some(dir)) {
             crate::claude_oauth::StoreRead::Found(store) => {
                 claude_document(&json!({ "claudeAiOauth": store.oauth()? }))
             }
@@ -114,7 +114,12 @@ fn document_of(agent: CodingAgent, dir: &Path) -> Option<Value> {
 /// document alone. None = no such login, or one without an access token.
 pub fn access_document(data_dir: &Path, agent: CodingAgent, account: Option<&str>) -> Option<Value> {
     let dir = crate::agent_profiles::account_dir(data_dir, Some(agent), account)?;
-    document_of(agent, &dir)
+    document_of(agent, &dir, linked(data_dir, agent, account))
+}
+
+/// #AOS-1: a linked login's credential is read where the CLI keeps it.
+fn linked(data_dir: &Path, agent: CodingAgent, account: Option<&str>) -> bool {
+    account.is_some_and(|id| crate::agent_profiles::is_linked(data_dir, agent, id))
 }
 
 /// HOST: the logins of this device as a space may have them. BLOCKING (files).
@@ -127,7 +132,7 @@ pub fn collect(data_dir: &Path, mut status: AgentStatusPayload) -> SpaceLogins {
             .filter_map(|profile| {
                 let dir = crate::agent_profiles::profile_dir(data_dir, agent, &profile.id)?;
                 Some(SpaceLogin {
-                    document: document_of(agent, &dir)?,
+                    document: document_of(agent, &dir, profile.linked)?,
                     email: crate::agent_profiles::known_email(data_dir, agent, &profile.id),
                     id: profile.id,
                 })

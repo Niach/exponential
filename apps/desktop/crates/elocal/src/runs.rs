@@ -35,6 +35,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use api::{CallKind, Transport};
+use eagent::accounts::AccountStore;
 use eagent::provider::{AcpAgent, Brief, EventSink, HubGrant, HubLevel};
 use eagent::wire::{ActivityEvent, TurnState};
 use eagent_hub_core::{reduce, Effect, HubEvent, HubState, Status};
@@ -45,9 +46,20 @@ use serde_json::{json, Map, Value};
 use crate::desktops::LocalDesktop;
 use crate::time;
 
-/// The CLIs this machine has (signed in), in the default's order: Claude, Codex.
-pub fn installed_runners() -> Vec<Arc<dyn Runner>> {
-    [eagent::agent::CodingAgent::Claude, eagent::agent::CodingAgent::Codex].into_iter().map(AcpRunner::new).filter(AcpRunner::available).map(|r| Arc::new(r) as Arc<dyn Runner>).collect()
+/// The CLIs this machine can run, in the default's order: Claude, Codex.
+/// #AOS-1: on the machine's account `store` (`eagent::accounts`), the one
+/// every host shares: the CLIs' own logins on this computer are linked in
+/// place first, then a CLI counts when it is installed and has a login
+/// there that is not known to be signed out.
+pub fn installed_runners(store: &AccountStore) -> Vec<Arc<dyn Runner>> {
+    let path_env = eagent::spawn::login_path();
+    store.link_found(|agent| eagent::install::resolve_program(agent, &path_env), &path_env);
+    eagent::agent::CodingAgent::ALL
+        .into_iter()
+        .map(|agent| AcpRunner::new(agent, store.clone()))
+        .filter(AcpRunner::available)
+        .map(|r| Arc::new(r) as Arc<dyn Runner>)
+        .collect()
 }
 
 /// One run the runner controls (the ACP session, or a test double).
@@ -117,14 +129,18 @@ pub struct AcpRunner {
 impl AcpRunner {
     /// EXP-1513: the bare name on the login PATH, else where the vendor's
     /// installer put it (`~/.local/bin/claude` right after an install).
-    pub fn new(agent: eagent::agent::CodingAgent) -> Self {
+    /// #AOS-1: runs spend `store`'s logins, never the CLI's default one.
+    pub fn new(agent: eagent::agent::CodingAgent, store: AccountStore) -> Self {
         let program = eagent::install::resolve_program(agent, &eagent::spawn::login_path());
-        Self { agent: AcpAgent::with_program(agent, program) }
+        Self { agent: AcpAgent::with_program(agent, program).with_store(store) }
     }
 
-    /// Is the CLI installed and signed in here?
+    /// Is the CLI installed, with a login in the store not known to be
+    /// signed out?
     pub fn available(&self) -> bool {
-        self.agent.local().check().ok && self.agent.local().signed_in() != Some(false)
+        let local = self.agent.local();
+        let usable = local.store().is_some_and(|store| store.usage(local.agent()).iter().any(|login| login.health != eagent::accounts::Health::SignedOut));
+        usable && local.check().ok
     }
 }
 
@@ -292,8 +308,8 @@ impl LocalRuns {
     /// Starts the runner for `desktop`: the MCP hub, the hub state from the
     /// store's live sessions, the worker thread.
     /// The runner over the person's usable CLIs, `None` without one.
-    pub fn start_first_cli(desktop: Arc<LocalDesktop>, cwd: PathBuf) -> Option<Result<Arc<Self>, String>> {
-        let runners = installed_runners();
+    pub fn start_first_cli(desktop: Arc<LocalDesktop>, cwd: PathBuf, store: &AccountStore) -> Option<Result<Arc<Self>, String>> {
+        let runners = installed_runners(store);
         (!runners.is_empty()).then(|| Self::start_with_runners(desktop, runners, cwd, None))
     }
 
@@ -708,7 +724,9 @@ impl LocalRuns {
             system.push(' ');
             system.push_str(note);
         }
-        let mut brief = Brief::new(sid, &localize_attachments(&self.desktop, text)).cwd(cwd).system_append(&system);
+        // #AOS-1: the session's login (the composer's pick), from the store.
+        let account = self.desktop.store.row("sessions", session_id).ok().flatten().and_then(|row| row.get("account").and_then(Value::as_str).map(str::to_string));
+        let mut brief = Brief::new(sid, &localize_attachments(&self.desktop, text)).cwd(cwd).system_append(&system).account(account);
         // #FEED-237: a session that ran before resumes the CLI's own conversation.
         if let Some(native) = self.native_of(session_id) {
             brief = brief.resume(native);
