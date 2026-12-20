@@ -33,6 +33,12 @@ impl Clis {
         Clis { dir: dir.to_path_buf(), installed: None }
     }
 
+    /// Its CLIs' installed checks given (a demo, a test): never spawned.
+    pub fn with_installed(mut self, installed: Vec<bool>) -> Clis {
+        self.installed = Some((Instant::now() + Duration::from_secs(365 * 24 * 3600), installed));
+        self
+    }
+
     fn installed(&mut self) -> Vec<bool> {
         if let Some((at, installed)) = &self.installed {
             if at.elapsed() < CHECK_EVERY {

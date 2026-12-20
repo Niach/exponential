@@ -139,6 +139,31 @@ impl Pages {
     }
 }
 
+/// The demo page `key` for the shell's goldens (`ede-shell/src/demo/
+/// holder-docs.json`): a machine with Claude Code signed in (its own login,
+/// linked) and Codex installed with none, Computer use on.
+pub fn demo_doc(key: &str) -> Value {
+    let dir = std::env::temp_dir().join(format!("runner-pages-demo-{}", uuid::Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&dir);
+    eagent::accounts::profiles::set_test_cli_homes(Some(&dir.join("cli")));
+    let store = coding::agent_profiles::store(&dir);
+    let _ = eagent::accounts::profiles::link_found(store.dir(), coding::CodingAgent::Claude, Some("alex@example.com"), "now");
+    let _ = edit_settings(&dir, |settings| {
+        settings.computer_use = true;
+        settings.computer_use_model = "haiku".into();
+    });
+    let shared = Shared::default();
+    let mut page: Box<dyn Page> = match key {
+        clis::KEY => Box::new(clis::Clis::new(&dir).with_installed(vec![true, true])),
+        computer_use::KEY => Box::new(computer_use::ComputerUse::new(&dir)),
+        _ => return Value::Null,
+    };
+    let (root, data) = page.build(&shared);
+    eagent::accounts::profiles::set_test_cli_homes(None);
+    let _ = std::fs::remove_dir_all(&dir);
+    json!({"surfaceId": page.surface(), "root": root, "data": data, "go": null, "toast": null, "dialog": null})
+}
+
 /// A Select's or a Switch's picked value in an action's payload.
 pub(crate) fn picked(event: &DocEvent) -> Option<(&str, &Value, &Value)> {
     match event {

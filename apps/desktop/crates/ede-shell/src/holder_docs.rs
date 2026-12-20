@@ -255,7 +255,8 @@ impl PageHost {
     fn send(&self, event: DocEvent) {
         let key = self.key.clone();
         std::thread::spawn(move || {
-            let path = api::bus::socket_path(&api::default_data_dir());
+            // #AOS-1: the daemon's pages on its socket, the rest on the app's.
+            let path = api::bus::socket_for(&api::default_data_dir(), &key);
             match api::bus::doc_event(&path, &key, event) {
                 Ok(Ok(())) => {}
                 Ok(Err(why)) => tracing::warn!(%key, "holder page event refused: {why}"),
@@ -344,7 +345,7 @@ pub fn demo_doc(key: &str) -> Value {
 /// Long-polls `key` on a thread of its own until `generation` moves on.
 fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<Landed>) {
     let spawned = std::thread::Builder::new().name("ede-shell-holder-doc".into()).spawn(move || {
-        let path = api::bus::socket_path(&api::default_data_dir());
+        let path = api::bus::socket_for(&api::default_data_dir(), &key);
         let live = || current.load(Ordering::SeqCst) == generation;
         let mut last = Value::Null;
         while live() {
@@ -421,7 +422,10 @@ mod tests {
         for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1", "settings:account", "settings:voice", "settings:this-device", "settings:ci-runner", "settings:computer-use"] {
             let doc = demo_doc(key);
             assert!(doc["root"]["component"].is_string(), "{key}: a genUI root");
-            assert!(doc["data"]["pane"].is_object(), "{key}: its projection");
+            // #AOS-1: the daemon's pages carry their own data, no pane projection.
+            let daemon = api::bus::DAEMON_PAGES.contains(&key);
+            assert!(daemon || doc["data"]["pane"].is_object(), "{key}: its projection");
+            assert!(doc["data"].is_object(), "{key}: its data");
             assert!(serde_json::from_value::<NestedNode>(doc["root"].clone()).is_ok(), "{key}: a tree the view takes");
         }
         // #EDE-361: the New composer, built from the catalogue by the holder.

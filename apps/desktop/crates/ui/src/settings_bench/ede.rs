@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::ede_docs::DocPage;
-use crate::settings::{agent_detail::AgentDetailPane, agents::AgentsPane, agents_index::AgentsIndexPane, ede};
+use crate::settings::{agent_detail::AgentDetailPane, agents_index::AgentsIndexPane, ede};
 use serde_json::{Map, Value};
 
 fn docs() -> Value {
@@ -26,9 +26,10 @@ fn docs() -> Value {
         index.update(cx, |pane, cx| pane.show(super::agents_index::base(), cx));
         docs.insert("settings:agents".into(), ede::index_page(&index, nav, changed.clone(), cx).doc(cx));
 
-        let clis = cx.new(AgentsPane::build);
-        clis.update(cx, |pane, cx| pane.show(super::agents::agents_shot(), cx));
-        docs.insert("settings:coding-clis".into(), ede::clis_page(&clis, changed.clone(), cx).doc(cx));
+        // #AOS-1: the daemon's pages, from its own builders.
+        for key in api::bus::DAEMON_PAGES {
+            docs.insert(key.into(), runner::pages::demo_doc(key));
+        }
 
         let nav = ede::settings_nav(cx);
         let account = cx.new(|cx| crate::settings::account::AccountPane::headless(nav, std::rc::Rc::new(|_, _| {}), cx));
@@ -46,7 +47,7 @@ fn docs() -> Value {
         docs.insert("settings:agent:a1".into(), ede::agent_page(&page, changed, cx).doc(cx));
 
         super::device::seeded(super::device::desktop_row(), cx);
-        for (key, part) in [("settings:this-device", crate::device_settings::DevicePart::General), ("settings:ci-runner", crate::device_settings::DevicePart::Runner), ("settings:computer-use", crate::device_settings::DevicePart::ComputerUse)] {
+        for (key, part) in [("settings:this-device", crate::device_settings::DevicePart::General), ("settings:ci-runner", crate::device_settings::DevicePart::Runner)] {
             let view = cx.new(|cx| crate::device_settings::DeviceSettingsView::headless("row-1".into(), part, std::rc::Rc::new(|_| {}), cx));
             docs.insert(key.into(), view.read(cx).document());
         }
@@ -146,9 +147,12 @@ const ISSUE_DESCRIPTION: &str = "Startup profiling shows most of the time goes i
 #[ignore]
 fn ede_demo_docs() {
     let docs = docs();
-    for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1", "settings:account", "settings:voice", "settings:this-device", "settings:ci-runner", "settings:computer-use"] {
+    for key in ["settings:agents", "settings:agent:a1", "settings:account", "settings:voice", "settings:this-device", "settings:ci-runner"] {
         let doc = &docs[key];
         assert!(doc["root"].is_object() && doc["data"]["pane"].is_object(), "{key} has a document and its data: {doc}");
+    }
+    for key in api::bus::DAEMON_PAGES {
+        assert!(docs[key]["root"].is_object() && docs[key]["data"].is_object(), "{key} (the daemon's) has a document");
     }
     assert!(docs["new"]["root"].is_object() && docs["new"]["data"]["draft"].is_object(), "the composer has a document and its draft");
     assert!(docs["issue:APP-5"]["root"].is_object() && docs["issue:APP-5"]["data"]["title"] == "Reduce cold start below 800 ms", "the issue has a document and its title");
