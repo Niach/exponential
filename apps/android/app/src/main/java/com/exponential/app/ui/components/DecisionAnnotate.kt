@@ -61,8 +61,8 @@ internal fun DecisionDraft.stageAnnotated(result: AnnotateResult, annotation: De
     }
     val text = field?.let { fields[it] }?.text.orEmpty()
     val kind = ComposerAttachments.classify(true, result.png.size.toLong())
-    val staged = ComposerAttachments.stage(stripKinds(), listOf(kind), text, text.length)
-    staged.toasts.forEach(toast)
+    val staged = ComposerAttachments.stage(stripKinds(), listOf(kind), text, text.length, PlanCard.AnswerAttachmentCaps.STAGE)
+    PlanCard.AnswerAttachmentCaps.toasts(staged).forEach(toast)
     if (staged.taken.firstOrNull() != true) return
     attachments += png
     annotated[png.key] = annotation

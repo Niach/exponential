@@ -239,7 +239,7 @@ final class ShareComposerStrip: ComposerAttachmentStaging {
             text: payload.text, subject: payload.subject, url: payload.url, hasImages: !payload.images.isEmpty
         )
         // A share is one pick: its images, its files, then what the
-        // extractor left out (unread past the file cap, over the size limit).
+        // extractor left out (unread past the shared cap, over the size limit).
         var picks: [ComposerPick<ShareAttachment>] = payload.images.map { image in
             image.data.count > AttachmentFiles.maxImageUploadBytes ? .rejected : .image(ShareAttachment(
                 data: image.data, filename: image.filename, contentType: image.contentType, isImage: true
@@ -248,8 +248,11 @@ final class ShareComposerStrip: ComposerAttachmentStaging {
         picks += payload.files.map { file in
             .file(ShareAttachment(data: file.data, filename: file.filename, contentType: file.contentType, isImage: false))
         }
-        // Files the extractor left unread past the cap: one more file pick,
-        // over the cap by construction, so the file-cap toast fires.
+        // Images / files the extractor left unread past the cap: one more
+        // pick of that kind, over the cap by construction, so its toast fires.
+        if payload.moreImages {
+            picks.append(.image(ShareAttachment(data: Data(), filename: "", contentType: "", isImage: true)))
+        }
         if payload.moreFiles { picks.append(.file(ShareAttachment(data: Data(), filename: "", contentType: "", isImage: false))) }
         picks += Array(repeating: .rejected, count: payload.rejected)
         stageAttachments(picks)

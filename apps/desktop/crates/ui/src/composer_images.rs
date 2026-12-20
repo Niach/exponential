@@ -16,8 +16,8 @@
 //!
 //! Wave D: the strip takes ANY file too. A non-image (or a non-inline image
 //! type) stages as a FILE tile — the Files section's type glyph + filename +
-//! the same ✕ — with NO marker; files cap at [`MAX_STEER_FILES`] × 50 MB
-//! beside the 4 × 10 MB images, upload through the same sequential idempotent
+//! the same ✕ — with NO marker; files (50 MB each) and images (10 MB each)
+//! share ONE cap per message (#EXP-2900, `MAX_STEER_ATTACHMENTS`), upload through the same sequential idempotent
 //! path and ride the message's file block (`domain::image_message::build_steer_message`).
 //!
 //! #EXP-1841: the strip's rules (caps, numbering, marker insertion, the X's
@@ -41,7 +41,7 @@ use gpui_component::input::TextareaState;
 use gpui_component::{h_flex, ActiveTheme as _, Disableable as _, Sizable as _};
 
 use domain::composer_attachments::{
-    clamp_to_char_boundary, drop_attachment, stage_attachments, AttachmentKind, PickKind,
+    clamp_to_char_boundary, drop_attachment, stage_attachments_within, AttachmentCaps, AttachmentKind, PickKind,
 };
 use domain::composer_send::{after_send, ComposerContent, SendOutcome};
 
@@ -139,7 +139,7 @@ impl PendingImages {
 
     /// Add clipboard / picked images AND files to the draft (#EXP-1841:
     /// `domain::composer_attachments::stage_attachments`: images = inline
-    /// type + 10 MB, files = any type + 50 MB, four of each, an empty entry
+    /// type + 10 MB, files = any type + 50 MB, sharing ONE cap, an empty entry
     /// refused) and drop one `[Image #N]` per staged IMAGE at `input`'s
     /// caret. Returns the notice to show (`None` = everything staged).
     pub(crate) fn stage(
@@ -166,6 +166,17 @@ impl PendingImages {
     /// the draft `text` with its caret, and returns what to insert where
     /// plus the notice. Every composer's attach goes through here.
     pub(crate) fn stage_text(&mut self, entries: Vec<StagedFile>, text: &str, caret: usize) -> StageOutcome {
+        self.stage_text_within(entries, text, caret, AttachmentCaps::COMPOSER)
+    }
+
+    /// [`Self::stage_text`] under `caps` (a plan card's answer: its own).
+    pub(crate) fn stage_text_within(
+        &mut self,
+        entries: Vec<StagedFile>,
+        text: &str,
+        caret: usize,
+        caps: AttachmentCaps,
+    ) -> StageOutcome {
         let picks: Vec<PickKind> = entries
             .iter()
             .map(|(_, content_type, bytes)| {
@@ -179,7 +190,7 @@ impl PendingImages {
             })
             .collect();
         let at = clamp_to_char_boundary(text, caret);
-        let staged = stage_attachments(&self.kinds(), &picks, text, at);
+        let staged = stage_attachments_within(&self.kinds(), &picks, text, at, caps);
         for ((filename, content_type, bytes), (pick, taken)) in entries.into_iter().zip(picks.iter().zip(&staged.taken)) {
             if !taken {
                 continue;
@@ -642,7 +653,10 @@ pub(crate) struct StageOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::composer_attachments::{ATTACHMENT_REJECTED_TOAST as ATTACH_REJECTED, FILE_CAP_TOAST as FILES_CAP};
+    use domain::composer_attachments::{
+        ATTACHMENT_REJECTED_TOAST as ATTACH_REJECTED, COMPOSER_MAX_ATTACHMENTS, FILE_CAP_TOAST as FILES_CAP,
+        IMAGE_CAP_TOAST as IMAGES_CAP,
+    };
 
     /// Wave D: a non-image pick is READ (any type, 50 MB) and stages as a
     /// file; an empty one comes back bare and is refused with the notice.
@@ -721,8 +735,8 @@ mod tests {
             1,
         );
         assert_eq!(outcome.inserted, None, "files carry no marker");
-        assert_eq!(outcome.notice.as_deref(), Some(FILES_CAP));
-        assert_eq!(strip.file_count(), 4);
+        assert_eq!(outcome.notice, None, "images and files share one cap");
+        assert_eq!(strip.file_count(), 5);
         let outcome = strip.stage_text(
             vec![entry("big.png", "image/png", image_paste::MAX_IMAGE_UPLOAD_BYTES + 1)],
             "",
@@ -730,6 +744,10 @@ mod tests {
         );
         assert_eq!(outcome.notice.as_deref(), Some(ATTACH_REJECTED));
         assert_eq!(ATTACH_REJECTED, "Images up to 10 MB and files up to 50 MB can be attached");
+        // #EXP-2900: fill to one short of the shared cap with files.
+        let fill: Vec<StagedFile> =
+            (strip.len()..COMPOSER_MAX_ATTACHMENTS - 1).map(|n| entry(&format!("f{n}.txt"), "text/plain", 1)).collect();
+        assert_eq!(strip.stage_text(fill, "", 0).notice, None);
         let outcome = strip.stage_text(
             vec![
                 entry("c.png", "image/png", 3),
@@ -739,8 +757,12 @@ mod tests {
             "look",
             4,
         );
-        assert_eq!(outcome.text, "look [Image #3] [Image #4]");
-        assert_eq!(outcome.notice.as_deref(), Some("Up to 4 images per message"));
+        assert_eq!(outcome.text, "look [Image #3]");
+        assert_eq!(outcome.notice.as_deref(), Some(IMAGES_CAP));
+        assert_eq!(outcome.notice.as_deref(), Some("Up to 25 images per message"));
+        let outcome = strip.stage_text(vec![entry("g.txt", "text/plain", 1)], "", 0);
+        assert_eq!(outcome.notice.as_deref(), Some(FILES_CAP));
+        assert_eq!(strip.len(), COMPOSER_MAX_ATTACHMENTS);
     }
 
     /// #EXP-1841: the X drops its image's marker and renumbers the rest; a

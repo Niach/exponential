@@ -1,6 +1,7 @@
 import { createContext, useContext, useRef, type ReactNode } from "react"
 import { DECISION_CARD_COPY, DECISION_CARD_TEST_IDS } from "@exp/domain-contract/decision-card"
-import { dropAttachment, stageAttachments, stageToasts, type ComposerAttachmentKind } from "@exp/domain-contract/composer-attachments"
+import { ATTACHMENT_REJECTED_TOAST, dropAttachment, stageAttachments, type ComposerAttachmentKind } from "@exp/domain-contract/composer-attachments"
+import { ANSWER_ATTACHMENT_CAPS, PLAN_CARD_COPY } from "@exp/domain-contract/plan-card"
 import { AttachmentFileTile, AttachmentThumb } from "./attachment-thumb"
 import { Button } from "./button"
 import { cn } from "./cn"
@@ -66,8 +67,11 @@ export function stageDecisionFiles(
 ): { attachments: DecisionAttachment[]; text: string; caret: number } | null {
   if (files.length === 0) return null
   const kinds = files.map((file) => host.classify(file) ?? (`rejected` as const))
-  const staged = stageAttachments({ strip: strip.map((entry) => entry.kind), add: kinds, text, caret })
-  for (const message of stageToasts(staged)) toast.error(message)
+  // #EXP-2900: an answer keeps its own caps (four pictures, four files) inside
+  // the composers' shared one; going over says the server's own copy.
+  const staged = stageAttachments({ strip: strip.map((entry) => entry.kind), add: kinds, text, caret, kindCaps: ANSWER_ATTACHMENT_CAPS })
+  if (staged.rejected > 0) toast.error(ATTACHMENT_REJECTED_TOAST)
+  if (staged.overflow + staged.fileOverflow > 0) toast.error(PLAN_CARD_COPY.answerAttachmentsLimit)
   const createUrl = host.createUrl ?? ((file: File) => URL.createObjectURL(file))
   const taking = files.flatMap((file, index) =>
     staged.taken[index] ? [{ kind: kinds[index] as ComposerAttachmentKind, file, url: createUrl(file) }] : []

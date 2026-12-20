@@ -13,7 +13,7 @@ import {
   FEED_BYTE_CAP,
   isSubagentScoped,
 } from "@/lib/agent-feed"
-import { MAX_STEER_IMAGES } from "@/lib/steer-image-message"
+import { MAX_STEER_ATTACHMENTS } from "@/lib/steer-image-message"
 import enetFixture from "@exp/domain-contract/fixtures/steer-enet.json"
 import {
   encodeSteerEnvelope,
@@ -1180,14 +1180,15 @@ describe(`draft`, () => {
     const huge = new File([`x`], `huge.zip`, { type: `application/zip` })
     Object.defineProperty(huge, `size`, { value: 51 * 1024 * 1024 })
     expect(store.addDraftImages([huge]).rejected).toBe(1)
-    const many = [1, 2, 3, 4, 5].map((n) => image(`${n}.png`))
+    // #EXP-2900: one cap for images and files together; the file is in.
+    const many = Array.from({ length: MAX_STEER_ATTACHMENTS }, (_, n) => image(`${n}.png`))
     const result = store.addDraftImages(many)
     expect(result.rejected).toBe(0)
     expect(result.overflow).toBeGreaterThan(0)
     // `addedImages` is what the composer numbers its `[Image #N]` markers
     // from (EXP-698) — the over-cap extras never joined the strip.
-    expect(result.addedImages).toBe(MAX_STEER_IMAGES)
-    expect(result.added).toBe(MAX_STEER_IMAGES)
+    expect(result.addedImages).toBe(MAX_STEER_ATTACHMENTS - 1)
+    expect(result.added).toBe(MAX_STEER_ATTACHMENTS - 1)
     store.dispose()
   })
 

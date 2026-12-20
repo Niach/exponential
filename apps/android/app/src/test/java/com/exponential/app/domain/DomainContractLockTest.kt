@@ -162,9 +162,10 @@ class DomainContractLockTest {
 
     @Test
     fun startPromptCaps() {
-        // The start prompt caps the composer reads (web MAX_START_PROMPT / MAX_STEER_IMAGES).
+        // The start prompt's length cap (web MAX_START_PROMPT) and #EXP-2900's ONE
+        // attachment cap, images and files together (sessionsSend.maxAttachments).
         assertEquals(16384, DomainContract.startPromptMaxLength)
-        assertEquals(4, DomainContract.startPromptMaxImages)
+        assertEquals(25, DomainContract.sessionsSendMaxAttachments)
     }
 
     /**

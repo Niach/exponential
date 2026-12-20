@@ -44,8 +44,7 @@ import com.exponential.app.domain.IssueDraftPage
 import com.exponential.app.domain.IssuePriority
 import com.exponential.app.domain.IssuePropertySelect
 import com.exponential.app.domain.IssueStatusCategory
-import com.exponential.app.domain.MAX_STEER_FILES
-import com.exponential.app.domain.MAX_STEER_IMAGES
+import com.exponential.app.domain.MAX_STEER_ATTACHMENTS
 import com.exponential.app.domain.NewComposer
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.SlashCommands
@@ -997,7 +996,7 @@ fun NewComposerScreen(
             effortValue = effortLabel(launch.effort),
             mcpValue = mcpPickValue(mcpServerIds.size),
             computerUse = if (temporary) computerUse else agentComputerUse,
-            canAttach = images.count { it.isImage } < MAX_STEER_IMAGES || images.count { !it.isImage } < MAX_STEER_FILES,
+            canAttach = images.size < MAX_STEER_ATTACHMENTS,
             onRow = { id ->
                 plusMenuOpen = false
                 when (id) {

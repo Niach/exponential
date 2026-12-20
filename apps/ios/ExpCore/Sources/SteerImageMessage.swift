@@ -6,8 +6,10 @@ import Foundation
 /// web (`lib/steer-image-message.ts`), iOS and Android (`SteerImageMessage.kt`)
 /// — keep the three builders byte-identical.
 public enum SteerImageMessage {
-    /// How many images one steer message may carry (MAX_STEER_IMAGES).
-    public static let maxImages = 4
+    /// #EXP-2900: how many attachments one message may carry, images and
+    /// files TOGETHER (contract `sessionsSend.maxAttachments`, the server's
+    /// cap too; one number everywhere).
+    public static let maxAttachments = DomainContract.sessionsSendMaxAttachments
 
     /// EXP-698: a POSITIONAL reference to one of the message's images. The
     /// composer drops `[Image #k]` at the caret when the k-th image is
@@ -59,20 +61,18 @@ public enum SteerImageMessage {
         }
     }
 
-    /// How many non-image files one message may carry.
-    public static let maxFiles = 4
-
     /// The ONE rejection copy ×4 for a pick over its cap (images 10 MB,
     /// files 50 MB).
     public static let attachmentRejectedMessage =
         "Images up to 10 MB and files up to 50 MB can be attached"
 
-    /// The cap copy ×4 once a message already carries `maxFiles` files.
-    public static let filesFullMessage = "Up to 4 files per message"
+    /// The cap copy ×4 for a file that finds the message full
+    /// (`maxAttachments`, images and files together).
+    public static let filesFullMessage = "Up to \(maxAttachments) files per message"
 
-    /// The cap copy once a message already carries `maxImages` images
-    /// (Android `STEER_IMAGES_CAP`).
-    public static let imagesFullMessage = "Up to \(maxImages) images per message"
+    /// The cap copy ×4 for an image that finds the message full
+    /// (`maxAttachments`, images and files together; Android `STEER_IMAGES_CAP`).
+    public static let imagesFullMessage = "Up to \(maxAttachments) images per message"
 
     /// One file line: `[<name>](/api/attachments/<id>)`, never preceded by
     /// `!`. The name is backslash-escaped (`]` and `\`) on the way out.

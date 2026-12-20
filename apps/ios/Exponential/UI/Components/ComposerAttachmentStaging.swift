@@ -49,10 +49,15 @@ protocol ComposerAttachmentStaging: AnyObject {
     func attachmentsStaged()
     /// What stayed out, as the composer's error toasts.
     func showAttachmentToasts(_ messages: [String])
+    /// Per-kind caps instead of the shared `maxAttachments` (nil = every
+    /// composer; the decision card's answer sets plan-card.json's).
+    var attachmentKindCaps: ComposerAttachments.KindCaps? { get }
 }
 
 extension ComposerAttachmentStaging {
     func attachmentsStaged() {}
+
+    var attachmentKindCaps: ComposerAttachments.KindCaps? { nil }
 
     func showAttachmentToasts(_ messages: [String]) {
         for message in messages {
@@ -60,17 +65,30 @@ extension ComposerAttachmentStaging {
         }
     }
 
-    /// The strip as kinds. Numbering and caps only count per kind, so the
-    /// images-then-files order the strip draws is the fixture's strip.
+    /// The strip as kinds. Numbering only counts images and the cap counts
+    /// the whole strip, so the images-then-files order the strip draws is
+    /// the fixture's strip.
     var attachmentStrip: [ComposerAttachments.Kind] {
         Array(repeating: .image, count: stagedImageIds.count)
             + Array(repeating: .file, count: stagedFileCount)
     }
 
-    var imagesFull: Bool { stagedImageIds.count >= ComposerAttachments.maxImages }
-    var filesFull: Bool { stagedFileCount >= ComposerAttachments.maxFiles }
-    /// Both lists full: nothing more can be attached (the "+" dims).
-    var attachFull: Bool { imagesFull && filesFull }
+    /// #EXP-2900: images and files share ONE cap, so the strip is full for
+    /// both at once: nothing more can be attached (the "+" dims). With
+    /// per-kind caps it is full once both kinds are.
+    var attachFull: Bool {
+        if let caps = attachmentKindCaps {
+            return stagedImageIds.count >= caps.images && stagedFileCount >= caps.files
+        }
+        return attachmentRoom == 0
+    }
+
+    /// How many more attachments the strip takes (the photo picker's
+    /// selection limit). With per-kind caps: the images' room.
+    var attachmentRoom: Int {
+        if let caps = attachmentKindCaps { return max(0, caps.images - stagedImageIds.count) }
+        return max(0, ComposerAttachments.maxAttachments - stagedImageIds.count - stagedFileCount)
+    }
 
     /// Stage one pick (in pick order): each taken image drops its marker at
     /// the caret, the caret lands behind the last one, and a pick over a cap
@@ -79,8 +97,9 @@ extension ComposerAttachmentStaging {
         guard !picks.isEmpty else { return }
         let text = stagingText
         let caret = stagingCaret ?? (text as NSString).length
+        let caps = attachmentKindCaps
         let staged = ComposerAttachments.stage(
-            strip: attachmentStrip, add: picks.map(\.kind), text: text, caret: caret
+            strip: attachmentStrip, add: picks.map(\.kind), text: text, caret: caret, kindCaps: caps
         )
         for (pick, taken) in zip(picks, staged.taken) where taken {
             switch pick {
@@ -91,7 +110,10 @@ extension ComposerAttachmentStaging {
         }
         if staged.text != text { setStagingText(staged.text, caret: staged.caret) }
         if staged.taken.contains(true) { attachmentsStaged() }
-        if !staged.toasts.isEmpty { showAttachmentToasts(staged.toasts) }
+        let toasts = ComposerAttachments.toasts(
+            rejected: staged.rejected, overflow: staged.overflow, fileOverflow: staged.fileOverflow, kindCaps: caps
+        )
+        if !toasts.isEmpty { showAttachmentToasts(toasts) }
     }
 
     /// The thumbnail's X: an image's markers leave the draft and the higher

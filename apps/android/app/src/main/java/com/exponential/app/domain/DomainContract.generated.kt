@@ -121,7 +121,7 @@ object DomainContract {
     const val codingSessionComputerUseCap: String = "computer-use-run"
     const val deviceOnlineWindowMs: Long = 90000L
     const val sessionsSendTextMax: Int = 16384
-    const val sessionsSendMaxAttachments: Int = 10
+    const val sessionsSendMaxAttachments: Int = 25
     const val sessionsSendMaxIssues: Int = 30
     const val sessionsSendBriefMaxBytes: Int = 65536
     const val sessionsSendMessageBodyMax: Int = 65536
@@ -133,7 +133,6 @@ object DomainContract {
     const val deviceAgentDefaultsCodexModel: String = "gpt-6.3-astra"
     const val deviceComputerUseDefaultsModel: String = "haiku"
     const val startPromptMaxLength: Int = 16384
-    const val startPromptMaxImages: Int = 4
     const val agentTriggerMaxPerAgent: Int = 16
     const val agentTriggerCronMax: Int = 64
     const val agentTriggerTzMax: Int = 64

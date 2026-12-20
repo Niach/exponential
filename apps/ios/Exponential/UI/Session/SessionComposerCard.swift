@@ -208,7 +208,8 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
         .photosPicker(
             isPresented: $attach.photoPicker,
             selection: $attach.photoItems,
-            maxSelectionCount: SteerImageMessage.maxImages,
+            // #EXP-2900: what the shared cap still takes (≥ 1: 0 = no limit).
+            maxSelectionCount: max(1, draft.attachmentRoom),
             matching: .images
         )
         .onChange(of: attach.photoItems) { _, items in

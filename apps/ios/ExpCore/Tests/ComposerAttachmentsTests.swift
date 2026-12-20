@@ -116,6 +116,26 @@ final class ComposerAttachmentsTests: XCTestCase {
         }
     }
 
+    /// #EXP-2324: the decision card's answer caps each kind on its own
+    /// (plan-card.json), not the shared `maxAttachments`, and toasts its own
+    /// copy once.
+    func testKindCapsCapEachKindOnItsOwn() {
+        let caps = ComposerAttachments.KindCaps(images: 1, files: 1, toast: "limit")
+        let result = ComposerAttachments.stage(
+            strip: [.image], add: [.image, .file, .file], text: "", caret: 0, kindCaps: caps
+        )
+        XCTAssertEqual(result.strip, [.image, .file])
+        XCTAssertEqual(result.taken, [false, true, false])
+        XCTAssertEqual(result.overflow, 1)
+        XCTAssertEqual(result.fileOverflow, 1)
+        XCTAssertEqual(
+            ComposerAttachments.toasts(
+                rejected: 0, overflow: result.overflow, fileOverflow: result.fileOverflow, kindCaps: caps
+            ),
+            ["limit"]
+        )
+    }
+
     /// The forwarders stay the same edit (ONE implementation).
     func testSteerImageMessageForwards() {
         XCTAssertEqual(

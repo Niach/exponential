@@ -39,3 +39,20 @@ describe(`composer-attachments.json`, () => {
     })
   }
 })
+
+// #EXP-2900: a card answer keeps its own per-kind caps inside the shared one.
+describe(`kindCaps`, () => {
+  test(`caps each kind on its own`, () => {
+    const result = stageAttachments({
+      strip: [`image`, `image`, `image`, `file`, `file`, `file`, `file`],
+      add: [`image`, `image`, `file`],
+      text: ``,
+      caret: 0,
+      kindCaps: { images: 4, files: 4 },
+    })
+    expect(result.taken).toEqual([true, false, false])
+    expect(result.overflow).toBe(1)
+    expect(result.fileOverflow).toBe(1)
+    expect(result.text).toBe(`[Image #4]`)
+  })
+})

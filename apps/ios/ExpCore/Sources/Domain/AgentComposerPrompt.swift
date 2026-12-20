@@ -5,14 +5,15 @@ import Foundation
 /// Request section); with none it IS the request. Images ride it as the steer embed format
 /// (`SteerImageMessage.build`, byte-identical ×4): prose, blank line, one
 /// `![image](/api/attachments/<id>)` line per upload, `[Image #k]` markers in
-/// the prose. The contract caps both (`startPrompt`).
+/// the prose. The contract caps both (`startPrompt.maxLength`,
+/// `sessionsSend.maxAttachments`).
 public enum AgentComposerPrompt {
     /// The contract's `startPrompt.maxLength` (16384, UTF-16 code units on
     /// the web — `count` here counts characters, which can only be FEWER).
     public static let maxLength = DomainContract.startPromptMaxLength
-    /// The contract's `startPrompt.maxImages` — the same four the steer
-    /// composer carries.
-    public static let maxImages = DomainContract.startPromptMaxImages
+    /// #EXP-2900: the attachments it may carry, images and files together
+    /// (contract `sessionsSend.maxAttachments`, the steer composer's too).
+    public static let maxAttachments = DomainContract.sessionsSendMaxAttachments
 
     /// The `prompt` to send: nil when there is nothing to say (blank text and
     /// no images), so the wire omits the key and the server sees NO prompt

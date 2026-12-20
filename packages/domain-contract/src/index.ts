@@ -254,11 +254,11 @@ export interface DomainContract {
   /**
    * EXP-825: the free text a start carries beside its subject (the chat
    * prompt, or additional instructions for an issue/action run), in the
-   * steer-image-message shape — prose plus up to `maxImages` trailing
+   * steer-image-message shape — prose plus up to `sessionsSend.maxAttachments` trailing
    * `![image](/api/attachments/<id>)` embeds. `maxLength` caps the whole
    * string; parity-locked with @exp/db-schema/domain `MAX_START_PROMPT`.
    */
-  startPrompt: { maxLength: number; maxImages: number }
+  startPrompt: { maxLength: number }
   /**
    * NEW-2: agent triggers (on the `agents` definition, fired by the server):
    * the kinds, the cap per agent, the cron/tz lengths and the catch-up

@@ -38,8 +38,9 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-/// How many images one steered message may carry (web/iOS/Android parity).
-pub const MAX_STEER_IMAGES: usize = 4;
+/// #EXP-2900: how many attachments (images and files TOGETHER) one steered
+/// message may carry: THE contract cap (`sessionsSend.maxAttachments`) ×4.
+pub const MAX_STEER_ATTACHMENTS: usize = crate::contract::SESSIONS_SEND_MAX_ATTACHMENTS;
 
 /// `\[Image #(\d+)\]` — the web `IMAGE_MARKER_PATTERN`, byte-identical.
 fn image_marker_pattern() -> &'static Regex {
@@ -67,9 +68,6 @@ fn file_line_pattern() -> &'static Regex {
             .expect("the file line pattern is a valid regex")
     })
 }
-
-/// How many non-image files one steered message may carry (wave D, ×4).
-pub const MAX_STEER_FILES: usize = 4;
 
 /// A non-image attachment of a steered message: the upload's id and the
 /// server's sanitized filename (the link text on the wire).
@@ -277,8 +275,8 @@ mod tests {
     }
 
     #[test]
-    fn caps_at_four_images() {
-        assert_eq!(MAX_STEER_IMAGES, 4);
+    fn caps_at_the_contract_attachment_cap() {
+        assert_eq!(MAX_STEER_ATTACHMENTS, 25);
     }
 
     #[test]
@@ -448,7 +446,6 @@ mod tests {
             build_steer_image_message("fix", &ids(&[A, B]))
         );
         assert_eq!(build_steer_message("  hello  ", &[], &[]), "hello");
-        assert_eq!(MAX_STEER_FILES, 4);
     }
 
     #[test]

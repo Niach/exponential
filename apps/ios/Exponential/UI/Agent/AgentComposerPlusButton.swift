@@ -81,7 +81,8 @@ struct AgentComposerPlusButton: View {
         .photosPicker(
             isPresented: $showPhotoPicker,
             selection: $photoItems,
-            maxSelectionCount: AgentComposerPrompt.maxImages,
+            // #EXP-2900: what the shared cap still takes (≥ 1: 0 = no limit).
+            maxSelectionCount: max(1, model.attachmentRoom),
             matching: .images
         )
         .onChange(of: photoItems) { _, newItems in

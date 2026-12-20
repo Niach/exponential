@@ -54,6 +54,9 @@ pub struct PlanCardCopy {
     pub specimen: PlanCardSpecimenCopy,
     pub answer_issues: AnswerIssueCopy,
     pub plan_mode_gate: String,
+    /// #EXP-2324: an answer over its own caps (the server's refusal too;
+    /// the strip's toast ×4, #EXP-2900).
+    pub answer_attachments_limit: String,
     pub propose_next: String,
     /// NEW-6: the stepper's step line (`{n}` 1-based, `{m}` the count).
     pub step_label: String,
@@ -197,6 +200,21 @@ pub struct PlanCardSpec {
     pub upload_scheme: String,
     pub answer_text: PlanCardAnswerText,
     pub stepper: PlanCardStepper,
+    pub answer_attachments_caps: AnswerAttachmentsCaps,
+}
+
+/// #EXP-2324 `answerAttachmentsCaps`: an answer's pictures and files, each
+/// capped on its own (NOT the composer's shared message cap, #EXP-2900).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct AnswerAttachmentsCaps {
+    pub images: usize,
+    pub files: usize,
+}
+
+/// The cap an answer's strip stages under (`PLAN_CARD.answer_attachments_caps`).
+pub fn answer_attachment_caps() -> crate::composer_attachments::AttachmentCaps {
+    let caps = PLAN_CARD.answer_attachments_caps;
+    crate::composer_attachments::AttachmentCaps::Split { images: caps.images, files: caps.files }
 }
 
 /// The card's copy, test ids, tile geometry and answer-text templates.
@@ -959,6 +977,14 @@ pub fn plan_markdown(card: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// #EXP-2900: an answer keeps its own caps (four pictures, four files),
+    /// not the composer's shared message cap.
+    #[test]
+    fn an_answer_keeps_its_own_attachment_caps() {
+        use crate::composer_attachments::AttachmentCaps;
+        assert_eq!(answer_attachment_caps(), AttachmentCaps::Split { images: 4, files: 4 });
+    }
 
     /// EXP-1458: the writer's answered card = the server's `answeredCard`.
     #[test]

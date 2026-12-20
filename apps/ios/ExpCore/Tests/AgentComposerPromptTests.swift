@@ -6,13 +6,14 @@ import XCTest
 // (byte-identical ×4), absent when there is nothing to say, capped by the
 // contract — and the ×4 submit labels.
 final class AgentComposerPromptTests: XCTestCase {
-    func testTheCapsAreTheContractsStartPrompt() {
+    func testTheCapsAreTheContracts() {
         XCTAssertEqual(AgentComposerPrompt.maxLength, DomainContract.startPromptMaxLength)
         XCTAssertEqual(AgentComposerPrompt.maxLength, 16384)
-        XCTAssertEqual(AgentComposerPrompt.maxImages, DomainContract.startPromptMaxImages)
-        XCTAssertEqual(AgentComposerPrompt.maxImages, 4)
-        // The steer composer carries the same four.
-        XCTAssertEqual(AgentComposerPrompt.maxImages, SteerImageMessage.maxImages)
+        // #EXP-2900: ONE cap, images and files together.
+        XCTAssertEqual(AgentComposerPrompt.maxAttachments, DomainContract.sessionsSendMaxAttachments)
+        XCTAssertEqual(AgentComposerPrompt.maxAttachments, 25)
+        // The steer composer carries the same cap.
+        XCTAssertEqual(AgentComposerPrompt.maxAttachments, SteerImageMessage.maxAttachments)
     }
 
     // Blank text and no images = NO prompt (the key is omitted), never "".

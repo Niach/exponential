@@ -20,9 +20,25 @@ public enum ComposerAttachments {
         case rejected
     }
 
-    /// Images and files each cap at four per message.
-    public static let maxImages = SteerImageMessage.maxImages
-    public static let maxFiles = SteerImageMessage.maxFiles
+    /// #EXP-2900: images and files TOGETHER cap at the contract's
+    /// `sessionsSend.maxAttachments` (TS `COMPOSER_MAX_ATTACHMENTS`).
+    public static let maxAttachments = SteerImageMessage.maxAttachments
+
+    /// A strip that caps each kind on its own instead of the shared
+    /// `maxAttachments`: the decision card's answer (#EXP-2324, plan-card.json
+    /// `answerAttachmentsCaps`, which the server checks), whose overflow
+    /// toasts its own copy once. Not part of composer-attachments.json.
+    public struct KindCaps: Equatable, Sendable {
+        public let images: Int
+        public let files: Int
+        public let toast: String
+
+        public init(images: Int, files: Int, toast: String) {
+            self.images = images
+            self.files = files
+            self.toast = toast
+        }
+    }
 
     /// The rejection toasts ×4.
     public static let rejectedToast = SteerImageMessage.attachmentRejectedMessage
@@ -152,9 +168,9 @@ public enum ComposerAttachments {
         public let caret: Int
         /// Picks refused for size or type (`rejected`).
         public let rejected: Int
-        /// Images over the image cap.
+        /// Images that found the strip full.
         public let overflow: Int
-        /// Files over the file cap.
+        /// Files that found the strip full.
         public let fileOverflow: Int
 
         public init(
@@ -182,11 +198,16 @@ public enum ComposerAttachments {
 
     /// Stages a pick onto the strip. The image count BEFORE the add is the
     /// numbering base: image #1 is the strip's first IMAGE (files carry no
-    /// marker and never count).
-    public static func stage(strip input: [Kind], add: [Pick], text: String, caret: Int) -> Staged {
+    /// marker and never count). Images and files share ONE room
+    /// (`maxAttachments`); `kindCaps` (the decision card's answer) caps each
+    /// kind on its own instead.
+    public static func stage(
+        strip input: [Kind], add: [Pick], text: String, caret: Int, kindCaps: KindCaps? = nil
+    ) -> Staged {
         let base = imageCount(input)
-        var imageRoom = max(0, maxImages - base)
-        var fileRoom = max(0, maxFiles - (input.count - base))
+        var room = max(0, maxAttachments - input.count)
+        var imageRoom = max(0, (kindCaps?.images ?? 0) - base)
+        var fileRoom = max(0, (kindCaps?.files ?? 0) - (input.count - base))
         var rejected = 0
         var overflow = 0
         var fileOverflow = 0
@@ -201,12 +222,12 @@ public enum ComposerAttachments {
                 rejected += 1
                 taken.append(false)
             case .image:
-                guard imageRoom > 0 else {
+                guard kindCaps == nil ? room > 0 : imageRoom > 0 else {
                     overflow += 1
                     taken.append(false)
                     continue
                 }
-                imageRoom -= 1
+                if kindCaps == nil { room -= 1 } else { imageRoom -= 1 }
                 strip.append(.image)
                 taken.append(true)
                 number += 1
@@ -214,12 +235,12 @@ public enum ComposerAttachments {
                 draft = inserted.text
                 at = inserted.caret
             case .file:
-                guard fileRoom > 0 else {
+                guard kindCaps == nil ? room > 0 : fileRoom > 0 else {
                     fileOverflow += 1
                     taken.append(false)
                     continue
                 }
-                fileRoom -= 1
+                if kindCaps == nil { room -= 1 } else { fileRoom -= 1 }
                 strip.append(.file)
                 taken.append(true)
             }
@@ -251,10 +272,17 @@ public enum ComposerAttachments {
 
     // MARK: - toasts
 
-    /// The toasts a stage owes, in order.
-    public static func toasts(rejected: Int, overflow: Int, fileOverflow: Int) -> [String] {
+    /// The toasts a stage owes, in order. With `kindCaps` any overflow
+    /// toasts that strip's own copy, once.
+    public static func toasts(
+        rejected: Int, overflow: Int, fileOverflow: Int, kindCaps: KindCaps? = nil
+    ) -> [String] {
         var toasts: [String] = []
         if rejected > 0 { toasts.append(rejectedToast) }
+        if let kindCaps {
+            if overflow > 0 || fileOverflow > 0 { toasts.append(kindCaps.toast) }
+            return toasts
+        }
         if overflow > 0 { toasts.append(imageCapToast) }
         if fileOverflow > 0 { toasts.append(fileCapToast) }
         return toasts

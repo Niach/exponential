@@ -50,7 +50,6 @@ import {
   mcpAuthValues,
   mcpTransportValues,
   MAX_START_PROMPT,
-  MAX_START_PROMPT_IMAGES,
   agentTriggerKindValues,
   builtinEventNames,
   eventEmitterValues,
@@ -71,7 +70,8 @@ import {
   PLAN_CARD_SURFACE_MAX_COMPONENTS,
   PLAN_CARD_UPLOAD_SCHEME,
 } from "@exp/db-schema/domain"
-import { MAX_STEER_IMAGES } from "@/lib/steer-image-message"
+import { MAX_STEER_ATTACHMENTS } from "@/lib/steer-image-message"
+import { COMPOSER_MAX_ATTACHMENTS } from "@exp/domain-contract/composer-attachments"
 import {
   getIssuePriorityConfig,
   getIssueStatusConfig,
@@ -325,8 +325,9 @@ describe(`domain-contract parity`, () => {
   it(`start prompt limits match the contract`, () => {
     // EXP-825: the start's free text + its image embeds.
     expect(MAX_START_PROMPT).toBe(contract.startPrompt.maxLength)
-    expect(MAX_START_PROMPT_IMAGES).toBe(contract.startPrompt.maxImages)
-    expect(MAX_STEER_IMAGES).toBe(contract.startPrompt.maxImages)
+    // #EXP-2900: ONE attachments cap, the server's and every composer's.
+    expect(MAX_STEER_ATTACHMENTS).toBe(contract.sessionsSend.maxAttachments)
+    expect(COMPOSER_MAX_ATTACHMENTS).toBe(contract.sessionsSend.maxAttachments)
   })
 
   // NEW-2: triggers live on the `agents` definition (schedule | event) and

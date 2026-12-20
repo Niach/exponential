@@ -829,11 +829,11 @@ describe(`SessionComposer attachments (#EXP-1841)`, () => {
     await waitFor(() => expect(field.selectionStart).toBe(9))
   })
 
-  it(`a fifth image toasts the cap and stays out`, () => {
+  it(`a 26th image toasts the cap and stays out`, () => {
     const field = renderComposer()
-    paste(field, [png(`1.png`), png(`2.png`), png(`3.png`), png(`4.png`), png(`5.png`)])
-    expect(screen.getAllByRole(`button`, { name: `Remove image` })).toHaveLength(4)
-    expect(mocks.toastError).toHaveBeenCalledWith(`Up to 4 images per message`)
+    paste(field, Array.from({ length: 26 }, (_, n) => png(`${n}.png`)))
+    expect(screen.getAllByRole(`button`, { name: `Remove image` })).toHaveLength(25)
+    expect(mocks.toastError).toHaveBeenCalledWith(`Up to 25 images per message`)
   })
 })
 

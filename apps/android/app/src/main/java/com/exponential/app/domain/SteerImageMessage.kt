@@ -6,11 +6,9 @@ package com.exponential.app.domain
 // local file path before the agent sees it and reverse-rewrites the echoed
 // transcript back, so drift in this format breaks echo dedupe.
 
-const val MAX_STEER_IMAGES = 4
-
-/** Wave D ×4: non-image files ride the same message, capped separately
- *  (4 × [MAX_FILE_UPLOAD_BYTES]); images keep their own four. */
-const val MAX_STEER_FILES = 4
+/** #EXP-2900 ×4: ONE cap on a message's attachments, images and files
+ *  TOGETHER (contract `sessionsSend.maxAttachments`, the server's too). */
+const val MAX_STEER_ATTACHMENTS: Int = DomainContract.sessionsSendMaxAttachments
 
 /**
  * Wave D ×4: one non-image attachment on the wire — the upload's id and the
@@ -22,16 +20,15 @@ data class SteerFile(val id: String, val name: String)
 /** The ONE rejection copy ×4 for a pick the steer/start composers refuse. */
 const val STEER_ATTACHMENT_REJECTED = "Images up to 10 MB and files up to 50 MB can be attached"
 
-/** The file cap toast ×4. */
-const val STEER_FILES_CAP = "Up to 4 files per message"
-
-/** The image cap copy (unchanged). */
-const val STEER_IMAGES_CAP = "Up to $MAX_STEER_IMAGES images per message"
+/** The cap toasts ×4: a file that finds the message full, an image that does. */
+const val STEER_FILES_CAP = "Up to $MAX_STEER_ATTACHMENTS files per message"
+const val STEER_IMAGES_CAP = "Up to $MAX_STEER_ATTACHMENTS images per message"
 
 /**
  * Wave D ×4: why a pick cannot join the pending set, or null when it can.
- * An inline image counts against [MAX_STEER_IMAGES] × [MAX_IMAGE_UPLOAD_BYTES];
- * anything else is a file against [MAX_STEER_FILES] × [MAX_FILE_UPLOAD_BYTES].
+ * An inline image may be up to [MAX_IMAGE_UPLOAD_BYTES], anything else is a
+ * file up to [MAX_FILE_UPLOAD_BYTES]; both count against the ONE shared
+ * [MAX_STEER_ATTACHMENTS] (#EXP-2900), the toast naming the pick's kind.
  * Size refusals share ONE copy ([STEER_ATTACHMENT_REJECTED]).
  */
 fun steerAttachmentRefusal(
@@ -42,13 +39,13 @@ fun steerAttachmentRefusal(
 ): String? = if (isImage) {
     when {
         sizeBytes > MAX_IMAGE_UPLOAD_BYTES -> STEER_ATTACHMENT_REJECTED
-        imageCount >= MAX_STEER_IMAGES -> STEER_IMAGES_CAP
+        imageCount + fileCount >= MAX_STEER_ATTACHMENTS -> STEER_IMAGES_CAP
         else -> null
     }
 } else {
     when {
         sizeBytes > MAX_FILE_UPLOAD_BYTES -> STEER_ATTACHMENT_REJECTED
-        fileCount >= MAX_STEER_FILES -> STEER_FILES_CAP
+        imageCount + fileCount >= MAX_STEER_ATTACHMENTS -> STEER_FILES_CAP
         else -> null
     }
 }

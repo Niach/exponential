@@ -173,8 +173,9 @@ impl IssuePicks {
     }
 }
 
-/// How many pictures and other files one send carries (the app's composer).
-const MAX_FILES: usize = 4;
+/// How many pictures and other files one send carries, together: THE
+/// contract cap the app's composer shares (#EXP-2900).
+const MAX_FILES: usize = domain::composer_attachments::COMPOSER_MAX_ATTACHMENTS;
 
 /// A picked, pasted or dropped file, read when it came. The document never
 /// carries its path (every bus reader sees the document): a picture's tile
@@ -1203,9 +1204,9 @@ mod tests {
         let src = chip["slots"]["leading"]["props"]["src"].as_str().unwrap();
         assert!(src.starts_with("data:image/png;base64,") && src.len() < 8 * 1024, "a small thumbnail of the bytes");
         assert!(!chip.to_string().contains(&*dir.path().to_string_lossy()), "the path stays out of the document");
-        let many: Vec<String> = (0..5).map(|_| s(&shot)).collect();
+        let many: Vec<String> = (0..MAX_FILES + 1).map(|_| s(&shot)).collect();
         let (loaded, refused) = load(&many, MAX_FILES - staged.len());
-        assert_eq!((loaded.len(), refused.len()), (3, 2));
+        assert_eq!((loaded.len(), refused.len()), (MAX_FILES - 1, 2));
         admit(loaded, &mut staged, &mut next, &mut over);
         assert_eq!(staged.len(), MAX_FILES);
     }

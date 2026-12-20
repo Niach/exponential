@@ -46,8 +46,7 @@ import com.exponential.app.domain.ComposerMenuConditions
 import com.exponential.app.domain.ComposerMenuRowId
 import com.exponential.app.domain.McpServerOption
 import com.exponential.app.domain.mcpPickValue
-import com.exponential.app.domain.MAX_STEER_FILES
-import com.exponential.app.domain.MAX_STEER_IMAGES
+import com.exponential.app.domain.MAX_STEER_ATTACHMENTS
 import com.exponential.app.ui.components.picker.DevicePicker
 import com.exponential.app.ui.components.picker.DevicePickerDevice
 import com.exponential.app.ui.components.picker.McpServerPicker
@@ -468,8 +467,7 @@ private fun ExpandedSteerComposer(
             refusedRows = menu.account?.refusal?.let { mapOf(ComposerMenuRowId.Account to it) }.orEmpty(),
             mcpValue = if (menu.onToggleMcp != null) mcpPickValue(menu.mcpServerIds.size) else null,
             computerUse = menu.computerUse,
-            canAttach = pendingImages.count { it.isImage } < MAX_STEER_IMAGES ||
-                pendingImages.count { !it.isImage } < MAX_STEER_FILES,
+            canAttach = pendingImages.size < MAX_STEER_ATTACHMENTS,
             onRow = { row ->
                 closePlus()
                 when (row) {

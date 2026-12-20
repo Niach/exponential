@@ -7,9 +7,10 @@ import UniformTypeIdentifiers
 /// (non-Sendable) `NSExtensionItem`s never cross an isolation boundary.
 @MainActor
 enum ShareItemExtractor {
-    private static let maxImages = 10
-    /// The composer's and the issue page's file cap (`SteerImageMessage.maxFiles`).
-    private static let maxFiles = 4
+    /// #EXP-2900: images and files TOGETHER, the composer's and the server's
+    /// one cap (`SteerImageMessage.maxAttachments` = contract
+    /// `sessionsSend.maxAttachments`; the extension compiles both files).
+    private static let maxAttachments = SteerImageMessage.maxAttachments
     /// The server's file limit (composer-menu.json `add-file`).
     private static let maxFileBytes = 50 * 1024 * 1024
     // The server's attachment endpoint only accepts these; anything else
@@ -23,6 +24,7 @@ enum ShareItemExtractor {
         var files: [SharedFile] = []
         var subject: String?
         var moreFiles = false
+        var moreImages = false
         var rejected = 0
 
         for item in items {
@@ -32,14 +34,23 @@ enum ShareItemExtractor {
                     .first { !$0.isEmpty }
             }
             for provider in item.attachments ?? [] {
-                if images.count < maxImages, provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    if let image = await loadImage(provider) { images.append(image) }
+                if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                    // Over the cap: left unread (memory), but the composer says so.
+                    if images.count + files.count >= maxAttachments {
+                        moreImages = true
+                    } else if let image = await loadImage(provider) {
+                        images.append(image)
+                    }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     if let url = await loadURL(provider) {
                         if url.isFileURL {
                             if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
-                                if images.count < maxImages, let image = loadImageFromFile(url) { images.append(image) }
-                            } else if files.count >= maxFiles {
+                                if images.count + files.count >= maxAttachments {
+                                    moreImages = true
+                                } else if let image = loadImageFromFile(url) {
+                                    images.append(image)
+                                }
+                            } else if images.count + files.count >= maxAttachments {
                                 moreFiles = true
                             } else if let file = loadFile(url) {
                                 files.append(file)
@@ -55,7 +66,7 @@ enum ShareItemExtractor {
                 } else if !provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
                           provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
                     // Over the cap: left unread (memory), but the composer says so.
-                    if files.count >= maxFiles {
+                    if images.count + files.count >= maxAttachments {
                         moreFiles = true
                     } else if let file = await loadFile(provider) {
                         files.append(file)
@@ -66,7 +77,9 @@ enum ShareItemExtractor {
             }
         }
 
-        if texts.isEmpty, webURL == nil, images.isEmpty, files.isEmpty, !moreFiles, rejected == 0 { return nil }
+        if texts.isEmpty, webURL == nil, images.isEmpty, files.isEmpty, !moreFiles, !moreImages, rejected == 0 {
+            return nil
+        }
 
         let (title, description) = composeText(texts: texts, webURL: webURL)
         return SharedPayload(
@@ -75,6 +88,7 @@ enum ShareItemExtractor {
             images: images,
             files: files,
             moreFiles: moreFiles,
+            moreImages: moreImages,
             rejected: rejected,
             text: texts.joined(separator: "\n"),
             subject: subject,
