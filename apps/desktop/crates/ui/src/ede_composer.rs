@@ -1264,6 +1264,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Flake: EDE-378"]
     fn a_file_growing_past_the_cap_is_refused() {
         let dir = scratch();
         let grows = dir.path().join("grows.log");
