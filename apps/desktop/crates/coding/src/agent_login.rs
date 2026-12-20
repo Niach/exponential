@@ -86,7 +86,11 @@ pub fn logout_in(
 
 /// EXP-1137: codex's credential file inside a config dir (`$CODEX_HOME` or a
 /// profile's dir). The ONE codex file this crate ever deletes or moves.
-pub const CODEX_AUTH_FILE: &str = "auth.json";
+pub use eagent::accounts::identity::CODEX_AUTH_FILE;
+
+/// #AOS-1: the refusal when a LINKED login (the CLI's own, used in place) is
+/// asked to sign out here: removing it unlinks it instead.
+pub const LINKED_SIGN_OUT: &str = "This login is the CLI's own on this computer. Remove it here to unlink it, or sign out in the CLI.";
 
 /// EXP-1137 — sign `profile_id`'s login of `agent` OUT on this machine and
 /// keep the profile (its dir, its index row, its remembered email): the
@@ -116,6 +120,10 @@ pub fn sign_out_in(
             agent.label()
         ));
     };
+    // #AOS-1: the CLI's own login is the person's: never signed out from here.
+    if agent_profiles::is_linked(data_dir, agent, profile_id) {
+        return Err(LINKED_SIGN_OUT.to_string());
+    }
     match agent {
         CodingAgent::Claude => {
             // EXP-1533: a long-lived token goes too, or the profile would stay
@@ -382,7 +390,7 @@ pub fn long_lived_plan(
     remote: bool,
 ) -> Result<(PathBuf, LoginPlan), String> {
     let agent = CodingAgent::Claude;
-    if agent_profiles::profile_dir(data_dir, agent, profile_id).is_none() {
+    if agent_profiles::config_root(data_dir, agent, profile_id).is_none() {
         return Err(LONG_LIVED_NEEDS_PROFILE.to_string());
     }
     let (staging, env) = begin_login(data_dir, agent)?;
@@ -427,7 +435,7 @@ pub fn store_setup_token(
     scraped: (String, Option<i64>),
 ) -> Result<String, String> {
     let agent = CodingAgent::Claude;
-    let dir = agent_profiles::profile_dir(data_dir, agent, profile_id)
+    let dir = agent_profiles::config_root(data_dir, agent, profile_id)
         .ok_or_else(|| LONG_LIVED_NEEDS_PROFILE.to_string())?;
     let (token, lifetime) = scraped;
     let token = crate::claude_token::SetupToken::minted(
@@ -554,6 +562,27 @@ fn commit_staging(
         })
     });
     let landed = match &matched {
+        // #AOS-1: a sign-in as the address of a LINKED login (the CLI's own,
+        // used in place) becomes an own profile under the same id: a fresh
+        // grant of ours, never a write into the CLI's home.
+        Some(id) if agent_profiles::is_linked(data_dir, agent, id) => {
+            match agent_profiles::adopt_dir_as(data_dir, agent, staging, Some(id)) {
+                Ok(profile) => {
+                    if agent == CodingAgent::Claude {
+                        if let Some(dir) = agent_profiles::profile_dir(data_dir, agent, &profile.id) {
+                            if let Err(err) = crate::claude_oauth::rehome_after_rename(staging, &dir) {
+                                log::warn!("agent_login: the new login's credential stayed behind: {err}");
+                            }
+                        }
+                    }
+                    profile.id
+                }
+                Err(err) => {
+                    abandon_login(agent, staging);
+                    return Err(format!("Could not add the account: {err}"));
+                }
+            }
+        }
         Some(id) => {
             let Some(target) = agent_profiles::profile_dir(data_dir, agent, id) else {
                 abandon_login(agent, staging);
@@ -602,6 +631,9 @@ fn commit_staging(
 /// unnamed.
 fn profile_email(settings: &Settings, data_dir: &Path, agent: CodingAgent, id: &str) -> Option<String> {
     let dir = agent_profiles::profile_dir(data_dir, agent, id)?;
+    if agent_profiles::is_linked(data_dir, agent, id) {
+        return eagent::accounts::identity::cli_email(agent, &settings.resolved_path_for(agent), &terminal::pty::login_path());
+    }
     match agent {
         CodingAgent::Claude => crate::doctor::probe_claude_auth_status_in(
             &settings.resolved_path_for(agent),
@@ -669,62 +701,8 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::remove_file(from)
 }
 
-/// Who a codex `auth.json` is signed in as: the `email` claim of its
-/// `tokens.id_token` (a JWT payload, read WITHOUT verifying — identity only,
-/// never trusted for anything else) and the ChatGPT plan beside it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CodexIdentity {
-    pub email: Option<String>,
-    pub plan: Option<String>,
-}
-
-pub fn codex_identity(auth_json: &Path) -> CodexIdentity {
-    let claims = std::fs::read_to_string(auth_json)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .and_then(|doc| doc["tokens"]["id_token"].as_str().map(str::to_string))
-        .and_then(|jwt| jwt.split('.').nth(1).and_then(base64url_decode))
-        .and_then(|payload| serde_json::from_slice::<serde_json::Value>(&payload).ok());
-    let Some(claims) = claims else {
-        return CodexIdentity::default();
-    };
-    let text = |value: &serde_json::Value| {
-        value
-            .as_str()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-    };
-    CodexIdentity {
-        email: text(&claims["email"]),
-        plan: text(&claims["https://api.openai.com/auth"]["chatgpt_plan_type"]),
-    }
-}
-
-/// Unpadded (or padded) base64url → bytes; `None` on any other byte.
-fn base64url_decode(input: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(input.len() * 3 / 4);
-    let mut buffer: u32 = 0;
-    let mut bits = 0u32;
-    for byte in input.trim_end_matches('=').bytes() {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'-' | b'+' => 62,
-            b'_' | b'/' => 63,
-            _ => return None,
-        };
-        buffer = (buffer << 6) | u32::from(value);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buffer >> bits) as u8);
-            buffer &= (1 << bits) - 1;
-        }
-    }
-    Some(out)
-}
+// #AOS-1: who a login is, out to the account store (link-in-place reads it).
+pub use eagent::accounts::identity::{codex_identity, CodexIdentity};
 
 // EXP-1426: the login progress wire moved to the agent core.
 pub use eagent::login::{LoginPhase, LoginProgress, RESULT_TEXT_MAX};
@@ -1077,8 +1055,6 @@ mod tests {
         std::fs::write(&auth, r#"{"OPENAI_API_KEY":"sk-x"}"#).unwrap();
         assert_eq!(codex_identity(&auth), CodexIdentity::default());
         assert_eq!(codex_identity(&dir.join("missing.json")), CodexIdentity::default());
-        assert_eq!(base64url_decode("aGk"), Some(b"hi".to_vec()));
-        assert_eq!(base64url_decode("a*b"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

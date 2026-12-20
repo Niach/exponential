@@ -139,7 +139,12 @@ pub(crate) fn client(cx: &App) -> Option<api::TrpcClient> {
 /// The runner over the person's first usable CLI (`local_runs.rs` in eDE).
 fn start_runs(desktop: &Arc<LocalDesktop>) -> Option<Arc<LocalRuns>> {
     let cwd = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    match LocalRuns::start_first_cli(desktop.clone(), cwd)? {
+    // #AOS-1: the machine's account store, the one every host shares.
+    let store = coding::agent_profiles::store(&api::default_data_dir());
+    // The CLIs' own logins, linked off the UI thread (`auth status` spawns).
+    let linking = store.clone();
+    let _ = std::thread::Builder::new().name("link-cli-logins".into()).spawn(move || elocal::runs::link_cli_logins(&linking));
+    match LocalRuns::start_first_cli(desktop.clone(), cwd, &store)? {
         Ok(runs) => Some(runs),
         Err(err) => {
             log::warn!("[exp-desktop] local runs: {err}");

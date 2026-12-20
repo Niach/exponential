@@ -35,6 +35,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use api::{CallKind, Transport};
+use eagent::accounts::AccountStore;
 use eagent::provider::{AcpAgent, Brief, EventSink, HubGrant, HubLevel};
 use eagent::wire::{ActivityEvent, TurnState};
 use eagent_hub_core::{reduce, Effect, HubEvent, HubState, Status};
@@ -45,9 +46,28 @@ use serde_json::{json, Map, Value};
 use crate::desktops::LocalDesktop;
 use crate::time;
 
-/// The CLIs this machine has (signed in), in the default's order: Claude, Codex.
-pub fn installed_runners() -> Vec<Arc<dyn Runner>> {
-    [eagent::agent::CodingAgent::Claude, eagent::agent::CodingAgent::Codex].into_iter().map(AcpRunner::new).filter(AcpRunner::available).map(|r| Arc::new(r) as Arc<dyn Runner>).collect()
+/// The CLIs this machine can run: on the machine's account `store`
+/// (`eagent::accounts`, #AOS-1), the one every host shares. Every installed
+/// CLI runs; a session naming none takes the readiest at its start
+/// ([`Runner::readiness`]: a usable login there first). A run
+/// on a CLI with none fails with "Sign in to … on this computer first." (its
+/// session says so). Spawns nothing but the CLIs' checks: the hosts link the
+/// CLIs' own logins (`AccountStore::link_found`) off their UI.
+pub fn installed_runners(store: &AccountStore) -> Vec<Arc<dyn Runner>> {
+    eagent::agent::CodingAgent::ALL
+        .into_iter()
+        .map(|agent| AcpRunner::new(agent, store.clone()))
+        .filter(AcpRunner::available)
+        .map(|r| Arc::new(r) as Arc<dyn Runner>)
+        .collect()
+}
+
+/// #AOS-1: links the CLIs' own logins on this computer into `store`, in
+/// place (`AccountStore::link_found`; it asks each CLI who is signed in, so
+/// never on a UI thread).
+pub fn link_cli_logins(store: &AccountStore) {
+    let path_env = eagent::spawn::login_path();
+    store.link_found(|agent| eagent::install::resolve_program(agent, &path_env), &path_env);
 }
 
 /// One run the runner controls (the ACP session, or a test double).
@@ -65,6 +85,11 @@ pub trait Run: Send {
 /// What starts a run: eagent's ACP agent, or a test double.
 pub trait Runner: Send + Sync {
     fn id(&self) -> &str;
+    /// How ready it is to run a session naming no CLI, lowest first (the
+    /// default among equals is the earlier one): [`AcpRunner::readiness`].
+    fn readiness(&self) -> u8 {
+        0
+    }
     fn start(&self, brief: Brief, grant: HubGrant, sink: Arc<dyn EventSink>) -> Result<Box<dyn Run>, String>;
 }
 
@@ -117,14 +142,34 @@ pub struct AcpRunner {
 impl AcpRunner {
     /// EXP-1513: the bare name on the login PATH, else where the vendor's
     /// installer put it (`~/.local/bin/claude` right after an install).
-    pub fn new(agent: eagent::agent::CodingAgent) -> Self {
+    /// #AOS-1: runs spend `store`'s logins, never the CLI's default one.
+    pub fn new(agent: eagent::agent::CodingAgent, store: AccountStore) -> Self {
         let program = eagent::install::resolve_program(agent, &eagent::spawn::login_path());
-        Self { agent: AcpAgent::with_program(agent, program) }
+        Self { agent: AcpAgent::with_program(agent, program).with_store(store) }
     }
 
-    /// Is the CLI installed and signed in here?
+    /// Is the CLI installed?
     pub fn available(&self) -> bool {
-        self.agent.local().check().ok && self.agent.local().signed_in() != Some(false)
+        self.agent.local().check().ok
+    }
+
+    /// Its best login in the store: 0 = one known good (`ok`), 1 = one
+    /// never judged yet (`unknown`: a login just linked or added, before the
+    /// first usage read; usable on purpose, it may well be fine), 2 = none
+    /// usable (signed out, needs a new sign-in, or no login at all).
+    pub fn readiness(&self) -> u8 {
+        use eagent::accounts::Health;
+        let local = self.agent.local();
+        let logins = local.store().map(|store| store.usage(local.agent())).unwrap_or_default();
+        logins
+            .iter()
+            .map(|login| match login.health {
+                Health::Ok => 0,
+                Health::Unknown => 1,
+                Health::NeedsRelogin | Health::SignedOut => 2,
+            })
+            .min()
+            .unwrap_or(2)
     }
 }
 
@@ -151,6 +196,10 @@ impl Run for AcpRun {
 impl Runner for AcpRunner {
     fn id(&self) -> &str {
         self.agent.local().agent().id()
+    }
+
+    fn readiness(&self) -> u8 {
+        AcpRunner::readiness(self)
     }
 
     fn start(&self, brief: Brief, grant: HubGrant, sink: Arc<dyn EventSink>) -> Result<Box<dyn Run>, String> {
@@ -292,8 +341,8 @@ impl LocalRuns {
     /// Starts the runner for `desktop`: the MCP hub, the hub state from the
     /// store's live sessions, the worker thread.
     /// The runner over the person's usable CLIs, `None` without one.
-    pub fn start_first_cli(desktop: Arc<LocalDesktop>, cwd: PathBuf) -> Option<Result<Arc<Self>, String>> {
-        let runners = installed_runners();
+    pub fn start_first_cli(desktop: Arc<LocalDesktop>, cwd: PathBuf, store: &AccountStore) -> Option<Result<Arc<Self>, String>> {
+        let runners = installed_runners(store);
         (!runners.is_empty()).then(|| Self::start_with_runners(desktop, runners, cwd, None))
     }
 
@@ -708,7 +757,9 @@ impl LocalRuns {
             system.push(' ');
             system.push_str(note);
         }
-        let mut brief = Brief::new(sid, &localize_attachments(&self.desktop, text)).cwd(cwd).system_append(&system);
+        // #AOS-1: the session's login (the composer's pick), from the store.
+        let account = self.desktop.store.row("sessions", session_id).ok().flatten().and_then(|row| row.get("account").and_then(Value::as_str).map(str::to_string));
+        let mut brief = Brief::new(sid, &localize_attachments(&self.desktop, text)).cwd(cwd).system_append(&system).account(account);
         // #FEED-237: a session that ran before resumes the CLI's own conversation.
         if let Some(native) = self.native_of(session_id) {
             brief = brief.resume(native);
@@ -750,7 +801,9 @@ impl LocalRuns {
                 row.get("defaults")?.get("cli")?.as_str().filter(|v| !v.is_empty()).map(str::to_string)
             })
         });
-        let default = self.runners[0].clone();
+        // Judged now, not when the desktop opened: the logins are linked off
+        // the UI thread and may land after it (`installed_runners`).
+        let default = self.runners.iter().min_by_key(|runner| runner.readiness()).expect("a runner").clone();
         match wanted {
             None => (default, None),
             Some(cli) => match self.runners.iter().find(|r| r.id() == cli) {
@@ -1634,6 +1687,55 @@ mod tests {
         fn start(&self, brief: Brief, grant: HubGrant, sink: Arc<dyn EventSink>) -> Result<Box<dyn Run>, String> {
             self.1.start(brief, grant, sink)
         }
+    }
+
+    /// A fake whose readiness a test moves (its logins landing later).
+    struct ReadyFake(Arc<std::sync::atomic::AtomicU8>, NamedFake);
+
+    impl Runner for ReadyFake {
+        fn id(&self) -> &str {
+            self.1.id()
+        }
+        fn readiness(&self) -> u8 {
+            self.0.load(Ordering::SeqCst)
+        }
+        fn start(&self, brief: Brief, grant: HubGrant, sink: Arc<dyn EventSink>) -> Result<Box<dyn Run>, String> {
+            self.1.start(brief, grant, sink)
+        }
+    }
+
+    /// #AOS-1: a session naming no CLI takes the readiest one AT ITS START
+    /// (the logins are linked off the UI thread, after the desktop opened).
+    #[test]
+    fn a_session_naming_no_cli_takes_the_readiest_at_its_start() {
+        use std::sync::atomic::AtomicU8;
+        let dir = tempfile::tempdir().unwrap();
+        let desktops = crate::Desktops::open(dir.path()).unwrap();
+        let desktop = Arc::new(desktops.open_desktop(desktops.current().unwrap()).unwrap());
+        let (claude, codex) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
+        let claude_ready = Arc::new(AtomicU8::new(2));
+        let fake = |id: &'static str, ready: &Arc<AtomicU8>, prompts: &Arc<Mutex<Vec<String>>>| {
+            Arc::new(ReadyFake(ready.clone(), NamedFake(id, FakeRunner { prompts: prompts.clone(), ..Default::default() }))) as Arc<dyn Runner>
+        };
+        let runners = vec![fake("claude", &claude_ready, &claude), fake("codex", &Arc::new(AtomicU8::new(1)), &codex)];
+        let runs = LocalRuns::start_with_runners(desktop.clone(), runners, dir.path().to_path_buf(), None).unwrap();
+        let changes = runs.changes();
+        let send = |text: &str| {
+            let mut input = api::sessions::SendInput::default();
+            input.team_id = Some(desktop.executor.team_id().to_string());
+            input.text = Some(text.into());
+            api::sessions::send(&desktop.client(), &input).unwrap().session_id
+        };
+        let idle = |session: &str| desktop.store.row("sessions", session).unwrap().unwrap()["status"] == json!("idle");
+        let first = send("Only codex is signed in");
+        wait_for(&changes, || idle(&first));
+        assert_eq!(codex.lock().unwrap().as_slice(), ["Only codex is signed in"]);
+        // Claude's login lands (known good): the next session takes it.
+        claude_ready.store(0, Ordering::SeqCst);
+        let second = send("Claude now");
+        wait_for(&changes, || idle(&second));
+        assert_eq!(claude.lock().unwrap().as_slice(), ["Claude now"]);
+        runs.stop_all();
     }
 
     /// #EDE-65 J5: a session runs the CLI the chat's picker chose (its

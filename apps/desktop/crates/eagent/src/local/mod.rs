@@ -119,8 +119,10 @@ impl LocalAgent {
     /// Whether the login `id` of the store is signed in, as the CLI says
     /// against its config dir; `None` = unknown (no such login, no answer).
     pub fn account_signed_in(&self, id: &str) -> Option<bool> {
-        let dir = crate::accounts::profiles::profile_dir(self.store.as_ref()?.dir(), self.agent, id)?;
-        crate::accounts::profiles::probe_signed_in(self.agent, &self.program, &self.path_env, &dir)
+        let store = self.store.as_ref()?.dir();
+        crate::accounts::profiles::profile_dir(store, self.agent, id)?;
+        let root = crate::accounts::profiles::config_root(store, self.agent, id);
+        crate::accounts::profiles::probe_signed_in(self.agent, &self.program, &self.path_env, root.as_deref())
     }
 
     pub fn agent(&self) -> CodingAgent {

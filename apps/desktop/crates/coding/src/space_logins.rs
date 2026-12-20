@@ -94,9 +94,9 @@ pub fn codex_document(store: &Value) -> Option<Value> {
     Some(document)
 }
 
-fn document_of(agent: CodingAgent, dir: &Path) -> Option<Value> {
+fn document_of(agent: CodingAgent, dir: &Path, linked: bool) -> Option<Value> {
     match agent {
-        CodingAgent::Claude => match crate::claude_oauth::read_store(Some(dir)) {
+        CodingAgent::Claude => match crate::claude_oauth::read_store((!linked).then_some(dir)) {
             crate::claude_oauth::StoreRead::Found(store) => {
                 claude_document(&json!({ "claudeAiOauth": store.oauth()? }))
             }
@@ -114,7 +114,12 @@ fn document_of(agent: CodingAgent, dir: &Path) -> Option<Value> {
 /// document alone. None = no such login, or one without an access token.
 pub fn access_document(data_dir: &Path, agent: CodingAgent, account: Option<&str>) -> Option<Value> {
     let dir = crate::agent_profiles::account_dir(data_dir, Some(agent), account)?;
-    document_of(agent, &dir)
+    document_of(agent, &dir, linked(data_dir, agent, account))
+}
+
+/// #AOS-1: a linked login's credential is read where the CLI keeps it.
+fn linked(data_dir: &Path, agent: CodingAgent, account: Option<&str>) -> bool {
+    account.is_some_and(|id| crate::agent_profiles::is_linked(data_dir, agent, id))
 }
 
 /// HOST: the logins of this device as a space may have them. BLOCKING (files).
@@ -127,7 +132,7 @@ pub fn collect(data_dir: &Path, mut status: AgentStatusPayload) -> SpaceLogins {
             .filter_map(|profile| {
                 let dir = crate::agent_profiles::profile_dir(data_dir, agent, &profile.id)?;
                 Some(SpaceLogin {
-                    document: document_of(agent, &dir)?,
+                    document: document_of(agent, &dir, profile.linked)?,
                     email: crate::agent_profiles::known_email(data_dir, agent, &profile.id),
                     id: profile.id,
                 })
@@ -178,7 +183,8 @@ pub fn apply(data_dir: &Path, logins: &SpaceLogins) {
         let keep: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
         for profile in crate::agent_profiles::list(data_dir, agent) {
             if !keep.contains(profile.id.as_str()) {
-                if let Some(dir) = crate::agent_profiles::profile_dir(data_dir, agent, &profile.id) {
+                // #AOS-1: never a linked login's: its home is the CLI's own.
+                if let Some(dir) = crate::agent_profiles::config_root(data_dir, agent, &profile.id) {
                     let _ = std::fs::remove_file(credential_path(agent, &dir));
                 }
             }
@@ -190,7 +196,7 @@ pub fn apply(data_dir: &Path, logins: &SpaceLogins) {
             continue;
         }
         for login in wanted {
-            let Some(dir) = crate::agent_profiles::profile_dir(data_dir, agent, &login.id) else { continue };
+            let Some(dir) = crate::agent_profiles::config_root(data_dir, agent, &login.id) else { continue };
             let path = credential_path(agent, &dir);
             let text = login.document.to_string();
             if std::fs::read_to_string(&path).is_ok_and(|held| held == text) {
@@ -286,6 +292,31 @@ mod tests {
         for dir in [host_dir, files, space] {
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    /// #AOS-1: a space whose own index holds a linked row: neither the sweep
+    /// of a login the host dropped nor a mirrored token touches the CLI's home.
+    #[test]
+    fn a_linked_login_is_never_swept_or_written() {
+        let space = temp("linked");
+        let linked = crate::agent_profiles::link_for_test(&space, CodingAgent::Claude, "me@x.at");
+        let home = eagent::accounts::profiles::cli_home(CodingAgent::Claude).unwrap();
+        let own = home.join(".credentials.json");
+        std::fs::write(&own, "the CLI's own").unwrap();
+        // The host no longer lists it: the row goes, the CLI's file stays.
+        apply(&space, &SpaceLogins::default());
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), "the CLI's own");
+        // Linked again, then listed by the host under that id: a copy of ours,
+        // never the CLI's file.
+        let linked = crate::agent_profiles::link_for_test(&space, CodingAgent::Claude, "me@x.at");
+        let mut logins = SpaceLogins::default();
+        logins.agents.insert("claude".into(), vec![SpaceLogin { id: linked.id.clone(), email: None, document: json!({ "claudeAiOauth": { "accessToken": "a" } }) }]);
+        apply(&space, &logins);
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), "the CLI's own");
+        let copy = crate::agent_profiles::profile_dir(&space, CodingAgent::Claude, &linked.id).unwrap();
+        assert_ne!(copy, home);
+        assert!(copy.join(".credentials.json").is_file());
+        let _ = std::fs::remove_dir_all(&space);
     }
 
     #[test]
