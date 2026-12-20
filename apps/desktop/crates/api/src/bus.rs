@@ -122,6 +122,30 @@ pub fn socket_path(data_dir: &Path) -> PathBuf {
     data_dir.join(SOCKET)
 }
 
+/// #AOS-1: the daemon's pages socket in the machine's data directory. The
+/// app's bus has one owner (a bind replaces the socket), so the daemon
+/// answers [`Request::Doc`] / [`Request::DocEvent`] for [`DAEMON_PAGES`] on
+/// a socket of its own, with or without the app (or Exponential).
+pub const DAEMON_SOCKET: &str = "exp-daemon.bus";
+
+/// The pages the daemon serves (never the app): the agents found on this
+/// computer, Computer use, Voice.
+pub const DAEMON_PAGES: [&str; 3] = ["settings:coding-clis", "settings:computer-use", "settings:voice"];
+
+/// The daemon's pages socket of `data_dir`.
+pub fn daemon_socket_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(DAEMON_SOCKET)
+}
+
+/// Where page `key` is asked for: the daemon's socket for its pages, else
+/// the app's bus.
+pub fn socket_for(data_dir: &Path, key: &str) -> PathBuf {
+    match DAEMON_PAGES.contains(&key) {
+        true => daemon_socket_path(data_dir),
+        false => socket_path(data_dir),
+    }
+}
+
 /// What a client asks the holder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case")]

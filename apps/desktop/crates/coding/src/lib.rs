@@ -39,6 +39,7 @@ pub mod account_option;
 // EXP-1082: the account-rotation seams EXP-1005 fills.
 pub mod account_rotation;
 pub mod agent;
+pub mod choices;
 pub mod agent_accounts;
 pub mod agent_login;
 pub mod agent_profiles;
