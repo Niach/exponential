@@ -10323,6 +10323,31 @@
       }
     },
     {
+      "id": "ede-settings-this-device-connect",
+      "group": "ede",
+      "title": "Exponential Desktop · This Device settings, no device row",
+      "blurb": "#AOS-1: System Settings › Exponential › This Device on a machine with no devices row: the window's Connect state (the holder answers {connect: true}), never an endless skeleton; it opens the device page once the row lands.",
+      "order": 52,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "this-device",
+          "EDE_SHELL_NO_DEVICE": "1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-settings-computer-use",
       "group": "ede",
       "title": "Exponential Desktop · Computer Use settings",

@@ -73,6 +73,17 @@ pub(crate) fn settings_nav(cx: &mut App) -> Entity<Navigation> {
     nav
 }
 
+/// #AOS-1: what the bus answers for `key` when [`open`] has no page: This
+/// Device and CI Runner on a machine with no `devices` row read
+/// `{connect: true}` (the window's Connect state; the watch reopens them
+/// once the row lands), anything else `null`.
+pub(crate) fn unopened(key: &str) -> Value {
+    match key {
+        "settings:this-device" | "settings:ci-runner" => serde_json::json!({"connect": true}),
+        _ => Value::Null,
+    }
+}
+
 #[cfg(target_os = "linux")]
 /// The page `page` (a `settings:` key's rest), headless.
 pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &mut App) -> Option<Box<dyn DocPage>> {

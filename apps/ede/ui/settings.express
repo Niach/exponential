@@ -18,7 +18,8 @@
 # (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value}. #EDE-359: a
 # holder module (Agents) is the Exponential app's own settings page, served by the holder over the
 # session bus and drawn in `mod_holder` (a host leaf: the app's genUI document, its writes the app's);
-# /holderDoc {key, ready, teams, team, multiTeam} feeds its loading rows and the header's team Select
+# /holderDoc {key, ready, connect, teams, team, multiTeam} feeds its loading rows (connect = a device page on a
+# machine with no devices row: the Connect state, #AOS-1) and the header's team Select
 # (ede_doc {action: team, value}, shown with two or more teams) and the page's confirm (a Dialog with the AlertDialog's look,
 # ede_doc {action: dialog, ok, seq}). Computer Use is a holder module too (the app's Computer use section); the
 # desktop's own section comes FIRST, then a Separator: Exponential's one screen permission (#EXP-2898), the same
@@ -74,7 +75,7 @@ $/shell/workspaces/rows = []
 $/signOut/open = false
 $/time = "00:00"
 $/dateText = {long: "", date: "", weekday: ""}
-$/holderDoc = {key: "", ready: false, teams: [], team: "", multiTeam: false, dialog: {open: false, seq: 0, title: "", message: "", ok: "OK", danger: false}}
+$/holderDoc = {key: "", ready: false, connect: false, teams: [], team: "", multiTeam: false, dialog: {open: false, seq: 0, title: "", message: "", ok: "OK", danger: false}}
 $/user/login = ""
 $/ui/themeParts = false
 $/ui/defaultsQuery = ""
@@ -846,7 +847,7 @@ holder_dialog_actions = Stack(direction="horizontal", gap="sm", justify="end", c
 holder_dialog_cancel = Button(label="Cancel", variant="outline", on={press: ede_doc(action="dialog", ok=false, seq=$/holderDoc/dialog/seq)})
 holder_dialog_ok = Button(label=$/holderDoc/dialog/ok, variant="default", visible=not(value=$/holderDoc/dialog/danger), on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
 holder_dialog_danger = Button(label=$/holderDoc/dialog/ok, variant="destructive", visible=$/holderDoc/dialog/danger, on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
-mod_holder_loading = Skeleton(rows=6, rowHeight=46, visible=and(values=[eq(a=$/settings/kind, b="holder"), not(value=$/holderDoc/ready)]))
+mod_holder_loading = Skeleton(rows=6, rowHeight=46, visible=and(values=[eq(a=$/settings/kind, b="holder"), not(value=$/holderDoc/ready), not(value=$/holderDoc/connect)]))
 mod_cu_permissions = Stack(direction="vertical", gap="xl", children=[cu_screen, cu_end], visible=eq(a=$/settings/module, b="computer-use"))
 cu_screen = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[cu_screen_t, cu_screen_f])
 cu_screen_t = Text(text="Screen", variant="title")
@@ -854,7 +855,7 @@ cu_screen_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 
 cu_exponential = SettingsRow(label="Exponential", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[cu_exponential_c])
 cu_exponential_c = Switch(label="", name="screen", checked=$/pages/privacy/screen, on={change: ede_settings(key="screen", page="privacy", value=$/pages/privacy/screen)})
 cu_end = Separator()
-mod_connect = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[connect_icon, connect_title, connect_text, connect_button], visible=and(values=[eq(a=$/settings/kind, b="signedOut"), not(value=eq(a=$/settings/module, b="account"))]))
+mod_connect = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[connect_icon, connect_title, connect_text, connect_button], visible=and(values=[or(values=[eq(a=$/settings/kind, b="signedOut"), and(values=[eq(a=$/settings/kind, b="holder"), $/holderDoc/connect])]), not(value=eq(a=$/settings/module, b="account"))]))
 connect_icon = Icon(name="brand-exponential", size="xl", tone="neutral")
 connect_title = Text(text=$/settings/title, variant="title")
 connect_text = Text(text="Sign in to Exponential on this desktop first", variant="muted")

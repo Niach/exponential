@@ -131,6 +131,7 @@ impl State {
     pub fn feed(&self) -> Value {
         let teams = self.doc["teams"].as_array().cloned().unwrap_or_default();
         let dialog = &self.doc["dialog"];
+        let connect = self.doc["connect"].as_bool().unwrap_or_default();
         json!({
             "dialog": {
                 "open": dialog.is_object(),
@@ -141,7 +142,10 @@ impl State {
                 "danger": dialog["danger"].as_bool().unwrap_or_default(),
             },
             "key": self.key.clone().unwrap_or_default(),
-            "ready": self.doc.is_object(),
+            // #AOS-1: a device page on a machine with no `devices` row is
+            // the window's Connect state, never a page or its skeleton.
+            "ready": self.doc.is_object() && !connect,
+            "connect": connect,
             "teams": teams,
             "team": self.doc["team"].as_str().unwrap_or_default(),
             "multiTeam": teams.len() > 1,
@@ -339,6 +343,11 @@ const DEMO_DOCS: &str = include_str!("demo/holder-docs.json");
 
 /// The demo page `key` (`null`: none).
 pub fn demo_doc(key: &str) -> Value {
+    // #AOS-1: `EDE_SHELL_NO_DEVICE=1` (the goldens): a machine with no
+    // `devices` row, its device pages the holder's Connect answer.
+    if std::env::var_os("EDE_SHELL_NO_DEVICE").is_some() && matches!(key, "settings:this-device" | "settings:ci-runner") {
+        return json!({"connect": true});
+    }
     serde_json::from_str::<Value>(DEMO_DOCS).ok().map(|docs| docs[key].clone()).unwrap_or(Value::Null)
 }
 
@@ -400,6 +409,16 @@ mod tests {
         assert_eq!(state.feed()["ready"], true);
         state.follow(None, &tx);
         assert_eq!(state.feed()["ready"], false);
+    }
+
+    /// #AOS-1: a device page with no `devices` row is the Connect state.
+    #[test]
+    fn a_connect_answer_is_no_page() {
+        let mut state = State { key: Some("settings:this-device".into()), ..State::default() };
+        state.doc = json!({"connect": true});
+        assert_eq!((state.feed()["ready"].as_bool(), state.feed()["connect"].as_bool()), (Some(false), Some(true)));
+        state.doc = json!({"root": {}, "data": {}});
+        assert_eq!((state.feed()["ready"].as_bool(), state.feed()["connect"].as_bool()), (Some(true), Some(false)));
     }
 
     #[test]

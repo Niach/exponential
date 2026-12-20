@@ -161,8 +161,10 @@ pub(crate) fn show(key: &str, cx: &mut App) {
         })
     };
     let Some(page) = open(key, go, changed, cx) else {
-        // Unknown key: `null` (the wait answers at once).
-        publisher.read(cx).board.set(key, Value::Null);
+        // Unknown key: `null` (the wait answers at once); a device page with
+        // no `devices` row yet: the window's Connect state (#AOS-1), never
+        // an endless skeleton.
+        publisher.read(cx).board.set(key, crate::settings::ede::unopened(key));
         return;
     };
     publisher.update(cx, |this, cx| {

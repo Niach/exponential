@@ -1301,7 +1301,7 @@
       "claude": {
         "logins": [
           {
-            "key": "fdc1a169",
+            "key": "cb90b3d5",
             "label": "alex@example.com",
             "status": "",
             "linked": true
@@ -14840,12 +14840,12 @@
                   },
                   {
                     "label": "Acme",
-                    "value": "acme",
+                    "value": "t2",
                     "section": "Teams"
                   },
                   {
                     "label": "Acme",
-                    "value": "t2",
+                    "value": "acme",
                     "section": "Teams"
                   },
                   {

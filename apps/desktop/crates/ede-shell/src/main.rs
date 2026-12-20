@@ -549,6 +549,9 @@ struct Shell {
     /// opener asked for until the page is in, whether the dialog shows and
     /// whether a send closed it.
     composer_doc: holder_docs::Shared,
+    /// #AOS-1: the first-run wizard's Computer Use step draws the daemon's
+    /// `settings:computer-use`, the document Settings › Computer Use draws.
+    wizard_doc: holder_docs::Shared,
     /// #EDE-363: the page windows' holder pages, by window name (an
     /// issue's, a board's; shared with the hosts drawing them).
     page_docs: PageDocs,
@@ -574,6 +577,8 @@ struct Host {
     holder_doc: holder_docs::Shared,
     /// #EDE-361: the New composer's holder page (its own cell, likewise).
     composer_doc: holder_docs::Shared,
+    /// #AOS-1: the wizard's Computer Use page (likewise).
+    wizard_doc: holder_docs::Shared,
     /// #EDE-363: the page windows' holder pages (likewise).
     page_docs: PageDocs,
     /// The hosted-popups hook fires inside a view update, while the shell
@@ -717,6 +722,9 @@ impl HostPlugin for Host {
         if self.document == composer::DOCUMENT && component_id == composer::LEAF {
             return holder_docs::leaf_height(&self.composer_doc, width, window, cx);
         }
+        if self.document == first_run::DOCUMENT && component_id == first_run::CU_LEAF {
+            return holder_docs::leaf_height(&self.wizard_doc, width, window, cx);
+        }
         // #EDE-363: a page window's holder page.
         if component_id == pages::LEAF && pages::base_document(&self.document).is_some() {
             let page = self.page_docs.borrow().get(&self.document).cloned()?;
@@ -737,6 +745,9 @@ impl HostPlugin for Host {
         }
         if self.document == composer::DOCUMENT && component_id == composer::LEAF {
             return holder_docs::leaf(&self.composer_doc, window, cx);
+        }
+        if self.document == first_run::DOCUMENT && component_id == first_run::CU_LEAF {
+            return holder_docs::leaf(&self.wizard_doc, window, cx);
         }
         if component_id == pages::LEAF && pages::base_document(&self.document).is_some() {
             let page = self.page_docs.borrow().get(&self.document).cloned()?;
@@ -1747,6 +1758,22 @@ fn settings_feed(shell: &SharedShell) {
 /// #EDE-359: a holder page's document landed: the page asks to open
 /// another (a row's press), a failed write toasts, the window redraws it.
 fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
+    // #AOS-1: the wizard's Computer Use step and Settings may both follow
+    // the daemon's page: each takes the documents of the key it follows.
+    let wizard = shell.borrow().wizard_doc.clone();
+    if wizard.borrow().key.as_deref() == Some(key) {
+        if let Some((title, detail)) = wizard.borrow_mut().landed(key, doc.clone()).toast {
+            toast(shell, &title, &detail, cx);
+        }
+        let view = shell.borrow().surfaces.region(first_run::DOCUMENT).map(|r| r.view.clone());
+        if let Some(view) = view {
+            uicore_gpui::inline::host_leaf_resized(&view, first_run::CU_LEAF, cx);
+        }
+        if shell.borrow().holder_doc.borrow().key.as_deref() != Some(key) {
+            refresh(shell, cx);
+            return;
+        }
+    }
     if key == composer::PAGE {
         composer_landed(shell, key, doc, cx);
         return;
@@ -2171,6 +2198,10 @@ fn first_run_feed(shell: &SharedShell) {
     let account = s.workspaces.session_account().map(|a| a.email).unwrap_or_default();
     let feed = s.first_run.feed(&account);
     s.feed.set("/firstRun", feed);
+    // #AOS-1: the Computer Use step follows the daemon's page while it shows.
+    let key = (s.first_run.step == first_run::Step::ComputerUse).then(|| first_run::CU_PAGE.to_string());
+    let (doc, tx) = (s.wizard_doc.clone(), s.holder_doc_tx.clone());
+    doc.borrow_mut().follow(key, &tx);
 }
 
 /// #EDE-303: the installed desktops' settings, read (never written) on a
@@ -2226,7 +2257,11 @@ fn first_run_press(shell: &SharedShell, action: &str, item: &str, checked: bool,
         }
         "back" => shell.borrow_mut().first_run.back(),
         "toggle" => shell.borrow_mut().first_run.toggle(item, checked),
-        "finish" => return close(shell, first_run::DOCUMENT, cx),
+        "finish" => {
+            let (doc, tx) = (shell.borrow().wizard_doc.clone(), shell.borrow().holder_doc_tx.clone());
+            doc.borrow_mut().follow(None, &tx);
+            return close(shell, first_run::DOCUMENT, cx);
+        }
         other => tracing::warn!(other, "unknown first-run action"),
     }
     first_run_feed(shell);
@@ -6540,16 +6575,18 @@ fn main() {
         let shell_cell: Rc<RefCell<Option<SharedShell>>> = Rc::new(RefCell::new(None));
         let holder_doc: holder_docs::Shared = Rc::default();
         let composer_doc: holder_docs::Shared = Rc::default();
+        let wizard_doc: holder_docs::Shared = Rc::default();
         let page_docs: PageDocs = Rc::default();
         let plugin_for: uicore_gpui::PluginFor = {
             let cell = shell_cell.clone();
             let hosted_tx = hosted_tx.clone();
             let holder_doc = holder_doc.clone();
             let composer_doc = composer_doc.clone();
+            let wizard_doc = wizard_doc.clone();
             let page_docs = page_docs.clone();
             Rc::new(move |document: &str| {
                 let shell = cell.borrow().clone().expect("the shell exists before a surface opens");
-                Rc::new(Host { shell, document: document.to_string(), holder_doc: holder_doc.clone(), composer_doc: composer_doc.clone(), page_docs: page_docs.clone(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
+                Rc::new(Host { shell, document: document.to_string(), holder_doc: holder_doc.clone(), composer_doc: composer_doc.clone(), wizard_doc: wizard_doc.clone(), page_docs: page_docs.clone(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
             })
         };
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
@@ -6660,6 +6697,7 @@ fn main() {
             holder_doc: holder_doc.clone(),
             holder_doc_tx,
             composer_doc,
+            wizard_doc,
             page_docs,
             composer_open: None,
             composer_shown: false,
