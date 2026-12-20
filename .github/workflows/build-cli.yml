@@ -14,8 +14,17 @@ on:
 jobs:
   license-audit:
     runs-on: ubuntu-latest
+    outputs:
+      arc: ${{ steps.arc.outputs.ship }}
     steps:
       - uses: actions/checkout@v4
+      # While .github/cli-release-without-arc exists, a cli-v* release ships
+      # the CLI only: no ARC.dmg, ARC-Setup.exe or ARC .deb/.rpm. Deleting
+      # the file brings back the signed ARC.dmg requirement below.
+      - name: Does this release ship ARC?
+        id: arc
+        run: |
+          if [ -f .github/cli-release-without-arc ]; then echo "ship=false" >> "$GITHUB_OUTPUT"; else echo "ship=true" >> "$GITHUB_OUTPUT"; fi
       - uses: ./.github/actions/cargo-fetch
         with:
           dir: ''
@@ -201,8 +210,8 @@ jobs:
   # hardened runtime and its microphone entitlement. No signing secrets =
   # an ad-hoc ARC.zip and a warning.
   arc-macos:
-    needs: [build]
-    if: ${{ !cancelled() }}
+    needs: [build, license-audit]
+    if: ${{ !cancelled() && (needs.license-audit.outputs.arc == 'true' || !startsWith(github.ref, 'refs/tags/')) }}
     runs-on: macos-26
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     steps:
@@ -315,10 +324,12 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [build, arc-macos]
-    # Every cli release carries its signed, smoke-tested ARC.dmg: a red or
-    # skipped arc-macos stops the release instead of shipping without it.
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/cli-v') && needs.arc-macos.result == 'success' }}
+    needs: [build, arc-macos, license-audit]
+    # Every cli release that ships ARC carries its signed, smoke-tested
+    # ARC.dmg: a red or skipped arc-macos stops the release instead of
+    # shipping without it. Without ARC (.github/cli-release-without-arc)
+    # arc-macos does not run and no ARC file is published.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/cli-v') && (needs.arc-macos.result == 'success' || (needs.license-audit.outputs.arc == 'false' && needs.arc-macos.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     permissions:
@@ -331,18 +342,26 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Require every target
+        env:
+          SHIP_ARC: ${{ needs.license-audit.outputs.arc }}
         run: |
           set -euo pipefail
+          if [ "$SHIP_ARC" = false ]; then
+            rm -f dist/ARC*
+            ls dist | grep -i '^ARC' && { echo "::error::an ARC file is in a release without ARC" >&2; exit 1; }
+          fi
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
             [ -f "dist/exponential-$target" ] || { echo "missing exponential-$target" >&2; exit 1; }
             [ -f "dist/exponential-shot-$target" ] || { echo "missing exponential-shot-$target" >&2; exit 1; }
           done
-          for file in ARC-x86_64.deb ARC-x86_64.rpm ARC-aarch64.deb ARC-aarch64.rpm; do
-            [ -f "dist/$file" ] || { echo "missing $file" >&2; exit 1; }
-          done
+          if [ "$SHIP_ARC" != false ]; then
+            for file in ARC-x86_64.deb ARC-x86_64.rpm ARC-aarch64.deb ARC-aarch64.rpm; do
+              [ -f "dist/$file" ] || { echo "missing $file" >&2; exit 1; }
+            done
+          fi
           [ -f dist/exponential-x86_64-pc-windows-msvc.exe ] || echo "::warning::this release has no Windows build"
           [ -f dist/exponential-x86_64-apple-darwin ] || echo "::warning::this release has no Intel Mac build"
-          [ -f dist/ARC.dmg ] || { echo "::error::missing ARC.dmg (no signed, smoke-tested one was built)" >&2; exit 1; }
+          [ "$SHIP_ARC" = false ] || [ -f dist/ARC.dmg ] || { echo "::error::missing ARC.dmg (no signed, smoke-tested one was built)" >&2; exit 1; }
           if ls dist | grep -i -E '^ARC.*\.(zip|app)$|unsigned'; then echo "::error::an unsigned ARC build is in the release files" >&2; exit 1; fi
       # Apache-2.0 section 4: a bare binary has no bundle to carry the
       # licence text — put LICENSE + NOTICE on the release page (and in the

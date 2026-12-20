@@ -1,0 +1,2 @@
+While this file exists, a cli-v* release ships the CLI only, with no ARC.dmg, ARC-Setup.exe or ARC .deb/.rpm (build-cli.yml).
+Delete it in the PR for the first CLI release that ships ARC: that release needs arc #50 on master, a phone build with #50 on Danny's iPhone and Pixel, and a signed build-cli run on master proving ARC.dmg signing, notarization and a clean-Mac install.
