@@ -217,4 +217,32 @@ class SealedReadsHeapGuardTest {
         withTimeout(10_000) { b.first { it === second } }
         for (i in 0 until n) if (i != 9) assertSame("row $i kept", first[i], second[i])
     }
+
+    @Test
+    fun theOpeningCacheKeepsNoDigestARowNoLongerHolds() = runBlocking<Unit> {
+        // #EXP-2901 (ANDROID-49): SealedContent's per-session opening cache
+        // kept ~23 MB of opened digests no screen read any more (a chat left,
+        // a digest replaced). It may only point at what a row still holds.
+        val row = session(1)
+        val (probe, expected) = openTwiceAndDrop(row)
+        withTimeout(10_000) {
+            while (probe.get() != null) {
+                System.gc()
+                kotlinx.coroutines.delay(20)
+            }
+        }
+        assertNull("the cache alone keeps no opened digest", probe.get())
+        // Read again: opened again, the same text.
+        val reopened = SealedContent.session(row.copy())
+        assertFalse(reopened.digest!!.contains(SealedContent.BODY_PREFIX))
+        assertEquals(expected, reopened.digest)
+    }
+
+    /** Opens [row] twice (a hit shares the digest), keeps only a weak probe + a copy of the text. */
+    private fun openTwiceAndDrop(row: SessionEntity): Pair<WeakReference<String>, String> {
+        val opened = SealedContent.session(row)
+        val again = SealedContent.session(row.copy())
+        assertSame("a hit hands out the digest a row holds", opened.digest, again.digest)
+        return WeakReference(opened.digest!!) to String(opened.digest!!.toCharArray())
+    }
 }

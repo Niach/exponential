@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.lang.ref.WeakReference
 
 /**
  * EXP-1459: opens sealed session content for the screens
@@ -263,12 +264,14 @@ object SealedContent {
             it.rootId == rootId && it.titleLength == titleLength && it.titleHash == titleHash &&
                 it.digestLength == digestLength && it.digestHash == digestHash && it.rootKeys === rootKeys
         }
-        if (hit != null) {
+        // #EXP-2901: the opened digest only while a row still holds it.
+        val heldDigest = hit?.digest?.get()
+        if (hit != null && (!hit.digestChanged || heldDigest != null)) {
             // The holder is still asked (throttled) while a part stays keyless.
             for (epoch in hit.asks) askFor(rootId, epoch)
             var out = row
             if (hit.titleChanged) out = out.copy(title = hit.title)
-            if (hit.digestChanged) out = out.copy(digest = hit.digest)
+            if (hit.digestChanged) out = out.copy(digest = heldDigest)
             return out
         }
         val asks = mutableListOf<Int?>()
@@ -283,7 +286,7 @@ object SealedContent {
             titleChanged = opened.title !== row.title,
             title = opened.title.takeIf { it !== row.title },
             digestChanged = opened.digest !== row.digest,
-            digest = opened.digest.takeIf { it !== row.digest },
+            digest = opened.digest.takeIf { it !== row.digest }?.let { WeakReference(it) },
             asks = asks.distinct(),
         )
         synchronized(sessionRows) { sessionRows[row.id] = entry }
@@ -307,10 +310,17 @@ object SealedContent {
         val titleChanged: Boolean,
         val title: String?,
         val digestChanged: Boolean,
-        val digest: String?,
+        /** #EXP-2901: WEAK: the opened digest lives as long as a row holds it. */
+        val digest: WeakReference<String>?,
         val asks: List<Int?>,
     )
 
+    // #EXP-2901: the digests are held WEAKLY. The sessions reads hand back
+    // the opened rows they already hold (CanonicalRows), so a digest a row
+    // holds is the one shared copy and a hit reuses it; once no row holds it
+    // (a chat left, a digest replaced), the cache no longer keeps it: it kept
+    // ~23 MB of opened digests no screen read on the ANDROID-49 rig. A
+    // collected digest is opened again on its next read.
     // #ERR-19: the opened titles + digests here are the SAME instances every
     // session flow emits (a hit hands them out), so the cache costs ~nothing
     // beyond the rows on screen, and it must hold the working set: when it
@@ -322,7 +332,7 @@ object SealedContent {
     private const val SESSIONS_MAX = 8_192
     internal const val SESSIONS_MAX_CHARS = 24_000_000
     private val sessionRows = CharBoundedLru<SessionOpening>(SESSIONS_MAX, SESSIONS_MAX_CHARS) {
-        (it.title?.length ?: 0) + (it.digest?.length ?: 0)
+        it.title?.length ?: 0
     }
 
     // The keyless epochs an opening meets ([askFor]), recorded so a cached
