@@ -13,8 +13,6 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.lang.ref.WeakReference
 
 /**
@@ -102,7 +100,7 @@ internal fun <T : Any> RoomDatabase.pagedTableRows(
     // Outlives the shared upstream (dropped STOP_TIMEOUT_MS after its last
     // reader): a returning reader gets the rows the back stack still holds.
     val rows = CanonicalRows(key)
-    return pagedTableRows(table, rows, ids, page)
+    return pagedTableRows(table, rows, ids, page = page)
 }
 
 /**
@@ -117,8 +115,9 @@ internal fun <T : Any> RoomDatabase.pagedTableRows(
     table: String,
     rows: CanonicalRows<T>,
     ids: suspend () -> List<String>,
+    minIntervalMs: Long = SharedReads.MIN_INTERVAL_MS,
     page: suspend (List<String>) -> List<T>,
-): Flow<List<T>> = invalidationTracker.createFlow(table).throttledRead { rows.readInPages(ids(), page = page) }
+): Flow<List<T>> = invalidationTracker.createFlow(table).throttledRead(minIntervalMs) { rows.readInPages(ids(), page = page) }
 
 internal object SharedReads {
     /** A screen change (old screen leaves, new one arrives) keeps the copy. */
@@ -126,6 +125,10 @@ internal object SharedReads {
 
     /** The fastest a whole table is re-read while the sync keeps writing it. */
     const val MIN_INTERVAL_MS = 1_000L
+
+    /** #EXP-2901: the fastest one tree (a chat on screen) is re-read: its
+     *  busy and status marks stay live, a write burst is still one read. */
+    const val TREE_INTERVAL_MS = 250L
 
     /** #ERR-53: rows per page of a whole-table read (SQLite's bind limit is 999 on old Androids). */
     const val PAGE_ROWS = 200
@@ -140,15 +143,42 @@ internal object SharedReads {
  * digests, 2 of the descriptions on a large account, and the 256 MB heap ran
  * out). The cache only points WEAKLY at the rows: it keeps nothing alive a
  * reader doesn't, so a table nobody reads costs a map of ids.
+ * #EXP-2901: one cache serves EVERY read of a table (the whole table, a
+ * tree, rows by id): each read only adds or replaces its own rows, so a
+ * chat's tree hands back the instances the Chats list already holds (and
+ * the other way round); it used to replace the whole map, so two reads of
+ * the same rows kept two copies.
  */
 internal class CanonicalRows<T : Any>(private val key: (T) -> String) {
-    private val lock = Mutex()
-    private var last: Map<String, WeakReference<T>> = emptyMap()
+    private val held = HashMap<String, WeakReference<T>>()
+    private var pruneAt = PRUNE_MIN
 
     /** Rows handed back as the instance already held (the memory tests read it). */
     @Volatile
     var reused: Int = 0
         private set
+
+    /** [rows], each as the instance already held when equal (the rest become the held ones). */
+    fun canonical(rows: List<T>): List<T> = synchronized(held) { rows.map { canonicalLocked(it) } }
+
+    /** [row] as the instance already held when equal. */
+    fun canonical(row: T): T = synchronized(held) { canonicalLocked(row) }
+
+    private fun canonicalLocked(row: T): T {
+        val id = key(row)
+        val prior = held[id]?.get()
+        if (prior != null && prior == row) {
+            reused++
+            return prior
+        }
+        held[id] = WeakReference(row)
+        if (held.size > pruneAt) {
+            // Rows nobody holds any more (deleted, or read by a screen that left).
+            held.values.removeAll { it.get() == null }
+            pruneAt = maxOf(PRUNE_MIN, held.size * 2)
+        }
+        return row
+    }
 
     /**
      * The rows of [ids], in that order, read [pageRows] at a time by [page];
@@ -159,30 +189,25 @@ internal class CanonicalRows<T : Any>(private val key: (T) -> String) {
         ids: List<String>,
         pageRows: Int = SharedReads.PAGE_ROWS,
         page: suspend (List<String>) -> List<T>,
-    ): List<T> = lock.withLock {
-        val previous = last
-        val next = HashMap<String, WeakReference<T>>(ids.size * 2)
+    ): List<T> {
+        val seen = HashSet<String>(ids.size * 2)
         val out = ArrayList<T>(ids.size)
         for (chunk in ids.chunked(pageRows)) {
             val byId = HashMap<String, T>(chunk.size * 2)
             for (row in page(chunk)) byId[key(row)] = row
-            for (id in chunk) {
-                if (id in next) continue
-                val row = byId[id] ?: continue
-                val ref = previous[id]
-                val held = ref?.get()
-                if (held != null && held == row) {
-                    reused++
-                    next[id] = ref
-                    out.add(held)
-                } else {
-                    next[id] = WeakReference(row)
-                    out.add(row)
+            synchronized(held) {
+                for (id in chunk) {
+                    val row = byId[id] ?: continue
+                    if (!seen.add(id)) continue
+                    out.add(canonicalLocked(row))
                 }
             }
         }
-        last = next
-        out
+        return out
+    }
+
+    private companion object {
+        const val PRUNE_MIN = 1_024
     }
 }
 
