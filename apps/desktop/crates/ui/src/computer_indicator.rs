@@ -37,56 +37,6 @@ use gpui_component::{ActiveTheme as _, Icon, Sizable as _};
 use crate::icons::registry;
 use crate::surface::glass_bar;
 
-/// #EXP-2805 (c): the OS prompt's outcome, from its thread to the loop.
-type PromptAnswer = std::sync::Arc<Mutex<Option<Result<(), coding::computer_switch::Refused>>>>;
-
-/// #EXP-2805 (c): one look at the held switch: drop the confirmation on an
-/// off, raise the OS prompt on an ON edge (its own thread; the answer comes
-/// back through `answer`), and turn an ask that may not be confirmed now
-/// back off.
-fn held_switch(control: &mut coding::computer_switch::Controller, answer: &PromptAnswer, asked: bool, cx: &mut App) {
-    use coding::computer_switch::{self as switch, Step};
-    let now = std::time::SystemTime::now();
-    let mut step = match answer.lock().unwrap_or_else(|p| p.into_inner()).take() {
-        Some(outcome) => {
-            match &outcome {
-                Ok(()) => log::info!("[computer] the switch was confirmed on this Mac"),
-                Err(why) => log::info!("[computer] the switch was not confirmed: {why:?}"),
-            }
-            let step = control.answered(&outcome, now);
-            switch::save_backoff(control.backoff());
-            step
-        }
-        None => Step::Nothing,
-    };
-    if step == Step::Nothing {
-        let held = switch::store().held();
-        // Nothing is decided before this process's first reconcile (a server
-        // off may still be on its way).
-        step = control.tick(asked, held, switch::reconciled(), switch::take_person_switched_on(), now);
-    }
-    match step {
-        Step::Nothing => {}
-        Step::Clear => switch::settle(false),
-        Step::Revert => {
-            switch::settle(false);
-            crate::device_readiness::set_local_computer_use(false, cx);
-        }
-        Step::Prompt => {
-            let slot = answer.clone();
-            let spawned = std::thread::Builder::new().name("exp-computer-confirm".to_string()).spawn(move || {
-                let outcome = switch::store().request_on();
-                *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
-            });
-            if let Err(err) = spawned {
-                *answer.lock().unwrap_or_else(|p| p.into_inner()) = Some(Err(switch::Refused::Failed(err.to_string())));
-            }
-        }
-    }
-    // An off drops the record; a clear still due is retried either way.
-    switch::settle(asked);
-}
-
 /// How often the switch (and the presence channel) is read.
 const TICK: Duration = Duration::from_millis(400);
 
@@ -402,11 +352,6 @@ pub(crate) fn init(cx: &mut App) {
     });
     cx.spawn(async move |cx| {
         let mut switch_on = false;
-        // #EXP-2805 (c): the backoff a previous run left still holds.
-        let mut switch_control = coding::computer_switch::Controller::with_backoff(
-            if coding::computer_switch::ENFORCED { coding::computer_switch::load_backoff() } else { None },
-        );
-        let answer: PromptAnswer = Default::default();
         let mut banner: Option<gpui::WindowHandle<Banner>> = None;
         // EXP-1916: the banner's last word and the display it opened for
         // (`banner_index`).
@@ -416,17 +361,10 @@ pub(crate) fn init(cx: &mut App) {
         let mut hidden = 0;
         loop {
             cx.background_executor().timer(TICK).await;
-            let asked = cx.update(|cx| {
+            let on = cx.update(|cx| {
                 crate::coding_flow::CodingHub::global_ref(cx)
                     .is_some_and(|hub| hub.read(cx).settings.computer_use)
             });
-            // #EXP-2805 (c): where the switch is held, an ask is confirmed
-            // with the OS password prompt; the grants follow the switch as
-            // it works here.
-            if coding::computer_switch::ENFORCED {
-                cx.update(|cx| held_switch(&mut switch_control, &answer, asked, cx));
-            }
-            let on = coding::computer_switch::effective(asked);
             coding::computer::set_switch(on);
             if on && !switch_on {
                 coding::computer::prepare_in_background();

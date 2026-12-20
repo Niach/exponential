@@ -15,10 +15,6 @@ publish = false
 name = "exponential"
 path = "src/main.rs"
 
-[features]
-# #EXP-2805 (c): the held Computer use switch (coding/held-computer-switch).
-held-computer-switch = ["coding/held-computer-switch"]
-
 [dependencies]
 # #EXP-2749: the daemon's host loop and what it runs (launch, session host,
 # registry, sign-ins, voice, spaces, self-update) as a library.

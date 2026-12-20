@@ -77,15 +77,4 @@ Limits:
 
 Desktop only: there are no Swift, Kotlin or npm packages.
 
-## The switch on macOS
-
-A build that holds the switch turns Computer use on only after your Mac password, in a prompt macOS draws; turning it off never asks. The confirmation is a file only root can create (`/Library/Application Support/Exponential/ComputerUse/<uid>/on`), so a program on your Mac cannot switch it on by changing a setting. Without the app, `exponential computer-use on` prints the one `sudo` line that confirms it. A Mac that had Computer use on before this update asks for your password once.
-
-Limits:
-
-- Only builds made with `held-computer-switch` hold the switch; released builds do not yet, so there the switch is a setting your programs can change.
-- A program on your Mac can still make the password question appear. Any program can also show a password question that looks the same, or print a similar `sudo` line: answer only if you just asked for it.
-- While Computer use is on, sessions with it see and control your Mac without a question per session.
-- An older signed copy of Exponential keeps the permissions you gave the app.
-
 Next: [Guides](/docs/sdk/computer-use/guides/) · [Reference](/docs/sdk/computer-use/reference/)

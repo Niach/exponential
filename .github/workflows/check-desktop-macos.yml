@@ -13,9 +13,6 @@ name: check-desktop-macos
 # self-hosted Macs, so it never queues behind an iOS leg.
 
 on:
-  # #EXP-2805 (c): started by hand for a branch of the hosted repo (its PRs
-  # are not GitHub PRs): only the `held-switch` job runs then.
-  workflow_dispatch:
   pull_request:
     paths:
       - ".github/workflows/check-desktop-macos.yml"
@@ -32,7 +29,7 @@ concurrency:
 
 jobs:
   check:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -66,50 +63,3 @@ jobs:
           cargo test --locked -p eagent --test disclaim_macos --test spawn_guard
           cargo test --locked -p disclaim
           cargo test --locked -p coding --test disclaim_hosts
-
-  # #EXP-2805 (c): the held Computer use switch for REAL. A hosted runner is
-  # a throwaway Mac with a password-free root, so the root command, the
-  # record folder's rights and the reader's look-alikes are tested on disk
-  # here (EXP_DISPOSABLE_MAC=1; never on a person's Mac). No secrets, no
-  # signing. The OS password prompt itself cannot run headless: the release
-  # candidate checks it.
-  held-switch:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/rust-toolchain
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/master' }}
-          workspaces: apps/desktop
-          key: macos-held-switch
-          add-job-id-key: 'false'
-      - uses: ./.github/actions/cargo-fetch
-      - name: the switch's unit tests, built holding it
-        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --features held-computer-switch --lib computer_switch
-      - name: the switch on this throwaway Mac (root)
-        env:
-          EXP_DISPOSABLE_MAC: "1"
-        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --features held-computer-switch --test held_switch_disposable -- --nocapture
-      - name: the CLI's printed sudo line, run verbatim
-        run: |
-          set -eu
-          cargo build --locked --manifest-path apps/desktop/Cargo.toml -p exp-cli --features exp-cli/held-computer-switch
-          bin="$(cargo metadata --format-version 1 --no-deps --manifest-path apps/desktop/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')/debug/exponential"
-          export EXP_DATA_DIR="$RUNNER_TEMP/exp-data"
-          tree="/Library/Application Support/Exponential"
-          sudo rm -rf "$tree"
-          "$bin" computer-use status | grep -q "Computer use is off."
-          out="$("$bin" computer-use on)"
-          printf '%s\n' "$out"
-          "$bin" computer-use status | grep -q "not confirmed on this Mac"
-          # The line spans the script's lines: from `sudo` to the end.
-          line="$(printf '%s\n' "$out" | sed -n '/^sudo /,$p')"
-          sh -c "$line"
-          "$bin" computer-use status | grep -q "Computer use is on."
-          "$bin" computer-use off
-          test ! -e "$tree/ComputerUse/$(id -u)/on"
-          "$bin" computer-use status | grep -q "Computer use is off."
-          sudo rm -rf "$tree"
