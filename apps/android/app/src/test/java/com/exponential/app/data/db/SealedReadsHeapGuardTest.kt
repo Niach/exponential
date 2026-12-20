@@ -144,4 +144,77 @@ class SealedReadsHeapGuardTest {
         }
         assertSame("the changed row keeps its opened digest", first[7].digest, second[7].digest)
     }
+
+    private fun child(i: Int, root: String, busy: Boolean = false) = session(i, busy).copy(rootId = root, parentId = root)
+
+    @Test
+    fun aTreeIsReadOnceAndSharesItsOpenedRowsWithEveryReader() = runBlocking<Unit> {
+        // #EXP-2901 (ANDROID-49): every screen of an open chat re-read and
+        // re-opened the whole tree on each sessions write and kept its own
+        // copy: ~6 copies of a 2,000-child tree's digests on a 256 MB heap.
+        val n = 400
+        val dao = db.sessionDao()
+        val root = session(0)
+        dao.upsert(root)
+        for (i in 1 until n) dao.upsert(child(i, root.id))
+        for (i in n until n + 50) dao.upsert(session(i)) // other chats
+
+        val all = MutableStateFlow<List<SessionEntity>>(emptyList())
+        val chat = MutableStateFlow<List<SessionEntity>>(emptyList())
+        val agent = MutableStateFlow<List<SessionEntity>>(emptyList())
+        val linked = MutableStateFlow<List<SessionEntity>>(emptyList())
+        val one = MutableStateFlow<SessionEntity?>(null)
+        dao.observeAll().onEach { all.value = it }.launchIn(scope)
+        dao.observeTree(root.id).onEach { chat.value = it }.launchIn(scope)
+        dao.observeTree(root.id).onEach { agent.value = it }.launchIn(scope)
+        dao.observeByIds(listOf("s-0003", "s-0004")).onEach { linked.value = it }.launchIn(scope)
+        dao.observeById("s-0005").onEach { one.value = it }.launchIn(scope)
+
+        withTimeout(10_000) {
+            all.first { it.size == n + 50 }
+            chat.first { it.size == n }
+            agent.first { it.size == n }
+            linked.first { it.size == 2 }
+            one.first { it != null }
+        }
+        // A burst of writes to one child (a turn streaming its digest).
+        for (k in 0 until 5) dao.upsert(child(7, root.id, busy = k % 2 == 0))
+        dao.upsert(child(7, root.id, busy = true))
+        dao.upsert(child(8, root.id, busy = true))
+        val tree = withTimeout(10_000) { chat.first { rows -> rows.size == n && rows[7].busy && rows[8].busy } }
+        val table = withTimeout(10_000) { all.first { rows -> rows.size == n + 50 && rows[7].busy && rows[8].busy } }
+        withTimeout(10_000) { agent.first { it === tree } }
+
+        assertSame("one shared read: both tree readers hold the same list", tree, agent.value)
+        assertEquals(root.id, tree[0].id)
+        assertFalse("opened", tree[1].digest!!.contains(SealedContent.BODY_PREFIX))
+        val byId = table.associateBy { it.id }
+        tree.forEach { assertSame("tree row ${it.id} is the Chats list's row", byId[it.id], it) }
+        linked.value.forEach { assertSame("a linked row is the same row", byId[it.id], it) }
+        assertSame("one row read by id is the same row", byId["s-0005"], one.value)
+
+        // One retained copy per digest across every holder.
+        val digests = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<String, Boolean>())
+        (table + tree + agent.value + linked.value + listOfNotNull(one.value)).forEach { digests.add(it.digest!!) }
+        assertEquals("one opened digest per session", n + 50, digests.size)
+    }
+
+    @Test
+    fun aDigestLessTreeReadIsSharedAndKeepsItsRows() = runBlocking<Unit> {
+        val n = 300
+        val dao = db.sessionDao()
+        val root = session(0)
+        dao.upsert(root)
+        for (i in 1 until n) dao.upsert(child(i, root.id))
+        val a = MutableStateFlow<List<SessionEntity>>(emptyList())
+        val b = MutableStateFlow<List<SessionEntity>>(emptyList())
+        dao.observeTreeNoDigest(root.id).onEach { a.value = it }.launchIn(scope)
+        dao.observeTreeNoDigest(root.id).onEach { b.value = it }.launchIn(scope)
+        val first = withTimeout(10_000) { a.first { it.size == n } }
+        assertNull("no digest read", first[1].digest)
+        dao.upsert(child(9, root.id, busy = true))
+        val second = withTimeout(10_000) { a.first { rows -> rows.size == n && rows[9].busy } }
+        withTimeout(10_000) { b.first { it === second } }
+        for (i in 0 until n) if (i != 9) assertSame("row $i kept", first[i], second[i])
+    }
 }

@@ -441,7 +441,8 @@ abstract class SessionDao(private val db: RoomDatabase) {
 
     @Query("SELECT * FROM sessions WHERE id = :id LIMIT 1")
     abstract fun rawObserveById(id: String): Flow<SessionEntity?>
-    fun observeById(id: String): Flow<SessionEntity?> = rawObserveById(id).openedSession()
+    fun observeById(id: String): Flow<SessionEntity?> =
+        rawObserveById(id).openedWith { row, keys -> row?.let { canonicalOpened.canonical(SealedContent.session(it, keys)) } }
 
     // RAW (sealed as synced): writers and link resolution, never a screen.
     @Query("SELECT * FROM sessions WHERE id = :id LIMIT 1")
@@ -524,10 +525,16 @@ abstract class SessionDao(private val db: RoomDatabase) {
     // with the keys holds its latest input), and the raw rows' reuse died
     // with them (nothing else held them): a sealed account re-read and kept
     // its whole table twice, the chat-open OOM of 0.14.180.
-    private val canonicalAll = CanonicalRows<SessionEntity> { it.id }
+    // #EXP-2901: ONE cache of opened rows for every read of this database
+    // (the whole table, a tree, rows by id, one row): a chat's tree, its
+    // linked sessions and the Chats list point at the same opened row and
+    // digest. Digest-less reads ([observeTreeNoDigest]) have their own (a
+    // row without its digest is never equal to the row with it).
+    private val canonicalOpened = CanonicalRows<SessionEntity> { it.id }
+    private val canonicalNoDigest = CanonicalRows<SessionEntity> { it.id }
     private val sharedAll by lazy {
         SealedKeys.keys.flatMapLatest { keys ->
-            db.pagedTableRows("sessions", canonicalAll, { allIds() }) { ids -> pageByIds(ids).map { SealedContent.session(it, keys) } }
+            db.pagedTableRows("sessions", canonicalOpened, { allIds() }) { ids -> pageByIds(ids).map { SealedContent.session(it, keys) } }
         }.flowOn(Dispatchers.Default).sharedRead()
     }
     fun observeAll(): Flow<List<SessionEntity>> = sharedAll
@@ -537,9 +544,29 @@ abstract class SessionDao(private val db: RoomDatabase) {
     fun observeByTeam(teamId: String): Flow<List<SessionEntity>> = rawObserveByTeam(teamId).openedSessions()
 
     // One tree: the root and every descendant, creation order.
-    @Query("SELECT * FROM sessions WHERE root_id = :rootId OR id = :rootId ORDER BY created_at, id")
-    abstract fun rawObserveTree(rootId: String): Flow<List<SessionEntity>>
-    fun observeTree(rootId: String): Flow<List<SessionEntity>> = rawObserveTree(rootId).openedSessions()
+    @Query("SELECT id FROM sessions WHERE root_id = :rootId OR id = :rootId ORDER BY created_at, id")
+    abstract suspend fun treeIds(rootId: String): List<String>
+
+    @Query("SELECT $SESSION_COLUMNS_NO_DIGEST FROM sessions WHERE id IN (:ids)")
+    abstract suspend fun pageByIdsNoDigest(ids: List<String>): List<SessionEntity>
+
+    // #EXP-2901: ONE shared, opened read per tree, however many screens read
+    // it (the chat, its agent sessions, the cards): paged by id like
+    // [observeAll], every unchanged row the instance already held. Each
+    // reader used to re-read and re-open the whole tree on every sessions
+    // write and keep its own opened copy (a 2,000-child tree: ~6 copies,
+    // 41 MB of digests on a 256 MB heap). The flows outlive no reader
+    // ([sharedRead] drops the rows 5 s after the last one leaves).
+    private val sharedTrees = java.util.concurrent.ConcurrentHashMap<String, Flow<List<SessionEntity>>>()
+    private val sharedTreesNoDigest = java.util.concurrent.ConcurrentHashMap<String, Flow<List<SessionEntity>>>()
+
+    fun observeTree(rootId: String): Flow<List<SessionEntity>> = sharedTrees.getOrPut(rootId) {
+        SealedKeys.keys.flatMapLatest { keys ->
+            db.pagedTableRows("sessions", canonicalOpened, { treeIds(rootId) }, SharedReads.TREE_INTERVAL_MS) { ids ->
+                pageByIds(ids).map { SealedContent.session(it, keys) }
+            }
+        }.flowOn(Dispatchers.Default).sharedRead()
+    }
 
     // #EXP-1380: the sessions a chat's cards name (another tree's root).
     @Query("SELECT * FROM sessions WHERE id IN (:ids) ORDER BY created_at, id")
@@ -550,9 +577,19 @@ abstract class SessionDao(private val db: RoomDatabase) {
     // definitions live in `agents`), creation order.
     // #ERR-19: [observeTree] / [observeAgents] / [observeLive] WITHOUT the
     // digest, for readers that never read it (SESSION_COLUMNS_NO_DIGEST).
-    @Query("SELECT $SESSION_COLUMNS_NO_DIGEST FROM sessions WHERE root_id = :rootId OR id = :rootId ORDER BY created_at, id")
-    abstract fun rawObserveTreeNoDigest(rootId: String): Flow<List<SessionEntity>>
-    fun observeTreeNoDigest(rootId: String): Flow<List<SessionEntity>> = rawObserveTreeNoDigest(rootId).openedSessions()
+    fun observeTreeNoDigest(rootId: String): Flow<List<SessionEntity>> = sharedTreesNoDigest.getOrPut(rootId) {
+        SealedKeys.keys.flatMapLatest { keys ->
+            db.pagedTableRows("sessions", canonicalNoDigest, { treeIds(rootId) }, SharedReads.TREE_INTERVAL_MS) { ids ->
+                pageByIdsNoDigest(ids).map { SealedContent.session(it, keys) }
+            }
+        }.flowOn(Dispatchers.Default).sharedRead()
+    }
+
+    // #EXP-2901: every other opened read hands back the opened rows already
+    // held ([canonicalOpened]): one retained copy per digest, whoever reads it.
+    private fun Flow<List<SessionEntity>>.openedSessions(
+        rows: CanonicalRows<SessionEntity> = canonicalOpened,
+    ): Flow<List<SessionEntity>> = openedWith { synced, keys -> rows.canonical(synced.map { SealedContent.session(it, keys) }) }
 
     /** #EXP-2161 (`rootMark`): what every synced session is, for the key rules. */
     @Query("SELECT id, parent_id, user_id, agent_id FROM sessions")
@@ -560,7 +597,7 @@ abstract class SessionDao(private val db: RoomDatabase) {
 
     @Query("SELECT $SESSION_COLUMNS_NO_DIGEST FROM sessions WHERE parent_id IS NULL AND agent_id IS NOT NULL ORDER BY created_at, id")
     abstract fun rawObserveAgentsNoDigest(): Flow<List<SessionEntity>>
-    fun observeAgentsNoDigest(): Flow<List<SessionEntity>> = rawObserveAgentsNoDigest().openedSessions()
+    fun observeAgentsNoDigest(): Flow<List<SessionEntity>> = rawObserveAgentsNoDigest().openedSessions(canonicalNoDigest)
 
     @Query("SELECT * FROM sessions WHERE parent_id IS NULL AND agent_id IS NOT NULL ORDER BY created_at, id")
     abstract fun rawObserveAgents(): Flow<List<SessionEntity>>
@@ -891,11 +928,6 @@ private const val TITLE_ROW = "(card IS NULL OR card = 'null') AND (author_kind 
 private fun Flow<List<MessageEntity>>.openedMessages(): Flow<List<MessageEntity>> =
     openedWith { rows, keys -> rows.map { SealedContent.message(it, keys) } }
 
-private fun Flow<List<SessionEntity>>.openedSessions(): Flow<List<SessionEntity>> =
-    openedWith { rows, keys -> rows.map { SealedContent.session(it, keys) } }
-
-private fun Flow<SessionEntity?>.openedSession(): Flow<SessionEntity?> =
-    openedWith { row, keys -> row?.let { SealedContent.session(it, keys) } }
 
 /** The synced value [open]ed with each key set of [keys]; the synced value
  *  is dropped once opened (never kept beside it: #ERR-53). */
