@@ -38,6 +38,11 @@ overlay-anchor = []
 # workspace's crates turn this on, an outside consumer on crates.io
 # gpui-component leaves it off (its Spinner keeps its own glyph).
 vendored-spinner = []
+# #EDE-302: a text field's caret is its text ink (`Input::caret_color`,
+# `Textarea::caret_color`). Those exist only in the vendored gpui-component
+# (PATCHES.md); the workspace's crates turn this on, an outside consumer on
+# crates.io gpui-component leaves it off (the caret keeps `theme.caret`).
+vendored-caret = []
 # #FEED-323: inline AudioPlayer playback (`audio`): symphonia decodes the
 # policed stream (AAC in MP4/M4A, MP3, WAV, FLAC, Ogg Vorbis); Linux pipes the
 # PCM into pw-play / paplay (Voice's path: no ALSA headers), macOS and

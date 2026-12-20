@@ -11,7 +11,7 @@ publish = false
 eui-core = { path = "../eui-core" }
 # #EXP-2555: the shell's UI thread above same-weight work (rtkit).
 thread-priority = { path = "../thread-priority", features = ["rtkit"] }
-eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner"] }
+eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner", "vendored-caret"] }
 ede-protocol = { path = "../ede-protocol" }
 # #EDE-315, #EDE-314: the clipboard manager's and the taskbar widgets' pure cores.
 ede-clipboard = { path = "../ede-clipboard" }

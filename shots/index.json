@@ -2439,8 +2439,8 @@
         "file": "shots/ede-agent-spaces/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 18596,
-        "sha256": "dae3564f7d844dd35f7096b9c65151d22210c82144b33551932c49d8d2f64414"
+        "bytes": 18340,
+        "sha256": "b35615ff04e1253f3afc7d8014751b5ef5c62884837b43685f5e522b2ee218a1"
       }
     },
     "ede-agent-spaces-window": {
@@ -2754,8 +2754,8 @@
         "file": "shots/ede-settings-account/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 19720,
-        "sha256": "bf6bfb3828045f9bae9a6e1e72a72a15c3c54947260f234159152399c05a52d5"
+        "bytes": 18318,
+        "sha256": "80c858b1e320adb1ea75a37df982e1cc027c160c89960cdf4cf992a46cec394f"
       }
     },
     "ede-settings-agent": {
@@ -2763,8 +2763,8 @@
         "file": "shots/ede-settings-agent/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 15454,
-        "sha256": "37438ecfa31089aa8c215480ce3d09a0837a2e27e8411d953ba220f41d4630dd"
+        "bytes": 15404,
+        "sha256": "6e3ec3d172187359da3a5bbd41f70a62cd61ee161f5c0a84e4213a202c7b707a"
       }
     },
     "ede-settings-agents": {
@@ -2772,8 +2772,8 @@
         "file": "shots/ede-settings-agents/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 27430,
-        "sha256": "ea951e1537261d242550055fa850bf323d7515222bfd2b0325e77888d9973fd1"
+        "bytes": 27362,
+        "sha256": "3705e110cc9a5b60e86bd07a7662957931b1f481e257531f425dcacab277bd23"
       }
     },
     "ede-settings-module": {
@@ -2799,8 +2799,8 @@
         "file": "shots/ede-settings-this-device/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 19366,
-        "sha256": "598551c906aaaee71e630aa22fff1ef90814a65a6267146f799030dbab9c03fc"
+        "bytes": 19470,
+        "sha256": "38f8cd00aa672bfb2647aaa1dc9973a1d98179db1ae1d2921f1f0e7cfb2c5409"
       }
     },
     "ede-settings-voice": {
@@ -2808,8 +2808,8 @@
         "file": "shots/ede-settings-voice/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 16426,
-        "sha256": "658463c038600371f2af532188f2fc26a74fa06aedf121ea7aca327e80b484ba"
+        "bytes": 16376,
+        "sha256": "65adf3f4414841dfbf78e17f5c9fa19efc435ff15043e5842ec1bc20ecec01f8"
       }
     },
     "ede-switcher": {

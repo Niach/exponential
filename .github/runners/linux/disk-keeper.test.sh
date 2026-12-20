@@ -109,8 +109,17 @@ done
 # #EXP-2377: a job between its test binaries holds only its `<target>.lock`;
 # a test binary runs from the target with its cwd elsewhere.
 (exec 9>"$cache/lock-ci/target.lock"; flock 9; cd / && exec sleep 300) & pids+=($!)
-cp "$(command -v sleep)" "$cache/exe-ci/target/debug/a-test"
-(cd / && exec "$cache/exe-ci/target/debug/a-test" 300) & pids+=($!)
+# The test binary: a copy of bash blocked in a builtin `read` on a FIFO (bash
+# runs under any name; Ubuntu 26.04's `sleep` is uutils' multicall binary,
+# which picks its tool by argv[0] and exited at once as `a-test`, #EXP-2835).
+cp "$BASH" "$cache/exe-ci/target/debug/a-test"
+mkfifo "$root/a-test.fifo"
+(cd / && exec "$cache/exe-ci/target/debug/a-test" -c "read -r -t 300 _ <> '$root/a-test.fifo'") & exe_pid=$!; pids+=($exe_pid)
+for _ in $(seq 50); do
+  case "$(readlink "/proc/$exe_pid/exe" 2>/dev/null)" in "$cache/exe-ci/target/"*) break ;; esac
+  sleep 0.1
+done
+case "$(readlink "/proc/$exe_pid/exe" 2>/dev/null)" in "$cache/exe-ci/target/"*) ;; *) no "the stand-in test binary runs from its target (exe: $(readlink "/proc/$exe_pid/exe" 2>&1))" ;; esac
 sleep 0.3
 capped() {
   env -u CARGO_TARGET_DIR PATH="$root/bin:$PATH" HOME="$root/home" XDG_STATE_HOME="$root/state" \

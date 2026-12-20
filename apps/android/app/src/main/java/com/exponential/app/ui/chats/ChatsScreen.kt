@@ -23,12 +23,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -418,9 +418,13 @@ fun ChatsContent(
     // counts. A lazy list keeps the row it showed on top in place, so what
     // came in ABOVE it (the Needs you entry, the Agents section) sat out of
     // sight above the top until a restart drew it all in the first frame.
-    // A list resting at its top stays at its top.
-    remember(firstKey) {
-        Snapshot.withoutReadObservation {
+    // A list resting at its top stays at its top. A SideEffect runs when the
+    // composition applies, before this frame's measure: the list still shows
+    // the old first row then (a `remember` returning Unit fails lint).
+    val shownFirstKey = remember { ShownFirstKey() }
+    SideEffect {
+        if (shownFirstKey.key != firstKey) {
+            shownFirstKey.key = firstKey
             if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) listState.requestScrollToItem(0)
         }
     }
@@ -491,3 +495,6 @@ fun ChatsContent(
     }
     }
 }
+
+/** #EXP-2792: the first row's key the list last applied; plain, not state (no recomposition). */
+private class ShownFirstKey(var key: Any? = null)
