@@ -2042,6 +2042,15 @@
         "sha256": "832364dc45458fa35314d389fb68abcd044d9768090241b55f47a77dd52073d6"
       }
     },
+    "composer-attachments": {
+      "ios": {
+        "file": "shots/composer-attachments/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 16396,
+        "sha256": "00d7f4930510e6fbf5c5975216a660e103df8179e8dbfc0a5476a15603c0bf03"
+      }
+    },
     "composer-dialog-menu": {
       "desktop": {
         "file": "shots/composer-dialog-menu/desktop.webp",
