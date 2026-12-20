@@ -139,3 +139,74 @@ fn an_unanswered_question_is_not_kept() {
     run(&mut cu, "a").expect("asked again, and allowed");
     assert_eq!(asked.load(Ordering::SeqCst), 1);
 }
+
+/// #EDE-322: a stand-in for the real prompt ([`common::prompt`]).
+#[test]
+#[ignore = "#EDE-322: a role of the prompt tests"]
+fn role_prompt() {
+    common::prompt::role();
+}
+
+/// A computer-use connection with the gate on and `binary` as the sealed
+/// prompt (nobody standing in: the compositor starts the prompt itself).
+fn prompted(h: &Harness, binary: String) -> Client {
+    let client = h.ipc();
+    h.with(move |ede| {
+        ede.newest_conn_as_computer_use();
+        ede.ipc.consent.on = true;
+        ede.prompts.binary = Some(binary);
+    });
+    client
+}
+
+/// #EDE-322: the compositor's own question is a sealed prompt it starts
+/// itself (on the secret prompts' mechanism): the question goes over the
+/// prompt's socket, the person's Allow lets the chat's mint through and is
+/// kept; a Don't allow refuses it and is kept too.
+#[test]
+fn the_compositors_question_is_a_sealed_prompt_it_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let allowed = dir.path().join("allow.out");
+    let h = harness();
+    let mut cu = prompted(&h, common::prompt::script(dir.path(), "allow", &allowed));
+    run(&mut cu, "a").expect("the person's Allow");
+    let prompt = common::prompt::lines(&allowed);
+    assert!(prompt.contains(&"mode consent".to_string()) && prompt.contains(&"took consent".to_string()) && prompt.contains(&"again forbidden".to_string()), "{prompt:?}");
+    assert!(prompt.iter().any(|l| l.starts_with("request ") && l.contains("see your screen")), "the question: {prompt:?}");
+    assert_eq!(h.with(|ede| ede.screen_gate.allowed), Some(true));
+    let denied = dir.path().join("deny.out");
+    let h = harness();
+    let mut cu = prompted(&h, common::prompt::script(dir.path(), "deny", &denied));
+    assert_eq!(code(run(&mut cu, "a")), Some(ErrorCode::Forbidden), "Don't allow");
+    assert!(common::prompt::lines(&denied).contains(&"took consent".to_string()));
+    assert_eq!(h.with(|ede| ede.screen_gate.allowed), Some(false));
+}
+
+/// #EDE-322: the display changed under the compositor's own question: the
+/// mint is refused without the person having said no, nothing is kept, and
+/// the next mint asks again once the seat's few seconds are over.
+#[test]
+fn a_question_the_display_ended_is_not_the_persons_no() {
+    let dir = tempfile::tempdir().unwrap();
+    let held = dir.path().join("hold.out");
+    let h = harness();
+    let mut cu = prompted(&h, common::prompt::script(dir.path(), "hold", &held));
+    // The display changes as the person's config changes it (the socket's
+    // `set_output` is refused under a press prompt).
+    let first = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !common::prompt::lines(&held).iter().any(|l| l == "drawn") && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            h.with(|ede| ede.set_output("HEADLESS-1", &ede_compositor::outputs::OutputChange { scale: Some(1.5), ..Default::default() })).unwrap();
+        });
+        run(&mut cu, "a")
+    });
+    assert_eq!(code(first), Some(ErrorCode::Unavailable), "not told apart from a no");
+    assert_eq!(h.with(|ede| ede.screen_gate.allowed), None, "nothing kept");
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    let allow = common::prompt::script(dir.path(), "allow", &dir.path().join("allow.out"));
+    h.with(move |ede| ede.prompts.binary = Some(allow));
+    run(&mut cu, "a").expect("asked again, and allowed");
+}

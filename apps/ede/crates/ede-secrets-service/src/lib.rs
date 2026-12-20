@@ -9,9 +9,8 @@
 //! 1. The compositor starts `exponential-services serve` as its helper
 //!    (`[session] helpers = "compositor"`) and hands it each connection
 //!    with the principal that asked, marked as the person's only when the
-//!    shell helper it started asked (by connection: a consented
-//!    `exponential-ctl` or a `control.toml` binary holds the root grant
-//!    too, and is not the person).
+//!    shell helper it started asked (by connection: a `control.toml`
+//!    binary holds the root grant too, and is not the person).
 //! 2. The services daemon serves its person-only `secrets` domain to those
 //!    marked connections alone (never `services.sock`, never the command
 //!    line, never the MCP face).

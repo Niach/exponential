@@ -7,8 +7,8 @@
 //! way in). `--test-token-file PATH`: the root token is written to PATH
 //! too (0600), for the scripts that drive a test compositor; headless and
 //! nested only, refused with --udev. `--consent-answer allow|deny`: the
-//! root token's gate is on (#EDE-172) and this answers every question for
-//! the person, without a prompt; headless and nested only, refused with
+//! root token's gate is on (#EDE-172) and this answers the screen question
+//! for the person, without a prompt; headless and nested only, refused with
 //! --udev.
 //! `exponential-compositor doctor`: what this machine is missing for eDE.
 //! `exponential-compositor recovery --reason … [--next …]`: the message a failed

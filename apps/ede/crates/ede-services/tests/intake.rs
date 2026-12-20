@@ -200,7 +200,7 @@ fn a_person_only_domain_answers_the_shell_alone() {
     assert!(refused.contains("only the person"), "{refused}");
     assert_eq!(agent.call(json!({"op": "list"})).unwrap(), json!(["desk"]), "not even listed");
 
-    // A root principal that is not the shell (a consented exponential-ctl, a
+    // A root principal that is not the shell (a
     // control.toml binary): the root session, every capability, not the person.
     let mut ctl = handed(&compositor, ede_services::SHELL_SESSION, &Capability::ALL);
     let refused = ctl.get("vault").unwrap_err();

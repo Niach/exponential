@@ -98,8 +98,8 @@ pub trait Service: Send + Sync {
 pub const PERSON_ONLY: &[&str] = &["secrets"];
 
 /// The session of the compositor's root grant (its `ROOT_SESSION`). Not
-/// the person's mark (#EDE-316): a consented `exponential-ctl` and a
-/// `control.toml` binary hold it too; the compositor marks the shell's own
+/// the person's mark (#EDE-316): a `control.toml` binary holds it
+/// too; the compositor marks the shell's own
 /// connections (`Handed::person`).
 pub const SHELL_SESSION: &str = "exponential-shell";
 

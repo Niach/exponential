@@ -327,7 +327,7 @@ fn shell(out: &Path) -> Spec {
 /// Only the shell the compositor started is the person: its helper channel
 /// and the channel it opens on its own grant get connections marked so. A
 /// root channel the compositor did not start a helper with (what a
-/// consented `exponential-ctl` or a `control.toml` binary holds: the root
+/// `control.toml` binary holds: the root
 /// session, every capability) gets an unmarked one, and so does a named
 /// child of the shell's grant.
 #[test]

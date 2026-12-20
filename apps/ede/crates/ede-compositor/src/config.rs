@@ -141,7 +141,7 @@ pub enum Helpers {
 
 /// `[control]` (#EDE-172): `consent`, the root token's gate
 /// ([`crate::consent`]): only eDE's own programs, the policy file's and
-/// what the person allowed may use the token. Always on in a real session
+/// Exponential's app and CLI may use the token. Always on in a real session
 /// unless root's policy file says `consent = false` (eDE's flip, P14: the
 /// person's file may turn it on, never off, [`Config::for_a_real_session`]);
 /// off in a test's or a nested compositor unless the test asks

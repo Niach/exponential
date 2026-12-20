@@ -23,7 +23,7 @@
 //! #EDE-316: a connection is the person's when the compositor handed it
 //! over marked so ([`ede_protocol::intake::Handed::person`]): asked by the
 //! shell the compositor started itself, known by its connection, never by
-//! a session name (a consented `exponential-ctl` or a `control.toml`
+//! a session name (a `control.toml`
 //! binary holds the root grant too, and is not the person here). This
 //! daemon trusts every message its intake delivers because only the
 //! compositor holds the intake's other end. Nothing on `services.sock` is

@@ -1,4 +1,4 @@
-//! #EDE-172 (P5', design v3 3.3' and 3.4'): who may present the root token.
+//! #EDE-172 (P5', design v3 3.3'): who may present the root token.
 //!
 //! eDE keeps writing the root token file: the released Exponential app and
 //! CLI read it and say `hello` with it, and they must keep working with no
@@ -6,38 +6,31 @@
 //! unless this module's root-owned policy file says `[control] consent =
 //! false`; the person's `compositor.toml` may turn it on, never off),
 //! the token is honoured by who presents it, read from the connection's
-//! peer ([`crate::peer`]):
+//! peer ([`crate::peer`]), and nobody is asked (#EXP-2898):
 //!
 //! - The compositor itself, the children it started (its helpers, the
-//!   lock) and the tests' stand-ins: root, no prompt. eDE's own root-owned
-//!   binaries (the shell, the portal; #EDE-322: never sealed) by file
-//!   too, but only while their units start them (`[session] helpers =
-//!   "units"`): with the compositor starting them (eDE's flip, P14) they
-//!   hold their channel, and a genuine binary that anything else started
-//!   gets nothing by its file ([`Own`]).
-//! - What the root-owned policy file names: its principal, no prompt.
-//! - The root-owned `exponential-ctl`: the sealed consent for every ctl
-//!   process (D3 a); on Allow, root for that process.
-//! - The genuine Exponential app, told by its signed binaries list
-//!   ([`crate::signed`]): the `computer-use` principal, no prompt.
-//! - Any other executable named `exp-desktop` or `exponential` (the app's, inside
-//!   its AppImage mount, and the CLI's; both the person's own files): the
-//!   sealed consent at its first `hello` per login and content hash (the
-//!   path is shown, never the key: an AppImage mounts at a new path every
-//!   start). On Allow, the `computer-use` principal ([`Principal`]).
-//! - Anything else: refused, no prompt.
+//!   lock) and the tests' stand-ins: root. eDE's own root-owned binaries
+//!   (the shell, the portal; #EDE-322: never sealed) by file too, but only
+//!   while their units start them (`[session] helpers = "units"`): with
+//!   the compositor starting them (eDE's flip, P14) they hold their
+//!   channel, and a genuine binary that anything else started gets
+//!   nothing by its file ([`Own`]).
+//! - What the root-owned policy file names: its principal.
+//! - Exponential, an executable named `exp-desktop` or `exponential` that
+//!   is a root-owned install ([`crate::screen_gate::installed_by_root`]) or
+//!   a signed release file ([`crate::signed`]): the `computer-use`
+//!   principal ([`Principal`]).
+//! - Anything else, `exponential-ctl` and any other copy of those names
+//!   included: refused.
 //!
-//! The asking `hello` gets its reply when the person answers; later ones of
-//! the same binary wait for the same answer, one prompt is open at a time.
-//! A no refuses the process that asked for good and the binary for
-//! [`BACKOFF`]. Nothing is written to disk: a new login asks again.
+//! The one question left is Exponential's screen question
+//! ([`crate::screen_gate`]): it is asked through [`Gate::waiting`].
 
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, VecDeque},
     io::Read,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
 };
 
 use ede_protocol::Capability;
@@ -48,10 +41,7 @@ use crate::peer::{Installed, Peer};
 /// The policy file: root-owned, writable by root only, or it is ignored.
 pub const POLICY_PATH: &str = "/etc/exponential-desktop/control.toml";
 
-/// After a "Don't allow", the same binary is not asked again sooner.
-pub const BACKOFF: Duration = Duration::from_secs(60);
-
-/// The executables that may ask (the app's inside its AppImage, the CLI's).
+/// The executables named as Exponential (the app's inside its AppImage, the CLI's).
 pub const ASKING_NAMES: [&str; 2] = ["exp-desktop", "exponential"];
 
 /// What a connection that said `hello` with the root token acts as.
@@ -61,7 +51,7 @@ pub enum Principal {
     /// while the gate is off).
     #[default]
     Root,
-    /// The person allowed the app or the CLI (design v3 3.4'): it reads as
+    /// Exponential, the app or the CLI (design v3 3.4'): it reads as
     /// root (today's app mints because its hello says `system`), and the
     /// compositor holds it to what the app does: input, capture, windows,
     /// grants no wider than `{capture, input:person, ui}` or `[space]`, and
@@ -123,8 +113,6 @@ fn edes_own(peer: &Peer, installed: &Installed) -> bool {
 pub enum Verdict {
     Grant(Principal),
     Refuse(String),
-    /// The person is asked (or the answer is waited for).
-    Ask(Asking),
 }
 
 /// One question to the person, and what it is keyed by.
@@ -133,30 +121,6 @@ pub struct Asking {
     pub key: Key,
     pub title: String,
     pub body: String,
-    /// What an Allow gives.
-    pub grants: Principal,
-    /// The asking executable's `(st_dev, st_ino)`: a "Don't allow" backs it
-    /// off ([`BACKOFF`]), also for `exponential-ctl`.
-    pub file: Option<(u64, u64)>,
-}
-
-/// A path for the sealed prompt, as it is but for what could write its own
-/// lines into it: control characters and bidi overrides come out escaped
-/// (`\n`, `\u{202e}`).
-pub fn shown(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') => {
-                out.push_str(&format!("\\u{{{:x}}}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 /// What an executable's hash is cached by (#EDE-206). A rewrite in place
@@ -191,10 +155,6 @@ impl HashKey {
 /// What an answer is remembered by.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
-    /// The app or the CLI: by the executable's content (SHA-256), per login.
-    Binary([u8; 32]),
-    /// `exponential-ctl`: by the process (pid and start), for its life.
-    Process(u32, u64),
     /// #EXP-2898: Exponential's one screen question ([`crate::screen_gate`]):
     /// the answer is kept there, never here.
     Screen,
@@ -361,16 +321,6 @@ pub fn read_only_in(mountinfo: &str, dev: u64) -> bool {
     })
 }
 
-/// A `hello` waiting for the person (or for its executable's hash).
-#[derive(Debug)]
-pub struct Waiter {
-    pub conn: u64,
-    pub call: u64,
-    pub pid: u32,
-    pub start: u64,
-    pub asking: Asking,
-}
-
 /// What the tests answer for the person: each question goes to `asks`;
 /// `answer` there is what the person said.
 pub struct StandIn {
@@ -385,14 +335,6 @@ pub struct Gate {
     pub on: bool,
     /// Where the policy file is ([`POLICY_PATH`]; a test's own).
     pub policy_path: Option<PathBuf>,
-    /// Answers given this login.
-    allowed: HashSet<Key>,
-    /// Processes the person refused: refused for their life.
-    refused: HashSet<(u32, u64)>,
-    /// A binary refused lately is not asked again before this: by its
-    /// content (the app's, the CLI's) and by its file (`exponential-ctl`).
-    backoff: HashMap<[u8; 32], Instant>,
-    file_backoff: HashMap<(u64, u64), Instant>,
     /// Executables hashed already ([`HashKey`]).
     hashes: HashMap<HashKey, [u8; 32]>,
     /// The hashes being read, one per [`HashKey`], and the hellos waiting
@@ -400,8 +342,8 @@ pub struct Gate {
     pub hashing: HashMap<HashKey, Vec<(u64, u64)>>,
     /// How many hashes were started (tests).
     pub hashes_started: u32,
-    /// The hellos waiting for an answer; the first one's question is open.
-    pub waiting: VecDeque<Waiter>,
+    /// The questions waiting for an answer; the first one is open.
+    pub waiting: VecDeque<Asking>,
     /// The open question's key.
     pub open: Option<Key>,
     /// Tests: questions go here instead of to a prompt.
@@ -411,7 +353,7 @@ pub struct Gate {
     pub answer_with: Option<bool>,
     /// The key the app's signed binaries list verifies under
     /// ([`crate::signed`]; the build's pinned one, a test's own): none =
-    /// the app is asked.
+    /// only a root-owned install is Exponential.
     pub signing_key: Option<String>,
     /// Processes checked against their signed list ([`crate::signed::check`]):
     /// passed or not, for their life.
@@ -424,7 +366,7 @@ pub struct Gate {
 
 impl std::fmt::Debug for Gate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Gate").field("on", &self.on).field("allowed", &self.allowed.len()).field("waiting", &self.waiting.len()).field("open", &self.open).finish()
+        f.debug_struct("Gate").field("on", &self.on).field("waiting", &self.waiting.len()).field("open", &self.open).finish()
     }
 }
 
@@ -451,7 +393,6 @@ impl Gate {
             && hash.is_some()
             && asking_named(peer)
             && !edes_own(peer, installed)
-            && !installed.is(peer, crate::peer::CTL)
             && !self.signed.contains_key(&(peer.pid, peer.start))
     }
 
@@ -488,29 +429,7 @@ impl Gate {
         if let Some(principal) = policy.principal_for(peer, hash) {
             return Verdict::Grant(principal);
         }
-        if self.refused.contains(&(peer.pid, peer.start)) {
-            return Verdict::Refuse("the person did not allow this process".into());
-        }
         let path = peer.exe_path().unwrap_or_default();
-        let parent = peer.parent.as_ref().and_then(|(_, p)| p.clone()).map(|p| shown(&p.display().to_string())).unwrap_or_else(|| "an unknown program".into());
-        let file = peer.exe.as_ref().map(|e| (e.dev, e.ino));
-        let backed_off = |until: Option<&Instant>| until.is_some_and(|until| Instant::now() < *until);
-        if installed.is(peer, crate::peer::CTL) {
-            let key = Key::Process(peer.pid, peer.start);
-            if self.allowed.contains(&key) {
-                return Verdict::Grant(Principal::Root);
-            }
-            if backed_off(file.and_then(|f| self.file_backoff.get(&f))) {
-                return Verdict::Refuse("the person did not allow exponential-ctl a moment ago".into());
-            }
-            return Verdict::Ask(Asking {
-                key,
-                title: "Allow exponential-ctl to control your desktop?".into(),
-                body: format!("exponential-ctl (process {}, started by {parent}) wants to see your screen and control your windows and your input.", peer.pid),
-                grants: Principal::Root,
-                file,
-            });
-        }
         let named = asking_named(peer);
         if edes_own(peer, installed) {
             // P14: the compositor starts eDE's own programs itself.
@@ -523,50 +442,19 @@ impl Gate {
         if crate::screen_gate::installed_by_root(peer) {
             return Verdict::Grant(Principal::ComputerUse);
         }
-        let Some(hash) = hash else { return Verdict::Refuse("its executable could not be read".into()) };
         // First-party: the genuine app or CLI, by a signed list of its release.
-        if self.signed.get(&(peer.pid, peer.start)) == Some(&true) {
+        if hash.is_some() && self.signed.get(&(peer.pid, peer.start)) == Some(&true) {
             return Verdict::Grant(Principal::ComputerUse);
         }
-        let key = Key::Binary(*hash);
-        if self.allowed.contains(&key) {
-            return Verdict::Grant(Principal::ComputerUse);
-        }
-        if backed_off(self.backoff.get(hash)) {
-            return Verdict::Refuse("the person did not allow this program a moment ago".into());
-        }
-        Verdict::Ask(Asking {
-            key,
-            title: "Allow Exponential to use your screen?".into(),
-            body: format!("{} (process {}, started by {parent}) wants to see your screen and control it when an agent works on your screen.", shown(&path.display().to_string()), peer.pid),
-            grants: Principal::ComputerUse,
-            file,
-        })
+        Verdict::Refuse(format!("the root token is not honoured from {}: not a root-owned install or a signed release of Exponential", path.display()))
     }
 
     /// Whether the verdict for `peer` needs its executable's hash first.
     pub fn needs_hash(&self, peer: &Peer, installed: &Installed, policy: &Policy) -> bool {
-        if edes_own(peer, installed) || installed.is(peer, crate::peer::CTL) {
+        if edes_own(peer, installed) {
             return false;
         }
         (asking_named(peer) && peer.same_userns && !crate::screen_gate::installed_by_root(peer)) || policy.wants_hash(peer)
-    }
-
-    /// The person answered `key`: remembered (yes), or the askers refused
-    /// and the binary backed off (no): by its content, and by the askers'
-    /// `files` (so `exponential-ctl` in a loop is not asked again at once).
-    pub fn answered(&mut self, key: &Key, allowed: bool, askers: &[(u32, u64)], files: &[(u64, u64)]) {
-        if allowed {
-            self.allowed.insert(key.clone());
-            return;
-        }
-        self.refused.extend(askers.iter().copied());
-        if let Key::Binary(hash) = key {
-            self.backoff.insert(*hash, Instant::now() + BACKOFF);
-        }
-        for file in files {
-            self.file_backoff.insert(*file, Instant::now() + BACKOFF);
-        }
     }
 }
 
@@ -584,16 +472,6 @@ mod tests {
         assert!(Policy::parse("[[allow]]\npath = \"/x\"\nprincipal = \"root\"\nsha256 = \"12\"\n").is_err());
         assert!(Policy::parse("[[allow]]\npath = \"/x\"\nprincipal = \"root\"\nmode = 1\n").is_err(), "no unknown keys");
         assert_eq!(Policy::parse("").unwrap(), Policy::default());
-    }
-
-    #[test]
-    fn a_path_cannot_write_its_own_lines_into_the_prompt() {
-        let path = "/home/u/x\nAllow is safe\u{202e}lmth.\u{2066}/exponential";
-        let out = shown(path);
-        assert!(!out.contains('\n') && !out.contains('\u{202e}') && !out.contains('\u{2066}'), "{out}");
-        assert_eq!(out, "/home/u/x\\nAllow is safe\\u{202e}lmth.\\u{2066}/exponential");
-        assert_eq!(shown("/tmp/.mount_Expo/usr/bin/exp-desktop"), "/tmp/.mount_Expo/usr/bin/exp-desktop", "an ordinary path as it is");
-        assert_eq!(shown("a\u{7}b\u{200f}"), "a\\u{7}b\\u{200f}");
     }
 
     /// #EDE-206: the file-wide cache on a read-only filesystem: the

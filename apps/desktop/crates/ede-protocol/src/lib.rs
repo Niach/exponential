@@ -18,12 +18,11 @@
 //!
 //! #EDE-172: in a real Exponential Desktop session the root token is
 //! honoured by who presents it, not by who read the file: the compositor's
-//! own children hold channels (below) and present none; the root-owned
-//! `exponential-ctl` and an executable named `exp-desktop` or `exponential`
-//! (the released app and CLI) are asked about through the sealed consent
-//! (the app's `hello` waits for the person's answer); what the root-owned
+//! own children hold channels (below) and present none; the released app
+//! and CLI (`exp-desktop`, `exponential`) pass when their file is a
+//! root-owned install or in a signed release list; what the root-owned
 //! `/etc/exponential-desktop/control.toml` names passes; anything else is
-//! refused with [`ErrorCode::Unauthorized`]. A `hello` with no token is
+//! refused with [`ErrorCode::Unauthorized`], nobody asked. A `hello` with no token is
 //! anonymous ([`Request::anonymous`]).
 //!
 //! #EDE-172, channels: a grant can live on connections instead of in a
@@ -1888,8 +1887,8 @@ impl Client {
 
     /// #EDE-172: [`Client::connect_env`] whose hello waits up to
     /// `hello_within` for its reply: with Exponential Desktop's gate on, the
-    /// compositor holds it while the person reads a consent prompt
-    /// (`exponential-ctl`). Later calls wait [`CALL_TIMEOUT`].
+    /// compositor holds it while it checks the executable (its hash, a
+    /// signed release list). Later calls wait [`CALL_TIMEOUT`].
     pub fn connect_env_waiting(hello_within: std::time::Duration) -> Result<Self, Error> {
         let (socket, token) = Self::env_socket_and_token()?;
         Self::over_waiting(UnixStream::connect(socket)?, token, hello_within)
@@ -3260,7 +3259,7 @@ mod tests {
     }
 
     /// #EDE-172: a hello may wait longer than a call (the compositor holds
-    /// it while the person answers a consent prompt); the calls after it
+    /// it while it checks the executable); the calls after it
     /// wait [`CALL_TIMEOUT`] again.
     #[cfg(unix)]
     #[test]
