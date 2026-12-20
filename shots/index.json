@@ -131,8 +131,8 @@
         "file": "shots/agents/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 22850,
-        "sha256": "6e9cf8834be8dca9ba2782cc4f8d9bf1fa3d9823ef8e06681e2a98c72371c042"
+        "bytes": 30576,
+        "sha256": "2ae173d5c7f17b49028102df3461725be89d11f7947e5a8ed0ad33dc09e7294e"
       },
       "web-mobile": {
         "file": "shots/agents/web-mobile.webp",

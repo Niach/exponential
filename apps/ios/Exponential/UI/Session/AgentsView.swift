@@ -127,6 +127,10 @@ struct AgentsView: View {
         Group {
             if let vm = viewModel {
                 machinesContent(vm)
+            } else {
+                // #EXP-2899: an empty Group never fires `onAppear`, so the
+                // view model below would never be created.
+                Color.clear
             }
         }
         // A-16: the version compare's other side — instance config, never
