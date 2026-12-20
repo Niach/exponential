@@ -115,7 +115,8 @@ pub fn register(data_dir: &Path, kind: &dyn backends::Kind, config: serde_json::
         // Beside another kind that is only the account the daemon serves
         // here: pairing an ARC never makes a device of a desktop app's account.
         let served = kind.may_be_root() || daemon_serves(data_dir);
-        if let Some(root) = legacy_root(&kinds, &config, kind.name())?.filter(|_| served) {
+        let adopted = runner::machine::adopt_root(data_dir, &kinds, &[]).filter(|root| !(root.kind == kind.name() && kind.same(&root.config, &config)));
+        if let Some(root) = adopted.filter(|_| served) {
             println!("Registered this machine's current account as backend `{}` (its data stays in place).", root.id);
             registry.add(root).map_err(|err| anyhow!(err))?;
         }
@@ -230,24 +231,20 @@ pub fn served_root(data_dir: &Path, registry: &Registry) -> anyhow::Result<Optio
     if has_account(&kinds, registry) || !daemon_serves(data_dir) {
         return Ok(None);
     }
-    Ok(legacy_root(&kinds, &serde_json::Value::Null, "")?.map(|mut root| {
-        root.id = backends::free_id(&root.id, &registry.ids());
-        root
-    }))
+    Ok(runner::machine::adopt_root(data_dir, &kinds, &registry.ids()))
 }
 
-/// What `daemon install` is about to run. A machine whose registry holds
-/// only other kinds (an ARC) needs no Exponential account; one that is
-/// signed in by now becomes the root backend beside them. `false` = no
-/// backend is registered: the daemon runs the signed-in account.
-pub fn prepare_install(data_dir: &Path) -> anyhow::Result<bool> {
+/// What `daemon install` (and a tray sign-in) is about to run. A machine
+/// whose registry holds only other kinds (an ARC) needs no Exponential
+/// account; one that is signed in by now becomes the root backend beside
+/// them. With no backend registered the daemon adopts the sign-in itself.
+pub fn prepare_install(data_dir: &Path) -> anyhow::Result<()> {
     let Some(mut registry) = Registry::load(data_dir).map_err(|err| anyhow!(err))?.filter(|registry| !registry.backends.is_empty()) else {
-        return Ok(false);
+        return Ok(());
     };
     let kinds = kinds();
     if !has_account(&kinds, &registry) {
-        if let Some(mut root) = legacy_root(&kinds, &serde_json::Value::Null, "")? {
-            root.id = backends::free_id(&root.id, &registry.ids());
+        if let Some(root) = runner::machine::adopt_root(data_dir, &kinds, &registry.ids()) {
             println!("Registered this machine's account as backend `{}`.", root.id);
             registry.add(root).map_err(|err| anyhow!(err))?;
             registry.save(data_dir).map_err(|err| anyhow!(err))?;
@@ -258,31 +255,7 @@ pub fn prepare_install(data_dir: &Path) -> anyhow::Result<bool> {
             }
         }
     }
-    Ok(true)
-}
-
-/// The root entry a first `backends add` registers for the account the
-/// daemon runs today (the one `context::load` picks), unless that account
-/// is the one being added.
-fn legacy_root(kinds: &Kinds, adding: &serde_json::Value, adding_kind: &str) -> anyhow::Result<Option<Entry>> {
-    let Ok(ctx) = context::load() else {
-        return Ok(None);
-    };
-    let kind = kinds
-        .get(runner::exponential_kind::KIND)
-        .ok_or_else(|| anyhow!("this build cannot run the machine's current account"))?;
-    let config = runner::exponential_kind::config_of(&ctx.account);
-    if adding_kind == kind.name() && kind.same(&config, adding) {
-        return Ok(None);
-    }
-    Ok(Some(Entry {
-        id: backends::free_id(&kind.suggest_id(&config), &[]),
-        kind: kind.name().to_string(),
-        config,
-        agents: AgentPolicy::default(),
-        added_at: Some(chrono::Utc::now().to_rfc3339()),
-        root: true,
-    }))
+    Ok(())
 }
 
 /// Takes a backend out of the registry, waits for its worker to end and
@@ -398,12 +371,14 @@ mod tests {
     }
 
     #[test]
-    fn an_install_without_backends_needs_the_account() {
+    fn an_install_without_backends_writes_nothing() {
         let dir = std::env::temp_dir().join(format!("exp-cli-install-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(!prepare_install(&dir).unwrap());
+        prepare_install(&dir).unwrap();
+        assert!(Registry::load(&dir).unwrap().is_none(), "the daemon adopts the sign-in itself");
         Registry::default().save(&dir).unwrap();
-        assert!(!prepare_install(&dir).unwrap());
+        prepare_install(&dir).unwrap();
+        assert_eq!(Registry::load(&dir).unwrap(), Some(Registry::default()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

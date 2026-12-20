@@ -589,6 +589,13 @@ pub trait Kind: Send + Sync {
     fn adopt(&self, _data_dir: &Path) -> Option<Entry> {
         None
     }
+    /// #AOS-1: the root `entry` this kind adopted, kept in step with what
+    /// the machine is signed in to: its new entry (same id and policy) when
+    /// that changed (its account signed out, another signed in), else
+    /// `None`. Cheap (local files only). The default never moves.
+    fn follow(&self, _entry: &Entry, _data_dir: &Path) -> Option<Entry> {
+        None
+    }
     /// Whether this kind's worker keeps the machine's runner up to date (it
     /// waits for its own turns to end first). With no such backend the host
     /// checks for updates itself.
@@ -658,6 +665,15 @@ impl Kinds {
     pub fn hosted(&self, registry: &Registry) -> Registry {
         let mut hosted = registry.clone();
         for kind in self.iter().filter(|kind| kind.implicit()) {
+            // #AOS-1: an implicit kind's id is reserved: an entry of another
+            // kind under it (a hand-edited file) is refused, never hiding it.
+            hosted.backends.retain(|entry| {
+                let clash = entry.id == kind.name() && entry.kind != kind.name();
+                if clash {
+                    log_warn(&format!("backend `{}`: the id is reserved for the {} kind; skipped", entry.id, kind.name()));
+                }
+                !clash
+            });
             if hosted.get(kind.name()).is_none() {
                 hosted.backends.push(implicit_entry(kind.as_ref()));
             }

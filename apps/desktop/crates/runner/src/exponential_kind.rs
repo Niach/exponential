@@ -107,6 +107,20 @@ impl Kind for ExponentialKind {
         })
     }
 
+    /// #AOS-1: the adopted root serves the signed-in account: its own signed
+    /// out and another the one [`Kind::adopt`] would take, that one.
+    fn follow(&self, entry: &Entry, data_dir: &Path) -> Option<Entry> {
+        if !entry.root || entry.kind != KIND {
+            return None;
+        }
+        let own = entry.config_str(ACCOUNT_ID)?;
+        if AuthStore::load(data_dir.to_path_buf()).signed_in_accounts().iter().any(|account| account.id == own) {
+            return None;
+        }
+        let adopted = self.adopt(data_dir)?;
+        Some(Entry { config: adopted.config, ..entry.clone() })
+    }
+
     fn describe(&self, entry: &Entry) -> String {
         let email = entry.config_str("email").unwrap_or("?");
         let instance = entry.config_str("instanceUrl").unwrap_or("?");

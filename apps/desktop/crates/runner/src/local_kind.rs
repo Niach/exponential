@@ -37,20 +37,48 @@ const USAGE_EVERY: Duration = Duration::from_secs(5 * 60);
 /// store; tests hand in doubles).
 pub type Runners = Arc<dyn Fn(&AccountStore) -> Vec<Arc<dyn Runner>> + Send + Sync>;
 
+/// What the host does to the person's CLIs besides running them: links
+/// their own logins into the store, and reads the logins' usage (the doctor
+/// and the usage pass spawn the CLIs). Tests hand in their own, so nothing
+/// reaches this computer's real `~/.claude` or `~/.codex`.
+#[derive(Clone)]
+pub struct Chores {
+    pub link: Arc<dyn Fn(&AccountStore) + Send + Sync>,
+    /// The usage pass; the device doctor it read (the Computer use page's
+    /// displays and agent space).
+    pub usage: Arc<dyn Fn(&Path) -> Option<coding::device_doctor::DeviceDoctor> + Send + Sync>,
+}
+
+impl Default for Chores {
+    fn default() -> Self {
+        Self { link: Arc::new(elocal::runs::link_cli_logins), usage: Arc::new(read_usage) }
+    }
+}
+
+/// The logins' usage, the same pass and cache as the Exponential worker's.
+fn read_usage(machine_dir: &Path) -> Option<coding::device_doctor::DeviceDoctor> {
+    let settings = coding::Settings::load(&coding::Settings::default_path(machine_dir));
+    let report = coding::doctor::run_doctor(&settings, machine_dir);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs());
+    coding::agent_usage::collect_if_due(machine_dir, &settings, &report, now);
+    Some(coding::device_doctor::current(&settings, machine_dir, &report))
+}
+
 #[derive(Clone)]
 pub struct LocalKind {
     runners: Runners,
+    chores: Chores,
 }
 
 impl Default for LocalKind {
     fn default() -> Self {
-        Self { runners: Arc::new(elocal::runs::installed_runners) }
+        Self { runners: Arc::new(elocal::runs::installed_runners), chores: Chores::default() }
     }
 }
 
 impl LocalKind {
     pub fn with_runners(runners: Runners) -> Self {
-        Self { runners }
+        Self { runners, chores: Chores::default() }
     }
 }
 
@@ -89,7 +117,7 @@ impl Kind for LocalKind {
         }
         std::fs::write(&pidfile, std::process::id().to_string()).map_err(|err| format!("write the pidfile: {err}"))?;
         crate::daemon::install_signal_handler();
-        let mut host = LocalHost::start(&worker.data_dir, Arc::clone(&self.runners));
+        let mut host = LocalHost::start(&worker.data_dir, Arc::clone(&self.runners), self.chores.clone());
         let mut layout = crate::machine::LayoutWatch::new(worker.data_dir.clone(), worker.kinds.clone(), &worker);
         let binary = crate::self_update::BinaryStamp::now();
         let mut updating: Option<std::thread::JoinHandle<()>> = None;
@@ -143,6 +171,7 @@ pub struct LocalHost {
     machine_dir: PathBuf,
     store: AccountStore,
     runners: Runners,
+    chores: Chores,
     runs: HashMap<String, Arc<LocalRuns>>,
     last_look: Option<Instant>,
     last_usage: Option<Instant>,
@@ -158,7 +187,7 @@ const PAGES_EVERY: Duration = Duration::from_secs(3);
 impl LocalHost {
     /// The machine's identity minted, the CLIs' logins linked, the
     /// desktops' runners started.
-    pub fn start(machine_dir: &Path, runners: Runners) -> Self {
+    pub fn start(machine_dir: &Path, runners: Runners, chores: Chores) -> Self {
         let _ = api::device_identity::cli_device_id(machine_dir);
         if api::device_identity::cli_device_key(machine_dir).is_none() {
             log::warn!("local backend: this machine has no readable machine key");
@@ -168,6 +197,7 @@ impl LocalHost {
             machine_dir: machine_dir.to_path_buf(),
             store: coding::agent_profiles::store(machine_dir),
             runners,
+            chores,
             runs: HashMap::new(),
             last_look: None,
             last_usage: None,
@@ -191,7 +221,7 @@ impl LocalHost {
     pub fn tick(&mut self) {
         if self.last_look.is_none_or(|at| at.elapsed() >= LOOK_EVERY) {
             self.last_look = Some(Instant::now());
-            elocal::runs::link_cli_logins(&coding::agent_profiles::store(&self.machine_dir));
+            (self.chores.link)(&coding::agent_profiles::store(&self.machine_dir));
             self.start_desktops();
         }
         #[cfg(unix)]
@@ -203,19 +233,15 @@ impl LocalHost {
         }
         if self.last_usage.is_none_or(|at| at.elapsed() >= USAGE_EVERY) {
             self.last_usage = Some(Instant::now());
-            let machine_dir = self.machine_dir.clone();
+            let (machine_dir, usage) = (self.machine_dir.clone(), Arc::clone(&self.chores.usage));
             #[cfg(unix)]
             let shared = self.pages.as_ref().map(|pages| Arc::clone(&pages.shared));
             // Off the loop: the doctor and the usage reads spawn the CLIs.
             let _ = std::thread::Builder::new().name("local-usage".into()).spawn(move || {
-                let settings = coding::Settings::load(&coding::Settings::default_path(&machine_dir));
-                let report = coding::doctor::run_doctor(&settings, &machine_dir);
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs());
-                coding::agent_usage::collect_if_due(&machine_dir, &settings, &report, now);
+                let _doctor = usage(&machine_dir);
                 // The Computer use page's displays and agent space.
                 #[cfg(unix)]
-                if let Some(shared) = shared {
-                    let doctor = coding::device_doctor::current(&settings, &machine_dir, &report);
+                if let (Some(shared), Some(doctor)) = (shared, _doctor) {
                     if let Ok(mut slot) = shared.doctor.lock() {
                         *slot = Some(doctor);
                     }
@@ -351,6 +377,11 @@ mod tests {
         dir
     }
 
+    /// Chores that never reach this computer's CLIs.
+    fn no_chores() -> Chores {
+        Chores { link: Arc::new(|_: &AccountStore| {}), usage: Arc::new(|_: &Path| None) }
+    }
+
     fn echo_runners(echo: &Arc<Echo>) -> Runners {
         let echo = Arc::clone(echo);
         Arc::new(move |_: &AccountStore| vec![Arc::clone(&echo) as Arc<dyn Runner>])
@@ -365,7 +396,7 @@ mod tests {
         assert!(api::accounts::AuthStore::load(dir.clone()).signed_in_accounts().is_empty());
         let desktops = elocal::Desktops::open(dir.join("desktops")).unwrap();
         let echo = Arc::new(Echo::default());
-        let host = LocalHost::start(&dir, echo_runners(&echo));
+        let host = LocalHost::start(&dir, echo_runners(&echo), no_chores());
         assert!(dir.join("cli-device-id").is_file() && dir.join("cli-device-key").is_file(), "the machine's identity exists before any sign-in");
         let id = desktops.current().unwrap().to_string();
         let runs = host.runs().get(&id).expect("the desktop runs in the daemon");
@@ -409,7 +440,7 @@ mod tests {
         let kinds = Kinds::new(vec![Arc::new(crate::exponential_kind::ExponentialKind), Arc::new(LocalKind::default())]);
         assert_eq!(crate::machine::layout(&dir, &kinds), Ok(crate::machine::Layout::Sole(runner_core::backends::implicit_entry(&LocalKind::default()))));
         let echo = Arc::new(Echo::default());
-        let mut host = LocalHost::start(&dir, echo_runners(&echo));
+        let mut host = LocalHost::start(&dir, echo_runners(&echo), no_chores());
         host.stop();
         let device_id = api::device_identity::cli_device_id(&dir);
         let key = api::device_identity::cli_device_key(&dir).unwrap().public_key_hex();

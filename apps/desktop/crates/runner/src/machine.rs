@@ -66,10 +66,12 @@ pub enum Layout {
 /// a kind adopts first ([`runner_core::backends::Kind::adopt`]; only the
 /// host calls this, so only the host writes).
 pub fn layout(data_dir: &Path, kinds: &Kinds) -> Result<Layout, String> {
-    let registry = match Registry::load(data_dir)? {
-        Some(registry) => registry,
-        None => adopt(data_dir, kinds)?,
+    let mut registry = match Registry::load(data_dir)? {
+        // An empty registry (its last backend removed) adopts too.
+        Some(registry) if !registry.backends.is_empty() => registry,
+        _ => adopt(data_dir, kinds),
     };
+    follow(data_dir, kinds, &mut registry);
     let hosted = kinds.hosted(&registry);
     Ok(match hosted.backends.as_slice() {
         [] => return Err("this build hosts no backend kind".to_string()),
@@ -78,16 +80,50 @@ pub fn layout(data_dir: &Path, kinds: &Kinds) -> Result<Layout, String> {
     })
 }
 
-/// A machine with no registry: the root a kind adopts, saved (nothing to
+/// A machine with no backend: the root a kind adopts, saved (nothing to
 /// adopt = an empty registry, not saved, so a later sign-in is adopted too).
-fn adopt(data_dir: &Path, kinds: &Kinds) -> Result<Registry, String> {
+/// A save that fails is logged: the root runs anyway, adopted again next time.
+fn adopt(data_dir: &Path, kinds: &Kinds) -> Registry {
     let mut registry = Registry::default();
-    if let Some(root) = kinds.iter().find_map(|kind| kind.adopt(data_dir)) {
+    if let Some(root) = adopt_root(data_dir, kinds, &[]) {
         log::info!("backend `{}` ({}): registered as this machine's root", root.id, root.kind);
-        registry.add(root)?;
-        registry.save(data_dir)?;
+        if registry.add(root).is_ok() {
+            if let Err(err) = registry.save(data_dir) {
+                log::warn!("backends: the adopted root is not saved: {err}");
+            }
+        }
     }
-    Ok(registry)
+    registry
+}
+
+/// #AOS-1: THE adoption ([`backends::Kind::adopt`]): the root entry a kind
+/// makes of what this machine is signed in to, its id free among `taken`
+/// (and the implicit kinds'). The host's first start, `backends add` and
+/// `daemon install` all adopt through here.
+pub fn adopt_root(data_dir: &Path, kinds: &Kinds, taken: &[&str]) -> Option<Entry> {
+    let mut root = kinds.iter().find_map(|kind| kind.adopt(data_dir))?;
+    let mut reserved: Vec<&str> = kinds.iter().filter(|kind| kind.implicit()).map(|kind| kind.name()).collect();
+    reserved.extend_from_slice(taken);
+    root.id = backends::free_id(&root.id, &reserved);
+    Some(root)
+}
+
+/// #AOS-1: an adopted root follows the sign-in ([`backends::Kind::follow`]):
+/// its account signed out and another signed in, it serves that one (saved;
+/// a failed save is logged and tried again on the next check).
+fn follow(data_dir: &Path, kinds: &Kinds, registry: &mut Registry) {
+    let Some(at) = registry.backends.iter().position(|entry| entry.root) else { return };
+    let Some(kind) = kinds.get(&registry.backends[at].kind) else { return };
+    let Some(now) = kind.follow(&registry.backends[at], data_dir) else { return };
+    // An account another backend serves already stays that one's.
+    if registry.backends.iter().enumerate().any(|(i, other)| i != at && other.kind == now.kind && kind.same(&other.config, &now.config)) {
+        return;
+    }
+    log::info!("backend `{}`: now serves the signed-in account", now.id);
+    registry.backends[at] = now;
+    if let Err(err) = registry.save(data_dir) {
+        log::warn!("backends: the root's new account is not saved: {err}");
+    }
 }
 
 /// The machine data dir: [`MACHINE_DATA_DIR_VAR`] in a managed worker, else
@@ -193,10 +229,6 @@ impl LayoutWatch {
         Self { machine_dir, kinds, expect, last: Instant::now() }
     }
 
-    pub fn machine_dir(&self) -> PathBuf {
-        self.machine_dir.clone()
-    }
-
     /// Whether the registry no longer matches this process (checked every
     /// [`LAYOUT_CHECK`]; an unreadable registry is no change).
     pub fn changed(&mut self) -> bool {
@@ -280,6 +312,13 @@ fn supervise(kinds: &Kinds, data_dir: &Path, label: Option<String>) -> anyhow::R
                 Ok(Layout::Supervised(now)) => {
                     if now != registry {
                         log::info!("backends now: {}", now.ids().join(", "));
+                        // A changed entry (the root following a new sign-in)
+                        // starts at once, whatever its old one's failures.
+                        for entry in &now.backends {
+                            if registry.get(&entry.id) != Some(entry) {
+                                down.remove(&entry.id);
+                            }
+                        }
                     }
                     registry = now;
                 }
@@ -583,6 +622,55 @@ mod tests {
         assert_eq!(hosted.ids(), vec!["arc", "local"]);
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&other);
+    }
+
+    /// #AOS-1: a registry emptied by `backends remove` adopts the sign-in
+    /// again, as a missing one does.
+    #[test]
+    fn an_emptied_registry_adopts_the_sign_in() {
+        let dir = temp_dir("emptied");
+        let signed_in = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        Registry::default().save(&dir).unwrap();
+        let Ok(Layout::Supervised(hosted)) = layout(&dir, &kinds(&signed_in)) else { panic!("the sign-in is adopted") };
+        assert_eq!(hosted.ids(), vec!["home", "local"]);
+        assert_eq!(Registry::load(&dir).unwrap().unwrap().ids(), vec!["home"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #AOS-1: the adopted root serves the signed-in account: A signs out,
+    /// B signs in, the root (same id) serves B; an account another backend
+    /// serves stays that one's.
+    #[test]
+    fn the_adopted_root_follows_the_sign_in() {
+        use api::accounts::{account_id_for, Account, AuthStore};
+        let dir = temp_dir("follow");
+        let kinds = Kinds::new(vec![Arc::new(crate::exponential_kind::ExponentialKind), Arc::new(crate::local_kind::LocalKind::default())]);
+        let account = |user: &str| Account {
+            id: account_id_for("https://app.exponential.at", user),
+            instance_url: "https://app.exponential.at".into(),
+            user_id: user.into(),
+            email: format!("{user}@x.at"),
+            name: None,
+            is_admin: false,
+            onboarding_completed_at: None,
+        };
+        let (a, b) = (account("a"), account("b"));
+        let auth = AuthStore::load(dir.clone());
+        auth.mirror(&a, Some("token")).unwrap();
+        let root = |dir: &Path| Registry::load(dir).unwrap().unwrap().primary().cloned().unwrap();
+        let Ok(Layout::Supervised(_)) = layout(&dir, &kinds) else { panic!("A is adopted") };
+        let adopted = root(&dir);
+        assert_eq!(adopted.config_str(crate::exponential_kind::ACCOUNT_ID), Some(a.id.as_str()));
+        auth.sign_out(&a.id);
+        auth.mirror(&b, Some("token")).unwrap();
+        let Ok(Layout::Supervised(hosted)) = layout(&dir, &kinds) else { panic!() };
+        let now = hosted.primary().cloned().unwrap();
+        assert_eq!((now.id.as_str(), now.config_str(crate::exponential_kind::ACCOUNT_ID)), (adopted.id.as_str(), Some(b.id.as_str())), "the same root, B's");
+        assert_eq!(root(&dir), now, "saved");
+        // B signed in still: nothing moves.
+        assert!(matches!(layout(&dir, &kinds), Ok(Layout::Supervised(_))));
+        assert_eq!(root(&dir), now);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
