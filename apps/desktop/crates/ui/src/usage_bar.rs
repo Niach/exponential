@@ -38,28 +38,9 @@ use coding::agent_usage::{AgentUsage, UsageWindow};
 /// missing or unparsable `fetchedAt` is never fresh.
 pub(crate) const USAGE_FRESH_SECS: i64 = 15 * 60;
 
-/// ≥ this percent reads as warning (amber), ≥ [`DANGER_PERCENT`] as danger.
-pub(crate) const WARNING_PERCENT: u8 = 75;
-pub(crate) const DANGER_PERCENT: u8 = 95;
-
-/// The tone a window's fill takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Severity {
-    Normal,
-    Warning,
-    Danger,
-}
-
-/// Tone thresholds — the same three everywhere.
-pub(crate) fn severity(percent: u8) -> Severity {
-    if percent >= DANGER_PERCENT {
-        Severity::Danger
-    } else if percent >= WARNING_PERCENT {
-        Severity::Warning
-    } else {
-        Severity::Normal
-    }
-}
+/// The tone thresholds and a window's tone: the shared rules
+/// (`domain::agent_accounts`, the same three everywhere).
+pub(crate) use domain::agent_accounts::{severity, Severity, DANGER_PERCENT, WARNING_PERCENT};
 
 /// The fill color for a severity: muted for normal, the shared YELLOW token
 /// for warning (the web's `yellow-400`), the theme's danger for danger.
@@ -1202,15 +1183,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn severity_thresholds() {
-        assert_eq!(severity(0), Severity::Normal);
-        assert_eq!(severity(74), Severity::Normal);
-        assert_eq!(severity(75), Severity::Warning);
-        assert_eq!(severity(94), Severity::Warning);
-        assert_eq!(severity(95), Severity::Danger);
-        assert_eq!(severity(100), Severity::Danger);
-    }
 
     /// EXP-688, the ×4 grouping contract: three fixed groups in a fixed
     /// order, the all-models window ahead of the per-model ones, the titles

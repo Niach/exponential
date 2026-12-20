@@ -84,8 +84,8 @@ impl AccountStore {
         CodingAgent::ALL
             .into_iter()
             .filter_map(|agent| {
-                let email = identity::cli_email(agent, &program(agent), path_env)?;
-                match profiles::link_found(&self.dir, agent, &email, &now) {
+                let email = identity::cli_login(agent, &program(agent), path_env)?;
+                match profiles::link_found(&self.dir, agent, email.as_deref(), &now) {
                     Ok(linked) => linked.map(|profile| (agent, profile)),
                     Err(err) => {
                         log::warn!("eagent: linking the {} login on this computer: {err}", agent.label());

@@ -321,17 +321,19 @@ pub fn active_profile(dir: &Path, agent: CodingAgent) -> Option<String> {
 /// already has that address (the same account), the person unlinked it, or
 /// a linked row exists (its remembered address follows the CLI's). Returns
 /// the linked row when there is one afterwards. Never touches the CLI's home.
-pub fn link_found(dir: &Path, agent: CodingAgent, email: &str, now_iso: &str) -> io::Result<Option<AgentProfile>> {
-    let email = email.trim();
-    if email.is_empty() || config_env_var(agent).is_none() || !cli_home(agent).is_some_and(|home| home.is_dir()) {
+pub fn link_found(dir: &Path, agent: CodingAgent, email: Option<&str>, now_iso: &str) -> io::Result<Option<AgentProfile>> {
+    if config_env_var(agent).is_none() || !cli_home(agent).is_some_and(|home| home.is_dir()) {
         return Ok(None);
     }
+    // No address (an API-key login): linked all the same; it matches nothing.
+    let email = email.map(str::trim).unwrap_or_default();
     let mut index = read_index(dir, agent);
     let mut emails = read_emails(dir, agent);
-    let same = |seen: &str| seen.trim().eq_ignore_ascii_case(email);
+    let same = |seen: &str| !email.is_empty() && seen.trim().eq_ignore_ascii_case(email);
     // One agent + one email = one account: an own profile's address, or
     // one the person unlinked, is never (or no longer) the linked row's.
-    let taken = index.unlinked.iter().any(|seen| same(seen))
+    // An address-less login the person unlinked is remembered as "".
+    let taken = index.unlinked.iter().any(|seen| same(seen) || (email.is_empty() && seen.is_empty()))
         || index.profiles.iter().any(|profile| !profile.linked && emails.get(&profile.id).is_some_and(|seen| same(seen)));
     if let Some(linked) = index.profiles.iter().find(|profile| profile.linked).cloned() {
         if taken {
@@ -347,8 +349,12 @@ pub fn link_found(dir: &Path, agent: CodingAgent, email: &str, now_iso: &str) ->
             }
             return Ok(None);
         }
-        if emails.get(&linked.id).map(String::as_str) != Some(email) {
-            emails.insert(linked.id.clone(), email.to_string());
+        let held = emails.get(&linked.id).map(String::as_str).unwrap_or_default();
+        if held != email {
+            match email.is_empty() {
+                true => emails.remove(&linked.id),
+                false => emails.insert(linked.id.clone(), email.to_string()),
+            };
             write_emails(dir, agent, &emails)?;
         }
         return Ok(Some(linked));
@@ -366,8 +372,10 @@ pub fn link_found(dir: &Path, agent: CodingAgent, email: &str, now_iso: &str) ->
     let profile = AgentProfile { id: id.clone(), created_at: now_iso.to_string(), last_login_at: None, linked: true };
     index.profiles.push(profile.clone());
     write_index(dir, agent, &index)?;
-    emails.insert(id, email.to_string());
-    write_emails(dir, agent, &emails)?;
+    if !email.is_empty() {
+        emails.insert(id, email.to_string());
+        write_emails(dir, agent, &emails)?;
+    }
     Ok(Some(profile))
 }
 
@@ -383,10 +391,10 @@ pub fn unlink(dir: &Path, agent: CodingAgent, id: &str) -> io::Result<bool> {
     if index.active.as_deref() == Some(row.id.as_str()) {
         index.active = None;
     }
-    if let Some(email) = known_email(dir, agent, &row.id) {
-        if !index.unlinked.iter().any(|seen| seen.eq_ignore_ascii_case(&email)) {
-            index.unlinked.push(email);
-        }
+    // An address-less login is remembered as "".
+    let email = known_email(dir, agent, &row.id).unwrap_or_default();
+    if !index.unlinked.iter().any(|seen| seen.eq_ignore_ascii_case(&email)) {
+        index.unlinked.push(email);
     }
     write_index(dir, agent, &index)?;
     let mut emails = read_emails(dir, agent);
@@ -496,7 +504,7 @@ pub(crate) mod tests {
         let dir = temp_dir("link");
         cli_homes(&dir);
         let agent = CodingAgent::Claude;
-        let linked = link_found(&dir, agent, "me@x.at", "now").unwrap().unwrap();
+        let linked = link_found(&dir, agent, Some("me@x.at"), "now").unwrap().unwrap();
         assert!(linked.linked);
         assert!(!agent_root(&dir, agent).join(&linked.id).exists(), "nothing of ours on disk");
         assert_eq!(profile_dir(&dir, agent, &linked.id), cli_home(agent));
@@ -504,7 +512,7 @@ pub(crate) mod tests {
         assert!(launch_env(&dir, agent, Some(&linked.id)).is_empty());
         assert_eq!(known_email(&dir, agent, &linked.id).as_deref(), Some("me@x.at"));
         // Found again (even as another address): the same row, its address followed.
-        let again = link_found(&dir, agent, "other@x.at", "now").unwrap().unwrap();
+        let again = link_found(&dir, agent, Some("other@x.at"), "now").unwrap().unwrap();
         assert_eq!(again.id, linked.id);
         assert_eq!(list(&dir, agent).len(), 1);
         assert_eq!(known_email(&dir, agent, &linked.id).as_deref(), Some("other@x.at"));
@@ -515,7 +523,26 @@ pub(crate) mod tests {
         assert!(unlink(&dir, agent, &linked.id).unwrap());
         assert!(cli_home(agent).unwrap().is_dir());
         assert!(list(&dir, agent).is_empty());
-        assert_eq!(link_found(&dir, agent, "other@x.at", "now").unwrap(), None);
+        assert_eq!(link_found(&dir, agent, Some("other@x.at"), "now").unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An API-key login names nobody: linked all the same, matching nothing;
+    /// unlinked, it stays unlinked.
+    #[test]
+    fn a_login_without_an_address_is_linked_too() {
+        let dir = temp_dir("link-key");
+        cli_homes(&dir);
+        let agent = CodingAgent::Claude;
+        let linked = link_found(&dir, agent, None, "now").unwrap().expect("linked");
+        assert_eq!(known_email(&dir, agent, &linked.id), None);
+        assert_eq!(link_found(&dir, agent, None, "now").unwrap().map(|p| p.id), Some(linked.id.clone()));
+        // The CLI later names an address: the same row follows it.
+        assert_eq!(link_found(&dir, agent, Some("me@x.at"), "now").unwrap().map(|p| p.id), Some(linked.id.clone()));
+        assert_eq!(known_email(&dir, agent, &linked.id).as_deref(), Some("me@x.at"));
+        assert_eq!(link_found(&dir, agent, None, "now").unwrap().map(|p| p.id), Some(linked.id.clone()));
+        assert!(unlink(&dir, agent, &linked.id).unwrap());
+        assert_eq!(link_found(&dir, agent, None, "now").unwrap(), None, "unlinked stays unlinked");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -528,16 +555,16 @@ pub(crate) mod tests {
         let mut emails = read_emails(&dir, agent);
         emails.insert("0000000a".into(), "Me@X.at".into());
         write_emails(&dir, agent, &emails).unwrap();
-        assert_eq!(link_found(&dir, agent, "me@x.at", "now").unwrap(), None, "same agent + same email");
-        assert!(link_found(&dir, agent, "work@x.at", "now").unwrap().is_some());
+        assert_eq!(link_found(&dir, agent, Some("me@x.at"), "now").unwrap(), None, "same agent + same email");
+        assert!(link_found(&dir, agent, Some("work@x.at"), "now").unwrap().is_some());
         assert_eq!(list(&dir, agent).len(), 2);
         // The CLI signs in as the own profile's account: the linked row goes,
         // never two rows of one agent + email.
-        assert_eq!(link_found(&dir, agent, " ME@x.at", "now").unwrap(), None);
+        assert_eq!(link_found(&dir, agent, Some(" ME@x.at"), "now").unwrap(), None);
         assert_eq!(list(&dir, agent).iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["0000000a"]);
         assert!(cli_home(agent).unwrap().is_dir(), "the CLI's home untouched");
         // A new address again: linked again.
-        assert!(link_found(&dir, agent, "work@x.at", "now").unwrap().is_some());
+        assert!(link_found(&dir, agent, Some("work@x.at"), "now").unwrap().is_some());
         // A linked row whose CLI home went is not listed.
         std::fs::remove_dir_all(cli_home(agent).unwrap()).unwrap();
         assert_eq!(list(&dir, agent).len(), 1);

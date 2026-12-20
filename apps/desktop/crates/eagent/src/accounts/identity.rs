@@ -62,19 +62,29 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// #AOS-1: the address the CLI's OWN login on this computer is signed in as
-/// ([`super::profiles::cli_home`]): claude's `auth status` with no config-dir
-/// variable, codex's `auth.json` in its home. `None` = signed out, unnamed
-/// (an API-key login), or the CLI could not say.
-pub fn cli_email(agent: CodingAgent, program: &str, path_env: &str) -> Option<String> {
+/// Whether the CLI's own login on this computer is signed in, and as whom
+/// ([`super::profiles::cli_home`]): claude's `auth status` with no
+/// config-dir variable, codex's `auth.json` (else `login status`) in its
+/// home. `None` = signed out or the CLI could not say; `Some(None)` = signed
+/// in with no address (an API key).
+pub fn cli_login(agent: CodingAgent, program: &str, path_env: &str) -> Option<Option<String>> {
     match agent {
         CodingAgent::Claude => crate::detect::probe_claude_auth_status_in(program, path_env, None)
             .filter(|status| status.logged_in)
-            .and_then(|status| status.email),
+            .map(|status| status.email.filter(|email| !email.trim().is_empty())),
         CodingAgent::Codex => {
-            codex_identity(&super::profiles::cli_home(agent)?.join(CODEX_AUTH_FILE)).email
+            let home = super::profiles::cli_home(agent)?;
+            match codex_identity(&home.join(CODEX_AUTH_FILE)).email {
+                Some(email) => Some(Some(email)),
+                None => (crate::detect::probe_codex_auth_in(program, path_env, None) == Some(true)).then_some(None),
+            }
         }
     }
+}
+
+/// The address the CLI's own login is signed in as ([`cli_login`]).
+pub fn cli_email(agent: CodingAgent, program: &str, path_env: &str) -> Option<String> {
+    cli_login(agent, program, path_env).flatten()
 }
 
 #[cfg(test)]

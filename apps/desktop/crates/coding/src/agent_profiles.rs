@@ -156,7 +156,7 @@ pub fn mirror(data_dir: &Path, agent: CodingAgent, ids: &[String], emails: &[(St
 #[cfg(test)]
 pub(crate) fn link_for_test(data_dir: &Path, agent: CodingAgent, email: &str) -> AgentProfile {
     eagent::accounts::profiles::set_test_cli_homes(Some(&data_dir.join("cli")));
-    eagent::accounts::profiles::link_found(&machine(data_dir), agent, email, "now").unwrap().expect("linked")
+    eagent::accounts::profiles::link_found(&machine(data_dir), agent, Some(email), "now").unwrap().expect("linked")
 }
 
 /// [`create`] under a FIXED id — tests that need a known profile id.
@@ -393,12 +393,6 @@ pub fn known_email(data_dir: &Path, agent: CodingAgent, id: &str) -> Option<Stri
     eagent::accounts::profiles::known_email(&machine(data_dir), agent, id)
 }
 
-/// Two addresses name the same login: trimmed, case-insensitive.
-pub fn same_email(a: &str, b: &str) -> bool {
-    let (a, b) = (a.trim(), b.trim());
-    !a.is_empty() && a.eq_ignore_ascii_case(b)
-}
-
 /// The profile of `agent` signed in as `email` — the commit target of a
 /// sign-in. Each profile's address is `probe(id)` (what its CLI
 /// says right now) or, when that names nobody, the one it last answered
@@ -413,7 +407,7 @@ pub fn find_by_email(
     list(data_dir, agent).into_iter().map(|profile| profile.id).find(|id| {
         probe(id)
             .or_else(|| emails.get(id).cloned())
-            .is_some_and(|seen| same_email(&seen, email))
+            .is_some_and(|seen| domain::agent_accounts::same_email(Some(&seen), Some(email)))
     })
 }
 
@@ -861,7 +855,6 @@ mod tests {
         let moved = |id: &str| (id == a.id).then(|| "c@acme.test".to_string()).or_else(|| probe(id));
         assert_eq!(find_by_email(&dir, agent, "a@acme.test", moved), Some(b.id.clone()));
         assert!(stamp_login(&dir, agent, "deadbeef", None).is_err());
-        assert!(!same_email("", ""));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

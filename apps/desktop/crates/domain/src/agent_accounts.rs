@@ -377,6 +377,7 @@ mod tests {
         };
         assert!(same_account(&account("claude", Some("Me@X.at ")), &account("claude", Some("me@x.at"))));
         assert!(!same_account(&account("claude", Some("me@x.at")), &account("codex", Some("me@x.at"))));
+        assert!(!same_email(Some(""), Some("")) && !same_email(None, None));
         assert!(!same_account(&account("codex", None), &account("codex", None)), "no email matches nothing");
         let computer = |key: &str| ComputerRow { kind: ComputerKind::Computer, key: key.into(), label: String::new(), online: true, accounts: vec![] };
         assert!(same_computer(&computer("k1"), &computer("k1")));
