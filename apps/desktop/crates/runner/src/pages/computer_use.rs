@@ -63,8 +63,10 @@ impl Page for ComputerUse {
             "screens": screens(shared, stored),
         });
         let root = json!({"id": "computer_use_section", "component": "Section", "props": {"title": "Computer use", "icon": "nav-computer"}, "children": [
-            {"id": "computer_use", "component": "Switch", "props": {"label": "Computer use", "name": "computerUse", "checked": {"@path": "/on"}},
-                "on": {"change": {"event": {"name": "computerUse"}}}},
+            // THE list row with the switch trailing, as the Select rows under it.
+            {"id": "computer_use_row", "component": "Row", "props": {"title": "Computer use"}, "slots": {"trailing":
+                {"id": "computer_use", "component": "Switch", "props": {"label": "", "name": "computerUse", "checked": {"@path": "/on"}},
+                    "on": {"change": {"event": {"name": "computerUse"}}}}}},
             {"id": "computer_use_model", "component": "Select", "visible": {"@path": "/on"},
                 "props": {"label": "Model", "name": "computerUseModel", "triggerVariant": "row", "value": {"@path": "/model"}, "options": {"@path": "/models"}},
                 "on": {"change": {"event": {"name": "computerUseModel"}}}},

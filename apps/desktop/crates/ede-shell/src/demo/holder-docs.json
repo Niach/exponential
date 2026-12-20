@@ -1301,7 +1301,7 @@
       "claude": {
         "logins": [
           {
-            "key": "b9310b2f",
+            "key": "fdc1a169",
             "label": "alex@example.com",
             "status": "",
             "linked": true
@@ -1457,19 +1457,28 @@
       },
       "children": [
         {
-          "id": "computer_use",
-          "component": "Switch",
+          "id": "computer_use_row",
+          "component": "Row",
           "props": {
-            "label": "Computer use",
-            "name": "computerUse",
-            "checked": {
-              "@path": "/on"
-            }
+            "title": "Computer use"
           },
-          "on": {
-            "change": {
-              "event": {
-                "name": "computerUse"
+          "slots": {
+            "trailing": {
+              "id": "computer_use",
+              "component": "Switch",
+              "props": {
+                "label": "",
+                "name": "computerUse",
+                "checked": {
+                  "@path": "/on"
+                }
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "computerUse"
+                  }
+                }
               }
             }
           }
