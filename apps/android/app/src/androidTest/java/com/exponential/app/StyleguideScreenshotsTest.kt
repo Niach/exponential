@@ -296,6 +296,8 @@ class StyleguideScreenshotsTest {
             // #EXP-2763: the + sheet's first row, Team · All teams ›; an
             // existing chat's composer with no team pick.
             "sg_new-composer-plus", "sg_session-composer",
+            // #EXP-2900: a composer holding 25 attachments.
+            "sg_composer-attachments",
             // #EXP-2772: a device tab's + sheet with Design · Acme ›.
             "sg_new-composer-design",
             // #EXP-2782: a device tab's Account pick open (THE AccountPicker).
@@ -2138,6 +2140,9 @@ class StyleguideScreenshotsTest {
         show(com.exponential.app.ui.styleguide.SessionComposerSpecimenTestId) { com.exponential.app.ui.styleguide.SessionComposerSpecimenScreen() }
         flow.settle(longer = true)
         flow.screenshot("sg_session-composer")
+        show(com.exponential.app.ui.styleguide.ComposerAttachmentsSpecimenTestId) { com.exponential.app.ui.styleguide.ComposerAttachmentsSpecimenScreen() }
+        flow.settle(longer = true)
+        flow.screenshot("sg_composer-attachments")
 
         // --- sg_feedback-states: the six feedback kinds (EXP-1275). A
         // capture-only screen, every kind drawn by its real primitive and the

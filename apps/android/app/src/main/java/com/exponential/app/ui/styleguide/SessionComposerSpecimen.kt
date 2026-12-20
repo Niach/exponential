@@ -1,5 +1,7 @@
 package com.exponential.app.ui.styleguide
 
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.ComposerAddFileChoice
 import com.exponential.app.domain.ComposerMenuSurface
+import com.exponential.app.domain.MAX_STEER_ATTACHMENTS
+import com.exponential.app.domain.PendingAttachment
+import java.io.ByteArrayOutputStream
 import com.exponential.app.ui.agent.ComposerAttachPicker
 import com.exponential.app.ui.components.DEFAULT_AGENT
 import com.exponential.app.ui.components.PageHeader
@@ -31,6 +36,34 @@ import com.exponential.app.ui.session.SteerComposer
 import com.exponential.app.ui.theme.AppBackground
 
 const val SessionComposerSpecimenTestId = "session-composer-specimen"
+const val ComposerAttachmentsSpecimenTestId = "composer-attachments-specimen"
+
+/**
+ * #EXP-2900 (`sg_composer-attachments`): the same composer holding the most
+ * one message carries, [MAX_STEER_ATTACHMENTS] (23 pictures, then 2 files),
+ * in THE pending strip: it scrolls sideways inside the box, the field and
+ * send stay where they are.
+ */
+@Composable
+fun ComposerAttachmentsSpecimenScreen() {
+    val pending = remember {
+        val hues = listOf(0xFF6366F1, 0xFF0EA5E9, 0xFF10B981, 0xFFF59E0B, 0xFFEF4444, 0xFFA855F7).map { it.toInt() }
+        val pictures = (0 until MAX_STEER_ATTACHMENTS - 2).map { index ->
+            val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply { eraseColor(hues[index % hues.size]) }
+            val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            PendingAttachment(Uri.parse("specimen://picture/$index"), bytes, "screenshot-${index + 1}.png", "image/png", isImage = true)
+        }
+        val files = listOf("spec.pdf" to "application/pdf", "logs.txt" to "text/plain").map { (name, type) ->
+            PendingAttachment(Uri.parse("specimen://file/$name"), ByteArray(1), name, type, isImage = false)
+        }
+        pictures + files
+    }
+    SessionComposerSpecimenScreen(
+        text = "Compare these screenshots with the designs",
+        pending = pending,
+        testId = ComposerAttachmentsSpecimenTestId,
+    )
+}
 
 /**
  * #EXP-2763 (`sg_session-composer`): an EXISTING chat's composer, the viewer's
@@ -40,8 +73,11 @@ const val SessionComposerSpecimenTestId = "session-composer-specimen"
  * still draws no scope pill.
  */
 @Composable
-fun SessionComposerSpecimenScreen() {
-    val text = "Is the Android release ready to go out today?"
+fun SessionComposerSpecimenScreen(
+    text: String = "Is the Android release ready to go out today?",
+    pending: List<PendingAttachment> = emptyList(),
+    testId: String = SessionComposerSpecimenTestId,
+) {
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     val attach = remember { ComposerAttachPicker(ComposerAddFileChoice.visible(hasCamera = true)) {} }
     val menu = remember {
@@ -64,7 +100,7 @@ fun SessionComposerSpecimenScreen() {
         )
     }
     AppBackground {
-        Box(Modifier.fillMaxSize().testTag(SessionComposerSpecimenTestId)) {
+        Box(Modifier.fillMaxSize().testTag(testId)) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 PageHeader(title = "Assistant", buttons = false, actions = null)
             }
@@ -75,7 +111,7 @@ fun SessionComposerSpecimenScreen() {
                     value = field,
                     onValueChange = { field = it },
                     onValueRewrite = { field = it },
-                    pendingImages = emptyList(),
+                    pendingImages = pending,
                     sending = false,
                     live = true,
                     working = false,
