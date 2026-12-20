@@ -241,7 +241,7 @@ pub(crate) fn install(cx: &mut App) {
     {
         let data_dir = coding_flow::coding_data_dir(cx);
         let device = queries::own_device_id(cx);
-        let switch_on = coding::computer_switch::effective(coding_flow::CodingHub::global(cx).read(cx).settings.computer_use);
+        let switch_on = coding_flow::CodingHub::global(cx).read(cx).settings.computer_use;
         let slot = Arc::clone(&adoption);
         let spawned = std::thread::Builder::new().name("exp-space-adoption".to_string()).spawn(move || {
             let held = coding::session_teardown::start_spaces(&data_dir, &device, switch_on);

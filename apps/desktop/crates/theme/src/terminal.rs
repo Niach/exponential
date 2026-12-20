@@ -96,6 +96,10 @@ const MAGENTA: crate::Srgb8 = crate::Srgb8 { r: 0xd9, g: 0x46, b: 0xef, a: 0xff 
 const BRIGHT_MAGENTA: crate::Srgb8 = crate::Srgb8 { r: 0xe8, g: 0x79, b: 0xf9, a: 0xff }; // fuchsia-400
 const CYAN: crate::Srgb8 = crate::Srgb8 { r: 0x06, g: 0xb6, b: 0xd4, a: 0xff }; // cyan-500
 const BRIGHT_CYAN: crate::Srgb8 = crate::Srgb8 { r: 0x22, g: 0xd3, b: 0xee, a: 0xff }; // cyan-400
+// ANSI black: zinc-500, the mid grey RING used to be. #275 lifted RING to
+// zinc-400, level with MUTED_FOREGROUND, so bright black lost its step above
+// black; no token holds the mid grey any more.
+const BLACK: crate::Srgb8 = crate::Srgb8 { r: 0x71, g: 0x71, b: 0x7a, a: 0xff }; // zinc-500
 
 /// Build the Exponential terminal palette from the generated design tokens.
 /// Pure — no gpui `App` required (unit-testable, §6.2).
@@ -111,12 +115,11 @@ pub fn terminal_palette() -> TerminalPalette {
 
     // EXP-281: ANSI black must ACTUALLY stay visible on the near-black
     // background. SECONDARY (#262626) only managed 1.17:1 against the glass
-    // bottom stop — effectively invisible — so black is the ring gray
-    // (3.7:1) and bright black steps up to the muted-foreground gray
-    // (both token-locked). Most dark terminal themes render ANSI black as a
+    // bottom stop — effectively invisible — so black is zinc-500 (3.9:1)
+    // and bright black steps up to the muted-foreground gray. Most dark terminal themes render ANSI black as a
     // dark-to-mid grey for exactly this reason; the guard test below asserts
     // the contrast ratio, not a lightness ordering.
-    let black = t::RING.to_hsla();
+    let black = BLACK.to_hsla();
     let bright_black = t::MUTED_FOREGROUND.to_hsla();
     let red = t::RED.to_hsla();
     let green = t::GREEN.to_hsla();
@@ -183,7 +186,7 @@ mod tests {
         assert_eq!(p.background, t::glass::BACKGROUND_BOTTOM.to_hsla());
         // EXP-281: black is the ring gray, bright black the muted-foreground
         // gray — SECONDARY was invisible (1.17:1) on the glass bottom stop.
-        assert_eq!(p.ansi(0), t::RING.to_hsla());
+        assert_eq!(p.ansi(0), BLACK.to_hsla());
         assert_eq!(p.ansi(8), t::MUTED_FOREGROUND.to_hsla());
         assert_eq!(p.ansi(1), t::RED.to_hsla());
         assert_eq!(p.ansi(2), t::GREEN.to_hsla());

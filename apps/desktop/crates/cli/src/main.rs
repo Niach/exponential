@@ -278,9 +278,8 @@ fn main() -> ExitCode {
         let settings = coding::Settings::load(&coding::Settings::default_path(&data_dir));
         // NEW-59: the Work screen the computer hub gates by.
         coding::computer::set_work_display(settings.computer_use_display_id.clone());
-        let on = coding::computer_switch::effective(settings.computer_use);
-        coding::computer::set_switch(on);
-        if on {
+        coding::computer::set_switch(settings.computer_use);
+        if settings.computer_use {
             coding::computer::prepare_in_background();
         }
     }

@@ -1146,18 +1146,10 @@ impl DeviceSettingsView {
             // `device_sync::apply_server_defaults`: it writes exactly what
             // settings.json now holds, so a later apply is a value-identical
             // no-op that only restamps the marker.
-            // #EXP-2805 (c): the switch as it works on this machine (a
-            // switch-on waits for the OS prompt, the hub's push follows it).
-            // While the switch waits for the person's password nothing is
-            // pushed here: an unconditional push would move the row's stamp
-            // past the marker and the next beat would apply the server's
-            // off over the waiting ask; the hub save's CAS push (marker
-            // updated) carries it instead.
-            self.pending_push = (coding::computer_switch::current(drafted.computer_use)
-                != coding::computer_switch::Switch::NeedsConfirm)
-                .then(|| coding::local_defaults_wire(&drafted))
-                .flatten()
-                .map(|wire| serde_json::to_value(wire).expect("defaults serialize cannot fail"));
+            self.pending_push = Some(
+                serde_json::to_value(coding::defaults_wire(&drafted))
+                    .expect("defaults serialize cannot fail"),
+            );
             self.flush_defaults_push(cx);
             cx.notify();
             return;
@@ -1747,11 +1739,6 @@ impl DeviceSettingsView {
                 }
             }
             Event::Toggle(on) => {
-                // #EXP-2805 (c): this machine's switch turned on here is the
-                // person's own (the OS prompt confirms it).
-                if on && self.own {
-                    coding::computer_switch::person_switched_on();
-                }
                 self.computer_use = on;
                 self.save_defaults(cx);
             }

@@ -446,7 +446,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let mut adoption = (!space).then(|| coding::session_teardown::start_spaces(
         &ctx.data_dir,
         &device_id,
-        coding::computer_switch::effective(coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).computer_use),
+        coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).computer_use,
     ));
 
     // EXP-1794: every claude login onto the one conversation store (whichever
@@ -1314,7 +1314,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         // EXP-490: no payload = the stamps matched — a queued
                         // dirty push (offline save) must still retry at beat
                         // cadence, not just the slow doctor tick.
-                        device_worker.send(DeviceWork::ReconcileLocal { beat: true }).ok();
+                        device_worker.send(DeviceWork::ReconcileLocal).ok();
                     }
                 }
                 // #EXP-2161: the key is gone (the space ended, or a newer
@@ -1635,7 +1635,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             last_doctor = Instant::now();
             // EXP-481: the slow cadence also picks up hand-edited
             // settings.json defaults and re-checks the inventory.
-            device_worker.send(DeviceWork::ReconcileLocal { beat: false }).ok();
+            device_worker.send(DeviceWork::ReconcileLocal).ok();
             device_worker.send(DeviceWork::ReportWorktrees).ok();
             let (agents, report) = probe_agents(&ctx);
             doctor = report;
@@ -1911,7 +1911,7 @@ fn register_device(
     // (the server applies them only while its column is NULL); the response
     // carries the authoritative copy either way, reconciled off-loop.
     let settings = coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir));
-    let launch_defaults = serde_json::to_value(coding::seed_defaults_wire(&settings))
+    let launch_defaults = serde_json::to_value(coding::defaults_wire(&settings))
         .expect("defaults serialize cannot fail");
     let accounts =
         if space { crate::space::host_status().accounts } else { doctor.agent_accounts_with_profiles(&settings, &ctx.data_dir, &coding::now_iso()) };
@@ -2530,9 +2530,7 @@ enum DeviceWork {
     },
     /// No fresh server copy this cycle — still detect + push local edits
     /// (hand-edited settings.json, marker left dirty by an offline push).
-    /// `beat` = a heartbeat said the server's copy is the marker's (so no
-    /// server off is pending): #EXP-2805 (c) lets the switch read on after.
-    ReconcileLocal { beat: bool },
+    ReconcileLocal,
     /// Pending commands pulled off a heartbeat. Redelivery until completed
     /// is the server's idempotency model — repeats are expected and safe.
     Commands(Vec<api::devices::PendingCommand>),
@@ -2568,11 +2566,8 @@ fn spawn_device_worker(
             match work {
                 DeviceWork::ServerDefaults { defaults, stamp } => {
                     reconcile_defaults(&ctx, &device_id, defaults.as_ref(), stamp.as_deref());
-                    // #EXP-2805 (c): the server's copy is applied (an off
-                    // dropped the record): the switch may read on from here.
-                    coding::computer_switch::note_reconciled();
                 }
-                DeviceWork::ReconcileLocal { beat } => {
+                DeviceWork::ReconcileLocal => {
                     let settings_path = coding::Settings::default_path(&ctx.data_dir);
                     let marker = coding::read_marker(&settings_path, &device_id);
                     // Without a fresh server observation, pretend the server
@@ -2586,9 +2581,6 @@ fn spawn_device_worker(
                         marker.synced_at.clone().as_deref(),
                         marker.synced_at.is_some(),
                     );
-                    if beat {
-                        coding::computer_switch::note_reconciled();
-                    }
                 }
                 DeviceWork::Commands(commands) => {
                     for command in commands {
@@ -2708,12 +2700,8 @@ fn watch_computer_switch(settings_path: &std::path::Path) {
     // this machine saves it too; the server's copy used to be the only
     // reconcile that set it). NEW-59: the computer hub reads it from here.
     coding::computer::set_work_display(settings.computer_use_display_id);
-    // #EXP-2805 (c): an off drops the held confirmation, whoever wrote it;
-    // the grants follow the switch as it works here.
-    coding::computer_switch::settle(settings.computer_use);
-    let on = coding::computer_switch::effective(settings.computer_use);
-    coding::computer::set_switch(on);
-    let moved = WATCH.lock().unwrap().observe(on);
+    coding::computer::set_switch(settings.computer_use);
+    let moved = WATCH.lock().unwrap().observe(settings.computer_use);
     match moved {
         Some(coding::ComputerSwitchMove::On) => coding::computer::prepare_in_background(),
         Some(coding::ComputerSwitchMove::Off) => {

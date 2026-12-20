@@ -1798,8 +1798,7 @@ fn attach_computer_use(
 ) -> crate::computer_place::Placed {
     use crate::computer_place::{Inputs, Pick, Place, Placed};
     let inputs = Inputs {
-        // #EXP-2805 (c): the switch as it works here (held on macOS).
-        switch: crate::computer_switch::effective(deps.settings.computer_use),
+        switch: deps.settings.computer_use,
         computer_use: options.computer_use_on(true),
         session: options.computer_place,
         pick: Pick::of(deps.settings.computer_use_display_id.as_deref()),

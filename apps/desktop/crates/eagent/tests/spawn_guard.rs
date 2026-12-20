@@ -21,7 +21,6 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("cloud-guest/src/agent.rs", 1, "Linux cloud guest"),
     ("cloud-guest/src/boot.rs", 2, "Linux cloud guest"),
     ("cloud-host/src/platform.rs", 2, "Linux cloud host (Firecracker)"),
-    ("coding/src/computer_switch.rs", 1, "/usr/bin/osascript: the app's own administrator prompt for the held Computer use switch (keeps the app's identity)"),
     ("coding/src/codemode_local.rs", 1, "Linux sandboxed shell; spawned through emcp's spawn policy"),
     ("crash-monitor/src/lib.rs", 1, "this binary as the crash monitor (keeps the app's identity)"),
     ("eagent/src/spawn.rs", 2, "login PATH probe and npm prefix, both `disclaim::prepare`d"),
