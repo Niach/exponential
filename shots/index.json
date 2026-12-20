@@ -2043,6 +2043,20 @@
       }
     },
     "composer-attachments": {
+      "android": {
+        "file": "shots/composer-attachments/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 15778,
+        "sha256": "97959e6a50459bea268c8354f3adb7e7775cd898df0988651aaefcee2f065275"
+      },
+      "desktop": {
+        "file": "shots/composer-attachments/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 55576,
+        "sha256": "c3392d2883177d5ea9e55d168bbcd37a8057bfa3b504987e7f995e9a788d8140"
+      },
       "ios": {
         "file": "shots/composer-attachments/ios.webp",
         "width": 828,

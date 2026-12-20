@@ -56,6 +56,7 @@ import com.exponential.app.ui.components.ComposerSubmitButton
 import com.exponential.app.ui.components.DEFAULT_AGENT
 import com.exponential.app.ui.components.ComposerToolButton
 import com.exponential.app.ui.components.GlassComposer
+import com.exponential.app.ui.components.GlassComposerDefaults
 import com.exponential.app.ui.components.GlassTextField
 import com.exponential.app.ui.components.PendingAttachmentStrip
 import com.exponential.app.ui.icons.ExpIcons
@@ -356,6 +357,14 @@ private fun ExpandedSteerComposer(
                 onRemove = { index ->
                     com.exponential.app.ui.agent.removeComposerAttachment(pendingImages, index, value, onValueRewrite, onRemoveImage)
                 },
+                // #EXP-2900: the flat card has (almost) no padding of its own;
+                // inset the strip like the full card's (12 × 8), so the tiles
+                // clear its rounded corners and scroll inside the box.
+                modifier = Modifier.padding(
+                    start = 12.dp - GlassComposerDefaults.FlatHorizontalPadding,
+                    end = 12.dp - GlassComposerDefaults.FlatHorizontalPadding,
+                    top = 8.dp,
+                ),
             )
         },
         // #EXP-1762: THE flat one-line card (web's `<Composer flat>`): the

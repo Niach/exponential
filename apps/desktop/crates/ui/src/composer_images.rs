@@ -397,7 +397,8 @@ impl PendingImages {
             .collect()
     }
 
-    /// The thumbnail strip (EXP-698): 48px tiles with a ✕ on the corner.
+    /// The thumbnail strip (EXP-698): 48px tiles with a ✕ on the corner, in
+    /// one row that scrolls sideways (#EXP-2900).
     /// `remove` is the host's handler for the ✕ (it should call
     /// [`Self::remove`] and notify).
     pub(crate) fn render_strip<V: Render>(
@@ -433,7 +434,15 @@ impl PendingImages {
         cx: &App,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        let mut strip = h_flex().w_full().flex_wrap().gap_1p5();
+        // #EXP-2900: ONE row that scrolls sideways (web's `overflow-x-auto`
+        // strip): 25 attachments wrapped into rows pushed the field and send
+        // down the card; the wheel scrolls it (an x-only scroller).
+        let mut strip = h_flex()
+            .id(SharedString::from(format!("{prefix}-strip")))
+            .w_full()
+            .min_w_0()
+            .gap_1p5()
+            .overflow_x_scroll();
         for image in &self.pending {
             let key = image.key;
             // EXP-698: a 24px hit target (`size::CONTROL_SM`) overlaid on the
