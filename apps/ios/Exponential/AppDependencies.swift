@@ -117,6 +117,7 @@ final class AppDependencies: @unchecked Sendable {
         // erasing the simulator (capture-only, `-uiTesting` + DEBUG).
         UITestingSession.resetIfRequested(accountStore: accountStore)
         UITestingSession.installEndEditingHook()
+        UITestingSession.registerPushActions()
         #endif
         let auth = AuthRepository(accountStore: accountStore)
         let httpClient = HTTPClient(auth: auth)

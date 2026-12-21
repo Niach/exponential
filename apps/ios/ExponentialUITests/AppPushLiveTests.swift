@@ -90,7 +90,9 @@ final class AppPushLiveTests: XCTestCase {
     /// #VAPP-357: the app's actions on its notification. The caller seeds two
     /// notification rows (`EXP_E2E_PUSH_DONE`, `EXP_E2E_PUSH_TYPED`) of the app
     /// `EXP_E2E_PUSH_APP`, whose `app_actions` are the ones pushed here, and
-    /// reads the written records afterwards.
+    /// reads the written records afterwards. `simctl push` starts no
+    /// notification service extension, so the app registers its category
+    /// (`UITestingSession.registerPushActions`) and the push names it.
     @MainActor
     func testAppActionsRunFromTheNotification() throws {
         continueAfterFailure = false
@@ -99,6 +101,13 @@ final class AppPushLiveTests: XCTestCase {
         }
         let actions: [[String: Any]] = [["title": "Done"], ["title": "Weight", "text": true, "placeholder": "kg"]]
         try signInAndAllow()
+        app.terminate()
+        app.launchArguments = ["-uiTesting"]
+        app.launchEnvironment = [
+            "EXP_UITEST_PUSH_ACTIONS": String(decoding: try JSONSerialization.data(withJSONObject: actions), as: UTF8.self),
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 30), "not signed in after the relaunch")
         XCUIDevice.shared.press(.home)
 
         try push("Evening walk", screen: "today", notificationId: done, actions: actions)
@@ -110,9 +119,8 @@ final class AppPushLiveTests: XCTestCase {
         try push("Weigh in", screen: "today", notificationId: typed, actions: actions)
         try expand("Weigh in")
         springboard.buttons["Weight"].firstMatch.tap()
-        let field = springboard.textFields.firstMatch
+        let field = springboard.textViews.matching(NSPredicate(format: "placeholderValue == 'kg'")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no field")
-        XCTAssertEqual(field.placeholderValue, "kg")
         field.typeText("72.5")
         keep("ios-app-push-typed")
         springboard.buttons["Send"].firstMatch.tap()
@@ -195,11 +203,26 @@ final class AppPushLiveTests: XCTestCase {
         if !actions.isEmpty {
             payload["aps"] = [
                 "alert": ["title": title, "body": "Tap when it is done."], "sound": "default", "mutable-content": 1,
+                "category": Self.category(actions),
             ] as [String: Any]
             payload["appActions"] = String(decoding: try JSONSerialization.data(withJSONObject: actions), as: UTF8.self)
         }
         let file = URL(fileURLWithPath: dir).appendingPathComponent("\(UUID().uuidString).apns")
         try JSONSerialization.data(withJSONObject: payload).write(to: file, options: .atomic)
+    }
+
+    /// `NotificationActions.categoryIdentifier` of these app actions.
+    private static func category(_ actions: [[String: Any]]) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        let drawn = actions.enumerated().map { index, action in
+            let kind = action["text"] as? Bool == true ? "text" : "button"
+            return "app:\(index)\u{1}\(kind)\u{1}\(action["title"] ?? "")\u{1}\(action["placeholder"] ?? "")"
+        }
+        for byte in drawn.joined(separator: "\u{2}").utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0000_0100_0000_01b3
+        }
+        return "exp-actions-" + String(hash, radix: 16)
     }
 
     /// The run view with `screen`'s tab selected.
