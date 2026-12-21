@@ -352,6 +352,9 @@
           "read_at"
         ]
       ],
+      "skip": [
+        "app_actions"
+      ],
       "docs": {
         "team_id": "Set on issue-less agent_message / session_blocked rows (the team they belong to); NULL on issue-anchored rows (a reporter_reply too, SLOP-4).",
         "session_id": "EXP-980: the coding run a `session_blocked` row is about — the inbox row and its push both route to it. NULL on every other type, and on a row whose run has since been pruned.",

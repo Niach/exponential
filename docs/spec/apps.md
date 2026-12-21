@@ -863,11 +863,13 @@ An app reaches a member's phone, desktop and inbox itself: no agent wakes, no se
 
 ```
 action remind() on schedule("0 8 * * *") uses [exponential] {
-  exponential.notifications.push(title: "Time for a walk", screen: "today", params: {"habit": "walk"})
+  exponential.notifications.push(title: "Time for a walk", screen: "today", params: {"habit": "walk"},
+    actions: [{title: "Done", action: "log", args: {habit: "walk"}}])
 }
 ```
 
 - **Args:** `title` (≤ 120), `body?` (≤ 500), `screen?` (a screen of the app), `params?` (its params, needs `screen`; numbers and booleans become text), `to?` (≤ 50 member ids of the app's team; absent = the member the run acts as: the presser, else the app agent's owner). It answers `{sent, skipped: [{userId, reason}]}` with `notMember`, `declined` (the member blocks messages from others), `rateLimited` or `duplicate` (the same text again within the inbox's dedupe window).
+- **Actions (✅ #VAPP-357):** `actions?` (≤ 3) are buttons on the notification itself: `{title (≤ 24), action, args?, input?: {param, kind: "number" | "text", placeholder?}}`. `action` is an action of the app, `args` its fixed args, `input` the one param the member types first (a number reads "72.5" and "72,5"). They are checked against the app when it is sent. A tap runs the action on the server's engine as that member (origin `gesture`, `me` and `today` as on a screen: the team's day, else the member's, else UTC's), its writes "via <app>" under the member's own access: no agent, no session, no tokens. Each notification runs one action once (`CONFLICT` after that) and is then read, so it leaves every device; a failed run writes nothing and can be tried again. An `exponential` call in the action needs the owner's grant (there is no consent card outside the app). iOS and Android offer all three kinds behind the device unlock; the desktop's OS notification offers the buttons without a typed value. Contract: `notification-actions.json` APP ACTIONS; server: `lib/apps/member-action.ts`, `notifications.runAction`.
 - **Only an app sends one:** the app is the calling run's, never an argument; an agent or a personal key is refused. A run on the server (a schedule, an event, a record) needs the owner's grant like every `exponential` call (`notGranted`); a press asks with the consent card.
 - **The row** is an `agent_message` titled `<app>: <title>` with `app_id`, `app_screen` and `app_params`. A tap opens the app's run view on that screen ×4, else on its home; it stacks under `app:<appId>`, and Android gives each app its own channel in the group Apps. While that app is on screen its own rows raise no toast. Never in the email digest.
 - **Cap:** 12 notifications per app and member in a rolling hour.

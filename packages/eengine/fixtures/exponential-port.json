@@ -1341,6 +1341,11 @@
               "default": null
             },
             {
+              "name": "actions",
+              "type": "List<Any>?",
+              "default": null
+            },
+            {
               "name": "to",
               "type": "List<Text>?",
               "default": null

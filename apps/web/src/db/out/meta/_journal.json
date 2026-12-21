@@ -2507,6 +2507,13 @@
       "when": 1797890507263,
       "tag": "0358_vapp356_app_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 358,
+      "version": "7",
+      "when": 1797892139937,
+      "tag": "0359_vapp357_app_notification_actions",
+      "breakpoints": true
     }
   ]
 }

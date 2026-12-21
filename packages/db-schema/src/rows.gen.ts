@@ -639,6 +639,8 @@ export const notificationsColumns = {
   appId: z.string().uuid().nullable(),
   appScreen: z.string().nullable(),
   appParams: json.nullable() as unknown as z.ZodType<Row<typeof S.notifications>["appParams"]>,
+  appActions: json.nullable() as unknown as z.ZodType<Row<typeof S.notifications>["appActions"]>,
+  appActedAt: z.date().nullable(),
   type: z.enum(["issue_assigned","issue_comment","issue_status_changed","issue_mention","issue_created","pr_opened","pr_merged","reporter_reply","agent_message","session_blocked","agent_signed_out"]),
   title: z.string().max(500),
   body: z.string().nullable(),

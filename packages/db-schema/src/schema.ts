@@ -2348,6 +2348,16 @@ export const cloudHostCommands = pgTable(
   ]
 )
 
+/** #VAPP-357 (notification-actions.json APP ACTIONS): one action an app's
+ *  notification offers: `action` of the app with fixed `args`; `input` = the
+ *  member types one param right on the notification. */
+export interface AppNotificationAction {
+  title: string
+  action: string
+  args?: Record<string, unknown>
+  input?: { param: string; kind: `number` | `text`; placeholder?: string }
+}
+
 export const notifications = pgTable(
   `notifications`,
   {
@@ -2404,6 +2414,11 @@ export const notifications = pgTable(
     }),
     appScreen: text(`app_screen`),
     appParams: jsonb(`app_params`).$type<Record<string, string>>(),
+    // #VAPP-357 (notification-actions.json APP ACTIONS): the app's actions the
+    // notification offers (synced), and when one ran (server-only: a second
+    // tap on another device answers CONFLICT).
+    appActions: jsonb(`app_actions`).$type<AppNotificationAction[]>(),
+    appActedAt: timestamp(`app_acted_at`, { withTimezone: true }),
     type: notificationTypeEnum().notNull(),
     title: varchar({ length: 500 }).notNull(),
     body: text(),

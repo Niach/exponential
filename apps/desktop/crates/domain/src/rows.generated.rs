@@ -445,6 +445,8 @@ pub struct Notification {
     pub app_screen: Option<String>,
     #[serde(default, deserialize_with = "tolerant_opt_json")]
     pub app_params: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub app_actions: Option<serde_json::Value>,
     #[serde(default, rename = "type")]
     pub kind: Option<String>,
     #[serde(default)]
