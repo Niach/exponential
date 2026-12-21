@@ -4776,50 +4776,53 @@ internal object FcTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptRequest>{
             14 -> DcPromptRequest.RemoveDeviceShare(
                 FcString.read(buf),
                 )
-            15 -> DcPromptRequest.DeleteTeam(
+            15 -> DcPromptRequest.UnshareDevice(
                 FcString.read(buf),
                 )
-            16 -> DcPromptRequest.TrashBoard(
+            16 -> DcPromptRequest.DeleteTeam(
                 FcString.read(buf),
                 )
-            17 -> DcPromptRequest.DeleteLabel(
+            17 -> DcPromptRequest.TrashBoard(
                 FcString.read(buf),
                 )
-            18 -> DcPromptRequest.RemoveMember(
+            18 -> DcPromptRequest.DeleteLabel(
                 FcString.read(buf),
                 )
-            19 -> DcPromptRequest.LeaveTeam(
+            19 -> DcPromptRequest.RemoveMember(
                 FcString.read(buf),
                 )
-            20 -> DcPromptRequest.MakeOwner(
+            20 -> DcPromptRequest.LeaveTeam(
                 FcString.read(buf),
                 )
-            21 -> DcPromptRequest.MakeMember(
+            21 -> DcPromptRequest.MakeOwner(
                 FcString.read(buf),
                 )
-            22 -> DcPromptRequest.RemoveRepository(
+            22 -> DcPromptRequest.MakeMember(
                 FcString.read(buf),
                 )
-            23 -> DcPromptRequest.UnlinkSignInMethod(
+            23 -> DcPromptRequest.RemoveRepository(
                 FcString.read(buf),
                 )
-            24 -> DcPromptRequest.RemovePassword
-            25 -> DcPromptRequest.RemovePasskey(
+            24 -> DcPromptRequest.UnlinkSignInMethod(
+                FcString.read(buf),
+                )
+            25 -> DcPromptRequest.RemovePassword
+            26 -> DcPromptRequest.RemovePasskey(
                 FcOptionalString.read(buf),
                 )
-            26 -> DcPromptRequest.DeleteAccount(
+            27 -> DcPromptRequest.DeleteAccount(
                 FcOptionalString.read(buf),
                 )
-            27 -> DcPromptRequest.RemoveServer(
+            28 -> DcPromptRequest.RemoveServer(
                 FcString.read(buf),
                 )
-            28 -> DcPromptRequest.RotateWebhookSecret(
+            29 -> DcPromptRequest.RotateWebhookSecret(
                 FcString.read(buf),
                 )
-            29 -> DcPromptRequest.RevokeMcpClient(
+            30 -> DcPromptRequest.RevokeMcpClient(
                 FcString.read(buf),
                 )
-            30 -> DcPromptRequest.ExponentialUiConsent(
+            31 -> DcPromptRequest.ExponentialUiConsent(
                 FcString.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
@@ -4925,6 +4928,13 @@ internal object FcTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptRequest>{
             (
                 4UL
                 + FcString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.UnshareDevice -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FcString.allocationSize(value.`team`)
             )
         }
         is DcPromptRequest.DeleteTeam -> {
@@ -5114,82 +5124,87 @@ internal object FcTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptRequest>{
                 FcString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.DeleteTeam -> {
+            is DcPromptRequest.UnshareDevice -> {
                 buf.putInt(15)
-                FcString.write(value.`name`, buf)
+                FcString.write(value.`team`, buf)
                 Unit
             }
-            is DcPromptRequest.TrashBoard -> {
+            is DcPromptRequest.DeleteTeam -> {
                 buf.putInt(16)
                 FcString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.DeleteLabel -> {
+            is DcPromptRequest.TrashBoard -> {
                 buf.putInt(17)
                 FcString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.RemoveMember -> {
+            is DcPromptRequest.DeleteLabel -> {
                 buf.putInt(18)
                 FcString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.LeaveTeam -> {
+            is DcPromptRequest.RemoveMember -> {
                 buf.putInt(19)
                 FcString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.MakeOwner -> {
+            is DcPromptRequest.LeaveTeam -> {
                 buf.putInt(20)
                 FcString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.MakeMember -> {
+            is DcPromptRequest.MakeOwner -> {
                 buf.putInt(21)
                 FcString.write(value.`name`, buf)
                 Unit
             }
-            is DcPromptRequest.RemoveRepository -> {
+            is DcPromptRequest.MakeMember -> {
                 buf.putInt(22)
+                FcString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.RemoveRepository -> {
+                buf.putInt(23)
                 FcString.write(value.`fullName`, buf)
                 Unit
             }
             is DcPromptRequest.UnlinkSignInMethod -> {
-                buf.putInt(23)
+                buf.putInt(24)
                 FcString.write(value.`provider`, buf)
                 Unit
             }
             is DcPromptRequest.RemovePassword -> {
-                buf.putInt(24)
+                buf.putInt(25)
                 Unit
             }
             is DcPromptRequest.RemovePasskey -> {
-                buf.putInt(25)
+                buf.putInt(26)
                 FcOptionalString.write(value.`name`, buf)
                 Unit
             }
             is DcPromptRequest.DeleteAccount -> {
-                buf.putInt(26)
+                buf.putInt(27)
                 FcOptionalString.write(value.`server`, buf)
                 Unit
             }
             is DcPromptRequest.RemoveServer -> {
-                buf.putInt(27)
+                buf.putInt(28)
                 FcString.write(value.`server`, buf)
                 Unit
             }
             is DcPromptRequest.RotateWebhookSecret -> {
-                buf.putInt(28)
+                buf.putInt(29)
                 FcString.write(value.`hook`, buf)
                 Unit
             }
             is DcPromptRequest.RevokeMcpClient -> {
-                buf.putInt(29)
+                buf.putInt(30)
                 FcString.write(value.`client`, buf)
                 Unit
             }
             is DcPromptRequest.ExponentialUiConsent -> {
-                buf.putInt(30)
+                buf.putInt(31)
                 FcString.write(value.`tool`, buf)
                 FfiConverterBoolean.write(value.`destructive`, buf)
                 Unit

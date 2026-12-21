@@ -2609,6 +2609,7 @@ public struct DeviceEntity: Codable, FetchableRecord, PersistableRecord, Identif
     public let agentUsageAt: String?
     public let doctor: String?
     public let runner: String?
+    public let runnerTeamIds: [String]
     public let models: String?
     public let activeSessions: Int
     public let lastSeenAt: String?
@@ -2643,6 +2644,7 @@ public struct DeviceEntity: Codable, FetchableRecord, PersistableRecord, Identif
         agentUsageAt: String? = nil,
         doctor: String? = nil,
         runner: String? = nil,
+        runnerTeamIds: [String] = [],
         models: String? = nil,
         activeSessions: Int = 0,
         lastSeenAt: String? = nil,
@@ -2676,6 +2678,7 @@ public struct DeviceEntity: Codable, FetchableRecord, PersistableRecord, Identif
         self.agentUsageAt = agentUsageAt
         self.doctor = doctor
         self.runner = runner
+        self.runnerTeamIds = runnerTeamIds
         self.models = models
         self.activeSessions = activeSessions
         self.lastSeenAt = lastSeenAt
@@ -2711,6 +2714,7 @@ public struct DeviceEntity: Codable, FetchableRecord, PersistableRecord, Identif
         case agentUsageAt = "agent_usage_at"
         case doctor
         case runner
+        case runnerTeamIds = "runner_team_ids"
         case models
         case activeSessions = "active_sessions"
         case lastSeenAt = "last_seen_at"
@@ -2747,6 +2751,7 @@ public struct DeviceEntity: Codable, FetchableRecord, PersistableRecord, Identif
         agentUsageAt = try c.decodeIfPresent(String.self, forKey: .agentUsageAt)
         doctor = c.decodeWireJsonString(forKey: .doctor)
         runner = c.decodeWireJsonString(forKey: .runner)
+        runnerTeamIds = c.decodeWireStringList(forKey: .runnerTeamIds)
         models = c.decodeWireJsonString(forKey: .models)
         activeSessions = (try? c.decodeWireInt(forKey: .activeSessions)) ?? 0
         lastSeenAt = try c.decodeIfPresent(String.self, forKey: .lastSeenAt)
@@ -4232,6 +4237,7 @@ public enum SyncedSchema {
             Column("is_default", "BOOLEAN", notNull: true, default: "0"),
             Column("update_requested_at", "TEXT", notNull: false, default: nil),
             Column("runner", "TEXT", notNull: false, default: nil),
+            Column("runner_team_ids", "TEXT", notNull: false, default: nil),
             Column("sandbox", "BOOLEAN", notNull: true, default: "0"),
             Column("sandbox_hosts", "TEXT", notNull: false, default: nil),
             Column("created_at", "TEXT", notNull: false, default: nil),

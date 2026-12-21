@@ -742,6 +742,7 @@ pub const DEVICES: &[&str] = &[
     "is_default",
     "update_requested_at",
     "runner",
+    "runner_team_ids",
     "sandbox",
     "sandbox_hosts",
     "created_at",

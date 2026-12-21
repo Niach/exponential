@@ -89,6 +89,7 @@ public extension SteerDevice {
             updateBlocked: entity.updateRequestedAt != nil && entity.activeSessions > 0,
             sharedTeamIds: entity.sharedTeamIds,
             assistantTeamIds: entity.assistantTeamIds,
+            runnerTeamIds: entity.runnerTeamIds,
             sandbox: entity.sandbox,
             sandboxHosts: entity.sandboxHosts,
             owner: mine ? nil : DeviceOwner(id: entity.userId, name: ownerName ?? entity.userId),
@@ -310,17 +311,14 @@ public enum DeviceQueries {
             .filter { row in
                 guard row.userId != userId, !teamIds.isEmpty else { return false }
                 // FEED-33: shared with several teams — one of these among them.
-                // #EXP-2466: a cloud device is headless and lists like a server.
-                return (row.kind == "server" || row.kind == "cloud")
-                    && row.sharedTeamIds.contains(where: teamIds.contains)
+                // #EXP-2305: any kind (a desktop app shares too, web
+                // `composeDeviceList`).
+                return row.sharedTeamIds.contains(where: teamIds.contains)
             }
             .sorted(by: stableOrder)
-        // #EXP-1440: scoped to teams, an own machine shared only with OTHER
-        // teams is theirs and never listed (`deviceUsableInTeam`).
-        let usableOwn = own.map(mapped).filter { device in
-            teamIds.isEmpty
-                || teamIds.contains { SessionDeviceMove.deviceUsableInTeam(device, teamId: $0) }
-        }
-        return usableOwn + shared.map(mapped)
+        // #EXP-2305 (device-sharing.json `pickupCases`): every own machine,
+        // whatever it is shared with (the owner is never restricted on their
+        // own devices).
+        return own.map(mapped) + shared.map(mapped)
     }
 }

@@ -371,6 +371,7 @@ export const devicesColumns = {
   caps: json as unknown as z.ZodType<Row<typeof S.devices>["caps"]>,
   lastSeenAt: z.date(),
   sharedTeamIds: z.array(z.string().uuid()),
+  runnerTeamIds: z.array(z.string().uuid()),
   assistantTeamIds: z.array(z.string().uuid()),
   sandbox: z.boolean(),
   sandboxDecidedAt: z.date().nullable(),

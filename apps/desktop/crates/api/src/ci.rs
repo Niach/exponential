@@ -186,7 +186,11 @@ pub fn cancel(trpc: &TrpcClient, run_id: &str) -> Result<(), ApiError> {
 pub struct RunnerSettingsInput {
     /// The steer device id (`devices.device_id`), not the row's id.
     pub device_id: String,
-    pub enabled: bool,
+    /// #EXP-2305: only the onboarding switch sends it (on = every team the
+    /// owner is in, off = none); `None` = kept (the teams are
+    /// [`set_runner_teams`]').
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
     pub labels: Vec<String>,
     pub slots: u32,
     pub timeout_min: u32,
@@ -198,6 +202,23 @@ pub struct RunnerSettingsInput {
 /// `ci.setRunner`: the device OWNER only.
 pub fn set_runner(trpc: &TrpcClient, input: &RunnerSettingsInput) -> Result<(), ApiError> {
     let _: Value = trpc.mutation("ci.setRunner", input)?;
+    Ok(())
+}
+
+/// `ci.setRunnerTeams`'s input: the WHOLE CI set (empty = none).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerTeamsInput<'a> {
+    /// The steer device id (`devices.device_id`), not the row's id.
+    pub device_id: &'a str,
+    pub team_ids: &'a [String],
+}
+
+/// #EXP-2305 (device-sharing.json `ci`): `ci.setRunnerTeams {deviceId,
+/// teamIds}`, the teams whose CI and hosted repository jobs the owner's
+/// device runs; the server refuses adding one on an unsupported platform.
+pub fn set_runner_teams(trpc: &TrpcClient, device_id: &str, team_ids: &[String]) -> Result<(), ApiError> {
+    let _: Value = trpc.mutation("ci.setRunnerTeams", &RunnerTeamsInput { device_id, team_ids })?;
     Ok(())
 }
 
@@ -215,7 +236,7 @@ mod people_tests {
     fn set_runner_sends_the_whole_object() {
         let input = RunnerSettingsInput {
             device_id: "dev-1".into(),
-            enabled: true,
+            enabled: Some(true),
             labels: vec!["gpu".into()],
             slots: 2,
             timeout_min: 60,
@@ -226,6 +247,19 @@ mod people_tests {
             serde_json::to_value(&input).unwrap(),
             serde_json::json!({"deviceId": "dev-1", "enabled": true, "labels": ["gpu"], "slots": 2, "timeoutMin": 60, "memoryMaxMb": 8192, "pauseWhenBusy": true})
         );
+        // #EXP-2305: the runner section keeps `enabled` out.
+        let kept = RunnerSettingsInput { enabled: None, ..input };
+        assert!(serde_json::to_value(&kept).unwrap().get("enabled").is_none());
+    }
+
+    #[test]
+    fn set_runner_teams_sends_the_whole_set() {
+        let teams = vec!["t1".to_string(), "t3".to_string()];
+        assert_eq!(
+            serde_json::to_value(RunnerTeamsInput { device_id: "dev-1", team_ids: &teams }).unwrap(),
+            serde_json::json!({"deviceId": "dev-1", "teamIds": ["t1", "t3"]})
+        );
+        assert_eq!(serde_json::to_value(RunnerTeamsInput { device_id: "dev-1", team_ids: &[] }).unwrap(), serde_json::json!({"deviceId": "dev-1", "teamIds": []}));
     }
 }
 

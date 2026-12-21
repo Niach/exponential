@@ -42,6 +42,7 @@ async function fixture() {
     platform: `linux`,
     caps: [runs.CI_RUNNER_CAP],
     runner: { enabled: true, labels: [], slots: 4, timeoutMin: 60 },
+    runnerTeamIds: [team!.id],
     lastSeenAt: new Date(),
   })
   return { teamId: team!.id, repositoryId: repo!.id, fullName }

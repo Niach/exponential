@@ -50,15 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-20-release-0-14-213",
-    date: "2026-12-20",
-    title: "Exponential 0.14.213 for Mac, Windows and Linux, iPhone 0.14.160 and Android 0.14.184",
-    summary: "Computer use on the desktop app is asked once with one switch to take it back, every composer takes 25 images and files, and the iPhone's Devices page opens again.",
-    body: r##"- **Computer use, asked once**: on a Mac the system permissions are asked once and kept, grants you gave an earlier version carry over, and the device's Computer use switch takes your screen back at once.
-- **25 per message**: the desktop app, iPhone and Android take up to 25 images and files in one message.
-- **Every signed-in server**: on iPhone and Android, Needs you, Search, New, widgets and share read every server you are signed in to.
-- **iPhone Devices**: the Devices page opens again.
-- **New button**: no draft dot on the New button."##,
+    id: "2026-12-21-device-teams",
+    date: "2026-12-21",
+    title: "A device's teams, on every app",
+    summary: "Each device's settings pick which teams can start sessions on it and which teams' CI it runs, the same on web, desktop, iPhone and Android.",
+    body: r##"- **Teams**: a device's settings list Sessions, CI and Members' Assistants, each with a team picker, on web, the desktop app, iPhone and Android. A phone shows Sessions only.
+- **CI per team**: a device runs CI only for the teams you pick. A device whose runner was on now runs CI for every team you are in; one that was off runs none.
+- **Your own devices**: you can always use your own devices, whatever teams they are shared with.
+- **Agents and the CLI**: agents share and unshare a device per setting, and the CLI's devices share command does it from the terminal."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

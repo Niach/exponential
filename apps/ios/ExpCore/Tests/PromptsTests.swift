@@ -45,7 +45,7 @@ final class PromptsTests: XCTestCase {
         Prompts.DeleteIssue.id, Prompts.DeleteIssues.id, Prompts.PurgeIssue.id, Prompts.DeleteFile.id,
         Prompts.MoveIssue.id, Prompts.MergeIssuePr.id, Prompts.MergeRunPr.id, Prompts.MergeNowPr.id,
         Prompts.StopRun.id, Prompts.ResumeRun.id, Prompts.DeleteTrigger.id, Prompts.DeleteAction.id,
-        Prompts.RemoveDevice.id, Prompts.RemoveDeviceShare.id, Prompts.DeleteTeam.id, Prompts.TrashBoard.id,
+        Prompts.RemoveDevice.id, Prompts.RemoveDeviceShare.id, Prompts.UnshareDevice.id, Prompts.DeleteTeam.id, Prompts.TrashBoard.id,
         Prompts.DeleteLabel.id, Prompts.RemoveMember.id, Prompts.LeaveTeam.id, Prompts.MakeOwner.id,
         Prompts.MakeMember.id, Prompts.RemoveRepository.id, Prompts.UnlinkSignInMethod.id,
         Prompts.RemovePassword.id, Prompts.RemovePasskey.id, Prompts.DeleteAccount.id, Prompts.RemoveServer.id,
@@ -116,6 +116,8 @@ final class PromptsTests: XCTestCase {
             Prompts.RemoveDeviceShare.copy(name: "Acme build server").title,
             "Remove \"Acme build server\" from this team?"
         )
+        // #EXP-2305: the device owner takes teams off a device's Sessions.
+        XCTAssertEqual(Prompts.UnshareDevice.copy(team: "2 teams").title, "Stop sharing with \"2 teams\"?")
         XCTAssertNil(Prompts.StopRun.copy().body)
         XCTAssertEqual(
             Prompts.RemoveRepository.copy(fullName: "a/b").body,

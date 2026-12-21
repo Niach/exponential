@@ -83,6 +83,7 @@
       "is_default": "f",
       "update_requested_at": null,
       "runner": null,
+      "runner_team_ids": "{}",
       "sandbox": "f",
       "sandbox_hosts": "{}",
       "created_at": "2026-05-20 12:00:00+00",

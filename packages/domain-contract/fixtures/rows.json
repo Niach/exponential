@@ -343,6 +343,7 @@
         "is_default": {"type": "boolean", "nullable": false},
         "update_requested_at": {"type": "timestamp with time zone", "nullable": true},
         "runner": {"type": "jsonb", "nullable": true},
+        "runner_team_ids": {"type": "uuid[]", "nullable": false},
         "sandbox": {"type": "boolean", "nullable": false},
         "sandbox_hosts": {"type": "text[]", "nullable": false},
         "created_at": {"type": "timestamp with time zone", "nullable": false},

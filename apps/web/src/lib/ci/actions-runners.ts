@@ -1,6 +1,6 @@
 // #EXP-1617 (Q6): team runner devices ALSO serve GitHub Actions as
 // self-hosted runners. A repository opts in (`ci_config.actionsRunners`); then
-// every enabled runner device of its team (`devices.runner.enabled`, cap
+// every runner device that serves its team (#EXP-2305 `runner_team_ids`, cap
 // `actions-runner`) registers one official `actions/runner` for it, labelled
 // `self-hosted` + `exp-actions-runner` + its OS + its runner labels
 // (`exp-linux` / `exp-mac` are device labels, so `pick-runner.yml` keeps
@@ -104,11 +104,13 @@ type DeviceRow = {
   platform: string | null
   caps: string[]
   runner: DeviceRunnerSettings | null
+  /** #EXP-2305: the teams the runner serves. */
+  runnerTeamIds: string[]
 }
 
 async function ownDevice(userId: string, deviceId: string): Promise<DeviceRow> {
   const [device] = (await db
-    .select({ id: devices.id, userId: devices.userId, label: devices.label, platform: devices.platform, caps: devices.caps, runner: devices.runner })
+    .select({ id: devices.id, userId: devices.userId, label: devices.label, platform: devices.platform, caps: devices.caps, runner: devices.runner, runnerTeamIds: devices.runnerTeamIds })
     .from(devices)
     .where(and(eq(devices.userId, userId), eq(devices.deviceId, deviceId)))
     .limit(1)) as DeviceRow[]
@@ -122,8 +124,9 @@ const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9-]+/g, `-`).r
  *  runner is off or its build cannot). */
 export async function actionsRunnerTargets(userId: string, deviceId: string): Promise<ActionsRunnerTarget[]> {
   const device = await ownDevice(userId, deviceId)
-  if (!device.runner?.enabled || !device.caps.includes(ACTIONS_RUNNER_CAP)) return []
-  const teamIds = db.select({ id: teamMembers.teamId }).from(teamMembers).where(eq(teamMembers.userId, userId))
+  // #EXP-2305 (device-sharing.json): the teams the owner picked for this runner.
+  const teamIds = device.runnerTeamIds ?? []
+  if (teamIds.length === 0 || !device.runner || !device.caps.includes(ACTIONS_RUNNER_CAP)) return []
   const repos = await db
     .select({ id: repositories.id, fullName: repositories.fullName })
     .from(repositories)
@@ -179,7 +182,7 @@ export async function actionsRunnerToken(args: {
     .limit(1)
   if (!member) throw new TRPCError({ code: `FORBIDDEN`, message: `Not a member of this repository's team` })
   if (args.kind === `registration`) {
-    const serves = device.runner?.enabled && device.caps.includes(ACTIONS_RUNNER_CAP) && (repo.ciConfig as RepositoryCiConfig).actionsRunners === true
+    const serves = (device.runnerTeamIds ?? []).includes(repo.teamId) && device.caps.includes(ACTIONS_RUNNER_CAP) && (repo.ciConfig as RepositoryCiConfig).actionsRunners === true
     if (!serves) throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `This device does not serve GitHub Actions for ${repo.fullName}` })
   }
   const config = repo.providerConfig as { installationId?: number | null; githubId?: number | null }

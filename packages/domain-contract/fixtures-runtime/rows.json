@@ -1159,6 +1159,10 @@
           "type": "jsonb",
           "nullable": true
         },
+        "runner_team_ids": {
+          "type": "uuid[]",
+          "nullable": false
+        },
         "sandbox": {
           "type": "boolean",
           "nullable": false

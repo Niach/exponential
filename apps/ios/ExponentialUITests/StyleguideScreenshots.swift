@@ -748,10 +748,9 @@ final class StyleguideScreenshots: XCTestCase {
         // ── sg_machine-settings: the device settings sheet ───────────────────
         // EXP-1560: Device settings is the own card's `⋯` item, and only on
         // own registered machines — which is why the relay stub is a
-        // prerequisite. The first card is the demo user's own device.
-        let ownActions = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'device-actions-'")
-        ).firstMatch
+        // prerequisite. #EXP-2305: the stub's desktop (`screenshot-demo-desktop`),
+        // not the first card (the seeded phone sorts before it and has no CI row).
+        let ownActions = app.buttons["device-actions-screenshot-demo-desktop"].firstMatch
         expect(
             ownActions,
             within: Wait.sync,

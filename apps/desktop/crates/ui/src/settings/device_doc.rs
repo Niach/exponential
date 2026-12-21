@@ -1,8 +1,9 @@
 //! #EDE-359: a device's settings page as ONE genUI document — the IDE's
 //! This device › General / `device:<id>` and eDE's This Device module draw
 //! the same tree ([`crate::device_settings::DeviceSettingsView`] builds it).
-//! The sections the page drew by hand (identity, Default device, Sharing with
-//! its opt-ins and members, the Sandbox switch, the agent defaults, Update,
+//! The sections the page drew by hand (identity, Default device, Teams
+//! (#EXP-2305: Sessions, CI, Members' Assistants, each a multiple Select),
+//! the Sandbox switch, the members, the agent defaults, Update,
 //! the Danger zone) are catalogue components here; the sections that were
 //! documents already (readiness, genUI, lanes, the runner, Models, the
 //! allowed hosts) go in as they are. Every value is literal but the name
@@ -21,8 +22,8 @@ use gpui_component::ActiveTheme as _;
 pub(crate) const ICON: &str = "deviceIcon";
 pub(crate) const NAME: &str = "deviceName";
 pub(crate) const DEFAULT: &str = "deviceDefault";
-pub(crate) const SHARE: &str = "deviceShare";
-pub(crate) const ASSISTANTS: &str = "deviceAssistants";
+/// #EXP-2305: a Teams row's Select changed (`{row}`).
+pub(crate) const TEAMS: &str = "deviceTeams";
 pub(crate) const MEMBER_REMOVE: &str = "deviceMemberRemove";
 pub(crate) const SANDBOX: &str = "deviceSandbox";
 pub(crate) const AGENT_TAB: &str = "deviceAgentTab";
@@ -112,20 +113,20 @@ fn default_row(ink: &Ink, checked: bool) -> Value {
     ink.group("default_group", vec![switch_row(ink, "device_default", "Default device", None, checked, false, json!({"name": DEFAULT}))])
 }
 
-/// One team's Sharing switch and, while shared, its members' Assistants
-/// opt-in (#EXP-2161).
-pub(crate) struct ShareTeam {
-    pub id: String,
-    pub name: String,
-    pub checked: bool,
-    pub disabled: bool,
-    pub opt_in: Option<OptIn>,
+/// #EXP-2305 (device-sharing.json): one row of the Teams section: the
+/// label over its muted description, THE multiple Select trailing (its
+/// props `deviceTeamsSelect`'s); `change` fires [`TEAMS`] with `{row}`.
+pub(crate) struct TeamsRow {
+    pub id: domain::device_sharing::DeviceTeamsRowId,
+    pub label: String,
+    pub description: String,
+    pub select: Value,
 }
 
-pub(crate) struct OptIn {
-    pub checked: bool,
-    pub disabled: bool,
-    pub detail: Option<String>,
+/// The Teams section: `None` rows = no team (`copy.noTeams`).
+pub(crate) struct Teams {
+    pub rows: Option<Vec<TeamsRow>>,
+    pub saving: bool,
 }
 
 /// A member running their Assistant here, and whether its Remove runs.
@@ -134,46 +135,59 @@ pub(crate) struct Member {
     pub name: String,
 }
 
-/// FEED-33: the Sharing group (a switch per team), its caption, then
-/// `copy.members` (#EXP-2161). No team: the one muted line.
-fn sharing(ink: &Ink, teams: &[ShareTeam], members: &[Member], removing: Option<&str>, saving_line: bool) -> Value {
-    if teams.is_empty() {
-        return caption(ink, "sharing_none", "Join a team to share this device.", None);
-    }
-    let copy = &domain::member_space::MEMBER_SPACE.copy;
-    let mut rows = Vec::new();
-    for team in teams {
-        let context = json!({"team": team.id, "name": team.name});
-        rows.push(switch_row(ink, &format!("share_{}", team.id), &team.name, None, team.checked, team.disabled, json!({"name": SHARE, "context": context})));
-        if let Some(opt_in) = &team.opt_in {
-            // Indented under its team's switch (`pl 32`).
-            let mut row = switch_row(ink, &format!("assistants_{}", team.id), &copy.opt_in, opt_in.detail.as_deref(), opt_in.checked, opt_in.disabled, json!({"name": ASSISTANTS, "context": {"team": team.id}}));
-            row["style"]["paddingLeft"] = json!(ink.r(2.));
-            rows.push(row);
+/// The members running their Assistant here (#EXP-2161 `copy.members`).
+pub(crate) struct Members {
+    pub members: Vec<Member>,
+    pub removing: Option<String>,
+}
+
+/// #EXP-2305: the band (`copy.section`), then the rows in one group (or
+/// the `copy.noTeams` line), the Saving line under it while a write runs.
+fn teams(ink: &Ink, t: &Teams) -> Value {
+    let copy = &domain::device_sharing::DEVICE_TEAMS.copy;
+    let mut children = vec![ink.band("teams_band", copy.section.as_str(), None)];
+    match &t.rows {
+        None => children.push(caption(ink, "teams_none", &copy.no_teams, None)),
+        Some(rows) => {
+            let rows = rows
+                .iter()
+                .map(|row| {
+                    let id = format!("teams_{}", row.id.key());
+                    let text = ink.label_column(&format!("{id}_text"), json!(row.label), json!(row.description), true);
+                    let select = json!({"id": format!("{id}_select"), "component": "Select", "props": row.select, "style": {"flexShrink": 0, "maxWidth": ink.r(14.)},
+                        "on": {"change": {"event": {"name": TEAMS, "context": {"row": row.id.key()}}}}});
+                    ink.shell(&id, false, json!(true), vec![text, select])
+                })
+                .collect();
+            children.push(divided_group(ink, "teams_group", rows));
         }
     }
-    let mut children = vec![divided_group(ink, "sharing_group", rows), caption(ink, "sharing_caption", crate::device_settings::SHARE_CAPTION, None)];
-    if saving_line {
-        children.push(saving(ink, "sharing_saving"));
+    if t.saving {
+        children.push(saving(ink, "teams_saving"));
     }
-    if !members.is_empty() {
-        let rows = members
-            .iter()
-            .map(|member| {
-                let id = format!("member_{}", member.space_id);
-                let mut name = ink.text(&format!("{id}_name"), json!(member.name), SM, &ink.foreground);
-                name["props"]["lines"] = json!(1);
-                name["style"]["flexGrow"] = json!(1);
-                name["style"]["minWidth"] = json!(0);
-                let button = json!({"id": format!("{id}_remove"), "component": "Button", "props": {"label": copy.remove, "variant": "ghost", "size": "sm",
-                    "loading": removing == Some(member.space_id.as_str()), "disabled": removing.is_some()},
-                    "on": {"press": {"event": {"name": MEMBER_REMOVE, "context": {"space": member.space_id}}}}});
-                ink.shell(&id, false, json!(true), vec![name, button])
-            })
-            .collect();
-        children.push(column(ink, "members", 0., vec![ink.band("members_band", copy.members.as_str(), None), divided_group(ink, "members_group", rows)]));
-    }
-    column(ink, "sharing", 0.25, children)
+    column(ink, "teams", 0.25, children)
+}
+
+/// #EXP-2161: `copy.members`, one row per member with a space here.
+fn members(ink: &Ink, m: &Members) -> Value {
+    let copy = &domain::member_space::MEMBER_SPACE.copy;
+    let removing = m.removing.as_deref();
+    let rows = m
+        .members
+        .iter()
+        .map(|member| {
+            let id = format!("member_{}", member.space_id);
+            let mut name = ink.text(&format!("{id}_name"), json!(member.name), SM, &ink.foreground);
+            name["props"]["lines"] = json!(1);
+            name["style"]["flexGrow"] = json!(1);
+            name["style"]["minWidth"] = json!(0);
+            let button = json!({"id": format!("{id}_remove"), "component": "Button", "props": {"label": copy.remove, "variant": "ghost", "size": "sm",
+                "loading": removing == Some(member.space_id.as_str()), "disabled": removing.is_some()},
+                "on": {"press": {"event": {"name": MEMBER_REMOVE, "context": {"space": member.space_id}}}}});
+            ink.shell(&id, false, json!(true), vec![name, button])
+        })
+        .collect();
+    column(ink, "members", 0., vec![ink.band("members_band", copy.members.as_str(), None), divided_group(ink, "members_group", rows)])
 }
 
 /// #EXP-2231: the Sandbox switch row (its badge when the sandbox can't run
@@ -323,8 +337,11 @@ pub(crate) struct PageInput<'a> {
     pub default: Option<bool>,
     /// A write of the device's own fields (name, icon, default) runs.
     pub saving: bool,
-    pub sharing: Option<Sharing>,
+    /// #EXP-2305: the Teams section (own devices only).
+    pub teams: Option<Teams>,
     pub sandbox: Option<crate::device_sandbox::SandboxDoc>,
+    /// #EXP-2161: the members running their Assistant here (non-empty).
+    pub members: Option<Members>,
     /// The readiness block (its rows at `/block`).
     pub readiness: bool,
     pub genui: Option<Value>,
@@ -335,13 +352,6 @@ pub(crate) struct PageInput<'a> {
     pub update: Option<Update>,
     /// The Danger zone, and whether its remove runs.
     pub danger: Option<bool>,
-}
-
-pub(crate) struct Sharing {
-    pub teams: Vec<ShareTeam>,
-    pub members: Vec<Member>,
-    pub removing: Option<String>,
-    pub saving: bool,
 }
 
 /// The page's ONE document, in the IDE's order. #EDE-359: its rows draw at
@@ -362,8 +372,8 @@ fn build(input: &PageInput, readiness: Option<Ink>, cx: &App) -> Value {
     if let Some(checked) = input.default {
         children.push(default_row(&ink, checked));
     }
-    if let Some(s) = &input.sharing {
-        children.push(sharing(&ink, &s.teams, &s.members, s.removing.as_deref(), s.saving));
+    if let Some(t) = &input.teams {
+        children.push(teams(&ink, t));
     }
     if let Some(sandbox) = &input.sandbox {
         let mut rows = vec![sandbox_row(&ink, &sandbox.label, sandbox.checked, sandbox.disabled, sandbox.unavailable.as_deref())];
@@ -372,6 +382,9 @@ fn build(input: &PageInput, readiness: Option<Ink>, cx: &App) -> Value {
             rows.push(json!({"id": "sandbox_hosts", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "minWidth": 0, "paddingHorizontal": ink.r(1.), "paddingVertical": ink.r(0.75)}, "children": [tree]}));
         }
         children.push(ink.group("sandbox_group", rows));
+    }
+    if let Some(m) = input.members.as_ref().filter(|m| !m.members.is_empty()) {
+        children.push(members(&ink, m));
     }
     if input.saving {
         children.push(saving(&ink, "general_saving"));
@@ -410,6 +423,64 @@ pub(crate) fn amber() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::device_sharing::{device_team_rows, device_teams_row_copy, device_teams_select, DeviceTeam, DeviceTeamsRowId};
+
+    fn world() -> Vec<DeviceTeam> {
+        vec![
+            DeviceTeam { id: "t1".into(), name: "Acme".into(), image: Some("https://x/t1.png".into()) },
+            DeviceTeam { id: "t2".into(), name: "Exponential".into(), image: None },
+        ]
+    }
+
+    /// A server shared with t1: Sessions, CI, Members' Assistants (disabled).
+    fn teams_rows() -> Vec<TeamsRow> {
+        let teams = world();
+        let shared = vec!["t1".to_string()];
+        device_team_rows(Some("server"), Some("linux"), &shared, &[], Some("Not available here"), None)
+            .into_iter()
+            .map(|row| {
+                let (label, description) = device_teams_row_copy(row.id);
+                let set = if row.id == DeviceTeamsRowId::Sessions { shared.clone() } else { Vec::new() };
+                TeamsRow {
+                    id: row.id,
+                    label: label.into(),
+                    description: row.description.clone().unwrap_or_else(|| description.into()),
+                    select: device_teams_select(row.id, &teams, &set, row.options.as_deref(), row.disabled),
+                }
+            })
+            .collect()
+    }
+
+    /// #EXP-2305: the Teams section is the band and one row per
+    /// `deviceTeamRows` row, each trailing ONE multiple Select whose props
+    /// are `deviceTeamsSelect`'s; no team = the `copy.noTeams` line.
+    #[gpui::test]
+    fn the_teams_section_is_a_select_per_row(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            let ink = Ink::of(cx);
+            let tree = teams(&ink, &Teams { rows: Some(teams_rows()), saving: false });
+            let text = tree.to_string();
+            assert!(text.contains("\"Teams\""), "{text}");
+            let group = &tree["children"][1];
+            let rows: Vec<&Value> = group["children"].as_array().unwrap().iter().filter(|node| node["id"].as_str().is_some_and(|id| id.starts_with("teams_") && !id.contains("divider"))).collect();
+            assert_eq!(rows.len(), 3);
+            for (row, key) in rows.iter().zip(["sessions", "ci", "assistants"]) {
+                let select = row["children"].as_array().unwrap().iter().find(|node| node["component"] == "Select").expect("the Select");
+                assert_eq!(select["props"]["name"], key);
+                assert_eq!(select["props"]["multiple"], true);
+                assert_eq!(select["on"]["change"]["event"]["name"], TEAMS);
+                assert_eq!(select["on"]["change"]["event"]["context"]["row"], key);
+            }
+            assert_eq!(rows[0]["children"][1]["props"]["value"], "t1");
+            assert_eq!(rows[2]["children"][1]["props"]["disabled"], true);
+            assert!(rows[2].to_string().contains("Not available here"));
+            assert!(!text.contains("\"Switch\""), "no switch is left: {text}");
+            let none = teams(&ink, &Teams { rows: None, saving: false }).to_string();
+            assert!(none.contains(&domain::device_sharing::DEVICE_TEAMS.copy.no_teams), "{none}");
+        });
+    }
 
     /// Every section drawn: the document parses as catalogue components,
     /// has no twin id, and raises nothing a debug mount would refuse.
@@ -423,15 +494,8 @@ mod tests {
                 identity: Some(("server".into(), true)),
                 default: Some(false),
                 saving: true,
-                sharing: Some(Sharing {
-                    teams: vec![
-                        ShareTeam { id: "t1".into(), name: "Acme".into(), checked: true, disabled: false, opt_in: Some(OptIn { checked: false, disabled: true, detail: Some("Not available here".into()) }) },
-                        ShareTeam { id: "t2".into(), name: "Exponential".into(), checked: false, disabled: false, opt_in: None },
-                    ],
-                    members: vec![Member { space_id: "s1".into(), name: "Ada".into() }],
-                    removing: None,
-                    saving: true,
-                }),
+                teams: Some(Teams { rows: Some(teams_rows()), saving: true }),
+                members: Some(Members { members: vec![Member { space_id: "s1".into(), name: "Ada".into() }], removing: None }),
                 sandbox: Some(crate::device_sandbox::SandboxDoc { label: "Sandbox".into(), checked: true, disabled: false, unavailable: Some("Sandbox unavailable".into()), hosts: Some((crate::device_sandbox::hosts_tree(false, false), Default::default())) }),
                 readiness: true,
                 genui: None,

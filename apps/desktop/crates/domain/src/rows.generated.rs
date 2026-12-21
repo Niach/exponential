@@ -1366,6 +1366,8 @@ pub struct DeviceRow {
     pub update_requested_at: Option<String>,
     #[serde(default, deserialize_with = "tolerant_opt_json")]
     pub runner: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "tolerant_id_list")]
+    pub runner_team_ids: Vec<String>,
     #[serde(default, deserialize_with = "tolerant_bool_or_false")]
     pub sandbox: bool,
     #[serde(default, deserialize_with = "tolerant_id_list")]

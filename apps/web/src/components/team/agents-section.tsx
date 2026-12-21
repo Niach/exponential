@@ -247,8 +247,7 @@ export function AgentSettingsPage({
   const readOnly = assistant ? false : !isOwner
   // The Assistant lives in its member's personal team and runs on ANY machine
   // of theirs, whatever teams it is shared with (the server's
-  // `resolveSessionDevice`, #EXP-1720): its list is their own machines, never
-  // `deviceUsableInTeam(row, <the personal team>)`, which hides a shared one.
+  // `resolveSessionDevice`, #EXP-1720 / #EXP-2305): its list is their own machines.
   const devices = useAgentDevices(team.id, assistant)
   // #EXP-2369: a cloud device that is not running says its state, pickable.
   const presenceOf = useDevicePresence()

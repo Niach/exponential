@@ -47,12 +47,19 @@ private struct CiRerunResult: Decodable {
 
 private struct CiSetRunnerInput: Encodable {
     let deviceId: String
-    let enabled: Bool
+    /// #EXP-2305: nil = omitted = kept (the section's edits); only the
+    /// onboarding switch sends it (on = every team the owner is in).
+    let enabled: Bool?
     let labels: [String]
     let slots: Int
     let timeoutMin: Int
     let memoryMaxMb: Int
     let pauseWhenBusy: Bool
+}
+
+private struct CiSetRunnerTeamsInput: Encodable {
+    let deviceId: String
+    let teamIds: [String]
 }
 
 /// #EXP-1617 (repo-ci.json): a repository's `ci_config`; absent keys = off / none.
@@ -233,14 +240,29 @@ public final class CiApi: Sendable {
     /// `ci.setRunner{deviceId, enabled, labels, slots, timeoutMin, memoryMaxMb,
     /// pauseWhenBusy}`: the WHOLE
     /// settings object, the device owner only (`deviceId` = the steer id).
-    public func setRunner(accountId: String, deviceId: String, settings: RunnerSettings.Settings) async throws {
+    /// #EXP-2305: `sendsEnabled` false leaves `enabled` out (the teams are
+    /// `setRunnerTeams`'), so a settings edit never touches the runner teams.
+    public func setRunner(
+        accountId: String, deviceId: String, settings: RunnerSettings.Settings, sendsEnabled: Bool = true
+    ) async throws {
         try await trpc.mutationVoid(
             accountId: accountId, path: "ci.setRunner",
             input: CiSetRunnerInput(
-                deviceId: deviceId, enabled: settings.enabled, labels: settings.labels,
+                deviceId: deviceId, enabled: sendsEnabled ? settings.enabled : nil, labels: settings.labels,
                 slots: settings.slots, timeoutMin: settings.timeoutMin,
                 memoryMaxMb: settings.memoryMaxMb, pauseWhenBusy: settings.pauseWhenBusy
             )
+        )
+    }
+
+    /// #EXP-2305 (device-sharing.json `ci`): `ci.setRunnerTeams{deviceId,
+    /// teamIds}`, the WHOLE set of teams whose CI and hosted repositories'
+    /// jobs run on the owner's device (empty = none; the server refuses a
+    /// non-empty set on an unsupported platform).
+    public func setRunnerTeams(accountId: String, deviceId: String, teamIds: [String]) async throws {
+        try await trpc.mutationVoid(
+            accountId: accountId, path: "ci.setRunnerTeams",
+            input: CiSetRunnerTeamsInput(deviceId: deviceId, teamIds: teamIds)
         )
     }
 

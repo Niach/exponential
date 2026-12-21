@@ -1026,22 +1026,12 @@ pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
         return json!({"id": id("section"), "component": "Text", "props": {"text": copy("unavailable"), "variant": "muted"}});
     }
     let disabled = !runner.owner;
-    let switch_disabled = disabled;
     let mut children = Vec::new();
     if let Some(notice) = model::runner_notice(&runner.client, &runner.caps, kind, platform) {
         children.push(runner_inline_notice("runner-notice", notice));
     }
-    children.push(json!({
-        "id": "runner-enabled-row",
-        "component": "SettingsRow",
-        "props": {"label": copy("enabled.label"), "description": copy("enabled.description")},
-        "children": [{
-            "id": id("switch"),
-            "component": "Switch",
-            "props": {"label": "", "name": id("switch"), "checked": runner.settings.enabled, "disabled": switch_disabled},
-            "on": change(EVENT_ENABLED),
-        }],
-    }));
+    // #EXP-2305 (device-sharing.json): no on/off switch: the device's
+    // Teams › CI picker turns the runner on; this section holds its settings.
     if runner.settings.enabled {
         let limits = &model::RUNNER_SETTINGS["limits"];
         let suggestions: Vec<Value> = model::runner_os_label(runner.platform.as_deref())
@@ -1202,7 +1192,7 @@ pub(crate) fn runner_settings_after(current: &RunnerSettings, event: &str, paylo
 pub(crate) fn runner_write(device: &DeviceRow, settings: &RunnerSettings) -> api::ci::RunnerSettingsInput {
     api::ci::RunnerSettingsInput {
         device_id: device.device_id.clone().unwrap_or_default(),
-        enabled: settings.enabled,
+        enabled: Some(settings.enabled),
         labels: settings.labels.clone(),
         slots: settings.slots,
         timeout_min: settings.timeout_min,
@@ -1308,7 +1298,8 @@ impl RunnerSection {
             return;
         }
         let Some(trpc) = queries::trpc_client(cx) else { return };
-        let write = runner_write(&input.device, &next);
+        // #EXP-2305: the section never sends `enabled` (Teams › CI owns it).
+        let write = api::ci::RunnerSettingsInput { enabled: None, ..runner_write(&input.device, &next) };
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = cx.background_executor().spawn(async move { api::ci::set_runner(&trpc, &write) }).await;
             if let Err(err) = result {
