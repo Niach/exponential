@@ -1217,7 +1217,8 @@ object SessionTree {
             DomainContract.messageCardKindPlan -> SessionChatRow.Plan(
                 id = message.id,
                 sessionId = message.sessionId,
-                plan = card.text("plan"),
+                // #EXP-2331: the older clients' genui notice never shows here.
+                plan = PlanCard.withoutGenuiFallback(card.text("plan")),
                 decision = card.str("decision"),
                 fresh = card.isTrue("fresh"),
                 questions = planQuestions(card),

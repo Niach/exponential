@@ -96,7 +96,13 @@ object DecisionCard {
         val text: String? = null,
         val question: PageQuestion? = null,
         val pictures: List<String> = emptyList(),
+        /** #EXP-2331 (GENUI STEP): a genui page's draft + its pin (null = a plain page). */
+        val genui: Genui? = null,
     )
+
+    /** #EXP-2331: a genui page's surface and the design system version it
+     *  renders with (null = the default theme). */
+    data class Genui(val surface: CardSurface, val designSystem: PlanCard.GenuiPin?)
 
     data class Step(val kind: StepKind, val index: Int, val label: String, val questionId: String?)
 
@@ -244,6 +250,7 @@ object DecisionCard {
         text = page.text,
         question = page.question?.let { PageQuestion(it.id, it.prompt, it.options, it.multi, it.custom) },
         pictures = page.pictures,
+        genui = page.surface?.takeIf { page.genui }?.let { Genui(it, page.designSystem) },
     )
 
     private val H1 = Regex("""^#\s+(.+?)\s*#*\s*$""")

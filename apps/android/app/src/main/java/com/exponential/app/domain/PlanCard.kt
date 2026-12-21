@@ -52,6 +52,10 @@ object PlanCard {
         const val CANCEL = "Cancel"
         /** #EXP-2324: the server's refusal of more than the caps. */
         const val ANSWER_ATTACHMENTS_LIMIT = "Attach at most four pictures and four files"
+        /** #EXP-2331: the notice older clients read after a genui page. */
+        const val GENUI_FALLBACK = "_Update Exponential to see this page's live draft._"
+        const val GENUI_DRAFT = "Draft"
+        const val GENUI_DRAFT_WITH = "Draft · {name} v{version}"
 
         /** The answered card's ONE feedback line. */
         fun feedbackLine(text: String): String = FEEDBACK_LINE.replace("{feedback}", text)
@@ -70,6 +74,8 @@ object PlanCard {
         const val STEP_BACK = "plan-card-step-back"
         const val STEP_NEXT = "plan-card-step-next"
         const val DECISION = "plan-card-decision"
+        /** #EXP-2331: a genui page's draft frame. */
+        const val GENUI = "plan-card-genui"
     }
 
     /** NEW-6 (N-1): the question stepper (fixture `stepper`; dp). */
@@ -341,7 +347,77 @@ object PlanCard {
         val text: String? = null,
         val pictures: kotlin.collections.List<String> = emptyList(),
         val question: SessionTree.SessionChatRow.PlanQuestion? = null,
-    )
+        /** #EXP-2331: `"genui"` on a genui page (null = a plain page, which
+         *  carries none of [type], [surface], [designSystem]). */
+        val type: String? = null,
+        /** #EXP-2331: a genui page's surface {version (null = not a string:
+         *  the marker paints), root, data (an object, else null)}. */
+        val surface: CardSurface? = null,
+        /** #EXP-2331: the design system version the page renders with. */
+        val designSystem: GenuiPin? = null,
+    ) {
+        val genui: Boolean get() = type == GENUI_TYPE && surface != null
+    }
+
+    /** #EXP-2331: the design system version a genui page was pinned to. */
+    data class GenuiPin(val id: String, val name: String?, val version: Int)
+
+    const val GENUI_TYPE = "genui"
+
+    /** #EXP-2331 (`fallbackCases`): the text without the older clients'
+     *  [Copy.GENUI_FALLBACK] paragraphs (split at blank lines `\n\n`, every
+     *  part equal to the notice after trimming dropped, the rest rejoined). */
+    fun withoutGenuiFallback(text: String): String =
+        text.split("\n\n").filter { it.trim() != Copy.GENUI_FALLBACK }.joinToString("\n\n")
+
+    /** #EXP-2331 (`genuiLabelCases`): the draft frame's caption. */
+    fun genuiLabel(pin: GenuiPin?): String {
+        val name = pin?.name ?: return Copy.GENUI_DRAFT
+        return Copy.GENUI_DRAFT_WITH.replace("{name}", name).replace("{version}", pin.version.toString())
+    }
+
+    /** #EXP-2331: a stored genui page's surface (`type` genui, an object
+     *  `surface` with an object `root`), else null (a plain page). */
+    private fun genuiSurface(raw: JsonObject): CardSurface? {
+        if ((raw["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content != GENUI_TYPE) return null
+        val surface = raw["surface"] as? JsonObject ?: return null
+        val root = surface["root"] as? JsonObject ?: return null
+        return CardSurface(
+            root = root,
+            data = surface["data"] as? JsonObject,
+            version = (surface["version"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
+        )
+    }
+
+    private fun genuiPin(value: JsonElement?): GenuiPin? {
+        val pin = value as? JsonObject ?: return null
+        val id = (pin["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() } ?: return null
+        val raw = (pin["version"] as? JsonPrimitive)?.takeIf { !it.isString } ?: return null
+        val number = raw.doubleOrNull ?: return null
+        if (number % 1.0 != 0.0 || number < 1 || number > Int.MAX_VALUE) return null
+        val name = (pin["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+        return GenuiPin(id, name, number.toInt())
+    }
+
+    /** The legacy fields a paged plan keeps writing for old clients
+     *  (`legacyPlanCases`; server + desktop gateway): the joined markdown
+     *  (a genui page's blocks end with [Copy.GENUI_FALLBACK]) and the
+     *  questions in page order. */
+    data class LegacyPlan(val plan: String, val questions: kotlin.collections.List<SessionTree.SessionChatRow.PlanQuestion>)
+
+    fun legacyPlan(title: String?, pages: kotlin.collections.List<Page>): LegacyPlan {
+        val texts = pages.mapNotNull { page ->
+            val blocks = buildList {
+                page.title?.takeIf { it.isNotEmpty() }?.let { add("## $it") }
+                page.text?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                page.pictures.forEach { add("![$it]($UPLOAD_SCHEME$it)") }
+                if (page.type == GENUI_TYPE) add(Copy.GENUI_FALLBACK)
+            }
+            blocks.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
+        }
+        val plan = texts.joinToString("\n\n").ifEmpty { title?.trim().orEmpty() }
+        return LegacyPlan(plan, pages.mapNotNull { it.question })
+    }
 
     /** `pages.questionId`: the id of a question card's one page question. */
     const val PAGE_QUESTION_ID = "question"
@@ -401,12 +477,17 @@ object PlanCard {
         if (stored != null && stored.isNotEmpty()) {
             return stored.mapNotNull { raw ->
                 val page = raw as? JsonObject ?: return@mapNotNull null
-                Page(
+                val surface = genuiSurface(page)
+                val text = page["text"].trimmedOrNull()
+                val plain = Page(
                     title = page["title"].trimmedOrNull(),
-                    text = page["text"].trimmedOrNull(),
+                    text = if (surface == null) text else withoutGenuiFallback(text.orEmpty()).trim().takeIf { it.isNotEmpty() },
                     pictures = page["pictures"].labels(),
                     question = pageQuestion(page["question"], card["pictures"]),
-                ).takeIf { it.title != null || it.text != null || it.pictures.isNotEmpty() || it.question != null }
+                )
+                // #EXP-2331: a genui page is never dropped (its surface is content).
+                if (surface != null) return@mapNotNull plain.copy(type = GENUI_TYPE, surface = surface, designSystem = genuiPin(page["designSystem"]))
+                plain.takeIf { it.title != null || it.text != null || it.pictures.isNotEmpty() || it.question != null }
             }
         }
         val pages = mutableListOf<Page>()

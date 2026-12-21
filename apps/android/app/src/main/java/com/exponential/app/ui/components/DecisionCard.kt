@@ -73,6 +73,7 @@ import com.exponential.app.ui.chat.CardTextField
 import com.exponential.app.ui.chat.ChatAnswer
 import com.exponential.app.ui.chat.ChatPlanDecision
 import com.exponential.app.ui.chat.ChoiceBlock
+import com.exponential.app.ui.chat.GenuiPageDraft
 import com.exponential.app.ui.chat.PlanAnswer
 import com.exponential.app.ui.chat.PlanCardTiles
 import com.exponential.app.ui.icons.ExpIcons
@@ -452,6 +453,8 @@ private fun DecisionPageBody(
         if (first) {
             model.surface?.let { CardSurfaceView(it, surfaceHandle, inert = !live) }
         }
+        // #EXP-2331 GENUI STEP: the page's draft, read-only, above its question.
+        page.genui?.let { GenuiPageDraft(it.surface, it.designSystem) }
         page.question?.let { question ->
             DecisionQuestion(
                 question = question,
