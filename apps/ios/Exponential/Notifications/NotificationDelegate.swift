@@ -57,7 +57,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Me
             nonisolated(unsafe) let done = completionHandler
             Task {
                 await actions.run(tap)
-                done()
+                // UIKit's: it snapshots the app and aborts off the main thread.
+                await MainActor.run { done() }
             }
             return
         }
