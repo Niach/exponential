@@ -74,3 +74,6 @@
 - Devices that can't run CI say so in one line
 - The Devices page opens again
 - No draft dot on the New button
+- A device's settings pick its teams for sessions
+- A password reset by email signs you out everywhere
+- Plan and question cards draw previews in their session's design system

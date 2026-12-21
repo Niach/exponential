@@ -50,12 +50,17 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-21-plan-previews-design-system",
+    id: "2026-12-21-release-0-14-214",
     date: "2026-12-21",
-    title: "Plans paint in your design system",
-    summary: "A plan or question card now draws its previews in the design system its session uses, named above each preview.",
-    body: r##"- **Previews in your design system**: the previews in a plan or question card, on every page, use the design system version the session was pinned to, on web, desktop, iPhone and Android.
-- **Named**: the caption above a preview names the design system and its version."##,
+    title: "Exponential 0.14.214 for Mac, Windows and Linux, iPhone 0.14.161 and Android 0.14.185",
+    summary: "Android stays steady in long chats, each device picks its teams, a password reset signs you out everywhere, and pictures pasted on Exponential Desktop arrive whole.",
+    body: r##"- **Android in long chats**: Android no longer runs out of memory when it opens or catches up on a long chat.
+- **A device's teams**: each device's settings pick which teams can start sessions on it and which teams' CI it runs.
+- **Password reset**: a password reset by email now signs you out of every browser, app and server signed in with your account.
+- **Plans in your design system**: plan and question cards draw their previews in the design system their session uses.
+- **Mac**: starting the app with Computer use on asks macOS for nothing; only turning the switch on does.
+- **Exponential Desktop**: a large picture copied from an X11 app pastes whole, the Updates button also installs new dependencies, and the first-run wizard has Computer Use and Agent steps.
+- **ARC**: pairing a new ARC with your computer needs the next ARC app; ARCs already paired keep working."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
