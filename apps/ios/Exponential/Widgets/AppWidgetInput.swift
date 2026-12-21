@@ -27,7 +27,6 @@ struct AppWidgetInput: ViewModifier {
 
     @State private var question: Question?
     @State private var value = ""
-    @FocusState private var focused: Bool
 
     private var trimmed: String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -48,28 +47,16 @@ struct AppWidgetInput: ViewModifier {
                                 ) { save(question) },
                             ]
                         ) {
-                            field(question)
+                            ValueField(
+                                placeholder: question.action.input?.placeholder ?? "",
+                                unit: question.number ? question.unit : nil, number: question.number, value: $value
+                            )
                         }
                     }
             )
             .onChange(of: deps.deepLinkBus.pendingAppWidgetInput, initial: true) { _, target in
                 if let target { ask(target) }
             }
-    }
-
-    private func field(_ question: Question) -> some View {
-        GlassTextField(
-            question.action.input?.placeholder ?? "", text: $value, accessibilityIdentifier: "app-widget-value"
-        ) {
-            EmptyView()
-        } trailing: {
-            if question.number, let unit = question.unit {
-                Text(unit).foregroundStyle(DesignTokens.Palette.mutedForeground)
-            }
-        }
-        .keyboardType(question.number ? .decimalPad : .default)
-        .focused($focused)
-        .onAppear { focused = true }
     }
 
     private func ask(_ target: AppWidgetInputTarget) {
@@ -93,6 +80,34 @@ struct AppWidgetInput: ViewModifier {
             value = typed
             question = asked
             question?.failed = true
+        }
+    }
+}
+
+/// The field, focused as the alert shows (its focus belongs to the alert's
+/// own presentation, so it is held here).
+private struct ValueField: View {
+    let placeholder: String
+    let unit: String?
+    let number: Bool
+    @Binding var value: String
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        GlassTextField(placeholder, text: $value, accessibilityIdentifier: "app-widget-value") {
+            EmptyView()
+        } trailing: {
+            if let unit {
+                Text(unit).foregroundStyle(DesignTokens.Palette.mutedForeground)
+            }
+        }
+        .keyboardType(number ? .decimalPad : .default)
+        .focused($focused)
+        .task {
+            // A field in a presentation still coming up refuses the focus.
+            try? await Task.sleep(for: .milliseconds(150))
+            focused = true
         }
     }
 }

@@ -38,7 +38,7 @@ final class AppWidgetLiveTests: XCTestCase {
 
         // Medium: Protein's three buttons; the first adds 30 g.
         try addWidget(page: "medium")
-        try pick("Protein", widgetShowing: "day streak", last: true)
+        try pick("Protein", widgetShowing: "day streak", last: false)
         XCTAssertTrue(text("of 140 g today").waitForExistence(timeout: 30), "no medium card")
         springboard.buttons["+30 g shake"].firstMatch.tap()
         XCTAssertTrue(text("30 g").waitForExistence(timeout: 30), "nothing added")
@@ -67,6 +67,42 @@ final class AppWidgetLiveTests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["app-run"].firstMatch.waitForExistence(timeout: 30), "no run view"
         )
+    }
+
+    /// Runs on the home screen the test above left (Protein, medium). The
+    /// caller stops answering while `EXP_E2E_PUSH_DIR` holds a file `pause`.
+    @MainActor
+    func testAnUnansweredTapSaysSo() throws {
+        continueAfterFailure = false
+        guard let dir = ProcessInfo.processInfo.environment["EXP_E2E_PUSH_DIR"],
+              ProcessInfo.processInfo.environment["EXP_E2E_WIDGETS_PAUSE"] != nil else {
+            throw XCTSkip("EXP_E2E_WIDGETS_PAUSE is not set (a local stack)")
+        }
+        let pause = URL(fileURLWithPath: dir).appendingPathComponent("pause")
+        // The app's start reloads the widgets: drawn by this build.
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 60), "not signed in")
+        sleep(8)
+        XCUIDevice.shared.press(.home)
+        let snack = springboard.buttons["+20 g snack"].firstMatch
+        // Home shows the first page; the widgets sit on the app's.
+        if !snack.waitForExistence(timeout: 5) || !snack.isHittable { springboard.swipeLeft() }
+        XCTAssertTrue(snack.waitForExistence(timeout: 20), "no Protein widget")
+        try Data().write(to: pause)
+        sleep(2)
+        snack.tap()
+        sleep(1)
+        keep("running")
+        let failed = text("Not saved, tap again")
+        XCTAssertTrue(failed.waitForExistence(timeout: 45), "the failure is not said")
+        sleep(1)
+        keep("failed")
+        try FileManager.default.removeItem(at: pause)
+        sleep(3)
+        snack.tap()
+        XCTAssertTrue(failed.waitForNonExistence(timeout: 30), "the retry did not land")
+        sleep(1)
+        keep("retried")
     }
 
     // MARK: - The home screen
@@ -114,12 +150,12 @@ final class AppWidgetLiveTests: XCTestCase {
         let edit = springboard.buttons["Edit Widget"].firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "no Edit Widget")
         edit.tap()
-        sleep(2)
-        keep("edit-\(title)")
-        let parameter = springboard.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH 'App'")).allElementsBoundByIndex.last
-        try XCTUnwrap(parameter, "no App parameter").tap()
-        let choice = text(title)
+        // The sheet's App row: its value is the widget placed first.
+        let value = springboard.buttons["Walk"].firstMatch
+        XCTAssertTrue(value.waitForExistence(timeout: 20), "no App parameter")
+        value.tap()
+        let choice = springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
         XCTAssertTrue(choice.waitForExistence(timeout: 20), "\(title) is not offered")
         keep("choose-\(title)")
         choice.tap()

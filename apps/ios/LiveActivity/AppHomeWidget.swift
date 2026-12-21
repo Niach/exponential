@@ -273,7 +273,10 @@ struct AppWidgetBody: View {
                 }
                 .buttonStyle(.plain)
             }
-            // While the tap runs the system dims what will change.
+            // The system's own mark for what a tap will change. It pauses the
+            // widget's reloads until the intent returns, so no dimmed card of
+            // ours can be drawn meanwhile; the simulator (iOS 27) shows no
+            // mark, and a Toggle's other state stays painted after the answer.
             .invalidatableContent()
             if let logged = app.layout.logged {
                 HStack(spacing: 6) {
