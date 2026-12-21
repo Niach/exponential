@@ -7003,6 +7003,22 @@
         "sha256": "60de23bcfffec97332f976844843f2984bd194938aac6deb065918e5ebbdd397"
       }
     },
+    "new-composer-model": {
+      "web": {
+        "file": "shots/new-composer-model/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 40746,
+        "sha256": "e0bbe9034487e710823ff0ac3c0eab7d78af01fe91f4612a7e10b6e2b3897a84"
+      },
+      "web-mobile": {
+        "file": "shots/new-composer-model/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 8934,
+        "sha256": "278ca2b489f6c932d6b306b116156d59f3cf49136c150823500581fc48014549"
+      }
+    },
     "new-composer-plus": {
       "android": {
         "file": "shots/new-composer-plus/android.webp",

@@ -775,8 +775,7 @@ async function recipeOpenNewComposerModel(page: Page): Promise<void> {
   const trigger = page.getByTestId(`new-composer-field-model`).locator(`button`).filter({ visible: true }).first()
   await trigger.waitFor({ timeout: 30_000 })
   await trigger.click()
-  await page.getByRole(`option`).filter({ visible: true }).first().waitFor({ timeout: 15_000 })
-  await page.mouse.move(0, 0)
+  await page.getByRole(`option`, { name: `Haiku` }).filter({ visible: true }).first().waitFor({ timeout: 15_000 })
 }
 
 /** #EXP-2763: an existing chat's composer with a draft typed (phones tap the
@@ -1273,6 +1272,8 @@ export const KEEPS_POINTER: ReadonlySet<string> = new Set([`previewDeviceLimits`
   `openComposerTeamsMenu`,
   // #EXP-2782: the hovered row's usage preview IS the view.
   `openNewComposerAccount`,
+  // The open model pick IS the view.
+  `openNewComposerModel`,
   // #EXP-2124: the open submenu IS the view.
   `openSidebarTeamMenu`,
   `openNewTabMenu`,
