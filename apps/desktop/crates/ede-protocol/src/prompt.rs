@@ -1,7 +1,7 @@
 //! #EDE-322: consent and the share chooser, the sealed prompts an allowed
 //! asker raises through the compositor, on the secret prompts' mechanism
 //! ([`crate::secret`], #EDE-316): the compositor alone starts
-//! `exponential-sealed consent` / `share`, with a channel and a Wayland
+//! `arcos-sealed consent` / `share`, with a channel and a Wayland
 //! connection it made (only that connection's surfaces are sealed), and
 //! hands the two ends of one socket pair out: the asker's with the
 //! `open_sealed_prompt` reply ([`crate::Request::OpenSealedPrompt`]), the
@@ -118,7 +118,7 @@ pub enum SealedPrompt {
 }
 
 impl SealedPrompt {
-    /// `exponential-sealed`'s mode for it.
+    /// `arcos-sealed`'s mode for it.
     pub fn mode(self) -> &'static str {
         match self {
             SealedPrompt::Consent => "consent",

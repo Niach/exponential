@@ -1,4 +1,4 @@
-/* Exponential Desktop's package repository. The host lives in ONE file,
+/* arcOS's package repository. The host lives in ONE file,
    apps/ede/packaging/repo.env (KEY=VALUE lines, PKG_HOST); every URL the install
    docs show is built from it here. A missing file or key fails the build. */
 import repoEnv from "../../../ede/packaging/repo.env?raw"

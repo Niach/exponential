@@ -274,8 +274,8 @@ mod tests {
     fn renders_the_agent_space_row_and_its_cause() {
         let tail = |index: usize, cause: Option<&str>| render_doctor(&case(index), None, cause)[7..].to_vec();
         assert_eq!(tail(15, None), ["Computer use (optional)", "  ✓ On", "    ✓ Agent space       Ready · not a security barrier"]);
-        assert_eq!(tail(16, None)[2], "    – Agent space       Needs Exponential Desktop");
-        assert_eq!(tail(17, Some("ignored")), ["Computer use (optional)", "  ✓ On", "    – Agent space       Update Exponential Desktop"], "a cause only behind Not available here");
+        assert_eq!(tail(16, None)[2], "    – Agent space       Needs arcOS");
+        assert_eq!(tail(17, Some("ignored")), ["Computer use (optional)", "  ✓ On", "    – Agent space       Update arcOS"], "a cause only behind Not available here");
         assert_eq!(tail(18, None)[2], "    – Agent space       Not available here");
         assert_eq!(tail(18, Some("no systemd user manager"))[2], "    – Agent space       Not available here  (no systemd user manager)");
         assert_eq!(tail(22, None)[3], "    – Space guard       Agents can end your apps");
@@ -284,7 +284,7 @@ mod tests {
         if cfg!(target_os = "linux") {
             assert_eq!(render_block(&blocked, None).last().unwrap(), "  – Sandbox support     AppArmor blocks it · see Sandbox setup  (https://exponential.at/docs/using/sessions/#sandbox-setup)");
         }
-        assert_eq!(tail(19, None), ["Computer use (optional)", "  – Agent space · Update Exponential Desktop"]);
+        assert_eq!(tail(19, None), ["Computer use (optional)", "  – Agent space · Update arcOS"]);
         let mut blocked = case(19);
         blocked.items[3].detail = Some(device_doctor::space_only_blocked(device_doctor::UNAVAILABLE));
         assert_eq!(render_doctor(&blocked, None, Some("an agent space's session did not start"))[8], "  – Agent space · Not available here  (an agent space's session did not start)");

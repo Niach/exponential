@@ -155,7 +155,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     let ours = std::env::var("XDG_SESSION_ID").ok().filter(|id| !id.is_empty()).unwrap_or_else(|| "auto".into());
     // #EDE-370: a start that could not drive a display while logind does not
     // call this login active (a text console switched in front during the
-    // start) is not a fault: exponential-session starts it again, and the
+    // start) is not a fault: arcos-session starts it again, and the
     // seat wait waits; only a failure while active gets safe mode.
     let failed = |reason: String| -> Box<dyn std::error::Error> {
         let ours_now = || super::activation::holder(&seat_name, &ours, super::activation::loginctl);
@@ -554,7 +554,7 @@ fn device_added(udev: &Shared, state: &mut Ede, node: DrmNode, path: &Path) -> R
     }
     if !drm.is_atomic() {
         if driver.contains("nvidia") {
-            return Err("nvidia-drm has no atomic modesetting: nvidia-drm.modeset=1 is not in effect (run `exponential-compositor doctor`)".into());
+            return Err("nvidia-drm has no atomic modesetting: nvidia-drm.modeset=1 is not in effect (run `arcos-compositor doctor`)".into());
         }
         tracing::warn!("{node} ({driver}): legacy KMS only; no cursor plane, no direct scanout");
     }
@@ -564,7 +564,7 @@ fn device_added(udev: &Shared, state: &mut Ede, node: DrmNode, path: &Path) -> R
     // render node (Mesa's software device names none: llvmpipe on vmwgfx
     // without 3D, a firmware framebuffer; #EDE-40), else the card itself.
     let display = unsafe { EGLDisplay::new(gbm.clone()) }.map_err(|e| {
-        let hint = if driver.contains("nvidia") { " (the driver's GBM backend nvidia-drm_gbm.so or its EGL GBM platform is missing; run `exponential-compositor doctor`)" } else { "" };
+        let hint = if driver.contains("nvidia") { " (the driver's GBM backend nvidia-drm_gbm.so or its EGL GBM platform is missing; run `arcos-compositor doctor`)" } else { "" };
         format!("EGL on {driver}'s GBM device failed: {e}{hint}")
     })?;
     let egl_device = EGLDevice::device_for_display(&display)?;
@@ -1098,7 +1098,7 @@ fn set_cursor_hotspot(drm: &DrmDevice, planes: &[smithay::reexports::drm::contro
 /// An output got no frame: logged (the first time, then rarely), and when
 /// no output has drawn anything since start and this keeps happening, the
 /// session stops with the reason instead of staying black (#EDE-40);
-/// exponential-session shows it and falls back.
+/// arcos-session shows it and falls back.
 fn frame_failed(u: &mut Udev, state: &mut Ede, output: &Output, error: String) {
     let failure = u.health.failed(&error);
     on_failure(state, output, failure, error);

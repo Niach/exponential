@@ -26,7 +26,7 @@ use ede_space_guard::client::Probed;
 use super::slice;
 
 /// Where the package installs the guard's socket unit: there = installed.
-const GUARD_UNITS: [&str; 2] = ["/usr/lib/systemd/system/exponential-space-guard.socket", "/etc/systemd/system/exponential-space-guard.socket"];
+const GUARD_UNITS: [&str; 2] = ["/usr/lib/systemd/system/arcos-space-guard.socket", "/etc/systemd/system/arcos-space-guard.socket"];
 
 /// What this session decided about the guard.
 #[derive(Default)]
@@ -98,7 +98,7 @@ pub fn signals_open(signals: Option<&Result<(), String>>) -> bool {
 /// leaves open.
 pub fn verdict(required: bool, probe: Option<&Result<Probed, String>>, polkit: Option<&Result<(), String>>) -> Result<(), String> {
     if !required {
-        return Err("the space guard is not installed (exponential-space-guard.socket)".into());
+        return Err("the space guard is not installed (arcos-space-guard.socket)".into());
     }
     match probe {
         None => return Err("the space guard has not answered the session's probe yet".into()),
@@ -200,7 +200,7 @@ mod tests {
         let polkit_no = Err::<(), String>("pkcheck=0".into());
         assert_eq!(verdict(true, Some(&ok), Some(&yes)), Ok(()));
         assert_eq!(verdict(true, Some(&older), Some(&yes)), Ok(()), "a guard from before #EDE-145");
-        assert_eq!(verdict(false, None, Some(&yes)), Err("the space guard is not installed (exponential-space-guard.socket)".into()));
+        assert_eq!(verdict(false, None, Some(&yes)), Err("the space guard is not installed (arcos-space-guard.socket)".into()));
         assert_eq!(verdict(true, None, Some(&yes)), Err("the space guard has not answered the session's probe yet".into()), "still asking");
         assert_eq!(verdict(true, Some(&no), Some(&yes)), Err("the space guard: busy".into()));
         assert_eq!(verdict(true, Some(&ok), None), Err("polkit has not answered the session's probe yet".into()), "polkit still asked");

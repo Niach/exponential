@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=arcOS
+Comment=arcOS
+Exec=arcos-session
+TryExec=arcos-session
+Type=Application
+DesktopNames=Exponential

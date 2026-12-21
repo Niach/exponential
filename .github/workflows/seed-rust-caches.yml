@@ -145,9 +145,9 @@ jobs:
         working-directory: apps/desktop
         run: cargo test --no-run --locked -p epilot --lib
       # test.yml `ede-goldens-lite` restores this entry too: the lock client.
-      - name: Build the lock client (exponential-sealed)
+      - name: Build the lock client (arcos-sealed)
         working-directory: apps/desktop
-        run: cargo build --locked -p ede-shell --bin exponential-sealed
+        run: cargo build --locked -p ede-shell --bin arcos-sealed
       - uses: ./.github/actions/drop-master-caches
         with:
           prefix: v0-rust-ede-Linux-

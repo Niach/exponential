@@ -2,7 +2,7 @@
 //! the secret prompts' protections (#EDE-316).
 //!
 //! - A surface is sealed only on a Wayland client the compositor made for a
-//!   process it started itself; the installed `exponential-sealed` started
+//!   process it started itself; the installed `arcos-sealed` started
 //!   by anything else (by hand, with `LD_PRELOAD`) is not.
 //! - Only allowed askers raise consent (root holding the shell's grant) and
 //!   the share chooser (the portal, root); the prompt takes its request on
@@ -771,7 +771,7 @@ fn the_bindings_path_is_refused_while_any_sealed_prompt_is_up() {
     bindings(&mut root).expect("unlocked");
 
     // The polkit prompt: a layer on a client the compositor made for a
-    // sealed prompt (as for `exponential-sealed polkit`, its helper).
+    // sealed prompt (as for `arcos-sealed polkit`, its helper).
     let (_client, fd) = h.with(|ede| ede.helper_wayland_client(Kind::Sealed)).unwrap();
     let mut polkit = Session::connect(UnixStream::from(fd));
     let layer = polkit.layer("exponential-sealed", Anchor::Top | Anchor::Left | Anchor::Right, (0, 60), 0);
@@ -786,7 +786,7 @@ fn the_bindings_path_is_refused_while_any_sealed_prompt_is_up() {
     bindings(&mut root).expect("the polkit prompt closed");
 }
 
-/// The reviewer's reproduction: the INSTALLED `exponential-sealed` (root's
+/// The reviewer's reproduction: the INSTALLED `arcos-sealed` (root's
 /// file, where the compositor once trusted it by identity) started by hand
 /// from an ordinary process, plainly and with `LD_PRELOAD`, gets no sealed
 /// surface: it shows nothing (exit 3) or, an older build, an ordinary
@@ -794,8 +794,8 @@ fn the_bindings_path_is_refused_while_any_sealed_prompt_is_up() {
 #[test]
 fn the_installed_sealed_binary_started_by_hand_is_not_sealed() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
-    let installed = PathBuf::from("/usr/bin/exponential-sealed");
-    if ede_compositor::peer::Installed::of(&[("exponential-sealed".into(), installed.clone())]).paths().is_empty() {
+    let installed = PathBuf::from("/usr/bin/arcos-sealed");
+    if ede_compositor::peer::Installed::of(&[("arcos-sealed".into(), installed.clone())]).paths().is_empty() {
         eprintln!("skipped: no root-owned {} here", installed.display());
         return;
     }
@@ -891,7 +891,7 @@ fn rig(a11y_address: Option<&str>) -> Rig {
     h.with(|ede| ede.listen().map(|_| ())).unwrap();
     // The prompt's stderr (its journal stream) into `<dir>/log`, shown when
     // a test fails.
-    let wrapper = dir.path().join("exponential-sealed");
+    let wrapper = dir.path().join("arcos-sealed");
     common::exec::write_exec(&wrapper, format!("#!/bin/sh\nexec '{bin}' \"$@\" 2>>'{}'\n", dir.path().join("log").display()));
     let b = wrapper.to_string_lossy().into_owned();
     h.with(move |ede| ede.prompts.binary = Some(b));
@@ -1034,7 +1034,7 @@ fn nothing_but_the_person(h: &Harness, (left, top, right, bottom): (i32, i32, i3
     assert_eq!(code(root.input_as_person(InputEvent::PointerButton { button: BTN_LEFT, pressed: true }).unwrap_err()), ErrorCode::Forbidden, "the bindings path's click");
 }
 
-/// `exponential-sealed` modes started by anything but the compositor show
+/// `arcos-sealed` modes started by anything but the compositor show
 /// nothing and exit 3: consent and share by hand (no channel), with a
 /// channel of the starter's own and a Wayland connection of its own,
 /// polkit by hand (its unit), lock by hand. Review K3: the lock and polkit
@@ -1043,7 +1043,7 @@ fn nothing_but_the_person(h: &Harness, (left, top, right, bottom): (i32, i32, i3
 /// naming garbage or a self-minted grant's token): they ask the compositor
 /// (`helper_hello`) before drawing anything.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn a_sealed_prompt_started_by_anything_else_shows_nothing() {
     #[derive(Clone, Copy, Debug)]
     enum Forged {
@@ -1112,7 +1112,7 @@ fn a_sealed_prompt_started_by_anything_else_shows_nothing() {
 /// Allow allows. A third: Tab and Enter on Don't allow declines. Escape
 /// denies.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, dbus-daemon, at-spi2 and python3-gi"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed, dbus-daemon, at-spi2 and python3-gi"]
 fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let bus_dir = tempfile::tempdir().unwrap();
@@ -1275,7 +1275,7 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
 /// client's `GrabFocus` on Unlock moves nothing; the bindings path is
 /// refused while it is up. Unlock is never pressed (no real PAM here).
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, dbus-daemon, at-spi2 and python3-gi"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed, dbus-daemon, at-spi2 and python3-gi"]
 fn the_lock_screen_reads_to_a_screen_reader_and_takes_no_action_from_it() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let bus_dir = tempfile::tempdir().unwrap();

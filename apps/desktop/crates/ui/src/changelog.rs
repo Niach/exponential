@@ -50,15 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-20-release-0-14-213",
-    date: "2026-12-20",
-    title: "Exponential 0.14.213 for Mac, Windows and Linux, iPhone 0.14.160 and Android 0.14.184",
-    summary: "Computer use on the desktop app is asked once with one switch to take it back, every composer takes 25 images and files, and the iPhone's Devices page opens again.",
-    body: r##"- **Computer use, asked once**: on a Mac the system permissions are asked once and kept, grants you gave an earlier version carry over, and the device's Computer use switch takes your screen back at once.
-- **25 per message**: the desktop app, iPhone and Android take up to 25 images and files in one message.
-- **Every signed-in server**: on iPhone and Android, Needs you, Search, New, widgets and share read every server you are signed in to.
-- **iPhone Devices**: the Devices page opens again.
-- **New button**: no draft dot on the New button."##,
+    id: "2026-12-21-arcos",
+    date: "2026-12-21",
+    title: "Exponential Desktop is arcOS",
+    summary: "The Linux desktop is called arcOS now: the package is arcos and the login screen says arcOS, and your settings come along.",
+    body: r##"- **arcOS**: the package is `arcos`, the programs are `arcos-*` and the login screen entry is arcOS. An installed Exponential Desktop moves onto it with its next update.
+- **Your settings**: your folders move to `~/.config/arcos` (and the state, data and cache folders beside it) at your first login.
+- **One manual step**: if you only ever updated with the Updates button in Settings and it holds the update back, run `sudo apt upgrade` once."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

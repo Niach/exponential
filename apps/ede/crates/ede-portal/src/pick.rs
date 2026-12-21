@@ -85,12 +85,12 @@ pub fn choose(chooser: &[String], ask: &Ask, outputs: &[OutputInfo], windows: &[
     choose_with(chooser, ask, outputs, windows, run)
 }
 
-/// #EDE-322: whether `chooser` is eDE's sealed chooser (`exponential-sealed
+/// #EDE-322: whether `chooser` is eDE's sealed chooser (`arcos-sealed
 /// share`, the default): the compositor starts that one for the portal
 /// (`open_sealed_prompt`), never the portal; started any other way it
 /// would show nothing.
 pub fn is_sealed_chooser(chooser: &[String]) -> bool {
-    chooser.len() == 2 && Path::new(&chooser[0]).file_name().is_some_and(|n| n == "exponential-sealed") && chooser[1] == "share"
+    chooser.len() == 2 && Path::new(&chooser[0]).file_name().is_some_and(|n| n == "arcos-sealed") && chooser[1] == "share"
 }
 
 /// [`choose`] with `runner` answering the chooser's ask (`chooser`, the ask
@@ -248,16 +248,16 @@ mod tests {
     #[test]
     fn the_sealed_chooser_is_told_by_its_command() {
         let argv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(is_sealed_chooser(&argv(&["exponential-sealed", "share"])));
-        assert!(is_sealed_chooser(&argv(&["/usr/bin/exponential-sealed", "share"])));
-        assert!(!is_sealed_chooser(&argv(&["exponential-sealed", "consent"])));
-        assert!(!is_sealed_chooser(&argv(&["sh", "-c", "exponential-sealed share"])));
+        assert!(is_sealed_chooser(&argv(&["arcos-sealed", "share"])));
+        assert!(is_sealed_chooser(&argv(&["/usr/bin/arcos-sealed", "share"])));
+        assert!(!is_sealed_chooser(&argv(&["arcos-sealed", "consent"])));
+        assert!(!is_sealed_chooser(&argv(&["sh", "-c", "arcos-sealed share"])));
         assert!(!is_sealed_chooser(&argv(&[])));
         // The runner answers for the chooser: the ask goes to it, its lines pick.
         let outputs = [output("A", 0)];
         let ask = Ask { app_id: "org.example.Viewer", types: MONITOR, multiple: false, remote_control: false, selected: &[] };
         let mut seen = String::new();
-        let chosen = choose_with(&argv(&["exponential-sealed", "share"]), &ask, &outputs, &[], |chooser, input| {
+        let chosen = choose_with(&argv(&["arcos-sealed", "share"]), &ask, &outputs, &[], |chooser, input| {
             assert!(is_sealed_chooser(chooser));
             seen = input.to_string();
             Ok("output:A".into())

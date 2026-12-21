@@ -1,5 +1,5 @@
 //! #EDE-79, end to end: the person types the password into the real
-//! `exponential-sealed lock` and the session unlocks. The headless
+//! `arcos-sealed lock` and the session unlocks. The headless
 //! compositor runs the real client in a runtime directory of its own; the
 //! only fake is PAM (a stub `libpam.so.0` the client finds through
 //! `LD_LIBRARY_PATH`, which accepts one test password). Needs the built
@@ -78,7 +78,7 @@ fn stub_pam(dir: &Path) {
     }
 }
 
-/// `exponential-sealed lock` with the PAM stub in `dir` in front of the
+/// `arcos-sealed lock` with the PAM stub in `dir` in front of the
 /// system's libpam (and `env`'s other variables), never the real one.
 fn stubbed(dir: &Path, env: Vec<String>, bin: &str) -> Vec<String> {
     ["/usr/bin/env".to_string(), format!("LD_LIBRARY_PATH={}", dir.display())].into_iter().chain(env).chain([bin.to_string(), "lock".into()]).collect()
@@ -117,7 +117,7 @@ fn shows_an_error(h: &Harness) -> bool {
 }
 
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn the_password_typed_into_the_real_lock_client_unlocks() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
@@ -192,7 +192,7 @@ fn the_password_typed_into_the_real_lock_client_unlocks() {
     let mut calls = Vec::new();
     let reporting = dir.path().join("reporting");
     let (data, cache, config) = (reporting.join("data"), reporting.join("cache"), reporting.join("config"));
-    let crashes = cache.join("exponential-desktop").join("crashes");
+    let crashes = cache.join("arcos").join("crashes");
     for d in [&data, &crashes, &config] {
         std::fs::create_dir_all(d).unwrap();
     }
@@ -200,7 +200,7 @@ fn the_password_typed_into_the_real_lock_client_unlocks() {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     std::fs::write(
         crashes.join("6c8f0b2c-9c55-4c8a-9b0f-0f3c1f0e9a11.json"),
-        format!(r#"{{"id":"6c8f0b2c-9c55-4c8a-9b0f-0f3c1f0e9a11","release":"exponential-ede@0.2.28","component":"compositor","timestamp":{now},"os":"Linux","os_version":null,"arch":"x86_64","kind":"SIGSEGV","reason":"SIGSEGV / SEGV_MAPERR","address":0,"thread_id":7,"thread_name":null,"frames":[{{"address":4096,"module":0,"trust":"context"}}],"modules":[{{"code_file":"/usr/bin/exponential-compositor","base":0,"size":65536,"debug_id":"b0b1b2b3-b4b5-b6b7-b8b9-babbbcbdbebf","code_id":null,"debug_file":null,"main":true}}]}}"#),
+        format!(r#"{{"id":"6c8f0b2c-9c55-4c8a-9b0f-0f3c1f0e9a11","release":"exponential-ede@0.2.28","component":"compositor","timestamp":{now},"os":"Linux","os_version":null,"arch":"x86_64","kind":"SIGSEGV","reason":"SIGSEGV / SEGV_MAPERR","address":0,"thread_id":7,"thread_name":null,"frames":[{{"address":4096,"module":0,"trust":"context"}}],"modules":[{{"code_file":"/usr/bin/arcos-compositor","base":0,"size":65536,"debug_id":"b0b1b2b3-b4b5-b6b7-b8b9-babbbcbdbebf","code_id":null,"debug_file":null,"main":true}}]}}"#),
     )
     .unwrap();
     let not_a_directory = reporting.join("not-a-directory");
@@ -249,7 +249,7 @@ fn the_password_typed_into_the_real_lock_client_unlocks() {
 /// #EDE-69: a right password PAM refuses for another reason (an expired
 /// account) stays locked with an error, and `asdf` still unlocks after it.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn a_refusal_that_is_no_wrong_password_says_so() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let bin = std::env::var("EDE_SEALED_BIN").expect("EDE_SEALED_BIN");
@@ -291,12 +291,12 @@ fn covers(h: &Harness, (w, h_): (i32, i32)) -> bool {
 }
 
 /// #EDE-209: a mode change while locked (the Displays page or
-/// `exponential-ctl set_output`, and one under the session: a VM window
+/// `arcos-ctl set_output`, and one under the session: a VM window
 /// resized, a monitor's new EDID) keeps the lock surface: it follows the
 /// new size, what the person typed stays in the field and the keyboard on
 /// it. Half the password before each change, the rest after: it unlocks.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn what_was_typed_survives_a_mode_change() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();

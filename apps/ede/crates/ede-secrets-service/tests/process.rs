@@ -1,7 +1,7 @@
-//! `exponential-secrets` end to end (#EDE-316), on throwaway files in a
+//! `arcos-secrets` end to end (#EDE-316), on throwaway files in a
 //! temporary HOME only: off by default (nothing touched), the channel's
 //! peer checked, the process hardened, and the whole flow the Keys window
-//! drives through the `secrets` domain of `exponential-services`: a
+//! drives through the `secrets` domain of `arcos-services`: a
 //! conflict copy appears, the snapshot shows it, a merge with a test
 //! prompter and a stand-in `keepassxc-cli`, its report and backup in the
 //! snapshot. `real_keepassxc_cli_merge` does the same with the real
@@ -42,7 +42,7 @@ use ede_services::{
 };
 use serde_json::{json, Value};
 
-const BIN: &str = env!("CARGO_BIN_EXE_exponential-secrets");
+const BIN: &str = env!("CARGO_BIN_EXE_arcos-secrets");
 const COPY: &str = "Passwords.sync-conflict-20261215-101112-ABCDEFG.kdbx";
 
 /// A throwaway HOME: `home/` with its XDG folders, `run/` (0700), a
@@ -67,12 +67,12 @@ impl Home {
         let root = tmp.path().canonicalize().unwrap();
         let home = root.join("home");
         let runtime = root.join("run");
-        for d in [home.join(".config/exponential-desktop"), home.join(".local/state"), home.join("Sync"), runtime.clone()] {
+        for d in [home.join(".config/arcos"), home.join(".local/state"), home.join("Sync"), runtime.clone()] {
             fs::create_dir_all(&d).unwrap();
         }
         fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
         if let Some(on) = enabled {
-            fs::write(home.join(".config/exponential-desktop/compositor.toml"), format!("[diagnostics]\nsend = false\n\n[secrets]\nenabled = {on}\n")).unwrap();
+            fs::write(home.join(".config/arcos/compositor.toml"), format!("[diagnostics]\nsend = false\n\n[secrets]\nenabled = {on}\n")).unwrap();
         }
         let main = home.join("Sync/Passwords.kdbx");
         fs::write(&main, b"stand-in database, not a real one").unwrap();
@@ -123,7 +123,7 @@ impl Ends {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Parent {
     /// As the compositor answers the channel it started the helper with:
-    /// `helper_hello` names `exponential-secrets` and the process's pid.
+    /// `helper_hello` names `arcos-secrets` and the process's pid.
     Compositor,
     /// A same-user process with plausible descriptors: the hello, then
     /// `helper_hello` refused (what the compositor answers on any channel
@@ -154,7 +154,7 @@ fn answer_control(control: UnixStream, parent: Parent, pid: u32) {
     });
 }
 
-/// `exponential-secrets serve` as the compositor starts it: its control
+/// `arcos-secrets serve` as the compositor starts it: its control
 /// channel at fd 3 (answered as `parent` answers) and its link intake at
 /// fd 5 (`parent` = `None`: no descriptors), this test the process that
 /// made both (or a shell in between: `via_shell`).
@@ -211,7 +211,7 @@ fn wait(child: &mut std::process::Child, limit: Duration) -> (Option<i32>, Strin
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("exponential-secrets did not end");
+            panic!("arcos-secrets did not end");
         }
         thread::sleep(Duration::from_millis(20));
     }

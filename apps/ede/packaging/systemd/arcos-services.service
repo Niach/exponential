@@ -9,15 +9,15 @@
 # helpers = "units"` in root's /etc/exponential-desktop/control.toml starts
 # this unit again (the person's compositor.toml cannot).
 [Unit]
-Description=Exponential Desktop services (data source)
+Description=arcOS services (data source)
 Documentation=https://github.com/Niach/exponential/tree/master/apps/ede
-PartOf=graphical-session.target exponential-session.target
+PartOf=graphical-session.target arcos-session.target
 After=graphical-session.target
 ConditionEnvironment=WAYLAND_DISPLAY
 ConditionEnvironment=!EDE_HELPERS_SPAWNED
 
 [Service]
-ExecStart=/usr/bin/exponential-services serve
+ExecStart=/usr/bin/arcos-services serve
 Restart=on-failure
 RestartSec=2
 Slice=session.slice

@@ -1,6 +1,6 @@
 //! `secrets` (#EDE-316): the person's secret manager, the data source the
 //! shell's Keys window binds. Thin: every snapshot and action is asked of
-//! `exponential-secrets` (crate `ede-secrets-service`), which holds the
+//! `arcos-secrets` (crate `ede-secrets-service`), which holds the
 //! policy, the log, the stores and the sync keeper; nothing here opens a
 //! KeePass file, a store or the log.
 //!
@@ -11,7 +11,7 @@
 //! never in the command line's own registry.
 //!
 //! **Its one channel** (#EDE-316): the compositor starts
-//! `exponential-secrets` as a helper of its own (`[secrets] enabled =
+//! `arcos-secrets` as a helper of its own (`[secrets] enabled =
 //! true` in `compositor.toml`; then the sealed prompt can know it by its
 //! control channel) and links it to this daemon: whenever either starts,
 //! a new socket pair, one end over each side's link intake (fd
@@ -134,7 +134,7 @@ impl Secrets {
                 }
             }
         });
-        Self::with(true, Box::new(move || slot.lock().unwrap_or_else(|p| p.into_inner()).take().map(Link::over).ok_or_else(|| io::Error::other("exponential-secrets is not running"))))
+        Self::with(true, Box::new(move || slot.lock().unwrap_or_else(|p| p.into_inner()).take().map(Link::over).ok_or_else(|| io::Error::other("arcos-secrets is not running"))))
     }
 
     /// Over a link `connect` makes (tests).

@@ -1,6 +1,6 @@
-# Exponential Desktop (eDE internally)
+# arcOS (eDE internally)
 
-The Exponential Desktop Environment (#NEW-10): a Wayland compositor plus a
+The arcOS Environment (#NEW-10): a Wayland compositor plus a
 shell drawn in genUI. This is its own Cargo workspace; it depends on the shared
 libraries, never the other way round.
 
@@ -14,19 +14,19 @@ a page of the first-run wizard.
 
 | Crate | Role |
 |---|---|
-| `exponential-session` | What the login screen starts: the session environment (`XDG_CURRENT_DESKTOP=Exponential`, Wayland hints for Firefox/Qt/Electron), `exponential-compositor` on the seat, then `exponential-session.target` (XDG autostart via systemd's generator, polkit agent, gnome-keyring, `exponential-device.service` = `exponential-session --device`: eDE's component `exponential-app` (#EDE-227) when the units start the helpers, else the Exponential app from its launcher entry, restarted when it crashes, so the machine stays an online device; nothing when the CLI daemon's own unit runs). Restarts a crashed compositor; three quick crashes in a row (also across logins) bring it back in safe mode. |
+| `arcos-session` | What the login screen starts: the session environment (`XDG_CURRENT_DESKTOP=Exponential`, Wayland hints for Firefox/Qt/Electron), `arcos-compositor` on the seat, then `arcos-session.target` (XDG autostart via systemd's generator, polkit agent, gnome-keyring, `arcos-device.service` = `arcos-session --device`: eDE's component `exponential-app` (#EDE-227) when the units start the helpers, else the Exponential app from its launcher entry, restarted when it crashes, so the machine stays an online device; nothing when the CLI daemon's own unit runs). Restarts a crashed compositor; three quick crashes in a row (also across logins) bring it back in safe mode. |
 | `ede-protocol` | The control plane (#NEW-104): wire types, framing and a blocking `Client` for the compositor's socket, on Core's `Capability`/`Grant`/`Failure`/`Envelope`. Computer Use, eos-agent and the shell link it; it lives in `apps/desktop/crates/ede-protocol` (#EDE-51) and this workspace takes it by path. |
-| `exponential-ui` | The shell's genUI on disk (#EDE-9): documents in `~/.config/exponential-desktop/ui` (factory copies in `/usr/share/exponential-desktop/ui`), validated before they apply, hot reloaded, the last good version kept, every edit a git commit, undo = revert. The shell and ede-tools link it; `exponential-ui` is its CLI. |
-| `exponential-ctl` | The command line over `ede-protocol` (#EDE-7): `windows`, `outputs`, `capture --png` (the shots capture and the agent harness in the VM), `key`, `pointer`, `minimize`, `restore`; `session` runs those from stdin, one per line, on one connection (#EDE-172 P7; in a real session it is refused unless root's `/etc/exponential-desktop/control.toml` turns the gate off or names `/usr/bin/exponential-ctl`). |
-| `exponential-compositor` | smithay compositor: floating windows with magnetic edges and edge tiling, fullscreen, xdg-shell, wlr-layer-shell, Xwayland (X11 apps and games), linux-dmabuf, drm-syncobj explicit sync (udev), ext-session-lock, idle notify/inhibit, input methods (input-method-v2, text-input-v3, virtual keyboard), protected surfaces, damage-tracked rendering, `~/.config/exponential-desktop/compositor.toml`. Backends: `winit` (nested, development), `udev` (the real session: DRM/KMS, libinput, hotplug; feature `udev`) and `headless` (CI). |
+| `exponential-ui` | The shell's genUI on disk (#EDE-9): documents in `~/.config/arcos/ui` (factory copies in `/usr/share/arcos/ui`), validated before they apply, hot reloaded, the last good version kept, every edit a git commit, undo = revert. The shell and ede-tools link it; `exponential-ui` is its CLI. |
+| `arcos-ctl` | The command line over `ede-protocol` (#EDE-7): `windows`, `outputs`, `capture --png` (the shots capture and the agent harness in the VM), `key`, `pointer`, `minimize`, `restore`; `session` runs those from stdin, one per line, on one connection (#EDE-172 P7; in a real session it is refused unless root's `/etc/exponential-desktop/control.toml` turns the gate off or names `/usr/bin/arcos-ctl`). |
+| `arcos-compositor` | smithay compositor: floating windows with magnetic edges and edge tiling, fullscreen, xdg-shell, wlr-layer-shell, Xwayland (X11 apps and games), linux-dmabuf, drm-syncobj explicit sync (udev), ext-session-lock, idle notify/inhibit, input methods (input-method-v2, text-input-v3, virtual keyboard), protected surfaces, damage-tracked rendering, `~/.config/arcos/compositor.toml`. Backends: `winit` (nested, development), `udev` (the real session: DRM/KMS, libinput, hotplug; feature `udev`) and `headless` (CI). |
 | `ede-secrets` | The secrets broker's foundation (#EDE-316, a library; nothing runs yet): the neutral adapter interface (capabilities, value channel, a registry that picks the safest adapter per operation) and the sync keeper for KeePass files shared through Syncthing (conflict copies recognised, backed up outside the synced folder, merged through a `MergeTool` on a working copy, rolled back on any failure). Off by default. `packages/ede/fixtures/secrets-sync.json` locks its names and transitions. |
-| `exponential-secrets` | The secret manager as a process (#EDE-316, crate `ede-secrets-service`): ede-secrets' policy, log, stores and sync keeper behind one lock, a helper of the compositor linked to `exponential-services` by a socket pair the compositor makes, the person's alone. Off by default (see "Secrets" below). |
+| `arcos-secrets` | The secret manager as a process (#EDE-316, crate `ede-secrets-service`): ede-secrets' policy, log, stores and sync keeper behind one lock, a helper of the compositor linked to `arcos-services` by a socket pair the compositor makes, the person's alone. Off by default (see "Secrets" below). |
 
 ## The shell (`apps/desktop/crates/ede-shell`)
 
 `ede-shell` is a member of the IDE's Cargo workspace (#EDE-10, moved there by
 #EDE-51: one lock and one target directory with the IDE and the SDK crates it
-links): `exponential-shell` draws the shell from the genUI documents
+links): `arcos-shell` draws the shell from the genUI documents
 `exponential-ui` serves (below) with gpui + eui-gpui at the SDK's pins (the
 painter README's "gpui revisions", gated by `check-gpui-revs.ts`), Wayland
 backend only (`cargo build -p ede-shell` in `apps/desktop`). The compositor
@@ -46,7 +46,7 @@ list as reducer events, `/shell` from the model); `uicore-gpui`, the
 popup documents and hosted Popover / Menu layers (VAPP-281) as
 `xdg_popup`s of their parent; `WindowedHost`: normal windows for
 `--windowed`) and the `Surfaces` that own the open windows; `uicore-docs`,
-the factory documents compiled in. `exponential-shell` itself keeps what is
+the factory documents compiled in. `arcos-shell` itself keeps what is
 eDE's: ede-protocol, the notification server and tray host, the services
 socket, the hotkeys, the `ede_*` host functions.
 
@@ -76,7 +76,7 @@ again by the shell): `ede_launch {command}`, `ede_focus {window}`,
 `ede_close {window}`, `ede_minimize {window}`, `ede_lock`, `ede_logout`,
 `ede_power {action: suspend|reboot|poweroff}`, `ede_select {window}` (the
 switcher), `ede_alt_tab_select {window}` (a hovered Alt-Tab tile selects it), and the model's: `ede_pin {app}` / `ede_unpin {app}` (kept in
-`~/.config/exponential-desktop/shell.json`), `ede_taskbar {app}` (Mint's
+`~/.config/arcos/shell.json`), `ede_taskbar {app}` (Mint's
 click: launch, focus, minimize, or the previews of a group),
 `ede_taskbar_scroll {app, direction}`, `ede_previews {app|null}`,
 `ede_start_menu {open?, query?, category?}`, `ede_chat` (#EDE-360: no action = the
@@ -180,7 +180,7 @@ and brightness keys** change the level (WirePlumber's `wpctl`, sysfs or
 `brightnessctl`) and show the OSD; play/next/previous go to `playerctl`.
 With no shell listening (dead, not started) the compositor falls back:
 Alt+Tab cycles focus itself, most recent first, and the media keys reach
-the app. `exponential-ctl key <code> --bindings` sends a key as the person's (the
+the app. `arcos-ctl key <code> --bindings` sends a key as the person's (the
 root grant only, on the person's desk alone), which is how the goldens and an agent in the VM drive
 them.
 
@@ -188,11 +188,11 @@ them.
 apps/ede/scripts/ede-dev.sh                   # nested in the desktop around it: compositor + supervisor + shell
 apps/ede/scripts/ede-dev.sh --headless 1280x720
 S=<the socket ede-dev.sh printed>             # never the one you inherited
-WAYLAND_DISPLAY=$S target/debug/exponential-ctl capture --png /tmp/panel.png --expect-drawn
-WAYLAND_DISPLAY=$S target/debug/exponential-ctl pointer 40 20 --click   # the menu
+WAYLAND_DISPLAY=$S target/debug/arcos-ctl capture --png /tmp/panel.png --expect-drawn
+WAYLAND_DISPLAY=$S target/debug/arcos-ctl pointer 40 20 --click   # the menu
 ```
 
-**`exponential-ctl` is for your own nested or headless compositor, the VM
+**`arcos-ctl` is for your own nested or headless compositor, the VM
 and CI, never a person's live desktop.** On a dev box the `$WAYLAND_DISPLAY`
 you inherited is the person's compositor (often `wayland-1` as well), and
 every ctl process puts "Allow?" on their screen. An agent drives a person's
@@ -204,7 +204,7 @@ The M0 demo (#EDE-1), in the `ubuntu-wayland` VM: edit the scratch
 directory's `taskbar.express` and the taskbar redraws within the watcher's
 debounce; break it and `exponential-ui check` says why while the last good version
 stays on screen; `git -C <dir> log` shows `Edit taskbar.express` commits after
-the factory ones. `exponential-shell --windowed` opens normal windows instead
+the factory ones. `arcos-shell --windowed` opens normal windows instead
 (macOS, any desktop); `--popup` opens every popup document right away and
 `--exit-after <ms>` quits, for the headless check.
 
@@ -218,14 +218,14 @@ sessions (its data directory, `~/.local/share/exponential`, unchanged).
 
 The holder is `exponential-app`, in the package: the desktop app's `ui`
 crate behind a thin `main` (`apps/desktop/crates/app`, `Mode::Component`),
-built from the desktop workspace as `exponential-shell` is. No AppImage is
+built from the desktop workspace as `arcos-shell` is. No AppImage is
 needed any more.
 
 - **Started by the compositor** as one of its helpers (`[session] helpers =
   "compositor"`), in a scope of its own, and again when it ends; it is the
   compositor's child, so the root token from it is root's with no consent
-  prompt. With `helpers = "units"`, `exponential-device.service` runs it
-  (`exponential-session --device`). It starts without a window.
+  prompt. With `helpers = "units"`, `arcos-device.service` runs it
+  (`arcos-session --device`). It starts without a window.
 - **eDE mode** (`ui::ede_component`): no login or onboarding (signed out, a
   window offers the shell's Connect), no title bar or frame of its own (its
   windows ask for server-side decorations: eDE's frame), no rail (the shell
@@ -305,7 +305,7 @@ never agent-editable (`crates/ede-compositor/src/{text,frames,recovery}.rs`):
   cover what the prompt asks about, #EDE-316).
 - **Super+Shift+R**: `exponential-ui reset` (every factory document back, as
   commits; the person's edits stay in the history) and `systemctl --user
-  restart exponential-shell.service`; `EDE_RESTORE_COMMAND` replaces the command.
+  restart arcos-shell.service`; `EDE_RESTORE_COMMAND` replaces the command.
   It needs nothing from the shell.
 - Fallback focus cycling (Alt+Tab without a shell) is in [Hotkeys](#hotkeys-ede-12).
 - The consent shield and the takeover banner wait for the agent spaces (M2).
@@ -365,7 +365,7 @@ the shell's own module. #EDE-274: a module with pages (Sound, Windows, Keyboard)
 cinnamon-settings' stack switcher in the header (`tab`); on the grid the
 keyboard is in the search (the window opening, Back, Alt+Left). Themes
 and Font Selection pick the bridge's GTK, icon and cursor themes and fonts
-(`[theme]` + `exponential-theme sync`), Hot Corners writes `[hot_corners]`,
+(`[theme]` + `arcos-theme sync`), Hot Corners writes `[hot_corners]`,
 Screensaver `[idle] lock_after` and `[lock] on_suspend` (`ede_settings
 {page: hotcorners|screensaver}`), General holds the scaling switches;
 Backgrounds, Panel and Privacy are read-only rows of what eDE does; Users
@@ -386,8 +386,8 @@ call is an ede-protocol call under a grant minted for the portal
 a PipeWire node fed by captures polled at the stream's rate with `since`:
 when nothing was presented the compositor answers `unchanged` and draws
 nothing; the GPU (dmabuf) path for udev is still to come. What to share
-is the sealed chooser `exponential-sealed share` (`[screencast] chooser` in
-`~/.config/exponential-desktop/portal.toml` replaces it): screens and windows to pick,
+is the sealed chooser `arcos-sealed share` (`[screencast] chooser` in
+`~/.config/arcos/portal.toml` replaces it): screens and windows to pick,
 the remote-control switch, Share or Cancel; remote control is never
 granted silently (the switch, or `[remote_desktop] allow`). A restored
 share (an app's restore token) shows the chooser too, its last picks
@@ -398,7 +398,7 @@ a compositor binding, never fire on the lock or a protected surface.
 Settings serves `org.freedesktop.appearance` (dark, the accent). Tests
 run a private dbus-daemon, a private PipeWire and a headless compositor.
 
-## Services: `exponential-services` (#EDE-13)
+## Services: `arcos-services` (#EDE-13)
 
 One service per domain over the daemons the distribution runs, each with
 two faces on one registry (`crates/ede-services`): `network`
@@ -431,41 +431,41 @@ off), `disks` (udisks2: drives, filesystems; mount, unmount), `updates`
   {domain, action, args}`, `subscribe` (`services.changed` per domain
   whose snapshot moved, polled every 2 s). The shell feeds every document
   `/services/<domain>`; the settings pages (#EDE-14) bind it.
-  `exponential-services get sound` and `exponential-services call sound
+  `arcos-services get sound` and `arcos-services call sound
   set_volume '{"percent": 40}'` run in the command's own process (the
   daemon would run them with the same power).
 - **Its connections** (#EDE-172 P13): with `[session] helpers =
-  "compositor"` the compositor runs `exponential-services serve` with its
+  "compositor"` the compositor runs `arcos-services serve` with its
   intake at fd 3 and no socket path: a connection is asked for on a
   channel (`open_services {capabilities}`, no more than the grant holds,
   never for computer use or a space), the compositor hands the daemon its
   end with those capabilities, and its `call` holds exactly them (the
   shell's root channel asks with all of them). With `helpers = "units"`
-  (as before eDE's flip; in a real session only from root's `control.toml`), `exponential-services.service` serves
+  (as before eDE's flip; in a real session only from root's `control.toml`), `arcos-services.service` serves
   `$XDG_RUNTIME_DIR/exponential-desktop/services.sock`: every capability
   to any process of the person.
-- **MCP face**: eMCP's loopback server (`exponential-services tools` lists them:
+- **MCP face**: eMCP's loopback server (`arcos-services tools` lists them:
   `<domain>_get` and `<domain>_<action>`), each action gated by the eCore
   capability its description names (`ui` for sound and media, `system`
   for the rest; `crates/ede-services/tests/tools.rs` pins the list), a
   refusal answered as `isError` content, and an `mcp_calls`-shaped row per
-  call in `$XDG_STATE_HOME/exponential-desktop/mcp-audit.jsonl`
+  call in `$XDG_STATE_HOME/arcos/mcp-audit.jsonl`
   (audit.json's columns, the canonical `args_hash`). #EDE-172: `grant`
   (a bearer over the socket) is gone and `serve` does not start it; it
   waits for a way agents reach it that is not a bearer.
 
-## Secrets: `exponential-secrets` (#EDE-316)
+## Secrets: `arcos-secrets` (#EDE-316)
 
 The secret manager's process (crate `ede-secrets-service`) and the
-`secrets` domain of `exponential-services`, the data source the Keys
+`secrets` domain of `arcos-services`, the data source the Keys
 window will bind. **Off by default, and no agent reaches it.**
 
 - **Turning it on** (by hand, nothing turns it on for you):
-  `[secrets] enabled = true` in `~/.config/exponential-desktop/compositor.toml`,
+  `[secrets] enabled = true` in `~/.config/arcos/compositor.toml`,
   then log out and in (the compositor reads it at its start). The sync
   keeper stays off and looks after no file until the person adds a KeePass
   file and turns the keeper on (the domain's `add_file`, `set_keeper`);
-  backups go to `$XDG_STATE_HOME/exponential-desktop/secrets/backups/`
+  backups go to `$XDG_STATE_HOME/arcos/secrets/backups/`
   unless `set_backup_dir` names another folder outside the synced ones.
   **Limit:** the switch lives in the person's own `compositor.toml`, which
   any of their processes can edit. That gains an agent nothing today (no
@@ -474,10 +474,10 @@ window will bind. **Off by default, and no agent reaches it.**
   policy file (next slice).
 - **No unit; a helper of the compositor.** The process is not a systemd
   unit and binds no socket: with `[secrets] enabled = true` the compositor
-  starts `exponential-secrets serve` as a helper of its own (before the
+  starts `arcos-secrets serve` as a helper of its own (before the
   services daemon; in a scope of its own, started again when it ends) with
   its control channel at fd 3 (a bound child grant named
-  `exponential-secrets`, holding no capability, used for nothing but the
+  `arcos-secrets`, holding no capability, used for nothing but the
   sealed prompt: `open_secret_prompt` answers that channel only, #253) and
   a link intake at fd 5 (`EDE_SECRETS_LINK_FD`). The services daemon gets a
   link intake at fd 5 too; whenever either starts, the compositor makes a
@@ -487,7 +487,7 @@ window will bind. **Off by default, and no agent reaches it.**
   every link later, must have been made by that parent as the same user
   (`SO_PEERCRED`); `helper_hello` on the control channel, which a
   compositor answers only on the channel it started one of its helpers
-  with, must name `exponential-secrets` and this process's pid; after that
+  with, must name `arcos-secrets` and this process's pid; after that
   answer the parent must still be running and still its parent. What
   remains: this proves the parent is A compositor of eDE that started it
   as its helper, not THE session's. A process of the same user can start
@@ -514,7 +514,7 @@ window will bind. **Off by default, and no agent reaches it.**
   holds the root grant too and is refused. The daemon trusts every
   message its intakes deliver because only the compositor holds their
   other ends. The domain is
-  person-only (`Service::person_only`): absent from `exponential-services
+  person-only (`Service::person_only`): absent from `arcos-services
   list/get/call` (the command line), from `services.sock` (`helpers =
   "units"`), from the MCP face (`tests/tools.rs` fails if a secrets tool
   appears there); another session's `get`/`call` is refused and logged, and
@@ -527,7 +527,7 @@ window will bind. **Off by default, and no agent reaches it.**
   loaded document compiles to exactly the factory copy compiled into the
   shell: an edited or overridden copy (by the person, or by the desktop's
   agent through `shell_edit`) counts as edited.
-- **State:** `$XDG_STATE_HOME/exponential-desktop/secrets/` (0700, files
+- **State:** `$XDG_STATE_HOME/arcos/secrets/` (0700, files
   0600): the log (`log/secrets-audit-YYYY-MM.jsonl`; the process is its one
   writer and holds a lock on it, the Keys window reads it only through the
   process), the log's head in `head/` (outside `log/`, so a cut log shows
@@ -608,7 +608,7 @@ anything from this change.
   it has read) is on a labelled line of its own, escaped and marked when
   it fails the display rule. The digest covers all of it plus the
   arguments' SHA-256, so an answer cannot be replayed for another
-  destination or other arguments. `exponential-sealed secret` draws it
+  destination or other arguments. `arcos-sealed secret` draws it
   through the same card as a secret use.
 - **What this protects:** it keeps a provider's own effect ops from being
   the easy path for text an agent has read. It also shows the person the
@@ -649,10 +649,10 @@ anything from this change.
   knows little. **What this does not do:** it does not take back a value
   handed over before the read.
 
-## Tier B: `exponential-sealed` (#EDE-17)
+## Tier B: `arcos-sealed` (#EDE-17)
 
 The surfaces a document on disk must never be: compiled into
-`exponential-sealed` (`apps/ede/sealed/*.json`, a second binary of the shell
+`arcos-sealed` (`apps/ede/sealed/*.json`, a second binary of the shell
 workspace, drawn with the same gpui + eui-gpui and tokens), each a
 full-screen overlay with the keyboard to itself. A surface is protected
 (black in captures, never driven, no input method) only when it comes from
@@ -713,23 +713,23 @@ its pinned clock, polkit its logind session): `RUST_LOG`, crash
 reporting's DSN, `LD_*` and the person's configuration reach none, their
 log filter is fixed in code, and the lock and polkit write no crash dumps:
 
-- **Lock** (`exponential-sealed lock`): with no `[lock] command` the compositor
+- **Lock** (`arcos-sealed lock`): with no `[lock] command` the compositor
   starts it on Super+L, idle, suspend, `loginctl lock-session` and the
   `lock` op (Lock in the start menu); while locked only that process's
   surfaces show (black until one arrives), only they get input, bindings
   are off except VT switching. The password goes to PAM inside the binary
-  (`libpam.so.0` opened at run time; service `ede` when `/etc/pam.d/exponential-desktop`
+  (`libpam.so.0` opened at run time; service `ede` when `/etc/pam.d/arcos`
   exists, else `login`), and the session opens only through the `unlock`
   op with the grant the compositor minted for that process, handed over
   its stdin (`EDE_TOKEN_FD`), never its environment. A lock client that
   dies or shows nothing keeps the session locked and is started again;
   when its display goes away the prompt moves to the next one.
   `swaylock` still works through `[lock] command` (ext-session-lock).
-- **polkit** (`exponential-sealed polkit`): the session's authentication
+- **polkit** (`arcos-sealed polkit`): the session's authentication
   agent, always a helper the compositor starts (#EDE-322): in
   `helpers = "compositor"` (the default) with the others, and in
   `helpers = "units"` (only where root's policy file selects it) as the one
-  helper the compositor still starts; `exponential-polkit-agent.service`'s
+  helper the compositor still starts; `arcos-polkit-agent.service`'s
   copy finds no channel, exits 3 and is not restarted; polkitd's request opens the prompt, the
   password goes to `polkit-agent-helper-1`. A request whose subject or
   caller belongs to an agent space is refused before anything maps (#EDE-127:
@@ -755,7 +755,7 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   is still stopping, or a launch of one is alive): with no space, before
   the first and after the last one closed, every prompt takes the keyboard
   as before #EDE-143.
-- **Consent** (`exponential-sealed consent`): a question to the person for
+- **Consent** (`arcos-sealed consent`): a question to the person for
   an agent's privileged action, Allow or Don't allow. #EDE-322: on the
   secret prompts' mechanism; the compositor starts it for its own question
   (Exponential's screen question) and on `open_sealed_prompt {"prompt": "consent"}`
@@ -766,7 +766,7 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   card or their Enter on a focus their own Tab moved; Escape denies. The share chooser
   (`share`) is raised the same way by the portal (`"prompt": "share"`); a
   `[screencast] chooser` of the person's runs as their command, unsealed.
-- **Secret prompts** (`exponential-sealed secret`, #EDE-316; `sealed/secret.json`,
+- **Secret prompts** (`arcos-sealed secret`, #EDE-316; `sealed/secret.json`,
   `sealed/secret-password.json`): the secret manager's approval and the sync
   keeper's password prompt. Nothing starts them yet.
   - **What it shows is the policy's prompt** (`ede_secrets::sealed`, one
@@ -808,10 +808,10 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
     row. Known limit: below about 325 px of height a secret prompt can only
     be denied (its buttons may be drawn below the card's edge there).
   - **Who makes one appear**: only the compositor, on `open_secret_prompt`
-    from the channel it started the helper `exponential-secrets` with (by
+    from the channel it started the helper `arcos-secrets` with (by
     the connection, never a grant's name or an executable; a channel opened
     on that channel is refused), one at a time, never while locked. It
-    starts `exponential-sealed secret` itself, from an absolute path only
+    starts `arcos-sealed secret` itself, from an absolute path only
     (next to the compositor or `/usr/bin`, never `PATH`), with an
     allow-listed environment (`LANG`, `LC_ALL`, `LC_CTYPE`,
     `XDG_RUNTIME_DIR`, the Vulkan pins, the display, the session bus for
@@ -901,7 +901,7 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   whose device file the person's user can open for writing (a udev rule's
   `uaccess` tag, e.g. OpenRGB's `60-openrgb.rules` for RGB keyboards and
   mice) can be driven by any of their programs. It is not blocked: the
-  compositor logs it once per device, `exponential-compositor doctor` lists
+  compositor logs it once per device, `arcos-compositor doctor` lists
   it and names the rule, and consent, the share chooser and the secret
   approval show one plain line in their pinned footer, in the warning
   style, apart from the scrolling body a requester's text sits in, while
@@ -945,7 +945,7 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   like any program. Agent spaces have no layer shell. A launcher or
   screenshot tool the person starts from a key binding of theirs
   (Cinnamon's custom keybindings in dconf,
-  `~/.config/exponential-desktop/compositor.toml`) or from autostart is
+  `~/.config/arcos/compositor.toml`) or from autostart is
   started as the person's launch, never on a connection the compositor
   made (what the person can edit, any program of theirs can edit too): its
   Exclusive overlay is OnDemand: it gets the keyboard on a click, not as
@@ -963,7 +963,7 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
 
 ## Outputs: mode, scale, position (#EDE-18)
 
-`~/.config/exponential-desktop/compositor.toml` names each output by connector:
+`~/.config/arcos/compositor.toml` names each output by connector:
 
 ```toml
 [[outputs]]
@@ -982,7 +982,7 @@ position = [2560, 0]
 An output not listed takes its preferred mode, scale 1 and the next place
 to the right. `ede-protocol`'s `list_outputs` lists every mode, the current
 and preferred one, make, model and physical size; `set_output {name, mode?,
-scale?, position?, transform?, primary?}` (`system`; `exponential-ctl output
+scale?, position?, transform?, primary?}` (`system`; `arcos-ctl output
 NAME --transform 90 --primary`) applies a change live, the Displays page
 (#EDE-14) persists it to the file and `reload_config` re-applies the file.
 A modeset on udev goes through the DRM output (`use_mode`); nested and
@@ -1025,7 +1025,7 @@ renderer); a per-output render device is not done.
 
 `bun apps/ede/scripts/parity.ts --out /tmp/ede-parity.png` draws the contact
 sheet: every region of the IDE's shell (its committed desktop shots) next to
-Exponential Desktop's (the `ede-*` goldens), one row per region with the
+arcOS's (the `ede-*` goldens), one row per region with the
 status `packages/uicore/parity.md` gives it, and prints the inventory's
 share of `same` or `close` rows (the gate wants ≥ 90 %). Danny signs the
 sheet off by eye; nothing in the IDE is replaced before that.
@@ -1059,7 +1059,7 @@ taken; `--json` is what Settings shows, #EDE-35). The rows:
   the udev backend opens it. `llvmpipe` is fine in a VM; on a real GPU's
   driver it is a failure, and the session refuses to run that way (below).
   A udev build only; a winit-only build says so.
-- **Vulkan**: the GPU the shell takes (`exponential-shell` is gpui on
+- **Vulkan**: the GPU the shell takes (`arcos-shell` is gpui on
   Vulkan, which takes the loader's first device): `vulkaninfo --summary`'s
   GPU0 against the compositor's card, lavapipe first = software (a failure
   on a real GPU; `MESA_VK_DEVICE_SELECT=<vendor:device>!` puts the right
@@ -1126,13 +1126,13 @@ shell's Vulkan swapchain on a layer-shell surface, suspend.
 Checking a machine without touching its desktop, in this order:
 
 ```bash
-sudo apt update && sudo apt install exponential-desktop
-exponential-compositor doctor            # from the running desktop: read-only, no seat
-exponential-compositor                   # nested in a window of the running desktop (winit)
+sudo apt update && sudo apt install arcos
+arcos-compositor doctor            # from the running desktop: read-only, no seat
+arcos-compositor                   # nested in a window of the running desktop (winit)
 apps/ede/scripts/ede-dev.sh              # nested with the supervisor and the shell
 ```
 
-Then the real seat: log out, pick **Exponential** on the login screen
+Then the real seat: log out, pick **arcOS** on the login screen
 (**Exponential (safe mode)** is the fallback; a session that cannot drive
 the display shows why and returns to the login screen), and read
 `journalctl -b | grep -E 'ede_compositor|exponential'` for the KMS and
@@ -1166,7 +1166,7 @@ away opens on the first, #EDE-139). Over ede-protocol: `list_workspaces`, `switc
 ```bash
 cargo build --release --features udev
 # switch to a free TTY (Ctrl+Alt+F3), log in, then:
-target/release/exponential-compositor -- gnome-calculator
+target/release/arcos-compositor -- gnome-calculator
 ```
 
 With neither `DISPLAY` nor `WAYLAND_DISPLAY` set it takes the seat through
@@ -1175,7 +1175,7 @@ to right; plugging one in or out re-lays them and moves stranded windows to
 the first. `EDE_DRM_DEVICE=/dev/dri/cardN` picks the GPU. Started inside a
 running X11/Wayland session it nests instead; never pass `--udev` there,
 the other display server owns the GPU. The login screen entry is
-`exponential-session` (below).
+`arcos-session` (below).
 
 ## Install as a login session
 
@@ -1199,53 +1199,53 @@ each machine's source entry and key, so a new host or key arrives as an
 update. A local .deb:
 
 ```bash
-apps/ede/packaging/build-deb.sh          # → apps/ede/target-deb/exponential-desktop_<version>-1~noble1_amd64.deb
-sudo apt install ./apps/ede/target-deb/exponential-desktop_*_amd64.deb
+apps/ede/packaging/build-deb.sh          # → apps/ede/target-deb/arcos_<version>-1~noble1_amd64.deb
+sudo apt install ./apps/ede/target-deb/arcos_*_amd64.deb
 ```
 
-The .deb bundles Xwayland 24.1 at `/usr/lib/exponential-desktop/bin/Xwayland`, because
+The .deb bundles Xwayland 24.1 at `/usr/lib/arcos/bin/Xwayland`, because
 Mint 22 / Ubuntu noble ships 23.2.6, which has no explicit sync.
 `packaging/xwayland/build.sh` builds it: a pinned, sha256-checked tarball,
 built with meson against noble's own libraries. It runs in an
 `ubuntu:24.04` container when the host has no meson, and the result is
-reused until the script changes. The compositor puts `/usr/lib/exponential-desktop/bin`
+reused until the script changes. The compositor puts `/usr/lib/arcos/bin`
 first on Xwayland's `PATH`. `--no-xwayland` skips the bundled build (quick
 local builds) and depends on the distro's `xwayland`. CI: `build-ede.yml`
 (`ede-v*` tags, by hand, PRs that touch `packaging/`).
 
-Check on the real machine after installing: `exponential-compositor doctor` shows
-`ok Xwayland /usr/lib/exponential-desktop/bin/Xwayland 24.1.x, explicit sync`. In the
+Check on the real machine after installing: `arcos-compositor doctor` shows
+`ok Xwayland /usr/lib/arcos/bin/Xwayland 24.1.x, explicit sync`. In the
 session, an X11 game (Steam/Proton) on NVIDIA no longer flickers, and
-`pgrep -a Xwayland` shows `/usr/lib/exponential-desktop/bin/Xwayland`.
+`pgrep -a Xwayland` shows `/usr/lib/arcos/bin/Xwayland`.
 
-The package carries the compositor, `exponential-session`, `exponential-ui` and `exponential-shell`
-in `/usr/bin`, the factory documents in `/usr/share/exponential-desktop/ui`, and the
-session's user units (#EDE-2): once the compositor is up, `exponential-session
---ready` hands `WAYLAND_DISPLAY` to systemd and starts `exponential-session.target`,
-which wants `exponential-shell.service` = `exponential-ui supervise -- exponential-shell`, so a
+The package carries the compositor, `arcos-session`, `exponential-ui` and `arcos-shell`
+in `/usr/bin`, the factory documents in `/usr/share/arcos/ui`, and the
+session's user units (#EDE-2): once the compositor is up, `arcos-session
+--ready` hands `WAYLAND_DISPLAY` to systemd and starts `arcos-session.target`,
+which wants `arcos-shell.service` = `exponential-ui supervise -- arcos-shell`, so a
 login gets the panel under the supervisor (a crashed shell restarts, a bad
-edit rolls back; `systemctl --user status exponential-shell` and `journalctl --user
--u exponential-shell` show it). `--dev` packages the dev profile's binaries for a
+edit rolls back; `systemctl --user status arcos-shell` and `journalctl --user
+-u arcos-shell` show it). `--dev` packages the dev profile's binaries for a
 quick check in a VM.
 
 Log out; the login screen's session menu (LightDM on Mint, GDM's gear icon
-on Ubuntu, both read `/usr/share/wayland-sessions`) now has **Exponential**
+on Ubuntu, both read `/usr/share/wayland-sessions`) now has **arcOS**
 and **Exponential (safe mode)** next to Cinnamon or Ubuntu. Safe mode
 starts with the stock settings (`--safe-mode`: the config file is not read;
 `EDE_SAFE_MODE=1` reaches the shell's unit, and `exponential-ui` then supervises a
-scratch copy of the factory documents, leaving `~/.config/exponential-desktop/ui`
+scratch copy of the factory documents, leaving `~/.config/arcos/ui`
 untouched). Super+Shift+E logs out; Ctrl+Alt+F1…F12 switch VTs. Logs:
-`journalctl --user -b` (the units) and `journalctl -b _COMM=exponential-session
-_COMM=exponential-compositor` (the session itself; LightDM also writes
+`journalctl --user -b` (the units) and `journalctl -b _COMM=arcos-session
+_COMM=arcos-compositor` (the session itself; LightDM also writes
 `~/.xsession-errors`). The lock screen authenticates through
-`/etc/pam.d/exponential-desktop` (a conffile). Remove with `sudo apt remove ede`; Cinnamon
+`/etc/pam.d/arcos` (a conffile). Remove with `sudo apt remove ede`; Cinnamon
 and GNOME are untouched.
 
 If eDE does not come up, the screen says so (#EDE-40): a compositor that
 cannot drive the display stops itself (exit code 3, the reason in
 `$XDG_RUNTIME_DIR/exponential-desktop/failure`, and one that never gets a frame out after
-20 attempts counts), and `exponential-session` paints the reason and what happens
-next onto every display with `exponential-compositor recovery` (a DRM dumb buffer
+20 attempts counts), and `arcos-session` paints the reason and what happens
+next onto every display with `arcos-compositor recovery` (a DRM dumb buffer
 and the Tier A canvas, no GPU involved), then falls back: a crash restarts
 the compositor, three quick crashes in a row (also across logins) land in
 safe mode, a fatal start gets safe mode once and then the login screen,
@@ -1265,15 +1265,15 @@ the login lasts (#EDE-370). A start whose login is not the active one is no
 fault: when the login is gone or closing for 10 s, or the displays failed
 while logind did not call the login active (a text console switched in
 front during the start), the compositor ends with exit code 4 and one line
-in the journal, and `exponential-session` starts it again as it was (no
+in the journal, and `arcos-session` starts it again as it was (no
 safe mode, no crash counted), then, after 5 such starts in one login, ends
 the login with one line, never through safe mode. Safe mode is only for a
 start that fails while its login is active
 (`crates/ede-compositor/src/backend/activation.rs`). A failed close
 or open in libinput's seat callbacks is a line in the journal, never a
 panic (`crates/ede-compositor/src/backend/seat.rs`).
-Ctrl+Alt+F3 gives a text login; `journalctl -b _COMM=exponential-compositor
-_COMM=exponential-session` has the details, `exponential-compositor doctor` what EGL
+Ctrl+Alt+F3 gives a text login; `journalctl -b _COMM=arcos-compositor
+_COMM=arcos-session` has the details, `arcos-compositor doctor` what EGL
 renders with. Ending the session from the login manager (SIGTERM) stops
 the compositor and both session targets, so no unit keeps restarting the
 shell against a gone display. In a VirtualBox VM keep the VMSVGA graphics
@@ -1283,7 +1283,7 @@ like GNOME does: Mesa's EGL device is then a software device that names
 no render node, and the compositor renders through the card's own
 (`renderD128`). Such a plane has no `IN_FENCE_FD`, so a frame waits for
 llvmpipe before its flip (smithay's `needs_sync`); without the wait the
-host showed half-drawn buffers as flicker. `exponential-compositor recovery --reason … --png out.png --size
+host showed half-drawn buffers as flicker. `arcos-compositor recovery --reason … --png out.png --size
 1280x800` draws the message into a file for a look.
 
 ## ede-protocol
@@ -1296,7 +1296,7 @@ first; each op needs the Core capability it names:
 | Op | Capability |
 |---|---|
 | `list_windows`, `list_outputs`, `pointer_position`, `subscribe` (events: `window.opened/closed/focused/changed/minimized/restored`, `session.locked/unlocked`, `config.reloaded`; #EDE-91: a window, an output and their events may name a `space`, absent = the person's desk, which is all the shell, ePilot and screen memory read; nothing sets it yet) | any grant (#EXP-2804: a grant computer use minted, without its run's yes: no titles or app ids, no `pointer_position`, no events of the person's desk; the principal's own connection keeps titles and app ids and gets neither of the others) |
-| `focus_window` (a minimized window comes back first, a parked one brings its workspace along), `close_window`, `move_window`, `minimize_window`, `restore_window` (#EDE-48: into the taskbar and back; a minimized window keeps its geometry and workspace, `WindowInfo.minimized`; `exponential-ctl minimize <id>` / `restore <id>`) | `ui` |
+| `focus_window` (a minimized window comes back first, a parked one brings its workspace along), `close_window`, `move_window`, `minimize_window`, `restore_window` (#EDE-48: into the taskbar and back; a minimized window keeps its geometry and workspace, `WindowInfo.minimized`; `arcos-ctl minimize <id>` / `restore <id>`) | `ui` |
 | `capture` (an output: protected windows black, locked = black; a window: protected ones refused) | `capture` |
 | `pick_region {mode: "area" \| "point"}` (the person picks with a crosshair: a dragged band, a click = the window under it (frame included, `window` = its id) or on bare desktop the output; `point` = one pixel. The reply waits for them: `{x, y, width, height, window?}` in global logical coordinates, `null` = Escape or the right button. The person's desk only (never an agent's grant, computer use or a space), refused while locked, one pick at a time (`conflict`); the band is drawn on their monitors, never into a capture) | `capture` |
 | `input` (key by evdev code, `keysym` = the key that types it on the active layout with its Shift/AltGr held around it, pointer motion, button, wheel; refused on protected surfaces and the lock) | `input:person` |
@@ -1306,7 +1306,7 @@ first; each op needs the Core capability it names:
 | `space_busy` (#EXP-1514, D 10: the caller's space does not give way to a new one for 90 s; ePilot's keeper says it each round while the session's turn runs) | a space grant, its own space |
 | `space_accessibility` (#EDE-27: the space's session bus address, whose `org.a11y.Bus` hands out its AT-SPI bus, accessibility switched on before any app starts; its windows with pid, place and surface origin; every process of the space, classified protected or not (the reader fails closed on any other). While a protected app is in the space it has no accessibility bus at all (the coarse rule, `spaces/a11y.rs`) | a space grant, its own space; `unavailable` until its first launch and while a protected app is there |
 | `space_readiness` (#EXP-1514, #EXP-2011: `{ready, block?, max?, signals?}`, whether a person's runs get an agent space now (`signals: "open"`, #EDE-157: a space's programs can signal the person's here; never a block); every compositor that makes spaces says `space-readiness` and answers from what holds now: `no_user_manager` (its tools, its private socket, memory and pids delegated to it), `guard` (the space guard installed and answering, polkit refusing a space's process), `session` (a space's session failed to start, until one starts); see "Agent spaces: readiness"; never a space grant's) | any person-scope grant |
-| `open_secret_prompt {kind: "approve" \| "password"}` (#EDE-316: the compositor starts the sealed secret prompt; the reply's descriptor is the asker's end of its socket, the frames `ede_secrets::sealed`), `take_secret_request` (the prompt's end, once), `secret_fill_target {space}` (what a fill types into, as the compositor knows it: the window holding its keyboard by id, title and app id) | none: only the channel the compositor started `exponential-secrets` with, and only the prompt's own channel |
+| `open_secret_prompt {kind: "approve" \| "password"}` (#EDE-316: the compositor starts the sealed secret prompt; the reply's descriptor is the asker's end of its socket, the frames `ede_secrets::sealed`), `take_secret_request` (the prompt's end, once), `secret_fill_target {space}` (what a fill types into, as the compositor knows it: the window holding its keyboard by id, title and app id) | none: only the channel the compositor started `arcos-secrets` with, and only the prompt's own channel |
 | `launch_token` (#EDE-76: a one-shot token, good for 120 s, for the `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` of a launch the person made; that app's window takes the keyboard, by its process or over xdg-activation; any other new window opens behind the focused one) | the shell's root grant only |
 
 The compositor writes the root token (every capability) to
@@ -1332,10 +1332,10 @@ at a `hello` with the root token:
 
 | The peer is | It gets |
 |---|---|
-| The compositor's own: the helpers it started (`[session] helpers = "compositor"`, a real session's default since eDE's flip), the lock, the consent prompt. They hold a channel at fd 3 and present no token at all. With `helpers = "units"`, eDE's root-owned `exponential-shell`, `exponential-sealed` and portal by file too | Root, no prompt. A genuine `/usr/bin/exponential-shell` that anything else started is refused |
+| The compositor's own: the helpers it started (`[session] helpers = "compositor"`, a real session's default since eDE's flip), the lock, the consent prompt. They hold a channel at fd 3 and present no token at all. With `helpers = "units"`, eDE's root-owned `arcos-shell`, `arcos-sealed` and portal by file too | Root, no prompt. A genuine `/usr/bin/arcos-shell` that anything else started is refused |
 | A binary `/etc/exponential-desktop/control.toml` names (root-owned, writable by root only, or it is ignored) | Its principal, no prompt |
 | Exponential: an `exp-desktop` or `exponential` that is a root-owned install, or the genuine app: `exp-desktop` whose AppImage carries `usr/share/exponential/binaries.sha256` signed with the updater's minisign key (the build pins it, `EXP_UPDATE_PUBKEY`), its executable and every file it maps executable either root's or in that list, not traced, not started with `LD_PRELOAD`/`LD_AUDIT` (`crate::signed`, checked once per process) | The `computer-use` principal, no prompt |
-| Anything else (`exponential-ctl` and any other copy named like the app or the CLI included) | `unauthorized`, logged with its path, no prompt |
+| Anything else (`arcos-ctl` and any other copy named like the app or the CLI included) | `unauthorized`, logged with its path, no prompt |
 
 The `computer-use` principal reads as root (all six capabilities) and is
 held to what the app does: input, capture, windows, grants no wider than
@@ -1345,12 +1345,12 @@ lineage; never `lock`, `logout`, `unlock`, `set_output`, `reload_config`,
 token is anonymous: `list_outputs` and `space_readiness` only. Our own dev
 builds, test rigs, the eDE VM and CI machines get in with root's
 `[control] consent = false` below (or an `[[allow]]` entry for one binary,
-e.g. `exponential-ctl`).
+e.g. `arcos-ctl`).
 
 ```toml
 # /etc/exponential-desktop/control.toml (sudo; a VM, a CI machine or a dev build)
 [[allow]]
-path = "/usr/bin/exponential-ctl"      # as /proc/<pid>/exe names it
+path = "/usr/bin/arcos-ctl"      # as /proc/<pid>/exe names it
 principal = "root"                     # or "computer-use"
 # sha256 = "…"                         # optional: only that content
 
@@ -1387,7 +1387,7 @@ One small module (`ede-compositor/src/screen_gate.rs`) answers three things:
   asked once, for the app and the CLI together, at the first grant a chat
   mints for the person's screen (`mint_for_run`: a mint with a `run_id` and
   `input:person`). The answer is kept in
-  `$XDG_STATE_HOME/exponential-desktop/screen.json`, a file the compositor
+  `$XDG_STATE_HOME/arcos/screen.json`, a file the compositor
   owns, across restarts, logins and updates. A prompt that gets no answer
   stores nothing. Settings › Privacy › Computer Use has one "Exponential"
   switch for it; off ends every chat's grants on the person's screen at
@@ -1415,7 +1415,7 @@ the key) / `capture` / `list_windows`; its lock is `hold_input` on a
 connection of its own, so the banner and Esc work as on X11, and every rule
 is ePilot's `core`, the same on every platform.
 
-Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
+Headless test: `EDE_COMPOSITOR=<target>/debug/arcos-compositor
 cargo test -p epilot headless_ede` (in `apps/desktop`); the gate's `ede` job
 runs it on every PR that touches eDE or ePilot (#EDE-140).
 
@@ -1428,9 +1428,9 @@ System Monitor and Software are listed there with what each needs first.
 ### Apps on the Engine (#VAPP-273)
 
 The shell hosts `eengine` (docs/spec/apps.md §16): every
-`/usr/share/exponential-desktop/apps/*.app.json` (the factory apps the
+`/usr/share/arcos/apps/*.app.json` (the factory apps the
 package installs from `apps/ede/apps`; `EDE_FACTORY_APPS_DIR` overrides)
-and every `~/.config/exponential-desktop/apps/*.app.json` (next to the
+and every `~/.config/arcos/apps/*.app.json` (next to the
 `ui/` documents; `EDE_APPS_DIR` overrides; a file of the same name replaces
 the factory one) is one app, validated by genUI's own
 validator at boot (a refused one is logged and skipped) and run as an
@@ -1438,7 +1438,7 @@ exported app would run on the desktop runner: the same `app`, `consent`,
 `permissions` and `toast` surfaces (`packages/eengine/fixtures/runner.json`),
 the identity `local` (this device, no account), the host kind `ede`.
 Records of every app live in one `SqliteRecordStore`
-(`~/.local/share/exponential-desktop/apps/records.sqlite`; `EDE_APPS_DATA_DIR`
+(`~/.local/share/arcos/apps/records.sqlite`; `EDE_APPS_DATA_DIR`
 overrides), their files next to it, each app's grants in the keyring (or
 its `vault.json` without one).
 
@@ -1499,9 +1499,9 @@ its `vault.json` without one).
   never show.
 - **The factory apps:** `apps/ede/apps/notes.app.json` (Notes: a records
   kind, an action, a screen with a widget) ships with the package;
-  `exponential-shell`'s tests boot it on the Engine.
+  `arcos-shell`'s tests boot it on the Engine.
 
-## The theme bridge: `exponential-theme` (#EDE-19)
+## The theme bridge: `arcos-theme` (#EDE-19)
 
 Foreign apps look like the shell: `crates/ede-theme` generates, from the
 same `packages/design-tokens/tokens.json` the web, the natives, the IDE and
@@ -1524,15 +1524,15 @@ Sans, Cantarell), each overridable in `[theme]` (below). With snapd
 snapd-desktop-integration no longer asks at every login to install a
 Papirus theme snap.
 
-Every file it writes starts with a marker line; `exponential-theme remove` deletes
+Every file it writes starts with a marker line; `arcos-theme remove` deletes
 only those, puts a person's own file back from `*.before-ede` (moved
 aside once on the first apply) and restores the previous gsettings
-(`$XDG_STATE_HOME/exponential-desktop/theme-before.json`). `exponential-theme sync` applies or
-removes as `[theme] bridge` says: exponential-theme.service runs it at login
+(`$XDG_STATE_HOME/arcos/theme-before.json`). `arcos-theme sync` applies or
+removes as `[theme] bridge` says: arcos-theme.service runs it at login
 before the shell and `remove` at logout (the person's other desktops keep
 their own look), the Theme page's switch runs it after `ede_config`
-wrote the key, and exponential-session exports the environment file before the
-compositor starts so its cursor matches. `exponential-theme print` shows the
+wrote the key, and arcos-session exports the environment file before the
+compositor starts so its cursor matches. `arcos-theme print` shows the
 choice and the files; `--files-only` skips the live environment and
 gsettings (CI, tests). Nemo stays the file manager and file dialogs stay
 GTK through the portal delegate (#EDE-15), both themed through this.
@@ -1567,7 +1567,7 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   `MemoryMax`.
 - **Wrapper spaces** (`[spaces] wrappers`, 0 = off; docs/spec/app-wrappers.md
   17): a wrapper's app keeps its profile in
-  `$XDG_DATA_HOME/exponential-desktop/wrapper-homes`. Limits: the data
+  `$XDG_DATA_HOME/arcos/wrapper-homes`. Limits: the data
   directory above it must be the person's and closed to others, but a
   group-writable one passes when its group is the person's own primary
   group; without a user manager the pid is the app (what it
@@ -1618,7 +1618,7 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   4 spaces and 32 launches in all, as before.
 - **Homes on disk.** A launch's `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`,
   `XDG_DATA_HOME`, `XDG_STATE_HOME` and `GNUPGHOME` are in
-  `$XDG_CACHE_HOME/exponential-desktop/spaces/p<compositor pid>/space-<n>/`
+  `$XDG_CACHE_HOME/arcos/spaces/p<compositor pid>/space-<n>/`
   (a cache: no backup wants an agent's browser profile), removed at the
   close; the next compositor's start removes what a gone one left. Only
   sockets and the bus are in the runtime directory, a tmpfs the person's
@@ -1640,10 +1640,10 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   ends by itself kills what is in the slice of all its spaces and waits (3 s
   at most) until the user manager has taken the slice away. One that is
   ended from outside (the session's SIGTERM, a crash) stops nothing:
-  `exponential-session` then runs `exponential-compositor space-end <pid>`,
+  `arcos-session` then runs `arcos-compositor space-end <pid>`,
   which does the same for it. What is still left (the session supervisor
   died too) is stopped at the next compositor's start.
-- **How.** A launch is four programs in one process: `exponential-compositor
+- **How.** A launch is four programs in one process: `arcos-compositor
   space-run` makes the slices when the space has none (`busctl`), becomes
   `systemd-run --user --scope`; in the scope `space-enter` is the first
   program (the entry of every scope into a space: it asks the space guard
@@ -1661,7 +1661,7 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   container has no user manager) spaces work as before for the whole run:
   launches run in the login session, without limits, and end by their
   process group. The log says so once at the session's start, and
-  `exponential-compositor doctor` asks the same questions for its line
+  `arcos-compositor doctor` asks the same questions for its line
   `Agent spaces`.
 - **The space's own user manager and bus.** At a space's first launch the
   compositor starts `systemd --user` for the space, in a `Delegate=yes`
@@ -1740,7 +1740,7 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   file is `$XDG_RUNTIME_DIR/xauth_<wayland socket>`. Its path stays the
   same for the compositor's life, and it reaches every way the person's
   apps start: the compositor's children (the shell's launches among them)
-  get `XAUTHORITY`, and `exponential-session --ready` hands it to the user
+  get `XAUTHORITY`, and `arcos-session --ready` hands it to the user
   manager and D-Bus activation with `DISPLAY` (terminals and services
   inherit it from there). A space's file is
   `$XDG_RUNTIME_DIR/xauth_<wayland socket>-space-<n>`, with a new cookie
@@ -1828,7 +1828,7 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   Until then a space still counts as there for the polkit prompt's class
   (#EDE-143), so such a process never gets the person's keyboard prompt.
 
-## The space guard: `exponential-space-guard` (#EDE-146, #EDE-147, #EDE-148, #EDE-157)
+## The space guard: `arcos-space-guard` (#EDE-146, #EDE-147, #EDE-148, #EDE-157)
 
 Without the guard, a space's programs could open the person's microphone
 and camera, switch their radios off (`/dev/rfkill`) or type into their
@@ -1890,7 +1890,7 @@ launches signal each other as before); the person still signals a space's
 processes. Where the BPF LSM is off (Ubuntu 24.04's default list), spaces are
 still offered: the probe's `probe signals` answers why not, readiness
 carries `signals: open`, and the doctor's line says that programs in a
-space can end your apps (`exponential-space-guard probe` prints
+space can end your apps (`arcos-space-guard probe` prints
 `signals closed` or `signals open: <why>`).
 
 The package also ships `/usr/share/polkit-1/rules.d/00-00-exponential-agent-spaces.rules`:
@@ -1908,13 +1908,13 @@ checks that the rule is read: a probe in a space asks for the
 package's action `at.exponential.desktop.space-probe`, which the rule
 answers with a challenge; readiness and the doctor's line need it.
 
-- **What it is.** `/usr/libexec/exponential-space-guard`, a system service
-  started by `exponential-space-guard.socket` (`/run/exponential-space-guard.sock`;
+- **What it is.** `/usr/libexec/arcos-space-guard`, a system service
+  started by `arcos-space-guard.socket` (`/run/exponential-space-guard.sock`;
   the package links it into `sockets.target.wants`, so it is `static`:
-  `systemctl mask exponential-space-guard.socket` turns it off). It ends
+  `systemctl mask arcos-space-guard.socket` turns it off). It ends
   after 10 minutes without a request.
 - **Fail closed.** When the guard is installed, every launch into a space
-  runs `exponential-compositor space-enter --guard` first, inside its scope:
+  runs `arcos-compositor space-enter --guard` first, inside its scope:
   it asks the guard (`enter <spaces>`) and becomes the program only on `ok`.
   A guard that is busy, down or broken means the launch does not run;
   without a user manager or with the guard's socket gone, `launch` answers
@@ -1954,7 +1954,7 @@ answers with a challenge; readiness and the doctor's line need it.
   planned barrier and is not built yet.
 - **Needs** cgroup v2, Linux 6.7 or newer (the unix connect hook) with BTF,
   lockdown below `confidentiality`, and a kernel that loads both programs
-  (`exponential-space-guard probe` prints `ok` or why not); the signal
+  (`arcos-space-guard probe` prints `ok` or why not); the signal
   program also `bpf` among the kernel's LSMs (`lsm=` on the kernel's
   command line where it is not).
 
@@ -2061,7 +2061,7 @@ and SwiftShader.
 
 ## Config
 
-`$XDG_CONFIG_HOME/exponential-desktop/compositor.toml`, every key optional; a broken file is
+`$XDG_CONFIG_HOME/arcos/compositor.toml`, every key optional; a broken file is
 logged and ignored.
 
 ```toml
@@ -2079,7 +2079,7 @@ edge_tiling = true
 panel_margin = 10     # the IDE look (#EDE-48): the work area (maximize, tiling, Super+Up/Left/Right, new windows) is the output minus the panel's zone, inset by this many px on every side; 0 = flush
 
 [lock]
-command = ["swaylock", "-f", "-c", "000000"]   # any ext-session-lock client; empty (the default) = the sealed lock, `exponential-sealed lock`
+command = ["swaylock", "-f", "-c", "000000"]   # any ext-session-lock client; empty (the default) = the sealed lock, `arcos-sealed lock`
 on_suspend = true     # lock before suspend and on `loginctl lock-session` (udev)
 
 [idle]
@@ -2100,8 +2100,8 @@ wrappers = 0          # service spaces at once (an app wrapper's app, docs/spec/
 [space_gpu]           # the GPU agent spaces render on (#EDE-162)
 device = "auto"       # or "software", or a render node: "/dev/dri/renderD128" (taken whatever its driver)
 
-[theme]              # the bridge (#EDE-19), read by exponential-theme, not the compositor
-bridge = true        # false: exponential-theme sync removes what it wrote
+[theme]              # the bridge (#EDE-19), read by arcos-theme, not the compositor
+bridge = true        # false: arcos-theme sync removes what it wrote
 icons = "Papirus-Dark"   # gtk, cursor, cursor_size, font, monospace, font_size likewise; unset = the first installed preference
 
 [diagnostics]        # Settings › About › Send diagnostics (#LOGS-2)
@@ -2111,7 +2111,7 @@ send = true          # false (or EXP_DIAGNOSTICS=0): no crash, performance or lo
 helpers = "compositor"   # a real session's own: the compositor starts the shell (under exponential-ui supervise), the polkit agent, the portal and the services daemon itself; "units" here is not followed (only root's control.toml, see ede-protocol)
 
 [secrets]            # read at the compositor's start (#EDE-316)
-enabled = false      # true: the compositor starts exponential-secrets for the Keys window (see "Secrets")
+enabled = false      # true: the compositor starts arcos-secrets for the Keys window (see "Secrets")
 
 [control]            # read at the compositor's start (#EDE-172)
 consent = true       # a real session's own: the root token's gate (see ede-protocol); false here is not followed (only root's control.toml)
@@ -2120,7 +2120,7 @@ consent = true       # a real session's own: the root token's gate (see ede-prot
 `helpers = "compositor"` (#EDE-172 P4; a real session's default since eDE's flip, P14): each helper runs
 in a scope of its own (`systemd-run --user --scope --slice=session.slice`,
 `exponential-shell-p<compositor pid>-<n>.scope` and so on, logs under the
-same names: `journalctl --user -t exponential-shell`), with its channel at
+same names: `journalctl --user -t arcos-shell`), with its channel at
 fd 3 (`EDE_CONTROL_FD`) and a Wayland connection the compositor made
 (`WAYLAND_SOCKET`; the supervisor asks for one per shell it starts), in an
 environment without `LD_PRELOAD`, `LD_AUDIT`, `LD_LIBRARY_PATH`,
@@ -2128,7 +2128,7 @@ environment without `LD_PRELOAD`, `LD_AUDIT`, `LD_LIBRARY_PATH`,
 `VK_*` override (Vulkan's implicit layers are off but Mesa's
 device_select), and is started again when it ends. Their units stay
 installed and off (`ConditionEnvironment=!EDE_HELPERS_SPAWNED`, which every
-process the compositor starts gets and `exponential-session --ready`
+process the compositor starts gets and `arcos-session --ready`
 exports); a copy started by hand finds no channel and ends. The services
 daemon's fd 3 is its intake (#EDE-172 P13, no `services.sock` then). The compositor,
 the supervisor, the shell, the lock, the polkit agent and the portal refuse
@@ -2141,11 +2141,11 @@ output).
 
 ## Diagnostics (#LOGS-2)
 
-`crates/ede-observability`: the Sentry SDK in every long-running binary (#ERR-29: the compositor, `exponential-session`, `exponential-services serve`, `exponential-shell`, `exponential-sealed`, the portal and `exponential-ui supervise`, each with its own `component` tag; panics, `error!` events, `warn!`/`info!` breadcrumbs and logs, transactions, native crashes; the shell and the sealed surfaces, where the person's content passes through, send only WHERE a line was logged, never its text: `Trail::Places`),
+`crates/ede-observability`: the Sentry SDK in every long-running binary (#ERR-29: the compositor, `arcos-session`, `arcos-services serve`, `arcos-shell`, `arcos-sealed`, the portal and `exponential-ui supervise`, each with its own `component` tag; panics, `error!` events, `warn!`/`info!` breadcrumbs and logs, transactions, native crashes; the shell and the sealed surfaces, where the person's content passes through, send only WHERE a line was logged, never its text: `Trail::Places`),
 OFF unless the signed-in account's server turns it on. Nothing is baked in: the server of the first
 account in the IDE's shared `accounts.json` answers `GET <server>/api/monitoring/config?platform=ede`
 (`{"enabled", "dsn", "environment", "tracesSampleRate"}`), the answer is cached in
-`$XDG_CACHE_HOME/exponential-desktop/monitoring.json` and applies from the NEXT launch (no network
+`$XDG_CACHE_HOME/arcos/monitoring.json` and applies from the NEXT launch (no network
 before the desktop starts), and every envelope is POSTed to the server's tunnel
 `<server>/api/monitoring`, never to the collector. No account, no cached answer, `{"enabled": false}`,
 `[diagnostics] send = false` or `EXP_DIAGNOSTICS=0` = off.
@@ -2171,7 +2171,7 @@ before the desktop starts), and every envelope is POSTed to the server's tunnel
 
 The lock screen is a client of `ext-session-lock` (the genUI shell's, later;
 `swaylock` today), or with no `[lock] command` the sealed lock
-(`exponential-sealed lock`, above). From the lock request on, every output draws only that
+(`arcos-sealed lock`, above). From the lock request on, every output draws only that
 client's lock surface (black until it draws), only it gets keys and clicks,
 and bindings are off except Ctrl+Alt+F1…F12. If the lock client crashes the
 session stays locked (black) until a new lock client takes over; a second
@@ -2207,7 +2207,7 @@ fcitx5 with `fcitx5 -d`.
 
 Try it on real hardware (Danny; never from a session another display server
 owns): `sudo apt install swaylock`, put the `[lock]` block above in the
-config, log into **Exponential**, then check: Super+L locks and the password
+config, log into **arcOS**, then check: Super+L locks and the password
 unlocks; `loginctl lock-session` locks; `systemctl suspend` and wake shows
 the lock screen, never the desktop; `pkill -9 swaylock` while locked leaves a
 black screen, and `swaylock` from a VT (`WAYLAND_DISPLAY=wayland-1
@@ -2217,12 +2217,12 @@ polkit prompt (`pkexec true`).
 
 ## genUI on disk (exponential-ui)
 
-`$XDG_CONFIG_HOME/exponential-desktop/ui/` (default `~/.config/exponential-desktop/ui/`; `$EDE_UI_DIR` wins)
+`$XDG_CONFIG_HOME/arcos/ui/` (default `~/.config/arcos/ui/`; `$EDE_UI_DIR` wins)
 holds the shell: one genUI surface per `<name>.express` (Express, the A2UI
 inference format, #EDE-216; lowercase, digits, `-`, `_`) and the look in
 `theme.json` (JSON: a theme, not a surface) (the theme format of the SDK; `extends` may
 name a built-in theme; none = `exponential`). The factory copies live in
-`/usr/share/exponential-desktop/ui` (`$EDE_FACTORY_DIR`; `apps/ede/ui` in this repo): a fresh
+`/usr/share/arcos/ui` (`$EDE_FACTORY_DIR`; `apps/ede/ui` in this repo): a fresh
 account gets them as the first commits, and a rollback always has somewhere
 to go. The contract is `packages/ede` (#EDE-8): its fixtures are the spec and
 `crates/ede-ui/tests/contract.rs` replays them (`express.json` is the
@@ -2268,7 +2268,7 @@ cargo run -p ede-ui -- undo                     # revert the newest edit
 cargo run -p ede-ui -- discard panel            # drop a broken hand edit
 cargo run -p ede-ui -- log
 cargo run -p ede-ui -- watch                    # hot reload, one JSON change per line
-cargo run -p ede-ui -- supervise -- exponential-shell   # run the shell under the watchdog
+cargo run -p ede-ui -- supervise -- arcos-shell   # run the shell under the watchdog
 ```
 
 **The supervisor** (`exponential-ui supervise -- <shell command>`) owns the history
@@ -2302,7 +2302,7 @@ stays), `ui.removed`, `theme.applied`, `theme.rejected`. Try it: `exponential-ui
 factory commits; `exponential-ui watch` in one terminal, edit `panel.express` in an
 editor (gedit, vim: both save through a rename) and see `ui.applied`, break
 it and see `ui.rejected` with `"fallback": true`, then `exponential-ui undo` and
-`git -C ~/.config/exponential-desktop/ui log`.
+`git -C ~/.config/arcos/ui log`.
 
 ## Tests
 
@@ -2428,7 +2428,7 @@ Idle rows were the same or better (wheel 8.8 → 6.3).
   - It is not SCHED_RR: a spinning realtime compositor would take a core from everything.
   - No rtkit or a refusal = one log line. `EXP_UI_PRIORITY=0` turns it off.
 - The shell's own UI thread does the same (`thread_priority::ui()`, #EXP-2609).
-- The helper scopes of the panel and the polkit prompt run at `CPUWeight=1000` against their siblings in `session.slice`. So does `exponential-shell.service` (the `helpers = "units"` path).
+- The helper scopes of the panel and the polkit prompt run at `CPUWeight=1000` against their siblings in `session.slice`. So does `arcos-shell.service` (the `helpers = "units"` path).
 
 Measured 2026-12-08 on mint with `latency-bench.sh` (#EXP-2560), GLES, 16 same-weight hogs pinned with the rig to CPUs 8-15. The bench ran as a foreground user service in app.slice at nice 0, like a session. Same binaries, with `EXP_UI_PRIORITY=0` (old) and unset (new) back to back, so the numbers are the compositor's and the shell's raise together. Medians of 3 rounds, p50 / p95 / p99 / max in ms. Probe numbers include the detecting capture.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Exponential Desktop and stages what every package ships (#EDE-34):
+# Builds arcOS (#AOS-2; arcOS before) and stages what every package ships (#EDE-34):
 #   apps/ede/packaging/stage.sh [--dev] [--no-build] <dir>
 # The .deb, .rpm and Arch package are packed from the same tree
 # (pack-deb.sh, pack-rpm.sh, pack-arch.sh), built once on Ubuntu 24.04 (the
@@ -8,16 +8,16 @@
 # plus the shell's, built in apps/desktop (gpui: libxkbcommon, wayland, vulkan loader,
 # fontconfig, clang). --dev stages the dev profile (a VM check in minutes;
 # never a release); --no-build stages what target/ already holds.
-# Contents (#EDE-2): exponential-compositor, exponential-session,
-# exponential-ui, exponential-shell, exponential-sealed (#EDE-17: lock,
-# polkit, consent), exponential-services (#EDE-13) and its child
-# exponential-secrets (#EDE-316, off by default), exponential-theme
+# Contents (#EDE-2; #AOS-2 named them arcos-*): arcos-compositor, arcos-session,
+# arcos-ui, arcos-shell, arcos-sealed (#EDE-17: lock,
+# polkit, consent), arcos-services (#EDE-13) and its child
+# arcos-secrets (#EDE-316, off by default), arcos-theme
 # (#EDE-19) in /usr/bin, xdg-desktop-portal-exponential (#EDE-15) and the space
 # guard (#EDE-146..148, a system service started by its socket) in /usr/libexec, the
-# factory documents in /usr/share/exponential-desktop/ui, the factory apps in
-# /usr/share/exponential-desktop/apps (#VAPP-273), the session's
-# systemd user units (exponential-session.target starts
-# exponential-shell.service = `exponential-ui supervise -- exponential-shell`),
+# factory documents in /usr/share/arcos/ui, the factory apps in
+# /usr/share/arcos/apps (#VAPP-273), the session's
+# systemd user units (arcos-session.target starts
+# arcos-shell.service = `arcos-ui supervise -- arcos-shell`),
 # the login screen entries (/usr/share/wayland-sessions: GDM, LightDM, SDDM).
 # The lock screen's PAM service is per distro family (pack-*.sh).
 # #AOS-1: exponential (the computer's daemon and CLI, exponential-daemon-install.service).
@@ -54,10 +54,10 @@ if [ "$build" = 1 ]; then
 fi
 
 rm -rf "$stage"; mkdir -p "$stage"; chmod 755 "$stage"
-for bin in exponential-compositor exponential-session exponential-ui exponential-services exponential-secrets exponential-theme exponential-ctl; do
+for bin in arcos-compositor arcos-session arcos-ui arcos-services arcos-secrets arcos-theme arcos-ctl; do
   install -Dm755 "$target/$profile/$bin" "$stage/usr/bin/$bin"
 done
-install -Dm755 "$shell_target/$profile/exponential-shell" "$stage/usr/bin/exponential-shell"
+install -Dm755 "$shell_target/$profile/arcos-shell" "$stage/usr/bin/arcos-shell"
 # #AOS-1: `exponential`, the computer's daemon and CLI (exponential-daemon-install.service
 # runs its `daemon install` at the first login).
 install -Dm755 "$shell_target/$profile/exponential" "$stage/usr/bin/exponential"
@@ -68,7 +68,7 @@ install -Dm755 "$shell_target/$profile/exponential" "$stage/usr/bin/exponential"
 # packer sets that mode on the packaged file (pack-deb.sh, pack-rpm.sh,
 # pack-arch.sh); the stage keeps it readable, because packers run as other
 # users than the one that staged it (build-ede's arch job packs as `builder`).
-install -Dm755 "$shell_target/$profile/exponential-sealed" "$stage/usr/bin/exponential-sealed"
+install -Dm755 "$shell_target/$profile/arcos-sealed" "$stage/usr/bin/arcos-sealed"
 # The portal backend (#EDE-15): ScreenCast, Screenshot, RemoteDesktop,
 # GlobalShortcuts, Settings; the frontend routes them here (exponential-portals.conf).
 install -Dm755 "$target/$profile/xdg-desktop-portal-exponential" "$stage/usr/libexec/xdg-desktop-portal-exponential"
@@ -76,15 +76,15 @@ install -Dm644 "$here/portal/exponential.portal" "$stage/usr/share/xdg-desktop-p
 install -Dm644 "$here/portal/exponential-portals.conf" "$stage/usr/share/xdg-desktop-portal/exponential-portals.conf"
 install -Dm644 "$here/portal/org.freedesktop.impl.portal.desktop.exponential.service" "$stage/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.exponential.service"
 install -Dm644 "$here/portal/xdg-desktop-portal-exponential.service" "$stage/usr/lib/systemd/user/xdg-desktop-portal-exponential.service"
-for f in "$ede"/ui/*.express; do install -Dm644 "$f" "$stage/usr/share/exponential-desktop/ui/$(basename "$f")"; done
+for f in "$ede"/ui/*.express; do install -Dm644 "$f" "$stage/usr/share/arcos/ui/$(basename "$f")"; done
 # #EDE-235: the factory theme (the Rerusted palette, eDE's spacing scale) beside them.
-install -Dm644 "$ede/ui/theme.json" "$stage/usr/share/exponential-desktop/ui/theme.json"
+install -Dm644 "$ede/ui/theme.json" "$stage/usr/share/arcos/ui/theme.json"
 # #EDE-314: the weather widget's offline place list (GeoNames, CC BY 4.0) and its notice.
-install -Dm644 "$ede/data/geonames-cities15000.tsv" "$stage/usr/share/exponential-desktop/data/geonames-cities15000.tsv"
-install -Dm644 "$ede/data/NOTICE-geonames.txt" "$stage/usr/share/licenses/exponential-desktop/NOTICE-geonames.txt"
+install -Dm644 "$ede/data/geonames-cities15000.tsv" "$stage/usr/share/arcos/data/geonames-cities15000.tsv"
+install -Dm644 "$ede/data/NOTICE-geonames.txt" "$stage/usr/share/licenses/arcos/NOTICE-geonames.txt"
 # #VAPP-273: the factory apps (Apps packages the shell runs on the Engine); a
-# person's ~/.config/exponential-desktop/apps/<name>.app.json replaces one by file name.
-for f in "$ede"/apps/*.app.json; do install -Dm644 "$f" "$stage/usr/share/exponential-desktop/apps/$(basename "$f")"; done
+# person's ~/.config/arcos/apps/<name>.app.json replaces one by file name.
+for f in "$ede"/apps/*.app.json; do install -Dm644 "$f" "$stage/usr/share/arcos/apps/$(basename "$f")"; done
 for f in "$here"/wayland-sessions/*.desktop; do install -Dm644 "$f" "$stage/usr/share/wayland-sessions/$(basename "$f")"; done
 for f in "$here"/systemd/*; do install -Dm644 "$f" "$stage/usr/lib/systemd/user/$(basename "$f")"; done
 # #EDE-315: drop-ins for other packages' user units (Diodon's autostart stays off under eDE).
@@ -93,13 +93,13 @@ for f in "$here"/systemd/*; do install -Dm644 "$f" "$stage/usr/lib/systemd/user/
 install -Dm644 "$here/systemd-dropins/diodon-autostart.conf" "$stage/usr/lib/systemd/user/"'app-diodon\x2dautostart@autostart.service.d'"/exponential.conf"
 # #EDE-146..148: the space guard, a system service started by its socket
 # (enabled by the package itself: the link in sockets.target.wants).
-install -Dm755 "$target/$profile/exponential-space-guard" "$stage/usr/libexec/exponential-space-guard"
+install -Dm755 "$target/$profile/arcos-space-guard" "$stage/usr/libexec/arcos-space-guard"
 for f in "$here"/system/*; do install -Dm644 "$f" "$stage/usr/lib/systemd/system/$(basename "$f")"; done
 mkdir -p "$stage/usr/lib/systemd/system/sockets.target.wants"
-ln -sf ../exponential-space-guard.socket "$stage/usr/lib/systemd/system/sockets.target.wants/exponential-space-guard.socket"
+ln -sf ../arcos-space-guard.socket "$stage/usr/lib/systemd/system/sockets.target.wants/arcos-space-guard.socket"
 # #EDE-146: polkit refuses every action to a process of an agent space.
 install -Dm644 "$here/polkit/00-00-exponential-agent-spaces.rules" "$stage/usr/share/polkit-1/rules.d/00-00-exponential-agent-spaces.rules"
 install -Dm644 "$here/polkit/at.exponential.desktop.space-probe.policy" "$stage/usr/share/polkit-1/actions/at.exponential.desktop.space-probe.policy"
-install -Dm644 "$ede/../../LICENSE" "$stage/usr/share/licenses/exponential-desktop/LICENSE"
+install -Dm644 "$ede/../../LICENSE" "$stage/usr/share/licenses/arcos/LICENSE"
 sed -n 's/^version = "\(.*\)"/\1/p' "$ede/Cargo.toml" | head -1 > "$stage/.version"
 echo "$stage"

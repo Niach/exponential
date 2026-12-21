@@ -1,5 +1,5 @@
 # The authentication prompt for admin actions (polkit): eDE's own sealed
-# agent (#EDE-17, `exponential-sealed polkit`), registered with polkitd for the
+# agent (#EDE-17, `arcos-sealed polkit`), registered with polkitd for the
 # session; the password goes through polkit's helper. It stays up between
 # prompts; whatever ends it, systemd starts it again (#EDE-87).
 # #EDE-172 (P4): with `[session] helpers = "compositor"` the compositor runs
@@ -13,14 +13,14 @@
 # finds no channel, exits 3 ("only the compositor starts it") and is not
 # restarted.
 [Unit]
-Description=Exponential Desktop polkit authentication agent (exponential-sealed)
-PartOf=graphical-session.target exponential-session.target
+Description=arcOS polkit authentication agent (arcos-sealed)
+PartOf=graphical-session.target arcos-session.target
 After=graphical-session.target
 ConditionEnvironment=WAYLAND_DISPLAY
 ConditionEnvironment=!EDE_HELPERS_SPAWNED
 
 [Service]
-ExecStart=/usr/bin/exponential-sealed polkit
+ExecStart=/usr/bin/arcos-sealed polkit
 Restart=always
 RestartPreventExitStatus=3
 RestartSec=2

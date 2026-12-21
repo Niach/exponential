@@ -1,6 +1,6 @@
 [package]
 name = "ede-observability"
-description = "Exponential Desktop's crash, performance and log reporting (Sentry SDK, through the Exponential server's tunnel) and the local frame-time summary"
+description = "arcOS's crash, performance and log reporting (Sentry SDK, through the Exponential server's tunnel) and the local frame-time summary"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

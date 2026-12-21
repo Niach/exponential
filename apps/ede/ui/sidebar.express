@@ -1,4 +1,4 @@
-# Exponential Desktop's factory sidebar (#EDE-44, #EDE-65): the IDE's icon rail for good, a 56 px top
+# arcOS's factory sidebar (#EDE-44, #EDE-65): the IDE's icon rail for good, a 56 px top
 # layer surface on the left edge, black like the IDE's (the IDE's ground: no Sidebar fill), standing
 # on the taskbar (the taskbar spans the bottom edge and holds the start, chat and new-issue buttons).
 # No 272 px column, no rail toggle, no workspaces, search, inbox or Needs you here (the start menu

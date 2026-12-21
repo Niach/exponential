@@ -1,5 +1,5 @@
-//! `exponential-shell`: eDE's shell, drawn from genUI documents on disk (#EDE-10).
-//! Its own process next to `exponential-compositor`: a wlr-layer-shell client
+//! `arcos-shell`: eDE's shell, drawn from genUI documents on disk (#EDE-10).
+//! Its own process next to `arcos-compositor`: a wlr-layer-shell client
 //! (gpui's `WindowKind::LayerShell`) painting eui-gpui surfaces, so a shell
 //! crash never takes the session down and the compositor never links gpui.
 //!
@@ -13,9 +13,9 @@
 //! connection, the session's notification server and tray host ([`dbus`]),
 //! the services socket, the hotkeys, the `ede_*` host functions.
 //!
-//! The documents come from `exponential-ui` (`$EDE_UI_DIR`, else
-//! `~/.config/exponential-desktop/ui`; the supervisor `exponential-ui supervise --
-//! exponential-shell` hands the directory over and owns the history): every
+//! The documents come from `arcos-ui` (`$EDE_UI_DIR`, else
+//! `~/.config/arcos/ui`; the supervisor `arcos-ui supervise --
+//! arcos-shell` hands the directory over and owns the history): every
 //! document with a layer `surface` header is a layer surface, every popup
 //! document opens from its anchor component in its parent as an `xdg_popup`
 //! of that surface. A change on disk redraws the surface; after each draw the
@@ -60,7 +60,7 @@
 //! account or team switcher: `/shell/local` {open, name, desktops} is the Local desktop
 //! the person opened (none = the login, every team), `ede_connect {action:
 //! begin|start|code|open|cancel, instance?}` (Connect Exponential: `/connecting`,
-//! `/accounts`; `exponential-shell connect <url>` is the scheme handler's
+//! `/accounts`; `arcos-shell connect <url>` is the scheme handler's
 //! command, forwarding the browser's callback to the running shell);
 //! #EDE-57: `ede_share {action: start|run|cancel, name?, account?}` (Share a
 //! Local desktop as a team: `/sharing`);
@@ -85,7 +85,7 @@
 //! {action, id?, kind?, zone?, value?}` (add, zone, move_left, move_right,
 //! remove, undo, place_search, place, refresh, pick, copy_hex, copy_rgb).
 //!
-//! `exponential-shell [--windowed] [--popup] [--open <document>] [--exit-after <ms>]`
+//! `arcos-shell [--windowed] [--popup] [--open <document>] [--exit-after <ms>]`
 //!   --windowed    normal windows instead of layer surfaces (macOS, any desktop)
 //!   --popup NAME  open a popup document right away (the goldens; `all` = every one)
 //!   --open NAME   open an on-demand layer document right away (the goldens)
@@ -188,7 +188,7 @@ fn parse_args() -> Options {
             // #EDE-56: the exponential:// handler's command: hand the URL to the running shell.
             "connect" => {
                 let Some(url) = args.next() else {
-                    eprintln!("usage: exponential-shell connect <url>");
+                    eprintln!("usage: arcos-shell connect <url>");
                     std::process::exit(2);
                 };
                 std::process::exit(if connect::forward_url(&url) { 0 } else { 1 });
@@ -199,7 +199,7 @@ fn parse_args() -> Options {
             "--open-app" => o.open_app.extend(args.next()),
             "--exit-after" => o.exit_after = args.next().and_then(|v| v.parse().ok()),
             "-h" | "--help" => {
-                println!("usage: exponential-shell [--windowed] [--popup <document>] [--open <document>] [--open-app <app id>] [--exit-after <ms>] | connect <url>");
+                println!("usage: arcos-shell [--windowed] [--popup <document>] [--open <document>] [--open-app <app id>] [--exit-after <ms>] | connect <url>");
                 std::process::exit(0);
             }
             other => {
@@ -590,7 +590,7 @@ struct Host {
 type PageDocs = Rc<RefCell<HashMap<String, holder_docs::Shared>>>;
 
 /// Does `document`'s header list `function`? (Tier C: a document grants no
-/// privileges; `exponential-ui` refuses such a document already, this is the
+/// privileges; `arcos-ui` refuses such a document already, this is the
 /// shell's own check.)
 fn allowed(shell: &Shell, document: &str, function: &str) -> bool {
     let ui = shell.ui.lock().unwrap_or_else(|p| p.into_inner());
@@ -919,8 +919,8 @@ impl HostPlugin for Host {
             }
             "ede_history" => {
                 match args.get("action").and_then(Value::as_str) {
-                    Some("undo") => system::launch("exponential-ui undo"),
-                    Some("reset") => system::launch("exponential-ui reset"),
+                    Some("undo") => system::launch("arcos-ui undo"),
+                    Some("reset") => system::launch("arcos-ui reset"),
                     other => tracing::warn!(action = ?other, "unknown history action"),
                 }
             }
@@ -1220,7 +1220,7 @@ impl HostPlugin for Host {
                         with_ede(&self.shell, |ede| ede.call(ede_protocol::Request::ReloadConfig));
                         if args.get("theme").is_some() {
                             // #EDE-19: apply or remove, as the switch says.
-                            system::launch("exponential-theme sync");
+                            system::launch("arcos-theme sync");
                         }
                     }
                     Err(e) => {
@@ -2576,7 +2576,7 @@ fn ide_command(app: &apps::App, link: Option<&str>) -> String {
 
 /// #EDE-227: eDE's component runs as the session's helper: the package
 /// ships `exponential-app` beside this shell (the compositor, else
-/// exponential-device.service, starts it).
+/// arcos-device.service, starts it).
 fn component_runs() -> bool {
     std::env::current_exe().ok().and_then(|me| me.parent().map(|dir| dir.join("exponential-app"))).is_some_and(|app| app.is_file())
 }
@@ -5873,7 +5873,7 @@ fn demo_windows() -> Vec<ede_protocol::WindowInfo> {
 /// diagnostics are on), flushed before the exit skips the guard's drop.
 /// `detail` (a path under the person's home) stays on stderr.
 fn fail_start(what: &'static str, detail: String) -> ! {
-    eprintln!("exponential-shell: {detail}");
+    eprintln!("arcos-shell: {detail}");
     tracing::error!("{what}");
     ede_observability::flush();
     std::process::exit(2);
@@ -6241,7 +6241,7 @@ fn main() {
     // #EDE-172 (P4): the channel the compositor's session started this
     // shell with, before any thread or the crash monitor starts.
     if let Err(e) = control::take() {
-        eprintln!("exponential-shell: {e}");
+        eprintln!("arcos-shell: {e}");
         std::process::exit(2);
     }
     // #ERR-29: the compositor's diagnostics (panics, errors, native
@@ -6817,7 +6817,7 @@ fn main() {
             toast(&shell, &title, &body, cx);
         }
         if shell.borrow().surfaces.open_names().next().is_none() {
-            tracing::warn!(dir = %dir.display(), "no layer document to draw (is the factory directory installed? exponential-ui --factory apps/ede/ui check)");
+            tracing::warn!(dir = %dir.display(), "no layer document to draw (is the factory directory installed? arcos-ui --factory apps/ede/ui check)");
         }
         // #VAPP-273: the apps on the Engine: booted, their widgets on the ground.
         shell.borrow_mut().engine_apps = engine_apps;
@@ -7483,14 +7483,14 @@ mod diagnostics {
 
     #[test]
     fn the_shell_and_the_sealed_surfaces_start_diagnostics() {
-        starts_diagnostics("exponential-shell", include_str!("main.rs"), &["ede_observability::run_crash_monitor_if_requested();"], &["shell"]);
+        starts_diagnostics("arcos-shell", include_str!("main.rs"), &["ede_observability::run_crash_monitor_if_requested();"], &["shell"]);
         // #EDE-316 (S8), #EDE-322: the dispatch first, as in the shell (it
         // runs only when its own argument comes first, never for a secret
         // prompt's `secret`), and the password prompts (secret, lock,
         // polkit) never start the reporting diagnostics.
         let sealed = include_str!("bin/ede-sealed/main.rs");
         starts_diagnostics(
-            "exponential-sealed",
+            "arcos-sealed",
             sealed,
             &["ede_observability::run_crash_monitor_if_requested();"],
             &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],

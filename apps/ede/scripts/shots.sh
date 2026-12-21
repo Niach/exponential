@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One eDE shot (#EDE-11): the headless compositor draws the factory
-# documents through the supervisor and the shell, exponential-ctl captures the
+# documents through the supervisor and the shell, arcos-ctl captures the
 # output as the compositor composes it. The shots lane (`bun run shots --
 # --platform ede`) runs this once per view; by hand:
 #
@@ -62,8 +62,8 @@ log="$scratch/run.log"
 # person's output; its golden (the view's env) asks for the unredacted one.
 debug=()
 [ "${EDE_SHELL_SHOT_UNREDACTED:-}" = 1 ] && debug=(--debug-captures)
-"$target/debug/exponential-compositor" --headless "$size" --no-xwayland "${debug[@]}" -- \
-  "$target/debug/exponential-ui" --dir "$scratch/ui" --factory "$here/ui" supervise -- "$shell_target/debug/exponential-shell" "${popup[@]}" "${open[@]}" > "$log" 2>&1 &
+"$target/debug/arcos-compositor" --headless "$size" --no-xwayland "${debug[@]}" -- \
+  "$target/debug/arcos-ui" --dir "$scratch/ui" --factory "$here/ui" supervise -- "$shell_target/debug/arcos-shell" "${popup[@]}" "${open[@]}" > "$log" 2>&1 &
 pid=$!
 cleanup() { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -rf "$scratch"; }
 trap cleanup EXIT
@@ -103,4 +103,4 @@ while :; do
 done
 sleep "$(LC_ALL=C awk "BEGIN{printf \"%.3f\", $settle/1000}")"
 mkdir -p "$(dirname "$out")"
-WAYLAND_DISPLAY="$sock" "$target/debug/exponential-ctl" capture --png "$out" --expect-drawn
+WAYLAND_DISPLAY="$sock" "$target/debug/arcos-ctl" capture --png "$out" --expect-drawn

@@ -1,4 +1,4 @@
-# Exponential Desktop's System Settings (#EDE-273, #EDE-241 P6.1): Mint's cinnamon-settings. ONE
+# arcOS's System Settings (#EDE-273, #EDE-241 P6.1): Mint's cinnamon-settings. ONE
 # normal window of the shell (a `window` surface: eDE's frame, its own taskbar entry under the start
 # menu's System Settings, a single instance: asked again it comes to the front). The grid: Cinnamon's
 # categories (Appearance, Preferences, Hardware, then Exponential and Administration) as left-aligned
@@ -249,12 +249,12 @@ theme_summary = Row(title="Resolved", value=$/config/theme/summary, style={paddi
 themes_frames = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[themes_frames_t, themes_frames_f])
 themes_frames_t = Text(text="Window frames", variant="title")
 themes_frames_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[theme_frames])
-theme_frames = Row(title="Title bars", value="Drawn by Exponential Desktop", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
+theme_frames = Row(title="Title bars", value="Drawn by arcOS", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
 themes_documents = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[themes_documents_t, themes_documents_f])
 themes_documents_t = Text(text="Shell", variant="title")
 themes_documents_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[theme_open])
 theme_open = SettingsRow(label="The shell's documents", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[theme_open_c])
-theme_open_c = Button(label="Open", icon="ui-folder", variant="outline", on={press: ede_launch(command="xdg-open ~/.config/exponential-desktop/ui")})
+theme_open_c = Button(label="Open", icon="ui-folder", variant="outline", on={press: ede_launch(command="xdg-open ~/.config/arcos/ui")})
 mod_themes = Stack(direction="vertical", gap="xl", children=[themes_preview, themes_main, themes_bridge, themes_frames, themes_documents], visible=eq(a=$/settings/module, b="themes"))
 fonts_specimen = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden", gap: "$spacing.xs", padding: "$spacing.md"}, children=[fonts_specimen_family, fonts_specimen_title, fonts_specimen_body, fonts_specimen_glyphs, fonts_specimen_mono])
 fonts_specimen_family = Text(text=concat(values=[coalesce(values=[$/config/theme/font, "Default"]), " · ", $/config/theme/fontSizeText, " pt · monospace ", coalesce(values=[$/config/theme/monospace, "Default"])]), variant="caption", style={color: "$color.mutedForeground"})
@@ -751,7 +751,7 @@ about_system_s1 = Separator()
 about_kernel = Row(title="Kernel", value=$/services/about/kernel, style={minHeight: 46})
 about_cpu = Row(title="Processor", value=$/services/about/cpu, style={minHeight: 46})
 about_memory = Row(title="Memory", value=$/services/about/memoryText, style={minHeight: 46})
-about_ede = Row(title="Exponential Desktop", value=$/services/about/ede, style={minHeight: 46})
+about_ede = Row(title="arcOS", value=$/services/about/ede, style={minHeight: 46})
 about_diagnostics_group = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[about_diagnostics_group_t, about_diagnostics_group_f])
 about_diagnostics_group_t = Text(text="Diagnostics", variant="title")
 about_diagnostics_group_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[about_diagnostics])

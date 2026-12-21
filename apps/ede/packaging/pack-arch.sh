@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packs a staged tree (stage.sh) into the Arch packages (#EDE-34), on Arch
-# as a non-root user (makepkg): exponential-desktop and exponential-repo
+# as a non-root user (makepkg): arcos and exponential-repo
 # (the pacman mirrorlist the [exponential] section includes, so a new host
 # reaches every install as an update):
 #   apps/ede/packaging/pack-arch.sh <stage> <out>
@@ -14,7 +14,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 sed "s|@PKG_HOST@|$PKG_HOST|g" "$here/repo/exponential-mirrorlist.in" > "$work/mirrorlist"
-cp "$here/pam/exponential-desktop.login" "$work/pam"
+cp "$here/pam/arcos.login" "$work/pam"
 cat > "$work/exponential-repo.install" <<'INSTALL'
 post_install() {
   cp /usr/share/exponential-repo/mirrorlist /etc/pacman.d/exponential-mirrorlist
@@ -25,24 +25,27 @@ post_upgrade() {
 INSTALL
 # #EDE-146..148: the space guard's socket listens from now on (the
 # package's link in sockets.target.wants starts it at every boot).
-cat > "$work/exponential-desktop.install" <<'INSTALL'
+# #AOS-2: the guard of exponential-desktop (which arcos replaces) stops
+# first, so the new socket can take the path.
+cat > "$work/arcos.install" <<'INSTALL'
 post_install() {
   if [ -d /run/systemd/system ]; then
+    systemctl stop exponential-space-guard.socket exponential-space-guard.service 2>/dev/null || true
     systemctl daemon-reload || true
-    systemctl start exponential-space-guard.socket || true
+    systemctl start arcos-space-guard.socket || true
   fi
 }
 post_upgrade() {
   post_install
-  [ -d /run/systemd/system ] && systemctl try-restart exponential-space-guard.service || true
+  [ -d /run/systemd/system ] && systemctl try-restart arcos-space-guard.service || true
 }
 pre_remove() {
-  [ -d /run/systemd/system ] && systemctl stop exponential-space-guard.socket exponential-space-guard.service || true
+  [ -d /run/systemd/system ] && systemctl stop arcos-space-guard.socket arcos-space-guard.service || true
 }
 INSTALL
 cat > "$work/PKGBUILD" <<PKGBUILD
-pkgbase=exponential-desktop
-pkgname=(exponential-desktop exponential-repo)
+pkgbase=arcos
+pkgname=(arcos exponential-repo)
 pkgver=$(cat "$src/.version")
 pkgrel=1
 arch=(x86_64)
@@ -50,18 +53,22 @@ url=https://exponential.at/desktop/
 license=(Apache-2.0)
 options=(!strip !debug)
 
-package_exponential-desktop() {
-  pkgdesc='Exponential Desktop: a Wayland desktop session with a shell drawn from genUI documents'
+package_arcos() {
+  pkgdesc='arcOS: a Wayland desktop session with a shell drawn from genUI documents'
+  # #AOS-2: arcOS is arcOS now.
+  replaces=(exponential-desktop)
+  conflicts=(exponential-desktop)
+  provides=("exponential-desktop=\$pkgver")
   depends=(glibc gcc-libs pipewire libinput seatd systemd-libs libxkbcommon libxkbcommon-x11 libxcb pixman libglvnd mesa wayland vulkan-icd-loader fontconfig freetype2 git xorg-xwayland xdg-desktop-portal xdg-desktop-portal-gtk dbus glib2 systemd exponential-app)
   optdepends=('exponential-repo: updates from the Exponential repository' 'vulkan-driver: the shell draws with Vulkan' 'vulkan-swrast: Vulkan apps in agent spaces (software, lavapipe)' 'vulkan-tools: the doctor names the GPU the shell takes' 'gnome-keyring: secrets')
-  backup=(etc/pam.d/exponential-desktop)
-  install=exponential-desktop.install
+  backup=(etc/pam.d/arcos)
+  install=arcos.install
   cp -a "$src/." "\$pkgdir/"
   rm -f "\$pkgdir/.version"
   # #EDE-316 (review S9): the sealed prompts unreadable by others, set here at
   # pack time (the stage keeps it readable for packers running as other users).
-  chmod 0711 "\$pkgdir/usr/bin/exponential-sealed"
-  install -Dm644 "$work/pam" "\$pkgdir/etc/pam.d/exponential-desktop"
+  chmod 0711 "\$pkgdir/usr/bin/arcos-sealed"
+  install -Dm644 "$work/pam" "\$pkgdir/etc/pam.d/arcos"
 }
 
 package_exponential-repo() {

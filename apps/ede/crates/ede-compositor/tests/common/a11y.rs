@@ -66,11 +66,11 @@ impl A11y {
     fn command(&self, args: &[&str]) -> Command {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/atspi_probe.py");
         let mut command = Command::new("python3");
-        command.arg("-I").arg(&script).arg("exponential-sealed").args(args).env("DBUS_SESSION_BUS_ADDRESS", &self.address).env("GSETTINGS_BACKEND", "memory");
+        command.arg("-I").arg(&script).arg("arcos-sealed").args(args).env("DBUS_SESSION_BUS_ADDRESS", &self.address).env("GSETTINGS_BACKEND", "memory");
         command
     }
 
-    /// `tests/atspi_probe.py` against the app `exponential-sealed`.
+    /// `tests/atspi_probe.py` against the app `arcos-sealed`.
     pub fn probe(&self, args: &[&str]) -> serde_json::Value {
         let out = self.command(args).output().unwrap();
         serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("the probe: {e}: {} {}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))

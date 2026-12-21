@@ -18,29 +18,32 @@ mkdir -p "$top/root" "$top/repo/etc/yum.repos.d" "$top/repo/etc/pki/rpm-gpg"
 cp -a "$src/." "$top/root/"; rm -f "$top/root/.version"
 # #EDE-316 (review S9): the sealed prompts unreadable by others, set here at
 # pack time (the stage keeps it readable for packers running as other users).
-chmod 0711 "$top/root/usr/bin/exponential-sealed"
-install -Dm644 "$here/pam/exponential-desktop.login" "$top/root/etc/pam.d/exponential-desktop"
+chmod 0711 "$top/root/usr/bin/arcos-sealed"
+install -Dm644 "$here/pam/arcos.login" "$top/root/etc/pam.d/arcos"
 sed "s|@PKG_HOST@|$PKG_HOST|g" "$here/repo/exponential.repo.in" > "$top/repo/etc/yum.repos.d/exponential.repo"
 cp "$here/repo/exponential.asc" "$top/repo/etc/pki/rpm-gpg/RPM-GPG-KEY-exponential"
 # Files, plus the directories that are ours alone.
-files() { (cd "$1" && find . -mindepth 1 -type d -path '*exponential*' | sed 's|^\.|%dir |' | sort
+files() { (cd "$1" && find . -mindepth 1 -type d \( -path '*exponential*' -o -path '*arcos*' \) | sed 's|^\.|%dir |' | sort
   find . -mindepth 1 \( -type f -o -type l \) | sed 's|^\.||' | sort | while read -r f; do
     # #EDE-315: a systemd unit name's `\x2d` is a literal backslash, which %files reads as an escape.
     f=$(printf '%s' "$f" | sed 's/\\/\\\\/g')
-    case "$f" in /etc/pam.d/*) echo "%config(noreplace) $f" ;; /usr/bin/exponential-sealed) echo "%attr(0711,root,root) $f" ;; *) echo "$f" ;; esac
+    case "$f" in /etc/pam.d/*) echo "%config(noreplace) $f" ;; /usr/bin/arcos-sealed) echo "%attr(0711,root,root) $f" ;; *) echo "$f" ;; esac
   done); }
 files "$top/root" > "$top/desktop.files"
 files "$top/repo" > "$top/repo.files"
-cat > "$top/exponential-desktop.spec" <<SPEC
+cat > "$top/arcos.spec" <<SPEC
 %global debug_package %{nil}
 %global _build_id_links none
 %global __brp_strip %{nil}
 %global __brp_strip_comment_note %{nil}
 %global __brp_strip_static_archive %{nil}
-Name: exponential-desktop
+Name: arcos
 Version: $version
 Release: 1
-Summary: Exponential Desktop
+Summary: arcOS
+# #AOS-2: arcOS is arcOS now; dnf replaces the old package.
+Obsoletes: exponential-desktop < %{version}-%{release}
+Provides: exponential-desktop = %{version}-%{release}
 License: Apache-2.0
 URL: https://exponential.at/desktop/
 Requires: xorg-x11-server-Xwayland >= 24.1
@@ -63,7 +66,7 @@ Recommends: vulkan-tools
 Recommends: gnome-keyring
 
 %description
-A Wayland desktop session, "Exponential" on the login screen: a compositor
+A Wayland desktop session, "arcOS" on the login screen: a compositor
 with floating windows, edge snapping and Xwayland (explicit sync), crash
 recovery and a safe mode, and a shell drawn from genUI documents.
 
@@ -82,17 +85,19 @@ cp -a $top/root/. %{buildroot}/
 %post
 # #EDE-146..148: the space guard's socket listens from now on (the
 # package's link in sockets.target.wants starts it at every boot); a guard
-# of the old version still running takes the new one.
+# of the old version still running takes the new one. #AOS-2: the guard of
+# exponential-desktop stops first, so the new socket can take the path.
 if [ -d /run/systemd/system ]; then
+  systemctl stop exponential-space-guard.socket exponential-space-guard.service 2>/dev/null || :
   systemctl daemon-reload || :
-  systemctl start exponential-space-guard.socket || :
-  systemctl try-restart exponential-space-guard.service || :
+  systemctl start arcos-space-guard.socket || :
+  systemctl try-restart arcos-space-guard.service || :
 fi
 
 %preun
 # Removal (not an upgrade) stops the space guard.
 if [ \$1 -eq 0 ] && [ -d /run/systemd/system ]; then
-  systemctl stop exponential-space-guard.socket exponential-space-guard.service || :
+  systemctl stop arcos-space-guard.socket arcos-space-guard.service || :
 fi
 
 %files -f $top/desktop.files
@@ -101,5 +106,5 @@ fi
 SPEC
 # The repo package's files go in the same buildroot.
 cp -a "$top/repo/." "$top/root/"
-rpmbuild -bb --define "_topdir $top/build" --define "_rpmdir $out" --define "_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm" "$top/exponential-desktop.spec" >&2
+rpmbuild -bb --define "_topdir $top/build" --define "_rpmdir $out" --define "_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm" "$top/arcos.spec" >&2
 ls "$out"/*.rpm

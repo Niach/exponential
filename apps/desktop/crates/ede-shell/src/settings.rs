@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
-/// `$XDG_CONFIG_HOME/exponential-desktop/shell.json`: what the shell keeps
+/// `$XDG_CONFIG_HOME/arcos/shell.json`: what the shell keeps
 /// for itself (#EDE-50): the taskbar's pins, the rail.
 pub fn shell_path() -> PathBuf {
     config_path().with_file_name("shell.json")
@@ -36,10 +36,10 @@ pub fn persist_shell(changes: Value) {
     }
 }
 
-/// `$XDG_CONFIG_HOME/exponential-desktop/compositor.toml`.
+/// `$XDG_CONFIG_HOME/arcos/compositor.toml`.
 pub fn config_path() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
-    base.join("exponential-desktop").join("compositor.toml")
+    base.join("arcos").join("compositor.toml")
 }
 
 pub(crate) fn read_table() -> toml::Table {
@@ -134,7 +134,7 @@ pub fn scale_text(scale: f64) -> String {
 /// `/config/theme` (#EDE-19, #EDE-274 Themes and Font Selection): the
 /// bridge's switch, what it resolved, and what it offers: the installed
 /// GTK, icon and cursor themes and font families (a `[theme]` key the
-/// person set wins; `exponential-theme sync` applies a change).
+/// person set wins; `arcos-theme sync` applies a change).
 fn theme_json(theme: &toml::Table) -> Value {
     let bridge = theme.get("bridge").and_then(|v| v.as_bool()).unwrap_or(true);
     let (choice, installed) = if std::env::var_os("EDE_SHELL_DEMO").is_some() {
@@ -282,7 +282,7 @@ pub fn persist_primary(name: &str) -> Result<(), String> {
 }
 
 /// #EDE-317: the Rotation select's choices (the flipped ones are the
-/// config's and `exponential-ctl`'s only).
+/// config's and `arcos-ctl`'s only).
 pub fn rotation_options() -> Vec<Value> {
     [("normal", "Normal"), ("90", "90°"), ("180", "180°"), ("270", "270°")].iter().map(|(v, l)| json!({"label": l, "value": v})).collect()
 }
@@ -440,7 +440,7 @@ pub fn demo_outputs(size: Option<(i32, i32)>) -> Vec<Value> {
     // the Display page shows its arrangement. It is the page's data only: the
     // layers stand on the first.
     vec![
-        json!({"name": "HEADLESS-1", "summary": format!("Exponential Desktop (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h, "x": 0, "y": 0, "label": "Exponential Desktop (headless)", "title": "1  Exponential Desktop (headless)", "transform": "normal", "rotationOptions": rotation_options(), "primary": true}),
+        json!({"name": "HEADLESS-1", "summary": format!("arcOS (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h, "x": 0, "y": 0, "label": "arcOS (headless)", "title": "1  arcOS (headless)", "transform": "normal", "rotationOptions": rotation_options(), "primary": true}),
         json!({"name": "DP-1", "summary": format!("LG HDR 4K · 2560×1440 at 1.5× ({w}, 0)"), "current": "3840x2160@60", "modeOptions": [{"label": "3840x2160@60 (preferred)", "value": "3840x2160@60"}, {"label": "2560x1440@60", "value": "2560x1440@60"}], "scale": 1.5, "scaleText": "1.5", "scaleOptions": scale_options(true, 1.5), "width": 2560, "height": 1440, "x": w, "y": 0, "label": "LG HDR 4K", "title": "2  LG HDR 4K", "transform": "normal", "rotationOptions": rotation_options(), "primary": false}),
     ]
 }
@@ -456,7 +456,7 @@ mod tests {
         let at = |size| demo_outputs(size)[0].clone();
         let big = at(Some((1600, 900)));
         assert_eq!((big["width"].clone(), big["height"].clone(), big["current"].clone()), (json!(1600), json!(900), json!("1600x900@60")));
-        assert_eq!(big["summary"], "Exponential Desktop (headless) · 1600×900 at 1× (0, 0)");
+        assert_eq!(big["summary"], "arcOS (headless) · 1600×900 at 1× (0, 0)");
         let none = at(None);
         assert_eq!((none["width"].clone(), none["height"].clone()), (json!(1280), json!(720)), "no compositor: the goldens' 1280×720");
         assert_eq!(at(Some((1280, 720))), none, "the default size draws what the goldens always drew");
@@ -503,7 +503,7 @@ mod tests {
         let _env = CONFIG_HOME.lock().unwrap_or_else(|p| p.into_inner());
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("XDG_CONFIG_HOME", dir.path());
-        std::fs::create_dir_all(dir.path().join("exponential-desktop")).unwrap();
+        std::fs::create_dir_all(dir.path().join("arcos")).unwrap();
         std::fs::write(config_path(), "background = \"#102030\"\n[windows]\nsnap_threshold = 4\n").unwrap();
         persist_config(&json!({"keyboard": {"layout": "de", "repeat_rate": 40}})).unwrap();
         persist_output("DP-1", Some("2560x1440@60"), Some(1.5), None, None).unwrap();
@@ -540,7 +540,7 @@ mod tests {
         let _env = CONFIG_HOME.lock().unwrap_or_else(|p| p.into_inner());
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("XDG_CONFIG_HOME", dir.path());
-        std::fs::create_dir_all(dir.path().join("exponential-desktop")).unwrap();
+        std::fs::create_dir_all(dir.path().join("arcos")).unwrap();
         let broken = "[lock]\ncommand = \"swaylock\n[protected]\napp_ids = [\"org.example.Bank\"]\n";
         std::fs::write(config_path(), broken).unwrap();
         for refused in [

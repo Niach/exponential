@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn the_answer_is_kept_across_restarts() {
         let dir = std::env::temp_dir().join(format!("ede-screen-gate-{}", std::process::id()));
-        let path = dir.join("state/exponential-desktop/screen.json");
+        let path = dir.join("state/arcos/screen.json");
         assert_eq!(ScreenGate::load(Some(path.clone())).allowed, None, "never asked");
         ScreenGate::load(Some(path.clone())).store(true);
         assert_eq!(ScreenGate::load(Some(path.clone())).allowed, Some(true));

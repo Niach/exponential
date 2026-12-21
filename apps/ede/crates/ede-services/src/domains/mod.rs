@@ -42,7 +42,7 @@ pub fn all() -> Vec<Box<dyn Service>> {
 }
 
 /// #EDE-316: the daemon the compositor runs: every domain of [`all`] and
-/// the person's own, `secrets` (asked of `exponential-secrets`, the
+/// the person's own, `secrets` (asked of `arcos-secrets`, the
 /// compositor's helper, over the link the compositor hands both when
 /// `[secrets] enabled` says so). The
 /// command line's `get`/`call` and the units' `services.sock` serve

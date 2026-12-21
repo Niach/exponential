@@ -1,4 +1,4 @@
-# Exponential Desktop's factory printers applet (#EDE-245, Cinnamon's printers@cinnamon.org with its
+# arcOS's factory printers applet (#EDE-245, Cinnamon's printers@cinnamon.org with its
 # default "When printers exist"): the taskbar's printer button, shown only while CUPS lists a printer, opens
 # it as a popup. The print jobs (/services/printers/jobs, each with Cancel, and Cancel all jobs while there
 # are any: ede_service cancel / cancel_all on the printers domain), the printers (/services/printers/printers,

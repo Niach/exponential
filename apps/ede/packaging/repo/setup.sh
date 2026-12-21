@@ -1,5 +1,5 @@
 #!/bin/sh
-# Exponential Desktop: adds the Exponential package repository and installs
+# arcOS: adds the Exponential package repository and installs
 # it. Ubuntu 24.04 and 26.04, Linux Mint 22, Debian 13, Fedora, Arch.
 #   curl -fsSL <this URL> | sudo sh
 # Updates then come with the system's own updates.
@@ -25,7 +25,7 @@ fi
 case " ${ID:-} ${ID_LIKE:-} " in
   *" debian "*|*" ubuntu "*)
     suite="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
-    case " $SUITES " in *" $suite "*) ;; *) say "Exponential Desktop has no packages for ${PRETTY_NAME:-this system} ($suite) yet: $SUITES."; exit 1 ;; esac
+    case " $SUITES " in *" $suite "*) ;; *) say "arcOS has no packages for ${PRETTY_NAME:-this system} ($suite) yet: $SUITES."; exit 1 ;; esac
     install -d -m 755 /etc/apt/keyrings
     install -m 644 "$key" /etc/apt/keyrings/exponential.asc
     cat > /etc/apt/sources.list.d/exponential.sources <<SOURCES
@@ -36,20 +36,20 @@ Components: main
 Signed-By: /etc/apt/keyrings/exponential.asc
 SOURCES
     apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y exponential-desktop exponential-repo
+    DEBIAN_FRONTEND=noninteractive apt-get install -y arcos exponential-repo
     ;;
   *" fedora "*)
     fetch "$BASE/rpm/exponential.repo" | sed "s|https://$HOST|$BASE|g" > /etc/yum.repos.d/exponential.repo
     rpm --import "$key"
-    dnf install -y exponential-desktop exponential-repo
+    dnf install -y arcos exponential-repo
     ;;
   *" arch "*)
     pacman-key --add "$key"
     pacman-key --lsign-key "$FPR"
     printf 'Server = %s/arch/$arch\n' "$BASE" > /etc/pacman.d/exponential-mirrorlist
     grep -q '^\[exponential\]' /etc/pacman.conf || printf '\n[exponential]\nInclude = /etc/pacman.d/exponential-mirrorlist\n' >> /etc/pacman.conf
-    pacman -Sy --noconfirm exponential-desktop exponential-repo
+    pacman -Sy --noconfirm arcos exponential-repo
     ;;
-  *) say "Exponential Desktop has no packages for ${PRETTY_NAME:-this system} yet."; exit 1 ;;
+  *) say "arcOS has no packages for ${PRETTY_NAME:-this system} yet."; exit 1 ;;
 esac
-say "Exponential Desktop is installed. Log out and pick \"Exponential\" on the login screen."
+say "arcOS is installed. Log out and pick \"Exponential\" on the login screen."

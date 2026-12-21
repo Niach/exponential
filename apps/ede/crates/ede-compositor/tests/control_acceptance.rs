@@ -88,7 +88,7 @@ fn a_process_of_the_person_without_a_channel_gets_nothing() {
 
     // The compositor, its channel at fd 3, as the session starts it.
     let (compositor_end, shell_end) = UnixStream::pair().unwrap();
-    let mut compositor = Command::new(env!("CARGO_BIN_EXE_exponential-compositor"));
+    let mut compositor = Command::new(env!("CARGO_BIN_EXE_arcos-compositor"));
     // The root token's gate on (P5'; on by default in a real session since
     // eDE's flip, P14), the person saying Allow to every question: a hello
     // is never asked about, so it lets nothing in.

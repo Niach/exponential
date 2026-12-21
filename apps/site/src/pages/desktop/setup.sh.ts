@@ -1,4 +1,4 @@
-/* /desktop/setup.sh: Exponential Desktop's one-line repository setup
+/* /desktop/setup.sh: arcOS's one-line repository setup
    (`curl -fsSL https://exponential.at/desktop/setup.sh | sudo sh`). The
    script lives in apps/ede/packaging/repo/setup.sh; the build fills in
    the host, key and suites from repo.env (the package host serves the same). */

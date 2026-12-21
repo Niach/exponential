@@ -1,12 +1,12 @@
-//! `exponential-space-guard`: the service (`exponential-space-guard.socket`
+//! `arcos-space-guard`: the service (`arcos-space-guard.socket`
 //! hands it its listening socket; it exits after [`IDLE`] without a
 //! request), and the two questions it answers, for tests and checks:
 //!
 //! ```text
-//! exponential-space-guard                                   the service (socket activation)
-//! exponential-space-guard --socket PATH                     the service on a socket of its own (tests)
-//! exponential-space-guard probe [--socket PATH]             can it do its work here? (prints ok or why; then whether a space's signals are closed)
-//! exponential-space-guard enter [--socket PATH] SPACES -- ARGV…   guard this process's space slice, then become ARGV
+//! arcos-space-guard                                   the service (socket activation)
+//! arcos-space-guard --socket PATH                     the service on a socket of its own (tests)
+//! arcos-space-guard probe [--socket PATH]             can it do its work here? (prints ok or why; then whether a space's signals are closed)
+//! arcos-space-guard enter [--socket PATH] SPACES -- ARGV…   guard this process's space slice, then become ARGV
 //! ```
 
 use std::{
@@ -35,7 +35,7 @@ const REQUEST_DEADLINE: Duration = Duration::from_secs(1);
 const LOG_PER_MINUTE: u32 = 10;
 
 fn fail(message: &str) -> ! {
-    eprintln!("exponential-space-guard: {message}");
+    eprintln!("arcos-space-guard: {message}");
     std::process::exit(127)
 }
 
@@ -96,7 +96,7 @@ fn main() {
 fn from_systemd() -> Result<UnixListener, String> {
     let ours = std::env::var("LISTEN_PID").ok().and_then(|pid| pid.parse::<u32>().ok()) == Some(std::process::id());
     if !ours || std::env::var("LISTEN_FDS").as_deref() != Ok("1") {
-        return Err("no socket from systemd (start exponential-space-guard.socket, or pass --socket PATH)".into());
+        return Err("no socket from systemd (start arcos-space-guard.socket, or pass --socket PATH)".into());
     }
     // SAFETY: systemd's socket activation hands descriptor 3 to us alone.
     Ok(unsafe { UnixListener::from_raw_fd(3) })

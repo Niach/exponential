@@ -91,7 +91,7 @@ are work displays NOW (evenly picked across the range), each a `{at} · {app} �
 The Screen memory switch, and the device's Computer use switch: while
 `epilot::state()` is `Off`, `get_screenshots` answers "Screen memory is off on
 this device." and returns no frames. Nothing else: no per-run or per-voice
-question, on every platform. On Exponential Desktop the capture runs on the
+question, on every platform. On arcOS the capture runs on the
 app's own connection, recognised as Exponential at its hello; the desktop's
 one answer gates chats' grants, not this.
 
@@ -127,7 +127,7 @@ process's memory and leaves it only through `get_screenshots`.
 - **The screen itself.** On X11, on Windows and on macOS with a Screen
   Recording grant, a program of the person's captures the screen without this
   crate; there the change only takes the ten minutes of history away. On
-  Exponential Desktop capture needs the compositor's grant, so there it is the
+  arcOS capture needs the compositor's grant, so there it is the
   whole door.
 - **A replaced binary.** A program that can replace the host or agent binary in
   a user-writable place is the host (#EDE-145).
@@ -142,7 +142,7 @@ process's memory and leaves it only through `get_screenshots`.
 | --- | --- | --- |
 | macOS | **Screen Recording** (ScreenCaptureKit) | `start` answers `Err` |
 | Linux X11 | `portal` on: the ScreenCast portal asks once (restore token kept in the data dir); off: a `DISPLAY` | `start` answers `Err` |
-| Linux on Exponential Desktop (Wayland) | its ScreenCast portal asks once; the window list comes from the control socket | `start` answers `Err` |
+| Linux on arcOS (Wayland) | its ScreenCast portal asks once; the window list comes from the control socket | `start` answers `Err` |
 | Linux, other Wayland / no display | not available (no window list, so the denylist cannot hold) | `available()` is `false` |
 | Windows | nothing up front | — |
 

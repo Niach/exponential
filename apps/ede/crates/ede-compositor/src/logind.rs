@@ -80,7 +80,7 @@ fn hold(command: &mut Command) -> std::io::Result<Held> {
 
 /// Holds suspend back until we let go (a `systemd-inhibit` child).
 fn take_inhibitor() -> Option<Held> {
-    hold(Command::new("systemd-inhibit").args(["--what=sleep", "--mode=delay", "--who=Exponential Desktop", "--why=Locking the screen"]).args(HOLD))
+    hold(Command::new("systemd-inhibit").args(["--what=sleep", "--mode=delay", "--who=arcOS", "--why=Locking the screen"]).args(HOLD))
         .map_err(|e| tracing::warn!("systemd-inhibit: {e}"))
         .ok()
 }

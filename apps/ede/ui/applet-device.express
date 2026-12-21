@@ -1,4 +1,4 @@
-# Exponential Desktop's factory device applet (#EDE-293): the taskbar's device button opens it as a
+# arcOS's factory device applet (#EDE-293): the taskbar's device button opens it as a
 # popup surface. This machine as Exponential sees it: its name, Online or Offline (the server's
 # truth: the own device row's last_seen_at within contract.device.onlineWindowSeconds, off the
 # holder's store, #EDE-238) and, while offline, since when; and Reconnect (ede_device {action:

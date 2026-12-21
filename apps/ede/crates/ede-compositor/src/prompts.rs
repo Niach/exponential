@@ -15,7 +15,7 @@
 //!   [`Ede::start_sealed_prompt`] directly. A computer-use principal, a
 //!   space, any other grant: `forbidden`.
 //! - **The prompt is the compositor's child**, started as the secret prompt
-//!   is: `exponential-sealed consent|share`, the helpers' pinned
+//!   is: `arcos-sealed consent|share`, the helpers' pinned
 //!   environment, a channel of its own at fd 3 (a bound grant holding
 //!   nothing) and a Wayland connection it made at fd 4.
 //! - **The request and the answer go over one socket pair**: the asker's
@@ -197,7 +197,7 @@ impl Drop for OpenPrompt {
 #[derive(Debug, Default)]
 pub struct Prompts {
     pub open: Vec<OpenPrompt>,
-    /// A test's `exponential-sealed` instead of the installed one (the
+    /// A test's `arcos-sealed` instead of the installed one (the
     /// mode is appended); only code inside this process sets it.
     pub binary: Option<String>,
     /// Review K2 rule 4: until when every press prompt is refused (the
@@ -370,7 +370,7 @@ impl Ede {
         self.start_sealed_prompt(prompt, Asker::Grant(grant.clone()))
     }
 
-    /// Starts `exponential-sealed <prompt>` for `asker`: the asker's end
+    /// Starts `arcos-sealed <prompt>` for `asker`: the asker's end
     /// of its socket pair. The compositor's own consent asks here too.
     pub fn start_sealed_prompt(&mut self, prompt: SealedPrompt, asker: Asker) -> Result<OwnedFd, Failure> {
         self.sealed_prompts_tick();

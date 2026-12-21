@@ -1,5 +1,5 @@
 //! Apps on the Engine (#VAPP-273): the shell hosts `eengine` for every
-//! package in `$XDG_CONFIG_HOME/exponential-desktop/apps/*.app.json` (next
+//! package in `$XDG_CONFIG_HOME/arcos/apps/*.app.json` (next
 //! to the `ui/` documents; `EDE_APPS_DIR` overrides). One `SqliteRecordStore`
 //! and one `FsBlobStore` under the data directory serve them all, keyed by
 //! app id; the identity is `local` (this device, no account); the host kind
@@ -79,9 +79,9 @@ impl EngineApp {
 }
 
 /// The factory apps the package installs (`$EDE_FACTORY_APPS_DIR`, else
-/// `/usr/share/exponential-desktop/apps`); a person's file of the same name
+/// `/usr/share/arcos/apps`); a person's file of the same name
 /// in [`apps_dir`] replaces one.
-pub const FACTORY_APPS_DIR: &str = "/usr/share/exponential-desktop/apps";
+pub const FACTORY_APPS_DIR: &str = "/usr/share/arcos/apps";
 
 pub fn factory_apps_dir() -> PathBuf {
     std::env::var_os("EDE_FACTORY_APPS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(FACTORY_APPS_DIR))
@@ -96,7 +96,7 @@ pub fn apps_dir() -> PathBuf {
     ui.parent().map(Path::to_path_buf).unwrap_or(ui).join("apps")
 }
 
-/// `$EDE_APPS_DATA_DIR`, else `$XDG_DATA_HOME/exponential-desktop/apps`: the
+/// `$EDE_APPS_DATA_DIR`, else `$XDG_DATA_HOME/arcos/apps`: the
 /// records store, the files and each app's vault file.
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("EDE_APPS_DATA_DIR").filter(|v| !v.is_empty()) {
@@ -106,7 +106,7 @@ pub fn data_dir() -> PathBuf {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local").join("share"));
-    data.join("exponential-desktop").join("apps")
+    data.join("arcos").join("apps")
 }
 
 /// Beside the old shared store once a Local desktop took a copy of it.

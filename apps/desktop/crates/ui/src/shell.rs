@@ -110,7 +110,7 @@ const PANEL_MARGIN_BOTTOM_BAR: f32 = 6.;
 const TAB_BAND_INSET: f32 = 8.;
 
 /// Where this process draws the tab bar (`ide-sidebar.json` `placement`):
-/// on top in the standalone IDE, at the bottom inside Exponential Desktop.
+/// on top in the standalone IDE, at the bottom inside arcOS.
 pub(crate) fn tab_placement() -> uicore_model::ide::IdeTabPlacement {
     uicore_model::ide::ide_tab_placement(crate::local_desktops::available())
 }
@@ -1369,8 +1369,8 @@ impl Shell {
                 .justify_center()
                 .child(crate::controls::empty_state(
                     Icon::new(registry::UI_UPDATE),
-                    "Update Exponential Desktop",
-                    Some("This version of Exponential Desktop is too old for the server. Update the exponential-desktop package.".into()),
+                    "Update arcOS",
+                    Some("This version of arcOS is too old for the server. Update the arcos package.".into()),
                     cx,
                 ))
                 .into_any_element();

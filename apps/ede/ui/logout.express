@@ -1,4 +1,4 @@
-# Exponential Desktop's factory Log out question (#EDE-305): Cinnamon asks before it ends the session.
+# arcOS's factory Log out question (#EDE-305): Cinnamon asks before it ends the session.
 # The start menu's Log out (ede_logout) and the panel menu's open it, a dialog window of the shell
 # (eDE's frame, Escape and × close it, it hugs its content); Log out ends the session (ede_power
 # {action: logout}), Cancel closes it.

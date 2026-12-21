@@ -1,4 +1,4 @@
-//! `~/.config/exponential-desktop/compositor.toml`: the compositor's own settings.
+//! `~/.config/arcos/compositor.toml`: the compositor's own settings.
 //!
 //! Every key is optional; a missing file is the defaults. A file that fails
 //! to parse is reported and ignored (the session still starts), so a typo
@@ -32,7 +32,7 @@ pub struct Config {
     /// signed-in server (#LOGS-2; ede-observability reads it, Settings ›
     /// About writes it).
     pub diagnostics: Diagnostics,
-    /// `[theme]`: the bridge's (#EDE-19, exponential-theme reads it), kept
+    /// `[theme]`: the bridge's (#EDE-19, arcos-theme reads it), kept
     /// here only so the Theme page's writes do not make this file invalid.
     pub theme: toml::Table,
     /// `[session]`: how the session's own programs start (#EDE-172).
@@ -51,7 +51,7 @@ pub struct Config {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Secrets {
-    /// `true`: the compositor starts `exponential-secrets` as a helper of
+    /// `true`: the compositor starts `arcos-secrets` as a helper of
     /// its own ([`crate::services`]) and the services daemon serves the
     /// shell its `secrets` domain. Off by default: nothing starts and no
     /// file is touched.
@@ -251,7 +251,7 @@ pub fn parse_mode(text: &str) -> Option<(i32, i32, i32)> {
 pub struct Lock {
     /// An ext-session-lock client for Super+L, idle and suspend, e.g.
     /// `["swaylock", "-f"]`. Empty (the default) = eDE's own sealed lock
-    /// screen, `exponential-sealed lock` (#EDE-17).
+    /// screen, `arcos-sealed lock` (#EDE-17).
     pub command: Vec<String>,
     /// Lock before the machine suspends (logind PrepareForSleep) and on
     /// `loginctl lock-session` (udev backend).
@@ -489,13 +489,13 @@ impl Config {
         self
     }
 
-    /// `$XDG_CONFIG_HOME/exponential-desktop/compositor.toml`, else `~/.config/exponential-desktop/compositor.toml`.
+    /// `$XDG_CONFIG_HOME/arcos/compositor.toml`, else `~/.config/arcos/compositor.toml`.
     pub fn default_path() -> Option<PathBuf> {
         let base = std::env::var_os("XDG_CONFIG_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-        Some(base.join("exponential-desktop").join("compositor.toml"))
+        Some(base.join("arcos").join("compositor.toml"))
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {

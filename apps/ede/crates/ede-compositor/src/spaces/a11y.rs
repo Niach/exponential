@@ -9,7 +9,7 @@
 //!
 //! - the space's bus activates `org.a11y.Bus` through a service file of
 //!   ours (`<space dir>/dbus-1/services`, ahead of the distribution's):
-//!   `exponential-compositor a11y-bus <space dir>` ([`bus_main`]) starts
+//!   `arcos-compositor a11y-bus <space dir>` ([`bus_main`]) starts
 //!   the distribution's `at-spi-bus-launcher` only while the space's gate
 //!   is open (no `a11y-closed` file);
 //! - the gate closes when a protected app is launched (before it is
@@ -226,7 +226,7 @@ pub fn system_launcher(data_dirs: &str) -> Option<Vec<String>> {
     })
 }
 
-/// `exponential-compositor a11y-bus <space dir>`: what the space's bus
+/// `arcos-compositor a11y-bus <space dir>`: what the space's bus
 /// activates for `org.a11y.Bus`. Exits 1 while the space's gate is closed;
 /// else becomes the distribution's launcher.
 pub fn bus_main(mut args: impl Iterator<Item = String>) -> ! {
@@ -531,9 +531,9 @@ mod tests {
 
     #[test]
     fn the_bus_asks_us_and_we_ask_the_distribution() {
-        let text = service_file(Path::new("/usr/bin/exponential-compositor"), Path::new("/run/user/1/exponential-desktop/spaces/space-2"));
+        let text = service_file(Path::new("/usr/bin/arcos-compositor"), Path::new("/run/user/1/exponential-desktop/spaces/space-2"));
         assert!(text.contains("Name=org.a11y.Bus\n"));
-        assert!(text.contains("Exec=/usr/bin/exponential-compositor a11y-bus /run/user/1/exponential-desktop/spaces/space-2\n"));
+        assert!(text.contains("Exec=/usr/bin/arcos-compositor a11y-bus /run/user/1/exponential-desktop/spaces/space-2\n"));
         let dir = tempfile::tempdir().unwrap();
         let services = dir.path().join("dbus-1/services");
         std::fs::create_dir_all(&services).unwrap();

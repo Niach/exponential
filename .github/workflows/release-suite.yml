@@ -21,7 +21,7 @@ run-name: release-suite${{ inputs.only && format(' (only {0})', inputs.only) || 
 # runs, NEW-88), Android unit tests + lint +
 # licence inventory, the iOS compile + suites (test-ios.yml) and the ExpCore
 # SwiftPM replay (ios-core.yml; informational on PRs), and every
-# Exponential UI renderer + conformance + bench (exponential-ui.yml),
+# Exponential UI renderer + conformance + bench (arcos-ui.yml),
 # eTalk's phone facade (etalk-ffi: bindings drift + Swift/Kotlin suites),
 # ePilot's live agent space on a ready desktop (epilot-space-live), and the
 # cloud devices' host daemon on KVM: lifecycle + escape suite (cloud-host-kvm).
@@ -236,18 +236,18 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/bun-install
       # #EDE-83: the lock's end-to-end tests against the REAL lock client
-      # (`exponential-sealed lock`, a stub libpam.so.0 built with cc): a wrong
+      # (`arcos-sealed lock`, a stub libpam.so.0 built with cc): a wrong
       # password stays locked, the right one unlocks, a stolen grant is
       # refused, the prompt covers every output. `#[ignore]` elsewhere: they
       # need the binary from the desktop workspace, which only this job has
       # next to the compositor (the capture below builds the same ede-shell).
-      - name: Build the lock client (exponential-sealed)
+      - name: Build the lock client (arcos-sealed)
         working-directory: apps/desktop
-        run: cargo build --locked -p ede-shell --bin exponential-sealed
+        run: cargo build --locked -p ede-shell --bin arcos-sealed
       - name: The lock's end-to-end tests (real lock client, stub PAM)
         working-directory: apps/ede
         run: |
-          EDE_SEALED_BIN="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/desktop/target}/debug/exponential-sealed" \
+          EDE_SEALED_BIN="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/desktop/target}/debug/arcos-sealed" \
             cargo test --locked -p ede-compositor --test sealed_unlock --test sealed_client -- --ignored
       - name: Capture the eDE views
         run: bun run shots -- --platform ede --skip-seed
@@ -307,17 +307,17 @@ jobs:
       - uses: ./.github/actions/cargo-fetch
       - name: Build the compositor and the space guard
         working-directory: apps/ede
-        run: cargo build --locked -p ede-compositor --bin exponential-compositor -p ede-space-guard --bin exponential-space-guard
+        run: cargo build --locked -p ede-compositor --bin arcos-compositor -p ede-space-guard --bin arcos-space-guard
       - name: Install the space guard and polkit's rule as the package does
         run: |
           target="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug"
-          sudo install -Dm755 "$target/exponential-space-guard" /usr/libexec/exponential-space-guard
-          sudo install -Dm644 apps/ede/packaging/system/exponential-space-guard.socket /etc/systemd/system/exponential-space-guard.socket
-          sudo install -Dm644 apps/ede/packaging/system/exponential-space-guard.service /etc/systemd/system/exponential-space-guard.service
+          sudo install -Dm755 "$target/arcos-space-guard" /usr/libexec/arcos-space-guard
+          sudo install -Dm644 apps/ede/packaging/system/arcos-space-guard.socket /etc/systemd/system/arcos-space-guard.socket
+          sudo install -Dm644 apps/ede/packaging/system/arcos-space-guard.service /etc/systemd/system/arcos-space-guard.service
           sudo install -Dm644 apps/ede/packaging/polkit/00-00-exponential-agent-spaces.rules /usr/share/polkit-1/rules.d/00-00-exponential-agent-spaces.rules
           sudo install -Dm644 apps/ede/packaging/polkit/at.exponential.desktop.space-probe.policy /usr/share/polkit-1/actions/at.exponential.desktop.space-probe.policy
           sudo systemctl daemon-reload
-          sudo systemctl start exponential-space-guard.socket
+          sudo systemctl start arcos-space-guard.socket
           sudo systemctl restart polkit
       - name: Build the serve example
         working-directory: apps/desktop
@@ -325,19 +325,19 @@ jobs:
       - name: An agent space through serve --space
         run: |
           sh apps/desktop/crates/epilot/scripts/space-live.sh \
-            "${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/exponential-compositor" \
+            "${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/arcos-compositor" \
             "${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/desktop/target}/debug/examples/serve"
       - name: ePilot's space run on the same desktop
         working-directory: apps/desktop
         env:
           EDE_SPACE_LIVE: '1'
         run: |
-          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/exponential-compositor" \
+          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/arcos-compositor" \
             cargo test --locked -p epilot --lib headless_ede_runs_a_space_run -- --test-threads=1
       - name: What the guard and polkit said
         if: failure()
         run: |
-          sudo journalctl -u exponential-space-guard.service -u polkit.service --no-pager -n 200 || true
+          sudo journalctl -u arcos-space-guard.service -u polkit.service --no-pager -n 200 || true
 
   # #EXP-2367: the cloud devices' host daemon on real KVM. GitHub's Linux
   # runners expose /dev/kvm (the udev rule makes it usable, as for the

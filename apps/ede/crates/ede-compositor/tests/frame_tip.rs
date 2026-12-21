@@ -59,8 +59,8 @@ fn tooltip_shown(h: &Harness, app: &mut Session) -> (i32, i32) {
     tip
 }
 
-/// What `exponential-sealed polkit` maps: an Exclusive overlay over the
-/// whole output. The test's process plays `exponential-sealed` while the
+/// What `arcos-sealed polkit` maps: an Exclusive overlay over the
+/// whole output. The test's process plays `arcos-sealed` while the
 /// surface maps.
 fn sealed_prompt(h: &Harness, s: &mut Session) -> common::Layer {
     let pid = std::process::id();

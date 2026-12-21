@@ -12,7 +12,7 @@
 [Unit]
 Description=Install this computer's Exponential daemon (exponential daemon install) while none runs
 Documentation=https://github.com/Niach/exponential/tree/master/apps/ede
-PartOf=graphical-session.target exponential-session.target
+PartOf=graphical-session.target arcos-session.target
 # A daemon the unit starts at login (no linger) comes first: its pidfile
 # answers `daemon status` before this checks, so a slow start is never
 # installed over (nor moved to /usr/bin from a ~/.local/bin install).

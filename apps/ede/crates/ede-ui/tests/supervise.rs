@@ -28,7 +28,7 @@ fn panel(text: &str) -> Value {
 /// "silent".
 fn fake_shell(dir: &Path) -> String {
     let script = dir.join("fake-shell.sh");
-    let ede_ui = env!("CARGO_BIN_EXE_exponential-ui");
+    let ede_ui = env!("CARGO_BIN_EXE_arcos-ui");
     fs::write(
         &script,
         format!(
@@ -246,10 +246,10 @@ fn a_broken_edit_is_refused_and_never_committed() {
     assert_eq!(log(&dir), ["Factory panel", "exponential-ui: history starts"]);
 }
 
-/// `exponential-ui --dir <dir> set panel -`: the agent's shell_edit, another process that writes and commits at once.
+/// `arcos-ui --dir <dir> set panel -`: the agent's shell_edit, another process that writes and commits at once.
 fn cli_set(dir: &Path, factory: &Path, doc: &Value) {
     use std::io::Write;
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_exponential-ui"))
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_arcos-ui"))
         .arg("--dir")
         .arg(dir)
         .args(["set", "panel", "-"])
@@ -308,9 +308,9 @@ fn an_unchanged_factory_document_from_an_earlier_run_is_no_suspect() {
     assert!(supervisor.state().documents["panel"].from_factory);
 }
 
-/// `exponential-ui --dir <dir> undo`: Version history's undo, another process.
+/// `arcos-ui --dir <dir> undo`: Version history's undo, another process.
 fn cli_undo(dir: &Path, factory: &Path) {
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_exponential-ui"))
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_arcos-ui"))
         .arg("--dir")
         .arg(dir)
         .arg("undo")
@@ -384,7 +384,7 @@ fn a_shell_that_dies_while_its_apps_run_is_started_again() {
     run.wait(Duration::from_secs(10), |r| matches!(r, Report::Edit { name, .. } if name == "panel"));
 }
 
-/// #ERR-29: `exponential-ui supervise` starts diagnostics (the compositor's
+/// #ERR-29: `arcos-ui supervise` starts diagnostics (the compositor's
 /// ede-observability) and reports a shell that died of a signal as an error,
 /// the level that becomes a GlitchTip event; diagnostics stay off here.
 #[test]
@@ -393,7 +393,7 @@ fn the_supervisor_logs_a_crashed_shell_as_an_error() {
     let (tmp, dir, factory) = setup();
     let home = tmp.path().join("home");
     fs::create_dir_all(&home).unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_exponential-ui"))
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_arcos-ui"))
         .args(["--dir", dir.to_str().unwrap(), "--factory", factory.to_str().unwrap(), "supervise", "--", "sh", "-c", "ulimit -c 0; kill -SEGV $$"])
         .env("EXP_DIAGNOSTICS", "0")
         .env("NO_COLOR", "1")

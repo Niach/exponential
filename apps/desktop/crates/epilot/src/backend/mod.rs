@@ -783,7 +783,7 @@ pub(crate) fn settle_spaces(here: &dyn Fn(&str) -> crate::SessionHere, live_run:
 }
 
 /// #EXP-1514: whether this desktop gives a run an agent space now
-/// ([`crate::space_offer`]): not Exponential Desktop is a local fact, an
+/// ([`crate::space_offer`]): not arcOS is a local fact, an
 /// eDE session's answer comes from its compositor, read without waiting.
 pub(crate) fn space_offer() -> crate::SpaceOffer {
     #[cfg(target_os = "linux")]
@@ -882,7 +882,7 @@ pub(crate) fn open(target: Target, run: Option<&str>) -> Result<Box<dyn Backend>
     }
     // Only eDE makes spaces; a space run never drives the person's seat.
     if target != Target::Person {
-        return Err("Agent spaces need Exponential Desktop.".to_string());
+        return Err("Agent spaces need arcOS.".to_string());
     }
     #[cfg(target_os = "linux")]
     return linux::open();

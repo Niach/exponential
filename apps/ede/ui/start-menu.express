@@ -1,4 +1,4 @@
-# Exponential Desktop's factory start menu (#EDE-52, #EDE-258): Cinnamon's menu carrying the IDE's
+# arcOS's factory start menu (#EDE-52, #EDE-258): Cinnamon's menu carrying the IDE's
 # sidebar tree, opened from the taskbar's Exponential button bottom-left (or Super) as a popup surface
 # above it, 860×620, with the keyboard. A narrow left sidebar holds the favourites (the taskbar's pins,
 # /shell/startMenu/favourites, ede_launch) at the top and Agent spaces (#EDE-369: the Agent spaces window,

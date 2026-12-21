@@ -1,10 +1,10 @@
-//! Tier B, the compositor's half (#EDE-17): `exponential-sealed`, a separate
+//! Tier B, the compositor's half (#EDE-17): `arcos-sealed`, a separate
 //! binary with compiled-in genUI documents, draws the lock screen, the
 //! polkit prompt and consent. The compositor trusts it by identity, never
 //! by what a document says:
 //!
 //! - **The lock**: with no `[lock] command` the compositor spawns
-//!   `exponential-sealed lock` itself and remembers the child's pid; while
+//!   `arcos-sealed lock` itself and remembers the child's pid; while
 //!   [`LockState::Sealed`] every output shows only that process's layer
 //!   surfaces (black until one arrives), only they get input, bindings are
 //!   off but VT switching, and the session unlocks only through the
@@ -21,7 +21,7 @@
 //!   the lock, the polkit agent, consent, the share chooser, a secret
 //!   prompt) is protected: black in captures, never driven by an agent, no
 //!   input method on it. #EDE-322: never by which executable runs: the
-//!   installed `exponential-sealed` started by anything else (by hand, with
+//!   installed `arcos-sealed` started by anything else (by hand, with
 //!   `LD_PRELOAD`) draws an ordinary surface, and shows nothing at all.
 //! - #EDE-172 (P4, `[session] helpers = "compositor"`): the lock client
 //!   gets its grant as a channel at fd 3 instead of a token on its stdin,
@@ -99,14 +99,14 @@ pub struct LayerOrigin {
     /// ([`Kind::Sealed`], #EDE-322).
     pub sealed: bool,
     /// #EXP-2024: the shell's pinned view of an agent space (the namespace
-    /// [`ede_protocol::SPACE_VIEW_NAMESPACE`] from `exponential-shell`): black
+    /// [`ede_protocol::SPACE_VIEW_NAMESPACE`] from `arcos-shell`): black
     /// in captures of the person's output, as a sealed surface is.
     pub space_view: bool,
     /// #EDE-225: one of the shell's overlays a fullscreen window does not
     /// hide ([`ede_protocol::ABOVE_FULLSCREEN_NAMESPACES`] from
-    /// `exponential-shell`): the switcher, Expo, Scale, the OSD.
+    /// `arcos-shell`): the switcher, Expo, Scale, the OSD.
     pub shell_overlay: bool,
-    /// #EDE-266: the layer is the shell's (`exponential-shell`): only its
+    /// #EDE-266: the layer is the shell's (`arcos-shell`): only its
     /// namespace names the view the person drives a space through.
     pub shell: bool,
     /// #EDE-322 (PR C): the compositor made its client (a helper, a sealed
@@ -152,16 +152,16 @@ impl Drop for Sealed {
     }
 }
 
-/// The installed `exponential-sealed`, when no copy sits next to this binary.
-pub const SEALED_USR_BIN: &str = "/usr/bin/exponential-sealed";
+/// The installed `arcos-sealed`, when no copy sits next to this binary.
+pub const SEALED_USR_BIN: &str = "/usr/bin/arcos-sealed";
 
-/// Where `exponential-sealed` is, as an absolute path: next to this
+/// Where `arcos-sealed` is, as an absolute path: next to this
 /// binary, else [`SEALED_USR_BIN`]; `None` = neither is a file, and no
 /// sealed prompt starts. Never `PATH` (#EDE-316 review S7: outside a
-/// packaged install the compositor exec'd whatever `exponential-sealed`
+/// packaged install the compositor exec'd whatever `arcos-sealed`
 /// came first on it, and that program got the prompt's channel).
 pub fn sealed_binary() -> Option<String> {
-    let here = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("exponential-sealed")));
+    let here = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("arcos-sealed")));
     sealed_binary_in(here.as_deref(), std::path::Path::new(SEALED_USR_BIN))
 }
 
@@ -189,7 +189,7 @@ pub(crate) fn made_for(client: &Client) -> Option<Kind> {
     client.get_data::<ClientState>().and_then(|c| c.helper)
 }
 
-/// `client` is the shell, the installed `exponential-shell` (or the
+/// `client` is the shell, the installed `arcos-shell` (or the
 /// headless tests' stand-in for it, by pid): its space view (#EXP-2024) and
 /// its Agent spaces list (#EXP-2041) are black in captures of the person's
 /// output. #EDE-172 (P4): with the compositor starting the shell, the
@@ -252,7 +252,7 @@ impl Ede {
             // [`Self::sealed_tick`] starts the client as for one lost while
             // locked (#EDE-210).
             Err(e) => {
-                tracing::error!("exponential-sealed could not start ({e}): the session is locked (black) and it is tried again every second");
+                tracing::error!("arcos-sealed could not start ({e}): the session is locked (black) and it is tried again every second");
                 let mut failed_starts = FailedStarts::default();
                 failed_starts.failed(now);
                 Sealed { child: None, pid: NO_CLIENT, token: kept, conn: None, respawns: 0, started: now, command: argv, seen: now, retry_at: now, shown_on: Vec::new(), homeless: Vec::new(), failed_starts }

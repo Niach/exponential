@@ -8,7 +8,7 @@
 //! ([`crate::backend::capture_elements`]), as it draws the pinned view.
 //!
 //! The rule is the view's (#EXP-2024): the namespace AND the process that
-//! sends it, `exponential-shell` ([`crate::sealed::is_shell`]), decided once
+//! sends it, `arcos-shell` ([`crate::sealed::is_shell`]), decided once
 //! when the name arrives. Another client naming a popup the same stays in
 //! every capture: a name never hides an app from a capture. The person's
 //! own screen draws the list as always.

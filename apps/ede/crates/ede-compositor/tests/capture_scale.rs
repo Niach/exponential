@@ -70,7 +70,7 @@ fn monitor(h: &Harness) -> Frame {
 }
 
 /// The output as an agent captures it (ede-protocol, as ePilot, the
-/// portal and `exponential-ctl capture` do).
+/// portal and `arcos-ctl capture` do).
 fn captured(h: &Harness) -> Frame {
     let shot = h.ipc().capture(CaptureTarget::Output { name: "HEADLESS-1".into() }).unwrap();
     let (w, h) = (shot.info.width as i32, shot.info.height as i32);

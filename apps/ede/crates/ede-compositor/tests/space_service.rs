@@ -289,7 +289,7 @@ fn one_space_per_key_and_one_kind_per_session() {
 #[test]
 fn the_profile_and_home_outlive_the_space_and_the_compositor_and_go_only_by_the_uninstall() {
     let homes = tempfile::tempdir().unwrap();
-    let root = homes.path().join("exponential-desktop/wrapper-homes");
+    let root = homes.path().join("arcos/wrapper-homes");
     let profile = root.join(profile_name(KEY));
     let work = tempfile::tempdir().unwrap();
     let first = work.path().join("first.env");
@@ -363,7 +363,7 @@ fn a_profile_that_is_a_link_or_open_to_others_is_refused() {
 #[test]
 fn the_data_directory_above_must_be_closed_to_others() {
     let homes = tempfile::tempdir().unwrap();
-    let parent = homes.path().join("exponential-desktop");
+    let parent = homes.path().join("arcos");
     std::fs::create_dir(&parent).unwrap();
     std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o777)).unwrap();
     let (h, _dir) = start(1, &parent.join("wrapper-homes"));

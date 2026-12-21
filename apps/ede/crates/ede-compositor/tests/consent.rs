@@ -476,7 +476,7 @@ fn computer_use_is_held_to_what_the_app_does() {
 }
 
 /// The verdicts that need a root-owned file: eDE's own binary passes,
-/// `exponential-ctl` is refused unless a policy entry names it, a policy
+/// `arcos-ctl` is refused unless a policy entry names it, a policy
 /// entry grants. `/usr/bin/sleep` stands in for each (root-owned here).
 #[test]
 fn installed_binaries_ctl_and_the_policy() {
@@ -491,13 +491,13 @@ fn installed_binaries_ctl_and_the_policy() {
     let none = Policy::default();
     // The units start eDE's programs: they pass by file.
     let units = Own { by_file: true, ..Own::default() };
-    let as_shell = Installed::of(&[("exponential-shell".into(), sleep.clone())]);
+    let as_shell = Installed::of(&[("arcos-shell".into(), sleep.clone())]);
     assert_eq!(gate.verdict(Some(&peer), &as_shell, &units, &none, None), Verdict::Grant(Principal::Root));
     // #EDE-322: the sealed prompts' binary is nobody's by its file: a copy
     // started by hand (the reviewer's) gets no root.
-    let as_sealed = Installed::of(&[("exponential-sealed".into(), sleep.clone())]);
-    assert!(matches!(gate.verdict(Some(&peer), &as_sealed, &units, &none, None), Verdict::Refuse(_)), "exponential-sealed passes by its file");
-    let as_ctl = Installed::of(&[("exponential-ctl".into(), sleep.clone())]);
+    let as_sealed = Installed::of(&[("arcos-sealed".into(), sleep.clone())]);
+    assert!(matches!(gate.verdict(Some(&peer), &as_sealed, &units, &none, None), Verdict::Refuse(_)), "arcos-sealed passes by its file");
+    let as_ctl = Installed::of(&[("arcos-ctl".into(), sleep.clone())]);
     assert!(matches!(gate.verdict(Some(&peer), &as_ctl, &units, &none, None), Verdict::Refuse(_)), "ctl is refused, nobody asked");
     let ctl = Policy::parse(&format!("[[allow]]\npath = \"{}\"\nprincipal = \"root\"\n", sleep.display())).unwrap();
     assert_eq!(gate.verdict(Some(&peer), &as_ctl, &units, &ctl, None), Verdict::Grant(Principal::Root), "ctl as root's policy file names it");
@@ -555,7 +555,7 @@ fn ended(pid: u32, wait: bool) -> Option<std::process::ExitStatus> {
 #[test]
 fn edes_own_binaries_pass_only_as_the_compositors_children() {
     let sleep = std::fs::canonicalize("/usr/bin/sleep").unwrap();
-    let as_shell = Installed::of(&[("exponential-shell".into(), sleep.clone())]);
+    let as_shell = Installed::of(&[("arcos-shell".into(), sleep.clone())]);
     if as_shell.paths().is_empty() {
         eprintln!("skipped: {} is not root-owned here", sleep.display());
         return;
@@ -631,7 +631,7 @@ fn a_genuine_shell_started_by_hand_is_refused_once_the_compositor_starts_the_hel
         eprintln!("skipped: no /usr/bin/python3");
         return;
     };
-    let as_shell = Installed::of(&[("exponential-shell".into(), python.clone())]);
+    let as_shell = Installed::of(&[("arcos-shell".into(), python.clone())]);
     if as_shell.paths().is_empty() {
         eprintln!("skipped: {} is not root-owned here", python.display());
         return;

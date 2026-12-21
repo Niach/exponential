@@ -7,7 +7,7 @@
 //! person's Esc aborts, as in a run: watch the log for both.
 //!
 //! `--space` first (#EXP-1514): the run is a space run (`grant_space`), on
-//! Exponential Desktop only, through the same gate as a host's: nothing is
+//! arcOS only, through the same gate as a host's: nothing is
 //! made unless the desktop says a space is ready (#EXP-2011: its user
 //! manager, the space guard and polkit); one that is not answers the first
 //! call with why. The release suite's live test drives a space through it

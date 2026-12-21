@@ -1,11 +1,11 @@
 ---
-title: Exponential Desktop
-description: "What Exponential Desktop is: a Wayland compositor and a genUI shell whose panel, menu, switcher, notifications and settings are documents on disk, edited live, versioned in git, and open to agents."
+title: arcOS
+description: "What arcOS is: a Wayland compositor and a genUI shell whose panel, menu, switcher, notifications and settings are documents on disk, edited live, versioned in git, and open to agents."
 ---
 
 import { CardGrid, LinkCard } from "@astrojs/starlight/components"
 
-Exponential Desktop is a Linux desktop: a Wayland compositor with Xwayland, and a shell drawn in [genUI](/docs/sdk/genui/). Everything the shell shows is a document on disk, so you and your agents change it the same way. The login screen lists it as **Exponential**.
+arcOS is a Linux desktop: a Wayland compositor with Xwayland, and a shell drawn in [genUI](/docs/sdk/genui/). Everything the shell shows is a document on disk, so you and your agents change it the same way. The login screen lists it as **Exponential**.
 
 <CardGrid>
   <LinkCard title="Install" href="/docs/desktop/install/" />
@@ -23,11 +23,11 @@ Exponential Desktop is a Linux desktop: a Wayland compositor with Xwayland, and 
 | ![The volume overlay](/shots/ede-osd/ede.webp) | **OSD**: volume, microphone and brightness keys. |
 | ![Settings](/shots/ede-settings/ede.webp) | **Settings**: Displays, Network, Sound, Bluetooth, Power, Input, Theme, Apps & updates, Users, Printers, About (with the system check). |
 
-Each one is a genUI document in `~/.config/exponential-desktop/ui/` (`panel.json`, `menu.json`, `switcher.json`, `notifications.json`, `notification-center.json`, `osd.json`, `settings.json`) plus `theme.json` for the look. The factory copies live in `/usr/share/exponential-desktop/ui/`.
+Each one is a genUI document in `~/.config/arcos/ui/` (`panel.json`, `menu.json`, `switcher.json`, `notifications.json`, `notification-center.json`, `osd.json`, `settings.json`) plus `theme.json` for the look. The factory copies live in `/usr/share/arcos/ui/`.
 
 ## Agent spaces
 
-An agent space is a desktop of an agent's own on Exponential Desktop: it is not on your screen, and you keep your keyboard and pointer while the agent works there. While one is open, the taskbar on that machine shows it, and you can watch every space at once.
+An agent space is a desktop of an agent's own on arcOS: it is not on your screen, and you keep your keyboard and pointer while the agent works there. While one is open, the taskbar on that machine shows it, and you can watch every space at once.
 
 | | |
 |---|---|
@@ -76,8 +76,8 @@ The shell runs under `exponential-ui supervise`. An edit that draws no frame wit
 An agent works the desktop through three doors.
 
 - **Documents**: the same files, the same checks, the same history. An agent's edit is a commit you can undo.
-- **System services**: `exponential-services` serves network, sound, Bluetooth, power, disks, updates, firmware, printers and about to the panel and the settings pages. Each action is also an MCP tool gated by a capability; agents do not reach them yet. See [Services MCP](/docs/desktop/reference/#services-mcp).
-- **The compositor**: `exponential-ctl` lists windows and outputs, captures the screen as PNG and sends keys and pointer input. Captures and input are what [Computer Use](/docs/sdk/computer-use/) works with: look, act, look again.
+- **System services**: `arcos-services` serves network, sound, Bluetooth, power, disks, updates, firmware, printers and about to the panel and the settings pages. Each action is also an MCP tool gated by a capability; agents do not reach them yet. See [Services MCP](/docs/desktop/reference/#services-mcp).
+- **The compositor**: `arcos-ctl` lists windows and outputs, captures the screen as PNG and sends keys and pointer input. Captures and input are what [Computer Use](/docs/sdk/computer-use/) works with: look, act, look again.
 
 With **Computer use** on, a session works in an [agent space](/docs/desktop/agent-spaces/): a desktop of its own beside yours, instead of your screen. The taskbar shows the spaces that are open; pin one to watch it.
 
@@ -86,7 +86,7 @@ With **Computer use** on, a session works in an [agent space](/docs/desktop/agen
 | Tier | What | Who can change it |
 |---|---|---|
 | **A** | Window frames, the recovery screen, the restore hotkey. Drawn by the compositor from colour tokens. | Nobody at run time. |
-| **B** | Lock screen, polkit prompt, consent dialog, screen-share chooser. Compiled into `exponential-sealed`. | Nobody at run time. Its surfaces are black in captures and refuse agent input. |
+| **B** | Lock screen, polkit prompt, consent dialog, screen-share chooser. Compiled into `arcos-sealed`. | Nobody at run time. Its surfaces are black in captures and refuse agent input. |
 | **C** | Every shell document. | You and your agents. A document grants no privileges: no password inputs, only the host functions its header lists, each id once. |
 
 Password managers, polkit and keyring prompts, pinentry and ssh askpass are protected too: never captured, never driven by an agent.

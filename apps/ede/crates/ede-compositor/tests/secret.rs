@@ -1,12 +1,12 @@
 //! #EDE-316: the secret manager's sealed prompts. Who may raise one (only
-//! the `exponential-secrets` helper's own channel), and the real
-//! `exponential-sealed secret` against the headless compositor: it shows
+//! the `arcos-secrets` helper's own channel), and the real
+//! `arcos-sealed secret` against the headless compositor: it shows
 //! only when the compositor started it, its answer goes back only over the
 //! socket the compositor made, nothing but the person's own click allows,
 //! and nothing captures it or types into it.
 //!
 //! The asker is this test binary itself, started by the compositor as the
-//! `exponential-secrets` helper (the test [`asker`], what `EDE_SECRET_ASKER`
+//! `arcos-secrets` helper (the test [`asker`], what `EDE_SECRET_ASKER`
 //! tells it to do): the reference asker, never shipped. The prompt tests
 //! need the built binary and run one at a time:
 //! `EDE_SEALED_BIN=<path> cargo test -p ede-compositor --test secret -- --ignored --test-threads=1`
@@ -85,7 +85,7 @@ struct Plan {
     out: PathBuf,
 }
 
-/// The reference asker: run by the compositor as its `exponential-secrets`
+/// The reference asker: run by the compositor as its `arcos-secrets`
 /// helper (fd 3 = the channel it was started with). Writes what happened
 /// to `out`, one line each, then waits for the compositor to end it.
 #[test]
@@ -165,7 +165,7 @@ fn asker() {
     }
 }
 
-/// The compositor starts this test binary as its `exponential-secrets`
+/// The compositor starts this test binary as its `arcos-secrets`
 /// helper, doing `plan`.
 fn start_asker(h: &Harness, plan: &Plan) {
     let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
@@ -193,7 +193,7 @@ fn wait_lines(out: &Path, n: usize) -> Vec<String> {
 /// person (Secrets' run of display ends stays), and the seat waits
 /// [`ede_compositor::prompts::BUSY_AFTER_NO`] as after any no answer.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn an_approval_hung_up_on_first_is_nobodys_answer() {
     use ede_compositor::prompts::Asker;
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -259,7 +259,7 @@ const OWNER: &str = "413560c9";
 /// A headless compositor at 1280×800 with the person's window (busy, with
 /// the keyboard), an agent space `space-1` of [`OWNER`] whose window
 /// "Hetzner Console — Firefox" holds that space's keyboard, and
-/// `exponential-sealed secret` as its prompt, started through a shell that
+/// `arcos-sealed secret` as its prompt, started through a shell that
 /// first writes the environment it got to `env` and then runs it with
 /// `RUST_LOG=trace` and its stderr in `log` (review S1, S8).
 struct Rig {
@@ -584,7 +584,7 @@ fn agent_fill() -> PromptSubject {
 /// Every answer names the digest the policy made; nothing but the person
 /// reaches the prompt; nothing of it reaches the journal.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn the_approval_prompt_takes_only_the_persons_click() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = rig();
@@ -694,7 +694,7 @@ fn the_approval_prompt_takes_only_the_persons_click() {
 /// a focus nobody moved answers nothing; their own Tab reaches Deny first,
 /// then Allow once (the tree says which), and their Enter answers it.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, dbus-daemon, at-spi2 and python3-gi"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed, dbus-daemon, at-spi2 and python3-gi"]
 fn the_approval_reads_to_a_screen_reader_and_answers_the_persons_tab_and_enter() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let bus_dir = tempfile::tempdir().unwrap();
@@ -745,7 +745,7 @@ fn the_approval_reads_to_a_screen_reader_and_answers_the_persons_tab_and_enter()
 /// types, the tree sends no text event and no event names a character;
 /// Merge hands over what the person typed alone.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, dbus-daemon, at-spi2 and python3-gi"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed, dbus-daemon, at-spi2 and python3-gi"]
 fn the_password_field_reads_to_a_screen_reader_and_gives_it_no_text() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let bus_dir = tempfile::tempdir().unwrap();
@@ -792,7 +792,7 @@ fn the_password_field_reads_to_a_screen_reader_and_gives_it_no_text() {
 /// and its marks) fits the output; the body scrolls above the pinned
 /// footer (`secret-approve-small` shows it), and Escape still denies.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn the_approval_prompt_fits_a_small_output() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = rig_at((1024, 600));
@@ -828,7 +828,7 @@ fn the_approval_prompt_fits_a_small_output() {
 /// reaches it; its last button is Allow once, and the answer names the
 /// digest the policy made.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn an_action_prompt_takes_only_the_persons_allow_once() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = rig_at((1280, 1400));
@@ -852,7 +852,7 @@ const ONCE: &str = r#"{"choice":"once","n":1,"valid":true,"window":""}"#;
 /// it, and an output that shrinks under a prompt that fitted holds it
 /// again.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn a_per_call_action_counts_only_once_its_whole_body_was_shown() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let refused = |r: &Rig, out: &Path, bounds, allow, why: &str| {
@@ -916,7 +916,7 @@ fn a_per_call_action_counts_only_once_its_whole_body_was_shown() {
 /// what shows before scrolling, `secret-use-reask-end` the end; nothing but
 /// the person reaches it.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn a_use_after_outside_text_is_asked_again_and_says_what_it_read() {
     use ede_secrets::{
         adapter::{ItemId, ItemKind},
@@ -1083,7 +1083,7 @@ fn password_frame(copies: u32) -> serde_json::Value {
 /// nobody else, and the journal holds none of it. A second one: Escape
 /// cancels and the asker gets no bytes.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn the_password_prompt_hands_the_password_to_its_requester_alone() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = rig();
@@ -1124,7 +1124,7 @@ fn the_password_prompt_hands_the_password_to_its_requester_alone() {
 /// #EDE-322: the display changes under the password prompt: it stays and
 /// takes the person's keys where it is now.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn the_password_prompt_stays_through_a_display_change() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let r = rig();
@@ -1153,7 +1153,7 @@ fn the_password_prompt_stays_through_a_display_change() {
 /// writes its own lines (a digest over it, but the display rule refuses
 /// it), show nothing: each prompt ends and the asker reads no answer.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn a_request_that_must_not_show_shows_nothing() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let r = rig();
@@ -1173,11 +1173,11 @@ fn a_request_that_must_not_show_shows_nothing() {
     assert_eq!(r.h.capture(0).pixels, r.before.pixels, "a refused request drew");
 }
 
-/// `exponential-sealed secret` that the compositor did not start shows
+/// `arcos-sealed secret` that the compositor did not start shows
 /// nothing and exits 3: with no channel, and with a channel of the
 /// starter's own (a grant's child, on the compositor's socket).
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn a_secret_prompt_started_by_anything_else_shows_nothing() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let r = rig();
@@ -1217,15 +1217,15 @@ fn no_client_gets_a_virtual_pointer() {
 fn the_sealed_binary_is_never_looked_up_on_path() {
     use ede_compositor::sealed::sealed_binary_in;
     let dir = tempfile::tempdir().unwrap();
-    let here = dir.path().join("exponential-sealed");
-    let missing = dir.path().join("nowhere/exponential-sealed");
+    let here = dir.path().join("arcos-sealed");
+    let missing = dir.path().join("nowhere/arcos-sealed");
     assert_eq!(sealed_binary_in(Some(&missing), &missing), None);
-    assert_eq!(sealed_binary_in(Some(Path::new("exponential-sealed")), Path::new("bin/exponential-sealed")), None, "a relative path");
+    assert_eq!(sealed_binary_in(Some(Path::new("arcos-sealed")), Path::new("bin/arcos-sealed")), None, "a relative path");
     std::fs::write(&here, b"").unwrap();
     assert_eq!(sealed_binary_in(Some(&here), &missing).as_deref(), here.to_str());
     assert_eq!(sealed_binary_in(Some(&missing), &here).as_deref(), here.to_str());
     std::fs::create_dir_all(dir.path().join("path")).unwrap();
-    std::fs::write(dir.path().join("path/exponential-sealed"), b"").unwrap();
+    std::fs::write(dir.path().join("path/arcos-sealed"), b"").unwrap();
     let path = format!("{}:{}", dir.path().join("path").display(), std::env::var("PATH").unwrap_or_default());
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     unsafe { std::env::set_var("PATH", &path) };

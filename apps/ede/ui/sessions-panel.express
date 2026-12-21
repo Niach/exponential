@@ -1,4 +1,4 @@
-# Exponential Desktop's factory session panel (#EDE-239): the popup of the taskbar's session area
+# arcOS's factory session panel (#EDE-239): the popup of the taskbar's session area
 # (taskbar.express `sessions_box`, Cinnamon's applet left click), above it at its right end. Its rows are
 # THE IDE sidebar's Active band (uicore shell.json sessionArea over the holder's `sessions` feed,
 # /sessions/rows, the band's order): per session its agent mark, title and subtitle (agent · team ·

@@ -428,11 +428,11 @@ pub fn grant(session_id: &str, label: &str) -> Result<Grant, String> {
 /// now ([`space_offer`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpaceOffer {
-    /// Exponential Desktop says a space is ready.
+    /// arcOS says a space is ready.
     Offered,
     /// A stable no, and why.
     No(SpaceBlock),
-    /// Exponential Desktop did not answer (yet). Never the person's screen:
+    /// arcOS did not answer (yet). Never the person's screen:
     /// a run admitted on it asks again at its first call and makes no
     /// space unless the answer is ready.
     Unknown,
@@ -441,9 +441,9 @@ pub enum SpaceOffer {
 /// Why [`SpaceOffer::No`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpaceBlock {
-    /// Not Exponential Desktop (another desktop, macOS, Windows).
+    /// Not arcOS (another desktop, macOS, Windows).
     NotDesktop,
-    /// An Exponential Desktop that cannot say a space is ready (eDE 0.2.29
+    /// An arcOS that cannot say a space is ready (eDE 0.2.29
     /// and before, which already say `spaces`).
     OlderDesktop,
     /// No space here (no systemd user manager, a space whose session did
@@ -490,7 +490,7 @@ pub fn space_signals_open() -> bool {
 /// (eDE): it drives that space and nothing of the person's. No round trip
 /// (#EXP-1514): its first call asks the desktop, and a desktop that does
 /// not say a space is ready answers that call with why, never the person's
-/// seat. `Err` = not Exponential Desktop.
+/// seat. `Err` = not arcOS.
 ///
 /// #EXP-1514 (D 5): the space is the SESSION's and the host keeps it: the
 /// session's next run drives the same space, with what ran in it.
@@ -500,7 +500,7 @@ pub fn space_signals_open() -> bool {
 /// silently.
 pub fn grant_space(session_id: &str, label: &str, had_space: bool) -> Result<Grant, String> {
     if !backend::makes_spaces() {
-        return Err("Agent spaces need Exponential Desktop.".to_string());
+        return Err("Agent spaces need arcOS.".to_string());
     }
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let live = live()?;

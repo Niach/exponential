@@ -83,7 +83,7 @@ fn a_shell_started_again_holds_root_and_the_dead_ones_holds_are_released() {
     assert!(h.with(|ede| ede.helpers.pid("test-shell")).is_some(), "the supervisor itself goes on");
 }
 
-/// The supervisor, as `exponential-ui supervise` runs it on its channel.
+/// The supervisor, as `arcos-ui supervise` runs it on its channel.
 #[test]
 #[ignore = "#EDE-172: a role of the supervisor's channel test"]
 fn role_supervisor() {

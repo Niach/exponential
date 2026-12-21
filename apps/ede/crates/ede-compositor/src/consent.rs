@@ -20,7 +20,7 @@
 //!   is a root-owned install ([`crate::screen_gate::installed_by_root`]) or
 //!   a signed release file ([`crate::signed`]): the `computer-use`
 //!   principal ([`Principal`]).
-//! - Anything else, `exponential-ctl` and any other copy of those names
+//! - Anything else, `arcos-ctl` and any other copy of those names
 //!   included: refused.
 //!
 //! The one question left is Exponential's screen question
@@ -102,7 +102,7 @@ fn asking_named(peer: &Peer) -> bool {
 }
 
 /// `peer` runs eDE's installed shell or portal ([`Installed::is`]).
-/// #EDE-322: never `exponential-sealed`: its prompts hold the channel the
+/// #EDE-322: never `arcos-sealed`: its prompts hold the channel the
 /// compositor started them with, and its file gives nothing.
 fn edes_own(peer: &Peer, installed: &Installed) -> bool {
     [crate::peer::SHELL, crate::peer::PORTAL].iter().any(|name| installed.is(peer, name))
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn the_policy_parses_and_refuses_what_it_does_not_know() {
         assert!(Policy::parse("[[allow]]\npath = \"/x\"\n").is_err(), "the principal is said");
-        let ok = Policy::parse(&format!("[[allow]]\npath = \"/usr/bin/exponential-ctl\"\nprincipal = \"root\"\n[[allow]]\npath = \"/home/u/.local/bin/exponential\"\nsha256 = \"{}\"\nprincipal = \"computer-use\"\n", "ab".repeat(32))).unwrap();
+        let ok = Policy::parse(&format!("[[allow]]\npath = \"/usr/bin/arcos-ctl\"\nprincipal = \"root\"\n[[allow]]\npath = \"/home/u/.local/bin/exponential\"\nsha256 = \"{}\"\nprincipal = \"computer-use\"\n", "ab".repeat(32))).unwrap();
         assert_eq!(ok.allow.len(), 2);
         assert_eq!(ok.allow[1].sha256.as_deref().and_then(hex32), Some([0xab; 32]));
         assert!(Policy::parse("[[allow]]\npath = \"/x\"\nprincipal = \"god\"\n").is_err());

@@ -1,4 +1,4 @@
-# Exponential Desktop's factory taskbar (#EDE-48): Mint's grouped window list as a 48 px top layer
+# arcOS's factory taskbar (#EDE-48): Mint's grouped window list as a 48 px top layer
 # surface along the whole bottom edge (#EDE-65: the shell opens it before the sidebar, so the 56 px
 # rail stands on it). Bottom-left, under the rail: the Exponential start button (the start menu,
 # start-menu.express anchored here) and the + right of it (#EDE-355: ONE + in place of the

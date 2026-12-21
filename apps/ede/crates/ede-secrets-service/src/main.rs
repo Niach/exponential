@@ -1,4 +1,4 @@
-//! `exponential-secrets serve`: started by the compositor as its helper,
+//! `arcos-secrets serve`: started by the compositor as its helper,
 //! never by hand and never by a unit (see the crate docs for the chain).
 //! Off unless `[secrets] enabled = true` in `compositor.toml`: then the
 //! compositor does not start it, and started anyway it ends at once and
@@ -16,11 +16,11 @@ use ede_secrets_service::{
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) != Some("serve") || args.len() != 1 {
-        eprintln!("usage: exponential-secrets serve   (started by the compositor, never by hand)");
+        eprintln!("usage: arcos-secrets serve   (started by the compositor, never by hand)");
         return ExitCode::from(2);
     }
     if let Err(e) = harden::process() {
-        eprintln!("exponential-secrets: hardening failed ({e}); not starting");
+        eprintln!("arcos-secrets: hardening failed ({e}); not starting");
         return ExitCode::FAILURE;
     }
     // Logs go to stderr (the journal, through the compositor); no reports
@@ -28,7 +28,7 @@ fn main() -> ExitCode {
     tracing_subscriber::fmt().with_writer(std::io::stderr).with_env_filter(tracing_subscriber::EnvFilter::new("info")).init();
     let paths = Paths::from_env();
     if !paths.enabled() {
-        eprintln!("exponential-secrets: off ([secrets] enabled = true in compositor.toml turns it on)");
+        eprintln!("arcos-secrets: off ([secrets] enabled = true in compositor.toml turns it on)");
         return ExitCode::SUCCESS;
     }
     // The parent, held from here until its `helper_hello` answered.

@@ -280,14 +280,14 @@ fn a_keyboard_none_top_layer_leaves_the_focused_window_focused() {
 }
 
 /// The shell's binary replaced while it runs (a package upgrade, a rebuild)
-/// reads `exponential-shell (deleted)` in /proc: still the shell, so a view
+/// reads `arcos-shell (deleted)` in /proc: still the shell, so a view
 /// pinned after an upgrade stays black in captures.
 #[test]
 fn a_replaced_binary_keeps_its_name() {
     use ede_compositor::sealed::exe_name;
     use std::path::Path;
-    assert_eq!(exe_name(Path::new("/usr/bin/exponential-shell")).as_deref(), Some("exponential-shell"));
-    assert_eq!(exe_name(Path::new("/usr/bin/exponential-shell (deleted)")).as_deref(), Some("exponential-shell"));
-    assert_eq!(exe_name(Path::new("/usr/libexec/exponential-sealed (deleted)")).as_deref(), Some("exponential-sealed"));
-    assert_eq!(exe_name(Path::new("/tmp/exponential-shell-impostor")).as_deref(), Some("exponential-shell-impostor"));
+    assert_eq!(exe_name(Path::new("/usr/bin/arcos-shell")).as_deref(), Some("arcos-shell"));
+    assert_eq!(exe_name(Path::new("/usr/bin/arcos-shell (deleted)")).as_deref(), Some("arcos-shell"));
+    assert_eq!(exe_name(Path::new("/usr/libexec/arcos-sealed (deleted)")).as_deref(), Some("arcos-sealed"));
+    assert_eq!(exe_name(Path::new("/tmp/arcos-shell-impostor")).as_deref(), Some("arcos-shell-impostor"));
 }

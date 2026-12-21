@@ -1,6 +1,6 @@
 //! About this machine: the host name, the distribution, the kernel, CPU,
-//! memory, boot time, the Exponential Desktop version, and the system check
-//! (#EDE-35): `exponential-compositor doctor --json` (GPU, displays, seat,
+//! memory, boot time, the arcOS version, and the system check
+//! (#EDE-35): `arcos-compositor doctor --json` (GPU, displays, seat,
 //! Xwayland, NVIDIA), run once in the background and again on `check`.
 
 use std::sync::{
@@ -43,14 +43,14 @@ pub fn parse_checks(stdout: &str) -> Option<Value> {
     ))
 }
 
-/// exponential-compositor next to us (the packages put both in /usr/bin), else PATH.
+/// arcos-compositor next to us (the packages put both in /usr/bin), else PATH.
 fn run_doctor() -> Option<Value> {
     let program = std::env::current_exe()
         .ok()
-        .and_then(|p| Some(p.parent()?.join("exponential-compositor")))
+        .and_then(|p| Some(p.parent()?.join("arcos-compositor")))
         .filter(|p| p.exists())
         .map(|p| p.into_os_string())
-        .unwrap_or_else(|| "exponential-compositor".into());
+        .unwrap_or_else(|| "arcos-compositor".into());
     // A failing check exits 1 with the same JSON: the output counts, not the status.
     let out = std::process::Command::new(program).args(["doctor", "--json"]).env_remove("RUST_LOG").output().ok()?;
     parse_checks(&String::from_utf8_lossy(&out.stdout))

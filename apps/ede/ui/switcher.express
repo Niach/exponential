@@ -1,4 +1,4 @@
-# Exponential Desktop's factory window switcher (#EDE-12, Mint's "Icons and thumbnails" look #EDE-65):
+# arcOS's factory window switcher (#EDE-12, Mint's "Icons and thumbnails" look #EDE-65):
 # hold Alt, Tab / Shift+Tab (or the arrow keys) cycle the current workspace's windows most recent
 # first, Alt+` only the focused app's; the popup shows centred after 100 ms (a quick Alt+Tab flips to
 # the previous window without it), releasing Alt focuses the selected window (a minimized one is

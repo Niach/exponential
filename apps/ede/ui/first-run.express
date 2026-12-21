@@ -1,4 +1,4 @@
-# Exponential Desktop's first-run wizard (#EDE-303): a dialog window of the shell (eDE's frame,
+# arcOS's first-run wizard (#EDE-303): a dialog window of the shell (eDE's frame,
 # a taskbar entry, Escape and × close it), opened at the first login of a new install in place of
 # the Connect dialog, and again from Settings › General. Steps: Welcome, Import (only when another
 # desktop is installed with something eDE can take), Appearance (Settings' Themes rows), Connect

@@ -90,7 +90,7 @@ impl Workspaces {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local").join("share"))
-            .join("exponential-desktop");
+            .join("arcos");
         if !demo {
             forget_switcher_pick(config_dir);
         }

@@ -1,4 +1,4 @@
-# Exponential Desktop's space guard (#EDE-146, #EDE-147, #EDE-148). Started by
+# arcOS's space guard (#EDE-146, #EDE-147, #EDE-148). Started by
 # its socket, ends after 10 minutes without a request. When a process inside
 # an agent space's systemd slice asks, it attaches fixed eBPF programs to
 # that slice, so nothing in the space opens the person's microphone, camera,
@@ -7,12 +7,12 @@
 # No root: a user of its own and only the capabilities the kernel asks for
 # to load and attach cgroup programs and to read a connect's address in one.
 [Unit]
-Description=Exponential Desktop space guard
+Description=arcOS space guard
 Documentation=https://exponential.at/desktop/
-Requires=exponential-space-guard.socket
+Requires=arcos-space-guard.socket
 
 [Service]
-ExecStart=/usr/libexec/exponential-space-guard
+ExecStart=/usr/libexec/arcos-space-guard
 DynamicUser=yes
 CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_NET_ADMIN
 AmbientCapabilities=CAP_BPF CAP_PERFMON CAP_NET_ADMIN

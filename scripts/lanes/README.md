@@ -112,7 +112,7 @@ inherited variables unset and compares the picture with the expected geometry
 (the argument, else the Xvfb's or the window's own); a mismatch deletes it
 unviewed (exit 3). Inside `xvfb-run`, pass `"$DISPLAY"` with the variables
 unset: `D=$DISPLAY; env -u DISPLAY -u WAYLAND_DISPLAY capture.sh "$D" out.png`.
-A headless Wayland compositor uses its own capture (`exponential-ctl
+A headless Wayland compositor uses its own capture (`arcos-ctl
 capture`); grim only with an explicit socket that is neither `wayland-0` nor
 the inherited one (the check is in the script's header). iOS `simctl` and
 Android `adb` captures can't see the desktop and stay as they are.

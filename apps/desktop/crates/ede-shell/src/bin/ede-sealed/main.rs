@@ -1,9 +1,9 @@
-//! `exponential-sealed` (#EDE-17, Tier B): the surfaces a document on disk must
+//! `arcos-sealed` (#EDE-17, Tier B): the surfaces a document on disk must
 //! never be, compiled into this binary (`apps/ede/sealed/*.json`, never
 //! agent-editable; painted in eDE's factory theme as it ships, #EDE-235), each a
 //! full-screen overlay layer surface with the keyboard to itself:
 //!
-//! - `exponential-sealed lock`: the lock screen, one surface per output
+//! - `arcos-sealed lock`: the lock screen, one surface per output
 //!   (it follows outputs coming, going and changing size). The compositor
 //!   starts it (no `[lock] command`), shows nothing but this process's
 //!   surfaces while
@@ -11,28 +11,28 @@
 //!   process, handed over the descriptor `EDE_TOKEN_FD` names (never the
 //!   environment, which `/proc` shows). The password goes to PAM in this
 //!   process.
-//! - `exponential-sealed polkit`: the polkit authentication agent for the session
-//!   (`exponential-polkit-agent.service`): polkitd's `BeginAuthentication` opens
+//! - `arcos-sealed polkit`: the polkit authentication agent for the session
+//!   (`arcos-polkit-agent.service`): polkitd's `BeginAuthentication` opens
 //!   the prompt, polkit's helper checks the password; it stays up between prompts,
 //!   its renderer up from its start (#EDE-184).
 //!   A request from an agent space is refused and opens nothing (#EDE-127);
 //!   one from outside the person's login session opens the prompt without
 //!   the keyboard (on demand: the person clicks into it) and names the
 //!   asking process (#EDE-143).
-//! - `exponential-sealed consent` (#EDE-322): a question to the person,
+//! - `arcos-sealed consent` (#EDE-322): a question to the person,
 //!   started by the compositor alone for an allowed asker (the compositor's
 //!   own root-token gate, the shell's `shell_edit`): the question and the
 //!   answer (`allow` / `deny`) over the socket the compositor hands this
 //!   process on its channel ([`ede_protocol::prompt`]). As the secret
 //!   prompt's Approve: Allow counts after the person's click, or their
 //!   own Tab to it and Enter; Escape answers `deny`.
-//! - `exponential-sealed secret` (#EDE-316): the secret manager's approval
+//! - `arcos-sealed secret` (#EDE-316): the secret manager's approval
 //!   and password prompts, started by the compositor alone for the
-//!   `exponential-secrets` service; the request and the answer over a
+//!   `arcos-secrets` service; the request and the answer over a
 //!   socket the compositor hands this process on its channel, never argv,
 //!   the environment, stdout or a file ([`secret`]). Anything else that
 //!   starts it gets nothing shown and exit 3.
-//! - `exponential-sealed share`: the screen-share chooser (#EDE-15), started
+//! - `arcos-sealed share`: the screen-share chooser (#EDE-15), started
 //!   by the compositor for the portal (#EDE-322): the ask as JSON over the
 //!   compositor's socket (`app_id`, `app_name`, `types`, `multiple`,
 //!   `remote_control`, `outputs`, `windows`, `selected` = the rows a
@@ -369,7 +369,7 @@ fn shown_person(login: &str) -> (String, String) {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: exponential-sealed lock | polkit | consent | share | secret (each started by the compositor only)");
+    eprintln!("usage: arcos-sealed lock | polkit | consent | share | secret (each started by the compositor only)");
     std::process::exit(2)
 }
 
@@ -476,7 +476,7 @@ fn handed_wayland() -> bool {
 
 /// #EDE-322: anything but the compositor started this mode: nothing shows.
 fn not_started_by_the_compositor(mode: &str, why: &str) -> ! {
-    eprintln!("exponential-sealed {mode}: only the compositor starts it ({why}); nothing is shown");
+    eprintln!("arcos-sealed {mode}: only the compositor starts it ({why}); nothing is shown");
     exit(3)
 }
 
@@ -489,7 +489,7 @@ fn proves_the_compositor(helper: &str, grant: Option<&ede_protocol::Token>) -> b
     match control::with(|c| c.helper_hello(), connect) {
         Ok((name, pid)) => name == helper && pid == std::process::id(),
         Err(e) => {
-            eprintln!("exponential-sealed: helper_hello: {e}");
+            eprintln!("arcos-sealed: helper_hello: {e}");
             false
         }
     }
@@ -631,14 +631,14 @@ fn polkit_agent() {
     let conn = match zbus::blocking::connection::Builder::system().and_then(|b| b.serve_at(polkit::AGENT_PATH, polkit::Agent { to_ui: ui_tx, space_of: std::sync::Arc::new(polkit::space_of) })).and_then(|b| b.build()) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("exponential-sealed polkit: no system bus: {e}");
+            eprintln!("arcos-sealed polkit: no system bus: {e}");
             std::process::exit(1);
         }
     };
     match polkit::register(&conn) {
         Ok(session) => tracing::info!("polkit agent registered for session {session}"),
         Err(e) => {
-            eprintln!("exponential-sealed polkit: not registered: {e}");
+            eprintln!("arcos-sealed polkit: not registered: {e}");
             std::process::exit(1);
         }
     }
@@ -778,11 +778,11 @@ fn consent(args: &[String]) {
     }
     let (socket, request, warning) = compositor_request(ede_protocol::prompt::SealedPrompt::Consent);
     let Ok(question) = serde_json::from_slice::<ede_protocol::prompt::Consent>(&request) else {
-        eprintln!("exponential-sealed consent: a request it cannot read; nothing is shown");
+        eprintln!("arcos-sealed consent: a request it cannot read; nothing is shown");
         exit(4);
     };
     if question.title.is_empty() {
-        eprintln!("exponential-sealed consent: a question without a title; nothing is shown");
+        eprintln!("arcos-sealed consent: a question without a title; nothing is shown");
         exit(4);
     }
     ask_press(CONSENT, socket, question.title, question.body, "Allow", warning);
@@ -972,7 +972,7 @@ fn main() {
     // the person attaches to it, reads its memory or opens its /proc files.
     if mode == "secret" {
         if let Err(e) = ede_protocol::process::refuse_ptrace() {
-            eprintln!("exponential-sealed secret: PR_SET_DUMPABLE: {e}");
+            eprintln!("arcos-sealed secret: PR_SET_DUMPABLE: {e}");
             std::process::exit(3);
         }
     }

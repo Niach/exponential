@@ -1,6 +1,6 @@
 //! #EDE-365: eDE has a primary selection (select = copy, middle-click =
 //! paste), and the person's X11 apps read it freely. The sealed surfaces
-//! (`exponential-sealed`: the lock, the polkit, consent, secret and share
+//! (`arcos-sealed`: the lock, the polkit, consent, secret and share
 //! prompts) must never put prompt text into it nor paste from it: a text
 //! selection is made without asking, so a selected password would reach
 //! every app. Today nothing they are drawn with touches PRIMARY; this test

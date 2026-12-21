@@ -1,6 +1,6 @@
-//! #EDE-78: the real `exponential-sealed lock` against the headless
+//! #EDE-78: the real `arcos-sealed lock` against the headless
 //! compositor, in a runtime directory of its own; #EDE-127: the real
-//! `exponential-sealed polkit` against it and a stand-in polkitd. Needs the
+//! `arcos-sealed polkit` against it and a stand-in polkitd. Needs the
 //! built binary (and `dbus-daemon` for the polkit agent's bus):
 //! `EDE_SEALED_BIN=<path> cargo test -p ede-compositor --test sealed_client -- --ignored`.
 
@@ -48,7 +48,7 @@ fn wait(what: &str, mut ok: impl FnMut() -> bool) {
 }
 
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn the_lock_client_covers_every_output_and_follows_them() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
@@ -82,7 +82,7 @@ fn the_lock_client_covers_every_output_and_follows_them() {
 /// a wrong one, so PAM refuses it and nothing unlocks. With
 /// `EDE_PICTURES=<dir>` each state is pictured as `<dir>/lock-<state>.png`.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed"]
 fn the_lock_screen_s_states() {
     const KEY_ENTER: u32 = 28;
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -122,7 +122,7 @@ fn the_lock_screen_s_states() {
 /// whatever the window shows under it: its pattern, then the inverse. With
 /// `EDE_PICTURES=<dir>` each is pictured over the window.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, and dbus-daemon"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed, and dbus-daemon"]
 fn every_sealed_prompt_hides_the_window_under_its_card() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
@@ -387,7 +387,7 @@ fn layers(h: &Harness) -> usize {
 /// nothing on the person's desk. With `EDE_PICTURES=<dir>` the states are
 /// pictured.
 #[test]
-#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, and dbus-daemon"]
+#[ignore = "needs EDE_SEALED_BIN, the built arcos-sealed, and dbus-daemon"]
 fn the_polkit_agent_refuses_a_request_from_an_agent_space_before_anything_maps() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();

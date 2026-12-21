@@ -78,8 +78,8 @@ pub const SPACE_READY: &str = "Ready · not a security barrier";
 pub const KEY_SPACE_SIGNALS: &str = "space_signals";
 pub const SPACE_SIGNALS_LABEL: &str = "Space guard";
 pub const SPACE_SIGNALS: &str = "Agents can end your apps";
-pub const SPACE_NEEDS_DESKTOP: &str = "Needs Exponential Desktop";
-pub const SPACE_NEEDS_NEWER_DESKTOP: &str = "Update Exponential Desktop";
+pub const SPACE_NEEDS_DESKTOP: &str = "Needs arcOS";
+pub const SPACE_NEEDS_NEWER_DESKTOP: &str = "Update arcOS";
 pub const SPACE_DRIVER: &str = "Not on this driver yet";
 /// NEW-55: the speech row when the voice is loaded.
 pub const READY: &str = "Ready";
@@ -1870,7 +1870,7 @@ mod tests {
         let mut seen = SpaceSeen::default();
         assert_eq!(seen.see(SpaceOffer::Unknown), SpaceOffer::Unknown, "no answer ever: nothing stands");
         // #EXP-2065: a first read that timed out (eDE's consent question
-        // open) says Not responding, never Update Exponential Desktop.
+        // open) says Not responding, never Update arcOS.
         assert_eq!(space_row(&SpaceOffer::Unknown), (DoctorState::Missing, NOT_RESPONDING));
         assert_eq!(seen.see(SpaceOffer::Offered), SpaceOffer::Offered);
         assert_eq!(seen.see(SpaceOffer::Unknown), SpaceOffer::Offered);

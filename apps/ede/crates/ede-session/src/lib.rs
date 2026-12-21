@@ -1,9 +1,9 @@
-//! `exponential-session`: what the login manager (GDM, LightDM) runs for the
+//! `arcos-session`: what the login manager (GDM, LightDM) runs for the
 //! "Exponential" session.
 //!
-//! It sets the session environment, starts `exponential-compositor` on the seat,
+//! It sets the session environment, starts `arcos-compositor` on the seat,
 //! and once the compositor is up hands the environment to systemd and
-//! starts `exponential-session.target` (autostart apps, polkit agent, keyring).
+//! starts `arcos-session.target` (autostart apps, polkit agent, keyring).
 //! When the compositor dies it restarts it; three quick crashes in a row
 //! and it comes back in safe mode (the stock settings), so a broken config
 //! never locks the person out. A compositor that stopped itself because it
@@ -15,7 +15,7 @@
 //! [`NOT_ACTIVE_RESTARTS`] tries ends with one line in the journal, never
 //! through safe mode.
 //! Before every fallback the reason shows on the displays
-//! (`exponential-compositor recovery`, no GPU needed), never plain black (#EDE-40).
+//! (`arcos-compositor recovery`, no GPU needed), never plain black (#EDE-40).
 //! SIGTERM (the login manager ending the session) stops the compositor and
 //! the session units, so the shell supervisor never outlives the display.
 
@@ -40,7 +40,7 @@ pub const SESSION_ENV: &[(&str, &str)] = &[
     // key the Cinnamon login stored in `gnome_libsecret`. Their last fallback
     // is this variable (what gnome-session still sets), so they use the
     // login keyring gnome-keyring keeps (PAM unlocks it at login,
-    // exponential-keyring.service joins it), without claiming GNOME in
+    // arcos-keyring.service joins it), without claiming GNOME in
     // XDG_CURRENT_DESKTOP (autostart OnlyShowIn and portals.conf read that).
     // Flameshot reads it too: without it, it refuses to capture on Wayland;
     // with it, it takes the portal path.
@@ -71,7 +71,7 @@ pub const PORTAL_UNITS: &[&str] = &["xdg-desktop-portal.service", "xdg-desktop-p
 /// `[session] helpers = "compositor"` (#EDE-172 P4): installed, and
 /// conditioned off by `EDE_HELPERS_SPAWNED`.
 /// #EDE-227: the device unit too (the compositor starts the component).
-pub const HELPER_UNITS: &[&str] = &["systemd/exponential-shell.service", "systemd/exponential-polkit-agent.service", "portal/xdg-desktop-portal-exponential.service", "systemd/exponential-services.service", "systemd/exponential-device.service"];
+pub const HELPER_UNITS: &[&str] = &["systemd/arcos-shell.service", "systemd/arcos-polkit-agent.service", "portal/xdg-desktop-portal-exponential.service", "systemd/arcos-services.service", "systemd/arcos-device.service"];
 
 /// A crash this soon after start counts toward safe mode.
 pub const QUICK_CRASH: Duration = Duration::from_secs(60);
@@ -80,11 +80,11 @@ pub const CRASHES_FOR_SAFE_MODE: usize = 3;
 /// Never restart more often than this in one login.
 pub const MAX_RESTARTS: usize = 6;
 /// The compositor's exit code when it stopped itself: it cannot drive the
-/// display, and the same start would fail the same way (exponential-compositor's
+/// display, and the same start would fail the same way (arcos-compositor's
 /// `FATAL_EXIT`).
 pub const FATAL_EXIT: i32 = 3;
 /// The compositor's exit code when its login is not the active one
-/// (exponential-compositor's `NOT_ACTIVE_EXIT`).
+/// (arcos-compositor's `NOT_ACTIVE_EXIT`).
 pub const NOT_ACTIVE_EXIT: i32 = 4;
 /// How often a not-active start is started again in one login. Each start
 /// waits for the displays as long as the login lives, so this ends only a
@@ -186,7 +186,7 @@ impl Policy {
     }
 }
 
-/// What `exponential-session --device` runs (exponential-device.service) so
+/// What `arcos-session --device` runs (arcos-device.service) so
 /// this machine stays an online Exponential device for the whole session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeviceStart {
@@ -201,7 +201,7 @@ pub enum DeviceStart {
     Nothing,
 }
 
-/// #EDE-227: eDE's component beside `exe` (`exponential-session` in
+/// #EDE-227: eDE's component beside `exe` (`arcos-session` in
 /// /usr/bin), when the package ships it.
 pub fn component_next_to(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     exe.parent().map(|dir| dir.join("exponential-app")).filter(|path| path.is_file())
@@ -346,42 +346,59 @@ pub fn application_dirs() -> Vec<PathBuf> {
     dirs.into_iter().map(|d| d.join("applications")).collect()
 }
 
-/// The directory under the XDG base directories (config, state, data, runtime).
-pub const DIR: &str = "exponential-desktop";
-/// What the 0.1.x `ede` package called it.
-pub const LEGACY_DIR: &str = "ede";
+/// The directory under the XDG config, state, data and cache homes (#AOS-2).
+pub const DIR: &str = "arcos";
+/// The runtime directory's name, kept from arcOS: the space
+/// guard validates paths under it, and an older exponential-app finds the
+/// compositor there.
+pub const RUNTIME_DIR: &str = "exponential-desktop";
+/// What the homes' directory was called before: arcOS's
+/// (left behind as a link to the new one for one release, so an older
+/// exponential-app still finds it), then the 0.1.x `ede` package's.
+pub const LEGACY_DIRS: [&str; 2] = ["exponential-desktop", "ede"];
 
-/// The XDG config, state and data homes (`$XDG_*_HOME`, else under `$HOME`).
+/// The XDG config, state, data and cache homes (`$XDG_*_HOME`, else under `$HOME`).
 pub fn xdg_homes() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    [("XDG_CONFIG_HOME", ".config"), ("XDG_STATE_HOME", ".local/state"), ("XDG_DATA_HOME", ".local/share")]
+    [("XDG_CONFIG_HOME", ".config"), ("XDG_STATE_HOME", ".local/state"), ("XDG_DATA_HOME", ".local/share"), ("XDG_CACHE_HOME", ".cache")]
         .iter()
         .filter_map(|(var, rel)| std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| home.as_ref().map(|h| h.join(rel))))
         .collect()
 }
 
-/// The upgrade from the `ede` package: each home's `ede` directory (the
-/// shell's documents with their git history, compositor.toml, the crash
-/// count, the MCP audit) becomes `exponential-desktop`, once, and only where
-/// the new one does not exist yet. Returns the directories that moved.
+/// The upgrades from arcOS and from the `ede` package: each
+/// home's old directory (the shell's documents with their git history,
+/// compositor.toml, the crash count, the MCP audit, the secrets) becomes
+/// `arcos`, once, and only where the new one does not exist yet; the first
+/// old name that is a directory moves. arcOS's name stays as
+/// a link to the new one. Returns the directories that moved.
 pub fn migrate_legacy_dirs(homes: &[PathBuf]) -> Vec<PathBuf> {
     homes
         .iter()
         .filter_map(|home| {
-            let (old, new) = (home.join(LEGACY_DIR), home.join(DIR));
-            (old.is_dir() && !new.exists() && std::fs::rename(&old, &new).is_ok()).then_some(new)
+            let new = home.join(DIR);
+            if new.exists() {
+                return None;
+            }
+            // A link (the one this leaves behind) is not a directory to move.
+            let old = LEGACY_DIRS.iter().map(|d| home.join(d)).find(|old| std::fs::symlink_metadata(old).is_ok_and(|m| m.is_dir()))?;
+            std::fs::rename(&old, &new).ok()?;
+            if old.file_name().is_some_and(|n| n == LEGACY_DIRS[0]) {
+                let _ = std::os::unix::fs::symlink(DIR, &old);
+            }
+            Some(new)
         })
         .collect()
 }
 
-/// `$XDG_STATE_HOME/exponential-desktop/crashes`: the quick-crash count carried across
+/// `$XDG_STATE_HOME/arcos/crashes`: the quick-crash count carried across
 /// logins, so a compositor that dies at every login also lands in safe mode.
 pub fn state_file() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_STATE_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
-    Some(base.join("exponential-desktop").join("crashes"))
+    Some(base.join(DIR).join("crashes"))
 }
 
 pub fn load_crashes(path: &Path) -> usize {
@@ -398,7 +415,7 @@ pub fn store_crashes(path: &Path, count: usize) {
 /// `$XDG_RUNTIME_DIR/exponential-desktop/failure`: the compositor's reason for a
 /// [`FATAL_EXIT`] (it writes the file, [`take_failure`] reads and removes it).
 pub fn failure_file() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("exponential-desktop").join("failure"))
+    Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join(RUNTIME_DIR).join("failure"))
 }
 
 pub fn take_failure(path: &Path) -> Option<String> {
@@ -420,7 +437,7 @@ pub fn compositor_args(safe_mode: bool, ready_hook: &str) -> Vec<String> {
 }
 
 /// What the displays say after `exit`, before `next` happens: the
-/// `exponential-compositor recovery` command line. `detail` is the compositor's
+/// `arcos-compositor recovery` command line. `detail` is the compositor's
 /// reason (the failure file) or how it ended.
 pub fn recovery_args(exit: Exit, next: Next, detail: &str) -> Vec<String> {
     let title = match exit {
@@ -444,20 +461,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_ede_directories_move_once() {
-        let root = std::env::temp_dir().join(format!("exponential-session-migrate-{}", std::process::id()));
+    fn the_old_directories_move_once() {
+        let root = std::env::temp_dir().join(format!("arcos-session-migrate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let (config, state, data) = (root.join("config"), root.join("state"), root.join("data"));
-        std::fs::create_dir_all(config.join("ede/ui")).unwrap();
-        std::fs::write(config.join("ede/ui/panel.json"), "{}").unwrap();
+        let (config, state, data, cache) = (root.join("config"), root.join("state"), root.join("data"), root.join("cache"));
+        // config: arcOS's (and a stale ede beside it); state: ede's
+        // only; data: arcos already there; cache: nothing.
+        std::fs::create_dir_all(config.join("exponential-desktop/ui")).unwrap();
+        std::fs::write(config.join("exponential-desktop/ui/panel.json"), "{}").unwrap();
+        std::fs::create_dir_all(config.join("ede")).unwrap();
         std::fs::create_dir_all(state.join("ede")).unwrap();
+        std::fs::write(state.join("ede/crashes"), "1\n").unwrap();
+        std::fs::create_dir_all(data.join("arcos")).unwrap();
         std::fs::create_dir_all(data.join("exponential-desktop")).unwrap();
-        std::fs::create_dir_all(data.join("ede")).unwrap();
-        let moved = migrate_legacy_dirs(&[config.clone(), state.clone(), data.clone()]);
+        std::fs::create_dir_all(&cache).unwrap();
+        let homes = [config.clone(), state.clone(), data.clone(), cache.clone()];
+        let moved = migrate_legacy_dirs(&homes);
         assert_eq!(moved, [config.join(DIR), state.join(DIR)]);
-        assert!(config.join("exponential-desktop/ui/panel.json").exists() && !config.join("ede").exists());
-        assert!(data.join("ede").exists(), "an existing new directory wins; the old one stays put");
-        assert!(migrate_legacy_dirs(&[config.clone(), state, data]).is_empty(), "once");
+        assert!(config.join("arcos/ui/panel.json").exists());
+        assert_eq!(std::fs::read_link(config.join("exponential-desktop")).unwrap(), Path::new(DIR), "the old name links to the new one");
+        assert!(config.join("exponential-desktop/ui/panel.json").exists(), "an older app still finds its files");
+        assert!(config.join("ede").is_dir(), "only the newest old directory moves");
+        assert!(state.join("arcos/crashes").exists() && !state.join("ede").exists() && !state.join("exponential-desktop").exists(), "ede's leaves no link");
+        assert!(data.join("exponential-desktop").is_dir(), "an existing new directory wins; the old one stays put");
+        assert!(migrate_legacy_dirs(&homes).is_empty(), "once");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -573,7 +600,7 @@ mod tests {
 
     #[test]
     fn the_compositor_runs_on_the_seat_and_calls_back_when_ready() {
-        assert_eq!(compositor_args(false, "/usr/bin/exponential-session"), ["--udev", "--", "/usr/bin/exponential-session", "--ready"]);
+        assert_eq!(compositor_args(false, "/usr/bin/arcos-session"), ["--udev", "--", "/usr/bin/arcos-session", "--ready"]);
         assert_eq!(compositor_args(true, "x"), ["--udev", "--safe-mode", "--", "x", "--ready"]);
     }
 
@@ -585,7 +612,7 @@ mod tests {
         assert_eq!(args[3..5], ["--reason", "Virtual-1 never drew a frame"]);
         assert!(args[6].contains("safe mode"));
         assert_eq!(args[7..9], ["--timeout".to_string(), SHOW_BEFORE_RESTART.as_secs().to_string()]);
-        let out = recovery_args(LATE, Next::Logout, "exponential-compositor ended: signal 11");
+        let out = recovery_args(LATE, Next::Logout, "arcos-compositor ended: signal 11");
         assert_eq!(out[2], "The Exponential session stopped");
         assert!(out[6].contains("login screen"));
         assert_eq!(out[8], SHOW_BEFORE_LOGOUT.as_secs().to_string());
@@ -623,12 +650,12 @@ mod tests {
         assert_eq!(desktop_exec("[Desktop Entry]\nExec=app %i --name %c\n").unwrap(), vec!["app", "--name"]);
     }
 
-    /// #EDE-227: the package's component beside exponential-session is the device.
+    /// #EDE-227: the package's component beside arcos-session is the device.
     #[test]
     fn the_component_beside_the_session_is_the_device() {
         let dir = std::env::temp_dir().join(format!("ede-component-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let me = dir.join("exponential-session");
+        let me = dir.join("arcos-session");
         assert_eq!(component_next_to(&me), None, "none shipped");
         std::fs::write(dir.join("exponential-app"), b"").unwrap();
         assert_eq!(component_next_to(&me), Some(dir.join("exponential-app")));
@@ -646,18 +673,23 @@ mod tests {
     #[test]
     fn packaging_files_agree_with_the_session() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
-        let desktop = std::fs::read_to_string(root.join("wayland-sessions/exponential.desktop")).unwrap();
-        assert!(desktop.contains("Exec=exponential-session\n"));
-        assert!(desktop.contains("DesktopNames=Exponential\n"), "matches XDG_CURRENT_DESKTOP");
-        let safe = std::fs::read_to_string(root.join("wayland-sessions/exponential-safe.desktop")).unwrap();
-        assert!(safe.contains("Exec=exponential-session --safe-mode\n"));
-        let target = std::fs::read_to_string(root.join("systemd/exponential-session.target")).unwrap();
-        for unit in ["graphical-session.target", "xdg-desktop-autostart.target", "exponential-services.service", "exponential-shell.service", "exponential-polkit-agent.service", "exponential-keyring.service", "exponential-device.service", "exponential-daemon-install.service"] {
+        // #AOS-2: arcOS's entries, and Exponential Desktop's kept one release
+        // (hidden) so a login screen that remembers them still starts arcOS.
+        for (file, hidden) in [("arcos", false), ("exponential", true)] {
+            let desktop = std::fs::read_to_string(root.join(format!("wayland-sessions/{file}.desktop"))).unwrap();
+            assert!(desktop.contains("Name=arcOS\n") && desktop.contains("Exec=arcos-session\n"), "{file}");
+            assert!(desktop.contains("DesktopNames=Exponential\n"), "{file} matches XDG_CURRENT_DESKTOP");
+            let safe = std::fs::read_to_string(root.join(format!("wayland-sessions/{file}-safe.desktop"))).unwrap();
+            assert!(safe.contains("Exec=arcos-session --safe-mode\n"), "{file}-safe");
+            assert_eq!(desktop.contains("NoDisplay=true\n") && safe.contains("NoDisplay=true\n"), hidden, "{file}");
+        }
+        let target = std::fs::read_to_string(root.join("systemd/arcos-session.target")).unwrap();
+        for unit in ["graphical-session.target", "xdg-desktop-autostart.target", "arcos-services.service", "arcos-shell.service", "arcos-polkit-agent.service", "arcos-keyring.service", "arcos-device.service", "exponential-daemon-install.service"] {
             assert!(target.contains(unit), "{unit}");
-            if unit.starts_with("exponential-") {
+            if unit.starts_with("arcos-") {
                 assert!(root.join("systemd").join(unit).exists(), "{unit} ships");
                 // #EDE-40: stopping the session target stops them too.
-                assert!(std::fs::read_to_string(root.join("systemd").join(unit)).unwrap().contains("PartOf=graphical-session.target exponential-session.target\n"), "{unit} is part of the session");
+                assert!(std::fs::read_to_string(root.join("systemd").join(unit)).unwrap().contains("PartOf=graphical-session.target arcos-session.target\n"), "{unit} is part of the session");
             }
         }
         assert_eq!(SESSION_ENV.iter().find(|(k, _)| *k == "XDG_CURRENT_DESKTOP").unwrap().1, "Exponential");
@@ -665,34 +697,34 @@ mod tests {
         // gnome-libsecret; it reaches the device, autostart and D-Bus-activated apps.
         assert!(SESSION_ENV.iter().any(|(k, v)| *k == "GNOME_DESKTOP_SESSION_ID" && !v.is_empty()) && EXPORTED_ENV.contains(&"GNOME_DESKTOP_SESSION_ID"));
         // #EDE-2: the shell runs under the supervisor, and only once the
-        // compositor's display reached systemd (`exponential-session --ready`).
-        let shell = std::fs::read_to_string(root.join("systemd/exponential-shell.service")).unwrap();
-        assert!(shell.contains("ExecStart=/usr/bin/exponential-ui supervise -- /usr/bin/exponential-shell\n"));
+        // compositor's display reached systemd (`arcos-session --ready`).
+        let shell = std::fs::read_to_string(root.join("systemd/arcos-shell.service")).unwrap();
+        assert!(shell.contains("ExecStart=/usr/bin/arcos-ui supervise -- /usr/bin/arcos-shell\n"));
         assert!(shell.contains("ConditionEnvironment=WAYLAND_DISPLAY\n"));
         assert!(EXPORTED_ENV.contains(&"WAYLAND_DISPLAY") && EXPORTED_ENV.contains(&"EDE_SAFE_MODE") && EXPORTED_ENV.contains(&"XAUTHORITY"));
         let deb = [root.join("stage.sh"), root.join("pack-deb.sh")].iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<String>();
-        for bin in ["exponential-compositor", "exponential-session", "exponential-ui", "exponential-shell", "exponential-sealed", "exponential-services", "exponential-theme", "exponential-app"] {
+        for bin in ["arcos-compositor", "arcos-session", "arcos-ui", "arcos-shell", "arcos-sealed", "arcos-services", "arcos-theme", "exponential-app"] {
             assert!(deb.contains(&format!("{bin} ")) || deb.contains(&format!("{bin}\"")) || deb.contains(&format!("-p {bin}")), "{bin} is packaged");
         }
-        assert!(deb.contains("/usr/share/exponential-desktop/ui/"), "the factory documents ship");
-        // #EDE-40: the icon theme is whatever is installed (exponential-theme picks); a 10-minute install is not recommended.
+        assert!(deb.contains("/usr/share/arcos/ui/"), "the factory documents ship");
+        // #EDE-40: the icon theme is whatever is installed (arcos-theme picks); a 10-minute install is not recommended.
         assert!(!deb.contains("papirus"), "no icon theme in Recommends");
         // #EDE-17: the lock authenticates through its own PAM service, never the `login` fallback.
-        assert!(deb.contains("/etc/pam.d/exponential-desktop") && root.join("pam/exponential-desktop").exists(), "the lock's PAM service ships");
-        let polkit = std::fs::read_to_string(root.join("systemd/exponential-polkit-agent.service")).unwrap();
-        assert!(polkit.contains("ExecStart=/usr/bin/exponential-sealed polkit\n"), "#EDE-17: the sealed agent");
+        assert!(deb.contains("/etc/pam.d/arcos") && root.join("pam/arcos").exists(), "the lock's PAM service ships");
+        let polkit = std::fs::read_to_string(root.join("systemd/arcos-polkit-agent.service")).unwrap();
+        assert!(polkit.contains("ExecStart=/usr/bin/arcos-sealed polkit\n"), "#EDE-17: the sealed agent");
         // #EDE-87: the agent ends with status 0 too (gpui quitting); polkit falls to pkexec's text agent without it.
         assert!(polkit.contains("Restart=always\n"), "the polkit agent comes back whatever its exit status");
         // #EDE-19: the bridge runs before the shell, so the launcher's icon theme is set.
-        let theme = std::fs::read_to_string(root.join("systemd/exponential-theme.service")).unwrap();
+        let theme = std::fs::read_to_string(root.join("systemd/arcos-theme.service")).unwrap();
         // #EDE-69: logout takes it back, the person's other desktops never inherit it.
-        assert!(theme.contains("RemainAfterExit=yes\n") && theme.contains("ExecStop=/usr/bin/exponential-theme remove\n"));
-        assert!(theme.contains("ExecStart=/usr/bin/exponential-theme sync\n") && theme.contains("Before=exponential-shell.service\n"));
-        assert!(std::fs::read_to_string(root.join("systemd/exponential-session.target")).unwrap().contains("exponential-theme.service"));
+        assert!(theme.contains("RemainAfterExit=yes\n") && theme.contains("ExecStop=/usr/bin/arcos-theme remove\n"));
+        assert!(theme.contains("ExecStart=/usr/bin/arcos-theme sync\n") && theme.contains("Before=arcos-shell.service\n"));
+        assert!(std::fs::read_to_string(root.join("systemd/arcos-session.target")).unwrap().contains("arcos-theme.service"));
         // The device unit: the app (or the daemon) stays up for the whole session, restarted when it crashes.
-        let device = std::fs::read_to_string(root.join("systemd/exponential-device.service")).unwrap();
-        assert!(device.contains("ExecStart=/usr/bin/exponential-session --device\n") && device.contains("Restart=on-failure\n"));
-        assert!(device.contains("After=graphical-session.target exponential-shell.service\n"), "the panel comes first");
+        let device = std::fs::read_to_string(root.join("systemd/arcos-device.service")).unwrap();
+        assert!(device.contains("ExecStart=/usr/bin/arcos-session --device\n") && device.contains("Restart=on-failure\n"));
+        assert!(device.contains("After=graphical-session.target arcos-shell.service\n"), "the panel comes first");
         // #EDE-215: the app's self-update starts the new version from a child
         // and quits with status 0; the unit must outlast its main process,
         // or systemd kills the relaunch with the cgroup (the device stays
@@ -730,13 +762,13 @@ mod tests {
         // reports under. The person's content passes through the shell and
         // the sealed surfaces: `init_with(.., Trail::Places)`, no line's text.
         let long_running: [(&str, std::path::PathBuf, &str, &str, &[&str]); 7] = [
-            ("exponential-compositor", crates.join("ede-compositor/src/main.rs"), "init", "\"compositor\"", &["compositor"]),
-            ("exponential-session", crates.join("ede-session/src/main.rs"), "init", "\"session\"", &["session"]),
-            ("exponential-services", crates.join("ede-services/src/main.rs"), "init", "\"services\"", &["services"]),
+            ("arcos-compositor", crates.join("ede-compositor/src/main.rs"), "init", "\"compositor\"", &["compositor"]),
+            ("arcos-session", crates.join("ede-session/src/main.rs"), "init", "\"session\"", &["session"]),
+            ("arcos-services", crates.join("ede-services/src/main.rs"), "init", "\"services\"", &["services"]),
             ("xdg-desktop-portal-exponential", crates.join("ede-portal/src/main.rs"), "init", "\"portal\"", &["portal"]),
-            ("exponential-ui supervise", crates.join("ede-ui/src/main.rs"), "init", "\"ui-supervise\"", &["ui-supervise"]),
-            ("exponential-shell", shell.join("main.rs"), "init_with", "\"shell\"", &["shell"]),
-            ("exponential-sealed", shell.join("bin/ede-sealed/main.rs"), "init_with", "component", &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"]),
+            ("arcos-ui supervise", crates.join("ede-ui/src/main.rs"), "init", "\"ui-supervise\"", &["ui-supervise"]),
+            ("arcos-shell", shell.join("main.rs"), "init_with", "\"shell\"", &["shell"]),
+            ("arcos-sealed", shell.join("bin/ede-sealed/main.rs"), "init_with", "component", &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"]),
         ];
         for (bin, path, init, tag, components) in long_running {
             let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{bin}: {}: {e}", path.display()));
@@ -757,7 +789,7 @@ mod tests {
             // A second global subscriber would panic at start (the
             // compositor's `doctor` and the services' one-shots use one
             // instead of diagnostics).
-            assert!(!source.contains("tracing_subscriber::fmt()") || ["exponential-compositor", "exponential-services"].contains(&bin), "{bin}: ede-observability owns the subscriber");
+            assert!(!source.contains("tracing_subscriber::fmt()") || ["arcos-compositor", "arcos-services"].contains(&bin), "{bin}: ede-observability owns the subscriber");
         }
         // stdout is a protocol there (frame lines, answers, reports).
         for path in [shell.join("main.rs"), shell.join("bin/ede-sealed/main.rs"), crates.join("ede-ui/src/main.rs"), crates.join("ede-portal/src/main.rs")] {
@@ -766,9 +798,9 @@ mod tests {
         }
         // The packaged supervisor has it; the IDE (through uicore-gpui) does not.
         let ui = std::fs::read_to_string(crates.join("ede-ui/Cargo.toml")).unwrap();
-        assert!(ui.contains("default = [\"diagnostics\"]"), "exponential-ui reports by default");
+        assert!(ui.contains("default = [\"diagnostics\"]"), "arcos-ui reports by default");
         let stage = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/stage.sh")).unwrap();
-        assert!(stage.contains("-p ede-ui") && !stage.contains("--no-default-features"), "the packaged exponential-ui is built with diagnostics");
+        assert!(stage.contains("-p ede-ui") && !stage.contains("--no-default-features"), "the packaged arcos-ui is built with diagnostics");
         let uicore = std::fs::read_to_string(crates.join("../../desktop/crates/uicore-gpui/Cargo.toml")).unwrap();
         assert!(uicore.contains("ede-ui = { path = \"../../../ede/crates/ede-ui\", default-features = false }"), "the IDE never links eDE's diagnostics");
         // One-shot commands start none.

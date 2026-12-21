@@ -260,7 +260,7 @@ impl Notifications {
     }
 
     fn get_server_information(&self) -> (String, String, String, String) {
-        ("Exponential Desktop".into(), "Exponential".into(), env!("CARGO_PKG_VERSION").into(), "1.2".into())
+        ("arcOS".into(), "Exponential".into(), env!("CARGO_PKG_VERSION").into(), "1.2".into())
     }
 }
 

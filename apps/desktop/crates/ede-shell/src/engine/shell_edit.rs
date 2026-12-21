@@ -4,9 +4,9 @@
 //! (the shell's chat, #EDE-58) gets on its hub next to the noun subset. It
 //! writes one shell document: genUI's validator first (a refused document
 //! writes nothing and answers its issues), then the person's consent in
-//! the sealed dialog (`exponential-sealed consent`, Tier B: once per run;
+//! the sealed dialog (`arcos-sealed consent`, Tier B: once per run;
 //! #EDE-322: raised through the compositor, which starts it),
-//! then `exponential-ui set <name> -`, which commits it like any edit, so
+//! then `arcos-ui set <name> -`, which commits it like any edit, so
 //! the supervisor's frame watchdog, `undo` and Version history apply.
 
 use std::collections::HashSet;
@@ -54,9 +54,9 @@ fn ask_sealed(title: &str, body: &str) -> bool {
     }
 }
 
-/// `exponential-ui --dir <dir> set <name> -` with the document on stdin.
+/// `arcos-ui --dir <dir> set <name> -` with the document on stdin.
 fn write_cli(dir: &Path, name: &str, document: &Value) -> Result<(), String> {
-    let mut child = Command::new(sibling("exponential-ui")).arg("--dir").arg(dir).args(["set", name, "-"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| format!("exponential-ui: {e}"))?;
+    let mut child = Command::new(sibling("arcos-ui")).arg("--dir").arg(dir).args(["set", name, "-"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| format!("arcos-ui: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         // #EDE-216: Express as written; a JSON document `set` writes as Express.
         let text = document.as_str().map(str::to_string).unwrap_or_else(|| document.to_string());
@@ -71,7 +71,7 @@ fn write_cli(dir: &Path, name: &str, document: &Value) -> Result<(), String> {
 }
 
 impl ShellEdit {
-    /// The real one: the sealed consent dialog and the `exponential-ui` CLI.
+    /// The real one: the sealed consent dialog and the `arcos-ui` CLI.
     pub fn new(dir: PathBuf) -> Self {
         Self::with(dir, Arc::new(ask_sealed), Arc::new(write_cli))
     }

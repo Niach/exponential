@@ -14,7 +14,7 @@
 //! ended by the kernel within seconds.
 //! The job turns lingering on for its user, as the installed daemon does:
 //! the user manager then outlives a logout, so nothing but the end of the
-//! compositor (its own, or the one exponential-session gives it) stops
+//! compositor (its own, or the one arcos-session gives it) stops
 //! what a space left behind.
 
 mod common;
@@ -33,7 +33,7 @@ use ede_protocol::{
 };
 
 /// The compositor's binary: a launch's stages and `space-end`.
-const COMPOSITOR: &str = env!("CARGO_BIN_EXE_exponential-compositor");
+const COMPOSITOR: &str = env!("CARGO_BIN_EXE_arcos-compositor");
 
 fn until(what: &str, mut ok: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -329,7 +329,7 @@ fn a_launch_runs_in_its_spaces_slice_under_the_persons_limits_and_ends_with_it()
     until("the closed space was never done with", || h.with(|state| state.spaces.settled()));
 
     // A compositor that ended without stopping anything (the session's
-    // SIGTERM, a crash): exponential-session runs `space-end` for it.
+    // SIGTERM, a crash): arcos-session runs `space-end` for it.
     let ended_file = dir.path().join("ended.pid");
     let mut ended_scope = left_behind(systemd, ended, &ended_file);
     let ended_pid = pid_in(&ended_file);

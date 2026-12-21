@@ -14,15 +14,15 @@
 //! manager in its event loop. A launch is four programs in ONE process
 //! (so the launch's group and its death signal stay what they were):
 //!
-//! 1. `exponential-compositor space-run <what> -- argv` ([`run_main`]),
+//! 1. `arcos-compositor space-run <what> -- argv` ([`run_main`]),
 //!    still in the compositor's cgroup: it makes the slices when the
 //!    space has none (`busctl`), then becomes
 //! 2. `systemd-run --user --scope`, which asks the person's user manager
 //!    for the scope and, inside it, becomes
-//! 3. `exponential-compositor space-enter <spaces> -- …` ([`enter_main`]),
+//! 3. `arcos-compositor space-enter <spaces> -- …` ([`enter_main`]),
 //!    the first program of every scope into a space (with `--guard` it
 //!    asks the space guard first, #EDE-146..148), which becomes
-//! 4. `exponential-compositor space-exec` ([`exec_main`]), which takes
+//! 4. `arcos-compositor space-exec` ([`exec_main`]), which takes
 //!    the caller's environment from its standard input and becomes the
 //!    program.
 //!
@@ -517,7 +517,7 @@ impl Units {
             guard: self.guard.clone(),
         };
         let mut cmd = Command::new(&self.shim);
-        cmd.arg0("exponential-compositor").arg("space-run").arg(serde_json::to_string(&run).expect("a launch is JSON")).arg("--").args(inner);
+        cmd.arg0("arcos-compositor").arg("space-run").arg(serde_json::to_string(&run).expect("a launch is JSON")).arg("--").args(inner);
         cmd
     }
 
@@ -633,10 +633,10 @@ impl Units {
     }
 }
 
-/// Whether process `pid` is a running exponential-compositor (its name, as
+/// Whether process `pid` is a running arcos-compositor (its name, as
 /// the kernel keeps 15 characters of it).
 pub fn is_compositor(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| "exponential-compositor".starts_with(comm.trim()) && comm.trim().len() >= 15)
+    std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| "arcos-compositor".starts_with(comm.trim()) && comm.trim().len() >= 15)
 }
 
 /// `app-exponential_p41.slice` → 41: a compositor's slice of all spaces.
@@ -773,10 +773,10 @@ fn failed(stage: &str, reason: String) -> ! {
 
 /// What a stage process (never the compositor's thread) tells its stderr.
 pub(crate) fn say(stage: &str, what: &str) {
-    eprintln!("exponential-compositor {stage}: {what}");
+    eprintln!("arcos-compositor {stage}: {what}");
 }
 
-/// `exponential-compositor space-run <run as JSON> -- argv…`: never
+/// `arcos-compositor space-run <run as JSON> -- argv…`: never
 /// returns. Exit 127 with the reason when the program could not be put
 /// into its scope; it has not run then. Its standard input goes through
 /// to [`exec_main`] untouched.
@@ -830,7 +830,7 @@ pub fn run_main(args: impl Iterator<Item = String>) -> ! {
     failed("space-run", format!("{}: {}", run.systemd_run.display(), scope(&run, &inside).exec()))
 }
 
-/// `exponential-compositor space-enter [--guard <socket>] <spaces> -- argv…`:
+/// `arcos-compositor space-enter [--guard <socket>] <spaces> -- argv…`:
 /// the first program in every systemd scope into a space (a launch's, and
 /// the space's own user manager's), `<spaces>` = the compositor's
 /// directory of spaces. With `--guard` it first asks the space guard
@@ -864,7 +864,7 @@ pub fn enter_main(args: impl Iterator<Item = String>) -> ! {
 /// the guard client's timeout: in the session's probe thread only.
 pub fn guard_probe(socket: &Path) -> Result<ede_space_guard::client::Probed, String> {
     if !socket.exists() {
-        return Err("the space guard is not installed (exponential-space-guard.socket)".into());
+        return Err("the space guard is not installed (arcos-space-guard.socket)".into());
     }
     ede_space_guard::client::probe(socket)
 }
@@ -926,9 +926,9 @@ pub fn exec_main(args: impl Iterator<Item = String>) -> ! {
     failed("space-exec", format!("{}: {}", argv[0], Command::new(&argv[0]).args(&argv[1..]).envs(env).stdin(Stdio::null()).exec()))
 }
 
-/// `exponential-compositor space-end <pid>`: ends what the agent spaces of
+/// `arcos-compositor space-end <pid>`: ends what the agent spaces of
 /// the compositor with that process id left in their slice
-/// ([`Units::end`]). exponential-session runs it when its compositor has
+/// ([`Units::end`]). arcos-session runs it when its compositor has
 /// ended, however it ended (the session's SIGTERM, a crash): a compositor
 /// that is killed stops nothing itself. Exit 0 also when there is no user
 /// manager or no such slice.

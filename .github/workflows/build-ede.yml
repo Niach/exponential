@@ -149,23 +149,23 @@ jobs:
         if: env.APP_ONLY != 'true'
         run: |
           set -euo pipefail
-          deb="$(ls dist/exponential-desktop_*~noble1_amd64.deb)"
+          deb="$(ls dist/arcos_*~noble1_amd64.deb)"
           app="$(ls dist/exponential-app_*~noble1_amd64.deb)"
           dpkg-deb -f "$deb" Depends
           bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y "./$deb" "./$app"
           # #EDE-293: the app's upgrade unit and timer as installed.
           systemd-analyze verify /usr/lib/systemd/system/exponential-app-upgrade.service /usr/lib/systemd/system/exponential-app-upgrade.timer
-          /usr/lib/exponential-desktop/bin/Xwayland -version 2>&1 | grep 'Xwayland Version 24\.1\.'
-          grep -q 'ExecStart=/usr/bin/exponential-ui supervise -- /usr/bin/exponential-shell' /usr/lib/systemd/user/exponential-shell.service
-          systemd-analyze verify /usr/lib/systemd/user/exponential-shell.service || true
+          /usr/lib/arcos/bin/Xwayland -version 2>&1 | grep 'Xwayland Version 24\.1\.'
+          grep -q 'ExecStart=/usr/bin/arcos-ui supervise -- /usr/bin/arcos-shell' /usr/lib/systemd/user/arcos-shell.service
+          systemd-analyze verify /usr/lib/systemd/user/arcos-shell.service || true
           # #EDE-146..148: the space guard as installed: its units, its socket
           # listening, and the packaged guard (its unit's sandbox, three
           # capabilities) loading its programs on this kernel.
-          systemd-analyze verify /usr/lib/systemd/system/exponential-space-guard.socket /usr/lib/systemd/system/exponential-space-guard.service
-          systemctl is-active exponential-space-guard.socket
-          /usr/libexec/exponential-space-guard probe
-          exponential-compositor doctor | tee doctor.txt || true
-          grep -E '^ok +Xwayland +/usr/lib/exponential-desktop/bin/Xwayland 24\.1\.' doctor.txt
+          systemd-analyze verify /usr/lib/systemd/system/arcos-space-guard.socket /usr/lib/systemd/system/arcos-space-guard.service
+          systemctl is-active arcos-space-guard.socket
+          /usr/libexec/arcos-space-guard probe
+          arcos-compositor doctor | tee doctor.txt || true
+          grep -E '^ok +Xwayland +/usr/lib/arcos/bin/Xwayland 24\.1\.' doctor.txt
       # Without the distro's xwayland this can only be the bundled one. The
       # verdict is cargo's exit code plus the file the test writes as its
       # last step (EDE_XWAYLAND_VERDICT also turns its skip into a failure),
@@ -180,7 +180,7 @@ jobs:
           if command -v Xwayland; then echo "a distro Xwayland is still on PATH" >&2; exit 1; fi
           verdict="$RUNNER_TEMP/xwayland-verdict"
           rm -f "$verdict"
-          PATH="/usr/lib/exponential-desktop/bin:$PATH" EDE_XWAYLAND_VERDICT="$verdict" \
+          PATH="/usr/lib/arcos/bin:$PATH" EDE_XWAYLAND_VERDICT="$verdict" \
             cargo test --locked -p ede-compositor --test headless \
             an_x11_window_through_xwayland_opens_centred_takes_focus_and_is_drawn -- --exact --nocapture 2>&1 | tee test.txt
           test "$(cat "$verdict" 2>/dev/null)" = passed || { echo "the Xwayland test did not record a pass" >&2; exit 1; }

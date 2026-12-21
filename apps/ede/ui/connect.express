@@ -1,4 +1,4 @@
-# Exponential Desktop's factory Connect Exponential (#EDE-56): Settings' Connect Exponential
+# arcOS's factory Connect Exponential (#EDE-56): Settings' Connect Exponential
 # rows open it. #EDE-305: a dialog window of the shell (a `window` surface: eDE's frame
 # with its ×, the heading its title, a taskbar entry, under other windows when they take the focus; asked again it
 # comes to the front), Escape closes it as the × does, and it hugs its content (the shell fits its

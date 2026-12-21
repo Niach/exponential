@@ -3,11 +3,11 @@
 # when the Theme page's switch is off ([theme] bridge in compositor.toml).
 # Before the shell: its launcher reads EDE_ICON_THEME from what sync set.
 [Unit]
-Description=Exponential Desktop theme bridge (GTK, Qt, cursors, icons from the design tokens)
+Description=arcOS theme bridge (GTK, Qt, cursors, icons from the design tokens)
 Documentation=https://github.com/Niach/exponential/tree/master/apps/ede
-PartOf=graphical-session.target exponential-session.target
+PartOf=graphical-session.target arcos-session.target
 After=graphical-session.target
-Before=exponential-shell.service
+Before=arcos-shell.service
 ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
@@ -15,6 +15,6 @@ Type=oneshot
 # The unit stays active for the session: its stop (logout) takes the bridge
 # back, so the person's other desktops keep their own look (#EDE-69).
 RemainAfterExit=yes
-ExecStart=/usr/bin/exponential-theme sync
-ExecStop=/usr/bin/exponential-theme remove
+ExecStart=/usr/bin/arcos-theme sync
+ExecStop=/usr/bin/arcos-theme remove
 Slice=session.slice

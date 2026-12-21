@@ -1463,7 +1463,7 @@ fn the_offer_is_read_from_a_cache_refreshed_on_its_own_thread() {
 /// #EXP-2065: no answer is never an older desktop. The empty cache, no
 /// socket (eDE restarting), a hello nobody answers (eDE's consent
 /// question open, a stopped or busy compositor) all read `Unknown`, so
-/// the doctor says Not responding, never Update Exponential Desktop.
+/// the doctor says Not responding, never Update arcOS.
 /// Only a hello without `space-readiness` (eDE 0.2.29) is older.
 #[test]
 fn no_answer_is_never_an_older_desktop() {

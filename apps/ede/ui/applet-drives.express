@@ -1,4 +1,4 @@
-# Exponential Desktop's factory removable-drives applet (#EDE-245, Cinnamon's removable-drives@cinnamon.org):
+# arcOS's factory removable-drives applet (#EDE-245, Cinnamon's removable-drives@cinnamon.org):
 # the taskbar's drives button, shown only while a removable drive is mounted, opens it as a popup. One row
 # per mounted filesystem of a removable or ejectable drive (/services/disks/removable: a USB stick, an SD
 # card, a disc): a press opens it in the file manager (ede_launch xdg-open), its eject button unmounts it

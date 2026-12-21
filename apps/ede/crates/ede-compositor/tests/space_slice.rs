@@ -95,7 +95,7 @@ impl Tools {
             busctl: self.dir.join("busctl"),
             systemctl: self.dir.join("systemctl"),
             version: 255,
-            shim: env!("CARGO_BIN_EXE_exponential-compositor").into(),
+            shim: env!("CARGO_BIN_EXE_arcos-compositor").into(),
             runtime: self.runtime(),
             bus: Some("unix:path=/persons/bus".into()),
             compositor: std::process::id(),
@@ -331,7 +331,7 @@ fn a_launch_asks_the_persons_user_manager_for_its_slices_and_its_scope() {
 /// (#EDE-146 puts its guard in front.)
 #[test]
 fn space_enter_becomes_its_program() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_exponential-compositor"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_arcos-compositor"))
         .args(["space-enter", "/run/user/1000/exponential-desktop/wayland-1.spaces", "--", "sh", "-c", "echo $$ $EDE_TEST_MARK \"$0\"", "a b"])
         .env("EDE_TEST_MARK", "kept")
         .output()
@@ -341,10 +341,10 @@ fn space_enter_becomes_its_program() {
     let mut words = child.trim().splitn(3, ' ');
     assert!(words.next().is_some_and(|pid| pid.parse::<u32>().is_ok()));
     assert_eq!((words.next(), words.next()), (Some("kept"), Some("a b")));
-    let wrong = std::process::Command::new(env!("CARGO_BIN_EXE_exponential-compositor")).args(["space-enter", "/x"]).output().unwrap();
+    let wrong = std::process::Command::new(env!("CARGO_BIN_EXE_arcos-compositor")).args(["space-enter", "/x"]).output().unwrap();
     assert_eq!(wrong.status.code(), Some(127), "no program: a usage error, nothing runs");
     // One process: what `space-enter` becomes has its process id.
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_exponential-compositor")).args(["space-enter", "/x", "--", "sleep", "30"]).spawn().unwrap();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_arcos-compositor")).args(["space-enter", "/x", "--", "sleep", "30"]).spawn().unwrap();
     until("space-enter never became its program", || std::fs::read_to_string(format!("/proc/{}/comm", child.id())).is_ok_and(|comm| comm.trim() == "sleep"));
     let _ = child.kill();
     let _ = child.wait();
@@ -567,7 +567,7 @@ fn the_homes_of_a_gone_compositor_go() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("spaces");
     let me = std::process::id();
-    let compositor = dir.path().join("exponential-compositor");
+    let compositor = dir.path().join("arcos-compositor");
     common::exec::write_exec(&compositor, "#!/bin/sh\nsleep 60\n:\n");
     let mut running = std::process::Command::new(&compositor).spawn().unwrap();
     until("the stand-in compositor never started", || std::fs::read_to_string(format!("/proc/{}/comm", running.id())).is_ok_and(|comm| comm.trim() == "exponential-com"));
@@ -603,7 +603,7 @@ fn the_slices_of_a_gone_compositor_are_found() {
     let units = tools.units();
     let me = std::process::id();
     // A running compositor: its process is named so.
-    let compositor = dir.path().join("exponential-compositor");
+    let compositor = dir.path().join("arcos-compositor");
     common::exec::write_exec(&compositor, "#!/bin/sh\nsleep 60\n:\n");
     let mut running = std::process::Command::new(&compositor).spawn().unwrap();
     until("the stand-in compositor never started", || std::fs::read_to_string(format!("/proc/{}/comm", running.id())).is_ok_and(|comm| comm.trim() == "exponential-com"));
@@ -656,7 +656,7 @@ fn fake_guard(dir: &Path, answer: &'static str) -> (PathBuf, std::sync::mpsc::Re
 fn space_enter_runs_its_program_only_when_the_guard_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let spaces = "/run/user/1000/exponential-desktop/wayland-1.spaces";
-    let enter = |socket: &Path| std::process::Command::new(env!("CARGO_BIN_EXE_exponential-compositor")).args(["space-enter", "--guard"]).arg(socket).args([spaces, "--", "sh", "-c", "echo ran $$"]).output().unwrap();
+    let enter = |socket: &Path| std::process::Command::new(env!("CARGO_BIN_EXE_arcos-compositor")).args(["space-enter", "--guard"]).arg(socket).args([spaces, "--", "sh", "-c", "echo ran $$"]).output().unwrap();
 
     let (yes, asked) = fake_guard(dir.path(), "ok");
     let out = enter(&yes);

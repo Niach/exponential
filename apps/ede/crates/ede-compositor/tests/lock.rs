@@ -325,7 +325,7 @@ fn a_sealed_prompt_on_the_desktop_is_black_in_every_capture() {
     });
     assert!(wx < cx - 100 && wy < cy - 50);
 
-    // The test's own process plays `exponential-sealed` while the prompt maps.
+    // The test's own process plays `arcos-sealed` while the prompt maps.
     let mut sealed = Session::connect(h.connect());
     let pid = std::process::id();
     h.with(move |ede| ede.sealed_stand_in = Some(pid));
@@ -436,7 +436,7 @@ fn idle_runs_the_lock_command_unless_inhibited() {
     drop(h);
 }
 
-/// #EDE-17: the sealed lock. The test's own process plays `exponential-sealed`
+/// #EDE-17: the sealed lock. The test's own process plays `arcos-sealed`
 /// (the compositor trusts the pid it spawned): its overlay layer surface
 /// is the lock screen, windows vanish from the output and from captures,
 /// only the grant minted for the lock client unlocks.
@@ -492,7 +492,7 @@ fn the_sealed_lock_shows_only_the_lock_clients_surface_and_its_grant_unlocks() {
     assert!(matches!(lock_client.windows(), Err(ede_protocol::Error::Failed(_))));
 }
 
-/// #EDE-71: a prompt (`exponential-sealed polkit`, consent, share) maps an
+/// #EDE-71: a prompt (`arcos-sealed polkit`, consent, share) maps an
 /// Exclusive overlay. The password typed right away is the prompt's, never
 /// the window's behind it, and the window types again once it closed.
 #[test]
@@ -674,13 +674,13 @@ fn a_prompt_behind_an_ext_session_lock_gets_the_keyboard_at_unlock() {
     a_prompt_behind_the_lock_gets_the_keyboard_at_unlock(false);
 }
 
-/// Stands in for `exponential-sealed` where the compositor looks first (next
+/// Stands in for `arcos-sealed` where the compositor looks first (next
 /// to the running binary), so the default config's lock client starts. It
 /// ends at once, which keeps the session locked.
 fn sealed_stand_in() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let path = std::env::current_exe().unwrap().parent().unwrap().join("exponential-sealed");
+        let path = std::env::current_exe().unwrap().parent().unwrap().join("arcos-sealed");
         match std::os::unix::fs::symlink("/bin/true", &path) {
             Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => panic!("{}: {e}", path.display()),
             _ => {}
@@ -760,7 +760,7 @@ fn runs(pid: u32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'))
 }
 
-/// Locks with `argv` standing in for `exponential-sealed lock`.
+/// Locks with `argv` standing in for `arcos-sealed lock`.
 fn lock_with(h: &Harness, argv: &[&str]) -> u32 {
     let argv: Vec<String> = argv.iter().map(|a| a.to_string()).collect();
     h.with(move |ede| ede.begin_sealed_lock_with(argv));
@@ -858,7 +858,7 @@ fn a_lock_client_that_could_not_start_is_tried_again() {
     let h = harness(Config::default());
     lock_with(&h, &["sleep", "30"]);
     sealed(&h, |s| {
-        s.command = vec!["/nonexistent/exponential-sealed".into()];
+        s.command = vec!["/nonexistent/arcos-sealed".into()];
         s.child.as_mut().unwrap().kill().unwrap();
     });
     tick_until(&h, "the dead lock client was never noticed", || lock_child(&h) == 0);
@@ -886,7 +886,7 @@ fn a_lock_whose_client_cannot_start_stays_locked_and_black() {
     let mut events = h.ipc();
     events.subscribe().unwrap();
     events.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    h.with(|ede| ede.begin_sealed_lock_with(vec!["/nonexistent/exponential-sealed".into(), "lock".into()]));
+    h.with(|ede| ede.begin_sealed_lock_with(vec!["/nonexistent/arcos-sealed".into(), "lock".into()]));
     assert!(is_locked(&h), "a lock client that cannot start left the session unlocked");
     assert_eq!(events.next_event().unwrap().kind, ede_protocol::events::SESSION_LOCKED);
     assert_eq!(lock_child(&h), 0);

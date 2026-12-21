@@ -52,7 +52,7 @@ impl Faked {
             busctl: self.tool("busctl"),
             systemctl: self.tool("systemctl"),
             version: 255,
-            shim: env!("CARGO_BIN_EXE_exponential-compositor").into(),
+            shim: env!("CARGO_BIN_EXE_arcos-compositor").into(),
             runtime: self.dir.join("runtime"),
             bus: None,
             compositor: std::process::id(),

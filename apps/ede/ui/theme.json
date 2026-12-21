@@ -1,8 +1,8 @@
 {
-  "$comment": "Exponential Desktop's factory theme (#EDE-301, replacing #EDE-235's Rerusted palette): a quiet zinc dark over the built-in exponential theme, and the eDE spacing, control and radius scales (Cinnamon / Mint-Y as the reference). eUI's `accent` is the hover surface; chroma is reserved for active marks (strokeActive), links and data (chart1). The ring is a neutral grey: theme tokens set colour, never the renderer's stroke width. People and agents edit their copy in ~/.config/exponential-desktop/ui; Version history undoes an edit.",
+  "$comment": "arcOS's factory theme (#EDE-301, replacing #EDE-235's Rerusted palette): a quiet zinc dark over the built-in exponential theme, and the eDE spacing, control and radius scales (Cinnamon / Mint-Y as the reference). eUI's `accent` is the hover surface; chroma is reserved for active marks (strokeActive), links and data (chart1). The ring is a neutral grey: theme tokens set colour, never the renderer's stroke width. People and agents edit their copy in ~/.config/arcos/ui; Version history undoes an edit.",
   "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
   "id": "ede-exponential",
-  "name": "Exponential Desktop",
+  "name": "arcOS",
   "extends": "exponential",
   "modes": {
     "dark": {

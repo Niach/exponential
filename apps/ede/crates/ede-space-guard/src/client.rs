@@ -1,4 +1,4 @@
-//! Asking the guard: what `exponential-compositor space-enter` does
+//! Asking the guard: what `arcos-compositor space-enter` does
 //! before it becomes a space's program.
 
 use std::{

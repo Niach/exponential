@@ -1,5 +1,5 @@
 //! #EDE-213 headless: a sealed prompt (polkit, consent, share: a layer of
-//! `exponential-sealed`) is drawn above every other layer and every other
+//! `arcos-sealed`) is drawn above every other layer and every other
 //! layer's popups, whatever layer the shell asks for and whichever mapped
 //! first: the taskbar's Agent spaces list never covers Allow. The click on
 //! the prompt is the prompt's, and Escape closes the list, which never
@@ -94,10 +94,10 @@ fn spaces_list(h: &Harness, shell: &mut Session, taskbar: &common::Layer) -> com
     list
 }
 
-/// What `exponential-sealed consent` maps on `on`: an Exclusive 200×100
+/// What `arcos-sealed consent` maps on `on`: an Exclusive 200×100
 /// layer, centred in the area the taskbar leaves (y 0..752): (540, 326) to
 /// (740, 426). The test's own process plays
-/// `exponential-sealed` while the surface maps.
+/// `arcos-sealed` while the surface maps.
 fn consent(h: &Harness, on: Layer) -> (Session, common::Layer) {
     let mut sealed = Session::connect(h.connect());
     sealed.keyboard();

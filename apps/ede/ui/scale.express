@@ -1,4 +1,4 @@
-# Exponential Desktop's factory Scale (#EDE-49): Ctrl+Alt+Down opens it as an overlay in the middle of
+# arcOS's factory Scale (#EDE-49): Ctrl+Alt+Down opens it as an overlay in the middle of
 # the screen (onDemand, on the compositor's scale.toggle hotkey): the active workspace's windows tiled
 # as live thumbnails (/scale: captured over ede-protocol while it is open) with a title chip under
 # each and a close badge; a press focuses the window and closes the overlay.

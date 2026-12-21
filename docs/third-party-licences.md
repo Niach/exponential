@@ -622,17 +622,17 @@ classifier is a derived work of its training data is untested. Re-check
 before selling a model, and retrain without the
 ACAV100M features if the answer changes.
 
-## Exponential Desktop's bundled Xwayland (NEW-120)
+## arcOS's bundled Xwayland (NEW-120)
 
-The exponential-desktop .deb ships Xwayland 24.1.x at `/usr/lib/exponential-desktop/bin/Xwayland`, built
+The arcos .deb ships Xwayland 24.1.x at `/usr/lib/arcos/bin/Xwayland`, built
 from the unmodified X.Org tarball (`apps/ede/packaging/xwayland/build.sh`).
 Its licence is the MIT/X11 family (permissive, notice-preserving), and the
-.deb carries its `COPYING` as `/usr/share/doc/exponential-desktop/xwayland-copyright`. It
+.deb carries its `COPYING` as `/usr/share/doc/arcos/xwayland-copyright`. It
 links only noble's own system libraries, which come in through the .deb's
 Depends and are never copied into it. xorgproto is used at build time only:
 it is headers, and nothing of it ships.
 
-## Exponential Desktop's diagnostics: the Sentry SDK (LOGS-2, 2026-11-09)
+## arcOS's diagnostics: the Sentry SDK (LOGS-2, 2026-11-09)
 
 eDE's long-running binaries (the compositor, the session, the services,
 the shell, the sealed surfaces, the portal and `exponential-ui`) link the
@@ -649,7 +649,7 @@ no service is bundled: the envelopes go to the Exponential server's own tunnel
 (`packages/licenses` collects `apps/desktop` only); these crates join whoever
 adds that collector.
 
-## Exponential Desktop's taskbar widgets and clipboard manager (#EDE-314, #EDE-315, 2026-12-15)
+## arcOS's taskbar widgets and clipboard manager (#EDE-314, #EDE-315, 2026-12-15)
 
 Danny's Cinnamon spices (`multicore-sys-monitor@ccadeptic23`, `temperature@fevimu`,
 `color-picker@fmete`, `scripts@paucapo.com`, `clipboard-qr@wrouesnel`) were the model
@@ -693,10 +693,10 @@ Licence page and the Locationforecast HowTO.
 Places come from GeoNames' `cities15000` (CC BY 4.0, commercial use allowed, read
 2026-12-15), shipped in the eDE packages, so a city search never leaves the machine.
 - The trimmed list is `apps/ede/data/geonames-cities15000.tsv`, installed as
-  `/usr/share/exponential-desktop/data/` (about 34k places, 1.6 MB).
+  `/usr/share/arcos/data/` (about 34k places, 1.6 MB).
 - It keeps only name, country, first-level division, latitude, longitude and population.
 - Its credit and the changes made are in `NOTICE-geonames.txt`, installed in
-  `/usr/share/licenses/exponential-desktop/`.
+  `/usr/share/licenses/arcos/`.
 - The eDE packages have no NOTICES generator in `packages/licenses` yet (`apps/desktop`
   only), so this notice ships beside the package's LICENSE.
 

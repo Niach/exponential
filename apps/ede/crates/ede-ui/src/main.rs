@@ -1,4 +1,4 @@
-//! `exponential-ui`: the ui directory from a terminal.
+//! `arcos-ui`: the ui directory from a terminal.
 
 use std::{
     io::Read,
@@ -10,7 +10,7 @@ use std::{
 use ede_ui::{Change, EditError, Runtime, THEME};
 use serde_json::Value;
 
-const USAGE: &str = "usage: exponential-ui [--dir DIR] [--factory DIR] <command>
+const USAGE: &str = "usage: arcos-ui [--dir DIR] [--factory DIR] <command>
   check                    load the directory; list what applies and what is refused
   validate FILE...         validate files without applying them (NAME.express = a document, theme.json = the theme)
   set NAME FILE|-          validate, write NAME.express and commit it (Express; a JSON document is
@@ -24,9 +24,9 @@ const USAGE: &str = "usage: exponential-ui [--dir DIR] [--factory DIR] <command>
   supervise -- CMD ARGS…   run the shell: watch, commit, frame-ack watchdog, crash revert
   digest FILE              the content digest a shell reports with a frame
   dir                      print the ui directory
-DIR defaults to $EDE_UI_DIR, then $XDG_CONFIG_HOME/exponential-desktop/ui (~/.config/exponential-desktop/ui);
-the factory directory to $EDE_FACTORY_DIR, then /usr/share/exponential-desktop/ui.
-EDE_SAFE_MODE=1 (exponential-session's safe mode) supervises a scratch copy of the
+DIR defaults to $EDE_UI_DIR, then $XDG_CONFIG_HOME/arcos/ui (~/.config/arcos/ui);
+the factory directory to $EDE_FACTORY_DIR, then /usr/share/arcos/ui.
+EDE_SAFE_MODE=1 (arcos-session's safe mode) supervises a scratch copy of the
 factory documents instead of the person's directory, which stays untouched.";
 
 fn print_changes(changes: &[Change]) {
@@ -82,7 +82,7 @@ fn read_json_text(path: &str, text: &str) -> Result<Value, String> {
     ede_ui::doc::parse(text.as_bytes()).map_err(|issues| issues.iter().map(|i| format!("{path}: {i}")).collect::<Vec<_>>().join("\n"))
 }
 
-/// #EDE-172 (P4): the channel `exponential-ui supervise` was started with
+/// #EDE-172 (P4): the channel `arcos-ui supervise` was started with
 /// by the compositor (`EDE_CONTROL_FD`), taken before anything starts a
 /// process; after its hello nothing else of the person's reads this
 /// process. A supervisor the compositor's session should have started
@@ -97,7 +97,7 @@ fn take_control() -> Result<Control, String> {
     match ede_protocol::Client::inherited() {
         Some(Ok(client)) => {
             if let Err(e) = ede_protocol::process::refuse_ptrace() {
-                eprintln!("exponential-ui: PR_SET_DUMPABLE: {e}");
+                eprintln!("arcos-ui: PR_SET_DUMPABLE: {e}");
             }
             Ok(Some(client))
         }
@@ -250,7 +250,7 @@ fn run(dir: PathBuf, factory: PathBuf, args: &[String], control: Control) -> Res
 
 /// Safe mode (#EDE-2): the stock shell from a scratch directory under
 /// `$XDG_RUNTIME_DIR` (else the temp dir), seeded from the factory copies,
-/// so a broken ~/.config/exponential-desktop/ui never keeps the person out and is never
+/// so a broken ~/.config/arcos/ui never keeps the person out and is never
 /// rewritten behind their back.
 fn safe_mode_dir() -> PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
@@ -306,7 +306,7 @@ fn main() -> ExitCode {
     let control = match take_control() {
         Ok(control) => control,
         Err(e) => {
-            eprintln!("exponential-ui: {e}");
+            eprintln!("arcos-ui: {e}");
             return ExitCode::from(2);
         }
     };
@@ -323,7 +323,7 @@ fn main() -> ExitCode {
         args.drain(..2);
     }
     if safe_mode {
-        eprintln!("exponential-ui: safe mode, the factory documents from {}", dir.display());
+        eprintln!("arcos-ui: safe mode, the factory documents from {}", dir.display());
     }
     if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
         println!("{USAGE}");
@@ -337,7 +337,7 @@ fn main() -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {
-            eprintln!("exponential-ui: {e}");
+            eprintln!("arcos-ui: {e}");
             #[cfg(feature = "diagnostics")]
             if supervising {
                 diagnostics::failed();

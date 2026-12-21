@@ -1,8 +1,8 @@
-//! #EDE-316: `exponential-sealed secret`, the secret manager's sealed
+//! #EDE-316: `arcos-sealed secret`, the secret manager's sealed
 //! prompts (`apps/ede/sealed/secret.json`, `secret-password.json`).
 //!
 //! Shown only when the compositor started this process for the
-//! `exponential-secrets` service: the request comes over the socket the
+//! `arcos-secrets` service: the request comes over the socket the
 //! compositor hands to `take_secret_request` on the channel it started
 //! this process with (fd 3). Without that channel, or with one the
 //! compositor did not make for a secret prompt, nothing shows and the
@@ -475,7 +475,7 @@ pub fn init_log() {
     // sliced (what the person typed).
     std::panic::set_hook(Box::new(|info| {
         let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
-        eprintln!("exponential-sealed secret: panicked at {at}");
+        eprintln!("arcos-sealed secret: panicked at {at}");
     }));
     // Review W6: a paste waits this long for the clipboard's owner, not
     // the toolkit's 4 s (the read blocks the prompt).
@@ -488,20 +488,20 @@ pub fn init_log() {
 
 pub fn run() {
     if !control::held() {
-        eprintln!("exponential-sealed secret: only the compositor starts it; nothing is shown");
+        eprintln!("arcos-sealed secret: only the compositor starts it; nothing is shown");
         leave(3);
     }
     // Drawn on the Wayland connection the compositor made for it (fd 4),
     // never on one of its own: the surfaces of that one alone are sealed.
     if std::env::var_os("WAYLAND_SOCKET").is_none_or(|v| v.is_empty()) || std::env::var_os("WAYLAND_DISPLAY").is_none() {
-        eprintln!("exponential-sealed secret: no Wayland connection from the compositor; nothing is shown");
+        eprintln!("arcos-sealed secret: no Wayland connection from the compositor; nothing is shown");
         leave(3);
     }
     let taken = control::with(|c| c.take_secret_request(), || Err(ede_protocol::Error::Protocol("no channel".into())));
     let (kind, fd, controllable) = match taken {
         Ok(taken) => taken,
         Err(e) => {
-            eprintln!("exponential-sealed secret: the compositor did not start it for a secret prompt ({e}); nothing is shown");
+            eprintln!("arcos-sealed secret: the compositor did not start it for a secret prompt ({e}); nothing is shown");
             leave(3);
         }
     };
@@ -577,7 +577,7 @@ fn request(stream: &mut UnixStream) -> Vec<u8> {
         // #EDE-322 (read 3): the asker hung up first: nobody answered.
         Ok(None) => leave(1),
         Err(_) => {
-            eprintln!("exponential-sealed secret: a request it cannot read; nothing is shown");
+            eprintln!("arcos-sealed secret: a request it cannot read; nothing is shown");
             leave(4);
         }
     }
@@ -585,7 +585,7 @@ fn request(stream: &mut UnixStream) -> Vec<u8> {
 
 fn refused(why: sealed::Refusal) -> ! {
     tracing::error!(%why, "a secret request was refused before anything showed");
-    eprintln!("exponential-sealed secret: a request it must not show: {why}");
+    eprintln!("arcos-sealed secret: a request it must not show: {why}");
     leave(4);
 }
 

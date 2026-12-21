@@ -60,10 +60,10 @@ consume them as dependencies.
 ```
 
 **Exponential Desktop** (#NEW-10, `apps/ede`, internally eDE) is not an SDK module: its own Cargo
-workspace in `apps/ede` (`exponential-compositor`, `exponential-session`, `exponential-ui` = the
-genUI-on-disk runtime and its supervisor, `exponential-ctl`), crates of the desktop
+workspace in `apps/ede` (`arcos-compositor`, `arcos-session`, `exponential-ui` = the
+genUI-on-disk runtime and its supervisor, `arcos-ctl`), crates of the desktop
 workspace (`apps/desktop/crates/ede-protocol` = the control plane every client links,
-`apps/desktop/crates/ede-shell` = `exponential-shell`, the gpui shell, #EDE-51; the
+`apps/desktop/crates/ede-shell` = `arcos-shell`, the gpui shell, #EDE-51; the
 `uicore-*` crates it is built on, #EDE-50: `uicore-model` = the pure shell reducer
 replaying `packages/uicore`'s fixtures, `uicore-data` = what the documents bind,
 `uicore-gpui` = the ShellHost (layer-shell surfaces and popups, or windows),

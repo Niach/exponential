@@ -24,7 +24,7 @@
 //! this login is alive (#EDE-370: a text console in front for 25 s ended the
 //! start after 10 s, and the session in safe mode, then at the login
 //! screen). Only a login that logind no longer knows or is closing gives up,
-//! after [`GIVE_UP`], with [`NotActive`]: exponential-session ends it with
+//! after [`GIVE_UP`], with [`NotActive`]: arcos-session ends it with
 //! one line in the journal, never through safe mode.
 
 use std::time::{Duration, Instant};
@@ -40,7 +40,7 @@ pub const GIVE_UP: Duration = Duration::from_secs(10);
 
 /// A start that ended because its login is not the active one: it never
 /// got the displays, or lost them before it could drive one. Not a fault of
-/// the start: exponential-session does not count it toward safe mode.
+/// the start: arcos-session does not count it toward safe mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotActive(pub String);
 

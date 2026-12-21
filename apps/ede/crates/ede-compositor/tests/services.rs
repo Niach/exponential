@@ -397,8 +397,8 @@ fn role_shell() {
 fn the_secrets_helper_gets_an_allow_list() {
     use ede_compositor::helpers::{secrets_env, SECRETS_CONFIG_ENV, SECRETS_STATE_ENV};
     let base: Vec<(std::ffi::OsString, std::ffi::OsString)> = [("HOME", "/home/p"), ("XDG_STATE_HOME", "relative/state"), ("XDG_CONFIG_HOME", "/home/p/.config"), ("LD_PRELOAD", "/tmp/x.so"), ("RUST_LOG", "trace"), ("PATH", "/home/p/bin:/usr/bin"), ("XDG_RUNTIME_DIR", "run")].iter().map(|(k, v)| (k.into(), v.into())).collect();
-    let env: std::collections::BTreeMap<String, String> = secrets_env(&base, Some(Path::new("/home/p/.config/exponential-desktop/compositor.toml"))).into_iter().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
-    assert_eq!(env.get(SECRETS_STATE_ENV).map(String::as_str), Some("/home/p/.local/state/exponential-desktop/secrets"), "a relative XDG_STATE_HOME is not followed");
-    assert_eq!(env.get(SECRETS_CONFIG_ENV).map(String::as_str), Some("/home/p/.config/exponential-desktop/compositor.toml"));
+    let env: std::collections::BTreeMap<String, String> = secrets_env(&base, Some(Path::new("/home/p/.config/arcos/compositor.toml"))).into_iter().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
+    assert_eq!(env.get(SECRETS_STATE_ENV).map(String::as_str), Some("/home/p/.local/state/arcos/secrets"), "a relative XDG_STATE_HOME is not followed");
+    assert_eq!(env.get(SECRETS_CONFIG_ENV).map(String::as_str), Some("/home/p/.config/arcos/compositor.toml"));
     assert_eq!(env.keys().cloned().collect::<Vec<_>>(), ["EDE_SECRETS_CONFIG", "EDE_SECRETS_STATE_DIR", "HOME", "XDG_CONFIG_HOME"], "{env:?}");
 }

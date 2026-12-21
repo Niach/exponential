@@ -23,7 +23,7 @@
 //! on. It releases when every run that used it has ended, after [`IDLE`]
 //! without a call, or on Esc.
 //!
-//! Exponential Desktop's agent spaces are the background: a space run has a
+//! arcOS's agent spaces are the background: a space run has a
 //! host of its own ([`Target::Space`]), no lock, no banner. Whether
 //! Exponential may use the person's screen there at all is eDE's own one
 //! question (its `screen_gate`): a run's first grant on the person's seat

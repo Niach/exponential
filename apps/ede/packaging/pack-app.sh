@@ -25,8 +25,8 @@ needs="${APP_DESKTOP_VERSION:-$APP_NEEDS_DESKTOP}"
 split="${APP_DESKTOP_VERSION:-$APP_SPLIT_DESKTOP}"
 work="$(mktemp -d)"; chmod 755 "$work"
 trap 'rm -rf "$work"' EXIT
-summary="Exponential: the app as Exponential Desktop's component"
-description="The Exponential app as a part of the Exponential Desktop session: the
+summary="Exponential: the app as arcOS's component"
+description="The Exponential app as a part of the arcOS session: the
 login's account, install, device and coding sessions. It upgrades itself
 from the Exponential repository (exponential-app-upgrade.timer)."
 

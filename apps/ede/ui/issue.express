@@ -1,4 +1,4 @@
-# Exponential Desktop's issue window (#EDE-363): an issue as the shell's own window, one per issue
+# arcOS's issue window (#EDE-363): an issue as the shell's own window, one per issue
 # (`issue:<identifier>`: the start menu's issue hits, exponential://issue/<identifier>, a sub-issue or
 # relation row, the New composer's Create; an open one comes to the front, a minimized one is restored).
 # The holder (the Exponential app, the one store) builds the issue view from the catalogue and keeps

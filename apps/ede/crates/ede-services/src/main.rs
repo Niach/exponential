@@ -1,11 +1,11 @@
-//! `exponential-services`: the daemon and a command line over the services.
+//! `arcos-services`: the daemon and a command line over the services.
 //!
 //! ```text
-//! exponential-services serve                       the data source (its unit, or the compositor's helper)
-//! exponential-services list                        the domains
-//! exponential-services get <domain>                a snapshot
-//! exponential-services call <domain> <action> [JSON]
-//! exponential-services tools                       the MCP tool list
+//! arcos-services serve                       the data source (its unit, or the compositor's helper)
+//! arcos-services list                        the domains
+//! arcos-services get <domain>                a snapshot
+//! arcos-services call <domain> <action> [JSON]
+//! arcos-services tools                       the MCP tool list
 //! ```
 //!
 //! #EDE-172 (P13): `get` and `call` run in this process: the daemon would
@@ -24,7 +24,7 @@ use ede_services::{socket, Registry};
 use serde_json::{json, Value};
 
 fn usage() -> ExitCode {
-    eprintln!("usage: exponential-services serve | list | get <domain> | call <domain> <action> [JSON] | tools");
+    eprintln!("usage: arcos-services serve | list | get <domain> | call <domain> <action> [JSON] | tools");
     ExitCode::from(2)
 }
 
@@ -91,7 +91,7 @@ fn serve() -> ExitCode {
         }
         Some(Err(e)) => Err(std::io::Error::other(e)),
         None if ede_protocol::process::helpers_spawned() => {
-            eprintln!("exponential-services: no intake: this session's compositor runs the services itself ([session] helpers = \"compositor\"); a daemon started by hand is not it");
+            eprintln!("arcos-services: no intake: this session's compositor runs the services itself ([session] helpers = \"compositor\"); a daemon started by hand is not it");
             return ExitCode::from(2);
         }
         None => socket::serve(&ede_services::socket_path(), Arc::new(Registry::default())),
@@ -99,7 +99,7 @@ fn serve() -> ExitCode {
     match served {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("exponential-services: {e}");
+            eprintln!("arcos-services: {e}");
             ExitCode::FAILURE
         }
     }
@@ -131,7 +131,7 @@ fn print_result(result: Result<Value, String>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("exponential-services: {e}");
+            eprintln!("arcos-services: {e}");
             ExitCode::FAILURE
         }
     }

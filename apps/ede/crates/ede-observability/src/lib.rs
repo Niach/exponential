@@ -1,4 +1,4 @@
-//! Exponential Desktop's diagnostics (#LOGS-2): crashes (panics), errors,
+//! arcOS's diagnostics (#LOGS-2): crashes (panics), errors,
 //! performance transactions and structured logs through the Sentry SDK, and
 //! the compositor's frame-time + main-loop hang spans. eDE's own small
 //! module, mirroring the IDE's conventions (eDE is a separate Cargo
@@ -63,7 +63,7 @@ pub const RELEASE: &str = concat!("exponential-ede@", env!("CARGO_PKG_VERSION"))
 /// First thing in `main`: a crash-monitor process runs and exits here.
 pub use crash_monitor::run_monitor_if_requested as run_crash_monitor_if_requested;
 
-/// `$XDG_CACHE_HOME/exponential-desktop/crashes`.
+/// `$XDG_CACHE_HOME/arcos/crashes`.
 fn crashes_dir() -> std::path::PathBuf {
     config::cache_path().with_file_name("crashes")
 }

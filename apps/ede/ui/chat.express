@@ -1,4 +1,4 @@
-# Exponential Desktop's agent chat (#EDE-65 lane I): THE chat both hosts draw, the IDE's Agent page
+# arcOS's agent chat (#EDE-65 lane I): THE chat both hosts draw, the IDE's Agent page
 # and conversation as one genUI document. #EDE-360: eDE's shell draws it as the Assistant's ONE
 # window (#EDE-239's singleton, like System Settings; app id at.exponential.page, #EDE-363: one taskbar button with the shell's other Exponential windows): the taskbar's
 # Assistant button, Super+A, the start menu's ask and the Voice tray's Open chat bring it up over the

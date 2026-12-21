@@ -156,14 +156,14 @@ pub struct Ede {
     /// Is this process a desktop portal's ([`crate::focus::portal_process`])?
     /// Tests swap it for their own process.
     pub portal_process: fn(u32) -> bool,
-    /// A test's own process standing in for `exponential-sealed` (as
+    /// A test's own process standing in for `arcos-sealed` (as
     /// [`Ede::begin_sealed_lock_as`] does for the lock): a layer surface it
     /// maps meanwhile is a sealed one ([`crate::sealed::origin_of`]). It
     /// decides what counts as sealed, so only code inside this process
     /// sets it (the headless tests): no protocol request, no config key
     /// and no environment variable ever does. Always `None` in a session.
     pub sealed_stand_in: Option<u32>,
-    /// #EXP-2024: a test's own process standing in for `exponential-shell`:
+    /// #EXP-2024: a test's own process standing in for `arcos-shell`:
     /// a layer it maps meanwhile with the space view's namespace is the
     /// shell's pinned view ([`crate::sealed::origin_of`]), a popup it names
     /// meanwhile the Agent spaces list's namespace is the shell's list
@@ -445,7 +445,7 @@ impl Ede {
             // #EDE-138: their homes on disk, not in the runtime directory.
             let cache = std::env::var_os("XDG_CACHE_HOME").filter(|dir| !dir.is_empty()).map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".cache")));
             if let Some(cache) = cache {
-                self.spaces.open_homes(cache.join("exponential-desktop").join("spaces"));
+                self.spaces.open_homes(cache.join("arcos").join("spaces"));
             }
             // App-wrappers.md 17.2: wrapper profiles, kept across restarts.
             self.spaces.services.homes = crate::spaces::service::wrapper_homes_root(|name| std::env::var_os(name).filter(|v| !v.is_empty()));
@@ -469,7 +469,7 @@ impl Ede {
 
     pub fn run_autostart(&mut self) {
         // #EDE-172 (P4): the session's helpers first (the autostart's
-        // `exponential-session --ready` then finds their units conditioned off).
+        // `arcos-session --ready` then finds their units conditioned off).
         self.start_helpers();
         for argv in std::mem::take(&mut self.autostart) {
             self.spawn(&argv);
@@ -1159,7 +1159,7 @@ fn layers_above_windows(layers: &LayerMap, origin: Point<i32, Logical>, pos: Poi
         .or_else(|| layer_surface_under(layers, origin, WlrLayer::Top, pos))
 }
 
-/// The topmost sealed overlay or top layer (any `exponential-sealed`
+/// The topmost sealed overlay or top layer (any `arcos-sealed`
 /// surface, prompt or not) under `pos`, or one of its popups.
 fn sealed_under(layers: &LayerMap, origin: Point<i32, Logical>, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
     let upper = |l: &&smithay::desktop::LayerSurface| matches!(l.layer(), WlrLayer::Overlay | WlrLayer::Top) && crate::sealed::layer_origin(l).sealed;

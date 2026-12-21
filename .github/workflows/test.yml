@@ -811,7 +811,7 @@ jobs:
       - name: Computer Use on the real compositor
         working-directory: apps/desktop
         run: |
-          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/exponential-compositor" EDE_COMPOSITOR_REQUIRED=1 \
+          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/arcos-compositor" EDE_COMPOSITOR_REQUIRED=1 \
             cargo test --locked -p epilot --lib headless_ede
       # #EDE-27: apps launched in a space show their accessibility tree
       # (GTK3, GTK4, Qt over AT-SPI): read, acted on, mapped to the space's
@@ -819,7 +819,7 @@ jobs:
       - name: Accessibility trees in a space
         working-directory: apps/desktop
         run: |
-          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/exponential-compositor" EDE_ATSPI_REQUIRED=1 \
+          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/arcos-compositor" EDE_ATSPI_REQUIRED=1 \
             cargo test --locked -p epilot-tree --test space --test hostile -- --test-threads=1
 
   # #EDE-138: what an agent space launches runs in a systemd scope of the
@@ -941,18 +941,18 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/bun-install
       # #EDE-83: the lock's end-to-end tests against the REAL lock client
-      # (`exponential-sealed lock`, a stub libpam.so.0 built with cc): a wrong
+      # (`arcos-sealed lock`, a stub libpam.so.0 built with cc): a wrong
       # password stays locked, the right one unlocks, a stolen grant is
       # refused, the prompt covers every output. `#[ignore]` elsewhere: they
       # need the binary from the desktop workspace, which only this job has
       # next to the compositor (the capture below builds the same ede-shell).
-      - name: Build the lock client (exponential-sealed)
+      - name: Build the lock client (arcos-sealed)
         working-directory: apps/desktop
-        run: cargo build --locked -p ede-shell --bin exponential-sealed
+        run: cargo build --locked -p ede-shell --bin arcos-sealed
       - name: The lock's end-to-end tests (real lock client, stub PAM)
         working-directory: apps/ede
         run: |
-          EDE_SEALED_BIN="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/desktop/target}/debug/exponential-sealed" \
+          EDE_SEALED_BIN="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/desktop/target}/debug/arcos-sealed" \
             cargo test --locked -p ede-compositor --test sealed_unlock --test sealed_client -- --ignored
       - name: Capture ede-notification-center, ede-settings, ede-panel-menu
         run: bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed --golden
@@ -971,7 +971,7 @@ jobs:
           if-no-files-found: ignore
 
   # T1 eUI parity (2026-10-30): every renderer's conformance runner + the
-  # `conformant` check on every PR that touches eUI (exponential-ui.yml with
+  # `conformant` check on every PR that touches eUI (arcos-ui.yml with
   # conformance_only; the full suite stays in release-suite.yml).
   eui:
     needs: [pick, changes]

@@ -1,6 +1,6 @@
 [package]
 name = "ede-secrets"
-description = "Exponential Desktop's secrets (#EDE-316): the neutral adapter interface every backend answers through (KeePassXC, GnuPG, SSH agents, the keyring) and the sync keeper for KeePass files shared through Syncthing (conflict copies found, backed up, merged by a tool behind a trait). A library only: no binary, no service, nothing enabled"
+description = "arcOS's secrets (#EDE-316): the neutral adapter interface every backend answers through (KeePassXC, GnuPG, SSH agents, the keyring) and the sync keeper for KeePass files shared through Syncthing (conflict copies found, backed up, merged by a tool behind a trait). A library only: no binary, no service, nothing enabled"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

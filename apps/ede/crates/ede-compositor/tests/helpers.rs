@@ -212,7 +212,7 @@ fn a_lock_whose_client_cannot_start_on_its_channel_stays_locked_until_one_does()
     h.with(move |ede| {
         ede.helpers.on = true;
         ede.helpers.base_env = Some(env);
-        ede.begin_sealed_lock_with(vec!["/nonexistent/exponential-sealed".into(), "lock".into()]);
+        ede.begin_sealed_lock_with(vec!["/nonexistent/arcos-sealed".into(), "lock".into()]);
     });
     assert!(h.with(|ede| ede.is_locked()), "a lock client that cannot start left the session unlocked");
     assert!(lock_state(&h, |s| s.child.is_none() && s.conn.is_none()));

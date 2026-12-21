@@ -51,11 +51,11 @@ The host serves it as one loopback MCP server, `computer`. A session gets its UR
 
 The same code on macOS, Windows and Linux (`epilot::core`); the platform parts only drive input and take pictures.
 
-1. **Asked once.** Where the system asks, it asks once whether Exponential (the app and the CLI together) may use your screen: on macOS the two system permissions, on Exponential Desktop one question; Windows and X11 ask nothing ([Agent spaces](/docs/desktop/agent-spaces/)). The device's **Computer use** switch takes it back at once: every grant ends and a call in flight stops. Screen memory and voice follow the same switch.
+1. **Asked once.** Where the system asks, it asks once whether Exponential (the app and the CLI together) may use your screen: on macOS the two system permissions, on arcOS one question; Windows and X11 ask nothing ([Agent spaces](/docs/desktop/agent-spaces/)). The device's **Computer use** switch takes it back at once: every grant ends and a call in flight stops. Screen memory and voice follow the same switch.
 2. **Banner and Esc.** While an agent looks at or drives your screen, a banner shows; if it cannot be shown, the call is refused. A driving call holds your keyboard and pointer; **Esc** takes them back and stops the agent until its next turn. A run that only looks leaves them free. The banner goes 30 seconds after the last call.
 3. **Agent space only.** With the Work screen set to **Agent space only**, agents work only in their own agent space and nothing on your screen is asked.
 
-Stopping a chat in the app ends its use of your screen until its next turn (Exponential Desktop's tray Stop holds until you log out). The work screen decides what the agent sees and drives: every display without a fullscreen app, or one display you pick.
+Stopping a chat in the app ends its use of your screen until its next turn (arcOS's tray Stop holds until you log out). The work screen decides what the agent sees and drives: every display without a fullscreen app, or one display you pick.
 
 ## Screen memory
 

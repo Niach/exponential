@@ -1,4 +1,4 @@
-//! `exponential-compositor [--udev | --headless WxH] [--no-xwayland] [--safe-mode] [--config PATH] [--debug-captures] [--control-fd N] [--test-token-file PATH] [--consent-answer allow|deny] [-- command args…]`
+//! `arcos-compositor [--udev | --headless WxH] [--no-xwayland] [--safe-mode] [--config PATH] [--debug-captures] [--control-fd N] [--test-token-file PATH] [--consent-answer allow|deny] [-- command args…]`
 //! `--debug-captures`: ede-protocol captures show protected surfaces and the
 //! lock (pictures of them in a VM); refused with --udev, a real screen is
 //! never captured unredacted.
@@ -10,21 +10,21 @@
 //! root token's gate is on (#EDE-172) and this answers the screen question
 //! for the person, without a prompt; headless and nested only, refused with
 //! --udev.
-//! `exponential-compositor doctor`: what this machine is missing for eDE.
-//! `exponential-compositor recovery --reason … [--next …]`: the message a failed
+//! `arcos-compositor doctor`: what this machine is missing for eDE.
+//! `arcos-compositor recovery --reason … [--next …]`: the message a failed
 //! session leaves on the displays, without a GPU ([`ede_compositor::fallback`]).
-//! `exponential-compositor space-run <launch> -- program …`: what the compositor
+//! `arcos-compositor space-run <launch> -- program …`: what the compositor
 //! starts a launch into an agent space as; it puts itself into the space's
 //! systemd scope (`space-enter` is the first program there, `space-exec`
 //! the last) and becomes the program ([`ede_compositor::spaces::slice`]).
-//! `exponential-compositor space-enter <spaces> -- argv`: the first program
+//! `arcos-compositor space-enter <spaces> -- argv`: the first program
 //! in every systemd scope into a space; it becomes `argv`.
-//! `exponential-compositor space-end <pid>`: ends what the agent spaces of the
-//! compositor with that process id left; exponential-session runs it when
+//! `arcos-compositor space-end <pid>`: ends what the agent spaces of the
+//! compositor with that process id left; arcos-session runs it when
 //! its compositor has ended.
 //!
 //! A run that cannot drive the display ends with [`FATAL_EXIT`] and the
-//! reason in [`failure_file`] (#EDE-40), which exponential-session shows; a crash
+//! reason in [`failure_file`] (#EDE-40), which arcos-session shows; a crash
 //! ends any other way. A run whose login is not the active one (it never got
 //! the displays, or lost them during the start) ends with [`NOT_ACTIVE_EXIT`]
 //! (#EDE-370): not a fault, never safe mode.
@@ -42,12 +42,12 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 /// [`failure_file`], and the same start would fail the same way.
 pub const FATAL_EXIT: i32 = 3;
 /// The exit code of a run whose login is not the active one: the reason is
-/// in [`failure_file`]; exponential-session starts it again without
+/// in [`failure_file`]; arcos-session starts it again without
 /// counting it, or ends the login.
 pub const NOT_ACTIVE_EXIT: i32 = 4;
 
 /// `$XDG_RUNTIME_DIR/exponential-desktop/failure`: why the last run could not drive the
-/// display (exponential-session reads and removes it).
+/// display (arcos-session reads and removes it).
 #[cfg(feature = "udev")]
 fn failure_file() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("exponential-desktop").join("failure"))
@@ -68,7 +68,7 @@ fn main() {
     // #ERR-12: the crash monitor (this binary) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
     if let Err(e) = run() {
-        eprintln!("exponential-compositor: {e}");
+        eprintln!("arcos-compositor: {e}");
         std::process::exit(1);
     }
 }
@@ -118,7 +118,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     if doctor {
         let checks = ede_compositor::doctor::run_checks();
-        // `doctor --json`: what Settings shows (#EDE-35, exponential-services' about domain).
+        // `doctor --json`: what Settings shows (#EDE-35, arcos-services' about domain).
         let ok = if std::env::args().any(|a| a == "--json") {
             println!("{}", ede_compositor::doctor::to_json(&checks));
             !checks.iter().any(|c| c.level == ede_compositor::doctor::Level::Fail)
@@ -149,7 +149,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--udev" => udev = true,
             "--no-xwayland" => no_xwayland = true,
-            // Stock settings: the config file is not read (exponential-session's
+            // Stock settings: the config file is not read (arcos-session's
             // crash recovery, or the "safe mode" login entry).
             "--safe-mode" => safe_mode = true,
             "--debug-captures" => debug_captures = true,
@@ -165,7 +165,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--" => command.extend(args.by_ref()),
             "-h" | "--help" => {
-                println!("usage: exponential-compositor [--udev | --headless WxH] [--no-xwayland] [--safe-mode] [--config PATH] [--control-fd N] [--test-token-file PATH] [--consent-answer allow|deny] [-- command args…]\n       exponential-compositor doctor [--json]\n       exponential-compositor recovery --reason TEXT [--next TEXT] [--timeout SECS] [--png PATH --size WxH]");
+                println!("usage: arcos-compositor [--udev | --headless WxH] [--no-xwayland] [--safe-mode] [--config PATH] [--control-fd N] [--test-token-file PATH] [--consent-answer allow|deny] [-- command args…]\n       arcos-compositor doctor [--json]\n       arcos-compositor recovery --reason TEXT [--next TEXT] [--timeout SECS] [--png PATH --size WxH]");
                 return Ok(());
             }
             other => return Err(format!("unknown argument {other:?} (try --help)").into()),
@@ -231,7 +231,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if udev && headless.is_none() {
         #[cfg(feature = "udev")]
         {
-            // Safe mode (the flag, or exponential-session's variable) lets a
+            // Safe mode (the flag, or arcos-session's variable) lets a
             // real GPU run in software, so a broken driver still gets a
             // desktop to fix it from (#EDE-59).
             let safe = safe_mode || std::env::var_os("EDE_SAFE_MODE").is_some_and(|v| !v.is_empty());

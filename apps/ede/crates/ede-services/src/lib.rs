@@ -1,4 +1,4 @@
-//! `exponential-services` (#EDE-13): the desktop's services, one per domain over
+//! `arcos-services` (#EDE-13): the desktop's services, one per domain over
 //! the daemons the distribution already runs. Each [`Service`] gives a
 //! JSON `snapshot` (what a settings page or the panel binds) and
 //! `actions` (what a page's button or an agent's tool calls), with the
@@ -16,7 +16,7 @@
 //! - the **MCP face** ([`mcp`]): eMCP's loopback server with one tool per
 //!   action plus `<domain>_get`, grants per agent session with the
 //!   capabilities they may use, and an `mcp_calls`-shaped audit row per
-//!   call in `$XDG_STATE_HOME/exponential-desktop/mcp-audit.jsonl` (audit.json's columns).
+//!   call in `$XDG_STATE_HOME/arcos/mcp-audit.jsonl` (audit.json's columns).
 //!   #EDE-172: it is not started and mints no bearer over a socket until
 //!   agents reach it through a relay of their own.
 //!
@@ -30,7 +30,7 @@
 //!
 //! Behaviour follows what Cinnamon's applets and settings do with the same
 //! daemons; no code is shared with them. `tests/tools.rs` pins the tool list
-//! (`exponential-services tools`): a new field or action lands there too.
+//! (`arcos-services tools`): a new field or action lands there too.
 
 pub mod domains;
 pub mod mcp;

@@ -1,4 +1,4 @@
-# Exponential Desktop's factory Bluetooth applet (#EDE-43): the taskbar's Bluetooth button opens it as
+# arcOS's factory Bluetooth applet (#EDE-43): the taskbar's Bluetooth button opens it as
 # a popup surface. The power switch (power), the known devices (/services/bluetooth/devices: Connect /
 # Disconnect), the Search switch that scans for a while (discover), and the Bluetooth settings button.
 # Every action is ede_service on the bluetooth domain.

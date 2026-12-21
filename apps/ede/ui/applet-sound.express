@@ -1,4 +1,4 @@
-# Exponential Desktop's factory sound applet (#EDE-43): the taskbar's sound button opens it as a popup
+# arcOS's factory sound applet (#EDE-43): the taskbar's sound button opens it as a popup
 # surface. Cinnamon's content in the IDE's language: one card per MPRIS player
 # (/services/media/players: the art, the title and artist, previous / play-pause / next, a seek slider
 # over the track), the output volume with its mute switch, the output device

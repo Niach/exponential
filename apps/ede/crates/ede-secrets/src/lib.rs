@@ -1,5 +1,5 @@
-//! Exponential Desktop's secrets (#EDE-316): the foundation of
-//! `exponential-secrets`, the broker that asks the backends that keep the
+//! arcOS's secrets (#EDE-316): the foundation of
+//! `arcos-secrets`, the broker that asks the backends that keep the
 //! secrets (KeePassXC, gpg-agent, SSH agents, the keyring) and stores no
 //! value itself (design v2, `ede-secrets-design-v2.md` on #EDE-316).
 //!
