@@ -36,6 +36,7 @@ final class PlanCardTests: XCTestCase {
         XCTAssertEqual(copy["chooseAny"] as? String, PlanCard.Copy.chooseAny)
         XCTAssertEqual(copy["custom"] as? String, PlanCard.Copy.custom)
         XCTAssertEqual(copy["surface"] as? String, PlanCard.Copy.surface)
+        XCTAssertEqual(copy["surfaceWith"] as? String, PlanCard.Copy.surfaceWith)
         XCTAssertEqual(copy["answer"] as? String, PlanCard.Copy.answer)
         XCTAssertEqual(copy["answered"] as? String, PlanCard.Copy.answered)
         XCTAssertEqual(copy["answering"] as? String, PlanCard.Copy.answering)
@@ -239,6 +240,29 @@ final class PlanCardTests: XCTestCase {
             let name = try XCTUnwrap(testCase["name"] as? String)
             let surface = try XCTUnwrap(CardSurface.parse(testCase["surface"]), name)
             XCTAssertEqual(surface.readable, try XCTUnwrap(testCase["expected"] as? Bool), name)
+        }
+    }
+
+    /// #EXP-2331 `designSystem.cases` + `captionCases` (TS `cardDesignSystem`, `surfaceCaption`).
+    func testCardDesignSystemCases() throws {
+        let block = try XCTUnwrap(try fixture()["designSystem"] as? [String: Any])
+        let cases = try XCTUnwrap(block["cases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        func pin(_ raw: Any?) -> CardDesignSystem? {
+            guard let object = raw as? [String: Any], let id = object["id"] as? String,
+                  let version = object["version"] as? Int else { return nil }
+            return CardDesignSystem(id: id, name: object["name"] as? String, version: version)
+        }
+        for testCase in cases {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let card = try XCTUnwrap(testCase["card"] as? [String: Any], name)
+            XCTAssertEqual(PlanCard.cardDesignSystem(card), pin(testCase["expected"]), name)
+        }
+        let captionCases = try XCTUnwrap(block["captionCases"] as? [[String: Any]])
+        XCTAssertFalse(captionCases.isEmpty)
+        for testCase in captionCases {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            XCTAssertEqual(PlanCard.surfaceCaption(pin(testCase["pin"])), testCase["expected"] as? String, name)
         }
     }
 

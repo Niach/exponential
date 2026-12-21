@@ -21,6 +21,8 @@ public enum PlanCard {
         public static let chooseAny = "Choose any"
         public static let custom = "Other…"
         public static let surface = "Preview"
+        /// #EXP-2331 `copy.surfaceWith`: the caption over a pinned card's surface.
+        public static let surfaceWith = "Preview · {name} v{version}"
         public static let answer = "Answer"
         /// A closed card's caption / an in-flight answer's (ONE string ×4).
         public static let answered = "Answered"
@@ -275,6 +277,23 @@ public enum PlanCard {
 
     public static func optionRows(_ options: [TreeQuestionOption]) -> OptionRows {
         optionRows(options.map(\.attachmentId))
+    }
+
+    // MARK: - #EXP-2331 A CARD'S DESIGN SYSTEM
+
+    /// plan-card.json `designSystem.cases`: the card's pin (id non-empty,
+    /// name non-empty else nil, version an integer >= 1), nil = the default
+    /// theme.
+    public static func cardDesignSystem(_ card: [String: Any]) -> CardDesignSystem? {
+        CardDesignSystem.parse(card["designSystem"])
+    }
+
+    /// `designSystem.captionCases`: the caption above a card's surface.
+    public static func surfaceCaption(_ pin: CardDesignSystem?) -> String {
+        guard let pin, let name = pin.name else { return Copy.surface }
+        return Copy.surfaceWith
+            .replacingOccurrences(of: "{name}", with: name)
+            .replacingOccurrences(of: "{version}", with: String(pin.version))
     }
 
     /// The question card's compat `answer` string for a list of picks.
@@ -713,6 +732,30 @@ public struct ChatPlanQuestion: Equatable, Sendable, Identifiable {
                 options: options
             )
         }
+    }
+}
+
+/// #EXP-2331 (plan-card.json `designSystem`): the PUBLISHED design system
+/// version every surface of a plan / question card paints with (server-stamped).
+public struct CardDesignSystem: Equatable, Hashable, Sendable {
+    public let id: String
+    public let name: String?
+    public let version: Int
+
+    public init(id: String, name: String?, version: Int) {
+        self.id = id
+        self.name = name
+        self.version = version
+    }
+
+    /// The raw `designSystem` field (anything malformed = nil).
+    public static func parse(_ raw: Any?) -> CardDesignSystem? {
+        guard let object = raw as? [String: Any],
+              let id = object["id"] as? String, !id.isEmpty,
+              let version = CardJSON.number(object["version"]),
+              version.isFinite, version == version.rounded(), version >= 1, version < 1e15 else { return nil }
+        let name = (object["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return CardDesignSystem(id: id, name: name, version: Int(version))
     }
 }
 
