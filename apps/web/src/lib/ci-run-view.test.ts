@@ -121,11 +121,11 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
     refused: false,
   }
 
-  it(`the specimen: switch, labels with the OS suggestion, slots, timeout, no jobs list (#EXP-2519)`, () => {
+  it(`the specimen: no switch (#EXP-2305), labels with the OS suggestion, slots, timeout, no jobs list (#EXP-2519)`, () => {
     const tree = runnerSectionTree(base)
     expect(tree).toMatchObject({ id: runnerFixture.testIds.section, component: `Section`, props: { title: runnerFixture.copy.section } })
     expect(find(tree, `runner-notice`)).toBeUndefined()
-    expect(find(tree, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: true, disabled: false })
+    expect(find(tree, runnerFixture.testIds.switch)).toBeUndefined()
     expect(find(tree, runnerFixture.testIds.labels)?.props).toMatchObject({ suggestions: [{ label: `linux`, value: `linux` }], max: 16 })
     expect(find(tree, runnerFixture.testIds.slots)?.props).toMatchObject({ value: 2, min: 1, max: 16, step: 1 })
     expect(find(tree, runnerFixture.testIds.timeout)?.props).toMatchObject({ value: `60`, options: runnerFixture.timeoutOptions })
@@ -160,7 +160,7 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
     const tree = runnerSectionTree({ ...base, client: `web-mobile`, owner: false, settings: runnerSettingsOf(null) })
     expect(find(tree, `runner-notice-title`)?.props?.text).toBe(runnerFixture.copy.notice.phone.title)
     expect(find(tree, `runner-notice-message`)?.props?.text).toBe(runnerFixture.copy.notice.phone.message)
-    expect(find(tree, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: false, disabled: true })
+    expect(find(tree, runnerFixture.testIds.switch)).toBeUndefined()
     expect(find(tree, runnerFixture.testIds.labels)).toBeUndefined()
   })
 
@@ -183,10 +183,10 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
     const on = runnerSectionTree({ ...base, platform: `windows` })
     expect(on.component).toBe(`Section`)
     expect(find(on, `runner-notice-title`)?.props?.text).toBe(runnerFixture.copy.notice.unsupported.title)
-    expect(find(on, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: true, disabled: false })
+    expect(find(on, runnerFixture.testIds.labels)).toBeDefined()
     const server = runnerSectionTree({ ...base, kind: `server`, platform: `macos`, settings: off })
+    expect(server.component).toBe(`Section`)
     expect(find(server, `runner-notice`)).toBeUndefined()
-    expect(find(server, runnerFixture.testIds.switch)?.props).toMatchObject({ disabled: false })
   })
 })
 

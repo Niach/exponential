@@ -2179,11 +2179,13 @@ async function main() {
   )
 
   // #EXP-1715: the demo user's other teams (the composer's Teams pick).
+  const extraTeamIds: string[] = []
   for (const [index, extra] of DEMO_EXTRA_TEAMS.entries()) {
     const [team] = await db
       .insert(teams)
       .values({ name: extra.name, slug: extra.slug })
       .returning({ id: teams.id })
+    extraTeamIds.push(team!.id)
     await db.insert(teamMembers).values({
       teamId: team!.id,
       userId: demoId,
@@ -3155,6 +3157,12 @@ async function main() {
     // #EXP-2302: its imported `ui` model kept server-only.
     models: DEMO_DEVICE_MODELS,
     modelsPrivate: DEMO_DEVICE_MODELS_PRIVATE,
+    // #EXP-2305 (device-sharing.json): its Teams section reads Sessions =
+    // Acme (shared, so sandboxed) and CI = Acme + Acme Labs.
+    sharedTeamIds: [ws.id],
+    runnerTeamIds: [ws.id, extraTeamIds[0]!],
+    sandbox: true,
+    sandboxDecidedAt: daysAgo(40),
     lastSeenAt: hoursAgo(1),
     createdAt: daysAgo(58),
   })
@@ -3173,6 +3181,10 @@ async function main() {
         agents: [`claude`, `codex`],
         models: DEMO_DEVICE_MODELS,
         modelsPrivate: DEMO_DEVICE_MODELS_PRIVATE,
+        sharedTeamIds: [ws.id],
+        runnerTeamIds: [ws.id, extraTeamIds[0]!],
+        sandbox: true,
+        sandboxDecidedAt: daysAgo(40),
         lastSeenAt: hoursAgo(1),
         createdAt: daysAgo(58),
       },

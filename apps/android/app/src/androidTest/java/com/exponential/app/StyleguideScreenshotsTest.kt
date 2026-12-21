@@ -1144,7 +1144,12 @@ class StyleguideScreenshotsTest {
         step("machine-settings") {
             openDevices()
             flow.waitFor(hasText(DEMO_DEVICE_NAME, substring = true), SYNC_TIMEOUT)
-            composeRule.onAllNodes(hasTestTag("device-actions")).onFirst().performClick()
+            // The demo MacBook's own `⋯` (the demo phone's card lists first).
+            composeRule.onAllNodes(
+                hasTestTag("device-actions") and hasAnyAncestor(
+                    hasTestTag("device-card") and hasAnyDescendant(hasText(DEMO_DEVICE_NAME, substring = true)),
+                ),
+            ).onFirst().performClick()
             flow.waitFor(hasTestTag("device-settings-button"), NAV_TIMEOUT)
             composeRule.onNode(hasTestTag("device-settings-button")).performClick()
             flow.waitFor(hasTestTag("device-settings-sheet"), NAV_TIMEOUT)

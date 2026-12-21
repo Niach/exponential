@@ -8,7 +8,15 @@ import kotlinx.serialization.json.doubleOrNull
 
 /** EXP-1280: the surface an agent authored: an Exponential UI core NestedNode
  *  ([root]) + its data model ([data]). */
-data class CardSurface(val root: JsonObject, val data: JsonObject?, val version: String? = null) {
+data class CardSurface(
+    val root: JsonObject,
+    val data: JsonObject?,
+    val version: String? = null,
+    /** #EXP-2331 (plan-card.json `designSystem`): the card's pinned design
+     *  system version this surface paints with (the row builder copies the
+     *  card's pin onto each of its surfaces). */
+    val designSystem: PlanCard.CardDesignSystem? = null,
+) {
     /** plan-card.json `surfaceReadableCases`: only A2UI `"1.0"` paints; any
      *  other card shows THE inline marker (`ChatExpress.Copy.BLOCK_FAILED`) in
      *  its surface's place. */
@@ -36,6 +44,8 @@ object PlanCard {
         const val CHOOSE_ANY = "Choose any"
         const val CUSTOM = "Other…"
         const val SURFACE = "Preview"
+        /** #EXP-2331: a pinned surface's caption (`{name}`, `{version}`). */
+        const val SURFACE_WITH = "Preview · {name} v{version}"
         const val ANSWER = "Answer"
         const val ANSWERED = "Answered"
         const val ANSWERING = "Answering…"
@@ -520,7 +530,7 @@ object PlanCard {
                     title = page["title"].trimmedOrNull(),
                     text = page["text"].trimmedOrNull(),
                     pictures = page["pictures"].labels(),
-                    surface = SessionTree.cardSurface(page["surface"]),
+                    surface = SessionTree.cardSurface(page["surface"])?.copy(designSystem = cardDesignSystem(card)),
                     question = pageQuestion(page["question"], card["pictures"]),
                 ).takeIf { it.title != null || it.text != null || it.pictures.isNotEmpty() || it.surface != null || it.question != null }
             }
@@ -553,6 +563,27 @@ object PlanCard {
             pageQuestion(raw, card["pictures"])?.let { pages += Page(question = it) }
         }
         return pages
+    }
+
+    /** #EXP-2331 (plan-card.json `designSystem`): the design system version a
+     *  card's surfaces paint with, stamped by the server when it was posted. */
+    data class CardDesignSystem(val id: String, val name: String?, val version: Int)
+
+    /** #EXP-2331 (`designSystem.cases`): the card's pin, null = the default theme. */
+    fun cardDesignSystem(card: JsonObject): CardDesignSystem? {
+        val pin = card["designSystem"] as? JsonObject ?: return null
+        val id = (pin["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() } ?: return null
+        val raw = (pin["version"] as? JsonPrimitive)?.takeIf { !it.isString } ?: return null
+        val number = raw.doubleOrNull ?: return null
+        if (number != Math.floor(number) || number < 1 || number > Int.MAX_VALUE) return null
+        val name = (pin["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+        return CardDesignSystem(id, name, number.toInt())
+    }
+
+    /** #EXP-2331 (`designSystem.captionCases`): the caption above a card's surface. */
+    fun surfaceCaption(pin: CardDesignSystem?): String {
+        val name = pin?.name ?: return Copy.SURFACE
+        return Copy.SURFACE_WITH.replace("{name}", name).replace("{version}", pin.version.toString())
     }
 
     /** A still-pending upload stays visible as a textual placeholder. */

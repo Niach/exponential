@@ -14,7 +14,7 @@ import { LABEL_MAX, checkConclusionValues } from "@exp/ecode"
 import { RUNNER_DEFAULTS, RUNNER_LIMITS, RUNNER_SETTINGS_COPY, runnerUnsupported } from "@exp/domain-contract/ci-run"
 import { ciJobs, devices, repositories, type DeviceRunnerSettings, type RepositoryCiConfig } from "@/db/schema"
 import { authedProcedure, router, standingProcedure } from "@/lib/trpc"
-import { assertTeamMember } from "@/lib/team-membership"
+import { assertTeamMember, getMemberTeamIds } from "@/lib/team-membership"
 import { assertRepoManager } from "@/lib/trpc/repositories"
 import { forgeFor } from "@/lib/ecode/forge"
 import { repoGithubId, repoInstallationId } from "@/lib/ecode/provider-config"
@@ -328,7 +328,10 @@ export const ciRouter = router({
     .input(
       z.object({
         deviceId: z.string().min(1).max(128),
-        enabled: z.boolean(),
+        // #EXP-2305 (device-sharing.json): the teams are `setRunnerTeams`';
+        // `enabled` = the old switch and the onboarding one: on = the picked
+        // teams, else every team the owner is in; off = none; omitted = kept.
+        enabled: z.boolean().optional(),
         labels: z.array(z.string().regex(LABEL)).max(16),
         slots: z.number().int().min(1).max(16),
         timeoutMin: z.number().int().min(1).max(360),
@@ -346,19 +349,23 @@ export const ciRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const mine = and(eq(devices.userId, ctx.session.user.id), eq(devices.deviceId, input.deviceId), isNull(devices.spaceHostId))
+      const userId = ctx.session.user.id
+      const mine = and(eq(devices.userId, userId), eq(devices.deviceId, input.deviceId), isNull(devices.spaceHostId))
       const [device] = await ctx.db
-        .select({ kind: devices.kind, platform: devices.platform, runner: devices.runner })
+        .select({ kind: devices.kind, platform: devices.platform, runner: devices.runner, runnerTeamIds: devices.runnerTeamIds })
         .from(devices)
         .where(mine)
         .limit(1)
       if (!device) throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
+      const current = device.runnerTeamIds ?? []
+      const teams =
+        input.enabled === undefined ? current : !input.enabled ? [] : current.length > 0 ? current : await getMemberTeamIds(userId)
       // #EXP-2193: the desktop app on macOS / Windows runs no jobs yet.
-      if (input.enabled && runnerUnsupported(device.kind, device.platform)) {
+      if (teams.length > 0 && current.length === 0 && runnerUnsupported(device.kind, device.platform)) {
         throw new TRPCError({ code: `PRECONDITION_FAILED`, message: RUNNER_SETTINGS_COPY.notice.unsupported.title })
       }
       const runner: DeviceRunnerSettings = {
-        enabled: input.enabled,
+        enabled: teams.length > 0,
         labels: [...new Set(input.labels)].sort(),
         slots: input.slots,
         timeoutMin: input.timeoutMin,
@@ -366,9 +373,41 @@ export const ciRouter = router({
         pauseWhenBusy: input.pauseWhenBusy ?? device.runner?.pauseWhenBusy ?? RUNNER_DEFAULTS.pauseWhenBusy,
         ...((input.actionsDocker ?? device.runner?.actionsDocker) ? { actionsDocker: true } : {}),
       }
-      const updated = await ctx.db.update(devices).set({ runner }).where(mine).returning({ id: devices.id })
+      const updated = await ctx.db
+        .update(devices)
+        .set({ runner, runnerTeamIds: [...new Set(teams)].sort() })
+        .where(mine)
+        .returning({ id: devices.id })
       if (updated.length === 0) throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
       if (runner.enabled) void dispatchQueued().catch((err) => console.error(`[ci] dispatch failed`, err))
       return { runner }
+    }),
+
+  /** #EXP-2305 (device-sharing.json `ci`): the teams whose CI and hosted
+   *  repository jobs the owner's device runs (the whole set; empty = none).
+   *  Adding a team needs the owner in it; an unsupported platform takes none. */
+  setRunnerTeams: authedProcedure
+    .input(z.object({ deviceId: z.string().min(1).max(128), teamIds: z.array(z.string().uuid()).max(256) }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.session.user.id
+      const mine = and(eq(devices.userId, userId), eq(devices.deviceId, input.deviceId), isNull(devices.spaceHostId))
+      const [device] = await ctx.db
+        .select({ kind: devices.kind, platform: devices.platform, runner: devices.runner, runnerTeamIds: devices.runnerTeamIds })
+        .from(devices)
+        .where(mine)
+        .limit(1)
+      if (!device) throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
+      const next = [...new Set(input.teamIds)].sort()
+      const current = device.runnerTeamIds ?? []
+      const added = next.filter((id) => !current.includes(id))
+      if (added.length > 0 && runnerUnsupported(device.kind, device.platform)) {
+        throw new TRPCError({ code: `PRECONDITION_FAILED`, message: RUNNER_SETTINGS_COPY.notice.unsupported.title })
+      }
+      for (const teamId of added) await assertTeamMember(userId, teamId)
+      const base: DeviceRunnerSettings = device.runner ?? { ...RUNNER_DEFAULTS, labels: [...RUNNER_DEFAULTS.labels] }
+      const runner: DeviceRunnerSettings = { ...base, enabled: next.length > 0 }
+      await ctx.db.update(devices).set({ runner, runnerTeamIds: next }).where(mine)
+      if (added.length > 0) void dispatchQueued().catch((err) => console.error(`[ci] dispatch failed`, err))
+      return { runnerTeamIds: next, runner }
     }),
 })

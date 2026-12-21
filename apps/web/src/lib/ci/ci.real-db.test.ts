@@ -92,6 +92,7 @@ async function fixture() {
       platform: `linux`,
       caps: [runs.CI_RUNNER_CAP],
       runner: { enabled: true, labels: [], slots: 1, timeoutMin: 60 },
+      runnerTeamIds: [team!.id],
     })
     .returning({ id: devices.id })
   return { teamId: team!.id, userId, repositoryId: repo!.id, deviceId, deviceRowId: device!.id, slug }
@@ -114,10 +115,10 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(runs.ciEnabled({ provider: `ecode`, ciConfig: {} })).toBe(true)
     expect(runs.ciEnabled({ provider: `ecode`, ciConfig: { enabled: false } })).toBe(false)
     // On, but no member's device runs CI: no queued rows nobody can take.
-    await db.update(devices).set({ runner: { enabled: false, labels: [], slots: 1, timeoutMin: 60 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(devices).set({ runner: { enabled: false, labels: [], slots: 1, timeoutMin: 60 }, runnerTeamIds: [] }).where(eq(devices.id, f.deviceRowId))
     expect(await plan(`c`.repeat(40))).toEqual({ started: false, reason: `no_runner` })
     expect(await runsOf()).toEqual([])
-    await db.update(devices).set({ runner: { enabled: true, labels: [], slots: 1, timeoutMin: 60 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(devices).set({ runner: { enabled: true, labels: [], slots: 1, timeoutMin: 60 }, runnerTeamIds: [f.teamId] }).where(eq(devices.id, f.deviceRowId))
     expect((await plan(`c`.repeat(40))).started).toBe(true)
   })
 
@@ -138,10 +139,10 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
       .returning({ id: devices.id })
     expect((await pickJobDevice(f.teamId))?.rowId).toBe(f.deviceRowId)
     // Its runner off too: no device at all, never the lab box.
-    await db.update(devices).set({ runner: { enabled: false, labels: [], slots: 1, timeoutMin: 60 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(devices).set({ runner: { enabled: false, labels: [], slots: 1, timeoutMin: 60 }, runnerTeamIds: [] }).where(eq(devices.id, f.deviceRowId))
     expect(await pickJobDevice(f.teamId)).toBeNull()
     // The lab box's owner turns its runner on: now it may run them.
-    await db.update(devices).set({ runner: { enabled: true, labels: [], slots: 1, timeoutMin: 60 } }).where(eq(devices.id, other!.id))
+    await db.update(devices).set({ runner: { enabled: true, labels: [], slots: 1, timeoutMin: 60 }, runnerTeamIds: [f.teamId] }).where(eq(devices.id, other!.id))
     expect((await pickJobDevice(f.teamId))?.rowId).toBe(other!.id)
   })
 
@@ -152,7 +153,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const f = await fixture()
     await db
       .update(devices)
-      .set({ caps: [runs.CI_RUNNER_CAP, `ecode-jobs`], lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 1, timeoutMin: 60, memoryMaxMb: 4096, pauseWhenBusy: true } })
+      .set({ caps: [runs.CI_RUNNER_CAP, `ecode-jobs`], lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 1, timeoutMin: 60, memoryMaxMb: 4096, pauseWhenBusy: true }, runnerTeamIds: [f.teamId] })
       .where(eq(devices.id, f.deviceRowId))
     const device = (await pickJobDevice(f.teamId))!
     const id = await queueJob({ id: f.repositoryId, teamId: f.teamId }, device, { op: `repack` })
@@ -790,8 +791,11 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     await db.update(devices).set({ platform: `macos` }).where(eq(devices.id, f.deviceRowId))
     expect((await caller.setRunner(base)).runner.enabled).toBe(true)
     await db.update(devices).set({ kind: `desktop` }).where(eq(devices.id, f.deviceRowId))
-    await expect(caller.setRunner(base)).rejects.toThrow()
+    // #EXP-2305: one already serving teams keeps them (its settings still
+    // save); once off, it cannot come back on.
+    expect((await caller.setRunner(base)).runner.enabled).toBe(true)
     expect((await caller.setRunner({ ...base, enabled: false })).runner.enabled).toBe(false)
+    await expect(caller.setRunner(base)).rejects.toThrow()
   })
 
   it(`a one-slot runner takes the job expected to finish first, across runs (#EXP-1862)`, async () => {
@@ -1152,7 +1156,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const ar = await import(`@/lib/ci/actions-runners`)
     await db
       .update(devices)
-      .set({ caps: [runs.CI_RUNNER_CAP, ar.ACTIONS_RUNNER_CAP], label: `Danny's Mint`, runner: { enabled: true, labels: [`exp-linux`], slots: 2, timeoutMin: 60 } })
+      .set({ caps: [runs.CI_RUNNER_CAP, ar.ACTIONS_RUNNER_CAP], label: `Danny's Mint`, runner: { enabled: true, labels: [`exp-linux`], slots: 2, timeoutMin: 60 }, runnerTeamIds: [f.teamId] })
       .where(eq(devices.id, f.deviceRowId))
     // Not opted in yet: nothing to serve, and no registration token.
     expect(await ar.actionsRunnerTargets(f.userId, f.deviceId)).toEqual([])

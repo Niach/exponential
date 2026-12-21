@@ -461,6 +461,9 @@ public struct TreeMessageCard: Equatable, Sendable {
     /// #EXP-2740 (annotation.json): the answer's annotated pictures (read
     /// tolerantly; those without marks dropped).
     public let answerAnnotations: [Annotation]
+    /// #EXP-2331 question / plan: the design system version its surfaces
+    /// paint with (plan-card.json `designSystem`; nil = the default theme).
+    public let designSystem: CardDesignSystem?
 
     public init(
         kind: String?,
@@ -509,9 +512,11 @@ public struct TreeMessageCard: Equatable, Sendable {
         pageCount: Int? = nil,
         questionCount: Int? = nil,
         answerAttachments: [PlanCard.AnswerAttachment] = [],
-        answerAnnotations: [Annotation] = []
+        answerAnnotations: [Annotation] = [],
+        designSystem: CardDesignSystem? = nil
     ) {
         self.kind = kind
+        self.designSystem = designSystem
         self.answerAttachments = answerAttachments
         self.answerAnnotations = answerAnnotations
         self.pages = pages
@@ -689,7 +694,8 @@ public struct TreeMessageCard: Equatable, Sendable {
             pageCount: count("pageCount"),
             questionCount: count("questionCount"),
             answerAttachments: PlanCard.AnswerAttachment.list(object["answerAttachments"]),
-            answerAnnotations: Annotations.read(object["answerAnnotations"]).filter { !$0.marks.isEmpty }
+            answerAnnotations: Annotations.read(object["answerAnnotations"]).filter { !$0.marks.isEmpty },
+            designSystem: PlanCard.cardDesignSystem(object)
         )
     }
 
@@ -1120,7 +1126,8 @@ public enum SessionChatRow: Equatable, Sendable {
                 answerAttachments: card.answerAttachments,
                 answerAnnotations: card.answerAnnotations,
                 withdrawn: card.withdrawn ? true : nil,
-                withdrawnReason: card.withdrawn ? card.withdrawnReason : nil
+                withdrawnReason: card.withdrawn ? card.withdrawnReason : nil,
+                designSystem: card.designSystem
             ))
         case "plan":
             // #EXP-2296: pages + title always set; `plan` = the pages as one
@@ -1143,7 +1150,8 @@ public enum SessionChatRow: Equatable, Sendable {
                 answerAttachments: card.answerAttachments,
                 answerAnnotations: card.answerAnnotations,
                 withdrawn: card.withdrawn ? true : nil,
-                withdrawnReason: card.withdrawn ? card.withdrawnReason : nil
+                withdrawnReason: card.withdrawn ? card.withdrawnReason : nil,
+                designSystem: card.designSystem
             ))
         default:
             return nil
@@ -1202,6 +1210,9 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
     /// (+ the reason); nil = not withdrawn / no reason.
     public let withdrawn: Bool?
     public let withdrawnReason: String?
+    /// #EXP-2331 (plan-card.json `designSystem`): the version its surfaces
+    /// paint with; nil = not pinned (the default theme).
+    public let designSystem: CardDesignSystem?
 
     public init(
         id: String,
@@ -1220,8 +1231,10 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
         answerAttachments: [PlanCard.AnswerAttachment] = [],
         answerAnnotations: [Annotation] = [],
         withdrawn: Bool? = nil,
-        withdrawnReason: String? = nil
+        withdrawnReason: String? = nil,
+        designSystem: CardDesignSystem? = nil
     ) {
+        self.designSystem = designSystem
         self.withdrawn = withdrawn
         self.withdrawnReason = withdrawnReason
         self.dismissed = dismissed
@@ -1290,6 +1303,9 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
     /// (+ the reason); nil = not withdrawn / no reason.
     public let withdrawn: Bool?
     public let withdrawnReason: String?
+    /// #EXP-2331 (plan-card.json `designSystem`): the version its surfaces
+    /// paint with; nil = not pinned (the default theme).
+    public let designSystem: CardDesignSystem?
 
     public init(
         id: String,
@@ -1307,8 +1323,10 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
         answerAttachments: [PlanCard.AnswerAttachment] = [],
         answerAnnotations: [Annotation] = [],
         withdrawn: Bool? = nil,
-        withdrawnReason: String? = nil
+        withdrawnReason: String? = nil,
+        designSystem: CardDesignSystem? = nil
     ) {
+        self.designSystem = designSystem
         self.id = id
         self.sessionId = sessionId
         self.plan = plan

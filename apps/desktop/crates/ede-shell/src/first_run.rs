@@ -1,7 +1,8 @@
 //! #EDE-303: the first-run wizard, a dialog window of the shell
 //! (`apps/ede/ui/first-run.express`): Welcome, Import (only when another
 //! desktop is installed and has something eDE can take), Appearance (the
-//! Themes rows Settings has), Connect Exponential (skippable) and Done. It
+//! Themes rows Settings has), Agent (#AOS-2: the daemon's Agent page,
+//! Settings' own; it replaced Connect Exponential), Computer Use and Done. It
 //! opens at the first login of a new install, in place of the Connect
 //! dialog, and again from Settings › General.
 //!
@@ -26,6 +27,28 @@ pub const APP_ID: &str = "at.exponential.first-run";
 
 /// #AOS-1: the Computer Use step's host leaf, drawing [`CU_PAGE`].
 pub const CU_LEAF: &str = "cu_page";
+
+/// #AOS-2: the Agent step's host leaf, drawing [`AGENT_PAGE`].
+pub const AGENT_LEAF: &str = "agent_page";
+
+/// #AOS-2: the daemon's Agent page, Settings' own (the agents on this
+/// computer, Exponential and an ARC).
+pub const AGENT_PAGE: &str = "settings:coding-clis";
+
+/// The daemon's page `step` shows in its host leaf, if any.
+pub fn step_page(step: Step) -> Option<&'static str> {
+    match step {
+        Step::Agent => Some(AGENT_PAGE),
+        Step::ComputerUse => Some(CU_PAGE),
+        _ => None,
+    }
+}
+
+/// Is `component_id` one of the wizard's host leaves (each draws the page
+/// its step follows)?
+pub fn is_page_leaf(component_id: &str) -> bool {
+    component_id == CU_LEAF || component_id == AGENT_LEAF
+}
 
 /// #AOS-1: the daemon's Computer use page, Settings › Computer Use's own.
 pub const CU_PAGE: &str = "settings:computer-use";
@@ -458,7 +481,8 @@ pub enum Step {
     Welcome,
     Import,
     Appearance,
-    Connect,
+    /// #AOS-2: the agents (the daemon's Agent page).
+    Agent,
     /// Exponential's one screen permission (#EXP-2898), Settings › Computer
     /// Use's switch.
     ComputerUse,
@@ -471,14 +495,14 @@ impl Step {
             Step::Welcome => "welcome",
             Step::Import => "import",
             Step::Appearance => "appearance",
-            Step::Connect => "connect",
+            Step::Agent => "agent",
             Step::ComputerUse => "computer-use",
             Step::Done => "done",
         }
     }
 
     pub fn parse(id: &str) -> Option<Step> {
-        [Step::Welcome, Step::Import, Step::Appearance, Step::Connect, Step::ComputerUse, Step::Done].into_iter().find(|s| s.id() == id)
+        [Step::Welcome, Step::Import, Step::Appearance, Step::Agent, Step::ComputerUse, Step::Done].into_iter().find(|s| s.id() == id)
     }
 }
 
@@ -505,7 +529,7 @@ impl Wizard {
     }
 
     /// The scan's result, when it can still count: nothing listed or taken
-    /// yet and the wizard before Connect (pressed past Welcome early, Back
+    /// yet and the wizard before Agent (pressed past Welcome early, Back
     /// reaches Import). The first desktop's items ticked, the others' not.
     pub fn found(&mut self, mut desktops: Vec<Desktop>) -> bool {
         if !self.desktops.is_empty() || !self.imported.is_empty() || !matches!(self.step, Step::Welcome | Step::Appearance) {
@@ -525,7 +549,7 @@ impl Wizard {
         if !self.desktops.is_empty() {
             steps.push(Step::Import);
         }
-        steps.extend([Step::Appearance, Step::Connect, Step::ComputerUse, Step::Done]);
+        steps.extend([Step::Appearance, Step::Agent, Step::ComputerUse, Step::Done]);
         steps
     }
 
@@ -574,8 +598,8 @@ impl Wizard {
         }
     }
 
-    /// `/firstRun`; `account` = the signed-in account's email, empty when none.
-    pub fn feed(&self, account: &str) -> Value {
+    /// `/firstRun`.
+    pub fn feed(&self) -> Value {
         let desktops: Vec<Value> = self
             .desktops
             .iter()
@@ -608,7 +632,6 @@ impl Wizard {
             "desktops": desktops,
             "anyChecked": self.desktops.iter().any(|d| d.items.iter().any(|i| i.checked)),
             "imported": imported,
-            "account": account,
         })
     }
 }
@@ -770,14 +793,14 @@ mod tests {
     fn the_wizard_walks_its_steps_and_takes_the_ticked_items() {
         let mut w = Wizard::default();
         w.start(demo_desktops());
-        assert_eq!(w.feed("")["step"], "welcome");
-        assert_eq!(w.feed("")["first"], true);
+        assert_eq!(w.feed()["step"], "welcome");
+        assert_eq!(w.feed()["first"], true);
         assert!(w.next().is_empty());
         assert_eq!(w.step, Step::Import);
         // KDE's keyboard replaces Cinnamon's; favourites add up.
         w.toggle("kde:keyboard", true);
         w.toggle("kde:favourites", true);
-        let feed = w.feed("");
+        let feed = w.feed();
         assert_eq!(feed["desktops"][0]["items"][1]["checked"], false);
         assert_eq!(feed["desktops"][0]["items"][0]["checked"], true);
         assert_eq!(feed["desktops"][0]["items"][0]["label"], "Favourites");
@@ -786,24 +809,23 @@ mod tests {
         let take = w.next();
         assert_eq!(take.iter().map(Found::kind).collect::<Vec<_>>(), [Kind::Favourites, Kind::Display, Kind::Favourites, Kind::Keyboard]);
         assert_eq!(w.step, Step::Appearance);
-        assert_eq!(w.feed("")["imported"][3]["value"], "KDE Plasma");
+        assert_eq!(w.feed()["imported"][3]["value"], "KDE Plasma");
         w.back();
         assert_eq!(w.step, Step::Import);
         w.next();
         w.next();
-        assert_eq!(w.step, Step::Connect);
-        assert_eq!(w.feed("a@b.c")["account"], "a@b.c");
+        assert_eq!((w.step, w.feed()["step"].as_str()), (Step::Agent, Some("agent")));
         w.next();
-        assert_eq!((w.step, w.feed("")["step"].as_str()), (Step::ComputerUse, Some("computer-use")));
+        assert_eq!((w.step, w.feed()["step"].as_str()), (Step::ComputerUse, Some("computer-use")));
         assert_eq!(Step::parse("computer-use"), Some(Step::ComputerUse));
         w.next();
-        assert_eq!((w.step, w.feed("")["index"].as_u64()), (Step::Done, Some(5)));
+        assert_eq!((w.step, w.feed()["index"].as_u64()), (Step::Done, Some(5)));
         w.next();
         assert_eq!(w.step, Step::Done, "Done is the last");
     }
 
     /// The scan came back after Next: Import still comes (Back reaches it);
-    /// after Connect, or once something was taken, it no longer counts.
+    /// after Agent, or once something was taken, it no longer counts.
     #[test]
     fn a_late_scan_still_lists_its_desktops() {
         let mut w = Wizard::default();
@@ -812,15 +834,15 @@ mod tests {
         assert_eq!(w.step, Step::Appearance);
         assert!(w.found(demo_desktops()));
         assert_eq!(w.step, Step::Appearance);
-        assert_eq!(w.feed("")["index"], 2, "Import is before it now");
+        assert_eq!(w.feed()["index"], 2, "Import is before it now");
         w.back();
         assert_eq!(w.step, Step::Import);
-        assert_eq!(w.feed("")["desktops"][0]["items"][0]["checked"], true);
+        assert_eq!(w.feed()["desktops"][0]["items"][0]["checked"], true);
         let mut late = Wizard::default();
         late.start(Vec::new());
         late.next();
         late.next();
-        assert_eq!(late.step, Step::Connect);
+        assert_eq!(late.step, Step::Agent);
         assert!(!late.found(demo_desktops()), "past Appearance");
     }
 
@@ -830,8 +852,8 @@ mod tests {
         w.start(Vec::new());
         w.next();
         assert_eq!(w.step, Step::Appearance);
-        assert_eq!(w.feed("")["hasImport"], false);
-        assert_eq!(w.feed("")["index"], 1);
+        assert_eq!(w.feed()["hasImport"], false);
+        assert_eq!(w.feed()["index"], 1);
     }
 
     #[test]

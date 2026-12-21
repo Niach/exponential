@@ -1,5 +1,6 @@
 import deviceSandboxFixture from "@exp/domain-contract/fixtures/device-sandbox.json" with { type: "json" }
 import { describe, expect, it, vi, beforeEach } from "vitest"
+import { PgDialect } from "drizzle-orm/pg-core"
 
 const h = vi.hoisted(() => {
   const state = {
@@ -23,6 +24,9 @@ const h = vi.hoisted(() => {
     deletes: 0,
     // FEED-159: rows a delete(...).returning() yields (admin key reset).
     deleteReturning: [] as unknown[][],
+    // #AOS-2: what each select picked and filtered on.
+    selectFields: [] as unknown[],
+    wheres: [] as unknown[],
   }
   const nextSelect = () =>
     state.selectQueue.length > 0 ? state.selectQueue.shift() : state.selectRows
@@ -67,7 +71,10 @@ const h = vi.hoisted(() => {
       from: () => b,
       innerJoin: () => b,
       leftJoin: () => b,
-      where: () => terminal,
+      where: (predicate: unknown) => {
+        state.wheres.push(predicate)
+        return terminal
+      },
     }
     return b
   }
@@ -78,7 +85,10 @@ const h = vi.hoisted(() => {
       ]
     )
   const db = {
-    select: () => selectBuilder(),
+    select: (fields?: unknown) => {
+      state.selectFields.push(fields)
+      return selectBuilder()
+    },
     insert: () => ({
       values: (values: unknown) => {
         state.inserted.push(values)
@@ -241,6 +251,8 @@ beforeEach(() => {
   h.state.updateReturning = [[{ id: `row-1` }]]
   h.state.deletes = 0
   h.state.deleteReturning = []
+  h.state.selectFields = []
+  h.state.wheres = []
   h.getSteerRelayConfig.mockReturnValue({
     url: `ws://relay`,
     secret: `s`,
@@ -890,6 +902,39 @@ describe(`devices.latestVersions`, () => {
   it(`returns the desktop/cli latest hints`, async () => {
     const result = await caller.latestVersions()
     expect(result).toEqual({ desktop: `0.9.0`, cli: `0.9.0` })
+  })
+})
+
+describe(`devices.mine (#AOS-2)`, () => {
+  const accounts = { claude: { profiles: [] } }
+
+  it(`answers the caller's own rows only, with publicKey and agentAccounts`, async () => {
+    // Two users' devices exist; the predicate keeps only the caller's computers (no agent-space rows).
+    const all = [
+      { userId: `actor`, deviceId: `dev-b`, label: `b-box`, kind: `server`, publicKey: null, agentAccounts: null },
+      { userId: `other`, deviceId: `dev-x`, label: `a-theirs`, kind: `desktop`, publicKey: `cd`.repeat(32), agentAccounts: accounts },
+      { userId: `actor`, deviceId: `dev-a`, label: `a-mac`, kind: `desktop`, publicKey: PROVEN_KEY, agentAccounts: accounts },
+    ]
+    const dialect = new PgDialect()
+    // A first call captures the router's predicate; the second answers the
+    // rows that predicate keeps (in label order, as `orderBy` asks).
+    await caller.mine()
+    const where = dialect.sqlToQuery(h.state.wheres[0] as never)
+    expect(where.sql).toBe(`("devices"."user_id" = $1 and "devices"."space_host_id" is null)`)
+    expect(where.params).toEqual([`actor`])
+    h.state.selectRows = all
+      .filter((row) => row.userId === where.params[0])
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map(({ userId: _userId, ...row }) => row)
+    expect(await caller.mine()).toEqual([
+      { deviceId: `dev-a`, label: `a-mac`, kind: `desktop`, publicKey: PROVEN_KEY, agentAccounts: accounts },
+      { deviceId: `dev-b`, label: `b-box`, kind: `server`, publicKey: null, agentAccounts: {} },
+    ])
+  })
+
+  it(`selects nothing beyond the five fields`, async () => {
+    await caller.mine()
+    expect(Object.keys(h.state.selectFields[0] as object).sort()).toEqual([`agentAccounts`, `deviceId`, `kind`, `label`, `publicKey`])
   })
 })
 

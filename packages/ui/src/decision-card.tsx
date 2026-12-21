@@ -606,10 +606,19 @@ export function DecisionStepBody({
           disabled={!interactive}
           dataRef={surfaceData}
           testKey={row.id}
+          designSystem={row.designSystem}
         />
       )}
       {/* #EXP-2374: the page's own view, live but never answered. */}
-      {page.surface && <PlanCardSurface key={`page-${step}`} surface={page.surface} disabled={!interactive} testKey={`${row.id}-page-${step}`} />}
+      {page.surface && (
+        <PlanCardSurface
+          key={`page-${step}`}
+          surface={page.surface}
+          disabled={!interactive}
+          testKey={`${row.id}-page-${step}`}
+          designSystem={row.designSystem}
+        />
+      )}
       {part === `all` && questionBlock}
     </div>
   )

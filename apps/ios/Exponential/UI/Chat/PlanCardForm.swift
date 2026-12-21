@@ -592,6 +592,9 @@ struct PlanCardSurfaceView: View {
     /// chats.json `surfaceCard.enter.children`: a LIVE arrival staggers the
     /// root's first-level children in (never under reduce motion).
     var staggerChildren = false
+    /// #EXP-2331 (plan-card.json `designSystem`): the card's pinned version
+    /// the surface paints with (nil = the default theme).
+    var designSystem: CardDesignSystem? = nil
 
     var body: some View {
         // The `copy.surface` label ABOVE its frame (web `PlanCardSurface`).
@@ -604,7 +607,7 @@ struct PlanCardSurfaceView: View {
         } else {
         VStack(alignment: .leading, spacing: PlanCard.Card.surfaceLabelGap) {
             if caption {
-                Text(PlanCard.Copy.surface)
+                Text(PlanCard.surfaceCaption(designSystem))
                     .font(.expCaption2.weight(.medium))
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
             }
@@ -624,7 +627,7 @@ struct PlanCardSurfaceView: View {
         #if canImport(ExponentialUI)
         PlanCardLiveSurface(
             surface: surface, data: data, handle: handle, onReply: onReply, onAction: onAction,
-            staggerChildren: staggerChildren, onData: onData
+            staggerChildren: staggerChildren, onData: onData, designSystem: designSystem
         )
             .allowsHitTesting(editable || onReply != nil || onAction != nil)
         #else
@@ -650,6 +653,7 @@ private struct PlanCardLiveSurface: View {
     var onAction: ((ChatExpress.ActionEvent) -> Void)? = nil
     var staggerChildren = false
     var onData: ((CardJSON?) -> Void)? = nil
+    var designSystem: CardDesignSystem? = nil
 
     @Environment(\.motion) private var motion
     @Environment(AppDependencies.self) private var deps
@@ -662,13 +666,31 @@ private struct PlanCardLiveSurface: View {
     /// (a pager page coming back) keeps its model instead of rebuilding it.
     @State private var builtKey: String?
 
-    /// Rebuild when the root OR the stamped data changes (a card closing
-    /// brings the person's values with it).
-    private var buildKey: String { surface.rootJSON + "\u{0}" + (data?.compactString ?? "") }
+    /// #EXP-2331: the pinned version's theme (loading = THE skeleton).
+    private var pinned: CardDesignSystemThemes.State {
+        CardDesignSystemThemes.shared.state(designSystem, accountId: accountId)
+    }
+
+    /// Rebuild when the root, the stamped data (a card closing brings the
+    /// person's values with it) or the pinned theme changes.
+    private var buildKey: String {
+        let theme: String = switch pinned {
+        case .loading: "loading"
+        case let .ready(theme): (theme?.theme?.compactString ?? "") + "\u{0}" + (theme?.density ?? "")
+        }
+        return surface.rootJSON + "\u{0}" + (data?.compactString ?? "") + "\u{0}" + theme
+    }
 
     var body: some View {
         Group {
-            if let model {
+            if pinned == .loading {
+                // feedback-states.json: THE skeleton at the surface's width.
+                SkeletonRows(rows: 3, rowHeight: 32, dot: false, dividers: false)
+                    .frame(maxWidth: .infinity)
+                    .task {
+                        CardDesignSystemThemes.shared.load(designSystem, accountId: accountId, api: deps.designSystemsApi)
+                    }
+            } else if let model {
                 ExponentialSurface(model: model)
                     .overlay(alignment: .topLeading) {
                         if staggerChildren, !motion.reduceMotion { childVeils(model) }
@@ -710,6 +732,7 @@ private struct PlanCardLiveSurface: View {
     }
 
     private func build() {
+        guard case let .ready(themed) = pinned else { return }
         guard model == nil || builtKey != buildKey else { return }
         builtKey = buildKey
         let host = PlanCardSurfaceHost(
@@ -725,7 +748,16 @@ private struct PlanCardLiveSurface: View {
         do {
             let next = try SurfaceModel(
                 id: "plan-card-\(abs(surface.rootJSON.hashValue))",
-                options: SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark),
+                // #EXP-2331: the pinned version's stamped theme + density.
+                options: themed.map {
+                    SurfaceOptions(
+                        theme: DesignSystemSurface.handle($0.theme) ?? ThemeHandle.builtin("exponential"),
+                        mode: .dark,
+                        settings: SurfaceSettings(
+                            mode: .dark, density: SurfaceSettings.Density(rawValue: $0.density) ?? .default
+                        )
+                    )
+                } ?? SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark),
                 host: host
             )
             try next.setNested(json: surface.rootJSON)

@@ -427,6 +427,11 @@ impl Tray {
     }
 
     fn pair(&mut self) {
+        // #AOS-2: on arcOS the ARC pairs on the Agent page (the daemon's,
+        // in System Settings): no second copy here.
+        if open_agent_page() {
+            return;
+        }
         let run = self.stop_running();
         let (stop, stopped) = oneshot::channel::<()>();
         self.stop_pairing = Some(stop);
@@ -551,6 +556,49 @@ fn computer_name() -> String {
 fn arc_entry(data_dir: &Path) -> Option<Entry> {
     let registry = Registry::load(data_dir).map_err(|err| log::warn!("tray: {err}")).ok()??;
     registry.backends.into_iter().find(|entry| entry.kind == "arc")
+}
+
+/// #AOS-2: on arcOS, asks its shell to open the Agent page (the daemon's
+/// `settings:coding-clis`); `false` = not on arcOS, or no shell answers.
+fn open_agent_page() -> bool {
+    if !std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| desktops.split(':').any(|d| d == "Exponential")) {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else { return false };
+        let path = Path::new(&dir).join(api::holder::URL_SOCKET);
+        let Ok(sock) = std::os::unix::net::UnixDatagram::unbound() else { return false };
+        sock.send_to(b"settings:coding-clis", &path).map_err(|err| log::warn!("tray: open the Agent page: {err}")).is_ok()
+    }
+    #[cfg(not(unix))]
+    false
+}
+
+/// #AOS-2: the Agent page's ARC pairing (`runner::pages`), this tray's.
+pub struct PagesArc;
+
+#[cfg(unix)]
+impl runner::pages::ArcPairing for PagesArc {
+    fn paired(&self, dir: &Path) -> Option<String> {
+        arc_entry(dir).map(|entry| entry.config_str("name").filter(|name| !name.is_empty()).unwrap_or("ARC").to_string())
+    }
+
+    fn pair(&self, dir: &Path, stop: std::sync::mpsc::Receiver<()>, on_step: &mut dyn FnMut(runner::pages::ArcStep)) -> Result<String, String> {
+        use runner::pages::ArcStep;
+        let (stop_tx, stopped) = oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            // A stop, or the page gone (the sender dropped).
+            let _ = stop.recv();
+            let _ = stop_tx.send(());
+        });
+        pair(dir, stopped, |progress| match progress {
+            Progress::Waiting(waiting) => on_step(ArcStep::Code(waiting.link)),
+            Progress::Scanned { phone } => on_step(ArcStep::Scanned(phone)),
+            Progress::Compare { code, same } => on_step(ArcStep::Compare { code, answer: Box::new(move |matches| drop(same.send(matches))) }),
+        })?;
+        Ok(self.paired(dir).unwrap_or_else(|| "ARC".to_string()))
+    }
 }
 
 fn pair(data_dir: &Path, stopped: oneshot::Receiver<()>, on_progress: impl FnMut(Progress)) -> Result<Offered, String> {

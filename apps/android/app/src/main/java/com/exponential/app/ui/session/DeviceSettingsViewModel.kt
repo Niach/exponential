@@ -114,6 +114,7 @@ class DeviceSettingsViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: DatabaseHolder,
     private val devicesApi: DevicesApi,
+    private val ciApi: com.exponential.app.data.api.CiApi,
     private val memberSpacesApi: com.exponential.app.data.api.MemberSpacesApi,
     screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
@@ -255,6 +256,37 @@ class DeviceSettingsViewModel @Inject constructor(
                 },
             )
         _defaultsBusy.value = false
+    }
+
+    /**
+     * #EXP-2305 (device-sharing.json WRITES): a Teams picker's new set, its
+     * confirms already answered. `sessions` = one `devices.setShared` per
+     * changed team, `assistants` = one `devices.setAssistantTeam` per changed
+     * team (removals first), `ci` = ONE `ci.setRunnerTeams` (the whole set).
+     * The rows render off the synced row (no optimistic state).
+     */
+    fun setTeams(deviceId: String, row: com.exponential.app.domain.DeviceSharing.Row, prev: List<String>, next: List<String>) {
+        if (_shareBusy.value) return
+        viewModelScope.launch {
+            val accountId = screenAccountId.value ?: return@launch
+            _shareBusy.value = true
+            try {
+                when (row) {
+                    com.exponential.app.domain.DeviceSharing.Row.Ci -> ciApi.setRunnerTeams(accountId, deviceId, next)
+                    com.exponential.app.domain.DeviceSharing.Row.Sessions ->
+                        for ((teamId, on) in com.exponential.app.domain.DeviceSharing.writes(prev, next)) devicesApi.setShared(accountId, deviceId, teamId, on)
+                    com.exponential.app.domain.DeviceSharing.Row.Assistants -> {
+                        for ((teamId, on) in com.exponential.app.domain.DeviceSharing.writes(prev, next)) devicesApi.setAssistantTeam(accountId, deviceId, teamId, on)
+                        reloadMembers()
+                    }
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                fail("update", "the device's teams", t) { setTeams(deviceId, row, prev, next) }
+            } finally {
+                _shareBusy.value = false
+            }
+        }
     }
 
     /** FEED-33: toggle ONE team in or out of the machine's share set. */

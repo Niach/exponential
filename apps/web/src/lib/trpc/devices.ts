@@ -1599,6 +1599,30 @@ export const devicesRouter = router({
     }
   }),
 
+  // #AOS-2: the caller's own computers, for arcOS's join screen (which
+  // logins and computers Exponential already has). Own rows only; no
+  // tokens, no other key material, no team data.
+  mine: authedProcedure.query(async ({ ctx }) => {
+    const rows = await ctx.db
+      .select({
+        deviceId: devices.deviceId,
+        label: devices.label,
+        kind: devices.kind,
+        publicKey: devices.publicKey,
+        agentAccounts: devices.agentAccounts,
+      })
+      .from(devices)
+      .where(and(eq(devices.userId, ctx.session.user.id), isNull(devices.spaceHostId)))
+      .orderBy(asc(devices.label))
+    return rows.map((row) => ({
+      deviceId: row.deviceId,
+      label: row.label,
+      kind: row.kind,
+      publicKey: row.publicKey ?? null,
+      agentAccounts: row.agentAccounts ?? {},
+    }))
+  }),
+
   requestUpdate: authedProcedure
     .input(
       z.object({

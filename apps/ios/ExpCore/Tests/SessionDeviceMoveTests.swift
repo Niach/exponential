@@ -52,8 +52,8 @@ final class SessionDeviceMoveTests: XCTestCase {
             DeviceEntity(id: "r1", userId: "me", deviceId: "personal", label: "A"),
             DeviceEntity(id: "r2", userId: "me", deviceId: "shared", label: "B", sharedTeamIds: ["t-a"]),
             DeviceEntity(id: "r3", userId: "mate", deviceId: "server", label: "C", kind: "server", sharedTeamIds: ["t-a"]),
-            // #EXP-2466: a teammate's shared CLOUD device lists like a server
-            // (headless); a teammate's desktop never does.
+            // #EXP-2466: a teammate's shared CLOUD device lists like a server;
+            // #EXP-2305: a teammate's shared desktop too.
             DeviceEntity(id: "r4", userId: "mate", deviceId: "cloud", label: "D", kind: "cloud", sharedTeamIds: ["t-a"]),
             DeviceEntity(id: "r5", userId: "mate", deviceId: "desk", label: "E", kind: "desktop", sharedTeamIds: ["t-a"]),
         ]
@@ -62,17 +62,8 @@ final class SessionDeviceMoveTests: XCTestCase {
         }
         XCTAssertTrue(AgentSettings.ownDevices(sessionTeamSynced: false, starterIsViewer: true))
         XCTAssertEqual(list(nil), ["personal", "shared"], "my own machines, no teammate's server")
-        XCTAssertEqual(list("p-me"), ["personal"], "the personal team's rule drops my shared machine")
-        XCTAssertEqual(list("t-a"), ["personal", "shared", "server", "cloud"], "a synced team keeps its rule")
-    }
-
-    /// #EXP-1440: personal → usable, shared with the team → usable, shared
-    /// only with another team → not usable.
-    func testDeviceUsableInTeamUnlessAnotherTeamOwnsIt() {
-        XCTAssertTrue(SessionDeviceMove.deviceUsableInTeam(device("a"), teamId: "team-1"))
-        XCTAssertTrue(SessionDeviceMove.deviceUsableInTeam(device("b", shared: ["team-1"]), teamId: "team-1"))
-        XCTAssertFalse(SessionDeviceMove.deviceUsableInTeam(device("c", shared: ["team-2"]), teamId: "team-1"))
-        XCTAssertEqual(SessionDeviceMove.deviceOtherTeamMessage, "This device belongs to another team")
+        XCTAssertEqual(list("p-me"), ["personal", "shared"], "#EXP-2305: the owner is never restricted on their own machines")
+        XCTAssertEqual(list("t-a"), ["personal", "shared", "server", "cloud", "desk"], "a synced team keeps its rule")
     }
 
     func testPinHiddenForAgents() {

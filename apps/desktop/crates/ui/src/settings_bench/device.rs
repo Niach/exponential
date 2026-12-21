@@ -62,8 +62,8 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
-/// A shared server: identity, Default device, Sharing (one team on, its
-/// opt-in), Sandbox with a host, the readiness block, the agent defaults,
+/// A shared server: identity, Default device, Teams (#EXP-2305: Sessions
+/// one team, CI, Members' Assistants), Sandbox with a host, the readiness block, the agent defaults,
 /// Update and the Danger zone.
 #[test]
 #[ignore]
@@ -116,7 +116,15 @@ fn a_headless_device_page_takes_its_events() {
     for id in ["identity_group", "default_group", "readiness_block", "defaults_group", "danger_group"] {
         assert!(text.contains(&format!("\"{id}\"")), "{id} is on the page");
     }
-    assert!(!text.contains("\"sharing\""), "a desktop shares nothing");
+    // #EXP-2305 (device-sharing.json `rowCases`): any own device kind has
+    // the Teams section; an unshared Linux desktop = Sessions + CI, no
+    // Members' Assistants, no Sandbox group or members list.
+    for id in ["teams", "teams_sessions", "teams_ci"] {
+        assert!(text.contains(&format!("\"{id}\"")), "{id} is on the page");
+    }
+    for id in ["teams_assistants", "sandbox_group", "members", "runner_block"] {
+        assert!(!text.contains(&format!("\"{id}\"")), "{id} is not on the page");
+    }
     assert_eq!(doc["data"]["pane"]["name"], "Laptop");
     let (seed, rev) = (doc["seeds"]["pane"].as_u64().expect("the name's seed"), doc["rev"].as_u64());
     let typed = api::bus::DocEvent::Input { name: crate::settings::device_doc::NAME.into(), component_id: "device_name".into(), path: None, value: json!("Laptop 2"), revision: 1, commit: false };

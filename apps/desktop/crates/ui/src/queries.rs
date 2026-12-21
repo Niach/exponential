@@ -1212,9 +1212,9 @@ pub(crate) fn device_launch_settings(value: Option<&serde_json::Value>) -> codin
 /// the picker lists the other machines at first paint instead of seconds
 /// later, and `steer.startSession` still refuses an offline one.
 ///
-/// #EXP-1440: scoped to `team_id`, one of the caller's own machines shared
-/// only with OTHER teams is theirs and never listed
-/// ([`domain::rows::DeviceRow::is_usable_in_team`]).
+/// #EXP-2305 (device-sharing.json `pickupCases`): the caller's own machines
+/// always count, whatever teams they are shared with; scoped to `team_id`, a
+/// teammate's counts only while shared with that team.
 pub(crate) fn remote_launch_devices<'a>(
     rows: impl Iterator<Item = &'a domain::rows::DeviceRow>,
     now_ms: Option<i64>,
@@ -1261,7 +1261,7 @@ pub(crate) fn remote_launch_devices<'a>(
                 .filter(|agent| ready.iter().any(|id| id == agent.id()))
                 .collect();
             let owned = row.user_id.as_deref() == Some(me_user_id);
-            if owned && team_id.is_some_and(|team_id| !row.is_usable_in_team(team_id)) {
+            if !owned && team_id.is_some_and(|team_id| !row.is_shared_with(team_id)) {
                 return None;
             }
             let owner = (!owned)
@@ -1522,8 +1522,8 @@ pub(crate) fn remote_start_enabled(cx: &mut App) -> bool {
 /// runnable agents) rather than from its synced row: the IDE can always
 /// start a run on itself, whether or not its heartbeat has landed. Other
 /// machines only ever join the list while the instance runs a steer relay.
-/// #EXP-1440: scoped to `team_id`, a machine of the caller's shared only
-/// with OTHER teams (this one included) is theirs and never listed.
+/// #EXP-2305: the caller's own machines always count (the owner is never
+/// restricted, device-sharing.json `pickupCases`), whatever `team_id`.
 pub(crate) fn launch_devices(team_id: Option<&str>, cx: &mut App) -> Vec<LaunchDevice> {
     let mut devices = launch_devices_with_phones(team_id, cx);
     // #EXP-2746: a phone runs only its `local` agent, which only the launch
@@ -1614,10 +1614,8 @@ pub(crate) fn launch_devices_with_phones(team_id: Option<&str>, cx: &mut App) ->
             .and_then(|user| user.name.clone())
             .filter(|name| !name.is_empty())
     };
-    let own_usable = own_row.as_ref().is_none_or(|row| {
-        team_id.is_none_or(|team_id| row.is_usable_in_team(team_id))
-    });
-    let mut devices = if own_usable { vec![own] } else { Vec::new() };
+    // #EXP-2305: the owner is never restricted on their own machine.
+    let mut devices = vec![own];
     if remote_enabled {
         let rows = collections.devices.read(cx);
         devices.extend(remote_launch_devices(
@@ -2118,16 +2116,19 @@ mod tests {
         assert_eq!(pickable, [("qwen3.5-2b", true), ("qwen3.5-0.8b", false)]);
     }
 
-    /// #EXP-1440: scoped to a team, an own machine shared only with OTHER
-    /// teams is never listed; personal and team-shared ones are.
+    /// #EXP-2305 (device-sharing.json `pickupCases`): the owner is never
+    /// restricted: scoped to a team, every own machine stays, one shared
+    /// only with OTHER teams too.
     #[test]
-    fn remote_candidates_drop_own_machines_another_team_owns() {
+    fn remote_candidates_keep_every_own_machine() {
         let personal = launch_device_row("r-1", "dev-personal", "Alpha", "me", &["claude"], -30);
         let mut here = launch_device_row("r-2", "dev-here", "Beta", "me", &["claude"], -30);
         here.shared_team_ids = vec!["team-1".into()];
         let mut theirs = launch_device_row("r-3", "dev-theirs", "Gamma", "me", &["claude"], -30);
         theirs.shared_team_ids = vec!["team-2".into()];
-        let rows = vec![personal, here, theirs];
+        let mut mates = launch_device_row("r-4", "dev-mates", "Omega", "mira", &["claude"], -30);
+        mates.shared_team_ids = vec!["team-2".into()];
+        let rows = vec![personal, here, theirs, mates];
         let owner = |_: &str| None;
         let ids = |team: Option<&str>| -> Vec<String> {
             remote_launch_devices(rows.iter(), Some(NOW_MS), team, "me", "dev-own", &owner, &no_cloud)
@@ -2135,9 +2136,9 @@ mod tests {
                 .map(|device| device.device_id)
                 .collect()
         };
-        assert_eq!(ids(Some("team-1")), ["dev-personal", "dev-here"]);
-        // Not team-scoped: every own machine stays.
-        assert_eq!(ids(None), ["dev-personal", "dev-here", "dev-theirs"]);
+        assert_eq!(ids(Some("team-1")), ["dev-personal", "dev-here", "dev-theirs"]);
+        // A teammate's machine only in a team it is shared with.
+        assert_eq!(ids(Some("team-2")), ["dev-personal", "dev-here", "dev-theirs", "dev-mates"]);
     }
 
     /// EXP-749: a machine's ACP-ready subset rides the synced row into the

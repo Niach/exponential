@@ -722,7 +722,7 @@ impl HostPlugin for Host {
         if self.document == composer::DOCUMENT && component_id == composer::LEAF {
             return holder_docs::leaf_height(&self.composer_doc, width, window, cx);
         }
-        if self.document == first_run::DOCUMENT && component_id == first_run::CU_LEAF {
+        if self.document == first_run::DOCUMENT && first_run::is_page_leaf(component_id) {
             return holder_docs::leaf_height(&self.wizard_doc, width, window, cx);
         }
         // #EDE-363: a page window's holder page.
@@ -746,7 +746,7 @@ impl HostPlugin for Host {
         if self.document == composer::DOCUMENT && component_id == composer::LEAF {
             return holder_docs::leaf(&self.composer_doc, window, cx);
         }
-        if self.document == first_run::DOCUMENT && component_id == first_run::CU_LEAF {
+        if self.document == first_run::DOCUMENT && first_run::is_page_leaf(component_id) {
             return holder_docs::leaf(&self.wizard_doc, window, cx);
         }
         if component_id == pages::LEAF && pages::base_document(&self.document).is_some() {
@@ -899,7 +899,7 @@ impl HostPlugin for Host {
                         });
                     } else {
                         let (s, app) = (self.shell.clone(), app.to_string());
-                        cx.defer(move |_| launch_app(&s, &app));
+                        cx.defer(move |cx| launch_or_own(&s, &app, cx));
                     }
                 }
                 cx.defer(move |cx| {
@@ -1772,6 +1772,7 @@ fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
         let view = shell.borrow().surfaces.region(first_run::DOCUMENT).map(|r| r.view.clone());
         if let Some(view) = view {
             uicore_gpui::inline::host_leaf_resized(&view, first_run::CU_LEAF, cx);
+            uicore_gpui::inline::host_leaf_resized(&view, first_run::AGENT_LEAF, cx);
         }
         if shell.borrow().holder_doc.borrow().key.as_deref() != Some(key) {
             refresh(shell, cx);
@@ -2197,16 +2198,16 @@ fn first_run_show(shell: &SharedShell, cx: &mut App) {
     refresh(shell, cx);
 }
 
-/// `/firstRun` from the wizard and the signed-in account.
+/// `/firstRun` from the wizard.
 fn first_run_feed(shell: &SharedShell) {
     let mut s = shell.borrow_mut();
-    let account = s.workspaces.session_account().map(|a| a.email).unwrap_or_default();
-    let mut feed = s.first_run.feed(&account);
+    let mut feed = s.first_run.feed();
     // #AOS-1: the daemon's page unanswered: the step says so.
-    feed["cuUnavailable"] = s.wizard_doc.borrow().feed()["unavailable"].clone();
+    feed["pageUnavailable"] = s.wizard_doc.borrow().feed()["unavailable"].clone();
     s.feed.set("/firstRun", feed);
-    // #AOS-1: the Computer Use step follows the daemon's page while it shows.
-    let key = (s.first_run.step == first_run::Step::ComputerUse).then(|| first_run::CU_PAGE.to_string());
+    // #AOS-1/#AOS-2: the Agent and Computer Use steps follow the daemon's
+    // page while they show.
+    let key = first_run::step_page(s.first_run.step).map(str::to_string);
     let (doc, tx) = (s.wizard_doc.clone(), s.holder_doc_tx.clone());
     doc.borrow_mut().follow(key, &tx);
 }
@@ -2330,12 +2331,6 @@ const LOGOUT_APP_ID: &str = "at.exponential.logout";
 /// #EDE-226: Connect with the sign-in's result, still on the instance it was for.
 fn connect_reopen(shell: &SharedShell, cx: &mut App) {
     if shell.borrow().surfaces.is_open("connect") {
-        return;
-    }
-    // #EDE-303: the first-run wizard's Connect step shows the result in place;
-    // a sign-in started anywhere else gets Connect as before.
-    if shell.borrow().surfaces.is_open(first_run::DOCUMENT) && shell.borrow().first_run.step == first_run::Step::Connect {
-        dialog_show(shell, first_run::DOCUMENT, first_run::APP_ID, cx);
         return;
     }
     let instance = shell.borrow().connect.instance.clone();
@@ -2540,38 +2535,24 @@ fn issue_open(shell: &SharedShell, source: Option<(uicore_model::SourceKind, Str
     // #EDE-363: the login's issue is the shell's issue window; a Local
     // desktop's stays the app's (its records are there).
     if on_local(shell) {
-        ide_open(shell, Some(&issues::issue_deep_link(identifier)));
+        ide_open(shell, &issues::issue_deep_link(identifier), cx);
         return;
     }
     page_show(shell, &link_router::issue_key(identifier), cx);
 }
 
-/// The Exponential app on `link` (its single-instance socket), else started.
-fn ide_open(shell: &SharedShell, link: Option<&str>) {
+/// The Exponential holder on `link` (its single-instance socket).
+fn ide_open(shell: &SharedShell, link: &str, cx: &mut App) {
     if shell.borrow().workspaces.demo() {
-        tracing::info!(?link, "demo: no hand-off");
+        tracing::info!(link, "demo: no hand-off");
         return;
     }
-    if link.is_some_and(accounts::ide_send) {
+    // #AOS-53: the running holder only; nothing on arcOS starts the AppImage.
+    if accounts::ide_send(link) {
         bring_forward(shell, &EXPONENTIAL_APPS);
         return;
     }
-    bring_forward(shell, &EXPONENTIAL_APPS);
-    // A cold start keeps the link: the entry's Exec takes it as `%U` (its
-    // single-instance boot feeds command-line `exponential://` args in).
-    let command = app_entry(&shell.borrow(), "at.exponential").map(|a| ide_command(a, link));
-    match command {
-        Some(command) => person_launch(shell, &command),
-        None => tracing::warn!("no at.exponential desktop entry to launch"),
-    }
-}
-
-/// The Exponential app's launch command, opening `link` when there is one.
-fn ide_command(app: &apps::App, link: Option<&str>) -> String {
-    match (app.exec_url.as_deref(), link) {
-        (Some(exec), Some(link)) => apps::exec_with_url(exec, link),
-        _ => app.exec.clone(),
-    }
+    holder_down(shell, link, cx);
 }
 
 /// #EDE-227: eDE's component runs as the session's helper: the package
@@ -2595,11 +2576,24 @@ const EXPONENTIAL_APPS: [&str; 2] = ["at.exponential", "at.exponential.staging"]
 /// #EDE-273: a taskbar button's launch: the shell's own System Settings
 /// opens its window, any other app launches.
 fn launch_or_own(shell: &SharedShell, app: &str, cx: &mut App) {
-    if app.trim_end_matches(".desktop") == system_settings::APP_ID {
+    let wanted = app.trim_end_matches(".desktop");
+    if wanted == system_settings::APP_ID {
         settings_show(shell, cx);
+    } else if EXPONENTIAL_APPS.contains(&wanted) {
+        exponential_open(shell, cx);
     } else {
         launch_app(shell, app);
     }
+}
+
+/// #AOS-53: the pinned or start-menu "Exponential" entry: its windows to
+/// the front when it has some, else the shell's own Chats window (Home's
+/// place on arcOS). Never the AppImage, never a holder Home window.
+fn exponential_open(shell: &SharedShell, cx: &mut App) {
+    if bring_forward(shell, &EXPONENTIAL_APPS) {
+        return;
+    }
+    page_show(shell, "chats", cx);
 }
 
 /// #EDE-64: the sidebar hands off to the Exponential app (Inbox, New issue,
@@ -2607,14 +2601,6 @@ fn launch_or_own(shell: &SharedShell, app: &str, cx: &mut App) {
 /// clicks launches anything once.
 fn launch_app(shell: &SharedShell, app: &str) {
     let wanted = app.trim_end_matches(".desktop");
-    // #EDE-227: the login's holder brings a window up itself, with this
-    // press's launch token.
-    if EXPONENTIAL_APPS.contains(&wanted) && !demo() && open_in_holder(shell, None) {
-        return;
-    }
-    if EXPONENTIAL_APPS.contains(&wanted) && bring_forward(shell, &[wanted]) {
-        return;
-    }
     let exec = shell.borrow().apps.iter().find(|a| a.id.trim_end_matches(".desktop") == wanted).map(|a| a.exec.clone());
     let Some(exec) = exec else {
         tracing::warn!(app, "no desktop entry to launch");
@@ -3899,7 +3885,7 @@ fn new_issue(shell: &SharedShell, cx: &mut App) {
     }
     // #EDE-65 J3: a Local desktop's team id IS its desktop id, so the app opens the new issue there.
     let link = accounts::new_issue_deep_link(shell.borrow().model.local.open.as_deref());
-    hand_off(shell, &link);
+    hand_off(shell, &link, cx);
 }
 
 /// #EDE-355: the panel's `+`: THE New composer (new-composer.json).
@@ -3910,7 +3896,7 @@ fn new_composer(shell: &SharedShell, cx: &mut App) {
         composer_show(shell, None, cx);
         return;
     }
-    hand_off(shell, &accounts::new_composer_deep_link());
+    hand_off(shell, &accounts::new_composer_deep_link(), cx);
 }
 
 /// #EDE-361: the New composer dialog on screen (a single instance: an open
@@ -4086,13 +4072,13 @@ fn route_open(shell: &SharedShell, link: &str, route: link_router::Route, cx: &m
         Route::Composer(tab) if !local => composer_show(shell, tab, cx),
         Route::Issue(id) if !local => page_show(shell, &link_router::issue_key(&id), cx),
         Route::Board(id) if !local => page_show(shell, &link_router::board_key(&id), cx),
-        Route::Composer(_) => hand_off(shell, link),
-        Route::Issue(id) => hand_off(shell, &issues::issue_deep_link(&id)),
+        Route::Composer(_) => hand_off(shell, link, cx),
+        Route::Issue(id) => hand_off(shell, &issues::issue_deep_link(&id), cx),
         Route::Chat(page) => chat_show(shell, &page, cx),
         Route::Settings(page) => settings_open_page(shell, &page, cx),
         // As on master: a link is the app's to resolve (a slug too), a
         // page key goes the holder's way below.
-        Route::Board(_) if link.contains("://") => hand_off(shell, link),
+        Route::Board(_) if link.contains("://") => hand_off(shell, link, cx),
         Route::Board(id) => {
             let token = start_menu_token(shell);
             holder_back_from_local(shell, cx);
@@ -4106,7 +4092,7 @@ fn route_open(shell: &SharedShell, link: &str, route: link_router::Route, cx: &m
             holder_back_from_local(shell, cx);
             holder_feeds::open_page(key, token);
         }
-        Route::App(url) => hand_off(shell, &url),
+        Route::App(url) => hand_off(shell, &url, cx),
     }
 }
 
@@ -4212,9 +4198,9 @@ fn pages_reap(shell: &SharedShell) {
     }
 }
 
-/// A deep link to the Exponential app: the running one, else a new one
-/// started with it (its single-instance guard reads the link off argv).
-fn hand_off(shell: &SharedShell, url: &str) {
+/// A deep link to the running Exponential holder (its session bus, else its
+/// single-instance socket); #AOS-53: never a new AppImage.
+fn hand_off(shell: &SharedShell, url: &str, cx: &mut App) {
     if demo() {
         tracing::info!(url, "hand-off (demo: not sent)");
         return;
@@ -4228,12 +4214,15 @@ fn hand_off(shell: &SharedShell, url: &str) {
         bring_forward(shell, &EXPONENTIAL_APPS);
         return;
     }
-    bring_forward(shell, &EXPONENTIAL_APPS);
-    let command = EXPONENTIAL_APPS.iter().find_map(|id| app_entry(&shell.borrow(), id).map(|app| format!("{} '{url}'", app.exec)));
-    match command {
-        Some(command) => person_launch(shell, &command),
-        None => tracing::warn!(url, "no Exponential app to hand off to"),
-    }
+    // #AOS-53: nothing on arcOS starts the AppImage.
+    holder_down(shell, url, cx);
+}
+
+/// #AOS-53: a hand-off with no holder running: the failed action's toast
+/// (feedback-states.json), never a silent press.
+fn holder_down(shell: &SharedShell, link: &str, cx: &mut App) {
+    tracing::warn!(link, "no Exponential holder to hand off to");
+    failed_action(shell, "open", "it in Exponential", "Exponential is not running.", cx);
 }
 
 /// #EDE-227: `link` (none: a window) opens in the login's holder over the
@@ -4503,10 +4492,13 @@ fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
         if shell.borrow().model.local.open.as_deref() != Some(desktop.as_str()) {
             local_open(shell, &desktop, cx);
         }
-        let token = start_menu_token(shell);
+        // #AOS-53: no board: `local_open` told the holder already; its
+        // windows come forward, nothing is launched.
         match text("board") {
-            Some(board) => holder_feeds::open_page(format!("board:{board}"), token),
-            None => ide_open(shell, None),
+            Some(board) => holder_feeds::open_page(format!("board:{board}"), start_menu_token(shell)),
+            None => {
+                bring_forward(shell, &EXPONENTIAL_APPS);
+            }
         }
     }
 }
@@ -8063,25 +8055,29 @@ mod loaded_frame {
 mod ide_launch {
     use super::*;
 
-    /// #EDE-65: a cold start hands the item's link over on the command line.
+    /// #AOS-53: nothing on arcOS starts the AppImage or the app's launcher
+    /// entry: no shell source launches an `at.exponential` entry's Exec, and
+    /// the session's device is the daemon or the holder, never the AppImage.
     #[test]
-    fn a_cold_start_passes_the_link_as_the_entrys_url() {
-        let app = apps::App {
-            id: "at.exponential.desktop".into(),
-            name: "Exponential".into(),
-            comment: String::new(),
-            exec: "/opt/Exponential/exponential-desktop".into(),
-            exec_url: Some("/opt/Exponential/exponential-desktop %U".into()),
-            icon: None,
-            keywords: String::new(),
-            categories: vec![],
-            wm_class: None,
-            steam_app: None,
-        };
-        assert_eq!(ide_command(&app, Some("exponential://issue/ACME-12")), "/opt/Exponential/exponential-desktop 'exponential://issue/ACME-12'");
-        assert_eq!(ide_command(&app, None), "/opt/Exponential/exponential-desktop");
-        let no_urls = apps::App { exec_url: None, ..app };
-        assert_eq!(ide_command(&no_urls, Some("exponential://issue/ACME-12")), "/opt/Exponential/exponential-desktop");
+    fn nothing_launches_the_appimage() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut sources = vec![];
+        for dir in [here.join("src"), here.join("../../../ede/crates/ede-session/src")] {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_some_and(|e| e == "rs") {
+                    sources.push((path.clone(), std::fs::read_to_string(&path).unwrap()));
+                }
+            }
+        }
+        assert!(sources.len() > 20, "the shell's and the session's sources are read");
+        for (path, text) in &sources {
+            // Spelled in parts, so this test's own source never matches.
+            for banned in [["ide_", "command("], ["app_entry(&shell.borrow(), \"at.", "exponential"], ["EXPONENTIAL_APPS.iter()", ".find_map("], ["DEVICE_DESKTOP_", "ENTRIES"], ["desktop_", "exec("], ["DeviceStart::", "App"]] {
+                let banned = banned.concat();
+                assert!(!text.contains(&banned), "{} launches the AppImage ({banned})", path.display());
+            }
+        }
     }
 
     /// #EDE-227: with the component, saved pins of the person's own app

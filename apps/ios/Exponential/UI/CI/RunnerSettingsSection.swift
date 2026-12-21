@@ -40,7 +40,8 @@ struct RunnerSettingsSection: View {
     private func save(_ next: RunnerSettings.Settings) {
         pending = next
         Task {
-            if !(await Self.write(next, deviceId: device.deviceId, accountId: accountId, deps: deps, toaster: toaster)) {
+            // #EXP-2305: a settings edit leaves `enabled` (the teams) alone.
+            if !(await Self.write(next, deviceId: device.deviceId, accountId: accountId, deps: deps, toaster: toaster, sendsEnabled: false)) {
                 pending = nil
             }
         }
@@ -49,10 +50,11 @@ struct RunnerSettingsSection: View {
     /// THE runner write (also the device-setup block's onboarding switch,
     /// #EXP-2175): `ci.setRunner` with the whole object; a failure toasts.
     static func write(
-        _ next: RunnerSettings.Settings, deviceId: String, accountId: String, deps: AppDependencies, toaster: Toaster
+        _ next: RunnerSettings.Settings, deviceId: String, accountId: String, deps: AppDependencies, toaster: Toaster,
+        sendsEnabled: Bool = true
     ) async -> Bool {
         do {
-            try await deps.ciApi.setRunner(accountId: accountId, deviceId: deviceId, settings: next)
+            try await deps.ciApi.setRunner(accountId: accountId, deviceId: deviceId, settings: next, sendsEnabled: sendsEnabled)
             return true
         } catch {
             toaster.error(FeedbackStates.Errors.title(verb: "save", thing: "the CI runner"), description: error.userFacingMessage)

@@ -130,10 +130,12 @@ pub(crate) fn agent_devices(team_id: Option<&str>, cx: &App) -> Vec<AgentDevice>
         // agent's coding CLI: not a machine an agent runs on.
         .filter(|row| !row.is_phone())
         .filter(|row| {
-            // #EXP-1440: an own machine shared only with OTHER teams is theirs.
+            // #EXP-2305 (device-sharing.json `pickupCases`): the owner is
+            // never restricted on their own machines; a teammate's counts
+            // when shared with the team.
             let mine = me.as_deref().is_some_and(|me| row.user_id.as_deref() == Some(me));
             match team_id {
-                Some(team_id) => (mine && row.is_usable_in_team(team_id)) || row.is_shared_with(team_id),
+                Some(team_id) => mine || row.is_shared_with(team_id),
                 None => mine,
             }
         })

@@ -13,7 +13,7 @@ use std::{
 };
 
 use ede_session::{
-    application_dirs, compositor_args, device_start, failure_file, load_crashes, migrate_legacy_dirs, recovery_args, state_file, store_crashes, take_failure, xdg_homes, DeviceStart, Exit, Next, Policy, DAEMON_UNIT, DEVICE_ENV, DEVICE_DESKTOP_ENTRIES,
+    compositor_args, failure_file, load_crashes, migrate_legacy_dirs, recovery_args, state_file, store_crashes, take_failure, xdg_homes, Exit, Next, Policy, DAEMON_UNIT,
     EXPORTED_ENV, FATAL_EXIT, NOT_ACTIVE_EXIT, PORTAL_UNITS, SESSION_ENV,
 };
 
@@ -72,10 +72,10 @@ fn ready() -> ExitCode {
     }
 }
 
-/// arcos-device.service: become the Exponential app so the machine
-/// stays online as a device (the unit restarts it when it crashes). The CLI
-/// daemon's own unit (`exponential daemon install`) already starts at login:
-/// nothing to do then, and nothing when neither is installed.
+/// arcos-device.service: the package's component (`exponential-app`,
+/// headless: account, device, sessions) when it is installed (the unit
+/// restarts it when it crashes); else nothing: the CLI daemon's own unit
+/// (`exponential daemon install`) starts at login by itself.
 fn device() -> ExitCode {
     // #EDE-227: the package's own component is the device. The compositor
     // starts it itself (`[session] helpers = "compositor"`, this unit is off
@@ -88,37 +88,10 @@ fn device() -> ExitCode {
         tracing::error!("{}: {err}", app.display());
         return ExitCode::FAILURE;
     }
-    let daemon_unit = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))
-        .is_some_and(|config| config.join("systemd/user").join(DAEMON_UNIT).exists());
-    let dirs = application_dirs();
-    let entries: Vec<String> = DEVICE_DESKTOP_ENTRIES
-        .iter()
-        .filter_map(|name| dirs.iter().find_map(|dir| std::fs::read_to_string(dir.join(name)).ok()))
-        .collect();
-    match device_start(daemon_unit, &entries) {
-        DeviceStart::DaemonUnit => {
-            tracing::info!("the exponential daemon runs as its own unit ({DAEMON_UNIT}); nothing to start");
-            ExitCode::SUCCESS
-        }
-        DeviceStart::Nothing => {
-            tracing::info!("no Exponential app or daemon is installed for this user; this machine is not a device");
-            ExitCode::SUCCESS
-        }
-        DeviceStart::App(argv) => {
-            use std::os::unix::process::CommandExt as _;
-            tracing::info!("starting the Exponential app: {}", argv.join(" "));
-            // #EDE-185: the exec ends the log's thread; its lines first.
-            ede_observability::flush();
-            // #EDE-64: the app runs as the session's device: no window at
-            // login, and closing its last window keeps it online.
-            let err = Command::new(&argv[0]).args(&argv[1..]).env(DEVICE_ENV, "1").exec();
-            tracing::error!("{}: {err}", argv[0]);
-            ExitCode::FAILURE
-        }
-    }
+    // #AOS-53: the daemon's own unit (`exponential daemon install`) is the
+    // device otherwise; nothing on arcOS starts the AppImage.
+    tracing::info!("no component beside the session; the exponential daemon ({DAEMON_UNIT}) is the device when installed");
+    ExitCode::SUCCESS
 }
 
 fn run(mut safe_mode: bool) -> ExitCode {

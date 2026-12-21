@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 
 /** The Room version of this synced schema (rows-kotlin.json `room`; ExponentialDatabase reads it). */
-const val ROOM_SCHEMA_VERSION = 152
+const val ROOM_SCHEMA_VERSION = 153
 
 @Entity(
     tableName = "teams",
@@ -532,6 +532,11 @@ data class DeviceEntity(
     // settings, `{enabled, labels, slots, timeoutMin}` as raw JSON text (parsed by
     // `RunnerSettings.parse`); NULL = never set up.
     @Serializable(with = JsonAsStringSerializer::class) val runner: String? = null,
+    // #EXP-2305 (device-sharing.json, AutoMigration 152 -> 153): the CI set, the teams whose CI and
+    // hosted-repository (eCode) jobs run on this device; replaces `runner.enabled` (derived = not
+    // empty).
+    @ColumnInfo(name = "runner_team_ids", defaultValue = "'[]'") @SerialName("runner_team_ids") @JsonNames("runnerTeamIds") @Serializable(with = PgUuidArraySerializer::class)
+    val runnerTeamIds: List<String> = emptyList(),
     // #EXP-2231 (device-sandbox.json, [MIGRATION_138_139]): teammates' trees run in this machine's
     // sandbox, and the owner's allowlist of LAN `host:port` entries it may reach (a Postgres
     // text[], like the uuid[]s).

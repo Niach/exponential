@@ -1054,8 +1054,10 @@ async function recipeOpenSignedOutLogin(page: Page): Promise<void> {
 }
 
 async function recipeOpenMachineSettings(page: Page): Promise<void> {
-  // EXP-1560: the card's ⋯ overflow carries "Device settings".
-  const more = page.locator(`[data-testid^="device-menu-"]`)
+  // EXP-1560: the card's ⋯ overflow carries "Device settings". #EXP-2305:
+  // the demo desktop's card (the phone lists first and has Sessions only).
+  const desktop = page.getByTestId(`device-menu-${DEMO_DEVICE_ID}`)
+  const more = (await appears(desktop, 30_000)) ? desktop : page.locator(`[data-testid^="device-menu-"]`)
   if (!(await appears(more, 30_000))) {
     throw new Error(
       `no device card ⋯ under "My devices" — the card needs a ` +

@@ -12824,6 +12824,8 @@ public enum DcPromptRequest: Equatable, Hashable {
     )
     case removeDeviceShare(name: String
     )
+    case unshareDevice(team: String
+    )
     case deleteTeam(name: String
     )
     case trashBoard(name: String
@@ -12916,51 +12918,54 @@ public struct FfiConverterTypeDcPromptRequest: FfiConverterRustBuffer {
         case 14: return .removeDeviceShare(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 15: return .deleteTeam(name: try FfiConverterString.read(from: &buf)
+        case 15: return .unshareDevice(team: try FfiConverterString.read(from: &buf)
         )
         
-        case 16: return .trashBoard(name: try FfiConverterString.read(from: &buf)
+        case 16: return .deleteTeam(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 17: return .deleteLabel(name: try FfiConverterString.read(from: &buf)
+        case 17: return .trashBoard(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 18: return .removeMember(name: try FfiConverterString.read(from: &buf)
+        case 18: return .deleteLabel(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 19: return .leaveTeam(name: try FfiConverterString.read(from: &buf)
+        case 19: return .removeMember(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 20: return .makeOwner(name: try FfiConverterString.read(from: &buf)
+        case 20: return .leaveTeam(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 21: return .makeMember(name: try FfiConverterString.read(from: &buf)
+        case 21: return .makeOwner(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 22: return .removeRepository(fullName: try FfiConverterString.read(from: &buf)
+        case 22: return .makeMember(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 23: return .unlinkSignInMethod(provider: try FfiConverterString.read(from: &buf)
+        case 23: return .removeRepository(fullName: try FfiConverterString.read(from: &buf)
         )
         
-        case 24: return .removePassword
-        
-        case 25: return .removePasskey(name: try FfiConverterOptionString.read(from: &buf)
+        case 24: return .unlinkSignInMethod(provider: try FfiConverterString.read(from: &buf)
         )
         
-        case 26: return .deleteAccount(server: try FfiConverterOptionString.read(from: &buf)
+        case 25: return .removePassword
+        
+        case 26: return .removePasskey(name: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 27: return .removeServer(server: try FfiConverterString.read(from: &buf)
+        case 27: return .deleteAccount(server: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 28: return .rotateWebhookSecret(hook: try FfiConverterString.read(from: &buf)
+        case 28: return .removeServer(server: try FfiConverterString.read(from: &buf)
         )
         
-        case 29: return .revokeMcpClient(client: try FfiConverterString.read(from: &buf)
+        case 29: return .rotateWebhookSecret(hook: try FfiConverterString.read(from: &buf)
         )
         
-        case 30: return .exponentialUiConsent(tool: try FfiConverterString.read(from: &buf), destructive: try FfiConverterBool.read(from: &buf)
+        case 30: return .revokeMcpClient(client: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 31: return .exponentialUiConsent(tool: try FfiConverterString.read(from: &buf), destructive: try FfiConverterBool.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -13042,82 +13047,87 @@ public struct FfiConverterTypeDcPromptRequest: FfiConverterRustBuffer {
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .deleteTeam(name):
+        case let .unshareDevice(team):
             writeInt(&buf, Int32(15))
-            FfiConverterString.write(name, into: &buf)
+            FfiConverterString.write(team, into: &buf)
             
         
-        case let .trashBoard(name):
+        case let .deleteTeam(name):
             writeInt(&buf, Int32(16))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .deleteLabel(name):
+        case let .trashBoard(name):
             writeInt(&buf, Int32(17))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .removeMember(name):
+        case let .deleteLabel(name):
             writeInt(&buf, Int32(18))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .leaveTeam(name):
+        case let .removeMember(name):
             writeInt(&buf, Int32(19))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .makeOwner(name):
+        case let .leaveTeam(name):
             writeInt(&buf, Int32(20))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .makeMember(name):
+        case let .makeOwner(name):
             writeInt(&buf, Int32(21))
             FfiConverterString.write(name, into: &buf)
             
         
-        case let .removeRepository(fullName):
+        case let .makeMember(name):
             writeInt(&buf, Int32(22))
+            FfiConverterString.write(name, into: &buf)
+            
+        
+        case let .removeRepository(fullName):
+            writeInt(&buf, Int32(23))
             FfiConverterString.write(fullName, into: &buf)
             
         
         case let .unlinkSignInMethod(provider):
-            writeInt(&buf, Int32(23))
+            writeInt(&buf, Int32(24))
             FfiConverterString.write(provider, into: &buf)
             
         
         case .removePassword:
-            writeInt(&buf, Int32(24))
+            writeInt(&buf, Int32(25))
         
         
         case let .removePasskey(name):
-            writeInt(&buf, Int32(25))
+            writeInt(&buf, Int32(26))
             FfiConverterOptionString.write(name, into: &buf)
             
         
         case let .deleteAccount(server):
-            writeInt(&buf, Int32(26))
+            writeInt(&buf, Int32(27))
             FfiConverterOptionString.write(server, into: &buf)
             
         
         case let .removeServer(server):
-            writeInt(&buf, Int32(27))
+            writeInt(&buf, Int32(28))
             FfiConverterString.write(server, into: &buf)
             
         
         case let .rotateWebhookSecret(hook):
-            writeInt(&buf, Int32(28))
+            writeInt(&buf, Int32(29))
             FfiConverterString.write(hook, into: &buf)
             
         
         case let .revokeMcpClient(client):
-            writeInt(&buf, Int32(29))
+            writeInt(&buf, Int32(30))
             FfiConverterString.write(client, into: &buf)
             
         
         case let .exponentialUiConsent(tool,destructive):
-            writeInt(&buf, Int32(30))
+            writeInt(&buf, Int32(31))
             FfiConverterString.write(tool, into: &buf)
             FfiConverterBool.write(destructive, into: &buf)
             

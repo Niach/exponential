@@ -1511,6 +1511,13 @@ BEGIN
   UPDATE devices
     SET shared_team_ids = array_remove(shared_team_ids, OLD.id)
     WHERE shared_team_ids @> ARRAY[OLD.id];
+  -- #EXP-2305 (device-sharing.json): and from every runner's CI teams
+  -- (`runner.enabled` follows the set).
+  UPDATE devices
+    SET runner_team_ids = array_remove(runner_team_ids, OLD.id),
+        runner = CASE WHEN runner IS NULL THEN NULL
+          ELSE jsonb_set(runner, '{enabled}', to_jsonb(cardinality(array_remove(runner_team_ids, OLD.id)) > 0)) END
+    WHERE runner_team_ids @> ARRAY[OLD.id];
   RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
@@ -1531,6 +1538,7 @@ BEGIN
     NEW.kind := 'server';
     NEW.shared_team_ids := '{}'::uuid[];
     NEW.assistant_team_ids := '{}'::uuid[];
+    NEW.runner_team_ids := '{}'::uuid[];
     NEW.is_default := false;
   ELSIF cardinality(NEW.assistant_team_ids) > 0 THEN
     NEW.assistant_team_ids := (

@@ -155,7 +155,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
-             "v131_composer_draft_state", "v132_board_previous_names"]
+             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams"]
         )
     }
 
@@ -232,7 +232,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
-             "v131_composer_draft_state", "v132_board_previous_names"]
+             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams"]
         )
     }
 
@@ -781,7 +781,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
-             "v131_composer_draft_state", "v132_board_previous_names"]
+             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -906,7 +906,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
-             "v131_composer_draft_state", "v132_board_previous_names"]
+             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -4427,9 +4427,42 @@ final class DatabaseMigrationTests: XCTestCase {
             XCTAssertEqual(reset, ["devices"])
         }
         let wire = try JSONDecoder().decode(DeviceEntity.self, from: Data(#"{"id":"r","user_id":"u","device_id":"d","label":"mint","models":{"dir":"/m","items":[]}}"#.utf8))
+        // The entity carries every later column too.
+        try migrator.migrate(pool)
         try pool.write { db in try wire.insert(db) }
         let stored = try XCTUnwrap(try pool.read { db in try DeviceEntity.fetchOne(db, key: "r") })
         XCTAssertEqual(DeviceModels.Report.decode(json: stored.models)?.dir, "/m")
+    }
+
+    // #EXP-2305: v133 adds `devices.runner_team_ids`, resetting ONLY the
+    // devices cursor; the wire's `{a,b}` literal round-trips as the list.
+    func testDeviceRunnerTeamsAdded() throws {
+        let pool = try makePool("exp2305-device-runner-teams")
+        let migrator = DatabaseManager.makeMigrator()
+        try migrator.migrate(pool, upTo: "v132_board_previous_names")
+        try pool.write { db in
+            for shape in ["devices", "sessions"] {
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO "electric_offsets" ("shape", "handle", "offset", "needs_refetch", "is_live")
+                    VALUES (?, 'h', '5_0', 0, 1)
+                    """, arguments: [shape])
+            }
+        }
+        XCTAssertFalse(try columnNames(pool, "devices").contains("runner_team_ids"))
+        XCTAssertNoThrow(try migrator.migrate(pool, upTo: "v133_device_runner_teams"))
+        XCTAssertTrue(try columnNames(pool, "devices").contains("runner_team_ids"))
+        try pool.read { db in
+            let reset = try String.fetchAll(
+                db,
+                sql: "SELECT \"shape\" FROM \"electric_offsets\" WHERE \"offset\" = '-1' ORDER BY \"shape\""
+            )
+            XCTAssertEqual(reset, ["devices"])
+        }
+        let wire = try JSONDecoder().decode(DeviceEntity.self, from: Data(#"{"id":"r","user_id":"u","device_id":"d","label":"mint","runner_team_ids":"{t1,t2}"}"#.utf8))
+        XCTAssertEqual(wire.runnerTeamIds, ["t1", "t2"])
+        try pool.write { db in try wire.insert(db) }
+        let stored = try XCTUnwrap(try pool.read { db in try DeviceEntity.fetchOne(db, key: "r") })
+        XCTAssertEqual(stored.runnerTeamIds, ["t1", "t2"])
     }
 
     // #VAPP-324: v122 adds `apps.express` / `express_draft` / `express_hash`,

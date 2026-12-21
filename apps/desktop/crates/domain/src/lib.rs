@@ -197,6 +197,8 @@ pub mod composer_send;
 pub mod detail_chrome;
 // #EXP-2231: the sandbox for shared team devices (device-sandbox.json).
 pub mod device_sandbox;
+// #EXP-2305: a device's Teams section (device-sharing.json).
+pub mod device_sharing;
 pub mod agent_accounts;
 pub mod devices_list;
 pub mod diff;

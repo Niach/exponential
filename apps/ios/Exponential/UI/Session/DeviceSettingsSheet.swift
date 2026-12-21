@@ -13,12 +13,16 @@ import SwiftUI
 //              this section's error line if the server refuses.
 //   Default  — devices.setDefault (EXP-622), the device every device picker
 //              prefills; a single toggle, written straight through.
-//   Sharing  — devices.setShared, SERVER devices only: one toggle per team
-//              (FEED-33), each written straight through off the live row.
-//              #EXP-2231 (device-sandbox.json): the first share asks first
-//              (`copy.share*`); the Sandbox group sits right under it
-//              (`DeviceSandboxRows`: devices.setSandbox, turning off behind
-//              `copy.off*`, and devices.setSandboxHosts).
+//   Teams    — #EXP-2305 (device-sharing.json): Sessions, CI and Members'
+//              Assistants, each ONE multiple genUI Select trailing its
+//              settings row, any own device kind (a phone: Sessions alone).
+//              A pick asks the fixture's confirms when its popup closes
+//              (removal first), then writes devices.setShared /
+//              ci.setRunnerTeams / devices.setAssistantTeam off the live row.
+//              While Sessions holds a team, the Sandbox group sits right
+//              under it (#EXP-2231 `DeviceSandboxRows`: devices.setSandbox,
+//              turning off behind `copy.off*`, and devices.setSandboxHosts)
+//              and the members list (#EXP-2161).
 //   Defaults — the device's SERVER-AUTHORITATIVE launch defaults
 //              (devices.setLaunchDefaults), debounced per edit: per agent,
 //              Model / Effort / Plan. EXP-1158: no default
@@ -55,7 +59,8 @@ import SwiftUI
 //              the device's job queue, after the readiness block and the
 //              genUI model block that follows it.
 //   CI runner — #EXP-1804 (runner-settings.json): `RunnerSettingsSection`,
-//              a genUI surface; one `ci.setRunner` per change.
+//              a genUI surface; one `ci.setRunner` per change; #EXP-2305:
+//              only while Teams › CI holds a team.
 //   Models   — #EXP-2248 (device-models.json): `DeviceModelsSection`, a
 //              genUI surface; actions queue `devices.modelCommand`.
 //   Update   — EXP-909, SERVER devices only (a desktop app updates itself):
@@ -116,12 +121,12 @@ struct DeviceSettingsSheet: View {
     /// EXP-924: the optimistic icon pick, held only until the synced row
     /// moves (nil = render the row's own glyph).
     @State private var iconPick: String?
-    @State private var savingShare = false
-    /// #EXP-2161: the team whose opt-in waits for its confirm.
-    @State private var optInTeamId: String?
-    @State private var savingAssistants = false
-    /// #EXP-2231: the team whose first share waits for its confirm.
-    @State private var shareConfirmTeamId: String?
+    /// #EXP-2305: a Teams write is out (every picker waits).
+    @State private var savingTeams = false
+    /// #EXP-2305: the picks made while a picker's popup is open, by row.
+    @State private var teamDrafts: [DeviceSharing.RowId: [String]] = [:]
+    /// #EXP-2305: the change whose confirms are being asked, one at a time.
+    @State private var teamsPending: TeamsPending?
     @State private var confirmingSandboxOff = false
     @State private var savingSandbox = false
     @State private var spaceMembers = MemberSpaceMembersModel()
@@ -227,9 +232,10 @@ struct DeviceSettingsSheet: View {
                 Form {
                     nameSection(device)
                     defaultDeviceSection(device)
-                    if device.isServer {
-                        sharingSection(device)
-                        // #EXP-2231: the Sandbox group, right under Sharing.
+                    // #EXP-2305: Sessions, CI and Members' Assistants.
+                    teamsSection(device)
+                    if sharesSessions(device) {
+                        // #EXP-2231: the Sandbox group, right under Teams.
                         sandboxSection(device)
                         // #EXP-2161: who runs their Assistant here.
                         MemberSpaceMembersSection(model: spaceMembers, rowId: device.rowId)
@@ -256,11 +262,14 @@ struct DeviceSettingsSheet: View {
                     }
                     defaultsSection(device)
                     // #EXP-1617 / #EXP-1804 (runner-settings.json): the CI
-                    // runner section, a genUI surface.
-                    Section {
-                        RunnerSettingsSection(device: device)
-                            .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                            .listRowBackground(Color.clear)
+                    // runner section, a genUI surface; #EXP-2305: only while
+                    // the runner serves a team (Teams › CI).
+                    if !device.runnerTeamIds.isEmpty, device.kind != "phone" {
+                        Section {
+                            RunnerSettingsSection(device: device)
+                                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                                .listRowBackground(Color.clear)
+                        }
                     }
                     // #EXP-2248 (device-models.json): the Models section, a
                     // genUI surface; none until the device reports `models`.
@@ -293,7 +302,7 @@ struct DeviceSettingsSheet: View {
         .onAppear { seed(device) }
         // #EXP-2161: re-read whenever the opt-in moves (it may end spaces).
         .task(id: "\(device.rowId ?? "")/\(device.assistantTeamIds.joined(separator: ","))") {
-            guard device.isServer else { return }
+            guard sharesSessions(device) else { return }
             await spaceMembers.run(deps: deps, accountId: accountId, rowId: device.rowId)
         }
         // #EXP-2302 (device-models.json STORAGE): the owner-only private
@@ -340,22 +349,15 @@ struct DeviceSettingsSheet: View {
                     )
                 }
         )
+        // #EXP-2305: the Teams change's confirms, one after another.
         .background(
             Color.clear
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
-                .glassAlert(item: $optInTeamId) { teamId in
-                    GlassAlert(prompt: MemberSpace.optInPrompt(), handlers: ["allow": { saveAssistants(teamId: teamId, allowed: true) }])
-                }
-        )
-        .background(
-            Color.clear
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-                .glassAlert(item: $shareConfirmTeamId) { teamId in
+                .glassAlert(item: $teamsPending) { pending in
                     GlassAlert(
-                        prompt: DeviceSandbox.sharePrompt(team: teams.first { $0.id == teamId }?.name ?? ""),
-                        handlers: ["share": { saveShare(teamId: teamId, shared: true) }]
+                        prompt: DeviceSharing.prompt(pending.asks[0]),
+                        handlers: [DeviceSharing.answer(pending.asks[0]): { answerTeams(pending, device: device) }]
                     )
                 }
         )
@@ -567,8 +569,6 @@ struct DeviceSettingsSheet: View {
         }
     }
 
-    // MARK: - Sharing (server machines only)
-
     // MARK: - Default machine (EXP-622)
 
     /// A single toggle, written straight through: the server clears the flag
@@ -602,73 +602,154 @@ struct DeviceSettingsSheet: View {
         }
     }
 
-    /// FEED-33: one toggle per team, each rendered off the live row like the
-    /// default-device switch (no draft, so nothing to roll back on error: the
-    /// row simply never changed). Every row waits while one write is out.
-    private func sharingSection(_ device: SteerDevice) -> some View {
-        Section {
-            ForEach(teams) { team in
-                GlassToggleRow(
-                    team.name,
-                    isOn: Binding(
-                        get: { device.sharedTeamIds.contains(team.id) },
-                        set: { next in
-                            // #EXP-2231: the first share turns the sandbox on, so it asks.
-                            if DeviceSandbox.shareNeedsConfirm(sharedTeamIds: device.sharedTeamIds, sandbox: device.sandbox, shared: next) {
-                                shareConfirmTeamId = team.id
-                            } else {
-                                saveShare(teamId: team.id, shared: next)
-                            }
-                        }
-                    )
-                )
-                .disabled(savingShare)
-                .accessibilityIdentifier("device-share-\(team.id)")
-                // #EXP-2161: members' Assistants, per shared team.
-                if device.sharedTeamIds.contains(team.id) {
-                    assistantsRow(device, teamId: team.id)
-                }
-            }
-        } header: {
-            GlassSectionHeader("Sharing")
-        } footer: {
-            Text("Teammates of a shared team can start sessions on this server. Removing a team ends its sessions on it.")
+    // MARK: - Teams (#EXP-2305, device-sharing.json)
+
+    /// One Teams change waiting on its confirms (`asks`, removal first).
+    private struct TeamsPending {
+        let row: DeviceSharing.RowId
+        let next: [String]
+        let asks: [DeviceSharing.Confirm]
+    }
+
+    /// The viewer's teams, in their order (the pickers' options).
+    private var sharingTeams: [DeviceSharing.Team] {
+        teams.map { DeviceSharing.Team(id: $0.id, name: $0.name, image: $0.iconUrl) }
+    }
+
+    /// The row's synced set.
+    private func teamSet(_ row: DeviceSharing.RowId, _ device: SteerDevice) -> [String] {
+        switch row {
+        case .sessions: device.sharedTeamIds
+        case .ci: device.runnerTeamIds
+        case .assistants: device.assistantTeamIds
         }
-        .listRowBackground(glassFormRowFill)
     }
 
-    /// #EXP-2161 (member-space.json, web `MemberSpaceOptInRow`): the owner's
-    /// opt-in under one shared team, indented; disabled with the doctor's
-    /// detail while it cannot; on confirms (`copy.optIn*`), off is one press.
-    private func assistantsRow(_ device: SteerDevice, teamId: String) -> some View {
-        let checked = device.assistantTeamIds.contains(teamId)
-        let row = MemberSpace.optInRow(checked: checked, kind: device.kind, doctor: device.doctor)
-        return GlassToggleRow(
-            MemberSpace.Copy.optIn,
-            description: row.disabled ? row.detail : nil,
-            isOn: Binding(
-                get: { checked },
-                set: { next in
-                    if next { optInTeamId = teamId } else { saveAssistants(teamId: teamId, allowed: false) }
+    /// The Sandbox group and the members list show while Sessions holds a
+    /// team (a phone hosts neither).
+    private func sharesSessions(_ device: SteerDevice) -> Bool {
+        !device.sharedTeamIds.isEmpty && device.kind != "phone"
+    }
+
+    /// The section: a settings row per `DeviceSharing.rows`, the row's genUI
+    /// Select trailing; no team at all = the `noTeams` line.
+    @ViewBuilder
+    private func teamsSection(_ device: SteerDevice) -> some View {
+        let section = DeviceSharing.section(mine: device.isMine, teams: teams.count)
+        if section != .hidden {
+            Section {
+                if section == .noTeams {
+                    Text(DeviceSharing.Copy.noTeams)
+                        .font(.expCaption)
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                } else {
+                    let optIn = MemberSpace.optInRow(checked: false, kind: device.kind, doctor: device.doctor)
+                    let rows = DeviceSharing.rows(
+                        kind: device.kind, platform: device.platform, sharedTeamIds: device.sharedTeamIds,
+                        runnerTeamIds: device.runnerTeamIds, assistantsDisabled: optIn.disabled ? (optIn.detail ?? "") : nil,
+                        teamIds: teams.map(\.id)
+                    )
+                    ForEach(rows, id: \.id) { row in
+                        teamsRow(row, device: device)
+                    }
                 }
-            )
-        )
-        .padding(.leading, 16)
-        .disabled(row.disabled || savingAssistants)
-        .accessibilityIdentifier("device-assistants-\(teamId)")
+            } header: {
+                GlassSectionHeader(DeviceSharing.Copy.section)
+            }
+            .listRowBackground(glassFormRowFill)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(DeviceSharing.TestIds.section)
+        }
     }
 
-    private func saveAssistants(teamId: String, allowed: Bool) {
-        savingAssistants = true
+    private func teamsRow(_ row: DeviceSharing.Row, device: SteerDevice) -> some View {
+        let all = sharingTeams
+        let options = row.options.map { ids in all.filter { ids.contains($0.id) } } ?? all
+        let description = row.description ?? row.id.description
+        let props = DeviceSharing.select(
+            row: row.id, teams: all, teamIds: teamDrafts[row.id] ?? teamSet(row.id, device),
+            options: row.options, disabled: row.disabled
+        )
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.id.label)
+                    .foregroundStyle(.white.opacity(row.disabled ? TextOpacity.tertiary : TextOpacity.primary))
+                    .lineLimit(1)
+                Text(description)
+                    .font(.expCaption)
+                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            PropertySelectControl(
+                props: props,
+                disabled: row.disabled || savingTeams,
+                layoutWidth: 160,
+                onDismiss: { commitTeams(row.id, device: device) },
+                onChange: { raw in teamDrafts[row.id] = DeviceSharing.change(teams: options, value: raw) }
+            )
+        }
+        .settingsRow(row.id.label, description: description)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(row.id.testId)
+    }
+
+    /// The popup closed: the picks it made ask their confirms, then write.
+    private func commitTeams(_ row: DeviceSharing.RowId, device: SteerDevice) {
+        guard let next = teamDrafts.removeValue(forKey: row) else { return }
+        let prev = teamSet(row, device)
+        guard Set(next) != Set(prev) else { return }
+        let asks = DeviceSharing.confirm(
+            row: row, prev: prev, next: next, sharedTeamIds: device.sharedTeamIds, sandbox: device.sandbox, teams: sharingTeams
+        )
+        if asks.isEmpty {
+            writeTeams(row, prev: prev, next: next)
+        } else {
+            teamsPending = TeamsPending(row: row, next: next, asks: asks)
+        }
+    }
+
+    /// One confirm accepted: the next one asks (after this card's exit), the
+    /// last one writes. A cancel (the binding cleared) writes nothing.
+    private func answerTeams(_ pending: TeamsPending, device: SteerDevice) {
+        let rest = Array(pending.asks.dropFirst())
+        guard rest.isEmpty else {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                teamsPending = TeamsPending(row: pending.row, next: pending.next, asks: rest)
+            }
+            return
+        }
+        writeTeams(pending.row, prev: teamSet(pending.row, device), next: pending.next)
+    }
+
+    /// The fixture's WRITES: `ci` = one `ci.setRunnerTeams` (the whole set);
+    /// `sessions` / `assistants` = one write per changed team, removals first.
+    private func writeTeams(_ row: DeviceSharing.RowId, prev: [String], next: [String]) {
+        let added = next.filter { !prev.contains($0) }
+        let removed = prev.filter { !next.contains($0) }
+        savingTeams = true
         Task {
             do {
-                try await deps.devicesApi.setAssistantTeam(
-                    accountId: accountId, deviceId: deviceId, teamId: teamId, allowed: allowed
-                )
+                switch row {
+                case .ci:
+                    try await deps.ciApi.setRunnerTeams(accountId: accountId, deviceId: deviceId, teamIds: next)
+                case .sessions:
+                    for teamId in removed + added {
+                        try await deps.devicesApi.setShared(
+                            accountId: accountId, deviceId: deviceId, teamId: teamId, shared: added.contains(teamId)
+                        )
+                    }
+                case .assistants:
+                    for teamId in removed + added {
+                        try await deps.devicesApi.setAssistantTeam(
+                            accountId: accountId, deviceId: deviceId, teamId: teamId, allowed: added.contains(teamId)
+                        )
+                    }
+                }
             } catch {
-                toaster.error(FeedbackStates.Errors.title(verb: "update", thing: "sharing"), description: error.userFacingMessage)
+                toaster.error(FeedbackStates.Errors.title(verb: "update", thing: "the device's teams"), description: error.userFacingMessage)
             }
-            savingAssistants = false
+            savingTeams = false
         }
     }
 
@@ -710,20 +791,6 @@ struct DeviceSettingsSheet: View {
             } catch {
                 toaster.error(FeedbackStates.Errors.title(verb: "save", thing: "the allowed hosts"), description: error.userFacingMessage)
             }
-        }
-    }
-
-    private func saveShare(teamId: String, shared: Bool) {
-        savingShare = true
-        Task {
-            do {
-                try await deps.devicesApi.setShared(
-                    accountId: accountId, deviceId: deviceId, teamId: teamId, shared: shared
-                )
-            } catch {
-                toaster.error(FeedbackStates.Errors.title(verb: "save", thing: "sharing"), description: error.userFacingMessage)
-            }
-            savingShare = false
         }
     }
 

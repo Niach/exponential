@@ -13,6 +13,8 @@ import {
   stepperApplies,
   surfaceReadable,
   type AskCardLike,
+  cardDesignSystem,
+  surfaceCaption,
   type CardAnswerInput,
 } from "./plan-card"
 import { cardSurface } from "./session-tree"
@@ -102,4 +104,17 @@ describe(`stepper (NEW-6)`, () => {
   test(`the step line`, () => {
     expect(stepLabel(1, 2)).toBe(`Question 1 of 2`)
   })
+})
+
+describe(`designSystem (#EXP-2331)`, () => {
+  for (const c of fixture.designSystem.cases) {
+    test(c.name, () => {
+      expect(cardDesignSystem(c.card as { designSystem?: unknown })).toEqual(c.expected)
+    })
+  }
+  for (const c of fixture.designSystem.captionCases) {
+    test(`caption: ${c.name}`, () => {
+      expect(surfaceCaption(c.pin)).toBe(c.expected)
+    })
+  }
 })

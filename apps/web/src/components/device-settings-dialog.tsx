@@ -17,7 +17,7 @@
 // remote command queue that drove them from here is gone with them.
 // #EXP-2519: "Remove device" is the page's Danger zone (devices-list.json
 // `dangerZone`), the same band + row as team General's Delete team.
-import { Fragment, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { promptActions, removeDevicePrompt, WEB_PROMPTS } from "@/lib/prompts"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { contract } from "@exp/domain-contract"
@@ -79,7 +79,8 @@ import {
   modelChoices,
 } from "@/components/launch-dialog/launch-options-pane"
 import { requestAgentLogin } from "@/components/agent-login-dialog"
-import { MemberSpaceMembers, MemberSpaceOptInRow } from "@/components/devices/member-spaces"
+import { MemberSpaceMembers } from "@/components/devices/member-spaces"
+import { DeviceTeamsSection } from "@/components/devices/device-teams"
 import { RunnerSection } from "@/components/ci/runner-section"
 import { DeviceModelsSection, useOwnerModels } from "@/components/devices/device-models-section"
 import { useSession } from "@/hooks/use-session"
@@ -94,11 +95,7 @@ import {
   genuiModelValue,
   genuiModelView,
 } from "@exp/domain-contract/genui-model"
-import {
-  DeviceSandboxSection,
-  SandboxShareConfirm,
-  shareNeedsSandboxConfirm,
-} from "@/components/devices/device-sandbox"
+import { DeviceSandboxSection } from "@/components/devices/device-sandbox"
 import { workScreenPickerItems } from "@/lib/work-screen-picker"
 import { useCloudDeviceSource } from "@/components/devices/cloud-device"
 
@@ -463,22 +460,6 @@ export function DeviceSettingsBody({
     } finally {
       setBusySection(null)
     }
-  }
-
-  // FEED-33: one switch per team, written straight through like the default
-  // toggle (the switches render off the LIVE row, so the server's sorted set
-  // streams back on its own). Each write moves ONE team in or out.
-  const setShared = (teamId: string, shared: boolean) =>
-    runSection(`sharing`, { verb: `update`, thing: `sharing` }, async () => {
-      if (!deviceId) return
-      await trpc.devices.setShared.mutate({ deviceId, teamId, shared }, SKIP_ERROR_TOAST)
-    })
-  // #EXP-2231 (device-sandbox.json): the first share turns the sandbox on,
-  // so it asks first (`copy.share*`); see `shareNeedsSandboxConfirm`.
-  const [shareConfirm, setShareConfirm] = useState<{ id: string; name: string } | null>(null)
-  const toggleShared = (team: { id: string; name: string }, shared: boolean) => {
-    if (shareNeedsSandboxConfirm(row, shared)) setShareConfirm(team)
-    else void setShared(team.id, shared)
   }
 
   // EXP-622: a single toggle — written straight through, no debounce. The
@@ -945,45 +926,11 @@ export function DeviceSettingsBody({
               />
             </GlassGroup>
 
-            {/* ── Sharing (EXP-432/FEED-33; #EXP-2305: desktop apps too) ── */}
-            {kind && (
+            {/* ── Teams (#EXP-2305 device-sharing.json): Sessions, CI and
+                members' Assistants, each a multiple genUI Select ── */}
+            {kind && row && <DeviceTeamsSection device={row} teams={teams} mine={!device?.owner} />}
+            {kind && (row?.sharedTeamIds ?? []).length > 0 && (
               <>
-                <GlassSectionHeader label="Sharing" />
-                {teams.length > 0 ? (
-                  /* EXP-939: a long roster scrolls INSIDE the group instead of
-                     pushing the agent card off the column. */
-                  <GlassGroup scroll className="max-h-56 *:shrink-0">
-                    {teams.map((team) => (
-                      <Fragment key={team.id}>
-                        <GlassToggleRow
-                          id={`device-settings-share-${team.id}`}
-                          label={team.name}
-                          checked={row?.sharedTeamIds?.includes(team.id) ?? false}
-                          onCheckedChange={(checked) => toggleShared(team, checked)}
-                          disabled={busySection !== null}
-                        />
-                        {/* #EXP-2161: members' Assistants, per shared team. */}
-                        {deviceId && !phone && row?.sharedTeamIds?.includes(team.id) && (
-                          <MemberSpaceOptInRow
-                            deviceId={deviceId}
-                            teamId={team.id}
-                            kind={row.kind}
-                            doctor={row.doctor}
-                            checked={row.assistantTeamIds?.includes(team.id) ?? false}
-                          />
-                        )}
-                      </Fragment>
-                    ))}
-                  </GlassGroup>
-                ) : (
-                  <p className="px-1 text-xs text-muted-foreground">
-                    Join a team to share this device.
-                  </p>
-                )}
-                <p className="px-1 text-xs text-muted-foreground">
-                  Teammates of a shared team can start coding sessions on this
-                  device.
-                </p>
                 {/* #EXP-2231: the Sandbox group, right under Sharing. */}
                 {deviceId && row && !phone && (
                   <DeviceSandboxSection
@@ -1114,10 +1061,11 @@ export function DeviceSettingsBody({
               }
             />
             )}
-            {/* ── CI runner (#EXP-1617, runner-settings.json): the switch,
-                labels, parallel jobs, timeout, memory and pause; this
+            {/* ── CI runner (#EXP-1617, runner-settings.json): labels,
+                parallel jobs, timeout, memory and pause, while the runner
+                serves a team (#EXP-2305: Teams › CI picks them); this
                 dialog only opens on the viewer's own devices. */}
-            {row && !phone && (
+            {row && !phone && (row.runnerTeamIds ?? []).length > 0 && (
               <RunnerSection
                 device={{ id: row.id, deviceId: row.deviceId, kind: row.kind ?? null, platform: row.platform ?? null, caps: row.caps ?? null, runner: row.runner ?? null }}
                 owner
@@ -1253,20 +1201,6 @@ export function DeviceSettingsBody({
           actions={promptActions(updateCopy, {
             update: { busy: deviceBusy, onSelect: () => updateNow() },
           })}
-        />
-
-        <SandboxShareConfirm
-          team={shareConfirm?.name ?? null}
-          open={shareConfirm !== null}
-          onOpenChange={(next) => {
-            if (!next) setShareConfirm(null)
-          }}
-          busy={busySection === `sharing`}
-          onConfirm={async () => {
-            if (!shareConfirm) return
-            await setShared(shareConfirm.id, true)
-            setShareConfirm(null)
-          }}
         />
 
         <Prompt

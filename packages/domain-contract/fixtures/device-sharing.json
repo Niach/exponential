@@ -1,0 +1,699 @@
+{
+  "$comment": "#EXP-2305 (Danny 2026-12-02; rebuilt on master 2026-12-21) A DEVICE'S TEAMS x4 (+ the CLI): two independent per-device team sets plus the members' Assistants opt-in, each one multiple genUI Select (the catalogue's picker, exponential-ui fixtures/select-picker.json: presets, count label, phone sheet), never a list of switches. TS reference src/device-sharing.ts; web, desktop, iOS and Android replay `sectionCases`, `rowCases`, `selectCases`, `changeCases`, `labelCases` and `confirmCases` and compare `copy` byte for byte; the server replays `pickupCases` and `dispatchCases`.\n\nTHE SETS (devices row, synced): `shared_team_ids` = SESSIONS: the teams whose members (teammates) may start their sessions on this device; they run in the sandbox (device-sandbox.json). `runner_team_ids` (uuid[], default '{}') = CI: the teams whose CI runs and whose hosted repositories' (eCode) git jobs run here. It REPLACES the runner's on/off switch: `runner.enabled` is derived (= runner_team_ids not empty, written by the server with every change) and only read by old clients; the rest of `runner` (labels, slots, timeout, memory, pause) stays the runner-settings.json section's. `assistant_team_ids` = the member-space.json opt-in, always a subset of `shared_team_ids`. A team id leaves all three when the team is deleted or the owner leaves it; adding one needs the owner to be a member.\n\nTHE OWNER is never restricted on their own device (replaces #EXP-1440's rule): every session the owner starts (any team) and every one of the owner's agents may run there; sharing only ADDS teammates (`pickupCases`: the owner = allowed, unsandboxed; a teammate = allowed only when the session's team is in `shared_team_ids`, sandboxed; anyone else never). DISPATCH (`dispatchCases`): a CI job, an eCode job or a GitHub Actions registration of team T goes only to a device whose `runner_team_ids` holds T (plus the caps and platform rules of runner-settings.json); the owner's membership is not read. MIGRATION: a device whose `runner.enabled` was true gets every team its owner is a member of; any other gets none.\n\nWHERE (own device only, `sectionCases`): the device settings, right under Default device, where the Sharing switches were: a section headed `copy.section`, its rows (`rowCases`, in this order) drawn as the platform's settings rows (label + muted description, the control trailing): `sessions` (`copy.sessions.*`), `ci` (`copy.ci.*`), then `assistants` (label = member-space.json copy.optIn, description `copy.assistants.description`) only while the device has a session team; a PHONE (kind `phone`, phone-runner.json) has the `sessions` row alone. DISABLED: `ci` when runner-settings.json `runnerUnsupported` while `runner_team_ids` is empty (one still holding teams keeps the row, to clear it; its description = runner-settings copy.notice.unsupported.title); `assistants` when member-space `optInRow` is disabled (description = its detail). No team at all = the line `copy.noTeams` instead of the rows; a device not yours = no section. Below the section the Sandbox group (device-sandbox.json) and the members list (member-space.json) show while `shared_team_ids` is not empty; the CI runner section (runner-settings.json) shows while `runner_team_ids` is not empty, without its switch (the onboarding switch stays: on = every team the owner is in, off = none).\n\nTHE CONTROL (`deviceTeamsSelect`, `selectCases`): each row's trailing control is ONE genUI Select node: `triggerVariant` button, `name` = the row id, `label` (its accessible name) and `title` (the phone sheet's title) = the row's label, `placeholder` = copy.none, `multiple`, `value` = the row's set in option order, comma-joined, `countLabel` = copy.count, `options` = the row's teams in the viewer's team order (sidebar order; `assistants`: those in `shared_team_ids`), each {label: name, value: id, image: picture url or \"\"}, `presets` = [{label: copy.all}] only past one option, `disabled` when the row is disabled. The trigger therefore reads copy.none, a team's name, copy.all, or `{count} teams` (select-picker.json `triggerCases`); `deviceTeamsLabel` (`labelCases`) is that text for a set. CHANGE (`changeCases`): the Select's `change {value}` (a comma list or a list) = the picked ids that name an option, in option order (may be empty).\n\nWRITES: `sessions` = one `devices.setShared {deviceId, teamId, shared}` per team that changed (removals first); `ci` = ONE `ci.setRunnerTeams {deviceId, teamIds}` (the whole set; refused for an unsupported platform when not empty); `assistants` = one `devices.setAssistantTeam {deviceId, teamId, allowed}` per changed team. Rows render off the synced row (no optimistic state). CONFIRMS before the write (`confirmCases`, `deviceTeamsConfirm`, asked one after another, removal first; a cancel anywhere leaves the set as it was): `sessions` removing teams = prompts.json `unshare-device` ({team} = `deviceTeamsLabel` of the removed teams: their sessions end); `sessions` adding the device's first team while its sandbox is off = device-sandbox.json `copy.share*` ({team} = the first added team's name in option order); `assistants` adding = member-space.json `copy.optIn*`; `ci` never asks.\n\nAGENTS (MCP, `tools`): exponential_devices_write {op: share|unshare, deviceId, teamId, role: sessions|ci (default sessions)} = the same procedures with the owner's rights (a confined connection only for teams it is granted, on a device whose every team it is granted); exponential_devices {op: list} gives your own devices' `sharedTeamIds` and `runnerTeamIds` (the teams this connection may see), a teammate's device only this team's id in `sharedTeamIds`. The old `runner {enabled}` op stays for old callers: on = every team you are in, off = none. CLI: `exponential devices share <device> <team> [--ci]` / `exponential devices unshare <device> <team> [--ci]` (`--ci` = the CI set, else sessions), and `exponential devices` lists both sets.",
+  "copy": {
+    "section": "Teams",
+    "sessions": {
+      "label": "Sessions",
+      "description": "Teammates in these teams can start sessions here, in the sandbox."
+    },
+    "ci": {
+      "label": "CI",
+      "description": "Runs these teams' pipelines and hosted repository jobs here."
+    },
+    "assistants": {
+      "description": "Members of these teams can run their own Assistant here."
+    },
+    "noTeams": "Join a team to share this device.",
+    "none": "No teams",
+    "all": "All teams",
+    "count": "{count} teams"
+  },
+  "testIds": {
+    "section": "device-teams",
+    "sessions": "device-teams-sessions",
+    "ci": "device-teams-ci",
+    "assistants": "device-teams-assistants"
+  },
+  "world": {
+    "teams": [
+      {
+        "id": "t1",
+        "name": "Exponential",
+        "image": "https://x/t1.png"
+      },
+      {
+        "id": "t2",
+        "name": "Feedback",
+        "image": null
+      },
+      {
+        "id": "t3",
+        "name": "Ops",
+        "image": null
+      }
+    ]
+  },
+  "sectionCases": [
+    {
+      "name": "a teammate's device",
+      "mine": false,
+      "teams": 2,
+      "expect": "hidden"
+    },
+    {
+      "name": "my device, no team",
+      "mine": true,
+      "teams": 0,
+      "expect": "noTeams"
+    },
+    {
+      "name": "my device",
+      "mine": true,
+      "teams": 3,
+      "expect": "rows"
+    }
+  ],
+  "rowCases": [
+    {
+      "name": "a Linux desktop, nothing shared",
+      "input": {
+        "kind": "desktop",
+        "platform": "linux",
+        "sharedTeamIds": [],
+        "assistantsDisabled": null
+      },
+      "expect": [
+        {
+          "id": "sessions",
+          "disabled": false
+        },
+        {
+          "id": "ci",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "name": "a server shared with one team",
+      "input": {
+        "kind": "server",
+        "platform": "linux",
+        "sharedTeamIds": [
+          "t2"
+        ],
+        "assistantsDisabled": null
+      },
+      "expect": [
+        {
+          "id": "sessions",
+          "disabled": false
+        },
+        {
+          "id": "ci",
+          "disabled": false
+        },
+        {
+          "id": "assistants",
+          "disabled": false,
+          "options": [
+            "t2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a macOS desktop app: CI unsupported",
+      "input": {
+        "kind": "desktop",
+        "platform": "macos",
+        "sharedTeamIds": [
+          "t1"
+        ],
+        "assistantsDisabled": "Needs a server"
+      },
+      "expect": [
+        {
+          "id": "sessions",
+          "disabled": false
+        },
+        {
+          "id": "ci",
+          "disabled": true,
+          "description": "Not on this computer yet"
+        },
+        {
+          "id": "assistants",
+          "disabled": true,
+          "description": "Needs a server",
+          "options": [
+            "t1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a Windows desktop app that still runs CI keeps its CI row (to clear it)",
+      "input": {
+        "kind": "desktop",
+        "platform": "windows",
+        "sharedTeamIds": [],
+        "runnerTeamIds": [
+          "t1"
+        ],
+        "assistantsDisabled": null
+      },
+      "expect": [
+        {
+          "id": "sessions",
+          "disabled": false
+        },
+        {
+          "id": "ci",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "name": "a phone: Sessions only",
+      "input": {
+        "kind": "phone",
+        "platform": "android",
+        "sharedTeamIds": [
+          "t1"
+        ],
+        "assistantsDisabled": null
+      },
+      "expect": [
+        {
+          "id": "sessions",
+          "disabled": false
+        }
+      ]
+    }
+  ],
+  "selectCases": [
+    {
+      "name": "sessions: one team of three",
+      "input": {
+        "row": "sessions",
+        "teamIds": [
+          "t2"
+        ],
+        "disabled": false
+      },
+      "expect": {
+        "triggerVariant": "button",
+        "name": "sessions",
+        "label": "Sessions",
+        "title": "Sessions",
+        "placeholder": "No teams",
+        "multiple": true,
+        "value": "t2",
+        "countLabel": "{count} teams",
+        "options": [
+          {
+            "label": "Exponential",
+            "value": "t1",
+            "image": "https://x/t1.png"
+          },
+          {
+            "label": "Feedback",
+            "value": "t2",
+            "image": ""
+          },
+          {
+            "label": "Ops",
+            "value": "t3",
+            "image": ""
+          }
+        ],
+        "presets": [
+          {
+            "label": "All teams"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ci: none",
+      "input": {
+        "row": "ci",
+        "teamIds": [],
+        "disabled": false
+      },
+      "expect": {
+        "triggerVariant": "button",
+        "name": "ci",
+        "label": "CI",
+        "title": "CI",
+        "placeholder": "No teams",
+        "multiple": true,
+        "value": "",
+        "countLabel": "{count} teams",
+        "options": [
+          {
+            "label": "Exponential",
+            "value": "t1",
+            "image": "https://x/t1.png"
+          },
+          {
+            "label": "Feedback",
+            "value": "t2",
+            "image": ""
+          },
+          {
+            "label": "Ops",
+            "value": "t3",
+            "image": ""
+          }
+        ],
+        "presets": [
+          {
+            "label": "All teams"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ci: disabled (unsupported), stale ids kept out",
+      "input": {
+        "row": "ci",
+        "teamIds": [
+          "gone",
+          "t3",
+          "t1"
+        ],
+        "disabled": true
+      },
+      "expect": {
+        "triggerVariant": "button",
+        "name": "ci",
+        "label": "CI",
+        "title": "CI",
+        "placeholder": "No teams",
+        "multiple": true,
+        "value": "t1,t3",
+        "countLabel": "{count} teams",
+        "options": [
+          {
+            "label": "Exponential",
+            "value": "t1",
+            "image": "https://x/t1.png"
+          },
+          {
+            "label": "Feedback",
+            "value": "t2",
+            "image": ""
+          },
+          {
+            "label": "Ops",
+            "value": "t3",
+            "image": ""
+          }
+        ],
+        "presets": [
+          {
+            "label": "All teams"
+          }
+        ],
+        "disabled": true
+      }
+    },
+    {
+      "name": "assistants: only the session teams, one option = no presets",
+      "input": {
+        "row": "assistants",
+        "teamIds": [],
+        "options": [
+          "t3"
+        ],
+        "disabled": false
+      },
+      "expect": {
+        "triggerVariant": "button",
+        "name": "assistants",
+        "label": "Members' Assistants",
+        "title": "Members' Assistants",
+        "placeholder": "No teams",
+        "multiple": true,
+        "value": "",
+        "countLabel": "{count} teams",
+        "options": [
+          {
+            "label": "Ops",
+            "value": "t3",
+            "image": ""
+          }
+        ]
+      }
+    }
+  ],
+  "changeCases": [
+    {
+      "name": "a comma list, option order",
+      "input": {
+        "value": "t3,t1"
+      },
+      "expect": [
+        "t1",
+        "t3"
+      ]
+    },
+    {
+      "name": "a list",
+      "input": {
+        "value": [
+          "t2"
+        ]
+      },
+      "expect": [
+        "t2"
+      ]
+    },
+    {
+      "name": "empty",
+      "input": {
+        "value": ""
+      },
+      "expect": []
+    },
+    {
+      "name": "unknown ids drop",
+      "input": {
+        "value": "t9,t2"
+      },
+      "expect": [
+        "t2"
+      ]
+    }
+  ],
+  "labelCases": [
+    {
+      "name": "none",
+      "input": {
+        "teamIds": []
+      },
+      "expect": "No teams"
+    },
+    {
+      "name": "one",
+      "input": {
+        "teamIds": [
+          "t2"
+        ]
+      },
+      "expect": "Feedback"
+    },
+    {
+      "name": "two",
+      "input": {
+        "teamIds": [
+          "t3",
+          "t1"
+        ]
+      },
+      "expect": "2 teams"
+    },
+    {
+      "name": "all",
+      "input": {
+        "teamIds": [
+          "t1",
+          "t2",
+          "t3"
+        ]
+      },
+      "expect": "All teams"
+    }
+  ],
+  "confirmCases": [
+    {
+      "name": "sessions: the first team, sandbox off",
+      "input": {
+        "row": "sessions",
+        "prev": [],
+        "next": [
+          "t2"
+        ],
+        "sharedTeamIds": [],
+        "sandbox": false
+      },
+      "expect": [
+        {
+          "kind": "share",
+          "team": "Feedback"
+        }
+      ]
+    },
+    {
+      "name": "sessions: the first team, sandbox on",
+      "input": {
+        "row": "sessions",
+        "prev": [],
+        "next": [
+          "t2"
+        ],
+        "sharedTeamIds": [],
+        "sandbox": true
+      },
+      "expect": []
+    },
+    {
+      "name": "sessions: a second team",
+      "input": {
+        "row": "sessions",
+        "prev": [
+          "t1"
+        ],
+        "next": [
+          "t1",
+          "t2"
+        ],
+        "sharedTeamIds": [
+          "t1"
+        ],
+        "sandbox": false
+      },
+      "expect": []
+    },
+    {
+      "name": "sessions: removing one",
+      "input": {
+        "row": "sessions",
+        "prev": [
+          "t1",
+          "t2"
+        ],
+        "next": [
+          "t1"
+        ],
+        "sharedTeamIds": [
+          "t1",
+          "t2"
+        ],
+        "sandbox": true
+      },
+      "expect": [
+        {
+          "kind": "unshare",
+          "team": "Feedback"
+        }
+      ]
+    },
+    {
+      "name": "sessions: every team removed",
+      "input": {
+        "row": "sessions",
+        "prev": [
+          "t1",
+          "t2",
+          "t3"
+        ],
+        "next": [],
+        "sharedTeamIds": [
+          "t1",
+          "t2",
+          "t3"
+        ],
+        "sandbox": true
+      },
+      "expect": [
+        {
+          "kind": "unshare",
+          "team": "All teams"
+        }
+      ]
+    },
+    {
+      "name": "sessions: removing one and adding one: the removal first",
+      "input": {
+        "row": "sessions",
+        "prev": [
+          "t1"
+        ],
+        "next": [
+          "t2"
+        ],
+        "sharedTeamIds": [
+          "t1"
+        ],
+        "sandbox": false
+      },
+      "expect": [
+        {
+          "kind": "unshare",
+          "team": "Exponential"
+        }
+      ]
+    },
+    {
+      "name": "sessions: All teams from none, sandbox off: one share confirm",
+      "input": {
+        "row": "sessions",
+        "prev": [],
+        "next": [
+          "t1",
+          "t2",
+          "t3"
+        ],
+        "sharedTeamIds": [],
+        "sandbox": false
+      },
+      "expect": [
+        {
+          "kind": "share",
+          "team": "Exponential"
+        }
+      ]
+    },
+    {
+      "name": "ci never asks",
+      "input": {
+        "row": "ci",
+        "prev": [
+          "t1"
+        ],
+        "next": [],
+        "sharedTeamIds": [],
+        "sandbox": false
+      },
+      "expect": []
+    },
+    {
+      "name": "assistants: adding asks",
+      "input": {
+        "row": "assistants",
+        "prev": [],
+        "next": [
+          "t1"
+        ],
+        "sharedTeamIds": [
+          "t1"
+        ],
+        "sandbox": true
+      },
+      "expect": [
+        {
+          "kind": "optIn"
+        }
+      ]
+    },
+    {
+      "name": "assistants: removing never asks",
+      "input": {
+        "row": "assistants",
+        "prev": [
+          "t1"
+        ],
+        "next": [],
+        "sharedTeamIds": [
+          "t1"
+        ],
+        "sandbox": true
+      },
+      "expect": []
+    }
+  ],
+  "pickupCases": [
+    {
+      "name": "the owner, a team the device is not shared with",
+      "input": {
+        "owner": true,
+        "teamId": "t1",
+        "sharedTeamIds": [
+          "t2"
+        ]
+      },
+      "expect": {
+        "allowed": true,
+        "sandboxed": false
+      }
+    },
+    {
+      "name": "the owner, a private device",
+      "input": {
+        "owner": true,
+        "teamId": "t1",
+        "sharedTeamIds": []
+      },
+      "expect": {
+        "allowed": true,
+        "sandboxed": false
+      }
+    },
+    {
+      "name": "a teammate, a shared team",
+      "input": {
+        "owner": false,
+        "teamId": "t2",
+        "sharedTeamIds": [
+          "t2"
+        ]
+      },
+      "expect": {
+        "allowed": true,
+        "sandboxed": true
+      }
+    },
+    {
+      "name": "a teammate, a team not shared",
+      "input": {
+        "owner": false,
+        "teamId": "t1",
+        "sharedTeamIds": [
+          "t2"
+        ]
+      },
+      "expect": {
+        "allowed": false,
+        "sandboxed": false
+      }
+    }
+  ],
+  "dispatchCases": [
+    {
+      "name": "a runner team",
+      "input": {
+        "runnerTeamIds": [
+          "t1",
+          "t2"
+        ],
+        "teamId": "t2"
+      },
+      "expect": true
+    },
+    {
+      "name": "not a runner team (the owner's membership is not read)",
+      "input": {
+        "runnerTeamIds": [
+          "t1"
+        ],
+        "teamId": "t2"
+      },
+      "expect": false
+    },
+    {
+      "name": "no runner teams",
+      "input": {
+        "runnerTeamIds": [],
+        "teamId": "t1"
+      },
+      "expect": false
+    }
+  ],
+  "tools": [
+    "devices_list",
+    "devices_share",
+    "devices_unshare"
+  ]
+}
