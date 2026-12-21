@@ -33,8 +33,9 @@ final class AppPushLiveTests: XCTestCase {
         app.launchArguments = []
         app.launchEnvironment = [:]
         app.launch()
-        let allow = springboard.buttons["Allow"].firstMatch
-        if allow.waitForExistence(timeout: 15) { allow.tap() }
+        // The alert's second button is Allow, whatever the simulator's language.
+        let alert = springboard.alerts.firstMatch
+        if alert.waitForExistence(timeout: 15) { alert.buttons.element(boundBy: 1).tap() }
         XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 30), "not signed in after the relaunch")
 
         // In the background: the banner; its tap opens the screen it names.
