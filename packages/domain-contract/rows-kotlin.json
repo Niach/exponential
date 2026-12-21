@@ -2,7 +2,7 @@
   "$comment": "Kotlin overrides for the generated Android Room rows (#EXP-2430, domain core P3a): packages/domain-contract/scripts/rows-kotlin.ts turns fixtures/rows.json + this file into apps/android/app/src/main/java/com/exponential/app/data/db/Entities.generated.kt (the synced @Entity + @Serializable classes, fields in manifest order, then `extra`). A column without an override hydrates by its Postgres type: the primary key = `str`, boolean = `bool`, integer = `int`, bigint = `long`, double precision = `double` (strict) / `double0`, jsonb = `json`, arrays = `idList`, everything else = `optStr` when nullable, else `str` (strict tables: a required field) or `string` (\"\" default). A field is the column in camelCase (Room column and serial name = the wire name, @JsonNames = the camelCase alias tRPC rows carry). An override is a preset name or {preset?, type?, default? (null = none), serializer?, field? (the Kotlin name), column? (the Room column, when it differs from the wire name), roomDefault? (@ColumnInfo defaultValue), names? (@JsonNames)}. Per table: `omit` (a manifest table Android does not sync, with the reason), `class`, `doc`, `strict`, `indices`, `implements` (the hand-written *Extras interface in Entities.kt or a domain interface), `override` (columns that interface declares), `skip` (columns the entity does not decode; reasons in RowsManifestDriftTest.kt), `columns`, `extra` (local-only columns), `docs` (per column). `room` = the Room version and the synced-schema hash it was cut at: `generate` bumps the version when the hash moves; add the matching AutoMigration in ExponentialDatabase.",
   "room": {
     "version": 153,
-    "schemaHash": "3338e9ee2796c501"
+    "schemaHash": "73e5a20489f982e7"
   },
   "presets": {
     "str": {
@@ -411,7 +411,11 @@
           "type": "Int",
           "default": "0"
         },
-        "last_seen_at": "optStr"
+        "last_seen_at": "optStr",
+        "runner_team_ids": {
+          "roomDefault": "'[]'",
+          "preset": "idList"
+        }
       },
       "docs": {
         "device_id": "The steer deviceId (start target) — NOT the row id.",
@@ -428,6 +432,7 @@
         "sandbox": "#EXP-2231 (device-sandbox.json, [MIGRATION_138_139]): teammates' trees run in this machine's sandbox, and the owner's allowlist of LAN `host:port` entries it may reach (a Postgres text[], like the uuid[]s).",
         "is_default": "EXP-622: the ROW OWNER's default machine — the one every device picker prefills. Honoured only when `user_id` is the signed-in user: a teammate's shared server carries THEIR preference, not ours.",
         "update_requested_at": "Web \"Update\" click pending on the daemon (cleared by its next register).",
+        "runner_team_ids": "#EXP-2305 (device-sharing.json, AutoMigration 152 -> 153): the CI set, the teams whose CI and hosted-repository (eCode) jobs run on this device; replaces `runner.enabled` (derived = not empty).",
         "runner": "#EXP-1617 / #EXP-1804 (runner-settings.json, [MIGRATION_124_125]): the owner's CI runner settings, `{enabled, labels, slots, timeoutMin}` as raw JSON text (parsed by `RunnerSettings.parse`); NULL = never set up.",
         "models": "#EXP-2248 (device-models.json, [MIGRATION_139_140]): the machine's local models report `{dir, freeBytes, hardware, items[]}` as raw JSON text (parsed by `DeviceModels.parse`); NULL = never reported: no block."
       }

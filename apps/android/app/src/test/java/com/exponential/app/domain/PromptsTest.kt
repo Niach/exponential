@@ -109,6 +109,7 @@ class PromptsTest {
             Prompts.DeleteAction.prompt("Triage"),
             Prompts.RemoveDevice.prompt("Mac"),
             Prompts.RemoveDeviceShare.prompt("Acme build server"),
+            Prompts.UnshareDevice.prompt("2 teams"),
             Prompts.DeleteTeam.prompt("Acme"),
             Prompts.TrashBoard.prompt("Web"),
             Prompts.DeleteLabel.prompt("bug"),
