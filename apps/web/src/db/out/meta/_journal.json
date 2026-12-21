@@ -2500,6 +2500,13 @@
       "when": 1797832792375,
       "tag": "0357_exp2305_runner_teams",
       "breakpoints": true
+    },
+    {
+      "idx": 357,
+      "version": "7",
+      "when": 1797890507263,
+      "tag": "0358_vapp356_app_notifications",
+      "breakpoints": true
     }
   ]
 }

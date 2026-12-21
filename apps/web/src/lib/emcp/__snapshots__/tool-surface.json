@@ -3099,6 +3099,52 @@
       }
     },
     {
+      "name": "exponential_notifications_push",
+      "title": null,
+      "description": "An APP's own notification: only an app's action sends one (its exponential port, notifications.push), never an agent. Inbox row + push to the member the run acts as, or `to` (member ids of the app's team); a tap opens the app's `screen` with `params`. At most 12 an hour per member. Answers {sent, skipped}.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "screen": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "params": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "additionalProperties": {}
+          },
+          "to": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_notifications_mark_read",
       "title": null,
       "description": "Mark one notification read by id, or all unread ones with all=true. Only the MCP user's own notifications are affected.",
@@ -6569,6 +6615,7 @@
         "exponential_issues_subscribe",
         "exponential_issues_unsubscribe",
         "exponential_notifications_list",
+        "exponential_notifications_push",
         "exponential_notifications_mark_read",
         "exponential_members_list",
         "exponential_members_add",
@@ -6903,6 +6950,7 @@
         "exponential_issues_subscribe",
         "exponential_issues_unsubscribe",
         "exponential_notifications_list",
+        "exponential_notifications_push",
         "exponential_notifications_mark_read",
         "exponential_members_list",
         "exponential_members_add",
@@ -7435,7 +7483,8 @@
       "verb": null,
       "ops": {
         "list": "notifications_list",
-        "mark_read": "notifications_mark_read"
+        "mark_read": "notifications_mark_read",
+        "push": "notifications_push"
       }
     }
   ],
@@ -9070,7 +9119,7 @@
     {
       "name": "exponential_notifications",
       "title": "Read notifications",
-      "description": "Your notifications: list, mark_read (one or all). Writes: exponential_notifications_write. op = list{unreadOnly?, limit?, offset?}",
+      "description": "Your notifications: list, mark_read (one or all); push = an app's own push. Writes: exponential_notifications_write. op = list{unreadOnly?, limit?, offset?}",
       "annotations": {
         "title": "Read notifications",
         "readOnlyHint": true
@@ -9088,7 +9137,8 @@
             "type": "string",
             "enum": [
               "list",
-              "mark_read"
+              "mark_read",
+              "push"
             ]
           }
         },
@@ -9101,7 +9151,7 @@
     {
       "name": "exponential_notifications_write",
       "title": "Change notifications",
-      "description": "Your notifications: list, mark_read (one or all). Reads: exponential_notifications. op = mark_read{id?, all?}",
+      "description": "Your notifications: list, mark_read (one or all); push = an app's own push. Reads: exponential_notifications. op = mark_read{id?, all?} | push{title, body?, screen?, params?, to?}",
       "annotations": {
         "title": "Change notifications",
         "readOnlyHint": false,
@@ -9115,7 +9165,8 @@
           "op": {
             "type": "string",
             "enum": [
-              "mark_read"
+              "mark_read",
+              "push"
             ]
           }
         },

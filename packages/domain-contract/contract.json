@@ -2278,6 +2278,17 @@
         "result": "none"
       },
       {
+        "name": "notifications_push",
+        "title": "Send notification",
+        "blurb": "Sends an app's own notification to members' phones and inboxes; a tap opens the app's screen.",
+        "progressive": "Sending notification",
+        "done": "Sent notification",
+        "progressiveMany": "Sending {n} notifications",
+        "doneMany": "Sent {n} notifications",
+        "subjectKey": "title",
+        "result": "none"
+      },
+      {
         "name": "team_config_labels_list",
         "title": "List labels",
         "blurb": "Lists a team's labels.",
@@ -2727,6 +2738,7 @@
       { "name": "events_list", "refs": "list:event@events" },
       { "name": "notifications_list", "refs": "list:notification@" },
       { "name": "notifications_mark_read", "refs": "" },
+      { "name": "notifications_push", "refs": "" },
       { "name": "team_config_labels_list", "refs": "list:label@" },
       { "name": "team_config_labels_get", "refs": "label@" },
       { "name": "team_config_labels_create", "refs": "label@" },

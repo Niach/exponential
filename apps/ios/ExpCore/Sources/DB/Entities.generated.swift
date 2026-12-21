@@ -2386,6 +2386,9 @@ public struct NotificationEntity: Codable, FetchableRecord, PersistableRecord, I
     public let teamId: String?
     public let sessionId: String?
     public let deviceId: String?
+    public let appId: String?
+    public let appScreen: String?
+    public let appParams: String?
     public let type: String
     public let title: String
     public let body: String?
@@ -2401,6 +2404,9 @@ public struct NotificationEntity: Codable, FetchableRecord, PersistableRecord, I
         teamId: String? = nil,
         sessionId: String? = nil,
         deviceId: String? = nil,
+        appId: String?,
+        appScreen: String?,
+        appParams: String?,
         type: String,
         title: String,
         body: String?,
@@ -2415,6 +2421,9 @@ public struct NotificationEntity: Codable, FetchableRecord, PersistableRecord, I
         self.teamId = teamId
         self.sessionId = sessionId
         self.deviceId = deviceId
+        self.appId = appId
+        self.appScreen = appScreen
+        self.appParams = appParams
         self.type = type
         self.title = title
         self.body = body
@@ -2431,6 +2440,9 @@ public struct NotificationEntity: Codable, FetchableRecord, PersistableRecord, I
         case teamId = "team_id"
         case sessionId = "session_id"
         case deviceId = "device_id"
+        case appId = "app_id"
+        case appScreen = "app_screen"
+        case appParams = "app_params"
         case type
         case title
         case body
@@ -2448,6 +2460,9 @@ public struct NotificationEntity: Codable, FetchableRecord, PersistableRecord, I
         teamId = try c.decodeIfPresent(String.self, forKey: .teamId)
         sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
         deviceId = try c.decodeIfPresent(String.self, forKey: .deviceId)
+        appId = try c.decodeIfPresent(String.self, forKey: .appId)
+        appScreen = try c.decodeIfPresent(String.self, forKey: .appScreen)
+        appParams = c.decodeWireJsonString(forKey: .appParams)
         type = try c.decode(String.self, forKey: .type)
         title = try c.decode(String.self, forKey: .title)
         body = try c.decodeIfPresent(String.self, forKey: .body)
@@ -4179,6 +4194,9 @@ public enum SyncedSchema {
             Column("team_id", "TEXT", notNull: false, default: nil),
             Column("session_id", "TEXT", notNull: false, default: nil),
             Column("device_id", "TEXT", notNull: false, default: nil),
+            Column("app_id", "TEXT", notNull: false, default: nil),
+            Column("app_screen", "TEXT", notNull: false, default: nil),
+            Column("app_params", "TEXT", notNull: false, default: nil),
             Column("type", "TEXT", notNull: true, default: nil),
             Column("title", "TEXT", notNull: true, default: nil),
             Column("body", "TEXT", notNull: false, default: nil),

@@ -71,6 +71,7 @@ import { reporterFacingText } from "@/lib/reporter/report-text"
 import type { CodingSessionBlocked, MessageCard } from "@exp/db-schema/domain"
 import type { NotificationType } from "@/lib/domain"
 import { alias } from "drizzle-orm/pg-core"
+import { appPushData, type AppTarget } from "@exp/domain-contract/inbox-route"
 import { agentSignOutTitle, type AgentSignOut } from "@/lib/agent-sign-out"
 import { groupAskRecipients } from "@/lib/agents/group-chat"
 
@@ -828,6 +829,8 @@ async function deliverToTeam(args: {
   issueId?: string | null
   /** #EXP-2292: the question/plan card the row is about (answering it reads the row). */
   messageId?: string
+  /** #VAPP-356: an app's own notification: the app and the screen it opens. */
+  app?: AppTarget & { name: string }
 }): Promise<TeamDelivery> {
   const recipients = await deliverableRecipients(args.teamId, [
     ...new Set(args.recipientIds),
@@ -854,24 +857,28 @@ async function deliverToTeam(args: {
     : []
 
   const inserted = await db.execute(sql`
-    insert into notifications (user_id, issue_id, team_id, session_id, message_id, type, title, body, pushed_at, emailed_at)
+    insert into notifications (user_id, issue_id, team_id, session_id, message_id, app_id, app_screen, app_params, type, title, body, pushed_at, emailed_at)
     select
       r.user_id,
       ${args.issueId ?? null}::uuid,
       ${args.teamId}::uuid,
       ${args.sessionId ?? null}::uuid,
       ${args.messageId ?? null}::uuid,
+      ${args.app?.appId ?? null}::uuid,
+      ${args.app?.screen ?? null}::text,
+      ${args.app && Object.keys(args.app.params).length ? JSON.stringify(args.app.params) : null}::jsonb,
       ${args.type}::notification_type,
       ${args.title},
       ${args.body},
       case when r.user_id = any(${sql.param(muted)}::text[]) then null else ${now}::timestamptz end,
-      case when r.user_id = any(${sql.param(muted)}::text[]) then ${now}::timestamptz else null end
+      case when ${args.app !== undefined} or r.user_id = any(${sql.param(muted)}::text[]) then ${now}::timestamptz else null end
     from unnest(${sql.param(recipients)}::text[]) as r(user_id)
     where not exists (
       select 1
       from notifications existing
       where existing.user_id = r.user_id
         and existing.issue_id is not distinct from ${args.issueId ?? null}::uuid
+        and existing.app_id is not distinct from ${args.app?.appId ?? null}::uuid
         and existing.type = ${args.type}::notification_type
         and existing.title = ${args.title}
         and existing.body is not distinct from ${args.body}::text
@@ -917,7 +924,9 @@ async function deliverToTeam(args: {
           issueId: args.issueId ?? null,
           sessionRootId: origin?.rootId ?? args.sessionId ?? null,
           deviceId: null,
+          appId: args.app?.appId ?? null,
         }),
+        ...(args.app ? { ...appPushData(args.app), [keys.source]: `app:${args.app.appId}`, [keys.sourceName]: args.app.name } : {}),
         ...(origin ? { [keys.source]: origin.source } : {}),
         ...(origin?.sourceName ? { [keys.sourceName]: origin.sourceName } : {}),
       },
@@ -1014,6 +1023,46 @@ export async function sendAgentMessage(args: {
   return {
     delivered: candidates.filter((id) => delivered.has(id)),
     declined,
+    notMembers: candidates.filter((id) => !members.has(id)),
+    deduped: candidates.filter((id) => members.has(id) && !delivered.has(id)),
+  }
+}
+
+/**
+ * #VAPP-356 (inbox-route.json): an app's own notification. One issue-less
+ * `agent_message` row + push per recipient, titled as the app wrote it with
+ * the app's name in front; the tap opens the app's screen. Like
+ * `sendAgentMessage`, a member who blocks messages from others gets no row
+ * (the member the run acts as always does), and the per-type prefs mute the
+ * push. Never in the email digest (a reminder is stale by then).
+ */
+export async function notifyApp(args: {
+  app: { id: string; name: string; teamId: string }
+  senderUserId: string
+  recipientIds: string[]
+  title: string
+  body: string | null
+  screen: string | null
+  params: Record<string, string>
+}): Promise<AgentMessageOutcome> {
+  const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, args.app.teamId)).limit(1)
+  if (!team) throw new Error(`Team not found`)
+  const blocked = await getAgentMessageBlocklist(args.recipientIds.filter((id) => id !== args.senderUserId))
+  const candidates = args.recipientIds.filter((id) => !blocked.has(id))
+  const result = await deliverToTeam({
+    teamId: args.app.teamId,
+    recipientIds: candidates,
+    type: `agent_message`,
+    title: `${args.app.name}: ${args.title}`,
+    body: args.body,
+    pushData: { teamId: args.app.teamId, teamSlug: team.slug },
+    app: { appId: args.app.id, name: args.app.name, screen: args.screen, params: args.params },
+  })
+  const members = new Set(result.members)
+  const delivered = new Set(result.delivered)
+  return {
+    delivered: candidates.filter((id) => delivered.has(id)),
+    declined: args.recipientIds.filter((id) => blocked.has(id)),
     notMembers: candidates.filter((id) => !members.has(id)),
     deduped: candidates.filter((id) => members.has(id) && !delivered.has(id)),
   }
