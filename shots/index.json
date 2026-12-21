@@ -1109,10 +1109,10 @@
       },
       "desktop": {
         "file": "shots/ask-dock/desktop.webp",
-        "width": 1440,
-        "height": 1800,
-        "bytes": 75592,
-        "sha256": "ddec49c20111e6fc4c2f90540ec684499ee442cafcf084bade7cac9408a5b221"
+        "width": 1800,
+        "height": 1125,
+        "bytes": 59122,
+        "sha256": "1cf055622b84123170c92f73d7718f056253476bae4694b28b0fa1808be3c55c"
       },
       "ios": {
         "file": "shots/ask-dock/ios.webp",
@@ -1125,15 +1125,15 @@
         "file": "shots/ask-dock/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 79160,
-        "sha256": "f2bae5a7a13278ab9eaccf249e9d896adc4aa8e4261f33adea40f72d186755aa"
+        "bytes": 62276,
+        "sha256": "4a61675912102e39d447e7c3ec3d7e877aed17e6480aa5e8f53d581ae2907f03"
       },
       "web-mobile": {
         "file": "shots/ask-dock/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 78674,
-        "sha256": "5dc93679518ce452740f063b01408003933408d94530643215019507075172ba"
+        "bytes": 68870,
+        "sha256": "b7bac150cf88ab819a595172eeb9d662857a5f78a9a37626d4971055452b1bfd"
       }
     },
     "assistant-tab": {
