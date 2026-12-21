@@ -80,9 +80,11 @@ describe.skipIf(!ready.ok)(`device transfers (#FEED-295)`, () => {
       await expect(me.startTransfer({ fromDeviceId: w.mint, toDeviceId: w.old, ...send })).rejects.toThrow(/without file transfers/)
       await expect(me.startTransfer({ fromDeviceId: w.mint, toDeviceId: w.bare, ...send })).rejects.toThrow(/no P2P node/)
       await expect(me.startTransfer({ fromDeviceId: w.mint, toDeviceId: w.deck, srcPath: `rel/path`, destPath: `~/x` })).rejects.toThrow(/srcPath/)
-      // A team session cannot reach a machine shared only with another team.
-      await expect(me.startTransfer({ fromDeviceId: w.mint, toDeviceId: w.otherBox, ...send, teamId: w.teamId })).rejects.toThrow(/another team/)
       expect(await tx.select().from(deviceTransfers).where(eq(deviceTransfers.userId, w.owner))).toHaveLength(0)
+      // #EXP-2305: the owner is never restricted on their own machines, also
+      // from a team session to one shared only with another team.
+      const elsewhere = await me.startTransfer({ fromDeviceId: w.mint, toDeviceId: w.otherBox, ...send, teamId: w.teamId })
+      await me.cancelTransfer({ transferId: elsewhere.transferId })
 
       const started = await me.startTransfer({ fromDeviceId: w.mint, toDeviceId: w.deck, ...send, sessionId: w.sessionId, teamId: w.teamId })
       expect(started).toMatchObject({ status: `queued`, fromDeviceId: w.mint, toDeviceId: w.deck, fromOnline: true, toOnline: true })

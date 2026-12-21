@@ -87,8 +87,8 @@ import com.exponential.app.domain.WorkScreen
 // styled like the Start-coding sheet (EXP-208/EXP-211 chrome: full height,
 // status-bar inset, no drag handle). Replaces the Rename menu entry: name,
 // the EXP-622 default-machine toggle (which machine every device picker
-// prefills), team sharing (server machines only — the toggle was web-only
-// before) and the machine's per-agent launch defaults (SERVER-authoritative:
+// prefills), the device's Teams (#EXP-2305: Sessions, CI and Members'
+// Assistants pickers, any own device kind) and the machine's per-agent launch defaults (SERVER-authoritative:
 // editable while the machine is OFFLINE, it converges on return). The
 // EXP-909 follow-up added its last two sections: Update (server daemons
 // only) and Remove, which used to hang off the device row's ⋯ menu — the row
@@ -105,6 +105,9 @@ import com.exponential.app.domain.WorkScreen
 // the fields track the LIVE synced row: every delta reseeds them, EXCEPT while
 // an edit of that section is pending (a save in flight, or the name field
 // focused), which would stomp what the user is doing.
+
+/** phone-runner.json: a phone's device kind (Sessions only, no CI, no member spaces). */
+private const val PHONE_KIND = "phone"
 
 /** `devices.rename` caps the label at 255 chars server-side. */
 private const val MAX_DEVICE_LABEL = 255
@@ -183,30 +186,16 @@ private fun DeviceSettingsSheetBody(
     val assistantsBusy by viewModel.assistantsBusy.collectAsStateWithLifecycle()
     val spaceMembers by viewModel.members.collectAsStateWithLifecycle()
     val removingSpace by viewModel.removingSpace.collectAsStateWithLifecycle()
-    var optInTeam by remember { mutableStateOf<String?>(null) }
-    // #EXP-2231 (device-sandbox.json): the off confirm and the first-share
-    // confirm (the team waiting on it).
+    // #EXP-2231 (device-sandbox.json): the off confirm (the first-share
+    // confirm is the Teams section's, #EXP-2305).
     val sandboxBusy by viewModel.sandboxBusy.collectAsStateWithLifecycle()
     var confirmSandboxOff by remember { mutableStateOf(false) }
-    var shareConfirm by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(device.rowId, device.isServer) {
-        viewModel.followMembers(device.rowId.takeIf { device.isServer })
+    // #EXP-2305: the members list shows while the device has a session team.
+    val hostsSpaces = device.sharedTeamIds.isNotEmpty() && device.kind != PHONE_KIND
+    DisposableEffect(device.rowId, hostsSpaces) {
+        viewModel.followMembers(device.rowId.takeIf { hostsSpaces })
         onDispose { viewModel.followMembers(null) }
     }
-    optInTeam?.let { teamId ->
-        PromptAlert(
-            prompt = MemberSpace.optInPrompt(),
-            onDismiss = { optInTeam = null },
-            handlers = mapOf(
-                MemberSpace.ACTION_ALLOW to {
-                    viewModel.setAssistantTeam(device.deviceId, teamId, true) { optInTeam = null }
-                },
-            ),
-            loading = MemberSpace.ACTION_ALLOW.takeIf { assistantsBusy },
-            testTags = mapOf(MemberSpace.ACTION_ALLOW to "member-space-allow"),
-        )
-    }
-
     if (confirmSandboxOff) {
         PromptAlert(
             prompt = DeviceSandbox.offPrompt(),
@@ -220,20 +209,6 @@ private fun DeviceSettingsSheetBody(
             testTags = mapOf(DeviceSandbox.ACTION_OFF to "device-sandbox-off-confirm"),
         )
     }
-    shareConfirm?.let { teamId ->
-        PromptAlert(
-            prompt = DeviceSandbox.sharePrompt(teams.firstOrNull { it.id == teamId }?.name.orEmpty()),
-            onDismiss = { shareConfirm = null },
-            handlers = mapOf(
-                DeviceSandbox.ACTION_SHARE to {
-                    viewModel.setShared(device.deviceId, teamId, true)
-                    shareConfirm = null
-                },
-            ),
-            testTags = mapOf(DeviceSandbox.ACTION_SHARE to "device-sandbox-share-confirm"),
-        )
-    }
-
     // A rename/remove/update on THIS machine is in flight: its controls stay
     // put but disable until the change lands.
     val deviceMutating = device.deviceId in deviceBusy
@@ -489,62 +464,18 @@ private fun DeviceSettingsSheetBody(
                 }
                 Spacer(Modifier.height(8.dp))
 
-                // ── Sharing (server machines only, EXP-432/EXP-481/FEED-33) ─
-                // One switch per team, rendered straight off the live row like
-                // the default-device toggle: a machine may be shared with
-                // several teams at once.
-                if (device.isServer) {
-                    SectionHeader("Sharing", modifier = Modifier.padding(horizontal = 16.dp))
-                    OptionGroup {
-                        // EXP-994: a grouped list of rows carries a hairline
-                        // between them — a stack of bare switches read as one
-                        // control with several thumbs.
-                        teams.forEachIndexed { index, team ->
-                            if (index > 0) GroupDivider()
-                            SwitchRow(
-                                title = team.name,
-                                checked = device.sharedTeamIds.contains(team.id),
-                                onCheckedChange = { next ->
-                                    // #EXP-2231: the first share turns the
-                                    // sandbox on, so it asks first.
-                                    if (DeviceSandbox.shareNeedsConfirm(device.sharedTeamIds, device.sandbox, next)) {
-                                        shareConfirm = team.id
-                                    } else {
-                                        viewModel.setShared(device.deviceId, team.id, next)
-                                    }
-                                },
-                                enabled = !shareBusy,
-                            )
-                            // #EXP-2161 (member-space.json): members'
-                            // Assistants, under each shared team's switch.
-                            if (device.sharedTeamIds.contains(team.id)) {
-                                val checked = device.assistantTeamIds.contains(team.id)
-                                val optIn = MemberSpace.optInRow(checked, device.kind, device.doctor)
-                                GroupDivider()
-                                SwitchRow(
-                                    title = MemberSpace.Copy.OPT_IN,
-                                    description = if (optIn.disabled) optIn.detail else null,
-                                    checked = checked,
-                                    onCheckedChange = { next ->
-                                        if (next) optInTeam = team.id
-                                        else viewModel.setAssistantTeam(device.deviceId, team.id, false)
-                                    },
-                                    enabled = !optIn.disabled && !assistantsBusy,
-                                    // Indented under its team (web `pl-8`).
-                                    modifier = Modifier.padding(start = 16.dp).testTag("device-settings-assistants-${team.id}"),
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        "Teammates of a shared team can start sessions on this " +
-                            "device. Sessions are attributed to whoever starts them.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                        modifier = Modifier.padding(horizontal = 32.dp, vertical = 2.dp),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    // #EXP-2231: the Sandbox group, right under Sharing.
+                // ── Teams (#EXP-2305, device-sharing.json) ──────────────
+                // Sessions, CI and Members' Assistants, each a multiple genUI
+                // Select, for ANY own device kind (a phone: Sessions only).
+                DeviceTeamsSection(
+                    device = device,
+                    teamRows = teams,
+                    busy = shareBusy || assistantsBusy,
+                    onWrite = { row, prev, next -> viewModel.setTeams(device.deviceId, row, prev, next) },
+                )
+                Spacer(Modifier.height(8.dp))
+                if (hostsSpaces) {
+                    // #EXP-2231: the Sandbox group, right under Teams.
                     DeviceSandboxGroup(
                         checked = device.sandbox,
                         owner = device.isMine,
@@ -744,8 +675,11 @@ private fun DeviceSettingsSheetBody(
                     },
                 )
                 // ── CI runner (#EXP-1617 / #EXP-1804, runner-settings.json) ─
-                Spacer(Modifier.height(16.dp))
-                com.exponential.app.ui.ci.RunnerSettingsSection(device = device, modifier = Modifier.padding(horizontal = 16.dp))
+                // #EXP-2305: only while the runner serves a team (Teams › CI).
+                if (device.runnerTeamIds.isNotEmpty() && device.kind != PHONE_KIND) {
+                    Spacer(Modifier.height(16.dp))
+                    com.exponential.app.ui.ci.RunnerSettingsSection(device = device, modifier = Modifier.padding(horizontal = 16.dp))
+                }
                 // ── Models (#EXP-2248, device-models.json) ───────────────
                 // Nothing while the device never reported its models.
                 if (device.models != null) {

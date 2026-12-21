@@ -532,7 +532,10 @@ data class DeviceEntity(
     // settings, `{enabled, labels, slots, timeoutMin}` as raw JSON text (parsed by
     // `RunnerSettings.parse`); NULL = never set up.
     @Serializable(with = JsonAsStringSerializer::class) val runner: String? = null,
-    @ColumnInfo(name = "runner_team_ids") @SerialName("runner_team_ids") @JsonNames("runnerTeamIds") @Serializable(with = PgUuidArraySerializer::class)
+    // #EXP-2305 (device-sharing.json, AutoMigration 152 -> 153): the CI set, the teams whose CI and
+    // hosted-repository (eCode) jobs run on this device; replaces `runner.enabled` (derived = not
+    // empty).
+    @ColumnInfo(name = "runner_team_ids", defaultValue = "'[]'") @SerialName("runner_team_ids") @JsonNames("runnerTeamIds") @Serializable(with = PgUuidArraySerializer::class)
     val runnerTeamIds: List<String> = emptyList(),
     // #EXP-2231 (device-sandbox.json, [MIGRATION_138_139]): teammates' trees run in this machine's
     // sandbox, and the owner's allowlist of LAN `host:port` entries it may reach (a Postgres

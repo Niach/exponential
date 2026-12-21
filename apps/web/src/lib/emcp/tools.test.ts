@@ -39,7 +39,7 @@ const h = vi.hoisted(() => {
     // EXP-1199: the device commands behind devices_account_login.
     devices: { createCommand: vi.fn(), getCommand: vi.fn(), setShared: vi.fn() },
     // #EXP-2305: the runner switch behind devices_runner.
-    ci: { setRunner: vi.fn() },
+    ci: { setRunner: vi.fn(), setRunnerTeams: vi.fn() },
   }
 
   // A chainable, thenable drizzle query stub. Every builder method returns the
@@ -2437,7 +2437,7 @@ describe(`exponential_devices_list`, () => {
         version: `1.2.3`,
         sharedTeamIds: [],
         // #EXP-2305: never set up = off.
-        runnerEnabled: false,
+        runnerTeamIds: [],
         isDefault: true,
         // EXP-484: null until the machine's collector reports.
         agentAccounts: null,
@@ -2501,7 +2501,17 @@ describe(`exponential_devices_share / unshare / runner`, () => {
     dbRows.current = [{ sharedTeamIds: [WS], sandbox: true, runner: null }]
     const result = await tool(`exponential_devices_share`)({ deviceId: `box-1`, teamId: WS })
     expect(caller.devices.setShared).toHaveBeenCalledWith({ deviceId: `box-1`, teamId: WS, shared: true })
-    expect(parseOk(result)).toEqual({ deviceId: `box-1`, teamId: WS, shared: true, sharedTeamIds: [WS], sandbox: true })
+    expect(parseOk(result)).toEqual({ deviceId: `box-1`, teamId: WS, role: `sessions`, sharedTeamIds: [WS], runnerTeamIds: [], sandbox: true })
+  })
+
+  it(`role ci adds and removes one team through ci.setRunnerTeams (the whole set)`, async () => {
+    caller.ci.setRunnerTeams.mockResolvedValue({ runnerTeamIds: [WS] })
+    dbRows.current = [{ sharedTeamIds: [], runnerTeamIds: [WS], sandbox: false, runner: null }]
+    await tool(`exponential_devices_share`)({ deviceId: `box-1`, teamId: WS, role: `ci` })
+    expect(caller.ci.setRunnerTeams).toHaveBeenLastCalledWith({ deviceId: `box-1`, teamIds: [WS] })
+    await tool(`exponential_devices_unshare`)({ deviceId: `box-1`, teamId: WS, role: `ci` })
+    expect(caller.ci.setRunnerTeams).toHaveBeenLastCalledWith({ deviceId: `box-1`, teamIds: [] })
+    expect(caller.devices.setShared).not.toHaveBeenCalled()
   })
 
   it(`unshares through devices.setShared`, async () => {

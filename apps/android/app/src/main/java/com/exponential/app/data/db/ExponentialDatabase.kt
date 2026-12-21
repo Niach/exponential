@@ -190,6 +190,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     //      board's old slugs and prefixes, so old links and `#OLD-n` still
     //      resolve), AutoMigration 151 -> 152; only the boards shape
     //      refetches ([RefetchBoards]).
+    // v153 (#EXP-2305): devices.runner_team_ids (the CI set: the teams whose
+    //      CI and eCode jobs run on the device), AutoMigration 152 -> 153;
+    //      only the devices shape refetches ([RefetchDevices]).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
@@ -202,6 +205,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 149, to = 150, spec = RefetchCiRuns::class),
         AutoMigration(from = 150, to = 151, spec = RefetchComposerDrafts::class),
         AutoMigration(from = 151, to = 152, spec = RefetchBoards::class),
+        AutoMigration(from = 152, to = 153, spec = RefetchDevices::class),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -280,6 +284,16 @@ class RefetchBoards : AutoMigrationSpec {
         db.execSQL(
             "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
                 "`needs_refetch` = 1 WHERE `shape` = 'boards'",
+        )
+    }
+}
+
+/** v153 (#EXP-2305): the devices shape refetches so rows re-arrive with `runner_team_ids`. */
+class RefetchDevices : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'devices'",
         )
     }
 }
