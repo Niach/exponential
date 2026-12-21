@@ -34,6 +34,11 @@ fn main() -> ExitCode {
         Some("--ready") => ready(),
         Some("--device") => device(),
         None | Some("--safe-mode") => {
+            // #AOS-2: the old directories move before anything reads them or
+            // makes the new ones (the crash watch makes the cache's).
+            for dir in migrate_legacy_dirs(&xdg_homes()) {
+                tracing::info!("moved the old directory to {}", dir.display());
+            }
             ede_observability::watch_native_crashes("session");
             run(!args.is_empty())
         }
@@ -120,10 +125,6 @@ fn run(mut safe_mode: bool) -> ExitCode {
         for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
             libc::signal(signal, on_terminate as extern "C" fn(libc::c_int) as libc::sighandler_t);
         }
-    }
-    // The upgrade from 0.1.x (`ede`): its directories move before anything reads them.
-    for dir in migrate_legacy_dirs(&xdg_homes()) {
-        tracing::info!("moved the ede directory to {}", dir.display());
     }
     for (k, v) in SESSION_ENV {
         std::env::set_var(k, v);
