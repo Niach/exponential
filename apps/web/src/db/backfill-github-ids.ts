@@ -4,13 +4,15 @@
  * bound only to the repository listed under exactly its name; an entry
  * whose name the installation does not list stays as it is (listed).
  *
- * In the web container (it reads the container's DATABASE_URL and the App):
- *   bun apps/web/src/db/backfill-github-ids.ts
+ * In the web container (it reads the container's DATABASE_URL and the App;
+ * the image ships it bundled, see the Dockerfile; from a checkout, run the
+ * .ts file the same way):
+ *   bun apps/web/src/db/dist/backfill-github-ids.js
  *     a dry run: what it would store, and what it leaves
- *   bun apps/web/src/db/backfill-github-ids.ts --apply --old-values <file>
+ *   bun apps/web/src/db/dist/backfill-github-ids.js --apply --old-values <file>
  *     stores them in one transaction and writes the entry ids it changed
  *     (0600, never over an existing file) before the commit
- *   bun apps/web/src/db/backfill-github-ids.ts --revert <file> [--apply]
+ *   bun apps/web/src/db/dist/backfill-github-ids.js --revert <file> [--apply]
  *     removes the ids that file names, where they are still the ones stored
  *
  * Output: entry and team ids and counts only. The entries a dry run lists

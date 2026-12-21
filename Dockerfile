@@ -57,6 +57,9 @@ ARG GIT_SHA=""
 # Widget + MCP Apps first: they emit loader.js/widget.js and mcp-apps/<view>.html
 # into apps/web/public, which the web build then copies into .output/public.
 RUN bun --filter @exp/widget build && bun --filter @exp/mcp-apps build && bun --filter @exp/web build
+# Data scripts under src/db that read through src/lib (which the image does
+# not ship) run from a bundle: the GitHub id backfill.
+RUN cd apps/web && bun build src/db/backfill-github-ids.ts --target=bun --packages=external --outfile=src/db/dist/backfill-github-ids.js
 
 FROM oven/bun:1.4.4-alpine
 WORKDIR /app
