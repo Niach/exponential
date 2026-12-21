@@ -2720,7 +2720,7 @@
       }
     ],
     "specimen": {
-      "$comment": "The plan-card specimen ×4 (styleguide `plan-card` view): its PENDING plan carries `pin`, its FIRST page gains `pageSurface`, and the specimen fills the theme cache up front (no network) with `stampTheme(document, pin.id, pin.name, pin.version)` + `document.density`, so the caption reads `Preview · Acme v3`.",
+      "$comment": "The decision card specimen ×4 (decision-card.json, the `ask-dock` view): its waiting PLAN (both cards: open on its second page, and on Review) carries `pin`, its SECOND page (\"The markdown editor\", the one the open card shows) gains `pageSurface`, and the specimen fills the theme cache up front (no network) with `stampTheme(document, pin.id, pin.name, pin.version)` + `document.density`, so that page reads `Preview · Acme v3` over the themed view.",
       "pin": {
         "id": "sg-design-system",
         "name": "Acme",
