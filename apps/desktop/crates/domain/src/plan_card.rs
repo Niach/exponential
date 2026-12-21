@@ -66,6 +66,8 @@ pub struct PlanCardCopy {
     pub decide: String,
     /// N-12: the footer's way back out of the feedback field.
     pub cancel: String,
+    /// #EXP-2331: a pinned surface's caption (`{name}`, `{version}`).
+    pub surface_with: String,
 }
 
 impl PlanCardCopy {
@@ -975,8 +977,63 @@ pub fn plan_markdown(card: &Value) -> String {
     plan
 }
 
+/// #EXP-2331 (plan-card.json `designSystem`): the design system version a
+/// card's surfaces paint with, stamped by the server when it was posted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardDesignSystem {
+    pub id: String,
+    pub name: Option<String>,
+    pub version: i64,
+}
+
+/// #EXP-2331 (`designSystem.cases`): the card's pin, `None` = the default theme.
+pub fn card_design_system(card: &Value) -> Option<CardDesignSystem> {
+    let pin = card.get("designSystem")?.as_object()?;
+    let id = pin.get("id")?.as_str().filter(|id| !id.is_empty())?;
+    let version = pin.get("version")?;
+    // An integer >= 1 (1.0 reads as 1 like JSON numbers elsewhere; 1.5 does not).
+    let version = version.as_i64().or_else(|| version.as_f64().filter(|v| v.fract() == 0.0).map(|v| v as i64)).filter(|v| *v >= 1)?;
+    let name = pin.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_string);
+    Some(CardDesignSystem { id: id.to_string(), name, version })
+}
+
+/// #EXP-2331 (`designSystem.specimen`): the pinned specimen's pin, its
+/// version's document and the page view it shows.
+pub fn design_system_specimen() -> (CardDesignSystem, Value, Value) {
+    let fixture: Value = serde_json::from_str(PLAN_CARD_JSON).expect("plan-card.json");
+    let specimen = &fixture["designSystem"]["specimen"];
+    let pin = serde_json::from_value(specimen["pin"].clone()).expect("designSystem.specimen.pin");
+    (pin, specimen["document"].clone(), specimen["pageSurface"].clone())
+}
+
+/// #EXP-2331 (`designSystem.captionCases`): the caption above a card's surface.
+pub fn surface_caption(pin: Option<&CardDesignSystem>) -> String {
+    let copy = &PLAN_CARD.copy;
+    match pin.and_then(|pin| pin.name.as_deref().map(|name| (name, pin.version))) {
+        Some((name, version)) => copy.surface_with.replace("{name}", name).replace("{version}", &version.to_string()),
+        None => copy.surface.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    /// #EXP-2331: `designSystem.cases` + `captionCases`.
+    #[test]
+    fn design_system_cases() {
+        for case in cases_in("designSystem", "cases") {
+            let expected: Option<CardDesignSystem> = serde_json::from_value(case["expected"].clone()).unwrap();
+            assert_eq!(card_design_system(&case["card"]), expected, "{}", case["name"]);
+        }
+        for case in cases_in("designSystem", "captionCases") {
+            let pin: Option<CardDesignSystem> = serde_json::from_value(case["pin"].clone()).unwrap();
+            assert_eq!(surface_caption(pin.as_ref()), case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    fn cases_in(section: &str, name: &str) -> Vec<Value> {
+        fixture()[section][name].as_array().cloned().unwrap()
+    }
 
     /// #EXP-2900: an answer keeps its own caps (four pictures, four files),
     /// not the composer's shared message cap.

@@ -33,6 +33,9 @@ import at.exponential.ui.host.UrlPolicy
 import at.exponential.ui.json.JsonValue
 import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.SurfaceOptions
+import at.exponential.ui.model.SurfaceSettings
+import at.exponential.ui.theme.ThemeHandle
+import com.exponential.app.ui.components.SkeletonRows
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.images.resolveAccountForUrl
 import com.exponential.app.domain.CardSurface
@@ -259,7 +262,25 @@ fun CardSurfaceView(
         )
         return
     }
-    val model = rememberCardSurfaceModel(surface)
+    // #EXP-2331: the card's pinned design system (THE skeleton while it loads).
+    val pinned = rememberCardTheme(surface.designSystem)
+    val captionText = PlanCard.surfaceCaption(surface.designSystem)
+    if (pinned is CardThemes.Load.Loading) {
+        Column(
+            modifier = modifier.fillMaxWidth().testTag(PlanCard.TestIds.SURFACE),
+            verticalArrangement = Arrangement.spacedBy(PlanCard.Look.SURFACE_LABEL_GAP.dp),
+        ) {
+            if (caption) SurfaceCaption(captionText)
+            SkeletonRows(rows = 1, rowHeight = 96.dp, dot = false)
+        }
+        return
+    }
+    val ready = pinned as? CardThemes.Load.Ready
+    val theme = remember(ready?.themeJson) { ready?.themeJson?.let { ThemeHandle.loadOrDefault(it) } }
+    val options = remember(theme, ready?.density) {
+        if (theme == null) SurfaceOptions() else SurfaceOptions(theme = theme, settings = SurfaceSettings(density = ready?.density ?: "default"))
+    }
+    val model = rememberCardSurfaceModel(surface, options = options)
     if (handle.model !== model) handle.model = model
     // plan-card.json `card` (web `PlanCardSurface`): the "Preview" label
     // ABOVE the surface, `surfaceLabelGap` apart; #EXP-2440 (one card
@@ -268,13 +289,7 @@ fun CardSurfaceView(
         modifier = modifier.fillMaxWidth().testTag(PlanCard.TestIds.SURFACE),
         verticalArrangement = Arrangement.spacedBy(PlanCard.Look.SURFACE_LABEL_GAP.dp),
     ) {
-        if (caption) {
-            Text(
-                PlanCard.Copy.SURFACE,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-            )
-        }
+        if (caption) SurfaceCaption(captionText)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -283,6 +298,16 @@ fun CardSurfaceView(
             if (model != null) ExponentialSurface(model)
         }
     }
+}
+
+/** The `copy.surface` caption (#EXP-2331: `surfaceCaption`) above a card surface. */
+@Composable
+private fun SurfaceCaption(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+    )
 }
 
 /** Swallows every pointer event before the surface sees it. */
