@@ -2,6 +2,7 @@ import { z } from "zod"
 import { and, desc, eq, gt, isNull, lte, or } from "drizzle-orm"
 import { hoursUsedUp, type CloudTier } from "@exp/domain-contract/cloud-device"
 import { router, authedProcedure, generateTxId, standingProcedure } from "@/lib/trpc"
+import { assertSignedIn } from "@/lib/auth/api-key-kind"
 import { cloudEntitlements } from "@/db/schema"
 import { currentUsage, runCloudAction, sqlCloudStore, type CloudActionInput } from "@/lib/cloud/devices"
 import { kickCloudScheduler } from "@/lib/cloud/scheduler"
@@ -29,6 +30,7 @@ const idInput = z.object({ id: z.string().uuid() })
 
 const act = (action: Exclude<CloudActionInput[`action`], `create`>) =>
   standingProcedure.input(idInput).mutation(async ({ ctx, input }) => {
+    if (action === `reset`) await assertSignedIn(ctx.db, ctx.session, `cloud.reset`)
     const done = await ctx.db.transaction(async (tx) => {
       const { device } = await runCloudAction(sqlCloudStore(tx), {
         action,
@@ -86,6 +88,7 @@ export const cloudRouter = router({
   create: standingProcedure
     .input(z.object({ teamId: z.string().uuid().nullable().optional() }).optional())
     .mutation(async ({ ctx, input }) => {
+    await assertSignedIn(ctx.db, ctx.session, `cloud.create`)
     const done = await ctx.db.transaction(async (tx) => {
       const starterTeamId = await starterTeamFor(tx, ctx.session.user.id, input?.teamId)
       // The guest's install token is minted again at dispatch (scheduler).

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm"
 import {
+  type AnyPgColumn,
   pgTable,
   text,
   timestamp,
@@ -456,9 +457,12 @@ export const apikeys = pgTable(
     updatedAt: timestamp(`updated_at`).notNull(),
     permissions: text(`permissions`),
     metadata: text(`metadata`),
+    // The key that minted this one, which takes it along when deleted.
+    mintedByKeyId: text(`minted_by_key_id`).references((): AnyPgColumn => apikeys.id, { onDelete: `cascade` }),
   },
   (table) => [
     index(`apikeys_config_id_idx`).on(table.configId),
+    index(`apikeys_minted_by_key_id_idx`).on(table.mintedByKeyId),
     index(`apikeys_reference_id_idx`).on(table.referenceId),
     index(`apikeys_key_idx`).on(table.key),
   ]

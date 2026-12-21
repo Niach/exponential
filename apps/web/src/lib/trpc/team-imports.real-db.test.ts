@@ -1,9 +1,12 @@
 // @vitest-environment node
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, describe, expect, it, vi } from "vitest"
 import { and, eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { appRecords, apps, attachments, comments, conversations, importIdMap, importRows, issueLabels, issueStatuses, issues, labels, messages, sessions, teamImports, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
+
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
 
 // #EXP-1713: the team import against the REAL migrated Postgres: the team
 // is invisible until the commit, a chunk is idempotent per seq, a commit

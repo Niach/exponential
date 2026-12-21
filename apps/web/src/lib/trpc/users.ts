@@ -30,7 +30,9 @@ import {
   SESSION_KEY_NOT_YOURS_MESSAGE,
   MINTABLE_KEY_KINDS,
   assertNotAgentApiKeySession,
+  assertSignedIn,
   assertNotApiKeySession,
+  isApiKeySession,
   parseApiKeyMetadata,
   type ApiKeyScope,
 } from "@/lib/auth/api-key-kind"
@@ -180,10 +182,12 @@ export const usersRouter = router({
       const space = ctx.space ?? null
       if (!space) assertOutsideSpace()
       const kind = input?.purpose ?? `personal`
+      if (kind !== `agent`) await assertSignedIn(ctx.db, ctx.session, `users.mintPersonalApiKey`)
       if (space && (kind !== `agent` || input?.scope)) {
         throw new TRPCError({ code: `FORBIDDEN`, message: SPACE_KEY_MESSAGE })
       }
       const spaceId = space ? { spaceId: space.spaceId } : {}
+      const mintingKeyId = (await isApiKeySession(ctx.db, ctx.session)) ? ctx.session.session.id : null
       let scope: ApiKeyScope | null = null
       // The personal team an Assistant's key was asked for (the answer names it).
       let assistantTeamId: string | null = null
@@ -243,6 +247,25 @@ export const usersRouter = router({
           metadata: sessionId ? { kind, sessionId, ...spaceId } : scope ? { kind, scope, ...spaceId } : { kind, ...spaceId },
         },
       })
+      if (mintingKeyId) {
+        // A key's key lives no longer than the key that minted it.
+        const [minting] = await ctx.db
+          .select({ expiresAt: apikeys.expiresAt })
+          .from(apikeys)
+          .where(and(eq(apikeys.id, mintingKeyId), eq(apikeys.referenceId, ctx.session.user.id)))
+          .limit(1)
+        const linked = minting
+          ? await ctx.db
+              .update(apikeys)
+              .set({ mintedByKeyId: mintingKeyId, expiresAt: minting.expiresAt })
+              .where(eq(apikeys.id, created.id))
+              .then(() => true, () => false)
+          : false
+        if (!linked) {
+          await ctx.db.delete(apikeys).where(eq(apikeys.id, created.id))
+          throw new TRPCError({ code: `UNAUTHORIZED` })
+        }
+      }
       if (space && !(await loadSpaceGrant(ctx.db, space.userId, space.spaceId))) {
         // The space ended while the key was made.
         await deleteSpaceKeys(ctx.db, space.userId, space.spaceId)

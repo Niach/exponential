@@ -72,6 +72,9 @@ import { db } from "@/db/connection"
 import { installationPermissions, resolveRepoInstallationTokenInfo } from "@/lib/integrations/github-app"
 import { repositoriesRouter } from "@/lib/trpc/repositories"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 const REPO_ID = `22222222-2222-4222-8222-222222222222`
 const row = (extra: Record<string, unknown> = {}) => ({
   id: REPO_ID,

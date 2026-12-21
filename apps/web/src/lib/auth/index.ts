@@ -219,6 +219,7 @@ export const auth = betterAuth({
     // shipped image never set NODE_ENV, so production accepted 1-char
     // passwords while reset-password.tsx and error-messages.ts promised 8.
     minPasswordLength: 8,
+    revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
       const result = await sendPasswordResetEmail({ to: user.email, url })
       await recordEmailDelivery({

@@ -707,7 +707,7 @@ export const mcpServersRouter = router({
   // FEED-73: share (or stop sharing) the caller's OWN connection with the
   // team's action runs. Only a connected row may be shared; disconnecting
   // or a server retarget deletes the row, so a reconnect starts unshared.
-  setShared: authedProcedure
+  setShared: standingProcedure
     .input(z.object({ serverId: z.string().uuid(), shared: z.boolean() }))
     .mutation(async ({ ctx, input }): Promise<McpConnection> => {
       await assertNotAgentKey(ctx)

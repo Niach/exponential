@@ -210,6 +210,9 @@ import { notifyDeviceShareRemoved } from "@/lib/integrations/notifications"
 import { DEVICE_SANDBOX_COPY, SANDBOX_MAX_HOSTS } from "@exp/domain-contract/device-sandbox"
 import { MAX_AGENT_PROFILES, MAX_DEVICE_DOCTOR_ITEMS } from "@/db/schema"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 const caller = devicesRouter.createCaller({
   session: { user: { id: `actor`, name: `Actor`, email: `a@example.com` } },
   db: h.db,

@@ -1279,7 +1279,7 @@ export const repositoriesRouter = router({
   // EXP-712: `boardId` (optional) names the board the launch is for, so the
   // returned `defaultBranch` is that board's branch when it pins one. A board
   // that no longer points at this repo is ignored (repo-level resolution).
-  installationToken: authedProcedure
+  installationToken: standingProcedure
     .input(
       z.object({
         repositoryId: z.string().uuid(),
@@ -1305,7 +1305,7 @@ export const repositoriesRouter = router({
   // installationToken (team membership; the row is the authorization).
   // #EXP-1616: `remote` (an `exp://<team>/<repo>` URL) instead of the id:
   // git-remote-exp knows only the URL git gave it.
-  credentials: authedProcedure
+  credentials: standingProcedure
     .input(
       z
         .object({

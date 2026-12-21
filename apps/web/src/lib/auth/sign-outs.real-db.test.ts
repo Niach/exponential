@@ -17,6 +17,7 @@ if (!ready.ok) console.info(`[sign-outs.real-db] skipped: ${ready.reason}`)
 
 const { db, pool } = await import(`@/db/connection`)
 const { sql } = await import(`drizzle-orm`)
+const { auth } = await import(`@/lib/auth`)
 const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
 const { Route: TrpcRoute } = await import(`@/routes/api/trpc/$`)
 const { Route: McpRoute } = await import(`@/routes/api/mcp`)
@@ -38,6 +39,8 @@ const post = (path: string, json: unknown, headers: Headers_ = {}) => authRoute.
 const mutate = (name: string, json: unknown, headers: Headers_) => trpcRoute.POST({ request: request(`/api/trpc/${name}`, headers, json) })
 const cookiesOf = (res: Response) => res.headers.getSetCookie().map((line) => line.split(`;`)[0]!).join(`; `)
 const who = async (headers: Headers_) => (await resolveSession(request(`/api/trpc/x`, headers)))?.user?.id ?? null
+const keysOf = async (userId: string) =>
+  Number((await db.execute<{ n: string }>(sql`SELECT count(*) AS n FROM apikeys WHERE reference_id = ${userId}`)).rows[0]!.n)
 const endSignIn = (token: string) => db.execute(sql`DELETE FROM auth_sessions WHERE token = ${token}`)
 
 const emails: string[] = []
@@ -56,10 +59,22 @@ async function signedInAgain(email: string, password: string) {
   return { cookie: cookiesOf(res), token: ((await res.json()) as { token: string }).token }
 }
 
-/** The account routes answer as signed out. */
-async function expectEnded(cookie: string) {
-  expect(await (await get(`/get-session`, { cookie })).json()).toBeNull()
+/** The account routes and what gives lasting access refuse at once. */
+async function expectEnded(cookie: string, userId: string) {
+  const before = await keysOf(userId)
+  const session = await get(`/get-session`, { cookie })
+  expect(await session.json()).toBeNull()
+  expect(cookiesOf(session)).not.toMatch(/session_(token|data)=[^;]/)
   expect((await get(`/list-sessions`, { cookie })).status).toBe(401)
+  for (const [path, json] of [[`/update-user`, { name: `Ida` }], [`/api-key/create`, { name: `k` }]] as const) {
+    const res = await post(path, json, { cookie })
+    expect(res.status, path).toBe(401)
+    expect(cookiesOf(res), path).not.toMatch(/session_(token|data)=[^;]/)
+  }
+  for (const [name, json] of [[`users.mintPersonalApiKey`, { name: `k` }], [`devices.createInstallToken`, undefined]] as const) {
+    expect((await mutate(name, json ?? {}, { cookie })).status, name).toBe(401)
+  }
+  expect(await keysOf(userId)).toBe(before)
 }
 
 afterEach(() => {
@@ -82,18 +97,18 @@ describe.skipIf(!ready.ok)(`an ended sign-in`, () => {
     await endSignIn(token)
     for (const second of [0, 29]) {
       vi.setSystemTime(start + second * 1000)
-      await expectEnded(cookie)
+      await expectEnded(cookie, userId)
       expect(await who({ cookie }), `${second} s`).toBe(userId)
     }
     vi.setSystemTime(start + 31_000)
-    await expectEnded(cookie)
+    await expectEnded(cookie, userId)
     expect(await who({ cookie })).toBeNull()
   })
 
   it(`signing out ends the sign-in`, async () => {
-    const { cookie } = await signedUp()
+    const { userId, cookie } = await signedUp()
     expect((await post(`/sign-out`, {}, { cookie })).status).toBe(200)
-    await expectEnded(cookie)
+    await expectEnded(cookie, userId)
   })
 
   it(`two tabs share one sign-in: either one's sign-out ends both`, async () => {
@@ -102,14 +117,14 @@ describe.skipIf(!ready.ok)(`an ended sign-in`, () => {
     const second = cookie.split(`; `).filter((c) => !c.includes(`session_data`)).concat(otherTab.split(`; `).filter((c) => c.includes(`session_data`))).join(`; `)
     expect(await who({ cookie: second })).toBe(userId)
     await post(`/sign-out`, {}, { cookie })
-    await expectEnded(second)
+    await expectEnded(second, userId)
   })
 
   it(`ending one sign-in leaves the person's others`, async () => {
     const { userId, email, password, cookie, token } = await signedUp()
     const other = await signedInAgain(email, password)
     expect((await post(`/revoke-session`, { token }, { cookie: other.cookie })).status).toBe(200)
-    await expectEnded(cookie)
+    await expectEnded(cookie, userId)
     expect((await get(`/list-sessions`, { cookie: other.cookie })).status).toBe(200)
     invalidateSessionCache()
     expect(await who({ cookie })).toBeNull()
@@ -117,19 +132,39 @@ describe.skipIf(!ready.ok)(`an ended sign-in`, () => {
   })
 
   it(`changing the password with "end the others" ends the others`, async () => {
-    const { email, password, cookie } = await signedUp()
+    const { userId, email, password, cookie } = await signedUp()
     const other = await signedInAgain(email, password)
     const changed = await post(`/change-password`, { currentPassword: password, newPassword: `${password}-2`, revokeOtherSessions: true }, { cookie: other.cookie })
     expect(changed.status).toBe(200)
-    await expectEnded(cookie)
-    await expectEnded(other.cookie)
+    await expectEnded(cookie, userId)
+    await expectEnded(other.cookie, userId)
     expect(cookiesOf(changed)).toContain(`session_token=`)
+  })
+
+  it(`changing the password without "end the others" keeps them`, async () => {
+    const { email, password, cookie } = await signedUp()
+    const other = await signedInAgain(email, password)
+    expect((await post(`/change-password`, { currentPassword: password, newPassword: `${password}-2` }, { cookie: other.cookie })).status).toBe(200)
+    expect((await get(`/list-sessions`, { cookie })).status).toBe(200)
+  })
+
+  it(`a password reset by email ends every sign-in`, async () => {
+    const { email, password, userId, cookie } = await signedUp()
+    const other = await signedInAgain(email, password)
+    const token = randomBytes(12).toString(`hex`)
+    await (await auth.$context).internalAdapter.createVerificationValue({ value: userId, identifier: `reset-password:${token}`, expiresAt: new Date(Date.now() + 600_000) })
+    expect((await post(`/reset-password`, { newPassword: `${password}-3`, token }, {})).status).toBe(200)
+    await expectEnded(cookie, userId)
+    await expectEnded(other.cookie, userId)
+    invalidateSessionCache()
+    expect(await who({ cookie: other.cookie })).toBeNull()
+    expect((await signedInAgain(email, `${password}-3`)).cookie).toContain(`session_token=`)
   })
 
   it(`deleting an account ends its sign-ins`, async () => {
     const { userId, cookie } = await signedUp()
     await db.execute(sql`DELETE FROM users WHERE id = ${userId}`)
-    await expectEnded(cookie)
+    await expectEnded(cookie, userId)
     invalidateSessionCache()
     expect(await who({ cookie })).toBeNull()
   })
