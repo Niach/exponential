@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #VAPP-358 (home-widgets.json APP): 2x2 by default (small), from 4 cells wide the medium layout. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="140dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="140dp"
+    android:maxResizeHeight="400dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/home_widget"
+    android:description="@string/home_widget_app_description"
+    android:widgetCategory="home_screen"
+    android:configure="com.exponential.app.widget.AppWidgetConfigActivity"
+    android:widgetFeatures="reconfigurable" />

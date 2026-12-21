@@ -191,7 +191,8 @@ class MainActivity : ComponentActivity() {
         if (data.scheme != "exponential") return
         // #EXP-1830: a home widget's header or row (an explicit intent, so no
         // manifest filter): THE back stack rule, unlike a push's link.
-        if (intent.getBooleanExtra(EXTRA_FROM_WIDGET, false)) {
+        // An app's widget (#VAPP-358) opens like its push: `app` below.
+        if (intent.getBooleanExtra(EXTRA_FROM_WIDGET, false) && data.host != "app") {
             handleWidgetLink(data)
             return
         }
