@@ -2835,8 +2835,8 @@
         "file": "shots/ede-settings-this-device/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 19470,
-        "sha256": "38f8cd00aa672bfb2647aaa1dc9973a1d98179db1ae1d2921f1f0e7cfb2c5409"
+        "bytes": 19042,
+        "sha256": "ed425b688410b4f3828f2b639ae0681021b97bb80d897610cd816678fbdd43ff"
       }
     },
     "ede-settings-this-device-unlinked": {

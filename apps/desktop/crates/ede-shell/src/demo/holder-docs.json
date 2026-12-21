@@ -9185,6 +9185,288 @@
           ]
         },
         {
+          "id": "teams",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": 4.0,
+            "width": "100%",
+            "minWidth": 0
+          },
+          "children": [
+            {
+              "id": "teams_band",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "width": "100%",
+                "minWidth": 0,
+                "gap": 6.0,
+                "paddingHorizontal": 12.0,
+                "paddingVertical": 6.0,
+                "marginBottom": 4.0,
+                "borderRadius": 10.0,
+                "backgroundColor": "#ffffff0a"
+              },
+              "children": [
+                {
+                  "id": "teams_band_label",
+                  "component": "Text",
+                  "props": {
+                    "text": "Teams",
+                    "lines": 1
+                  },
+                  "style": {
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
+                    "color": "#fafafaff",
+                    "opacity": 0.8500000238418579,
+                    "fontWeight": 500,
+                    "minWidth": 0,
+                    "flexShrink": 1
+                  }
+                },
+                {
+                  "id": "teams_band_spacer",
+                  "component": "Box",
+                  "style": {
+                    "flexGrow": 1
+                  }
+                }
+              ]
+            },
+            {
+              "id": "teams_group",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "width": "100%",
+                "borderRadius": 12.0,
+                "backgroundColor": "#ffffff0f",
+                "overflow": "hidden"
+              },
+              "children": [
+                {
+                  "id": "teams_sessions",
+                  "component": "Box",
+                  "visible": true,
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
+                    "opacity": 1.0
+                  },
+                  "children": [
+                    {
+                      "id": "teams_sessions_text",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "column",
+                        "gap": 2.0,
+                        "minWidth": 0,
+                        "flexGrow": 1,
+                        "flexShrink": 1
+                      },
+                      "children": [
+                        {
+                          "id": "teams_sessions_text_label",
+                          "component": "Text",
+                          "props": {
+                            "text": "Sessions"
+                          },
+                          "style": {
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
+                            "color": "#fafafaff"
+                          }
+                        },
+                        {
+                          "id": "teams_sessions_text_hint",
+                          "component": "Text",
+                          "props": {
+                            "text": "Teammates in these teams can start sessions here, in the sandbox."
+                          },
+                          "style": {
+                            "fontSize": 12.0,
+                            "lineHeight": 19.41640853881836,
+                            "color": "#fafafaff",
+                            "opacity": 0.5,
+                            "maxWidth": 460.0
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "teams_sessions_select",
+                      "component": "Select",
+                      "props": {
+                        "triggerVariant": "button",
+                        "name": "sessions",
+                        "label": "Sessions",
+                        "title": "Sessions",
+                        "placeholder": "No teams",
+                        "multiple": true,
+                        "value": "",
+                        "countLabel": "{count} teams",
+                        "options": [
+                          {
+                            "label": "Acme",
+                            "value": "t2",
+                            "image": ""
+                          },
+                          {
+                            "label": "Exponential",
+                            "value": "t1",
+                            "image": ""
+                          }
+                        ],
+                        "presets": [
+                          {
+                            "label": "All teams"
+                          }
+                        ]
+                      },
+                      "style": {
+                        "flexShrink": 0,
+                        "maxWidth": 224.0
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "deviceTeams",
+                            "context": {
+                              "row": "sessions"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "teams_group_divider_1",
+                  "component": "Box",
+                  "visible": true,
+                  "style": {
+                    "height": 1,
+                    "flexShrink": 0,
+                    "backgroundColor": "#ffffff0f"
+                  }
+                },
+                {
+                  "id": "teams_ci",
+                  "component": "Box",
+                  "visible": true,
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
+                    "opacity": 1.0
+                  },
+                  "children": [
+                    {
+                      "id": "teams_ci_text",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "column",
+                        "gap": 2.0,
+                        "minWidth": 0,
+                        "flexGrow": 1,
+                        "flexShrink": 1
+                      },
+                      "children": [
+                        {
+                          "id": "teams_ci_text_label",
+                          "component": "Text",
+                          "props": {
+                            "text": "CI"
+                          },
+                          "style": {
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
+                            "color": "#fafafaff"
+                          }
+                        },
+                        {
+                          "id": "teams_ci_text_hint",
+                          "component": "Text",
+                          "props": {
+                            "text": "Runs these teams' pipelines and hosted repository jobs here."
+                          },
+                          "style": {
+                            "fontSize": 12.0,
+                            "lineHeight": 19.41640853881836,
+                            "color": "#fafafaff",
+                            "opacity": 0.5,
+                            "maxWidth": 460.0
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "teams_ci_select",
+                      "component": "Select",
+                      "props": {
+                        "triggerVariant": "button",
+                        "name": "ci",
+                        "label": "CI",
+                        "title": "CI",
+                        "placeholder": "No teams",
+                        "multiple": true,
+                        "value": "",
+                        "countLabel": "{count} teams",
+                        "options": [
+                          {
+                            "label": "Acme",
+                            "value": "t2",
+                            "image": ""
+                          },
+                          {
+                            "label": "Exponential",
+                            "value": "t1",
+                            "image": ""
+                          }
+                        ],
+                        "presets": [
+                          {
+                            "label": "All teams"
+                          }
+                        ]
+                      },
+                      "style": {
+                        "flexShrink": 0,
+                        "maxWidth": 224.0
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "deviceTeams",
+                            "context": {
+                              "row": "ci"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
           "id": "readiness_block",
           "component": "Box",
           "style": {
@@ -14699,95 +14981,166 @@
       },
       "children": [
         {
-          "id": "runner_block",
+          "id": "teams",
           "component": "Box",
           "style": {
             "display": "flex",
             "flexDirection": "column",
+            "gap": 4.0,
             "width": "100%",
             "minWidth": 0
           },
           "children": [
             {
-              "id": "runner-settings",
-              "component": "Section",
-              "props": {
-                "title": "CI runner"
+              "id": "teams_band",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "width": "100%",
+                "minWidth": 0,
+                "gap": 6.0,
+                "paddingHorizontal": 12.0,
+                "paddingVertical": 6.0,
+                "marginBottom": 4.0,
+                "borderRadius": 10.0,
+                "backgroundColor": "#ffffff0a"
               },
               "children": [
                 {
-                  "id": "runner-notice",
+                  "id": "teams_band_label",
+                  "component": "Text",
+                  "props": {
+                    "text": "Teams",
+                    "lines": 1
+                  },
+                  "style": {
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
+                    "color": "#fafafaff",
+                    "opacity": 0.8500000238418579,
+                    "fontWeight": 500,
+                    "minWidth": 0,
+                    "flexShrink": 1
+                  }
+                },
+                {
+                  "id": "teams_band_spacer",
                   "component": "Box",
+                  "style": {
+                    "flexGrow": 1
+                  }
+                }
+              ]
+            },
+            {
+              "id": "teams_group",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "width": "100%",
+                "borderRadius": 12.0,
+                "backgroundColor": "#ffffff0f",
+                "overflow": "hidden"
+              },
+              "children": [
+                {
+                  "id": "teams_ci",
+                  "component": "Box",
+                  "visible": true,
                   "style": {
                     "display": "flex",
                     "flexDirection": "row",
-                    "alignItems": "flex-start",
-                    "gap": "$spacing.sm",
-                    "paddingHorizontal": "$spacing.md",
-                    "paddingVertical": "$spacing.md"
+                    "alignItems": "center",
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
+                    "opacity": 1.0
                   },
                   "children": [
                     {
-                      "id": "runner-notice-icon",
-                      "component": "Icon",
-                      "props": {
-                        "name": "ui-warning",
-                        "size": "sm",
-                        "tone": "warning"
-                      }
-                    },
-                    {
-                      "id": "runner-notice-body",
+                      "id": "teams_ci_text",
                       "component": "Box",
                       "style": {
                         "display": "flex",
                         "flexDirection": "column",
-                        "gap": "$spacing.xxs",
+                        "gap": 2.0,
+                        "minWidth": 0,
                         "flexGrow": 1,
-                        "minWidth": 0
+                        "flexShrink": 1
                       },
                       "children": [
                         {
-                          "id": "runner-notice-title",
+                          "id": "teams_ci_text_label",
                           "component": "Text",
                           "props": {
-                            "text": "Update this device",
-                            "variant": "label"
+                            "text": "CI"
+                          },
+                          "style": {
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
+                            "color": "#fafafaff"
                           }
                         },
                         {
-                          "id": "runner-notice-message",
+                          "id": "teams_ci_text_hint",
                           "component": "Text",
                           "props": {
-                            "text": "Its app is too old to run CI jobs.",
-                            "variant": "muted"
+                            "text": "Runs these teams' pipelines and hosted repository jobs here."
+                          },
+                          "style": {
+                            "fontSize": 12.0,
+                            "lineHeight": 19.41640853881836,
+                            "color": "#fafafaff",
+                            "opacity": 0.5,
+                            "maxWidth": 460.0
                           }
                         }
                       ]
-                    }
-                  ]
-                },
-                {
-                  "id": "runner-enabled-row",
-                  "component": "SettingsRow",
-                  "props": {
-                    "label": "Run CI jobs",
-                    "description": "Runs your team's pipelines on this device."
-                  },
-                  "children": [
+                    },
                     {
-                      "id": "runner-enabled",
-                      "component": "Switch",
+                      "id": "teams_ci_select",
+                      "component": "Select",
                       "props": {
-                        "label": "",
-                        "name": "runner-enabled",
-                        "checked": false,
-                        "disabled": false
+                        "triggerVariant": "button",
+                        "name": "ci",
+                        "label": "CI",
+                        "title": "CI",
+                        "placeholder": "No teams",
+                        "multiple": true,
+                        "value": "",
+                        "countLabel": "{count} teams",
+                        "options": [
+                          {
+                            "label": "Acme",
+                            "value": "t2",
+                            "image": ""
+                          },
+                          {
+                            "label": "Exponential",
+                            "value": "t1",
+                            "image": ""
+                          }
+                        ],
+                        "presets": [
+                          {
+                            "label": "All teams"
+                          }
+                        ]
+                      },
+                      "style": {
+                        "flexShrink": 0,
+                        "maxWidth": 224.0
                       },
                       "on": {
                         "change": {
                           "event": {
-                            "name": "runner-enabled"
+                            "name": "deviceTeams",
+                            "context": {
+                              "row": "ci"
+                            }
                           }
                         }
                       }
@@ -14803,8 +15156,7 @@
     "data": {
       "pane": {
         "name": "Laptop"
-      },
-      "labels": []
+      }
     },
     "seeds": {
       "pane": 2
