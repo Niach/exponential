@@ -37,6 +37,11 @@ describe(`procedures that give lasting access`, () => {
     `installs.register`, `installs.claimRoot`, `installs.approve`, `cloud.create`,
     `team-invites.create`, `team-members.updateRole`, `push-tokens.register`,
     `app-access.rotateHook`, `app-access.setShareLink`,
+    `repositories.installationToken`, `repositories.credentials`,
+    `ci.setSecret`, `ci.actionsRunnerToken`, `ci.setRunner`, `ci.jobSecrets`,
+    `devices.register`, `devices.setShared`, `team-invites.accept`, `widgets.create`,
+    `app-access.set`, `app-access.setDefault`, `agents.create`, `team-imports.create`,
+    `mcp-servers.setShared`, `teams.create`,
   ])(`%s`, (name) => {
     expect(procedures.find((p) => p.name === name)?.body ?? ``).toMatch(STANDING)
   })

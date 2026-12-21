@@ -25,6 +25,9 @@ import {
 import { probeRealDb } from "@/test/real-db"
 import { inSession } from "@/lib/sessions/messages"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 const relay = vi.hoisted(() => ({ nudges: [] as string[] }))
 vi.mock(`@/lib/steer`, async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/steer")>()

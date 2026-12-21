@@ -40,7 +40,7 @@ export async function mirrorTargetOf(repositoryId: string): Promise<string | nul
 export async function bridgeTarget(repositoryId: string, target: string, facts?: SyncFacts | null): Promise<ForgeRepo> {
   const row = facts === undefined ? await syncFacts(repositoryId) : facts
   const { syncCredentials } = await import(`@/lib/ecode/sync`)
-  const credentials = row ? await syncCredentials({ id: repositoryId, teamId: row.teamId, syncTokenCiphertext: row.syncTokenCiphertext }, `https://github.com/${target}.git`) : null
+  const credentials = row ? await syncCredentials({ id: repositoryId, teamId: row.teamId, syncTokenCiphertext: row.syncTokenCiphertext }, `https://github.com/${target}.git`, `server`) : null
   return { id: repositoryId, fullName: target, provider: `github`, token: credentials?.token ?? null }
 }
 
@@ -60,12 +60,15 @@ export async function startBridge(
   if (!bridge) return null
   const { syncCredentials, syncRefusal } = await import(`@/lib/ecode/sync`)
   const url = `https://github.com/${bridge.target}.git`
-  const credentials = await syncCredentials({ id: repo.id, teamId: facts.teamId, syncTokenCiphertext: facts.syncTokenCiphertext }, url)
+  const credentials = await syncCredentials({ id: repo.id, teamId: facts.teamId, syncTokenCiphertext: facts.syncTokenCiphertext }, url, `push`)
   if (!credentials.token) throw new Error(`${bridge.target}: ${await syncRefusal(facts, url)}`)
   const branch = trainRef(run.trainId)
   const pushed = await host.job(repo, { op: `push_train`, ...credentials, branch, sha: run.head })
   if (!pushed.ok) throw new Error(`pushing ${branch} to ${bridge.target} failed: ${pushed.message}`)
-  const target: ForgeRepo = { id: repo.id, fullName: bridge.target, provider: `github`, token: credentials.token }
+  // The workflow runs start with the server's own token (#EXP-2863: the
+  // device's push token carries no Actions rights).
+  const target = await bridgeTarget(repo.id, bridge.target, facts)
+  if (!target.token) throw new Error(`${bridge.target}: ${await syncRefusal(facts, url)}`)
   const forge = await forgeFor(target)
   const started: Array<string | null> = []
   for (const workflow of bridge.workflows) {

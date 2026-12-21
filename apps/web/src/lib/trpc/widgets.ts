@@ -2,7 +2,7 @@ import { z } from "zod"
 import { hexColorSchema } from "@exp/db-schema/domain"
 import { TRPCError } from "@trpc/server"
 import { and, count, eq, inArray } from "drizzle-orm"
-import { router, authedProcedure } from "@/lib/trpc"
+import { router, authedProcedure, standingProcedure } from "@/lib/trpc"
 import { db } from "@/db/connection"
 import {
   boards,
@@ -192,7 +192,7 @@ export const widgetsRouter = router({
         .orderBy(widgetConfigs.createdAt)
     }),
 
-  create: authedProcedure
+  create: standingProcedure
     .input(
       z.object({
         teamId: z.string().uuid(),

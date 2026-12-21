@@ -136,7 +136,7 @@ export const appAccessRouter = router({
 
   /** #FEED-242: the app's default level for members without a row (the
    *  "Everyone else" row; owners). The creator and owners stay Full. */
-  setDefault: authedProcedure.input(z.object({ appId: uuid, level: levelSchema })).mutation(async ({ ctx, input }) => {
+  setDefault: standingProcedure.input(z.object({ appId: uuid, level: levelSchema })).mutation(async ({ ctx, input }) => {
     const [app] = await ctx.db.select({ teamId: apps.teamId }).from(apps).where(and(eq(apps.id, input.appId), isNull(apps.deletedAt))).limit(1)
     if (!app) throw new TRPCError({ code: `NOT_FOUND`, message: `App not found` })
     assertOwner((await memberOrNotFound(ctx.session.user.id, app.teamId)).role)
@@ -149,7 +149,7 @@ export const appAccessRouter = router({
   /** Set one member's level for one app (owners). The level the member
    *  would have without a row removes the row (#FEED-242: Full while the
    *  default is Full, else an explicit row). */
-  set: authedProcedure
+  set: standingProcedure
     .input(z.object({ appId: uuid, userId: z.string().min(1), level: levelSchema }))
     .mutation(async ({ ctx, input }) => {
       const [app] = await ctx.db.select({ teamId: apps.teamId }).from(apps).where(and(eq(apps.id, input.appId), isNull(apps.deletedAt))).limit(1)

@@ -15,6 +15,7 @@ import { and, eq, gt, isNull } from "drizzle-orm"
 import { CLOUD_DEVICE } from "@exp/domain-contract/cloud-device"
 import type { db as Db } from "@/db/connection"
 import { cliInstallTokens, cloudDevices } from "@/db/schema"
+import { logSignInEvent } from "@/lib/auth/sign-in-log"
 import { TokenBucketLimiter } from "@/lib/widget/rate-limit"
 
 export const INSTALL_TOKEN_PREFIX = `expi_`
@@ -83,6 +84,7 @@ export async function mintCloudInstallToken(
   const expiresAt = new Date(now.getTime() + CLOUD_DEVICE.installTokenMinutes * 60_000)
   await database.delete(cliInstallTokens).where(eq(cliInstallTokens.cloudDeviceId, cloudDeviceId))
   await database.insert(cliInstallTokens).values({ userId, tokenHash, expiresAt, cloudDeviceId })
+  logSignInEvent({ kind: `install-token-created`, userId, bySessionId: null, cloudDeviceId })
   return { token, expiresAt }
 }
 

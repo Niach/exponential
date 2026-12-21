@@ -282,6 +282,9 @@ describe(`isApiKeyRefusedPath`, () => {
       `/passkey/delete-passkey`,
       `/sign-in/email`,
       `/sign-out`,
+      `/update-user`,
+      `/update-session`,
+      `/list-sessions`,
       `/device/code`,
       `/device/token`,
       `/oauth2/authorize`,
@@ -308,6 +311,7 @@ describe(`isApiKeyRefusedPath`, () => {
       expect([path, isIdentityPath(path), isIdentityOrKeyPath(path)]).toEqual([path, false, true])
     }
     expect(isIdentityOrKeyPath(`/sign-out`)).toBe(false)
+    expect(isIdentityOrKeyPath(`/update-user`)).toBe(false)
   })
 })
 

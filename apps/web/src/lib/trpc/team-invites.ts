@@ -431,7 +431,7 @@ export const teamInvitesRouter = router({
       return { invite, token, emailDelivered, memberUserId: placeholderUserId }
     }),
 
-  accept: authedProcedure
+  accept: standingProcedure
     .input(z.object({ token: z.string() }))
     .mutation(async ({ ctx, input }) => {
       // Filled on the fresh-join path only; consumed AFTER the transaction

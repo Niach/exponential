@@ -336,7 +336,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
           pull_requests?: Array<{ number?: number; head?: { sha?: string } }>
           check_suite?: { head_branch?: string | null }
         }
-        repository?: { full_name?: string }
+        repository?: { full_name?: string; id?: number }
         installation?: { id?: number }
       }
       const run = payload.check_run
@@ -362,7 +362,10 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
           numbers: (run.pull_requests ?? []).flatMap((pr) => (typeof pr.number === `number` ? [pr.number] : [])),
           headBranch: run.check_suite?.head_branch ?? null,
         })
-        const token = prs.length > 0 ? await resolveRepoInstallationToken(fullName).catch(() => null) : null
+        const token =
+          prs.length > 0 && delivery.installationId != null
+            ? await resolveRepoInstallationToken(fullName, { fallbackInstallationId: delivery.installationId, sameInstallation: true, ...(typeof payload.repository?.id === `number` ? { repositoryId: payload.repository.id } : {}) }).catch(() => null)
+            : null
         for (const pr of prs) {
           const required = token ? await requiredChecksFor(fullName, pr.base, token) : undefined
           // #FEED-199: GitHub names the PR's current head; a run for a
@@ -413,12 +416,12 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
     if (event === `workflow_job`) {
       const payload = JSON.parse(rawBody) as {
         workflow_job?: GithubWorkflowJob
-        repository?: { full_name?: string }
+        repository?: { full_name?: string; id?: number }
         installation?: { id?: number }
       }
       const fullName = payload.repository?.full_name
       if (payload.workflow_job && fullName) {
-        await ingestWorkflowJob({ fullName, installationId: payload.installation?.id ?? null, job: payload.workflow_job })
+        await ingestWorkflowJob({ fullName, installationId: payload.installation?.id ?? null, githubId: payload.repository?.id ?? null, job: payload.workflow_job })
       }
       return jsonResponse(200, { ok: true })
     }

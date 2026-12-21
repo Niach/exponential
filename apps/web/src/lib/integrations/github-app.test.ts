@@ -7,9 +7,11 @@ import {
   evictStaleEntries,
   fetchBranchDiff,
   listUserInstallationRepos,
+  narrowPermissions,
   peekBranchDiff,
   resolveInstallationTokenWith,
   type CompareFetch,
+  memberPermissions,
 } from "@/lib/integrations/github-app"
 
 // resolveInstallationTokenWith is the pure resolution policy behind
@@ -374,7 +376,7 @@ describe(`fetchBranchDiff cache bound`, () => {
     const repo = `acme/bounded`
 
     for (let i = 0; i <= BRANCH_DIFF_CACHE_MAX; i++) {
-      await fetchBranchDiff({
+      await fetchBranchDiff({ scope: `s`,
         repo,
         base: `main`,
         branch: `exp/BOUND-${i}`,
@@ -386,10 +388,10 @@ describe(`fetchBranchDiff cache bound`, () => {
 
     // Every entry is inside the TTL, so only the hard cap can free space: the
     // first branch is gone while the newest two are still served.
-    expect(peekBranchDiff(repo, `main`, `exp/BOUND-0`, now)).toBeNull()
-    expect(peekBranchDiff(repo, `main`, `exp/BOUND-1`, now)).not.toBeNull()
+    expect(peekBranchDiff(`s`, repo, `main`, `exp/BOUND-0`, now)).toBeNull()
+    expect(peekBranchDiff(`s`, repo, `main`, `exp/BOUND-1`, now)).not.toBeNull()
     expect(
-      peekBranchDiff(repo, `main`, `exp/BOUND-${BRANCH_DIFF_CACHE_MAX}`, now)
+      peekBranchDiff(`s`, repo, `main`, `exp/BOUND-${BRANCH_DIFF_CACHE_MAX}`, now)
     ).not.toBeNull()
   })
 })
@@ -559,6 +561,90 @@ describe(`installation token minting (repo scoping)`, () => {
     expect(second?.token).toBe(`tok-2`)
   })
 
+  it(`a narrowed mint asks for exactly those rights and has its own cache slot (#EXP-2863)`, async () => {
+    const mod = await loadWithAppEnv()
+    let mintCount = 0
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith(`/repos/acme/website/installation`)) return jsonResponse({ id: 42 })
+      if (url.endsWith(`/app/installations/42/access_tokens`)) {
+        mintCount += 1
+        return tokenResponse(`tok-${mintCount}`)
+      }
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal(`fetch`, fetchMock)
+    const narrow = { contents: `read`, metadata: `read` } as const
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`))?.token).toBe(`tok-1`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { permissions: narrow }))?.token).toBe(`tok-2`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { permissions: narrow }))?.token).toBe(`tok-2`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`))?.token).toBe(`tok-1`)
+    expect(mintCalls(fetchMock).map(([, init]) => JSON.parse(init.body as string))).toEqual([
+      { repositories: [`website`] },
+      { repositories: [`website`], permissions: narrow },
+    ])
+    mod.forgetRepoInstallationTokens(`acme/website`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { permissions: narrow }))?.token).toBe(`tok-3`)
+  })
+
+  it(`an empty rights set is refused, never sent (#EXP-2863)`, async () => {
+    const mod = await loadWithAppEnv()
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith(`/repos/acme/website/installation`)) return jsonResponse({ id: 42 })
+      if (url.endsWith(`/app/installations/42/access_tokens`)) return tokenResponse(`tok-any`)
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal(`fetch`, fetchMock)
+    await expect(mod.resolveRepoInstallationTokenInfo(`acme/website`, { permissions: {} })).rejects.toThrow(/No rights/)
+    expect(mintCalls(fetchMock)).toHaveLength(0)
+  })
+
+  it(`sameInstallation gives no token for a name GitHub places under another installation (#EXP-2863)`, async () => {
+    const mod = await loadWithAppEnv()
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith(`/repos/acme/website/installation`)) return jsonResponse({ id: 99 })
+      if (url.includes(`/access_tokens`)) return tokenResponse(`tok-any`)
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal(`fetch`, fetchMock)
+    expect(await mod.resolveRepoInstallationTokenInfo(`acme/website`, { fallbackInstallationId: 42, sameInstallation: true })).toBeNull()
+    expect(mintCalls(fetchMock)).toHaveLength(0)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { fallbackInstallationId: 42 }))?.installationId).toBe(99)
+  })
+
+  it(`a known GitHub id names the repository by id, in its own cache slot (#EXP-2863)`, async () => {
+    const mod = await loadWithAppEnv()
+    let n = 0
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith(`/repos/acme/website/installation`)) return jsonResponse({ id: 42 })
+      if (url.endsWith(`/app/installations/42/access_tokens`)) return tokenResponse(`tok-${++n}`)
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal(`fetch`, fetchMock)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { repositoryId: 7001 }))?.token).toBe(`tok-1`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`))?.token).toBe(`tok-2`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { repositoryId: 7001 }))?.token).toBe(`tok-1`)
+    expect(JSON.parse(mintCalls(fetchMock)[0]![1].body as string)).toEqual({ repository_ids: [7001] })
+    mod.forgetRepoInstallationTokens(`acme/website`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { repositoryId: 7001 }))?.token).toBe(`tok-3`)
+  })
+
+  it(`installationPermissions reads the grant once per 10 minutes (#EXP-2863)`, async () => {
+    const mod = await loadWithAppEnv()
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith(`/app/installations/42`)) {
+        return jsonResponse({ permissions: { contents: `write`, administration: `write`, actions: `read`, odd: `admin` } })
+      }
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal(`fetch`, fetchMock)
+    expect(await mod.installationPermissions(42)).toEqual({ contents: `write`, administration: `write`, actions: `read` })
+    expect(await mod.installationActionsAccess(42)).toBe(`read`)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    mod.forgetInstallationActionsAccess(42)
+    await mod.installationPermissions(42)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it(`listInstallationRepos mints an installation-wide token (no repositories body)`, async () => {
     const mod = await loadWithAppEnv()
     const fetchMock = vi.fn(async (url: string) => {
@@ -569,7 +655,7 @@ describe(`installation token minting (repo scoping)`, () => {
         return jsonResponse({
           total_count: 1,
           repositories: [
-            { full_name: `acme/website`, private: true, default_branch: `main` },
+            { id: 1234, full_name: `acme/website`, private: true, default_branch: `main` },
           ],
         })
       }
@@ -586,6 +672,7 @@ describe(`installation token minting (repo scoping)`, () => {
           private: true,
           defaultBranch: `main`,
           installationId: 42,
+          githubId: 1234,
         },
       ],
       hasMore: false,
@@ -598,5 +685,34 @@ describe(`installation token minting (repo scoping)`, () => {
       (url as string).includes(`/installation/repositories`)
     ) as unknown as [string, { headers: Record<string, string> }]
     expect(listCall[1].headers.authorization).toBe(`Bearer tok-wide`)
+  })
+})
+
+describe(`token rights (#EXP-2863)`, () => {
+  it(`narrowPermissions keeps only what the installation granted, write only where both say so`, () => {
+    expect(
+      narrowPermissions({ contents: `write`, workflows: `write`, metadata: `read` }, { contents: `read`, metadata: `read`, issues: `write` })
+    ).toEqual({ contents: `read`, metadata: `read` })
+    expect(narrowPermissions({ contents: `write` }, { contents: `write` })).toEqual({ contents: `write` })
+    expect(narrowPermissions({ contents: `read` }, null)).toEqual({ contents: `read` })
+  })
+
+  it(`memberPermissions keeps only the member rights the installation granted`, () => {
+    expect(
+      memberPermissions({
+        contents: `write`,
+        administration: `write`,
+        organization_administration: `read`,
+        members: `read`,
+        organization_secrets: `write`,
+        secrets: `write`,
+        environments: `write`,
+        pull_requests: `write`,
+        workflows: `write`,
+        checks: `write`,
+        statuses: `write`,
+        actions: `write`,
+      })
+    ).toEqual({ contents: `write`, pull_requests: `write`, workflows: `write`, checks: `read`, statuses: `read` })
   })
 })

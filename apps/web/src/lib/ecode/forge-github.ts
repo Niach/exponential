@@ -12,6 +12,7 @@ import { byCodePoint, capabilityValues, supports, type ForgeReason } from "@exp/
 import {
   githubApiHeaders,
   githubAppConfigured,
+  githubReadToken,
   fetchBranchDiff,
   resolveRepoDefaultBranchCached,
   resolveRepoInstallationTokenInfo,
@@ -56,8 +57,10 @@ import { createGithubCodeReads } from "@/lib/ecode/forge-github-code"
 export const GITHUB_TRAIN_WORKFLOW = `train.yml`
 
 let deps: GithubClientDeps = {}
+/** #EXP-2863: the repository by GitHub's id, once the entry has one. */
+const byId = (repo: { githubId?: number | null }): { repositoryId?: number } => (repo.githubId != null ? { repositoryId: repo.githubId } : {})
 const resolveToken = async (repo: ForgeRepo): Promise<string | null> =>
-  (await resolveRepoInstallationTokenInfo(repo.fullName, { fallbackInstallationId: repo.installationId ?? null }))?.token ??
+  (await resolveRepoInstallationTokenInfo(repo.fullName, { fallbackInstallationId: repo.installationId ?? null, sameInstallation: true, ...byId(repo) }))?.token ??
   null
 let tokenFor: (repo: ForgeRepo) => Promise<string | null> = resolveToken
 
@@ -157,8 +160,8 @@ async function call(
       method: init.method ?? `GET`,
       headers: {
         // A read without an App token falls back to a self-hoster's PAT
-        // (GITHUB_TOKEN), like every github-pr read.
-        ...githubApiHeaders(token || ((init.method ?? `GET`) === `GET` ? process.env.GITHUB_TOKEN : undefined) || undefined),
+        // (GITHUB_TOKEN) only without the App, like every github-pr read.
+        ...githubApiHeaders(((init.method ?? `GET`) === `GET` ? githubReadToken(token) : token) || undefined),
         ...(init.body !== undefined ? { "content-type": `application/json` } : {}),
         ...(init.accept ? { accept: init.accept } : {}),
       },
@@ -239,7 +242,7 @@ async function runJobs(repo: ForgeRepo, runId: number): Promise<CheckInput[] | n
 export const githubCodeReads = createGithubCodeReads({
   call: async (repo, path, init = {}) => {
     if (path === `/graphql`) {
-      const token = (await tokenOf(repo)) || process.env.GITHUB_TOKEN
+      const token = githubReadToken(await tokenOf(repo))
       if (!token) throw new ForgeError(403, `The GitHub App has no access to ${repo.fullName}`)
       return githubFetch(
         path,
@@ -409,11 +412,11 @@ export const githubForge: Forge & {
       ? await fetchPullFiles(repo.fullName, number, await tokenOf(repo), prFetch, { fresh: true })
       : opts?.fresh || repo.token !== undefined
         ? await fetchPullFiles(repo.fullName, number, await tokenOf(repo), undefined, opts)
-        : (await loadPrFiles(`https://github.com/${repo.fullName}/pull/${number}`, number)).files
+        : (await loadPrFiles(repo, number)).files
   },
 
   async branchFiles(repo, { base, branch }) {
-    const diff = await fetchBranchDiff({ repo: repo.fullName, base, branch, token: await tokenOf(repo) })
+    const diff = await fetchBranchDiff({ scope: `${repo.id}@${repo.installationId ?? ``}`, repo: repo.fullName, base, branch, token: await tokenOf(repo) })
     return diff ? diff.files.map(forgeFileOf).sort((a, b) => byCodePoint(a.path, b.path)) : null
   },
 
@@ -452,6 +455,8 @@ export const githubForge: Forge & {
     if (!githubAppConfigured()) return null
     const resolved = await resolveRepoInstallationTokenInfo(repo.fullName, {
       fallbackInstallationId: repo.installationId ?? null,
+      sameInstallation: true,
+      ...byId(repo),
     })
     if (!resolved) return null
     return {
@@ -468,7 +473,7 @@ export const githubForge: Forge & {
   },
 
   async defaultBranch(repo) {
-    return (await resolveRepoDefaultBranchCached(repo.fullName))?.defaultBranch ?? null
+    return (await resolveRepoDefaultBranchCached(repo.fullName, { installationId: repo.installationId ?? null, githubId: repo.githubId ?? null }))?.defaultBranch ?? null
   },
 
   async readPullRequest(repo, number) {

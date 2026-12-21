@@ -9,8 +9,7 @@ import {
   router,
   authedProcedure,
   publicProcedure,
-  generateTxId,
-} from "@/lib/trpc"
+  generateTxId, standingProcedure } from "@/lib/trpc"
 import { agents, repositories, teamInvites, teams, teamMembers, users } from "@/db/schema"
 import { and, arrayContains, asc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm"
 import { RENAMES_COPY, validSlug } from "@exp/domain-contract/renames"
@@ -153,7 +152,7 @@ export const teamsRouter = router({
 
   // Open to every user (EXP-188) — the creator becomes owner. The only gate
   // is the invisible owned-team abuse cap (lib/billing.ts).
-  create: authedProcedure
+  create: standingProcedure
     .input(
       z.object({
         name: z.string().min(1).max(255),

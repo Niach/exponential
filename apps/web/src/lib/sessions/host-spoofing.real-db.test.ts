@@ -9,6 +9,9 @@ import { inRollback, probeRealDb, shadowTables } from "@/test/real-db"
 import { deviceKeyMessage } from "@/lib/device-keys"
 import { inSession } from "@/lib/sessions/messages"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 // FEED-148: `devices.device_id` is unique per ACCOUNT only, so anyone can
 // register a shared box's machine id. Every path that acts for "the host"
 // (account deletion, unshare, leave, the agent disarm, the start, the

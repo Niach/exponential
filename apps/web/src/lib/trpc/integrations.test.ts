@@ -33,6 +33,8 @@ const h = vi.hoisted(() => ({
     push: boolean
     private: boolean
     defaultBranch: string
+    githubId: number | null
+    fullName?: string | null
   } | null,
   repoInstallationId: 7 as number | null,
   listInstallations: vi.fn(),
@@ -134,7 +136,7 @@ beforeEach(() => {
       ],
     ],
   ])
-  h.repoAccess = { push: true, private: true, defaultBranch: `main` }
+  h.repoAccess = { push: true, private: true, defaultBranch: `main`, githubId: 42 }
   h.repoInstallationId = 1
   h.listInstallations.mockClear()
   h.listRepos.mockClear()
@@ -291,7 +293,18 @@ describe(`resolveRepoForConnect (the connect gate)`, () => {
       installationId: 1,
       private: true,
       defaultBranch: `main`,
+      githubId: 42,
     })
+  })
+
+  it(`refuses a name GitHub answers for under another (renamed or moved) (#EXP-2863)`, async () => {
+    h.repoAccess = { push: true, private: true, defaultBranch: `main`, githubId: 42, fullName: `org/foo` }
+    await expect(resolveRepoForConnect(freshUser(), `bob/secrets`)).rejects.toMatchObject({
+      code: `PRECONDITION_FAILED`,
+      message: `This repository now lives at org/foo. Connect it under that name.`,
+    })
+    h.repoAccess = { push: true, private: true, defaultBranch: `main`, githubId: 42, fullName: `Bob/Secrets` }
+    await expect(resolveRepoForConnect(freshUser(), `bob/secrets`)).resolves.toMatchObject({ githubId: 42 })
   })
 
   it(`refuses without a GitHub connection`, async () => {
@@ -318,7 +331,7 @@ describe(`resolveRepoForConnect (the connect gate)`, () => {
   })
 
   it(`refuses a repo without push access`, async () => {
-    h.repoAccess = { push: false, private: true, defaultBranch: `main` }
+    h.repoAccess = { push: false, private: true, defaultBranch: `main`, githubId: 42 }
     await expect(resolveRepoForConnect(freshUser(), `acme/app`)).rejects.toMatchObject({
       code: `FORBIDDEN`,
       message: expect.stringContaining(`push access`),

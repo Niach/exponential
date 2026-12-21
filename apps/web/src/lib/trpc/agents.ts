@@ -17,7 +17,7 @@ import {
   type AgentVoice,
   type agentTriggersSchema as AgentTriggersSchema,
 } from "@exp/db-schema/domain"
-import { router, authedProcedure, generateTxId } from "@/lib/trpc"
+import { router, authedProcedure, generateTxId, standingProcedure } from "@/lib/trpc"
 import { assertSkillsInTeam } from "@/lib/skills-guard"
 import { mergedAgentPick } from "@/lib/agents/team-picks"
 import { db } from "@/db/connection"
@@ -344,7 +344,7 @@ export const agentsRouter = router({
     return { agent: withAgentRunner(rest) }
   }),
 
-  create: authedProcedure
+  create: standingProcedure
     .input(
       agentFacetsSchema.extend({
         teamId: uuid,

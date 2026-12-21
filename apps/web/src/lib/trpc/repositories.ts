@@ -5,7 +5,9 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
 import {
   githubProviderConfig,
   installationIdOf,
+  providerConfigWithGithubId,
   providerConfigWithInstallation,
+  repoGithubId,
   repoInstallationId,
 } from "@/lib/ecode/provider-config"
 import { githubRemote } from "@/lib/ecode/forge-github"
@@ -30,7 +32,9 @@ import {
   resolveRepoDefaultBranchCached,
   resolveRenamedRepo,
   type LiveRepoMeta,
+  installationPermissions,
   resolveRepoInstallationTokenInfo,
+  memberPermissions,
 } from "@/lib/integrations/github-app"
 import { forgeFor, type ForgeRepo } from "@/lib/ecode/forge"
 import { assertWebForProtected, setDefaultBranchProtection } from "@/lib/ecode/protected-branch"
@@ -50,8 +54,8 @@ export interface OpenPull {
 }
 
 /** #EXP-1614: a row on its forge, acting with `token`. */
-async function forgeAt(repo: { id: string; fullName: string; installationId?: number | null }, token: string | null) {
-  const at: ForgeRepo = { id: repo.id, fullName: repo.fullName, installationId: repo.installationId ?? null, token }
+async function forgeAt(repo: { id: string; fullName: string; installationId?: number | null; githubId?: number | null }, token: string | null) {
+  const at: ForgeRepo = { id: repo.id, fullName: repo.fullName, installationId: repo.installationId ?? null, githubId: repo.githubId ?? null, token }
   return { forge: await forgeFor(at), at }
 }
 import { resolveRepoForConnect } from "@/lib/trpc/integrations"
@@ -135,7 +139,7 @@ export async function connectRepositoryInTx(
       fullName: input.fullName,
       defaultBranch,
       private: resolved.private || (input.private ?? false),
-      providerConfig: githubProviderConfig(installationId),
+      providerConfig: githubProviderConfig(installationId, resolved.githubId),
       inaccessibleAt: null,
       // EXP-557: the connector becomes the repo's sharer (manages it
       // alongside owners).
@@ -157,7 +161,7 @@ export async function connectRepositoryInTx(
     .update(repositories)
     .set({
       archivedAt: null,
-      providerConfig: providerConfigWithInstallation(installationId),
+      providerConfig: providerConfigWithInstallation(installationId, resolved.githubId),
       inaccessibleAt: null,
       // #FEED-322: the connect gate just read GitHub's visibility.
       private: resolved.private,
@@ -205,19 +209,21 @@ export async function healRepoDefaultBranches<
     defaultBranch: string
     private?: boolean
     inaccessibleAt?: Date | null
+    installationId?: number | null
   },
 >(
   repos: R[],
   persist: (id: string, patch: RepoHealPatch) => Promise<void>,
   resolve: (
-    fullName: string
-  ) => Promise<LiveRepoMeta | null> = resolveRepoDefaultBranchCached
+    fullName: string,
+    installationId: number | null
+  ) => Promise<LiveRepoMeta | null> = (fullName, installationId) => resolveRepoDefaultBranchCached(fullName, { installationId })
 ): Promise<R[]> {
   return Promise.all(
     repos.map(async (repo) => {
       let live: LiveRepoMeta | null = null
       try {
-        live = await resolve(repo.fullName)
+        live = await resolve(repo.fullName, repo.installationId ?? null)
       } catch (err) {
         console.warn(
           `[repositories] default-branch heal lookup failed for ${repo.fullName}`,
@@ -225,6 +231,8 @@ export async function healRepoDefaultBranches<
         )
       }
       if (!live) return repo
+      // #EXP-2863: an answer under another name is another repository's.
+      if (live.fullName && live.fullName.toLowerCase() !== repo.fullName.toLowerCase()) return repo
       const patch: RepoHealPatch = {}
       if (live.defaultBranch !== repo.defaultBranch) patch.defaultBranch = live.defaultBranch
       if (repo.private !== undefined && live.private !== repo.private) patch.private = live.private
@@ -355,6 +363,7 @@ export async function resolveBoardRepository(boardId: string) {
       defaultBranchOverride: repositories.defaultBranchOverride,
       boardDefaultBranch: boards.defaultBranch,
       installationId: repoInstallationId(),
+      githubId: repoGithubId(),
     })
     .from(boards)
     .innerJoin(repositories, eq(repositories.id, boards.repositoryId))
@@ -384,6 +393,7 @@ export async function loadRepository(repositoryId: string) {
       defaultBranchOverride: repositories.defaultBranchOverride,
       private: repositories.private,
       installationId: repoInstallationId(),
+      githubId: repoGithubId(),
       inaccessibleAt: repositories.inaccessibleAt,
       sharedByUserId: repositories.sharedByUserId,
       archivedAt: repositories.archivedAt,
@@ -501,6 +511,8 @@ export async function resolveGatedRepoToken(repo: {
   teamId: string
   fullName: string
   installationId: number | null
+  /** GitHub's id of the repository, once known (`repoGithubId()`). */
+  githubId: number | null
   provider?: string | null
 }): Promise<string | null> {
   // #EXP-1616: eCode's own forge needs no GitHub token.
@@ -508,6 +520,8 @@ export async function resolveGatedRepoToken(repo: {
   if (!githubAppConfigured()) return null
   const resolved = await resolveRepoInstallationTokenInfo(repo.fullName, {
     fallbackInstallationId: repo.installationId,
+    // #EXP-2863: once GitHub's id is known, the token names the repository by it.
+    ...(repo.githubId != null ? { repositoryId: repo.githubId } : {}),
   })
   if (!resolved) return null
   if (installationDrifted(repo.installationId, resolved.installationId)) {
@@ -558,9 +572,38 @@ async function mintRepoCredentials(
   // no-access badge, and tell the caller how to fix it. A repo GitHub now
   // places under a DIFFERENT installation is refused the same way
   // (installationDrifted): the team reconnects it.
+  // #EXP-2863: the token carries the member rights the installation granted
+  // (`memberPermissions`; runner registration stays the server's own call).
+  let grant: `unknown` | `empty` | null = null
   const resolved = await resolveRepoInstallationTokenInfo(repo.fullName, {
     fallbackInstallationId: repo.installationId,
+    // #EXP-2863: once GitHub's id is known, the token names the repository by it.
+    repositoryId: repo.githubId,
+    permissions: async (installationId) => {
+      const granted = await installationPermissions(installationId)
+      const kept = granted ? memberPermissions(granted) : null
+      if (!kept || Object.keys(kept).length === 0) {
+        grant = kept ? `empty` : `unknown`
+        throw new Error(`No member rights to ask for`)
+      }
+      return kept
+    },
+  }).catch((err: unknown) => {
+    if (grant) return null
+    throw err
   })
+  if (grant === `unknown`) {
+    throw new TRPCError({
+      code: `INTERNAL_SERVER_ERROR`,
+      message: `GitHub did not answer which rights the App has on ${repo.fullName}. Try again in a moment.`,
+    })
+  }
+  if (grant === `empty`) {
+    throw new TRPCError({
+      code: `PRECONDITION_FAILED`,
+      message: `The GitHub App has none of the rights a member's token carries on ${repo.fullName}.`,
+    })
+  }
   if (
     !resolved ||
     installationDrifted(repo.installationId, resolved.installationId)
@@ -600,7 +643,31 @@ async function mintRepoCredentials(
   // row when it drifted; fall back to the stored value if the lookup fails.
   // A team-chosen override (EXP-462) wins over both — the launcher must
   // base worktrees on the branch the team actually develops on.
-  const live = await resolveRepoDefaultBranch(repo.fullName)
+  // #EXP-2863: read with the token just minted (bound to the entry's
+  // installation, and to its id once known). Without a stored id the answer
+  // is what binds the entry: no answer, no token.
+  const live = await resolveRepoDefaultBranch(repo.fullName, { token })
+  if (!live && repo.githubId == null) {
+    throw new TRPCError({
+      code: `PRECONDITION_FAILED`,
+      message: `GitHub did not answer for ${repo.fullName}. Try again in a moment.`,
+    })
+  }
+  // #EXP-2863: GitHub answers for a renamed or transferred repository under
+  // its new name (and its id): the entry is the repository it was connected
+  // as, so another name or id is refused; the first answer stores the id.
+  const moved =
+    (live?.fullName != null && live.fullName.toLowerCase() !== repo.fullName.toLowerCase()) ||
+    (live?.githubId != null && repo.githubId != null && live.githubId !== repo.githubId)
+  if (moved) {
+    throw new TRPCError({
+      code: `PRECONDITION_FAILED`,
+      message: `This repository was renamed or moved on GitHub. Reconnect it in team settings → Repositories.`,
+    })
+  }
+  if (live?.githubId != null && repo.githubId == null) {
+    await db.update(repositories).set({ providerConfig: providerConfigWithGithubId(live.githubId) }).where(eq(repositories.id, repo.id))
+  }
   const liveDefaultBranch = live?.defaultBranch ?? null
   if (live && (live.defaultBranch !== repo.defaultBranch || live.private !== repo.private)) {
     await db
@@ -793,6 +860,7 @@ export const repositoriesRouter = router({
           fullName: repositories.fullName,
           teamId: repositories.teamId,
           installationId: repoInstallationId(),
+          githubId: repoGithubId(),
         })
         .from(repositories)
         .where(
@@ -985,7 +1053,7 @@ export const repositoriesRouter = router({
         // rename, pinning the stale-stored name must store the pin, not
         // silently clear it. Unresolvable (App can't reach the repo right
         // now) degrades to the stored value.
-        const meta = await resolveRepoDefaultBranchCached(repo.fullName)
+        const meta = await resolveRepoDefaultBranchCached(repo.fullName, { installationId: repo.installationId, githubId: repo.githubId })
         live = meta?.defaultBranch ?? null
         livePrivate = meta?.private ?? null
         if (override === (live ?? repo.defaultBranch)) override = null
@@ -1229,13 +1297,16 @@ export const repositoriesRouter = router({
       // Warm-cache hit short-circuits BEFORE the token/installation lookups
       // (both uncached GitHub round-trips) — fetchBranchDiff would peek the same
       // cache, but only after the token's /repos/{repo}/installation call.
-      const cached = peekBranchDiff(repo.fullName, repo.defaultBranch, branch)
+      // #EXP-2863: the answer is this entry's (entry and installation key it).
+      const scope = `${repo.repositoryId}@${repo.installationId ?? ``}`
+      const cached = peekBranchDiff(scope, repo.fullName, repo.defaultBranch, branch)
       if (cached) return cached
 
       // No token (an unresolved or changed installation) degrades to an
       // unauthenticated public-repo read.
       const token = await resolveGatedRepoToken({ ...repo, id: repo.repositoryId, teamId: issueCtx.teamId })
       return fetchBranchDiff({
+        scope,
         repo: repo.fullName,
         base: repo.defaultBranch,
         branch,
@@ -1250,7 +1321,7 @@ export const repositoriesRouter = router({
   // EXP-712: `boardId` (optional) names the board the launch is for, so the
   // returned `defaultBranch` is that board's branch when it pins one. A board
   // that no longer points at this repo is ignored (repo-level resolution).
-  installationToken: authedProcedure
+  installationToken: standingProcedure
     .input(
       z.object({
         repositoryId: z.string().uuid(),
@@ -1276,7 +1347,7 @@ export const repositoriesRouter = router({
   // installationToken (team membership; the row is the authorization).
   // #EXP-1616: `remote` (an `exp://<team>/<repo>` URL) instead of the id:
   // git-remote-exp knows only the URL git gave it.
-  credentials: authedProcedure
+  credentials: standingProcedure
     .input(
       z
         .object({

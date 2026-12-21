@@ -1,4 +1,4 @@
-import { repoInstallationId } from "@/lib/ecode/provider-config"
+import { repoGithubId, repoInstallationId } from "@/lib/ecode/provider-config"
 import { and, asc, eq, inArray, lt } from "drizzle-orm"
 import { PR_RECONCILE } from "@exp/domain-contract/issue-lifecycle"
 import { db } from "@/db/connection"
@@ -27,6 +27,7 @@ export async function reconcileStaleLivePullRequests(now: Date = new Date()): Pr
       base: pullRequests.base,
       fullName: repositories.fullName,
       installationId: repoInstallationId(),
+      githubId: repoGithubId(),
     })
     .from(pullRequests)
     .innerJoin(repositories, eq(repositories.id, pullRequests.repositoryId))
@@ -41,7 +42,7 @@ export async function reconcileStaleLivePullRequests(now: Date = new Date()): Pr
     const last = lastRead.get(row.id)
     if (last !== undefined && now.getTime() - last < PR_RECONCILE.staleMs) continue
     try {
-      const token = await resolveRepoInstallationToken(row.fullName, { fallbackInstallationId: row.installationId })
+      const token = await resolveRepoInstallationToken(row.fullName, { fallbackInstallationId: row.installationId, sameInstallation: true, ...(row.githubId != null ? { repositoryId: row.githubId } : {}) })
       // Interactive reads (an agent's op, a person's merge) keep the rest.
       if (!token || githubBudgetLowForToken(token, now.getTime())) continue
       lastRead.set(row.id, now.getTime())

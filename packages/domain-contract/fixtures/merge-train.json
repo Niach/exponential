@@ -6202,6 +6202,18 @@
       "expected": "Merge now: #12 lands next, untested."
     },
     {
+      "kind": "merge_now_queued",
+      "input": {
+        "number": 12,
+        "red": [],
+        "behind": [
+          3319
+        ],
+        "tested": true
+      },
+      "expected": "Merge now: #12 is tested next and alone and lands when green, once the live run of #3319 finishes."
+    },
+    {
       "kind": "drift",
       "input": {
         "number": 12,

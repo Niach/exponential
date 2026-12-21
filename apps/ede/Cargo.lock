@@ -4320,7 +4320,7 @@ dependencies = [
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/Niach/smithay?rev=b294d4c9c91034936fb13565e4e06bccf2020956#b294d4c9c91034936fb13565e4e06bccf2020956"
+source = "git+https://github.com/Niach/smithay?rev=86db1fc9abed114571cf71c9758329068cf51330#86db1fc9abed114571cf71c9758329068cf51330"
 dependencies = [
  "aliasable",
  "appendlist",

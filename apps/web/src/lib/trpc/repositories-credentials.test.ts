@@ -61,10 +61,19 @@ vi.mock(`@/lib/integrations/github-app`, async (importOriginal) => ({
     expiresAt: Date.parse(`2026-11-13T05:00:00Z`),
   })),
   resolveRepoDefaultBranch: vi.fn(async () => ({ defaultBranch: `master`, private: false })),
+  installationPermissions: vi.fn(async (): Promise<Record<string, `read` | `write`> | null> => ({
+    contents: `write`,
+    pull_requests: `write`,
+    administration: `write`,
+  })),
 }))
 
 import { db } from "@/db/connection"
+import { installationPermissions, resolveRepoInstallationTokenInfo } from "@/lib/integrations/github-app"
 import { repositoriesRouter } from "@/lib/trpc/repositories"
+
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
 
 const REPO_ID = `22222222-2222-4222-8222-222222222222`
 const row = (extra: Record<string, unknown> = {}) => ({
@@ -141,5 +150,69 @@ describe(`repositories.credentials (#EXP-1614)`, () => {
     await caller.credentials({ remote: `exp://team/app` })
     expect(ecodeRepositoryIdForRemote).toHaveBeenCalledWith(`exp://team/app`)
     await expect(caller.credentials({} as never)).rejects.toThrow()
+  })
+
+  it(`the token carries the installation's rights without administration (#EXP-2863)`, async () => {
+    h.selectQueue.push([row()])
+    await caller.credentials({ repositoryId: REPO_ID })
+    const opts = vi.mocked(resolveRepoInstallationTokenInfo).mock.calls.at(-1)![1] as {
+      permissions: (installationId: number) => Promise<Record<string, string>>
+    }
+    await expect(opts.permissions(77)).resolves.toEqual({ contents: `write`, pull_requests: `write` })
+    vi.mocked(installationPermissions).mockResolvedValueOnce(null)
+    await expect(opts.permissions(77)).rejects.toThrow()
+  })
+
+  it(`an unknown or empty grant refuses, never a full token nor "no access" (#EXP-2863)`, async () => {
+    const resolve = vi.mocked(resolveRepoInstallationTokenInfo)
+    const viaGrant = (async (_repo: string, opts?: { permissions?: unknown }) => {
+      await (opts!.permissions as (id: number) => Promise<unknown>)(77)
+      return { token: `ghs_minted`, installationId: 77, expiresAt: 0 }
+    }) as never
+    resolve.mockImplementationOnce(viaGrant)
+    vi.mocked(installationPermissions).mockResolvedValueOnce(null)
+    h.selectQueue.push([row()])
+    await expect(caller.credentials({ repositoryId: REPO_ID })).rejects.toMatchObject({ code: `INTERNAL_SERVER_ERROR` })
+    resolve.mockImplementationOnce(viaGrant)
+    vi.mocked(installationPermissions).mockResolvedValueOnce({ administration: `write` })
+    h.selectQueue.push([row()])
+    await expect(caller.credentials({ repositoryId: REPO_ID })).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+    expect(h.writes).toEqual([])
+  })
+
+  it(`a repository GitHub answers for under another name is refused; the first answer stores its id (#EXP-2863)`, async () => {
+    const { resolveRepoDefaultBranch } = await import(`@/lib/integrations/github-app`)
+    vi.mocked(resolveRepoDefaultBranch).mockResolvedValueOnce({ defaultBranch: `master`, private: false, fullName: `other/app`, githubId: 5 })
+    h.selectQueue.push([row()])
+    await expect(caller.credentials({ repositoryId: REPO_ID })).rejects.toMatchObject({ code: `PRECONDITION_FAILED`, message: `This repository was renamed or moved on GitHub. Reconnect it in team settings → Repositories.` })
+
+    vi.mocked(resolveRepoDefaultBranch).mockResolvedValueOnce({ defaultBranch: `master`, private: false, fullName: `Acme/App`, githubId: 5 })
+    h.selectQueue.push([row()])
+    h.writes.length = 0
+    await caller.credentials({ repositoryId: REPO_ID })
+    expect(h.writes.some((w) => `providerConfig` in w)).toBe(true)
+
+    vi.mocked(resolveRepoDefaultBranch).mockResolvedValueOnce({ defaultBranch: `master`, private: false, fullName: `acme/app`, githubId: 6 })
+    h.selectQueue.push([row({ githubId: 5 })])
+    await expect(caller.credentials({ repositoryId: REPO_ID })).rejects.toMatchObject({ message: expect.stringContaining(`renamed or moved on GitHub`) })
+    const opts = vi.mocked(resolveRepoInstallationTokenInfo).mock.calls.at(-1)![1] as { repositoryId?: number }
+    expect(opts.repositoryId).toBe(5)
+  })
+
+  it(`the lookup reads with the token just minted; no answer and no stored id = no token (#EXP-2863)`, async () => {
+    const { resolveRepoDefaultBranch } = await import(`@/lib/integrations/github-app`)
+    vi.mocked(resolveRepoDefaultBranch).mockClear()
+    h.selectQueue.push([row()])
+    const minted = await caller.credentials({ repositoryId: REPO_ID })
+    expect(vi.mocked(resolveRepoDefaultBranch).mock.calls.at(-1)).toEqual([expect.any(String), { token: minted.token }])
+
+    vi.mocked(resolveRepoDefaultBranch).mockResolvedValueOnce(null)
+    h.selectQueue.push([row()])
+    await expect(caller.credentials({ repositoryId: REPO_ID })).rejects.toMatchObject({ message: expect.stringContaining(`Try again`) })
+
+    // With the id stored, the token itself is bound to it.
+    vi.mocked(resolveRepoDefaultBranch).mockResolvedValueOnce(null)
+    h.selectQueue.push([row({ githubId: 5 })])
+    await expect(caller.credentials({ repositoryId: REPO_ID })).resolves.toMatchObject({ token: expect.any(String) })
   })
 })

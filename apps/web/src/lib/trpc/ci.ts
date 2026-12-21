@@ -13,11 +13,11 @@ import { z } from "zod"
 import { LABEL_MAX, checkConclusionValues } from "@exp/ecode"
 import { RUNNER_DEFAULTS, RUNNER_LIMITS, RUNNER_SETTINGS_COPY, runnerUnsupported } from "@exp/domain-contract/ci-run"
 import { ciJobs, devices, repositories, type DeviceRunnerSettings, type RepositoryCiConfig } from "@/db/schema"
-import { authedProcedure, router } from "@/lib/trpc"
+import { authedProcedure, router, standingProcedure } from "@/lib/trpc"
 import { assertTeamMember } from "@/lib/team-membership"
 import { assertRepoManager } from "@/lib/trpc/repositories"
 import { forgeFor } from "@/lib/ecode/forge"
-import { repoInstallationId } from "@/lib/ecode/provider-config"
+import { repoGithubId, repoInstallationId } from "@/lib/ecode/provider-config"
 import {
   beatJob,
   cancelRun,
@@ -58,6 +58,7 @@ async function memberRepo(userId: string, repositoryId: string) {
       fullName: repositories.fullName,
       provider: repositories.provider,
       installationId: repoInstallationId(),
+      githubId: repoGithubId(),
       sharedByUserId: repositories.sharedByUserId,
       ciConfig: repositories.ciConfig,
     })
@@ -95,7 +96,7 @@ export const ciRouter = router({
       return appendLog(job, input.seq, input.text)
     }),
 
-  jobSecrets: authedProcedure.input(jobToken).mutation(async ({ input }) => {
+  jobSecrets: standingProcedure.input(jobToken).mutation(async ({ input }) => {
     const job = await runningJob(input.jobId, input.token)
     const run = await loadRunForMember(job.runId)
     const secrets = await takeJobSecrets({ jobId: job.id, token: input.token, repositoryId: run.repositoryId })
@@ -176,7 +177,7 @@ export const ciRouter = router({
     .input(z.object({ repositoryId: z.string().uuid(), branch: z.string().min(1).max(255) }))
     .mutation(async ({ ctx, input }) => {
       const repo = await memberRepo(ctx.session.user.id, input.repositoryId)
-      const fr = { id: repo.id, fullName: repo.fullName, provider: repo.provider, installationId: repo.installationId }
+      const fr = { id: repo.id, fullName: repo.fullName, provider: repo.provider, installationId: repo.installationId, githubId: repo.githubId }
       const sha = await (await forgeFor(fr)).readBranch(fr, input.branch)
       if (!sha) throw new TRPCError({ code: `NOT_FOUND`, message: `No branch ${input.branch}` })
       const result = await startRun({
@@ -287,7 +288,7 @@ export const ciRouter = router({
       return { config: next }
     }),
 
-  setSecret: authedProcedure
+  setSecret: standingProcedure
     .input(
       z.object({
         repositoryId: z.string().uuid(),
@@ -316,14 +317,14 @@ export const ciRouter = router({
     .query(async ({ ctx, input }) => ({ targets: await actionsRunnerTargets(ctx.session.user.id, input.deviceId) })),
 
   /** #EXP-1617: a runner registration (or removal) token for one target. */
-  actionsRunnerToken: authedProcedure
+  actionsRunnerToken: standingProcedure
     .input(z.object({ deviceId: z.string().min(1).max(128), repositoryId: z.string().uuid(), kind: z.enum([`registration`, `remove`]) }))
     .mutation(async ({ ctx, input }) =>
       actionsRunnerToken({ userId: ctx.session.user.id, deviceId: input.deviceId, repositoryId: input.repositoryId, kind: input.kind })
     ),
 
   /** The device owner's runner settings (`devices.runner`). */
-  setRunner: authedProcedure
+  setRunner: standingProcedure
     .input(
       z.object({
         deviceId: z.string().min(1).max(128),

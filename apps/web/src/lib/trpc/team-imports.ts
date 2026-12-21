@@ -9,7 +9,7 @@ import { randomUUID } from "crypto"
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
-import { authedProcedure } from "@/lib/trpc"
+import { authedProcedure, standingProcedure } from "@/lib/trpc"
 import { stagedV09 } from "@/lib/apps/a2ui10-migrate"
 import { attachments, importIdMap, importRows, teamImports, teamMembers, teams } from "@/db/schema"
 import { teamColumns } from "@/lib/team-columns"
@@ -82,7 +82,7 @@ function uploadFor(args: { importId: string; teamId: string; userId: string; row
 
 export const teamImportProcedures = {
   // Reserves the team (invisible until the commit) and the slug.
-  create: authedProcedure
+  create: standingProcedure
     .input(
       z.object({
         name: z.string().min(1).max(255),

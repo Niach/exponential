@@ -82,6 +82,20 @@ describe(`mintCloudInstallToken (#EXP-2363)`, () => {
       expiresAt: new Date(now.getTime() + 15 * 60 * 1000),
     })
   })
+
+  it(`logs the token when it is made, by ids only`, async () => {
+    const info = vi.spyOn(console, `info`).mockImplementation(() => {})
+    try {
+      const database = { delete: () => ({ where: async () => {} }), insert: () => ({ values: async () => {} }) }
+      const minted = await mintCloudInstallToken(database as never, `user-1`, `cd-1`)
+      const lines = info.mock.calls.map(([line]) => String(line))
+      expect(lines).toHaveLength(1)
+      expect(JSON.parse(lines[0]!.slice(10))).toMatchObject({ kind: `install-token-created`, userId: `user-1`, bySessionId: null, cloudDeviceId: `cd-1` })
+      expect(lines[0]).not.toContain(minted.token)
+    } finally {
+      info.mockRestore()
+    }
+  })
 })
 
 function redeem(body: unknown, deps: Partial<RedeemDeps> = {}, cloudDeviceId: string | null = null) {

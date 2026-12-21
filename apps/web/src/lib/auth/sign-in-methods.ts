@@ -457,6 +457,9 @@ export function emailChangeNotice(
   return { to: current, newEmail }
 }
 
+export const API_KEY_PREFIX_CODE = `API_KEY_PREFIX_NOT_ACCEPTED`
+export const API_KEY_PREFIX_MESSAGE = `API keys get their prefix from the server.`
+
 /** Better Auth flavour: the same rules in front of the endpoints a direct
  *  API caller could still reach (the clients go through tRPC): no GitHub
  *  sign-in while that login is off, no API key outside its
@@ -493,6 +496,15 @@ export function signInMethodsGuardPlugin(): BetterAuthPlugin {
             const headers = new Headers(ctx.headers)
             headers.set(`cookie`, ``)
             return { context: { headers } }
+          }),
+        },
+        {
+          matcher: (ctx) => ctx.path === `/api-key/create`,
+          handler: createAuthMiddleware(async (ctx) => {
+            const body = ctx.body as Record<string, unknown> | undefined
+            if (body?.prefix !== undefined) {
+              throw new APIError(`BAD_REQUEST`, { code: API_KEY_PREFIX_CODE, message: API_KEY_PREFIX_MESSAGE })
+            }
           }),
         },
         {

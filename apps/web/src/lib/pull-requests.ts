@@ -96,6 +96,7 @@ async function forgeOf(repo: Repo, token: string): Promise<{ forge: Forge; at: F
     id: repo.id,
     fullName: repo.fullName,
     installationId: repo.installationId,
+    githubId: repo.githubId,
     ...(repo.provider ? { provider: repo.provider } : {}),
     token,
   }

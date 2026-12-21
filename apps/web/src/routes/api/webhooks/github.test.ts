@@ -723,6 +723,7 @@ describe(`github webhook — CI events (EXP-1610)`, () => {
           check_suite: { head_branch: `exp/EXP-9` },
         },
         repository: { full_name: `org/repo` },
+        installation: { id: 5 },
       }),
     })
     expect(res.status).toBe(200)

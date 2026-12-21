@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
@@ -119,6 +121,13 @@ private class KickException : Exception("kicked")
  * the app is visible again.
  */
 private class PausedException : Exception("paused")
+
+/**
+ * ANDROID-49: one staged refetch swaps in at a time, process-wide (every
+ * shape of every account). A swap's commit makes every screen observing the
+ * table re-read it; two swaps landing together doubled those reads.
+ */
+private val refetchSwap = Mutex()
 
 /** Default gate for call sites (and tests) with no lifecycle to observe. */
 private val alwaysActive: StateFlow<Boolean> = MutableStateFlow(true)
@@ -241,6 +250,29 @@ class ShapeClient<T : Any>(
      */
     @Volatile private var lastCursor: String? = null
 
+    /**
+     * ANDROID-49: a refetch (a 409/400, an inline must-refetch, a schema
+     * reset) downloads the shape's whole new snapshot to spool files FIRST
+     * and swaps it in with ONE transaction once it reached `up-to-date`
+     * (wipe + every chunk), instead of wiping in its first chunk's
+     * transaction. The old rows stay visible until the swap, every screen
+     * re-reads the table once instead of once per chunk (a 17 MB messages
+     * refetch was ~9 commits, each re-reading the open chat), and nothing
+     * decoded is held while the chunks arrive. These are the chunks so far
+     * and the cursor to continue from; in memory only, so a process that
+     * dies mid-way restarts the refetch (its marker is still in Room).
+     */
+    private val staged = ArrayList<SpooledBody>()
+    private var stagedHandle: String? = null
+    private var stagedOffset: String? = null
+
+    private fun dropStaged() {
+        staged.forEach { runCatching { it.close() } }
+        staged.clear()
+        stagedHandle = null
+        stagedOffset = null
+    }
+
     /** Waits [ms], or returns early when kicked. True = it was a kick. */
     private suspend fun delayOrKick(ms: Long): Boolean =
         withTimeoutOrNull(ms) { kicks.receive() } != null
@@ -276,6 +308,7 @@ class ShapeClient<T : Any>(
             runLoop()
         } finally {
             resumeWatcher.cancel()
+            dropStaged()
         }
     }
 
@@ -525,6 +558,12 @@ class ShapeClient<T : Any>(
         // batch replaces them in one transaction.
         val refetching = saved?.needsRefetch == true
         val isSnapshot = saved == null || refetching
+        // ANDROID-49: a refetch stages its chunks and swaps them in at
+        // up-to-date ([staged]); a first snapshot (nothing to keep on
+        // screen) applies chunk by chunk as before.
+        if (!refetching && staged.isNotEmpty()) dropStaged()
+        val stage = refetching
+        val continuing = stage && stagedOffset != null
         // Only long-poll live once the snapshot completed (up-to-date seen);
         // catch-up polls stay non-live per the Electric protocol. Sending
         // live=true from a mid-snapshot offset is rejected by Electric, and a
@@ -581,7 +620,11 @@ class ShapeClient<T : Any>(
                         // missing teams/boards and the 401 on team_invites.
                         header("Authorization", "Bearer $token")
                         for ((name, value) in extraParams) parameter(name, value)
-                        if (isSnapshot) {
+                        if (continuing) {
+                            // The staged refetch's next chunk (non-live).
+                            parameter("offset", stagedOffset!!)
+                            parameter("handle", stagedHandle!!)
+                        } else if (isSnapshot) {
                             parameter("offset", initialOffset)
                             // Electric wants the rotated handle back on a
                             // must-refetch snapshot; a fresh shape has none.
@@ -599,7 +642,7 @@ class ShapeClient<T : Any>(
                                 lastCursor?.let { parameter("cursor", it) }
                             }
                         }
-                    }.execute { fetched -> Fetched.read(fetched, shapeName) }
+                    }.execute { fetched -> Fetched.read(fetched, shapeName, toFile = stage) }
                 }
                 val watcher = launch {
                     kicks.receive()
@@ -643,6 +686,8 @@ class ShapeClient<T : Any>(
         if (response.status == HttpStatusCode.Conflict ||
             response.status == HttpStatusCode.BadRequest
         ) {
+            // A staged refetch's handle rotated too: start it over.
+            dropStaged()
             if (response.status == HttpStatusCode.BadRequest) {
                 android.util.Log.w(
                     "ShapeClient",
@@ -701,8 +746,36 @@ class ShapeClient<T : Any>(
         // seconds of a cold start (ANDROID-42/43). Now a waiting shape holds a
         // file, not rows.
         val body = response.body ?: throw IOException("Shape $shapeName HTTP ${response.status.value} without a body")
+        if (stage) {
+            if (handle == null || offset == null) {
+                body.close()
+                throw IOException("Shape $shapeName refetch chunk without a cursor")
+            }
+            staged.add(body)
+            stagedHandle = handle
+            stagedOffset = offset
+            // Electric marks a caught-up response with this header and ends
+            // its body with `up-to-date`; either one says the snapshot is
+            // whole. A wrong guess only means a swap that is not live yet:
+            // the next poll then catches up from its cursor as usual.
+            if (response.headers["electric-up-to-date"] == null && !body.endsUpToDate()) {
+                return PollOutcome(completed = false, pause = false, kind = kind)
+            }
+        }
         val applied = try {
-            body.use { applyBody(it, isSnapshot) }
+            if (stage) {
+                val chunks = ArrayList(staged)
+                staged.clear()
+                stagedHandle = null
+                stagedOffset = null
+                try {
+                    refetchSwap.withLock { applyBodies(chunks, wipe = true) }
+                } finally {
+                    chunks.forEach { runCatching { it.close() } }
+                }
+            } else {
+                body.use { applyBodies(listOf(it), wipe = isSnapshot) }
+            }
         } catch (refetch: SnapshotRefetch) {
             // A must-refetch inside a snapshot's body: the transaction rolled
             // back, the old rows stay, and the marker below re-snapshots.
@@ -767,12 +840,12 @@ class ShapeClient<T : Any>(
         val errorText: String?,
     ) {
         companion object {
-            suspend fun read(response: HttpResponse, label: String): Fetched = Fetched(
+            suspend fun read(response: HttpResponse, label: String, toFile: Boolean = false): Fetched = Fetched(
                 status = response.status,
                 headers = response.headers,
                 body = if (response.status.isSuccess()) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        SpooledBody.of(response.bodyAsChannel().toInputStream(), label)
+                        SpooledBody.of(response.bodyAsChannel().toInputStream(), label, toFile = toFile)
                     }
                 } else null,
                 errorText = if (response.status == HttpStatusCode.BadRequest) response.bodyAsText().take(300) else null,
@@ -787,13 +860,14 @@ class ShapeClient<T : Any>(
     private class SnapshotRefetch : Exception("must-refetch inside a snapshot")
 
     /**
-     * #ERR-54: decodes [body] one message at a time and hands it to
+     * #ERR-54: decodes [bodies] one message at a time and hands them to
      * [onMessages] in batches of at most [APPLY_BATCH], all inside ONE
-     * [inTransaction]: a response is still an atomic write (a decode error
-     * half way rolls the whole response back, and a snapshot's wipe and its
-     * rows land together), but at most one batch of decoded rows is alive.
+     * [inTransaction]: a response (a staged refetch: all of its chunks) is
+     * still an atomic write (a decode error half way rolls it all back, and a
+     * snapshot's wipe and its rows land together), but at most one batch of
+     * decoded rows is alive.
      *
-     * The refetch batch: the wipe rides IN FRONT of the snapshot rows, so the
+     * [wipe]: the wipe rides IN FRONT of the snapshot rows, so the
      * transaction does DELETE-then-INSERT atomically. A first snapshot (no
      * cursor at all) wipes too: the batch is applied before its cursor is
      * written, so a process that dies in between (or an older build that never
@@ -801,15 +875,15 @@ class ShapeClient<T : Any>(
      * on the server never reaches them — a deleted conversation's messages
      * showed twice next to the new one.
      */
-    private suspend fun applyBody(body: SpooledBody, isSnapshot: Boolean): Applied {
+    private suspend fun applyBodies(bodies: List<SpooledBody>, wipe: Boolean): Applied {
         var upToDate = false
         var mustRefetch = false
         var rows = 0
         var messages = 0
         inTransaction {
-            body.open().use { stream ->
-                val batch = ArrayList<ShapeMessage<T>>()
-                if (isSnapshot) batch.add(ShapeMessage.MustRefetch)
+            val batch = ArrayList<ShapeMessage<T>>()
+            if (wipe) batch.add(ShapeMessage.MustRefetch)
+            for (body in bodies) body.open().use { stream ->
                 val decoded = decodeIterator(stream)
                 while (decodeNext(decoded)) {
                     val message = mapMessage(decodeFailures { decoded.next() }) ?: continue
@@ -817,11 +891,12 @@ class ShapeClient<T : Any>(
                     when (message) {
                         ShapeMessage.MustRefetch -> {
                             mustRefetch = true
-                            if (isSnapshot) throw SnapshotRefetch()
+                            if (wipe) throw SnapshotRefetch()
                             continue
                         }
                         ShapeMessage.UpToDate -> upToDate = true
-                        else -> rows++
+                        // Only an up-to-date with no rows after it counts.
+                        else -> { rows++; upToDate = false }
                     }
                     batch.add(message)
                     if (batch.size >= APPLY_BATCH) {
@@ -829,8 +904,8 @@ class ShapeClient<T : Any>(
                         batch.clear()
                     }
                 }
-                if (batch.isNotEmpty()) onMessages(ArrayList(batch))
             }
+            if (batch.isNotEmpty()) onMessages(ArrayList(batch))
         }
         return Applied(upToDate, mustRefetch, rows, messages)
     }
