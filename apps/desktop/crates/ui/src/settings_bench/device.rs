@@ -147,8 +147,8 @@ fn a_headless_device_page_takes_its_events() {
 }
 
 /// #EDE-359: This Device asked before this machine's row synced answers
-/// `null`, and is built once the row lands (the board never keeps the
-/// `null`).
+/// `{noDevice: true}` (#AOS-1: "not connected to your account yet"), and is built
+/// once the row lands (the board never keeps the answer).
 #[test]
 #[cfg(target_os = "linux")]
 fn this_device_is_built_once_its_row_lands() {
@@ -164,7 +164,7 @@ fn this_device_is_built_once_its_row_lands() {
         steer::persistent_device_id(&cx.global::<crate::AuthContext>().data_dir)
     });
     cx.run_until_parked();
-    assert_eq!(board.wait(key, None, std::time::Duration::ZERO).1, Value::Null, "no row yet: null");
+    assert_eq!(board.wait(key, None, std::time::Duration::ZERO).1, json!({"noDevice": true}), "no row yet: not connected (#AOS-1)");
     let mut row = desktop_row();
     row["device_id"] = json!(own);
     cx.update(|cx| {

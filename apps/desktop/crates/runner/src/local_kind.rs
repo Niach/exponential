@@ -44,7 +44,9 @@ pub type Runners = Arc<dyn Fn(&AccountStore) -> Vec<Arc<dyn Runner>> + Send + Sy
 #[derive(Clone)]
 pub struct Chores {
     pub link: Arc<dyn Fn(&AccountStore) + Send + Sync>,
-    pub usage: Arc<dyn Fn(&Path) + Send + Sync>,
+    /// The usage pass; the device doctor it read (the Computer use page's
+    /// displays and agent space).
+    pub usage: Arc<dyn Fn(&Path) -> Option<coding::device_doctor::DeviceDoctor> + Send + Sync>,
 }
 
 impl Default for Chores {
@@ -54,11 +56,12 @@ impl Default for Chores {
 }
 
 /// The logins' usage, the same pass and cache as the Exponential worker's.
-fn read_usage(machine_dir: &Path) {
+fn read_usage(machine_dir: &Path) -> Option<coding::device_doctor::DeviceDoctor> {
     let settings = coding::Settings::load(&coding::Settings::default_path(machine_dir));
     let report = coding::doctor::run_doctor(&settings, machine_dir);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs());
     coding::agent_usage::collect_if_due(machine_dir, &settings, &report, now);
+    Some(coding::device_doctor::current(&settings, machine_dir, &report))
 }
 
 #[derive(Clone)]
@@ -172,7 +175,14 @@ pub struct LocalHost {
     runs: HashMap<String, Arc<LocalRuns>>,
     last_look: Option<Instant>,
     last_usage: Option<Instant>,
+    /// #AOS-1: the Settings pages this daemon serves (`crate::pages`).
+    #[cfg(unix)]
+    pages: Option<Arc<crate::pages::Pages>>,
+    last_pages: Option<Instant>,
 }
+
+/// How often the shown pages are built again (their files may have moved).
+const PAGES_EVERY: Duration = Duration::from_secs(3);
 
 impl LocalHost {
     /// The machine's identity minted, the CLIs' logins linked, the
@@ -191,6 +201,18 @@ impl LocalHost {
             runs: HashMap::new(),
             last_look: None,
             last_usage: None,
+            #[cfg(unix)]
+            pages: {
+                let pages = crate::pages::Pages::new(machine_dir);
+                match pages.serve() {
+                    Ok(()) => Some(pages),
+                    Err(err) => {
+                        log::warn!("local backend: the pages socket: {err}");
+                        None
+                    }
+                }
+            },
+            last_pages: None,
         };
         host.tick();
         host
@@ -202,11 +224,29 @@ impl LocalHost {
             (self.chores.link)(&coding::agent_profiles::store(&self.machine_dir));
             self.start_desktops();
         }
+        #[cfg(unix)]
+        if self.last_pages.is_none_or(|at| at.elapsed() >= PAGES_EVERY) {
+            self.last_pages = Some(Instant::now());
+            if let Some(pages) = &self.pages {
+                pages.refresh();
+            }
+        }
         if self.last_usage.is_none_or(|at| at.elapsed() >= USAGE_EVERY) {
             self.last_usage = Some(Instant::now());
             let (machine_dir, usage) = (self.machine_dir.clone(), Arc::clone(&self.chores.usage));
+            #[cfg(unix)]
+            let shared = self.pages.as_ref().map(|pages| Arc::clone(&pages.shared));
             // Off the loop: the doctor and the usage reads spawn the CLIs.
-            let _ = std::thread::Builder::new().name("local-usage".into()).spawn(move || usage(&machine_dir));
+            let _ = std::thread::Builder::new().name("local-usage".into()).spawn(move || {
+                let _doctor = usage(&machine_dir);
+                // The Computer use page's displays and agent space.
+                #[cfg(unix)]
+                if let (Some(shared), Some(doctor)) = (shared, _doctor) {
+                    if let Ok(mut slot) = shared.doctor.lock() {
+                        *slot = Some(doctor);
+                    }
+                }
+            });
         }
     }
 
@@ -339,7 +379,7 @@ mod tests {
 
     /// Chores that never reach this computer's CLIs.
     fn no_chores() -> Chores {
-        Chores { link: Arc::new(|_: &AccountStore| {}), usage: Arc::new(|_: &Path| {}) }
+        Chores { link: Arc::new(|_: &AccountStore| {}), usage: Arc::new(|_: &Path| None) }
     }
 
     fn echo_runners(echo: &Arc<Echo>) -> Runners {

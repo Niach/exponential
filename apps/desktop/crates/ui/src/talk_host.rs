@@ -514,7 +514,7 @@ impl TalkHost for ExponentialHost {
     }
 
     fn device_id(&self) -> String {
-        steer::persistent_device_id(&self.data_dir)
+        crate::ede_component::device_id(&self.data_dir)
     }
 
     fn account(&self, cx: &App) -> Option<String> {

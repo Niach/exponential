@@ -274,6 +274,18 @@ impl Settings {
     /// Persist, merging over any existing JSON object so top-level keys owned
     /// by other subsystems survive a coding-settings save.
     pub fn save(&self, path: &Path) -> io::Result<()> {
+        self.write_over_disk(path, None)
+    }
+
+    /// #AOS-1: persist only the fields this copy changed against `base`
+    /// (the copy it was edited from), re-read under the lock: another
+    /// writer's change to any other field (the daemon's settings pages,
+    /// signed out the app never re-reads the file) survives a stale copy.
+    pub fn save_changes(&self, base: &Settings, path: &Path) -> io::Result<()> {
+        self.write_over_disk(path, Some(base))
+    }
+
+    fn write_over_disk(&self, path: &Path, base: Option<&Settings>) -> io::Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -284,11 +296,15 @@ impl Settings {
             .filter(serde_json::Value::is_object)
             .unwrap_or_else(|| serde_json::Value::Object(Default::default()));
         let ours = serde_json::to_value(self).expect("settings serialize cannot fail");
+        let base = base.map(|base| serde_json::to_value(base).expect("settings serialize cannot fail"));
         if let (Some(target), Some(source)) = (root.as_object_mut(), ours.as_object()) {
             // #FEED-161: the pushed flag only ever turns on; a stale
             // in-memory copy (the IDE hub's) never turns it back off.
             let pushed = target.get(PUSHED_KEY).and_then(serde_json::Value::as_bool) == Some(true);
             for (key, value) in source {
+                if base.as_ref().is_some_and(|base| base.get(key) == Some(value)) {
+                    continue;
+                }
                 target.insert(key.clone(), value.clone());
             }
             if pushed {
@@ -907,6 +923,20 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(root["deviceId"], "dev-123"); // §7.7 deviceId etc. survive
         assert_eq!(root["claudePath"], "claude");
+    }
+
+    /// #AOS-1: a stale copy (the app's, signed out) writes only the field
+    /// it edited; the daemon's change to another field survives.
+    #[test]
+    fn save_changes_writes_only_the_edited_fields() {
+        let dir = TempDir::new("changes");
+        let path = dir.0.join("settings.json");
+        let stale = Settings::default();
+        Settings { computer_use: true, claude_effort: "high".into(), ..Settings::default() }.save(&path).unwrap();
+        let edited = Settings { claude_model: "sonnet".into(), ..stale.clone() };
+        edited.save_changes(&stale, &path).unwrap();
+        let now = Settings::load(&path);
+        assert_eq!((now.claude_model.as_str(), now.claude_effort.as_str(), now.computer_use), ("sonnet", "high", true));
     }
 
     #[test]

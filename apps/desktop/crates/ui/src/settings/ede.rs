@@ -7,8 +7,8 @@
 //! Pages: `agents` (the Agents index: lead Assistant, rotation accounts, the
 //! team's agents, Events), `agent:<id>` (an agent's page: identity, Runs on,
 //! model, voice, instructions, Delete; its confirms are the shell's; no
-//! trigger list, whose editors are the app's dialogs), `coding-clis` (the
-//! Coding CLIs: path, model, effort per CLI), `this-device` / `ci-runner` / `computer-use` (its Computer use section alone)
+//! trigger list, whose editors are the app's dialogs), `this-device` / `ci-runner`
+//! (#AOS-1: the Coding CLIs and Computer use are the daemon's, `runner::pages`)
 //! (This Device's General and CI runner: the IDE's device page). A row's
 //! press opens another page (`go`).
 //!
@@ -73,6 +73,19 @@ pub(crate) fn settings_nav(cx: &mut App) -> Entity<Navigation> {
     nav
 }
 
+/// #AOS-1: what the bus answers for `key` when [`open`] has no page: This
+/// Device and CI Runner with no `devices` row for this machine (yet, or it
+/// is the daemon's under another account) read `{noDevice: true}` (the
+/// holder answers only signed in: "not connected to your account yet"; the
+/// watch reopens them once the row lands), anything else `null` (the
+/// daemon's own pages included: never served here).
+pub(crate) fn unopened(key: &str) -> Value {
+    match key {
+        "settings:this-device" | "settings:ci-runner" => serde_json::json!({"noDevice": true}),
+        _ => Value::Null,
+    }
+}
+
 #[cfg(target_os = "linux")]
 /// The page `page` (a `settings:` key's rest), headless.
 pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &mut App) -> Option<Box<dyn DocPage>> {
@@ -100,16 +113,13 @@ pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &m
             let pane = at_ede_rem(cx, |cx| cx.new(super::voice_prefs::VoicePrefsPane::headless));
             Some(Box::new(voice_page(&pane, changed, cx)))
         }
-        "coding-clis" => {
-            let pane = cx.new(super::agents::AgentsPane::build);
-            Some(Box::new(clis_page(&pane, changed, cx)))
-        }
-        "this-device" | "ci-runner" | "computer-use" => {
+        // #AOS-1: `coding-clis` and `computer-use` are the daemon's pages
+        // (`runner::pages`, `api::bus::DAEMON_PAGES`), never served here.
+        "this-device" | "ci-runner" => {
             watch_this_device(cx);
             let row_id = crate::device_page::this_device_row_id(cx)?;
             let part = match page {
                 "ci-runner" => crate::device_settings::DevicePart::Runner,
-                "computer-use" => crate::device_settings::DevicePart::ComputerUse,
                 _ => crate::device_settings::DevicePart::General,
             };
             let back: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| go(GoTo::Back, cx));
@@ -176,17 +186,6 @@ pub(crate) fn voice_page(pane: &Entity<super::voice_prefs::VoicePrefsPane>, chan
 }
 
 #[cfg(target_os = "linux")]
-/// The Coding CLIs page over its headless pane.
-pub(crate) fn clis_page(pane: &Entity<super::agents::AgentsPane>, changed: Changed, cx: &mut App) -> PaneDoc {
-    let binding = pane.read(cx).binding().clone();
-    let plugin = pane.update(cx, |pane, cx| pane.plugin(cx));
-    let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, plugin));
-    let root = at_ede_rem(cx, |cx| super::agents::AgentsPane::document(cx));
-    let root: Root = Rc::new(move |_| root.clone());
-    PaneDoc::new(super::agents::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
-}
-
-#[cfg(target_os = "linux")]
 /// An agent's page over its headless pane.
 pub(crate) fn agent_page(pane: &Entity<super::agent_detail::AgentDetailPane>, changed: Changed, cx: &mut App) -> PaneDoc {
     let binding = pane.read(cx).binding().clone();
@@ -217,7 +216,7 @@ struct ThisDeviceWatch {
 impl Global for ThisDeviceWatch {}
 
 #[cfg(target_os = "linux")]
-/// #EDE-359: This Device, CI Runner and Computer Use are built on this machine's
+/// #EDE-359: This Device and CI Runner are built on this machine's
 /// `devices` row: once it lands, goes (removed) or is another row
 /// (registered again, another account), the pages are built again
 /// (`null` while there is none).
@@ -234,7 +233,7 @@ fn watch_this_device(cx: &mut App) {
             return;
         }
         cx.global_mut::<ThisDeviceWatch>().row_id = now;
-        for key in ["settings:this-device", "settings:ci-runner", "settings:computer-use"] {
+        for key in ["settings:this-device", "settings:ci-runner"] {
             crate::ede_docs::reopen(key, cx);
         }
     });
@@ -440,6 +439,17 @@ impl DocPage for PaneDoc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #AOS-1: the holder never serves the daemon's pages (`null`); a
+    /// device page with no row says so, never the Connect state.
+    #[test]
+    fn the_holder_answers_null_for_the_daemons_pages() {
+        for key in api::bus::DAEMON_PAGES {
+            assert_eq!(unopened(key), Value::Null, "{key}");
+        }
+        assert_eq!(unopened("settings:this-device"), json!({"noDevice": true}));
+        assert_eq!(unopened("settings:agent:nobody"), Value::Null);
+    }
 
     #[test]
     fn data_lands_at_its_path() {

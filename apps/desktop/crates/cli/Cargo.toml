@@ -3,7 +3,8 @@
 # desktop's crates with `terminal` built WITHOUT its gpui half (its
 # default-on `gpui` feature stays off here; EXP-781 retired coding's, which
 # had nothing left behind it). Ships as its own
-# `cli-v*` release asset; NEVER bundled inside desktop artifacts.
+# `cli-v*` release asset; #AOS-1: the eDE package (exponential-desktop) ships
+# it too, as the computer's daemon (`exponential daemon install` at login).
 [package]
 name = "exp-cli"
 version.workspace = true

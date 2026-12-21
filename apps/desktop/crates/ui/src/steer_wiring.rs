@@ -99,8 +99,36 @@ pub fn install(cx: &mut App) {
     let _ = ControlChannels::global(cx);
 
     // EXP-1294: this machine picks its own `sessions` rows up from the
-    // shapes — the one start path.
-    crate::session_pickup::install(cx);
+    // shapes — the one start path. #AOS-1: on eDE the computer's daemon
+    // does (`ede_component::device_id`).
+    if crate::ede_component::Role::current().is_device() {
+        crate::session_pickup::install(cx);
+    }
+}
+
+/// #AOS-1: the one gate in front of this module's device side (presence,
+/// register, advertisement): only a device passes. Tests read which paths
+/// passed ([`passed_device_side`]).
+fn device_side(role: crate::ede_component::Role, path: &'static str) -> bool {
+    let device = role.is_device();
+    #[cfg(test)]
+    if device {
+        DEVICE_SIDE.with(|passed| passed.borrow_mut().push(path));
+    }
+    #[cfg(not(test))]
+    let _ = path;
+    device
+}
+
+#[cfg(test)]
+thread_local! {
+    static DEVICE_SIDE: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The device-side paths this thread passed, drained.
+#[cfg(test)]
+fn passed_device_side() -> Vec<&'static str> {
+    DEVICE_SIDE.with(|passed| std::mem::take(&mut *passed.borrow_mut()))
 }
 
 // ---------------------------------------------------------------------------
@@ -146,15 +174,27 @@ impl ControlChannels {
 /// steer runtime failed to init; the channel itself no-ops when `steer.config`
 /// reports the relay disabled (an unconfigured instance is silent).
 pub fn start_control_channel(account: &api::Account, cx: &mut App) {
+    start_control_channel_as(crate::ede_component::Role::current(), account, cx);
+}
+
+fn start_control_channel_as(role: crate::ede_component::Role, account: &api::Account, cx: &mut App) {
     // #EXP-1727: a Local desktop has no relay, no presence and no eNet.
     if account.is_local() {
+        return;
+    }
+    // EXP-1457: this install's eNet node rides the same lifecycle (it waits
+    // for the steer runtime itself).
+    if role.runs_enet_node() {
+        crate::enet_wiring::start(account, cx);
+    }
+    // #AOS-1: a viewer (eDE's component) is no device: no presence, no
+    // register, no history pass; the computer's daemon is the device.
+    if !device_side(role, "control channel") {
         return;
     }
     let Some(runtime) = runtime(cx) else {
         return;
     };
-    // EXP-1457: this install's eNet node rides the same lifecycle.
-    crate::enet_wiring::start(account, cx);
     let auth = AuthContext::global(cx).clone();
     let provider = auth.auth.token_provider(&account.id);
     let trpc = Arc::new(api::TrpcClient::new(&account.instance_url, provider));
@@ -354,6 +394,14 @@ pub fn stop_control_channel(account_id: &str, cx: &mut App) {
 /// `nothing_installed()` flips (EXP-367: the last agent CLI vanishing takes
 /// the device offline for remote start; installing the first brings it back).
 pub fn refresh_device_advertisement(cx: &mut App) {
+    refresh_device_advertisement_as(crate::ede_component::Role::current(), cx);
+}
+
+fn refresh_device_advertisement_as(role: crate::ede_component::Role, cx: &mut App) {
+    // #AOS-1: a viewer advertises nothing (the computer's daemon does).
+    if !device_side(role, "advertisement") {
+        return;
+    }
     // #EXP-2782: the login's advertisement, whatever the app shows.
     let Some(account) = queries::login_account(cx) else {
         return;
@@ -667,6 +715,33 @@ pub(crate) fn register_kill_feed(session_id: &str, cx: &mut App) -> engine::Kill
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #AOS-1: on eDE the app is a viewer: neither the sign-in's control
+    /// channel nor a doctor refresh reaches presence or a register; a device
+    /// passes the same gate (no runtime here, so it stops right after).
+    #[gpui::test]
+    fn a_viewer_starts_no_presence_and_registers_nothing(cx: &mut gpui::TestAppContext) {
+        use crate::ede_component::Role;
+        let account = api::Account {
+            id: "acct".into(),
+            instance_url: "https://exponential.invalid".into(),
+            user_id: "u1".into(),
+            email: "u1@example.invalid".into(),
+            name: None,
+            is_admin: false,
+            onboarding_completed_at: None,
+        };
+        cx.update(|cx| {
+            let _ = passed_device_side();
+            start_control_channel_as(Role::Viewer, &account, cx);
+            refresh_device_advertisement_as(Role::Viewer, cx);
+            assert_eq!(passed_device_side(), Vec::<&str>::new(), "a viewer passes no device path");
+            assert!(ControlChannels::global_ref(cx).is_none_or(|channels| channels.read(cx).by_account.is_empty()), "no channel dialed");
+            start_control_channel_as(Role::Device, &account, cx);
+            refresh_device_advertisement_as(Role::Device, cx);
+            assert_eq!(passed_device_side(), vec!["control channel", "advertisement"], "a device passes both");
+        });
+    }
 
     /// #EXP-1941: `call-seal` follows the key holder, and the caps are part
     /// of what a refresh compares: the holder starts beside the control

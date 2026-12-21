@@ -156,7 +156,7 @@ pub(crate) fn is_voice_device(settings: &VoiceSettings, cx: &App) -> bool {
         return here;
     }
     cx.try_global::<crate::session::AuthContext>()
-        .is_some_and(|auth| settings.voice_device_id.as_deref() == Some(steer::persistent_device_id(&auth.data_dir).as_str()))
+        .is_some_and(|auth| settings.voice_device_id.as_deref() == Some(crate::ede_component::device_id(&auth.data_dir).as_str()))
 }
 
 #[cfg(test)]

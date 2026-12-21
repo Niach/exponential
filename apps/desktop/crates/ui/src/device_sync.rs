@@ -1432,7 +1432,7 @@ pub(crate) fn publish_models_live(cx: &App) {
     let settings = etalk_gpui::speak_replies::settings(cx);
     let device_id = cx
         .try_global::<crate::session::AuthContext>()
-        .map(|auth| steer::persistent_device_id(&auth.data_dir));
+        .map(|auth| crate::ede_component::device_id(&auth.data_dir));
     let voice = device_id
         .as_deref()
         .is_some_and(|id| etalk_gpui::speak_replies::voice_here(&settings, id).active());

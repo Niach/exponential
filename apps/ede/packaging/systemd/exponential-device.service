@@ -1,6 +1,7 @@
-# This machine as an Exponential device for the whole session.
+# The Exponential app for the whole session.
 # #EDE-227: the package's component (`exponential-app`, the app as a part of
-# the session, the login's holder) is the device. The compositor starts it
+# the session, the login's holder; #AOS-1: the UI holder only, the computer's
+# daemon is the device, exponential-daemon-install.service). The compositor starts it
 # itself as one of its helpers (`[session] helpers = "compositor"`, a real
 # session's default), and this unit stays off then; with `helpers = "units"`
 # it runs `exponential-session --device`, which becomes the component.

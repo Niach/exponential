@@ -365,7 +365,7 @@ impl ModelsSection {
     /// rows and `devices.privateModels` (refetched when stale).
     fn update_private(&mut self, cx: &mut Context<Self>) {
         let own = match &self.source {
-            Some(ModelsSource::Local) => Self::data_dir(cx).map(|dir| steer::persistent_device_id(&dir)),
+            Some(ModelsSource::Local) => Self::data_dir(cx).map(|dir| crate::ede_component::device_id(&dir)),
             Some(ModelsSource::Remote { row, owner: true, .. }) => row.device_id.clone(),
             _ => return,
         };
@@ -494,7 +494,7 @@ impl ModelsSection {
         let via_server = from.is_some() || (action == "activate" && ui);
         // The device the server call targets: the row's, or this machine's.
         let server_target = match self.source.clone() {
-            Some(ModelsSource::Local) if via_server => Self::data_dir(cx).map(|dir| steer::persistent_device_id(&dir)),
+            Some(ModelsSource::Local) if via_server => Self::data_dir(cx).map(|dir| crate::ede_component::device_id(&dir)),
             Some(ModelsSource::Remote { row, .. }) => row.device_id.clone(),
             _ => None,
         };

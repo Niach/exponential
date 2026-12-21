@@ -100,12 +100,16 @@ pub(crate) struct SettingsWriter {
     inner: Arc<SettingsWriterInner>,
 }
 
+/// A queued save: its generation, the file, the copy it was edited from
+/// and the edited copy.
+type SettingsSave = (u64, PathBuf, Settings, Settings);
+
 struct SettingsWriterInner {
     /// The newest save queued (0 = none).
     queued: std::sync::atomic::AtomicU64,
     /// The newest save on disk (or failed: it stays the hub's copy).
     written: std::sync::atomic::AtomicU64,
-    tx: std::sync::Mutex<std::sync::mpsc::Sender<(u64, PathBuf, Settings)>>,
+    tx: std::sync::Mutex<std::sync::mpsc::Sender<SettingsSave>>,
     /// A failed write's message, for the foreground's failure toast
     /// ([`SettingsWriter::toast_failures`]).
     failures: (flume::Sender<String>, flume::Receiver<String>),
@@ -113,7 +117,7 @@ struct SettingsWriterInner {
 
 impl SettingsWriter {
     pub(crate) fn new() -> Self {
-        let (tx, rx) = std::sync::mpsc::channel::<(u64, PathBuf, Settings)>();
+        let (tx, rx) = std::sync::mpsc::channel::<SettingsSave>();
         let inner = Arc::new(SettingsWriterInner {
             queued: std::sync::atomic::AtomicU64::new(0),
             written: std::sync::atomic::AtomicU64::new(0),
@@ -123,13 +127,16 @@ impl SettingsWriter {
         let weak = Arc::downgrade(&inner);
         let _ = std::thread::Builder::new().name("settings-writer".into()).spawn(move || {
             while let Ok(mut next) = rx.recv() {
-                // Coalesce: only the newest queued save is written.
+                // Coalesce: only the newest queued save is written, against
+                // the oldest one's base (every edit since is in it).
                 while let Ok(newer) = rx.try_recv() {
-                    next = newer;
+                    let base = std::mem::take(&mut next.2);
+                    next = (newer.0, newer.1, base, newer.3);
                 }
-                let (generation, path, mut settings) = next;
+                let (generation, path, base, mut settings) = next;
                 keep_last_used_agent(&mut settings, &path);
-                let saved = settings.save(&path);
+                // #AOS-1: only the fields edited, over the file as it is now.
+                let saved = settings.save_changes(&base, &path);
                 let Some(inner) = weak.upgrade() else { return };
                 if let Err(err) = saved {
                     log::warn!("[ui] saving the settings failed: {err}");
@@ -141,10 +148,11 @@ impl SettingsWriter {
         Self { inner }
     }
 
-    /// Queue `settings` for `path`; never waits on the file.
-    pub(crate) fn save(&self, path: &Path, settings: Settings) {
+    /// Queue `settings` (edited from `base`) for `path`; never waits on the
+    /// file. Only the fields that differ from `base` are written.
+    pub(crate) fn save(&self, path: &Path, base: Settings, settings: Settings) {
         let generation = self.inner.queued.fetch_add(1, Ordering::SeqCst) + 1;
-        let sent = self.inner.tx.lock().unwrap_or_else(|e| e.into_inner()).send((generation, path.to_path_buf(), settings));
+        let sent = self.inner.tx.lock().unwrap_or_else(|e| e.into_inner()).send((generation, path.to_path_buf(), base, settings));
         if sent.is_err() {
             // No writer thread: nothing is pending.
             self.inner.written.fetch_max(generation, Ordering::SeqCst);
@@ -324,7 +332,7 @@ impl CodingHub {
             // #EXP-2659: the file write is the settings writer's (off the
             // main thread); the hub's copy is the truth at once.
             settings.default_agent = this.settings.default_agent;
-            SettingsWriter::global().save(&this.settings_path, settings.clone());
+            SettingsWriter::global().save(&this.settings_path, this.settings.clone(), settings.clone());
             let result: Result<(), String> = Ok(());
             coding::computer::set_work_display(settings.computer_use_display_id.clone());
             this.settings = settings.clone();
@@ -335,10 +343,11 @@ impl CodingHub {
         // pushes up (fingerprint-gated inside; offline queues the dirty
         // marker for the beat's retry). Best-effort on the background
         // executor; paths/prefs-only saves no-op.
-        if result.is_ok() {
+        // #AOS-1: on eDE the daemon's beat carries the change (its device).
+        if result.is_ok() && crate::ede_component::Role::current().is_device() {
             if let Some(trpc) = crate::queries::trpc_client(cx) {
                 let data_dir = crate::session::AuthContext::global(cx).data_dir.clone();
-                let device_id = steer::persistent_device_id(&data_dir);
+                let device_id = crate::ede_component::device_id(&data_dir);
                 cx.background_executor()
                     .spawn(async move {
                         crate::device_sync::push_local_defaults_if_changed(
@@ -365,7 +374,7 @@ impl CodingHub {
         hub.update(cx, |this, cx| {
             // #EXP-2659: written by the settings writer, off the main thread.
             settings.default_agent = this.settings.default_agent;
-            SettingsWriter::global().save(&this.settings_path, settings.clone());
+            SettingsWriter::global().save(&this.settings_path, this.settings.clone(), settings.clone());
             this.settings = settings;
             cx.notify();
         });
@@ -1114,7 +1123,7 @@ pub(crate) fn coding_deps_of(account: api::Account, cx: &mut App) -> Option<Codi
         claude_projects_root: None,
         // #PERF-21: the cached id (the file read sat on every pickup step's
         // main-thread share).
-        device_id: Some(if cx.has_global::<AuthContext>() { queries::own_device_id(cx) } else { steer::persistent_device_id(&data_dir) }),
+        device_id: Some(if cx.has_global::<AuthContext>() { queries::own_device_id(cx) } else { crate::ede_component::device_id(&data_dir) }),
         // EXP-746: the engine runs its session on the steer runtime, so no
         // runtime means no ACP host — decided at prepare time.
         acp_available: crate::steer_wiring::runtime(cx).is_some(),
@@ -2016,7 +2025,7 @@ mod tests {
         let writer = SettingsWriter::new();
         let held = api::settings_lock::locked(&dir);
         let hub = with_model("new");
-        writer.save(&path, hub.clone());
+        writer.save(&path, with_model("old"), hub.clone());
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(Settings::load(&path).repos_root, "~/old", "the write waits on the lock");
         assert!(!writer.is_current());
@@ -2042,7 +2051,7 @@ mod tests {
         let writer = SettingsWriter::new();
         let held = api::settings_lock::locked(&dir);
         for model in ["a", "b", "c"] {
-            writer.save(&path, Settings { repos_root: format!("~/{model}"), ..Settings::default() });
+            writer.save(&path, Settings::default(), Settings { repos_root: format!("~/{model}"), ..Settings::default() });
         }
         drop(held);
         wait_current(&writer);
@@ -2060,7 +2069,7 @@ mod tests {
         let blocker = dir.join("not-a-dir");
         std::fs::write(&blocker, "x").unwrap();
         let writer = SettingsWriter::new();
-        writer.save(&blocker.join("settings.json"), Settings::default());
+        writer.save(&blocker.join("settings.json"), Settings::default(), Settings::default());
         let err = writer.failures().recv_timeout(HANG_GUARD).expect("the failure is reported");
         wait_current(&writer);
         assert!(writer.failures().try_recv().is_err(), "once");
@@ -2123,7 +2132,7 @@ mod tests {
         let writer = SettingsWriter::new();
         cx.update(|cx| writer.toast_failures(cx));
         cx.run_until_parked();
-        writer.save(&blocker.join("settings.json"), Settings::default());
+        writer.save(&blocker.join("settings.json"), Settings::default(), Settings::default());
         wait_current(&writer);
         cx.run_until_parked();
         assert!(writer.failures().try_recv().is_ok(), "the failure stays queued");

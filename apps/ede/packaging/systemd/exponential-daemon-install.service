@@ -1,0 +1,29 @@
+# #AOS-1: this computer's Exponential daemon is the standard one (the same
+# binary and unit as on any other machine): at a login where no daemon runs,
+# this runs `exponential daemon install` with the package's
+# /usr/bin/exponential (by full path: a CLI from the install script earlier
+# on PATH never decides it). The installed exponential-daemon.service
+# (WantedBy=default.target) runs from then on, so later logins skip this.
+# A login where the daemon is not up (an install whose enable or start
+# failed, a `daemon uninstall`) installs it again; the oneshot fails when the
+# daemon is still not up after it, so the failure shows in the journal.
+# On eDE the daemon is the computer's one Exponential device (it adopts the
+# sign-in); exponential-app is a viewer install.
+[Unit]
+Description=Install this computer's Exponential daemon (exponential daemon install) while none runs
+Documentation=https://github.com/Niach/exponential/tree/master/apps/ede
+PartOf=graphical-session.target exponential-session.target
+# A daemon the unit starts at login (no linger) comes first: its pidfile
+# answers `daemon status` before this checks, so a slow start is never
+# installed over (nor moved to /usr/bin from a ~/.local/bin install).
+After=graphical-session.target exponential-daemon.service
+ConditionPathExists=/usr/bin/exponential
+
+[Service]
+Type=oneshot
+# A daemon that runs already (a machine's own always-on one, started by hand
+# or by another service) stays the one: no second unit, no pidfile fight.
+ExecCondition=/bin/sh -c '! /usr/bin/exponential daemon status >/dev/null 2>&1'
+ExecStart=/usr/bin/exponential daemon install
+# Up within 30 s, or this run failed.
+ExecStartPost=/bin/sh -c 'for i in $$(seq 30); do /usr/bin/exponential daemon status >/dev/null 2>&1 && exit 0; sleep 1; done; echo "the daemon is not running after the install" >&2; exit 1'

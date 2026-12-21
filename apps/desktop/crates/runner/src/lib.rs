@@ -31,6 +31,8 @@ pub mod launch;
 pub mod launch_defaults;
 pub mod local_kind;
 pub mod machine;
+#[cfg(unix)]
+pub mod pages;
 // #EXP-2750: the Exponential backend's (members' spaces, the voice host).
 pub use backend_exponential::members;
 pub mod pickup_steps;

@@ -55,7 +55,7 @@ use gpui::{div, App, AppContext as _, Entity, IntoElement, ParentElement as _, R
 use gpui_component::button::ButtonVariant;
 use sync::Store;
 
-use coding::device_doctor::{DoctorAction, DoctorGroup, DoctorState};
+use coding::device_doctor::{DoctorAction, DoctorState};
 use coding::CodingAgent;
 
 use crate::coding_flow::CodingHub;
@@ -401,9 +401,6 @@ pub(crate) enum DevicePart {
     General,
     /// This device › CI runner: the runner section alone.
     Runner,
-    /// #EDE-359: eDE's Settings › Computer Use: the readiness block's
-    /// Computer use section alone (its switch, model and work screen).
-    ComputerUse,
 }
 
 pub struct DeviceSettingsView {
@@ -583,7 +580,7 @@ impl DeviceSettingsView {
                 updated_at: None,
             });
         let device_id = row.device_id.clone().unwrap_or_default();
-        let own = device_id == steer::persistent_device_id(&crate::session::AuthContext::global(cx).data_dir);
+        let own = device_id == crate::ede_component::device_id(&crate::session::AuthContext::global(cx).data_dir);
         let (seeded, editor_agents) = Self::baseline_for(&row, own, cx);
         let displays = Self::displays_for(Some(&row), own, cx);
         let space_offered = Self::space_offered_for(Some(&row), own, cx);
@@ -1797,9 +1794,6 @@ impl DeviceSettingsView {
                 }
             }
         }
-        if self.part == DevicePart::ComputerUse {
-            sections.retain(|section| section.group == DoctorGroup::ComputerUse);
-        }
         Some(project(Shape::Sections(&sections), &facts))
     }
 
@@ -1851,12 +1845,6 @@ impl DeviceSettingsView {
         if self.part == DevicePart::Runner {
             // #EXP-2549: This device › CI runner = the runner section alone.
             input.runner = runner(self, runner_input, &mut data, cx);
-        } else if self.part == DevicePart::ComputerUse {
-            // #EDE-359: Settings › Computer Use = its readiness section alone.
-            if let Some(block) = self.readiness_state(row.as_ref(), cx) {
-                input.readiness = true;
-                data.insert("block".into(), block);
-            }
         } else {
             let server = row.as_ref().is_some_and(|row| row.is_server());
             let cloud = row.as_ref().is_some_and(|row| crate::cloud_device::CloudDeviceSource::view(row, cx).is_some());

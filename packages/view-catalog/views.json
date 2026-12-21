@@ -10323,10 +10323,86 @@
       }
     },
     {
+      "id": "ede-settings-coding-clis",
+      "group": "ede",
+      "title": "Exponential Desktop · Coding CLIs settings, no account",
+      "blurb": "#AOS-1: System Settings › Exponential › Agents › Coding CLIs with no Exponential account: the computer's daemon serves the page (runner::pages, its own socket): per CLI the logins found on this computer (linked in place), the model, the effort and Claude Code's program path.",
+      "order": 53,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "agents,coding-clis",
+          "EDE_SHELL_SIGNED_OUT": "1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-coding-clis-unavailable",
+      "group": "ede",
+      "title": "Exponential Desktop · Coding CLIs settings, no daemon",
+      "blurb": "#AOS-1: System Settings › Exponential › Agents › Coding CLIs with no daemon answering its socket (none running, or one too old to serve the page): after 5 s the window says Not available right now instead of a skeleton, and the page replaces it once the daemon answers.",
+      "order": 54,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "agents,coding-clis",
+          "EDE_SHELL_SIGNED_OUT": "1",
+          "EDE_SHELL_NO_DAEMON": "1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-this-device-unlinked",
+      "group": "ede",
+      "title": "Exponential Desktop · This Device settings, no device row",
+      "blurb": "#AOS-1: System Settings › Exponential › This Device, signed in, with no devices row for this machine (still syncing, or the device is the daemon's under another account): the holder answers {noDevice: true} and the window says this computer is not connected to the account yet, never an endless skeleton or a Connect button; it opens the device page once the row lands.",
+      "order": 52,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "this-device",
+          "EDE_SHELL_NO_DEVICE": "1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-settings-computer-use",
       "group": "ede",
       "title": "Exponential Desktop · Computer Use settings",
-      "blurb": "#EDE-359: System Settings › Exponential › Computer Use in the Settings window: the desktop's own section first (#EXP-2898: Exponential's one screen permission, the same switch as Privacy › Computer Use), a Separator, then the app's Computer use section (the holder's genUI document: its switch, model and work screen).",
+      "blurb": "#EDE-359: System Settings › Exponential › Computer Use in the Settings window: the desktop's own section first (#EXP-2898: Exponential's one screen permission, the same switch as Privacy › Computer Use), a Separator, then the Computer use section the computer's daemon serves (#AOS-1, with or without an account: its switch, model and work screen); drawn here with no account.",
       "order": 50,
       "ede": {
         "size": "1280x720",
@@ -10334,7 +10410,8 @@
           "settings"
         ],
         "env": {
-          "EDE_SHELL_SETTINGS_PAGE": "computer-use"
+          "EDE_SHELL_SETTINGS_PAGE": "computer-use",
+          "EDE_SHELL_SIGNED_OUT": "1"
         },
         "settleMs": 2500
       },

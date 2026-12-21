@@ -4,10 +4,11 @@
 # (systemd's generator honours OnlyShowIn/NotShowIn against
 # XDG_CURRENT_DESKTOP=Exponential), and the Exponential device
 # (exponential-device.service: the app or daemon stays up, so the machine is
-# online for sessions).
+# online for sessions) and, once, the install of this computer's daemon
+# (exponential-daemon-install.service, #AOS-1: `exponential daemon install`).
 [Unit]
 Description=Exponential Desktop session
 Documentation=https://github.com/Niach/exponential/tree/master/apps/ede
 BindsTo=graphical-session.target
-Wants=graphical-session-pre.target xdg-desktop-autostart.target exponential-theme.service exponential-services.service exponential-shell.service exponential-polkit-agent.service exponential-keyring.service exponential-device.service
+Wants=graphical-session-pre.target xdg-desktop-autostart.target exponential-theme.service exponential-services.service exponential-shell.service exponential-polkit-agent.service exponential-keyring.service exponential-device.service exponential-daemon-install.service
 After=graphical-session-pre.target

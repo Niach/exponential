@@ -27,6 +27,16 @@ pub struct Nav {
     /// #EDE-359: the holder pages a holder module's page opened inside it
     /// (an agent from the Agents index), the last one shown; back pops.
     pub doc_stack: Vec<String>,
+    /// #EDE-275: an Exponential account is signed in (the app's pages can
+    /// open); #AOS-1: the daemon's pages open without one.
+    pub signed_in: bool,
+}
+
+/// #AOS-1: a holder module one of whose pages is the daemon's
+/// ([`api::bus::DAEMON_PAGES`]): it opens with no Exponential account.
+fn has_daemon_page(module: &uicore_model::settings::SettingsModule) -> bool {
+    let key = |page: &str| api::bus::DAEMON_PAGES.contains(&format!("settings:{page}").as_str());
+    key(&module.id) || module.tabs.iter().any(|tab| key(&tab.value))
 }
 
 impl Nav {
@@ -45,7 +55,15 @@ impl Nav {
             let opened = crate::settings_pages::demo_module();
             installed.extend(settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder && opened.as_deref() == Some(m.id.as_str())).map(|m| m.id.clone()));
         }
-        Self { state: SettingsState::default(), installed, doc_stack: Vec::new() }
+        // #AOS-1: `EDE_SHELL_SIGNED_OUT=1` (the goldens): a desktop with no
+        // Exponential account, where only the daemon's pages draw.
+        let signed_out = std::env::var_os("EDE_SHELL_SIGNED_OUT").is_some_and(|v| !v.is_empty() && v != "0");
+        // #AOS-1: the daemon's pages open before the holder has said
+        // anything (it starts later, or keeps dying): `set_holder` follows.
+        if !demo {
+            installed.extend(settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder && has_daemon_page(m)).map(|m| m.id.clone()));
+        }
+        Self { state: SettingsState::default(), installed, doc_stack: Vec::new(), signed_in: demo && !signed_out }
     }
 
     /// One step; the new place is kept, a command to launch handed back.
@@ -77,11 +95,12 @@ impl Nav {
         if open.kind != SettingsKind::Holder || !self.installed.contains(&open.id) {
             return None;
         }
-        if let Some(key) = self.doc_stack.last() {
-            return Some(key.clone());
-        }
-        let page = if self.state.tab.is_empty() { &open.id } else { &self.state.tab };
-        Some(format!("settings:{page}"))
+        let key = match self.doc_stack.last() {
+            Some(key) => key.clone(),
+            None => format!("settings:{}", if self.state.tab.is_empty() { &open.id } else { &self.state.tab }),
+        };
+        // #AOS-1: signed out, only the daemon's pages open.
+        (self.signed_in || api::bus::DAEMON_PAGES.contains(&key.as_str())).then_some(key)
     }
 
     /// #EDE-359: the shown holder page asks for another (`go {key}`): it
@@ -100,13 +119,14 @@ impl Nav {
 
     /// #EDE-275: the holder can open its pages (an account is signed in):
     /// the Exponential category's holder modules draw its documents, else
-    /// their page in the window says Connect Exponential.
+    /// their page in the window says Connect Exponential. #AOS-1: a module
+    /// with a page of the daemon's (Agents' Coding CLIs, Computer Use) opens
+    /// either way; signed out its other pages say Connect Exponential.
     pub fn set_holder(&mut self, signed_in: bool) {
-        let pages: Vec<String> = settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder).map(|m| m.id.clone()).collect();
-        self.installed.retain(|id| !pages.contains(id));
-        if signed_in {
-            self.installed.extend(pages);
-        }
+        self.signed_in = signed_in;
+        let holders: Vec<&uicore_model::settings::SettingsModule> = settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder).collect();
+        self.installed.retain(|id| !holders.iter().any(|m| &m.id == id));
+        self.installed.extend(holders.iter().filter(|m| signed_in || has_daemon_page(m)).map(|m| m.id.clone()));
     }
 
     /// #EDE-301: the picked category's row in the grid's List (its five
@@ -130,7 +150,7 @@ impl Nav {
             SettingsKind::Module => "module",
             SettingsKind::Later => "later",
             SettingsKind::Launch => "missing",
-            SettingsKind::Holder if self.installed.contains(&m.id) => "holder",
+            SettingsKind::Holder if self.doc_key().is_some() => "holder",
             SettingsKind::Holder => "signedOut",
         });
         let mut grid = serde_json::Map::new();
@@ -217,8 +237,24 @@ mod tests {
         nav.set_holder(true);
         nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
         assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:computer-use")), "#EDE-359: Computer Use is drawn in the window too");
+        // #AOS-1: the daemon serves it, signed in or not.
         nav.set_holder(false);
-        assert!(!nav.installed.iter().any(|id| id == "computer-use"));
+        assert!(nav.installed.iter().any(|id| id == "computer-use"));
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:computer-use")));
+        nav.step(&SettingsEvent::Open { id: "voice".into() });
+        assert_eq!(nav.feed()["kind"], "signedOut", "voice stays the signed-in holder's");
+    }
+
+    /// #AOS-1: with no word from the holder yet, the daemon's pages open
+    /// (a holder that starts late or keeps dying never hides them).
+    #[test]
+    fn the_daemons_pages_open_before_the_holder_answers() {
+        let mut nav = Nav::probe(false);
+        nav.step(&SettingsEvent::Open { id: "agents".into() });
+        nav.step(&SettingsEvent::Tab { value: "coding-clis".into() });
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:coding-clis")));
+        nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:computer-use"));
     }
 
     /// #EDE-301: the jump list (All + each category with its hits) and the

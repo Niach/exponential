@@ -66,7 +66,7 @@ fn own_steer_id(cx: &App) -> Option<String> {
     if let Some(hit) = OWN.with(|own| own.borrow().as_ref().filter(|(dir, _)| *dir == data_dir).map(|(_, id)| id.clone())) {
         return Some(hit);
     }
-    let id = steer::persistent_device_id(&data_dir);
+    let id = crate::ede_component::device_id(&data_dir);
     OWN.with(|own| *own.borrow_mut() = Some((data_dir, id.clone())));
     Some(id)
 }

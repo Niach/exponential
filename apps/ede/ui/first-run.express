@@ -4,9 +4,11 @@
 # desktop is installed with something eDE can take), Appearance (Settings' Themes rows), Connect
 # Exponential (Connect's own parts, skippable), Computer Use (#EXP-2898: Exponential's one screen permission, the
 # same switch, binding /pages/privacy/screen and ede_settings {page: privacy, key: screen} as System Settings ›
-# Computer Use) and Done (what was taken). The host feeds /firstRun
+# Computer Use, then a Separator and the daemon's own Computer use page, #AOS-1: the document Settings › Computer Use
+# draws, in the host leaf `cu_page`) and Done (what was taken). The host feeds /firstRun
 # {step welcome|import|appearance|connect|computer-use|done, index, first, hasImport, desktops [{id, name, items
-# [{id, label, icon, value, checked}]}], anyChecked, imported [{id, label, icon, value}], account}
+# [{id, label, icon, value, checked}]}], anyChecked, imported [{id, label, icon, value}], account,
+# cuUnavailable (#AOS-1: the daemon's page unanswered: "Not available right now" under the Separator)}
 # and takes ede_first_run {action: next|back|toggle|finish, item, checked}. Import only READS
 # Cinnamon (dconf org.cinnamon), GNOME (org.gnome.shell) and KDE (the Plasma panel file, kxkbrc,
 # KScreen); what it takes goes into eDE's own pins, [keyboard] and outputs, the display layout
@@ -23,7 +25,7 @@ $/connecting/uri = ""
 $/config/theme = {bridge: true, summary: "", gtk: "", icons: "", cursor: "", font: "", monospace: "", font_size: 10, fontSizeText: "10", options: {gtk: [], icons: [], cursor: [], font: [], monospace: [], fontSize: []}}
 $/display/confirm = {open: false, name: "", seconds: 0, caption: ""}
 $/pages/privacy = {screen: false}
-$/firstRun = {step: "welcome", index: 0, first: true, hasImport: false, desktops: [], anyChecked: false, imported: [], account: ""}
+$/firstRun = {step: "welcome", index: 0, first: true, hasImport: false, desktops: [], anyChecked: false, imported: [], account: "", cuUnavailable: false}
 root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: 560, backgroundColor: "$color.background"}, children=[fr_body, fr_footer])
 fr_body = Box(style={display: "flex", flexDirection: "row", flexGrow: 1, minHeight: 0}, children=[fr_side, fr_main])
 fr_side = Box(style={display: "flex", flexDirection: "column", width: 232, flexShrink: 0, padding: "$spacing.lg", borderRightWidth: 1, borderColor: "$color.border"}, children=[fr_steps, fr_steps_short])
@@ -94,11 +96,14 @@ connect_done_hint = Text(text="Your teams are in Exponential.", variant="body")
 connect_failed = Stack(direction="vertical", gap="md", children=[connect_error, connect_retry], visible=eq(a=$/connecting/state, b="failed"))
 connect_error = Alert(title="Could not connect", message=$/connecting/error, type="error")
 connect_retry = Button(label="Try again", variant="outline", on={press: ede_connect(action="cancel")})
-step_computer_use = Stack(direction="vertical", gap="lg", children=[cu_title, cu_screen_f], visible=eq(a=$/firstRun/step, b="computer-use"))
+step_computer_use = Stack(direction="vertical", gap="lg", children=[cu_title, cu_screen_f, cu_end, cu_page, cu_unavailable], visible=eq(a=$/firstRun/step, b="computer-use"))
 cu_title = Heading(text="Computer Use", level="h3")
 cu_screen_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[cu_exponential])
 cu_exponential = SettingsRow(label="Exponential", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[cu_exponential_c])
 cu_exponential_c = Switch(label="", name="screen", checked=$/pages/privacy/screen, on={change: ede_settings(key="screen", page="privacy", value=$/pages/privacy/screen)})
+cu_end = Separator()
+cu_page = Embed(surface={root: {id: "cu_page_root", component: "Box"}})
+cu_unavailable = Text(text="Not available right now", variant="muted", visible=$/firstRun/cuUnavailable)
 step_done = Stack(direction="vertical", gap="lg", children=[done_title, done_imported], visible=eq(a=$/firstRun/step, b="done"))
 done_title = Heading(text="Done", level="h3")
 done_imported = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[done_list], visible=not(value=eq(a=len(value=$/firstRun/imported), b=0)))

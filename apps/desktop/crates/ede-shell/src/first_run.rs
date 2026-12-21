@@ -24,6 +24,12 @@ use crate::display_confirm::OutputSetting;
 pub const DOCUMENT: &str = "first-run";
 pub const APP_ID: &str = "at.exponential.first-run";
 
+/// #AOS-1: the Computer Use step's host leaf, drawing [`CU_PAGE`].
+pub const CU_LEAF: &str = "cu_page";
+
+/// #AOS-1: the daemon's Computer use page, Settings › Computer Use's own.
+pub const CU_PAGE: &str = "settings:computer-use";
+
 /// Written when the wizard first opens; an install from before the wizard
 /// has Connect's marker instead and never gets it at a login.
 const SHOWN: &str = "first-run-shown";

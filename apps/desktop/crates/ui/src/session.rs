@@ -156,12 +156,18 @@ pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
     crate::sealing::preload(account, &auth.data_dir);
     match store.connect(config, cx) {
         Ok(_) => {
+            // #AOS-1: on eDE the computer's daemon is the device; the
+            // component is a viewer install (`ede_component::Role`).
+            let device = crate::ede_component::Role::current().is_device();
             // §08 device presence: dial the steer control socket for this
-            // account (no-op when steer is disabled/unconfigured).
+            // account (no-op when steer is disabled/unconfigured). A viewer
+            // gets its eNet node from it and nothing of the device side.
             crate::steer_wiring::start_control_channel(account, cx);
-            // EXP-481: the device-state sync loop (heartbeat/work pull/
-            // inventory reports) rides beside the control socket.
-            crate::device_sync::start_device_sync(account, cx);
+            if device {
+                // EXP-481: the device-state sync loop (heartbeat/work pull/
+                // inventory reports) rides beside the control socket.
+                crate::device_sync::start_device_sync(account, cx);
+            }
             // EXP-1005: walled runs rotate to another account between turns.
             crate::account_rotation_host::start_account_rotation_host(cx);
             // EXP-229: end the sessions rows a crash / forced logout
@@ -175,7 +181,9 @@ pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
             // journal). Live runs, ours and a sibling
             // daemon's, are the keep set. Background: a dir walk plus a
             // `~/.claude.json` rewrite.
-            reconcile_and_sweep(account, cx);
+            if device {
+                reconcile_and_sweep(account, cx);
+            }
             // EXP-369: give the account a clock for its daily digest.
             claim_timezone(account, cx);
             // #EDE-105: the account's chat store opens and starts filling.

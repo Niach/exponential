@@ -2628,8 +2628,8 @@
         "file": "shots/ede-first-run-computer-use/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 12664,
-        "sha256": "401919f7072c0ccf0197b70f6b36c9835c72999205134fa5f98e39aa32f99fcb"
+        "bytes": 16022,
+        "sha256": "014bb193478f9ff97fcb97646c9ae57da136bd53ed8fecf12d3af0a952b48896"
       }
     },
     "ede-first-run-connect": {
@@ -2785,13 +2785,31 @@
         "sha256": "3705e110cc9a5b60e86bd07a7662957931b1f481e257531f425dcacab277bd23"
       }
     },
+    "ede-settings-coding-clis": {
+      "ede": {
+        "file": "shots/ede-settings-coding-clis/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 15276,
+        "sha256": "80ac5dab12f7daaf4913fb6d5798d9237e6a42453c015641970e3d4891a2abe2"
+      }
+    },
+    "ede-settings-coding-clis-unavailable": {
+      "ede": {
+        "file": "shots/ede-settings-coding-clis-unavailable/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 9098,
+        "sha256": "003c32504e82068f9f94523a3064c52a33b3311f855f32660279108887045b75"
+      }
+    },
     "ede-settings-computer-use": {
       "ede": {
         "file": "shots/ede-settings-computer-use/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 14592,
-        "sha256": "538b610a829bdb66e3e33b0a74cb7492fd3bbb93b37060d29c15dab462f66217"
+        "bytes": 11292,
+        "sha256": "13d5e7e8dfcc670175257c1add818e49231f40e86b0db58c436d91c3b436132c"
       }
     },
     "ede-settings-module": {
@@ -2819,6 +2837,15 @@
         "height": 720,
         "bytes": 19470,
         "sha256": "38f8cd00aa672bfb2647aaa1dc9973a1d98179db1ae1d2921f1f0e7cfb2c5409"
+      }
+    },
+    "ede-settings-this-device-unlinked": {
+      "ede": {
+        "file": "shots/ede-settings-this-device-unlinked/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 10476,
+        "sha256": "56ff0798222974a0f389d0a467bf08930be8a484b0cbd69b48a354cbe15b671b"
       }
     },
     "ede-settings-voice": {

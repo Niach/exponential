@@ -251,7 +251,7 @@ pub(crate) fn voice_rows(cx: &gpui::App) -> VoiceRows {
     let settings = etalk_gpui::speak_replies::settings(cx);
     let device_id = cx
         .try_global::<crate::session::AuthContext>()
-        .map(|auth| steer::persistent_device_id(&auth.data_dir));
+        .map(|auth| crate::ede_component::device_id(&auth.data_dir));
     let voice_device = device_id.as_deref().is_some_and(|id| settings.voice_device_id.as_deref() == Some(id));
     let shared = device_id.as_deref().is_none_or(|id| own_device_shared(id, cx));
     let wake_word = settings.clone().clear_on_none().wake_word;

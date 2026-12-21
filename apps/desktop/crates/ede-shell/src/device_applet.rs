@@ -7,8 +7,8 @@
 //!   holder's store (#EDE-238, the `devices` shape it syncs); the shell syncs
 //!   nothing. A holder whose sync or beat stopped leaves the row's stamp to
 //!   age, so the applet turns Offline on its own.
-//! - The own device is the holder's install (`api::device_identity::device_id`
-//!   of the holder's data dir: the id its device loop beats with).
+//! - The own device is the computer's daemon (#AOS-1: `cli-device-id` of the
+//!   data dir, the id its device loop beats with; the holder is no device).
 //! - Reconnect is a holder command over the session bus
 //!   ([`api::holder::Command::Reconnect`]): the holder's offline watchdog
 //!   reconnects now (`ui::connection_watchdog::reconnect_now`).

@@ -145,11 +145,6 @@ impl AgentsPane {
         &self.binding
     }
 
-    /// #EDE-359: the page's document as the shell draws it.
-    pub(crate) fn document(cx: &App) -> Value {
-        document(&Ink::of(cx))
-    }
-
     /// The projection now (the window's render; headless, #EDE-359, each
     /// change of the pane).
     pub(crate) fn sync(&mut self, cx: &mut gpui::Context<Self>) {

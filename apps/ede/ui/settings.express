@@ -18,7 +18,9 @@
 # (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value}. #EDE-359: a
 # holder module (Agents) is the Exponential app's own settings page, served by the holder over the
 # session bus and drawn in `mod_holder` (a host leaf: the app's genUI document, its writes the app's);
-# /holderDoc {key, ready, teams, team, multiTeam} feeds its loading rows and the header's team Select
+# /holderDoc {key, ready, noDevice, unavailable, teams, team, multiTeam} feeds its loading rows (#AOS-1: noDevice =
+# a device page on a machine with no devices row yet, signed in: "not connected to your account yet"; unavailable =
+# nobody answered the page in 5 s, no daemon or holder on its socket: "Not available right now") and the header's team Select
 # (ede_doc {action: team, value}, shown with two or more teams) and the page's confirm (a Dialog with the AlertDialog's look,
 # ede_doc {action: dialog, ok, seq}). Computer Use is a holder module too (the app's Computer use section); the
 # desktop's own section comes FIRST, then a Separator: Exponential's one screen permission (#EXP-2898), the same
@@ -74,7 +76,7 @@ $/shell/workspaces/rows = []
 $/signOut/open = false
 $/time = "00:00"
 $/dateText = {long: "", date: "", weekday: ""}
-$/holderDoc = {key: "", ready: false, teams: [], team: "", multiTeam: false, dialog: {open: false, seq: 0, title: "", message: "", ok: "OK", danger: false}}
+$/holderDoc = {key: "", ready: false, noDevice: false, unavailable: false, teams: [], team: "", multiTeam: false, dialog: {open: false, seq: 0, title: "", message: "", ok: "OK", danger: false}}
 $/user/login = ""
 $/ui/themeParts = false
 $/ui/defaultsQuery = ""
@@ -204,7 +206,7 @@ tile_administration_m = Text(text=$match, variant="caption", truncate="end", sty
 tile_administration_e = Icon(name="ui-external-link", size="sm", label="Opens its own tool", style={color: "$color.mutedForeground"}, visible=eq(a=$kind, b="launch"))
 no_results = EmptyState(icon="search-x", title="No results", size="list", visible=$/settings/empty)
 modules = Box(style={display: "flex", flexDirection: "row", justifyContent: "center", padding: "$spacing.xl"}, children=[module_column], visible=$/settings/inModule)
-module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xl", width: 640}, children=[mod_themes, mod_font_selection, mod_backgrounds, mod_date_and_time, mod_general, mod_hot_corners, mod_panel, mod_privacy, mod_screensaver, mod_notifications, mod_preferred_applications, mod_startup_applications, mod_window_tiling, mod_windows, mod_workspaces, mod_bluetooth, mod_display, mod_keyboard, mod_mouse_and_touchpad, mod_network, mod_power_management, mod_sound, mod_system_info, mod_account, mod_share_desktop, mod_cu_permissions, mod_holder, mod_holder_loading, holder_dialog, mod_connect, mod_later, mod_missing, mod_users])
+module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xl", width: 640}, children=[mod_themes, mod_font_selection, mod_backgrounds, mod_date_and_time, mod_general, mod_hot_corners, mod_panel, mod_privacy, mod_screensaver, mod_notifications, mod_preferred_applications, mod_startup_applications, mod_window_tiling, mod_windows, mod_workspaces, mod_bluetooth, mod_display, mod_keyboard, mod_mouse_and_touchpad, mod_network, mod_power_management, mod_sound, mod_system_info, mod_account, mod_share_desktop, mod_cu_permissions, mod_holder, mod_holder_loading, holder_dialog, mod_connect, mod_no_device, mod_unavailable, mod_later, mod_missing, mod_users])
 themes_preview = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden", alignItems: "center", padding: "$spacing.lg"}, children=[th_sample])
 th_sample = Box(style={display: "flex", flexDirection: "column", width: 320, height: 200, borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.md", backgroundColor: "$color.background", overflow: "hidden"}, children=[th_sample_ground, th_sample_panel])
 th_sample_ground = Box(style={display: "flex", flexGrow: 1, alignItems: "center", justifyContent: "center"}, children=[th_sample_window])
@@ -846,7 +848,7 @@ holder_dialog_actions = Stack(direction="horizontal", gap="sm", justify="end", c
 holder_dialog_cancel = Button(label="Cancel", variant="outline", on={press: ede_doc(action="dialog", ok=false, seq=$/holderDoc/dialog/seq)})
 holder_dialog_ok = Button(label=$/holderDoc/dialog/ok, variant="default", visible=not(value=$/holderDoc/dialog/danger), on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
 holder_dialog_danger = Button(label=$/holderDoc/dialog/ok, variant="destructive", visible=$/holderDoc/dialog/danger, on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
-mod_holder_loading = Skeleton(rows=6, rowHeight=46, visible=and(values=[eq(a=$/settings/kind, b="holder"), not(value=$/holderDoc/ready)]))
+mod_holder_loading = Skeleton(rows=6, rowHeight=46, visible=and(values=[eq(a=$/settings/kind, b="holder"), not(value=$/holderDoc/ready), not(value=$/holderDoc/noDevice), not(value=$/holderDoc/unavailable)]))
 mod_cu_permissions = Stack(direction="vertical", gap="xl", children=[cu_screen, cu_end], visible=eq(a=$/settings/module, b="computer-use"))
 cu_screen = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[cu_screen_t, cu_screen_f])
 cu_screen_t = Text(text="Screen", variant="title")
@@ -859,6 +861,14 @@ connect_icon = Icon(name="brand-exponential", size="xl", tone="neutral")
 connect_title = Text(text=$/settings/title, variant="title")
 connect_text = Text(text="Sign in to Exponential on this desktop first", variant="muted")
 connect_button = Button(label="Connect Exponential", icon="brand-exponential", variant="outline", on={press: ede_connect(action="begin")})
+mod_no_device = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[no_device_icon, no_device_title, no_device_text], visible=and(values=[eq(a=$/settings/kind, b="holder"), $/holderDoc/noDevice]))
+no_device_icon = Icon(name="brand-exponential", size="xl", tone="neutral")
+no_device_title = Text(text=$/settings/title, variant="title")
+no_device_text = Text(text="This computer is not connected to your account yet", variant="muted")
+mod_unavailable = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[unavailable_icon, unavailable_title, unavailable_text], visible=and(values=[eq(a=$/settings/kind, b="holder"), $/holderDoc/unavailable]))
+unavailable_icon = Icon(name="brand-exponential", size="xl", tone="neutral")
+unavailable_title = Text(text=$/settings/title, variant="title")
+unavailable_text = Text(text="Not available right now", variant="muted")
 mod_later = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[later_icon, later_title, later_text, later_history], visible=eq(a=$/settings/kind, b="later"))
 later_icon = Icon(name="hourglass", size="xl", tone="neutral")
 later_title = Text(text=$/settings/title, variant="title")

@@ -1315,7 +1315,7 @@ pub(crate) fn own_device_id(cx: &mut App) -> String {
     if let Some(global) = cx.try_global::<OwnDeviceIdGlobal>() {
         return global.0.clone();
     }
-    let id = steer::persistent_device_id(&AuthContext::global(cx).data_dir);
+    let id = crate::ede_component::device_id(&AuthContext::global(cx).data_dir);
     cx.set_global(OwnDeviceIdGlobal(id.clone()));
     id
 }

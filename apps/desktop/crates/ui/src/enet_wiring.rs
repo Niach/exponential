@@ -82,6 +82,7 @@ pub fn start(account: &api::Account, cx: &mut App) {
         return;
     };
     let auth = AuthContext::global(cx).clone();
+    let role = crate::ede_component::Role::current();
     let rows = Store::global(cx).manager();
     let teams = synced_team_ids(cx).unwrap_or_default();
     let own_rows = Arc::clone(&rows);
@@ -104,7 +105,8 @@ pub fn start(account: &api::Account, cx: &mut App) {
     let spec = InstallSpec {
         kind: InstallKind::Desktop,
         user_id: account.user_id.clone(),
-        device_id: Some(steer::persistent_device_id(&auth.data_dir)),
+        // #AOS-1: a viewer's install stands under no device row.
+        device_id: role.install_device_id(&auth.data_dir),
         label: Some(api::users::hostname()),
         identity_path: steer::enet::identity_path(&auth.data_dir, &account.id, InstallKind::Desktop),
         net: steer::enet::EnetConfig::default(),
@@ -123,7 +125,7 @@ pub fn start(account: &api::Account, cx: &mut App) {
         session: stored_session_lookup(rows, account.id.clone()),
         // #EDE-108: catch-up pages for this machine's runs come off its
         // journals, for any other device's off the account's chat store.
-        device_id: Some(steer::persistent_device_id(&auth.data_dir)),
+        device_id: role.install_device_id(&auth.data_dir),
         chat_store: Some(crate::chat_store::serving_slot()),
     });
     // #EXP-2161: the one root a member space takes part in.

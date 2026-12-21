@@ -652,7 +652,7 @@ mod tests {
         let safe = std::fs::read_to_string(root.join("wayland-sessions/exponential-safe.desktop")).unwrap();
         assert!(safe.contains("Exec=exponential-session --safe-mode\n"));
         let target = std::fs::read_to_string(root.join("systemd/exponential-session.target")).unwrap();
-        for unit in ["graphical-session.target", "xdg-desktop-autostart.target", "exponential-services.service", "exponential-shell.service", "exponential-polkit-agent.service", "exponential-keyring.service", "exponential-device.service"] {
+        for unit in ["graphical-session.target", "xdg-desktop-autostart.target", "exponential-services.service", "exponential-shell.service", "exponential-polkit-agent.service", "exponential-keyring.service", "exponential-device.service", "exponential-daemon-install.service"] {
             assert!(target.contains(unit), "{unit}");
             if unit.starts_with("exponential-") {
                 assert!(root.join("systemd").join(unit).exists(), "{unit} ships");
@@ -698,6 +698,17 @@ mod tests {
         // or systemd kills the relaunch with the cgroup (the device stays
         // offline until the next login).
         assert!(device.contains("ExitType=cgroup\n"), "the update's relaunch survives the old app quitting");
+        // #AOS-1: the computer's daemon is the standard `daemon install`
+        // unit, installed at a login where no daemon runs (again after a
+        // failed enable or start), and the oneshot fails when it is not up.
+        let install = std::fs::read_to_string(root.join("systemd/exponential-daemon-install.service")).unwrap();
+        assert!(install.contains("ExecStart=/usr/bin/exponential daemon install\n"));
+        assert!(install.contains("After=graphical-session.target exponential-daemon.service\n"), "a starting daemon answers first");
+        assert!(!install.contains("ConditionPathExists=!"), "a unit file alone never skips it: only a running daemon does");
+        assert!(install.contains("ExecCondition=/bin/sh -c '! /usr/bin/exponential daemon status >/dev/null 2>&1'\n"), "a running daemon stays the one");
+        assert!(install.contains("ExecStartPost=/bin/sh -c 'for i in $$(seq 30); do /usr/bin/exponential daemon status") && install.contains("exit 1'\n"), "not up afterwards = failed");
+        assert!(!install.contains("EDE_HELPERS_SPAWNED"), "both helper modes");
+        assert!(deb.contains("--bin exponential)") && deb.contains("/usr/bin/exponential\""), "the daemon ships");
         // #EDE-172 (P4): what the compositor starts itself when asked stays
         // installed, and off while it does (the variable reaches systemd).
         assert!(EXPORTED_ENV.contains(&"EDE_HELPERS_SPAWNED"));

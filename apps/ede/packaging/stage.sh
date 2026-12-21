@@ -20,6 +20,7 @@
 # exponential-shell.service = `exponential-ui supervise -- exponential-shell`),
 # the login screen entries (/usr/share/wayland-sessions: GDM, LightDM, SDDM).
 # The lock screen's PAM service is per distro family (pack-*.sh).
+# #AOS-1: exponential (the computer's daemon and CLI, exponential-daemon-install.service).
 # #EDE-293: exponential-app (#EDE-227: the app as the session's component)
 # is its own package since 0.2.51 (stage-app.sh), which this one depends on.
 set -euo pipefail
@@ -48,6 +49,8 @@ if [ "$build" = 1 ]; then
   (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-secrets-service -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard --features ede-compositor/udev)
   # The shell builds in the IDE's workspace (gpui never enters the compositor's).
   (cd "$desktop" && cargo build "${release[@]}" --locked -p ede-shell --bins)
+  # #AOS-1: the computer's daemon (exponential-daemon-install.service).
+  (cd "$desktop" && cargo build "${release[@]}" --locked -p exp-cli --bin exponential)
 fi
 
 rm -rf "$stage"; mkdir -p "$stage"; chmod 755 "$stage"
@@ -55,6 +58,9 @@ for bin in exponential-compositor exponential-session exponential-ui exponential
   install -Dm755 "$target/$profile/$bin" "$stage/usr/bin/$bin"
 done
 install -Dm755 "$shell_target/$profile/exponential-shell" "$stage/usr/bin/exponential-shell"
+# #AOS-1: `exponential`, the computer's daemon and CLI (exponential-daemon-install.service
+# runs its `daemon install` at the first login).
+install -Dm755 "$shell_target/$profile/exponential" "$stage/usr/bin/exponential"
 # Tier B (#EDE-17): the lock screen, the polkit agent and consent.
 # #EDE-316 (review S9): the INSTALLED file is 0711, never readable by others,
 # so the kernel never makes a sealed prompt dumpable at exec (its /proc files
