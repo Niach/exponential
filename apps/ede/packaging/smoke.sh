@@ -93,7 +93,9 @@ if command -v dpkg >/dev/null 2>&1; then
   # #AOS-2: an installed exponential-desktop moves onto arcos through the
   # Updates button's upgrade (`--with-new-pkgs`, ede-services' updates),
   # its remembered session renamed with it.
-  apt-get purge -y -qq arcos >/dev/null
+  # (exponential-app depends on exponential-desktop, which only arcos provides
+  # now: a purge would take the app too.)
+  dpkg -r --force-depends arcos >/dev/null
   moved="$(mktemp -d)"; mkdir -p "$moved/DEBIAN"
   printf 'Package: exponential-desktop\nVersion: 0.0.2-1\nArchitecture: amd64\nDepends: exponential-app\nMaintainer: x <x@x>\nDescription: stand-in\n stand-in\n' > "$moved/DEBIAN/control"
   dpkg-deb --build "$moved" /tmp/exponential-desktop-installed.deb >/dev/null && dpkg -i /tmp/exponential-desktop-installed.deb >/dev/null
