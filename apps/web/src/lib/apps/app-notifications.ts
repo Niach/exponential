@@ -7,7 +7,7 @@
 import { and, eq, gte, isNull, sql } from "drizzle-orm"
 import { navigateTarget } from "@exponential_app/eui/host"
 import { db } from "@/db/connection"
-import { apps, notifications } from "@/db/schema"
+import { apps, notifications, type AppNotificationAction } from "@/db/schema"
 import { headReader, publishedReader } from "@/lib/apps/app-reader"
 import { notifyApp } from "@/lib/integrations/notifications"
 
@@ -18,6 +18,9 @@ export const APP_NOTIFICATION_LIMITS = {
   to: 50,
   /** Rows one app may write one member in a rolling hour. */
   perHour: 12,
+  /** #VAPP-357: actions of one notification, and an action's button text. */
+  actions: 3,
+  actionTitle: 24,
 } as const
 
 export interface AppNotificationInput {
@@ -25,6 +28,8 @@ export interface AppNotificationInput {
   body?: string | null
   screen?: string | null
   params?: Record<string, unknown> | null
+  /** #VAPP-357: the app's actions the notification offers. */
+  actions?: AppNotificationAction[] | null
   /** Member ids; absent = the member the run acts as. */
   to?: string[] | null
 }
@@ -46,6 +51,19 @@ export function screenParams(params: Record<string, unknown> | null | undefined)
   return out
 }
 
+/** What keeps `actions` off the app (null = fine): each names an action of the
+ *  app, its args and its typed value name that action's params. */
+export function notificationActionsError(engineActions: Record<string, { params?: { name: string }[] }>, actions: readonly AppNotificationAction[]): string | null {
+  for (const a of actions) {
+    const def = Object.hasOwn(engineActions, a.action) ? engineActions[a.action] : undefined
+    if (!def) return `${a.action} is not an action of the app`
+    const params = new Set((def.params ?? []).map((p) => p.name))
+    const unknown = [...Object.keys(a.args ?? {}), ...(a.input ? [a.input.param] : [])].find((name) => !params.has(name))
+    if (unknown) return `${a.action} has no param ${unknown}`
+  }
+  return null
+}
+
 /** The members `appId` already sent `perHour` rows to in the last hour. */
 async function overRate(appId: string): Promise<Set<string>> {
   const rows = await db
@@ -60,12 +78,17 @@ export async function sendAppNotification(appId: string, senderUserId: string, i
   const [app] = await db.select().from(apps).where(and(eq(apps.id, appId), isNull(apps.deletedAt))).limit(1)
   if (!app) throw new Error(`App not found`)
   const params = screenParams(input.params)
+  // The published version, else the editor's draft (its preview).
+  const readers = [publishedReader(app), headReader(app)]
   if (input.screen) {
-    // The published screens, else the editor's draft's (its preview).
     const target = { screen: input.screen, params }
-    const readers = [publishedReader(app), headReader(app)]
     if (!readers.some((reader) => reader && !(`error` in navigateTarget(reader.pkg, target)))) throw new Error(`${input.screen} is not a screen of ${app.name}`)
   } else if (Object.keys(params).length) throw new Error(`params need a screen`)
+  const actions = input.actions ?? []
+  if (actions.length) {
+    const errors = readers.map((reader) => (reader?.express ? notificationActionsError((reader.express.engineBody.actions ?? {}) as Record<string, { params?: { name: string }[] }>, actions) : `the app has no actions`))
+    if (!errors.includes(null)) throw new Error(errors[0]!)
+  }
   const requested = [...new Set(input.to?.length ? input.to : [senderUserId])]
   const limited = await overRate(app.id)
   const outcome = await notifyApp({
@@ -76,6 +99,7 @@ export async function sendAppNotification(appId: string, senderUserId: string, i
     body: input.body || null,
     screen: input.screen || null,
     params,
+    actions,
   })
   return {
     sent: outcome.delivered,

@@ -1887,6 +1887,10 @@
           "type": "jsonb",
           "nullable": true
         },
+        "app_actions": {
+          "type": "jsonb",
+          "nullable": true
+        },
         "type": {
           "type": "notification_type",
           "nullable": false,

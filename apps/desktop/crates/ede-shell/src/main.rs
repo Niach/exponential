@@ -294,6 +294,16 @@ impl Notifications {
         Some(item)
     }
 
+    /// #VAPP-357: an entry whose action failed is unread again, and toasts.
+    fn inbox_unread(&mut self, item: inbox::InboxItem) {
+        self.read_locally.retain(|id| !item.unread_ids.contains(id));
+        if self.inbox_item(&item.key).is_some() {
+            return;
+        }
+        self.inbox_toasts.insert(0, (item.key.clone(), Instant::now() + INBOX_TOAST));
+        self.inbox.insert(0, item);
+    }
+
     /// The ids the 100-row cut removed (their NotificationClosed is due).
     fn push(&mut self, n: dbus::Notification) -> Vec<u32> {
         self.list.retain(|x| x.id != n.id);
@@ -990,7 +1000,15 @@ impl HostPlugin for Host {
                 let inbox_key = args.get("id").and_then(Value::as_str).map(String::from);
                 let (id, key) = (args.get("id").and_then(Value::as_u64), args.get("key").and_then(Value::as_str).map(String::from));
                 if let (Some(inbox_key), Some(key)) = (inbox_key, key.clone()) {
-                    cx.defer(move |cx| if key == "open" { inbox_open(&shell, &inbox_key, cx) } else { inbox_mark_read(&shell, &inbox_key, cx) });
+                    cx.defer(move |cx| {
+                        if key == "open" {
+                            inbox_open(&shell, &inbox_key, cx)
+                        } else if let Some(action) = domain::notification_actions::action_index(&key) {
+                            inbox_run_action(&shell, &inbox_key, action, cx)
+                        } else {
+                            inbox_mark_read(&shell, &inbox_key, cx)
+                        }
+                    });
                 } else if let (Some(id), Some(key)) = (id, key) {
                     cx.defer(move |cx| notification_invoke(&shell, id as u32, Some(&key), cx));
                 } else {
@@ -5549,6 +5567,28 @@ fn inbox_mark_read(shell: &SharedShell, key: &str, cx: &mut App) {
         shell.borrow().workspaces.mark_read(&item.account_id, item.unread_ids);
     }
     notifications_changed(shell, cx);
+}
+
+/// #VAPP-357: an app's own notification's button: its server runs the app's
+/// action and marks the row read. The entry leaves at once; when the action
+/// failed it is back in the bell, and toasts again.
+fn inbox_run_action(shell: &SharedShell, key: &str, action: u32, cx: &mut App) {
+    let Some(item) = shell.borrow().notifications.inbox_item(key) else { return };
+    let Some(id) = item.unread_ids.first().cloned() else { return };
+    let run = shell.borrow().workspaces.run_action(&item.account_id, id, action);
+    let Some(run) = run else { return };
+    shell.borrow_mut().notifications.inbox_read(key);
+    notifications_changed(shell, cx);
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let Err(err) = cx.background_executor().spawn(async move { run() }).await else { return };
+        tracing::warn!("notifications.runAction: {err}");
+        cx.update(|cx| {
+            shell.borrow_mut().notifications.inbox_unread(item);
+            notifications_changed(&shell, cx);
+        });
+    })
+    .detach();
 }
 
 fn inbox_toast_hide(shell: &SharedShell, key: &str, cx: &mut App) {

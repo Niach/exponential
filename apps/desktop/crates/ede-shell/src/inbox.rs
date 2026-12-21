@@ -19,6 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use domain::inbox_route::{inbox_row_target, InboxRowTarget, RowApp};
+use domain::notification_actions::{row_actions, RowAction};
 use domain::needs_you::{needs_you, NeedsYouInput, NeedsYouMessageInput, NeedsYouOpens, NeedsYouRow, NeedsYouSessionInput};
 use domain::rows::{AgentDefRow, Board, Issue, MessageRow, Notification, SessionIssueRow, SessionRow, Team};
 use serde::de::DeserializeOwned;
@@ -58,6 +59,8 @@ pub struct InboxItem {
     /// account's store holds that session: the shell's chat window opens on
     /// it instead of the app.
     pub chat: Option<String>,
+    /// #VAPP-357: an app's own notification's buttons (`app:<i>`).
+    pub actions: Vec<RowAction>,
 }
 
 /// One account's synced rows, as far as the tray reads them.
@@ -170,6 +173,7 @@ pub fn inbox_items(rows: &AccountRows, read_locally: &HashSet<String>) -> Vec<In
                     created_ms: ms(n.created_at.as_deref()),
                     link: Some(issue_link(&issue.identifier)),
                     chat: None,
+                    actions: Vec::new(),
                 });
             }
             None => {
@@ -197,6 +201,7 @@ pub fn inbox_items(rows: &AccountRows, read_locally: &HashSet<String>) -> Vec<In
                     created_ms: ms(n.created_at.as_deref()),
                     link,
                     chat,
+                    actions: if n.app_id.is_some() { row_actions(n.app_actions.as_ref()) } else { Vec::new() },
                 });
             }
         }
@@ -204,9 +209,14 @@ pub fn inbox_items(rows: &AccountRows, read_locally: &HashSet<String>) -> Vec<In
     out
 }
 
-/// The toast's buttons on an inbox item.
-fn inbox_actions() -> Value {
-    json!([{"key": "open", "label": "Open"}, {"key": "read", "label": "Mark read"}])
+/// The toast's buttons on an inbox item: an app's own first (#VAPP-357: they
+/// stand for "Mark read", which running one does), then Open.
+fn inbox_actions(own: &[RowAction]) -> Value {
+    let open = json!({"key": "open", "label": "Open"});
+    if own.is_empty() {
+        return json!([open, {"key": "read", "label": "Mark read"}]);
+    }
+    own.iter().map(|a| json!({"key": a.id, "label": a.title})).chain([open]).collect()
 }
 
 impl InboxItem {
@@ -218,7 +228,7 @@ impl InboxItem {
             "summary": self.summary,
             "body": self.body,
             "icon": "",
-            "actions": inbox_actions(),
+            "actions": inbox_actions(&self.actions),
             "urgency": 1,
             "at": domain::results_tab::result_age(self.created_ms, now_ms),
         })
@@ -451,6 +461,7 @@ pub fn demo_inbox(now_ms: i64) -> Vec<InboxItem> {
             created_ms: now_ms - 4 * 60_000,
             link: Some(issue_link("FEED-212")),
             chat: None,
+            actions: Vec::new(),
         },
         InboxItem {
             key: format!("{KEY_PREFIX}demo-2"),
@@ -462,6 +473,7 @@ pub fn demo_inbox(now_ms: i64) -> Vec<InboxItem> {
             created_ms: now_ms - 75 * 60_000,
             link: Some(session_link("demo-session", None)),
             chat: Some("demo-session".into()),
+            actions: Vec::new(),
         },
     ]
 }
@@ -532,8 +544,11 @@ mod tests {
         row.session_id = None;
         row.app_id = Some("app-1".into());
         row.app_screen = Some("today".into());
+        row.app_actions = Some(json!([{"title": "Done", "action": "log"}, {"title": "Weight", "action": "log", "input": {"param": "value", "kind": "number"}}]));
         let items = inbox_items(&AccountRows { notifications: vec![row], ..account() }, &HashSet::new());
         assert_eq!(items[0].link.as_deref(), Some("exponential://app/app-1?appScreen=today&appParams=%7B%7D"));
+        // #VAPP-357: its own button stands for "Mark read"; a typed one needs the app.
+        assert_eq!(items[0].to_json(0)["actions"], json!([{"key": "app:0", "label": "Done"}, {"key": "open", "label": "Open"}]));
     }
 
     fn account() -> AccountRows {
