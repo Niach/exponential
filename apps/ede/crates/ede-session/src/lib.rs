@@ -369,17 +369,19 @@ pub fn xdg_homes() -> Vec<PathBuf> {
 /// The upgrades from Exponential Desktop and from the `ede` package: each
 /// home's old directory (the shell's documents with their git history,
 /// compositor.toml, the crash count, the MCP audit, the secrets) becomes
-/// `arcos`, once, and only where the new one does not exist yet; the first
-/// old name that is a directory (or a link to one) moves. Exponential Desktop's name stays as
-/// a link to the new one. Returns the directories that moved.
+/// `arcos`, once; the first old name that is a directory (or a person's
+/// link to one) moves, and Exponential Desktop's name stays as a link to
+/// the new one. An `arcos` that is there already stays when the old one is
+/// `ede`'s; next to Exponential Desktop's it was made after the upgrade by
+/// the session still running (its helpers restart as the new programs,
+/// through the old names' links), so it goes aside as
+/// `arcos.before-move-<seconds>` and the person's own moves in. Returns the
+/// directories that moved.
 pub fn migrate_legacy_dirs(homes: &[PathBuf]) -> Vec<PathBuf> {
     homes
         .iter()
         .filter_map(|home| {
             let new = home.join(DIR);
-            if new.exists() {
-                return None;
-            }
             // A directory moves; so does a person's link to one (a dotfile
             // manager's), as the link itself. The link this leaves behind
             // (to `arcos`) is not one to move.
@@ -388,8 +390,16 @@ pub fn migrate_legacy_dirs(homes: &[PathBuf]) -> Vec<PathBuf> {
                 Ok(m) => m.is_dir(),
                 Err(_) => false,
             })?;
+            let from_desktop = old.file_name().is_some_and(|n| n == LEGACY_DIRS[0]);
+            if std::fs::symlink_metadata(&new).is_ok() {
+                if !from_desktop {
+                    return None;
+                }
+                let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default();
+                std::fs::rename(&new, home.join(format!("{DIR}.before-move-{secs}"))).ok()?;
+            }
             std::fs::rename(&old, &new).ok()?;
-            if old.file_name().is_some_and(|n| n == LEGACY_DIRS[0]) {
+            if from_desktop {
                 let _ = std::os::unix::fs::symlink(DIR, &old);
             }
             Some(new)
@@ -472,28 +482,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let (config, state, data, cache) = (root.join("config"), root.join("state"), root.join("data"), root.join("cache"));
         // config: Exponential Desktop's (and a stale ede beside it); state:
-        // ede's only; data: arcos already there; cache: a dotfile manager's
-        // link to a directory elsewhere.
+        // ede's only; data: an arcos the old session's helpers made after
+        // the upgrade; cache: a dotfile manager's link to a directory elsewhere.
         std::fs::create_dir_all(config.join("exponential-desktop/ui")).unwrap();
         std::fs::write(config.join("exponential-desktop/ui/panel.json"), "{}").unwrap();
         std::fs::create_dir_all(config.join("ede")).unwrap();
         std::fs::create_dir_all(state.join("ede")).unwrap();
         std::fs::write(state.join("ede/crashes"), "1\n").unwrap();
         std::fs::create_dir_all(data.join("arcos")).unwrap();
+        std::fs::write(data.join("arcos/factory"), "").unwrap();
         std::fs::create_dir_all(data.join("exponential-desktop")).unwrap();
+        std::fs::write(data.join("exponential-desktop/theirs"), "").unwrap();
         std::fs::create_dir_all(cache.join("dotfiles/desktop")).unwrap();
         std::fs::write(cache.join("dotfiles/desktop/kept"), "").unwrap();
         std::os::unix::fs::symlink("dotfiles/desktop", cache.join("exponential-desktop")).unwrap();
         let homes = [config.clone(), state.clone(), data.clone(), cache.clone()];
         let moved = migrate_legacy_dirs(&homes);
-        assert_eq!(moved, [config.join(DIR), state.join(DIR), cache.join(DIR)]);
+        assert_eq!(moved, [config.join(DIR), state.join(DIR), data.join(DIR), cache.join(DIR)]);
         assert!(cache.join("arcos/kept").exists(), "a linked directory moves as its link");
         assert!(config.join("arcos/ui/panel.json").exists());
         assert_eq!(std::fs::read_link(config.join("exponential-desktop")).unwrap(), Path::new(DIR), "the old name links to the new one");
         assert!(config.join("exponential-desktop/ui/panel.json").exists(), "an older app still finds its files");
         assert!(config.join("ede").is_dir(), "only the newest old directory moves");
         assert!(state.join("arcos/crashes").exists() && !state.join("ede").exists() && !state.join("exponential-desktop").exists(), "ede's leaves no link");
-        assert!(data.join("exponential-desktop").is_dir(), "an existing new directory wins; the old one stays put");
+        assert!(data.join("arcos/theirs").exists(), "the person's directory wins over one made after the upgrade");
+        let aside: Vec<_> = std::fs::read_dir(&data).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("arcos.before-move-")).collect();
+        assert_eq!(aside.len(), 1, "the one made after the upgrade goes aside: {aside:?}");
+        assert!(data.join(&aside[0]).join("factory").exists());
+        // ede's beside an arcos: the arcos stays.
+        let only_ede = root.join("ede-only");
+        std::fs::create_dir_all(only_ede.join("arcos")).unwrap();
+        std::fs::create_dir_all(only_ede.join("ede")).unwrap();
+        assert!(migrate_legacy_dirs(&[only_ede.clone()]).is_empty());
+        assert!(only_ede.join("ede").is_dir());
         assert!(migrate_legacy_dirs(&homes).is_empty(), "once");
         let _ = std::fs::remove_dir_all(&root);
     }
