@@ -478,3 +478,86 @@ fn a_secret_or_protected_selection_stays_off_x11() {
     let _copied = vault.set_selection(&device, &[(UTF8, Some(b"copied on purpose"))]);
     x11_pastes(&conn, x, "CLIPBOARD", b"copied on purpose", &mut || vault.roundtrip());
 }
+
+/// #FEED-411: a picture an X11 owner (Diodon, a GTK3 clipboard manager)
+/// serves INCREMENTALLY, the way GTK3 does it: 256 KiB chunks, each next
+/// one written the moment the requestor deletes the last. A screenshot
+/// pasted into the IDE arrived cut at exactly two chunks (524288 bytes).
+/// The Wayland paste gets every byte.
+#[test]
+fn a_large_x11_picture_pastes_whole() {
+    const CHUNK: usize = 262_144;
+    let _one = common::one_xwayland_test_at_a_time();
+    let h = harness();
+    let Some(owner) = xwayland(&h) else { return };
+    let (mut wl, _device, _primary) = app(&h, "ide");
+    let picture: Vec<u8> = (0..CHUNK * 4 + 12_345).map(|i| (i * 7 % 251) as u8).collect();
+    let (clipboard, targets, png, incr) = (atom(&owner, "CLIPBOARD"), atom(&owner, "TARGETS"), atom(&owner, "image/png"), atom(&owner, "INCR"));
+    let win = x11_window(&owner, false);
+    owner.set_selection_owner(win, clipboard, x11rb::CURRENT_TIME).unwrap();
+    owner.flush().unwrap();
+
+    // The owner, on its own thread (another process in real life).
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let served = picture.clone();
+    let halt = stop.clone();
+    let server = std::thread::spawn(move || {
+        // (requestor, property) → bytes sent so far, for each INCR transfer.
+        let mut sends: Vec<(u32, u32, usize)> = Vec::new();
+        while !halt.load(std::sync::atomic::Ordering::Relaxed) {
+            let Some(event) = owner.poll_for_event().unwrap() else {
+                std::thread::sleep(Duration::from_millis(1));
+                continue;
+            };
+            match event {
+                Event::SelectionRequest(r) => {
+                    let property = if r.target == targets {
+                        owner.change_property32(PropMode::REPLACE, r.requestor, r.property, AtomEnum::ATOM, &[targets, png]).unwrap();
+                        r.property
+                    } else if r.target == png {
+                        owner.change_window_attributes(r.requestor, &x11rb::protocol::xproto::ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE)).unwrap();
+                        owner.change_property32(PropMode::REPLACE, r.requestor, r.property, incr, &[served.len() as u32]).unwrap();
+                        sends.push((r.requestor, r.property, 0));
+                        r.property
+                    } else {
+                        x11rb::NONE
+                    };
+                    let notify = SelectionNotifyEvent { response_type: SELECTION_NOTIFY_EVENT, sequence: 0, time: r.time, requestor: r.requestor, selection: r.selection, target: r.target, property };
+                    owner.send_event(false, r.requestor, EventMask::NO_EVENT, notify).unwrap();
+                    owner.flush().unwrap();
+                }
+                Event::PropertyNotify(n) if n.state == x11rb::protocol::xproto::Property::DELETE => {
+                    let Some(at) = sends.iter().position(|(w, p, _)| *w == n.window && *p == n.atom) else { continue };
+                    let (requestor, property, sent) = sends[at];
+                    let end = (sent + CHUNK).min(served.len());
+                    owner.change_property8(PropMode::REPLACE, requestor, property, png, &served[sent..end]).unwrap();
+                    owner.flush().unwrap();
+                    if sent == end {
+                        sends.remove(at);
+                    } else {
+                        sends[at].2 = end;
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !(wl.selection_types().is_some_and(|t| t.iter().any(|m| m == "image/png")) && h.with(|ede| matches!(ede.desk.clipboard.owner, ede_compositor::clipboard::Owner::X11(_)))) {
+        assert!(Instant::now() < deadline, "the X11 picture never reached the Wayland app");
+        std::thread::sleep(Duration::from_millis(10));
+        wl.roundtrip();
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        tx.send(wl.read_selection("image/png")).unwrap();
+        wl
+    });
+    let pasted = rx.recv_timeout(Duration::from_secs(20)).expect("the Wayland paste never finished");
+    let _wl = reader.join().unwrap();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    server.join().unwrap();
+    assert_eq!(pasted.len(), picture.len(), "the paste was cut");
+    assert!(pasted == picture, "the paste's bytes differ");
+}
