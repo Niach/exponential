@@ -1104,8 +1104,8 @@
         "file": "shots/ask-dock/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 52368,
-        "sha256": "760a97bafb0f804e5802dd070ce60218a6f241890a2a0f48380661c2aaf88517"
+        "bytes": 54524,
+        "sha256": "087f67995f5b402d71ee75e842f24c8810a6b85154b1df1cbd67ab9cee8fe92e"
       },
       "desktop": {
         "file": "shots/ask-dock/desktop.webp",
