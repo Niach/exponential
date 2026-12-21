@@ -414,6 +414,21 @@ pub struct TtsOut {
     /// Audio handed out so far.
     sent: Duration,
     ended: bool,
+    /// For the log: times the ARC ran dry while the voice still had more
+    /// to say, how long in all, and the most it was ahead.
+    gaps: u32,
+    dry: Duration,
+    max_lead: Duration,
+}
+
+/// How an utterance went out ([`TtsOut::stats`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TtsStats {
+    pub packets: u16,
+    pub audio: Duration,
+    pub gaps: u32,
+    pub dry: Duration,
+    pub max_lead: Duration,
 }
 
 impl TtsOut {
@@ -429,6 +444,9 @@ impl TtsOut {
             first: None,
             sent: Duration::ZERO,
             ended: false,
+            gaps: 0,
+            dry: Duration::ZERO,
+            max_lead: Duration::ZERO,
         })
     }
 
@@ -496,6 +514,13 @@ impl TtsOut {
         // Time the ARC had nothing to play is no lead: the clock waits for audio.
         if matches!(self.queue.front(), Some(Sealed::Audio { .. })) {
             let dry = now.checked_sub(self.sent).unwrap_or(now);
+            if let Some(t) = self.first.filter(|t| dry > *t) {
+                // The ARC had nothing to play since `t + sent`: a gap.
+                if dry - t >= Duration::from_millis(etalk_codec::FRAME_MS as u64) {
+                    self.gaps += 1;
+                }
+                self.dry += dry - t;
+            }
             self.first = Some(self.first.map_or(now, |t| t.max(dry)));
         }
         let budget = self.first.map_or(Duration::ZERO, |t| now.saturating_duration_since(t)) + TTS_LEAD;
@@ -510,7 +535,22 @@ impl TtsOut {
             }
             out.push(self.queue.pop_front().expect("front"));
         }
+        if let Some(t) = self.first {
+            let played = now.saturating_duration_since(t);
+            self.max_lead = self.max_lead.max(self.sent.saturating_sub(played));
+        }
         out
+    }
+
+    /// How it went out so far, for the log.
+    pub fn stats(&self) -> TtsStats {
+        TtsStats {
+            packets: self.seq,
+            audio: self.sent,
+            gaps: self.gaps,
+            dry: self.dry,
+            max_lead: self.max_lead,
+        }
     }
 
     /// Some speech came in (a voice that produced nothing ends without audio).
@@ -693,6 +733,29 @@ mod tests {
         assert_eq!(out.due(back).len(), 150);
         assert!(!out.runs_dry(back, Duration::ZERO));
         assert_eq!(out.due(back + Duration::from_secs(1)).len(), 50);
+    }
+
+    /// The log's numbers: one pause of the voice in which the ARC ran dry
+    /// is one gap of that length; the lead never passes TTS_LEAD.
+    #[test]
+    fn stats_count_the_gaps() {
+        let mut out = TtsOut::new(0x80).unwrap();
+        let t0 = Instant::now();
+        out.push(&tone(24_000, 120_000), 24_000);
+        out.due(t0);
+        out.due(t0 + Duration::from_secs(2));
+        // The streaming resampler keeps the last frame until more sound (or
+        // the end) comes: 249 of the 250.
+        let s = out.stats();
+        assert_eq!((s.packets, s.gaps, s.dry), (249, 0, Duration::ZERO));
+        assert_eq!(s.max_lead, TTS_LEAD);
+        out.push(&tone(24_000, 48_000), 24_000);
+        out.due(t0 + Duration::from_secs(20));
+        let s = out.stats();
+        assert_eq!(s.gaps, 1);
+        assert_eq!(s.dry, Duration::from_millis(15_020));
+        assert_eq!(s.audio, Duration::from_millis(6_980));
+        assert_eq!(s.max_lead, TTS_LEAD);
     }
 
     #[test]
