@@ -18,7 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use domain::inbox_route::{inbox_row_target, InboxRowTarget};
+use domain::inbox_route::{inbox_row_target, InboxRowTarget, RowApp};
 use domain::needs_you::{needs_you, NeedsYouInput, NeedsYouMessageInput, NeedsYouOpens, NeedsYouRow, NeedsYouSessionInput};
 use domain::rows::{AgentDefRow, Board, Issue, MessageRow, Notification, SessionIssueRow, SessionRow, Team};
 use serde::de::DeserializeOwned;
@@ -176,8 +176,15 @@ pub fn inbox_items(rows: &AccountRows, read_locally: &HashSet<String>) -> Vec<In
                 if !issueless_renderable(kind) {
                     continue;
                 }
-                let (link, chat) = match inbox_row_target(kind, None, n.session_id.as_deref(), n.device_id.as_deref()) {
+                let (link, chat) = match inbox_row_target(
+                    kind,
+                    None,
+                    n.session_id.as_deref(),
+                    n.device_id.as_deref(),
+                    RowApp { app_id: n.app_id.as_deref(), screen: n.app_screen.as_deref(), params: n.app_params.as_ref() },
+                ) {
                     InboxRowTarget::Session { session_id } => (Some(session_link(&session_id, None)), roots.get(session_id.as_str()).map(|root| root.to_string())),
+                    InboxRowTarget::App { app_id, screen, params } => (Some(api::app_deep_link::AppDeepLink { app_id, screen, params }.url()), None),
                     _ => (None, None),
                 };
                 out.push(InboxItem {
@@ -516,6 +523,17 @@ mod tests {
             "created_at": created,
         }))
         .unwrap()
+    }
+
+    /// #VAPP-356 (inbox-route.json): an app's own notification opens the app on its screen.
+    #[test]
+    fn an_apps_notification_links_to_its_screen() {
+        let mut row = notification("n1", None, "agent_message", "2026-12-21T10:00:00Z", false);
+        row.session_id = None;
+        row.app_id = Some("app-1".into());
+        row.app_screen = Some("today".into());
+        let items = inbox_items(&AccountRows { notifications: vec![row], ..account() }, &HashSet::new());
+        assert_eq!(items[0].link.as_deref(), Some("exponential://app/app-1?appScreen=today&appParams=%7B%7D"));
     }
 
     fn account() -> AccountRows {

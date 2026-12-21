@@ -65,7 +65,7 @@
 //! sets via `App::set_app_identity` at startup (gpui registers it for the
 //! unpackaged exe, no Start-menu shortcut required); Linux works as is.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, FixedOffset};
@@ -199,6 +199,12 @@ enum Route {
     /// #EXP-1534: an `agent_signed_out` row — the Devices page with this
     /// devices row's settings open.
     Device { device_id: String },
+    /// #VAPP-356: an app's own notification: the app on its screen.
+    App {
+        app_id: String,
+        screen: Option<String>,
+        params: BTreeMap<String, String>,
+    },
 }
 
 fn route_for(row: &Notification) -> Route {
@@ -213,6 +219,7 @@ fn route_for(row: &Notification) -> Route {
         InboxRowTarget::Issue { issue_id, .. } => Route::Issue { issue_id },
         InboxRowTarget::Session { session_id } => Route::Session { session_id },
         InboxRowTarget::Device { device_id } => Route::Device { device_id },
+        InboxRowTarget::App { app_id, screen, params } => Route::App { app_id, screen, params },
         InboxRowTarget::None => Route::Inbox,
     }
 }
@@ -318,6 +325,7 @@ fn row_thread(row: &Notification, root_of: &dyn Fn(&str) -> Option<String>) -> S
         row.issue_id.as_deref(),
         root.as_deref(),
         row.device_id.as_deref(),
+        row.app_id.as_deref(),
     )
 }
 
@@ -351,6 +359,7 @@ fn screen_thread(
     screen: &Screen,
     root_of: &dyn Fn(&str) -> Option<String>,
     agent_root: &dyn Fn(&str) -> Option<String>,
+    app_id: &dyn Fn(&str) -> Option<String>,
 ) -> Option<String> {
     match screen {
         Screen::IssueDetail { issue_id } => Some(format!("issue:{issue_id}")),
@@ -359,6 +368,8 @@ fn screen_thread(
             root_of(session_id).unwrap_or_else(|| session_id.clone())
         )),
         Screen::Agent { agent_id } => agent_root(agent_id).map(|root| format!("session:{root}")),
+        // #VAPP-356: the running app (the screen holds its id or its slug).
+        Screen::AppRun { app } => app_id(app).map(|id| format!("app:{id}")),
         _ => None,
     }
 }
@@ -757,6 +768,15 @@ fn agent_conversation(agent_id: &str, cx: &App) -> Option<String> {
     crate::session_data::my_conversation(agent_id, cx).map(|session| session.id)
 }
 
+/// A run view's app row by its id, else its slug.
+fn app_id_of(app: &str, cx: &App) -> Option<String> {
+    let apps = Store::global(cx).collections().apps.read(cx);
+    if apps.get(app).is_some() {
+        return Some(app.to_string());
+    }
+    apps.iter().find(|row| row.slug == app).map(|row| row.id.clone())
+}
+
 /// What the app shows: focused or not, and the focused shell window's
 /// thread (dialogs and undocked terminals show none).
 fn focused_surface(cx: &mut App) -> FocusedSurface {
@@ -777,7 +797,7 @@ fn focused_surface(cx: &mut App) -> FocusedSurface {
     }
     let root_of = session_roots(cx);
     let viewing = navigation::resolved_screen(&nav, cx).and_then(|screen| {
-        screen_thread(&screen, &root_of, &|agent_id| agent_conversation(agent_id, cx))
+        screen_thread(&screen, &root_of, &|agent_id| agent_conversation(agent_id, cx), &|app| app_id_of(app, cx))
     });
     FocusedSurface { active, viewing }
 }
@@ -859,6 +879,7 @@ fn land_now(route: Route, window: &mut Window, cx: &mut App) {
             navigation::navigate(window, cx, Screen::Device { device_id: String::new() });
             crate::device_settings::open(window, cx, device_id);
         }
+        Route::App { app_id, screen, params } => crate::app_screen::open_target(window, cx, app_id, screen, params),
         // #EXP-1662: a session waiting on its own plan = its chat's plan tab.
         Route::Session { session_id } => {
             let screen = crate::plan_page::screen_for_session(&session_id, cx);
@@ -959,6 +980,9 @@ mod tests {
             team_id: None,
             session_id: None,
             device_id: None,
+            app_id: None,
+            app_screen: None,
+            app_params: None,
             kind: Some("issue_comment".to_string()),
             title: Some(format!("Title {id}")),
             body: Some(format!("Body {id}")),
@@ -998,6 +1022,29 @@ mod tests {
             body: None,
             ..row(id, "2026-11-01T10:00:00+00:00")
         }
+    }
+
+    /// #VAPP-356 (inbox-route.json): an app's own notification opens the app
+    /// on its screen and stacks under the app.
+    #[test]
+    fn an_apps_notification_routes_to_its_screen() {
+        let sent = Notification {
+            issue_id: None,
+            app_id: Some("app-1".to_string()),
+            app_screen: Some("today".to_string()),
+            app_params: Some(serde_json::json!({"habit": "walk"})),
+            kind: Some(domain::contract::NOTIFICATION_TYPE_AGENT_MESSAGE.to_string()),
+            ..row("a", "2026-12-21T10:00:00+00:00")
+        };
+        assert_eq!(row_thread(&sent, &|_| None), "app:app-1");
+        assert_eq!(
+            compose(&[sent]).unwrap().route,
+            Route::App {
+                app_id: "app-1".to_string(),
+                screen: Some("today".to_string()),
+                params: [("habit".to_string(), "walk".to_string())].into(),
+            }
+        );
     }
 
     /// #EXP-1534 (inbox-route.json): a signed-out agent login toasts its
@@ -1244,12 +1291,13 @@ mod tests {
     fn a_screens_thread() {
         let roots = |id: &str| (id == "child").then(|| "root".to_string());
         let agent = |id: &str| (id == "ag").then(|| "conv".to_string());
-        let thread = |screen: Screen| screen_thread(&screen, &roots, &agent);
+        let thread = |screen: Screen| screen_thread(&screen, &roots, &agent, &|app| (app == "habits").then(|| "app-1".to_string()));
         assert_eq!(thread(Screen::IssueDetail { issue_id: "i".into() }).as_deref(), Some("issue:i"));
         assert_eq!(thread(Screen::Chat { session_id: "root".into() }).as_deref(), Some("session:root"));
         assert_eq!(thread(Screen::Session { session_id: "child".into() }).as_deref(), Some("session:root"));
         assert_eq!(thread(Screen::Agent { agent_id: "ag".into() }).as_deref(), Some("session:conv"));
         assert_eq!(thread(Screen::Agent { agent_id: "other".into() }), None);
+        assert_eq!(thread(Screen::AppRun { app: "habits".into() }).as_deref(), Some("app:app-1"));
         assert_eq!(thread(Screen::Settings), None);
     }
 

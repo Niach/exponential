@@ -857,6 +857,22 @@ The contract is `packages/emcp/fixtures/automations.json` (TS `@exp/emcp/automat
 - **Caps:** at most 10 hand-offs per app per rolling minute (over it: `rateLimited`, audited), beside the automations' 30 runs. **Loop guard:** a record write or an event caused from inside an agent's session tree (the MCP gate tags each call with the caller's own session) never fires an automation that hands off to that same agent; every other automation still runs.
 - **Audit:** an automation's row reads `tool = agent:<slug>`; an exposed tool's row is the broker's as before.
 
+### 7.5 Notifications (✅ #VAPP-356)
+
+An app reaches a member's phone, desktop and inbox itself: no agent wakes, no session starts, no tokens. An action calls `notifications.push` on its `exponential` port. The contract is `packages/domain-contract/fixtures/inbox-route.json` (`app` rows, `pushAppCases`) and `notification-delivery.json` (thread, channel); the server half is `apps/web/src/lib/apps/app-notifications.ts`.
+
+```
+action remind() on schedule("0 8 * * *") uses [exponential] {
+  exponential.notifications.push(title: "Time for a walk", screen: "today", params: {"habit": "walk"})
+}
+```
+
+- **Args:** `title` (≤ 120), `body?` (≤ 500), `screen?` (a screen of the app), `params?` (its params, needs `screen`; numbers and booleans become text), `to?` (≤ 50 member ids of the app's team; absent = the member the run acts as: the presser, else the app agent's owner). It answers `{sent, skipped: [{userId, reason}]}` with `notMember`, `declined` (the member blocks messages from others), `rateLimited` or `duplicate` (the same text again within the inbox's dedupe window).
+- **Only an app sends one:** the app is the calling run's, never an argument; an agent or a personal key is refused. A run on the server (a schedule, an event, a record) needs the owner's grant like every `exponential` call (`notGranted`); a press asks with the consent card.
+- **The row** is an `agent_message` titled `<app>: <title>` with `app_id`, `app_screen` and `app_params`. A tap opens the app's run view on that screen ×4, else on its home; it stacks under `app:<appId>`, and Android gives each app its own channel in the group Apps. While that app is on screen its own rows raise no toast. Never in the email digest.
+- **Cap:** 12 notifications per app and member in a rolling hour.
+- **Older clients** show the row and the push as before; their tap opens the inbox.
+
 ---
 
 ## 8. MCP

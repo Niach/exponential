@@ -41,6 +41,12 @@ object NotificationDelivery {
         const val AGENTS_GROUP_ID = "team-agents"
         const val AGENTS_GROUP_NAME = "Team agents"
         const val FALLBACK = "issues_default"
+        const val APP_PREFIX = "source-app-"
+        const val APPS_GROUP_ID = "apps"
+        const val APPS_GROUP_NAME = "Apps"
+
+        /** A channel group's name in the system settings. */
+        fun groupName(id: String): String = if (id == APPS_GROUP_ID) APPS_GROUP_NAME else AGENTS_GROUP_NAME
     }
 
     // ── Thread ───────────────────────────────────────────────────────────
@@ -49,10 +55,11 @@ object NotificationDelivery {
     const val INBOX_THREAD = "inbox"
 
     /** The key a notification stacks and clears under. [sessionRootId] = the row's session root (else the session id). */
-    fun notificationThread(type: String, issueId: String?, sessionRootId: String?, deviceId: String?): String = when {
+    fun notificationThread(type: String, issueId: String?, sessionRootId: String?, deviceId: String?, appId: String? = null): String = when {
         !issueId.isNullOrEmpty() -> "issue:$issueId"
         !sessionRootId.isNullOrEmpty() -> "session:$sessionRootId"
         type == "agent_signed_out" && !deviceId.isNullOrEmpty() -> "device:$deviceId"
+        !appId.isNullOrEmpty() -> "app:$appId"
         else -> INBOX_THREAD
     }
 
@@ -196,6 +203,11 @@ object NotificationDelivery {
             Channels.AGENT_PREFIX + source.removePrefix("agent:"),
             sourceName?.takeIf { it.isNotEmpty() } ?: Channels.AGENTS_GROUP_NAME,
             Channels.AGENTS_GROUP_ID,
+        )
+        source != null && source.startsWith("app:") -> AndroidChannel(
+            Channels.APP_PREFIX + source.removePrefix("app:"),
+            sourceName?.takeIf { it.isNotEmpty() } ?: Channels.APPS_GROUP_NAME,
+            Channels.APPS_GROUP_ID,
         )
         else -> AndroidChannel(Channels.FALLBACK, null, null)
     }
