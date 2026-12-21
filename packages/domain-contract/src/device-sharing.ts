@@ -2,8 +2,8 @@
 // one multiple genUI Select. TS reference of fixtures/device-sharing.json
 // (its `$comment` is the spec).
 
-import fixture from "../fixtures/device-sharing.json" with { type: "json" }
-import memberSpace from "../fixtures/member-space.json" with { type: "json" }
+import fixture from "../fixtures-runtime/device-sharing.json"
+import memberSpace from "../fixtures-runtime/member-space.json"
 import { runnerUnsupported, RUNNER_SETTINGS_COPY } from "./ci-run"
 
 export const DEVICE_TEAMS_COPY = fixture.copy

@@ -149,33 +149,6 @@
             ]
           },
           {
-            "id": "runner-enabled-row",
-            "component": "SettingsRow",
-            "props": {
-              "label": "Run CI jobs",
-              "description": "Runs your team's pipelines on this device."
-            },
-            "children": [
-              {
-                "id": "runner-enabled",
-                "component": "Switch",
-                "props": {
-                  "label": "",
-                  "name": "runner-enabled",
-                  "checked": true,
-                  "disabled": false
-                },
-                "on": {
-                  "change": {
-                    "event": {
-                      "name": "runner-enabled"
-                    }
-                  }
-                }
-              }
-            ]
-          },
-          {
             "id": "runner-labels-row",
             "component": "SettingsRow",
             "props": {
@@ -401,33 +374,6 @@
           "title": "CI runner"
         },
         "children": [
-          {
-            "id": "runner-enabled-row",
-            "component": "SettingsRow",
-            "props": {
-              "label": "Run CI jobs",
-              "description": "Runs your team's pipelines on this device."
-            },
-            "children": [
-              {
-                "id": "runner-enabled",
-                "component": "Switch",
-                "props": {
-                  "label": "",
-                  "name": "runner-enabled",
-                  "checked": true,
-                  "disabled": true
-                },
-                "on": {
-                  "change": {
-                    "event": {
-                      "name": "runner-enabled"
-                    }
-                  }
-                }
-              }
-            ]
-          },
           {
             "id": "runner-labels-row",
             "component": "SettingsRow",
@@ -712,33 +658,6 @@
                 ]
               }
             ]
-          },
-          {
-            "id": "runner-enabled-row",
-            "component": "SettingsRow",
-            "props": {
-              "label": "Run CI jobs",
-              "description": "Runs your team's pipelines on this device."
-            },
-            "children": [
-              {
-                "id": "runner-enabled",
-                "component": "Switch",
-                "props": {
-                  "label": "",
-                  "name": "runner-enabled",
-                  "checked": false,
-                  "disabled": false
-                },
-                "on": {
-                  "change": {
-                    "event": {
-                      "name": "runner-enabled"
-                    }
-                  }
-                }
-              }
-            ]
           }
         ]
       }
@@ -869,33 +788,6 @@
                     }
                   }
                 ]
-              }
-            ]
-          },
-          {
-            "id": "runner-enabled-row",
-            "component": "SettingsRow",
-            "props": {
-              "label": "Run CI jobs",
-              "description": "Runs your team's pipelines on this device."
-            },
-            "children": [
-              {
-                "id": "runner-enabled",
-                "component": "Switch",
-                "props": {
-                  "label": "",
-                  "name": "runner-enabled",
-                  "checked": true,
-                  "disabled": false
-                },
-                "on": {
-                  "change": {
-                    "event": {
-                      "name": "runner-enabled"
-                    }
-                  }
-                }
               }
             ]
           },

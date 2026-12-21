@@ -100,7 +100,7 @@ describe(`Settings › Assistant, the team-less page`, () => {
 })
 
 describe(`useAgentDevices for an Assistant`, () => {
-  it(`lists the member's own machines whatever teams they are shared with; a team's list hides one shared elsewhere`, () => {
+  it(`lists the member's own machines whatever teams they are shared with, in every list (#EXP-2305)`, () => {
     const now = new Date()
     const row = (deviceId: string, sharedTeamIds: string[], userId = `me`) => ({
       id: `row-${deviceId}`,
@@ -125,7 +125,7 @@ describe(`useAgentDevices for an Assistant`, () => {
       </>
     )
     expect(seen.assistant).toEqual([`mine`, `shared-a`])
-    // What the page did before: the machine shared with a team went missing.
-    expect(seen[`personal-as-team`]).toEqual([`mine`])
+    // #EXP-2305: the owner is never restricted on their own machines.
+    expect(seen[`personal-as-team`]).toEqual([`mine`, `shared-a`])
   })
 })

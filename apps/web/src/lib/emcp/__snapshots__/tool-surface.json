@@ -2560,7 +2560,7 @@
     {
       "name": "exponential_devices_list",
       "title": null,
-      "description": "List the machines teamId (default: your session's team) may use: all your own, plus machines teammates shared with it. sharedTeamIds = the teams a device is shared with (yours: all; a teammate's: this team); runnerEnabled = your device runs CI jobs. Pick an online device whose agents includes the agent you want. agentUsage.<agent> = its last used login: windows[] (percent + resetsAt), fetchedAt = when those numbers were read, stale: true = not current (over 1 h old, past a resetsAt or the refresh failed): never read it as a full account; agentUsageAt = when the device last reported. Each account's own row: agentAccounts.<agent>.profiles[].usage; one email reads its newest fetch on every device. A live session refreshes only the account it runs on, per turn; else it is polled, at least every 30 min. doctor = its readiness report: items[] {key, state ok|action|missing|off|error, detail, action} (null = not reported yet). Its computer_use item ok or action = the Computer use switch is on: exponential_sessions_send {computerUse: true} starts a session with it on your person's own device.",
+      "description": "List the machines teamId (default: your session's team) may use: all your own, plus machines teammates shared with it. sharedTeamIds = the teams whose members may run sessions on it (yours: all; a teammate's: this team); runnerTeamIds = the teams your device runs CI for. Pick an online device whose agents includes the agent you want. agentUsage.<agent> = its last used login: windows[] (percent + resetsAt), fetchedAt = when those numbers were read, stale: true = not current (over 1 h old, past a resetsAt or the refresh failed): never read it as a full account; agentUsageAt = when the device last reported. Each account's own row: agentAccounts.<agent>.profiles[].usage; one email reads its newest fetch on every device. A live session refreshes only the account it runs on, per turn; else it is polled, at least every 30 min. doctor = its readiness report: items[] {key, state ok|action|missing|off|error, detail, action} (null = not reported yet). Its computer_use item ok or action = the Computer use switch is on: exponential_sessions_send {computerUse: true} starts a session with it on your person's own device.",
       "annotations": {
         "readOnlyHint": true
       },
@@ -2641,7 +2641,7 @@
     {
       "name": "exponential_devices_share",
       "title": null,
-      "description": "Share one of YOUR devices (desktop app or server) with a team you belong to (the device settings' Teams switch): its members may start sessions on it. The first share turns the sandbox on.",
+      "description": "Add a team you belong to to one of YOUR devices (desktop app or server). role sessions (default) = its members may start sessions there, sandboxed (the first share turns the sandbox on); role ci = the device runs its CI and hosted repository jobs.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -2655,6 +2655,13 @@
           },
           "teamId": {
             "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "sessions",
+              "ci"
+            ]
           }
         },
         "required": [
@@ -2667,7 +2674,7 @@
     {
       "name": "exponential_devices_unshare",
       "title": null,
-      "description": "Stop sharing one of YOUR devices with a team: teammates' sessions on it end.",
+      "description": "Remove a team from one of YOUR devices. role sessions (default) ends its members' sessions there; role ci stops running its CI there.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -2681,6 +2688,13 @@
           },
           "teamId": {
             "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "sessions",
+              "ci"
+            ]
           }
         },
         "required": [
@@ -2693,7 +2707,7 @@
     {
       "name": "exponential_devices_runner",
       "title": null,
-      "description": "Switch one of YOUR devices' CI runner on or off (Run CI jobs): it runs the pipelines of every team you belong to, and GitHub Actions jobs of repos with actionsRunners (runs-on: [self-hosted, exp-actions-runner], or a label of this device). Omitted settings stay. labels = extra runs-on labels; pauseWhenBusy = wait while a game runs; actionsDocker = Actions jobs may use the host's Docker socket (root-equal; off by default).",
+      "description": "Set one of YOUR devices' CI runner. enabled true = it serves every team you belong to (unless teams are already picked: exponential_devices_write share role ci), false = none; omitted = the teams stay. It runs their pipelines and GitHub Actions jobs of repos with actionsRunners (runs-on: [self-hosted, exp-actions-runner], or a label of this device). Omitted settings stay. labels = extra runs-on labels; pauseWhenBusy = wait while a game runs; actionsDocker = Actions jobs may use the host's Docker socket (root-equal; off by default).",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -2738,8 +2752,7 @@
           }
         },
         "required": [
-          "deviceId",
-          "enabled"
+          "deviceId"
         ],
         "additionalProperties": false
       }
@@ -7015,7 +7028,7 @@
         {
           "name": "exponential_devices_list",
           "title": null,
-          "description": "List the machines teamId (default: your session's team) may use: all your own, plus machines teammates shared with it. sharedTeamIds = the teams a device is shared with (yours: all; a teammate's: this team); runnerEnabled = your device runs CI jobs. Pick an online device whose agents includes the agent you want. agentUsage.<agent> = its last used login: windows[] (percent + resetsAt), fetchedAt = when those numbers were read, stale: true = not current (over 1 h old, past a resetsAt or the refresh failed): never read it as a full account; agentUsageAt = when the device last reported. Each account's own row: agentAccounts.<agent>.profiles[].usage; one email reads its newest fetch on every device. A live session refreshes only the account it runs on, per turn; else it is polled, at least every 30 min. doctor = its readiness report: items[] {key, state ok|action|missing|off|error, detail, action} (null = not reported yet). Its computer_use item ok or action = the Computer use switch is on: exponential_sessions_send {computerUse: true} starts a session with it on your person's own device.",
+          "description": "List the machines teamId (default: your session's team) may use: all your own, plus machines teammates shared with it. sharedTeamIds = the teams whose members may run sessions on it (yours: all; a teammate's: this team); runnerTeamIds = the teams your device runs CI for. Pick an online device whose agents includes the agent you want. agentUsage.<agent> = its last used login: windows[] (percent + resetsAt), fetchedAt = when those numbers were read, stale: true = not current (over 1 h old, past a resetsAt or the refresh failed): never read it as a full account; agentUsageAt = when the device last reported. Each account's own row: agentAccounts.<agent>.profiles[].usage; one email reads its newest fetch on every device. A live session refreshes only the account it runs on, per turn; else it is polled, at least every 30 min. doctor = its readiness report: items[] {key, state ok|action|missing|off|error, detail, action} (null = not reported yet). Its computer_use item ok or action = the Computer use switch is on: exponential_sessions_send {computerUse: true} starts a session with it on your person's own device.",
           "annotations": {
             "readOnlyHint": true
           },
@@ -8431,7 +8444,7 @@
     {
       "name": "exponential_devices_write",
       "title": "Change devices",
-      "description": "Devices (machines running sessions): list, account_login (sign a device's agent login in), share/unshare with a team, runner (its CI runner), cloud (your cloud device: create, suspend, restart, reset, delete). Reads: exponential_devices. Never delete ids from a list result. op = account_login{deviceId, agent, profileId?, longLived?, code?, commandId?} | share{deviceId, teamId} | unshare{deviceId, teamId} | runner{deviceId, enabled, labels?, slots?, timeoutMin?, memoryMaxMb?, pauseWhenBusy?, actionsDocker?} | cloud_create{} | cloud_suspend{id} | cloud_restart{id} | cloud_reset{id} | cloud_delete{id}",
+      "description": "Devices (machines running sessions): list, account_login (sign a device's agent login in), share/unshare with a team, runner (its CI runner), cloud (your cloud device: create, suspend, restart, reset, delete). Reads: exponential_devices. Never delete ids from a list result. op = account_login{deviceId, agent, profileId?, longLived?, code?, commandId?} | share{deviceId, teamId, role?} | unshare{deviceId, teamId, role?} | runner{deviceId, enabled?, labels?, slots?, timeoutMin?, memoryMaxMb?, pauseWhenBusy?, actionsDocker?} | cloud_create{} | cloud_suspend{id} | cloud_restart{id} | cloud_reset{id} | cloud_delete{id}",
       "annotations": {
         "title": "Change devices",
         "readOnlyHint": false,
