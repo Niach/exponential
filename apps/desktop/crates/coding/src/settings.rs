@@ -252,6 +252,9 @@ impl Settings {
             normalize_claude_model(&settings.computer_use_model, DEFAULT_COMPUTER_USE_MODEL);
         // #EXP-2524: an unknown genUI model reads as Off, an unknown fallback
         // as the default (genui-model.json `clampCases`).
+        // A retired `sonnet` reads as `opus` first.
+        settings.genui_model = fold_retired_genui(settings.genui_model.take());
+        settings.genui_fallback = fold_retired_genui(settings.genui_fallback.take());
         let genui = domain::genui_model::clamp(&settings.genui_settings());
         settings.genui_model = genui.genui_model;
         settings.genui_fallback = genui.genui_fallback;
@@ -402,11 +405,27 @@ pub(crate) fn normalize_choice(raw: &str, allowed: &[&str], fallback: &str) -> S
 }
 
 /// A stored claude model as its alias: a resolved id (`claude-fable-5-1`,
-/// an older Fable) folds onto its family's alias, so a saved Fable 5.1 runs
-/// on [`crate::agent::CLAUDE_FABLE_MODEL`]; blank or unknown = `fallback`.
+/// `claude-opus-5-5`) folds onto its family's alias, so a saved Fable 5.1
+/// runs on [`crate::agent::CLAUDE_FABLE_MODEL`] and a saved Opus 5.5 on
+/// [`crate::agent::CLAUDE_OPUS_MODEL`]; a retired family (`sonnet`,
+/// `claude-sonnet-4-5`) reads as its successor, `opus`
+/// ([`crate::agent::claude_model_pick`]); blank or unknown = `fallback`.
 pub(crate) fn normalize_claude_model(raw: &str, fallback: &str) -> String {
-    let folded = crate::agent::claude_model_alias(raw).unwrap_or(raw);
+    let folded = crate::agent::claude_model_pick(raw).unwrap_or(raw);
     normalize_choice(folded, MODEL_ALIASES, fallback)
+}
+
+/// A stored genUI model or fallback with a retired hosted alias (`sonnet`)
+/// read as its successor (`opus`, as the server's migration rewrote stored
+/// rows), BEFORE the fixture's clamp drops anything unknown.
+pub fn fold_retired_genui(value: Option<String>) -> Option<String> {
+    value.map(|value| {
+        let cleaned = value.trim().to_ascii_lowercase();
+        crate::agent::CLAUDE_RETIRED_MODELS
+            .iter()
+            .find(|(retired, _)| *retired == cleaned)
+            .map_or(value, |(_, successor)| successor.to_string())
+    })
 }
 
 /// See [`Settings::resolved_claude_path`]. Split out (with `home` injected)
@@ -534,7 +553,11 @@ mod tests {
     #[test]
     fn model_vocabulary_and_defaults_mirror_the_contract() {
         assert_eq!(MODEL_ALIASES, domain::contract::CODING_MODEL_VALUES);
-        assert_eq!(MODEL_ALIASES, ["fable", "opus", "sonnet", "haiku"]);
+        assert_eq!(MODEL_ALIASES, ["fable", "opus", "haiku"]);
+        // eagent spells the Opus pin and the retired families itself (it
+        // depends on no app crate); they must stay the contract's.
+        assert_eq!(crate::agent::CLAUDE_OPUS_MODEL, domain::contract::CODING_MODEL_OPUS_MODEL);
+        assert_eq!(crate::agent::CLAUDE_RETIRED_MODELS, domain::contract::CODING_MODEL_RETIRED);
         // A saved Fable 5.1 id reads as `fable` (= 5.2 at the CLI); the
         // default stays Opus.
         assert_eq!(normalize_claude_model("claude-fable-5-1", DEFAULT_CLAUDE_MODEL), "fable");
@@ -564,11 +587,11 @@ mod tests {
         // and thread models; it loads (the keys are ignored).
         fs::write(
             &path,
-            r#"{"claudeModel":"sonnet","claudeSubagentModel":" Sonnet ","claudeThreadModel":"fable","codexThreadModel":"gpt-5.6-terra"}"#,
+            r#"{"claudeModel":"haiku","claudeSubagentModel":" Sonnet ","claudeThreadModel":"fable","codexThreadModel":"gpt-5.6-terra"}"#,
         )
         .unwrap();
         let settings = Settings::load(&path);
-        assert_eq!(settings.claude_model, "sonnet");
+        assert_eq!(settings.claude_model, "haiku");
         assert_eq!(settings.codex_model, "gpt-6.3-astra");
     }
 
@@ -658,22 +681,22 @@ mod tests {
         let dir = TempDir::new("agent");
         let path = dir.0.join("settings.json");
 
-        fs::write(&path, r#"{"defaultAgent":"codex","claudeModel":"sonnet"}"#).unwrap();
+        fs::write(&path, r#"{"defaultAgent":"codex","claudeModel":"haiku"}"#).unwrap();
         let settings = Settings::load(&path);
         assert_eq!(settings.default_agent, CodingAgent::Codex);
-        assert_eq!(settings.claude_model, "sonnet");
+        assert_eq!(settings.claude_model, "haiku");
 
         // Unknown string → Claude, other fields intact.
-        fs::write(&path, r#"{"defaultAgent":"cursor","claudeModel":"sonnet"}"#).unwrap();
+        fs::write(&path, r#"{"defaultAgent":"cursor","claudeModel":"haiku"}"#).unwrap();
         let settings = Settings::load(&path);
         assert_eq!(settings.default_agent, CodingAgent::Claude);
-        assert_eq!(settings.claude_model, "sonnet", "parse must not reset the file");
+        assert_eq!(settings.claude_model, "haiku", "parse must not reset the file");
 
         // Wrong TYPE → Claude, other fields intact.
-        fs::write(&path, r#"{"defaultAgent":42,"claudeModel":"sonnet"}"#).unwrap();
+        fs::write(&path, r#"{"defaultAgent":42,"claudeModel":"haiku"}"#).unwrap();
         let settings = Settings::load(&path);
         assert_eq!(settings.default_agent, CodingAgent::Claude);
-        assert_eq!(settings.claude_model, "sonnet");
+        assert_eq!(settings.claude_model, "haiku");
 
         // Save writes the lowercase id.
         let mut settings = Settings::default();
@@ -760,6 +783,46 @@ mod tests {
         assert_eq!(Settings::load(&path).claude_effort, "");
     }
 
+    /// Opus 5.6 (2026-12-21): Sonnet and Opus 5.5 left every picker. A file
+    /// that still pins one reads as `opus` everywhere it is a claude model
+    /// (never the computer-use default, haiku), and `opus` reaches the CLI as
+    /// `claude-opus-5-6`.
+    #[test]
+    fn retired_and_old_models_migrate_to_opus_5_6() {
+        let dir = TempDir::new("retired-models");
+        let path = dir.0.join("settings.json");
+        for (claude, computer, genui, fallback) in [
+            ("sonnet", "sonnet", "sonnet", "sonnet"),
+            (" Sonnet ", "claude-sonnet-4-5", "Sonnet", "sonnet"),
+            ("claude-opus-5-5", "claude-opus-5-5", "opus", "opus"),
+            ("claude-sonnet-4-6[1m]", "claude-opus-4-6[1m]", "sonnet", "opus"),
+        ] {
+            fs::write(
+                &path,
+                serde_json::json!({
+                    "claudeModel": claude,
+                    "computerUseModel": computer,
+                    "genuiModel": genui,
+                    "genuiFallback": fallback,
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let settings = Settings::load(&path);
+            assert_eq!(settings.claude_model, "opus", "{claude}");
+            assert_eq!(settings.computer_use_model, "opus", "{computer}");
+            assert_eq!(settings.genui_model.as_deref(), Some("opus"), "{genui}");
+            assert_eq!(settings.genui_fallback.as_deref(), Some("opus"), "{fallback}");
+            assert_eq!(crate::agent::claude_cli_model(&settings.claude_model), "claude-opus-5-6");
+            assert_eq!(crate::agent::claude_cli_model(claude), "claude-opus-5-6", "{claude}");
+        }
+        // Fable and Haiku stay what they were.
+        fs::write(&path, r#"{"claudeModel":"fable","computerUseModel":"haiku","genuiModel":"haiku"}"#).unwrap();
+        let settings = Settings::load(&path);
+        assert_eq!((settings.claude_model.as_str(), settings.computer_use_model.as_str()), ("fable", "haiku"));
+        assert_eq!(settings.genui_model.as_deref(), Some("haiku"));
+    }
+
     /// Model/effort values normalize on load: lowercase-trim into the closed
     /// alias sets; anything unknown falls back (model → opus, effort →
     /// blank) so the argv can never carry a value the CLI rejects.
@@ -790,7 +853,7 @@ mod tests {
     fn agent_run_fields_fill_from_defaults_and_dead_keys_are_ignored() {
         let dir = TempDir::new("agent-fields");
         let path = dir.0.join("settings.json");
-        fs::write(&path, r#"{"claudeModel":"sonnet"}"#).unwrap();
+        fs::write(&path, r#"{"claudeModel":"haiku"}"#).unwrap();
         let settings = Settings::load(&path);
         assert!(settings.auto_rotate_accounts, "missing key must default TRUE");
         assert!(!settings.computer_use, "missing key must default FALSE");
@@ -815,14 +878,14 @@ mod tests {
             codex_path: "/opt/homebrew/bin/codex".to_string(),
             repos_root: "~/code/repos".to_string(),
             branch_prefix: "feat/".to_string(),
-            claude_model: "sonnet".to_string(),
+            claude_model: "haiku".to_string(),
             claude_effort: "xhigh".to_string(),
             codex_model: "gpt-5.6-terra".to_string(),
             codex_effort: "high".to_string(),
             auto_rotate_accounts: false,
             computer_use: true,
-            computer_use_model: "sonnet".to_string(),
-            genui_model: Some("sonnet".to_string()),
+            computer_use_model: "opus".to_string(),
+            genui_model: Some("opus".to_string()),
             genui_fallback: Some("off".to_string()),
             computer_use_display_id: Some("37D8832A-2D66-02CA-B9F7-8F30A301B230".to_string()),
             computer_use_display_id_pushed: true,
@@ -933,10 +996,10 @@ mod tests {
         let path = dir.0.join("settings.json");
         let stale = Settings::default();
         Settings { computer_use: true, claude_effort: "high".into(), ..Settings::default() }.save(&path).unwrap();
-        let edited = Settings { claude_model: "sonnet".into(), ..stale.clone() };
+        let edited = Settings { claude_model: "haiku".into(), ..stale.clone() };
         edited.save_changes(&stale, &path).unwrap();
         let now = Settings::load(&path);
-        assert_eq!((now.claude_model.as_str(), now.claude_effort.as_str(), now.computer_use), ("sonnet", "high", true));
+        assert_eq!((now.claude_model.as_str(), now.claude_effort.as_str(), now.computer_use), ("haiku", "high", true));
     }
 
     #[test]

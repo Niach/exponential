@@ -145,7 +145,7 @@ Exponential's genUI model contract (genui-model.json):
 
 The weights stay on the machine: arcd never downloads, uploads or offers a
 genUI model; only the pinned llama.cpp runtime is downloaded. The setting
-is `<data>/genui.json` (`arcd genui use <local[:id]|haiku|sonnet|off>
+is `<data>/genui.json` (`arcd genui use <local[:id]|haiku|opus|off>
 [--fallback …]`); `arcd genui` and `arcd doctor` show the chain;
 `arcd genui generate <request>` is one call by hand.
 

@@ -211,8 +211,10 @@ impl LocalAgent {
             .cwd(cwd.clone())
             .env("PATH", self.path_env.clone());
         if self.agent == CodingAgent::Claude {
-            // Fable is always 5.2, as at every claude spawn of Exponential's.
-            spawn = spawn.env(crate::agent::CLAUDE_FABLE_MODEL_ENV, crate::agent::CLAUDE_FABLE_MODEL);
+            // Fable is always 5.2 and Opus 5.6, as at every claude spawn of Exponential's.
+            spawn = spawn
+                .env(crate::agent::CLAUDE_FABLE_MODEL_ENV, crate::agent::CLAUDE_FABLE_MODEL)
+                .env(crate::agent::CLAUDE_OPUS_MODEL_ENV, crate::agent::CLAUDE_OPUS_MODEL);
         }
         for (key, value) in account_env.into_iter().chain(env) {
             spawn = spawn.env(key, value);

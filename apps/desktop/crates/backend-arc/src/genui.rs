@@ -103,12 +103,21 @@ pub fn load_settings(data_dir: &Path) -> GenuiSettings {
             genui_model: Some("local".into()),
             genui_fallback: None,
         });
-    model::clamp(&stored)
+    model::clamp(&retired_read_as_successor(stored))
+}
+
+/// A retired hosted pick (`sonnet`) reads as its successor (`opus`) before
+/// the clamp, as the server's migration rewrote stored rows.
+fn retired_read_as_successor(settings: GenuiSettings) -> GenuiSettings {
+    GenuiSettings {
+        genui_model: coding::settings::fold_retired_genui(settings.genui_model),
+        genui_fallback: coding::settings::fold_retired_genui(settings.genui_fallback),
+    }
 }
 
 /// `arcd genui use <model> [--fallback <f>]`.
 pub fn save_settings(data_dir: &Path, settings: &GenuiSettings) -> Result<GenuiSettings, String> {
-    let clamped = model::clamp(settings);
+    let clamped = model::clamp(&retired_read_as_successor(settings.clone()));
     std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
     let text = serde_json::to_string_pretty(&json!({
         // Off is never stored by the contract; arcd keeps it explicit so an
@@ -406,7 +415,8 @@ impl ClaudeCli {
     }
 
     pub fn ask(&self, alias: &str, prompt: &str) -> Result<String, String> {
-        let args = hosted_args(Self::system()?, alias);
+        // Opus is always 5.6 (Fable 5.2): the pinned id, never the CLI's alias.
+        let args = hosted_args(Self::system()?, &eagent::agent::claude_cli_model(alias));
         let store = accounts::machine_store();
         let local = accounts::local(CodingAgent::Claude, None, store.as_ref());
         let login = accounts::pick(&local, &self.choice(Some(alias))).ok_or("claude is signed out")?;
@@ -504,7 +514,7 @@ pub const USAGE: &str = "  arcd genui                        the genUI model: se
   arcd genui import <file.gguf> --id <id> --name <name>
                                     import a private genUI model (stays on this machine)
   arcd genui remove <id>            remove an imported model
-  arcd genui use <local[:id]|haiku|sonnet|off> [--fallback <haiku|sonnet|off>]
+  arcd genui use <local[:id]|haiku|opus|off> [--fallback <haiku|opus|off>]
   arcd genui generate <request> [--data <json>] [--current <block>]";
 
 fn take(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
@@ -565,7 +575,7 @@ pub fn cli(data_dir: &Path, args: &[String]) -> Result<String, String> {
             let fallback = take(&mut rest, "--fallback")?;
             no_flags(&rest)?;
             let [pick] = rest.as_slice() else {
-                return Err("name one model: local, local:<id>, haiku, sonnet or off".into());
+                return Err("name one model: local, local:<id>, haiku, opus or off".into());
             };
             let current = load_settings(data_dir);
             let saved = save_settings(
@@ -577,7 +587,7 @@ pub fn cli(data_dir: &Path, args: &[String]) -> Result<String, String> {
             )?;
             if pick != model::off() && saved.genui_model.is_none() {
                 return Err(format!(
-                    "`{pick}` is not a genUI model (local, local:<id>, haiku, sonnet, off)"
+                    "`{pick}` is not a genUI model (local, local:<id>, haiku, opus, off)"
                 ));
             }
             Ok(format!(
@@ -733,7 +743,7 @@ mod tests {
         save_settings(
             &dir,
             &GenuiSettings {
-                genui_model: Some("sonnet".into()),
+                genui_model: Some("opus".into()),
                 genui_fallback: Some("off".into()),
             },
         )
@@ -741,8 +751,24 @@ mod tests {
         let s = load_settings(&dir);
         assert_eq!(
             (model::model_value(&s), model::fallback_value(&s)),
-            ("sonnet".into(), "off".into())
+            ("opus".into(), "off".into())
         );
+        // A retired `sonnet` (a pick or a file from before) reads as Opus.
+        save_settings(
+            &dir,
+            &GenuiSettings {
+                genui_model: Some("sonnet".into()),
+                genui_fallback: Some("sonnet".into()),
+            },
+        )
+        .unwrap();
+        let s = load_settings(&dir);
+        assert_eq!(
+            (model::model_value(&s), model::fallback_value(&s)),
+            ("opus".into(), "opus".into())
+        );
+        std::fs::write(settings_path(&dir), r#"{"genuiModel":"sonnet","genuiFallback":"haiku"}"#).unwrap();
+        assert_eq!(model::model_value(&load_settings(&dir)), "opus");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

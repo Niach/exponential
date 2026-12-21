@@ -1268,10 +1268,6 @@
             "value": "opus"
           },
           {
-            "label": "Sonnet",
-            "value": "sonnet"
-          },
-          {
             "label": "Haiku",
             "value": "haiku"
           }
@@ -1494,10 +1490,6 @@
         {
           "label": "Opus",
           "value": "opus"
-        },
-        {
-          "label": "Sonnet",
-          "value": "sonnet"
         },
         {
           "label": "Haiku",
@@ -8789,10 +8781,6 @@
               "value": "opus"
             },
             {
-              "label": "Sonnet",
-              "value": "sonnet"
-            },
-            {
               "label": "Haiku",
               "value": "haiku"
             }
@@ -13927,8 +13915,8 @@
                         "description": "Sign in to Claude on Laptop"
                       },
                       {
-                        "label": "Claude Sonnet",
-                        "value": "sonnet",
+                        "label": "Claude Opus",
+                        "value": "opus",
                         "disabled": true,
                         "description": "Sign in to Claude on Laptop"
                       }
@@ -14044,10 +14032,6 @@
                       {
                         "label": "Opus",
                         "value": "opus"
-                      },
-                      {
-                        "label": "Sonnet",
-                        "value": "sonnet"
                       },
                       {
                         "label": "Haiku",
@@ -14499,10 +14483,6 @@
               {
                 "label": "Opus",
                 "value": "opus"
-              },
-              {
-                "label": "Sonnet",
-                "value": "sonnet"
               },
               {
                 "label": "Haiku",

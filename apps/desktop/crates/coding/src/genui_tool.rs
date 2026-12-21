@@ -250,7 +250,8 @@ fn system_prompt() -> Result<&'static str, String> {
 pub fn claude_ask(login: Translator) -> Ask {
     Arc::new(move |alias: &str, prompt: &str| {
         let system = system_prompt()?;
-        let args = crate::search_translate::args(system, alias);
+        // Opus is always 5.6 (Fable 5.2): the pinned id, never the CLI's alias.
+        let args = crate::search_translate::args(system, &crate::agent::claude_cli_model(alias));
         crate::search_translate::run_capped(&login, &args, prompt, &Cancel::new(), timeout(), MAX_OUTPUT_BYTES)
     })
 }
@@ -508,39 +509,39 @@ mod tests {
     #[test]
     fn a_bad_block_retries_with_the_compiler_message_then_succeeds() {
         let (ask, seen) = scripted(vec![Ok(BAD), Ok(GOOD)]);
-        let got = generate(&on("sonnet", "haiku"), &ask, &no_local, &json!({ "request": "Hi" })).unwrap();
+        let got = generate(&on("opus", "haiku"), &ask, &no_local, &json!({ "request": "Hi" })).unwrap();
         assert_eq!(got, GOOD);
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 2);
-        assert_eq!((seen[0].0.as_str(), seen[0].1.as_str()), ("sonnet", "Hi"));
+        assert_eq!((seen[0].0.as_str(), seen[0].1.as_str()), ("opus", "Hi"));
         let message = check(BAD).unwrap_err();
-        assert_eq!(seen[1].0, "sonnet");
+        assert_eq!(seen[1].0, "opus");
         assert!(seen[1].1.starts_with("Hi\n\nYour last answer failed the checks: ") && seen[1].1.contains(&message), "{}", seen[1].1);
     }
 
     #[test]
     fn three_bad_blocks_fall_back_to_the_next_model() {
         let (ask, seen) = scripted(vec![Ok(BAD), Ok(BAD), Ok(BAD), Ok(GOOD)]);
-        assert!(generate(&on("sonnet", "haiku"), &ask, &no_local, &json!({ "request": "Hi" })).is_ok());
+        assert!(generate(&on("opus", "haiku"), &ask, &no_local, &json!({ "request": "Hi" })).is_ok());
         let models: Vec<String> = seen.lock().unwrap().iter().map(|(m, _)| m.clone()).collect();
-        assert_eq!(models, ["sonnet", "sonnet", "sonnet", "haiku"]);
+        assert_eq!(models, ["opus", "opus", "opus", "haiku"]);
     }
 
     #[test]
     fn a_failed_call_goes_straight_to_the_next_model() {
         let (ask, seen) = scripted(vec![Err("no answer within 120 s"), Ok(GOOD)]);
-        assert!(generate(&on("sonnet", "haiku"), &ask, &no_local, &json!({ "request": "Hi" })).is_ok());
+        assert!(generate(&on("opus", "haiku"), &ask, &no_local, &json!({ "request": "Hi" })).is_ok());
         let models: Vec<String> = seen.lock().unwrap().iter().map(|(m, _)| m.clone()).collect();
-        assert_eq!(models, ["sonnet", "haiku"]);
+        assert_eq!(models, ["opus", "haiku"]);
     }
 
     #[test]
     fn nothing_left_is_the_unavailable_message() {
         let (ask, _) = scripted(vec![Ok(BAD), Ok(BAD), Ok(BAD), Err("claude exited with exit status: 1")]);
-        let effective = on("sonnet", "haiku");
+        let effective = on("opus", "haiku");
         let err = generate(&effective, &ask, &no_local, &json!({ "request": "Hi" })).unwrap_err();
         let expect = model::unavailable_message(&[
-            Failure { model: "sonnet".into(), reason: "failedChecks".into(), message: Some(check(BAD).unwrap_err()) },
+            Failure { model: "opus".into(), reason: "failedChecks".into(), message: Some(check(BAD).unwrap_err()) },
             Failure { model: "haiku".into(), reason: "failedCall".into(), message: Some("claude exited with exit status: 1".into()) },
         ]);
         assert_eq!(err, expect);
@@ -717,7 +718,7 @@ mod tests {
         // A fake runner on a second run answers through the same endpoint.
         let mut second = ResolvedMcp::default();
         let ask: Ask = Arc::new(|_: &str, _: &str| -> Result<String, String> { Ok(GOOD.to_string()) });
-        assert!(attach_with(on("sonnet", "haiku"), ask, Arc::new(no_local), &mut second, "genui-on-2", "on"));
+        assert!(attach_with(on("opus", "haiku"), ask, Arc::new(no_local), &mut second, "genui-on-2", "on"));
         let upstream = emcp::Upstream {
             headers: vec![("Authorization".into(), emcp::ecore::bearer_header(&second.env[0].1))],
             ..upstream

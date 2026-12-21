@@ -4904,11 +4904,11 @@ fn the_model_follows_the_row_and_the_agent() {
     };
     assert!(pass(&launched).is_empty());
 
-    // A person picks sonnet: switched live, no restart, no request.
-    let picked = WorkItem { model: Some("sonnet".to_string()), updated_at: Some("u2".to_string()), ..launched.clone() };
+    // A person picks fable: switched live, no restart, no request.
+    let picked = WorkItem { model: Some("fable".to_string()), updated_at: Some("u2".to_string()), ..launched.clone() };
     assert!(matches!(pass(&picked).as_slice(), [PickupAction::Switch { account, .. }] if account.is_empty()));
     assert_eq!(switch_session(&picked, "", None, &[], &host.deps), Ok(Switched::AlreadyOn));
-    assert_eq!(*host.engine.model_switches.lock().unwrap(), vec!["sonnet".to_string()]);
+    assert_eq!(*host.engine.model_switches.lock().unwrap(), vec!["fable".to_string()]);
     assert!(host.spawned.lock().unwrap().is_empty());
     assert!(procedures(&requests).is_empty());
     assert!(pass(&picked).is_empty());
@@ -4948,10 +4948,10 @@ fn an_account_switch_keeps_the_model_the_run_is_on() {
     let target = crate::agent_profiles::create(&dir.0, CodingAgent::Claude).unwrap();
     let mut on_a = record(&dir.0, "sess-1");
     on_a.set_account(Some(crate::test_support::TEST_PROFILE));
-    on_a.model = "sonnet".to_string();
+    on_a.model = "fable".to_string();
     crate::run_registry::record(&dir.0, on_a);
     let launched = WorkItem {
-        model: Some("sonnet".to_string()),
+        model: Some("fable".to_string()),
         updated_at: Some("u1".to_string()),
         ..on_account(session("sess-1", "idle", DEV, "t"), crate::test_support::TEST_PROFILE)
     };
@@ -4976,7 +4976,7 @@ fn an_account_switch_keeps_the_model_the_run_is_on() {
     assert_eq!(crate::run_registry::get(&dir.0, "sess-1").expect("record").model, "opus");
     let first = requests.lock().unwrap()[0].clone();
     assert!(first.ends_with(r#"{"sessionId":"sess-1","model":"opus"}"#), "{first}");
-    // The stale row (still sonnet) never switches the new run back.
+    // The stale row (still fable) never switches the new run back.
     let options = host.deps.live.options("sess-1").expect("options");
     assert_eq!(options.model.as_deref(), Some("opus"));
     assert_eq!(options_delta(&switched, &options).model, None);
@@ -4997,7 +4997,7 @@ fn a_cleared_model_wall_hands_the_queued_messages() {
         ..session("sess-1", SESSION_STATUS_IDLE, DEV, "2026-10-01T00:00:00Z")
     };
     let cleared = WorkItem {
-        model: Some("sonnet".to_string()),
+        model: Some("fable".to_string()),
         updated_at: Some("u2".to_string()),
         blocked: Some(serde_json::Value::Null),
         ..walled.clone()
@@ -5053,7 +5053,7 @@ fn a_cleared_model_wall_hands_the_queued_messages() {
         panic!("expected a Switch");
     };
     assert_eq!(switch_session(&cleared, "", None, &messages, &host.deps), Ok(Switched::AlreadyOn));
-    assert_eq!(*host.engine.model_switches.lock().unwrap(), vec!["sonnet".to_string()]);
+    assert_eq!(*host.engine.model_switches.lock().unwrap(), vec!["fable".to_string()]);
     assert_eq!(host.engine.delivered_ids(), vec!["m1", "m2"]);
     assert!(host.spawned.lock().unwrap().is_empty());
     // Handed: the next pass plans nothing more for them.

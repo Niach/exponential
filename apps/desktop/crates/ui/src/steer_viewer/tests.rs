@@ -997,7 +997,7 @@ fn a_failure_reason_becomes_a_one_line_banner() {
 fn the_footer_prints_a_models_name() {
     assert_eq!(model_label("opus"), "Opus");
     assert_eq!(model_label("fable"), "Fable");
-    assert_eq!(model_label("sonnet"), "Sonnet");
+    assert_eq!(model_label("haiku"), "Haiku");
     assert_eq!(model_label("gpt-6-luna"), "GPT-6 Luna");
     assert_eq!(model_label("gpt-6.3-astra"), "GPT-6.3 Astra");
     // Unknown to this build: raised, never dropped.

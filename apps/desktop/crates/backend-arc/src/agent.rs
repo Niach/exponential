@@ -781,12 +781,12 @@ mod tests {
         assert!(started.starts_with(&on_a), "{started}");
         assert!(started.contains("opus") && started.contains("conv-1"), "{started}");
 
-        choose("0000000b", "sonnet");
+        choose("0000000b", "haiku");
         let (moves, started) = prompt();
         let [moved] = moves.as_slice() else { panic!("{moves:?}") };
         assert_eq!((moved.from.as_str(), moved.to.as_str()), ("b@x.at", "a@x.at"));
         assert!(matches!(moved.why, crate::accounts::Why::OutOfQuota(Some(_))));
-        assert!(started.starts_with(&on_a) && started.contains("sonnet"), "{started}");
+        assert!(started.starts_with(&on_a) && started.contains("haiku"), "{started}");
         assert_eq!(prompt().0, vec![], "said once");
         drop(agent);
         std::fs::remove_dir_all(dir).unwrap();
