@@ -2718,6 +2718,56 @@
         },
         "expected": "Preview"
       }
-    ]
+    ],
+    "specimen": {
+      "$comment": "The plan-card specimen ×4 (styleguide `plan-card` view): its PENDING plan carries `pin`, its FIRST page gains `pageSurface`, and the specimen fills the theme cache up front (no network) with `stampTheme(document, pin.id, pin.name, pin.version)` + `document.density`, so the caption reads `Preview · Acme v3`.",
+      "pin": {
+        "id": "sg-design-system",
+        "name": "Acme",
+        "version": 3
+      },
+      "document": {
+        "format": 1,
+        "theme": {
+          "extends": "neutral",
+          "modes": {
+            "dark": {
+              "color": {
+                "primary": "#ea580c"
+              }
+            }
+          }
+        },
+        "density": "comfortable"
+      },
+      "pageSurface": {
+        "version": "1.0",
+        "root": {
+          "id": "draft",
+          "component": "Stack",
+          "props": {
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "draft-row",
+              "component": "Row",
+              "props": {
+                "title": "Board",
+                "subtitle": "Paints before the editor loads",
+                "meta": "lazy"
+              }
+            },
+            {
+              "id": "draft-button",
+              "component": "Button",
+              "props": {
+                "label": "Open the PR"
+              }
+            }
+          ]
+        }
+      }
+    }
   }
 }
