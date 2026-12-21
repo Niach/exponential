@@ -636,15 +636,25 @@ private struct SessionTabsSpecimens: View {
 /// headline), the band with the plan folded in the pile. Real
 /// `DecisionCardView` / `DockPile`.
 private struct AskDockSpecimens: View {
+    /// #EXP-2331 (plan-card.json `designSystem.specimen`): the waiting plan
+    /// is pinned, and the page the open card shows ("Where we are") carries
+    /// the page surface, painted with the canned version.
+    private static let pinnedPages: [ChatPlanPage] = DecisionCardSpecimens.plan.pages.enumerated().map { index, page in
+        guard index == 1 else { return page }
+        return ChatPlanPage(
+            title: page.title, text: page.text, pictures: page.pictures,
+            surface: PlanCard.DesignSystemSpecimen.pageSurface, questionId: page.questionId
+        )
+    }
     private static let planPage = ChatPlanRow(
         id: "specimen-plan-page", sessionId: "a",
         plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions,
-        pages: DecisionCardSpecimens.plan.pages
+        pages: pinnedPages, designSystem: PlanCard.DesignSystemSpecimen.pin
     )
     private static let planReview = ChatPlanRow(
         id: "specimen-plan-review", sessionId: "a",
         plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions,
-        pages: DecisionCardSpecimens.plan.pages
+        pages: pinnedPages, designSystem: PlanCard.DesignSystemSpecimen.pin
     )
     private static let folded = ChatPlanRow(
         id: "specimen-plan-folded", sessionId: "a",
@@ -660,7 +670,10 @@ private struct AskDockSpecimens: View {
         )),
     ]
 
+    @Environment(\.accountId) private var accountId
+
     var body: some View {
+        let _ = Self.primeTheme(accountId: accountId)
         let page = DecisionModel(.plan(Self.planPage))!
         let review = DecisionModel(.plan(Self.planReview))!
         let question = DecisionModel(.question(DecisionCardSpecimens.question))!
@@ -694,6 +707,17 @@ private struct AskDockSpecimens: View {
             drafts.draft(question.id).toggle("", label: "Open the PR with what we have", multi: false, order: options)
         }
         .accessibilityIdentifier("ask-dock-specimen")
+    }
+
+    /// The specimen's version, canned: `stampTheme` + the document's density.
+    private static func primeTheme(accountId: String) {
+        let spec = PlanCard.DesignSystemSpecimen.self
+        CardDesignSystemThemes.shared.prime(spec.pin, accountId: accountId, theme: .init(
+            theme: DesignSystems.stampTheme(
+                document: spec.document, systemId: spec.pin.id, name: spec.pin.name ?? "", version: .number(spec.pin.version)
+            ),
+            density: DesignSystems.density(spec.document)
+        ))
     }
 
     private func card(_ model: DecisionModel) -> some View {

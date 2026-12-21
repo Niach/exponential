@@ -288,6 +288,24 @@ public enum PlanCard {
         CardDesignSystem.parse(card["designSystem"])
     }
 
+    /// `designSystem.specimen`: the decision card specimen's pinned plan
+    /// (`ask-dock`): the pin, the canned document the theme cache is filled
+    /// with (no network) and the page surface of the open card's page.
+    public enum DesignSystemSpecimen {
+        public static let pin = CardDesignSystem(id: "sg-design-system", name: "Acme", version: 3)
+        public static let documentJSON = ##"{"density":"comfortable","format":1,"theme":{"extends":"neutral","modes":{"dark":{"color":{"primary":"#ea580c"}}}}}"##
+        public static let pageSurfaceJSON = #"{"root":{"children":[{"component":"Row","id":"draft-row","props":{"meta":"lazy","subtitle":"Paints before the editor loads","title":"Board"}},{"component":"Button","id":"draft-button","props":{"label":"Open the PR"}}],"component":"Stack","id":"draft","props":{"gap":"sm"}},"version":"1.0"}"#
+
+        public static var document: CardJSON { CardJSON(any: json(documentJSON)) ?? .null }
+        public static var pageSurface: CardSurface? { CardSurface.parse(json(pageSurfaceJSON)) }
+        /// The pin as the card's raw `designSystem` field.
+        public static var pinObject: [String: Any] { ["id": pin.id, "name": pin.name ?? "", "version": pin.version] }
+
+        private static func json(_ text: String) -> Any? {
+            try? JSONSerialization.jsonObject(with: Data(text.utf8))
+        }
+    }
+
     /// `designSystem.captionCases`: the caption above a card's surface.
     public static func surfaceCaption(_ pin: CardDesignSystem?) -> String {
         guard let pin, let name = pin.name else { return Copy.surface }

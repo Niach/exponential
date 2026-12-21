@@ -266,6 +266,16 @@ final class PlanCardTests: XCTestCase {
         }
     }
 
+    /// `designSystem.specimen`: the constants the phone specimen paints with.
+    func testDesignSystemSpecimenMatchesTheFixture() throws {
+        let block = try XCTUnwrap(try fixture()["designSystem"] as? [String: Any])
+        let specimen = try XCTUnwrap(block["specimen"] as? [String: Any])
+        XCTAssertEqual(PlanCard.cardDesignSystem(["designSystem": specimen["pin"] as Any]), PlanCard.DesignSystemSpecimen.pin)
+        XCTAssertEqual(CardJSON(any: specimen["document"]), PlanCard.DesignSystemSpecimen.document)
+        XCTAssertEqual(CardJSON(any: specimen["pageSurface"])?.compactString, PlanCard.DesignSystemSpecimen.pageSurfaceJSON)
+        XCTAssertEqual(PlanCard.surfaceCaption(PlanCard.DesignSystemSpecimen.pin), "Preview · Acme v3")
+    }
+
     /// Web `togglePick` (`plan-card.test.tsx`): a single choice picks /
     /// unpicks, a multi toggles and keeps OPTION order whatever the tap order.
     func testTogglePickKeepsOptionOrder() {
