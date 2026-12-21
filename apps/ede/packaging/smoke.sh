@@ -94,10 +94,13 @@ if command -v dpkg >/dev/null 2>&1; then
   # Updates button's upgrade (`--with-new-pkgs`, ede-services' updates),
   # its remembered session renamed with it.
   # (exponential-app depends on exponential-desktop, which only arcos provides
-  # now: a purge would take the app too.)
+  # now: a purge would take the app too.) The stand-in is the release's own
+  # version with revision 0: new enough for the app, older than the
+  # transitional package.
+  upstream="$(dpkg-query -W -f '${Version}' arcos | sed 's/-[^-]*$//')"
   dpkg -r --force-depends arcos >/dev/null
   moved="$(mktemp -d)"; mkdir -p "$moved/DEBIAN"
-  printf 'Package: exponential-desktop\nVersion: 0.0.2-1\nArchitecture: amd64\nDepends: exponential-app\nMaintainer: x <x@x>\nDescription: stand-in\n stand-in\n' > "$moved/DEBIAN/control"
+  printf 'Package: exponential-desktop\nVersion: %s-0\nArchitecture: amd64\nDepends: exponential-app\nMaintainer: x <x@x>\nDescription: stand-in\n stand-in\n' "$upstream" > "$moved/DEBIAN/control"
   dpkg-deb --build "$moved" /tmp/exponential-desktop-installed.deb >/dev/null && dpkg -i /tmp/exponential-desktop-installed.deb >/dev/null
   printf '[User]\nSession=exponential\n' > /var/lib/AccountsService/users/person
   apt-get -y -qq --with-new-pkgs upgrade >/dev/null
