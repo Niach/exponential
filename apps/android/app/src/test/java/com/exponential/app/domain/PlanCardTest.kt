@@ -128,6 +128,24 @@ class PlanCardTest {
         }
     }
 
+    /** #EXP-2331: `designSystem.cases` + `captionCases`. */
+    @Test
+    fun `cardDesignSystem and surfaceCaption match every fixture case`() {
+        val section = fixture.getValue("designSystem").jsonObject
+        for (case in section.getValue("cases").jsonArray.map { it.jsonObject }) {
+            val expected = case["expected"] as? JsonObject
+            val want = expected?.let {
+                PlanCard.CardDesignSystem(it.str("id")!!, it.str("name"), (it.getValue("version") as JsonPrimitive).content.toInt())
+            }
+            assertEquals(case.str("name"), want, PlanCard.cardDesignSystem(case.getValue("card").jsonObject))
+        }
+        for (case in section.getValue("captionCases").jsonArray.map { it.jsonObject }) {
+            val raw = case["pin"] as? JsonObject
+            val pin = raw?.let { PlanCard.CardDesignSystem(it.str("id")!!, it.str("name"), (it.getValue("version") as JsonPrimitive).content.toInt()) }
+            assertEquals(case.str("name"), case.str("expected"), PlanCard.surfaceCaption(pin))
+        }
+    }
+
     @Test
     fun `the copy, test ids and tiles equal the fixture`() {
         val copy = fixture.getValue("copy").jsonObject
@@ -137,6 +155,7 @@ class PlanCardTest {
         assertEquals(copy.str("chooseAny"), PlanCard.Copy.CHOOSE_ANY)
         assertEquals(copy.str("custom"), PlanCard.Copy.CUSTOM)
         assertEquals(copy.str("surface"), PlanCard.Copy.SURFACE)
+        assertEquals(copy.str("surfaceWith"), PlanCard.Copy.SURFACE_WITH)
         assertEquals(copy.str("answer"), PlanCard.Copy.ANSWER)
         assertEquals(copy.str("answered"), PlanCard.Copy.ANSWERED)
         assertEquals(copy.str("answering"), PlanCard.Copy.ANSWERING)

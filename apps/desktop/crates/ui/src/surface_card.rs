@@ -581,7 +581,7 @@ mod tests {
             id: id.into(),
             session_id: "s".into(),
             title: None,
-            surface: CardSurface { version: None, root: serde_json::json!({"id": "root"}), data: None },
+            surface: CardSurface { version: None, root: serde_json::json!({"id": "root"}), data: None, design_system: None },
         }
     }
 
@@ -680,14 +680,14 @@ mod tests {
     fn the_children_stagger_after_the_frame() {
         let enter = &CHATS.surface_card.enter;
         let children: Vec<serde_json::Value> = (0..10).map(|i| serde_json::json!({"id": format!("c{i}")})).collect();
-        let surface = CardSurface { version: None, root: serde_json::json!({"id": "root", "children": children}), data: None };
+        let surface = CardSurface { version: None, root: serde_json::json!({"id": "root", "children": children}), data: None, design_system: None };
         let entrance = children_entrance(Instant::now(), &surface).unwrap();
         assert_eq!(entrance.ids.len(), 10);
         assert_eq!(entrance.delays_ms[0], enter.children.start_after_ms as f32);
         assert_eq!(entrance.delays_ms[1] - entrance.delays_ms[0], enter.children.stagger_ms as f32);
         assert_eq!(entrance.delays_ms[9], entrance.delays_ms[enter.children.max_staggered - 1]);
         assert_eq!(entrance.from_translate_y, enter.children.from_translate_y);
-        let leaf = CardSurface { version: None, root: serde_json::json!({"id": "root"}), data: None };
+        let leaf = CardSurface { version: None, root: serde_json::json!({"id": "root"}), data: None, design_system: None };
         assert!(children_entrance(Instant::now(), &leaf).is_none());
     }
 }

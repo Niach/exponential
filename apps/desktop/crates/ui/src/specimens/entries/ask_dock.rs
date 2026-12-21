@@ -53,7 +53,12 @@ pub(crate) fn plan(id: &str) -> SessionChatRow {
         questions: questions(),
         pages: vec![
             ChatPlanPage::text(None, "# Lazy-load the markdown editor"),
-            ChatPlanPage::text(Some("Where we are"), "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target."),
+            // #EXP-2331 (plan-card.json `designSystem.specimen`): the page the
+            // open card shows carries a view in the pinned design system.
+            ChatPlanPage {
+                surface: domain::session_tree::card_surface(Some(&specimen_page_surface())),
+                ..ChatPlanPage::text(Some("Where we are"), "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.")
+            },
             ChatPlanPage::text(
                 Some("The markdown editor"),
                 "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.",
@@ -71,6 +76,23 @@ pub(crate) fn plan(id: &str) -> SessionChatRow {
         withdrawn_reason: None,
         title: None,
     }
+}
+
+/// #EXP-2331: the specimen's page view, its pin on it.
+fn specimen_page_surface() -> serde_json::Value {
+    let (pin, _, surface) = domain::plan_card::design_system_specimen();
+    let mut surface = surface;
+    surface["designSystem"] = serde_json::to_value(pin).unwrap_or_default();
+    surface
+}
+
+/// #EXP-2331: the pinned version's theme, primed (no network).
+fn prime_specimen_theme(cx: &mut App) {
+    let (pin, document, _) = domain::plan_card::design_system_specimen();
+    let theme = domain::design_systems::stamp_theme(&document, &pin.id, pin.name.as_deref().unwrap_or_default(), domain::design_systems::VersionPick::Number(pin.version));
+    let density = document.get("density").and_then(serde_json::Value::as_str).unwrap_or("default").to_string();
+    let look = crate::themed_surface::ThemedLook::stamped(&theme, eui_core::theme::Mode::Dark, &density);
+    crate::plan_card::prime_card_theme(&pin, look, cx);
 }
 
 pub(crate) fn question() -> SessionChatRow {
@@ -121,6 +143,7 @@ fn case(label: &'static str, body: impl gpui::IntoElement, cx: &App) -> Div {
 pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
     let images = window.use_keyed_state("sg-ask-dock-images", cx, |_, _| ImageCache::new(None)).clone();
     let text = crate::session_chat::ChatText::default();
+    prime_specimen_theme(cx);
     let (page_row, review_row, question_row, folded) =
         (plan("specimen-plan-page"), plan("specimen-plan-review"), question(), plan("specimen-plan-folded"));
     crate::plan_card::seed_draft("specimen-plan-page", 1, &[("q-lazy", &["Yes, in this PR"])], cx);

@@ -35,7 +35,12 @@ enum class DecisionCardSpecimenKind { Plan, Review, Question, Folded }
 
 // THE canonical content: packages/ui ask-dock-specimen.tsx, as a stored
 // plan card (#EXP-2296: pages only; the row reads it through askRow).
-private const val SPECIMEN_PLAN_CARD = """{"kind": "plan", "pages": [{"title": null, "text": "# Lazy-load the markdown editor", "pictures": [], "question": null}, {"title": "Where we are", "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.", "pictures": [], "question": null}, {"title": "The markdown editor", "text": "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.", "pictures": [], "question": null}, {"title": null, "text": null, "pictures": [], "question": {"id": "q-lazy", "prompt": "Lazy-load the markdown editor in this PR?", "multi": false, "custom": true, "options": [{"label": "Yes, in this PR", "description": null, "picture": null}, {"label": "Separate PR", "description": null, "picture": null}]}}, {"title": null, "text": null, "pictures": [], "question": {"id": "q-devices", "prompt": "Which devices must pass before merge?", "multi": true, "custom": false, "options": [{"label": "Pixel 6a", "description": "CI device", "picture": null}, {"label": "Galaxy A54", "description": "Slowest we support", "picture": null}]}}], "decision": null, "pictures": []}"""
+private const val SPECIMEN_PLAN_CARD = """{"kind": "plan", "pages": [{"title": null, "text": "# Lazy-load the markdown editor", "pictures": [], "question": null}, {"title": "Where we are", "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.", "pictures": [], "question": null, "surface": {"version": "1.0", "root": {"id": "draft", "component": "Stack", "props": {"gap": "sm"}, "children": [{"id": "draft-row", "component": "Row", "props": {"title": "Board", "subtitle": "Paints before the editor loads", "meta": "lazy"}}, {"id": "draft-button", "component": "Button", "props": {"label": "Open the PR"}}]}}}, {"title": "The markdown editor", "text": "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.", "pictures": [], "question": null}, {"title": null, "text": null, "pictures": [], "question": {"id": "q-lazy", "prompt": "Lazy-load the markdown editor in this PR?", "multi": false, "custom": true, "options": [{"label": "Yes, in this PR", "description": null, "picture": null}, {"label": "Separate PR", "description": null, "picture": null}]}}, {"title": null, "text": null, "pictures": [], "question": {"id": "q-devices", "prompt": "Which devices must pass before merge?", "multi": true, "custom": false, "options": [{"label": "Pixel 6a", "description": "CI device", "picture": null}, {"label": "Galaxy A54", "description": "Slowest we support", "picture": null}]}}], "decision": null, "pictures": [], "designSystem": {"id": "sg-design-system", "name": "Acme", "version": 3}}"""
+
+// #EXP-2331 (plan-card.json `designSystem.specimen`): the waiting plan is
+// pinned (above), its "Where we are" page carries a view, and the pinned
+// version's theme is primed here (no network).
+private const val SPECIMEN_DESIGN_SYSTEM_DOCUMENT = """{"format": 1, "theme": {"extends": "neutral", "modes": {"dark": {"color": {"primary": "#ea580c"}}}}, "density": "comfortable"}"""
 
 internal fun specimenPlan(id: String): SessionTree.SessionChatRow.Plan = SessionTree.askRow(
     SessionTree.Message(
@@ -71,6 +76,14 @@ private val QUESTION = SPECIMEN_QUESTION
 
 /** The specimen's drafts (web `initialDraft`). */
 internal fun seedSpecimenDrafts() {
+    val document = Json.parseToJsonElement(SPECIMEN_DESIGN_SYSTEM_DOCUMENT).jsonObject
+    val pin = PLAN.pages.firstNotNullOfOrNull { it.surface?.designSystem }
+    if (pin != null) {
+        val theme = com.exponential.app.domain.DesignSystemPages.stampTheme(document, pin.id, pin.name.orEmpty(), pin.version)
+        val density = (document["density"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "default"
+        com.exponential.app.ui.chat.CardThemes.loads["${pin.id}:${pin.version}"] =
+            com.exponential.app.ui.chat.CardThemes.Load.Ready(theme.toString(), density)
+    }
     DecisionDrafts.of(PLAN.id).picks["q-lazy"] = setOf("Yes, in this PR")
     DecisionDrafts.of(REVIEW.id).picks["q-lazy"] = setOf("Yes, in this PR")
     DecisionDrafts.of(REVIEW.id).picks["q-devices"] = setOf("Pixel 6a", "Galaxy A54")

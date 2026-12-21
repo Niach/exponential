@@ -27,6 +27,11 @@ export function CardDesignSystemProvider({ value, children }: { value: CardDesig
 const themes = new Map<string, Promise<CardTheme | null>>()
 const settled = new Map<string, CardTheme | null>()
 
+/** Fills the cache up front (a specimen paints without the network). */
+export function primeCardTheme(pin: CardDesignSystem, theme: CardTheme) {
+  settled.set(`${pin.id}:${pin.version}`, theme)
+}
+
 export type PinnedCardTheme = { loading: true } | { loading: false; theme: CardTheme | null }
 
 /** The pin's theme: null = the default theme (no pin, no host, a failed read). */

@@ -25,6 +25,14 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-21-plan-previews-design-system`,
+    date: `2026-12-21`,
+    title: `Plans paint in your design system`,
+    summary: `A plan or question card now draws its previews in the design system its session uses, named above each preview.`,
+    body: `- **Previews in your design system**: the previews in a plan or question card, on every page, use the design system version the session was pinned to, on web, desktop, iPhone and Android.
+- **Named**: the caption above a preview names the design system and its version.`,
+  },
+  {
     id: `2026-12-20-release-0-14-213`,
     date: `2026-12-20`,
     title: `Exponential 0.14.213 for Mac, Windows and Linux, iPhone 0.14.160 and Android 0.14.184`,
