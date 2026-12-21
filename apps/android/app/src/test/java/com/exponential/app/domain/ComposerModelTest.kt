@@ -12,7 +12,7 @@ class ComposerModelTest {
 
     private val device = DeviceLaunchDefaults(
         agents = mapOf(
-            "claude" to AgentLaunchDefaults(model = "sonnet"),
+            "claude" to AgentLaunchDefaults(model = "haiku"),
             "codex" to AgentLaunchDefaults(model = "gpt-codex-work"),
         ),
     )
@@ -30,7 +30,7 @@ class ComposerModelTest {
     }
 
     @Test fun workSessionTakesDeviceModelThenContractDefault() {
-        assertEquals("sonnet", composerModel(null, null, "claude", device))
+        assertEquals("haiku", composerModel(null, null, "claude", device))
         assertEquals(DomainContract.deviceAgentDefaultsModel, composerModel(null, null, "claude", null))
         assertEquals(DomainContract.deviceAgentDefaultsCodexModel, composerModel(null, null, "codex", null))
     }

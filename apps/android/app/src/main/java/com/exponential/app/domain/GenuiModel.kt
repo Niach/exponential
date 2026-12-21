@@ -37,7 +37,7 @@ object GenuiModel {
     /** genui-model.json `hosted`, in order. */
     val HOSTED: List<Hosted> = listOf(
         Hosted("haiku", "Claude Haiku"),
-        Hosted("sonnet", "Claude Sonnet"),
+        Hosted("opus", "Claude Opus"),
     )
 
     data class NoticeCopy(val type: String, val title: String, val message: String)
