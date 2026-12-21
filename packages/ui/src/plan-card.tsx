@@ -12,7 +12,9 @@ import {
   PLAN_CARD_TEST_IDS,
   PLAN_CARD_TILES,
   PLAN_CARD_UPLOAD_SCHEME,
+  surfaceCaption,
   surfaceReadable,
+  type CardDesignSystem,
   type CardSurface,
 } from "@exp/domain-contract/plan-card"
 import { ASK_DOCK_COPY, PLAN_OPTIONS, type PlanOption } from "@exp/domain-contract/ask-dock"
@@ -27,6 +29,8 @@ import { Composer } from "./composer"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu"
 import { ICON_COMPONENTS, conceptIcon } from "./icons.generated"
 import { Input } from "./input"
+import { useCardTheme } from "./card-design-system"
+import { Skeleton } from "./skeleton"
 import { TranscriptMarker } from "./surface-card"
 import { Textarea } from "./textarea"
 
@@ -206,9 +210,30 @@ interface PlanCardSurfaceProps {
   /** #NEW-146: every change of the data model (an elicitation's Submit
    *  waits for its required fields). */
   onData?: (data: Record<string, unknown>) => void
+  /** #EXP-2331 (plan-card.json `designSystem`): the card's pinned version. */
+  designSystem?: CardDesignSystem | null
 }
 
-function PlanCardLiveSurface({
+const DENSITIES = [`compact`, `default`, `comfortable`] as const
+type Density = (typeof DENSITIES)[number]
+
+/** #EXP-2331: the card's pinned design system paints its surfaces; THE
+ *  skeleton while the version loads. */
+function PlanCardLiveSurface(props: PlanCardSurfaceProps) {
+  const pinned = useCardTheme(props.designSystem)
+  const caption = props.caption ?? true
+  if (pinned.loading) {
+    return (
+      <div data-testid={PLAN_CARD_TEST_IDS.surface} className="mt-3 flex flex-col gap-1.5">
+        {caption && <div className="text-caption font-medium text-muted-foreground">{surfaceCaption(props.designSystem)}</div>}
+        <Skeleton className="h-24 w-full" />
+      </div>
+    )
+  }
+  return <PlanCardThemedSurface {...props} theme={pinned.theme?.theme ?? null} density={pinned.theme?.density ?? null} />
+}
+
+function PlanCardThemedSurface({
   surface,
   data,
   disabled = false,
@@ -216,7 +241,10 @@ function PlanCardLiveSurface({
   testKey,
   caption = true,
   onData,
-}: PlanCardSurfaceProps) {
+  designSystem,
+  theme,
+  density,
+}: PlanCardSurfaceProps & { theme: Record<string, unknown> | null; density: string | null }) {
   const state = useSurface({
     surfaceId: `card-${testKey}`,
     catalogId: CORE_CATALOG_ID,
@@ -231,13 +259,17 @@ function PlanCardLiveSurface({
   }, [state.data])
   const links = useCardLinks()
   const host = useMemo(() => planCardHost(undefined, links), [links])
+  // The renderer resolves a theme per object: one object per distinct theme.
+  const themeJson = theme ? JSON.stringify(theme) : null
+  const stableTheme = useMemo(() => (themeJson ? (JSON.parse(themeJson) as Record<string, unknown>) : null), [themeJson])
+  const picked: Density = (DENSITIES as readonly string[]).includes(density ?? ``) ? (density as Density) : `default`
   return (
     <div
       data-testid={PLAN_CARD_TEST_IDS.surface}
       data-disabled={disabled || undefined}
       className="mt-3 flex flex-col gap-1.5"
     >
-      {caption && <div className="text-caption font-medium text-muted-foreground">{PLAN_CARD_COPY.surface}</div>}
+      {caption && <div className="text-caption font-medium text-muted-foreground">{surfaceCaption(designSystem)}</div>}
       <div
         // `inert`: an answered card's surface takes no input at all.
         inert={disabled || undefined}
@@ -245,7 +277,13 @@ function PlanCardLiveSurface({
         // #EXP-2440 (one card level): the surface sits IN its card, no frame of its own.
         className={cn(`min-w-0`, disabled && `opacity-80`)}
       >
-        <ExponentialSurface surface={state} host={host} theme={DEFAULT_THEME_ID} mode={documentMode()} />
+        <ExponentialSurface
+          surface={state}
+          host={host}
+          theme={(stableTheme ?? DEFAULT_THEME_ID) as never}
+          mode={documentMode()}
+          density={picked}
+        />
       </div>
     </div>
   )

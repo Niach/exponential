@@ -32,7 +32,8 @@
     "next": "Next",
     "decide": "Your decision",
     "cancel": "Cancel",
-    "answerAttachmentsLimit": "Attach at most four pictures and four files"
+    "answerAttachmentsLimit": "Attach at most four pictures and four files",
+    "surfaceWith": "Preview · {name} v{version}"
   },
   "testIds": {
     "card": "plan-card",
@@ -2550,5 +2551,173 @@
     "$comment": "#EXP-2324: the answer's strip caps = composer-attachments.json's (four images, four files); the server refuses more (`copy.answerAttachmentsLimit`).",
     "images": 4,
     "files": 4
+  },
+  "designSystem": {
+    "$comment": "#EXP-2331 (phase 3 of #EXP-2323, design-systems.json) A CARD'S DESIGN SYSTEM ×4 (+ eDE where it draws cards): a plan or question card carries `designSystem` {id, name, version} = the PUBLISHED design system version every surface of the card (its own `surface` and each page's `surface`, #EXP-2374) paints with. The SERVER stamps it when `exponential_show` posts or replaces the card = the posting session's PIN (design-systems.json `pickup`, resolved then if not yet; none = null, the default theme), on a sealed card too as a CLEAR field beside the envelope (a team object's id, name and number, never session content; `openCard` lays it over the opened card, so an answer re-seals it inside), so the card never drifts and an answer keeps it. READ: `cardDesignSystem(card)` (`cases`) = {id (a non-empty string), name (a non-empty string, else null), version (an integer >= 1)}, anything else = null. RENDER: each surface of the card paints with that version's STAMPED theme and its document's density (design-system-pages.json THEMED RENDER) in the app's mode: tRPC `designSystems.get {id, version}` (`theme` + `document.density`; synced versions carry no document), read once per version and cached for the app's life (a published version never changes); while it loads the surface's place holds THE skeleton (feedback-states.json) at the surface's width, and a failed read (no access, deleted) paints the default theme, no toast. Interactivity, `surfaceData` and answers are unchanged. The caption above a surface = `surfaceCaption(designSystem)` (`captionCases`): `copy.surface`, or with a pin that has a name `copy.surfaceWith` ({name}, {version}). Older clients ignore the field and paint the default theme; decisions are unchanged.",
+    "cases": [
+      {
+        "name": "a pinned plan",
+        "card": {
+          "kind": "plan",
+          "pages": [
+            {
+              "title": "A",
+              "text": null,
+              "pictures": [],
+              "question": null,
+              "surface": {
+                "version": "1.0",
+                "root": {
+                  "id": "s",
+                  "component": "Stack",
+                  "children": [
+                    {
+                      "id": "t",
+                      "component": "Text",
+                      "props": {
+                        "text": "Hi"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "designSystem": {
+            "id": "ds-1",
+            "name": "Acme",
+            "version": 3
+          }
+        },
+        "expected": {
+          "id": "ds-1",
+          "name": "Acme",
+          "version": 3
+        }
+      },
+      {
+        "name": "a question card pinned without a name",
+        "card": {
+          "kind": "question",
+          "question": "Which?",
+          "options": [
+            "A"
+          ],
+          "designSystem": {
+            "id": "ds-1",
+            "name": "",
+            "version": 1
+          }
+        },
+        "expected": {
+          "id": "ds-1",
+          "name": null,
+          "version": 1
+        }
+      },
+      {
+        "name": "no pin",
+        "card": {
+          "kind": "plan",
+          "pages": []
+        },
+        "expected": null
+      },
+      {
+        "name": "a null pin",
+        "card": {
+          "kind": "plan",
+          "pages": [],
+          "designSystem": null
+        },
+        "expected": null
+      },
+      {
+        "name": "a version below 1",
+        "card": {
+          "kind": "plan",
+          "pages": [],
+          "designSystem": {
+            "id": "ds-1",
+            "name": "Acme",
+            "version": 0
+          }
+        },
+        "expected": null
+      },
+      {
+        "name": "a fractional version",
+        "card": {
+          "kind": "plan",
+          "pages": [],
+          "designSystem": {
+            "id": "ds-1",
+            "name": "Acme",
+            "version": 1.5
+          }
+        },
+        "expected": null
+      },
+      {
+        "name": "a version as a string",
+        "card": {
+          "kind": "plan",
+          "pages": [],
+          "designSystem": {
+            "id": "ds-1",
+            "name": "Acme",
+            "version": "2"
+          }
+        },
+        "expected": null
+      },
+      {
+        "name": "an empty id",
+        "card": {
+          "kind": "plan",
+          "pages": [],
+          "designSystem": {
+            "id": "",
+            "name": "Acme",
+            "version": 2
+          }
+        },
+        "expected": null
+      },
+      {
+        "name": "not an object",
+        "card": {
+          "kind": "plan",
+          "pages": [],
+          "designSystem": "ds-1"
+        },
+        "expected": null
+      }
+    ],
+    "captionCases": [
+      {
+        "name": "no pin",
+        "pin": null,
+        "expected": "Preview"
+      },
+      {
+        "name": "a named pin",
+        "pin": {
+          "id": "ds-1",
+          "name": "Acme",
+          "version": 3
+        },
+        "expected": "Preview · Acme v3"
+      },
+      {
+        "name": "a pin without a name",
+        "pin": {
+          "id": "ds-1",
+          "name": null,
+          "version": 3
+        },
+        "expected": "Preview"
+      }
+    ]
   }
 }

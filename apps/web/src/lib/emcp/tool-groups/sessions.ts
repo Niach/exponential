@@ -30,7 +30,7 @@ import { endSession, stopSession, SUMMARY_DROPPED_WARNING } from "@/lib/sessions
 import { linkIssues, unlinkIssue } from "@/lib/sessions/issues"
 import { escalateCard } from "@/lib/sessions/escalate"
 import { postReplies, postSuggestions } from "@/lib/sessions/suggestions"
-import { buildPlanCard, buildQuestionCard, buildSealedShowCard, buildSurfaceCard, picturesOnlySurface, postSealedSuggestionCard, postShowCard, sealedCardEnvelope, sealedShowExtrasSchema } from "@/lib/sessions/plan"
+import { buildPlanCard, buildQuestionCard, buildSealedShowCard, buildSurfaceCard, picturesOnlySurface, postSealedSuggestionCard, postShowCard, sealedCardEnvelope, sealedShowExtrasSchema, stampDesignSystem } from "@/lib/sessions/plan"
 import { loadAgentForUser } from "@/lib/agents/conversation"
 import { loadAppForUser } from "@/lib/apps/editor-session"
 import { err, ok } from "../helpers"
@@ -726,6 +726,7 @@ export function registerSessionTools(scope: ToolScope) {
             const extras = sealedShowExtrasSchema.parse({ sealedCard, kind, askText, listenerCopies })
             const card = buildSealedShowCard(extras.sealedCard, extras.kind)
             if (result !== undefined && (CARD_CLEAR_FIELDS as readonly string[]).includes(`result`)) card.result = result
+            await stampDesignSystem(card, own.id)
             return ok(
               await postShowCard({
                 userId: user.id,
@@ -774,6 +775,7 @@ export function registerSessionTools(scope: ToolScope) {
           }
           // results-tab.json: an explicit flag rides every kind.
           if (result !== undefined) card.result = result
+          await stampDesignSystem(card, own.id)
           return ok(await postShowCard({ userId: user.id, sessionId: own.id, card, replace }))
         } catch (e) {
           return err(e)

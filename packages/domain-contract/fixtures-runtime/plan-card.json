@@ -31,7 +31,8 @@
     "next": "Next",
     "decide": "Your decision",
     "cancel": "Cancel",
-    "answerAttachmentsLimit": "Attach at most four pictures and four files"
+    "answerAttachmentsLimit": "Attach at most four pictures and four files",
+    "surfaceWith": "Preview · {name} v{version}"
   },
   "testIds": {
     "card": "plan-card",
@@ -105,5 +106,6 @@
   "answerAttachmentsCaps": {
     "images": 4,
     "files": 4
-  }
+  },
+  "designSystem": {}
 }
