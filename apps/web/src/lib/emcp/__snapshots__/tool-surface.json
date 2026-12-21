@@ -3101,7 +3101,7 @@
     {
       "name": "exponential_notifications_push",
       "title": null,
-      "description": "An APP's own notification: only an app's action sends one (its exponential port, notifications.push), never an agent. Inbox row + push to the member the run acts as, or `to` (member ids of the app's team); a tap opens the app's `screen` with `params`. At most 12 an hour per member. Answers {sent, skipped}.",
+      "description": "An APP's own notification: only an app's action sends one (its exponential port, notifications.push), never an agent. Inbox row + push to the member the run acts as, or `to` (member ids of the app's team); a tap opens the app's `screen` with `params`. `actions` run right on the notification: each names an action of the app with fixed `args`; `input` types one param. At most 12 an hour per member. Answers {sent, skipped}.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -3128,6 +3128,64 @@
               "maxLength": 64
             },
             "additionalProperties": {}
+          },
+          "actions": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "action": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "args": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "additionalProperties": {}
+                },
+                "input": {
+                  "type": "object",
+                  "properties": {
+                    "param": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "number",
+                        "text"
+                      ]
+                    },
+                    "placeholder": {
+                      "type": "string",
+                      "maxLength": 40
+                    }
+                  },
+                  "required": [
+                    "param",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "title",
+                "action"
+              ],
+              "additionalProperties": false
+            }
           },
           "to": {
             "maxItems": 50,
@@ -9151,7 +9209,7 @@
     {
       "name": "exponential_notifications_write",
       "title": "Change notifications",
-      "description": "Your notifications: list, mark_read (one or all); push = an app's own push. Reads: exponential_notifications. op = mark_read{id?, all?} | push{title, body?, screen?, params?, to?}",
+      "description": "Your notifications: list, mark_read (one or all); push = an app's own push. Reads: exponential_notifications. op = mark_read{id?, all?} | push{title, body?, screen?, params?, actions?, to?}",
       "annotations": {
         "title": "Change notifications",
         "readOnlyHint": false,
