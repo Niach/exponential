@@ -28,7 +28,7 @@ public enum GenuiModel {
     /// Fixture `hosted`, in order.
     public static let hosted: [Hosted] = [
         Hosted(value: "haiku", label: "Claude Haiku"),
-        Hosted(value: "sonnet", label: "Claude Sonnet"),
+        Hosted(value: "opus", label: "Claude Opus"),
     ]
 
     public struct Notice: Equatable, Sendable {

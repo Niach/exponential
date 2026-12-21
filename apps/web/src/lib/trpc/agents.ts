@@ -63,6 +63,7 @@ import { AGENT_REPOSITORY_COPY } from "@exp/domain-contract/agent-settings"
 import { clearFailuresSql, reenabledTriggerIds } from "@/lib/agents/trigger-failures"
 import { endPrivateConversationsInTx } from "@/lib/agents/group-chat"
 import { KILL_REASONS } from "@/lib/sessions/end-reasons"
+import { foldRetiredModel } from "@/lib/coding-launch-prefs"
 
 // NEW-2: team AGENTS = definition rows (Settings → Agents; owner writes,
 // members read the synced `agents` shape). An agent runs as conversation
@@ -355,7 +356,7 @@ export const agentsRouter = router({
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id
       await assertTeamOwner(userId, input.teamId)
-      const model = input.model || null
+      const model = foldRetiredModel(input.model || null)
       assertRunnerVocabulary({ cli: input.cli, ...(model ? { model } : {}) })
       return ctx.db.transaction(async (tx) => {
         const txid = await generateTxId(tx)
@@ -477,7 +478,7 @@ export const agentsRouter = router({
       const cli = input.cli ?? runner.cli ?? undefined
       // The model comes from the CLI's vocabulary like a send's; a blank (an
       // old client's "CLI default") = unset, never stored.
-      const model = input.model === undefined ? undefined : input.model || null
+      const model = input.model === undefined ? undefined : foldRetiredModel(input.model || null)
       if (model || input.cli) assertRunnerVocabulary({ cli, ...(model ?? runner.model ? { model: (model ?? runner.model)! } : {}) })
       // A new device re-stamps every conversation's visibility (its device's
       // share decides it) and hands them over: queued again, the new device

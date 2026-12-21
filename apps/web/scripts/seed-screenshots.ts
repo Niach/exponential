@@ -711,7 +711,7 @@ async function seedSessionTree(ctx: {
       // #EXP-2696: the one agent whose definition PINS its model, so the
       // New composer's agent tab shows device, account and model read-only
       // (the `new-composer-agent` capture).
-      model: `sonnet`,
+      model: `fable`,
       triggers: [] satisfies AgentTrigger[],
     },
   ]

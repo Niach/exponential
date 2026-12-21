@@ -50,12 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-21-plan-previews-design-system",
+    id: "2026-12-21-opus-5-6",
     date: "2026-12-21",
-    title: "Plans paint in your design system",
-    summary: "A plan or question card now draws its previews in the design system its session uses, named above each preview.",
-    body: r##"- **Previews in your design system**: the previews in a plan or question card, on every page, use the design system version the session was pinned to, on web, desktop, iPhone and Android.
-- **Named**: the caption above a preview names the design system and its version."##,
+    title: "Opus 5.6 is the default",
+    summary: "Every Claude session, team agent and the Assistant now run Claude Opus 5.6; the model pickers list Fable, Opus and Haiku.",
+    body: r##"- **Opus 5.6**: picking Opus, and every session that never picked a model, runs Claude Opus 5.6, on web, desktop, iPhone, Android and Exponential Desktop.
+- **Fewer models**: Sonnet and Opus 5.5 are gone from every model picker. A device, agent or session set to Sonnet now runs Opus 5.6, nothing to change by hand.
+- **genUI**: the hosted genUI models are Claude Haiku and Claude Opus."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

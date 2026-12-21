@@ -11505,7 +11505,7 @@
       "notes": {
         "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
         "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
-        "desktop": "#EXP-2696: `EXP_DEV_NEW_COMPOSER_TAB=agent` picks the first team agent whose definition pins a model (the seed's Release pins Sonnet), so device, account and model read as muted text."
+        "desktop": "#EXP-2696: `EXP_DEV_NEW_COMPOSER_TAB=agent` picks the first team agent whose definition pins a model (the seed's Release pins Fable), so device, account and model read as muted text."
       }
     },
     {
@@ -11725,6 +11725,50 @@
         "env": {
           "EXP_DEV_COMPOSER_ACCOUNT_OPEN": "1",
           "EXP_DEV_NEW_COMPOSER_TAB": "coding-device"
+        }
+      }
+    },
+    {
+      "id": "new-composer-model",
+      "group": "coding",
+      "title": "New composer \u00b7 Model pick",
+      "blurb": "THE New composer on the Assistant tab with its Model pick open (owner 2026-12-21): every model named, Fable, Opus (Claude Opus 5.6, the default, checked) and Haiku; no Default row, no Sonnet.",
+      "order": 119,
+      "web": {
+        "route": "/home",
+        "anchor": {
+          "testId": "new-composer-field-model",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerModel",
+        "settleMs": 600
+      },
+      "webMobile": {
+        "route": "/home",
+        "anchor": {
+          "testId": "new-composer-field-model",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerModel",
+        "settleMs": 600
+      },
+      "ios": {
+        "shot": "sg_new-composer-model",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-model",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "assistant",
+          "EXP_DEV_COMPOSER_MODEL_OPEN": "1"
         }
       }
     },

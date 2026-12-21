@@ -78,7 +78,7 @@ describe(`private local models (#EXP-2302, ctx.peers)`, () => {
 
 describe(`genuiSavePayload`, () => {
   it(`Off clears the model and still sends the fallback`, () => {
-    expect(genuiSavePayload(`off`, `sonnet`)).toEqual({ genuiModel: null, genuiFallback: `sonnet` })
+    expect(genuiSavePayload(`off`, `opus`)).toEqual({ genuiModel: null, genuiFallback: `opus` })
     expect(genuiSavePayload(`haiku`, `off`)).toEqual({ genuiModel: `haiku`, genuiFallback: `off` })
   })
 })

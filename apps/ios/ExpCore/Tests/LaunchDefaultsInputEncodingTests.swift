@@ -38,12 +38,12 @@ final class LaunchDefaultsInputEncodingTests: XCTestCase {
 
         let row = try JSONDecoder().decode(
             DeviceLaunchDefaults.self,
-            from: Data(#"{"agents":{"claude":{"model":"sonnet","threadModel":"haiku","subagentModel":"opus"},"codex":{"model":"gpt-5.6-sol","threadModel":"gpt-5.6-luna"}}}"#.utf8)
+            from: Data(#"{"agents":{"claude":{"model":"haiku","threadModel":"haiku","subagentModel":"opus"},"codex":{"model":"gpt-5.6-sol","threadModel":"gpt-5.6-luna"}}}"#.utf8)
         )
-        XCTAssertEqual(row.agents?["claude"]?.model, "sonnet")
+        XCTAssertEqual(row.agents?["claude"]?.model, "haiku")
         XCTAssertEqual(row.agents?["codex"]?.model, "gpt-5.6-sol")
 
-        XCTAssertEqual(DomainContract.codingModelValues, ["fable", "opus", "sonnet", "haiku"])
+        XCTAssertEqual(DomainContract.codingModelValues, ["fable", "opus", "haiku"])
         XCTAssertEqual(LaunchVocabulary.modelValues(for: "claude"), DomainContract.codingModelValues)
         XCTAssertEqual(LaunchVocabulary.modelValues(for: "codex"), DomainContract.codexModelValues)
         XCTAssertFalse(LaunchVocabulary.modelValues(for: "codex").contains(LaunchVocabulary.cliDefault))
@@ -120,9 +120,9 @@ final class LaunchDefaultsInputEncodingTests: XCTestCase {
     /// the sheet seeds as the contract default).
     func testComputerUseModelRidesBesideTheSwitchAndIsOmittedWhenNil() throws {
         let picked = try json(DeviceLaunchDefaultsInput(
-            agents: [:], computerUse: true, computerUseModel: "sonnet"
+            agents: [:], computerUse: true, computerUseModel: "fable"
         ))
-        XCTAssertEqual(picked["computerUseModel"] as? String, "sonnet")
+        XCTAssertEqual(picked["computerUseModel"] as? String, "fable")
         XCTAssertEqual(Set(picked.keys), ["agents", "computerUse", "computerUseModel"])
         let unset = try json(DeviceLaunchDefaultsInput(agents: [:], computerUse: true))
         XCTAssertNil(unset.index(forKey: "computerUseModel"))
@@ -154,9 +154,9 @@ final class LaunchDefaultsInputEncodingTests: XCTestCase {
     /// sends the fallback even while the model is Off (nil = no key).
     func testGenuiModelAndFallbackRideTopLevel() throws {
         let picked = try json(DeviceLaunchDefaultsInput(
-            agents: [:], computerUse: false, computerUseModel: "haiku", genuiModel: "sonnet", genuiFallback: "off"
+            agents: [:], computerUse: false, computerUseModel: "haiku", genuiModel: "opus", genuiFallback: "off"
         ))
-        XCTAssertEqual(picked["genuiModel"] as? String, "sonnet")
+        XCTAssertEqual(picked["genuiModel"] as? String, "opus")
         XCTAssertEqual(picked["genuiFallback"] as? String, "off")
         let off = try json(DeviceLaunchDefaultsInput(agents: [:], computerUse: false, genuiFallback: "haiku"))
         XCTAssertNil(off.index(forKey: "genuiModel"))
@@ -165,10 +165,10 @@ final class LaunchDefaultsInputEncodingTests: XCTestCase {
         let decode = { (raw: String) throws -> DeviceLaunchDefaults in
             try JSONDecoder().decode(DeviceLaunchDefaults.self, from: Data(raw.utf8))
         }
-        let row = try decode(#"{"genuiModel":"local:ui.2b","genuiFallback":"sonnet"}"#)
+        let row = try decode(#"{"genuiModel":"local:ui.2b","genuiFallback":"opus"}"#)
         XCTAssertEqual(row.genuiModel, "local:ui.2b")
         XCTAssertEqual(LaunchVocabulary.seedGenuiModel(row), "local:ui.2b")
-        XCTAssertEqual(LaunchVocabulary.seedGenuiFallback(row), "sonnet")
+        XCTAssertEqual(LaunchVocabulary.seedGenuiFallback(row), "opus")
         let odd = try decode(#"{"defaultAgent":"codex","genuiModel":7,"genuiFallback":"opus"}"#)
         XCTAssertNil(odd.genuiModel)
         XCTAssertEqual(odd.defaultAgent, "codex")

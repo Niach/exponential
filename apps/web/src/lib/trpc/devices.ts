@@ -114,7 +114,7 @@ import { hostedIds, withdrawShareInTx, type HostedByTeam } from "@/lib/device-sh
 import { notifyAgentSignOuts, notifyDeviceShareRemoved } from "@/lib/integrations/notifications"
 import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
-import { agentEffortValues, agentModelValues } from "@/lib/coding-launch-prefs"
+import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { LANE_CLASSES, reportLaneGrants } from "@/lib/sessions/lane-grants"
 import {
@@ -148,6 +148,27 @@ const codingAgentValues = contract.codingAgent.values as [string, ...string[]]
 // `pending` until completeCommand, so a missed cycle redelivers for free.
 const COMMANDS_PER_HEARTBEAT = 32
 
+// Owner 2026-12-21: an old client's or device's RETIRED claude pick
+// (`sonnet`) in any model key saves as its replacement (`opus` = Opus 5.6),
+// never dropped; migration 0358 did the same to the stored rows.
+function foldRetiredLaunchDefaults(
+  input: z.infer<typeof deviceLaunchDefaultsSchema>
+): z.infer<typeof deviceLaunchDefaultsSchema> {
+  return {
+    ...input,
+    computerUseModel: foldRetiredModel(input.computerUseModel),
+    genuiModel: foldRetiredModel(input.genuiModel),
+    genuiFallback: foldRetiredModel(input.genuiFallback),
+    ...(input.agents
+      ? {
+          agents: Object.fromEntries(
+            Object.entries(input.agents).map(([agent, d]) => [agent, d && typeof d.model === `string` ? { ...d, model: foldRetiredModel(d.model) } : d])
+          ),
+        }
+      : {}),
+  }
+}
+
 // EXP-481: field-wise vocabulary clamp for launch defaults. ALWAYS clamps
 // (never rejects) so version skew — a device or client with a newer/older
 // model vocabulary — degrades a single field instead of failing the whole
@@ -158,8 +179,9 @@ const COMMANDS_PER_HEARTBEAT = 32
 // (EXP-1158) and `computerUseDisplayId` (NEW-59), which `setLaunchDefaults`
 // carries forward.
 function clampLaunchDefaults(
-  input: z.infer<typeof deviceLaunchDefaultsSchema>
+  sent: z.infer<typeof deviceLaunchDefaultsSchema>
 ): DeviceLaunchDefaults {
+  const input = foldRetiredLaunchDefaults(sent)
   const agentIds = contract.codingAgent.values as readonly string[]
   const out: DeviceLaunchDefaults = {}
   if (input.defaultAgent && agentIds.includes(input.defaultAgent)) {

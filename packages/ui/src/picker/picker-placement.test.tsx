@@ -33,7 +33,7 @@ describe(`pickerPlacement (picker-presentation.json placementCases)`, () => {
 
 const models: PickerItem[] = [
   { value: `opus`, label: `Opus` },
-  { value: `sonnet`, label: `Sonnet` },
+  { value: `haiku`, label: `Haiku` },
 ]
 const devices: PickerItem[] = [
   { value: `mac`, label: `Mac` },
@@ -110,7 +110,7 @@ describe(`the composer options row in a dialog (N-14)`, () => {
     expect(row.nextElementSibling).toBe(slot())
     expect(body!.className).toContain(`max-h-72`)
     expect(body!.className).toContain(`w-full`)
-    expect(body!.textContent).toContain(`Sonnet`)
+    expect(body!.textContent).toContain(`Haiku`)
   })
 
   it(`opening a second pin replaces the first one's rows`, () => {
@@ -127,8 +127,8 @@ describe(`the composer options row in a dialog (N-14)`, () => {
     const onModel = vi.fn()
     render(<OptionsRowInDialog onModel={onModel} />)
     click(trigger(`Model`))
-    click(screen.getByText(`Sonnet`))
-    expect(onModel).toHaveBeenCalledWith(`sonnet`)
+    click(screen.getByText(`Haiku`))
+    expect(onModel).toHaveBeenCalledWith(`haiku`)
     expect(bodies()).toHaveLength(0)
     expect(slot().childElementCount).toBe(0)
   })

@@ -265,7 +265,7 @@ struct NewComposerSpecimens: View {
         case .model:
             value(
                 "composer-model", NewComposerFieldCopy.model,
-                field.mode == .read ? "Sonnet" : tabKind == .device ? "Opus · High" : "Opus",
+                field.mode == .read ? "Fable" : tabKind == .device ? "Opus · High" : "Opus",
                 icon: field.mode == .read ? "coding-assistant" : nil, width: width, read: field.mode == .read
             )
         case .repository:
