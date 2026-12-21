@@ -8,7 +8,8 @@
 # checks the upgrade (ede replaced, the remembered session renamed to arcos), and a
 # stand-in for an exponential-desktop from before #EDE-293 that still ships
 # /usr/bin/exponential-app: the file moves to the exponential-app package in
-# the same upgrade. Then the app's upgrade unit runs against the copy.
+# the same upgrade. Then the app's upgrade unit runs against the copy, and
+# (#AOS-2) an installed exponential-desktop upgrades onto arcos.
 set -eu
 . /etc/os-release
 echo "== $PRETTY_NAME"
@@ -39,6 +40,11 @@ for b in /usr/bin/arcos-compositor /usr/bin/arcos-session /usr/bin/arcos-shell /
 done
 # #EDE-316 (review S9): every package installs the sealed prompts unreadable
 # by others (the packers set it; the stage leaves it readable).
+# #AOS-2: the old names link to the new programs for one release (a session
+# started before the upgrade restarts its lock screen and shell by them).
+for b in compositor session ui services secrets theme ctl shell sealed; do
+  test "$(readlink /usr/bin/exponential-$b)" = "arcos-$b" || { echo "/usr/bin/exponential-$b is no link to arcos-$b" >&2; exit 1; }
+done
 test "$(stat -c %a /usr/bin/arcos-sealed)" = 711 || { echo "arcos-sealed: mode $(stat -c %a /usr/bin/arcos-sealed), not 711" >&2; exit 1; }
 arcos-ui --dir "$(mktemp -d)/ui" check
 test -f /usr/share/arcos/apps/notes.app.json
@@ -84,5 +90,18 @@ if command -v dpkg >/dev/null 2>&1; then
     noble) /usr/lib/arcos/bin/Xwayland -version 2>&1 | grep 'Xwayland Version 24\.1\.' ;;
     *) test ! -e /usr/lib/arcos/bin/Xwayland ;;
   esac
+  # #AOS-2: an installed exponential-desktop moves onto arcos through the
+  # Updates button's upgrade (`--with-new-pkgs`, ede-services' updates),
+  # its remembered session renamed with it.
+  apt-get purge -y -qq arcos >/dev/null
+  moved="$(mktemp -d)"; mkdir -p "$moved/DEBIAN"
+  printf 'Package: exponential-desktop\nVersion: 0.0.2-1\nArchitecture: amd64\nDepends: exponential-app\nMaintainer: x <x@x>\nDescription: stand-in\n stand-in\n' > "$moved/DEBIAN/control"
+  dpkg-deb --build "$moved" /tmp/exponential-desktop-installed.deb >/dev/null && dpkg -i /tmp/exponential-desktop-installed.deb >/dev/null
+  printf '[User]\nSession=exponential\n' > /var/lib/AccountsService/users/person
+  apt-get -y -qq --with-new-pkgs upgrade >/dev/null
+  dpkg-query -W -f '${Status}' arcos | grep -q 'ok installed' || { echo "the upgrade did not bring arcos" >&2; exit 1; }
+  test "$(dpkg-query -W -f '${Architecture}' exponential-desktop)" = all || { echo "exponential-desktop is not the transitional package" >&2; exit 1; }
+  grep -q '^Session=arcos$' /var/lib/AccountsService/users/person
+  test -x /usr/bin/arcos-compositor
 fi
 echo "== $PRETTY_NAME: ok"

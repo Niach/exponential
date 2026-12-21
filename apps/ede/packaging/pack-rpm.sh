@@ -41,7 +41,7 @@ Name: arcos
 Version: $version
 Release: 1
 Summary: arcOS
-# #AOS-2: arcOS is arcOS now; dnf replaces the old package.
+# #AOS-2: Exponential Desktop is arcOS now; dnf replaces the old package.
 Obsoletes: exponential-desktop < %{version}-%{release}
 Provides: exponential-desktop = %{version}-%{release}
 License: Apache-2.0

@@ -971,7 +971,7 @@ jobs:
           if-no-files-found: ignore
 
   # T1 eUI parity (2026-10-30): every renderer's conformance runner + the
-  # `conformant` check on every PR that touches eUI (arcos-ui.yml with
+  # `conformant` check on every PR that touches eUI (exponential-ui.yml with
   # conformance_only; the full suite stays in release-suite.yml).
   eui:
     needs: [pick, changes]

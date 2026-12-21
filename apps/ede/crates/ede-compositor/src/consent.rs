@@ -222,7 +222,10 @@ impl Policy {
     }
 
     pub fn parse(text: &str) -> Result<Policy, String> {
-        let policy: Policy = toml::from_str(text).map_err(|e| e.to_string())?;
+        let mut policy: Policy = toml::from_str(text).map_err(|e| e.to_string())?;
+        for entry in &mut policy.allow {
+            entry.path = renamed(&entry.path);
+        }
         for entry in &policy.allow {
             if !matches!(entry.principal.as_str(), "root" | "computer-use") {
                 return Err(format!("{}: principal must be root or computer-use", entry.path.display()));
@@ -249,6 +252,16 @@ impl Policy {
         let Some(exe) = peer.exe_path() else { return false };
         self.allow.iter().any(|e| e.path == exe && e.sha256.is_some())
     }
+}
+
+/// #AOS-2, one release: an entry naming an installed program by its name
+/// before arcOS (`/usr/bin/exponential-ctl`) names the program it is now
+/// (`/usr/bin/arcos-ctl`; the package links the old name to it), as
+/// `/proc/<pid>/exe` reads it. An entry's hash still has to match.
+fn renamed(path: &Path) -> PathBuf {
+    const OLD: &[&str] = &["compositor", "session", "ui", "services", "secrets", "theme", "ctl", "shell", "sealed"];
+    let renamed = path.to_str().and_then(|p| p.strip_prefix("/usr/bin/exponential-")).filter(|name| OLD.contains(name));
+    renamed.map_or_else(|| path.to_path_buf(), |name| PathBuf::from(format!("/usr/bin/arcos-{name}")))
 }
 
 pub(crate) fn hex32(text: &str) -> Option<[u8; 32]> {
@@ -461,6 +474,13 @@ impl Gate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_entry_of_a_program_before_arcos_names_it_now() {
+        let policy = Policy::parse("[[allow]]\npath = \"/usr/bin/exponential-ctl\"\nprincipal = \"root\"\n[[allow]]\npath = \"/usr/bin/exponential\"\nprincipal = \"computer-use\"\n").unwrap();
+        assert_eq!(policy.allow[0].path, PathBuf::from("/usr/bin/arcos-ctl"));
+        assert_eq!(policy.allow[1].path, PathBuf::from("/usr/bin/exponential"), "the CLI keeps its name");
+    }
 
     #[test]
     fn the_policy_parses_and_refuses_what_it_does_not_know() {

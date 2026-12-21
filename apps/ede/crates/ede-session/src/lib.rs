@@ -348,11 +348,11 @@ pub fn application_dirs() -> Vec<PathBuf> {
 
 /// The directory under the XDG config, state, data and cache homes (#AOS-2).
 pub const DIR: &str = "arcos";
-/// The runtime directory's name, kept from arcOS: the space
+/// The runtime directory's name, kept from Exponential Desktop: the space
 /// guard validates paths under it, and an older exponential-app finds the
 /// compositor there.
 pub const RUNTIME_DIR: &str = "exponential-desktop";
-/// What the homes' directory was called before: arcOS's
+/// What the homes' directory was called before: Exponential Desktop's
 /// (left behind as a link to the new one for one release, so an older
 /// exponential-app still finds it), then the 0.1.x `ede` package's.
 pub const LEGACY_DIRS: [&str; 2] = ["exponential-desktop", "ede"];
@@ -366,11 +366,11 @@ pub fn xdg_homes() -> Vec<PathBuf> {
         .collect()
 }
 
-/// The upgrades from arcOS and from the `ede` package: each
+/// The upgrades from Exponential Desktop and from the `ede` package: each
 /// home's old directory (the shell's documents with their git history,
 /// compositor.toml, the crash count, the MCP audit, the secrets) becomes
 /// `arcos`, once, and only where the new one does not exist yet; the first
-/// old name that is a directory moves. arcOS's name stays as
+/// old name that is a directory (or a link to one) moves. Exponential Desktop's name stays as
 /// a link to the new one. Returns the directories that moved.
 pub fn migrate_legacy_dirs(homes: &[PathBuf]) -> Vec<PathBuf> {
     homes
@@ -380,8 +380,14 @@ pub fn migrate_legacy_dirs(homes: &[PathBuf]) -> Vec<PathBuf> {
             if new.exists() {
                 return None;
             }
-            // A link (the one this leaves behind) is not a directory to move.
-            let old = LEGACY_DIRS.iter().map(|d| home.join(d)).find(|old| std::fs::symlink_metadata(old).is_ok_and(|m| m.is_dir()))?;
+            // A directory moves; so does a person's link to one (a dotfile
+            // manager's), as the link itself. The link this leaves behind
+            // (to `arcos`) is not one to move.
+            let old = LEGACY_DIRS.iter().map(|d| home.join(d)).find(|old| match std::fs::symlink_metadata(old) {
+                Ok(m) if m.is_symlink() => std::fs::read_link(old).is_ok_and(|to| to != Path::new(DIR)) && old.is_dir(),
+                Ok(m) => m.is_dir(),
+                Err(_) => false,
+            })?;
             std::fs::rename(&old, &new).ok()?;
             if old.file_name().is_some_and(|n| n == LEGACY_DIRS[0]) {
                 let _ = std::os::unix::fs::symlink(DIR, &old);
@@ -465,8 +471,9 @@ mod tests {
         let root = std::env::temp_dir().join(format!("arcos-session-migrate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (config, state, data, cache) = (root.join("config"), root.join("state"), root.join("data"), root.join("cache"));
-        // config: arcOS's (and a stale ede beside it); state: ede's
-        // only; data: arcos already there; cache: nothing.
+        // config: Exponential Desktop's (and a stale ede beside it); state:
+        // ede's only; data: arcos already there; cache: a dotfile manager's
+        // link to a directory elsewhere.
         std::fs::create_dir_all(config.join("exponential-desktop/ui")).unwrap();
         std::fs::write(config.join("exponential-desktop/ui/panel.json"), "{}").unwrap();
         std::fs::create_dir_all(config.join("ede")).unwrap();
@@ -474,10 +481,13 @@ mod tests {
         std::fs::write(state.join("ede/crashes"), "1\n").unwrap();
         std::fs::create_dir_all(data.join("arcos")).unwrap();
         std::fs::create_dir_all(data.join("exponential-desktop")).unwrap();
-        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::create_dir_all(cache.join("dotfiles/desktop")).unwrap();
+        std::fs::write(cache.join("dotfiles/desktop/kept"), "").unwrap();
+        std::os::unix::fs::symlink("dotfiles/desktop", cache.join("exponential-desktop")).unwrap();
         let homes = [config.clone(), state.clone(), data.clone(), cache.clone()];
         let moved = migrate_legacy_dirs(&homes);
-        assert_eq!(moved, [config.join(DIR), state.join(DIR)]);
+        assert_eq!(moved, [config.join(DIR), state.join(DIR), cache.join(DIR)]);
+        assert!(cache.join("arcos/kept").exists(), "a linked directory moves as its link");
         assert!(config.join("arcos/ui/panel.json").exists());
         assert_eq!(std::fs::read_link(config.join("exponential-desktop")).unwrap(), Path::new(DIR), "the old name links to the new one");
         assert!(config.join("exponential-desktop/ui/panel.json").exists(), "an older app still finds its files");

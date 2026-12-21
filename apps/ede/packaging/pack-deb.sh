@@ -117,10 +117,18 @@ dpkg-deb --root-owner-group -Zxz --build "$stage" "$deb" >/dev/null
 echo "$deb"
 
 # #AOS-2: exponential-desktop, empty, one release so installed ones move onto
-# arcos with their next upgrade (apt removes it once nothing needs it).
+# arcos with their next upgrade. It stays installed until the person removes
+# it (apt's autoremove takes only what an install pulled in), and the release
+# after this one drops it from the repository. Its old lock screen PAM file
+# goes (the lock screen is arcos-sealed now, also for a session started
+# before the upgrade: /usr/bin/exponential-sealed links to it).
 old="$(mktemp -d)"; chmod 755 "$old"
 install -Dm644 "$src/usr/share/licenses/arcos/LICENSE" "$old/usr/share/doc/exponential-desktop/copyright"
 mkdir -p "$old/DEBIAN"
+for script in preinst postinst postrm; do
+  printf '#!/bin/sh\nset -e\ndpkg-maintscript-helper rm_conffile /etc/pam.d/exponential-desktop %s exponential-desktop -- "$@"\nexit 0\n' "$debversion~" > "$old/DEBIAN/$script"
+  chmod 755 "$old/DEBIAN/$script"
+done
 cat > "$old/DEBIAN/control" <<CONTROL
 Package: exponential-desktop
 Version: $debversion
@@ -131,8 +139,8 @@ Priority: optional
 Homepage: https://exponential.at/desktop/
 Depends: arcos (>= $debversion)
 Description: transitional package for arcOS
- arcOS is arcOS now. This package moves an installed one onto
- the arcos package and can be removed afterwards.
+ Exponential Desktop is arcOS now. This package moves an installed one
+ onto the arcos package and can be removed afterwards.
 CONTROL
 dpkg-deb --root-owner-group --build "$old" "$out/exponential-desktop_${debversion}_all.deb" >/dev/null
 rm -rf "$old"

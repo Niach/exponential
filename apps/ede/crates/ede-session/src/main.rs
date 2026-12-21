@@ -27,18 +27,20 @@ extern "C" fn on_terminate(_: libc::c_int) {
 fn main() -> ExitCode {
     // #ERR-12: the crash monitor (this binary) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let session = matches!(args.first().map(String::as_str), None | Some("--safe-mode"));
+    // #AOS-2: the old directories move before anything reads them or makes
+    // the new ones (the log's init and the crash watch make the cache's).
+    let moved = if session { migrate_legacy_dirs(&xdg_homes()) } else { Vec::new() };
     // #LOGS-2: the log as before (stdout), plus Sentry when diagnostics are on.
     let _observability = ede_observability::init("session", "info", ede_observability::Output::Stdout);
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    for dir in moved {
+        tracing::info!("moved the old directory to {}", dir.display());
+    }
     match args.first().map(String::as_str) {
         Some("--ready") => ready(),
         Some("--device") => device(),
         None | Some("--safe-mode") => {
-            // #AOS-2: the old directories move before anything reads them or
-            // makes the new ones (the crash watch makes the cache's).
-            for dir in migrate_legacy_dirs(&xdg_homes()) {
-                tracing::info!("moved the old directory to {}", dir.display());
-            }
             ede_observability::watch_native_crashes("session");
             run(!args.is_empty())
         }

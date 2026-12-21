@@ -634,9 +634,15 @@ impl Units {
 }
 
 /// Whether process `pid` is a running arcos-compositor (its name, as
-/// the kernel keeps 15 characters of it).
+/// the kernel keeps 15 characters of it). #AOS-2: for one release also the
+/// `exponential-compositor` of a session started before the upgrade.
 pub fn is_compositor(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| "arcos-compositor".starts_with(comm.trim()) && comm.trim().len() >= 15)
+    std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| is_compositor_comm(comm.trim()))
+}
+
+/// [`is_compositor`] over a `comm` as the kernel keeps it.
+pub fn is_compositor_comm(comm: &str) -> bool {
+    comm.len() >= 15 && ["arcos-compositor", "exponential-compositor"].iter().any(|name| name.starts_with(comm))
 }
 
 /// `app-exponential_p41.slice` → 41: a compositor's slice of all spaces.
@@ -948,6 +954,14 @@ pub fn end_main(mut args: impl Iterator<Item = String>) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_compositor_of_either_name_counts_one_release() {
+        assert!(is_compositor_comm("arcos-composito"));
+        assert!(is_compositor_comm("exponential-com"));
+        assert!(!is_compositor_comm("exponential-she"));
+        assert!(!is_compositor_comm("arcos"));
+    }
 
     fn units() -> Units {
         Units {

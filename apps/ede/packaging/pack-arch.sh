@@ -55,7 +55,7 @@ options=(!strip !debug)
 
 package_arcos() {
   pkgdesc='arcOS: a Wayland desktop session with a shell drawn from genUI documents'
-  # #AOS-2: arcOS is arcOS now.
+  # #AOS-2: Exponential Desktop is arcOS now.
   replaces=(exponential-desktop)
   conflicts=(exponential-desktop)
   provides=("exponential-desktop=\$pkgver")

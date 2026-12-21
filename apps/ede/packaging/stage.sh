@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds arcOS (#AOS-2; arcOS before) and stages what every package ships (#EDE-34):
+# Builds arcOS (#AOS-2; Exponential Desktop before) and stages what every package ships (#EDE-34):
 #   apps/ede/packaging/stage.sh [--dev] [--no-build] <dir>
 # The .deb, .rpm and Arch package are packed from the same tree
 # (pack-deb.sh, pack-rpm.sh, pack-arch.sh), built once on Ubuntu 24.04 (the
@@ -69,6 +69,15 @@ install -Dm755 "$shell_target/$profile/exponential" "$stage/usr/bin/exponential"
 # pack-arch.sh); the stage keeps it readable, because packers run as other
 # users than the one that staged it (build-ede's arch job packs as `builder`).
 install -Dm755 "$shell_target/$profile/arcos-sealed" "$stage/usr/bin/arcos-sealed"
+# #AOS-2: the old names link to the new programs for one release. A session
+# started before the upgrade keeps running its exponential-compositor, which
+# starts /usr/bin/exponential-sealed for its lock screen and whose supervisor
+# restarts /usr/bin/exponential-shell; a person's control.toml entries naming
+# /usr/bin/exponential-ctl keep matching too. Removed with the transitional
+# package (the release after this one).
+for bin in compositor session ui services secrets theme ctl shell sealed; do
+  ln -s "arcos-$bin" "$stage/usr/bin/exponential-$bin"
+done
 # The portal backend (#EDE-15): ScreenCast, Screenshot, RemoteDesktop,
 # GlobalShortcuts, Settings; the frontend routes them here (exponential-portals.conf).
 install -Dm755 "$target/$profile/xdg-desktop-portal-exponential" "$stage/usr/libexec/xdg-desktop-portal-exponential"

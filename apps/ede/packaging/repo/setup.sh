@@ -52,4 +52,4 @@ SOURCES
     ;;
   *) say "arcOS has no packages for ${PRETTY_NAME:-this system} yet."; exit 1 ;;
 esac
-say "arcOS is installed. Log out and pick \"Exponential\" on the login screen."
+say "arcOS is installed. Log out and pick \"arcOS\" on the login screen."
