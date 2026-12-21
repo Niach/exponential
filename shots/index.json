@@ -7004,6 +7004,13 @@
       }
     },
     "new-composer-model": {
+      "android": {
+        "file": "shots/new-composer-model/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 14432,
+        "sha256": "0d08c4a5f2a60564e8a22779749a86ef61e5aefbc756381a909cbcdfc2fafc72"
+      },
       "web": {
         "file": "shots/new-composer-model/web.webp",
         "width": 1800,
