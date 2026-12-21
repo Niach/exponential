@@ -4036,6 +4036,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "title":"Claude Code account a@b.dev is signed out on mint","body":null,
              "device_id":"d-mint","created_at":"x","updated_at":"x"}
             """.utf8)
+        // The entity carries every later column too.
+        XCTAssertNoThrow(try migrator.migrate(pool))
         let row = try JSONDecoder().decode(NotificationEntity.self, from: wire)
         try pool.write { db in try row.save(db) }
         let read = try pool.read { db in try NotificationEntity.fetchOne(db, key: "n-1") }

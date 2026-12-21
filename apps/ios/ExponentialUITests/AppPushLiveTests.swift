@@ -1,0 +1,162 @@
+import XCTest
+
+/// #VAPP-356 (inbox-route.json `app`): an app's own push, delivered and
+/// tapped, against a LOCAL seeded stack (`seed-screenshots.ts`: the CRM
+/// sample app). By hand only: skipped unless `EXP_E2E_PUSH_DIR` (pass it as
+/// TEST_RUNNER_EXP_E2E_PUSH_DIR, the instance as
+/// TEST_RUNNER_SNAPSHOT_INSTANCE_URL) names a directory whose every new
+/// `*.apns` file the caller delivers with
+/// `xcrun simctl push <sim> at.exponential <file>`, then deletes. Also needs
+/// `EXP_E2E_PUSH_USER`, `EXP_E2E_PUSH_TEAM` and `EXP_E2E_PUSH_APP` (row ids).
+final class AppPushLiveTests: XCTestCase {
+    @MainActor private lazy var app = XCUIApplication()
+    @MainActor private lazy var springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private var env: [String: String] { ProcessInfo.processInfo.environment }
+
+    @MainActor
+    func testATappedAppPushOpensItsScreen() throws {
+        continueAfterFailure = false
+        guard env["EXP_E2E_PUSH_DIR"] != nil else { throw XCTSkip("EXP_E2E_PUSH_DIR is not set (a local stack)") }
+        let session = try XCTUnwrap(
+            ScreenshotSession.payload(email: ScreenshotSeed.demoEmail, password: ScreenshotSeed.demoPassword),
+            "could not sign in"
+        )
+        app.launchArguments = ["-uiTesting", "-uiTestingReset"]
+        app.launchEnvironment["EXP_UITEST_SESSION"] = session
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 60), "not signed in")
+        // The apps shape (a local stack long-polls over HTTP/1.1).
+        sleep(20)
+
+        // A plain launch keeps the account and asks for the permission.
+        app.terminate()
+        app.launchArguments = []
+        app.launchEnvironment = [:]
+        app.launch()
+        let allow = springboard.buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 15) { allow.tap() }
+        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 30), "not signed in after the relaunch")
+
+        // In the background: the banner; its tap opens the screen it names.
+        XCUIDevice.shared.press(.home)
+        try push("Call Ben Ortiz back", screen: "contacts")
+        let banner = notification("Call Ben Ortiz back")
+        XCTAssertTrue(banner.waitForExistence(timeout: 20), "no banner")
+        keep("ios-app-push")
+        banner.tap()
+        try expectScreen("contacts")
+        sleep(3)
+        keep("ios-app-push-opened")
+
+        // The app already running: the next one moves it in place, so one
+        // Back leaves it.
+        XCUIDevice.shared.press(.home)
+        try push("Two companies went quiet", screen: "companies")
+        let second = notification("Two companies went quiet")
+        XCTAssertTrue(second.waitForExistence(timeout: 20), "no second banner")
+        second.tap()
+        try expectScreen("companies")
+
+        // On screen: its own thread shows nothing.
+        try push("Quiet while the app runs", screen: "contacts")
+        XCTAssertFalse(text("Quiet while the app runs").waitForExistence(timeout: 6), "a toast over the running app")
+        try expectScreen("companies")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 10), "Back did not leave the app")
+
+        // Another screen in front: the toast, whose Open routes like a tap.
+        app.buttons["tab-chats"].tap()
+        try push("Deal closes today", screen: nil)
+        XCTAssertTrue(text("Deal closes today").waitForExistence(timeout: 15), "no toast")
+        app.buttons["Open"].firstMatch.tap()
+        try expectScreen("pipeline")
+
+        // Not running: a cold launch lands there too.
+        app.terminate()
+        try push("Cold start", screen: "contacts", params: ["ref": "mia"])
+        let cold = notification("Cold start")
+        XCTAssertTrue(cold.waitForExistence(timeout: 20), "no banner for the closed app")
+        cold.tap()
+        try expectScreen("contacts")
+    }
+
+    /// The Inbox row of an app's own notification (the caller seeds one titled
+    /// `CRM: Inbox row` on the `contacts` screen) opens the same screen.
+    @MainActor
+    func testAnInboxRowOpensTheAppsScreen() throws {
+        continueAfterFailure = false
+        guard env["EXP_E2E_PUSH_DIR"] != nil else { throw XCTSkip("EXP_E2E_PUSH_DIR is not set (a local stack)") }
+        let session = try XCTUnwrap(
+            ScreenshotSession.payload(email: ScreenshotSeed.demoEmail, password: ScreenshotSeed.demoPassword),
+            "could not sign in"
+        )
+        app.launchArguments = ["-uiTesting", "-uiTestingReset"]
+        app.launchEnvironment["EXP_UITEST_SESSION"] = session
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 60), "not signed in")
+        app.buttons["tab-chats"].tap()
+        let inbox = app.descendants(matching: .any)["chats-inbox"].firstMatch
+        XCTAssertTrue(inbox.waitForExistence(timeout: 30), "no Inbox entry")
+        inbox.tap()
+        let row = text("CRM: Inbox row")
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "no row for the app's notification")
+        row.tap()
+        try expectScreen("contacts")
+    }
+
+    // MARK: - Helpers
+
+    /// Hands the caller one push, its data shaped as inbox-route.json
+    /// `pushAppCases` plus the keys every push carries.
+    @MainActor
+    private func push(_ title: String, screen: String?, params: [String: String] = [:]) throws {
+        let dir = try XCTUnwrap(env["EXP_E2E_PUSH_DIR"])
+        let appId = try XCTUnwrap(env["EXP_E2E_PUSH_APP"])
+        var payload: [String: Any] = [
+            "aps": ["alert": ["title": "CRM: \(title)", "body": "Globex pilot closes this week."], "sound": "default"],
+            "type": "agent_message",
+            "teamId": try XCTUnwrap(env["EXP_E2E_PUSH_TEAM"]),
+            "userId": try XCTUnwrap(env["EXP_E2E_PUSH_USER"]),
+            "notificationId": UUID().uuidString.lowercased(),
+            "thread": "app:\(appId)",
+            "source": "app:\(appId)",
+            "sourceName": "CRM",
+            "appId": appId,
+        ]
+        if let screen { payload["appScreen"] = screen }
+        if !params.isEmpty {
+            payload["appParams"] = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
+        }
+        let file = URL(fileURLWithPath: dir).appendingPathComponent("\(UUID().uuidString).apns")
+        try JSONSerialization.data(withJSONObject: payload).write(to: file, options: .atomic)
+    }
+
+    /// The run view with `screen`'s tab selected.
+    @MainActor
+    private func expectScreen(_ screen: String) throws {
+        XCTAssertTrue(app.descendants(matching: .any)["app-run"].firstMatch.waitForExistence(timeout: 30), "no run view")
+        let tab = app.descendants(matching: .any)["app-editor-preview-screens-\(screen)"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20), "no \(screen) tab")
+        let selected = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: tab)
+        wait(for: [selected], timeout: 15)
+    }
+
+    @MainActor
+    private func notification(_ title: String) -> XCUIElement {
+        springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+    }
+
+    @MainActor
+    private func text(_ fragment: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", fragment)).firstMatch
+    }
+
+    @MainActor
+    private func keep(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}
