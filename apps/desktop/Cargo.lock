@@ -11987,6 +11987,7 @@ dependencies = [
  "anyhow",
  "api",
  "backend-exponential",
+ "base64 0.22.1",
  "chat-store",
  "chrono",
  "ci-runner",

@@ -21,6 +21,8 @@ runner-service = { path = "../runner-service" }
 backend-exponential = { path = "../backend-exponential" }
 api = { path = "../api" }
 domain = { path = "../domain" }
+# #AOS-2: the Agent page's pictures travel in its document as data URLs.
+base64 = "0.22"
 coding = { path = "../coding" }
 # #AOS-1: the `local` kind: the Local desktops' runs on the machine's account store.
 elocal = { path = "../elocal" }
