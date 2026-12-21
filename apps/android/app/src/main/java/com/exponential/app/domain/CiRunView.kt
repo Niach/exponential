@@ -414,26 +414,14 @@ object CiRunView {
         }
         val disabled = !owner
         val notice = RunnerSettings.notice(client, caps, kind, platform)
-        val switchDisabled = disabled
         val os = RunnerSettings.osLabel(platform)
         val children = mutableListOf<JsonElement>()
         if (notice != null) {
             val n = copy.NOTICE.getValue(notice)
             children += inlineNotice("runner-notice", n.type, n.title, n.message)
         }
-        children += node(
-            "runner-enabled-row",
-            "SettingsRow",
-            { put("label", copy.ENABLED_LABEL); put("description", copy.ENABLED_DESCRIPTION) },
-            listOf(
-                node(ids.SWITCH, "Switch", {
-                    put("label", "")
-                    put("name", ids.SWITCH)
-                    put("checked", settings.enabled)
-                    put("disabled", switchDisabled)
-                }) { on("change", RunnerEvents.ENABLED) },
-            ),
-        )
+        // #EXP-2305 (device-sharing.json): no on/off switch: the device's
+        // Teams › CI picker turns the runner on; this section holds its settings.
         if (settings.enabled) {
             // #EXP-2519: every field is a SettingsRow (the row is the label;
             // the control shows none of its own), the compact control trailing.
