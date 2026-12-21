@@ -169,7 +169,7 @@ final class LaunchDefaultsInputEncodingTests: XCTestCase {
         XCTAssertEqual(row.genuiModel, "local:ui.2b")
         XCTAssertEqual(LaunchVocabulary.seedGenuiModel(row), "local:ui.2b")
         XCTAssertEqual(LaunchVocabulary.seedGenuiFallback(row), "opus")
-        let odd = try decode(#"{"defaultAgent":"codex","genuiModel":7,"genuiFallback":"opus"}"#)
+        let odd = try decode(#"{"defaultAgent":"codex","genuiModel":7,"genuiFallback":"sonnet"}"#)
         XCTAssertNil(odd.genuiModel)
         XCTAssertEqual(odd.defaultAgent, "codex")
         XCTAssertEqual(LaunchVocabulary.seedGenuiModel(odd), GenuiModel.off)
