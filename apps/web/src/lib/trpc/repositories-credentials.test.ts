@@ -61,9 +61,15 @@ vi.mock(`@/lib/integrations/github-app`, async (importOriginal) => ({
     expiresAt: Date.parse(`2026-11-13T05:00:00Z`),
   })),
   resolveRepoDefaultBranch: vi.fn(async () => ({ defaultBranch: `master`, private: false })),
+  installationPermissions: vi.fn(async (): Promise<Record<string, `read` | `write`> | null> => ({
+    contents: `write`,
+    pull_requests: `write`,
+    administration: `write`,
+  })),
 }))
 
 import { db } from "@/db/connection"
+import { installationPermissions, resolveRepoInstallationTokenInfo } from "@/lib/integrations/github-app"
 import { repositoriesRouter } from "@/lib/trpc/repositories"
 
 const REPO_ID = `22222222-2222-4222-8222-222222222222`
@@ -142,4 +148,33 @@ describe(`repositories.credentials (#EXP-1614)`, () => {
     expect(ecodeRepositoryIdForRemote).toHaveBeenCalledWith(`exp://team/app`)
     await expect(caller.credentials({} as never)).rejects.toThrow()
   })
+
+  it(`the token carries the installation's rights without administration (#EXP-2863)`, async () => {
+    h.selectQueue.push([row()])
+    await caller.credentials({ repositoryId: REPO_ID })
+    const opts = vi.mocked(resolveRepoInstallationTokenInfo).mock.calls.at(-1)![1] as {
+      permissions: (installationId: number) => Promise<Record<string, string>>
+    }
+    await expect(opts.permissions(77)).resolves.toEqual({ contents: `write`, pull_requests: `write` })
+    vi.mocked(installationPermissions).mockResolvedValueOnce(null)
+    await expect(opts.permissions(77)).rejects.toThrow()
+  })
+
+  it(`an unknown or empty grant refuses, never a full token nor "no access" (#EXP-2863)`, async () => {
+    const resolve = vi.mocked(resolveRepoInstallationTokenInfo)
+    const viaGrant = (async (_repo: string, opts?: { permissions?: unknown }) => {
+      await (opts!.permissions as (id: number) => Promise<unknown>)(77)
+      return { token: `ghs_minted`, installationId: 77, expiresAt: 0 }
+    }) as never
+    resolve.mockImplementationOnce(viaGrant)
+    vi.mocked(installationPermissions).mockResolvedValueOnce(null)
+    h.selectQueue.push([row()])
+    await expect(caller.credentials({ repositoryId: REPO_ID })).rejects.toMatchObject({ code: `INTERNAL_SERVER_ERROR` })
+    resolve.mockImplementationOnce(viaGrant)
+    vi.mocked(installationPermissions).mockResolvedValueOnce({ administration: `write` })
+    h.selectQueue.push([row()])
+    await expect(caller.credentials({ repositoryId: REPO_ID })).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+    expect(h.writes).toEqual([])
+  })
+
 })
