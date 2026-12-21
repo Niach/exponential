@@ -1386,8 +1386,7 @@ async function startRun(
       continue
     }
     // #EXP-2860: a Merge now is for the head it was asked for; with another
-    // one, or a session's (no red list: `mergeNowPullRequest`) that is not
-    // green any more, the PR rides the queue like any other.
+    // one the PR rides the queue like any other. A session's is tested below.
     if (opts.mergeNow) {
       const shielded = defaultBranchProtected(repo)
       const late: string[] = []
@@ -1396,7 +1395,7 @@ async function startRun(
         const head = reads[i]!.headSha!
         const asked = await forcedHeadOf(pr!.id)
         const same = asked ? asked === head : !shielded
-        if (!same || (shielded && pr!.mergeNowRed === null && (await requiredGreen(repo, forge, { ...pr!, base }, head)) !== `green`)) late.push(pr!.id)
+        if (!same) late.push(pr!.id)
       }
       if (late.length > 0) {
         await db.update(pullRequests).set({ mergeNow: false }).where(inArray(pullRequests.id, unit))
@@ -1430,7 +1429,10 @@ async function startRun(
     await requeue([...units.flat(), ...plan.pending.flat(2)], base, now)
     return
   }
-  const untested = opts.mergeNow === true
+  // #EXP-2860: a session's Merge now in a protected repository skips the
+  // waiting order only: the train tests it like any other PR.
+  const tested = defaultBranchProtected(repo) && units.flat().some((id) => prs.get(id)!.mergeNowRed === null)
+  const untested = opts.mergeNow === true && !tested
   const rule = await mergeMethodAt(forge, fr, baseSha, base)
   if (`method` in rule && rule.method === `merge`) {
     // #FEED-318: a merge commit carries a whole history: it lands alone.
@@ -1927,6 +1929,9 @@ export interface MergeNowResult {
   refused: string | null
   /** The PR's gated checks red when it was forced (it lands past them). */
   red: string[]
+  /** #EXP-2860: a session's in a protected repository: next and alone, but
+   *  through the train's test. */
+  tested: boolean
 }
 
 async function repoRow(repositoryId: string): Promise<RepoRow | null> {
@@ -2011,7 +2016,8 @@ export async function mergeNowPullRequest(
     .from(pullRequestChecks)
     .where(inArray(pullRequestChecks.pullRequestId, ids))
   const redOf = (id: string) => [...new Set(gatedChecks(gatingRows(checks.filter((c) => c.pullRequestId === id))).filter(isFailingCheck).map((c) => c.name))]
-  if (refused) return { refused, red: redOf(pullRequestId) }
+  const tested = repo !== null
+  if (refused) return { refused, red: redOf(pullRequestId), tested }
   const now = new Date()
   for (const id of ids) {
     await stepPullRequest(id, { type: `merge_now`, at: now.toISOString() }, {
@@ -2023,7 +2029,7 @@ export async function mergeNowPullRequest(
     })
   }
   mergeTrainEdge({ pullRequestId })
-  return { refused: null, red: redOf(pullRequestId) }
+  return { refused: null, red: redOf(pullRequestId), tested }
 }
 /** #FEED-233 (merge-train.json `merge_now`): an agent's plain `pr merge`
  *  (a person asked for it) re-queues a PR (`stack`: its whole stack) held by the limits (bounces,
