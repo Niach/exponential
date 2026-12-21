@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.exponential.app.domain.InboxRoute
 import com.exponential.app.domain.Chats
 import com.exponential.app.ui.components.CircleIconButton
 import com.exponential.app.ui.components.FailedActionToast
@@ -45,6 +46,8 @@ fun PersonalScreen(
     onOpenSession: (String) -> Unit = {},
     // #EXP-1534: an agent_signed_out row opens its device's settings.
     onOpenDevice: (String) -> Unit = {},
+    // #VAPP-356: an app's own notification opens the app on its screen.
+    onOpenApp: (InboxRoute.AppTarget) -> Unit = {},
     // EXP-933: an agent message's issue row opens that issue's Results face.
     onOpenIssueGuide: (String) -> Unit = onOpenIssue,
     inboxViewModel: InboxViewModel = hiltViewModel(),
@@ -78,6 +81,7 @@ fun PersonalScreen(
                 onOpenIssue = onOpenIssue,
                 onOpenSession = onOpenSession,
                 onOpenDevice = onOpenDevice,
+                onOpenApp = onOpenApp,
                 onOpenIssueGuide = onOpenIssueGuide,
                 viewModel = inboxViewModel,
                 modifier = Modifier.fillMaxSize(),

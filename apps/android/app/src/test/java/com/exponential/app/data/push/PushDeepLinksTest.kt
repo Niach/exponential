@@ -1,6 +1,7 @@
 package com.exponential.app.data.push
 
 import com.exponential.app.data.auth.ServerAccount
+import com.exponential.app.domain.InboxRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -258,6 +259,22 @@ class PushDeepLinksTest {
         assertEquals(
             PushDeepLinks.Target.Issue("i1"),
             PushDeepLinks.target(type = "issue_mention", issueId = "i1"),
+        )
+    }
+
+    /** #VAPP-356: an app's own push opens the app on its screen, its params riding along. */
+    @Test
+    fun `an app push links to its screen`() {
+        val app = InboxRoute.AppTarget("app-1", "today", mapOf("habit" to "a b"))
+        val target = PushDeepLinks.target(type = PushDeepLinks.TYPE_AGENT_MESSAGE, issueId = null, app = app)
+        assertEquals(PushDeepLinks.Target.App(app), target)
+        assertEquals(
+            "exponential://app/app-1?appScreen=today&appParams=%7B%22habit%22%3A%22a%20b%22%7D&userId=user-1",
+            PushDeepLinks.uri(target!!, "user-1"),
+        )
+        assertEquals(
+            "exponential://app/app-1",
+            PushDeepLinks.uri(PushDeepLinks.Target.App(InboxRoute.AppTarget("app-1", null)), null),
         )
     }
 }

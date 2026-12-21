@@ -2,9 +2,12 @@
 //! its issue; an issue-less row naming a session opens that session (an
 //! agent's question or plan, a mention, a wall); [`session_target`] is the
 //! session entity ref's rule; #EXP-1534: an `agent_signed_out` row opens its
-//! device's settings. Byte-locked by
+//! device's settings; #VAPP-356: an app's own notification opens the app on
+//! its screen. Byte-locked by
 //! `packages/domain-contract/fixtures/inbox-route.json`; mirrors TS
 //! `src/inbox-route.ts`, iOS `InboxRoute.swift`, Android `InboxRoute.kt`.
+
+use std::collections::BTreeMap;
 
 use crate::contract::{
     NOTIFICATION_TYPE_AGENT_MESSAGE, NOTIFICATION_TYPE_AGENT_SIGNED_OUT, NOTIFICATION_TYPE_SESSION_BLOCKED,
@@ -24,21 +27,37 @@ pub enum InboxRowTarget {
     Session { session_id: String },
     /// #EXP-1534: the Devices page with this device's settings open.
     Device { device_id: String },
+    /// #VAPP-356: the app on `screen` (`None` = its home) with `params`.
+    App {
+        app_id: String,
+        screen: Option<String>,
+        params: BTreeMap<String, String>,
+    },
     /// Nowhere: the tap only marks the row read.
     None,
+}
+
+/// #VAPP-356: the app an app's own notification is from (the row's `app_id`,
+/// `app_screen`, `app_params`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RowApp<'a> {
+    pub app_id: Option<&'a str>,
+    pub screen: Option<&'a str>,
+    pub params: Option<&'a serde_json::Value>,
 }
 
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.filter(|id| !id.is_empty())
 }
 
-/// The row's target, read off its `type`, `issue_id`, `session_id` and
-/// `device_id`.
+/// The row's target, read off its `type`, `issue_id`, `session_id`,
+/// `device_id` and `app`.
 pub fn inbox_row_target(
     kind: Option<&str>,
     issue_id: Option<&str>,
     session_id: Option<&str>,
     device_id: Option<&str>,
+    app: RowApp<'_>,
 ) -> InboxRowTarget {
     let agent_message = kind == Some(NOTIFICATION_TYPE_AGENT_MESSAGE);
     if let Some(issue_id) = non_empty(issue_id) {
@@ -56,9 +75,26 @@ pub fn inbox_row_target(
             Some(device_id) if kind == Some(NOTIFICATION_TYPE_AGENT_SIGNED_OUT) => InboxRowTarget::Device {
                 device_id: device_id.to_string(),
             },
-            _ => InboxRowTarget::None,
+            _ => match non_empty(app.app_id) {
+                Some(app_id) if agent_message => InboxRowTarget::App {
+                    app_id: app_id.to_string(),
+                    screen: non_empty(app.screen).map(str::to_string),
+                    params: text_params(app.params),
+                },
+                _ => InboxRowTarget::None,
+            },
         },
     }
+}
+
+/// A screen's params: the object's text values.
+fn text_params(params: Option<&serde_json::Value>) -> BTreeMap<String, String> {
+    params
+        .and_then(serde_json::Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string())))
+        .collect()
 }
 
 /// #EXP-1987 (`listCases`, TS `inboxRowListed`): whether team `team_id`'s
@@ -159,6 +195,11 @@ mod tests {
             },
             "session" => InboxRowTarget::Session { session_id: s("sessionId") },
             "device" => InboxRowTarget::Device { device_id: s("deviceId") },
+            "app" => InboxRowTarget::App {
+                app_id: s("appId"),
+                screen: value["screen"].as_str().map(str::to_string),
+                params: text_params(Some(&value["params"])),
+            },
             "none" => InboxRowTarget::None,
             other => panic!("unknown kind {other}"),
         }
@@ -189,6 +230,11 @@ mod tests {
                 row["issueId"].as_str(),
                 row["sessionId"].as_str(),
                 row["deviceId"].as_str(),
+                RowApp {
+                    app_id: row["appId"].as_str(),
+                    screen: row["appScreen"].as_str(),
+                    params: Some(&row["appParams"]),
+                },
             );
             assert_eq!(got, expected_row(&case["expected"]), "{}", case["name"]);
         }

@@ -1,6 +1,7 @@
 package com.exponential.app.data.push
 
 import android.os.Bundle
+import com.exponential.app.domain.InboxRoute
 import com.exponential.app.domain.NotificationDelivery
 
 /**
@@ -26,6 +27,7 @@ object PushThreads {
                 issueId = data["issueId"],
                 sessionRootId = data[QuestionPush.ROOT_ID_KEY]?.takeIf { it.isNotEmpty() } ?: data["sessionId"],
                 deviceId = data["deviceId"],
+                appId = data[InboxRoute.PushAppKeys.APP_ID],
             )
 
     /** id = the notification id's hash; none = [fallback] (the target's), else a fresh one. */
