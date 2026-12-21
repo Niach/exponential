@@ -479,7 +479,7 @@
               "a1"
             ],
             "agent": "claude",
-            "model": "sonnet",
+            "model": "haiku",
             "effort": "high",
             "planMode": false,
             "account": "acc1",

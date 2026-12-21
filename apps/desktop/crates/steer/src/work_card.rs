@@ -283,7 +283,7 @@ pub fn work_duration_long(ms: u64) -> String {
     format!("{}h {}m", minutes / 60, minutes % 60)
 }
 
-/// `claude-opus-5-5` → `opus`; anything else as given; blank → `None`.
+/// `claude-opus-5-6` → `opus`; anything else as given; blank → `None`.
 pub fn work_model_label(model: Option<&str>) -> Option<String> {
     let trimmed = model.unwrap_or("").trim();
     if trimmed.is_empty() {
@@ -825,7 +825,7 @@ mod tests {
 
     #[test]
     fn model_labels_fold_claude_ids() {
-        assert_eq!(work_model_label(Some("claude-opus-5-5")).as_deref(), Some("opus"));
+        assert_eq!(work_model_label(Some("claude-opus-5-6")).as_deref(), Some("opus"));
         assert_eq!(work_model_label(Some(" sonnet ")).as_deref(), Some("sonnet"));
         assert_eq!(work_model_label(Some("  ")), None);
         assert_eq!(work_model_label(None), None);

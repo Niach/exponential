@@ -2055,8 +2055,8 @@
                 "checked": true
               },
               {
-                "label": "Sonnet",
-                "value": "sonnet",
+                "label": "Haiku",
+                "value": "haiku",
                 "checked": false
               }
             ]
@@ -2162,8 +2162,8 @@
                   "checked": true
                 },
                 {
-                  "label": "Sonnet",
-                  "value": "model:sonnet",
+                  "label": "Haiku",
+                  "value": "model:haiku",
                   "kind": "checkbox",
                   "checked": false
                 }

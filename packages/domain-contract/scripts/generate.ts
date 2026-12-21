@@ -119,7 +119,7 @@ interface Contract {
   messageCardKind: Section
   messageEventKind: Section
   codingAgent: Section
-  codingModel: Section
+  codingModel: Section & { opusModel: string; retired: Record<string, string> }
   codingEffort: Section
   codexModel: Section
   codexEffort: Section
@@ -950,6 +950,12 @@ ${rustStrSlice("messageCardKindValues", contract.messageCardKind.values)}
 ${rustStrSlice("messageEventKindValues", contract.messageEventKind.values)}
 ${rustStrSlice("codingAgentValues", contract.codingAgent.values)}
 ${rustStrSlice("codingModelValues", contract.codingModel.values)}
+/// The full id the opus alias runs as (pinned at the CLI boundary).
+pub const CODING_MODEL_OPUS_MODEL: &str = "${contract.codingModel.opusModel}";
+/// A retired model alias → the alias it reads as.
+pub const CODING_MODEL_RETIRED: &[(&str, &str)] = &[${Object.entries(contract.codingModel.retired)
+  .map(([from, to]) => `("${from}", "${to}")`)
+  .join(", ")}];
 ${rustStrSlice("codingEffortValues", contract.codingEffort.values)}
 ${rustStrSlice("codexModelValues", contract.codexModel.values)}
 ${rustStrSlice("codexEffortValues", contract.codexEffort.values)}

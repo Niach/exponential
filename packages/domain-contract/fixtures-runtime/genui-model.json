@@ -11,8 +11,8 @@
       "label": "Claude Haiku"
     },
     {
-      "value": "sonnet",
-      "label": "Claude Sonnet"
+      "value": "opus",
+      "label": "Claude Opus"
     }
   ],
   "tool": {

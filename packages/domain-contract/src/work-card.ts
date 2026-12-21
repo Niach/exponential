@@ -130,7 +130,7 @@ export function workDurationLong(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
-/** `claude-opus-5-5` → `opus`; anything else as given; blank → null. */
+/** `claude-opus-5-6` → `opus`; anything else as given; blank → null. */
 export function workModelLabel(model: string | null | undefined): string | null {
   const trimmed = (model ?? ``).trim()
   if (!trimmed) return null

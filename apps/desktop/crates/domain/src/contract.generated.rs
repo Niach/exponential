@@ -49,7 +49,11 @@ pub const AGENT_MEMORY_TYPE_VALUES: &[&str] = &["user", "feedback", "project", "
 pub const MESSAGE_CARD_KIND_VALUES: &[&str] = &["question", "plan", "subagent", "session", "picture", "event", "thread_started", "report", "suggestions", "replies", "ask", "surface", "action"];
 pub const MESSAGE_EVENT_KIND_VALUES: &[&str] = &["issue_linked", "issue_filed", "issue_unlinked", "pr_opened", "pr_merged", "pr_closed", "session_ended", "session_claimed", "session_blocked", "session_unclaimed", "session_stuck", "device_offline", "trigger_fired", "session_interrupted", "pr_merge_refused", "pr_checks", "pr_merge", "watch_fired"];
 pub const CODING_AGENT_VALUES: &[&str] = &["claude", "codex"];
-pub const CODING_MODEL_VALUES: &[&str] = &["fable", "opus", "sonnet", "haiku"];
+pub const CODING_MODEL_VALUES: &[&str] = &["fable", "opus", "haiku"];
+/// The full id the opus alias runs as (pinned at the CLI boundary).
+pub const CODING_MODEL_OPUS_MODEL: &str = "claude-opus-5-6";
+/// A retired model alias → the alias it reads as.
+pub const CODING_MODEL_RETIRED: &[(&str, &str)] = &[("sonnet", "opus")];
 pub const CODING_EFFORT_VALUES: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 pub const CODEX_MODEL_VALUES: &[&str] = &["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"];
 pub const CODEX_EFFORT_VALUES: &[&str] = &["low", "medium", "high", "xhigh", "max", "ultra"];

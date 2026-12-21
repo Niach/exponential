@@ -8551,8 +8551,8 @@
                           "checked": true
                         },
                         {
-                          "label": "Sonnet",
-                          "value": "sonnet",
+                          "label": "Haiku",
+                          "value": "haiku",
                           "kind": "checkbox"
                         }
                       ]

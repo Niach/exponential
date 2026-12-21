@@ -232,7 +232,13 @@ export interface DomainContract {
   /** Coding agent CLIs a desktop device may run (EXP-201; first = default). */
   codingAgent: { values: readonly string[] }
   /** THE Claude model vocabulary for every model pick (session, subagents, chat, computer use); no blank. */
-  codingModel: { values: readonly string[] }
+  codingModel: {
+    values: readonly string[]
+    /** The full id the `opus` alias runs as (owner 2026-12-21: Opus 5.6). */
+    opusModel: string
+    /** A retired alias → the alias it reads as (`sonnet` → `opus`). */
+    retired: Readonly<Record<string, string>>
+  }
   /** EXP-1236: a device's computer-use defaults (the subagent model, `haiku`). */
   deviceComputerUseDefaults: { model: string }
   /** Claude effort levels; blank ("CLI default") is a per-client extra row, not a contract value. */
