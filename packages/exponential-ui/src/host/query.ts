@@ -14,7 +14,7 @@
 // the bind-time expressions).
 
 import { evaluateExpression, expressionNames, parseExpression, parseTimestamp, type ExprNode } from "../cel"
-import { DATE_BUCKETS, dateBucket, daysInMonth, parseDay, weekdayOf, type DateBucket } from "../dates"
+import { DATE_BUCKETS, STREAK_GRACE_MAX, dateBucket, daysInMonth, parseDay, streakOf, weekdayOf, type DateBucket } from "../dates"
 import { CALENDAR_LANES_DEFAULT, CALENDAR_LANES_MAX, TIMELINE_COLUMNS_DEFAULT, TIMELINE_COLUMNS_MAX, TIMELINE_SCALES, calendarMonth, calendarTimeline, calendarWeekView, dayOf, periodStart, shiftPeriod, spanOf, tonesOf, type CalendarSpan, type TimelineScale } from "./calendar"
 import { RECORD_TRANSITIONS_ROW_KEY, transitionsFrom, type RecordTransitions } from "./record-transitions"
 import { canonicalJson } from "./signature"
@@ -33,7 +33,7 @@ export const RECORDS_ROW_KEYS: readonly string[] = [`id`, `createdAt`, `updatedA
 export const RECORDS_FILTER_OPS: readonly RecordsFilterOp[] = [`eq`, `gt`, `gte`, `lt`, `lte`, `in`, `between`]
 /** The JSON form's spellings of the operators. */
 export const RECORDS_OP_ALIASES: Readonly<Record<string, RecordsFilterOp>> = { "=": `eq`, "==": `eq`, ">": `gt`, ">=": `gte`, "<": `lt`, "<=": `lte` }
-export const RECORDS_AGGREGATE_OPS: readonly RecordsAggregateOp[] = [`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`]
+export const RECORDS_AGGREGATE_OPS: readonly RecordsAggregateOp[] = [`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`, `streak`]
 export const RECORDS_RUNNING_OPS: readonly RecordsRunningOp[] = [`sum`, `count`, `avg`, `min`, `max`]
 /** Names an aggregate may not take (a group's and a total's own keys). */
 export const RECORDS_AGGREGATE_RESERVED: readonly string[] = [`count`, `sum`, `running`, `rows`]
@@ -43,7 +43,7 @@ export const RECORDS_MONTHS: readonly string[] = [`January`, `February`, `March`
 
 export type RecordsFilterOp = `eq` | `gt` | `gte` | `lt` | `lte` | `in` | `between`
 export type RecordsOrder = `asc` | `desc`
-export type RecordsAggregateOp = `sum` | `avg` | `min` | `max` | `count` | `countDistinct` | `first` | `last`
+export type RecordsAggregateOp = `sum` | `avg` | `min` | `max` | `count` | `countDistinct` | `first` | `last` | `streak`
 export type RecordsRunningOp = `sum` | `count` | `avg` | `min` | `max`
 
 /** One condition: `eq` / `in` compare as text, the ranges (`between`
@@ -116,6 +116,8 @@ export interface RecordsAggregate {
   op: RecordsAggregateOp
   /** null = `count` of the rows. */
   field: string | null
+  /** VAPP-359: `streak` only: the missed days in a row it survives. */
+  grace?: number
 }
 
 /** A cumulative value of `field` over the groups (or rows, or month days) in order. */
@@ -421,7 +423,7 @@ function parseViewJson(name: `month` | `week` | `timeline`, v: unknown, issues: 
  *  `{from, app?, mine?, user?, where?: [[field, op, value…] | {or: [[cond…]…]}],
  *  sort?: field | [field | [field, asc|desc]], limit?, sum?, month?: {field, key?},
  *  group?: [field | {bucket: field, by: day|week|month|quarter|year}],
- *  aggregate?: {name: [op, field?]}, running?: {field: op}, before?: date | {field, date}}` */
+ *  aggregate?: {name: [op, field?] | ["streak", field, grace?]}, running?: {field: op}, before?: date | {field, date}}` */
 export function parseRecordsJson(json: unknown, kind?: string | null): { query: RecordsQuery; issues: RecordsQueryIssue[] } {
   const issues: RecordsQueryIssue[] = []
   const query = parseRecordsQuery({}, null)
@@ -543,11 +545,13 @@ export function parseRecordsJson(json: unknown, kind?: string | null): { query: 
         }
         const op = Array.isArray(def) && RECORDS_AGGREGATE_OPS.includes(def[0] as RecordsAggregateOp) ? (def[0] as RecordsAggregateOp) : null
         const f = Array.isArray(def) && def.length > 1 && typeof def[1] === `string` && def[1].trim() ? def[1].trim() : null
-        if (!op || !Array.isArray(def) || def.length > 2 || (def.length > 1 && !f) || (op !== `count` && !f)) {
-          issues.push({ path: at, message: `an aggregate is [${RECORDS_AGGREGATE_OPS.join(`|`)}, field] (count: the field is optional)` })
+        const grace = op === `streak` && Array.isArray(def) && def.length === 3 ? def[2] : 0
+        const graceOk = typeof grace === `number` && Number.isInteger(grace) && grace >= 0 && grace <= STREAK_GRACE_MAX
+        if (!op || !Array.isArray(def) || def.length > (op === `streak` ? 3 : 2) || (def.length > 1 && !f) || (op !== `count` && !f) || !graceOk) {
+          issues.push({ path: at, message: `an aggregate is [${RECORDS_AGGREGATE_OPS.join(`|`)}, field] (count: the field is optional; streak: then the missed days it survives, 0 to ${STREAK_GRACE_MAX})` })
           continue
         }
-        query.aggregate.push({ name, op, field: f })
+        query.aggregate.push(op === `streak` ? { name, op, field: f, grace } : { name, op, field: f })
       }
   }
   if (json.running !== undefined) {
@@ -745,7 +749,7 @@ function round(n: number): number {
 const jsonOf = (v: unknown): unknown => (v === undefined ? null : v)
 
 /** One aggregate over rows in the query's order. */
-function aggregateOf(agg: RecordsAggregate, rows: readonly RecordRow[]): unknown {
+function aggregateOf(agg: RecordsAggregate, rows: readonly RecordRow[], today: number): unknown {
   const values = agg.field === null ? [] : rows.map((r) => field(r, agg.field!))
   switch (agg.op) {
     case `count`:
@@ -771,14 +775,16 @@ function aggregateOf(agg: RecordsAggregate, rows: readonly RecordRow[]): unknown
       return rows.length ? jsonOf(values[0]) : null
     case `last`:
       return rows.length ? jsonOf(values[values.length - 1]) : null
+    case `streak`:
+      return streakOf(values.map((v) => dayOf(text(v))).filter((d): d is number => d !== null), today, agg.grace ?? 0)
   }
 }
 
 /** count, sum?, then every aggregate: a group's, `totals`' and `before`'s columns. */
-function summary(query: RecordsQuery, rows: readonly RecordRow[]): Record<string, unknown> {
+function summary(query: RecordsQuery, rows: readonly RecordRow[], today: number): Record<string, unknown> {
   const out: Record<string, unknown> = { count: rows.length }
   if (query.sum !== null) out.sum = round(rows.reduce((acc, row) => acc + (num(row.data[query.sum!]) ?? 0), 0))
-  for (const agg of query.aggregate) out[agg.name] = aggregateOf(agg, rows)
+  for (const agg of query.aggregate) out[agg.name] = aggregateOf(agg, rows, today)
   return out
 }
 
@@ -1066,7 +1072,7 @@ export function recordsValue(rows: readonly RecordRow[], query: RecordsQuery, ct
       }
     }
     const list = [...groups.values()]
-    for (const g of list) Object.assign(g.out, summary(query, g.rows))
+    for (const g of list) Object.assign(g.out, summary(query, g.rows, todayN))
     const columns = new Set([...query.group.flatMap((g) => (g.field === `author` ? [`author`, `authorId`] : [g.field])), `count`, ...(query.sum !== null ? [`sum`] : []), ...query.aggregate.map((a) => a.name)])
     const sortKeys = query.sort.filter((k) => columns.has(k.field))
     list.sort((a, b) => {
@@ -1093,7 +1099,7 @@ export function recordsValue(rows: readonly RecordRow[], query: RecordsQuery, ct
     }
     out.groups = list.map((g) => g.out)
   }
-  if (query.aggregate.length) out.totals = summary(query, matched)
-  if (query.before) out.before = summary(query, beforeRows)
+  if (query.aggregate.length) out.totals = summary(query, matched, todayN)
+  if (query.before) out.before = summary(query, beforeRows, todayN)
   return out
 }

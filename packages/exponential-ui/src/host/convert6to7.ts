@@ -141,7 +141,7 @@ interface Rewrite {
 }
 
 /** express-values.json `stdlib` names (+ CEL's `has` macro). */
-export const STDLIB_FUNCTIONS: readonly string[] = ["abs", "all", "ceil", "coalesce", "contains", "date", "dateAdd", "dateDiff", "day", "dec", "distinct", "encode", "endsWith", "exists", "exists_one", "fill", "filter", "floor", "fold", "formatDate", "groupBy", "int", "isoWeek", "join", "lower", "map", "max", "min", "money", "month", "orElse", "replace", "round", "size", "sortBy", "split", "startsWith", "sum", "text", "trim", "upper", "weekday", "year"]
+export const STDLIB_FUNCTIONS: readonly string[] = ["abs", "all", "ceil", "coalesce", "contains", "date", "dateAdd", "dateDiff", "day", "dec", "distinct", "encode", "endsWith", "exists", "exists_one", "fill", "filter", "floor", "fold", "formatDate", "groupBy", "int", "isoWeek", "join", "lower", "map", "max", "min", "money", "month", "orElse", "replace", "round", "size", "sortBy", "split", "startsWith", "streak", "sum", "text", "trim", "upper", "weekday", "year"]
 /** Format 6 functions engine 1 dropped, added to the body's `fns` when a converted expression calls them (`fnAdded`). */
 export const ADDED_FNS: Readonly<Record<string, Record<string, unknown>>> = {
   formatDuration: {
