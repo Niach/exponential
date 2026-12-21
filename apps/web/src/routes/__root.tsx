@@ -6,9 +6,11 @@ import {
   useRouter,
 } from "@tanstack/react-router"
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools"
-import { DecisionAttachProvider, ImageMenuHost, Toaster, TooltipProvider, useIsMobile } from "@exp/ui"
+import { CardDesignSystemProvider, DecisionAttachProvider, ImageMenuHost, Toaster, TooltipProvider, useIsMobile } from "@exp/ui"
 import { HostFormFactorContext } from "@exponential_app/eui-react/host-form-factor"
 import { classifyPendingFile } from "@/lib/pending-images"
+import { trpc } from "@/lib/trpc-client"
+import { SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { LinkToast } from "@/lib/link-toast"
 import { SessionProvider, useSession } from "@/hooks/use-session"
 import {
@@ -24,6 +26,14 @@ import "../styles.css?url"
 
 /** #EXP-2324: the composer's classification (its upload caps). */
 const DECISION_ATTACH = { classify: classifyPendingFile }
+
+/** #EXP-2331 (plan-card.json `designSystem`): a card's pinned version. */
+const CARD_DESIGN_SYSTEMS = {
+  load: (id: string, version: number) =>
+    trpc.designSystems.get
+      .query({ id, version }, SKIP_ERROR_TOAST)
+      .then((result) => ({ theme: result.theme, density: result.document.density ?? null })),
+}
 
 export const Route = createRootRoute({
   head: () => ({
@@ -168,7 +178,9 @@ function RootComponent() {
         {/* #PERF-26: the app chrome stays mounted across its pages.
             #EXP-2324: answers take the composer's attachments. */}
         <DecisionAttachProvider value={DECISION_ATTACH}>
-          <AppShellOutlet />
+          <CardDesignSystemProvider value={CARD_DESIGN_SYSTEMS}>
+            <AppShellOutlet />
+          </CardDesignSystemProvider>
         </DecisionAttachProvider>
         {showRouterDevtools && <TanStackRouterDevtools />}
       </TooltipProvider>

@@ -13,7 +13,7 @@ import listFixture from "../fixtures-runtime/chat-list.json" with { type: "json"
 import chats from "../fixtures-runtime/chats.json" with { type: "json" }
 import mergeTrainFixture from "../fixtures-runtime/merge-train.json" with { type: "json" }
 import { sessionTitles, titleIndex } from "./session-title"
-import { pictureFor, planMarkdown, planPages, planQuestions as cardPlanQuestions, type CardSurface, type PlanCardPicture } from "./plan-card"
+import { cardDesignSystem, pictureFor, planMarkdown, planPages, planQuestions as cardPlanQuestions, type CardDesignSystem, type CardSurface, type PlanCardPicture } from "./plan-card"
 import { chatTimeLabel, commandDivider } from "./chats"
 import type { LockedReason } from "./sealed-content"
 import type { ElicitationSidecar } from "./elicitation-card"
@@ -851,6 +851,8 @@ export type SessionChatRow =
       answerAttachments?: ChatAnswerAttachment[]
       /** #EXP-2740 (annotation.json): the answer's annotated pictures; present only when some. */
       answerAnnotations?: Annotation[]
+      /** #EXP-2331 (plan-card.json `designSystem`): the version its surface paints with; present only when pinned. */
+      designSystem?: CardDesignSystem
     }
   | {
       type: `plan`
@@ -880,6 +882,8 @@ export type SessionChatRow =
       /** #FEED-344: withdrawn by its session (+ the reason); present only when set. */
       withdrawn?: true
       withdrawnReason?: string
+      /** #EXP-2331: the version its surfaces paint with; present only when pinned. */
+      designSystem?: CardDesignSystem
     }
   | { type: `subagent`; id: string; title: string; status: string }
   | {
@@ -933,6 +937,7 @@ function askRow(
       ...elicitationField(card.elicitation),
       ...answerAttachmentsField(card.answerAttachments),
       ...answerAnnotationsField(card.answerAnnotations),
+      ...designSystemField(card),
     }
   }
   return {
@@ -951,7 +956,14 @@ function askRow(
     ...answerAttachmentsField(card.answerAttachments),
       ...answerAnnotationsField(card.answerAnnotations),
     ...withdrawnFields(card),
+    ...designSystemField(card),
   }
+}
+
+/** #EXP-2331: the card's pinned design system, only when set. */
+function designSystemField(card: Record<string, unknown>): { designSystem?: CardDesignSystem } {
+  const pin = cardDesignSystem(card)
+  return pin ? { designSystem: pin } : {}
 }
 
 /** #FEED-344: a withdrawn card's flag + reason, only when set. */

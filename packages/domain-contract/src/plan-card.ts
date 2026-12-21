@@ -140,6 +140,31 @@ export type AskCardLike = (PlanCardLike | QuestionCardLike) & {
   answerAttachments?: AnswerAttachment[] | null
   /** #EXP-2740 (annotation.json): the answer's annotated pictures. */
   answerAnnotations?: unknown
+  /** #EXP-2331: the design system version its surfaces paint with. */
+  designSystem?: unknown
+}
+
+/** #EXP-2331 (plan-card.json `designSystem`): a card's pinned design system
+ *  version, stamped by the server when the card was posted. */
+export interface CardDesignSystem {
+  id: string
+  name: string | null
+  version: number
+}
+
+/** #EXP-2331 (`designSystem.cases`): the card's pin, null = the default theme. */
+export function cardDesignSystem(card: { designSystem?: unknown }): CardDesignSystem | null {
+  const value = card.designSystem
+  if (!isObject(value) || typeof value.id !== `string` || value.id === ``) return null
+  const version = value.version
+  if (typeof version !== `number` || !Number.isInteger(version) || version < 1) return null
+  return { id: value.id, name: typeof value.name === `string` && value.name !== `` ? value.name : null, version }
+}
+
+/** #EXP-2331 (`designSystem.captionCases`): the caption above a card's surface. */
+export function surfaceCaption(pin: CardDesignSystem | null | undefined): string {
+  if (!pin?.name) return fixture.copy.surface
+  return fixture.copy.surfaceWith.replace(`{name}`, pin.name).replace(`{version}`, String(pin.version))
 }
 
 /** #EXP-2324: the answer strip's caps (composer-attachments.json's). */

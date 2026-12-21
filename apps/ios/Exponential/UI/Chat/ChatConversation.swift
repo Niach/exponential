@@ -335,7 +335,8 @@ struct ChatAskCard: View {
                 // initial values (web `data={row.surfaceData}`).
                 PlanCardSurfaceView(
                     surface: surface, handle: draft.surface, editable: editable,
-                    data: card.answered ? card.surfaceData : nil
+                    data: card.answered ? card.surfaceData : nil,
+                    designSystem: card.designSystem
                 )
                 .padding(.bottom, PlanCard.Card.blockGap - Self.answerGap)
             }
@@ -427,7 +428,8 @@ struct ChatAskCard: View {
                     surface: surface, handle: draft.surface, editable: editable && !busy,
                     data: card.answered ? card.surfaceData : nil,
                     caption: false,
-                    onData: { if elicitationData != $0 { elicitationData = $0 } }
+                    onData: { if elicitationData != $0 { elicitationData = $0 } },
+                    designSystem: card.designSystem
                 )
                 .padding(.bottom, PlanCard.Card.blockGap - Self.answerGap)
             }

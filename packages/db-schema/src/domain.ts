@@ -1493,6 +1493,9 @@ export type MessageCard =
       answer?: string | null
       answers?: string[] | null
       surfaceData?: Record<string, unknown> | null
+      /** #EXP-2331 (plan-card.json `designSystem`): the design system
+       *  version its surfaces paint with, stamped when posted. */
+      designSystem?: { id: string; name: string | null; version: number } | null
       /** #EXP-1561: a person dismissed it (fixtures/waiting-cards.json). */
       dismissed?: boolean | null
       /** #NEW-146: a third-party MCP server's elicitation (elicitation-card.json). */
@@ -1526,6 +1529,9 @@ export type MessageCard =
       /** EXP-1280: question id → picked labels; the surface's data model at answer time. */
       answers?: Record<string, string[]> | null
       surfaceData?: Record<string, unknown> | null
+      /** #EXP-2331 (plan-card.json `designSystem`): the design system
+       *  version its surfaces paint with, stamped when posted. */
+      designSystem?: { id: string; name: string | null; version: number } | null
       /** #EXP-1561: a person dismissed it (decision `dismissed` too). */
       dismissed?: boolean | null
       /** #EXP-2324: the answer's pictures and files (server-stamped). */

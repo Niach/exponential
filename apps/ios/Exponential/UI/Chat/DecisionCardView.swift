@@ -90,6 +90,9 @@ struct DecisionModel {
 
     var countsLine: String { DecisionCard.countsLine(pages) }
 
+    /// #EXP-2331: the card's pinned design system (its surfaces paint with it).
+    var designSystem: CardDesignSystem? { plan?.designSystem ?? question?.designSystem }
+
     /// THE viewer over every picture of the card (its pages in order, a
     /// question's prompt), starting at `src`; #EXP-2740: `annotate` = the
     /// card waits on this viewer, so its pictures take the Annotate target
@@ -256,12 +259,13 @@ struct DecisionStepBody: View {
         if step.index == 0, let surface = model.plan?.surface ?? model.question?.surface {
             PlanCardSurfaceView(
                 surface: surface, handle: draft.surface, editable: editable,
-                data: closedAnswers != nil ? (model.plan?.surfaceData ?? model.question?.surfaceData) : nil
+                data: closedAnswers != nil ? (model.plan?.surfaceData ?? model.question?.surfaceData) : nil,
+                designSystem: model.designSystem
             )
         }
         // #EXP-2374: the page's own view, live but never answered.
         if let surface = page.surface {
-            DecisionPageSurface(surface: surface, editable: editable)
+            DecisionPageSurface(surface: surface, editable: editable, designSystem: model.designSystem)
                 .id("\(model.id)-page-\(step.index)")
         }
         if part == .all, let question = page.question {
@@ -415,11 +419,12 @@ struct DecisionStepBody: View {
 private struct DecisionPageSurface: View {
     let surface: CardSurface
     let editable: Bool
+    let designSystem: CardDesignSystem?
 
     @State private var handle = PlanCardSurfaceHandle()
 
     var body: some View {
-        PlanCardSurfaceView(surface: surface, handle: handle, editable: editable)
+        PlanCardSurfaceView(surface: surface, handle: handle, editable: editable, designSystem: designSystem)
     }
 }
 

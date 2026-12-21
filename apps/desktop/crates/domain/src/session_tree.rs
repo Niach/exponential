@@ -1377,6 +1377,11 @@ pub struct CardSurface {
     pub version: Option<String>,
     pub root: Value,
     pub data: Option<Value>,
+    /// #EXP-2331 (plan-card.json `designSystem`): the card's pinned design
+    /// system version this surface paints with (the row builder copies the
+    /// card's pin onto each of its surfaces; kept through a `to_value`).
+    #[serde(rename = "designSystem", skip_serializing_if = "Option::is_none")]
+    pub design_system: Option<crate::plan_card::CardDesignSystem>,
 }
 
 impl CardSurface {
@@ -1397,7 +1402,13 @@ pub fn card_surface(raw: Option<&Value>) -> Option<CardSurface> {
         version: surface.get("version").and_then(Value::as_str).map(str::to_string),
         root: root.clone(),
         data: surface.get("data").filter(|data| data.is_object()).cloned(),
+        design_system: crate::plan_card::card_design_system(raw?),
     })
+}
+
+/// #EXP-2331: a card's surface with the card's pin on it.
+fn pinned_surface(raw: Option<&Value>, card: &Value) -> Option<CardSurface> {
+    card_surface(raw).map(|surface| CardSurface { design_system: crate::plan_card::card_design_system(card), ..surface })
 }
 
 /// EXP-1280: a plan card's questions in the row form: `plan_questions` of
@@ -1447,7 +1458,7 @@ fn plan_row_pages(card: &Value) -> Vec<ChatPlanPage> {
                 .iter()
                 .map(|label| ChatPlanPicture { label: label.clone(), attachment_id: crate::plan_card::picture_for(pictures, Some(label)) })
                 .collect(),
-            surface: card_surface(page.surface.as_ref()),
+            surface: pinned_surface(page.surface.as_ref(), card),
             question_id: page.question.map(|question| question.id),
             title: page.title,
             text: page.text,
@@ -1535,7 +1546,7 @@ pub fn ask_card_row(message: &MessageRow) -> Option<SessionChatRow> {
             options: question_options(card),
             custom: card.get("custom").and_then(Value::as_bool) != Some(false),
             multi: card.get("multi").and_then(Value::as_bool) == Some(true),
-            surface: card_surface(card.get("surface")),
+            surface: pinned_surface(card.get("surface"), card),
             answer: card_str(card, "answer").map(str::to_string),
             answers: string_list(card.get("answers")),
             surface_data: card.get("surfaceData").filter(|data| data.is_object()).cloned(),
@@ -1552,7 +1563,7 @@ pub fn ask_card_row(message: &MessageRow) -> Option<SessionChatRow> {
             plan: crate::plan_card::plan_markdown(&plan_kind(card)),
             questions: plan_questions(card),
             pages: plan_row_pages(card),
-            surface: card_surface(card.get("surface")),
+            surface: pinned_surface(card.get("surface"), card),
             decision: card_str(card, "decision").map(str::to_string),
             fresh: card.get("fresh").and_then(Value::as_bool) == Some(true),
             answers: plan_answers(card.get("answers")),

@@ -1187,4 +1187,26 @@ final class SessionTreeTests: XCTestCase {
         XCTAssertNil(row.title)
         XCTAssertEqual(row.plan, "## Architecture\n\nThe loop.\n\n![architecture](/api/attachments/att-1)")
     }
+
+    /// #EXP-2331 (plan-card.json `designSystem`, TS `designSystemField`):
+    /// question and plan rows carry the card's pin only when pinned.
+    func testAskRowsCarryTheDesignSystemPin() throws {
+        func row(_ card: [String: Any]) -> SessionChatRow? {
+            SessionChatRow.askCard(TreeMessage(
+                id: "m", sessionId: "s", authorKind: "agent", authorId: nil, body: "",
+                card: TreeMessageCard(object: card), answeredAt: nil, consumedAt: nil,
+                createdAt: "2026-12-01T00:00:00Z"
+            ))
+        }
+        let pin: [String: Any] = ["id": "ds-1", "name": "Acme", "version": 3]
+        let expected = CardDesignSystem(id: "ds-1", name: "Acme", version: 3)
+        guard case let .plan(plan)? = row(["kind": "plan", "pages": [], "designSystem": pin]) else { return XCTFail("not a plan") }
+        XCTAssertEqual(plan.designSystem, expected)
+        guard case let .question(question)? = row(["kind": "question", "question": "Which?", "options": ["A"], "designSystem": pin])
+        else { return XCTFail("not a question") }
+        XCTAssertEqual(question.designSystem, expected)
+        guard case let .plan(bare)? = row(["kind": "plan", "pages": [], "designSystem": ["id": "", "version": 2]])
+        else { return XCTFail("not a plan") }
+        XCTAssertNil(bare.designSystem)
+    }
 }

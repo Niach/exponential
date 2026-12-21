@@ -1,3 +1,4 @@
+import { sessionDesignSystem } from "@/lib/design-systems"
 import { TRPCError } from "@trpc/server"
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { z } from "zod"
@@ -631,6 +632,16 @@ export async function postSurfaceCard(args: {
 }
 
 type ShowCard = Extract<MessageCard, { kind: `surface` | `plan` | `question` }>
+
+/** #EXP-2331 (plan-card.json `designSystem`): a plan or question card
+ *  carries the posting session's pinned design system version (pinning it
+ *  now if its brief has not yet), sealed cards too: a clear field the
+ *  readers lay over the opened card. A replace stamps it afresh. */
+export async function stampDesignSystem(card: ShowCard, sessionId: string): Promise<void> {
+  if (card.kind !== `plan` && card.kind !== `question`) return
+  const pinned = await sessionDesignSystem(sessionId)
+  card.designSystem = pinned ? { id: pinned.id, name: pinned.name, version: pinned.version } : null
+}
 
 const isAsk = (card: { kind: string }) => card.kind === `plan` || card.kind === `question`
 

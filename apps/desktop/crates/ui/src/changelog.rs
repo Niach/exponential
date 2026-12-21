@@ -50,14 +50,12 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-21-device-teams",
+    id: "2026-12-21-plan-previews-design-system",
     date: "2026-12-21",
-    title: "A device's teams, on every app",
-    summary: "Each device's settings pick which teams can start sessions on it and which teams' CI it runs, the same on web, desktop, iPhone and Android.",
-    body: r##"- **Teams**: a device's settings list Sessions, CI and Members' Assistants, each with a team picker, on web, the desktop app, iPhone and Android. A phone shows Sessions only.
-- **CI per team**: a device runs CI only for the teams you pick. A device whose runner was on now runs CI for every team you are in; one that was off runs none.
-- **Your own devices**: you can always use your own devices, whatever teams they are shared with.
-- **Agents and the CLI**: agents share and unshare a device per setting, and the CLI's devices share command does it from the terminal."##,
+    title: "Plans paint in your design system",
+    summary: "A plan or question card now draws its previews in the design system its session uses, named above each preview.",
+    body: r##"- **Previews in your design system**: the previews in a plan or question card, on every page, use the design system version the session was pinned to, on web, desktop, iPhone and Android.
+- **Named**: the caption above a preview names the design system and its version."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

@@ -1281,6 +1281,7 @@ function ChatQuestionCard({
           disabled={!form.interactive}
           dataRef={form.surfaceData}
           testKey={row.id}
+          designSystem={row.designSystem}
         />
       )}
       <QuestionOptions row={row} form={form} attachmentSrc={attachmentSrc} />
@@ -1424,6 +1425,7 @@ export function ChatQuestionSheet({
             disabled={!form.interactive}
             dataRef={form.surfaceData}
             testKey={row.id}
+            designSystem={row.designSystem}
           />
         )}
         <QuestionOptions row={row} form={form} attachmentSrc={attachmentSrc} />
@@ -1669,6 +1671,7 @@ export function ChatPlanSheet({
                   disabled={!form.interactive}
                   dataRef={form.surfaceData}
                   testKey={row.id}
+                  designSystem={row.designSystem}
                 />
               )}
               {!stepped && row.questions.map((q) => form.block(q, attachmentSrc))}

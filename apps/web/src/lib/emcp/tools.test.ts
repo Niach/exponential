@@ -3791,6 +3791,7 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
       replace: false,
       card: {
         kind: `plan`,
+        designSystem: null,
         pages: [
           { title: null, text: `1. Tiles\n\n![Grid](upload:grid)`, pictures: [], question: null },
           {
@@ -3956,6 +3957,7 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
       replace: false,
       card: {
         kind: `question`,
+        designSystem: null,
         question: `Which?`,
         options: [`A`, `B`],
         pictures: [],
@@ -3982,6 +3984,7 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
       replace: false,
       card: {
         kind: `question`,
+        designSystem: null,
         question: `Which look?`,
         options: [`Dark`, `Light`],
         optionDescriptions: [`Night`, null],
@@ -4428,7 +4431,7 @@ describe(`exponential_show {sealedCard} (EXP-1458)`, () => {
     expect(postShowCard).toHaveBeenCalledWith({
       userId: USER.id,
       sessionId: SESSION,
-      card: sealedCard,
+      card: { ...sealedCard, designSystem: null },
       replace: true,
       sealed: { askText, listenerCopies },
     })

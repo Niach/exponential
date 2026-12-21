@@ -451,11 +451,16 @@ fn build(message_id: &str, needs: Needs, window: &mut Window, cx: &mut App) {
         draft_mut(message_id, cx).feedback = Some(state);
     }
     if let Some(surface) = needs.surface {
+        // #EXP-2331: built once the card's pinned theme is in (the frame
+        // holds its skeleton box meanwhile; the landing redraws, and the
+        // next `ensure` builds it).
         if draft(message_id, cx).is_none_or(|draft| !draft.surface_tried) {
-            let view = surface_view(message_id, &surface, window, cx);
-            let draft = draft_mut(message_id, cx);
-            draft.surface = view;
-            draft.surface_tried = true;
+            if let Some(look) = card_look(surface.design_system.as_ref(), cx) {
+                let view = surface_view(message_id, &surface, &look, window, cx);
+                let draft = draft_mut(message_id, cx);
+                draft.surface = view;
+                draft.surface_tried = true;
+            }
         }
     }
     draft_mut(message_id, cx).building = false;
@@ -529,6 +534,7 @@ pub(crate) fn ensure_closed_surface(message_id: &str, surface: Option<&CardSurfa
         version: surface.version.clone(),
         root: surface.root.clone(),
         data: surface_data.cloned().or_else(|| surface.data.clone()),
+        design_system: surface.design_system.clone(),
     };
     ensure(message_id, Needs { custom: Vec::new(), feedback: false, surface: Some(surface) }, window, cx);
 }
@@ -703,9 +709,71 @@ impl HostPlugin for CardSurfaceHost {
     }
 }
 
-fn surface_view(message_id: &str, surface: &CardSurface, window: &mut Window, cx: &mut App) -> Option<Entity<SurfaceView>> {
+fn surface_view(message_id: &str, surface: &CardSurface, look: &crate::themed_surface::ThemedLook, window: &mut Window, cx: &mut App) -> Option<Entity<SurfaceView>> {
     let host = Rc::new(CardSurfaceHost::new(cx));
-    card_surface_view(&format!("plan-card-{message_id}"), surface, host, window, cx)
+    let options = crate::themed_surface::themed_options(&format!("plan-card-{message_id}"), look, host);
+    crate::themed_surface::nested_surface_view(surface, options, window, cx)
+}
+
+// ---------------------------------------------------------------------------
+// #EXP-2331 (plan-card.json `designSystem`): a card's pinned design system
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+enum CardThemeLoad {
+    Loading,
+    Ready(crate::themed_surface::ThemedLook),
+    Failed,
+}
+
+/// Every pinned version read so far (`designSystems.get`), for the app's
+/// life: a published version never changes.
+#[derive(Default)]
+struct CardThemes(HashMap<(String, i64), CardThemeLoad>);
+
+impl gpui::Global for CardThemes {}
+
+/// #EXP-2331: fills the cache up front (a specimen paints without the network).
+pub(crate) fn prime_card_theme(pin: &model::CardDesignSystem, look: crate::themed_surface::ThemedLook, cx: &mut App) {
+    cx.default_global::<CardThemes>().0.insert((pin.id.clone(), pin.version), CardThemeLoad::Ready(look));
+}
+
+/// The look a card's surface paints with: its pin's stamped theme (dark,
+/// the document's density); the IDE's own look without a pin, without a
+/// client or after a failed read; `None` while the version loads (this
+/// starts the read; its landing redraws the windows).
+pub(crate) fn card_look(pin: Option<&model::CardDesignSystem>, cx: &mut App) -> Option<crate::themed_surface::ThemedLook> {
+    use crate::themed_surface::ThemedLook;
+    let Some(pin) = pin else { return Some(ThemedLook::ide()) };
+    let key = (pin.id.clone(), pin.version);
+    match cx.default_global::<CardThemes>().0.get(&key) {
+        Some(CardThemeLoad::Ready(look)) => return Some(look.clone()),
+        Some(CardThemeLoad::Failed) => return Some(ThemedLook::ide()),
+        Some(CardThemeLoad::Loading) => return None,
+        None => {}
+    }
+    let Some(trpc) = crate::queries::trpc_client(cx) else { return Some(ThemedLook::ide()) };
+    cx.default_global::<CardThemes>().0.insert(key.clone(), CardThemeLoad::Loading);
+    let (id, number) = key.clone();
+    cx.spawn(async move |cx| {
+        let result = cx.background_executor().spawn(async move { api::design_systems::get(&trpc, &id, Some(Value::from(number))) }).await;
+        let _ = cx.update(|cx| {
+            let load = match result {
+                Ok(read) => {
+                    let density = read.document.get("density").and_then(Value::as_str).unwrap_or("default");
+                    CardThemeLoad::Ready(ThemedLook::stamped(&read.theme, eui_core::theme::Mode::Dark, density))
+                }
+                Err(err) => {
+                    log::debug!("[plan card] design system {} v{}: {err:?}", key.0, key.1);
+                    CardThemeLoad::Failed
+                }
+            };
+            cx.default_global::<CardThemes>().0.insert(key, load);
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+    None
 }
 
 /// THE plan card surface painter's options (theme exponential, dark, the
@@ -757,12 +825,15 @@ pub(crate) fn surface_frame(message_id: &str, surface: &CardSurface, with_captio
 pub(crate) fn page_surface_block(message_id: &str, index: usize, raw: &Value, inert: bool, window: &Window, cx: &mut App) -> Option<AnyElement> {
     let surface = domain::session_tree::card_surface(Some(raw))?;
     let tried = draft(message_id, cx).is_some_and(|draft| draft.page_surfaces.contains_key(&index));
-    if !tried && surface.readable() {
+    // #EXP-2331: built once the card's pinned theme is in (skeleton box meanwhile).
+    let look = if !tried && surface.readable() { card_look(surface.design_system.as_ref(), cx) } else { None };
+    if let Some(look) = look {
         draft_mut(message_id, cx).page_surfaces.insert(index, None);
         let (id, built) = (message_id.to_string(), surface.clone());
         window.defer(cx, move |window, cx| {
             let host = Rc::new(CardSurfaceHost::new(cx));
-            let view = card_surface_view(&format!("plan-card-{id}-page-{index}"), &built, host, window, cx);
+            let options = crate::themed_surface::themed_options(&format!("plan-card-{id}-page-{index}"), &look, host);
+            let view = crate::themed_surface::nested_surface_view(&built, options, window, cx);
             draft_mut(&id, cx).page_surfaces.insert(index, view);
             cx.refresh_windows();
         });
@@ -782,7 +853,6 @@ fn framed_surface(
     inert: bool,
     cx: &App,
 ) -> AnyElement {
-    let copy = model::copy();
     let card = model::card();
     if !surface.readable() {
         let marker = crate::surface_card::unread_marker(marker_key, cx);
@@ -794,7 +864,8 @@ fn framed_surface(
         .w_full()
         .min_w_0()
         .gap(px(card.surface_label_gap))
-        .when(with_caption, |block| block.child(caption(&copy.surface, cx).font_weight(FontWeight::MEDIUM)))
+        // #EXP-2331: `surfaceCaption` (the pinned design system's name and version).
+        .when(with_caption, |block| block.child(caption(&model::surface_caption(surface.design_system.as_ref()), cx).font_weight(FontWeight::MEDIUM)))
         // #EXP-2440 (one card level): the surface sits IN its card, no
         // frame of its own (web `PlanCardSurface`).
         .child(

@@ -3,6 +3,11 @@ import type { SessionChatRow } from "@exp/domain-contract/session-tree"
 import { dockRows, type DockSource } from "@exp/domain-contract/dock"
 import { DecisionCard, foldedDecisionRow } from "./decision-card"
 import { DockPile } from "./dock"
+import planCardFixture from "@exp/domain-contract/fixtures-runtime/plan-card.json"
+import type { CardSurface } from "@exp/domain-contract/plan-card"
+import { stampTheme } from "@exp/domain-contract/design-system-pages"
+import type { DesignSystemDocument } from "@exp/domain-contract/design-systems"
+import { primeCardTheme } from "./card-design-system"
 
 // #EXP-2293: THE decision card specimen (fixtures/decision-card.json ×4,
 // the CANONICAL one: the IDE, iOS and Android specimens draw exactly these
@@ -47,7 +52,22 @@ export const SPECIMEN_QUESTIONS = [
   },
 ]
 
-const page = (title: string | null, text: string | null, questionId: string | null = null) => ({ title, text, pictures: [], surface: null, questionId })
+const page = (title: string | null, text: string | null, questionId: string | null = null, surface: CardSurface | null = null) => ({
+  title,
+  text,
+  pictures: [],
+  surface,
+  questionId,
+})
+
+// #EXP-2331 (plan-card.json `designSystem.specimen`): the waiting plan is
+// pinned to a design system whose theme is primed here (no network), and
+// the page the open card shows carries a view of its own.
+const SPECIMEN = planCardFixture.designSystem.specimen
+primeCardTheme(SPECIMEN.pin, {
+  theme: stampTheme(SPECIMEN.document as unknown as DesignSystemDocument, SPECIMEN.pin.id, SPECIMEN.pin.name, SPECIMEN.pin.version),
+  density: SPECIMEN.document.density,
+})
 
 const plan = (id: string): Extract<SessionChatRow, { type: `plan` }> => ({
   type: `plan`,
@@ -59,7 +79,7 @@ const plan = (id: string): Extract<SessionChatRow, { type: `plan` }> => ({
   title: null,
   pages: [
     page(null, `# Lazy-load the markdown editor`),
-    page(`Where we are`, SPECIMEN_PLAN_TEXT.split(`\n`)[4]!),
+    page(`Where we are`, SPECIMEN_PLAN_TEXT.split(`\n`)[4]!, null, SPECIMEN.pageSurface as CardSurface),
     page(`The markdown editor`, SPECIMEN_PLAN_TEXT.split(`\n`)[8]!),
     ...SPECIMEN_QUESTIONS.map((question) => page(null, null, question.id)),
   ],
@@ -69,6 +89,7 @@ const plan = (id: string): Extract<SessionChatRow, { type: `plan` }> => ({
   answers: null,
   feedback: null,
   surfaceData: null,
+  designSystem: SPECIMEN.pin,
 })
 
 const QUESTION: Extract<SessionChatRow, { type: `question` }> = {

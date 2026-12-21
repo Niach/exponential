@@ -50,6 +50,7 @@ pub(crate) fn launch_surface() -> CardSurface {
             ]
         }),
         data: Some(json!({})),
+        design_system: None,
     }
 }
 
