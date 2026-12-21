@@ -28,7 +28,7 @@ export type PrFilesAnswer = {
  *  #EXP-2863: read with a token of the entry's own installation only, and
  *  the answer is the entry's (keyed by entry and installation). */
 export async function loadPrFiles(
-  repo: { id: string; fullName: string; installationId?: number | null },
+  repo: { id: string; fullName: string; installationId?: number | null; githubId?: number | null },
   prNumber: number | null
 ): Promise<PrFilesAnswer> {
   if (prNumber == null) {
@@ -40,6 +40,7 @@ export async function loadPrFiles(
       const resolved = await resolveRepoInstallationTokenInfo(repo.fullName, {
         fallbackInstallationId: repo.installationId ?? null,
         sameInstallation: true,
+        ...(repo.githubId != null ? { repositoryId: repo.githubId } : {}),
       })
       return fetchPullFiles(repo.fullName, prNumber, resolved?.token ?? null)
     })

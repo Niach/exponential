@@ -56,7 +56,7 @@ import {
   type RepositoryCiConfig,
 } from "@/db/schema"
 import { forgeFor, type ForgeFile, type ForgeRepo } from "@/lib/ecode/forge"
-import { repoInstallationId } from "@/lib/ecode/provider-config"
+import { repoGithubId, repoInstallationId } from "@/lib/ecode/provider-config"
 import { writePullRequestChecks, type CheckInput } from "@/lib/integrations/pr-checks"
 import { writeCommitCheck } from "@/lib/merge-train/commit-checks"
 import { appBaseUrl } from "@/lib/notification-email-policy"
@@ -95,6 +95,7 @@ type RepoRow = {
   fullName: string
   provider: `github` | `ecode`
   installationId: number | null
+  githubId: number | null
   ciConfig: RepositoryCiConfig
 }
 
@@ -106,6 +107,7 @@ async function loadRepo(repositoryId: string): Promise<RepoRow | null> {
       fullName: repositories.fullName,
       provider: repositories.provider,
       installationId: repoInstallationId(),
+      githubId: repoGithubId(),
       ciConfig: repositories.ciConfig,
     })
     .from(repositories)
@@ -115,7 +117,7 @@ async function loadRepo(repositoryId: string): Promise<RepoRow | null> {
 }
 
 function forgeRepo(repo: RepoRow): ForgeRepo {
-  return { id: repo.id, fullName: repo.fullName, provider: repo.provider, installationId: repo.installationId }
+  return { id: repo.id, fullName: repo.fullName, provider: repo.provider, installationId: repo.installationId, githubId: repo.githubId }
 }
 
 // ── planning ────────────────────────────────────────────────────────────

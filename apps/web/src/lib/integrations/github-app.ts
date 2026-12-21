@@ -437,14 +437,20 @@ export type LiveRepoMeta = {
  *  a token of that installation only (#EXP-2863). */
 export async function resolveRepoDefaultBranch(
   repo: string,
-  opts: { installationId?: number | null; token?: string | null } = {}
+  opts: { installationId?: number | null; githubId?: number | null; token?: string | null } = {}
 ): Promise<LiveRepoMeta | null> {
   if (!githubAppConfigured()) return null
   try {
     const token =
       opts.token ??
       (opts.installationId != null
-        ? (await resolveRepoInstallationTokenInfo(repo, { fallbackInstallationId: opts.installationId, sameInstallation: true }))?.token
+        ? (
+            await resolveRepoInstallationTokenInfo(repo, {
+              fallbackInstallationId: opts.installationId,
+              sameInstallation: true,
+              ...(opts.githubId != null ? { repositoryId: opts.githubId } : {}),
+            })
+          )?.token
         : await resolveRepoInstallationToken(repo))
     if (!token) return null
     const res = await githubFetch(`https://api.github.com/repos/${repo}`, {
@@ -515,13 +521,13 @@ export function forgetRepoDefaultBranch(repo: string): void {
  *  never another's. */
 export async function resolveRepoDefaultBranchCached(
   repo: string,
-  opts: { installationId?: number | null } = {},
+  opts: { installationId?: number | null; githubId?: number | null } = {},
   now: number = Date.now()
 ): Promise<LiveRepoMeta | null> {
-  const key = `${repo}@${opts.installationId ?? ``}`
+  const key = `${repo}@${opts.installationId ?? ``}#${opts.githubId ?? ``}`
   const cached = defaultBranchCache.get(key)
   if (cached && now - cached.at < DEFAULT_BRANCH_TTL_MS) return cached.value
-  const value = await resolveRepoDefaultBranch(repo, { installationId: opts.installationId ?? null })
+  const value = await resolveRepoDefaultBranch(repo, { installationId: opts.installationId ?? null, githubId: opts.githubId ?? null })
   evictStaleEntries(defaultBranchCache, {
     now,
     ttlMs: DEFAULT_BRANCH_TTL_MS,
@@ -745,6 +751,8 @@ export interface InstallationRepo {
   private: boolean
   defaultBranch: string
   installationId: number
+  /** GitHub's id of the repository. */
+  githubId?: number
 }
 
 // One page of the repos an installation can access. Uses the **installation
@@ -769,6 +777,7 @@ export async function listInstallationRepos(
   const data = (await res.json()) as {
     total_count: number
     repositories: Array<{
+      id?: number
       full_name: string
       private: boolean
       default_branch: string
@@ -780,6 +789,7 @@ export async function listInstallationRepos(
       private: r.private,
       defaultBranch: r.default_branch,
       installationId,
+      ...(typeof r.id === `number` ? { githubId: r.id } : {}),
     })),
     hasMore: page * perPage < data.total_count,
   }

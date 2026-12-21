@@ -18,7 +18,7 @@
 // Every outcome posts ONE waking `pr_merge` line (messages.ts). The train is
 // the only merge, for every team and every repository (#EXP-1711).
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
-import { repoInstallationId } from "@/lib/ecode/provider-config"
+import { repoGithubId, repoInstallationId } from "@/lib/ecode/provider-config"
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm"
 import { gatedChecks, isFailingCheck, requiredChecksState, trainChecksState } from "@exp/domain-contract/pr-checks"
 import { gatingRows } from "@/lib/ci/mirror-names"
@@ -117,7 +117,7 @@ type RunRow = typeof mergeTrains.$inferSelect
 type RepoRow = Pick<
   typeof repositories.$inferSelect,
   `id` | `teamId` | `fullName` | `defaultBranch` | `defaultBranchOverride` | `provider`
-> & { installationId: number | null; ciConfig?: RepositoryCiConfig | null }
+> & { installationId: number | null; githubId?: number | null; ciConfig?: RepositoryCiConfig | null }
 
 const backoff = new Map<string, number>()
 
@@ -144,7 +144,7 @@ function toMergePr(pr: PrRow): MergePr {
 // #EXP-2170: the provider picks the forge (forgeFor): without it a hosted
 // repo got GitHub's, whose reads 404, so its train never started a run.
 function forgeRepo(repo: RepoRow): ForgeRepo {
-  return { id: repo.id, fullName: repo.fullName, installationId: repo.installationId, ...(repo.provider ? { provider: repo.provider } : {}) }
+  return { id: repo.id, fullName: repo.fullName, installationId: repo.installationId, githubId: repo.githubId ?? null, ...(repo.provider ? { provider: repo.provider } : {}) }
 }
 
 // ── one PR edge ──────────────────────────────────────────────────────────
@@ -1695,6 +1695,7 @@ export async function advanceRepository(repositoryId: string, now: Date = new Da
       teamId: repositories.teamId,
       fullName: repositories.fullName,
       installationId: repoInstallationId(),
+      githubId: repoGithubId(),
       provider: repositories.provider,
       defaultBranch: repositories.defaultBranch,
       defaultBranchOverride: repositories.defaultBranchOverride,
@@ -2186,6 +2187,7 @@ export async function landDirectForTests(repositoryId: string, runId: string): P
       teamId: repositories.teamId,
       fullName: repositories.fullName,
       installationId: repoInstallationId(),
+      githubId: repoGithubId(),
       provider: repositories.provider,
       defaultBranch: repositories.defaultBranch,
       defaultBranchOverride: repositories.defaultBranchOverride,

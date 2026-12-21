@@ -17,7 +17,7 @@ import { authedProcedure, router, standingProcedure } from "@/lib/trpc"
 import { assertTeamMember } from "@/lib/team-membership"
 import { assertRepoManager } from "@/lib/trpc/repositories"
 import { forgeFor } from "@/lib/ecode/forge"
-import { repoInstallationId } from "@/lib/ecode/provider-config"
+import { repoGithubId, repoInstallationId } from "@/lib/ecode/provider-config"
 import {
   beatJob,
   cancelRun,
@@ -58,6 +58,7 @@ async function memberRepo(userId: string, repositoryId: string) {
       fullName: repositories.fullName,
       provider: repositories.provider,
       installationId: repoInstallationId(),
+      githubId: repoGithubId(),
       sharedByUserId: repositories.sharedByUserId,
       ciConfig: repositories.ciConfig,
     })
@@ -176,7 +177,7 @@ export const ciRouter = router({
     .input(z.object({ repositoryId: z.string().uuid(), branch: z.string().min(1).max(255) }))
     .mutation(async ({ ctx, input }) => {
       const repo = await memberRepo(ctx.session.user.id, input.repositoryId)
-      const fr = { id: repo.id, fullName: repo.fullName, provider: repo.provider, installationId: repo.installationId }
+      const fr = { id: repo.id, fullName: repo.fullName, provider: repo.provider, installationId: repo.installationId, githubId: repo.githubId }
       const sha = await (await forgeFor(fr)).readBranch(fr, input.branch)
       if (!sha) throw new TRPCError({ code: `NOT_FOUND`, message: `No branch ${input.branch}` })
       const result = await startRun({

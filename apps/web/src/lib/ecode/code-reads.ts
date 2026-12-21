@@ -152,6 +152,7 @@ async function open(userId: string, repositoryId: string): Promise<Ctx> {
           fullName: row.fullName,
           provider: (row.provider ?? `github`) as ForgeRepo[`provider`],
           installationId: row.installationId,
+          githubId: row.githubId,
           token: row.provider === `ecode` ? undefined : await deps.token(row),
         }
         return { forge: await forgeFor(repo), repo }

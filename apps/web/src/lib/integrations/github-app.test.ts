@@ -655,7 +655,7 @@ describe(`installation token minting (repo scoping)`, () => {
         return jsonResponse({
           total_count: 1,
           repositories: [
-            { full_name: `acme/website`, private: true, default_branch: `main` },
+            { id: 1234, full_name: `acme/website`, private: true, default_branch: `main` },
           ],
         })
       }
@@ -672,6 +672,7 @@ describe(`installation token minting (repo scoping)`, () => {
           private: true,
           defaultBranch: `main`,
           installationId: 42,
+          githubId: 1234,
         },
       ],
       hasMore: false,

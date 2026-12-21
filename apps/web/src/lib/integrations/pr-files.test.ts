@@ -25,6 +25,11 @@ describe(`#EXP-2863: loadPrFiles reads as the entry`, () => {
     expect(h.fetchPullFiles).toHaveBeenCalledWith(`acme/app`, 3, `tok`)
   })
 
+  it(`names the repository by GitHub's id once the entry has one`, async () => {
+    await loadPrFiles({ id: `r1`, fullName: `acme/app`, installationId: 7, githubId: 77 }, 3)
+    expect(h.resolve).toHaveBeenCalledWith(`acme/app`, { fallbackInstallationId: 7, sameInstallation: true, repositoryId: 77 })
+  })
+
   it(`another installation's repository under that name is read without a token`, async () => {
     h.resolve.mockResolvedValueOnce(null)
     const answer = await loadPrFiles({ id: `r1`, fullName: `acme/app`, installationId: 7 }, 3)

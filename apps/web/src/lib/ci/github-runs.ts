@@ -15,7 +15,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { checkConclusionFromGithub, checkStatusFromGithub } from "@exp/domain-contract/pr-checks"
 import { db } from "@/db/connection"
 import { ciJobs, ciRuns, repositories, type CiJob, type CiRun, type CiStepState } from "@/db/schema"
-import { repoInstallationId } from "@/lib/ecode/provider-config"
+import { repoGithubId, repoInstallationId } from "@/lib/ecode/provider-config"
 import { githubApiHeaders, installationActionsAccess, resolveRepoInstallationToken } from "@/lib/integrations/github-app"
 import { githubFetch } from "@/lib/integrations/github-client"
 import { githubErrorMessage } from "@/lib/integrations/github-error"
@@ -220,9 +220,9 @@ export async function ingestWorkflowRun(args: {
 }
 
 /** Read one workflow run from GitHub (a job delivered before its run). */
-async function fetchWorkflowRun(fullName: string, runId: number, installationId: number | null): Promise<GithubWorkflowRun | null> {
+async function fetchWorkflowRun(fullName: string, runId: number, installationId: number | null, githubId?: number | null): Promise<GithubWorkflowRun | null> {
   if (installationId == null) return null
-  const token = await resolveRepoInstallationToken(fullName, { fallbackInstallationId: installationId, sameInstallation: true }).catch(() => null)
+  const token = await resolveRepoInstallationToken(fullName, { fallbackInstallationId: installationId, sameInstallation: true, ...(githubId != null ? { repositoryId: githubId } : {}) }).catch(() => null)
   if (!token) return null
   const res = await githubFetch(`/repos/${fullName}/actions/runs/${runId}`, { headers: githubApiHeaders(token) }).catch(() => null)
   if (!res?.ok) return null
@@ -236,6 +236,8 @@ async function fetchWorkflowRun(fullName: string, runId: number, installationId:
 export async function ingestWorkflowJob(args: {
   fullName: string
   installationId: number | null
+  /** The delivery's `repository.id`. */
+  githubId?: number | null
   job: GithubWorkflowJob
 }): Promise<string[]> {
   const job = args.job
@@ -248,7 +250,7 @@ export async function ingestWorkflowJob(args: {
     .from(ciRuns)
     .where(and(inArray(ciRuns.repositoryId, repos.map((repo) => repo.id)), eq(ciRuns.externalId, externalRunId)))
   if (runs.length < repos.length) {
-    const run = (await fetchWorkflowRun(args.fullName, job.run_id, args.installationId)) ?? {
+    const run = (await fetchWorkflowRun(args.fullName, job.run_id, args.installationId, args.githubId)) ?? {
       id: job.run_id,
       name: job.workflow_name ?? null,
       run_attempt: job.run_attempt ?? 1,
@@ -331,12 +333,12 @@ export async function refreshInstallationAccess(installationId: number): Promise
 
 async function runRepo(run: Pick<CiRun, `repositoryId`>) {
   const [repo] = await db
-    .select({ fullName: repositories.fullName, installationId: repoInstallationId() })
+    .select({ fullName: repositories.fullName, installationId: repoInstallationId(), githubId: repoGithubId() })
     .from(repositories)
     .where(eq(repositories.id, run.repositoryId))
     .limit(1)
   if (!repo) throw new TRPCError({ code: `NOT_FOUND`, message: `Repository not found` })
-  const token = await resolveRepoInstallationToken(repo.fullName, { fallbackInstallationId: repo.installationId as number | null, sameInstallation: true })
+  const token = await resolveRepoInstallationToken(repo.fullName, { fallbackInstallationId: repo.installationId as number | null, sameInstallation: true, ...(repo.githubId != null ? { repositoryId: repo.githubId } : {}) })
   if (!token) throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `The GitHub App has no access to ${repo.fullName}` })
   return { fullName: repo.fullName, token }
 }

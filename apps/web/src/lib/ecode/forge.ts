@@ -34,6 +34,9 @@ export interface ForgeRepo {
   provider?: Provider
   /** GitHub's App installation (`provider_config.installationId`). */
   installationId?: number | null
+  /** GitHub's id of the repository, once known (`provider_config.githubId`):
+   *  the forge's own tokens name the repository by it. */
+  githubId?: number | null
   /** A credential the caller already resolved (and gated); absent = the
    *  forge resolves its own. */
   token?: string | null

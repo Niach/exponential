@@ -57,8 +57,10 @@ import { createGithubCodeReads } from "@/lib/ecode/forge-github-code"
 export const GITHUB_TRAIN_WORKFLOW = `train.yml`
 
 let deps: GithubClientDeps = {}
+/** #EXP-2863: the repository by GitHub's id, once the entry has one. */
+const byId = (repo: { githubId?: number | null }): { repositoryId?: number } => (repo.githubId != null ? { repositoryId: repo.githubId } : {})
 const resolveToken = async (repo: ForgeRepo): Promise<string | null> =>
-  (await resolveRepoInstallationTokenInfo(repo.fullName, { fallbackInstallationId: repo.installationId ?? null, sameInstallation: true }))?.token ??
+  (await resolveRepoInstallationTokenInfo(repo.fullName, { fallbackInstallationId: repo.installationId ?? null, sameInstallation: true, ...byId(repo) }))?.token ??
   null
 let tokenFor: (repo: ForgeRepo) => Promise<string | null> = resolveToken
 
@@ -454,6 +456,7 @@ export const githubForge: Forge & {
     const resolved = await resolveRepoInstallationTokenInfo(repo.fullName, {
       fallbackInstallationId: repo.installationId ?? null,
       sameInstallation: true,
+      ...byId(repo),
     })
     if (!resolved) return null
     return {
@@ -470,7 +473,7 @@ export const githubForge: Forge & {
   },
 
   async defaultBranch(repo) {
-    return (await resolveRepoDefaultBranchCached(repo.fullName, { installationId: repo.installationId ?? null }))?.defaultBranch ?? null
+    return (await resolveRepoDefaultBranchCached(repo.fullName, { installationId: repo.installationId ?? null, githubId: repo.githubId ?? null }))?.defaultBranch ?? null
   },
 
   async readPullRequest(repo, number) {

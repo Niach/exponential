@@ -60,6 +60,7 @@ const CHECKED_AFTER_MINT: Record<string, number> = {
 describe(`#EXP-2863: App tokens by repository name`, () => {
   it(`every mint is held to the entry's installation`, () => {
     const found: Record<string, number> = {}
+    const unbound: string[] = []
     for (const file of sources()) {
       const text = readFileSync(join(SRC, file), `utf8`)
       for (const args of callArguments(text, /\bresolveRepoInstallationToken(?:Info)?\(/g)) {
@@ -67,11 +68,16 @@ describe(`#EXP-2863: App tokens by repository name`, () => {
         if (/^\s*repo: string/.test(args)) continue
         // The wrapper hands its caller's options through.
         if (args.trim() === `repo, opts`) continue
-        if (args.includes(`sameInstallation: true`)) continue
+        if (args.includes(`sameInstallation: true`)) {
+          // ... and by GitHub's id, once the entry has one.
+          if (!/repositoryId|byId\(/.test(args)) unbound.push(file)
+          continue
+        }
         found[file] = (found[file] ?? 0) + 1
       }
     }
     expect(found).toEqual(CHECKED_AFTER_MINT)
+    expect(unbound).toEqual([])
   })
 
   it(`the server's GITHUB_TOKEN is read in one place`, () => {

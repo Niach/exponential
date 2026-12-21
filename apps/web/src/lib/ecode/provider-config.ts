@@ -53,7 +53,7 @@ export async function forgeRepoOf(
 ): Promise<ForgeRepo> {
   const { db } = await import(`@/db/connection`)
   const [row] = await db
-    .select({ id: repositories.id, provider: repositories.provider, installationId: repoInstallationId() })
+    .select({ id: repositories.id, provider: repositories.provider, installationId: repoInstallationId(), githubId: repoGithubId() })
     .from(repositories)
     .where(
       repo.id
@@ -66,6 +66,7 @@ export async function forgeRepoOf(
     fullName: repo.fullName,
     ...(row?.provider ? { provider: row.provider } : {}),
     ...(row?.installationId ? { installationId: row.installationId } : {}),
+    ...(row?.githubId != null ? { githubId: row.githubId } : {}),
     ...(token !== undefined ? { token } : {}),
   }
 }

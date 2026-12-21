@@ -38,7 +38,7 @@ export interface RunnerToken {
 
 /** Where runner tokens come from (the App today; a team PAT later). */
 export interface RunnerTokenSource {
-  mint(repo: { fullName: string; installationId: number | null }, kind: RunnerTokenKind): Promise<RunnerToken>
+  mint(repo: { fullName: string; installationId: number | null; githubId?: number | null }, kind: RunnerTokenKind): Promise<RunnerToken>
 }
 
 export const ADMINISTRATION_WRITE_MESSAGE = (fullName: string) =>
@@ -48,7 +48,7 @@ export const ADMINISTRATION_WRITE_MESSAGE = (fullName: string) =>
 export const appTokenSource: RunnerTokenSource = {
   async mint(repo, kind) {
     const post = async () => {
-      const installationToken = await resolveRepoInstallationToken(repo.fullName, { fallbackInstallationId: repo.installationId, sameInstallation: true })
+      const installationToken = await resolveRepoInstallationToken(repo.fullName, { fallbackInstallationId: repo.installationId, sameInstallation: true, ...(repo.githubId != null ? { repositoryId: repo.githubId } : {}) })
       if (!installationToken) throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `The GitHub App has no access to ${repo.fullName}` })
       return githubFetch(`/repos/${repo.fullName}/actions/runners/${kind}-token`, {
         method: `POST`,
@@ -182,6 +182,6 @@ export async function actionsRunnerToken(args: {
     const serves = device.runner?.enabled && device.caps.includes(ACTIONS_RUNNER_CAP) && (repo.ciConfig as RepositoryCiConfig).actionsRunners === true
     if (!serves) throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `This device does not serve GitHub Actions for ${repo.fullName}` })
   }
-  const installationId = (repo.providerConfig as { installationId?: number | null }).installationId ?? null
-  return tokenSource.mint({ fullName: repo.fullName, installationId }, args.kind)
+  const config = repo.providerConfig as { installationId?: number | null; githubId?: number | null }
+  return tokenSource.mint({ fullName: repo.fullName, installationId: config.installationId ?? null, githubId: config.githubId ?? null }, args.kind)
 }

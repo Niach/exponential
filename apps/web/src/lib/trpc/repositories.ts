@@ -54,8 +54,8 @@ export interface OpenPull {
 }
 
 /** #EXP-1614: a row on its forge, acting with `token`. */
-async function forgeAt(repo: { id: string; fullName: string; installationId?: number | null }, token: string | null) {
-  const at: ForgeRepo = { id: repo.id, fullName: repo.fullName, installationId: repo.installationId ?? null, token }
+async function forgeAt(repo: { id: string; fullName: string; installationId?: number | null; githubId?: number | null }, token: string | null) {
+  const at: ForgeRepo = { id: repo.id, fullName: repo.fullName, installationId: repo.installationId ?? null, githubId: repo.githubId ?? null, token }
   return { forge: await forgeFor(at), at }
 }
 import { resolveRepoForConnect } from "@/lib/trpc/integrations"
@@ -1053,7 +1053,7 @@ export const repositoriesRouter = router({
         // rename, pinning the stale-stored name must store the pin, not
         // silently clear it. Unresolvable (App can't reach the repo right
         // now) degrades to the stored value.
-        const meta = await resolveRepoDefaultBranchCached(repo.fullName, { installationId: repo.installationId })
+        const meta = await resolveRepoDefaultBranchCached(repo.fullName, { installationId: repo.installationId, githubId: repo.githubId })
         live = meta?.defaultBranch ?? null
         livePrivate = meta?.private ?? null
         if (override === (live ?? repo.defaultBranch)) override = null
