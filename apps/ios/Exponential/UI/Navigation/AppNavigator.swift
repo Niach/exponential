@@ -427,6 +427,8 @@ struct AppNavigator: View {
             ChatStoreHub.shared.sync(accounts: AppDependencies.chatStoreAccounts(deps.auth))
             systemSearch?.refresh()
         }
+        // #VAPP-358: an app widget's typed button.
+        .modifier(AppWidgetInput())
         .task {
             HomeWidgetsPublisher.shared.refresh(auth: deps.auth, db: deps.db)
             // Capture runs index nothing (the store is the seed's).
@@ -596,6 +598,17 @@ struct AppNavigator: View {
         // session/<rootId>?opens=…&message=… — lands by THE back stack rule.
         if let launch = LaunchTarget(url: url) {
             deps.deepLinkBus.navigateToLaunch(launch)
+            return
+        }
+        // #VAPP-358: exponential://app/<appId>[?appScreen=&appParams=&userId=]
+        // (an app widget's tap): the route of an app's own notification.
+        if url.host == HomeWidgets.Links.appHost, let appId = url.pathComponents.dropFirst().first {
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            var data: [AnyHashable: Any] = [InboxRoute.PushAppKeys.appId: String(appId)]
+            for item in items { data[item.name] = item.value }
+            if let target = InboxRoute.pushAppTarget(data) {
+                deps.deepLinkBus.navigateToApp(target, userId: data[HomeWidgets.Links.userId] as? String)
+            }
             return
         }
         // exponential://session/<sessionId>[?userId=<id>]: Android's session
