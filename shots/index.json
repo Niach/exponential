@@ -7004,6 +7004,13 @@
       }
     },
     "new-composer-model": {
+      "ios": {
+        "file": "shots/new-composer-model/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 10420,
+        "sha256": "975ce06155ff875638a78b24277a0e1d5159a87b9e5c32838168cb3e279f2583"
+      },
       "web": {
         "file": "shots/new-composer-model/web.webp",
         "width": 1800,
