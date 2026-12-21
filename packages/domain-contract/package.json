@@ -52,6 +52,7 @@
     "./new-composer": "./src/new-composer.ts",
     "./cloud-device": "./src/cloud-device.ts",
     "./device-sandbox": "./src/device-sandbox.ts",
+    "./device-sharing": "./src/device-sharing.ts",
     "./team-setup": "./src/team-setup.ts",
     "./device-models": "./src/device-models.ts",
     "./phone-runner": "./src/phone-runner.ts",

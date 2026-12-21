@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// #EXP-2161 (member-space.json): the opt-in row, its confirm, the Members
-// rows and a team owner's off switch.
+// #EXP-2161 (member-space.json): the opt-in rule, the Members rows and a
+// team owner's off switch (#EXP-2305: the opt-in is the Teams section's
+// Members' Assistants picker, device-teams.test.tsx).
 import memberSpaceFixture from "@exp/domain-contract/fixtures/member-space.json" with { type: "json" }
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -14,7 +15,7 @@ vi.mock(`@/lib/trpc-client`, () => ({
     memberSpaces: { forDevice: { query: calls.forDevice }, remove: { mutate: calls.remove } },
   },
 }))
-const { MemberSpaceMembers, MemberSpaceOptInRow, optInRow, TeamOwnerSpaces } = await import(`./member-spaces`)
+const { MemberSpaceMembers, optInRow, TeamOwnerSpaces } = await import(`./member-spaces`)
 
 const doctor = (state: string | null, detail?: string) =>
   ({ checkedAt: ``, items: state ? [{ key: MEMBER_SPACE.doctorKey, group: `required`, state, ...(detail ? { detail } : {}) }] : [] }) as never
@@ -34,26 +35,6 @@ describe(`member-space.json optInCases (the owner's row)`, () => {
   it(`a device that cannot reads the doctor's detail`, () => {
     expect(optInRow({ checked: false, kind: `server`, doctor: doctor(`missing`, `No user namespaces`) })).toEqual({ disabled: true, detail: `No user namespaces` })
     expect(optInRow({ checked: false, kind: `server`, doctor: null }).detail).toBe(`Not available here`)
-  })
-})
-
-describe(`MemberSpaceOptInRow`, () => {
-  const row = (checked: boolean) =>
-    render(<MemberSpaceOptInRow deviceId="srv" teamId="t1" kind="server" doctor={doctor(`ok`)} checked={checked} />)
-  it(`turning on asks, then sends; turning off is one press`, async () => {
-    const confirm = vi.spyOn(window, `confirm`)
-    const { unmount } = row(false)
-    fireEvent.click(screen.getByRole(`switch`))
-    expect(calls.set).not.toHaveBeenCalled()
-    expect(await screen.findByText(MEMBER_SPACE_COPY.optInTitle)).toBeTruthy()
-    expect(screen.getByText(MEMBER_SPACE_COPY.optInBody)).toBeTruthy()
-    fireEvent.click(screen.getByTestId(`member-space-allow`))
-    await waitFor(() => expect(calls.set).toHaveBeenCalledWith({ deviceId: `srv`, teamId: `t1`, allowed: true }, expect.anything()))
-    unmount()
-    row(true)
-    fireEvent.click(screen.getByRole(`switch`))
-    await waitFor(() => expect(calls.set).toHaveBeenLastCalledWith({ deviceId: `srv`, teamId: `t1`, allowed: false }, expect.anything()))
-    expect(confirm).not.toHaveBeenCalled()
   })
 })
 

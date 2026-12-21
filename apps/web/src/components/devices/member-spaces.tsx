@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from "react"
-import { Button, DEVICE_READINESS_COPY, GlassGroup, GlassSectionHeader, GlassToggleRow, ListRow, Prompt, SETTINGS_LIST_CLASS } from "@exp/ui"
+import { Button, DEVICE_READINESS_COPY, GlassGroup, GlassSectionHeader, GlassToggleRow, ListRow, SETTINGS_LIST_CLASS } from "@exp/ui"
 import { MEMBER_SPACE, MEMBER_SPACE_COPY, mayOptIn } from "@exp/domain-contract/member-space"
 import type { DeviceDoctor, Team } from "@/db/schema"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
-import { memberSpaceOptInPrompt, promptActions } from "@/lib/prompts"
 import type { SteerDevice } from "@/lib/steer-devices"
 import { trpc } from "@/lib/trpc-client"
 
@@ -25,63 +24,6 @@ export function optInRow(input: { checked: boolean; kind: string; doctor: Device
     disabled: !able && !input.checked,
     detail: able ? null : (item?.detail ?? DEVICE_READINESS_COPY.unavailable),
   }
-}
-
-/** The owner's opt-in row of one shared team (inside the Sharing group). */
-export function MemberSpaceOptInRow({
-  deviceId,
-  teamId,
-  kind,
-  doctor,
-  checked,
-  onChanged,
-}: {
-  deviceId: string
-  teamId: string
-  kind: string
-  doctor: DeviceDoctor | null | undefined
-  checked: boolean
-  /** The opt-in moved: members may have ended with it. */
-  onChanged?: () => void
-}) {
-  const [confirming, setConfirming] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const row = optInRow({ checked, kind, doctor })
-  const set = async (allowed: boolean): Promise<void> => {
-    if (busy) return
-    setBusy(true)
-    try {
-      await trpc.devices.setAssistantTeam.mutate({ deviceId, teamId, allowed }, SKIP_ERROR_TOAST)
-      setConfirming(false)
-      onChanged?.()
-    } catch (error) {
-      failedAction(`update`, `sharing`, error)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const copy = memberSpaceOptInPrompt()
-  return (
-    <>
-      <GlassToggleRow
-        id={`device-settings-assistants-${teamId}`}
-        label={MEMBER_SPACE_COPY.optIn}
-        description={row.disabled ? row.detail : undefined}
-        checked={checked}
-        onCheckedChange={(next) => (next ? setConfirming(true) : void set(false))}
-        disabled={row.disabled || busy}
-        className="pl-8"
-      />
-      <Prompt
-        open={confirming}
-        onOpenChange={setConfirming}
-        busy={busy}
-        title={copy.title}
-        body={copy.body}
-        actions={promptActions(copy, { allow: { busy, onSelect: () => set(true), testId: `member-space-allow` } })}
-      />
-    </>
-  )
 }
 
 type SpaceMember = { spaceId: string; userId: string; name: string; teamId: string | null }

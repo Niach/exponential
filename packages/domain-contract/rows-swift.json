@@ -346,11 +346,12 @@
         "last_seen_at": "optStr",
         "shared_team_ids": {"init": "[]", "sql": "TEXT"},
         "assistant_team_ids": {"init": "[]", "sql": "TEXT"},
+        "runner_team_ids": {"init": "[]", "sql": "TEXT"},
         "sandbox_hosts": {"init": "[]", "sql": "TEXT"},
         "created_at": "optStr",
         "updated_at": "optStr"
       },
-      "order": ["id", "userId", "deviceId", "label", "kind", "icon", "platform", "version", "agents", "caps", "unauthedAgents", "acpAgents", "launchDefaults", "launchDefaultsUpdatedAt", "agentAccounts", "agentUsage", "agentUsageAt", "doctor", "runner", "models", "activeSessions", "lastSeenAt", "sharedTeamIds", "assistantTeamIds", "spaceHostId", "spaceTeamId", "sandbox", "sandboxHosts", "isDefault", "updateRequestedAt", "createdAt", "updatedAt"],
+      "order": ["id", "userId", "deviceId", "label", "kind", "icon", "platform", "version", "agents", "caps", "unauthedAgents", "acpAgents", "launchDefaults", "launchDefaultsUpdatedAt", "agentAccounts", "agentUsage", "agentUsageAt", "doctor", "runner", "runnerTeamIds", "models", "activeSessions", "lastSeenAt", "sharedTeamIds", "assistantTeamIds", "spaceHostId", "spaceTeamId", "sandbox", "sandboxHosts", "isDefault", "updateRequestedAt", "createdAt", "updatedAt"],
       "store": {"add": {"shared_team_id": "TEXT"}}
     },
     "device_worktrees": {

@@ -513,13 +513,11 @@ export function runnerSectionTree(input: {
   }
   const disabled = !input.owner
   const notice = runnerNotice(input.client, input.caps, input.kind, input.platform)
-  const switchDisabled = disabled
   const os = runnerOsLabel(input.platform)
   const children: NestedNode[] = []
   if (notice) children.push(runnerInlineNotice(`runner-notice`, copy.notice[notice]))
-  children.push(
-    runnerSwitchRow(`runner-enabled-row`, ids.switch, copy.enabled.label, copy.enabled.description, input.settings.enabled, switchDisabled)
-  )
+  // #EXP-2305 (device-sharing.json): no on/off switch: the device's
+  // Teams › CI picker turns the runner on; this section holds its settings.
   if (input.settings.enabled) {
     // #EXP-2519: every field is a SettingsRow (the row is the label; the
     // control shows none of its own), the compact control trailing.

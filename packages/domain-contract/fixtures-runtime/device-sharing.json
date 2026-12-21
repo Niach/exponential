@@ -1,0 +1,50 @@
+{
+  "copy": {
+    "section": "Teams",
+    "sessions": {
+      "label": "Sessions",
+      "description": "Teammates in these teams can start sessions here, in the sandbox."
+    },
+    "ci": {
+      "label": "CI",
+      "description": "Runs these teams' pipelines and hosted repository jobs here."
+    },
+    "assistants": {
+      "description": "Members of these teams can run their own Assistant here."
+    },
+    "noTeams": "Join a team to share this device.",
+    "none": "No teams",
+    "all": "All teams",
+    "count": "{count} teams"
+  },
+  "testIds": {
+    "section": "device-teams",
+    "sessions": "device-teams-sessions",
+    "ci": "device-teams-ci",
+    "assistants": "device-teams-assistants"
+  },
+  "world": {
+    "teams": [
+      {
+        "id": "t1",
+        "name": "Exponential",
+        "image": "https://x/t1.png"
+      },
+      {
+        "id": "t2",
+        "name": "Feedback",
+        "image": null
+      },
+      {
+        "id": "t3",
+        "name": "Ops",
+        "image": null
+      }
+    ]
+  },
+  "tools": [
+    "devices_list",
+    "devices_share",
+    "devices_unshare"
+  ]
+}
