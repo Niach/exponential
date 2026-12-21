@@ -181,6 +181,15 @@ public enum Prompts {
         }
     }
 
+    /// #EXP-2305 (device-sharing.json): a device's owner takes teams off its
+    /// Sessions picker ({team} = `DeviceSharing.label` of them).
+    public enum UnshareDevice {
+        public static let id = "unshare-device"
+        public static func copy(team: String) -> PromptCopy {
+            render(.unshareDevice(team: team))
+        }
+    }
+
     public enum DeleteTeam {
         public static let id = "delete-team"
         public static func copy(name: String) -> PromptCopy {
