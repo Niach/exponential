@@ -29,6 +29,27 @@ internal class SpooledBody private constructor(
         file?.delete()
     }
 
+    /**
+     * True when the body's last bytes hold an `up-to-date` control message
+     * (Electric always ends a caught-up response with it). Reads only the
+     * tail, so a staged refetch chunk is never decoded to find out.
+     */
+    fun endsUpToDate(tailBytes: Int = 512): Boolean {
+        val tail: String = if (file != null) {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val n = minOf(raf.length(), tailBytes.toLong()).toInt()
+                val buf = ByteArray(n)
+                raf.seek(raf.length() - n)
+                raf.readFully(buf)
+                String(buf, Charsets.UTF_8)
+            }
+        } else {
+            val n = minOf(bytesLength, tailBytes)
+            String(bytes!!, bytesLength - n, n, Charsets.UTF_8)
+        }
+        return "\"up-to-date\"" in tail
+    }
+
     companion object {
         /**
          * Deletes the spool files a killed process left behind in [dir]
@@ -40,13 +61,20 @@ internal class SpooledBody private constructor(
                 ?.forEach { it.delete() }
         }
 
-        /** Reads [input] to its end and closes it. Blocking: call on an IO dispatcher. */
-        fun of(input: InputStream, label: String, dir: File? = null): SpooledBody = input.use { source ->
+        /**
+         * Reads [input] to its end and closes it. Blocking: call on an IO
+         * dispatcher. [toFile]: always a file, however small (a staged
+         * refetch keeps every chunk until its swap, so none stays in memory).
+         */
+        fun of(input: InputStream, label: String, dir: File? = null, toFile: Boolean = false): SpooledBody = input.use { source ->
             val head = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(16 * 1024)
             while (true) {
                 val n = source.read(buffer)
-                if (n < 0) return SpooledBody(head.toByteArray(), head.size(), null)
+                if (n < 0) {
+                    if (!toFile) return SpooledBody(head.toByteArray(), head.size(), null)
+                    break
+                }
                 head.write(buffer, 0, n)
                 if (head.size() > SPOOL_IN_MEMORY_BYTES) break
             }
