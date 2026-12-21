@@ -139,6 +139,45 @@ final class AppPushLiveTests: XCTestCase {
         )
     }
 
+    /// #VAPP-356 + #VAPP-357: a push the app's own SCHEDULE wrote. The caller
+    /// ran the server's tick and passes the row's push (`{title, body, data}`)
+    /// as the file `EXP_E2E_PUSH_PAYLOAD`; only APNs is replaced here. Done
+    /// runs the first action; the caller reads the record afterwards.
+    @MainActor
+    func testDoneOnAScheduledPush() throws {
+        continueAfterFailure = false
+        guard let file = env["EXP_E2E_PUSH_PAYLOAD"] else {
+            throw XCTSkip("EXP_E2E_PUSH_PAYLOAD is not set (a local stack)")
+        }
+        let sent = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [String: Any]
+        )
+        let title = try XCTUnwrap(sent["title"] as? String)
+        let data = try XCTUnwrap(sent["data"] as? [String: Any])
+        let raw = try XCTUnwrap(data["appActions"] as? String, "the row offers no action")
+        let actions = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [[String: Any]])
+        try signInAndAllow()
+        app.terminate()
+        app.launchArguments = ["-uiTesting"]
+        app.launchEnvironment = ["EXP_UITEST_PUSH_ACTIONS": raw]
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 30), "not signed in after the relaunch")
+        XCUIDevice.shared.press(.home)
+
+        var payload = data
+        payload["aps"] = [
+            "alert": ["title": title, "body": sent["body"] as? String ?? title], "sound": "default", "mutable-content": 1,
+            "category": Self.category(actions),
+        ] as [String: Any]
+        let push = URL(fileURLWithPath: try XCTUnwrap(env["EXP_E2E_PUSH_DIR"])).appendingPathComponent("scheduled.apns")
+        try JSONSerialization.data(withJSONObject: payload).write(to: push, options: .atomic)
+        try expand(title)
+        keep("ios-app-push-scheduled")
+        springboard.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(notification(title).waitForNonExistence(timeout: 20), "the notification stayed")
+        sleep(3)
+    }
+
     // MARK: - Helpers
 
     /// Long-presses the banner: the expanded notification with its actions.

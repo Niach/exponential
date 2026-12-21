@@ -150,8 +150,10 @@ final class AppWidgetLiveTests: XCTestCase {
         let edit = springboard.buttons["Edit Widget"].firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "no Edit Widget")
         edit.tap()
-        // The sheet's App row: its value is the widget placed first.
-        let value = springboard.buttons["Walk"].firstMatch
+        // The sheet's App row: its value is the first widget offered, or the
+        // placeholder when the system stored no default (the same card).
+        let value = springboard.buttons
+            .matching(NSPredicate(format: "label IN {'Walk', 'App', 'App, App'}")).firstMatch
         XCTAssertTrue(value.waitForExistence(timeout: 20), "no App parameter")
         value.tap()
         let choice = springboard.descendants(matching: .any)
