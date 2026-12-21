@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #VAPP-358 (home-widgets.json APP): one button, or the quiet "Logged". -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/home_widget_app_button"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/home_widget_button_height"
+    android:background="@drawable/home_widget_button_primary"
+    android:gravity="center"
+    android:orientation="horizontal"
+    android:paddingHorizontal="8dp">
+
+    <ImageView
+        android:id="@+id/home_widget_app_button_glyph"
+        android:layout_width="@dimen/home_widget_glyph"
+        android:layout_height="@dimen/home_widget_glyph"
+        android:layout_marginEnd="6dp"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/home_widget_app_button_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:textSize="@dimen/home_widget_text_sm" />
+</LinearLayout>

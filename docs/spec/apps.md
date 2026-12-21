@@ -80,6 +80,7 @@ Danny's calls (2026-12-02): all ten in v1; unsafe components first-party and rev
 | `tests` | `[{name, given, run, expect}]`, the same shape as `express-actions.json` cases |
 | `events` | `[{name, payloadSchema?}]`: what the app emits on the team event log (§7.0; hosts and the server read it, the engine never does) |
 | `on` | `[{event, args?, run?}]`: what the app listens to on the team event log (§7.0) |
+| `widgets` | `[{name, title, query, value, icon?, color?, unit?, label?, screen?, params?, actions?, done?}]`: the home-screen widgets the app offers (§7.6; the server reads it, the engine never does) |
 
 **Types** are strings in one small grammar: `Int`, `Dec`, `Money`, `Text`, `Bool`, `Date`, `DateTime`, `File`, `enum(a, b, …)`, `Ref<Kind>`, `List<T>`, `T?`, a record kind name (an embedded value), and in port signatures a port-kind shape name. `Money` is `Dec` with a display hint (typing treats them as one type).
 
@@ -874,6 +875,27 @@ action remind() on schedule("0 8 * * *") uses [exponential] {
 - **The row** is an `agent_message` titled `<app>: <title>` with `app_id`, `app_screen` and `app_params`. A tap opens the app's run view on that screen ×4, else on its home; it stacks under `app:<appId>`, and Android gives each app its own channel in the group Apps. While that app is on screen its own rows raise no toast. Never in the email digest.
 - **Cap:** 12 notifications per app and member in a rolling hour.
 - **Older clients** show the row and the push as before; their tap opens the inbox.
+
+### 7.6 Home-screen widgets (✅ #VAPP-358)
+
+An app puts one value and its quick log on the phone's home screen (Android and iOS; web and desktop have none). The body's `widgets` (≤ 12) say what each shows; the member picks one when adding Exponential's **App** widget. Only the published version's widgets are offered.
+
+```json
+"widgets": [{
+  "name": "walk", "title": "Walk", "icon": "heart", "color": "#10B981",
+  "query": {"from": "Log", "mine": true, "where": [["habit", "eq", "walk"]], "aggregate": {"streak": ["streak", "date"]}},
+  "value": "streak", "label": "day streak", "screen": "today", "params": {"habit": "walk"},
+  "actions": [{"title": "Done", "action": "log", "args": {"habit": "walk"}}],
+  "done": {"from": "Log", "mine": true, "where": [["habit", "eq", "walk"], ["date", "eq", "${today}"]]}
+}]
+```
+
+- **The value:** `query` is a structured query (§4.1) or the name of one of the app's `queries`; `value` is one of its aggregates or `count`. `${today}`, `${me}` and the widget's own `params` fill its templates. The server computes it over the records the member may read; a number shows at most two decimals, `unit` (≤ 8) follows it, `label` (≤ 40) sits under it. No match = "–".
+- **Buttons:** `actions` (≤ 3) have the shape of a notification's (§7.5) and run on the same path: the app's action as the member, no agent, no session, no tokens. A small widget offers the first, a medium one all three. An action with `input` asks for the value first.
+- **Once a day, or every tap:** with `done` (a query) the buttons give way to "Logged" while it matches a row, and a tap from an old card writes nothing. Without it every tap adds a record.
+- **A tap elsewhere** opens `screen` with `params`, else the app's home.
+- **It refreshes** after a tap, when the app's records sync, on the system's periodic update and after midnight.
+- **Client floor:** none. `widgets` is not an engine key; older clients ignore it. Contract: `home-widgets.json` APP; server: `lib/apps/app-widgets.ts`, `apps.widgets.{list, read, run}`.
 
 ---
 
