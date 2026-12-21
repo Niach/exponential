@@ -364,8 +364,6 @@ impl Shell {
         cx.on_app_quit({
             let dock_area = dock_area.clone();
             move |this: &mut Self, cx| {
-                // #EDE-237: quitting keeps eDE mode's windows for the next start.
-                crate::ede_windows::quitting(cx);
                 let state = dock_area.read(cx).dump(cx);
                 // EXP-210: flush a resize the debounce hasn't landed yet.
                 let pending_size = this.pending_window_size.take();

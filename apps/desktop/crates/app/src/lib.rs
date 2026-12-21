@@ -372,7 +372,11 @@ pub fn run(mode: Mode) {
                 // window up (the voice tray may keep the IDE running with
                 // every window closed).
                 if urls.is_empty() {
-                    cx.update(ui::talk_host::open_ide);
+                    // #AOS-53: on arcOS a plain second launch (the AppImage
+                    // started by hand) opens no window of the holder.
+                    if mode != Mode::Component {
+                        cx.update(ui::talk_host::open_ide);
+                    }
                 } else {
                     cx.update(|cx| ui::handle_open_urls(urls, cx));
                 }
@@ -380,11 +384,10 @@ pub fn run(mode: Mode) {
         })
         .detach();
 
-        // #EDE-237: eDE mode: every page its own window; the ones open when
-        // the holder last ended come back.
+        // #EDE-237: eDE mode: every page its own window. #AOS-53: none at
+        // start; the holder is headless until the shell asks for a page.
         if mode == Mode::Component {
             ui::ede_windows::set_app_id(channel::APP_ID);
-            ui::ede_windows::restore(cx);
         }
 
         if session_device {

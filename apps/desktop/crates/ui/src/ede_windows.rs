@@ -15,17 +15,14 @@
 //! - **What each window is** ([`api::bus::WindowMeta`]: kind, concept icon,
 //!   title, team) goes to the shell over the session bus
 //!   ([`api::bus::Request::Windows`]); the toplevel's title is the page's.
-//! - **Restore.** The open pages are written to `ede-windows.json` in the
-//!   data directory as they change and reopened when the holder starts
-//!   again, after a restart or a crash ([`restore`]). Closing a window
-//!   forgets it; quitting keeps the list.
+//! - **No restore** (#AOS-53): a holder that starts opens no window;
+//!   pages open only when the person asks for one.
 //!
 //! The standalone app is untouched: nothing here runs unless
 //! [`crate::ede_component::is_component`].
 
 use std::{
     collections::{HashSet, VecDeque},
-    path::PathBuf,
     sync::{Arc, OnceLock},
     time::Duration,
 };
@@ -35,12 +32,6 @@ use gpui::{AnyWindowHandle, App, Global, Window, WindowId};
 use sync::Store;
 
 use crate::navigation::{self, ChatSeed, NewItemKind, Screen};
-
-/// The restore file's name in the data directory.
-const RESTORE_FILE: &str = "ede-windows.json";
-
-/// The most windows a start reopens.
-const RESTORE_MAX: usize = 24;
 
 /// How long a fresh window's first navigation lands in it, not beside it.
 const LAUNCH_WINDOW: Duration = Duration::from_secs(3);
@@ -92,8 +83,8 @@ fn new_item_word(kind: NewItemKind) -> &'static str {
     }
 }
 
-/// The page a restored key reopens; `None` = not reopened (a creation page,
-/// an unknown key).
+/// The page a key opens (the bus's `page {key}`); `None` = none (a
+/// creation page, an unknown key).
 pub(crate) fn screen_of_key(key: &str) -> Option<Screen> {
     let (kind, id) = key.split_once(':').unwrap_or((key, ""));
     let id = id.to_string();
@@ -169,7 +160,7 @@ pub(crate) enum Route {
 
 /// The pure rule of [`route`]: `open` = the keys of the other windows, in
 /// order; `launch` = this window was just opened for the navigation (a
-/// restore, a link with no window up): it becomes the page.
+/// link with no window up): it becomes the page.
 pub(crate) fn route_for(target: Option<&str>, current: Option<&str>, open: &[Option<String>], launch: bool) -> Route {
     let Some(target) = target else { return Route::Here };
     if current == Some(target) {
@@ -207,10 +198,6 @@ struct PageWindows {
     /// Windows whose next navigation lands in them.
     launch: HashSet<WindowId>,
     pending: VecDeque<PendingPage>,
-    /// The keys last written to the restore file.
-    written: Vec<String>,
-    /// The app is quitting: its windows closing is not the person closing them.
-    quitting: bool,
 }
 
 impl Global for PageWindows {}
@@ -324,13 +311,6 @@ pub(crate) fn unregister(window_id: WindowId, cx: &mut App) {
     publish_board(cx);
 }
 
-/// The app is quitting: its windows stay in the restore file.
-pub fn quitting(cx: &mut App) {
-    if cx.has_global::<PageWindows>() {
-        cx.global_mut::<PageWindows>().quitting = true;
-    }
-}
-
 /// The page window a global action or a link with no window of its own
 /// runs in: the active one, else a window just opened for it, else the
 /// newest. `None` off eDE mode or with no window.
@@ -438,8 +418,9 @@ fn open_page(screen: Option<Screen>, source: Option<WindowId>, seed: Option<Chat
 
 /// The bus's `open {link}` in eDE mode: a link (`exponential://…` or an
 /// in-app URL) lands on its page's window (opened, or focused when one
-/// holds it); with no window up yet it opens one for the link. With no link: the newest window comes forward, else
-/// Home opens.
+/// holds it); with no window up yet it opens one for the link. With no
+/// link: the newest window comes forward; #AOS-53: with none, nothing
+/// opens (no Home window on arcOS).
 pub(crate) fn open_from_bus(link: Option<String>, cx: &mut App) {
     let window = any_page_window(cx);
     match (link, window) {
@@ -448,7 +429,7 @@ pub(crate) fn open_from_bus(link: Option<String>, cx: &mut App) {
         (None, Some(window)) => {
             let _ = window.update(cx, |_, window, _| window.activate_window());
         }
-        (None, None) => open_page(None, None, None, Vec::new(), cx),
+        (None, None) => log::info!("[ede-windows] open with no link and no window: nothing to show"),
     }
 }
 
@@ -508,7 +489,7 @@ fn meta_of(screen: &Screen, window_id: WindowId, cx: &App) -> Option<WindowMeta>
     Some(WindowMeta { key, kind: kind.into(), icon: icon.into(), title, team, team_id })
 }
 
-/// The windows in order to the bus, and their pages to the restore file.
+/// The windows in order to the bus.
 fn publish_board(cx: &mut App) {
     let windows = cx.global::<PageWindows>();
     let metas: Vec<WindowMeta> = windows
@@ -516,66 +497,7 @@ fn publish_board(cx: &mut App) {
         .iter()
         .filter_map(|handle| windows.meta.iter().find(|(id, _)| *id == handle.window_id()).map(|(_, meta)| meta.clone()))
         .collect();
-    window_board().set(metas.clone());
-    if windows.quitting {
-        return;
-    }
-    let keys: Vec<String> = metas.into_iter().map(|meta| meta.key).filter(|key| screen_of_key(key).is_some()).collect();
-    if keys == windows.written {
-        return;
-    }
-    cx.global_mut::<PageWindows>().written = keys.clone();
-    let path = restore_path();
-    cx.background_executor()
-        .spawn(async move {
-            if let Err(err) = write_restore(&path, &keys) {
-                log::warn!("[ede-windows] {}: {err}", path.display());
-            }
-        })
-        .detach();
-}
-
-fn restore_path() -> PathBuf {
-    api::default_data_dir().join(RESTORE_FILE)
-}
-
-#[derive(serde::Serialize, serde::Deserialize, Default)]
-struct RestoreFile {
-    windows: Vec<String>,
-}
-
-fn write_restore(path: &std::path::Path, keys: &[String]) -> std::io::Result<()> {
-    let body = serde_json::to_vec_pretty(&RestoreFile { windows: keys.to_vec() }).map_err(std::io::Error::other)?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, body)?;
-    std::fs::rename(&tmp, path)
-}
-
-fn read_restore(path: &std::path::Path) -> Vec<String> {
-    std::fs::read(path).ok().and_then(|body| serde_json::from_slice::<RestoreFile>(&body).ok()).map(|file| file.windows).unwrap_or_default()
-}
-
-/// The pages to reopen from the restore file's keys: known ones, once
-/// each, at most [`RESTORE_MAX`].
-pub(crate) fn restorable(keys: &[String]) -> Vec<Screen> {
-    let mut seen = HashSet::new();
-    keys.iter().filter(|key| seen.insert(key.as_str())).filter_map(|key| screen_of_key(key)).take(RESTORE_MAX).collect()
-}
-
-/// The holder starts: the windows open when it last ended come back.
-/// `true` = some did.
-pub fn restore(cx: &mut App) -> bool {
-    if !crate::ede_component::is_component() {
-        return false;
-    }
-    let keys = read_restore(&restore_path());
-    let screens = restorable(&keys);
-    cx.default_global::<PageWindows>().written = keys;
-    log::info!("[ede-windows] reopening {} window(s)", screens.len());
-    for screen in &screens {
-        open_page(Some(screen.clone()), None, None, Vec::new(), cx);
-    }
-    !screens.is_empty()
+    window_board().set(metas);
 }
 
 #[cfg(test)]
@@ -602,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn restored_keys_reopen_their_pages() {
+    fn page_keys_open_their_pages() {
         for screen in [
             Screen::IssueDetail { issue_id: "i1".into() },
             Screen::BoardIssues { board_id: "b1".into() },
@@ -628,10 +550,6 @@ mod tests {
         assert_eq!(screen_of_key("nonsense"), None);
         // #EXP-2549: Settings is the dialog: a stored settings window never reopens.
         assert_eq!(screen_of_key("settings"), None);
-        let keys = vec!["issue:i1".to_string(), "issue:i1".into(), "junk".into(), "home".into()];
-        assert_eq!(restorable(&keys), vec![Screen::IssueDetail { issue_id: "i1".into() }, Screen::Home]);
-        let many: Vec<String> = (0..40).map(|i| format!("issue:{i}")).collect();
-        assert_eq!(restorable(&many).len(), RESTORE_MAX);
     }
 
     #[test]
@@ -676,16 +594,5 @@ mod tests {
             let (_, icon) = kind_and_icon(&screen);
             assert!(crate::icons::registry::concept_by_name(icon).is_some(), "{icon}");
         }
-    }
-
-    #[test]
-    fn the_restore_file_round_trips() {
-        let dir = std::env::temp_dir().join(format!("ede-windows-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(RESTORE_FILE);
-        assert!(read_restore(&path).is_empty());
-        write_restore(&path, &["issue:i1".into(), "home".into()]).unwrap();
-        assert_eq!(read_restore(&path), vec!["issue:i1".to_string(), "home".into()]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,29 +1,18 @@
-# The Exponential app for the whole session.
+# The Exponential holder for the whole session (headless).
 # #EDE-227: the package's component (`exponential-app`, the app as a part of
 # the session, the login's holder; #AOS-1: the UI holder only, the computer's
 # daemon is the device, exponential-daemon-install.service). The compositor starts it
 # itself as one of its helpers (`[session] helpers = "compositor"`, a real
 # session's default), and this unit stays off then; with `helpers = "units"`
 # it runs `exponential-session --device`, which becomes the component.
-# Before #EDE-227 (and with no component installed) the Exponential app
-# (its launcher entry, the AppImage writes it where it was started from)
-# runs under this unit and comes back when it crashes, so the device stays
-# online while the person is logged in. It starts without a
-# window and closing its last window keeps it running (EXPONENTIAL_SESSION_DEVICE,
-# #EDE-64); the panel's launches bring a window up. `exponential-session
-# --device` does nothing when the CLI daemon's own unit
-# (`exponential daemon install`, exponential-daemon.service) runs already, or
-# when neither is installed.
+# With no component installed it does nothing (#AOS-53: nothing on arcOS
+# starts the AppImage): the CLI daemon's own unit (`exponential daemon
+# install`, exponential-daemon.service) is the device then.
 #
-# ExitType=cgroup (#EDE-215): the app updates itself by starting its new
-# version and quitting (gpui's restart: a small script waits for the old pid,
-# then runs the new AppImage). With the default ExitType=main the main process
-# quitting with status 0 ended the unit, which killed the waiting script with
-# the rest of the cgroup: after every update at login the device stayed
-# offline until the next login, and only then did the new version start. The
-# unit now lasts while anything in it still runs, so the relaunch survives.
+# ExitType=cgroup (#EDE-215): the unit lasts while anything in it still
+# runs (a component restarting itself keeps it up).
 [Unit]
-Description=Exponential device (the Exponential app or daemon, online for the whole session)
+Description=Exponential holder (the session's headless component)
 Documentation=https://github.com/Niach/exponential/tree/master/apps/ede
 PartOf=graphical-session.target exponential-session.target
 After=graphical-session.target exponential-shell.service

@@ -14,7 +14,7 @@ a page of the first-run wizard.
 
 | Crate | Role |
 |---|---|
-| `exponential-session` | What the login screen starts: the session environment (`XDG_CURRENT_DESKTOP=Exponential`, Wayland hints for Firefox/Qt/Electron), `exponential-compositor` on the seat, then `exponential-session.target` (XDG autostart via systemd's generator, polkit agent, gnome-keyring, `exponential-device.service` = `exponential-session --device`: eDE's component `exponential-app` (#EDE-227) when the units start the helpers, else the Exponential app from its launcher entry, restarted when it crashes, so the machine stays an online device; nothing when the CLI daemon's own unit runs). Restarts a crashed compositor; three quick crashes in a row (also across logins) bring it back in safe mode. |
+| `exponential-session` | What the login screen starts: the session environment (`XDG_CURRENT_DESKTOP=Exponential`, Wayland hints for Firefox/Qt/Electron), `exponential-compositor` on the seat, then `exponential-session.target` (XDG autostart via systemd's generator, polkit agent, gnome-keyring, `exponential-device.service` = `exponential-session --device`: eDE's component `exponential-app` (#EDE-227) when the units start the helpers, restarted when it crashes; nothing else, the CLI daemon's own unit is the device (#AOS-1), and nothing on arcOS starts the AppImage (#AOS-53)). Restarts a crashed compositor; three quick crashes in a row (also across logins) bring it back in safe mode. |
 | `ede-protocol` | The control plane (#NEW-104): wire types, framing and a blocking `Client` for the compositor's socket, on Core's `Capability`/`Grant`/`Failure`/`Envelope`. Computer Use, eos-agent and the shell link it; it lives in `apps/desktop/crates/ede-protocol` (#EDE-51) and this workspace takes it by path. |
 | `exponential-ui` | The shell's genUI on disk (#EDE-9): documents in `~/.config/exponential-desktop/ui` (factory copies in `/usr/share/exponential-desktop/ui`), validated before they apply, hot reloaded, the last good version kept, every edit a git commit, undo = revert. The shell and ede-tools link it; `exponential-ui` is its CLI. |
 | `exponential-ctl` | The command line over `ede-protocol` (#EDE-7): `windows`, `outputs`, `capture --png` (the shots capture and the agent harness in the VM), `key`, `pointer`, `minimize`, `restore`; `session` runs those from stdin, one per line, on one connection (#EDE-172 P7; in a real session it is refused unless root's `/etc/exponential-desktop/control.toml` turns the gate off or names `/usr/bin/exponential-ctl`). |
@@ -225,7 +225,18 @@ needed any more.
   "compositor"`), in a scope of its own, and again when it ends; it is the
   compositor's child, so the root token from it is root's with no consent
   prompt. With `helpers = "units"`, `exponential-device.service` runs it
-  (`exponential-session --device`). It starts without a window.
+  (`exponential-session --device`). It starts without a window and opens
+  none by itself (#AOS-53): no Home window, no windows reopened from the
+  last run. The computer's device is the CLI daemon (#AOS-1), so a holder
+  restart leaves the device online.
+- **No AppImage on arcOS** (#AOS-53): nothing in the session launches it.
+  The shell's hand-offs go to the running holder only (its session bus,
+  else its link socket); the pinned or start-menu "Exponential" entry
+  brings the holder's windows forward, else opens the shell's own Chats
+  window; an AppImage started by hand hands over to the holder and exits
+  without a window. The holder still opens the page windows the shell
+  asks for (`page {key}`, a Local desktop's issue, board and New) until
+  the Exponential extension takes them over (#AOS-5).
 - **eDE mode** (`ui::ede_component`): no login or onboarding (signed out, a
   window offers the shell's Connect), no title bar or frame of its own (its
   windows ask for server-side decorations: eDE's frame), no rail (the shell
@@ -240,7 +251,7 @@ needed any more.
   releases that only know it.
 - **Migration:** nothing moves (same data directory: same install, same
   device row). A standalone app started while the component runs hands its
-  link over the bus and exits; one that runs when the component starts is
+  link over the bus and exits (with no link: nothing opens); one that runs when the component starts is
   asked to hand the login over (`handover`) and quits, an older one is
   waited for.
 
