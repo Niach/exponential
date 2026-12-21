@@ -722,7 +722,7 @@ impl HostPlugin for Host {
         if self.document == composer::DOCUMENT && component_id == composer::LEAF {
             return holder_docs::leaf_height(&self.composer_doc, width, window, cx);
         }
-        if self.document == first_run::DOCUMENT && component_id == first_run::CU_LEAF {
+        if self.document == first_run::DOCUMENT && first_run::is_page_leaf(component_id) {
             return holder_docs::leaf_height(&self.wizard_doc, width, window, cx);
         }
         // #EDE-363: a page window's holder page.
@@ -746,7 +746,7 @@ impl HostPlugin for Host {
         if self.document == composer::DOCUMENT && component_id == composer::LEAF {
             return holder_docs::leaf(&self.composer_doc, window, cx);
         }
-        if self.document == first_run::DOCUMENT && component_id == first_run::CU_LEAF {
+        if self.document == first_run::DOCUMENT && first_run::is_page_leaf(component_id) {
             return holder_docs::leaf(&self.wizard_doc, window, cx);
         }
         if component_id == pages::LEAF && pages::base_document(&self.document).is_some() {
@@ -1772,6 +1772,7 @@ fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
         let view = shell.borrow().surfaces.region(first_run::DOCUMENT).map(|r| r.view.clone());
         if let Some(view) = view {
             uicore_gpui::inline::host_leaf_resized(&view, first_run::CU_LEAF, cx);
+            uicore_gpui::inline::host_leaf_resized(&view, first_run::AGENT_LEAF, cx);
         }
         if shell.borrow().holder_doc.borrow().key.as_deref() != Some(key) {
             refresh(shell, cx);
@@ -2197,16 +2198,16 @@ fn first_run_show(shell: &SharedShell, cx: &mut App) {
     refresh(shell, cx);
 }
 
-/// `/firstRun` from the wizard and the signed-in account.
+/// `/firstRun` from the wizard.
 fn first_run_feed(shell: &SharedShell) {
     let mut s = shell.borrow_mut();
-    let account = s.workspaces.session_account().map(|a| a.email).unwrap_or_default();
-    let mut feed = s.first_run.feed(&account);
+    let mut feed = s.first_run.feed();
     // #AOS-1: the daemon's page unanswered: the step says so.
-    feed["cuUnavailable"] = s.wizard_doc.borrow().feed()["unavailable"].clone();
+    feed["pageUnavailable"] = s.wizard_doc.borrow().feed()["unavailable"].clone();
     s.feed.set("/firstRun", feed);
-    // #AOS-1: the Computer Use step follows the daemon's page while it shows.
-    let key = (s.first_run.step == first_run::Step::ComputerUse).then(|| first_run::CU_PAGE.to_string());
+    // #AOS-1/#AOS-2: the Agent and Computer Use steps follow the daemon's
+    // page while they show.
+    let key = first_run::step_page(s.first_run.step).map(str::to_string);
     let (doc, tx) = (s.wizard_doc.clone(), s.holder_doc_tx.clone());
     doc.borrow_mut().follow(key, &tx);
 }
@@ -2330,12 +2331,6 @@ const LOGOUT_APP_ID: &str = "at.exponential.logout";
 /// #EDE-226: Connect with the sign-in's result, still on the instance it was for.
 fn connect_reopen(shell: &SharedShell, cx: &mut App) {
     if shell.borrow().surfaces.is_open("connect") {
-        return;
-    }
-    // #EDE-303: the first-run wizard's Connect step shows the result in place;
-    // a sign-in started anywhere else gets Connect as before.
-    if shell.borrow().surfaces.is_open(first_run::DOCUMENT) && shell.borrow().first_run.step == first_run::Step::Connect {
-        dialog_show(shell, first_run::DOCUMENT, first_run::APP_ID, cx);
         return;
     }
     let instance = shell.borrow().connect.instance.clone();

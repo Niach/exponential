@@ -10824,7 +10824,7 @@
       "id": "ede-first-run-welcome",
       "group": "ede",
       "title": "Exponential Desktop · First run · Welcome",
-      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: the Exponential mark and the step list (Welcome, Import, Appearance, Connect Exponential, Done).",
+      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: the Exponential mark and the step list (Welcome, Import, Appearance, Agent, Computer Use, Done).",
       "order": 44,
       "ede": {
         "size": "1280x720",
@@ -10893,10 +10893,10 @@
       }
     },
     {
-      "id": "ede-first-run-connect",
+      "id": "ede-first-run-agent",
       "group": "ede",
-      "title": "Exponential Desktop · First run · Connect Exponential",
-      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: Connect's own parts (the instance, the browser or a code), skippable.",
+      "title": "Exponential Desktop · First run · Agent",
+      "blurb": "The first-run wizard (apps/ede/ui/first-run.express, #EDE-303), a dialog window of the shell at a new install's first login and from Settings › General: Agent (#AOS-2): the daemon's Agent page, Settings' own: Claude Code, Codex, Dots and Duet coming, Exponential, an ARC under Remote.",
       "order": 47,
       "ede": {
         "size": "1280x720",
@@ -10904,7 +10904,7 @@
           "first-run"
         ],
         "env": {
-          "EDE_SHELL_FIRST_RUN_STEP": "connect"
+          "EDE_SHELL_FIRST_RUN_STEP": "agent"
         },
         "settleMs": 2500
       },

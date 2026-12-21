@@ -40,6 +40,9 @@ fn run_daemon(args: &[String]) -> CommandResult {
     let _ = take_flag(&mut args, runner_service::SUPERVISED_FLAG);
     reject_unknown_flags(&args)?;
     let kinds = super::backends::kinds();
+    // #AOS-2: the Agent page pairs an ARC through the tray's pairing.
+    #[cfg(unix)]
+    runner::pages::set_arc_pairing(std::sync::Arc::new(super::tray::PagesArc));
     match backend {
         Some(id) => runner::machine::worker(&kinds, &id, label_flag),
         // #EXP-2751: the machine's backends as `backends.json` lists them,

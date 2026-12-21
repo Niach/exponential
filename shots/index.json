@@ -2614,6 +2614,15 @@
         "sha256": "2f69f722788f6935114a9bd37c37e60fea793a64926487e17fba1c6b380afac1"
       }
     },
+    "ede-first-run-agent": {
+      "ede": {
+        "file": "shots/ede-first-run-agent/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 17820,
+        "sha256": "759e0a01f2c3061801e71fe7daf2d4fc14f7e0678baeccdaf846bb57a8b68fdc"
+      }
+    },
     "ede-first-run-appearance": {
       "ede": {
         "file": "shots/ede-first-run-appearance/ede.webp",
@@ -2630,15 +2639,6 @@
         "height": 720,
         "bytes": 16022,
         "sha256": "014bb193478f9ff97fcb97646c9ae57da136bd53ed8fecf12d3af0a952b48896"
-      }
-    },
-    "ede-first-run-connect": {
-      "ede": {
-        "file": "shots/ede-first-run-connect/ede.webp",
-        "width": 1280,
-        "height": 720,
-        "bytes": 16316,
-        "sha256": "7a509d9ed9b0895dd37d4d98136801fdfc3a39e8a1157d6fc816c8e9efc46b64"
       }
     },
     "ede-first-run-done": {
@@ -2790,8 +2790,8 @@
         "file": "shots/ede-settings-coding-clis/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 15276,
-        "sha256": "80ac5dab12f7daaf4913fb6d5798d9237e6a42453c015641970e3d4891a2abe2"
+        "bytes": 14818,
+        "sha256": "83894bc16123236846dfd5ca8ac3acf76739e5b88df3776bb5e026bb16729acf"
       }
     },
     "ede-settings-coding-clis-unavailable": {

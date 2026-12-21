@@ -31,6 +31,43 @@ pub trait Page: Send {
     /// An event of its surface; `Err` = the write that failed, as a toast's
     /// detail.
     fn event(&mut self, event: DocEvent, shared: &Shared) -> Result<(), String>;
+    /// #AOS-2: an action that failed off the host loop (a sign-in, a
+    /// pairing), raised once as a toast `(title, detail)`.
+    fn toast(&mut self) -> Option<(String, String)> {
+        None
+    }
+}
+
+/// #AOS-2: an ARC's pairing, as the page shows it.
+pub enum ArcStep {
+    /// The code to show (a link the ARC scans).
+    Code(String),
+    /// A phone scanned it; its grant follows.
+    Scanned(String),
+    /// Ask whether the ARC shows the same `code`; `answer` sends the reply.
+    Compare { code: String, answer: Box<dyn FnOnce(bool) + Send> },
+}
+
+/// #AOS-2: pairing an ARC, which the cli brings (the runner has no ARC
+/// backend): the Agent page pairs through it, and the tray on arcOS opens
+/// that page instead of pairing itself.
+pub trait ArcPairing: Send + Sync {
+    /// The paired ARC's name, if one is.
+    fn paired(&self, dir: &Path) -> Option<String>;
+    /// Pairs a new one (blocking) until it is paired or `stop` says so;
+    /// `Ok` = its name.
+    fn pair(&self, dir: &Path, stop: std::sync::mpsc::Receiver<()>, on_step: &mut dyn FnMut(ArcStep)) -> Result<String, String>;
+}
+
+static ARC_PAIRING: std::sync::OnceLock<Arc<dyn ArcPairing>> = std::sync::OnceLock::new();
+
+/// Set once by the cli before the daemon starts.
+pub fn set_arc_pairing(pairing: Arc<dyn ArcPairing>) {
+    let _ = ARC_PAIRING.set(pairing);
+}
+
+pub(crate) fn arc_pairing() -> Option<Arc<dyn ArcPairing>> {
+    ARC_PAIRING.get().cloned()
 }
 
 /// What the host knows that a page reads: the machine's last device doctor
@@ -74,9 +111,18 @@ impl Pages {
     }
 
     fn publish(&self, key: &str, shown: &mut Shown) {
+        if let Some((title, detail)) = shown.page.toast() {
+            shown.toast = json!({"title": title, "detail": detail, "seq": self.next_seq()});
+        }
         let (root, data) = shown.page.build(&self.shared);
         let doc = json!({"surfaceId": shown.page.surface(), "root": root, "data": data, "go": null, "toast": shown.toast, "dialog": null});
         self.board.set(key, doc);
+    }
+
+    fn next_seq(&self) -> u64 {
+        let mut seq = self.seq.lock().expect("seq");
+        *seq += 1;
+        *seq
     }
 
     /// The pages shown, built again (their files may have moved): the
@@ -127,12 +173,7 @@ impl Pages {
         let Some(page) = shown.get_mut(key) else { return false };
         if let Err(detail) = page.page.event(event, &self.shared) {
             log::warn!("pages: {key}: {detail}");
-            let seq = {
-                let mut seq = self.seq.lock().expect("seq");
-                *seq += 1;
-                *seq
-            };
-            page.toast = json!({"title": "Couldn't save the change", "detail": detail, "seq": seq});
+            page.toast = json!({"title": "Couldn't save the change", "detail": detail, "seq": self.next_seq()});
         }
         self.publish(key, page);
         true
@@ -154,7 +195,7 @@ pub fn demo_doc(key: &str) -> Value {
     });
     let shared = Shared::default();
     let mut page: Box<dyn Page> = match key {
-        clis::KEY => Box::new(clis::Clis::new(&dir).with_installed(vec![true, true])),
+        clis::KEY => Box::new(clis::Clis::new(&dir).with_installed(vec![true, true]).with_pairing(Arc::new(DemoArc))),
         computer_use::KEY => Box::new(computer_use::ComputerUse::new(&dir)),
         _ => return Value::Null,
     };
@@ -162,6 +203,19 @@ pub fn demo_doc(key: &str) -> Value {
     eagent::accounts::profiles::set_test_cli_homes(None);
     let _ = std::fs::remove_dir_all(&dir);
     json!({"surfaceId": page.surface(), "root": root, "data": data, "go": null, "toast": null, "dialog": null})
+}
+
+/// The demo's ARC: none paired yet.
+struct DemoArc;
+
+impl ArcPairing for DemoArc {
+    fn paired(&self, _dir: &Path) -> Option<String> {
+        None
+    }
+
+    fn pair(&self, _dir: &Path, _stop: std::sync::mpsc::Receiver<()>, _on_step: &mut dyn FnMut(ArcStep)) -> Result<String, String> {
+        Err("demo".into())
+    }
 }
 
 /// A Select's or a Switch's picked value in an action's payload.

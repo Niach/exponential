@@ -401,6 +401,35 @@ pub fn latest_versions(trpc: &TrpcClient) -> Result<LatestVersions, ApiError> {
     trpc.query("devices.latestVersions")
 }
 
+/// #AOS-2 `devices.mine` row: one of the caller's own computers, for arcOS's
+/// join screen (which logins and computers Exponential already has).
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MyDevice {
+    pub device_id: String,
+    pub label: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub public_key: Option<String>,
+    /// As stored; a NULL column decodes to empty.
+    #[serde(default, deserialize_with = "null_map")]
+    pub agent_accounts: serde_json::Map<String, serde_json::Value>,
+}
+
+fn null_map<'de, D>(deserializer: D) -> Result<serde_json::Map<String, serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<serde_json::Map<String, serde_json::Value>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// `devices.mine` — query, no input: the caller's own device rows, ordered
+/// by label.
+pub fn mine(trpc: &TrpcClient) -> Result<Vec<MyDevice>, ApiError> {
+    trpc.query("devices.mine")
+}
+
 /// EXP-1111 `devices.createInstallToken` output: the one-time `expi_…` token
 /// the server card's install command carries as `EXP_INSTALL_TOKEN`, and its
 /// ISO-8601 expiry (15 minutes).
@@ -1141,6 +1170,45 @@ mod tests {
 
     fn client(base: &str) -> TrpcClient {
         TrpcClient::new(base, Arc::new(StaticToken("tok".to_string())))
+    }
+
+    #[test]
+    fn mine_queries_the_wire_path_and_decodes_null_key_and_accounts() {
+        let (base, captured) = one_shot_server(
+            200,
+            r#"{"result":{"data":[{"deviceId":"dev-a","label":"a-mac","kind":"desktop","publicKey":"abcd","agentAccounts":{"claude":{"profiles":[]}}},{"deviceId":"dev-b","label":"b-box","kind":"server","publicKey":null,"agentAccounts":null},{"deviceId":"dev-c","label":"c"}]}}"#,
+        );
+        let rows = mine(&client(&base)).unwrap();
+        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(request.starts_with("GET /api/trpc/devices.mine HTTP/1.1"), "{request}");
+        let mut accounts = serde_json::Map::new();
+        accounts.insert("claude".into(), serde_json::json!({ "profiles": [] }));
+        assert_eq!(
+            rows,
+            vec![
+                MyDevice {
+                    device_id: "dev-a".into(),
+                    label: "a-mac".into(),
+                    kind: "desktop".into(),
+                    public_key: Some("abcd".into()),
+                    agent_accounts: accounts,
+                },
+                MyDevice {
+                    device_id: "dev-b".into(),
+                    label: "b-box".into(),
+                    kind: "server".into(),
+                    public_key: None,
+                    agent_accounts: serde_json::Map::new(),
+                },
+                MyDevice {
+                    device_id: "dev-c".into(),
+                    label: "c".into(),
+                    kind: String::new(),
+                    public_key: None,
+                    agent_accounts: serde_json::Map::new(),
+                },
+            ]
+        );
     }
 
     #[test]

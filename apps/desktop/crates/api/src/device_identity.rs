@@ -152,6 +152,16 @@ pub fn cli_device_key(data_dir: &Path) -> Option<DeviceKey> {
     parse(&encoded).map(|pair| DeviceKey { pair })
 }
 
+/// #AOS-2: the public key (hex) [`machine_key`] would prove, read only:
+/// `None` while no key was minted (nothing is written).
+pub fn machine_public_key(dir: &Path, machine_dir: &Path) -> Option<String> {
+    use ring::signature::KeyPair as _;
+    let file = if dir != machine_dir && dir.join("cli-device-key").exists() { dir } else { machine_dir };
+    let der = unhex(&fs::read_to_string(file.join("cli-device-key")).ok()?)?;
+    let pair = ring::signature::Ed25519KeyPair::from_pkcs8(&der).ok()?;
+    Some(hex(pair.public_key().as_ref()))
+}
+
 /// #AOS-1 (#EXP-2809): THE machine key of a computer: the one in the
 /// machine's data dir (`machine_dir`), minted before any sign-in, so every
 /// backend of the computer proves the same key. A backend dir (`dir`) that
@@ -330,6 +340,19 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn the_machine_public_key_is_read_never_minted() {
+        let (machine, backend) = (TempDir::new("pub-machine"), TempDir::new("pub-backend"));
+        assert_eq!(machine_public_key(&backend.0, &machine.0), None);
+        assert!(!machine.0.join("cli-device-key").exists(), "nothing written");
+        let key = machine_key(&backend.0, &machine.0).expect("minted").public_key_hex();
+        assert_eq!(machine_public_key(&backend.0, &machine.0), Some(key));
+        // A backend dir's older key is the one the daemon proves.
+        let older = cli_device_key(&backend.0).expect("minted").public_key_hex();
+        assert_eq!(machine_public_key(&backend.0, &machine.0), Some(older.clone()));
+        assert_eq!(machine_key(&backend.0, &machine.0).unwrap().public_key_hex(), older);
     }
 
     #[test]

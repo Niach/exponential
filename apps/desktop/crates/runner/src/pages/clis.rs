@@ -1,13 +1,19 @@
-//! #AOS-1: `settings:coding-clis`, the agents on this computer: one Section
-//! per connection (Claude Code, Codex) with its logins (the CLI's own,
-//! linked in place, and the ones added here), then its model, effort and,
-//! for Claude Code, the program path. ONE builder for the Settings page and
-//! the setup's Agent step (#AOS-2), which shows the same document; a later
-//! connection (Exponential, Dots, an ARC) is one more Section.
+//! #AOS-1: `settings:coding-clis`, the agents on this computer. #AOS-2: ONE
+//! document for the Settings page and the setup's Agent step, which shows
+//! it: a list (Claude Code, Codex, Dots and Duet coming, Exponential; an ARC
+//! under Remote), each row opening its view. A CLI's view is its Section
+//! (its logins, the CLI's own linked in place, then model, effort and, for
+//! Claude Code, the program path) with its sign-in; Exponential's is a
+//! sign-in in the browser that, once someone signed in, asks whether this
+//! computer joins (Import) or stays local (Keep local: nothing is written);
+//! the ARC's shows the pairing's code (the cli sets [`super::ArcPairing`]).
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc, Arc, Mutex, OnceLock,
+    },
     time::{Duration, Instant},
 };
 
@@ -16,7 +22,7 @@ use coding::{choices, CodingAgent};
 use domain::agent_accounts::{self as accounts, Health};
 use serde_json::{json, Value};
 
-use super::{edit_settings, options, picked, Page, Shared};
+use super::{edit_settings, options, picked, ArcStep, Page, Shared};
 
 pub const KEY: &str = "settings:coding-clis";
 pub const SURFACE: &str = "settings-agents";
@@ -27,7 +33,81 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 pub struct Clis {
     dir: PathBuf,
     installed: Arc<Mutex<Installed>>,
+    view: View,
+    cli: Option<CliSignIn>,
+    exp: Arc<Mutex<Exp>>,
+    exp_stop: Arc<AtomicBool>,
+    arc: Arc<Mutex<ArcState>>,
+    /// The current pairing: its generation (a run whose generation is no
+    /// longer current writes nothing) and its stop, dropped when it ends.
+    arc_gen: Arc<AtomicU64>,
+    arc_stop: Arc<Mutex<Option<(u64, mpsc::Sender<()>)>>>,
+    /// A failed action's toast (title, detail), raised with the next build.
+    failure: Arc<Mutex<Option<(String, String)>>>,
+    /// This computer's name, as the join question shows it unmatched.
+    computer: OnceLock<String>,
+    /// The instance typed on Exponential's view.
+    instance: String,
+    /// Claude Code's authorization code as typed.
+    typed_code: String,
+    /// How an ARC pairs here (none: no ARC row).
+    pairing: Option<Arc<dyn super::ArcPairing>>,
 }
+
+/// What the document shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum View {
+    List,
+    Agent(CodingAgent),
+    Exponential,
+    Arc,
+    /// Someone signed in to Exponential: does this computer join?
+    Join,
+}
+
+/// A CLI's sign-in, run on a thread of its own.
+struct CliSignIn {
+    agent: CodingAgent,
+    state: Arc<Mutex<CliState>>,
+    stop: Arc<AtomicBool>,
+    code: mpsc::Sender<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct CliState {
+    installing: bool,
+    url: Option<String>,
+    code: Option<String>,
+    done: Option<Result<(), String>>,
+}
+
+/// Exponential's sign-in. Nothing is written before Import: the token and
+/// the person's own computers stay in memory.
+#[derive(Default)]
+enum Exp {
+    #[default]
+    Idle,
+    Starting,
+    Waiting { url: String, code: String },
+    Found { instance: String, token: String, user: api::login::AuthUser, mine: Result<Vec<api::devices::MyDevice>, String> },
+}
+
+/// An ARC's pairing.
+#[derive(Default)]
+enum ArcState {
+    #[default]
+    Idle,
+    Starting,
+    Code(String),
+    Scanned(String),
+    Compare { code: String, answer: Option<Box<dyn FnOnce(bool) + Send>> },
+}
+
+/// The Exponential instance a sign-in starts with.
+pub const DEFAULT_INSTANCE: &str = "https://app.exponential.at";
+
+/// How long a sign-in may wait for the browser.
+const SIGN_IN_FOR: Duration = Duration::from_secs(15 * 60);
 
 /// The CLIs' installed checks: the last result and when it was taken
 /// (`None` = due), and whether a check runs now.
@@ -40,7 +120,29 @@ struct Installed {
 
 impl Clis {
     pub fn new(dir: &Path) -> Clis {
-        Clis { dir: dir.to_path_buf(), installed: Arc::default() }
+        let instance = std::env::var("EXP_INSTANCE").ok().filter(|i| !i.trim().is_empty()).unwrap_or_else(|| DEFAULT_INSTANCE.to_string());
+        Clis {
+            dir: dir.to_path_buf(),
+            installed: Arc::default(),
+            view: View::List,
+            cli: None,
+            exp: Arc::default(),
+            exp_stop: Arc::new(AtomicBool::new(false)),
+            arc: Arc::default(),
+            arc_gen: Arc::default(),
+            arc_stop: Arc::default(),
+            failure: Arc::default(),
+            computer: OnceLock::new(),
+            instance,
+            typed_code: String::new(),
+            pairing: super::arc_pairing(),
+        }
+    }
+
+    /// Its ARC pairing given (a demo, a test).
+    pub fn with_pairing(mut self, pairing: Arc<dyn super::ArcPairing>) -> Clis {
+        self.pairing = Some(pairing);
+        self
     }
 
     /// Its CLIs' installed checks given (a demo, a test): never spawned.
@@ -94,9 +196,12 @@ fn logins(dir: &Path, agent: CodingAgent) -> Vec<Value> {
             let status = accounts::status(health, false);
             let linked = coding::agent_profiles::is_linked(dir, agent, &login.profile_id);
             let label = Some(login.name.trim()).filter(|name| !name.is_empty()).map(str::to_string).unwrap_or_else(|| agent.label().to_string());
+            // The address it signed in as (the join question matches on it).
+            let email = eagent::accounts::profiles::known_email(store.dir(), agent, &login.profile_id).or_else(|| label.contains('@').then(|| label.clone()));
             json!({
                 "key": login.profile_id,
                 "label": label,
+                "email": email,
                 "status": status.map(|status| status.text()).unwrap_or_default(),
                 "linked": linked,
             })
@@ -110,10 +215,14 @@ impl Page for Clis {
     }
 
     fn build(&mut self, _shared: &Shared) -> (Value, Value) {
+        // A finished Exponential sign-in asks the join question.
+        if self.view == View::Exponential && matches!(*self.exp.lock().expect("exp"), Exp::Found { .. }) {
+            self.view = View::Join;
+        }
         let settings = coding::Settings::load(&coding::Settings::default_path(&self.dir));
         let installed = self.installed();
         let mut data = serde_json::Map::new();
-        let mut sections = Vec::new();
+        let mut found = Vec::new();
         for (agent, installed) in CodingAgent::ALL.into_iter().zip(installed) {
             let logins = logins(&self.dir, agent);
             let (model, effort) = match agent {
@@ -125,6 +234,7 @@ impl Page for Clis {
                 false => "Not installed",
                 true => "Not signed in",
             };
+            found.push((agent, installed, logins.clone()));
             data.insert(
                 slot(agent).into(),
                 json!({
@@ -140,24 +250,103 @@ impl Page for Clis {
                     "pathPlaceholder": coding::settings::DEFAULT_CLAUDE_PATH,
                 }),
             );
-            sections.push(section(agent));
         }
-        let root = json!({"id": "agents", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 16, "width": "100%", "minWidth": 0}, "children": sections});
+        data.insert("instance".into(), json!(self.instance));
+        data.insert("typedCode".into(), json!(self.typed_code));
+        let body = match self.view {
+            View::List => self.list(&found),
+            View::Agent(agent) => self.agent_view(agent),
+            View::Exponential => self.exponential_view(),
+            View::Arc => self.arc_view(),
+            View::Join => self.join_view(&found),
+        };
+        let root = json!({"id": "agents", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 16, "width": "100%", "minWidth": 0}, "children": body});
         (root, Value::Object(data))
+    }
+
+    fn toast(&mut self) -> Option<(String, String)> {
+        self.failure.lock().ok()?.take()
     }
 
     fn event(&mut self, event: DocEvent, _shared: &Shared) -> Result<(), String> {
         if let DocEvent::Input { name, value, commit, .. } = &event {
-            if name != "cliPath" || !commit {
-                return Ok(());
+            let text = value.as_str().unwrap_or_default();
+            match name.as_str() {
+                "instance" => self.instance = text.trim().to_string(),
+                "claudeCode" => self.typed_code = text.trim().to_string(),
+                "cliPath" if *commit => {
+                    let path = Some(text.trim()).filter(|path| !path.is_empty()).unwrap_or(coding::settings::DEFAULT_CLAUDE_PATH).to_string();
+                    if let Ok(mut state) = self.installed.lock() {
+                        state.at = None;
+                    }
+                    return edit_settings(&self.dir, |settings| settings.claude_path = path);
+                }
+                _ => {}
             }
-            let path = value.as_str().map(str::trim).filter(|path| !path.is_empty()).unwrap_or(coding::settings::DEFAULT_CLAUDE_PATH).to_string();
-            if let Ok(mut state) = self.installed.lock() {
-                state.at = None;
-            }
-            return edit_settings(&self.dir, |settings| settings.claude_path = path);
+            return Ok(());
         }
-        let Some(("pick", context, value)) = picked(&event) else { return Ok(()) };
+        let DocEvent::Action { name, context, .. } = &event else { return Ok(()) };
+        match name.as_str() {
+            "open" => {
+                self.view = match context.get("view").and_then(Value::as_str).unwrap_or_default() {
+                    "claude" => View::Agent(CodingAgent::Claude),
+                    "codex" => View::Agent(CodingAgent::Codex),
+                    "exponential" => View::Exponential,
+                    "arc" if self.pairing.is_some() => View::Arc,
+                    _ => View::List,
+                };
+                Ok(())
+            }
+            "back" => {
+                self.stop_sign_ins();
+                self.view = View::List;
+                Ok(())
+            }
+            "signIn" => {
+                if let View::Agent(agent) = self.view {
+                    self.start_cli(agent);
+                }
+                Ok(())
+            }
+            "enterCode" => {
+                if let Some(cli) = &self.cli {
+                    if !self.typed_code.is_empty() {
+                        let _ = cli.code.send(std::mem::take(&mut self.typed_code));
+                    }
+                }
+                Ok(())
+            }
+            "connect" => {
+                self.start_exponential();
+                Ok(())
+            }
+            "keepLocal" => {
+                self.keep_local();
+                Ok(())
+            }
+            "import" => self.import(),
+            "pair" => {
+                self.start_arc();
+                Ok(())
+            }
+            "compare" => {
+                let same = context.get("same").and_then(Value::as_bool).unwrap_or(false);
+                if let ArcState::Compare { answer, .. } = &mut *self.arc.lock().expect("arc") {
+                    if let Some(answer) = answer.take() {
+                        answer(same);
+                    }
+                }
+                Ok(())
+            }
+            "pick" => self.pick(&event),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Clis {
+    fn pick(&self, event: &DocEvent) -> Result<(), String> {
+        let Some(("pick", context, value)) = picked(event) else { return Ok(()) };
         let Some(value) = value.as_str().map(str::to_string) else { return Ok(()) };
         let field = context.get("field").and_then(Value::as_str).unwrap_or_default().to_string();
         let allowed = |agent: CodingAgent, list: fn(CodingAgent) -> &'static [(&'static str, &'static str)]| list(agent).iter().any(|(_, choice)| *choice == value);
@@ -178,6 +367,484 @@ impl Page for Clis {
             _ => settings.codex_effort = value,
         })
     }
+
+    /// Leaving a view stops what it started (an Exponential sign-in that
+    /// found someone keeps it until Import or Keep local).
+    fn stop_sign_ins(&mut self) {
+        if let Some(cli) = self.cli.take() {
+            cli.stop.store(true, Ordering::SeqCst);
+        }
+        self.exp_stop.store(true, Ordering::SeqCst);
+        {
+            let mut exp = self.exp.lock().expect("exp");
+            if matches!(*exp, Exp::Starting | Exp::Waiting { .. }) {
+                *exp = Exp::Idle;
+            }
+        }
+        self.stop_arc();
+    }
+
+    /// The pairing running ends (its writes after this are dropped).
+    fn stop_arc(&mut self) {
+        let mut arc = self.arc.lock().expect("arc");
+        self.arc_gen.fetch_add(1, Ordering::SeqCst);
+        if let Some((_, stop)) = self.arc_stop.lock().expect("arc stop").take() {
+            let _ = stop.send(());
+        }
+        *arc = ArcState::Idle;
+    }
+
+    /// The Exponential account this computer is signed in to, if any.
+    fn account(&self) -> Option<api::accounts::Account> {
+        api::accounts::AuthStore::load(self.dir.clone()).signed_in_accounts().into_iter().find(|account| !account.is_local())
+    }
+
+    fn list(&self, found: &[(CodingAgent, bool, Vec<Value>)]) -> Vec<Value> {
+        let mut rows = Vec::new();
+        for (agent, installed, logins) in found {
+            let value = match (logins.first(), installed) {
+                (Some(login), _) if login["linked"] == true && logins.len() == 1 => "Found on this computer".to_string(),
+                (Some(login), _) => login["label"].as_str().unwrap_or_default().to_string(),
+                (None, false) => "Install".to_string(),
+                (None, true) => "Sign in".to_string(),
+            };
+            let icon = match agent {
+                CodingAgent::Claude => "brand-claude",
+                CodingAgent::Codex => "brand-codex",
+            };
+            rows.push(list_row(slot(*agent), agent.label(), icon, &value, true));
+        }
+        // #AOS-6 connects Dots; Duet has no bridge yet.
+        rows.push(list_row("dots", "Dots", "sparkles", "Coming soon", false));
+        rows.push(list_row("duet", "Duet", "users", "Coming soon", false));
+        let exponential = self.account().map(|account| account.email).unwrap_or_else(|| "Sign in".to_string());
+        rows.push(list_row("exponential", "Exponential", "brand-exponential", &exponential, true));
+        let mut children = vec![json!({"id": "agents_list", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": rows})];
+        if let Some(pairing) = &self.pairing {
+            let value = pairing.paired(&self.dir).unwrap_or_else(|| "Pair".to_string());
+            children.push(json!({"id": "remote", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": [
+                {"id": "remote_title", "component": "Text", "props": {"text": "Remote", "variant": "label"}},
+                list_row("arc", "ARC", "smartphone", &value, true),
+            ]}));
+        }
+        children
+    }
+
+    fn agent_view(&mut self, agent: CodingAgent) -> Vec<Value> {
+        let mut children = vec![back()];
+        children.push(section(agent));
+        let state = self.cli.as_ref().filter(|cli| cli.agent == agent).map(|cli| cli.state.lock().expect("cli").clone());
+        let mut sign_in = Vec::new();
+        match state {
+            Some(CliState { done: Some(Ok(())), .. }) => {
+                self.cli = None;
+                sign_in.push(button("sign_in", "Sign in again", "secondary", json!({"event": {"name": "signIn"}})));
+            }
+            Some(CliState { done: Some(Err(_)), .. }) => {
+                // Its toast is raised; the sign-in starts over.
+                self.cli = None;
+                sign_in.push(button("sign_in", "Try again", "default", json!({"event": {"name": "signIn"}})));
+            }
+            Some(CliState { installing: true, url: None, .. }) => sign_in.push(text("sign_in_wait", &format!("Installing {}…", agent.label()), "muted")),
+            Some(CliState { url: None, .. }) => sign_in.push(text("sign_in_wait", "Starting the sign-in…", "muted")),
+            Some(CliState { url: Some(url), code, .. }) => {
+                if let Some(code) = code {
+                    sign_in.push(text("device_code_label", "Device code", "label"));
+                    sign_in.push(text("device_code", &code, "title"));
+                }
+                sign_in.push(json!({"id": "open_browser", "component": "Button", "props": {"label": "Open browser", "href": url}}));
+                if agent == CodingAgent::Claude {
+                    sign_in.push(json!({"id": "claude_code", "component": "Input",
+                        "props": {"variant": "row", "label": "Code", "name": "claudeCode", "value": {"@path": "/typedCode"}, "placeholder": "Paste the code from the browser"}}));
+                    sign_in.push(button("enter_code", "Continue", "secondary", json!({"event": {"name": "enterCode"}})));
+                }
+            }
+            None => {
+                let label = if logins(&self.dir, agent).is_empty() { "Sign in" } else { "Add login" };
+                sign_in.push(button("sign_in", label, "default", json!({"event": {"name": "signIn"}})));
+            }
+        }
+        children.push(json!({"id": "sign_in_box", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8, "alignItems": "flex-start"}, "children": sign_in}));
+        children
+    }
+
+    fn exponential_view(&self) -> Vec<Value> {
+        let mut children = vec![back(), json!({"id": "exp_title", "component": "Text", "props": {"text": "Exponential", "variant": "title"}})];
+        if let Some(account) = self.account() {
+            children.push(json!({"id": "exp_account", "component": "Row", "props": {"title": account.email, "meta": account.instance_url, "icon": "brand-exponential", "surface": "card"}}));
+            return children;
+        }
+        match &*self.exp.lock().expect("exp") {
+            Exp::Idle | Exp::Found { .. } => {
+                children.push(json!({"id": "exp_instance", "component": "Input", "props": {"variant": "row", "label": "Instance", "name": "instance", "value": {"@path": "/instance"}}}));
+                children.push(button("exp_connect", "Continue in browser", "default", json!({"event": {"name": "connect"}})));
+            }
+            Exp::Starting => children.push(text("exp_wait", "Starting the sign-in…", "muted")),
+            Exp::Waiting { url, code } => {
+                children.push(text("exp_code_label", "Code", "label"));
+                children.push(text("exp_code", code, "title"));
+                children.push(json!({"id": "exp_open", "component": "Button", "props": {"label": "Open browser", "href": url}}));
+            }
+        }
+        children
+    }
+
+    fn arc_view(&self) -> Vec<Value> {
+        let mut children = vec![back(), json!({"id": "arc_title", "component": "Text", "props": {"text": "Pair an ARC", "variant": "title"}})];
+        let paired = self.pairing.as_ref().and_then(|pairing| pairing.paired(&self.dir));
+        match &*self.arc.lock().expect("arc") {
+            ArcState::Idle => {
+                if let Some(name) = &paired {
+                    children.push(json!({"id": "arc_paired", "component": "Row", "props": {"title": name, "meta": "Paired", "icon": "smartphone", "surface": "card"}}));
+                }
+                let label = if paired.is_some() { "Pair another" } else { "Pair" };
+                children.push(button("arc_pair", label, "default", json!({"event": {"name": "pair"}})));
+            }
+            ArcState::Starting => children.push(text("arc_wait", "Starting…", "muted")),
+            ArcState::Code(link) => {
+                children.push(json!({"id": "arc_qr", "component": "QrCode", "props": {"value": link, "size": 200}}));
+            }
+            ArcState::Scanned(phone) => children.push(text("arc_scanned", &format!("{phone} scanned the code…"), "muted")),
+            ArcState::Compare { code, .. } => {
+                children.push(text("arc_compare_hint", "Does your ARC show this code?", "body"));
+                children.push(text("arc_compare_code", code, "title"));
+                children.push(json!({"id": "arc_compare", "component": "Box", "style": {"display": "flex", "gap": 8}, "children": [
+                    button("arc_same", "Same code", "default", json!({"event": {"name": "compare", "context": {"same": true}}})),
+                    button("arc_other", "Different", "secondary", json!({"event": {"name": "compare", "context": {"same": false}}})),
+                ]}));
+            }
+        }
+        children
+    }
+
+    /// The join question: what is new on this computer, what Exponential
+    /// already knows of it (its key, its logins' addresses).
+    fn join_view(&self, found: &[(CodingAgent, bool, Vec<Value>)]) -> Vec<Value> {
+        let exp = self.exp.lock().expect("exp");
+        let Exp::Found { mine, .. } = &*exp else { return vec![back()] };
+        let mine = mine.as_ref().map(Vec::as_slice).unwrap_or_default();
+        // The key the daemon proves (a backend dir's older one first), read
+        // only: Keep local writes nothing.
+        let key = api::device_identity::machine_public_key(&self.dir, &runner_core::backends::machine_dir(&self.dir));
+        let (mut new, mut matched) = (Vec::new(), Vec::new());
+        match mine.iter().find(|device| key.is_some() && device.public_key.as_deref().is_some_and(|k| Some(k.to_ascii_lowercase()) == key)) {
+            Some(device) => matched.push(join_row("computer", "This computer", "monitor", &device.label, true)),
+            None => new.push(join_row("computer", "This computer", "monitor", self.computer.get_or_init(api::users::hostname), false)),
+        }
+        for (agent, _, logins) in found {
+            for (i, login) in logins.iter().enumerate() {
+                let label = login["label"].as_str().unwrap_or_default();
+                let known = login["email"].as_str().is_some_and(|email| mine.iter().any(|device| known_email(&device.agent_accounts, *agent, email)));
+                let row = join_row(&format!("{}_{i}", slot(*agent)), agent.label(), agent_icon(*agent), label, known);
+                if known { matched.push(row) } else { new.push(row) }
+            }
+        }
+        let count = new.len();
+        let mut children = vec![json!({"id": "join_title", "component": "Text", "props": {"text": "Import into Exponential?", "variant": "title"}})];
+        if !new.is_empty() {
+            children.push(group("join_new", "New on this computer", new));
+        }
+        if !matched.is_empty() {
+            children.push(group("join_matched", "Already in Exponential", matched));
+        }
+        let import = if count > 0 { format!("Import {count}") } else { "Import".to_string() };
+        children.push(json!({"id": "join_actions", "component": "Box", "style": {"display": "flex", "gap": 8, "justifyContent": "flex-end"}, "children": [
+            button("keep_local", "Keep local", "ghost", json!({"event": {"name": "keepLocal"}})),
+            button("import", &import, "default", json!({"event": {"name": "import"}})),
+        ]}));
+        children
+    }
+
+    fn start_cli(&mut self, agent: CodingAgent) {
+        if let Some(cli) = self.cli.take() {
+            cli.stop.store(true, Ordering::SeqCst);
+        }
+        let state = Arc::new(Mutex::new(CliState::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (code, codes) = mpsc::channel();
+        let (dir, shared, stopped, failure) = (self.dir.clone(), Arc::clone(&state), Arc::clone(&stop), Arc::clone(&self.failure));
+        let spawned = std::thread::Builder::new().name("pages-cli-sign-in".into()).spawn(move || {
+            let result = sign_in_cli(&dir, agent, &shared, &stopped, &codes);
+            if stopped.load(Ordering::SeqCst) {
+                return;
+            }
+            if let Err(err) = &result {
+                *failure.lock().expect("failure") = Some((format!("Couldn't sign in to {}", agent.label()), err.clone()));
+            }
+            shared.lock().expect("cli").done = Some(result);
+        });
+        if spawned.is_err() {
+            *self.failure.lock().expect("failure") = Some((format!("Couldn't sign in to {}", agent.label()), "Couldn't start the sign-in.".into()));
+            state.lock().expect("cli").done = Some(Err(String::new()));
+        }
+        if let Ok(mut installed) = self.installed.lock() {
+            installed.at = None;
+        }
+        self.cli = Some(CliSignIn { agent, state, stop, code });
+    }
+
+    fn start_exponential(&mut self) {
+        self.exp_stop.store(true, Ordering::SeqCst);
+        let stop = Arc::new(AtomicBool::new(false));
+        self.exp_stop = Arc::clone(&stop);
+        *self.exp.lock().expect("exp") = Exp::Starting;
+        let instance = api::login::normalize_instance_url(if self.instance.is_empty() { DEFAULT_INSTANCE } else { &self.instance });
+        let (exp, failure) = (Arc::clone(&self.exp), Arc::clone(&self.failure));
+        let _ = std::thread::Builder::new().name("pages-exp-sign-in".into()).spawn(move || {
+            let found = sign_in_exponential(&instance, &exp, &stop).map(|(token, user)| {
+                // The person's computers, fetched before the state is locked:
+                // every build takes that lock.
+                let provider = { let token = token.clone(); Arc::new(move || Some(token.clone())) };
+                let trpc = api::trpc::TrpcClient::new(&instance, provider);
+                let mine = api::devices::mine(&trpc).map_err(|err| err.to_string());
+                Exp::Found { instance: instance.clone(), token, user, mine }
+            });
+            // Checked under the lock: a stopped run writes nothing.
+            let mut shown = exp.lock().expect("exp");
+            if stop.load(Ordering::SeqCst) {
+                if let Ok(Exp::Found { instance, token, .. }) = found {
+                    drop(shown);
+                    let _ = api::login::AuthClient::new().sign_out(&instance, &token);
+                }
+                return;
+            }
+            *shown = match found {
+                Ok(found) => found,
+                Err(err) => {
+                    *failure.lock().expect("failure") = Some(("Couldn't sign in to Exponential".into(), err));
+                    Exp::Idle
+                }
+            };
+        });
+    }
+
+    /// Keep local: nothing joins; the browser's session ends.
+    fn keep_local(&mut self) {
+        if let Exp::Found { instance, token, .. } = std::mem::take(&mut *self.exp.lock().expect("exp")) {
+            let _ = std::thread::Builder::new().name("pages-exp-sign-out".into()).spawn(move || {
+                let _ = api::login::AuthClient::new().sign_out(&instance, &token);
+            });
+        }
+        self.view = View::List;
+    }
+
+    /// Import: this computer signs in to the account; the daemon then adopts
+    /// it and registers the computer with its logins (every login: #AOS-2
+    /// mirrors them all) and its ARC.
+    /// Off the host loop (the personal key asks the server); a sign-in that
+    /// fails signs the browser's session out and says so.
+    fn import(&mut self) -> Result<(), String> {
+        let Exp::Found { instance, token, user, .. } = std::mem::take(&mut *self.exp.lock().expect("exp")) else { return Ok(()) };
+        self.view = View::List;
+        let (dir, failure) = (self.dir.clone(), Arc::clone(&self.failure));
+        std::thread::Builder::new()
+            .name("pages-exp-import".into())
+            .spawn(move || {
+                let auth = api::accounts::AuthStore::load(dir);
+                match auth.sign_in(&instance, &token, &user) {
+                    Ok(account) => {
+                        let trpc = api::trpc::TrpcClient::new(&instance, auth.token_provider(&account.id));
+                        if let Err(err) = api::users::ensure_personal_key(&trpc, auth.token_store(), &account.id) {
+                            log::warn!("pages: the personal key waits: {err}");
+                        }
+                    }
+                    Err(err) => {
+                        let _ = api::login::AuthClient::new().sign_out(&instance, &token);
+                        *failure.lock().expect("failure") = Some(("Couldn't import this computer".into(), err.to_string()));
+                    }
+                }
+            })
+            .map(drop)
+            .map_err(|err| format!("Couldn't import this computer: {err}"))
+    }
+
+    fn start_arc(&mut self) {
+        let Some(pairing) = self.pairing.clone() else { return };
+        self.stop_arc();
+        let (stop, stopped) = mpsc::channel();
+        let run = {
+            let mut arc = self.arc.lock().expect("arc");
+            *arc = ArcState::Starting;
+            let run = self.arc_gen.load(Ordering::SeqCst);
+            *self.arc_stop.lock().expect("arc stop") = Some((run, stop));
+            run
+        };
+        let (dir, arc, generation, stops, failure) = (self.dir.clone(), Arc::clone(&self.arc), Arc::clone(&self.arc_gen), Arc::clone(&self.arc_stop), Arc::clone(&self.failure));
+        let _ = std::thread::Builder::new().name("pages-arc-pair".into()).spawn(move || {
+            // Only the current run writes (checked under the state's lock).
+            let write = |state: ArcState| {
+                let mut shown = arc.lock().expect("arc");
+                let current = generation.load(Ordering::SeqCst) == run;
+                if current {
+                    *shown = state;
+                }
+                current
+            };
+            let mut on_step = |step: ArcStep| {
+                write(match step {
+                    ArcStep::Code(link) => ArcState::Code(link),
+                    ArcStep::Scanned(phone) => ArcState::Scanned(phone),
+                    ArcStep::Compare { code, answer } => ArcState::Compare { code, answer: Some(answer) },
+                });
+            };
+            let result = pairing.pair(&dir, stopped, &mut on_step);
+            if write(ArcState::Idle) {
+                // Ended: its stop goes, so the pairing's waiter ends too.
+                let mut stops = stops.lock().expect("arc stop");
+                if stops.as_ref().is_some_and(|(at, _)| *at == run) {
+                    *stops = None;
+                }
+                if let Err(err) = result {
+                    *failure.lock().expect("failure") = Some(("Couldn't pair the ARC".into(), err));
+                }
+            }
+        });
+    }
+}
+
+/// A CLI's sign-in with its program installed first when it is missing:
+/// the link (and Codex's device code) shows on the page, Claude Code's
+/// authorization code comes back through `codes`. It lands in this
+/// computer's logins.
+fn sign_in_cli(dir: &Path, agent: CodingAgent, state: &Mutex<CliState>, stop: &AtomicBool, codes: &mpsc::Receiver<String>) -> Result<(), String> {
+    let settings = coding::Settings::load(&coding::Settings::default_path(dir));
+    coding::managed_codex::ensure_for(&settings, dir, agent)?;
+    let path = eagent::spawn::login_path();
+    let mut program = settings.resolved_path_for(agent);
+    if !eagent::detect::check_tool(eagent::detect::Tool::for_agent(agent), &program, &path).ok {
+        state.lock().expect("cli").installing = true;
+        eagent::install::install(agent, &path)?;
+        program = eagent::install::resolve_program(agent, &path);
+    }
+    let (staging, env) = coding::agent_login::begin_login(dir, agent)?;
+    let signed_in = (|| {
+        // The browser is the person's: the page shows the link.
+        let mut command = eagent::login::login_command(agent, program, true);
+        command.env.push(env);
+        let mut login = eagent::login::LocalLogin::spawn(agent, &command, &path).map_err(|err| err.to_string())?;
+        let started = Instant::now();
+        loop {
+            if let Some(progress) = login.poll() {
+                let mut shown = state.lock().expect("cli");
+                match progress.phase {
+                    eagent::login::LoginPhase::Url => {
+                        shown.url = progress.url;
+                        shown.code = progress.code;
+                    }
+                    eagent::login::LoginPhase::Failed => return Err(progress.message.unwrap_or_else(|| "The sign-in failed.".into())),
+                }
+            }
+            if let Ok(code) = codes.try_recv() {
+                login.enter_code(&code).map_err(|err| err.to_string())?;
+            }
+            if let Some(done) = login.try_wait().map_err(|err| err.to_string())? {
+                return done.then_some(()).ok_or_else(|| "The sign-in ended without an account.".to_string());
+            }
+            if stop.load(Ordering::SeqCst) {
+                return Err("stopped".to_string());
+            }
+            if started.elapsed() > SIGN_IN_FOR {
+                return Err("The sign-in timed out.".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    })();
+    match signed_in {
+        Ok(()) => coding::agent_login::commit_login(&settings, dir, agent, &staging, None).map(drop),
+        Err(err) => {
+            coding::agent_login::abandon_login(agent, &staging);
+            Err(err)
+        }
+    }
+}
+
+/// Exponential's sign-in in the browser (the device code flow): the token
+/// and who it is, written nowhere.
+fn sign_in_exponential(instance: &str, exp: &Mutex<Exp>, stop: &AtomicBool) -> Result<(String, api::login::AuthUser), String> {
+    let client = api::login::AuthClient::new();
+    let grant = client.request_device_code(instance).map_err(|err| format!("Couldn't start the sign-in: {err}"))?;
+    let url = grant.verification_uri_complete.clone().unwrap_or_else(|| grant.verification_uri.clone());
+    {
+        let mut shown = exp.lock().expect("exp");
+        if stop.load(Ordering::SeqCst) {
+            return Err("stopped".into());
+        }
+        *shown = Exp::Waiting { url, code: grant.user_code.clone() };
+    }
+    let deadline = Instant::now() + Duration::from_secs(grant.expires_in);
+    let mut interval = Duration::from_secs(grant.interval.max(1));
+    loop {
+        if Instant::now() >= deadline {
+            return Err("The sign-in page expired.".into());
+        }
+        std::thread::sleep(interval);
+        if stop.load(Ordering::SeqCst) {
+            return Err("stopped".into());
+        }
+        match client.poll_device_token(instance, &grant.device_code).map_err(|err| err.to_string())? {
+            api::login::DevicePoll::Authorized { token } => {
+                let user = client.fetch_session(instance, &token).map_err(|err| err.to_string())?.ok_or("The sign-in did not resolve to an account.")?;
+                return Ok((token, user));
+            }
+            api::login::DevicePoll::Pending => {}
+            api::login::DevicePoll::SlowDown => interval += Duration::from_secs(5),
+            api::login::DevicePoll::Expired => return Err("The sign-in page expired.".into()),
+            api::login::DevicePoll::Denied => return Err("Declined in the browser.".into()),
+        }
+    }
+}
+
+/// Whether a computer's `agentAccounts` knows `email` for `agent`.
+fn known_email(accounts: &serde_json::Map<String, Value>, agent: CodingAgent, email: &str) -> bool {
+    let Some(entry) = accounts.get(slot(agent)) else { return false };
+    let profiles = entry["profiles"].as_array().into_iter().flatten().map(|profile| &profile["email"]);
+    std::iter::once(&entry["email"]).chain(profiles).filter_map(Value::as_str).any(|known| accounts::same_email(Some(known), Some(email)))
+}
+
+fn agent_icon(agent: CodingAgent) -> &'static str {
+    match agent {
+        CodingAgent::Claude => "brand-claude",
+        CodingAgent::Codex => "brand-codex",
+    }
+}
+
+/// A row of the list; a row that is not `open` is greyed and does nothing.
+fn list_row(id: &str, title: &str, icon: &str, value: &str, open: bool) -> Value {
+    let row = json!({"id": format!("row_{id}"), "component": "Row",
+        "props": {"title": title, "icon": icon, "value": value, "surface": "card", "chevron": if open { "right" } else { "none" }, "pressable": open},
+        "on": if open { json!({"press": {"event": {"name": "open", "context": {"view": id}}}}) } else { json!({}) }});
+    if open {
+        row
+    } else {
+        json!({"id": format!("dim_{id}"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "opacity": 0.5}, "children": [row]})
+    }
+}
+
+/// A row of the join question: `matched` = Exponential knows it already.
+fn join_row(id: &str, title: &str, icon: &str, meta: &str, matched: bool) -> Value {
+    let mut props = json!({"title": title, "icon": icon, "meta": meta, "surface": "card"});
+    if matched {
+        props["value"] = json!("Matched");
+    }
+    json!({"id": format!("join_{id}"), "component": "Row", "props": props})
+}
+
+fn group(id: &str, title: &str, rows: Vec<Value>) -> Value {
+    let mut children = vec![json!({"id": format!("{id}_title"), "component": "Text", "props": {"text": title, "variant": "label"}})];
+    children.extend(rows);
+    json!({"id": id, "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": children})
+}
+
+fn back() -> Value {
+    json!({"id": "back_box", "component": "Box", "children": [button("back", "Back", "ghost", json!({"event": {"name": "back"}}))]})
+}
+
+fn button(id: &str, label: &str, variant: &str, press: Value) -> Value {
+    json!({"id": id, "component": "Button", "props": {"label": label, "variant": variant}, "on": {"press": press}})
+}
+
+fn text(id: &str, text: &str, variant: &str) -> Value {
+    json!({"id": id, "component": "Text", "props": {"text": text, "variant": variant}})
 }
 
 /// One connection's Section.
@@ -218,24 +885,130 @@ fn section(agent: CodingAgent) -> Value {
 mod tests {
     use super::*;
 
-    /// A linked login (the CLI's own) is listed with the ones added here;
-    /// an agent with none says so.
-    #[test]
-    fn the_logins_found_on_this_computer_are_listed() {
+    fn temp() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("runner-pages-clis-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn press(page: &mut Clis, name: &str, context: Value) {
+        let event = DocEvent::Action { name: name.into(), event: "press".into(), component_id: String::new(), context, payload: None };
+        page.event(event, &Shared::default()).unwrap();
+    }
+
+    fn ids(node: &Value, out: &mut Vec<String>) {
+        if let Some(id) = node["id"].as_str() {
+            out.push(id.to_string());
+        }
+        for child in node["children"].as_array().into_iter().flatten() {
+            ids(child, out);
+        }
+    }
+
+    /// The list: the CLIs, Dots and Duet coming (greyed, no press),
+    /// Exponential, and the ARC under Remote when it can pair here; a row
+    /// opens its view, Back the list again.
+    #[test]
+    fn the_list_opens_each_connection() {
+        let dir = temp();
         eagent::accounts::profiles::set_test_cli_homes(Some(&dir.join("cli")));
         let store = coding::agent_profiles::store(&dir);
         eagent::accounts::profiles::link_found(store.dir(), CodingAgent::Claude, Some("me@x.at"), "now").unwrap().unwrap();
         let mut page = Clis::new(&dir).with_installed(vec![true, false]);
         let (root, data) = page.build(&Shared::default());
-        assert_eq!(root["children"].as_array().unwrap().len(), 2, "one Section per connection");
-        let logins = data["claude"]["logins"].as_array().unwrap();
-        assert_eq!(logins.len(), 1);
-        assert_eq!(logins[0]["label"], "me@x.at");
-        assert_eq!(logins[0]["linked"], true);
-        assert_eq!(data["codex"]["noLogins"], true);
-        assert_eq!(data["codex"]["empty"], "Not installed");
+        let mut found = Vec::new();
+        ids(&root, &mut found);
+        for id in ["row_claude", "row_codex", "row_dots", "row_duet", "row_exponential"] {
+            assert!(found.contains(&id.to_string()), "{id}: {found:?}");
+        }
+        assert!(!found.contains(&"row_arc".to_string()), "no ARC row without its pairing");
+        let text = root.to_string();
+        assert!(text.contains(r#""value":"Found on this computer""#), "{text}");
+        assert!(text.contains(r#""value":"Install""#), "Codex is not installed");
+        assert_eq!(data["claude"]["logins"][0]["label"], "me@x.at");
+        press(&mut page, "open", json!({"view": "claude"}));
+        let (root, _) = page.build(&Shared::default());
+        let mut found = Vec::new();
+        ids(&root, &mut found);
+        assert!(found.contains(&"claude_section".to_string()) && found.contains(&"sign_in".to_string()), "{found:?}");
+        press(&mut page, "open", json!({"view": "dots"}));
+        assert_eq!(page.view, View::List, "Dots opens nothing yet");
+        press(&mut page, "open", json!({"view": "codex"}));
+        press(&mut page, "back", json!({}));
+        assert_eq!(page.view, View::List);
+        eagent::accounts::profiles::set_test_cli_homes(None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A login Exponential knows already (its address on one of the
+    /// person's computers, any case) is matched; another is new.
+    #[test]
+    fn a_known_address_is_matched() {
+        let accounts = json!({"claude": {"signedIn": true, "profiles": [{"id": "a", "email": "Me@X.at"}]}, "codex": {"email": "dev@x.at"}});
+        let accounts = accounts.as_object().unwrap();
+        assert!(known_email(accounts, CodingAgent::Claude, "me@x.at"));
+        assert!(known_email(accounts, CodingAgent::Codex, "dev@x.at"));
+        assert!(!known_email(accounts, CodingAgent::Codex, "me@x.at"));
+        assert!(!known_email(&serde_json::Map::new(), CodingAgent::Claude, "me@x.at"));
+    }
+
+    /// Someone signed in: the join question; Keep local writes nothing.
+    #[test]
+    fn keep_local_writes_nothing() {
+        let dir = temp();
+        let mut page = Clis::new(&dir).with_installed(vec![true, true]);
+        page.view = View::Exponential;
+        let user: api::login::AuthUser = serde_json::from_value(json!({"id": "u1", "email": "me@x.at"})).unwrap();
+        *page.exp.lock().unwrap() = Exp::Found { instance: "http://127.0.0.1:9".into(), token: "t".into(), user, mine: Ok(Vec::new()) };
+        let (root, _) = page.build(&Shared::default());
+        assert_eq!(page.view, View::Join);
+        let text = root.to_string();
+        assert!(text.contains("Import into Exponential?") && text.contains("Keep local"), "{text}");
+        // Exponential knows no computer of this key: it is new here.
+        assert!(text.contains("join_new") && text.contains("join_computer") && !text.contains("join_matched"), "{text}");
+        press(&mut page, "keepLocal", json!({}));
+        assert_eq!(page.view, View::List);
+        assert!(api::accounts::AuthStore::load(dir.clone()).signed_in_accounts().is_empty());
+        assert!(!dir.join("cli-device-key").exists(), "no key minted");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Pairs until stopped, then fails.
+    struct Stuck(Arc<AtomicBool>);
+
+    impl crate::pages::ArcPairing for Stuck {
+        fn paired(&self, _dir: &Path) -> Option<String> {
+            None
+        }
+
+        fn pair(&self, _dir: &Path, stop: mpsc::Receiver<()>, on_step: &mut dyn FnMut(ArcStep)) -> Result<String, String> {
+            on_step(ArcStep::Code("arc://pair".into()));
+            self.0.store(true, Ordering::SeqCst);
+            let _ = stop.recv();
+            on_step(ArcStep::Scanned("late".into()));
+            Err("stopped".into())
+        }
+    }
+
+    /// Back stops the pairing; what it says after that is dropped (no
+    /// state, no toast).
+    #[test]
+    fn a_stopped_pairing_writes_nothing() {
+        let dir = temp();
+        let started = Arc::new(AtomicBool::new(false));
+        let mut page = Clis::new(&dir).with_installed(vec![true, true]).with_pairing(Arc::new(Stuck(Arc::clone(&started))));
+        press(&mut page, "open", json!({"view": "arc"}));
+        press(&mut page, "pair", json!({}));
+        let at = Instant::now();
+        while !started.load(Ordering::SeqCst) && at.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(matches!(*page.arc.lock().unwrap(), ArcState::Code(_)));
+        press(&mut page, "back", json!({}));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(matches!(*page.arc.lock().unwrap(), ArcState::Idle));
+        assert!(page.toast().is_none());
+        assert!(page.arc_stop.lock().unwrap().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

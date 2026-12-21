@@ -1073,221 +1073,166 @@
       },
       "children": [
         {
-          "id": "claude_section",
-          "component": "Section",
-          "props": {
-            "title": "Claude Code",
-            "icon": "brand-claude"
+          "id": "agents_list",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": 8
           },
           "children": [
             {
-              "id": "claude_empty",
+              "id": "row_claude",
               "component": "Row",
-              "visible": {
-                "@path": "/claude/noLogins"
-              },
               "props": {
-                "title": {
-                  "@path": "/claude/empty"
-                },
-                "density": "compact"
+                "title": "Claude Code",
+                "icon": "brand-claude",
+                "value": "Found on this computer",
+                "surface": "card",
+                "chevron": "right",
+                "pressable": true
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "view": "claude"
+                    }
+                  }
+                }
               }
             },
             {
-              "id": "claude_logins",
-              "component": "List",
-              "visible": {
-                "@path": "/claude/hasLogins"
-              },
+              "id": "row_codex",
+              "component": "Row",
               "props": {
-                "gap": "none"
+                "title": "Codex",
+                "icon": "brand-codex",
+                "value": "Sign in",
+                "surface": "card",
+                "chevron": "right",
+                "pressable": true
               },
-              "template": {
-                "component": "claude_login",
-                "path": "/claude/logins",
-                "key": "key"
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "open",
+                    "context": {
+                      "view": "codex"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "dim_dots",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "width": "100%",
+                "opacity": 0.5
               },
               "children": [
                 {
-                  "id": "claude_login",
+                  "id": "row_dots",
                   "component": "Row",
                   "props": {
-                    "title": {
-                      "@path": "label"
-                    },
-                    "meta": {
-                      "@path": "status"
-                    },
-                    "icon": "user",
-                    "density": "compact"
-                  }
+                    "title": "Dots",
+                    "icon": "sparkles",
+                    "value": "Coming soon",
+                    "surface": "card",
+                    "chevron": "none",
+                    "pressable": false
+                  },
+                  "on": {}
                 }
               ]
             },
             {
-              "id": "claude_model",
-              "component": "Select",
-              "props": {
-                "label": "Model",
-                "name": "claude_model",
-                "triggerVariant": "row",
-                "value": {
-                  "@path": "/claude/model"
-                },
-                "options": {
-                  "@path": "/claude/models"
-                }
+              "id": "dim_duet",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "width": "100%",
+                "opacity": 0.5
               },
-              "on": {
-                "change": {
-                  "event": {
-                    "name": "pick",
-                    "context": {
-                      "field": "claudeModel"
-                    }
-                  }
+              "children": [
+                {
+                  "id": "row_duet",
+                  "component": "Row",
+                  "props": {
+                    "title": "Duet",
+                    "icon": "users",
+                    "value": "Coming soon",
+                    "surface": "card",
+                    "chevron": "none",
+                    "pressable": false
+                  },
+                  "on": {}
                 }
-              }
+              ]
             },
             {
-              "id": "claude_effort",
-              "component": "Select",
+              "id": "row_exponential",
+              "component": "Row",
               "props": {
-                "label": "Effort",
-                "name": "claude_effort",
-                "triggerVariant": "row",
-                "value": {
-                  "@path": "/claude/effort"
-                },
-                "options": {
-                  "@path": "/claude/efforts"
-                }
+                "title": "Exponential",
+                "icon": "brand-exponential",
+                "value": "Sign in",
+                "surface": "card",
+                "chevron": "right",
+                "pressable": true
               },
               "on": {
-                "change": {
+                "press": {
                   "event": {
-                    "name": "pick",
+                    "name": "open",
                     "context": {
-                      "field": "claudeEffort"
+                      "view": "exponential"
                     }
                   }
-                }
-              }
-            },
-            {
-              "id": "cli_path",
-              "component": "Input",
-              "props": {
-                "variant": "row",
-                "label": "CLI path",
-                "name": "cliPath",
-                "value": {
-                  "@path": "/claude/path"
-                },
-                "placeholder": {
-                  "@path": "/claude/pathPlaceholder"
                 }
               }
             }
           ]
         },
         {
-          "id": "codex_section",
-          "component": "Section",
-          "props": {
-            "title": "Codex",
-            "icon": "brand-codex"
+          "id": "remote",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": 8
           },
           "children": [
             {
-              "id": "codex_empty",
+              "id": "remote_title",
+              "component": "Text",
+              "props": {
+                "text": "Remote",
+                "variant": "label"
+              }
+            },
+            {
+              "id": "row_arc",
               "component": "Row",
-              "visible": {
-                "@path": "/codex/noLogins"
-              },
               "props": {
-                "title": {
-                  "@path": "/codex/empty"
-                },
-                "density": "compact"
-              }
-            },
-            {
-              "id": "codex_logins",
-              "component": "List",
-              "visible": {
-                "@path": "/codex/hasLogins"
-              },
-              "props": {
-                "gap": "none"
-              },
-              "template": {
-                "component": "codex_login",
-                "path": "/codex/logins",
-                "key": "key"
-              },
-              "children": [
-                {
-                  "id": "codex_login",
-                  "component": "Row",
-                  "props": {
-                    "title": {
-                      "@path": "label"
-                    },
-                    "meta": {
-                      "@path": "status"
-                    },
-                    "icon": "user",
-                    "density": "compact"
-                  }
-                }
-              ]
-            },
-            {
-              "id": "codex_model",
-              "component": "Select",
-              "props": {
-                "label": "Model",
-                "name": "codex_model",
-                "triggerVariant": "row",
-                "value": {
-                  "@path": "/codex/model"
-                },
-                "options": {
-                  "@path": "/codex/models"
-                }
+                "title": "ARC",
+                "icon": "smartphone",
+                "value": "Pair",
+                "surface": "card",
+                "chevron": "right",
+                "pressable": true
               },
               "on": {
-                "change": {
+                "press": {
                   "event": {
-                    "name": "pick",
+                    "name": "open",
                     "context": {
-                      "field": "codexModel"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "id": "codex_effort",
-              "component": "Select",
-              "props": {
-                "label": "Reasoning",
-                "name": "codex_effort",
-                "triggerVariant": "row",
-                "value": {
-                  "@path": "/codex/effort"
-                },
-                "options": {
-                  "@path": "/codex/efforts"
-                }
-              },
-              "on": {
-                "change": {
-                  "event": {
-                    "name": "pick",
-                    "context": {
-                      "field": "codexEffort"
+                      "view": "arc"
                     }
                   }
                 }
@@ -1301,8 +1246,9 @@
       "claude": {
         "logins": [
           {
-            "key": "e11991ed",
+            "key": "9578bdde",
             "label": "alex@example.com",
+            "email": "alex@example.com",
             "status": "",
             "linked": true
           }
@@ -1440,7 +1386,9 @@
         ],
         "path": "claude",
         "pathPlaceholder": "claude"
-      }
+      },
+      "instance": "https://app.exponential.at",
+      "typedCode": ""
     },
     "go": null,
     "toast": null,
