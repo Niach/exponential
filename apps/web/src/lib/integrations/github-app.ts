@@ -24,6 +24,15 @@ export function githubAppConfigured(): boolean {
   return Boolean(APP_ID && PRIVATE_KEY_B64)
 }
 
+/** #EXP-2863: the credential of a server read. The App's token for the
+ *  entry, else, only on a server without the App, a self-hoster's
+ *  `GITHUB_TOKEN`; with the App, no token = an unauthenticated read
+ *  (public data only). */
+export function githubReadToken(token: string | null | undefined): string | undefined {
+  if (token) return token
+  return githubAppConfigured() ? undefined : process.env.GITHUB_TOKEN || undefined
+}
+
 /** The App's OAuth client, for Better Auth's `github` provider. Null until
  * BOTH GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET are set. */
 export function githubOAuthClient(): {
@@ -127,7 +136,7 @@ const tokenCache = new Map<string, { token: string; expiresAt: number }>()
 export function forgetRepoInstallationTokens(repo: string): void {
   for (const key of tokenCache.keys()) {
     const scoped = key.slice(key.indexOf(`#`) + 1)
-    if (key.includes(`#`) && scoped.split(`?`)[0] === repo) tokenCache.delete(key)
+    if (key.includes(`#`) && scoped.split(/[?@]/)[0] === repo) tokenCache.delete(key)
   }
 }
 
@@ -138,6 +147,9 @@ export type AppPermissions = Record<string, `read` | `write`>
  *  installation's full grant). */
 export interface TokenScope {
   permissions?: AppPermissions
+  /** GitHub's id of the repository: the token names it by id, so a name
+   *  that moved to another repository never gets it. */
+  repositoryId?: number
 }
 
 function permissionsKey(permissions?: AppPermissions): string {
@@ -203,7 +215,7 @@ async function installationToken(
   repo?: string,
   scope: TokenScope = {}
 ): Promise<{ token: string; expiresAt: number }> {
-  const cacheKey = `${repo ? `${installationId}#${repo}` : `${installationId}`}${permissionsKey(scope.permissions)}`
+  const cacheKey = `${repo ? `${installationId}#${repo}` : `${installationId}`}${permissionsKey(scope.permissions)}${scope.repositoryId ? `@${scope.repositoryId}` : ``}`
   const cached = tokenCache.get(cacheKey)
   if (cached && cached.expiresAt - TOKEN_SERVE_MARGIN_MS > Date.now()) {
     return cached
@@ -213,7 +225,7 @@ async function installationToken(
     throw new Error(`No rights to ask for${repo ? ` on ${repo}` : ``}`)
   }
   const body = {
-    ...(repo ? { repositories: [repo.split(`/`)[1] ?? repo] } : {}),
+    ...(scope.repositoryId ? { repository_ids: [scope.repositoryId] } : repo ? { repositories: [repo.split(`/`)[1] ?? repo] } : {}),
     ...(scope.permissions ? { permissions: scope.permissions } : {}),
   }
   const res = await ghApp(`/app/installations/${installationId}/access_tokens`, {
@@ -286,7 +298,7 @@ export interface RepoInstallationToken {
 // works) from a real removal.
 export async function resolveRepoInstallationToken(
   repo: string,
-  opts?: { fallbackInstallationId?: number | null }
+  opts?: { fallbackInstallationId?: number | null; sameInstallation?: boolean }
 ): Promise<string | null> {
   const resolved = await resolveRepoInstallationTokenInfo(repo, opts)
   return resolved?.token ?? null
@@ -294,28 +306,52 @@ export async function resolveRepoInstallationToken(
 
 // Same resolution, but returns the installation id alongside the token.
 // #EXP-2863: `permissions` narrows the token, given as a set or as a
-// function of the installation the repo resolved to (its own grant).
+// function of the installation the repo resolved to (its own grant);
+// `sameInstallation` = only through the stored installation
+// (`fallbackInstallationId`, when known): a name GitHub places under another
+// installation gets no token.
 export async function resolveRepoInstallationTokenInfo(
   repo: string,
   opts?: {
     fallbackInstallationId?: number | null
     permissions?: AppPermissions | ((installationId: number) => Promise<AppPermissions>)
+    sameInstallation?: boolean
+    /** GitHub's id of the repository, when known (`TokenScope`). */
+    repositoryId?: number | null
   }
 ): Promise<RepoInstallationToken | null> {
   if (!githubAppConfigured()) return null
   const scopeFor = async (installationId: number): Promise<TokenScope> => {
     const wanted = opts?.permissions
     const permissions = typeof wanted === `function` ? await wanted(installationId) : wanted
-    return permissions ? { permissions } : {}
+    return {
+      ...(permissions ? { permissions } : {}),
+      ...(opts?.repositoryId ? { repositoryId: opts.repositoryId } : {}),
+    }
   }
-  return resolveInstallationTokenWith(repo, opts?.fallbackInstallationId, {
-    resolveId: installationIdForRepo,
-    // Bind the repo here so EVERY minted token in this funnel is repo-scoped
-    // — the pure resolver's injected-ops signature stays repo-agnostic.
-    mintToken: async (installationId) => installationToken(installationId, repo, await scopeFor(installationId)),
-    verifyRepo: verifyRepoAccessible,
-  })
+  const stored = opts?.fallbackInstallationId ?? null
+  const resolveId = opts?.sameInstallation && stored != null
+    ? async (name: string) => {
+        const live = await installationIdForRepo(name)
+        if (live != null && Number(live) !== Number(stored)) throw new OtherInstallation()
+        return live
+      }
+    : installationIdForRepo
+  try {
+    return await resolveInstallationTokenWith(repo, stored, {
+      resolveId,
+      // Bind the repo here so EVERY minted token in this funnel is repo-scoped
+      // — the pure resolver's injected-ops signature stays repo-agnostic.
+      mintToken: async (installationId) => installationToken(installationId, repo, await scopeFor(installationId)),
+      verifyRepo: verifyRepoAccessible,
+    })
+  } catch (err) {
+    if (err instanceof OtherInstallation) return null
+    throw err
+  }
 }
+
+class OtherInstallation extends Error {}
 
 // Pure resolution policy behind `resolveRepoInstallationToken`, with the GitHub
 // round-trips injected so it stays unit-testable without a real App JWT.
@@ -388,14 +424,28 @@ export async function verifyRepoAccessible(
 // NOTE: must authenticate with an **installation token**, not the App JWT —
 // GitHub only accepts the JWT on app-management endpoints, so a JWT-authed
 // `GET /repos/{repo}` always 401s and the heal silently no-ops.
-export type LiveRepoMeta = { defaultBranch: string; private: boolean }
+export type LiveRepoMeta = {
+  defaultBranch: string
+  private: boolean
+  /** #EXP-2863: the name GitHub answers with and its id (a renamed or
+   *  transferred repository answers under its new name). */
+  fullName?: string
+  githubId?: number
+}
 
+/** `token`: the entry's own (already gated) token; else `installationId`:
+ *  a token of that installation only (#EXP-2863). */
 export async function resolveRepoDefaultBranch(
-  repo: string
+  repo: string,
+  opts: { installationId?: number | null; token?: string | null } = {}
 ): Promise<LiveRepoMeta | null> {
   if (!githubAppConfigured()) return null
   try {
-    const token = await resolveRepoInstallationToken(repo)
+    const token =
+      opts.token ??
+      (opts.installationId != null
+        ? (await resolveRepoInstallationTokenInfo(repo, { fallbackInstallationId: opts.installationId, sameInstallation: true }))?.token
+        : await resolveRepoInstallationToken(repo))
     if (!token) return null
     const res = await githubFetch(`https://api.github.com/repos/${repo}`, {
       headers: githubApiHeaders(token),
@@ -404,9 +454,16 @@ export async function resolveRepoDefaultBranch(
     const data = (await res.json()) as {
       default_branch?: string
       private?: boolean
+      full_name?: string
+      id?: number
     }
     if (!data.default_branch) return null
-    return { defaultBranch: data.default_branch, private: data.private === true }
+    return {
+      defaultBranch: data.default_branch,
+      private: data.private === true,
+      ...(typeof data.full_name === `string` ? { fullName: data.full_name } : {}),
+      ...(typeof data.id === `number` ? { githubId: data.id } : {}),
+    }
   } catch {
     return null
   }
@@ -449,23 +506,29 @@ const defaultBranchCache = new Map<string, { at: number; value: LiveRepoMeta | n
 // #FEED-322: a `repository` webhook (privatized, renamed…) drops the entry so
 // the next list heal can't write the old visibility back from the cache.
 export function forgetRepoDefaultBranch(repo: string): void {
-  defaultBranchCache.delete(repo)
+  for (const key of [...defaultBranchCache.keys()]) {
+    if (key.split(`@`)[0] === repo) defaultBranchCache.delete(key)
+  }
 }
 
+/** Keyed by repo AND installation: an answer under one installation is
+ *  never another's. */
 export async function resolveRepoDefaultBranchCached(
   repo: string,
+  opts: { installationId?: number | null } = {},
   now: number = Date.now()
 ): Promise<LiveRepoMeta | null> {
-  const cached = defaultBranchCache.get(repo)
+  const key = `${repo}@${opts.installationId ?? ``}`
+  const cached = defaultBranchCache.get(key)
   if (cached && now - cached.at < DEFAULT_BRANCH_TTL_MS) return cached.value
-  const value = await resolveRepoDefaultBranch(repo)
+  const value = await resolveRepoDefaultBranch(repo, { installationId: opts.installationId ?? null })
   evictStaleEntries(defaultBranchCache, {
     now,
     ttlMs: DEFAULT_BRANCH_TTL_MS,
     maxEntries: DEFAULT_BRANCH_CACHE_MAX,
   })
-  defaultBranchCache.delete(repo)
-  defaultBranchCache.set(repo, { at: now, value })
+  defaultBranchCache.delete(key)
+  defaultBranchCache.set(key, { at: now, value })
   return value
 }
 
@@ -548,8 +611,10 @@ const BRANCH_DIFF_TTL_MS = 60_000
 export const BRANCH_DIFF_CACHE_MAX = 200
 const branchDiffCache = new Map<string, { at: number; value: BranchDiff }>()
 
-function branchDiffKey(repo: string, base: string, branch: string): string {
-  return `${repo}#${base}#${branch}`
+/** `scope` = whose answer it is (the entry and its installation): one
+ *  entry's diff is never another's. */
+function branchDiffKey(scope: string, repo: string, base: string, branch: string): string {
+  return `${scope}#${repo}#${base}#${branch}`
 }
 
 // Warm-cache peek: the fresh cached diff for `<base>...<branch>`, or null when
@@ -557,12 +622,13 @@ function branchDiffKey(repo: string, base: string, branch: string): string {
 // GitHub installation token (the token/installation lookups are uncached), so a
 // cache hit costs zero GitHub round-trips.
 export function peekBranchDiff(
+  scope: string,
   repo: string,
   base: string,
   branch: string,
   now: number = Date.now()
 ): BranchDiff | null {
-  const cached = branchDiffCache.get(branchDiffKey(repo, base, branch))
+  const cached = branchDiffCache.get(branchDiffKey(scope, repo, base, branch))
   if (cached && now - cached.at < BRANCH_DIFF_TTL_MS) return cached.value
   return null
 }
@@ -570,8 +636,9 @@ export function peekBranchDiff(
 // Compare `<base>...<branch>` on GitHub and return the changed files in the
 // shared diff shape. Returns null when the branch was never pushed (GitHub 404).
 // The installation `token` covers private repos; a self-hoster `GITHUB_TOKEN`
-// is the fallback. `now`/`fetchImpl` are injectable for tests.
+// is the fallback only on a server without the App (`githubReadToken`). `now`/`fetchImpl` are injectable for tests.
 export async function fetchBranchDiff(opts: {
+  scope: string // the entry (see branchDiffKey)
   repo: string // "owner/name"
   base: string // default branch
   branch: string // e.g. "exp/EXP-42"
@@ -579,14 +646,14 @@ export async function fetchBranchDiff(opts: {
   now?: number
   fetchImpl?: CompareFetch
 }): Promise<BranchDiff | null> {
-  const { repo, base, branch, token } = opts
+  const { scope, repo, base, branch, token } = opts
   const now = opts.now ?? Date.now()
   const doFetch = opts.fetchImpl ?? (githubFetch as unknown as CompareFetch)
 
-  const cached = peekBranchDiff(repo, base, branch, now)
+  const cached = peekBranchDiff(scope, repo, base, branch, now)
   if (cached) return cached
 
-  const headers = githubApiHeaders(token || process.env.GITHUB_TOKEN)
+  const headers = githubApiHeaders(githubReadToken(token))
 
   const url = `https://api.github.com/repos/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?per_page=100`
   const res = await doFetch(url, { headers })
@@ -622,7 +689,7 @@ export async function fetchBranchDiff(opts: {
       patch: f.patch,
     })),
   }
-  const key = branchDiffKey(repo, base, branch)
+  const key = branchDiffKey(scope, repo, base, branch)
   evictStaleEntries(branchDiffCache, {
     now,
     ttlMs: BRANCH_DIFF_TTL_MS,
@@ -877,7 +944,7 @@ export async function listUserInstallationRepos(
 export async function fetchUserRepoAccess(
   userToken: string,
   fullName: string
-): Promise<{ push: boolean; private: boolean; defaultBranch: string } | null> {
+): Promise<{ push: boolean; private: boolean; defaultBranch: string; githubId: number | null; fullName: string | null } | null> {
   const res = await githubFetch(`https://api.github.com/repos/${fullName}`, {
     headers: githubApiHeaders(userToken),
   })
@@ -889,6 +956,8 @@ export async function fetchUserRepoAccess(
     )
   }
   const data = (await res.json()) as {
+    id?: number
+    full_name?: string
     private?: boolean
     default_branch?: string
     permissions?: { push?: boolean }
@@ -897,6 +966,9 @@ export async function fetchUserRepoAccess(
     push: data.permissions?.push === true,
     private: data.private === true,
     defaultBranch: data.default_branch ?? `main`,
+    githubId: typeof data.id === `number` ? data.id : null,
+    // GitHub answers a renamed or moved repository under its current name.
+    fullName: typeof data.full_name === `string` ? data.full_name : null,
   }
 }
 

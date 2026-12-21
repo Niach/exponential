@@ -202,6 +202,8 @@ export interface ResolvedRepo {
   installationId: number
   private: boolean
   defaultBranch: string
+  /** GitHub's id of the repository: the entry stays bound to it. */
+  githubId: number | null
 }
 
 export async function resolveRepoForConnect(
@@ -245,6 +247,14 @@ export async function resolveRepoForConnect(
       message: `GitHub can't find ${fullName} for your account. Check the name, or ask for access on GitHub.`,
     })
   }
+  // #EXP-2863: an entry is the repository it names; GitHub follows a
+  // renamed or moved repository's old name to its current one.
+  if (access.fullName && access.fullName.toLowerCase() !== fullName.toLowerCase()) {
+    throw new TRPCError({
+      code: `PRECONDITION_FAILED`,
+      message: `This repository now lives at ${access.fullName}. Connect it under that name.`,
+    })
+  }
   if (!access.push) {
     throw new TRPCError({
       code: `FORBIDDEN`,
@@ -263,6 +273,7 @@ export async function resolveRepoForConnect(
     installationId,
     private: access.private,
     defaultBranch: access.defaultBranch,
+    githubId: access.githubId,
   }
 }
 

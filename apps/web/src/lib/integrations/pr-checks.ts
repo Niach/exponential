@@ -718,7 +718,7 @@ export async function repairPullRequestChecks(
       await repairOwnChecks(row, opts.headSha ?? null)
       return
     }
-    const token = await resolveRepoInstallationToken(row.fullName, { fallbackInstallationId: row.installationId })
+    const token = await resolveRepoInstallationToken(row.fullName, { fallbackInstallationId: row.installationId, sameInstallation: true })
     if (!token) {
       lastUnknown.set(row.id, `not_installed`)
       return
@@ -884,7 +884,7 @@ export async function sweepUnsettledChecks(now: Date = new Date()): Promise<numb
     const last = lastRepair.get(row.id)
     if (last !== undefined && now.getTime() - last < REPAIR_THROTTLE_MS) continue
     try {
-      const token = await resolveRepoInstallationToken(row.fullName, { fallbackInstallationId: row.installationId })
+      const token = await resolveRepoInstallationToken(row.fullName, { fallbackInstallationId: row.installationId, sameInstallation: true })
       // Interactive reads (an agent's op, a person's merge) keep the rest.
       if (!token || checksDenied(token, now.getTime()) || githubBudgetLowForToken(token, now.getTime())) continue
     } catch {

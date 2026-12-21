@@ -376,7 +376,7 @@ describe(`fetchBranchDiff cache bound`, () => {
     const repo = `acme/bounded`
 
     for (let i = 0; i <= BRANCH_DIFF_CACHE_MAX; i++) {
-      await fetchBranchDiff({
+      await fetchBranchDiff({ scope: `s`,
         repo,
         base: `main`,
         branch: `exp/BOUND-${i}`,
@@ -388,10 +388,10 @@ describe(`fetchBranchDiff cache bound`, () => {
 
     // Every entry is inside the TTL, so only the hard cap can free space: the
     // first branch is gone while the newest two are still served.
-    expect(peekBranchDiff(repo, `main`, `exp/BOUND-0`, now)).toBeNull()
-    expect(peekBranchDiff(repo, `main`, `exp/BOUND-1`, now)).not.toBeNull()
+    expect(peekBranchDiff(`s`, repo, `main`, `exp/BOUND-0`, now)).toBeNull()
+    expect(peekBranchDiff(`s`, repo, `main`, `exp/BOUND-1`, now)).not.toBeNull()
     expect(
-      peekBranchDiff(repo, `main`, `exp/BOUND-${BRANCH_DIFF_CACHE_MAX}`, now)
+      peekBranchDiff(`s`, repo, `main`, `exp/BOUND-${BRANCH_DIFF_CACHE_MAX}`, now)
     ).not.toBeNull()
   })
 })
@@ -596,6 +596,36 @@ describe(`installation token minting (repo scoping)`, () => {
     vi.stubGlobal(`fetch`, fetchMock)
     await expect(mod.resolveRepoInstallationTokenInfo(`acme/website`, { permissions: {} })).rejects.toThrow(/No rights/)
     expect(mintCalls(fetchMock)).toHaveLength(0)
+  })
+
+  it(`sameInstallation gives no token for a name GitHub places under another installation (#EXP-2863)`, async () => {
+    const mod = await loadWithAppEnv()
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith(`/repos/acme/website/installation`)) return jsonResponse({ id: 99 })
+      if (url.includes(`/access_tokens`)) return tokenResponse(`tok-any`)
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal(`fetch`, fetchMock)
+    expect(await mod.resolveRepoInstallationTokenInfo(`acme/website`, { fallbackInstallationId: 42, sameInstallation: true })).toBeNull()
+    expect(mintCalls(fetchMock)).toHaveLength(0)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { fallbackInstallationId: 42 }))?.installationId).toBe(99)
+  })
+
+  it(`a known GitHub id names the repository by id, in its own cache slot (#EXP-2863)`, async () => {
+    const mod = await loadWithAppEnv()
+    let n = 0
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith(`/repos/acme/website/installation`)) return jsonResponse({ id: 42 })
+      if (url.endsWith(`/app/installations/42/access_tokens`)) return tokenResponse(`tok-${++n}`)
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal(`fetch`, fetchMock)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { repositoryId: 7001 }))?.token).toBe(`tok-1`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`))?.token).toBe(`tok-2`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { repositoryId: 7001 }))?.token).toBe(`tok-1`)
+    expect(JSON.parse(mintCalls(fetchMock)[0]![1].body as string)).toEqual({ repository_ids: [7001] })
+    mod.forgetRepoInstallationTokens(`acme/website`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`, { repositoryId: 7001 }))?.token).toBe(`tok-3`)
   })
 
   it(`installationPermissions reads the grant once per 10 minutes (#EXP-2863)`, async () => {

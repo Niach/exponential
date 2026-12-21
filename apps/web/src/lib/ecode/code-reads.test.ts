@@ -180,7 +180,7 @@ beforeEach(() => {
   resetCodeReadsForTests()
   setGithubForgeDepsForTests({ deps: { fetch: stubFetch, sleep: async () => {} }, token: `ghs_test` })
   setCodeReadsDepsForTests({
-    loadRepo: async (id) => ({ id, teamId: `t1`, provider: `github`, fullName: `org/repo`, installationId: 1 }),
+    loadRepo: async (id) => ({ id, teamId: `t1`, provider: `github`, fullName: `org/repo`, installationId: 1, githubId: null }),
     assertMember: member,
     token: async () => `ghs_test`,
   })

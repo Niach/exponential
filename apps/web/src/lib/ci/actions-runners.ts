@@ -48,7 +48,7 @@ export const ADMINISTRATION_WRITE_MESSAGE = (fullName: string) =>
 export const appTokenSource: RunnerTokenSource = {
   async mint(repo, kind) {
     const post = async () => {
-      const installationToken = await resolveRepoInstallationToken(repo.fullName, { fallbackInstallationId: repo.installationId })
+      const installationToken = await resolveRepoInstallationToken(repo.fullName, { fallbackInstallationId: repo.installationId, sameInstallation: true })
       if (!installationToken) throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `The GitHub App has no access to ${repo.fullName}` })
       return githubFetch(`/repos/${repo.fullName}/actions/runners/${kind}-token`, {
         method: `POST`,

@@ -42,6 +42,7 @@ export interface CodeRepoRow {
   provider: string | null
   fullName: string
   installationId: number | null
+  githubId: number | null
 }
 
 interface Deps {

@@ -220,8 +220,9 @@ export async function ingestWorkflowRun(args: {
 }
 
 /** Read one workflow run from GitHub (a job delivered before its run). */
-async function fetchWorkflowRun(fullName: string, runId: number): Promise<GithubWorkflowRun | null> {
-  const token = await resolveRepoInstallationToken(fullName).catch(() => null)
+async function fetchWorkflowRun(fullName: string, runId: number, installationId: number | null): Promise<GithubWorkflowRun | null> {
+  if (installationId == null) return null
+  const token = await resolveRepoInstallationToken(fullName, { fallbackInstallationId: installationId, sameInstallation: true }).catch(() => null)
   if (!token) return null
   const res = await githubFetch(`/repos/${fullName}/actions/runs/${runId}`, { headers: githubApiHeaders(token) }).catch(() => null)
   if (!res?.ok) return null
@@ -247,7 +248,7 @@ export async function ingestWorkflowJob(args: {
     .from(ciRuns)
     .where(and(inArray(ciRuns.repositoryId, repos.map((repo) => repo.id)), eq(ciRuns.externalId, externalRunId)))
   if (runs.length < repos.length) {
-    const run = (await fetchWorkflowRun(args.fullName, job.run_id)) ?? {
+    const run = (await fetchWorkflowRun(args.fullName, job.run_id, args.installationId)) ?? {
       id: job.run_id,
       name: job.workflow_name ?? null,
       run_attempt: job.run_attempt ?? 1,
@@ -335,7 +336,7 @@ async function runRepo(run: Pick<CiRun, `repositoryId`>) {
     .where(eq(repositories.id, run.repositoryId))
     .limit(1)
   if (!repo) throw new TRPCError({ code: `NOT_FOUND`, message: `Repository not found` })
-  const token = await resolveRepoInstallationToken(repo.fullName, { fallbackInstallationId: repo.installationId as number | null })
+  const token = await resolveRepoInstallationToken(repo.fullName, { fallbackInstallationId: repo.installationId as number | null, sameInstallation: true })
   if (!token) throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `The GitHub App has no access to ${repo.fullName}` })
   return { fullName: repo.fullName, token }
 }

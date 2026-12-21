@@ -32,7 +32,7 @@ import { deviceCommands, devices, repoRefs, repositories, type RepositorySync } 
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { emitEventInTx } from "@/lib/events"
 import { HEADS, listRefs } from "@/lib/ecode/git-store"
-import { repoInstallationId } from "@/lib/ecode/provider-config"
+import { repoGithubId, repoInstallationId } from "@/lib/ecode/provider-config"
 import { ECODE_JOB_KIND, pendingMaintenance, queueMaintenance, type EcodeMaintenanceJob } from "@/lib/ecode/jobs"
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
 import { openSecret, sealSecret, syncTokenSlot } from "@/lib/emcp/vault"
@@ -87,6 +87,9 @@ export function splitSyncToken(plain: string): { username: string; token: string
 /** The sync of a GitHub repository the team has not connected. */
 export const SYNC_NOT_CONNECTED_MESSAGE = `Connect this GitHub repository to your team first (team settings → Repositories).`
 
+/** A mirror to another host needs the remote's deploy token. */
+export const SYNC_NEEDS_TOKEN_MESSAGE = `A mirror needs a deploy token for this remote.`
+
 /** Connected, but GitHub gave the App no token for it. */
 export const SYNC_NO_ACCESS_MESSAGE = `GitHub gave no access to this repository. Reconnect it in team settings → Repositories if this stays.`
 
@@ -100,8 +103,14 @@ function githubPath(url: string): string | null {
  *  repository (live rows naming one; GitHub names are case-insensitive, so
  *  there may be several), none = not connected. */
 export async function connectedInstallations(teamId: string, fullName: string): Promise<number[]> {
+  return (await connections(teamId, fullName)).map((row) => row.installationId)
+}
+
+/** The team's live connections of a GitHub repository: installation and
+ *  GitHub's id, where stored. */
+async function connections(teamId: string, fullName: string): Promise<Array<{ installationId: number; githubId: number | null }>> {
   const rows = await db
-    .select({ installationId: repoInstallationId() })
+    .select({ installationId: repoInstallationId(), githubId: repoGithubId() })
     .from(repositories)
     .where(
       and(
@@ -113,7 +122,7 @@ export async function connectedInstallations(teamId: string, fullName: string): 
         sql`${repoInstallationId()} is not null`
       )
     )
-  return rows.map((row) => Number(row.installationId))
+  return rows.map((row) => ({ installationId: Number(row.installationId), githubId: row.githubId == null ? null : Number(row.githubId) }))
 }
 
 /** #EXP-2863: what a sync's credentials are for. A device's push (mirror,
@@ -132,15 +141,24 @@ export const SYNC_PERMISSIONS = {
 /** #EXP-2863: the App's token for a sync's GitHub repository, through the
  *  installation the team connected it with. */
 async function connectedToken(teamId: string, fullName: string, purpose: SyncPurpose): Promise<string | null> {
-  const installations = await connectedInstallations(teamId, fullName)
-  if (installations.length === 0) return null
+  const connected = await connections(teamId, fullName)
+  if (connected.length === 0) return null
+  const installations = connected.map((row) => row.installationId)
+  // Bound by GitHub's id once the connection has one; connections that
+  // disagree on it get no token.
+  const githubIds = [...new Set(connected.flatMap((row) => (row.githubId == null ? [] : [row.githubId])))]
+  if (githubIds.length > 1) return null
+  const repositoryId = githubIds[0]
   const { installationPermissions, narrowPermissions, resolveRepoInstallationTokenInfo } = await import(`@/lib/integrations/github-app`)
   const scope =
     purpose === `server`
-      ? undefined
+      ? repositoryId != null
+        ? { repositoryId }
+        : undefined
       : {
           permissions: async (installationId: number) =>
             narrowPermissions(SYNC_PERMISSIONS[purpose], await installationPermissions(installationId)),
+          ...(repositoryId != null ? { repositoryId } : {}),
         }
   const resolved = await resolveRepoInstallationTokenInfo(fullName, scope).catch(() => null)
   return resolved && installations.includes(Number(resolved.installationId)) ? resolved.token : null
@@ -169,10 +187,24 @@ export async function syncNotConnected(repo: { teamId: string; syncTokenCipherte
   return github !== null && !repo.syncTokenCiphertext && (await connectedInstallations(repo.teamId, github)).length === 0
 }
 
-/** What a push to GitHub without a credential reports: nothing connected, or
- *  connected and GitHub gave no token. */
+/** What a push without a credential reports: another host needs a deploy
+ *  token; GitHub: nothing connected, or connected and GitHub gave no token. */
 export async function syncRefusal(repo: { teamId: string; syncTokenCiphertext: string | null }, url: string): Promise<string> {
+  if (githubPath(url) === null) return SYNC_NEEDS_TOKEN_MESSAGE
   return (await syncNotConnected(repo, url)) ? SYNC_NOT_CONNECTED_MESSAGE : SYNC_NO_ACCESS_MESSAGE
+}
+
+/** A mirror to this URL pushes only with a deploy token (not github.com). */
+export function mirrorNeedsDeployToken(url: string): boolean {
+  return githubPath(url) === null
+}
+
+/** `host[:port]/path` of a remote (null = not a remote URL), the host in
+ *  lower case and the path as written: a change of either is another
+ *  repository. */
+function remoteIdentity(url: string | null | undefined): string | null {
+  const remote = url ? parseRemote(url.trim()) : null
+  return remote ? `${remote.host}/${remote.path}` : null
 }
 
 /** The job of `op` against `url` with its credentials (module header). */
@@ -208,9 +240,9 @@ async function queueSync(row: SyncRow, op: SyncOp): Promise<string | null> {
   const pending = await pendingMaintenance(row.id, op)
   if (pending) return pending
   const job = await syncJob(op, row, url)
-  // GitHub takes no push without a credential (an import of a public
+  // A mirror pushes only with a credential (an import of a public
   // repository needs none).
-  if (job.op === `mirror` && !job.token && githubPath(url)) {
+  if (job.op === `mirror` && !job.token) {
     await failSync(row, await syncRefusal(row, url))
     return null
   }
@@ -461,8 +493,14 @@ export async function setRepositorySync(userId: string, input: SetSyncInput) {
   if (input.mode === `import` && Object.keys(await listRefs(repo.id)).length > 0) {
     fail(`PRECONDITION_FAILED`, `Only an empty repository can import`)
   }
-  if (input.mode === `mirror` && (await syncNotConnected({ teamId: repo.teamId, syncTokenCiphertext: input.token ?? (input.token === undefined ? repo.syncTokenCiphertext : null) }, url!))) {
-    fail(`PRECONDITION_FAILED`, SYNC_NOT_CONNECTED_MESSAGE)
+  // The stored deploy token belongs to the remote it was given for: another
+  // host or path drops it unless a new one comes along.
+  const otherRemote = remoteIdentity(url) !== remoteIdentity(repo.sync.url)
+  const keptToken = otherRemote ? null : repo.syncTokenCiphertext
+  const sealedToken = input.token === undefined ? keptToken : input.token || null
+  if (input.mode === `mirror`) {
+    if (githubPath(url!) === null && !sealedToken) fail(`PRECONDITION_FAILED`, SYNC_NEEDS_TOKEN_MESSAGE)
+    if (await syncNotConnected({ teamId: repo.teamId, syncTokenCiphertext: sealedToken }, url!)) fail(`PRECONDITION_FAILED`, SYNC_NOT_CONNECTED_MESSAGE)
   }
   const now = new Date().toISOString()
   const same = repo.sync.mode === input.mode && (repo.sync.url ?? null) === url
@@ -476,8 +514,7 @@ export async function setRepositorySync(userId: string, input: SetSyncInput) {
     changedAt: input.mode === `mirror` ? now : null,
     ...(prune ? {} : { prune: false }),
   }
-  const token =
-    input.token === undefined ? repo.syncTokenCiphertext : input.token ? sealSecret(input.token.trim(), syncTokenSlot(repo.id)) : null
+  const token = input.token === undefined ? keptToken : input.token ? sealSecret(input.token.trim(), syncTokenSlot(repo.id)) : null
   await withdrawPending(repo.id)
   const [row] = await db.transaction(async (tx) => {
     const updated = await tx

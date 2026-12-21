@@ -11,7 +11,7 @@ import { pullRequests, repositories, teams } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { HEADS, collectRepoStorageKeys, listBundles, listRefs, repositoryByRemote } from "@/lib/ecode/git-store"
 import { queueMaintenance } from "@/lib/ecode/jobs"
-import { SYNC_NOT_CONNECTED_MESSAGE, setRepositorySync, syncNotConnected, syncView, validSyncUrl } from "@/lib/ecode/sync"
+import { SYNC_NEEDS_TOKEN_MESSAGE, SYNC_NOT_CONNECTED_MESSAGE, mirrorNeedsDeployToken, setRepositorySync, syncNotConnected, syncView, validSyncUrl } from "@/lib/ecode/sync"
 import { mintRepoToken } from "@/lib/ecode/repo-token"
 import { formerNamesOf, nextFormerNames, repositorySlugFor } from "@/lib/ecode/repo-names"
 import { emitEventInTx } from "@/lib/events"
@@ -67,6 +67,8 @@ export async function createEcodeRepository(
   const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, input.teamId)).limit(1)
   if (!team) fail(`NOT_FOUND`, `Team not found`)
   const mirror = input.mirrorUrl ?? input.mirrorNext
+  // #EXP-2863: a mirror pushes only with a credential; none comes along here.
+  if (mirror && mirrorNeedsDeployToken(mirror)) fail(`PRECONDITION_FAILED`, SYNC_NEEDS_TOKEN_MESSAGE)
   if (mirror && (await syncNotConnected({ teamId: input.teamId, syncTokenCiphertext: null }, mirror))) {
     fail(`PRECONDITION_FAILED`, SYNC_NOT_CONNECTED_MESSAGE)
   }

@@ -17,14 +17,31 @@ export function installationIdOf(config: unknown): number | null {
   return typeof id === `number` ? id : typeof id === `string` && id ? Number(id) : null
 }
 
-/** For an UPDATE: the row's provider_config with `installationId` set. */
-export function providerConfigWithInstallation(installationId: number | null): SQL {
+/** #EXP-2863: GitHub's id of the row's repository, learnt at the first mint. */
+export function repoGithubId(): SQL<number | null> {
+  return sql<number | null>`(${repositories.providerConfig}->>'githubId')::bigint`.mapWith(Number)
+}
+
+/** For an UPDATE: the row's provider_config with `githubId` set. */
+export function providerConfigWithGithubId(githubId: number): SQL {
+  return sql`coalesce(${repositories.providerConfig}, '{}'::jsonb) || jsonb_build_object('githubId', ${githubId}::bigint)`
+}
+
+/** For an UPDATE: the row's provider_config with `installationId` set
+ *  (and `githubId`, when given). */
+export function providerConfigWithInstallation(installationId: number | null, githubId?: number | null): SQL {
+  if (githubId != null) {
+    return sql`coalesce(${repositories.providerConfig}, '{}'::jsonb) || jsonb_build_object('installationId', ${installationId}::bigint, 'githubId', ${githubId}::bigint)`
+  }
   return sql`coalesce(${repositories.providerConfig}, '{}'::jsonb) || jsonb_build_object('installationId', ${installationId}::bigint)`
 }
 
 /** For an INSERT: a fresh GitHub provider_config. */
-export function githubProviderConfig(installationId: number | null): { installationId: number | null } {
-  return { installationId }
+export function githubProviderConfig(
+  installationId: number | null,
+  githubId?: number | null
+): { installationId: number | null; githubId?: number } {
+  return githubId != null ? { installationId, githubId } : { installationId }
 }
 
 /** #EXP-2192: the forge handle of a repository row (by id, else by full

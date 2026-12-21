@@ -127,7 +127,7 @@ describe(`fetchBranchDiff`, () => {
       })
     )
 
-    const result = await fetchBranchDiff({
+    const result = await fetchBranchDiff({ scope: `s`,
       ...base,
       branch: `exp/UNIQ-1`,
       now: 1_000,
@@ -165,7 +165,7 @@ describe(`fetchBranchDiff`, () => {
       .fn<CompareFetch>()
       .mockResolvedValue(jsonResponse(404, { message: `Not Found` }))
 
-    const result = await fetchBranchDiff({
+    const result = await fetchBranchDiff({ scope: `s`,
       ...base,
       branch: `exp/UNIQ-404`,
       now: 2_000,
@@ -179,13 +179,13 @@ describe(`fetchBranchDiff`, () => {
       .fn<CompareFetch>()
       .mockResolvedValue(jsonResponse(200, { files: [] }))
 
-    const first = await fetchBranchDiff({
+    const first = await fetchBranchDiff({ scope: `s`,
       ...base,
       branch: `exp/UNIQ-CACHE`,
       now: 10_000,
       fetchImpl,
     })
-    const second = await fetchBranchDiff({
+    const second = await fetchBranchDiff({ scope: `s`,
       ...base,
       branch: `exp/UNIQ-CACHE`,
       now: 10_000 + 59_000,
@@ -202,13 +202,13 @@ describe(`fetchBranchDiff`, () => {
       .fn<CompareFetch>()
       .mockResolvedValue(jsonResponse(200, { files: [] }))
 
-    await fetchBranchDiff({
+    await fetchBranchDiff({ scope: `s`,
       ...base,
       branch: `exp/UNIQ-EXPIRE`,
       now: 100_000,
       fetchImpl,
     })
-    await fetchBranchDiff({
+    await fetchBranchDiff({ scope: `s`,
       ...base,
       branch: `exp/UNIQ-EXPIRE`,
       now: 100_000 + 61_000,
@@ -223,7 +223,7 @@ describe(`fetchBranchDiff`, () => {
       .mockResolvedValue(jsonResponse(500, { message: `boom` }))
 
     await expect(
-      fetchBranchDiff({
+      fetchBranchDiff({ scope: `s`,
         ...base,
         branch: `exp/UNIQ-500`,
         now: 3_000,
@@ -245,13 +245,13 @@ describe(`fetchBranchDiff`, () => {
         })
       )
 
-    const miss = await fetchBranchDiff({
+    const miss = await fetchBranchDiff({ scope: `s`,
       ...base,
       branch: `exp/UNIQ-MISS`,
       now: 500_000,
       fetchImpl,
     })
-    const hit = await fetchBranchDiff({
+    const hit = await fetchBranchDiff({ scope: `s`,
       ...base,
       branch: `exp/UNIQ-MISS`,
       now: 500_000 + 1_000, // still inside the 60s TTL
@@ -275,7 +275,7 @@ describe(`fetchBranchDiff`, () => {
       .fn<CompareFetch>()
       .mockResolvedValue(jsonResponse(200, { files: [] }))
 
-    await fetchBranchDiff({
+    await fetchBranchDiff({ scope: `s`,
       repo: `acme/app`,
       base: `main`,
       branch: `exp/UNIQ-BASE`,
@@ -285,15 +285,23 @@ describe(`fetchBranchDiff`, () => {
     })
 
     // Same repo + branch, cached under base=main.
-    expect(peekBranchDiff(`acme/app`, `main`, `exp/UNIQ-BASE`, 600_000)).toEqual({
+    expect(peekBranchDiff(`s`, `acme/app`, `main`, `exp/UNIQ-BASE`, 600_000)).toEqual({
       repo: `acme/app`,
       prNumber: null,
       files: [],
     })
     // A different base ref must not collide onto that entry.
     expect(
-      peekBranchDiff(`acme/app`, `develop`, `exp/UNIQ-BASE`, 600_000)
+      peekBranchDiff(`s`, `acme/app`, `develop`, `exp/UNIQ-BASE`, 600_000)
     ).toBeNull()
+  })
+
+  it(`keys the cache by entry (#EXP-2863): another entry of the same name is a miss`, async () => {
+    const fetchImpl = vi.fn<CompareFetch>().mockResolvedValue(jsonResponse(200, { files: [] }))
+    await fetchBranchDiff({ scope: `r1@7`, repo: `acme/app`, base: `main`, branch: `exp/UNIQ-SCOPE`, token: `t0k3n`, now: 600_000, fetchImpl })
+    expect(peekBranchDiff(`r1@7`, `acme/app`, `main`, `exp/UNIQ-SCOPE`, 600_000)).not.toBeNull()
+    expect(peekBranchDiff(`r2@8`, `acme/app`, `main`, `exp/UNIQ-SCOPE`, 600_000)).toBeNull()
+    expect(peekBranchDiff(`r1@8`, `acme/app`, `main`, `exp/UNIQ-SCOPE`, 600_000)).toBeNull()
   })
 })
 
@@ -309,6 +317,7 @@ describe(`connectRepositoryInTx`, () => {
       installationId: 7,
       private: true,
       defaultBranch: `main`,
+      githubId: 42,
     })
   })
 
@@ -350,7 +359,7 @@ describe(`connectRepositoryInTx`, () => {
     // The gate runs on the CALLER (their token proves push access).
     expect(mockResolveRepo).toHaveBeenCalledWith(`u1`, `acme/app`)
     // The persisted id is GitHub's authoritative one, never a client claim.
-    expect(captured.values?.providerConfig).toEqual({ installationId: 7 })
+    expect(captured.values?.providerConfig).toEqual({ installationId: 7, githubId: 42 })
     expect(captured.values?.private).toBe(true)
     // EXP-557: the connector becomes the sharer.
     expect(captured.values?.sharedByUserId).toBe(`u1`)
@@ -361,6 +370,7 @@ describe(`connectRepositoryInTx`, () => {
       installationId: 7,
       private: false,
       defaultBranch: `master`,
+      githubId: 42,
     })
     const captured: { values?: Record<string, unknown> } = {}
     const tx = makeTx({ insert: [{ id: `r1` }], captured })
@@ -373,6 +383,7 @@ describe(`connectRepositoryInTx`, () => {
       installationId: 7,
       private: false,
       defaultBranch: ``,
+      githubId: null,
     })
     const captured: { values?: Record<string, unknown> } = {}
     let tx = makeTx({ insert: [{ id: `r1` }], captured })
@@ -475,6 +486,23 @@ describe(`healRepoDefaultBranches`, () => {
     // Only the disagreeing row is written.
     expect(persist).toHaveBeenCalledTimes(1)
     expect(persist).toHaveBeenCalledWith(`r2`, { defaultBranch: `master` })
+  })
+
+  it(`asks under the entry's installation, and never heals from another repository's answer (#EXP-2863)`, async () => {
+    const persist = vi.fn<(id: string, patch: HealPatch) => Promise<void>>(async () => {})
+    const resolve = vi.fn(async (fullName: string, _installationId: number | null) => ({
+      ...meta(`master`),
+      fullName: fullName === `acme/two` ? `other/two` : fullName,
+    }))
+    const healed = await healRepoDefaultBranches(
+      [{ ...rows[0]!, installationId: 7 }, { ...rows[1]!, installationId: 7, inaccessibleAt: new Date() }],
+      persist,
+      resolve
+    )
+    expect(resolve).toHaveBeenCalledWith(`acme/one`, 7)
+    expect(persist).toHaveBeenCalledTimes(1)
+    expect(persist).toHaveBeenCalledWith(`r1`, { defaultBranch: `master` })
+    expect(healed[1]!.defaultBranch).toBe(`main`)
   })
 
   it(`leaves the stored value when the live lookup yields nothing`, async () => {
@@ -688,7 +716,7 @@ describe(`assertRepoManager (EXP-557)`, () => {
 })
 
 describe(`installation drift (SLOP-7 review)`, () => {
-  const repo = { id: `r1`, teamId: `t1`, fullName: `acme/app`, installationId: 11 }
+  const repo = { id: `r1`, teamId: `t1`, fullName: `acme/app`, installationId: 11, githubId: null as number | null }
   const mockResolve = vi.mocked(resolveRepoInstallationTokenInfo)
 
   beforeEach(() => {
@@ -719,5 +747,13 @@ describe(`installation drift (SLOP-7 review)`, () => {
     mockResolve.mockResolvedValue({ token: `tok`, expiresAt: 0, installationId: 22 })
     expect(await resolveGatedRepoToken({ ...repo, installationId: null })).toBe(`tok`)
     expect(dbWrites).toEqual([])
+  })
+
+  it(`resolveGatedRepoToken names the repository by GitHub's id once known (#EXP-2863)`, async () => {
+    mockResolve.mockResolvedValue({ token: `tok`, expiresAt: 0, installationId: 11 })
+    await resolveGatedRepoToken({ ...repo, githubId: 77 })
+    expect(mockResolve.mock.calls.at(-1)![1]).toMatchObject({ fallbackInstallationId: 11, repositoryId: 77 })
+    await resolveGatedRepoToken(repo)
+    expect(mockResolve.mock.calls.at(-1)![1]).not.toHaveProperty(`repositoryId`)
   })
 })

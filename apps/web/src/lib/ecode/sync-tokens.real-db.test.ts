@@ -106,11 +106,73 @@ describe.skipIf(!ready.ok)(`#EXP-2863: sync token rights`, () => {
     expect(gh.minted[2]!.opts).toBeUndefined()
   })
 
+  it(`a connection with GitHub's id binds every sync token to it, not to the name (#EXP-2863)`, async () => {
+    // bob/secrets moved to org/foo while org/secrets exists: the entry's id
+    // (org/foo's) is what the token names, never whatever answers to the name.
+    const w = await world()
+    await db.execute(sql`UPDATE repositories SET provider_config = provider_config || '{"githubId": 77}'::jsonb WHERE team_id = ${w.teamId} AND provider = 'github'`)
+    const repo = { id: w.repoId, teamId: w.teamId, syncTokenCiphertext: null }
+    await sync.syncCredentials(repo, `https://github.com/acme/covered`, `push`)
+    expect(gh.minted.at(-1)!.opts).toMatchObject({ repositoryId: 77 })
+    await sync.syncCredentials(repo, `https://github.com/acme/covered`, `server`)
+    expect(gh.minted.at(-1)!.opts).toEqual({ repositoryId: 77 })
+    // Two connections of the name that disagree on the id: no token.
+    await db.insert(repositories).values({ teamId: w.teamId, provider: `github`, fullName: `Acme/Covered`, defaultBranch: `main`, private: true, providerConfig: { installationId: 7, githubId: 78 } })
+    const minted = gh.minted.length
+    expect((await sync.syncCredentials(repo, `https://github.com/acme/covered`, `push`)).token).toBeUndefined()
+    expect(gh.minted.length).toBe(minted)
+  })
+
   it(`a token from another installation is not handed out`, async () => {
     const w = await world()
     gh.installationId = 99
     const credentials = await sync.syncCredentials({ id: w.repoId, teamId: w.teamId, syncTokenCiphertext: null }, `https://github.com/acme/covered`, `push`)
     expect(credentials.token).toBeUndefined()
     expect(gh.minted).toHaveLength(1)
+  })
+})
+
+describe.skipIf(!ready.ok)(`#EXP-2863: a sync's deploy token and a mirror without credentials`, () => {
+  const sealedOf = async (repoId: string) =>
+    String(((await db.execute(sql`SELECT coalesce(sync_token_ciphertext, '') AS t FROM repositories WHERE id = ${repoId}`)).rows[0] as { t: string }).t)
+
+  it(`the stored deploy token stays with its remote: another host or path drops it`, async () => {
+    const w = await world({ mirror: null })
+    await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: `https://git.example.com/acme/app`, token: `bob:s3cret` })
+    expect(await sealedOf(w.repoId)).not.toBe(``)
+    // Same remote (another spelling): kept.
+    await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: `https://GIT.example.com/acme/app` })
+    expect(await sealedOf(w.repoId)).not.toBe(``)
+    // Another port: dropped.
+    await expect(sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: `https://git.example.com:8443/acme/app` })).rejects.toMatchObject({
+      message: sync.SYNC_NEEDS_TOKEN_MESSAGE,
+    })
+    // The path in another case: dropped.
+    await expect(sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: `https://git.example.com/acme/App` })).rejects.toMatchObject({
+      message: sync.SYNC_NEEDS_TOKEN_MESSAGE,
+    })
+    // Plain http is no sync URL at all.
+    await expect(sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: `http://git.example.com/acme/app` })).rejects.toMatchObject({
+      code: `BAD_REQUEST`,
+    })
+    expect(await sealedOf(w.repoId)).not.toBe(``)
+    // Another path: dropped, so a mirror there is refused without a new one.
+    await expect(sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: `https://git.example.com/acme/other` })).rejects.toMatchObject({
+      message: sync.SYNC_NEEDS_TOKEN_MESSAGE,
+    })
+    await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `none`, url: `https://git.example.org/acme/app` })
+    expect(await sealedOf(w.repoId)).toBe(``)
+  })
+
+  it(`a mirror to another host needs a deploy token; an import does not`, async () => {
+    const w = await world({ mirror: null })
+    await expect(sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: `https://git.example.com/acme/app` })).rejects.toMatchObject({
+      message: sync.SYNC_NEEDS_TOKEN_MESSAGE,
+    })
+    const { createEcodeRepository } = await import(`@/lib/ecode/repos`)
+    await expect(createEcodeRepository(w.owner, { teamId: w.teamId, name: `m-${id8()}`, mirrorUrl: `https://git.example.com/acme/app` })).rejects.toMatchObject({
+      message: sync.SYNC_NEEDS_TOKEN_MESSAGE,
+    })
+    await expect(sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `import`, url: `https://git.example.com/acme/app` })).resolves.toMatchObject({ mode: `import` })
   })
 })

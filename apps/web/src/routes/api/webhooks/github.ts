@@ -362,7 +362,10 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
           numbers: (run.pull_requests ?? []).flatMap((pr) => (typeof pr.number === `number` ? [pr.number] : [])),
           headBranch: run.check_suite?.head_branch ?? null,
         })
-        const token = prs.length > 0 ? await resolveRepoInstallationToken(fullName).catch(() => null) : null
+        const token =
+          prs.length > 0 && delivery.installationId != null
+            ? await resolveRepoInstallationToken(fullName, { fallbackInstallationId: delivery.installationId, sameInstallation: true }).catch(() => null)
+            : null
         for (const pr of prs) {
           const required = token ? await requiredChecksFor(fullName, pr.base, token) : undefined
           // #FEED-199: GitHub names the PR's current head; a run for a

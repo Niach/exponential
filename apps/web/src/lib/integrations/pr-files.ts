@@ -5,7 +5,7 @@ import { TtlPromiseCache } from "@/lib/ttl-promise-cache"
 
 // EXP-1154: every view with an open PR asks for its files, so a warm answer
 // must not first resolve an installation token (an uncached App-JWT
-// round-trip). Keyed by PR, same 60s as `fetchPullFiles`' own cache, which
+// round-trip). Keyed by entry and PR, same 60s as `fetchPullFiles`' own cache, which
 // still holds the per-auth-posture answers underneath. Rejections evict.
 // EXP-1291: the ONE reader is `pullRequestFiles` (lib/pull-requests.ts).
 const prFilesAnswerCache = new TtlPromiseCache<PullFile[]>({
@@ -23,24 +23,27 @@ export type PrFilesAnswer = {
   files: PullFile[]
 }
 
-/** The changed files of the PR at `prUrl` — the diff view's one GitHub read.
- *  The repo comes from the URL; no PR = no files. The caller has already
- *  gated membership. */
+/** The changed files of pull request `prNumber` of the entry `repo` (the
+ *  diff view's one GitHub read). The caller has already gated membership.
+ *  #EXP-2863: read with a token of the entry's own installation only, and
+ *  the answer is the entry's (keyed by entry and installation). */
 export async function loadPrFiles(
-  prUrl: string | null,
+  repo: { id: string; fullName: string; installationId?: number | null },
   prNumber: number | null
 ): Promise<PrFilesAnswer> {
-  const match = prUrl?.match(/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/)
-  const repo = match ? match[1] : null
-  if (prNumber == null || !repo) {
+  if (prNumber == null) {
     return { repo: null, prNumber: null, files: [] }
   }
   try {
-    const files = await prFilesAnswerCache.get(`${repo}#${prNumber}`, async () => {
-      const resolved = await resolveRepoInstallationTokenInfo(repo)
-      return fetchPullFiles(repo, prNumber, resolved?.token)
+    const key = `${repo.id}@${repo.installationId ?? ``}#${repo.fullName}#${prNumber}`
+    const files = await prFilesAnswerCache.get(key, async () => {
+      const resolved = await resolveRepoInstallationTokenInfo(repo.fullName, {
+        fallbackInstallationId: repo.installationId ?? null,
+        sameInstallation: true,
+      })
+      return fetchPullFiles(repo.fullName, prNumber, resolved?.token ?? null)
     })
-    return { repo, prNumber, files }
+    return { repo: repo.fullName, prNumber, files }
   } catch (err) {
     throw new TRPCError({
       code: `BAD_GATEWAY`,

@@ -41,7 +41,7 @@ export async function reconcileStaleLivePullRequests(now: Date = new Date()): Pr
     const last = lastRead.get(row.id)
     if (last !== undefined && now.getTime() - last < PR_RECONCILE.staleMs) continue
     try {
-      const token = await resolveRepoInstallationToken(row.fullName, { fallbackInstallationId: row.installationId })
+      const token = await resolveRepoInstallationToken(row.fullName, { fallbackInstallationId: row.installationId, sameInstallation: true })
       // Interactive reads (an agent's op, a person's merge) keep the rest.
       if (!token || githubBudgetLowForToken(token, now.getTime())) continue
       lastRead.set(row.id, now.getTime())

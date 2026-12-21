@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto"
 import { githubFetch } from "@/lib/integrations/github-client"
 import {
   githubApiHeaders,
-  resolveRepoInstallationToken,
+  githubReadToken,
 } from "@/lib/integrations/github-app"
 import {
   formatGithubError,
@@ -19,19 +20,6 @@ export interface PullFile {
   additions: number
   deletions: number
   patch?: string
-}
-
-// Server-side repo token for GitHub calls (PR create, diff, merge poll): a
-// short-lived **GitHub App installation token** scoped to `repo`. Migrated off
-// the per-user OAuth token. `teamId`/`actorUserId` are accepted (so the
-// call sites don't change) but no longer used — the App resolves the repo's
-// installation directly. Null when the App isn't installed on that repo.
-export async function resolveRepoToken(opts: {
-  actorUserId?: string | null
-  teamId?: string
-  repo: string
-}): Promise<string | null> {
-  return resolveRepoInstallationToken(opts.repo)
 }
 
 export interface CreatedPull {
@@ -107,7 +95,7 @@ export async function findOpenPullByHead(
   const baseParam = base ? `&base=${encodeURIComponent(base)}` : ``
   const res = await doFetch(
     `https://api.github.com/repos/${repo}/pulls?state=open&head=${owner}:${encodeURIComponent(headRef)}${baseParam}&per_page=1`,
-    { headers: githubApiHeaders(token || process.env.GITHUB_TOKEN) }
+    { headers: githubApiHeaders(githubReadToken(token)) }
   )
   if (!res.ok) {
     throw new Error(
@@ -194,7 +182,7 @@ export async function fetchPullState(
   fetchImpl?: GitHubFetch
 ): Promise<PullState> {
   const doFetch = fetchImpl ?? (githubFetch as unknown as GitHubFetch)
-  const headers = githubApiHeaders(token || process.env.GITHUB_TOKEN)
+  const headers = githubApiHeaders(githubReadToken(token))
   const res = await doFetch(
     `https://api.github.com/repos/${repo}/pulls/${prNumber}`,
     { headers }
@@ -274,7 +262,7 @@ export async function getPullRequest(
   const doFetch = fetchImpl ?? (githubFetch as unknown as GitHubFetch)
   const res = await doFetch(
     `https://api.github.com/repos/${repo}/pulls/${prNumber}`,
-    { headers: githubApiHeaders(token || process.env.GITHUB_TOKEN) }
+    { headers: githubApiHeaders(githubReadToken(token)) }
   )
   if (!res.ok) {
     throw new Error(
@@ -400,7 +388,7 @@ export async function listOpenPullsByBase(
   const doFetch = fetchImpl ?? (githubFetch as unknown as GitHubFetch)
   const res = await doFetch(
     `https://api.github.com/repos/${repo}/pulls?state=open&base=${encodeURIComponent(baseRef)}&per_page=100`,
-    { headers: githubApiHeaders(token || process.env.GITHUB_TOKEN) }
+    { headers: githubApiHeaders(githubReadToken(token)) }
   )
   if (!res.ok) {
     throw new Error(
@@ -428,7 +416,7 @@ export async function branchExists(
   const doFetch = fetchImpl ?? (githubFetch as unknown as GitHubFetch)
   const res = await doFetch(
     `https://api.github.com/repos/${repo}/branches/${encodeURIComponent(branch)}`,
-    { headers: githubApiHeaders(token || process.env.GITHUB_TOKEN) }
+    { headers: githubApiHeaders(githubReadToken(token)) }
   )
   if (res.ok) return true
   if (res.status === 404) return false
@@ -534,7 +522,7 @@ export async function listOpenPulls(
   token?: string | null,
   fetchImpl?: GitHubFetch
 ): Promise<OpenPull[]> {
-  const authToken = token || process.env.GITHUB_TOKEN
+  const authToken = githubReadToken(token)
   const doFetch = fetchImpl ?? (githubFetch as unknown as GitHubFetch)
   const res = await doFetch(
     `https://api.github.com/repos/${repo}/pulls?state=open&per_page=100`,
@@ -597,8 +585,10 @@ export async function fetchPullFiles(
   fetchImpl?: GitHubFetch,
   opts?: { fresh?: boolean }
 ): Promise<PullFile[]> {
-  const authToken = token || process.env.GITHUB_TOKEN
-  const key = `${repo}#${prNumber}#${authToken ? `auth` : `anon`}`
+  const authToken = githubReadToken(token)
+  // Whose answer it is: the token's (an installation's answer is never
+  // another's), or the anonymous read.
+  const key = `${repo}#${prNumber}#${authToken ? createHash(`sha256`).update(authToken).digest(`hex`).slice(0, 16) : `anon`}`
   if (opts?.fresh) pullFilesCache.delete(key)
   return pullFilesCache.get(key, async () => {
     const doFetch = fetchImpl ?? (githubFetch as unknown as GitHubFetch)
@@ -630,7 +620,7 @@ const GITHUB_STACKS_API_VERSION = `2026-03-10`
 
 function stacksApiHeaders(token?: string | null): Record<string, string> {
   return {
-    ...githubApiHeaders(token || process.env.GITHUB_TOKEN),
+    ...githubApiHeaders(githubReadToken(token)),
     "x-github-api-version": GITHUB_STACKS_API_VERSION,
   }
 }
