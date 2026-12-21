@@ -184,6 +184,8 @@ const FLEET_VIEWS = new Set([
   // #EXP-2782: a device tab's composer names the machine.
   `new-composer-design`,
   `new-composer-account`,
+  // Owner 2026-12-21: the Assistant tab names its machine read-only.
+  `new-composer-model`,
   `new-composer-plus`,
   `new-composer-teams`,
   `composer-teams-menu`,
