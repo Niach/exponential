@@ -24,6 +24,17 @@ pub fn parse_upgradable(text: &str) -> Vec<Value> {
         .collect()
 }
 
+/// What an action runs through `pkexec`.
+fn argv(action: &str) -> Option<&'static [&'static str]> {
+    match action {
+        "refresh" => Some(&["apt-get", "update"]),
+        // #AOS-2: `--with-new-pkgs`, so an upgrade that brings a new package
+        // (exponential-desktop becomes arcos) is not kept back.
+        "upgrade" => Some(&["apt-get", "-y", "--with-new-pkgs", "upgrade"]),
+        _ => None,
+    }
+}
+
 impl Service for Updates {
     fn name(&self) -> &'static str {
         "updates"
@@ -51,11 +62,7 @@ impl Service for Updates {
     }
 
     fn call(&self, action: &str, _args: &Value) -> Result<Value, String> {
-        let args: &[&str] = match action {
-            "refresh" => &["apt-get", "update"],
-            "upgrade" => &["apt-get", "-y", "upgrade"],
-            other => return Err(format!("no action {other}")),
-        };
+        let args = argv(action).ok_or_else(|| format!("no action {action}"))?;
         let status = std::process::Command::new("pkexec").args(args).env("DEBIAN_FRONTEND", "noninteractive").status().map_err(|e| e.to_string())?;
         if status.success() {
             Ok(json!({"done": action}))
@@ -67,6 +74,13 @@ impl Service for Updates {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_upgrade_installs_new_dependencies() {
+        assert_eq!(super::argv("upgrade"), Some(&["apt-get", "-y", "--with-new-pkgs", "upgrade"][..]));
+        assert_eq!(super::argv("refresh"), Some(&["apt-get", "update"][..]));
+        assert_eq!(super::argv("remove"), None);
+    }
+
     #[test]
     fn apt_lines_parse() {
         let list = super::parse_upgradable("Listing...\nfirefox/noble-security 130.0+build2 amd64 [upgradable from: 129.0]\nvim/noble 2:9.1 amd64 [upgradable from: 2:9.0]\n");
