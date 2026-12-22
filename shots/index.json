@@ -7011,6 +7011,13 @@
         "bytes": 14432,
         "sha256": "0d08c4a5f2a60564e8a22779749a86ef61e5aefbc756381a909cbcdfc2fafc72"
       },
+      "desktop": {
+        "file": "shots/new-composer-model/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 38450,
+        "sha256": "e392d48cfa61d49bb1f23f73abe6d604179fe3e1fa63622191fd5d6c78607126"
+      },
       "ios": {
         "file": "shots/new-composer-model/ios.webp",
         "width": 828,
