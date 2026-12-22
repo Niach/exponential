@@ -1483,7 +1483,8 @@ its `vault.json` without one).
   margin inside the panel's 10): `s` = 160×160, `m` = 336×160, `l` =
   336×336. Its `records:` sources stay live while the window is closed; a
   press that navigates opens the window on that screen.
-- **Format 7 only:** a package of an older format is logged and left out.
+- **Format 7 only:** an app that exists in an older format alone stays in
+  the start menu; opening it says it has to be published again.
   An action runs through the engine (crate `eengine-plan`, as in the IDE);
   the ports the shell serves are the screens' own (`ui`): an action that
   calls Exponential or a team MCP server lands nothing.

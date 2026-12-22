@@ -10,7 +10,7 @@
 //! id), and each `screens[].widget` is a layer surface on the `bottom`
 //! layer, stacked down the top-right of the ground (shell-layout.json
 //! `widgets`), live while the window is closed. Every app is a format 7
-//! envelope; an older package is logged and left out.
+//! envelope; an older package is only listed, for its toast.
 
 // #EDE-239: the Local desktop agent's MCP tools (#EDE-58); its runner went
 // with the chat overlay, the tools stay for its return.
@@ -81,6 +81,22 @@ impl EngineApp {
         })
     }
 
+    /// The app of an older format's package: named, never run.
+    fn older(file: &Value, path: PathBuf) -> Option<EngineApp> {
+        let id = file.get("id").and_then(Value::as_str).filter(|id| !id.is_empty() && file.get("formatVersion").is_some())?;
+        let text = |k: &str| file.get(k).and_then(Value::as_str).filter(|t| !t.is_empty());
+        Some(EngineApp {
+            id: id.into(),
+            name: text("name").unwrap_or(id).into(),
+            description: text("description").unwrap_or_default().into(),
+            version: String::new(),
+            path,
+            file: Value::Null,
+            store_key: None,
+            team: None,
+        })
+    }
+
     /// #EXP-2782: the one running app this is: the server's app id on the
     /// login (two teams may publish the same package), else the package id.
     pub fn key(&self) -> &str {
@@ -102,8 +118,8 @@ impl EngineApp {
         }
     }
 
-    /// A published app without a format 7 package: no client runs it until
-    /// its team publishes it again.
+    /// An app without a format 7 package: no client runs it until it is
+    /// published again.
     pub fn outdated(&self) -> bool {
         !is_envelope(&self.file)
     }
@@ -237,10 +253,14 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// The apps of the factory directory, then the person's own, a file of the
-/// same name in the person's directory replacing the factory one; by file name.
+/// same name in the person's directory replacing the factory one (never an
+/// older format's: it would not open); by file name.
 pub fn scan_installed(factory: &Path, personal: &Path) -> Vec<EngineApp> {
     let mut apps = scan(factory);
     for app in scan(personal) {
+        if app.outdated() && apps.iter().any(|a| a.path.file_name() == app.path.file_name() || a.is(&app.id)) {
+            continue;
+        }
         apps.retain(|a| a.path.file_name() != app.path.file_name());
         apps.push(app);
     }
@@ -248,9 +268,9 @@ pub fn scan_installed(factory: &Path, personal: &Path) -> Vec<EngineApp> {
     apps
 }
 
-/// Every `*.app.json` of `dir` that is a format 7 envelope with an id, by file
-/// name; whether it VALIDATES is the Engine's call at boot (a refused one is
-/// logged and skipped, the others run).
+/// Every `*.app.json` of `dir` with an id, by file name: a format 7 envelope
+/// (whether it VALIDATES is the Engine's call at boot: a refused one is
+/// logged and skipped, the others run), an older format as [`EngineApp::outdated`].
 pub fn scan(dir: &Path) -> Vec<EngineApp> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut files: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".app.json"))).collect();
@@ -265,8 +285,8 @@ pub fn scan(dir: &Path) -> Vec<EngineApp> {
                 continue;
             }
         };
-        let Some(mut app) = EngineApp::of(file, path.clone()) else {
-            tracing::warn!(path = %path.display(), "not a format 7 app");
+        let Some(mut app) = EngineApp::of(file.clone(), path.clone()).or_else(|| EngineApp::older(&file, path.clone())) else {
+            tracing::warn!(path = %path.display(), "not an app package");
             continue;
         };
         if app.id == KEPT_ID.0 {
@@ -442,8 +462,8 @@ pub fn boot(apps: Vec<EngineApp>, stores: &Stores, cx: &mut App) -> SharedEngine
 
 /// Boots `apps` into a running engine (#EXP-2782: a team's, next to the
 /// other teams'), leaving out those that already run or were refused. A
-/// newly published package replaces the one that runs, its open window with
-/// it. True = the running set moved.
+/// newly published package replaces the one that runs, in its open window.
+/// True = the running set moved.
 pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mut App) -> bool {
     let mut moved = false;
     let catalog = app_catalog();
@@ -451,7 +471,8 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
         if engine.borrow().settled(&app) {
             continue;
         }
-        let reopen = engine.borrow().running.iter().any(|r| r.app.key() == app.key() && r.window.is_some());
+        // Its window stays where it is for the new package.
+        let window = engine.borrow_mut().running.iter_mut().find(|r| r.app.key() == app.key()).and_then(|r| r.window.take());
         moved |= retain(engine, |a| a.key() != app.key(), cx);
         let (tx, rx) = flume::unbounded::<Inbound>();
         let app_dir = stores.data_dir.join(app.key());
@@ -489,6 +510,9 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
             Err(kind) => {
                 tracing::warn!(app = %app.id, path = %app.path.display(), ?kind, "the Engine refused the package");
                 engine.borrow_mut().refused.insert(app.key().to_string(), app.file.clone());
+                if let Some(window) = window {
+                    let _ = window.update(cx, |_, window, _| window.remove_window());
+                }
                 continue;
             }
         };
@@ -540,9 +564,10 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
             })
         };
         let key = app.key().to_string();
+        engine.borrow_mut().refused.remove(&key);
         engine.borrow_mut().running.push(Running { app, ctx, me, theme, window: None, widgets, widget_windows: Vec::new(), _store: Some(store), ctx_slot, _pump: pump });
-        if reopen {
-            open_window(engine, &key, cx);
+        if let Some(window) = window {
+            take_window(engine, &key, window, cx);
         }
         moved = true;
     }
@@ -658,18 +683,7 @@ pub fn open_window(engine: &SharedEngine, key: &str, cx: &mut App) {
         app_id: Some(app_id.clone()),
         ..Default::default()
     };
-    let host = ctx.host.clone();
-    let view_ctx = ctx.clone();
-    let opened = cx.open_window(options, |window, cx| {
-        cx.new(|cx| {
-            let mut subs = vec![cx.observe(&host, |_, _, cx| cx.notify())];
-            let tx = view_ctx.tx.clone();
-            subs.push(cx.observe_window_activation(window, move |_, window, _| {
-                let _ = tx.send(Inbound::Activation(window.is_window_active()));
-            }));
-            RunnerView::new(view_ctx.clone(), theme.clone(), None, subs)
-        })
-    });
+    let opened = cx.open_window(options, |window, cx| cx.new(|cx| window_view(&ctx, theme, window, cx)));
     match opened {
         Ok(handle) => {
             let any: AnyWindowHandle = handle.into();
@@ -679,6 +693,38 @@ pub fn open_window(engine: &SharedEngine, key: &str, cx: &mut App) {
             tracing::info!(app = %app_id, key, "app window opened");
         }
         Err(e) => tracing::warn!(app = %app_id, key, "app window: {e}"),
+    }
+}
+
+/// What an app's window shows.
+fn window_view(ctx: &Rc<Ctx>, theme: Arc<ResolvedTheme>, window: &mut gpui::Window, cx: &mut gpui::Context<RunnerView>) -> RunnerView {
+    let mut subs = vec![cx.observe(&ctx.host, |_, _, cx| cx.notify())];
+    let tx = ctx.tx.clone();
+    subs.push(cx.observe_window_activation(window, move |_, window, _| {
+        let _ = tx.send(Inbound::Activation(window.is_window_active()));
+    }));
+    RunnerView::new(ctx.clone(), theme, None, subs)
+}
+
+/// The app takes over the window of the package it replaces: same place,
+/// same size, no focus asked for.
+fn take_window(engine: &SharedEngine, key: &str, window: AnyWindowHandle, cx: &mut App) {
+    let Some(i) = engine.borrow().running.iter().position(|r| r.app.key() == key) else { return };
+    let (ctx, theme, title) = {
+        let e = engine.borrow();
+        (e.running[i].ctx.clone(), e.running[i].theme.clone(), e.title(i))
+    };
+    let taken = window.update(cx, |_, window, cx| {
+        window.replace_root(cx, |window, cx| window_view(&ctx, theme, window, cx));
+        window.set_window_title(&title);
+        window.is_window_active()
+    });
+    if let Ok(active) = taken {
+        ctx.window.set(Some(window));
+        engine.borrow_mut().running[i].window = Some(window);
+        if active {
+            let _ = ctx.tx.send(Inbound::Activation(true));
+        }
     }
 }
 
@@ -807,7 +853,7 @@ mod tests {
         std::fs::write(dir.path().join("six.app.json"), "{\"formatVersion\": 6, \"id\": \"six\"}").unwrap();
         std::fs::write(dir.path().join("readme.json"), "{}").unwrap();
         let apps = scan(dir.path());
-        assert_eq!(apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["at.exponential.notes"]);
+        assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.outdated())).collect::<Vec<_>>(), [("at.exponential.notes", false), ("six", true)], "an older format is only listed");
         let app = &apps[0];
         assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.1.0"));
         assert_eq!(eui_core::host::package7::check_package_envelope(&app.file, None, eui_core::host::package7::ENGINE_VERSION), Ok(()));
@@ -834,6 +880,11 @@ mod tests {
         assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect::<Vec<_>>(), [("clock", "Notes"), ("at.exponential.notes", "My notes")]);
         assert!(apps[1].path.starts_with(personal.path()));
         assert!(scan_installed(Path::new("/nonexistent"), personal.path()).len() == 1);
+        // A copy of the old Notes does not hide the one that runs.
+        std::fs::write(personal.path().join("notes.app.json"), r#"{"formatVersion": 6, "id": "at.exponential.notes", "name": "Notes"}"#).unwrap();
+        std::fs::write(personal.path().join("todo.app.json"), r#"{"formatVersion": 6, "id": "todo", "name": "To do"}"#).unwrap();
+        let apps = scan_installed(factory.path(), personal.path());
+        assert_eq!(apps.iter().map(|a| (a.name.as_str(), a.outdated())).collect::<Vec<_>>(), [("Notes", false), ("Notes", false), ("To do", true)]);
     }
 
     #[test]
@@ -1033,6 +1084,10 @@ mod tests {
         let (first, second) = (of(&|_| ()), of(&|f| f["body"]["screens"][0]["title"] = json!("My notes")));
         let engine = cx.update(|cx| boot(vec![first.clone()], &stores, cx));
         cx.update(|cx| open_app(&engine, &first.id, cx));
+        let window = engine.borrow().running[0].window.unwrap();
+        // The person is in another window.
+        let other = cx.update(|cx| cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| gpui::Empty)).unwrap());
+        other.update(cx, |_, window, _| window.activate_window()).unwrap();
         let ctx = engine.borrow().running[0].ctx.clone();
         assert!(!cx.update(|cx| add(&engine, vec![first.clone()], &stores, cx)), "the same package stays");
         assert!(Rc::ptr_eq(&engine.borrow().running[0].ctx, &ctx));
@@ -1042,13 +1097,18 @@ mod tests {
             let e = engine.borrow();
             assert_eq!(e.running.len(), 1);
             assert_eq!(e.running[0].ctx.runner.borrow().as_ref().unwrap().instance().package()["screens"][0]["title"], "My notes");
-            assert!(e.running[0].window.is_some(), "its window is open again");
+            assert_eq!(e.running[0].window, Some(window), "in the same window");
+            assert!(window.downcast::<RunnerView>().is_some());
         }
+        cx.run_until_parked();
+        assert!(other.update(cx, |_, window, _| window.is_window_active()).unwrap(), "the focus stays");
         let broken = of(&|f| f["body"]["templates"] = json!({}));
         assert!(cx.update(|cx| add(&engine, vec![broken.clone()], &stores, cx)), "the old version does not write on");
         assert!(engine.borrow().running.is_empty());
-        assert!(!cx.update(|cx| add(&engine, vec![broken], &stores, cx)), "refused once");
+        assert!(!cx.update(|cx| add(&engine, vec![broken.clone()], &stores, cx)), "refused once");
         assert!(cx.update(|cx| add(&engine, vec![second], &stores, cx)));
+        assert!(cx.update(|cx| add(&engine, vec![broken], &stores, cx)), "published again: the other one stops");
+        assert!(engine.borrow().running.is_empty());
         cx.update(|cx| shutdown(&engine, cx));
     }
 
