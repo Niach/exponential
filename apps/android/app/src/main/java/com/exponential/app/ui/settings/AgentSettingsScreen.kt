@@ -567,7 +567,7 @@ fun AgentSettingsBody(
             // #EXP-2746: a phone runs only the launch composer's `local`
             // agent, never an agent definition (a bound one stays).
             com.exponential.app.domain.LocalLaunch.withoutPhones(deviceList, deviceId)
-                .map { AgentSettings.RunsOnDevice(it.deviceId, it.kind) },
+                .map { AgentSettings.RunsOnDevice(it.deviceId, com.exponential.app.domain.DesktopApp.pickerKind(it.kind, it.caps)) },
             // #EXP-2466: a cloud device a send wakes is not Offline (`pickable`).
             { byId[it]?.pickable == true },
             deviceId,

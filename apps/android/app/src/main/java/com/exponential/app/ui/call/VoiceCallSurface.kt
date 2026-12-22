@@ -590,10 +590,10 @@ class AgentCallViewModel @Inject constructor(
             me: String?,
             now: Long,
         ): VoiceCall.TargetInput {
-            fun own(kind: String) = if (settings == null || me == null) {
+            fun own(ofKind: (DeviceEntity) -> Boolean) = if (settings == null || me == null) {
                 emptyList()
             } else {
-                rows.filter { it.kind == kind && it.userId == me }
+                rows.filter { ofKind(it) && it.userId == me }
                     .sortedByDescending { it.lastSeenAt?.let(WireTimestamps::parseEpochMs) ?: Long.MIN_VALUE }
                     .map { row ->
                         VoiceCall.TargetDevice(
@@ -605,9 +605,9 @@ class AgentCallViewModel @Inject constructor(
                         )
                     }
             }
-            val desktops = own("desktop")
+            val desktops = own { com.exponential.app.domain.DesktopApp.isOnRow(it.kind, it.caps) }
             // EXP-1858: the member's own servers (only the agent's counts).
-            val servers = own("server")
+            val servers = own { it.kind == "server" && !com.exponential.app.domain.DesktopApp.isOnRow(it.kind, it.caps) }
             return VoiceCall.TargetInput(here = null, agentDevice = agentDevice, desktops = desktops, busy = false, servers = servers)
         }
     }

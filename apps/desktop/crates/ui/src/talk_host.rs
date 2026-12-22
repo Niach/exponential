@@ -328,19 +328,19 @@ fn doctor_speech(doctor: Option<&serde_json::Value>) -> Option<String> {
 /// EXP-1857: the member's OWN desktops (`user_id` = `me`), newest
 /// `lastSeenAt` first, as a call's target reads them.
 fn own_desktops(rows: &[&domain::rows::DeviceRow], me: &str, now_ms: i64) -> Vec<TalkDesktop> {
-    own_devices(rows, me, now_ms, |kind| kind.is_none_or(|kind| kind == "desktop"))
+    own_devices(rows, me, now_ms, |row| row.has_desktop_app())
 }
 
 /// EXP-1858: the member's own servers (CLI daemons), newest first.
 fn own_servers(rows: &[&domain::rows::DeviceRow], me: &str, now_ms: i64) -> Vec<TalkDesktop> {
-    own_devices(rows, me, now_ms, |kind| kind == Some("server"))
+    own_devices(rows, me, now_ms, |row| row.is_server() && !row.has_desktop_app())
 }
 
-fn own_devices(rows: &[&domain::rows::DeviceRow], me: &str, now_ms: i64, kind: impl Fn(Option<&str>) -> bool) -> Vec<TalkDesktop> {
+fn own_devices(rows: &[&domain::rows::DeviceRow], me: &str, now_ms: i64, kind: impl Fn(&domain::rows::DeviceRow) -> bool) -> Vec<TalkDesktop> {
     let mut rows: Vec<&domain::rows::DeviceRow> = rows
         .iter()
         .copied()
-        .filter(|row| row.user_id.as_deref() == Some(me) && kind(row.kind.as_deref()) && row.device_id.is_some())
+        .filter(|row| row.user_id.as_deref() == Some(me) && kind(row) && row.device_id.is_some())
         .collect();
     let seen = |row: &domain::rows::DeviceRow| row.last_seen_at.as_deref().and_then(crate::comments::parse_epoch).unwrap_or(0);
     rows.sort_by_key(|row| std::cmp::Reverse(seen(row)));

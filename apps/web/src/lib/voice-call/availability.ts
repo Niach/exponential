@@ -17,6 +17,7 @@ import {
   type CallTargetInput,
 } from "@exp/etalk/voice-call"
 
+import { hasDesktopApp } from "@exp/domain-contract/desktop-app"
 import type { DeviceDoctor } from "@/db/schema"
 import { deviceRowIsOnline } from "@/lib/steer-devices"
 
@@ -40,6 +41,7 @@ export interface CallDeviceRowLike {
   deviceId: string
   userId?: string
   kind?: string
+  caps?: readonly string[] | null
   label: string
   lastSeenAt: Date | string
   doctor?: DeviceDoctor | null
@@ -55,10 +57,10 @@ export function webCallInput(
   userId: string | null,
   now: Date
 ): CallTargetInput {
-  const own = (kind: string) =>
+  const own = (kind: `desktop` | `server`) =>
     settings
       ? rows
-          .filter((row) => row.kind === kind && row.userId === userId)
+          .filter((row) => (kind === `desktop` ? hasDesktopApp(row) : row.kind === `server` && !hasDesktopApp(row)) && row.userId === userId)
           .sort((a, b) => new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime())
           .map((row) => ({
             id: row.deviceId,
