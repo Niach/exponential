@@ -38,14 +38,40 @@ class InboxRouteTest {
                 "issue" -> InboxRoute.RowTarget.Issue(e.str("issueId")!!, results = e["face"].orNullStr() == "results")
                 "session" -> InboxRoute.RowTarget.Session(e.str("sessionId")!!)
                 "device" -> InboxRoute.RowTarget.Device(e.str("deviceId")!!)
+                "app" -> InboxRoute.RowTarget.App(appOf(e))
                 "none" -> InboxRoute.RowTarget.None
                 else -> error("unknown kind in ${case.str("name")}")
             }
             assertEquals(
                 case.str("name"),
                 expected,
-                InboxRoute.inboxRowTarget(row.str("type"), row.str("issueId"), row.str("sessionId"), row.str("deviceId")),
+                InboxRoute.inboxRowTarget(
+                    row.str("type"), row.str("issueId"), row.str("sessionId"), row.str("deviceId"),
+                    InboxRoute.appTarget(row.str("appId"), row.str("appScreen"), row["appParams"]?.takeUnless { it is JsonNull }?.toString()),
+                ),
             )
+        }
+    }
+
+    private fun appOf(e: JsonObject) = InboxRoute.AppTarget(
+        e.str("appId")!!,
+        e.str("screen"),
+        e.getValue("params").jsonObject.mapValues { it.value.jsonPrimitive.content },
+    )
+
+    /** #VAPP-356: the app screen a tapped push opens. */
+    @Test
+    fun `every push app case matches the fixture`() {
+        val keys = fixture.getValue("pushAppKeys").jsonObject
+        assertEquals(InboxRoute.PushAppKeys.APP_ID, keys.str("appId"))
+        assertEquals(InboxRoute.PushAppKeys.SCREEN, keys.str("screen"))
+        assertEquals(InboxRoute.PushAppKeys.PARAMS, keys.str("params"))
+        val cases = fixture.getValue("pushAppCases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val data = case.getValue("data").jsonObject.mapValues { it.value.jsonPrimitive.content }
+            val expected = case["expected"]?.takeUnless { it is JsonNull }?.jsonObject?.let(::appOf)
+            assertEquals(case.str("name"), expected, InboxRoute.pushAppTarget(data))
         }
     }
 

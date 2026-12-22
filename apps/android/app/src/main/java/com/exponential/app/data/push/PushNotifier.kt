@@ -116,7 +116,7 @@ object PushNotifier {
             // getNotificationChannelGroup is API 28; creating an existing group is a no-op rename on 26-27.
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || manager.getNotificationChannelGroup(group) == null) {
                 manager.createNotificationChannelGroup(
-                    NotificationChannelGroup(group, NotificationDelivery.Channels.AGENTS_GROUP_NAME),
+                    NotificationChannelGroup(group, NotificationDelivery.Channels.groupName(group)),
                 )
             }
         }

@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 
 /** The Room version of this synced schema (rows-kotlin.json `room`; ExponentialDatabase reads it). */
-const val ROOM_SCHEMA_VERSION = 153
+const val ROOM_SCHEMA_VERSION = 154
 
 @Entity(
     tableName = "teams",
@@ -388,6 +388,10 @@ data class NotificationEntity(
     // row and its push open that device's settings. NULL on every other type, and once the device
     // is removed.
     @ColumnInfo(name = "device_id") @SerialName("device_id") @JsonNames("deviceId") val deviceId: String? = null,
+    @ColumnInfo(name = "app_id") @SerialName("app_id") @JsonNames("appId") val appId: String? = null,
+    @ColumnInfo(name = "app_screen") @SerialName("app_screen") @JsonNames("appScreen") val appScreen: String? = null,
+    @ColumnInfo(name = "app_params") @SerialName("app_params") @JsonNames("appParams") @Serializable(with = JsonAsStringSerializer::class)
+    val appParams: String? = null,
     val type: String,
     val title: String,
     val body: String? = null,

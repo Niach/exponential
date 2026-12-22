@@ -120,6 +120,9 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Me
         case let .device(deviceRowId):
             // #EXP-1534: a signed-out login opens that device's settings.
             deepLinkBus.navigateToDevice(deviceRowId, userId: userId)
+        case let .app(target):
+            // #VAPP-356: an app's own notification opens the app's screen.
+            deepLinkBus.navigateToApp(target, userId: userId)
         case .none:
             break
         }
