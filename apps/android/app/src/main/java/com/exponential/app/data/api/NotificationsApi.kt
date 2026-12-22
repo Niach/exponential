@@ -9,6 +9,14 @@ import kotlinx.serialization.Serializable
 @Serializable
 private data class NotificationIdInput(@SerialName("id") val id: String)
 
+/** #VAPP-357: one action of an app's own notification; [value] = what the member typed. */
+@Serializable
+private data class NotificationRunActionInput(
+    @SerialName("id") val id: String,
+    @SerialName("action") val action: Int,
+    @SerialName("value") val value: String? = null,
+)
+
 @Serializable
 private data class NotificationIssueInput(@SerialName("issueId") val issueId: String)
 
@@ -65,6 +73,17 @@ class NotificationsApi @Inject constructor(private val trpc: TrpcClient) {
             path = "notifications.markRead",
             input = NotificationIdInput(id),
             inputSerializer = NotificationIdInput.serializer(),
+        )
+    }
+
+    /** #VAPP-357 (notification-actions.json APP ACTIONS): the server runs the
+     *  app's action as this account and marks the row read. */
+    suspend fun runAction(accountId: String, id: String, action: Int, value: String?) {
+        trpc.mutationUnit(
+            accountId,
+            path = "notifications.runAction",
+            input = NotificationRunActionInput(id, action, value),
+            inputSerializer = NotificationRunActionInput.serializer(),
         )
     }
 

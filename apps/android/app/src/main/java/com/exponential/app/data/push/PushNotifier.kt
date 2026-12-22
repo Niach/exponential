@@ -13,6 +13,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.exponential.app.R
 import com.exponential.app.domain.NotificationDelivery
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
 
 /**
  * #EXP-1815 (notification-delivery.json): the shade side of a push. A post
@@ -22,6 +24,9 @@ import com.exponential.app.domain.NotificationDelivery
  */
 object PushNotifier {
     private const val TAG = "PushNotifier"
+
+    /** How long the system treats a typed answer as just sent. */
+    private const val ANSWERED_MS = 700L
 
     data class Post(
         val thread: String,
@@ -129,7 +134,29 @@ object PushNotifier {
     }
 
     /** Cancels every active notification [payload] matches, then the summaries left without a child. */
-    fun dismiss(context: Context, payload: Map<String, String>) {
+    fun dismiss(context: Context, payload: Map<String, String>) =
+        clear(context) { _, delivered -> NotificationDelivery.dismissMatches(payload, delivered) }
+
+    /**
+     * The notification whose action just ran goes, and its group's summary
+     * with it when it was the last. The system keeps one answered by TYPING on
+     * screen after a cancel until the app posts it again ([typed]), so that one
+     * is posted without its actions first.
+     */
+    suspend fun finish(context: Context, tag: String?, id: Int, typed: Boolean) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (typed) {
+            runCatching {
+                val shown = manager.activeNotifications.firstOrNull { it.tag == tag && it.id == id } ?: return@runCatching
+                val answered = Notification.Builder.recoverBuilder(context, shown.notification).setActions().setOnlyAlertOnce(true).build()
+                manager.notify(tag, id, answered)
+                delay(ANSWERED_MS)
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+        clear(context) { sbn, _ -> sbn.tag == tag && sbn.id == id }
+    }
+
+    private fun clear(context: Context, matches: (StatusBarNotification, NotificationDelivery.Delivered) -> Boolean) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val active = runCatching { manager.activeNotifications.toList() }.getOrDefault(emptyList())
         val delivered = active.map { sbn ->
@@ -145,7 +172,7 @@ object PushNotifier {
             )
         }
         val children = delivered.filter { !it.second }
-        val gone = children.filter { NotificationDelivery.dismissMatches(payload, it.third) }
+        val gone = children.filter { matches(it.first, it.third) }
         gone.forEach { manager.cancel(it.first.tag, it.first.id) }
         val goneKeys = gone.map { it.first.key }.toSet()
         val living = children.filter { it.first.key !in goneKeys }.mapNotNull { it.third.thread }.toSet()

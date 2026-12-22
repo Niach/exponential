@@ -35,6 +35,7 @@ import {
   widgetSubmissions,
   teamMembers,
   teams,
+  type AppNotificationAction,
 } from "@/db/schema"
 import { sendToUsers } from "@/lib/integrations/fcm"
 import { deliveryStatus, sendReporterResolutionEmail } from "@/lib/email"
@@ -72,6 +73,7 @@ import type { CodingSessionBlocked, MessageCard } from "@exp/db-schema/domain"
 import type { NotificationType } from "@/lib/domain"
 import { alias } from "drizzle-orm/pg-core"
 import { appPushData, type AppTarget } from "@exp/domain-contract/inbox-route"
+import { appActionsPushData } from "@exp/domain-contract/notification-actions"
 import { agentSignOutTitle, type AgentSignOut } from "@/lib/agent-sign-out"
 import { groupAskRecipients } from "@/lib/agents/group-chat"
 
@@ -830,7 +832,7 @@ async function deliverToTeam(args: {
   /** #EXP-2292: the question/plan card the row is about (answering it reads the row). */
   messageId?: string
   /** #VAPP-356: an app's own notification: the app and the screen it opens. */
-  app?: AppTarget & { name: string }
+  app?: AppTarget & { name: string; actions: AppNotificationAction[] }
 }): Promise<TeamDelivery> {
   const recipients = await deliverableRecipients(args.teamId, [
     ...new Set(args.recipientIds),
@@ -857,7 +859,7 @@ async function deliverToTeam(args: {
     : []
 
   const inserted = await db.execute(sql`
-    insert into notifications (user_id, issue_id, team_id, session_id, message_id, app_id, app_screen, app_params, type, title, body, pushed_at, emailed_at)
+    insert into notifications (user_id, issue_id, team_id, session_id, message_id, app_id, app_screen, app_params, app_actions, type, title, body, pushed_at, emailed_at)
     select
       r.user_id,
       ${args.issueId ?? null}::uuid,
@@ -867,6 +869,7 @@ async function deliverToTeam(args: {
       ${args.app?.appId ?? null}::uuid,
       ${args.app?.screen ?? null}::text,
       ${args.app && Object.keys(args.app.params).length ? JSON.stringify(args.app.params) : null}::jsonb,
+      ${args.app?.actions.length ? JSON.stringify(args.app.actions) : null}::jsonb,
       ${args.type}::notification_type,
       ${args.title},
       ${args.body},
@@ -926,7 +929,7 @@ async function deliverToTeam(args: {
           deviceId: null,
           appId: args.app?.appId ?? null,
         }),
-        ...(args.app ? { ...appPushData(args.app), [keys.source]: `app:${args.app.appId}`, [keys.sourceName]: args.app.name } : {}),
+        ...(args.app ? { ...appPushData(args.app), ...appActionsPushData(args.app.actions), [keys.source]: `app:${args.app.appId}`, [keys.sourceName]: args.app.name } : {}),
         ...(origin ? { [keys.source]: origin.source } : {}),
         ...(origin?.sourceName ? { [keys.sourceName]: origin.sourceName } : {}),
       },
@@ -1044,6 +1047,8 @@ export async function notifyApp(args: {
   body: string | null
   screen: string | null
   params: Record<string, string>
+  /** #VAPP-357: the app's actions it offers. */
+  actions: AppNotificationAction[]
 }): Promise<AgentMessageOutcome> {
   const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, args.app.teamId)).limit(1)
   if (!team) throw new Error(`Team not found`)
@@ -1056,7 +1061,7 @@ export async function notifyApp(args: {
     title: `${args.app.name}: ${args.title}`,
     body: args.body,
     pushData: { teamId: args.app.teamId, teamSlug: team.slug },
-    app: { appId: args.app.id, name: args.app.name, screen: args.screen, params: args.params },
+    app: { appId: args.app.id, name: args.app.name, screen: args.screen, params: args.params, actions: args.actions },
   })
   const members = new Set(result.members)
   const delivered = new Set(result.delivered)

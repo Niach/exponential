@@ -6,7 +6,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { and, eq, isNotNull, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { agents, apps, devices, mcpCalls, messages, notifications, sessions, teamMembers, teams } from "@/db/schema"
+import { agents, appRecords, apps, devices, mcpCalls, messages, notifications, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 
 vi.mock(`@/lib/conversion/events`, () => ({ recordConversionEvent: async () => {} }))
@@ -18,6 +18,7 @@ const ready = await probeRealDb(`
 if (!ready.ok) console.info(`[app-notifications.real-db] skipped: ${ready.reason}`)
 
 const { APP_NOTIFICATION_LIMITS, sendAppNotification } = await import(`@/lib/apps/app-notifications`)
+const { runNotificationAction } = await import(`@/lib/apps/member-action`)
 const { ensureAppAgentInTx } = await import(`@/lib/apps/app-agent`)
 const { fireScheduledTriggers } = await import(`@/lib/agents/triggers`)
 const { envelopeHash } = await import(`@exponential_app/eui/host/package7`)
@@ -37,9 +38,21 @@ async function user(): Promise<string> {
 
 const CRON = `0 8 * * *`
 const BODY = {
-  records: { Log: { fields: { habit: { type: `Text` } } } },
+  records: { Log: { fields: { habit: { type: `Text` }, value: { type: `Dec?` }, day: { type: `Date?` } } } },
   ports: { exp: { kind: `exponential`, ops: [`notifications.push`] } },
   actions: {
+    log: {
+      params: [{ name: `habit`, type: `Text` }, { name: `value`, type: `Dec?` }, { name: `_today`, type: `Date` }],
+      steps: [{ op: `insert`, kind: `Log`, fields: { habit: `habit`, value: `value`, day: `_today` } }],
+    },
+    tell: {
+      params: [],
+      uses: [`exp`],
+      steps: [
+        { op: `insert`, kind: `Log`, fields: { habit: `"told"` } },
+        { op: `port`, port: `exp`, call: `notifications.push`, args: { title: `"told"` } },
+      ],
+    },
     remind: {
       on: [{ schedule: CRON }],
       params: [],
@@ -140,5 +153,62 @@ describe.skipIf(!ready.ok)(`an app's own notification (real db)`, () => {
     for (let i = 0; i < APP_NOTIFICATION_LIMITS.perHour; i++) expect((await sendAppNotification(w.appId, w.owner, { title: `n${i}` })).sent).toEqual([w.owner])
     expect(await sendAppNotification(w.appId, w.owner, { title: `one more` })).toEqual({ sent: [], skipped: [{ userId: w.owner, reason: `rateLimited` }] })
     expect((await sendAppNotification(w.appId, w.owner, { title: `one more`, to: [w.member] })).sent).toEqual([w.member])
+  })
+
+  const DONE = { title: `Done`, action: `log`, args: { habit: `walk` } }
+  const WEIGHT = { title: `Weight`, action: `log`, args: { habit: `weight` }, input: { param: `value`, kind: `number` as const, placeholder: `kg` } }
+  const records = (appId: string) => db.select().from(appRecords).where(eq(appRecords.appId, appId))
+  async function sent(w: Awaited<ReturnType<typeof world>>, actions: Parameters<typeof sendAppNotification>[2][`actions`]) {
+    await sendAppNotification(w.appId, w.owner, { title: `Hi`, to: [w.member], actions })
+    return (await rows(w.appId))[0]!
+  }
+
+  it(`Done writes the app's record as the member, once: no session, no agent`, async () => {
+    const w = await world()
+    const row = await sent(w, [DONE])
+    expect(row.appActions).toEqual([DONE])
+    await expect(runNotificationAction(w.owner, { id: row.id, action: 0 })).rejects.toMatchObject({ code: `NOT_FOUND` })
+    const both = await Promise.allSettled([runNotificationAction(w.member, { id: row.id, action: 0 }), runNotificationAction(w.member, { id: row.id, action: 0 })])
+    expect(both.map((r) => r.status).sort()).toEqual([`fulfilled`, `rejected`])
+    await expect(runNotificationAction(w.member, { id: row.id, action: 0 })).rejects.toMatchObject({ code: `CONFLICT` })
+    const written = await records(w.appId)
+    expect(written).toHaveLength(1)
+    expect(written[0]).toMatchObject({ authorId: w.member, viaAppId: w.appId, data: { habit: `walk` } })
+    expect((written[0]!.data as { day: string }).day).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(await db.select().from(sessions).where(and(eq(sessions.agentId, w.agentId), isNotNull(sessions.lastActivityAt)))).toEqual([])
+  })
+
+  it(`a typed number is written; a wrong one is refused and leaves the action open`, async () => {
+    const w = await world()
+    const row = await sent(w, [DONE, WEIGHT])
+    await expect(runNotificationAction(w.member, { id: row.id, action: 1, value: `a lot` })).rejects.toMatchObject({ code: `BAD_REQUEST` })
+    await expect(runNotificationAction(w.member, { id: row.id, action: 1 })).rejects.toMatchObject({ code: `BAD_REQUEST` })
+    await runNotificationAction(w.member, { id: row.id, action: 1, value: ` 72,5 ` })
+    expect((await records(w.appId)).map((r) => r.data)).toMatchObject([{ habit: `weight`, value: 72.5 }])
+  })
+
+  it(`a refused run writes nothing and can be tried again`, async () => {
+    const w = await world([])
+    const row = await sent(w, [{ title: `Tell`, action: `tell` }])
+    await expect(runNotificationAction(w.member, { id: row.id, action: 0 })).rejects.toMatchObject({ code: `FORBIDDEN` })
+    expect(await records(w.appId)).toEqual([])
+    expect((await rows(w.appId))[0]!.appActedAt).toBeNull()
+  })
+
+  it(`a member who left the team runs nothing`, async () => {
+    const w = await world()
+    const row = await sent(w, [DONE])
+    await db.delete(teamMembers).where(and(eq(teamMembers.teamId, w.teamId), eq(teamMembers.userId, w.member)))
+    await expect(runNotificationAction(w.member, { id: row.id, action: 0 })).rejects.toMatchObject({ code: `FORBIDDEN` })
+    expect(await records(w.appId)).toEqual([])
+  })
+
+  it(`refuses an action or a param the app does not have`, async () => {
+    const w = await world()
+    const send = (actions: Parameters<typeof sendAppNotification>[2][`actions`]) => sendAppNotification(w.appId, w.owner, { title: `Hi`, actions })
+    await expect(send([{ title: `Done`, action: `nope` }])).rejects.toThrow(`nope is not an action of the app`)
+    await expect(send([{ ...DONE, args: { mood: 1 } }])).rejects.toThrow(`log has no param mood`)
+    await expect(send([{ ...WEIGHT, input: { param: `kg`, kind: `number` } }])).rejects.toThrow(`log has no param kg`)
+    expect(await rows(w.appId)).toEqual([])
   })
 })

@@ -32,9 +32,14 @@ public enum NotificationActions {
         public static let planQuestions = "planQuestions"
         public static let sealed = "sealed"
         public static let questionId = "questionId"
+        /// #VAPP-357: an app's own notification, its row and its actions.
+        public static let appId = "appId"
+        public static let notificationId = "notificationId"
+        public static let appActions = "appActions"
     }
 
     public static let maxOptionButtons = 3
+    public static let maxAppActions = 3
 
     public static let approve = "approve"
     public static let requestChanges = "request-changes"
@@ -42,6 +47,8 @@ public enum NotificationActions {
     public static let reply = "reply"
     public static let open = "open"
     public static let optionPrefix = "option:"
+    /// #VAPP-357: `app:<i>`, the app's action at `i`.
+    public static let appPrefix = "app:"
 
     /// The option labels the extension drew, by index (`userInfo` key): the
     /// response carries the action id only.
@@ -57,11 +64,14 @@ public enum NotificationActions {
         public let id: String
         public let kind: Kind
         public let title: String
+        /// #VAPP-357: an app action's own field hint.
+        public let placeholder: String?
 
-        public init(id: String, kind: Kind, title: String) {
+        public init(id: String, kind: Kind, title: String, placeholder: String? = nil) {
             self.id = id
             self.kind = kind
             self.title = title
+            self.placeholder = placeholder
         }
     }
 
@@ -101,6 +111,26 @@ public enum NotificationActions {
         return parsed.compactMap { $0 as? String }
     }
 
+    /// #VAPP-357: the app's own actions, `app:<i>`; a broken entry is left
+    /// out, the others keep their index.
+    private static func parseAppActions(_ raw: String?) -> [Action] {
+        guard let raw, let parsed = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [Any] else { return [] }
+        return parsed.prefix(maxAppActions).enumerated().compactMap { index, entry in
+            guard let row = entry as? [String: Any], let title = row["title"] as? String, !title.isEmpty else { return nil }
+            // A JSON `true` only (a number bridges to Bool too).
+            let typed = (row["text"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
+            return Action(
+                id: "\(appPrefix)\(index)", kind: typed ? .text : .button, title: title,
+                placeholder: typed ? row["placeholder"] as? String : nil
+            )
+        }
+    }
+
+    /// `app:<i>` → `i`, else nil.
+    public static func appActionIndex(_ actionId: String) -> Int? {
+        actionId.hasPrefix(appPrefix) ? Int(actionId.dropFirst(appPrefix.count)) : nil
+    }
+
     /// The actions a delivered push offers, in order (empty = none).
     /// `keyHeld` = this install holds the session tree's key;
     /// `openedAskText` = a sealed card's ask text opened here (nil = not).
@@ -136,6 +166,10 @@ public enum NotificationActions {
         // #EXP-2292: only needs-you pushes answer; a blocked session takes a reply.
         if data["type"] == "session_blocked", let sessionId = data["sessionId"], !sessionId.isEmpty {
             return sealed && !keyHeld ? [] : [Action(id: reply, kind: .text, title: Copy.reply)]
+        }
+        // #VAPP-357: an app's own notification runs the app's actions.
+        if !(data[DataKeys.appId] ?? "").isEmpty, !(data[DataKeys.notificationId] ?? "").isEmpty {
+            return parseAppActions(data[DataKeys.appActions])
         }
         return []
     }
@@ -182,10 +216,10 @@ public enum NotificationActions {
     // MARK: the OS category
 
     /// One category per distinct action set (option buttons wear their
-    /// labels, so the id hashes ids and titles).
+    /// labels, so the id hashes ids, titles and field hints).
     public static func categoryIdentifier(_ actions: [Action]) -> String {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in actions.map({ "\($0.id)\u{1}\($0.kind.rawValue)\u{1}\($0.title)" }).joined(separator: "\u{2}").utf8 {
+        for byte in actions.map({ "\($0.id)\u{1}\($0.kind.rawValue)\u{1}\($0.title)\u{1}\($0.placeholder ?? "")" }).joined(separator: "\u{2}").utf8 {
             hash ^= UInt64(byte)
             hash = hash &* 0x0000_0100_0000_01b3
         }
@@ -208,18 +242,19 @@ public enum NotificationActions {
                     title: action.title,
                     options: [.authenticationRequired],
                     textInputButtonTitle: Copy.send,
-                    textInputPlaceholder: placeholder(action.id)
+                    textInputPlaceholder: placeholder(action)
                 )
             }
         }
         return UNNotificationCategory(identifier: categoryIdentifier(actions), actions: drawn, intentIdentifiers: [], options: [])
     }
 
-    static func placeholder(_ id: String) -> String {
-        switch id {
+    static func placeholder(_ action: Action) -> String {
+        switch action.id {
         case requestChanges: Copy.requestChangesPlaceholder
         case answer: Copy.answerPlaceholder
-        default: Copy.replyPlaceholder
+        case reply: Copy.replyPlaceholder
+        default: action.placeholder ?? action.title
         }
     }
 

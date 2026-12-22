@@ -17,26 +17,7 @@ final class AppPushLiveTests: XCTestCase {
     func testATappedAppPushOpensItsScreen() throws {
         continueAfterFailure = false
         guard env["EXP_E2E_PUSH_DIR"] != nil else { throw XCTSkip("EXP_E2E_PUSH_DIR is not set (a local stack)") }
-        let session = try XCTUnwrap(
-            ScreenshotSession.payload(email: ScreenshotSeed.demoEmail, password: ScreenshotSeed.demoPassword),
-            "could not sign in"
-        )
-        app.launchArguments = ["-uiTesting", "-uiTestingReset"]
-        app.launchEnvironment["EXP_UITEST_SESSION"] = session
-        app.launch()
-        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 60), "not signed in")
-        // The apps shape (a local stack long-polls over HTTP/1.1).
-        sleep(20)
-
-        // A plain launch keeps the account and asks for the permission.
-        app.terminate()
-        app.launchArguments = []
-        app.launchEnvironment = [:]
-        app.launch()
-        // The alert's second button is Allow, whatever the simulator's language.
-        let alert = springboard.alerts.firstMatch
-        if alert.waitForExistence(timeout: 15) { alert.buttons.element(boundBy: 1).tap() }
-        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 30), "not signed in after the relaunch")
+        try signInAndAllow()
 
         // In the background: the banner; its tap opens the screen it names.
         XCUIDevice.shared.press(.home)
@@ -106,12 +87,102 @@ final class AppPushLiveTests: XCTestCase {
         try expectScreen("contacts")
     }
 
+    /// #VAPP-357: the app's actions on its notification. The caller seeds two
+    /// notification rows (`EXP_E2E_PUSH_DONE`, `EXP_E2E_PUSH_TYPED`) of the app
+    /// `EXP_E2E_PUSH_APP`, whose `app_actions` are the ones pushed here, and
+    /// reads the written records afterwards. `simctl push` starts no
+    /// notification service extension, so the app registers its category
+    /// (`UITestingSession.registerPushActions`) and the push names it.
+    @MainActor
+    func testAppActionsRunFromTheNotification() throws {
+        continueAfterFailure = false
+        guard let done = env["EXP_E2E_PUSH_DONE"], let typed = env["EXP_E2E_PUSH_TYPED"] else {
+            throw XCTSkip("EXP_E2E_PUSH_DONE is not set (a local stack)")
+        }
+        let actions: [[String: Any]] = [["title": "Done"], ["title": "Weight", "text": true, "placeholder": "kg"]]
+        try signInAndAllow()
+        app.terminate()
+        app.launchArguments = ["-uiTesting"]
+        app.launchEnvironment = [
+            "EXP_UITEST_PUSH_ACTIONS": String(decoding: try JSONSerialization.data(withJSONObject: actions), as: UTF8.self),
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 30), "not signed in after the relaunch")
+        XCUIDevice.shared.press(.home)
+
+        try push("Evening walk", screen: "today", notificationId: done, actions: actions)
+        try expand("Evening walk")
+        keep("ios-app-push-actions")
+        springboard.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(notification("Evening walk").waitForNonExistence(timeout: 20), "the notification stayed")
+
+        try push("Weigh in", screen: "today", notificationId: typed, actions: actions)
+        try expand("Weigh in")
+        springboard.buttons["Weight"].firstMatch.tap()
+        let field = springboard.textViews.matching(NSPredicate(format: "placeholderValue == 'kg'")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no field")
+        field.typeText("72.5")
+        keep("ios-app-push-typed")
+        springboard.buttons["Send"].firstMatch.tap()
+        XCTAssertTrue(notification("Weigh in").waitForNonExistence(timeout: 20), "the notification stayed")
+
+        // Already done (the server's CONFLICT): the failed line, its tap
+        // opens the app's screen.
+        try push("Evening walk again", screen: "today", notificationId: done, actions: actions)
+        try expand("Evening walk again")
+        springboard.buttons["Done"].firstMatch.tap()
+        let failed = notification("Couldn")
+        XCTAssertTrue(failed.waitForExistence(timeout: 20), "no failed notification")
+        failed.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["app-run"].firstMatch.waitForExistence(timeout: 30), "no run view"
+        )
+    }
+
     // MARK: - Helpers
+
+    /// Long-presses the banner: the expanded notification with its actions.
+    @MainActor
+    private func expand(_ title: String) throws {
+        let banner = notification(title)
+        XCTAssertTrue(banner.waitForExistence(timeout: 20), "no banner")
+        banner.press(forDuration: 1.2)
+        XCTAssertTrue(springboard.buttons["Done"].firstMatch.waitForExistence(timeout: 10), "no actions")
+        sleep(1)
+    }
+
+    /// Signs in on the local stack and answers the notification permission.
+    @MainActor
+    private func signInAndAllow() throws {
+        let session = try XCTUnwrap(
+            ScreenshotSession.payload(email: ScreenshotSeed.demoEmail, password: ScreenshotSeed.demoPassword),
+            "could not sign in"
+        )
+        app.launchArguments = ["-uiTesting", "-uiTestingReset"]
+        app.launchEnvironment["EXP_UITEST_SESSION"] = session
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 60), "not signed in")
+        // The apps shape (a local stack long-polls over HTTP/1.1).
+        sleep(20)
+
+        // A plain launch keeps the account and asks for the permission.
+        app.terminate()
+        app.launchArguments = []
+        app.launchEnvironment = [:]
+        app.launch()
+        // The alert's second button is Allow, whatever the simulator's language.
+        let alert = springboard.alerts.firstMatch
+        if alert.waitForExistence(timeout: 15) { alert.buttons.element(boundBy: 1).tap() }
+        XCTAssertTrue(app.buttons["tab-chats"].waitForExistence(timeout: 30), "not signed in after the relaunch")
+    }
 
     /// Hands the caller one push, its data shaped as inbox-route.json
     /// `pushAppCases` plus the keys every push carries.
     @MainActor
-    private func push(_ title: String, screen: String?, params: [String: String] = [:]) throws {
+    private func push(
+        _ title: String, screen: String?, params: [String: String] = [:], notificationId: String? = nil,
+        actions: [[String: Any]] = []
+    ) throws {
         let dir = try XCTUnwrap(env["EXP_E2E_PUSH_DIR"])
         let appId = try XCTUnwrap(env["EXP_E2E_PUSH_APP"])
         var payload: [String: Any] = [
@@ -119,7 +190,7 @@ final class AppPushLiveTests: XCTestCase {
             "type": "agent_message",
             "teamId": try XCTUnwrap(env["EXP_E2E_PUSH_TEAM"]),
             "userId": try XCTUnwrap(env["EXP_E2E_PUSH_USER"]),
-            "notificationId": UUID().uuidString.lowercased(),
+            "notificationId": notificationId ?? UUID().uuidString.lowercased(),
             "thread": "app:\(appId)",
             "source": "app:\(appId)",
             "sourceName": "CRM",
@@ -129,8 +200,29 @@ final class AppPushLiveTests: XCTestCase {
         if !params.isEmpty {
             payload["appParams"] = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
         }
+        if !actions.isEmpty {
+            payload["aps"] = [
+                "alert": ["title": title, "body": "Tap when it is done."], "sound": "default", "mutable-content": 1,
+                "category": Self.category(actions),
+            ] as [String: Any]
+            payload["appActions"] = String(decoding: try JSONSerialization.data(withJSONObject: actions), as: UTF8.self)
+        }
         let file = URL(fileURLWithPath: dir).appendingPathComponent("\(UUID().uuidString).apns")
         try JSONSerialization.data(withJSONObject: payload).write(to: file, options: .atomic)
+    }
+
+    /// `NotificationActions.categoryIdentifier` of these app actions.
+    private static func category(_ actions: [[String: Any]]) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        let drawn = actions.enumerated().map { index, action in
+            let kind = action["text"] as? Bool == true ? "text" : "button"
+            return "app:\(index)\u{1}\(kind)\u{1}\(action["title"] ?? "")\u{1}\(action["placeholder"] ?? "")"
+        }
+        for byte in drawn.joined(separator: "\u{2}").utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0000_0100_0000_01b3
+        }
+        return "exp-actions-" + String(hash, radix: 16)
     }
 
     /// The run view with `screen`'s tab selected.

@@ -595,6 +595,7 @@ export const NOTIFICATION_COLUMNS = [
   `app_id`,
   `app_screen`,
   `app_params`,
+  `app_actions`,
   `type`,
   `title`,
   `body`,
