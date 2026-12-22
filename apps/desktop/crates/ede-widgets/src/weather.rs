@@ -27,6 +27,8 @@ pub struct Weather {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WeatherError {
+    /// No answer: no network yet, a name that does not resolve.
+    Offline(String),
     /// Not JSON.
     Json(String),
     /// A required field is absent or of the wrong type.
@@ -44,6 +46,7 @@ pub enum WeatherError {
 impl std::fmt::Display for WeatherError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Offline(e) => write!(f, "no answer: {e}"),
             Self::Json(e) => write!(f, "invalid weather response: {e}"),
             Self::Missing(field) => write!(f, "weather response lacks {field}"),
             Self::RateLimited { .. } => write!(f, "weather service asks to slow down"),
@@ -93,20 +96,9 @@ pub struct Cached {
     pub deprecated: bool,
 }
 
-/// Who the data is from, shown with a link wherever it is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Credit {
-    pub label: &'static str,
-    pub url: &'static str,
-}
-
 /// A forecast service: the request for a place and the reading of its
 /// answer. `cached` = the last answer for the same place.
 pub trait ForecastProvider {
-    fn credit(&self) -> Credit;
-    /// Where the forecast is fetched from, for the privacy line under the
-    /// city field ("Forecast fetched from MET Norway").
-    fn name(&self) -> &'static str;
     fn request(&self, place: &Place, cached: Option<&Cached>) -> Request;
     fn read(&self, place: &Place, response: &Response, cached: Option<&Cached>, now: u64) -> Result<Cached, WeatherError>;
 }
@@ -117,6 +109,13 @@ pub trait ForecastProvider {
 pub const MIN_REFETCH_MS: u64 = 30 * 60_000;
 /// After a 429 without `Retry-After`.
 pub const RATE_LIMIT_BACKOFF_MS: u64 = 60 * 60_000;
+
+/// The next try after `misses` fetches in a row without an answer (a
+/// computer back from sleep has no network for a moment): 15 s, doubling to
+/// ten minutes.
+pub fn retry_ms(misses: u32) -> u64 {
+    (15_000u64 << misses.saturating_sub(1).min(6)).min(10 * 60_000)
+}
 
 /// When the next fetch may happen: not before `Expires`, not within
 /// [`MIN_REFETCH_MS`] of the last one, plus `jitter_ms` (the caller's random
@@ -158,14 +157,6 @@ pub fn coordinate(value: f64) -> String {
 }
 
 impl ForecastProvider for MetNorway {
-    fn credit(&self) -> Credit {
-        Credit { label: "Weather data from MET Norway", url: "https://api.met.no/doc/License" }
-    }
-
-    fn name(&self) -> &'static str {
-        "MET Norway"
-    }
-
     fn request(&self, place: &Place, cached: Option<&Cached>) -> Request {
         let mut headers = vec![("User-Agent".to_string(), self.user_agent()), ("Accept-Encoding".to_string(), "gzip, deflate".to_string())];
         if let Some(lm) = cached.and_then(|c| c.last_modified.clone()) {

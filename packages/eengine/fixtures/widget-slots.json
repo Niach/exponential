@@ -1,0 +1,268 @@
+{
+  "$comment": "#AOS-3: THE WIDGET SLOTS of arcOS. A widget is an ordinary app screen with `widget: {template?, size, slots?}` (packages/exponential-ui/catalog/host.json `package.screens`); a slot is a place it goes, `sizes` = the size classes it takes (`packageWidgets`' twin table `WIDGET_SLOTS` equals this one; this file adds the labels). `arc` is the round device's face, named here and rendered with #AOS-5. PLACEMENTS live in the shell's `shell.json` `slots`: `{<slot>: [{id, app, screen, params?}]}` in order; `id` is unique over all slots, `app` = the running app's key (the package id, a team app's server id), `params` (strings) override the screen's own; a placement whose app does not run is kept and not shown. The host adds `placement` (the id) to the params a widget opens with. A press that navigates: to a widget screen = the params are kept in this placement; to a screen of an app with a window (one navigation screen that is no widget) = the window; else = the details beside the widget. CARRY OVER (`carryCases`, once, only on a setup from before the slots): the old taskbar zones `widgets.zones` left, center, right become `dock-right` in that order with their settings as params (`kinds` names each old kind's app and screen; `place` = the place's `name|country|admin1|latitude|longitude`); an unknown kind stays in the old `widgets` key, which is read once and never written again; `carry` = the targets whose auto-shown desktop widgets are still to be written into `desktop` the first time their apps run. After that only a person places.",
+  "slots": [
+    {
+      "id": "start-menu",
+      "label": "Start menu",
+      "sizes": [
+        "s",
+        "m"
+      ]
+    },
+    {
+      "id": "dock-left",
+      "label": "Dock left",
+      "sizes": [
+        "s"
+      ]
+    },
+    {
+      "id": "dock-right",
+      "label": "Dock right",
+      "sizes": [
+        "s"
+      ]
+    },
+    {
+      "id": "desktop",
+      "label": "Desktop",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ]
+    },
+    {
+      "id": "arc",
+      "label": "ARC",
+      "sizes": [
+        "s"
+      ]
+    }
+  ],
+  "kinds": {
+    "cpu": {
+      "app": "at-exponential-system",
+      "screen": "cpu"
+    },
+    "ram": {
+      "app": "at-exponential-system",
+      "screen": "memory"
+    },
+    "temp": {
+      "app": "at-exponential-system",
+      "screen": "temperature"
+    },
+    "gpu": {
+      "app": "at-exponential-system",
+      "screen": "graphics"
+    },
+    "color": {
+      "app": "at-exponential-colour",
+      "screen": "colour"
+    },
+    "weather": {
+      "app": "at-exponential-weather",
+      "screen": "weather"
+    }
+  },
+  "carryCases": [
+    {
+      "id": "no-widgets",
+      "saved": {
+        "pins": [
+          "a"
+        ]
+      },
+      "expect": {
+        "slots": {},
+        "carry": [
+          "local",
+          "login"
+        ]
+      }
+    },
+    {
+      "id": "zones-in-order-with-settings",
+      "saved": {
+        "widgets": {
+          "zones": [
+            {
+              "id": "left",
+              "widgets": [
+                {
+                  "id": "cpu-1",
+                  "kind": "cpu"
+                }
+              ]
+            },
+            {
+              "id": "center",
+              "widgets": [
+                {
+                  "id": "temp-1",
+                  "kind": "temp",
+                  "settings": {
+                    "sensor": "coretemp.temp1"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "right",
+              "widgets": [
+                {
+                  "id": "gpu-1",
+                  "kind": "gpu",
+                  "settings": {
+                    "gpu": "card1"
+                  }
+                },
+                {
+                  "id": "news-1",
+                  "kind": "news"
+                },
+                {
+                  "id": "weather-1",
+                  "kind": "weather",
+                  "settings": {
+                    "place": {
+                      "name": "Vienna",
+                      "country": "AT",
+                      "admin1": "Vienna",
+                      "latitude": 48.2085,
+                      "longitude": 16.3721,
+                      "population": 1691468
+                    }
+                  }
+                },
+                {
+                  "id": "weather-2",
+                  "kind": "weather"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "slots": {
+          "dock-right": [
+            {
+              "id": "cpu-1",
+              "app": "at-exponential-system",
+              "screen": "cpu"
+            },
+            {
+              "id": "temp-1",
+              "app": "at-exponential-system",
+              "screen": "temperature",
+              "params": {
+                "sensor": "coretemp.temp1"
+              }
+            },
+            {
+              "id": "gpu-1",
+              "app": "at-exponential-system",
+              "screen": "graphics",
+              "params": {
+                "card": "card1"
+              }
+            },
+            {
+              "id": "weather-1",
+              "app": "at-exponential-weather",
+              "screen": "weather",
+              "params": {
+                "place": "Vienna|AT|Vienna|48.2085|16.3721"
+              }
+            },
+            {
+              "id": "weather-2",
+              "app": "at-exponential-weather",
+              "screen": "weather"
+            }
+          ]
+        },
+        "carry": [
+          "local",
+          "login"
+        ]
+      }
+    },
+    {
+      "id": "zones-out-of-order",
+      "saved": {
+        "widgets": {
+          "zones": [
+            {
+              "id": "right",
+              "widgets": [
+                {
+                  "id": "ram-1",
+                  "kind": "ram"
+                }
+              ]
+            },
+            {
+              "id": "left",
+              "widgets": [
+                {
+                  "id": "color-1",
+                  "kind": "color"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "slots": {
+          "dock-right": [
+            {
+              "id": "color-1",
+              "app": "at-exponential-colour",
+              "screen": "colour"
+            },
+            {
+              "id": "ram-1",
+              "app": "at-exponential-system",
+              "screen": "memory"
+            }
+          ]
+        },
+        "carry": [
+          "local",
+          "login"
+        ]
+      }
+    },
+    {
+      "id": "carried-once",
+      "saved": {
+        "widgets": {
+          "zones": [
+            {
+              "id": "right",
+              "widgets": [
+                {
+                  "id": "cpu-1",
+                  "kind": "cpu"
+                }
+              ]
+            }
+          ]
+        },
+        "slots": {
+          "desktop": []
+        }
+      },
+      "expect": {
+        "slots": {
+          "desktop": []
+        },
+        "carry": []
+      }
+    }
+  ]
+}
