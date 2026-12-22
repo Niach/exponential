@@ -244,6 +244,47 @@ describe(`compose`, () => {
     expect(r.read(`c.txt`)).toBe(`c\n`)
   })
 
+  // #559 to #561 (2026-12-22): each merged cleanly into master, together they bounced.
+  it(`a stack's upper PR that changes the lower one's lines again composes, also after merging a newer base`, () => {
+    const r = repo({ "a.txt": `a\n`, "b.txt": `b\n` }, POLICY)
+    const low = r.branch({ "a.txt": `low\n`, "new.txt": `low\n` })
+    const moved = r.branch({ "b.txt": `moved\n` })
+    r.git.must(`checkout`, `--quiet`, `--detach`, low)
+    r.git.must(`merge`, `--quiet`, `--no-edit`, moved)
+    const merged = r.git.must(`rev-parse`, `HEAD`)
+    const tip = r.branch({ "c.txt": `tip\n` }, moved)
+    for (const from of [low, merged]) {
+      const high = r.branch({ "a.txt": `high\n`, "new.txt": `low\nhigh\n` }, from)
+      const { outcome } = compose({ dir: r.dir, trainId: `t`, baseSha: tip, mode: `test`, units: [{ prs: [pr(2, low), pr(3, high)] }] })
+      expect(outcome.units).toEqual([{ prs: [2, 3], outcome: `composed`, files: [], resolved: [] }])
+      // Plain squashes in one line: the lower head is no parent of what lands.
+      expect(r.git.lines(`log`, `--format=%s|%P`, `${tip}..${outcome.head}`)).toEqual([`EXP-3: change (#3)|${r.git.must(`rev-parse`, `${outcome.head}^`)}`, `EXP-2: change (#2)|${tip}`])
+      expect([`a.txt`, `b.txt`, `c.txt`, `new.txt`].map(r.read)).toEqual([`high\n`, `moved\n`, `tip\n`, `low\nhigh\n`])
+      expect(r.git.must(`show`, `${outcome.head}^:a.txt`)).toBe(`low`)
+    }
+  })
+
+  // The lower PR and a newer base both changed the file, the upper PR merged
+  // that base: two merge bases, which git's own merge leaves in conflict.
+  it.each([
+    [`json-union`, { a: 1, z: 1 }, { a: 1, l: 1, z: 1 }, { a: 1, m: 1, z: 1 }, { a: 1, l: 1, m: 1, z: 1 }, { a: 1, l: 1, m: 1, u: 1, z: 1 }, { a: 1, m: 1, t: 1, z: 1 }, { a: 1, l: 1, m: 1, t: 1, u: 1, z: 1 }],
+    [`json-sum`, { k: 10 }, { k: 12 }, { k: 11 }, { k: 13 }, { k: 16 }, { k: 15 }, { k: 20 }],
+  ] as const)(`%s: a stack's upper PR that merged a newer base counts every change once`, (strategy, base, low, moved, merged, high, tip, want) => {
+    const json = (v: object) => `${JSON.stringify(v, null, 2)}\n`
+    const r = repo({ "f.json": json(base) }, { ci: { workflows: [`ci.yml`] }, generated: [{ name: `f`, paths: [`f.json`], strategy }] })
+    const lower = r.branch({ "f.json": json(low) })
+    const newer = r.branch({ "f.json": json(moved) })
+    const onto = r.branch({ "f.json": json(tip) }, newer)
+    r.git.must(`checkout`, `--quiet`, `--detach`, lower)
+    r.git.must(`merge`, `--quiet`, `--no-edit`, `-X`, `ours`, newer)
+    writeFileSync(join(r.dir, `f.json`), json(merged))
+    r.git.must(`commit`, `--quiet`, `--amend`, `--no-edit`, `-a`)
+    const upper = r.branch({ "f.json": json(high) }, r.git.must(`rev-parse`, `HEAD`))
+    const { outcome } = compose({ dir: r.dir, trainId: `t`, baseSha: onto, mode: `test`, units: [{ prs: [pr(2, lower), pr(3, upper)] }] })
+    expect(outcome.units).toEqual([{ prs: [2, 3], outcome: `composed`, files: [], resolved: [`f`] }])
+    expect(JSON.parse(r.read(`f.json`))).toEqual(want)
+  })
+
   it(`a changelog both prepended keeps both entries, the later unit's first`, () => {
     const r = repo({ "changelog.ts": CHANGELOG }, POLICY)
     const a = r.branch({ "changelog.ts": CHANGELOG.replace(`[\n`, `[\n  { v: 2 },\n`) })
