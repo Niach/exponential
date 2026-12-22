@@ -2101,7 +2101,7 @@ fn workflow_of(k: usize, announced: bool) -> steer::WorkflowState {
                 label: format!("{}-{lane}", phases[p].0.to_lowercase()),
                 phase_index: Some(p as u32 + 1),
                 agent_id: Some(format!("a{index}")),
-                model: Some("sonnet".into()),
+                model: Some("haiku".into()),
                 state,
                 duration_ms: (state == WorkflowAgentState::Done).then_some(61_000 + index as u64 * 7_000),
                 ..WorkflowAgent::default()

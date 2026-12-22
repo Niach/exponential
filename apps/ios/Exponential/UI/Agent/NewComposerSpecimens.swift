@@ -14,14 +14,16 @@ import SwiftUI
 /// filter), #EXP-2763 the Team row first (the viewer in three teams),
 /// `design` = #EXP-2772 the + on the device tab with its Design row,
 /// `account` = #EXP-2782 the device tab's Account pick open: THE account
-/// picker, each login over its usage (one with a 5h window, one week-only).
+/// picker, each login over its usage (one with a 5h window, one week-only),
+/// `model` = the Assistant tab's Model pick open (owner 2026-12-21): Fable,
+/// Opus (= Opus 5.6, checked) and Haiku, the contract's `codingModel`.
 struct NewComposerSpecimens: View {
     let kind: String
 
     static let kinds: Set<String> = [
         "new-composer-issue", "new-composer-assistant", "new-composer-agent",
         "new-composer-device", "new-composer-teams", "new-composer-context", "new-composer-plus",
-        "new-composer-design", "new-composer-account",
+        "new-composer-design", "new-composer-account", "new-composer-model",
     ]
 
     private struct Agent: AgentRoleOrdered {
@@ -66,6 +68,7 @@ struct NewComposerSpecimens: View {
     @State private var teamsOpen = true
     @State private var contextOpen = true
     @State private var accountOpen = true
+    @State private var modelOpen = true
 
     /// The device's logins (#EXP-2782), last used first: a Claude login with
     /// its 5h window and model bar, a Codex login reporting the week only.
@@ -262,10 +265,17 @@ struct NewComposerSpecimens: View {
                 .accessibilityIdentifier("composer-account")
         case .account:
             value("composer-account", NewComposerFieldCopy.account, "demo@exponential.at", icon: "agent-claude", width: width, read: field.mode == .read)
+        case .model where kind == "new-composer-model":
+            ComposerFieldSelect(
+                surfaceId: "composer-model", title: NewComposerFieldCopy.model,
+                options: DomainContract.codingModelValues.map { ComposerFieldSelect.Option(label: LaunchVocabulary.modelLabel($0), value: $0) },
+                value: DomainContract.deviceAgentDefaultsModel, placeholder: NewComposerFieldCopy.model,
+                maxWidth: width, open: $modelOpen
+            )
         case .model:
             value(
                 "composer-model", NewComposerFieldCopy.model,
-                field.mode == .read ? "Sonnet" : tabKind == .device ? "Opus · High" : "Opus",
+                field.mode == .read ? "Fable" : tabKind == .device ? "Opus · High" : "Opus",
                 icon: field.mode == .read ? "coding-assistant" : nil, width: width, read: field.mode == .read
             )
         case .repository:

@@ -53,11 +53,15 @@ final class LaunchOptionsStateTests: XCTestCase {
 
     func testSeedTakesTheMachinesAdvertisedModel() {
         let state = LaunchOptionsState()
-        state.seed(from: device(id: "mac", claudeModel: "sonnet"))
-        XCTAssertEqual(state.model, "sonnet")
+        state.seed(from: device(id: "mac", claudeModel: "haiku"))
+        XCTAssertEqual(state.model, "haiku")
         // An advertised value outside today's contract falls back, never
         // blank (another login, so nothing carries over from the first box).
         state.seed(from: device(id: "other", claudeEmail: "else@x.test", claudeModel: "future-model"))
+        XCTAssertEqual(state.model, "opus")
+        // Owner 2026-12-21: Sonnet is retired; a machine still advertising it
+        // reads as the default Opus (5.6).
+        state.seed(from: device(id: "old", claudeEmail: "old@x.test", claudeModel: "sonnet"))
         XCTAssertEqual(state.model, "opus")
     }
 
@@ -68,7 +72,7 @@ final class LaunchOptionsStateTests: XCTestCase {
         state.selectAccount(state.accountOptions(on: mac)[0], device: mac)
         state.model = "haiku"
         // Same login on the next machine (EXP-1278): the pick carries over.
-        let laptop = device(id: "laptop", claudeModel: "sonnet")
+        let laptop = device(id: "laptop", claudeModel: "haiku")
         state.seed(from: laptop)
         XCTAssertEqual(state.account, "laptop-p")
         XCTAssertEqual(state.model, "haiku")
@@ -113,10 +117,10 @@ final class LaunchOptionsStateTests: XCTestCase {
         let mac = device(id: "mac", claudeModel: "opus")
         state.reconcile(device: mac)
         XCTAssertEqual(state.model, "opus")
-        state.model = "sonnet"
+        state.model = "haiku"
         // The same machine again keeps the person's edit.
         state.reconcile(device: mac)
-        XCTAssertEqual(state.model, "sonnet")
+        XCTAssertEqual(state.model, "haiku")
     }
 
     // EXP-1291: the options in `sessions.send` form — the agent rides as
@@ -152,11 +156,11 @@ final class LaunchOptionsStateTests: XCTestCase {
         XCTAssertEqual(LaunchOptionsState().model, "opus")
         let defaults = try JSONDecoder().decode(
             DeviceLaunchDefaults.self,
-            from: Data(#"{"agents":{"claude":{"model":"sonnet","subagentModel":"haiku","threadModel":"haiku"}}}"#.utf8)
+            from: Data(#"{"agents":{"claude":{"model":"haiku","subagentModel":"haiku","threadModel":"haiku"}}}"#.utf8)
         )
         let state = LaunchOptionsState()
         state.seed(from: SteerDevice(deviceId: "mac", deviceLabel: "mac", agents: ["claude"], launchDefaults: defaults))
-        XCTAssertEqual(state.model, "sonnet")
-        XCTAssertEqual(state.buildOptions().model, "sonnet")
+        XCTAssertEqual(state.model, "haiku")
+        XCTAssertEqual(state.buildOptions().model, "haiku")
     }
 }

@@ -3,7 +3,7 @@
 // CI never calls the model: score.ts and the tests read the fixtures. Run it
 // by hand when the prompt or the corpus changes:
 //
-//   bun eval/record.ts [--only <id,id>] [--force] [--model claude-opus-5-5]
+//   bun eval/record.ts [--only <id,id>] [--force] [--model claude-opus-5-6]
 //                      [--variant full|terse|lite|lite-terse|index] [--effort medium]
 //                      [--via sdk|claude-cli] [--out <dir>]
 //
@@ -37,7 +37,7 @@ const only = new Set(opt(`only`, ``).split(`,`).filter(Boolean))
 /** `--out <dir>`: record somewhere else (a measuring run, e.g. `--variant index`, that must not replace the fixtures). */
 const DIR = opt(`out`, join(import.meta.dir, `fixtures`))
 const force = flag(`force`)
-const model = opt(`model`, `claude-opus-5-5`)
+const model = opt(`model`, `claude-opus-5-6`)
 const variant = opt(`variant`, `full`) as EvalFixture[`promptVariant`]
 const effort = opt(`effort`, `medium`) as `low` | `medium` | `high` | `xhigh` | `max`
 const via = opt(`via`, `sdk`) as `sdk` | `claude-cli`
@@ -55,7 +55,7 @@ const SYSTEM = `${catalogPrompt(PROMPT_OPTIONS[variant])}\nReply with the A2UI m
 async function record(client: Anthropic, id: string, prompt: string): Promise<EvalFixture> {
   // Streaming: a surface can run a few thousand output tokens. The system
   // prompt is identical for every prompt of the run, so it is cached.
-  // Opus 5.5 / Fable 5.2: thinking is always on; effort is the dial.
+  // Opus 5.6 / Fable 5.2: thinking is always on; effort is the dial.
   // `fallbacks: "default"` re-runs a safeguards decline on a fallback model.
   const stream = client.beta.messages.stream({
     model,

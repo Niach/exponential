@@ -304,7 +304,7 @@ mod tests {
             Extras { computer_use: Some(ComputerUse::Screen("haiku".into())), ..Extras::NONE },
             Extras { computer_use: Some(ComputerUse::Screen("opus".into())), code_mode: true, dispatch: false, voice_call: false, genui: false, unattended: false },
             // #EXP-1514: the space section and row 5's line are fixed text too.
-            Extras { computer_use: Some(ComputerUse::Space("sonnet".into())), ..Extras::NONE },
+            Extras { computer_use: Some(ComputerUse::Space("fable".into())), ..Extras::NONE },
             Extras { computer_use: Some(ComputerUse::Space("haiku".into())), dispatch: true, voice_call: true, ..Extras::NONE },
             Extras { computer_use: Some(ComputerUse::Unavailable("No display session (DISPLAY is not set).".into())), ..Extras::NONE },
             Extras { computer_use: Some(ComputerUse::Unavailable("eDE's control socket is missing (/run/user/1000/ede.sock).".into())), code_mode: true, dispatch: true, voice_call: true, genui: true, unattended: true },

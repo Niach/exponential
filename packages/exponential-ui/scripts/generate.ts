@@ -1246,7 +1246,7 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
         props: {
           label: `Options`,
           items: [
-            { label: `Model`, kind: `submenu`, detail: `Opus`, items: [{ label: `Opus`, value: `opus`, kind: `checkbox`, checked: true }, { label: `Sonnet`, value: `sonnet`, kind: `checkbox` }] },
+            { label: `Model`, kind: `submenu`, detail: `Opus`, items: [{ label: `Opus`, value: `opus`, kind: `checkbox`, checked: true }, { label: `Haiku`, value: `haiku`, kind: `checkbox` }] },
             {
               label: `ada@example.com`,
               value: `account`,

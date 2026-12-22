@@ -169,6 +169,7 @@ describe(`desktop attribution`, () => {
       `new-composer-design`,
       `new-composer-device`,
       `new-composer-issue`,
+      `new-composer-model`,
       `new-composer-teams`,
       `search-list`,
       `session-details`,

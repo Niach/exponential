@@ -13,7 +13,7 @@ describe(`sessions.send subagentModel`, () => {
       teamId: `00000000-0000-4000-8000-000000000000`,
       deviceId: `dev-1`,
       cli: `claude`,
-      subagentModel: `sonnet`,
+      subagentModel: `haiku`,
       text: `go`,
     })
     expect(parsed.success).toBe(true)

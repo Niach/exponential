@@ -50,17 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-21-release-0-14-214",
+    id: "2026-12-21-opus-5-6",
     date: "2026-12-21",
-    title: "Exponential 0.14.214 for Mac, Windows and Linux, iPhone 0.14.161 and Android 0.14.185",
-    summary: "Android stays steady in long chats, each device picks its teams, a password reset signs you out everywhere, and pictures pasted on Exponential Desktop arrive whole.",
-    body: r##"- **Android in long chats**: Android no longer runs out of memory when it opens or catches up on a long chat.
-- **A device's teams**: each device's settings pick which teams can start sessions on it and which teams' CI it runs.
-- **Password reset**: a password reset by email now signs you out of every browser, app and server signed in with your account.
-- **Plans in your design system**: plan and question cards draw their previews in the design system their session uses.
-- **Mac**: starting the app with Computer use on asks macOS for nothing; only turning the switch on does.
-- **Exponential Desktop**: a large picture copied from an X11 app pastes whole, the Updates button also installs new dependencies, and the first-run wizard has Computer Use and Agent steps.
-- **ARC**: pairing a new ARC with your computer needs the next ARC app; ARCs already paired keep working."##,
+    title: "Opus 5.6 is the default",
+    summary: "Every Claude session, team agent and the Assistant now run Claude Opus 5.6; the model pickers list Fable, Opus and Haiku.",
+    body: r##"- **Opus 5.6**: picking Opus, and every session that never picked a model, runs Claude Opus 5.6, on web, desktop, iPhone, Android and Exponential Desktop.
+- **Fewer models**: Sonnet and Opus 5.5 are gone from every model picker. A device, agent or session set to Sonnet now runs Opus 5.6, nothing to change by hand.
+- **genUI**: the hosted genUI models are Claude Haiku and Claude Opus."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

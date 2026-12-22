@@ -30,7 +30,7 @@ const rows = () => Array.from(document.querySelectorAll(`[data-slot=command-item
 const MODELS = [
   { value: `default`, label: `CLI default` },
   { value: `opus`, label: `Opus` },
-  { value: `sonnet`, label: `Sonnet` },
+  { value: `haiku`, label: `Haiku` },
 ]
 
 describe(`ModelPicker`, () => {
@@ -46,7 +46,7 @@ describe(`ModelPicker`, () => {
     expect(rows()).toHaveLength(3)
     expect(rows()[1]!.querySelector(`[data-selected-glyph=check]`)).toBeTruthy()
     fireEvent.click(rows()[2]!)
-    expect(onChange).toHaveBeenCalledWith(`sonnet`)
+    expect(onChange).toHaveBeenCalledWith(`haiku`)
   })
 
   it(`collapses to plain text with a single model`, () => {

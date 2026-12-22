@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 
 import type { DeviceAgentAccounts } from "@/db/schema"
-import { accountAgent, assertAgentStays, modelAgent, startCli } from "./send"
+import { accountAgent, assertAgentStays, assertRunnerVocabulary, modelAgent, modelCommand, startCli } from "./send"
 
 // #FEED-342: an MCP start naming a claude login + `opus` (no `cli`) launched
 // as codex on a codex login once the device's last used agent became codex.
@@ -61,7 +61,22 @@ describe(`assertAgentStays`, () => {
   it(`refuses another agent's model on a running session, saying what works`, () => {
     expect(() => assertAgentStays(`codex`, { model: `opus` })).toThrow(/runs codex.*never changes/)
     expect(() => assertAgentStays(`codex`, { model: `gpt-5.6-terra` })).not.toThrow()
-    expect(() => assertAgentStays(`claude`, { model: `sonnet` })).not.toThrow()
+    expect(() => assertAgentStays(`claude`, { model: `haiku` })).not.toThrow()
     expect(() => assertAgentStays(`claude`, {})).not.toThrow()
+  })
+})
+
+// Owner 2026-12-21: Sonnet is retired; a typed `/model sonnet` picks Opus (5.6)
+// and a bare `sonnet` pick is no claude model any more (sendSession folds it
+// before this check).
+describe(`retired sonnet`, () => {
+  it(`/model sonnet picks opus`, () => {
+    expect(modelCommand({ sessionId: `s1`, text: `/model sonnet` } as never, false)).toMatchObject({ text: undefined, model: `opus` })
+    expect(modelCommand({ sessionId: `s1`, text: `/model haiku` } as never, false)).toMatchObject({ model: `haiku` })
+  })
+
+  it(`is outside the claude vocabulary`, () => {
+    expect(() => assertRunnerVocabulary({ cli: `claude`, model: `sonnet` })).toThrow(/Unknown claude model/)
+    expect(modelAgent(`sonnet`)).toBeNull()
   })
 })

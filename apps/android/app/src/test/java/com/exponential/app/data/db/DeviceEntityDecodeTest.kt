@@ -142,7 +142,7 @@ class DeviceEntityDecodeTest {
 
         val unknown = json.decodeFromString(
             DeviceEntity.serializer(),
-            """{"id":"row-2","user_id":"user-1","device_id":"dev-2","launch_defaults":{"genuiModel":"opus","genuiFallback":"local:ui.2b"}}""",
+            """{"id":"row-2","user_id":"user-1","device_id":"dev-2","launch_defaults":{"genuiModel":"sonnet","genuiFallback":"local:ui.2b"}}""",
         )
         val unknownDefaults = com.exponential.app.domain.parseLaunchDefaults(unknown.launchDefaults)
         assertNull(unknownDefaults?.genuiModel)
@@ -166,7 +166,7 @@ class DeviceEntityDecodeTest {
               "id": "row-1",
               "user_id": "user-1",
               "device_id": "dev-1",
-              "launch_defaults": {"agents": {"claude": {"model": "opus", "threadModel": "sonnet", "subagentModel": "haiku"}, "codex": {"model": "gpt-5.6-sol"}}}
+              "launch_defaults": {"agents": {"claude": {"model": "opus", "threadModel": "fable", "subagentModel": "haiku"}, "codex": {"model": "gpt-5.6-sol"}}}
             }
         """.trimIndent()
         val entity = json.decodeFromString(DeviceEntity.serializer(), row)

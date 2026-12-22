@@ -257,7 +257,9 @@ pub fn apply_defaults_patch(settings: &mut Settings, patch: &DefaultsPatch) -> b
         set_bool(&mut settings.computer_use, computer_use, &mut changed);
     }
     if let Some(model) = &patch.computer_use_model {
-        if crate::settings::MODEL_ALIASES.contains(&model.as_str()) {
+        // A retired alias (`sonnet`) or an older id lands as its alias.
+        let model = crate::agent::claude_model_pick(model).unwrap_or(model);
+        if crate::settings::MODEL_ALIASES.contains(&model) {
             set_string(&mut settings.computer_use_model, model, &mut changed);
         }
     }
@@ -281,8 +283,8 @@ pub fn apply_defaults_patch(settings: &mut Settings, patch: &DefaultsPatch) -> b
     // #EXP-2524: the snapshot's genUI keys, clamped; absent = Off / the
     // default (the row never stores Off).
     let genui = domain::genui_model::clamp(&domain::genui_model::GenuiSettings {
-        genui_model: patch.genui_model.clone(),
-        genui_fallback: patch.genui_fallback.clone(),
+        genui_model: crate::settings::fold_retired_genui(patch.genui_model.clone()),
+        genui_fallback: crate::settings::fold_retired_genui(patch.genui_fallback.clone()),
     });
     if settings.genui_model != genui.genui_model {
         settings.genui_model = genui.genui_model.clone();
@@ -302,7 +304,12 @@ pub fn apply_defaults_patch(settings: &mut Settings, patch: &DefaultsPatch) -> b
         };
         // Every model is explicit: a blank ("CLI default") is never applied.
         if let Some(model) = &entry.model {
-            if agent.model_values().contains(&model.as_str()) {
+            let model = match agent {
+                // A retired alias (`sonnet`) or an older id lands as its alias.
+                CodingAgent::Claude => crate::agent::claude_model_pick(model).unwrap_or(model),
+                CodingAgent::Codex => model.as_str(),
+            };
+            if agent.model_values().contains(&model) {
                 let slot = match agent {
                     CodingAgent::Claude => &mut settings.claude_model,
                     CodingAgent::Codex => &mut settings.codex_model,
@@ -492,9 +499,9 @@ mod tests {
         assert_eq!(wire["computerUseModel"], "haiku");
         let mut settings = Settings::default();
         let patch: DefaultsPatch =
-            serde_json::from_value(serde_json::json!({ "computerUseModel": "sonnet" })).unwrap();
+            serde_json::from_value(serde_json::json!({ "computerUseModel": "fable" })).unwrap();
         assert!(apply_defaults_patch(&mut settings, &patch));
-        assert_eq!(settings.computer_use_model, "sonnet");
+        assert_eq!(settings.computer_use_model, "fable");
         for silent in [
             serde_json::json!({ "agents": {} }),
             serde_json::json!({ "computerUseModel": null }),
@@ -502,7 +509,15 @@ mod tests {
         ] {
             let patch: DefaultsPatch = serde_json::from_value(silent).unwrap();
             assert!(!apply_defaults_patch(&mut settings, &patch));
-            assert_eq!(settings.computer_use_model, "sonnet");
+            assert_eq!(settings.computer_use_model, "fable");
+        }
+        // An older copy's retired `sonnet` (or an old Opus id) lands as Opus.
+        for retired in ["sonnet", "claude-opus-5-5"] {
+            let mut settings = Settings::default();
+            let patch: DefaultsPatch =
+                serde_json::from_value(serde_json::json!({ "computerUseModel": retired })).unwrap();
+            assert!(apply_defaults_patch(&mut settings, &patch));
+            assert_eq!(settings.computer_use_model, "opus", "{retired}");
         }
     }
 
@@ -592,6 +607,19 @@ mod tests {
         // A device with no pick has nothing pending: absent = Auto at once.
         assert!(!display_push_pending(&Settings::default()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Opus 5.6: an older copy's retired `sonnet` (or an Opus 5.5 id) as the
+    /// claude model lands as `opus`.
+    #[test]
+    fn a_retired_claude_model_lands_as_opus() {
+        for retired in ["sonnet", "claude-sonnet-4-5", "claude-opus-5-5"] {
+            let mut settings = Settings { claude_model: "haiku".into(), ..Settings::default() };
+            let patch: DefaultsPatch =
+                serde_json::from_value(serde_json::json!({ "agents": { "claude": { "model": retired } } })).unwrap();
+            assert!(apply_defaults_patch(&mut settings, &patch), "{retired}");
+            assert_eq!(settings.claude_model, "opus", "{retired}");
+        }
     }
 
     /// Every model is explicit: a blank model on the wire is never
@@ -691,15 +719,20 @@ mod tests {
         assert_eq!(wire["genuiFallback"], "haiku");
         let mut settings = Settings::default();
         let on: DefaultsPatch =
-            serde_json::from_value(serde_json::json!({ "genuiModel": "sonnet", "genuiFallback": "off" })).unwrap();
+            serde_json::from_value(serde_json::json!({ "genuiModel": "opus", "genuiFallback": "off" })).unwrap();
         assert!(apply_defaults_patch(&mut settings, &on));
-        assert_eq!(settings.genui_model.as_deref(), Some("sonnet"));
+        assert_eq!(settings.genui_model.as_deref(), Some("opus"));
         assert_eq!(settings.genui_fallback.as_deref(), Some("off"));
         let wire = serde_json::to_value(defaults_wire(&settings)).unwrap();
-        assert_eq!(wire["genuiModel"], "sonnet");
+        assert_eq!(wire["genuiModel"], "opus");
         assert_eq!(wire["genuiFallback"], "off");
+        // A retired `sonnet` from an older copy reads as Opus.
+        let retired: DefaultsPatch =
+            serde_json::from_value(serde_json::json!({ "genuiModel": "sonnet", "genuiFallback": "sonnet" })).unwrap();
+        assert!(apply_defaults_patch(&mut settings, &retired));
+        assert_eq!((settings.genui_model.as_deref(), settings.genui_fallback.as_deref()), (Some("opus"), Some("opus")));
         let unknown: DefaultsPatch =
-            serde_json::from_value(serde_json::json!({ "genuiModel": "opus", "genuiFallback": "opus" })).unwrap();
+            serde_json::from_value(serde_json::json!({ "genuiModel": "gpt-5.6-sol", "genuiFallback": "gpt-5.6-sol" })).unwrap();
         assert!(apply_defaults_patch(&mut settings, &unknown));
         assert_eq!((settings.genui_model.clone(), settings.genui_fallback.clone()), (None, None));
         assert!(apply_defaults_patch(&mut settings, &on));
@@ -712,13 +745,13 @@ mod tests {
     fn defaults_wire_round_trips_through_apply() {
         let mut source = Settings::default();
         source.default_agent = CodingAgent::Codex;
-        source.claude_model = "sonnet".into();
+        source.claude_model = "haiku".into();
         source.codex_effort = "high".into();
         let wire = defaults_wire(&source);
         let mut target = Settings::default();
         assert!(apply_defaults_patch(&mut target, &wire));
         assert_eq!(target.default_agent, CodingAgent::Codex);
-        assert_eq!(target.claude_model, "sonnet");
+        assert_eq!(target.claude_model, "haiku");
         assert_eq!(target.codex_effort, "high");
     }
 
@@ -734,7 +767,7 @@ mod tests {
             codex_path: "/usr/local/bin/codex".into(),
             repos_root: "/tmp/repos".into(),
             branch_prefix: "wip/".into(),
-            claude_model: "sonnet".into(),
+            claude_model: "haiku".into(),
             claude_effort: "xhigh".into(),
             codex_model: "gpt-5.6-terra".into(),
             codex_effort: "high".into(),
@@ -742,7 +775,7 @@ mod tests {
             computer_use: true,
             computer_use_model: "opus".into(),
             genui_model: Some("haiku".into()),
-            genui_fallback: Some("sonnet".into()),
+            genui_fallback: Some("opus".into()),
             computer_use_display_id: Some("uuid-b".into()),
             computer_use_display_id_pushed: true,
             computer_use_display_seen: Some("uuid-b@2".into()),

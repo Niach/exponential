@@ -1652,14 +1652,17 @@ pub fn apply_subagent_model_env(
     }
 }
 
-/// Fable is always 5.2: every claude spawn pins the CLI's own `fable` alias
-/// (a `/model fable` typed as a prompt, the CLI's picker) to
-/// [`crate::agent::CLAUDE_FABLE_MODEL`]. Nothing for any other agent.
+/// Fable is always 5.2 and Opus always 5.6: every claude spawn pins the
+/// CLI's own `fable` and `opus` aliases (a `/model opus` typed as a prompt,
+/// the CLI's picker) to [`crate::agent::CLAUDE_FABLE_MODEL`] and
+/// [`crate::agent::CLAUDE_OPUS_MODEL`]. Nothing for any other agent.
 pub fn apply_fable_model_env(spawn: SpawnSpec, agent: CodingAgent) -> SpawnSpec {
     if agent != CodingAgent::Claude {
         return spawn;
     }
-    spawn.env(crate::agent::CLAUDE_FABLE_MODEL_ENV, crate::agent::CLAUDE_FABLE_MODEL)
+    spawn
+        .env(crate::agent::CLAUDE_FABLE_MODEL_ENV, crate::agent::CLAUDE_FABLE_MODEL)
+        .env(crate::agent::CLAUDE_OPUS_MODEL_ENV, crate::agent::CLAUDE_OPUS_MODEL)
 }
 
 /// FEED-25: bound every claude MCP call (both arms — the agent shell and the

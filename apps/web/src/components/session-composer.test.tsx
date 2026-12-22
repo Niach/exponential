@@ -286,10 +286,10 @@ describe(`SessionComposer / menu (NEW-2)`, () => {
   it(`/model rides as message text`, async () => {
     mocks.send.mockResolvedValue({ txid: 1 })
     const field = renderComposer()
-    type(field, `/model sonnet`)
+    type(field, `/model haiku`)
     pressEnter(field)
     await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1))
-    expect(mocks.send.mock.calls[0]![0]).toMatchObject({ sessionId: `s1`, text: `/model sonnet` })
+    expect(mocks.send.mock.calls[0]![0]).toMatchObject({ sessionId: `s1`, text: `/model haiku` })
     expect(mocks.configure).not.toHaveBeenCalled()
   })
 
@@ -587,12 +587,12 @@ describe(`SessionComposer, the one composer (EXP-1334)`, () => {
     renderComposer()
     openPlus()
     expect(screen.getByTestId(`agent-composer-menu-model`).textContent).toContain(`Opus`)
-    pickModel(`Sonnet`)
+    pickModel(`Fable`)
     await waitFor(() => expect(mocks.configure).toHaveBeenCalledTimes(1))
-    expect(mocks.configure.mock.calls[0]![0]).toEqual({ sessionId: `s1`, model: `sonnet` })
+    expect(mocks.configure.mock.calls[0]![0]).toEqual({ sessionId: `s1`, model: `fable` })
     expect(mocks.send).not.toHaveBeenCalled()
     openPlus()
-    expect(screen.getByTestId(`agent-composer-menu-model`).textContent).toContain(`Sonnet`)
+    expect(screen.getByTestId(`agent-composer-menu-model`).textContent).toContain(`Fable`)
   })
 
   it(`a refused model pick toasts Couldn't switch the model and reverts`, async () => {
@@ -610,11 +610,11 @@ describe(`SessionComposer, the one composer (EXP-1334)`, () => {
     mocks.configure.mockResolvedValue({ txid: 1 })
     renderComposer()
     openPlus()
-    pickModel(`Sonnet`)
+    pickModel(`Fable`)
     openPlus()
     pickModel(`Haiku`)
     await waitFor(() => expect(mocks.configure).toHaveBeenCalledTimes(1))
-    expect(mocks.configure.mock.calls[0]![0]).toEqual({ sessionId: `s1`, model: `sonnet` })
+    expect(mocks.configure.mock.calls[0]![0]).toEqual({ sessionId: `s1`, model: `fable` })
   })
 
   it(`an ended session cannot change its model`, () => {

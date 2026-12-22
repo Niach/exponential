@@ -259,7 +259,7 @@ mod tests {
         settings.terminal_shell = Some("/bin/fish".into());
         assert_eq!(base, defaults_fingerprint(&settings));
         // A launch-default field must.
-        settings.claude_model = "sonnet".into();
+        settings.claude_model = "haiku".into();
         let with_model = defaults_fingerprint(&settings);
         assert_ne!(base, with_model);
     }
@@ -268,7 +268,7 @@ mod tests {
     fn marker_round_trips_and_preserves_siblings() {
         let dir = temp_dir("marker");
         let path = dir.0.join("settings.json");
-        std::fs::write(&path, r#"{"deviceId":"desk-1","claudeModel":"sonnet"}"#).unwrap();
+        std::fs::write(&path, r#"{"deviceId":"desk-1","claudeModel":"haiku"}"#).unwrap();
 
         let mine = marker(Some("2026-08-11T10:00:00.000Z"), false, Some("abc"));
         write_marker(&path, "cli-dev", &mine).unwrap();

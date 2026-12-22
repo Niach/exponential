@@ -769,6 +769,15 @@ async function recipeOpenNewComposerAccount(page: Page): Promise<void> {
   await page.locator(`[data-slot="account-limits-preview"]`).first().waitFor({ timeout: 10_000 })
 }
 
+/** Owner 2026-12-21 (Opus 5.6): THE New composer on the Assistant tab with
+ *  its Model pick open: every model named (Fable, Opus, Haiku), Opus checked. */
+async function recipeOpenNewComposerModel(page: Page): Promise<void> {
+  const trigger = page.getByTestId(`new-composer-field-model`).locator(`button`).filter({ visible: true }).first()
+  await trigger.waitFor({ timeout: 30_000 })
+  await trigger.click()
+  await page.getByRole(`option`, { name: `Haiku` }).filter({ visible: true }).first().waitFor({ timeout: 15_000 })
+}
+
 /** #EXP-2763: an existing chat's composer with a draft typed (phones tap the
  *  floating capsule open first): no team pick anywhere. */
 async function recipeTypeSessionComposerDraft(page: Page): Promise<void> {
@@ -1263,6 +1272,8 @@ export const KEEPS_POINTER: ReadonlySet<string> = new Set([`previewDeviceLimits`
   `openComposerTeamsMenu`,
   // #EXP-2782: the hovered row's usage preview IS the view.
   `openNewComposerAccount`,
+  // The open model pick IS the view.
+  `openNewComposerModel`,
   // #EXP-2124: the open submenu IS the view.
   `openSidebarTeamMenu`,
   `openNewTabMenu`,
@@ -1318,6 +1329,7 @@ export const RECIPES: Record<string, Recipe> = {
   restNewComposer: recipeRestNewComposer,
   openNewComposerDesign: recipeOpenNewComposerDesign,
   openNewComposerAccount: recipeOpenNewComposerAccount,
+  openNewComposerModel: recipeOpenNewComposerModel,
   typeSessionComposerDraft: recipeTypeSessionComposerDraft,
   attachComposerFiles: recipeAttachComposerFiles,
   openComposerSkillsMenu: recipeOpenComposerSkillsMenu,

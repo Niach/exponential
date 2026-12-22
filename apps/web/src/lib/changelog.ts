@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-21-opus-5-6`,
+    date: `2026-12-21`,
+    title: `Opus 5.6 is the default`,
+    summary: `Every Claude session, team agent and the Assistant now run Claude Opus 5.6; the model pickers list Fable, Opus and Haiku.`,
+    body: `- **Opus 5.6**: picking Opus, and every session that never picked a model, runs Claude Opus 5.6, on web, desktop, iPhone, Android and Exponential Desktop.
+- **Fewer models**: Sonnet and Opus 5.5 are gone from every model picker. A device, agent or session set to Sonnet now runs Opus 5.6, nothing to change by hand.
+- **genUI**: the hosted genUI models are Claude Haiku and Claude Opus.`,
+  },
+  {
     id: `2026-12-21-release-0-14-214`,
     date: `2026-12-21`,
     title: `Exponential 0.14.214 for Mac, Windows and Linux, iPhone 0.14.161 and Android 0.14.185`,

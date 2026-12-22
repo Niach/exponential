@@ -827,10 +827,10 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
       userId: w.owner,
       callerSessionId: child.sessionId,
       viaMcp: true,
-      input: { sessionId: viaAgent.sessionId, text: `/model sonnet` },
+      input: { sessionId: viaAgent.sessionId, text: `/model opus` },
     })
     expect(sent.messageId).toBeNull()
-    expect(await row(viaAgent.sessionId)).toMatchObject({ model: `sonnet`, blocked: null })
+    expect(await row(viaAgent.sessionId)).toMatchObject({ model: `opus`, blocked: null })
     await expect(
       sendSession({
         userId: w.owner,
@@ -1909,14 +1909,14 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
     // reads back through the device's `mcpPicks`.
     const out = await owner.configure({
       sessionId: child.sessionId,
-      model: `sonnet`,
+      model: `haiku`,
       effort: `high`,
       computerUse: true,
       mcpServerIds: [server!.id, server!.id],
     })
     expect(out.txid).toBeTypeOf(`number`)
     expect(await row(child.sessionId)).toMatchObject({
-      model: `sonnet`,
+      model: `haiku`,
       effort: `high`,
       computerUse: true,
       mcpServerIds: [server!.id],

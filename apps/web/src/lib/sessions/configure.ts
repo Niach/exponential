@@ -12,6 +12,7 @@ import { gatedComputerUse } from "@/lib/sessions/computer-use"
 import { assertSandboxComputerUse } from "@/lib/sessions/sandbox"
 import { assertAgentStays, assertRunnerVocabulary, effectiveCli, liftWallInTx, runnerPicks } from "@/lib/sessions/send"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
+import { foldRetiredModel } from "@/lib/coding-launch-prefs"
 
 // EXP-1334 — `sessions.configure`: a live session's launch options change
 // MID-SESSION (plan mode, effort, computer use, MCP picks). The
@@ -23,8 +24,10 @@ import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 
 export async function configureSession(
   userId: string,
-  input: SessionsConfigureInput
+  picked: SessionsConfigureInput
 ): Promise<{ txid: number }> {
+  // Owner 2026-12-21: a retired model (`sonnet`) is picked as its replacement.
+  const input = picked.model ? { ...picked, model: foldRetiredModel(picked.model) } : picked
   const target = await loadSessionForUser(userId, input.sessionId)
   await assertCanSteer(userId, target)
   if (target.status === `ended`) {

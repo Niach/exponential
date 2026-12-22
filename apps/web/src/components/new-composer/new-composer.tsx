@@ -435,11 +435,14 @@ export function NewComposer({
       </div>
       {/* plan v4: the tab's Selects sit in a quiet row UNDER the box
           (outside its border), left-aligned; each ellipsizes, then the row
-          scrolls behind a fade. A tab switch cross-fades it (switchMs). */}
+          scrolls behind a fade. A tab switch cross-fades it (switchMs). The
+          fade mask also clips the Selects' popups (fixed layers inside the
+          row), so it lifts while one is open: the model pick opened
+          invisibly before. */}
       <div className="relative min-w-0" data-testid={NEW_COMPOSER_TEST_IDS.bottomRow}>
         <div
           key={tabs.selected}
-          className="flex min-w-0 items-center gap-1 overflow-x-auto px-1 pr-6 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] animate-in fade-in-0 motion-reduce:animate-none"
+          className="flex min-w-0 items-center gap-1 overflow-x-auto px-1 pr-6 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] has-[[aria-expanded=true]]:[mask-image:none] animate-in fade-in-0 motion-reduce:animate-none"
           style={{ animationDuration: `${NEW_COMPOSER.motion.switchMs}ms` }}
         >
           <NewComposerFields model={model} me={me} disabled={busy} />
