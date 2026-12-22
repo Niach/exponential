@@ -505,16 +505,18 @@ The same `AV1` messages on eNet `chat`, ordered and whole:
   a log, the live feed or the agent there. A phone that goes away
   loses its turn.
 
-### Who answers on a computer (amendments 21, #ARC-63)
+### Who answers on a computer (amendments 21, #ARC-63; 24, #ARC-44)
 
 The phone asks one of the user's computers who answers there and what is
 still missing, and can choose. The same `AV1` messages on eNet `chat`, the
 same device rule:
 
-- Phone → endpoint, COMMAND: `agent.get {}`; `agent.use {who}`, `who` =
-  `exponential` | `claude` | `codex`.
+- Phone → endpoint, COMMAND: `agent.get {}`; `agent.use {who, account?,
+  model?}`, `who` = `exponential` | `claude` | `codex`. `account` (the login's
+  id in the computer's account store) and `model` (one of that CLI's models)
+  count only with `claude` or `codex`; left out = as picked before.
 - Endpoint → phone, EVENT: `agent.info {who, voice, progress?, options:
-  [{who, state, code?}]}`, at once for both, and again when something
+  [{who, state, code?}], account?, model?, key}`, at once for both, and again when something
   changes while that phone is connected (≤ 8 options):
   - `who`: who answers now, empty when nobody is chosen;
   - `voice`: `ready` | `loading` | `unavailable`; `progress`: the percent of
@@ -525,13 +527,26 @@ same device rule:
     ready, Claude's or Codex's sign-in is missing);
   - `code`: only with `approve`, what the person compares on both devices.
     The phone shows it only next to "Check that your computer shows the
-    same code".
+    same code";
+  - `account`, `model`: what is picked for `who`, missing when nothing is
+    (the login last used there, the CLI's own model). A run may be on another
+    login while the picked one is signed out or used up;
+  - `key`: the public half of the computer's local device key (ed25519, 32
+    bytes), always. The phone recognises the computer by it, also without an
+    Exponential account, and finds its row there: it is the `publicKey` (in
+    lowercase hex) the computer proves in `devices.register`.
 - The choice is kept per computer and may come before the sign-ins; the last
-  one wins, from the phone or on the computer. An unknown `who` changes
-  nothing and gets the current `agent.info`.
-- No message carries an account's name, its address or a token.
+  one wins, from the phone or on the computer (`arcd agent use`). An unknown
+  `who`, `account` or `model` changes nothing at all and gets the current
+  `agent.info`.
+- An account's email may be sent only to the user's own paired phones over
+  this channel, never to the ARC, a log or a crash report, and the phone shows
+  it only where the person picks the account. `agent.*` needs none: it names a
+  login by its id. No message carries a token.
 - An endpoint before amendments 21 ignores `agent.*`; the phone tells by a
-  `voices.get` right behind `agent.get`, as for `listen.check`.
+  `voices.get` right behind `agent.get`, as for `listen.check`. One before
+  amendments 24 sends no `key` and ignores `account` and `model`: it switches
+  to `who` only, and its `agent.info` names neither.
 
 ### The user's apps on a computer (amendments 23, #ARC-67)
 

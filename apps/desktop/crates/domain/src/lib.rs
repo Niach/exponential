@@ -200,6 +200,8 @@ pub mod device_sandbox;
 // #EXP-2305: a device's Teams section (device-sharing.json).
 pub mod device_sharing;
 pub mod agent_accounts;
+// #ARC-44: those rows from the `devices` shape, for the ARC phone app.
+pub mod device_computers;
 pub mod devices_list;
 pub mod diff;
 pub mod diff_tree;

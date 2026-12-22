@@ -1291,7 +1291,25 @@ fn voice_wire() -> Value {
             v(
                 "agent.use",
                 json!({"t": "agent.use", "who": "exponential"}),
-                Sealed::Command(Command::AgentUse { who: "exponential".into() }),
+                Sealed::Command(Command::AgentUse { who: "exponential".into(), account: None, model: None }),
+            ),
+            v(
+                "agent.use: a login and a model",
+                json!({"t": "agent.use", "who": "claude", "account": "0a1b2c3d", "model": "opus"}),
+                Sealed::Command(Command::AgentUse {
+                    who: "claude".into(),
+                    account: Some("0a1b2c3d".into()),
+                    model: Some("opus".into()),
+                }),
+            ),
+            v(
+                "agent.use: only a model",
+                json!({"t": "agent.use", "who": "codex", "model": "gpt-6-sol"}),
+                Sealed::Command(Command::AgentUse {
+                    who: "codex".into(),
+                    account: None,
+                    model: Some("gpt-6-sol".into()),
+                }),
             ),
             v("apps.get", json!({"t": "apps.get"}), Sealed::Command(Command::AppsGet)),
             v(
@@ -1367,6 +1385,8 @@ fn voice_wire() -> Value {
             agent_info("the service starts", "exponential", "ready", None, &[("exponential", "starting", None)]),
             agent_info("the voice downloads", "exponential", "loading", Some(42), &[("exponential", "ready", None)]),
             agent_info("ready", "exponential", "ready", None, &[("exponential", "ready", None), ("claude", "ready", None), ("codex", "sign_in", None)]),
+            agent_info_24("Exponential answers", "exponential", None, None),
+            agent_info_24("a login and a model are picked", "claude", Some("0a1b2c3d"), Some("opus")),
             apps_info("not signed in", false, None),
             apps_info("available", true, None),
             apps_info("showing on an ARC", true, Some(ARC_KEY)),
@@ -1380,7 +1400,6 @@ fn voice_vector(name: &str, fields: Value, s: Sealed) -> Value {
     json!({ "name": name, "fields": fields, "bytes": h(b) })
 }
 
-/// An `agent.info` of amendments 21.
 /// An ARC's ed25519 key in the `apps.*` vectors.
 const ARC_KEY: [u8; 32] = [0xa7; 32];
 
@@ -1409,6 +1428,7 @@ fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>) -> serde_json::
     voice_vector(&format!("apps.info: {name}"), fields, message)
 }
 
+/// An `agent.info` of amendments 21, as a computer before 24 sends it.
 fn agent_info(
     name: &str,
     who: &str,
@@ -1437,6 +1457,38 @@ fn agent_info(
         voice: voice.into(),
         progress,
         options: options.collect(),
+        account: None,
+        model: None,
+        key: None,
+    });
+    voice_vector(&format!("agent.info: {name}"), fields, message)
+}
+
+/// A computer's local device key in the `agent.info` vectors.
+const COMPUTER_KEY: [u8; 32] = [0xc4; 32];
+
+/// An `agent.info` of amendments 24.
+fn agent_info_24(name: &str, who: &str, account: Option<&str>, model: Option<&str>) -> serde_json::Value {
+    let mut fields = json!({"t": "agent.info", "who": who, "voice": "ready", "key": hex::encode(COMPUTER_KEY)});
+    fields["options"] = json!([{"who": who, "state": "ready"}]);
+    if let Some(account) = account {
+        fields["account"] = json!(account);
+    }
+    if let Some(model) = model {
+        fields["model"] = json!(model);
+    }
+    let message = Sealed::Event(Event::AgentInfo {
+        who: who.into(),
+        voice: "ready".into(),
+        progress: None,
+        options: vec![AgentOption {
+            who: who.into(),
+            state: "ready".into(),
+            code: None,
+        }],
+        account: account.map(str::to_string),
+        model: model.map(str::to_string),
+        key: Some(COMPUTER_KEY),
     });
     voice_vector(&format!("agent.info: {name}"), fields, message)
 }

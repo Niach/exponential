@@ -756,9 +756,12 @@ impl Hub {
             Sealed::Command(Command::AppsGet) => self.ask_apps(crate::apps::Ask::Get { phone: from }),
             Sealed::Command(Command::AppsShow { id, arc }) => self.ask_apps(crate::apps::Ask::Show { phone: from, id, arc }),
             Sealed::Command(Command::AppsHide { id, arc }) => self.ask_apps(crate::apps::Ask::Hide { phone: from, id, arc }),
-            Sealed::Command(Command::AgentUse { who }) => {
-                self.ask_answers(crate::answers::Ask::Use { phone: from, who })
-            }
+            Sealed::Command(Command::AgentUse { who, account, model }) => self.ask_answers(crate::answers::Ask::Use {
+                phone: from,
+                who,
+                account,
+                model,
+            }),
             Sealed::Command(Command::VoiceRename { voice, name }) => {
                 self.voice_phones.insert(from);
                 let Some(setup) = self.voice.as_ref() else {

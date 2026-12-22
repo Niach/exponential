@@ -22,7 +22,8 @@
 //! Amendments 18 (#ARC-61), a computer that only listens, the same way:
 //! `listen.check` … `listen.cancel`, the sound in `listen.audio`; back
 //! `listen.info` … `listen.error`. Amendments 21 (#ARC-63), who answers on
-//! the computer: `agent.get`, `agent.use`, and back `agent.info`.
+//! the computer: `agent.get`, `agent.use`, and back `agent.info`; since
+//! amendments 24 (#ARC-44) with the login, the model and the computer's key.
 
 use crate::sealed::Sealed;
 use crate::{Error, Result};
@@ -63,5 +64,77 @@ mod tests {
             wav: vec![0; crate::sealed::MAX_VOICE_SAMPLE + 1],
         });
         assert!(encode(&long).is_err());
+    }
+
+    /// Amendments 21 and 24 read each other, both ways: a message without
+    /// the new fields decodes to none of them, the new ones only follow the
+    /// old, and a field a side doesn't know is ignored.
+    #[test]
+    fn agent_messages_before_and_since_amendments_24() {
+        use crate::cbor::{self, entry, text};
+        use crate::sealed::{AgentOption, TYPE_COMMAND, TYPE_EVENT};
+        use ciborium::Value;
+
+        let wire = |ty: u8, fields: &[(Value, Value)]| {
+            [MAGIC, &[ty], &cbor::to_bytes(&Value::Map(fields.to_vec()))].concat()
+        };
+        let agent_use = |account: Option<&str>, model: Option<&str>| {
+            Sealed::Command(Command::AgentUse {
+                who: "claude".into(),
+                account: account.map(str::to_string),
+                model: model.map(str::to_string),
+            })
+        };
+        let agent_info = |account: Option<&str>, model: Option<&str>, key: Option<[u8; 32]>| {
+            Sealed::Event(Event::AgentInfo {
+                who: "claude".into(),
+                voice: "ready".into(),
+                progress: None,
+                options: vec![AgentOption {
+                    who: "claude".into(),
+                    state: "ready".into(),
+                    code: None,
+                }],
+                account: account.map(str::to_string),
+                model: model.map(str::to_string),
+                key,
+            })
+        };
+        let old_use = vec![entry("t", text("agent.use")), entry("who", text("claude"))];
+        let option = Value::Map(vec![entry("who", text("claude")), entry("state", text("ready"))]);
+        let old_info = vec![
+            entry("t", text("agent.info")),
+            entry("who", text("claude")),
+            entry("voice", text("ready")),
+            entry("options", Value::Array(vec![option])),
+        ];
+
+        // From an old phone and an old computer; and what a new side sends
+        // without the new fields is the old message, byte for byte.
+        for (ty, old, new) in [
+            (TYPE_COMMAND, &old_use, agent_use(None, None)),
+            (TYPE_EVENT, &old_info, agent_info(None, None, None)),
+        ] {
+            assert_eq!(decode(&wire(ty, old)).unwrap(), new);
+            assert_eq!(encode(&new).unwrap(), wire(ty, old));
+        }
+        // To an old side: the old fields unchanged, the new ones behind them.
+        let picked = [entry("account", text("0a1b2c3d")), entry("model", text("opus"))];
+        let mut new_use = [&old_use[..], &picked].concat();
+        let mut new_info = [&old_info[..], &picked, &[entry("key", Value::Bytes(vec![7; 32]))]].concat();
+        let (with_use, with_info) = (
+            agent_use(Some("0a1b2c3d"), Some("opus")),
+            agent_info(Some("0a1b2c3d"), Some("opus"), Some([7; 32])),
+        );
+        assert_eq!(encode(&with_use).unwrap(), wire(TYPE_COMMAND, &new_use));
+        assert_eq!(encode(&with_info).unwrap(), wire(TYPE_EVENT, &new_info));
+        // Fields nobody knows yet.
+        new_use.push(entry("later", text("x")));
+        new_info.push(entry("later", Value::Array(vec![])));
+        assert_eq!(decode(&wire(TYPE_COMMAND, &new_use)).unwrap(), with_use);
+        assert_eq!(decode(&wire(TYPE_EVENT, &new_info)).unwrap(), with_info);
+        // A key that is none is an error, not a computer without one.
+        *new_info.iter_mut().find(|(k, _)| *k == text("key")).unwrap() = entry("key", Value::Bytes(vec![7; 31]));
+        assert!(decode(&wire(TYPE_EVENT, &new_info)).is_err());
     }
 }
