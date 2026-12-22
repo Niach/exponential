@@ -96,11 +96,12 @@ pub struct Login {
     pub moved: Option<Moved>,
 }
 
-/// A run on another login than the chosen one.
+/// A run on another login than the chosen one. It is said on the ARC and in
+/// the feed, so it names neither login: an address never goes there
+/// (amendments 24).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Moved {
-    pub from: String,
-    pub to: String,
+    pub agent: CodingAgent,
     pub why: Why,
 }
 
@@ -113,18 +114,24 @@ pub enum Why {
 
 impl Moved {
     pub fn say(&self, lang: Lang) -> String {
-        let now = chrono::Local::now();
-        let Moved { from, to, .. } = self;
+        self.say_at(lang, &chrono::Local::now())
+    }
+
+    /// [`Self::say`] at `now`, in its time zone.
+    fn say_at<Tz: chrono::TimeZone>(&self, lang: Lang, now: &chrono::DateTime<Tz>) -> String {
+        let name = crate::agent::spoken(self.agent);
         let german = lang == Lang::De;
         match (self.why, german) {
-            (Why::SignedOut, false) => format!("{from} is signed out, so I'm using {to}."),
-            (Why::SignedOut, true) => format!("{from} ist abgemeldet, ich nutze {to}."),
-            (Why::OutOfQuota(resets_at), german) => match (until(resets_at, &now, german), german) {
-                (Some(t), false) => format!("{from} is out of quota until {t}, so I'm using {to}."),
-                (None, false) => format!("{from} is out of quota, so I'm using {to}."),
-                (Some(t), true) => format!("Das Kontingent von {from} ist bis {t} aufgebraucht, ich nutze {to}."),
-                (None, true) => format!("Das Kontingent von {from} ist aufgebraucht, ich nutze {to}."),
-            },
+            (Why::SignedOut, false) => format!("Your {name} account is signed out, so I'm using another one."),
+            (Why::SignedOut, true) => format!("Dein {name}-Konto ist abgemeldet, ich nutze ein anderes."),
+            (Why::OutOfQuota(resets_at), false) => {
+                let until = until(resets_at, now, german).map_or(String::new(), |t| format!(" until {t}"));
+                format!("Your {name} account has reached its limit{until}, so I'm using another one.")
+            }
+            (Why::OutOfQuota(resets_at), true) => {
+                let until = until(resets_at, now, german).map_or(String::new(), |t| format!(" bis {t}"));
+                format!("Dein {name}-Konto hat sein Limit{until} erreicht, ich nutze ein anderes.")
+            }
         }
     }
 }
@@ -142,8 +149,8 @@ pub fn pick(local: &LocalAgent, choice: &Choice) -> Option<Login> {
     let pick = local.pick_account(choice.account.as_deref(), model);
     let account = pick.account?;
     let moved = pick.moved.map(|m| {
-        log::info!("arc: the agent's login is used up; another one takes over");
-        log::debug!("arc: {}", m.message);
+        // By their ids: `m.message` names them by their addresses.
+        log::info!("arc: the {} login {} can't be used now; {} takes over", choice.agent, m.from, m.to);
         let now = Utc::now().timestamp_millis();
         let from = store
             .usage(choice.agent)
@@ -156,8 +163,7 @@ pub fn pick(local: &LocalAgent, choice: &Choice) -> Option<Login> {
                 }
                 _ => Why::SignedOut,
             },
-            from: from.map_or(m.from, |f| f.name),
-            to: m.to_name,
+            agent: choice.agent,
         }
     });
     Some(Login {
@@ -522,18 +528,69 @@ pub(crate) mod tests {
 
     #[test]
     fn a_move_in_plain_words() {
-        let moved = |why| Moved {
-            from: "a@x.at".into(),
-            to: "b@x.at".into(),
-            why,
+        use chrono::{FixedOffset, TimeZone};
+        let now = FixedOffset::east_opt(3600).unwrap().with_ymd_and_hms(2026, 12, 22, 16, 40, 0).unwrap();
+        let at_20 = Some(now.timestamp_millis() + 200 * 60_000);
+        let say = |agent, why, lang| Moved { agent, why }.say_at(lang, &now);
+        use CodingAgent::{Claude, Codex};
+        for (agent, why, en, de) in [
+            (
+                Claude,
+                Why::SignedOut,
+                "Your Claude account is signed out, so I'm using another one.",
+                "Dein Claude-Konto ist abgemeldet, ich nutze ein anderes.",
+            ),
+            (
+                Claude,
+                Why::OutOfQuota(at_20),
+                "Your Claude account has reached its limit until 20:00, so I'm using another one.",
+                "Dein Claude-Konto hat sein Limit bis 20:00 Uhr erreicht, ich nutze ein anderes.",
+            ),
+            (
+                Codex,
+                Why::OutOfQuota(None),
+                "Your Codex account has reached its limit, so I'm using another one.",
+                "Dein Codex-Konto hat sein Limit erreicht, ich nutze ein anderes.",
+            ),
+        ] {
+            assert_eq!(say(agent, why, Lang::En), en);
+            assert_eq!(say(agent, why, Lang::De), de);
+        }
+    }
+
+    /// A real move between two logins with addresses says none of them.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_says_no_address() {
+        use std::os::unix::fs::PermissionsExt;
+        let rows = [
+            ("0000000a", "a@x.at", true, 0),
+            ("0000000b", "b@x.at", true, 100),
+            ("0000000c", "c@x.at", false, 0),
+        ];
+        let (dir, store) = logins("no-address", &rows);
+        let program = dir.join("claude");
+        std::fs::write(&program, "#!/bin/sh\necho '{\"loggedIn\":true}'\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let local = local(CodingAgent::Claude, program.to_str(), Some(&store));
+        let moved = |account: &str| {
+            let choice = Choice {
+                agent: CodingAgent::Claude,
+                account: Some(account.into()),
+                model: None,
+            };
+            let login = pick(&local, &choice).unwrap();
+            assert_eq!(login.account.as_deref(), Some("0000000a"));
+            login.moved.unwrap()
         };
-        assert_eq!(
-            moved(Why::SignedOut).say(Lang::En),
-            "a@x.at is signed out, so I'm using b@x.at."
-        );
-        assert_eq!(
-            moved(Why::OutOfQuota(None)).say(Lang::De),
-            "Das Kontingent von a@x.at ist aufgebraucht, ich nutze b@x.at."
-        );
+        let (spent, out) = (moved("0000000b"), moved("0000000c"));
+        assert!(matches!(spent.why, Why::OutOfQuota(Some(_))));
+        assert_eq!(out.why, Why::SignedOut);
+        for moved in [spent, out] {
+            for said in [moved.say(Lang::En), moved.say(Lang::De), format!("{moved:?}")] {
+                assert!(!said.contains('@') && !said.contains("x.at"), "{said}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
