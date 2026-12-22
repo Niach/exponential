@@ -57,6 +57,7 @@
     { "id": "new-composer-teams", "class": "expressible", "with": "Select (multiple) over the composer" },
     { "id": "new-composer-context", "class": "expressible", "with": "Menu with a searchable multi-pick submenu over a Button" },
     { "id": "new-composer-account", "class": "extension", "with": "the account picker's per-login usage bars (5h, week, model) are an app component; Select over the composer otherwise" },
+    { "id": "new-composer-model", "class": "expressible", "with": "Select over a Button in the composer's bottom row (Fable, Opus, Haiku); phones open it as a Sheet" },
     { "id": "new-composer-design", "class": "expressible", "with": "Menu over a Button with a single-pick submenu; phones lead with a Row (Design, value, chevron) that opens the composer's single Select" },
     { "id": "new-composer-plus", "class": "expressible", "with": "Menu over a Button; phones lead with a Row (Team, value, chevron) that opens the composer's multiple Select" },
     { "id": "new-agent", "class": "expressible", "with": "Page (title, back) + Form + Input + IconPicker + Select (device, model) + Textarea + FormActions" },
