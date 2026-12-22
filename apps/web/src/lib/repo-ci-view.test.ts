@@ -34,6 +34,7 @@ const base = (over: Partial<RepoCiSectionInput> = {}): RepoCiSectionInput => ({
   phone: false,
   provider: `ecode`,
   manager: true,
+  owner: true,
   pipelines: [
     { name: `ci`, runId: `r13`, state: `pending` },
     { name: `nightly`, runId: `r11`, state: `failure` },
@@ -54,6 +55,7 @@ describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
       [ids.secrets, `Section`],
       [`repo-ci-secret-dialog`, `Dialog`],
       [`repo-ci-delete-secret`, `AlertDialog`],
+      [`repo-ci-pull-request-secrets-confirm`, `AlertDialog`],
     ])
     expect(tree.children?.map((c) => c.props?.title).slice(0, 2)).toEqual([copy.ci.section, copy.ci.secrets.title])
     const ci = find(tree, ids.ci)!
@@ -103,9 +105,25 @@ describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
     const tree = repoCiSectionTree(base({ provider: `github`, config: { githubStatuses: true, pullRequestSecrets: true } }))
     const switches = all(tree, `Switch`)
     expect(switches.map((s) => s.id)).toEqual([ids.githubStatuses, ids.actionsRunners, ids.pullRequestSecrets])
-    expect(switches.map((s) => s.props?.checked)).toEqual([true, false, true])
+    expect(switches.map((s) => s.props?.checked)).toEqual([true, false, { "@path": REPO_CI_PATHS.pullRequestSecrets }])
     expect(find(tree, `${ids.pullRequestSecrets}-row`)?.props?.label).toBe(copy.ci.pullRequestSecrets.label)
     expect(find(tree, `${ids.githubStatuses}-row`)?.props?.label).toBe(copy.ci.githubStatuses.label)
+  })
+
+  it(`pull request secrets: only an owner turns them on, after a warning; a manager may turn them off (#EXP-2861)`, () => {
+    const confirm = `repo-ci-pull-request-secrets-confirm`
+    const owner = repoCiSectionTree(base())
+    expect(find(owner, ids.pullRequestSecrets)?.props?.disabled).toBe(false)
+    expect(find(owner, confirm)?.component).toBe(`AlertDialog`)
+    expect(find(owner, confirm)?.props).toMatchObject({
+      title: copy.ci.pullRequestSecrets.confirmTitle,
+      description: copy.ci.pullRequestSecrets.confirmDescription,
+      confirmLabel: copy.ci.pullRequestSecrets.confirm,
+    })
+    const sharer = (on: boolean) => find(repoCiSectionTree(base({ owner: false, config: { pullRequestSecrets: on } })), ids.pullRequestSecrets)
+    expect(sharer(false)?.props?.disabled).toBe(true)
+    expect(sharer(true)?.props?.disabled).toBe(false)
+    expect(find(repoCiSectionTree(base({ manager: false, owner: false })), confirm)).toBeUndefined()
   })
 
   it(`not a manager: every control disabled, no secret actions`, () => {
@@ -122,7 +140,7 @@ describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
 
   it(`secrets still loading: no Secrets section yet`, () => {
     const tree = repoCiSectionTree(base({ secrets: null }))
-    expect(tree.children?.map((c) => c.id)).toEqual([ids.ci])
+    expect(tree.children?.map((c) => c.id)).toEqual([ids.ci, `repo-ci-pull-request-secrets-confirm`])
     expect(find(tree, ids.secrets)).toBeUndefined()
     expect(find(tree, `repo-ci-secret-dialog`)).toBeUndefined()
     expect(find(tree, ids.required)).toBeDefined()

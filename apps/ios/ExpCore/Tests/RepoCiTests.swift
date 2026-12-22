@@ -230,6 +230,13 @@ final class RepoCiTests: XCTestCase {
         let prSecrets = object(children(children(ci)[4]).first)
         XCTAssertEqual(object(prSecrets["props"])["checked"], .bool(false))
         XCTAssertEqual(object(prSecrets["props"])["name"], .string("repo-ci-pull-request-secrets"))
+        // #EXP-2861: it goes on only in the web app (an owner's); here it is disabled while off.
+        XCTAssertEqual(object(prSecrets["props"])["disabled"], .bool(true))
+        let on = RepoCiView.sectionTree(
+            provider: "github", pipelines: [], suggestions: [], secrets: [], githubStatuses: false, actionsRunners: false,
+            pullRequestSecrets: true, manager: true
+        )
+        XCTAssertEqual(object(object(children(children(children(on)[0])[4]).first)["props"])["disabled"], .bool(false))
         // Secrets: a Row per secret with a compact Delete; Add secret = the Section's action.
         let secrets = children(tree)[1]
         XCTAssertEqual(component(secrets), "Section")

@@ -78,7 +78,7 @@ const iso = (value: Date | string): string => (typeof value === `string` ? value
 
 /** The CI section of the Settings tab. `manager` = the member who shared
  *  the repo or a team owner (everyone else: disabled, no secret actions). */
-export function RepoCiSection({ repositoryId, provider, manager }: { repositoryId: string; provider: string; manager: boolean }) {
+export function RepoCiSection({ repositoryId, provider, manager, owner }: { repositoryId: string; provider: string; manager: boolean; owner: boolean }) {
   const phone = useIsMobile()
   const { runs } = useRepoRuns(repositoryId)
   const [config, setConfig] = useState<CiConfig | null>(null)
@@ -108,10 +108,14 @@ export function RepoCiSection({ repositoryId, provider, manager }: { repositoryI
   const pipelines = useMemo(() => pipelineRows(runs), [runs])
   const suggestions = useMemo(() => checkSuggestions(checks, current.requiredChecks), [checks, current.requiredChecks])
   const tree = useMemo(
-    () => repoCiSectionTree({ phone, provider, manager, pipelines, suggestions, secrets, config: current, busy }),
+    () => repoCiSectionTree({ phone, provider, manager, owner, pipelines, suggestions, secrets, config: current, busy }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [phone, provider, manager, pipelines, suggestions, secrets, current.githubStatuses, current.actionsRunners, current.pullRequestSecrets, busy]
+    [phone, provider, manager, owner, pipelines, suggestions, secrets, current.githubStatuses, current.actionsRunners, current.pullRequestSecrets, busy]
   )
+  // #EXP-2861: the pull request secrets Switch is bound too: the stored value wins.
+  useEffect(() => {
+    surfaceRef.current?.setData(REPO_CI_PATHS.pullRequestSecrets, current.pullRequestSecrets)
+  }, [current.pullRequestSecrets])
   // The ChipInput's `values` is bound: the stored list wins.
   const requiredKey = current.requiredChecks.join(`\n`)
   useEffect(() => {
@@ -141,10 +145,27 @@ export function RepoCiSection({ repositoryId, provider, manager }: { repositoryI
       case REPO_CI_EVENTS.pullRequestSecrets: {
         const patch = repoCiConfigAfter(current, event.name, event.payload)
         if (!patch || !manager) return
+        // #EXP-2861: turning pull request secrets on asks first.
+        if (patch.pullRequestSecrets === true) {
+          // The Switch shows on while the warning asks; Cancel puts it back.
+          if (owner) set(REPO_CI_PATHS.pullRequestSecretsOpen, true)
+          else set(REPO_CI_PATHS.pullRequestSecrets, false)
+          return
+        }
         setConfig({ ...current, ...patch })
         void act(`save`, `the CI settings`, () => trpc.ci.setRepoConfig.mutate({ repositoryId, ...patch }, SKIP_ERROR_TOAST))
         return
       }
+      case REPO_CI_EVENTS.confirmPullRequestSecrets:
+        set(REPO_CI_PATHS.pullRequestSecretsOpen, false)
+        if (!owner || !manager) return
+        setConfig({ ...current, pullRequestSecrets: true })
+        void act(`save`, `the CI settings`, () => trpc.ci.setRepoConfig.mutate({ repositoryId, pullRequestSecrets: true }, SKIP_ERROR_TOAST))
+        return
+      case REPO_CI_EVENTS.cancelPullRequestSecrets:
+        set(REPO_CI_PATHS.pullRequestSecretsOpen, false)
+        set(REPO_CI_PATHS.pullRequestSecrets, current.pullRequestSecrets)
+        return
       case REPO_CI_EVENTS.addSecret:
         if (!manager || busy) return
         set(REPO_CI_PATHS.secretName, ``)
@@ -191,7 +212,7 @@ export function RepoCiSection({ repositoryId, provider, manager }: { repositoryI
       <CiSurface
         surfaceId={`repo-ci-${repositoryId}`}
         tree={tree}
-        data={{ required: [...current.requiredChecks], secretOpen: false, secret: { name: ``, value: `` }, deleteOpen: false }}
+        data={{ required: [...current.requiredChecks], secretOpen: false, secret: { name: ``, value: `` }, deleteOpen: false, pullRequestSecretsOpen: false, pullRequestSecrets: current.pullRequestSecrets }}
         onAction={onAction}
         surfaceRef={surfaceRef}
       />

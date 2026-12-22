@@ -70,7 +70,7 @@ public enum RepoCi {
             case .pullRequestSecrets:
                 SwitchCopy(
                     label: "Secrets for pull requests",
-                    description: "Pull request runs get this repository's secrets too. Off: only default-branch, tag and merge-train runs."
+                    description: "When on, pull request and merge-train runs can read this repository's secrets; when off, only runs of the protected default branch can."
                 )
             }
         }

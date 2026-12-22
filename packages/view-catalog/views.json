@@ -1974,7 +1974,7 @@
       "id": "repo-ci",
       "group": "settings",
       "title": "Repository CI settings",
-      "blurb": "The CI section of the repo page's Settings tab (#EXP-1617, repo-ci.json): its pipelines with their state, the required checks, the secrets (names only; Add secret opens a dialog with a password field) for GitHub repos Report to GitHub and GitHub Actions on team devices, and Secrets for pull requests (off: only default-branch, tag and merge-train runs get them, #EXP-2180).",
+      "blurb": "The CI section of the repo page's Settings tab (#EXP-1617, repo-ci.json): its pipelines with their state, the required checks, the secrets (names only; Add secret opens a dialog with a password field) for GitHub repos Report to GitHub and GitHub Actions on team devices, and Secrets for pull requests (#EXP-2180, #EXP-2861: an owner turns it on in the web app, after a warning; it covers pull request and merge-train runs; off: only runs of the protected default branch get them).",
       "order": 33,
       "web": {
         "route": "/t/$teamSlug/repos/engine?tab=settings",
