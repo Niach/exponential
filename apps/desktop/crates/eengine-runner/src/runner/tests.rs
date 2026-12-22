@@ -59,6 +59,7 @@ fn providers() -> Providers {
         identity: None,
         synced: None,
         extensions: Vec::new(),
+        zone: local_zone(),
     }
 }
 

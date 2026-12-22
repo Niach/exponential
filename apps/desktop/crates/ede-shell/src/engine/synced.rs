@@ -19,6 +19,8 @@ use eengine::providers::{EngineIdentity, Identity, Pushed, SyncTransport, System
 use eengine::outbox::OutboxEntry;
 use eengine::{SyncedListener, SyncedRecordStore};
 use eengine_runner::paint::Inbound;
+use eengine_runner::runner::local_zone;
+use eui_gpui::runtime::ZoneFn;
 use eui_core::host::RecordRow;
 use serde_json::{Map, Value};
 use sync::app_outbox::{PublishedVersions, ReplayErrors, StoreLog, TrpcTransport};
@@ -36,7 +38,7 @@ pub struct TeamApp {
 }
 
 /// The team's apps from the account's `apps` rows: published, not deleted,
-/// the published format 7 envelope; by name.
+/// the published format 7 envelope (none: [`EngineApp::outdated`]); by name.
 pub fn team_apps(rows: &[Map<String, Value>], team_id: &str) -> Vec<TeamApp> {
     let mut out: Vec<TeamApp> = rows
         .iter()
@@ -44,10 +46,20 @@ pub fn team_apps(rows: &[Map<String, Value>], team_id: &str) -> Vec<TeamApp> {
         .filter(|row| row.get("team_id").and_then(Value::as_str) == Some(team_id))
         .filter_map(|row| serde_json::from_value::<domain::rows::AppRow>(Value::Object(row.clone())).ok())
         .filter(|a| a.deleted_at.is_none() && a.published_version.unwrap_or(0) > 0)
-        .filter_map(|a| {
-            let mut app = EngineApp::of(a.express?, std::path::PathBuf::from(format!("team:{team_id}/{}", a.id)))?;
+        .map(|a| {
+            let path = std::path::PathBuf::from(format!("team:{team_id}/{}", a.id));
+            let mut app = a.express.and_then(|file| EngineApp::of(file, path.clone())).unwrap_or_else(|| EngineApp {
+                id: a.id.clone(),
+                name: a.name,
+                description: a.description.unwrap_or_default(),
+                version: String::new(),
+                path,
+                file: Value::Null,
+                store_key: None,
+                team: None,
+            });
             app.store_key = Some(a.id.clone());
-            Some(TeamApp { app, team_id: team_id.to_string(), store_key: a.id, published: a.published_version })
+            TeamApp { app, team_id: team_id.to_string(), store_key: a.id, published: a.published_version }
         })
         .collect();
     out.sort_by(|a, b| a.app.name.to_lowercase().cmp(&b.app.name.to_lowercase()));
@@ -110,32 +122,87 @@ pub fn member_identity(rows: &[Map<String, Value>], user_id: &str, team_id: &str
     EngineIdentity::Member { user_id: user_id.to_string(), role, access: None }
 }
 
-/// The viewer of one team's apps; the role follows `team_members`.
-pub struct MemberIdentity(RwLock<EngineIdentity>);
+/// Every synced user's name (a former member still names their rows).
+pub fn user_names(rows: &[Map<String, Value>]) -> HashMap<String, String> {
+    rows.iter().filter_map(|r| Some((r.get("id")?.as_str()?.to_string(), r.get("name")?.as_str()?.to_string()))).collect()
+}
+
+/// What one team's apps know of its people and place: the viewer, whose
+/// role follows `team_members`, everyone's name (`users`) and the name of
+/// the team's zone (`teams`; none = the computer's), as the IDE reads them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Membership {
+    pub viewer: EngineIdentity,
+    pub names: Arc<HashMap<String, String>>,
+    pub zone: Option<String>,
+}
+
+impl Membership {
+    pub fn of(user_id: &str, team_id: &str, rows: &LoginRows) -> Self {
+        let team = rows.teams.iter().find(|t| t.get("id").and_then(Value::as_str) == Some(team_id));
+        Membership {
+            viewer: member_identity(&rows.members, user_id, team_id),
+            names: rows.names.clone(),
+            zone: team.and_then(|t| t.get("time_zone")?.as_str()).map(str::to_string),
+        }
+    }
+}
+
+/// The login's rows the teams' apps follow: `team_members`, `teams` and `users`' names.
+#[derive(Default)]
+pub struct LoginRows {
+    pub members: Vec<Map<String, Value>>,
+    pub teams: Vec<Map<String, Value>>,
+    pub names: Arc<HashMap<String, String>>,
+}
+
+/// One team's [`Membership`], live: its running apps read it at each use.
+pub struct MemberIdentity(Arc<RwLock<Membership>>);
 
 impl MemberIdentity {
-    pub fn new(identity: EngineIdentity) -> Self {
-        MemberIdentity(RwLock::new(identity))
+    pub fn new(membership: Membership) -> Self {
+        MemberIdentity(Arc::new(RwLock::new(membership)))
     }
 
-    pub fn set(&self, identity: EngineIdentity) {
-        *self.0.write().unwrap_or_else(|p| p.into_inner()) = identity;
+    /// True = it moved.
+    pub fn set(&self, membership: Membership) -> bool {
+        let mut now = self.0.write().unwrap_or_else(|p| p.into_inner());
+        std::mem::replace(&mut *now, membership.clone()) != membership
+    }
+
+    /// The team's zone, else the computer's, as it is at each call.
+    pub fn zone(&self) -> ZoneFn {
+        let (membership, local) = (self.0.clone(), local_zone());
+        Arc::new(move |ms| {
+            let team = domain::team_zone::resolve_zone(membership.read().unwrap_or_else(|p| p.into_inner()).zone.as_deref());
+            team.map_or_else(|| local(ms), |zone| domain::team_zone::zone_offset(&zone, ms))
+        })
     }
 }
 
 impl Identity for MemberIdentity {
     fn identity(&self) -> EngineIdentity {
-        self.0.read().unwrap_or_else(|p| p.into_inner()).clone()
+        self.0.read().unwrap_or_else(|p| p.into_inner()).viewer.clone()
+    }
+
+    fn names(&self) -> Arc<HashMap<String, String>> {
+        self.0.read().unwrap_or_else(|p| p.into_inner()).names.clone()
     }
 }
 
 /// The queue moved: every app's pump re-reads its sources.
 struct Pumps(Arc<Mutex<Vec<flume::Sender<Inbound>>>>);
 
+impl Pumps {
+    /// Every app re-reads its sources; one that went leaves the list.
+    fn refresh(pumps: &Mutex<Vec<flume::Sender<Inbound>>>) {
+        pumps.lock().unwrap_or_else(|p| p.into_inner()).retain(|tx| tx.send(Inbound::StoreChanged).is_ok());
+    }
+}
+
 impl SyncedListener for Pumps {
     fn changed(&self) {
-        // An app that went leaves the list.
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).retain(|tx| tx.send(Inbound::StoreChanged).is_ok());
+        Pumps::refresh(&self.0);
     }
 
     fn refused(&self, entry: &OutboxEntry, verb: &str, pushed: &Pushed) {
@@ -216,17 +283,18 @@ impl Login {
 
     /// The running apps follow `apps` (every team's): the gone ones go, the
     /// new ones boot next to the others, whose windows stay; each team's
-    /// viewer follows `members`. One team whose stores do not open leaves the
+    /// [`Membership`] follows `rows`. One team whose stores do not open leaves the
     /// others running. True = the set moved.
-    pub fn follow(&mut self, engine: &super::SharedEngine, apps: &[TeamApp], members: &[Map<String, Value>], cx: &mut gpui::App) -> bool {
+    pub fn follow(&mut self, engine: &super::SharedEngine, apps: &[TeamApp], rows: &LoginRows, cx: &mut gpui::App) -> bool {
         let mut moved = super::retain(engine, |a| apps.iter().any(|w| w.store_key == a.key()), cx);
         self.teams.retain(|id, _| apps.iter().any(|a| &a.team_id == id));
         let mut ids: Vec<&str> = apps.iter().map(|a| a.team_id.as_str()).collect();
         ids.dedup();
+        let mut renamed = false;
         for id in ids {
-            let identity = member_identity(members, &self.user_id, id);
+            let identity = Membership::of(&self.user_id, id, rows);
             if let Some(team) = self.teams.get(id) {
-                team.identity.set(identity);
+                renamed |= team.identity.set(identity);
             } else {
                 let viewer = Arc::new(MemberIdentity::new(identity));
                 match super::Stores::open(self.data_dir.join(id)) {
@@ -241,6 +309,9 @@ impl Login {
             }
             let own = apps.iter().filter(|a| a.team_id == id).map(|a| a.app.clone()).collect();
             moved |= super::add(engine, own, &self.teams[id].stores, cx);
+        }
+        if renamed {
+            Pumps::refresh(&self.synced.pumps);
         }
         moved
     }
@@ -264,6 +335,7 @@ mod tests {
             row(json!({"id": "app-1", "team_id": "t-1", "slug": "notes", "name": "Notes (team)", "express": package.to_string(), "published_version": 3, "deleted_at": null})),
             row(json!({"id": "app-2", "team_id": "t-1", "slug": "draft", "name": "Draft", "express": package.to_string(), "published_version": 0, "deleted_at": null})),
             row(json!({"id": "app-3", "team_id": "t-2", "slug": "other", "name": "Other", "express": package.to_string(), "published_version": 1, "deleted_at": null})),
+            row(json!({"id": "app-5", "team_id": "t-4", "slug": "six", "name": "Six", "package": {"formatVersion": 6, "id": "six"}, "published_version": 2, "deleted_at": null})),
             row(json!({"id": "app-4", "team_id": "t-1", "slug": "gone", "name": "Gone", "express": package.to_string(), "published_version": 1, "deleted_at": "2026-11-01 10:00:00"})),
         ];
         let apps = team_apps(&rows, "t-1");
@@ -271,6 +343,11 @@ mod tests {
         assert_eq!((apps[0].app.id.as_str(), apps[0].store_key.as_str(), apps[0].published), ("at-exponential-notes", "app-1", Some(3)));
         assert_eq!(apps[0].app.store_key.as_deref(), Some("app-1"));
         assert_eq!(apps[0].app.name, "Notes");
+        assert!(apps[0].app.is("app-1") && apps[0].app.is("at-exponential-notes") && !apps[0].app.outdated());
+        assert!(apps[0].app.is("at.exponential.notes"), "the installed Notes' pin is the team's");
+        // Published in format 6 alone: listed, by the row's name, for its toast.
+        let six = team_apps(&rows, "t-4").remove(0).app;
+        assert_eq!((six.key(), six.name.as_str(), six.outdated(), six.served()), ("app-5", "Six", true, false));
         // #EXP-2782: the login's: every team's, each under its own team.
         let teams = [("t-2".to_string(), "Acme".to_string()), ("t-1".to_string(), "Side".to_string()), ("t-3".to_string(), "Empty".to_string())];
         let all: Vec<_> = login_apps(&rows, &teams).into_iter().map(|a| (a.store_key, a.team_id, a.app.team.unwrap())).collect();
@@ -288,6 +365,28 @@ mod tests {
         let r = &grouped["app-1"][0];
         assert_eq!((r.id.as_str(), r.data["text"].as_str()), ("r1", Some("hi")));
         assert_eq!(r.created_at, "2026-11-07T10:00:00.000Z");
+    }
+
+    /// Names and days as the Exponential app has them; a team without a
+    /// zone (or with one nobody knows) has the computer's.
+    #[test]
+    fn a_teams_apps_know_its_people_and_its_zone() {
+        let mut rows = LoginRows {
+            members: vec![row(json!({"team_id": "t-1", "user_id": "u1", "role": "owner"}))],
+            teams: vec![row(json!({"id": "t-1", "time_zone": "Pacific/Kiritimati"})), row(json!({"id": "t-2", "time_zone": null}))],
+            names: Arc::new(user_names(&[row(json!({"id": "u2", "name": "Mia Weber"})), row(json!({"id": "u3", "name": null}))])),
+        };
+        let team = MemberIdentity::new(Membership::of("u1", "t-1", &rows));
+        assert_eq!(team.names().get("u2").map(String::as_str), Some("Mia Weber"));
+        assert_eq!(team.names().len(), 1);
+        let zone = team.zone();
+        assert_eq!(zone(1.8e12), 14 * 60);
+        assert_eq!(MemberIdentity::new(Membership::of("u1", "t-2", &rows)).zone()(1.8e12), local_zone()(1.8e12));
+        // The team moves: the running apps follow.
+        assert!(!team.set(Membership::of("u1", "t-1", &rows)));
+        rows.teams[0].insert("time_zone".into(), json!("Pacific/Pago_Pago"));
+        assert!(team.set(Membership::of("u1", "t-1", &rows)));
+        assert_eq!(zone(1.8e12), -11 * 60);
     }
 
     #[test]

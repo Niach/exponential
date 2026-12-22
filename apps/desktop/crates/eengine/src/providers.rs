@@ -3,6 +3,7 @@
 //! validation, the viewer each identity kind yields and the network policy.
 //! Locked by `packages/eengine/fixtures/providers.json`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -167,6 +168,12 @@ pub enum EngineIdentity {
 
 pub trait Identity: Send + Sync {
     fn identity(&self) -> EngineIdentity;
+
+    /// The names of the people whose rows the viewer sees (user id → name):
+    /// a row's `author`, a member ref. None on a device of its own.
+    fn names(&self) -> Arc<HashMap<String, String>> {
+        Arc::default()
+    }
 }
 
 /// The viewer genUI's record policy judges (`recordRefusal`).
@@ -236,7 +243,13 @@ impl Clock for SystemClock {
 
 /// The IANA zone today/now/month are read in.
 pub trait HostZone: Send + Sync {
+    /// Empty = the zone has no name here, only a day ([`Self::today`]).
     fn zone(&self) -> String;
+
+    /// The day (`YYYY-MM-DD`) it is there at `now` (ISO 8601 UTC); `None` = UTC's.
+    fn today(&self, _now: &str) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

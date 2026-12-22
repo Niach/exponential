@@ -10,12 +10,13 @@ use std::sync::{Arc, Mutex};
 use eengine::broker::{GrantValue, Verdict};
 use eengine::capability::Broker;
 use eengine::consent::{ConsentAnswer, GrantVia};
-use eengine::providers::{Clock as _, SystemClock};
+use eengine::providers::SystemClock;
 use eengine::providers::{engine_record_refusal, engine_viewer, Failure, Identity, RecordEvent, Subscription, WriteAck, WriteBatch};
 use eengine::outbox::{OutboxEntry, OutboxWrite};
 use eengine::synced::{record_call, SyncedRecordStore};
+use eui_gpui::runtime::ZoneFn;
 use eengine::{
-    runner_failure, runner_package, runner_toast, AppInstance, BlobStore, CallResult, Capability, Effect, FormFactor, HostConfig, HostInfo, LifecycleEvent, LoadError, Presentation, RecordStore, RunnerConfig, RunnerFailure, Vault, WindowHost,
+    runner_failure, runner_package, runner_toast, AppInstance, BlobStore, CallResult, Capability, Effect, FormFactor, HostConfig, HostInfo, HostZone, LifecycleEvent, LoadError, Presentation, RecordStore, RunnerConfig, RunnerFailure, Vault, WindowHost,
 };
 use serde_json::{json, Map, Value};
 
@@ -167,6 +168,32 @@ pub struct Providers {
     pub synced: Option<Synced>,
     /// The extension catalogs this host paints ([`HostConfig::extensions`]).
     pub extensions: Vec<String>,
+    /// The zone the app's days are in: its team's, else the computer's ([`local_zone`]).
+    pub zone: ZoneFn,
+}
+
+/// The computer's own zone, as it is at each call.
+pub fn local_zone() -> ZoneFn {
+    use chrono::{Local, Offset as _, TimeZone as _};
+    Arc::new(|ms| Local.timestamp_millis_opt(ms as i64).single().map_or(0, |t| t.offset().fix().local_minus_utc() / 60))
+}
+
+/// The day it is in `zone` at an instant (epoch ms), as the screens' `today()` reads it.
+fn day(zone: &ZoneFn, ms: f64) -> Option<String> {
+    eui_core::host::host_params(Some(ms), Some(&**zone)).get("today").and_then(Value::as_str).map(str::to_string)
+}
+
+/// The Engine's half of the zone: the day a records source reads (its month view).
+struct Zone(ZoneFn);
+
+impl HostZone for Zone {
+    fn zone(&self) -> String {
+        String::new()
+    }
+
+    fn today(&self, now: &str) -> Option<String> {
+        day(&self.0, eengine_express::host::parse_iso(now)? as f64)
+    }
 }
 
 /// A connected host's synced store for one app (`app` = the app's key in
@@ -284,6 +311,7 @@ pub struct Runner {
     /// The format 7 envelope this app is, whose actions the engine runs.
     envelope: Option<Value>,
     device: String,
+    zone: ZoneFn,
 }
 
 impl Runner {
@@ -314,7 +342,7 @@ impl Runner {
             vault: providers.vault,
             window: opens.clone(),
             clock: Arc::new(SystemClock),
-            zone: None,
+            zone: Some(Arc::new(Zone(providers.zone.clone()))),
             network: config.network,
             sync: None,
             capabilities: providers.capabilities,
@@ -327,7 +355,7 @@ impl Runner {
             LoadError::Signature(_) => RunnerFailure::Signature,
             LoadError::Invalid(_) => RunnerFailure::Invalid,
         })?;
-        Ok(Runner { instance, opens, storage, blobs: providers.blobs, config, form, pending: None, identity, synced: providers.synced, envelope, device })
+        Ok(Runner { instance, opens, storage, blobs: providers.blobs, config, form, pending: None, identity, synced: providers.synced, envelope, device, zone: providers.zone })
     }
 
     pub fn config(&self) -> &RunnerConfig {
@@ -358,6 +386,11 @@ impl Runner {
 
     pub fn form(&self) -> FormFactor {
         self.form
+    }
+
+    /// The zone the app's days are in.
+    pub fn zone(&self) -> ZoneFn {
+        self.zone.clone()
     }
 
     pub fn pending(&self) -> Option<&PendingAsk> {
@@ -472,10 +505,9 @@ impl Runner {
         let rows: Vec<Value> = rows.into_iter().map(|r| json!({"id": r.id, "kind": r.kind, "data": r.data, "createdBy": r.created_by, "authorId": r.author_id})).collect();
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
         let rand_hex = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-        // The screens' `today()` is UTC's here too.
-        let now = SystemClock.now();
+        let today = day(&self.zone, now_ms as f64);
         let me = engine_viewer(&self.identity.identity()).id;
-        let inputs = eengine_plan::RunInputs { now_ms, rand_hex: &rand_hex, device: &self.device, today: now.get(..10), me: Some(&me) };
+        let inputs = eengine_plan::RunInputs { now_ms, rand_hex: &rand_hex, device: &self.device, today: today.as_deref(), me: Some(&me) };
         let refused = |call: &Value| format!("{} was not allowed", call["function"].as_str().unwrap_or_default());
         match eengine_plan::plan(app, envelope, &rows, action, args, &inputs, &[])? {
             eengine_plan::Step::Read(call) => Err(refused(&call)),

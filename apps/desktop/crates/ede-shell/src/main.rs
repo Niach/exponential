@@ -515,9 +515,9 @@ struct Shell {
     focus_next: system::FocusNext,
     /// The installed packages (the factory and the person's directories).
     engine_apps: Vec<engine::EngineApp>,
-    /// The login's team apps that open in the Exponential app
-    /// ([`engine::EngineApp::served`]), by the server's app id.
-    holder_apps: Vec<String>,
+    /// The login's team apps the Engine does not run: they open in the
+    /// Exponential app ([`engine::EngineApp::served`], or refused here).
+    holder_apps: Vec<engine::EngineApp>,
     /// #VAPP-273: the login's synced store and its teams' own, while the
     /// Engine runs the login's apps (#EXP-2782: every team's).
     engine_login: Option<engine::synced::Login>,
@@ -876,17 +876,7 @@ impl HostPlugin for Host {
                 } else if let Some(command) = args.get("command").and_then(Value::as_str) {
                     person_launch(&self.shell, command);
                 } else if let Some(app) = args.get("app").and_then(Value::as_str) {
-                    let engine_app = self.shell.borrow().engine.as_ref().is_some_and(|e| e.borrow().has(app));
-                    if engine_app {
-                        // #VAPP-273: an app on the Engine: its window, in this process.
-                        let (s, app) = (self.shell.clone(), app.to_string());
-                        cx.defer(move |cx| {
-                            let engine = s.borrow().engine.clone();
-                            if let Some(engine) = engine {
-                                engine::open_app(&engine, &app, cx);
-                            }
-                        });
-                    } else if app.trim_end_matches(".desktop") == system_settings::APP_ID {
+                    if app.trim_end_matches(".desktop") == system_settings::APP_ID {
                         // #EDE-273: System Settings is the shell's own window.
                         let s = self.shell.clone();
                         cx.defer(move |cx| settings_show(&s, cx));
@@ -1890,11 +1880,11 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
         return;
     }
     // The login's team apps leave the start menu with it.
-    team_apps_set(shell, &[], cx);
+    team_apps_set(shell, &TeamApps::default(), cx);
     if target.is_none() {
         return;
     }
-    let apps = shell.borrow().engine_apps.clone();
+    let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.served()).cloned().collect();
     if apps.is_empty() {
         return;
     }
@@ -1935,12 +1925,13 @@ fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
 /// #EXP-2782: the start menu lists the login's published team apps (one
 /// entry per team; none on a Local desktop) beside the installed ones; an
 /// installed package a team publishes is reached through the team's entry.
-fn team_apps_set(shell: &SharedShell, team: &[engine::synced::TeamApp], cx: &mut App) {
+fn team_apps_set(shell: &SharedShell, team: &TeamApps, cx: &mut App) {
     {
         let mut s = shell.borrow_mut();
-        s.holder_apps = team.iter().filter(|t| !t.app.served()).map(|t| t.store_key.clone()).collect();
-        let mut all: Vec<apps::App> = s.installed.iter().filter(|a| !team.iter().any(|t| t.app.id == a.id)).cloned().collect();
-        all.extend(engine::team_entries(team));
+        s.holder_apps = team.in_holder.iter().map(|t| t.app.clone()).collect();
+        let team = [team.running.as_slice(), &team.in_holder].concat();
+        let mut all: Vec<apps::App> = s.installed.iter().filter(|a| !team.iter().any(|t| t.app.is(&a.id))).cloned().collect();
+        all.extend(engine::team_entries(&team));
         all.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         if all.iter().map(|a| (&a.id, &a.name)).eq(s.apps.iter().map(|a| (&a.id, &a.name))) {
             return;
@@ -1951,20 +1942,28 @@ fn team_apps_set(shell: &SharedShell, team: &[engine::synced::TeamApp], cx: &mut
     model_changed(shell, cx);
 }
 
+/// The login's published team apps: the Engine's, and those that open in
+/// the Exponential app.
+#[derive(Default)]
+struct TeamApps {
+    running: Vec<engine::synced::TeamApp>,
+    in_holder: Vec<engine::synced::TeamApp>,
+}
+
 /// The login's published team apps (none while the holder has no store yet).
-fn engine_login_run(shell: &SharedShell, cx: &mut App) -> Vec<engine::synced::TeamApp> {
+fn engine_login_run(shell: &SharedShell, cx: &mut App) -> TeamApps {
     let (account, store, teams) = {
         let s = shell.borrow();
-        let Some(account) = s.workspaces.session_account() else { return Vec::new() };
+        let Some(account) = s.workspaces.session_account() else { return TeamApps::default() };
         let Some(store) = s.workspaces.store(&account.id) else {
             tracing::info!("no synced store for the login yet");
-            return Vec::new();
+            return TeamApps::default();
         };
         (account, store, s.workspaces.login_teams())
     };
     let rows = |shape: &str| sync::shapes::shape_by_name(shape).and_then(|spec| store.read_all(spec).ok()).unwrap_or_default();
     // The ones the shell serves run on its Engine; the others only show in the start menu.
-    let (apps, in_holder): (Vec<_>, Vec<_>) = engine::synced::login_apps(&rows("apps"), &teams).into_iter().partition(|a| a.app.served());
+    let (apps, mut in_holder): (Vec<_>, Vec<_>) = engine::synced::login_apps(&rows("apps"), &teams).into_iter().partition(|a| a.app.served());
     // Out of the shell while apps boot: they may borrow it.
     let (login, eng) = {
         let mut s = shell.borrow_mut();
@@ -1973,14 +1972,15 @@ fn engine_login_run(shell: &SharedShell, cx: &mut App) -> Vec<engine::synced::Te
     let opened = login.is_none();
     let mut login = match login {
         Some(login) => login,
-        None if apps.is_empty() => return in_holder,
+        None if apps.is_empty() => return TeamApps { running: Vec::new(), in_holder },
         None => {
             let synced = engine::synced::LoginStores::open(&shell.borrow().workspaces, &account);
             match synced {
                 Ok(synced) => engine::synced::Login::new(synced, &account.user_id, engine::data_dir().join("teams")),
                 Err(e) => {
                     tracing::warn!("the login's records: {e}");
-                    return in_holder;
+                    in_holder.extend(apps);
+                    return TeamApps { running: Vec::new(), in_holder };
                 }
             }
         }
@@ -1988,18 +1988,19 @@ fn engine_login_run(shell: &SharedShell, cx: &mut App) -> Vec<engine::synced::Te
     let eng = eng.unwrap_or_else(|| engine::empty(cx));
     login.synced.set_apps(&apps);
     login.synced.feed(&store);
-    if login.follow(&eng, &apps, &rows("team_members"), cx) {
+    let people = engine::synced::LoginRows { members: rows("team_members"), teams: rows("teams"), names: Arc::new(engine::synced::user_names(&rows("users"))) };
+    if login.follow(&eng, &apps, &people, cx) {
         engine_seat(shell, &eng, cx);
     }
     if opened {
         login.synced.flush();
     }
-    let mut running: Vec<_> = apps.into_iter().filter(|a| eng.borrow().has(a.app.key())).collect();
-    running.extend(in_holder);
+    let (running, refused): (Vec<_>, Vec<_>) = apps.into_iter().partition(|a| eng.borrow().has(a.app.key()));
+    in_holder.extend(refused);
     let mut s = shell.borrow_mut();
     s.engine = Some(eng);
     s.engine_login = Some(login);
-    running
+    TeamApps { running, in_holder }
 }
 
 /// The open Local desktop, else the index's current, opened once
@@ -2576,11 +2577,19 @@ const EXPONENTIAL_APPS: [&str; 2] = ["at.exponential", "at.exponential.staging"]
 /// opens its window, any other app launches.
 fn launch_or_own(shell: &SharedShell, app: &str, cx: &mut App) {
     let wanted = app.trim_end_matches(".desktop");
-    let in_holder = shell.borrow().holder_apps.iter().any(|a| a == wanted);
+    let running = shell.borrow().engine.clone().filter(|e| e.borrow().has(wanted));
+    if let Some(engine) = running {
+        // #VAPP-273: an app on the Engine: its window, in this process.
+        engine::open_app(&engine, wanted, cx);
+        return;
+    }
+    let in_holder = shell.borrow().holder_apps.iter().find(|a| a.is(wanted)).cloned();
     if wanted == system_settings::APP_ID {
         settings_show(shell, cx);
-    } else if in_holder {
-        let key = engine::EngineApp::holder_key(wanted);
+    } else if let Some(app) = in_holder.as_ref().filter(|a| a.outdated()) {
+        failed_action(shell, "open", &app.name, "Its team has to publish it again before it opens.", cx);
+    } else if let Some(app) = in_holder {
+        let key = engine::EngineApp::holder_key(app.key());
         route_open(shell, &key, link_router::Route::Holder(key.clone()), cx);
     } else if EXPONENTIAL_APPS.contains(&wanted) {
         exponential_open(shell, cx);
@@ -2604,6 +2613,13 @@ fn exponential_open(shell: &SharedShell, cx: &mut App) {
 /// clicks launches anything once.
 fn launch_app(shell: &SharedShell, app: &str, cx: &mut App) {
     let wanted = app.trim_end_matches(".desktop");
+    // An installed app the Engine does not run now.
+    let idle = shell.borrow().engine_apps.iter().find(|a| a.is(wanted)).map(|a| a.name.clone());
+    if let Some(name) = idle {
+        let why = if on_local(shell) { "This version of arcOS can't run it." } else { "It opens on a Local desktop only." };
+        failed_action(shell, "open", &name, why, cx);
+        return;
+    }
     let exec = shell.borrow().apps.iter().find(|a| a.id.trim_end_matches(".desktop") == wanted).map(|a| a.exec.clone());
     let Some(exec) = exec else {
         // A pin of a team app while signed out, or of an app that is gone.
@@ -6832,11 +6848,7 @@ fn main() {
         engine_boot(&shell, cx);
         let open_apps = shell.borrow().options.open_app.clone();
         for app in open_apps {
-            let eng = shell.borrow().engine.clone().filter(|e| e.borrow().has(&app));
-            match eng {
-                Some(eng) => engine::open_app(&eng, &app, cx),
-                None => launch_or_own(&shell, &app, cx),
-            }
+            launch_or_own(&shell, &app, cx);
         }
 
         // The main loop's inputs: file changes, window lists, hotkeys,
