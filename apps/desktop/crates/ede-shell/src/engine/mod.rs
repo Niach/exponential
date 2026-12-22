@@ -7,9 +7,8 @@
 //! the same `app`, `consent`, `permissions` and `toast` surfaces as an
 //! exported app) in ONE genUI host per app; its window is a plain toplevel
 //! of the shell process (the compositor and the taskbar see it by its app
-//! id), and each `screens[].widget` is a layer surface on the `bottom`
-//! layer, stacked down the top-right of the ground (shell-layout.json
-//! `widgets`), live while the window is closed. Every app is a format 7
+//! id), and a `screens[].widget` the person placed paints on a surface of its
+//! own (`widgets.rs`), live while the window is closed. Every app is a format 7
 //! envelope; an older package is only listed, for its toast.
 
 // #EDE-239: the Local desktop agent's MCP tools (#EDE-58); its runner went
@@ -27,17 +26,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use eengine::{FormFactor, FsBlobStore, NetworkPolicy, RunnerConfig, SqliteRecordStore};
-use eengine_runner::paint::{self, Ctx, Inbound, RunnerView, WidgetView};
+use eengine_runner::paint::{self, Ctx, Inbound, RunnerView};
 use eengine_runner::runner::{is_envelope, local_zone, Providers, Runner};
 use eengine_runner::vault::RunnerVault;
-use eui_core::host::PackageWidget;
+use eui_core::host::{ParsedSource, ResolvedScreen};
 use eui_core::theme::ResolvedTheme;
 use eui_gpui::host::HostPlugin;
-use eui_gpui::runtime::{ExponentialHost, ZoneFn};
-use gpui::{
-    layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
-    point, prelude::*, px, size, AnyWindowHandle, App, Bounds, Subscription, Task, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowId, WindowKind, WindowOptions,
-};
+use eui_gpui::runtime::{sync_function, Emit, ExponentialHost, ZoneFn};
+use gpui::{prelude::*, px, size, AnyWindowHandle, App, Bounds, Subscription, Task, TitlebarOptions, WindowBounds, WindowId, WindowKind, WindowOptions};
 use serde_json::{json, Value};
 use uicore_data::apps;
 use uicore_model::layout::shell_layout;
@@ -122,6 +118,12 @@ impl EngineApp {
     /// published again.
     pub fn outdated(&self) -> bool {
         !is_envelope(&self.file)
+    }
+
+    /// Does the app read this computer (the `system` port)? Such an app is
+    /// its widgets and their details alone: no window, no start menu entry.
+    pub fn reads_system(&self) -> bool {
+        self.file["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(|p| p["kind"] == "system"))
     }
 
     /// Does the shell serve everything the app uses: its own records and the
@@ -348,7 +350,35 @@ impl HostPlugin for Plugin {
     }
 }
 
-/// One app as it runs: its runner context, its window (when open) and its widget surfaces.
+/// What the shell does for the apps it runs.
+pub trait Desk {
+    /// A press in the widget `placement` (`details`: in its details) goes to
+    /// a screen; false = the app's window shows it.
+    fn navigate(&self, app: &str, placement: &str, details: bool, screen: &str, params: &serde_json::Map<String, Value>, cx: &mut App) -> bool;
+    /// The app follows a `system:` source; the subscription's id.
+    fn bind(&self, app: &str, source: &ParsedSource, emit: Emit) -> Option<u64>;
+    fn unbind(&self, id: u64);
+    /// `system.pick_color` for the widget `placement`.
+    fn pick_color(&self, app: &str, placement: &str, cx: &mut App) -> Result<(), String>;
+}
+
+/// The surfaces of a placed widget: its own and its details'.
+pub fn widget_surface(placement: &str) -> String {
+    format!("widget-{placement}")
+}
+
+pub fn details_surface(placement: &str) -> String {
+    format!("details-{placement}")
+}
+
+/// The placement whose widget (or details: true) paints on a live surface.
+fn placement_of(ctx: &Ctx, live: &str) -> Option<(String, bool)> {
+    let surfaces = ctx.surfaces.borrow();
+    let name = surfaces.name(live);
+    name.strip_prefix("widget-").map(|id| (id.to_string(), false)).or_else(|| Some((name.strip_prefix("details-")?.to_string(), true)))
+}
+
+/// One app as it runs: its runner context and its window (when open).
 pub struct Running {
     pub app: EngineApp,
     pub ctx: Rc<Ctx>,
@@ -356,9 +386,6 @@ pub struct Running {
     pub me: String,
     pub theme: Arc<ResolvedTheme>,
     pub window: Option<AnyWindowHandle>,
-    /// `(widget, surface id)` for every `screens[].widget`.
-    pub widgets: Vec<(PackageWidget, String)>,
-    pub widget_windows: Vec<AnyWindowHandle>,
     _store: Option<eengine::Subscription>,
     /// The host's handle on the context (its functions and sources reach
     /// the app through it); emptied at shutdown (#EDE-141).
@@ -367,9 +394,30 @@ pub struct Running {
     _pump: Task<()>,
 }
 
+impl Running {
+    /// The package as the screens see it.
+    pub fn package(&self) -> Value {
+        self.ctx.runner.borrow().as_ref().map(|r| r.instance().package().clone()).unwrap_or(Value::Null)
+    }
+
+    /// The app's screen `screen` with `params` over its own.
+    pub fn screen(&self, screen: &str, params: &serde_json::Map<String, Value>) -> Option<ResolvedScreen> {
+        eui_core::host::resolve_screen(&self.package(), Some(screen), Some(&Value::Object(params.clone()))).filter(|s| s.screen == screen)
+    }
+}
+
+/// Paints `template` on `surface` of a running app, live from now on.
+pub fn paint(ctx: &Ctx, surface: &str, template: &str, params: &serde_json::Map<String, Value>, cx: &mut App) {
+    let Some(app_id) = ctx.runner.borrow().as_ref().map(|r| r.app_id().to_string()) else { return };
+    ctx.always_live.set(true);
+    ctx.receive(&json!({"version": eui_core::catalog::A2UI_VERSION, "applyTemplate": {"surfaceId": surface, "templateId": template, "packageId": app_id, "data": {"params": params}}}), cx);
+}
+
 #[derive(Default)]
 pub struct Engine {
     pub running: Vec<Running>,
+    /// The shell the apps run on (none in a test that needs none).
+    pub desk: Option<Rc<dyn Desk>>,
     /// The most an app window takes (the ground's free area: the output
     /// minus the sidebar, the taskbar and the panel margins); the runner's
     /// 1024×720 when it fits. The shell sets it at start and on an output change.
@@ -445,15 +493,10 @@ impl Stores {
     }
 }
 
-/// The surface a widget paints on: one per screen, never the window's `app`.
-fn widget_surface_id(widget: &PackageWidget) -> String {
-    format!("widget-{}", widget.screen)
-}
-
 /// Boots every app: one Engine instance and one genUI host each, the
-/// first screen opened on `app` (the window shows it when it opens) and
-/// every widget's template applied on its own surface. A package the
-/// Engine refuses is logged and left out.
+/// first screen opened on `app` (the window shows it when it opens). A
+/// package the Engine refuses is logged and left out.
+#[cfg(test)]
 pub fn boot(apps: Vec<EngineApp>, stores: &Stores, cx: &mut App) -> SharedEngine {
     let engine = empty(cx);
     add(&engine, apps, stores, cx);
@@ -522,6 +565,10 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
         let mut options = paint::host_options(theme.clone(), plugin, Some(&runner), tx.clone(), ctx_slot.clone());
         options.extensions = catalog.iter().cloned().collect();
         options.painters = app_painters::painters(Rc::new(crate::assets::icon_path));
+        let desk = engine.borrow().desk.clone();
+        if let Some(desk) = desk {
+            serve(&mut options, &app, desk, &ctx_slot);
+        }
         let host = cx.new(|cx| ExponentialHost::new(options, cx));
         let ctx = Rc::new(Ctx::new(host, tx.clone()));
         *ctx_slot.borrow_mut() = Some(ctx.clone());
@@ -531,24 +578,20 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
                 let _ = tx.send(Inbound::StoreChanged);
             }))
         };
-        let widgets: Vec<(PackageWidget, String)> = eui_core::host::package_widgets(runner.instance().package()).into_iter().map(|w| (w.clone(), widget_surface_id(&w))).collect();
-        if !widgets.is_empty() {
-            ctx.always_live.set(true);
-        }
         let paints = runner.launch(Vec::new());
         let app_id = runner.app_id().to_string();
         *ctx.runner.borrow_mut() = Some(runner);
         ctx.apply(paints, cx);
-        for (widget, surface_id) in &widgets {
-            let message = json!({"version": eui_core::catalog::A2UI_VERSION, "applyTemplate": {"surfaceId": surface_id, "templateId": widget.template, "packageId": app_id, "data": {"params": widget.params}}});
-            ctx.receive(&message, cx);
+        if app.reads_system() {
+            // No window will show it, and what no widget shows is not read.
+            ctx.receive(&eengine_runner::runner::delete_message(eengine_runner::runner::APP), cx);
         }
-        ctx.refresh();
-        tracing::info!(app = %app_id, widgets = widgets.len(), "app booted");
+        tracing::info!(app = %app_id, "app booted");
         // The pump: every inbound event of this app on the main thread, in
-        // order; a navigation (a widget's press) opens the
-        // window. #EDE-141: its task is the app's ([`Running`]): the context's
-        // own sender keeps the channel open, so the loop never ends by itself.
+        // order; a navigation (a widget's press the shell left to the app)
+        // opens the window. #EDE-141: its task is the app's ([`Running`]): the
+        // context's own sender keeps the channel open, so the loop never ends
+        // by itself.
         let pump = {
             let (ctx, engine, key) = (ctx.clone(), Rc::downgrade(engine), app.key().to_string());
             cx.spawn(async move |cx| {
@@ -565,7 +608,7 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
         };
         let key = app.key().to_string();
         engine.borrow_mut().refused.remove(&key);
-        engine.borrow_mut().running.push(Running { app, ctx, me, theme, window: None, widgets, widget_windows: Vec::new(), _store: Some(store), ctx_slot, _pump: pump });
+        engine.borrow_mut().running.push(Running { app, ctx, me, theme, window: None, _store: Some(store), ctx_slot, _pump: pump });
         if let Some(window) = window {
             take_window(engine, &key, window, cx);
         }
@@ -574,9 +617,50 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
     moved
 }
 
+/// The shell's part of an app's host: where its widgets' presses go and,
+/// for an app with the `system` port, this computer's readings (never
+/// stored: they reach the surface alone).
+fn serve(options: &mut eui_gpui::runtime::HostOptions, app: &EngineApp, desk: Rc<dyn Desk>, ctx_slot: &Rc<RefCell<Option<Rc<Ctx>>>>) {
+    let key = app.key().to_string();
+    let placement = {
+        let slot = ctx_slot.clone();
+        move |live: &str| slot.borrow().as_ref().and_then(|ctx| placement_of(ctx, live))
+    };
+    {
+        let (desk, key, placement, window) = (desk.clone(), key.clone(), placement.clone(), options.navigate.take());
+        options.navigate = Some(Rc::new(move |to, cx| {
+            let shown = placement(&to.surface_id).is_some_and(|(id, details)| desk.navigate(&key, &id, details, &to.screen, &to.params, cx));
+            shown || window.as_ref().is_some_and(|window| window(to, cx))
+        }));
+    }
+    if !app.reads_system() {
+        return;
+    }
+    {
+        let (desk, key) = (desk.clone(), key.clone());
+        options.sources.insert(
+            "system".into(),
+            Box::new(move |source, emit| {
+                let bound = desk.bind(&key, &source, emit);
+                let desk = desk.clone();
+                Box::new(move || {
+                    if let Some(id) = bound {
+                        desk.unbind(id);
+                    }
+                })
+            }),
+        );
+    }
+    let pick = sync_function(move |_, call, cx| {
+        let (id, _) = placement(&call.surface_id).ok_or("only a widget picks a colour")?;
+        desk.pick_color(&key, &id, cx).map(|()| Value::Null)
+    });
+    options.functions.insert("system_pick_color".into(), pick);
+}
+
 /// An engine no app runs on yet.
 pub fn empty(cx: &mut App) -> SharedEngine {
-    let engine: SharedEngine = Rc::new(RefCell::new(Engine { running: Vec::new(), window_max: WINDOW_SIZE, refused: HashMap::new(), _closed: None }));
+    let engine: SharedEngine = Rc::new(RefCell::new(Engine { window_max: WINDOW_SIZE, ..Default::default() }));
     // A closed window: the app goes to the background and may be opened
     // again. #EDE-141: one handler per engine, gone with it.
     let closed = {
@@ -597,7 +681,7 @@ pub fn empty(cx: &mut App) -> SharedEngine {
     engine
 }
 
-/// Every app's windows and widgets go (another desktop was picked); the
+/// Every app's windows go (another desktop was picked); the
 /// instances with them. #EDE-141: nothing of them stays: the runner (its
 /// record store, vault and synced store) leaves its context, the host lets
 /// go of the context, and the app's pump ends with its task.
@@ -616,7 +700,7 @@ pub fn retain(engine: &SharedEngine, keep: impl Fn(&EngineApp) -> bool, cx: &mut
     };
     let any = !gone.is_empty();
     for r in gone {
-        for handle in r.window.into_iter().chain(r.widget_windows) {
+        if let Some(handle) = r.window {
             let _ = handle.update(cx, |_, window, _| window.remove_window());
         }
         let runner = r.ctx.runner.borrow_mut().take();
@@ -736,7 +820,7 @@ pub fn window_max(out: (u32, u32)) -> (u32, u32) {
     (out.0.saturating_sub(2 * layout.panel_margin).max(320), out.1.saturating_sub(layout.taskbar_height + 2 * layout.panel_margin).max(240))
 }
 
-/// Where the `n`th widget of the column goes: its size for its class and
+/// Where the `n`th widget of the desktop's column goes: its size for its class and
 /// the top and right margins from the output's edges (the panel's margin,
 /// then the widgets' own, then the widgets above it with the gap).
 pub fn widget_slot(n: usize, sizes: &[String]) -> (uicore_model::layout::Size, u32, u32) {
@@ -744,52 +828,6 @@ pub fn widget_slot(n: usize, sizes: &[String]) -> (uicore_model::layout::Size, u
     let margin = layout.panel_margin + layout.widgets.margin;
     let above: u32 = sizes.iter().take(n).map(|s| layout.widgets.size_px(s).height + layout.widgets.gap).sum();
     (layout.widgets.size_px(sizes.get(n).map(String::as_str).unwrap_or("s")), margin + above, margin)
-}
-
-/// Every widget on screen: one layer surface each on the `bottom` layer
-/// (over the ground, under the windows), anchored top-right. Those up
-/// already go first: the column is one stack over every app's.
-pub fn open_widgets(engine: &SharedEngine, cx: &mut App) {
-    let up: Vec<AnyWindowHandle> = engine.borrow_mut().running.iter_mut().flat_map(|r| std::mem::take(&mut r.widget_windows)).collect();
-    for handle in up {
-        let _ = handle.update(cx, |_, window, _| window.remove_window());
-    }
-    let plan: Vec<(usize, Rc<Ctx>, String, String, String)> = {
-        let e = engine.borrow();
-        e.running.iter().enumerate().flat_map(|(i, r)| r.widgets.iter().map(move |(w, sid)| (i, r.ctx.clone(), r.app.id.clone(), sid.clone(), w.size.clone()))).collect()
-    };
-    let sizes: Vec<String> = plan.iter().map(|p| p.4.clone()).collect();
-    for (n, (i, ctx, app_id, surface_id, _)) in plan.into_iter().enumerate() {
-        let (sz, top, right) = widget_slot(n, &sizes);
-        let options = WindowOptions {
-            kind: WindowKind::LayerShell(LayerShellOptions {
-                namespace: "exponential-shell:widget".into(),
-                layer: Layer::Bottom,
-                anchor: Anchor::TOP | Anchor::RIGHT,
-                exclusive_zone: None,
-                exclusive_edge: None,
-                margin: Some((px(top as f32), px(right as f32), px(0.0), px(0.0))),
-                keyboard_interactivity: KeyboardInteractivity::OnDemand,
-            }),
-            window_bounds: Some(WindowBounds::Windowed(Bounds { origin: point(px(0.0), px(0.0)), size: size(px(sz.width as f32), px(sz.height as f32)) })),
-            titlebar: None,
-            app_id: Some(app_id.clone()),
-            focus: false,
-            is_resizable: false,
-            window_background: WindowBackgroundAppearance::Transparent,
-            ..Default::default()
-        };
-        let host = ctx.host.clone();
-        let view_ctx = ctx.clone();
-        let sid = surface_id.clone();
-        match cx.open_window(options, |_, cx| cx.new(|cx| WidgetView::new(view_ctx, sid, vec![cx.observe(&host, |_, _, cx| cx.notify())]))) {
-            Ok(handle) => {
-                engine.borrow_mut().running[i].widget_windows.push(handle.into());
-                tracing::info!(app = %app_id, surface = %surface_id, "widget opened");
-            }
-            Err(e) => tracing::warn!(app = %app_id, surface = %surface_id, "widget: {e}"),
-        }
-    }
 }
 
 #[cfg(test)]

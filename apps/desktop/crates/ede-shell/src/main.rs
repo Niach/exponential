@@ -149,6 +149,8 @@ mod thumbs;
 mod tray_icon;
 mod window_icons;
 mod window_menu;
+mod slots;
+mod system;
 mod widgets;
 
 use std::{
@@ -545,12 +547,14 @@ struct Shell {
     time_changes: Vec<settings_pages::TimeChange>,
     /// #EDE-315: the clipboard manager's history and popup.
     clipboard: clipboard::Manager,
-    /// #EDE-314: the taskbar widgets.
-    widgets: widgets::Widgets,
-    /// #EDE-314: a colour pick's answer, off the main thread.
-    picked_tx: mpsc::Sender<Option<(u8, u8, u8)>>,
-    /// #EDE-314: a weather fetch's answer, off the main thread.
-    weather_tx: mpsc::Sender<Result<ede_widgets::weather::Cached, ede_widgets::weather::WeatherError>>,
+    /// #AOS-3: the placed widgets, the shipped apps some of them are (always
+    /// running, whatever desktop is open) and what those read of the computer.
+    widgets: widgets::Shared,
+    system_engine: Option<engine::SharedEngine>,
+    system: Rc<RefCell<system::System>>,
+    /// A colour pick's and a weather fetch's answers, off the main thread.
+    picked_tx: mpsc::Sender<widgets::Picked>,
+    weather_tx: mpsc::Sender<system::Fetched>,
     /// #EDE-273: System Settings' place (the grid or a module, the search).
     settings_nav: system_settings::Nav,
     /// #EDE-359: the holder page an Exponential module of System Settings
@@ -593,6 +597,8 @@ struct Host {
     wizard_doc: holder_docs::Shared,
     /// #EDE-363: the page windows' holder pages (likewise).
     page_docs: PageDocs,
+    /// #AOS-3: the placed widgets (likewise).
+    widgets: widgets::Shared,
     /// The hosted-popups hook fires inside a view update, while the shell
     /// may be borrowed: it reports over its own channel, never through the shell.
     hosted_tx: mpsc::Sender<HostedReport>,
@@ -731,6 +737,9 @@ impl HostPlugin for Host {
         if self.document == assistant_chat::DOCUMENT && component_id == CHAT_PAGE_ROW {
             return Some(CHAT_PAGE_HEIGHT);
         }
+        if widgets::is_leaf(component_id) {
+            return widgets::leaf_height(&self.widgets, &self.document, component_id, width, window, cx);
+        }
         if self.document == composer::DOCUMENT && component_id == composer::LEAF {
             return holder_docs::leaf_height(&self.composer_doc, width, window, cx);
         }
@@ -754,6 +763,9 @@ impl HostPlugin for Host {
             let shell = self.shell.clone();
             cx.defer(move |_| chat_earlier(&shell));
             return Some(gpui::div().h(px(CHAT_PAGE_HEIGHT)).into_any_element());
+        }
+        if widgets::is_leaf(component_id) {
+            return widgets::leaf(&self.shell, &self.widgets, &self.document, component_id, cx);
         }
         if self.document == composer::DOCUMENT && component_id == composer::LEAF {
             return holder_docs::leaf(&self.composer_doc, window, cx);
@@ -842,14 +854,6 @@ impl HostPlugin for Host {
             let open = event.context["open"].as_bool().unwrap_or(app.is_some());
             cx.defer(move |cx| previews_changed(&shell, app, open, cx));
             return;
-        }
-        // #EDE-314: a strip widget's press opens its details above it.
-        if event.surface_id == "taskbar" {
-            if let Some(id) = widgets::button_widget(&event.component_id) {
-                let (shell, component) = (self.shell.clone(), event.component_id.clone());
-                cx.defer(move |cx| widget_detail_toggle(&shell, &id, &component, cx));
-                return;
-            }
         }
         let popups = popups_of(&self.shell.borrow(), &event.surface_id, &event.component_id);
         if !popups.is_empty() {
@@ -1557,10 +1561,10 @@ impl HostPlugin for Host {
                 let args = args.clone();
                 cx.defer(move |cx| clipboard_press(&shell, &args, cx));
             }
-            // #EDE-314: the widgets' presses (the strip's menu, the details, Add widget).
+            // #AOS-3: a dock widget's menu, the details' Remove, Add widget.
             "ede_widgets" => {
                 let args = args.clone();
-                cx.defer(move |cx| widgets_press(&shell, &args, cx));
+                cx.defer(move |cx| widgets::press(&shell, &args, cx));
             }
             other => tracing::warn!(function = other, "unknown host function"),
         }
@@ -1591,14 +1595,9 @@ impl HostPlugin for Host {
                 }
                 clipboard_changed(&shell, cx);
             }),
-            // #EDE-314: Add widget's search and the weather's city.
             Some("/widgets/picker/query") => cx.defer(move |cx| {
-                shell.borrow_mut().widgets.picker_query = query;
-                widgets_changed(&shell, cx);
-            }),
-            Some("/widgets/detail/city") => cx.defer(move |cx| {
-                shell.borrow_mut().widgets.search_places(&query);
-                widgets_changed(&shell, cx);
+                shell.borrow().widgets.borrow_mut().picker_query = query;
+                widgets::follow(&shell, cx);
             }),
             // #EDE-302: the Assistant's draft rides every `/shell` rebuild.
             Some("/shell/startMenu/ask") => shell.borrow_mut().start_menu_ask = query,
@@ -1884,6 +1883,11 @@ fn engine_follow(shell: &SharedShell, cx: &mut App) {
 /// teams' published apps over the synced records as the member
 /// (`engine::synced`). Any earlier set goes first.
 fn engine_boot(shell: &SharedShell, cx: &mut App) {
+    engine_set(shell, cx);
+    widgets::follow(shell, cx);
+}
+
+fn engine_set(shell: &SharedShell, cx: &mut App) {
     if let Some(engine) = shell.borrow_mut().engine.take() {
         engine::shutdown(&engine, cx);
     }
@@ -1917,20 +1921,45 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
             return;
         }
     };
-    let eng = engine::boot(apps, &stores, cx);
-    engine_seat(shell, &eng, cx);
+    let eng = engine_empty(shell, cx);
+    engine::add(&eng, apps, &stores, cx);
+    engine_seat(shell, &eng);
     shell.borrow_mut().engine = Some(eng);
 }
 
-/// The running set moved: the agent's seats, the window's room, the widgets' column.
-fn engine_seat(shell: &SharedShell, eng: &engine::SharedEngine, cx: &mut App) {
+/// An engine whose apps have the shell's part ([`engine::Desk`]).
+fn engine_empty(shell: &SharedShell, cx: &mut App) -> engine::SharedEngine {
+    let eng = engine::empty(cx);
+    let system = shell.borrow().system.clone();
+    eng.borrow_mut().desk = Some(Rc::new(widgets::ShellDesk { shell: shell.clone(), system }));
+    eng
+}
+
+/// #AOS-3: the installed apps that read this computer (the shipped widgets)
+/// run for the shell's life, on an engine of their own.
+fn system_boot(shell: &SharedShell, cx: &mut App) {
+    let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.reads_system()).cloned().collect();
+    if apps.is_empty() {
+        return;
+    }
+    match engine::Stores::open(engine::data_dir().join("system")) {
+        Ok(stores) => {
+            let eng = engine_empty(shell, cx);
+            engine::add(&eng, apps, &stores, cx);
+            shell.borrow_mut().system_engine = Some(eng);
+        }
+        Err(e) => tracing::warn!("the shipped widgets: {e}"),
+    }
+}
+
+/// The running set moved: the agent's seats, the window's room.
+fn engine_seat(shell: &SharedShell, eng: &engine::SharedEngine) {
     let seats = shell.borrow().engine_seats.clone();
     *seats.write().unwrap_or_else(|p| p.into_inner()) = engine::app_seats(&eng.borrow());
     eng.borrow_mut().window_max = {
         let s = shell.borrow();
         engine::window_max(output_size(&s))
     };
-    engine::open_widgets(eng, cx);
 }
 
 /// #EXP-2782: the running apps are the published ones of every team of the
@@ -1946,6 +1975,7 @@ fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
     .map(|(app, window)| (app, window.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)))
     .collect();
     let apps = engine_login_run(shell, cx);
+    widgets::follow(shell, cx);
     team_apps_set(shell, &apps, cx);
     // A new package the shell doesn't run closed its window: as a press on
     // the app; behind another window, a toast alone.
@@ -2022,12 +2052,12 @@ fn engine_login_run(shell: &SharedShell, cx: &mut App) -> TeamApps {
             }
         }
     };
-    let eng = eng.unwrap_or_else(|| engine::empty(cx));
+    let eng = eng.unwrap_or_else(|| engine_empty(shell, cx));
     login.synced.set_apps(&apps);
     login.synced.feed(&store);
     let people = engine::synced::LoginRows { members: rows("team_members"), teams: rows("teams"), names: Arc::new(engine::synced::user_names(&rows("users"))) };
     if login.follow(&eng, &apps, &people, cx) {
-        engine_seat(shell, &eng, cx);
+        engine_seat(shell, &eng);
     }
     if opened {
         login.synced.flush();
@@ -3283,7 +3313,7 @@ fn open_layer(shell: &SharedShell, doc: &Document, cx: &mut App) {
 
 fn close(shell: &SharedShell, name: &str, cx: &mut App) {
     shell.borrow_mut().surfaces.close(name, cx);
-    // #EDE-315, #EDE-314: what a popup held goes with it.
+    // #EDE-315, #AOS-3: what a popup held goes with it.
     let changed = {
         let mut s = shell.borrow_mut();
         match name {
@@ -3293,24 +3323,13 @@ fn close(shell: &SharedShell, name: &str, cx: &mut App) {
                 s.clipboard.popup.confirming_clear = false;
                 true
             }
-            widgets::DETAIL if s.widgets.detail.is_some() => {
-                s.widgets.detail = None;
-                s.widgets.city_query.clear();
-                true
-            }
-            widgets::PICKER if s.widgets.picker_open => {
-                s.widgets.picker_open = false;
-                s.widgets.added_now = 0;
-                s.widgets.picker_query.clear();
-                true
-            }
             _ => false,
         }
     };
     if changed {
         clipboard_feed(shell);
-        widgets_feed(shell);
     }
+    widgets::closed(shell, name, cx);
     wake_loop();
 }
 
@@ -4463,6 +4482,7 @@ fn start_menu_toggle(shell: &SharedShell, cx: &mut App) {
     }
     dispatch(shell, ShellEvent::StartMenuOpen, cx);
     issues_reindex(shell, cx);
+    widgets::menu_opening(shell, cx);
     toggle_popup(shell, name, cx);
     refresh(shell, cx);
     shell.borrow().surfaces.focus_component(name, "search", cx);
@@ -5826,7 +5846,7 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
         "settings" => settings_show(shell, cx),
         "datetime" => settings_open_page(shell, "date-and-time", cx),
         // #EDE-314: the panel's right click.
-        "add-widget" => widget_picker_open(shell, cx),
+        "add-widget" => widgets::picker_open(shell, cx),
         "panel-settings" => settings_open_page(shell, "panel", cx),
         "history" => {
             history_refresh(shell);
@@ -6164,172 +6184,10 @@ fn clipboard_press(shell: &SharedShell, args: &Value, cx: &mut App) {
     clipboard_changed(shell, cx);
 }
 
-/// #EDE-314: `/widgets` from the readings and the layout.
-/// `true` when what the widgets draw changed (a tick whose rounded values
-/// and lines stand still redraws nothing).
-fn widgets_feed(shell: &SharedShell) -> bool {
-    let mut s = shell.borrow_mut();
-    let value = s.widgets.feed();
-    s.feed.set("/widgets", value)
-}
-
-fn widgets_changed(shell: &SharedShell, cx: &mut App) {
-    widgets_feed(shell);
-    refresh(shell, cx);
-}
-
-/// #EDE-314: a strip widget's press: its details above it, or closed.
-fn widget_detail_toggle(shell: &SharedShell, id: &str, component: &str, cx: &mut App) {
-    let open = shell.borrow().surfaces.is_open(widgets::DETAIL);
-    let same = shell.borrow().widgets.detail.as_deref() == Some(id);
-    if open {
-        close(shell, widgets::DETAIL, cx);
-        if same {
-            return;
-        }
-    }
-    shell.borrow_mut().widgets.detail = Some(id.to_string());
-    widgets_feed(shell);
-    let Some(mut doc) = document(&shell.borrow(), widgets::DETAIL) else { return };
-    // Anchored at this widget's button, not the template's.
-    if let SurfaceHeader::Popup { popup, .. } = &mut doc.surface {
-        popup.anchor = component.to_string();
-    }
-    let doc = drawn_now(&shell.borrow(), &doc);
-    if let SurfaceHeader::Popup { popup, .. } = &doc.surface {
-        shell.borrow_mut().popup_rooms.insert(widgets::DETAIL.to_string(), (popup.size.width, popup.size.height));
-    }
-    let feed = shell.borrow().feed.clone();
-    shell.borrow_mut().popups_opened.insert(widgets::DETAIL.to_string(), now_ms());
-    shell.borrow_mut().surfaces.open_popup(&doc, &feed, cx);
-    wake_loop();
-}
-
-/// #EDE-314: the panel's Add widget.
-fn widget_picker_open(shell: &SharedShell, cx: &mut App) {
-    {
-        let mut s = shell.borrow_mut();
-        s.widgets.picker_open = true;
-        s.widgets.added_now = 0;
-        s.widgets.picker_query.clear();
-    }
-    widgets_feed(shell);
-    // A popup (#EDE-314): Escape and a press outside close it, as every popup.
-    if !shell.borrow().surfaces.is_open(widgets::PICKER) {
-        toggle_popup(shell, widgets::PICKER, cx);
-    }
-    shell.borrow().surfaces.focus_component(widgets::PICKER, "find_item", cx);
-}
-
-/// #EDE-314: the colour the person clicked (None: they cancelled).
-fn widget_picked(shell: &SharedShell, color: Option<(u8, u8, u8)>, cx: &mut App) {
-    if let Some(color) = color {
-        shell.borrow_mut().widgets.color = Some(color);
-        clipboard_text(shell, &ede_widgets::color::hex(color));
-    }
-    widgets_changed(shell, cx);
-}
-
 /// Plain text onto the person's clipboard.
 fn clipboard_text(shell: &SharedShell, text: &str) {
     let items = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT"].iter().map(|m| ede_protocol::ClipboardItem { mime: m.to_string(), data: text.as_bytes().to_vec() }).collect();
     with_ede(shell, |ede| ede.clipboard_set(items, false));
-}
-
-/// #EDE-314: `ede_widgets {action, …}`.
-fn widgets_press(shell: &SharedShell, args: &Value, cx: &mut App) {
-    let Some(action) = widgets::action_of(args) else { return };
-    let id = args.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-    let value = args.get("value").and_then(Value::as_str).unwrap_or("").to_string();
-    let mut persist = false;
-    match action.as_str() {
-        "add" => {
-            let kind = ede_widgets::WidgetKind::parse(args.get("kind").and_then(Value::as_str).unwrap_or(""));
-            let zone = args.get("zone").cloned().and_then(|z| serde_json::from_value(z).ok()).unwrap_or(shell.borrow().widgets.picker_zone);
-            if kind.is_known() {
-                let added = shell.borrow_mut().widgets.add(kind, zone);
-                tracing::info!(widget = %added, "widget added");
-                persist = true;
-            }
-        }
-        "zone" => {
-            if let Ok(zone) = serde_json::from_value(json!(value)) {
-                shell.borrow_mut().widgets.picker_zone = zone;
-            }
-        }
-        "move_left" | "move_right" => persist = shell.borrow_mut().widgets.layout.move_by(&id, if action == "move_left" { -1 } else { 1 }),
-        "remove" => {
-            persist = shell.borrow_mut().widgets.remove(&id);
-            if persist {
-                close(shell, widgets::DETAIL, cx);
-                let name = shell.borrow().widgets.undo.as_ref().map(|(_, _, w)| w.kind.title().to_string()).unwrap_or_default();
-                toast(shell, &format!("{name} removed"), "", cx);
-            }
-        }
-        "undo" => persist = shell.borrow_mut().widgets.undo_remove(),
-        "place_search" => {
-            let query = shell.borrow().widgets.city_query.clone();
-            shell.borrow_mut().widgets.search_places(&query);
-        }
-        "place" => {
-            let index = value.parse::<usize>().ok().or_else(|| args.get("value").and_then(Value::as_u64).map(|v| v as usize));
-            if let Some(index) = index {
-                persist = shell.borrow_mut().widgets.pick_place(&id, index);
-            }
-        }
-        "refresh" => shell.borrow_mut().widgets.weather_not_before = None,
-        "pick" => {
-            // The crosshair is over everything: the details make way.
-            close(shell, widgets::DETAIL, cx);
-            let tx = shell.borrow().picked_tx.clone();
-            std::thread::spawn(move || {
-                let picked = control::connect().and_then(|mut ede| widgets::pick_color(&mut ede));
-                match picked {
-                    Ok(color) => {
-                        let _ = tx.send(color);
-                    }
-                    Err(e) => tracing::warn!("colour pick: {e}"),
-                }
-            });
-        }
-        "copy_hex" | "copy_rgb" => {
-            let color = shell.borrow().widgets.color;
-            if let Some(color) = color {
-                let text = if action == "copy_hex" { ede_widgets::color::hex(color) } else { ede_widgets::color::rgb(color) };
-                clipboard_text(shell, &text);
-            }
-        }
-        other => tracing::warn!(action = other, "unknown widgets action"),
-    }
-    if persist {
-        shell.borrow().widgets.persist();
-    }
-    widgets_changed(shell, cx);
-}
-
-/// #EDE-314: what the sampler reads follows what is on screen; a weather
-/// fetch starts when one is due.
-fn widgets_tick(shell: &SharedShell) {
-    let shown = {
-        let s = shell.borrow();
-        s.surfaces.is_open("taskbar") && !s.locked
-    };
-    shell.borrow_mut().widgets.follow_visible(shown);
-    let now = now_ms().max(0) as u64;
-    let due = {
-        let s = shell.borrow();
-        if s.demo { None } else { s.widgets.weather_due(now) }
-    };
-    if let Some((place, cached)) = due {
-        let tx = {
-            let mut s = shell.borrow_mut();
-            s.widgets.weather_fetching = true;
-            s.weather_tx.clone()
-        };
-        std::thread::spawn(move || {
-            let _ = tx.send(widgets::fetch(&place, cached.as_ref(), now));
-        });
-    }
 }
 
 fn main() {
@@ -6442,11 +6300,11 @@ fn main() {
     let (clipboard_tx, clipboard_rx) = mpsc::channel::<clipboard::Read>();
     clipboard::follow(clipboard_tx);
     // #EDE-314: THE widgets' sampler, and the answers of a colour pick and a weather fetch.
-    let (visible_tx, visible_rx) = mpsc::channel::<widgets::Visible>();
+    let (asked_tx, asked_rx) = mpsc::channel();
     let (samples_tx, samples_rx) = mpsc::channel::<ede_widgets::Snapshot>();
-    widgets::sample(visible_rx, samples_tx);
-    let (picked_tx, picked_rx) = mpsc::channel::<Option<(u8, u8, u8)>>();
-    let (weather_tx, weather_rx) = mpsc::channel::<Result<ede_widgets::weather::Cached, ede_widgets::weather::WeatherError>>();
+    system::sample(asked_rx, samples_tx);
+    let (picked_tx, picked_rx) = mpsc::channel::<widgets::Picked>();
+    let (weather_tx, weather_rx) = mpsc::channel::<system::Fetched>();
     // #EDE-227: while eDE's component runs as the session's helper, the
     // person's own app entries (the AppImage's, exp-desktop's) stay out of
     // the start menu, its search, the favourites and the pins: one Exponential.
@@ -6457,7 +6315,7 @@ fn main() {
     installed.extend(builtin_apps(demo));
     // #VAPP-273: the apps on the Engine: the factory ones, then the person's (the goldens only with EDE_APPS_DIR).
     let engine_apps = if demo && std::env::var_os("EDE_APPS_DIR").is_none() { Vec::new() } else { engine::scan_installed(&engine::factory_apps_dir(), &engine::apps_dir()) };
-    installed.extend(engine_apps.iter().map(engine::launcher_entry));
+    installed.extend(engine_apps.iter().filter(|a| !a.reads_system()).map(engine::launcher_entry));
     installed.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     tracing::info!(apps = installed.len(), engine_apps = engine_apps.len(), demo, "desktop entries");
     // #EXP-2024: THE capture loop (the windows' thumbnails, the agent spaces,
@@ -6689,6 +6547,17 @@ fn main() {
         let composer_doc: holder_docs::Shared = Rc::default();
         let wizard_doc: holder_docs::Shared = Rc::default();
         let page_docs: PageDocs = Rc::default();
+        // #AOS-3: the placed widgets; a setup from before the slots keeps its own.
+        let placed = {
+            // The goldens: `EDE_SHELL_DEMO_WIDGETS=1` = CPU, RAM, temperature and GPU, placed before the slots.
+            let old = json!({"widgets": {"zones": [{"id": "right", "widgets": [{"id": "cpu-1", "kind": "cpu"}, {"id": "ram-1", "kind": "ram"}, {"id": "temp-1", "kind": "temp"}, {"id": "gpu-1", "kind": "gpu"}]}]}});
+            let demo_widgets = demo && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1");
+            let slots = slots::Slots::open(if demo_widgets { &old } else { &saved }, demo_widgets || (!demo && first_run::ran_before(&config_dir)));
+            if !demo && saved.get("slots").is_none() {
+                settings::persist_shell(slots.saved());
+            }
+            widgets::Widgets::new(slots)
+        };
         let plugin_for: uicore_gpui::PluginFor = {
             let cell = shell_cell.clone();
             let hosted_tx = hosted_tx.clone();
@@ -6696,9 +6565,10 @@ fn main() {
             let composer_doc = composer_doc.clone();
             let wizard_doc = wizard_doc.clone();
             let page_docs = page_docs.clone();
+            let widgets = placed.clone();
             Rc::new(move |document: &str| {
                 let shell = cell.borrow().clone().expect("the shell exists before a surface opens");
-                Rc::new(Host { shell, document: document.to_string(), holder_doc: holder_doc.clone(), composer_doc: composer_doc.clone(), wizard_doc: wizard_doc.clone(), page_docs: page_docs.clone(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
+                Rc::new(Host { shell, document: document.to_string(), holder_doc: holder_doc.clone(), composer_doc: composer_doc.clone(), wizard_doc: wizard_doc.clone(), page_docs: page_docs.clone(), widgets: widgets.clone(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
             })
         };
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
@@ -6830,12 +6700,9 @@ fn main() {
                 }
                 manager
             },
-            widgets: {
-                // The goldens: `EDE_SHELL_DEMO_WIDGETS=1` = CPU, RAM, temperature and GPU on the panel.
-                let demo_widgets = demo && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1");
-                let layout = if demo_widgets { json!({"widgets": {"zones": [{"id": "right", "widgets": [{"id": "cpu-1", "kind": "cpu"}, {"id": "ram-1", "kind": "ram"}, {"id": "temp-1", "kind": "temp"}, {"id": "gpu-1", "kind": "gpu"}]}]}}) } else { saved.clone() };
-                widgets::Widgets::open(&layout, Some(visible_tx))
-            },
+            widgets: placed.clone(),
+            system_engine: None,
+            system: Rc::new(RefCell::new(system::System::new(asked_tx))),
             picked_tx,
             weather_tx,
             _watcher: watcher,
@@ -6870,7 +6737,6 @@ fn main() {
         }
         *shell_cell.borrow_mut() = Some(shell.clone());
         clipboard_feed(&shell);
-        widgets_feed(&shell);
         history_refresh(&shell);
         overlays_refresh(&shell);
         exp_tray_refresh(&shell, cx);
@@ -6923,8 +6789,9 @@ fn main() {
         if shell.borrow().surfaces.open_names().next().is_none() {
             tracing::warn!(dir = %dir.display(), "no layer document to draw (is the factory directory installed? arcos-ui --factory apps/ede/ui check)");
         }
-        // #VAPP-273: the apps on the Engine: booted, their widgets on the ground.
+        // #VAPP-273: the apps on the Engine: booted, the placed widgets with them.
         shell.borrow_mut().engine_apps = engine_apps;
+        system_boot(&shell, cx);
         engine_boot(&shell, cx);
         let open_apps = shell.borrow().options.open_app.clone();
         for app in open_apps {
@@ -7037,6 +6904,9 @@ fn main() {
                         continue;
                     }
                     let mut services = sh.feed.get("/services").cloned().unwrap_or_else(|| json!({}));
+                    if domain == "network" && snapshot["connected"] == true && services["network"]["connected"] != true {
+                        sh.system.borrow_mut().network_back();
+                    }
                     services[domain.as_str()] = settings::decorate(&domain, snapshot);
                     let applets = applets_json(&services);
                     sh.feed.set("/services", services);
@@ -7192,18 +7062,17 @@ fn main() {
                 }
                 // #EDE-314: the sampler's readings, a picked colour, a forecast.
                 if let Some(snap) = samples_rx.try_iter().last() {
-                    s.borrow_mut().widgets.snap = snap;
-                    dirty |= widgets_feed(&s);
+                    let system = s.borrow().system.clone();
+                    system.borrow_mut().sampled(snap);
                 }
-                while let Ok(color) = picked_rx.try_recv() {
-                    cx.update(|cx| widget_picked(&s, color, cx));
+                while let Ok(picked) = picked_rx.try_recv() {
+                    cx.update(|cx| widgets::picked(&s, picked, cx));
                 }
-                while let Ok(result) = weather_rx.try_recv() {
-                    s.borrow_mut().widgets.weather_done(result, now_ms().max(0) as u64);
-                    widgets_feed(&s);
-                    dirty = true;
+                while let Ok(fetched) = weather_rx.try_recv() {
+                    let system = s.borrow().system.clone();
+                    system.borrow_mut().weather_done(fetched, now_ms().max(0) as u64);
                 }
-                widgets_tick(&s);
+                widgets::tick(&s);
                 // #EXP-2024: the capture targets follow what is open (a hosted
                 // list, a layer, the lock); the loop wakes only when they moved.
                 thumbnails_retarget(&s);
@@ -7272,13 +7141,10 @@ fn main() {
                         if name == "start-menu" || name == "menu" {
                             start_menu_toggle(&s, cx);
                         } else if name == widgets::PICKER {
-                            widget_picker_open(&s, cx);
+                            widgets::picker_open(&s, cx);
                         } else if name == widgets::DETAIL {
-                            // #EDE-314: the first widget's details, at its button.
-                            let first = s.borrow().widgets.ordered().into_iter().next().map(|w| w.id);
-                            if let Some(id) = first {
-                                widget_detail_toggle(&s, &id, &format!("{}.{id}", widgets::BUTTON), cx);
-                            }
+                            // The first dock widget's details, at its button.
+                            widgets::details_first(&s, cx);
                         } else {
                             toggle_popup(&s, &name, cx);
                         }

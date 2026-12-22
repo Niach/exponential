@@ -1,594 +1,663 @@
-//! #EDE-314: the taskbar widgets, the shell's half. ede-widgets parses,
-//! paces and builds the feeds; this module reads the machine and the
-//! weather service and keeps the layout in shell.json (`widgets`).
-//!
-//! ONE sampler thread for every widget ([`sample`]): it reads only what a
-//! visible widget needs (the strip while the taskbar is shown and the
-//! screen unlocked, the open details, the Add widget picker's samples), at
-//! most once a second, and blocks on its channel with no timer at all while
-//! nothing is visible. Each due source is one file (`/proc/stat`,
-//! `/proc/meminfo`, hwmon, the DRM cards), `nvidia-smi` only while a GPU
-//! reading is visible and only when installed.
-//!
-//! The weather fetches nothing until a person adds it AND picks a place (a
-//! search of the GeoNames list eDE ships: nothing leaves the machine), then
-//! MET Norway's forecast no sooner than its `Expires` allows, with a
-//! User-Agent that names eDE and its site, never a person.
+//! #AOS-3: the placed widgets on screen. `slots.rs` says where a person's
+//! widgets are, the apps on the Engine paint them ([`follow`] keeps their
+//! surfaces to what is on screen), `system.rs` gives the shipped ones this
+//! computer's readings. A dock widget and one in the start menu are leaves
+//! of those documents, a desktop widget is a layer surface on the `bottom`
+//! layer (over the ground, under the windows), stacked down the top right.
 
 use std::{
-    collections::BTreeSet,
-    path::{Path, PathBuf},
-    sync::mpsc,
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::{Rc, Weak},
     time::{Duration, Instant},
 };
 
-use ede_widgets::{
-    cpu, feed, gpu, mem,
-    places::{Place, Places},
-    sampler::{Sampler, Source},
-    temp,
-    weather::{self, Cached, ForecastProvider, MetNorway, WeatherError},
-    Snapshot, WidgetInstance, WidgetKind, WidgetLayout, ZoneId,
+use ede_ui::{Document, SurfaceHeader};
+use eengine_runner::paint::Ctx;
+use eui_core::host::{package_widgets, PackageWidget, ParsedSource};
+use eui_gpui::runtime::Emit;
+use eui_gpui::view::SurfaceView;
+use gpui::{
+    canvas, div,
+    layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
+    point, prelude::*, px, size, AnyElement, AnyWindowHandle, App, Bounds, Context, Entity, Subscription, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
 };
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+
+use crate::engine::{self, details_surface, widget_surface, Running, SharedEngine};
+use crate::slots::{Placed, Slots, DESKTOP, DOCK_LEFT, DOCK_RIGHT, START_MENU};
+use crate::system::{self, System};
+use crate::SharedShell;
 
 /// The details popup (anchored at the pressed widget) and the picker.
 pub const DETAIL: &str = "applet-widget";
 pub const PICKER: &str = "widget-picker";
-/// The strip's widget buttons: `widget_button.<id>` in the taskbar.
-pub const BUTTON: &str = "widget_button";
-/// Where the place list is installed (packaging/stage.sh).
-const PLACES_FILE: &str = "/usr/share/arcos/data/geonames-cities15000.tsv";
-/// Results under the city field.
-const PLACE_RESULTS: usize = 8;
+/// A dock widget's frame in the taskbar: `widget_button.<placement>`.
+const BUTTON: &str = "widget_button";
+/// A widget's leaf in the taskbar and the start menu, the details' in their popup.
+const LEAF: &str = "widget_leaf";
+const DETAILS_LEAF: &str = "details_leaf";
+/// A dock widget is laid out from the left at this width and takes its content's.
+const DOCK_MAX: f32 = 240.0;
+const DOCK_HEIGHT: f32 = 32.0;
+const DETAILS_SIZE: (f32, f32) = (380.0, 420.0);
+/// The colour picker starts this soon after a press in the widget, or not at all.
+const PRESS: Duration = Duration::from_secs(1);
 
-/// What a visible widget is: its id and kind.
-pub type Visible = Vec<(String, WidgetKind)>;
+pub type Shared = Rc<RefCell<Widgets>>;
+/// A colour pick's end: the app, its placement, the colour (None: cancelled).
+pub type Picked = (String, String, Result<Option<(u8, u8, u8)>, String>);
 
-/// The widgets' state on the main thread.
+/// A surface as an app paints it now.
+struct Painted {
+    ctx: Weak<Ctx>,
+    template: String,
+    params: Map<String, Value>,
+    size: String,
+}
+
+/// The screen open beside a widget.
+#[derive(Clone)]
+struct Details {
+    id: String,
+    screen: String,
+    params: Map<String, Value>,
+}
+
 pub struct Widgets {
-    pub layout: WidgetLayout,
-    /// The sampler's last readings (the colour and the weather are the main thread's).
-    pub snap: Snapshot,
-    pub cached: Option<Cached>,
-    /// Not before this (ms): `Expires`, a 429's `Retry-After`, a failure's back-off.
-    pub weather_not_before: Option<u64>,
-    pub weather_fetching: bool,
-    pub color: Option<(u8, u8, u8)>,
-    /// The widget whose details are open.
-    pub detail: Option<String>,
-    pub picker_open: bool,
+    pub slots: Slots,
+    painted: HashMap<String, Painted>,
+    /// The desktop's widgets as they stand (surface, app instance, size) and their windows.
+    desktop: Vec<(String, usize, String)>,
+    windows: Vec<AnyWindowHandle>,
+    /// The dock widgets' own widths, by placement.
+    widths: HashMap<String, f32>,
+    details: Option<Details>,
+    /// The details of a widget outside the taskbar.
+    details_window: Option<AnyWindowHandle>,
+    details_height: Rc<Cell<f32>>,
+    /// The start menu is on screen (or about to be).
+    menu_open: bool,
+    picker_open: bool,
     pub picker_query: String,
-    pub picker_zone: ZoneId,
-    pub added_now: usize,
-    /// The last Remove, for Undo.
-    pub undo: Option<(ZoneId, usize, WidgetInstance)>,
-    pub city_query: String,
-    places: Option<Places>,
-    place_results: Vec<Place>,
-    sampler_tx: Option<mpsc::Sender<Visible>>,
-    sent: Visible,
-}
-
-/// The weather's state file: the last forecast, across restarts.
-fn cached_path() -> PathBuf {
-    crate::clipboard::data_dir().join("widgets-weather.json")
-}
-
-pub fn provider() -> MetNorway {
-    MetNorway::new(env!("CARGO_PKG_VERSION"))
+    added_now: usize,
+    /// The last press in a widget.
+    pressed: Rc<Cell<Option<Instant>>>,
 }
 
 impl Widgets {
-    /// The layout shell.json keeps (`widgets`), the last forecast.
-    pub fn open(saved: &Value, sampler_tx: Option<mpsc::Sender<Visible>>) -> Widgets {
-        let layout = saved.get("widgets").cloned().and_then(|v| serde_json::from_value::<WidgetLayout>(v).ok()).unwrap_or_default();
-        let cached = std::fs::read_to_string(cached_path()).ok().and_then(|t| serde_json::from_str::<Cached>(&t).ok());
-        let weather_not_before = cached.as_ref().map(|c| weather::not_before(c, 0));
-        Widgets {
-            layout,
-            snap: Snapshot::default(),
-            cached,
-            weather_not_before,
-            weather_fetching: false,
-            color: None,
-            detail: None,
+    pub fn new(slots: Slots) -> Shared {
+        Rc::new(RefCell::new(Widgets {
+            slots,
+            painted: HashMap::new(),
+            desktop: Vec::new(),
+            windows: Vec::new(),
+            widths: HashMap::new(),
+            details: None,
+            details_window: None,
+            details_height: Rc::default(),
+            menu_open: false,
             picker_open: false,
             picker_query: String::new(),
-            picker_zone: ZoneId::Right,
             added_now: 0,
-            undo: None,
-            city_query: String::new(),
-            places: None,
-            place_results: Vec::new(),
-            sampler_tx,
-            sent: Vec::new(),
+            pressed: Rc::default(),
+        }))
+    }
+
+    fn save(&self) {
+        if !crate::clipboard::demo() {
+            crate::settings::persist_shell(self.slots.saved());
         }
     }
 
-    pub fn persist(&self) {
-        if crate::clipboard::demo() {
-            return;
+    /// The live view of a painted surface.
+    fn view(&self, surface: &str, cx: &App) -> Option<Entity<SurfaceView>> {
+        let ctx = self.painted.get(surface)?.ctx.upgrade()?;
+        let live = ctx.surfaces.borrow().live(surface).to_string();
+        ctx.host.read(cx).surface(&live)
+    }
+}
+
+/// What the shell does for the apps on its engines.
+pub struct ShellDesk {
+    pub shell: SharedShell,
+    pub system: Rc<RefCell<System>>,
+}
+
+impl engine::Desk for ShellDesk {
+    fn navigate(&self, app: &str, placement: &str, details: bool, screen: &str, params: &Map<String, Value>, cx: &mut App) -> bool {
+        let windowed = with_running(&self.shell, app, |r| !r.app.reads_system()).unwrap_or(true);
+        if windowed {
+            return false;
         }
-        crate::settings::persist_shell(json!({"widgets": self.layout}));
-    }
-
-    /// The panel's widgets in order (left, centre, right).
-    pub fn ordered(&self) -> Vec<WidgetInstance> {
-        ZoneId::ALL.iter().filter_map(|z| self.layout.zone(*z)).flat_map(|z| z.widgets.iter().cloned()).collect()
-    }
-
-    /// The readings the feeds draw: the sampler's, the colour, the weather.
-    fn readings(&self) -> Snapshot {
-        let mut snap = self.snap.clone();
-        snap.color = self.color;
-        snap.weather = self.cached.as_ref().map(|c| c.weather.clone());
-        snap
-    }
-
-    /// `/widgets`: the strip, the open details and the picker.
-    pub fn feed(&self) -> Value {
-        let snap = self.readings();
-        let detail = self.detail.as_deref().and_then(|id| self.layout.get(id)).map(|w| {
-            let mut detail = feed::popup(w, &snap, &provider());
-            detail["places"] = feed::place_results(&self.place_results.iter().collect::<Vec<_>>());
-            if !self.city_query.is_empty() && self.place_results.is_empty() && feed::weather_place(w).is_none() {
-                detail["emptyText"] = json!("No place found");
+        // The surface is mid-press: after it.
+        let (shell, id, to) = (self.shell.clone(), placement.to_string(), Details { id: placement.to_string(), screen: screen.to_string(), params: params.clone() });
+        cx.defer(move |cx| {
+            let same = shell.borrow().widgets.borrow().details.as_ref().is_some_and(|d| d.id == id && d.screen == to.screen);
+            if same && !details {
+                details_close(&shell, cx);
+            } else {
+                details_show(&shell, to, cx);
             }
-            if !self.city_query.is_empty() {
-                detail["city"] = json!(self.city_query);
-            }
-            detail
         });
-        let added: Vec<WidgetKind> = self.ordered().into_iter().map(|w| w.kind).collect();
-        let idle = Snapshot::default();
-        json!({
-            "strip": feed::strip(&self.ordered(), &snap),
-            "detail": detail.unwrap_or_else(|| json!({"id": "", "kind": "", "title": "", "rows": [], "actions": [], "city": "", "places": [], "showCity": false, "privacy": "", "attribution": false, "empty": true, "emptyText": ""})),
-            // Closed, the picker's samples stand still (no redraw a tick).
-            "picker": feed::picker_page(&self.picker_query, self.picker_zone, &added, self.added_now, if self.picker_open { &snap } else { &idle }),
-        })
+        true
     }
 
-    /// What is on screen now: the strip (the taskbar shown, the screen
-    /// unlocked), the open details, the picker's samples.
-    pub fn visible(&self, strip_shown: bool) -> Visible {
-        let mut out: Visible = Vec::new();
-        if strip_shown {
-            for w in self.ordered() {
-                // The weather counts only once its place is picked.
-                if w.kind != WidgetKind::Weather || feed::weather_place(&w).is_some() {
-                    out.push((w.id.clone(), w.kind.clone()));
-                }
-            }
-        }
-        if let Some(w) = self.detail.as_deref().and_then(|id| self.layout.get(id)) {
-            if !out.iter().any(|(id, _)| id == &w.id) && (w.kind != WidgetKind::Weather || feed::weather_place(w).is_some()) {
-                out.push((w.id.clone(), w.kind.clone()));
-            }
-        }
-        if self.picker_open {
-            for kind in [WidgetKind::Cpu, WidgetKind::Ram, WidgetKind::Temp, WidgetKind::Gpu] {
-                out.push((format!("picker-{}", kind.as_str()), kind));
-            }
-        }
-        out
+    fn bind(&self, app: &str, source: &ParsedSource, emit: Emit) -> Option<u64> {
+        self.system.borrow_mut().bind(app, source, emit)
     }
 
-    /// Tells the sampler when what is visible changed.
-    pub fn follow_visible(&mut self, strip_shown: bool) {
-        let visible = self.visible(strip_shown);
-        if visible != self.sent {
-            if let Some(tx) = &self.sampler_tx {
-                let _ = tx.send(visible.clone());
-            }
-            self.sent = visible;
-        }
+    fn unbind(&self, id: u64) {
+        self.system.borrow_mut().unbind(id);
     }
 
-    /// The weather widget's place, when one is visible and has a place.
-    pub fn weather_place(&self) -> Option<Place> {
-        self.sent.iter().find(|(_, k)| *k == WidgetKind::Weather).and_then(|(id, _)| self.layout.get(id)).and_then(feed::weather_place)
-    }
-
-    /// A fetch to start now: the place, the last forecast.
-    pub fn weather_due(&self, now: u64) -> Option<(Place, Option<Cached>)> {
-        if self.weather_fetching {
-            return None;
+    fn pick_color(&self, app: &str, placement: &str, cx: &mut App) -> Result<(), String> {
+        let pressed = self.shell.borrow().widgets.borrow().pressed.take();
+        if !pressed.is_some_and(|at| at.elapsed() < PRESS) {
+            return Err("a colour is picked by a press".into());
         }
-        let place = self.weather_place()?;
-        // A forecast for another place is no cache for this one.
-        let cached = self.cached.clone().filter(|c| c.weather.city == place.name);
-        let not_before = if cached.is_some() { self.weather_not_before } else { None };
-        (not_before.is_none_or(|t| now >= t)).then_some((place, cached))
-    }
-
-    /// A fetch came back.
-    pub fn weather_done(&mut self, result: Result<Cached, WeatherError>, now: u64) {
-        self.weather_fetching = false;
-        match result {
-            Ok(cached) => {
-                if cached.deprecated {
-                    tracing::warn!("MET Norway marks this Locationforecast version deprecated (203)");
-                }
-                // Installs never ask on the same second: up to 10 minutes later.
-                let jitter = (now.wrapping_mul(2654435761) % 600_000) as u64;
-                self.weather_not_before = Some(weather::not_before(&cached, jitter));
-                if let Ok(text) = serde_json::to_string(&cached) {
-                    let _ = std::fs::create_dir_all(crate::clipboard::data_dir());
-                    let _ = std::fs::write(cached_path(), text);
-                }
-                self.cached = Some(cached);
-            }
-            Err(WeatherError::RateLimited { retry_at }) => {
-                tracing::warn!("the weather service asks to slow down until {retry_at}");
-                self.weather_not_before = Some(retry_at);
-            }
-            Err(e) => {
-                tracing::warn!("weather: {e}");
-                self.weather_not_before = Some(now + weather::MIN_REFETCH_MS);
-            }
-        }
-    }
-
-    /// The city field's search (the list is read the first time).
-    pub fn search_places(&mut self, query: &str) {
-        self.city_query = query.to_string();
-        if query.trim().is_empty() {
-            self.place_results.clear();
-            return;
-        }
-        if self.places.is_none() {
-            let path = std::env::var_os("EDE_PLACES_FILE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(PLACES_FILE));
-            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-                tracing::warn!(path = %path.display(), "the place list: {e}");
-                String::new()
+        let (shell, app, placement) = (self.shell.clone(), app.to_string(), placement.to_string());
+        cx.defer(move |cx| {
+            // The crosshair is over everything: the details make way.
+            details_close(&shell, cx);
+            let tx = shell.borrow().picked_tx.clone();
+            std::thread::spawn(move || {
+                let picked = crate::control::connect().and_then(|mut ede| system::pick_color(&mut ede)).map_err(|e| e.to_string());
+                let _ = tx.send((app, placement, picked));
             });
-            self.places = Some(Places::parse(&text));
-        }
-        self.place_results = self.places.as_ref().map(|p| p.search(query, PLACE_RESULTS).into_iter().cloned().collect()).unwrap_or_default();
-    }
-
-    /// Picks result `index` for widget `id`; `true` when it changed.
-    pub fn pick_place(&mut self, id: &str, index: usize) -> bool {
-        let Some(place) = self.place_results.get(index).cloned() else { return false };
-        let Some((zone, at)) = self.layout.find(id) else { return false };
-        let Some(widget) = self.layout.zones.iter_mut().find(|z| z.id == zone).and_then(|z| z.widgets.get_mut(at)) else { return false };
-        feed::set_weather_place(widget, &place);
-        self.place_results.clear();
-        self.city_query.clear();
-        self.weather_not_before = None;
-        true
-    }
-
-    pub fn add(&mut self, kind: WidgetKind, zone: ZoneId) -> String {
-        let at = self.layout.zone(zone).map_or(0, |z| z.widgets.len());
-        self.added_now += 1;
-        self.layout.add(kind, zone, at)
-    }
-
-    pub fn remove(&mut self, id: &str) -> bool {
-        let removed = self.layout.remove(id);
-        let done = removed.is_some();
-        if removed.is_some() {
-            self.undo = removed;
-        }
-        if self.detail.as_deref() == Some(id) {
-            self.detail = None;
-        }
-        done
-    }
-
-    pub fn undo_remove(&mut self) -> bool {
-        let Some((zone, index, widget)) = self.undo.take() else { return false };
-        self.layout.restore(zone, index, widget);
-        true
+        });
+        Ok(())
     }
 }
 
-/// One fetch, off the main thread.
-pub fn fetch(place: &Place, cached: Option<&Cached>, now: u64) -> Result<Cached, WeatherError> {
-    let met = provider();
-    let request = met.request(place, cached);
-    let client = exp_http::blocking().timeout(Duration::from_secs(20)).build().map_err(|e| WeatherError::Json(e.to_string()))?;
-    let mut call = client.get(&request.url);
-    for (name, value) in &request.headers {
-        // reqwest asks for gzip itself and undoes it.
-        if !name.eq_ignore_ascii_case("Accept-Encoding") {
-            call = call.header(name, value);
-        }
-    }
-    let answer = call.send().map_err(|e| WeatherError::Json(e.to_string()))?;
-    let status = answer.status().as_u16();
-    let headers = answer.headers().iter().map(|(n, v)| (n.as_str().to_string(), v.to_str().unwrap_or_default().to_string())).collect();
-    let body = answer.text().unwrap_or_default();
-    met.read(place, &weather::Response { status, headers, body }, cached, now)
+/// The engines with widgets: the shipped ones', the desktop's.
+fn engines(shell: &SharedShell) -> Vec<SharedEngine> {
+    let s = shell.borrow();
+    s.system_engine.iter().chain(&s.engine).cloned().collect()
 }
 
-fn read(path: impl AsRef<Path>) -> Option<String> {
-    std::fs::read_to_string(path).ok()
+fn with_running<R>(shell: &SharedShell, app: &str, f: impl FnOnce(&Running) -> R) -> Option<R> {
+    engines(shell).iter().find_map(|e| e.borrow().running.iter().position(|r| r.app.is(app)).map(|i| (e.clone(), i))).map(|(e, i)| f(&e.borrow().running[i]))
 }
 
-/// Every `tempN_input` of `/sys/class/hwmon`.
-fn hwmon() -> Vec<temp::HwmonInput> {
-    let mut out = Vec::new();
-    let Ok(dirs) = std::fs::read_dir("/sys/class/hwmon") else { return out };
-    let mut dirs: Vec<PathBuf> = dirs.flatten().map(|d| d.path()).collect();
-    dirs.sort();
-    for dir in dirs {
-        let Some(chip) = read(dir.join("name")).map(|n| n.trim().to_string()) else { continue };
-        let Ok(files) = std::fs::read_dir(&dir) else { continue };
-        let mut indices: Vec<u32> = files.flatten().filter_map(|f| f.file_name().to_str().and_then(|n| n.strip_prefix("temp")).and_then(|n| n.strip_suffix("_input")).and_then(|n| n.parse().ok())).collect();
-        indices.sort();
-        for index in indices {
-            let Some(input) = read(dir.join(format!("temp{index}_input"))) else { continue };
-            out.push(temp::HwmonInput { chip_name: chip.clone(), label: read(dir.join(format!("temp{index}_label"))).map(|l| l.trim().to_string()), input, index });
-        }
-    }
-    out
+/// A widget of the running apps that is to be on screen.
+struct Wanted {
+    surface: String,
+    ctx: Rc<Ctx>,
+    template: String,
+    params: Map<String, Value>,
+    size: String,
 }
 
-/// The DRM cards' readings (amdgpu, i915/xe) and NVIDIA's through
-/// `nvidia-smi` when it is installed.
-/// How NVIDIA cards are read: the driver's library, else `nvidia-smi`.
-enum Nvidia {
-    /// Not looked for yet (no NVIDIA card seen, or nothing asked for a GPU).
-    Unknown,
-    Nvml(crate::nvml::Nvml),
-    Smi,
-    None,
+/// The placed widget as its running app has it, and its title.
+fn wanted(shell: &SharedShell, placed: &Placed) -> Option<(Wanted, String)> {
+    with_running(shell, &placed.app, |r| {
+        let widget = package_widgets(&r.package()).into_iter().find(|w| w.screen == placed.screen)?;
+        let screen = r.screen(&placed.screen, &placed.params)?;
+        let params = with_placement(screen.params, &placed.id);
+        Some((Wanted { surface: widget_surface(&placed.id), ctx: r.ctx.clone(), template: widget.template, params, size: widget.size }, screen.title))
+    })?
 }
 
-/// The fallback's one binary, by absolute path: a bare name would let
-/// anything on the person's PATH (`~/.local/bin`) run inside the shell's
-/// process tree on every GPU tick. Where distributions install it; anywhere
-/// else the widget shows no NVIDIA readings.
-const NVIDIA_SMI: &str = "/usr/bin/nvidia-smi";
+fn with_placement(mut params: Map<String, Value>, id: &str) -> Map<String, Value> {
+    params.insert("placement".into(), json!(id));
+    params
+}
 
-impl Nvidia {
-    fn read(&mut self) -> Vec<gpu::GpuReading> {
-        if matches!(self, Nvidia::Unknown) {
-            *self = match crate::nvml::Nvml::load() {
-                Some(nvml) => Nvidia::Nvml(nvml),
-                None if std::path::Path::new(NVIDIA_SMI).is_file() => Nvidia::Smi,
-                None => Nvidia::None,
+/// The details' screen, and its title.
+fn wanted_details(shell: &SharedShell, placed: &Placed, details: &Details) -> Option<(Wanted, String)> {
+    with_running(shell, &placed.app, |r| {
+        let mut params = placed.params.clone();
+        params.extend(details.params.clone());
+        let screen = r.screen(&details.screen, &params)?;
+        Some((Wanted { surface: details_surface(&placed.id), ctx: r.ctx.clone(), template: screen.screen, params: with_placement(screen.params, &placed.id), size: String::new() }, screen.title))
+    })?
+}
+
+/// The surfaces, the desktop's windows and `/widgets` follow the slots, the
+/// running apps and what is open. What is gone paints nothing any more, so
+/// nothing is read for it.
+pub fn follow(shell: &SharedShell, cx: &mut App) {
+    let widgets = shell.borrow().widgets.clone();
+    carry(shell, &widgets);
+    let mut wants: Vec<Wanted> = Vec::new();
+    let mut feed = Map::new();
+    let slots = widgets.borrow().slots.clone();
+    let menu_open = widgets.borrow().menu_open;
+    let mut desktop = Vec::new();
+    for (slot, key) in [(DOCK_LEFT, "left"), (DOCK_RIGHT, "right"), (START_MENU, "startMenu"), (DESKTOP, "")] {
+        let shown: Vec<(Wanted, String)> = slots.of(slot).iter().filter(|_| slot != START_MENU || menu_open).filter_map(|p| wanted(shell, p)).collect();
+        if slot == DESKTOP {
+            desktop = shown.iter().map(|(w, _)| (w.surface.clone(), Rc::as_ptr(&w.ctx) as usize, w.size.clone())).collect();
+        } else {
+            let widths = &widgets.borrow().widths;
+            let entry = |(w, label): &(Wanted, String)| {
+                let id = w.params["placement"].as_str().unwrap_or_default();
+                json!({"id": id, "label": label, "width": widths.get(id).copied().unwrap_or(DOCK_HEIGHT)})
             };
+            feed.insert(key.into(), shown.iter().map(entry).collect());
         }
-        match self {
-            Nvidia::Nvml(nvml) => nvml.read(),
-            Nvidia::Smi => std::process::Command::new(NVIDIA_SMI).args(gpu::NVIDIA_SMI_ARGS).stderr(std::process::Stdio::null()).output().map(|o| gpu::parse_nvidia_smi(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default(),
-            Nvidia::Unknown | Nvidia::None => Vec::new(),
+        wants.extend(shown.into_iter().map(|(w, _)| w));
+    }
+    let details = widgets.borrow().details.clone();
+    let details = details.and_then(|d| Some((d.id.clone(), wanted_details(shell, slots.get(&d.id)?.1, &d)?)));
+    feed.insert("detail".into(), json!({"id": details.as_ref().map(|(id, _)| id)}));
+    wants.extend(details.map(|(_, (w, _))| w));
+    feed.insert("picker".into(), picker_feed(shell, &widgets.borrow()));
+
+    // No borrow is held while a surface goes or comes: its sources bind.
+    let gone: Vec<(String, Painted)> = {
+        let mut w = widgets.borrow_mut();
+        let gone: Vec<String> = w.painted.iter().filter(|(surface, p)| !wants.iter().any(|w| w.surface == **surface && Weak::as_ptr(&p.ctx) == Rc::as_ptr(&w.ctx))).map(|(surface, _)| surface.clone()).collect();
+        gone.into_iter().filter_map(|surface| w.painted.remove_entry(&surface)).collect()
+    };
+    for (surface, painted) in gone {
+        if let Some(ctx) = painted.ctx.upgrade() {
+            ctx.receive(&eengine_runner::runner::delete_message(&surface), cx);
+        }
+    }
+    for w in wants {
+        let same = widgets.borrow().painted.get(&w.surface).is_some_and(|p| p.template == w.template && p.params == w.params);
+        if !same {
+            engine::paint(&w.ctx, &w.surface, &w.template, &w.params, cx);
+            widgets.borrow_mut().painted.insert(w.surface, Painted { ctx: Rc::downgrade(&w.ctx), template: w.template, params: w.params, size: w.size });
+        }
+    }
+    desktop_follow(&widgets, desktop, cx);
+    shell.borrow_mut().feed.set("/widgets", Value::Object(feed));
+    crate::refresh(shell, cx);
+    crate::wake_loop();
+}
+
+/// The desktop widgets that showed by themselves before the slots, written
+/// into the desktop the first time their apps run.
+fn carry(shell: &SharedShell, widgets: &Shared) {
+    let Some(target) = shell.borrow().engine_on.as_deref().and_then(|on| on.split(':').next()).map(String::from) else { return };
+    let Some(engine) = shell.borrow().engine.clone() else { return };
+    let shown: Vec<(String, String)> = engine.borrow().running.iter().flat_map(|r| package_widgets(&r.package()).into_iter().map(|w| (r.app.key().to_string(), w.screen))).collect();
+    let mut w = widgets.borrow_mut();
+    if w.slots.carry_desktop(&target, &shown) {
+        w.save();
+    }
+}
+
+/// The desktop's widgets, a window each.
+fn desktop_follow(widgets: &Shared, desktop: Vec<(String, usize, String)>, cx: &mut App) {
+    if widgets.borrow().desktop == desktop {
+        return;
+    }
+    let up = std::mem::take(&mut widgets.borrow_mut().windows);
+    for handle in up {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+    }
+    let sizes: Vec<String> = desktop.iter().map(|(_, _, size)| size.clone()).collect();
+    for (n, (surface, ..)) in desktop.iter().enumerate() {
+        let (sz, top, right) = engine::widget_slot(n, &sizes);
+        let options = WindowOptions {
+            kind: WindowKind::LayerShell(LayerShellOptions {
+                namespace: "exponential-shell:widget".into(),
+                layer: Layer::Bottom,
+                anchor: Anchor::TOP | Anchor::RIGHT,
+                exclusive_zone: None,
+                exclusive_edge: None,
+                margin: Some((px(top as f32), px(right as f32), px(0.0), px(0.0))),
+                keyboard_interactivity: KeyboardInteractivity::OnDemand,
+            }),
+            window_bounds: Some(WindowBounds::Windowed(Bounds { origin: point(px(0.0), px(0.0)), size: size(px(sz.width as f32), px(sz.height as f32)) })),
+            titlebar: None,
+            focus: false,
+            is_resizable: false,
+            window_background: WindowBackgroundAppearance::Transparent,
+            ..Default::default()
+        };
+        if let Some(handle) = window_of(widgets, surface, options, cx) {
+            tracing::info!(%surface, "widget opened");
+            widgets.borrow_mut().windows.push(handle);
+        }
+    }
+    widgets.borrow_mut().desktop = desktop;
+}
+
+/// A window that shows one painted surface.
+struct SurfaceWindow {
+    widgets: Shared,
+    surface: String,
+    _host: Subscription,
+}
+
+impl Render for SurfaceWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = self.widgets.borrow().view(&self.surface, cx);
+        let pressed = self.widgets.borrow().pressed.clone();
+        let height = f32::from(window.viewport_size().height);
+        div().size_full().children(view.map(|view| {
+            view.update(cx, |v, cx| {
+                v.set_viewport_height(height, cx);
+                v.set_fill_height(true, cx);
+            });
+            pressable(view, pressed)
+        }))
+    }
+}
+
+fn window_of(widgets: &Shared, surface: &str, options: WindowOptions, cx: &mut App) -> Option<AnyWindowHandle> {
+    let ctx = widgets.borrow().painted.get(surface)?.ctx.upgrade()?;
+    let app_id = ctx.runner.borrow().as_ref().map(|r| r.app_id().to_string());
+    let (host, options) = (ctx.host.clone(), WindowOptions { app_id, ..options });
+    let (widgets, surface) = (widgets.clone(), surface.to_string());
+    match cx.open_window(options, |_, cx| cx.new(|cx| SurfaceWindow { widgets, surface, _host: cx.observe(&host, |_, _, cx| cx.notify()) })) {
+        Ok(handle) => Some(handle.into()),
+        Err(e) => {
+            tracing::warn!("widget: {e}");
+            None
         }
     }
 }
 
-fn gpus(nvidia_reader: &mut Nvidia) -> Vec<gpu::GpuReading> {
-    let mut out = Vec::new();
-    let mut nvidia = false;
-    if let Ok(cards) = std::fs::read_dir("/sys/class/drm") {
-        let mut cards: Vec<(String, PathBuf)> = cards.flatten().filter_map(|c| c.file_name().to_str().filter(|n| n.starts_with("card") && !n.contains('-')).map(|n| (n.to_string(), c.path()))).collect();
-        cards.sort();
-        for (id, card) in cards {
-            let device = card.join("device");
-            let vendor = read(device.join("vendor")).map(|v| v.trim().to_lowercase()).unwrap_or_default();
-            let temp = || std::fs::read_dir(device.join("hwmon")).ok().and_then(|mut d| d.next()).and_then(|d| d.ok()).and_then(|d| read(d.path().join("temp1_input")));
-            match vendor.as_str() {
-                "0x1002" => out.push(gpu::amdgpu(&gpu::AmdGpuInput {
-                    id: id.clone(),
-                    name: read(device.join("product_name")).map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "AMD Radeon".into()),
-                    busy_percent: read(device.join("gpu_busy_percent")),
-                    vram_used: read(device.join("mem_info_vram_used")),
-                    vram_total: read(device.join("mem_info_vram_total")),
-                    temp_input: temp(),
-                })),
-                "0x8086" => out.push(gpu::intel(&gpu::IntelGpuInput {
-                    id: id.clone(),
-                    name: "Intel Graphics".into(),
-                    cur_freq_mhz: read(card.join("gt_cur_freq_mhz")).or_else(|| read(device.join("tile0/gt0/freq0/cur_freq"))),
-                    temp_input: temp(),
-                })),
-                "0x10de" => nvidia = true,
-                _ => {}
+/// A widget's view; a press in it is remembered ([`PRESS`]).
+fn pressable(view: Entity<SurfaceView>, pressed: Rc<Cell<Option<Instant>>>) -> impl IntoElement {
+    let keyed = pressed.clone();
+    div()
+        .size_full()
+        .capture_any_mouse_up(move |_, _, _| pressed.set(Some(Instant::now())))
+        .capture_key_down(move |_, _, _| keyed.set(Some(Instant::now())))
+        .child(view)
+}
+
+/// The surface a claimed leaf of `document` shows.
+fn leaf_surface(widgets: &Widgets, component_id: &str) -> Option<String> {
+    if component_id == DETAILS_LEAF {
+        return widgets.details.as_ref().map(|d| details_surface(&d.id));
+    }
+    component_id.strip_prefix(LEAF).and_then(|rest| rest.strip_prefix('.')).map(|seg| widget_surface(&crate::instance_key(seg)))
+}
+
+/// Is this Embed one of the widgets' leaves?
+pub fn is_leaf(component_id: &str) -> bool {
+    component_id == DETAILS_LEAF || component_id.strip_prefix(LEAF).is_some_and(|rest| rest.starts_with('.'))
+}
+
+pub fn leaf_height(widgets: &Shared, document: &str, component_id: &str, width: f32, window: &mut Window, cx: &mut App) -> Option<f32> {
+    let w = widgets.borrow();
+    let surface = leaf_surface(&w, component_id);
+    if component_id == DETAILS_LEAF {
+        let view = surface.and_then(|surface| w.view(&surface, cx));
+        let height = view.map_or(0.0, |view| f32::from(view.update(cx, |v, cx| v.measure_at(Some(width), window, cx)).height));
+        w.details_height.set(height);
+        return Some(height);
+    }
+    if document == "taskbar" {
+        return Some(DOCK_HEIGHT);
+    }
+    let size = surface.and_then(|surface| Some(w.painted.get(&surface)?.size.clone()));
+    Some(if size.as_deref() == Some("m") { 96.0 } else { 40.0 })
+}
+
+pub fn leaf(shell: &SharedShell, widgets: &Shared, document: &str, component_id: &str, cx: &mut App) -> Option<AnyElement> {
+    let (view, pressed) = {
+        let w = widgets.borrow();
+        (w.view(&leaf_surface(&w, component_id)?, cx)?, w.pressed.clone())
+    };
+    if component_id != DETAILS_LEAF && document != "taskbar" {
+        return Some(pressable(view, pressed).into_any_element());
+    }
+    // Once laid out, the slot follows: a dock widget's width, the details' height.
+    let (shell, widgets, laid_out) = (shell.clone(), widgets.clone(), view.clone());
+    let id = component_id.strip_prefix(LEAF).map(|rest| crate::instance_key(rest.trim_start_matches('.')));
+    let followed = canvas(
+        move |_, _, cx| match &id {
+            Some(id) => {
+                let Some(width) = own_width(laid_out.read(cx)).filter(|w| widgets.borrow().widths.get(id) != Some(w)) else { return };
+                widgets.borrow_mut().widths.insert(id.clone(), width);
+                cx.defer(move |cx| follow(&shell, cx));
             }
-        }
-    }
-    if nvidia {
-        out.extend(nvidia_reader.read());
-    }
-    out
-}
-
-/// How early a source due soon is read along with one due now.
-const SAMPLE_SLACK_MS: u64 = 250;
-
-/// THE sampler, for the shell's life: `visible` says what is on screen,
-/// each sample's readings go to `tx`. With nothing visible it waits on the
-/// channel alone (no wakeup at all).
-pub fn sample(visible: mpsc::Receiver<Visible>, tx: mpsc::Sender<Snapshot>) {
-    if crate::clipboard::demo() && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1") {
-        return demo_sample(visible, tx);
-    }
-    std::thread::Builder::new()
-        .name("ede-shell-widgets".into())
-        .spawn(move || {
-            let started = Instant::now();
-            let now = || started.elapsed().as_millis() as u64;
-            let mut nvidia = Nvidia::Unknown;
-            let mut sampler = Sampler::default();
-            let mut shown: Visible = Vec::new();
-            let mut snap = Snapshot::default();
-            let mut prev_stat: Option<cpu::CpuStat> = None;
-            loop {
-                let next = match sampler.next_due(now()) {
-                    None => visible.recv().map_err(|_| ()),
-                    Some(at) => match visible.recv_timeout(Duration::from_millis(at.saturating_sub(now()))) {
-                        Ok(v) => Ok(v),
-                        Err(mpsc::RecvTimeoutError::Timeout) => Ok(shown.clone()),
-                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                    },
-                };
-                let Ok(now_visible) = next else { return };
-                if now_visible != shown {
-                    for (id, kind) in &shown {
-                        sampler.set_visible(id, kind.clone(), false);
-                    }
-                    for (id, kind) in &now_visible {
-                        sampler.set_visible(id, kind.clone(), true);
-                    }
-                    shown = now_visible;
-                }
-                let needed: BTreeSet<Source> = sampler.needed();
-                // One read of every source due within the slack, stamped
-                // alike, so the sources stay in step: one wakeup an interval
-                // (nvidia-smi alone takes tens of ms).
-                let tick = now();
-                let due = sampler.due_sources(tick + SAMPLE_SLACK_MS);
-                if due.is_empty() {
-                    continue;
-                }
-                for source in &due {
-                    match source {
-                        Source::Cpu => {
-                            let stat = read("/proc/stat").and_then(|t| cpu::parse_stat(&t));
-                            snap.cpu = match (&prev_stat, &stat) {
-                                (Some(prev), Some(next)) => Some(cpu::usage(prev, next)),
-                                _ => snap.cpu.take(),
-                            };
-                            prev_stat = stat;
+            None => {
+                if (laid_out.read(cx).surface_height() - widgets.borrow().details_height.get()).abs() > 0.5 {
+                    cx.defer(move |cx| {
+                        let view = shell.borrow().surfaces.region(DETAIL).map(|r| r.view.clone());
+                        if let Some(view) = view {
+                            uicore_gpui::inline::host_leaf_resized(&view, DETAILS_LEAF, cx);
                         }
-                        Source::Mem => snap.mem = read("/proc/meminfo").and_then(|t| mem::parse_meminfo(&t)),
-                        Source::Temp => snap.temps = temp::temperatures(&hwmon()),
-                        Source::Gpu => snap.gpus = gpus(&mut nvidia),
-                    }
-                    sampler.mark_sampled(*source, tick);
-                }
-                // What nobody shows any more is not drawn from stale readings.
-                if !needed.contains(&Source::Cpu) {
-                    snap.cpu = None;
-                    prev_stat = None;
-                }
-                if !needed.contains(&Source::Mem) {
-                    snap.mem = None;
-                }
-                if !needed.contains(&Source::Temp) {
-                    snap.temps.clear();
-                }
-                if !needed.contains(&Source::Gpu) {
-                    snap.gpus.clear();
-                }
-                snap.record_sampled(&due);
-                if tx.send(snap.clone()).is_err() {
-                    return;
+                    });
                 }
             }
-        })
-        .expect("the widgets' sampler");
+        },
+        |_, _, _, _| {},
+    );
+    let shown = if component_id == DETAILS_LEAF { div().size_full() } else { div().w(px(DOCK_MAX)).h_full() };
+    Some(div().relative().size_full().overflow_hidden().child(shown.child(pressable(view, pressed))).child(followed.absolute().size_full()).into_any_element())
 }
 
-/// The goldens (`EDE_SHELL_DEMO_WIDGETS=1`): the same readings and
-/// histories every capture, never the capturing machine's, sent once the
-/// strip shows.
-fn demo_sample(visible: mpsc::Receiver<Visible>, tx: mpsc::Sender<Snapshot>) {
-    std::thread::Builder::new()
-        .name("ede-shell-widgets".into())
-        .spawn(move || {
-            let gib = 1u64 << 30;
-            let mut snap = Snapshot::default();
-            for (i, load) in [12.0f32, 18.0, 15.0, 24.0, 31.0, 22.0, 17.0, 14.0].into_iter().enumerate() {
-                let step = i as f32;
-                snap.cpu = Some(cpu::CpuUsage { total: load, cores: (1..=6).map(|c| (format!("cpu{}", c - 1), (load + c as f32 * 3.0 + step * 2.0) % 60.0)).collect() });
-                let used = (9 * gib) + (i as u64) * gib / 4;
-                snap.mem = Some(mem::MemInfo { total: 32 * gib, available: 32 * gib - used, used, swap_total: 8 * gib, swap_free: 8 * gib });
-                snap.temps = vec![temp::Temperature { id: "coretemp.temp1".into(), chip: "coretemp".into(), label: "CPU".into(), celsius: 48.0 + step }];
-                snap.gpus = vec![gpu::GpuReading { id: "card1".into(), name: "Demo GPU".into(), vendor: gpu::GpuVendor::Amd, load: Some(5.0 + step * 3.0), vram_used: Some(2 * gib), vram_total: Some(8 * gib), celsius: Some(41.0 + step), freq_mhz: Some(1200) }];
-                snap.record();
-            }
-            // Sent whenever what is shown changes, as the sampler would.
-            while visible.recv().is_ok() {
-                if tx.send(snap.clone()).is_err() {
-                    return;
-                }
-            }
-        })
-        .expect("the widgets' demo sampler");
+/// What a widget laid out from the left takes of its room: its content, and
+/// after it the space it left before it.
+fn own_width(view: &SurfaceView) -> Option<f32> {
+    let frames = view.placed_nodes().iter().filter(|n| n.parent.is_some() && !n.hidden).filter_map(|n| view.frame(n.index)).filter(|f| f.w > 0.0);
+    let (left, right) = frames.fold((f32::MAX, 0.0f32), |(left, right), f| (left.min(f.x), right.max(f.x + f.w)));
+    (right > 0.0).then(|| (right + left).ceil().min(DOCK_MAX))
 }
 
-/// The pixel the person clicks, through the compositor: its point pick,
-/// then that output's capture (as the Screenshot portal's PickColor).
-pub fn pick_color(ede: &mut ede_protocol::Client) -> Result<Option<(u8, u8, u8)>, ede_protocol::Error> {
-    let Some(at) = ede.pick_region(ede_protocol::PickMode::Point)? else { return Ok(None) };
-    let outputs = ede.outputs()?;
-    let Some(o) = outputs.iter().find(|o| o.is_persons() && at.x >= o.x && at.x < o.x + o.width && at.y >= o.y && at.y < o.y + o.height) else { return Ok(None) };
-    let capture = ede.capture(ede_protocol::CaptureTarget::Output { name: o.name.clone() })?;
-    let ratio = capture.info.width as f64 / o.width.max(1) as f64;
-    let px = ((((at.x - o.x) as f64) + 0.5) * ratio) as i32;
-    let py = ((((at.y - o.y) as f64) + 0.5) * ratio) as i32;
-    let p = capture.at(px.clamp(0, capture.info.width - 1), py.clamp(0, capture.info.height - 1));
-    Ok(Some((((p >> 16) & 0xff) as u8, ((p >> 8) & 0xff) as u8, (p & 0xff) as u8)))
-}
-
-/// `remove {id}` and friends: the args' action (a Menu's pick names it in `value`).
-pub fn action_of(args: &Value) -> Option<String> {
-    let value = args.get("value").and_then(Value::as_str);
-    match args.get("action").and_then(Value::as_str) {
-        Some(action) => Some(action.to_string()),
-        None => value.map(String::from),
+/// A person's pick in the widget: `to`'s screen beside it; the params a
+/// widget's own screen opens with stay with the widget (the weather's place).
+fn details_show(shell: &SharedShell, mut to: Details, cx: &mut App) {
+    let widgets = shell.borrow().widgets.clone();
+    let Some((slot, placed)) = widgets.borrow().slots.get(&to.id).map(|(slot, placed)| (slot.to_string(), placed.clone())) else { return };
+    let own = with_running(shell, &placed.app, |r| package_widgets(&r.package()).iter().any(|w| w.screen == to.screen)).unwrap_or(false);
+    if own && !to.params.is_empty() {
+        let params = std::mem::take(&mut to.params);
+        let mut w = widgets.borrow_mut();
+        if w.slots.set_params(&to.id, &params) {
+            w.save();
+        }
+    }
+    let moved = widgets.borrow().details.as_ref().is_some_and(|d| d.id != to.id);
+    if moved {
+        details_close(shell, cx);
+    }
+    let docked = [DOCK_LEFT, DOCK_RIGHT].contains(&slot.as_str());
+    let id = to.id.clone();
+    let title = wanted_details(shell, &placed, &to).map(|(_, title)| title).unwrap_or_default();
+    widgets.borrow_mut().details = Some(to);
+    follow(shell, cx);
+    if docked {
+        if !shell.borrow().surfaces.is_open(DETAIL) {
+            popup_open(shell, &id, cx);
+        }
+        return;
+    }
+    if widgets.borrow().details_window.is_some() {
+        return;
+    }
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(DETAILS_SIZE.0), px(DETAILS_SIZE.1)), cx))),
+        titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
+        ..Default::default()
+    };
+    let opened = window_of(&widgets, &details_surface(&id), options, cx);
+    if let Some(handle) = opened {
+        let shell = shell.clone();
+        let _ = handle.update(cx, |_, window, cx| {
+            window.on_window_should_close(cx, move |_, cx| {
+                let shell = shell.clone();
+                cx.defer(move |cx| details_close(&shell, cx));
+                false
+            });
+            window.activate_window();
+        });
+        widgets.borrow_mut().details_window = Some(handle);
     }
 }
 
-/// The widget a strip button's component id names (`widget_button.<id>`).
-pub fn button_widget(component: &str) -> Option<String> {
-    component.strip_prefix(BUTTON).and_then(|rest| rest.strip_prefix('.')).map(|seg| crate::instance_key(seg.rsplit('.').next().unwrap_or(seg)))
+fn popup_open(shell: &SharedShell, id: &str, cx: &mut App) {
+    let Some(mut doc) = crate::document(&shell.borrow(), DETAIL) else { return };
+    // Anchored at this widget's frame, not the template's.
+    if let SurfaceHeader::Popup { popup, .. } = &mut doc.surface {
+        popup.anchor = format!("{BUTTON}.{}", id.replace('~', "~0").replace('.', "~1"));
+    }
+    let doc: Document = crate::drawn_now(&shell.borrow(), &doc);
+    if let SurfaceHeader::Popup { popup, .. } = &doc.surface {
+        shell.borrow_mut().popup_rooms.insert(DETAIL.to_string(), (popup.size.width, popup.size.height));
+    }
+    let feed = shell.borrow().feed.clone();
+    shell.borrow_mut().popups_opened.insert(DETAIL.to_string(), crate::now_ms());
+    shell.borrow_mut().surfaces.open_popup(&doc, &feed, cx);
+    crate::wake_loop();
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_layout_round_trips_through_shell_json_and_the_weather_waits_for_a_place() {
-        let (tx, rx) = mpsc::channel();
-        let mut w = Widgets::open(&json!({}), Some(tx));
-        let cpu = w.add(WidgetKind::Cpu, ZoneId::Right);
-        let weather = w.add(WidgetKind::Weather, ZoneId::Right);
-        w.follow_visible(true);
-        let sent = rx.try_recv().unwrap();
-        assert_eq!(sent, vec![(cpu.clone(), WidgetKind::Cpu)], "the weather without a place is never sampled");
-        assert!(w.weather_due(0).is_none(), "and never fetched");
-        w.follow_visible(true);
-        assert!(rx.try_recv().is_err(), "nothing new: nothing sent");
-        w.follow_visible(false);
-        assert_eq!(rx.try_recv().unwrap(), Vec::<(String, WidgetKind)>::new(), "a hidden strip samples nothing");
-        // A place picked: due now, then not before Expires.
-        w.place_results = vec![Place { name: "Vienna".into(), country: "AT".into(), admin1: "Vienna".into(), latitude: 48.2085, longitude: 16.3721, population: 1 }];
-        assert!(w.pick_place(&weather, 0));
-        w.follow_visible(true);
-        let (place, cached) = w.weather_due(1000).expect("due");
-        assert_eq!((place.name.as_str(), cached), ("Vienna", None));
-        let saved: Value = json!({"widgets": w.layout});
-        let back = Widgets::open(&saved, None);
-        assert_eq!(back.ordered().iter().map(|w| w.id.clone()).collect::<Vec<_>>(), vec![cpu.clone(), weather.clone()]);
-        assert!(feed::weather_place(back.layout.get(&weather).unwrap()).is_some());
-        // Remove, undo.
-        assert!(w.remove(&cpu));
-        assert_eq!(w.ordered().len(), 1);
-        assert!(w.undo_remove());
-        assert_eq!(w.ordered()[0].id, cpu);
+fn details_close(shell: &SharedShell, cx: &mut App) {
+    if shell.borrow().surfaces.is_open(DETAIL) {
+        // Its `closed` follows.
+        crate::close(shell, DETAIL, cx);
+        return;
     }
-
-    #[test]
-    fn a_menu_pick_names_its_action_and_a_button_its_widget() {
-        assert_eq!(action_of(&json!({"id": "cpu-1", "value": "move_left"})).as_deref(), Some("move_left"));
-        assert_eq!(action_of(&json!({"action": "zone", "value": "left"})).as_deref(), Some("zone"));
-        assert_eq!(button_widget("widget_button.cpu-1").as_deref(), Some("cpu-1"));
-        assert_eq!(button_widget("widget_button"), None);
-        assert_eq!(button_widget("applet_sound"), None);
+    let window = shell.borrow().widgets.borrow_mut().details_window.take();
+    if let Some(window) = window {
+        let _ = window.update(cx, |_, window, _| window.remove_window());
     }
+    closed(shell, DETAIL, cx);
+}
 
-    #[test]
-    fn the_machine_reads_without_panicking() {
-        let _ = hwmon();
-        let _ = gpus(&mut Nvidia::None);
-        assert!(read("/proc/meminfo").and_then(|t| mem::parse_meminfo(&t)).is_some());
+/// The details of the first dock widget (the goldens).
+pub fn details_first(shell: &SharedShell, cx: &mut App) {
+    let first = shell.borrow().widgets.borrow().slots.of(DOCK_RIGHT).first().map(|p| Details { id: p.id.clone(), screen: p.screen.clone(), params: Map::new() });
+    if let Some(first) = first {
+        details_show(shell, first, cx);
+    }
+}
+
+/// The start menu opens: its widgets with it.
+pub fn menu_opening(shell: &SharedShell, cx: &mut App) {
+    shell.borrow().widgets.borrow_mut().menu_open = true;
+    follow(shell, cx);
+}
+
+/// A popup or the start menu closed: what it showed goes with it.
+pub fn closed(shell: &SharedShell, name: &str, cx: &mut App) {
+    let changed = {
+        let s = shell.borrow();
+        let mut w = s.widgets.borrow_mut();
+        match name {
+            DETAIL => w.details.take().is_some(),
+            "start-menu" => std::mem::take(&mut w.menu_open) && !w.slots.of(START_MENU).is_empty(),
+            PICKER => {
+                w.picker_query.clear();
+                std::mem::take(&mut w.picker_open)
+            }
+            _ => false,
+        }
+    };
+    if changed {
+        let shell = shell.clone();
+        cx.defer(move |cx| follow(&shell, cx));
+    }
+}
+
+/// The panel's Add widget.
+pub fn picker_open(shell: &SharedShell, cx: &mut App) {
+    {
+        let s = shell.borrow();
+        let mut w = s.widgets.borrow_mut();
+        w.picker_open = true;
+        w.added_now = 0;
+        w.picker_query.clear();
+    }
+    follow(shell, cx);
+    if !shell.borrow().surfaces.is_open(PICKER) {
+        crate::toggle_popup(shell, PICKER, cx);
+    }
+    shell.borrow().surfaces.focus_component(PICKER, "find_item", cx);
+}
+
+/// `/widgets/picker`: every dock widget of the running apps.
+fn picker_feed(shell: &SharedShell, widgets: &Widgets) -> Value {
+    if !widgets.picker_open {
+        return json!({"query": "", "items": [], "addedText": "", "empty": false});
+    }
+    let query = widgets.picker_query.trim().to_lowercase();
+    let mut items = Vec::new();
+    for engine in engines(shell) {
+        for r in &engine.borrow().running {
+            let package = r.package();
+            for PackageWidget { screen, .. } in package_widgets(&package).into_iter().filter(|w| w.slots.iter().any(|s| s == DOCK_RIGHT)) {
+                let Some(shown) = r.screen(&screen, &Map::new()).filter(|s| s.title.to_lowercase().contains(&query)) else { continue };
+                let app = r.app.key();
+                let added = [DOCK_LEFT, DOCK_RIGHT].iter().any(|slot| widgets.slots.of(slot).iter().any(|p| p.app == app && p.screen == screen));
+                items.push(json!({"key": format!("{app}/{screen}"), "app": app, "screen": screen, "title": shown.title, "icon": shown.icon, "added": added}));
+            }
+        }
+    }
+    let added = match widgets.added_now {
+        0 => String::new(),
+        1 => "1 widget added".into(),
+        n => format!("{n} widgets added"),
+    };
+    json!({"query": widgets.picker_query, "empty": items.is_empty(), "items": items, "addedText": added})
+}
+
+/// `ede_widgets {action, …}` (a Menu's pick names its action in `value`).
+pub fn press(shell: &SharedShell, args: &Value, cx: &mut App) {
+    let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
+    let action = args.get("action").and_then(Value::as_str).unwrap_or(text("value"));
+    let id = text("id");
+    let widgets = shell.borrow().widgets.clone();
+    match action {
+        "add" => {
+            let mut w = widgets.borrow_mut();
+            let id = w.slots.place(DOCK_RIGHT, text("app"), text("screen"));
+            w.added_now += 1;
+            tracing::info!(widget = %id, "widget added");
+        }
+        "move_left" | "move_right" => {
+            if !widgets.borrow_mut().slots.move_by(id, if action == "move_left" { -1 } else { 1 }) {
+                return;
+            }
+        }
+        "remove" => {
+            let title = widgets.borrow().slots.get(id).and_then(|(_, p)| wanted(shell, p)).map(|(_, title)| title);
+            if !widgets.borrow_mut().slots.remove(id) {
+                return;
+            }
+            if widgets.borrow().details.as_ref().is_some_and(|d| d.id == id) {
+                details_close(shell, cx);
+            }
+            if let Some(title) = title {
+                crate::toast(shell, &format!("{title} removed"), "", cx);
+            }
+        }
+        other => return tracing::warn!(action = other, "unknown widgets action"),
+    }
+    widgets.borrow().save();
+    follow(shell, cx);
+}
+
+/// The colour a person clicked is the widget's that asked, and on the clipboard.
+pub fn picked(shell: &SharedShell, (app, placement, color): Picked, cx: &mut App) {
+    match color {
+        Ok(Some(color)) => {
+            let system = shell.borrow().system.clone();
+            system.borrow_mut().picked(app, placement, color);
+            crate::clipboard_text(shell, &ede_widgets::color::hex(color));
+        }
+        Ok(None) => {}
+        Err(e) => crate::failed_action(shell, "pick", "a colour", &e, cx),
+    }
+}
+
+/// What is read follows what is on screen; a weather fetch starts when due.
+pub fn tick(shell: &SharedShell) {
+    let (system, shown) = {
+        let s = shell.borrow();
+        (s.system.clone(), s.surfaces.is_open("taskbar") && !s.locked)
+    };
+    system.borrow_mut().follow(!shown);
+    if !shown || crate::demo() {
+        return;
+    }
+    let now = crate::now_ms().max(0) as u64;
+    let due = system.borrow_mut().weather_due(now);
+    for (key, place, cached) in due {
+        let tx = shell.borrow().weather_tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send((key, system::fetch(&place, cached.as_ref(), now)));
+        });
     }
 }

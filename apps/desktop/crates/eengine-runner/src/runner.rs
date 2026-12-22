@@ -72,6 +72,11 @@ impl LiveSurfaces {
         self.live.get(surface).map_or(surface, String::as_str)
     }
 
+    /// The runner surface behind a live id.
+    pub fn name<'a>(&'a self, live: &'a str) -> &'a str {
+        self.live.iter().find(|(_, id)| *id == live).map_or(live, |(name, _)| name)
+    }
+
     /// `message` on the live id; a surface opened again = a minted id, and
     /// the second message (delete the old one) runs right after it.
     pub fn rewrite(&mut self, message: &Value, mint: impl FnOnce(&str) -> String) -> (Value, Option<Value>) {
@@ -272,6 +277,11 @@ fn envelope_view(envelope: &Value, id: &str) -> Result<Value, RunnerFailure> {
     }
     let mut view = eengine_plan::project(envelope).map_err(|_| RunnerFailure::Invalid)?.view;
     view["id"] = json!(id);
+    // #AOS-3: the one call of the `system` port a screen makes itself.
+    let picks = |p: &Value| p["kind"] == "system" && p["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == "pick_color"));
+    if envelope["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(picks)) {
+        view["functions"].as_array_mut().map(|f| f.push(json!("system_pick_color")));
+    }
     Ok(view)
 }
 

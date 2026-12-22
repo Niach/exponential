@@ -58,11 +58,16 @@ pub const CU_PAGE: &str = "settings:computer-use";
 const SHOWN: &str = "first-run-shown";
 const CONNECT_SHOWN: &str = "connect-shown";
 
+/// Did the shell run in this config directory before?
+pub fn ran_before(config_dir: &Path) -> bool {
+    config_dir.join(SHOWN).exists() || config_dir.join(CONNECT_SHOWN).exists()
+}
+
 /// Should the wizard open at this login? Once per install: the first call
 /// on a new install leaves the marker and says yes unless an account is
 /// signed in already (as Connect's first login did, #EDE-226).
 pub fn first_login(config_dir: &Path, signed_in: bool) -> bool {
-    if config_dir.join(SHOWN).exists() || config_dir.join(CONNECT_SHOWN).exists() {
+    if ran_before(config_dir) {
         return false;
     }
     if let Err(e) = std::fs::create_dir_all(config_dir).and_then(|()| std::fs::write(config_dir.join(SHOWN), "")) {
