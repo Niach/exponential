@@ -50,13 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-21-opus-5-6",
-    date: "2026-12-21",
-    title: "Opus 5.6 is the default",
-    summary: "Every Claude session, team agent and the Assistant now run Claude Opus 5.6; the model pickers list Fable, Opus and Haiku.",
-    body: r##"- **Opus 5.6**: picking Opus, and every session that never picked a model, runs Claude Opus 5.6, on web, desktop, iPhone, Android and Exponential Desktop.
-- **Fewer models**: Sonnet and Opus 5.5 are gone from every model picker. A device, agent or session set to Sonnet now runs Opus 5.6, nothing to change by hand.
-- **genUI**: the hosted genUI models are Claude Haiku and Claude Opus."##,
+    id: "2026-12-22-release-0-14-215",
+    date: "2026-12-22",
+    title: "Exponential 0.14.215 for Mac, Windows and Linux, iPhone 0.14.162 and Android 0.14.186",
+    summary: "Claude Opus 5.6 is the default in every app, and Android's issue pickers stay smooth while you type.",
+    body: r##"- **Opus 5.6**: every Claude session that never picked a model, and every one set to Opus, runs Claude Opus 5.6; the model pickers list Fable, Opus and Haiku.
+- **Sonnet and Opus 5.5**: gone from every picker; a device, agent or session set to Sonnet runs Opus 5.6.
+- **Android issue pickers**: the list no longer stutters while you search."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

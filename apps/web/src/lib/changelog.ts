@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-22-release-0-14-215`,
+    date: `2026-12-22`,
+    title: `Exponential 0.14.215 for Mac, Windows and Linux, iPhone 0.14.162 and Android 0.14.186`,
+    summary: `Claude Opus 5.6 is the default in every app, and Android's issue pickers stay smooth while you type.`,
+    body: `- **Opus 5.6**: every Claude session that never picked a model, and every one set to Opus, runs Claude Opus 5.6; the model pickers list Fable, Opus and Haiku.
+- **Sonnet and Opus 5.5**: gone from every picker; a device, agent or session set to Sonnet runs Opus 5.6.
+- **Android issue pickers**: the list no longer stutters while you search.`,
+  },
+  {
     id: `2026-12-21-opus-5-6`,
     date: `2026-12-21`,
     title: `Opus 5.6 is the default`,
