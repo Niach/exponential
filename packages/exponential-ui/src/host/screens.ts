@@ -41,26 +41,41 @@ export interface PackageScreen {
    *  checked params. Not access control: the target's own policy still decides
    *  what the viewer sees. */
   exposed?: ExposedScreen
-  /** C26 (#VAPP-273): the screen as a desktop widget: a compact template of
-   *  the package painted at one of `WIDGET_SIZES` (eDE's desktop; the phones'
-   *  home screens later), opened with the screen's params. */
+  /** C26 (#VAPP-273, #AOS-3): the screen as an arcOS widget: a template of the
+   *  package painted at one of `WIDGET_SIZES` in the slots it fits, opened with
+   *  the screen's params. A phone's home screen has its own (`widgets`). */
   widget?: ScreenWidget
 }
 
 export interface ScreenWidget {
-  template: string
+  /** The compact template; unset = the screen itself. */
+  template?: string
   size: WidgetSize
+  /** Where it may be placed; unset = the desktop. */
+  slots?: WidgetSlot[]
 }
 
 export type WidgetSize = `s` | `m` | `l`
 /** The widget size classes (catalog/host.json `package.screens.widgetSizes`). */
 export const WIDGET_SIZES: readonly WidgetSize[] = [`s`, `m`, `l`]
 
+export type WidgetSlot = `start-menu` | `dock-left` | `dock-right` | `desktop` | `arc`
+/** The places a widget goes and the sizes each takes (catalog/host.json
+ *  `package.screens.widgetSlots`; labels: @exp/eengine widget-slots.json). */
+export const WIDGET_SLOTS: Readonly<Record<WidgetSlot, readonly WidgetSize[]>> = {
+  "start-menu": [`s`, `m`],
+  "dock-left": [`s`],
+  "dock-right": [`s`],
+  desktop: [`s`, `m`, `l`],
+  arc: [`s`],
+}
+
 /** A screen's widget as a host paints it. */
 export interface PackageWidget {
   screen: string
   template: string
   size: WidgetSize
+  slots: WidgetSlot[]
   params: Record<string, string>
 }
 
@@ -81,7 +96,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const own = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k)
 const ICONS: ReadonlySet<string> = new Set(ICON_NAMES)
 const SCREEN_KEYS = [`template`, `title`, `icon`, `params`, `nav`, `exposed`, `widget`]
-const WIDGET_KEYS = [`template`, `size`]
+const WIDGET_KEYS = [`template`, `size`, `slots`]
 const EXPOSED_KEYS = [`description`, `params`]
 const EXPOSED_PARAM_KEYS = [`required`, `description`]
 /** A param key `${params.<key>}` can fill. */
@@ -125,18 +140,30 @@ export function validatePackageScreens(pkg: Record<string, unknown>): PackageIss
 
 /** C26: what is wrong with a screen's `widget`. */
 function widgetIssues(widget: unknown, templates: Record<string, unknown>, at: string): PackageIssue[] {
-  if (!isObject(widget)) return [{ path: at, message: `widget is {template, size: s | m | l}` }]
+  if (!isObject(widget)) return [{ path: at, message: `widget is {template?, size: s | m | l, slots?}` }]
   const issues: PackageIssue[] = []
   for (const k of Object.keys(widget).sort()) if (!WIDGET_KEYS.includes(k)) issues.push({ path: `${at}/${escape(k)}`, message: `unknown widget key ${k}` })
-  if (typeof widget.template !== `string` || !widget.template) issues.push({ path: `${at}/template`, message: `widget.template is a required string` })
-  else if (!own(templates, widget.template)) issues.push({ path: `${at}/template`, message: `widget template ${widget.template} names no package template` })
+  if (widget.template !== undefined && (typeof widget.template !== `string` || !widget.template)) issues.push({ path: `${at}/template`, message: `widget.template is a template's name` })
+  else if (widget.template !== undefined && !own(templates, widget.template)) issues.push({ path: `${at}/template`, message: `widget template ${widget.template} names no package template` })
   if (typeof widget.size !== `string` || !(WIDGET_SIZES as readonly string[]).includes(widget.size)) issues.push({ path: `${at}/size`, message: `widget.size is one of s, m, l` })
+  if (widget.slots === undefined) return issues
+  if (!Array.isArray(widget.slots) || !widget.slots.length) return [...issues, { path: `${at}/slots`, message: `widget.slots is a non-empty list of ${Object.keys(WIDGET_SLOTS).join(`, `)}` }]
+  const slots = widget.slots as unknown[]
+  slots.forEach((slot, i) => {
+    const here = `${at}/slots/${i}`
+    if (typeof slot !== `string` || !own(WIDGET_SLOTS, slot)) issues.push({ path: here, message: `a slot is one of ${Object.keys(WIDGET_SLOTS).join(`, `)}` })
+    else if (slots.indexOf(slot) !== i) issues.push({ path: here, message: `duplicate slot ${slot}` })
+    else {
+      const sizes = WIDGET_SLOTS[slot as WidgetSlot]
+      if ((WIDGET_SIZES as readonly unknown[]).includes(widget.size) && !sizes.includes(widget.size as WidgetSize)) issues.push({ path: here, message: `${slot} takes ${sizes.join(`, `)}` })
+    }
+  })
   return issues
 }
 
 /** The widgets a package declares, in screen order (a valid package only). */
 export function packageWidgets(pkg: { screens?: PackageScreen[] }): PackageWidget[] {
-  return (pkg.screens ?? []).flatMap((s) => (s.widget ? [{ screen: s.template, template: s.widget.template, size: s.widget.size, params: { ...(s.params ?? {}) } }] : []))
+  return (pkg.screens ?? []).flatMap((s) => (s.widget ? [{ screen: s.template, template: s.widget.template ?? s.template, size: s.widget.size, slots: [...(s.widget.slots ?? [`desktop` as const])], params: { ...(s.params ?? {}) } }] : []))
 }
 
 /** #EXP-1674: what is wrong with a screen's `exposed`. */
