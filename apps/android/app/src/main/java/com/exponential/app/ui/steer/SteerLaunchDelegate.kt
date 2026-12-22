@@ -127,7 +127,7 @@ class SteerLaunchDelegate @Inject constructor(
         }
         if (teamId != null) teamIdFlow = teamId
         _startCandidates = combine(
-            dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
+            dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() },
             dbFlow.scopedQuery(emptyList()) { it.boardDao().observeAll() },
             teamIdFlow,
         ) { issues, boards, teamId ->
