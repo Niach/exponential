@@ -151,14 +151,23 @@ pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
     let auth = AuthContext::global(cx).clone();
     let store = Store::global(cx).clone();
     let config = sync_config(account, &auth);
+    // #EXP-2919: the app's role for this login, before its device side.
+    let role = crate::ede_component::settle(account, &auth.data_dir);
     // Sealed rows open from the first frame: the persisted tree keys are
     // in memory before the store hydrates its rows.
     crate::sealing::preload(account, &auth.data_dir);
     match store.connect(config, cx) {
         Ok(_) => {
             // #AOS-1: on eDE the computer's daemon is the device; the
-            // component is a viewer install (`ede_component::Role`).
-            let device = crate::ede_component::Role::current().is_device();
+            // component is a viewer install (`ede_component::Role`),
+            // #EXP-2919: as the app is beside the computer's service.
+            let device = role.is_device();
+            if device {
+                crate::session_pickup::install(cx);
+            } else {
+                crate::device_merge::start(account, cx);
+                crate::talk_host::follow_voice_settings(account, cx);
+            }
             // §08 device presence: dial the steer control socket for this
             // account (no-op when steer is disabled/unconfigured). A viewer
             // gets its eNet node from it and nothing of the device side.

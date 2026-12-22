@@ -64,8 +64,9 @@ const UPDATE_SUSPEND_SETTLE: Duration = Duration::from_secs(10);
 /// target GC (its own throttle walks each at most once an hour).
 const CARGO_TARGET_GC_BEAT: Duration = Duration::from_secs(5 * 60);
 const DOCTOR_RECHECK: Duration = Duration::from_secs(5 * 60);
-/// #EXP-1918: how often the unit started before any sign-in asks the user
-/// manager whether a session exists by now ([`crate::session_env`]).
+/// #EXP-1918: how often the unit asks the user manager for the person's
+/// session ([`crate::session_env`]), and looks for the desktop app
+/// ([`crate::computer`]).
 const SESSION_ENV_RECHECK: Duration = Duration::from_secs(30);
 /// EXP-414: a changed agent advertisement is only ACTED on once a second
 /// probe agrees ([`advert_transition`]) — this is the shortened recheck that
@@ -73,9 +74,11 @@ const SESSION_ENV_RECHECK: Duration = Duration::from_secs(30);
 /// in ~DOCTOR_RECHECK + this instead of two full periods.
 const ADVERT_CONFIRM_RECHECK: Duration = Duration::from_secs(30);
 /// EXP-746 (D9): the caps this daemon advertises ([`crate::caps`], the
-/// one list shared with the desktop app).
-fn device_caps(advertised: &coding::AgentAdvertisement) -> Vec<String> {
-    crate::caps::device_caps(advertised, crate::caps::Host::daemon())
+/// one list shared with the desktop app). `data_dir` = this backend's, where
+/// the desktop app says it is here (#EXP-2919).
+fn device_caps(advertised: &coding::AgentAdvertisement, data_dir: &Path) -> Vec<String> {
+    let desktop_app = crate::computer::has_desktop_app(data_dir);
+    crate::caps::device_caps(advertised, crate::caps::Host { desktop_app, ..crate::caps::Host::daemon() })
 }
 
 #[cfg(test)]
@@ -650,6 +653,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                     steer::enet::InstallKind::Daemon,
                 ),
                 net: steer::enet::EnetConfig::default(),
+                leftover_device: false,
             },
             TrpcInstalls::new(Arc::clone(&ctx.trpc)) as Arc<dyn steer::enet::InstallRegistry>,
             Arc::new(move || synced_team_ids(&teams)),
@@ -800,6 +804,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let mut last_heartbeat = Instant::now();
     let mut last_doctor = Instant::now();
     let mut last_session_env = Instant::now();
+    let mut had_desktop_app = crate::computer::has_desktop_app(&ctx.data_dir);
     // #EXP-1941: at launch there is none yet (the node starts after the register).
     let mut had_key_holder = false;
     // Auto-update (EXP-403): a due check (own cadence, or the web "Update"
@@ -1597,11 +1602,16 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         // over ssh flips the machine runnable without a restart.
         // EXP-414: acted on only once TWO consecutive probes agree — a single
         // flaky auth probe was flapping the machine offline every 5 minutes.
-        // #EXP-1918: the session that started after this unit: the doctor
-        // re-probes with its screen at once.
+        // #EXP-1918: the session that started after this unit, #EXP-2919: or
+        // another one since: the doctor re-probes with its screen at once.
         if last_session_env.elapsed() >= SESSION_ENV_RECHECK {
             last_session_env = Instant::now();
             if !space && crate::session_env::adopt() {
+                doctor_soon.store(true, Ordering::SeqCst);
+            }
+            // #EXP-2919: the desktop app came or went: the caps say so.
+            let here = crate::computer::has_desktop_app(&ctx.data_dir);
+            if here != std::mem::replace(&mut had_desktop_app, here) {
                 doctor_soon.store(true, Ordering::SeqCst);
             }
         }
@@ -1643,7 +1653,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                 maybe_fetch_codex(&ctx, &doctor_soon);
             }
             // #EXP-1941: caps reach the server only inside a register.
-            if caps_changed(registration.caps.as_deref(), &device_caps(&advertised)) {
+            if caps_changed(registration.caps.as_deref(), &device_caps(&advertised, &ctx.data_dir)) {
                 log::info!("the device caps changed: registering again");
                 registered_ok = register_device(&ctx, &device_id, &device_label, &advertised, &doctor, &device_worker, &mut registration);
             }
@@ -1893,7 +1903,7 @@ fn register_device(
     if registration.removed && !registration.launch_pending {
         return true;
     }
-    let caps = device_caps(advertised);
+    let caps = device_caps(advertised, &ctx.data_dir);
     // FEED-154: prove the machine key on every register; the server pins the
     // first proven key per machine id, and only its holder may share it.
     // #EXP-2161: a space is no machine of its own (never shared).

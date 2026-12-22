@@ -78,18 +78,18 @@ final class AgentCallAvailability {
     }
 
     /// The member's own desktops as `callTarget` reads them, newest first.
-    var desktops: [VoiceCall.TargetDevice] { own(kind: "desktop") }
+    var desktops: [VoiceCall.TargetDevice] { own { DesktopApp.isOn(kind: $0.kind, capsJSON: $0.caps) } }
 
     /// EXP-1858: the member's own servers (only the agent's counts).
-    var servers: [VoiceCall.TargetDevice] { own(kind: "server") }
+    var servers: [VoiceCall.TargetDevice] { own { $0.kind == "server" && !DesktopApp.isOn(kind: $0.kind, capsJSON: $0.caps) } }
 
-    private func own(kind: String) -> [VoiceCall.TargetDevice] {
+    private func own(_ ofKind: (DeviceEntity) -> Bool) -> [VoiceCall.TargetDevice] {
         guard let settings else { return [] }
         func seen(_ row: DeviceEntity) -> Date {
             row.lastSeenAt.flatMap(WireTimestamps.parse) ?? .distantPast
         }
         return devices
-            .filter { $0.kind == kind && (userId == nil || $0.userId == userId) }
+            .filter { ofKind($0) && (userId == nil || $0.userId == userId) }
             .sorted { seen($0) > seen($1) }
             .map { row in
                 VoiceCall.TargetDevice(

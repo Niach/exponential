@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use etalk::call::CallVoice;
@@ -182,6 +183,36 @@ pub(crate) fn set_voice_settings(settings: VoiceSettings, cx: &mut App) {
     }
 }
 
+/// #EXP-2919: a viewer has no heartbeat to bring the member's voice settings
+/// ([`set_voice_settings`]): it asks for them, at once and on the beat's
+/// cadence, while `account` is the login.
+pub(crate) fn follow_voice_settings(account: &api::Account, cx: &mut App) {
+    static RUN: AtomicU64 = AtomicU64::new(0);
+    // A newer login's loop ends this one.
+    let run = RUN.fetch_add(1, Ordering::SeqCst) + 1;
+    let id = account.id.clone();
+    cx.spawn(async move |cx| {
+        let mut last = None;
+        while RUN.load(Ordering::SeqCst) == run {
+            let trpc = cx.update(|cx| {
+                crate::queries::login_account(cx).filter(|login| login.id == id).and_then(|_| crate::queries::login_client(cx))
+            });
+            if let Some(trpc) = trpc {
+                match cx.background_executor().spawn(async move { api::voice::voice_get(&trpc) }).await {
+                    Ok(settings) if RUN.load(Ordering::SeqCst) == run && last.as_ref() != Some(&settings) => {
+                        last = Some(settings.clone());
+                        cx.update(|cx| set_voice_settings(settings, cx));
+                    }
+                    Ok(_) => {}
+                    Err(err) => log::debug!("[ui] voice.get: {err}"),
+                }
+            }
+            cx.background_executor().timer(crate::device_sync::HEARTBEAT_INTERVAL).await;
+        }
+    })
+    .detach();
+}
+
 fn refresh_doctor(cx: &mut App) {
     if let Some(hub) = crate::coding_flow::CodingHub::global_ref(cx) {
         crate::coding_flow::CodingHub::refresh_doctor(&hub, cx);
@@ -328,19 +359,19 @@ fn doctor_speech(doctor: Option<&serde_json::Value>) -> Option<String> {
 /// EXP-1857: the member's OWN desktops (`user_id` = `me`), newest
 /// `lastSeenAt` first, as a call's target reads them.
 fn own_desktops(rows: &[&domain::rows::DeviceRow], me: &str, now_ms: i64) -> Vec<TalkDesktop> {
-    own_devices(rows, me, now_ms, |kind| kind.is_none_or(|kind| kind == "desktop"))
+    own_devices(rows, me, now_ms, |row| row.has_desktop_app())
 }
 
 /// EXP-1858: the member's own servers (CLI daemons), newest first.
 fn own_servers(rows: &[&domain::rows::DeviceRow], me: &str, now_ms: i64) -> Vec<TalkDesktop> {
-    own_devices(rows, me, now_ms, |kind| kind == Some("server"))
+    own_devices(rows, me, now_ms, |row| row.is_server() && !row.has_desktop_app())
 }
 
-fn own_devices(rows: &[&domain::rows::DeviceRow], me: &str, now_ms: i64, kind: impl Fn(Option<&str>) -> bool) -> Vec<TalkDesktop> {
+fn own_devices(rows: &[&domain::rows::DeviceRow], me: &str, now_ms: i64, kind: impl Fn(&domain::rows::DeviceRow) -> bool) -> Vec<TalkDesktop> {
     let mut rows: Vec<&domain::rows::DeviceRow> = rows
         .iter()
         .copied()
-        .filter(|row| row.user_id.as_deref() == Some(me) && kind(row.kind.as_deref()) && row.device_id.is_some())
+        .filter(|row| row.user_id.as_deref() == Some(me) && kind(row) && row.device_id.is_some())
         .collect();
     let seen = |row: &domain::rows::DeviceRow| row.last_seen_at.as_deref().and_then(crate::comments::parse_epoch).unwrap_or(0);
     rows.sort_by_key(|row| std::cmp::Reverse(seen(row)));

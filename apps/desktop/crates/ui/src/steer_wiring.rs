@@ -100,7 +100,11 @@ pub fn install(cx: &mut App) {
 
     // EXP-1294: this machine picks its own `sessions` rows up from the
     // shapes — the one start path. #AOS-1: on eDE the computer's daemon
-    // does (`ede_component::device_id`).
+    // does (`ede_component::device_id`), #EXP-2919: and wherever its service
+    // serves the login (signed out = known at sign-in, `connect_account`).
+    if let (Some(login), Some(auth)) = (queries::login_account(cx), cx.try_global::<AuthContext>()) {
+        crate::ede_component::settle(&login, &auth.data_dir);
+    }
     if crate::ede_component::Role::current().is_device() {
         crate::session_pickup::install(cx);
     }
@@ -187,7 +191,8 @@ fn start_control_channel_as(role: crate::ede_component::Role, account: &api::Acc
     if role.runs_enet_node() {
         crate::enet_wiring::start(account, cx);
     }
-    // #AOS-1: a viewer (eDE's component) is no device: no presence, no
+    // #AOS-1: a viewer (eDE's component, #EXP-2919: the app beside the
+    // computer's service) is no device: no presence, no
     // register, no history pass; the computer's daemon is the device.
     if !device_side(role, "control channel") {
         return;

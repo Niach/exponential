@@ -56,18 +56,20 @@ const COPY_ACCOUNT_ACTIONS: &str = "Account actions";
 // Resolving the device
 // ---------------------------------------------------------------------------
 
-/// This machine's steer device id (`steer::persistent_device_id`), read once
-/// per data dir. `None` without a signed-in app context (tests).
+/// This machine's steer device id (`ede_component::device_id`), read once per
+/// data dir and role. `None` without a signed-in app context (tests).
 fn own_steer_id(cx: &App) -> Option<String> {
     thread_local! {
-        static OWN: RefCell<Option<(PathBuf, String)>> = const { RefCell::new(None) };
+        static OWN: RefCell<Option<(PathBuf, bool, String)>> = const { RefCell::new(None) };
     }
     let data_dir = cx.try_global::<crate::session::AuthContext>()?.data_dir.clone();
-    if let Some(hit) = OWN.with(|own| own.borrow().as_ref().filter(|(dir, _)| *dir == data_dir).map(|(_, id)| id.clone())) {
+    // #EXP-2919: signing in can make the computer's service the device.
+    let device = crate::ede_component::Role::current().is_device();
+    if let Some(hit) = OWN.with(|own| own.borrow().as_ref().filter(|(dir, was, _)| *dir == data_dir && *was == device).map(|(_, _, id)| id.clone())) {
         return Some(hit);
     }
     let id = crate::ede_component::device_id(&data_dir);
-    OWN.with(|own| *own.borrow_mut() = Some((data_dir, id.clone())));
+    OWN.with(|own| *own.borrow_mut() = Some((data_dir, device, id.clone())));
     Some(id)
 }
 

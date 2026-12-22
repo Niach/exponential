@@ -124,6 +124,7 @@ fn start(
         label: Some(format!("{user}'s box")),
         identity_path: enet::identity_path(dir, &format!("account-{user}"), kind),
         net: NetConfig::local_only(),
+        leftover_device: false,
     };
     let team = team.to_string();
     InstallNode::start(

@@ -108,7 +108,7 @@ final class GettingStartedProgress {
             let devices = DeviceEntity.listed(try DeviceEntity.fetchAll(db))
             if let userId {
                 for device in devices where device.userId == userId {
-                    if device.kind == "desktop" { next.model.hasDesktopDevice = true }
+                    if DesktopApp.isOn(kind: device.kind, capsJSON: device.caps) { next.model.hasDesktopDevice = true }
                     if device.kind == "server" { next.model.hasServerDevice = true }
                 }
             }

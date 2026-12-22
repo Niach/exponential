@@ -503,6 +503,7 @@ fn viewer_install(ctx: &Ctx, runtime: &steer::SteerRuntime, row: &RemoteSession)
             label: Some(api::users::hostname()),
             identity_path: steer::enet::identity_path(&ctx.data_dir, &ctx.account.id, InstallKind::Daemon),
             net: steer::enet::EnetConfig::default(),
+            leftover_device: false,
         },
         backend_exponential::TrpcInstalls::new(Arc::clone(&ctx.trpc)) as Arc<dyn steer::enet::InstallRegistry>,
         Arc::new(move || teams.clone()),

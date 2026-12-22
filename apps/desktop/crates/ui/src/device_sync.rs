@@ -46,7 +46,7 @@ use crate::coding_flow::{CodingHub, LocalSessions};
 use crate::queries;
 
 /// EXP-481: 30s so one missed beat can't flap the 90s online window.
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
+pub(crate) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 /// The nudge-poll granularity inside the beat loop.
 const TICK: Duration = Duration::from_secs(1);
 /// #FEED-210: a presence beat goes out once no heartbeat (the regular one or
