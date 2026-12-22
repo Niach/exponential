@@ -273,6 +273,11 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_fetch_without_an_answer_is_tried_again_soon() {
+        assert_eq!([1, 2, 3, 6, 7, 40].map(retry_ms), [15_000, 30_000, 60_000, 480_000, 600_000, 600_000]);
+    }
+
+    #[test]
     fn the_request_identifies_rounds_and_revalidates() {
         let met = MetNorway::new("0.2.33");
         let r = met.request(&vienna(), None);

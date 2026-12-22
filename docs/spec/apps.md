@@ -169,7 +169,7 @@ Every `effect` call appends `{key, port, op, args}` in step order (nested calls 
 
 ## A7. Ports (`express-check.json` `portCases`)
 
-- **Kinds** come from the host profile (the port SDK, #VAPP-313): `{kind, ops: {op: {class, params, result, maxItems?, source?, clearance?}}, types, scope}`. Engine 1 builds in `seq` and `app` only; `files`, `net`, `mail`, `storage`, `webhook` are Exponential host ports; erechner registers `invoice`, `pdf`, `archive` itself.
+- **Kinds** come from the host profile (the port SDK, #VAPP-313): `{kind, ops: {op: {class, params, result, maxItems?, source?, clearance?}}, types, scope}`. Engine 1 builds in `seq` and `app` only; `files`, `net`, `mail`, `storage`, `webhook` are Exponential host ports; `system` (this computer's readings, the weather, a colour pick; screens only) is arcOS's; erechner registers `invoice`, `pdf`, `archive` itself.
 - **Declared ⊆ granted:** an action uses only ports in its `uses`, `uses` ⊆ the package's `ports`, and a port's ops ⊆ its declared `ops`. At install, consent grants each port (ops ⊆ declared, scope narrower or equal: attenuation only). A required port without a grant refuses the load (`portNotGranted`); an `optional` one disables the actions that use it. An unused declared port is a warning (`unusedPort`; the dataset gate rejects it).
 - **`app` ports** (`uses-app "rechnungen" (Invoice, Contact, issue, sendInvoice)`): `{kind: "app", target: {id, major, hash}, imports: {records, actions}}`. The caller may hold and pass `Ref`s of imported kinds; imported actions run inside the caller's transaction against their OWN package's state (its invariants checked at the end, a rollback drops every side), and the commit reports each import's state, roots, outbox and inputs (`express-actions.json` `crossAppCases`). Pinned by hash, so the wiring is acyclic; engine 1 wires one level (an import calling its own imports answers `crossAppUnavailable`).
 
@@ -360,14 +360,14 @@ Needs:
 
 Nothing here may become a workflow engine: "standalone automations" and "workflows" are on the dead list (§7).
 
-### 1.7 Apps elsewhere: eDE widgets, phones
+### 1.7 Apps elsewhere: arcOS widgets, phones
 
-- **eDE:** an app as a desktop widget (a "today's hours" tile, the on-call badge) and as a window. The desktop itself is genUI on disk (NEW-107).
+- **arcOS:** an app as a widget in the start menu, the dock or on the desktop (a "today's hours" tile, the on-call badge) and as a window. The desktop itself is genUI on disk (NEW-107).
 - **Phones:** every app at 390 px, with a form factor that changes navigation (bottom bar instead of sidebar). Logging hours from the phone while offline in the train.
 
 ![Hours on a phone: the same package, phone navigation (genUI mock, web-mobile)](apps/time-tracker-phone.webp)
 
-Needs: C24 offline outbox, C25 the Engine, C26 widget templates + slots (#VAPP-64), C27 form-factor conditions.
+Needs: C24 offline outbox, C25 the Engine, C26 widget templates + slots (#AOS-3), C27 form-factor conditions.
 
 ### 1.8 Sharing, templates, marketplace
 
@@ -419,7 +419,7 @@ Needs: C2, C13.
 | C23 | Run-as identity for unattended runs | ❌ | 🆕 A1 |
 | C24 | Offline outbox for record writes | ✅ desktop, iOS, Android (#VAPP-235) | ✅ O1 |
 | C25 | The Engine (`eengine`): app instances, lifecycle, sources, dispatch, outbox, consent, the capability broker, host providers (§13.1) | 🟡 the query + `RecordStore` live in genUI (S1 ✅ #VAPP-189); the contract `packages/eengine` ✅ (E0, #VAPP-260); the crate is open (E1, #VAPP-261) | #VAPP-259 |
-| C26 | Widget templates + slots (eDE, home screen) | 🟡 the format (`screens[].widget`, #VAPP-273); the eDE desktop paints it; the home-screen slots wait for #VAPP-64 | #VAPP-64, NEW-107 |
+| C26 | Widget templates + slots (arcOS) | ✅ the format (`screens[].widget`, #VAPP-273), the slots and arcOS's placements (#AOS-3); phones have their own widgets (§7.6) | #AOS-3, NEW-107 |
 | C27 | Form-factor / responsive templates | ✅ `@media (form-factor: …)` (U1), `@media` sizes, `Sidebar.collapseBelow` | U1 |
 | C28 | Template gallery | ✅ #VAPP-234: `samples/apps/*.app.json`, signed by the pinned Exponential key; "Start from a template" in the import dialog and a draft's starters (`fixtures/app-templates.json`) | Leave, On-call |
 | C29 | Calendar / timeline view | ✅ #VAPP-232 (U3) | |
@@ -708,7 +708,7 @@ One language at two levels, on the Q2 core:
 - ✅ #EXP-1674: `nav: false` = a detail screen outside the sidebar and tab bar (the limit of 5 counts only navigation screens, since it exists for the phone bar; a package with only `nav: false` screens is refused; a request with no screen opens the first in the navigation). `exposed: {description, params?: {<key>: {required?, description?}}}` = the public contract: a stable name and checked params.
 - ✅ #EXP-1674: `~/x` in `Link.href`, `Row.href`, `Button.href` and `openUrl` expands against the host's `linkBase` (genUI `decideUrl`; Exponential's run views and chat cards: `/t/<team>`; a host without one paints it as text; `~//` and a `.` or `..` segment, percent-encoded too, are denied).
 - ✅ #EXP-1674: a link from another app at `~/apps/<slug>/<screen>?k=v` passes `crossAppTarget` (`fixtures/host-router.json` `crossApp`, the host's check): the target screen must be `exposed` and its required params present and non-empty, only declared params arrive; otherwise the toast `app-link.json` `copy.noAccess`, the same for a missing or unpublished app. It PUSHES so back returns to the first app; `app_navigate` stays for the app's own screens and keeps replacing. A person's URL or an agent's chat link keeps opening any declared screen. `exponential_apps get` lists `linkableScreens` (navigation + exposed screens, params, a ready `~/` link).
-- ✅ #VAPP-273 (C26): `widget: {template, size: "s" | "m" | "l"}` on a screen = the screen as a desktop widget: a declared template of the package painted compact at the size class, with the screen's own `params` as `/params/*`; a press in it that navigates opens the screen. `packageWidgets(pkg)` (TS; Rust `package_widgets`) lists them in screen order. eDE's desktop paints them (one layer surface each); the phones' home screens come with the slots model (#VAPP-64). Install refuses a widget that is no object, an unknown key, a template the package lacks and a size outside the three.
+- ✅ #VAPP-273, #AOS-3 (C26): `widget: {template?, size: "s" | "m" | "l", slots?}` on a screen = the screen as an arcOS widget: `template` (a declared template, unset = the screen's own) painted compact at the size class in the places `slots` names, with the screen's own `params` as `/params/*`. Slots: `start-menu` (s, m), `dock-left` (s), `dock-right` (s), `desktop` (s, m, l; unset = `["desktop"]`) and `arc` (s, the round device); a widget in two sizes is two screens. A press that navigates opens the screen. `packageWidgets(pkg)` (TS; Rust `package_widgets`) lists them in screen order. Where a widget goes is the person's, kept by arcOS (`packages/eengine/fixtures/widget-slots.json`). Install refuses a widget that is no object, an unknown key, a template the package lacks, a size outside the three and a slot that doesn't take the size. Phones don't read it: their home-screen widgets are the body's `widgets` (§7.6).
 - ✅ Built as `src/host/screens.ts` (`validatePackageScreens`, `resolveScreen`, `navigateTarget`, `fillScreenParams`) + Rust `eui_core::host::screens` (FFI `resolve_screen_json`, `navigate_target_json`; SDKs `Screens`, `HostOptions.navigate` ×4), fixture `fixtures/host-router.json` (`screens`, `navigate`, `acme.badscreens`), the host contract `catalog/host.json` `package.screens`. The editor preview paints the screens in its frame (apps.json `screensCases`); with screens it replaces the template picker.
 
 ### 5.2 Templates and components
@@ -1221,7 +1221,7 @@ Every host runs Apps on the Engine (§13.1) and fills in its providers (`package
 **eDE** (NEW-10):
 
 1. ✅ Apps run on the Engine in eDE's shell process (#VAPP-273). On a Local desktop, genUI on disk (NEW-107) loads the factory apps (`/usr/share/arcos/apps`) and `$XDG_CONFIG_HOME/arcos/apps/*.app.json` (the directory next to the shell's `ui/`) with the same validator; records in one `SqliteRecordStore` under the data directory, identity `local`. On the login the apps are the published packages of every team of the account at once (#EXP-2782: no team is current) over one `SyncedRecordStore` (the shared `sync::app_outbox` providers of #VAPP-272; one outbox per account), each with identity `member` (the account's user, their role on that app's team) and its own team's records, files and grants. `uicore-data` sources become Engine providers (#EDE-50).
-2. ✅ format (#VAPP-273): widget templates (C26): `screens[].widget: {template, size: "s" | "m" | "l"}` (§5.1) are painted on the eDE desktop, one layer surface per widget. The same entry gives iOS/Android home-screen widgets later, with the slots model (#VAPP-64).
+2. ✅ format (#VAPP-273, #AOS-3): widget templates and slots (C26): `screens[].widget: {template?, size, slots?}` (§5.1) are painted by arcOS in its start menu, dock and desktop. iOS/Android home-screen widgets are the separate `widgets` (§7.6).
 3. ✅ #VAPP-273: the in-process hub lists the running apps' `exposes` tools (`<app>__<tool>`, the app = its package id with dashes) to the desktop's own agent, run as the web's apps broker runs them (`records` list/get/upsert over the app's rows and instance, `action` via the Local desktop's nouns; `upstream` and `agent` runs stay unlisted on a desktop). Also: the desktop's own agent (the shell's chat runs, #EDE-58) gets `shell_edit` on its hub, the host-only `shell.edit`: validation, the sealed consent once per run, then `exponential-ui set`; no app can declare the scope.
 
 **Exported apps:** a signed package bundled onto a prebuilt runner (macOS, Windows, Linux, Android, iOS, web PWA). No app code is compiled per app (iOS links only the declared capability modules), and there is no OTA channel.

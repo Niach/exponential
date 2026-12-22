@@ -978,6 +978,72 @@ mod tests {
         assert_eq!(Arc::strong_count(&stores.storage), 1, "the record store's holders after three picks");
     }
 
+    /// A desk that notes what the widgets ask of it.
+    #[derive(Default)]
+    struct Noted {
+        bound: RefCell<Vec<(u64, String, String, std::collections::BTreeMap<String, String>)>>,
+        next: Cell<u64>,
+    }
+
+    impl Desk for Noted {
+        fn navigate(&self, _: &str, _: &str, _: bool, _: &str, _: &serde_json::Map<String, Value>, _: &mut App) -> bool {
+            true
+        }
+        fn bind(&self, app: &str, source: &ParsedSource, emit: Emit) -> Option<u64> {
+            emit(json!({"title": "", "icon": "", "value": "1", "values": [], "rows": [], "empty": false}));
+            self.next.set(self.next.get() + 1);
+            self.bound.borrow_mut().push((self.next.get(), app.to_string(), source.name.clone(), source.params.clone().into_iter().filter(|(_, v)| !v.is_empty()).collect()));
+            Some(self.next.get())
+        }
+        fn unbind(&self, id: u64) {
+            self.bound.borrow_mut().retain(|b| b.0 != id);
+        }
+        fn pick_color(&self, _: &str, _: &str, _: &mut App) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// #AOS-3: the shipped widgets run without a sheet, each old widget kind
+    /// is a screen of one that takes its slot, and one reads only while a
+    /// surface shows it.
+    #[gpui::test]
+    fn the_shipped_widgets_read_what_they_show(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let dir = tempfile::tempdir().unwrap();
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ede/apps");
+        let apps: Vec<EngineApp> = scan(&shipped).into_iter().filter(|a| a.reads_system()).collect();
+        assert_eq!(apps.len(), 3);
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
+        stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
+        let desk = Rc::new(Noted::default());
+        let engine: SharedEngine = Rc::new(RefCell::new(Engine { desk: Some(desk.clone()), ..Default::default() }));
+        cx.update(|cx| add(&engine, apps, &stores, cx));
+        cx.run_until_parked();
+        assert_eq!(engine.borrow().running.len(), 3);
+        assert!(desk.bound.borrow().is_empty(), "nothing shown, nothing read");
+        let kinds: Value = serde_json::from_str(include_str!("../../../../../../packages/eengine/fixtures/widget-slots.json")).unwrap();
+        for (kind, reads) in [("cpu", "cpu"), ("ram", "memory"), ("temp", "temperature"), ("gpu", "gpu"), ("color", "color"), ("weather", "weather")] {
+            let (app, screen) = (kinds["kinds"][kind]["app"].as_str().unwrap(), kinds["kinds"][kind]["screen"].as_str().unwrap());
+            let (ctx, widget, params) = {
+                let e = engine.borrow();
+                let r = e.running.iter().find(|r| r.app.is(app)).unwrap();
+                let widget = eui_core::host::package_widgets(&r.package()).into_iter().find(|w| w.screen == screen).unwrap();
+                (r.ctx.clone(), widget, r.screen(screen, &serde_json::Map::from_iter([("placement".to_string(), json!("w-1")), ("sensor".to_string(), json!("k10"))])).unwrap().params)
+            };
+            assert!(widget.slots.iter().any(|s| s == "dock-right"), "{kind}");
+            cx.update(|cx| paint(&ctx, "widget-w-1", &widget.template, &params, cx));
+            cx.run_until_parked();
+            let bound: Vec<(String, String)> = desk.bound.borrow().iter().map(|b| (b.1.clone(), b.2.clone())).collect();
+            assert_eq!(bound, [(app.to_string(), reads.to_string())], "{kind}");
+            if kind == "temp" {
+                assert_eq!(desk.bound.borrow()[0].3.get("sensor").map(String::as_str), Some("k10"), "the placement's sensor");
+            }
+            cx.update(|cx| ctx.receive(&eengine_runner::runner::delete_message("widget-w-1"), cx));
+            cx.run_until_parked();
+            assert!(desk.bound.borrow().is_empty(), "{kind}: gone, read no more");
+        }
+    }
+
     /// #EXP-2782: two teams publish the same package: both run at once, each
     /// on its own records, viewer, folder, grants and hub name; a team that
     /// goes takes only its own app, one that comes joins the running ones.

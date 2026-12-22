@@ -1,0 +1,206 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "at-exponential-system",
+  "packageVersion": "1.0.0",
+  "engine": 1,
+  "name": "System",
+  "description": "How busy this computer is: processor, memory, temperature and graphics.",
+  "body": {
+    "ports": { "computer": {"kind": "system", "ops": ["cpu", "memory", "temperature", "gpu"]} },
+    "screens": [
+      { "template": "cpu", "title": "Processor", "icon": "cpu", "widget": {"size": "s", "slots": ["start-menu", "dock-left", "dock-right"]} },
+      { "template": "memory", "title": "Memory", "icon": "gauge", "widget": {"size": "s", "slots": ["start-menu", "dock-left", "dock-right"]} },
+      {
+        "template": "temperature",
+        "title": "Temperature",
+        "icon": "activity",
+        "widget": { "size": "s", "slots": ["start-menu", "dock-left", "dock-right"] }
+      },
+      { "template": "graphics", "title": "Graphics", "icon": "activity", "widget": {"size": "s", "slots": ["start-menu", "dock-left", "dock-right"]} },
+      { "template": "details", "title": "System", "icon": "activity", "nav": false }
+    ],
+    "templates": {
+      "cpu": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
+        "bindings": [{"path": "/reading", "source": "system:cpu"}],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "pressable": true,
+            "style": { "display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "height": "100%", "paddingLeft": 6, "paddingRight": 6 },
+            "children": ["icon", "value", "line"],
+            "on": { "press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "details", "params": {"reading": "cpu"}}}} }
+          },
+          { "id": "icon", "component": "Icon", "name": {"@path": "/reading/icon"}, "size": "sm" },
+          {
+            "id": "value",
+            "component": "Text",
+            "text": { "@path": "/reading/value" },
+            "variant": "caption",
+            "style": { "fontVariantNumeric": "tabular-nums" }
+          },
+          {
+            "id": "line",
+            "component": "Sparkline",
+            "values": { "@path": "/reading/values" },
+            "height": 16,
+            "tone": "primary",
+            "style": { "width": 28 },
+            "visible": {
+              "@call": "not",
+              "args": { "value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/reading/values"}}}, "b": 0}} }
+            }
+          }
+        ]
+      },
+      "memory": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
+        "bindings": [{"path": "/reading", "source": "system:memory"}],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "pressable": true,
+            "style": { "display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "height": "100%", "paddingLeft": 6, "paddingRight": 6 },
+            "children": ["icon", "value", "line"],
+            "on": { "press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "details", "params": {"reading": "memory"}}}} }
+          },
+          { "id": "icon", "component": "Icon", "name": {"@path": "/reading/icon"}, "size": "sm" },
+          {
+            "id": "value",
+            "component": "Text",
+            "text": { "@path": "/reading/value" },
+            "variant": "caption",
+            "style": { "fontVariantNumeric": "tabular-nums" }
+          },
+          {
+            "id": "line",
+            "component": "Sparkline",
+            "values": { "@path": "/reading/values" },
+            "height": 16,
+            "tone": "primary",
+            "style": { "width": 28 },
+            "visible": {
+              "@call": "not",
+              "args": { "value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/reading/values"}}}, "b": 0}} }
+            }
+          }
+        ]
+      },
+      "temperature": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
+        "bindings": [{"path": "/reading", "source": "system:temperature?sensor=${params.sensor}"}],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "pressable": true,
+            "style": { "display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "height": "100%", "paddingLeft": 6, "paddingRight": 6 },
+            "children": ["icon", "value", "line"],
+            "on": { "press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "details", "params": {"reading": "temperature"}}}} }
+          },
+          { "id": "icon", "component": "Icon", "name": {"@path": "/reading/icon"}, "size": "sm" },
+          {
+            "id": "value",
+            "component": "Text",
+            "text": { "@path": "/reading/value" },
+            "variant": "caption",
+            "style": { "fontVariantNumeric": "tabular-nums" }
+          },
+          {
+            "id": "line",
+            "component": "Sparkline",
+            "values": { "@path": "/reading/values" },
+            "height": 16,
+            "tone": "primary",
+            "style": { "width": 28 },
+            "visible": {
+              "@call": "not",
+              "args": { "value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/reading/values"}}}, "b": 0}} }
+            }
+          }
+        ]
+      },
+      "graphics": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
+        "bindings": [{"path": "/reading", "source": "system:gpu?card=${params.card}"}],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "pressable": true,
+            "style": { "display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "height": "100%", "paddingLeft": 6, "paddingRight": 6 },
+            "children": ["icon", "value", "line"],
+            "on": { "press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "details", "params": {"reading": "gpu"}}}} }
+          },
+          { "id": "icon", "component": "Icon", "name": {"@path": "/reading/icon"}, "size": "sm" },
+          {
+            "id": "value",
+            "component": "Text",
+            "text": { "@path": "/reading/value" },
+            "variant": "caption",
+            "style": { "fontVariantNumeric": "tabular-nums" }
+          },
+          {
+            "id": "line",
+            "component": "Sparkline",
+            "values": { "@path": "/reading/values" },
+            "height": 16,
+            "tone": "primary",
+            "style": { "width": 28 },
+            "visible": {
+              "@call": "not",
+              "args": { "value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/reading/values"}}}, "b": 0}} }
+            }
+          }
+        ]
+      },
+      "details": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
+        "bindings": [{"path": "/reading", "source": "system:${params.reading}?rows=true&sensor=${params.sensor}&card=${params.card}"}],
+        "components": [
+          { "id": "root", "component": "Stack", "gap": "sm", "style": {"padding": "$spacing.lg"}, "children": ["heading", "rows", "none"] },
+          { "id": "heading", "component": "Text", "text": {"@path": "/reading/title"}, "variant": "title" },
+          { "id": "rows", "component": "List", "gap": "none", "children": {"componentId": "row", "path": "/reading/rows", "key": "id"} },
+          {
+            "id": "row",
+            "component": "Box",
+            "style": { "display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 10, "height": 40 },
+            "children": ["row_title", "row_fill", "row_line", "row_value"]
+          },
+          {
+            "id": "row_title",
+            "component": "Text",
+            "text": { "@path": "title" },
+            "variant": "label",
+            "truncate": "end",
+            "style": { "flexShrink": 1, "minWidth": 0 }
+          },
+          { "id": "row_fill", "component": "Box", "style": {"flexGrow": 1} },
+          {
+            "id": "row_line",
+            "component": "Sparkline",
+            "values": { "@path": "values" },
+            "height": 20,
+            "tone": "primary",
+            "style": { "width": 72, "flexShrink": 0 },
+            "visible": { "@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "values"}}}, "b": 0}}} }
+          },
+          {
+            "id": "row_value",
+            "component": "Text",
+            "text": { "@path": "meta" },
+            "variant": "label",
+            "style": { "color": "$color.mutedForeground", "fontVariantNumeric": "tabular-nums", "minWidth": 96, "textAlign": "right" }
+          },
+          { "id": "none", "component": "Text", "text": "No readings on this computer", "variant": "muted", "visible": {"@path": "/reading/empty"} }
+        ]
+      }
+    },
+    "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+    "sources": ["system:*"]
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "at-exponential-colour",
+  "packageVersion": "1.0.0",
+  "engine": 1,
+  "name": "Colour picker",
+  "description": "Pick a colour anywhere on the screen.",
+  "body": {
+    "ports": { "computer": {"kind": "system", "ops": ["color", "pick_color"]} },
+    "screens": [
+      {
+        "template": "colour",
+        "title": "Colour picker",
+        "icon": "palette",
+        "widget": { "template": "chip", "size": "s", "slots": ["start-menu", "dock-left", "dock-right"] }
+      }
+    ],
+    "templates": {
+      "chip": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
+        "bindings": [{"path": "/reading", "source": "system:color?placement=${params.placement}"}],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "pressable": true,
+            "style": { "display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "height": "100%", "paddingLeft": 6, "paddingRight": 6 },
+            "children": ["icon", "value"],
+            "on": { "press": {"functionCall": {"@call": "app_navigate", "args": {"screen": "colour"}}} }
+          },
+          { "id": "icon", "component": "Icon", "name": {"@path": "/reading/icon"}, "size": "sm" },
+          {
+            "id": "value",
+            "component": "Text",
+            "text": { "@path": "/reading/value" },
+            "variant": "caption",
+            "style": { "fontVariantNumeric": "tabular-nums" }
+          }
+        ]
+      },
+      "colour": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
+        "bindings": [{"path": "/reading", "source": "system:color?placement=${params.placement}"}],
+        "components": [
+          { "id": "root", "component": "Stack", "gap": "sm", "style": {"padding": "$spacing.lg"}, "children": ["heading", "hex", "rgb", "pick"] },
+          { "id": "heading", "component": "Text", "text": {"@path": "/reading/title"}, "variant": "title" },
+          {
+            "id": "hex",
+            "component": "CodeBlock",
+            "title": "Hex",
+            "code": { "@path": "/reading/rows/0/meta" },
+            "visible": {
+              "@call": "not",
+              "args": { "value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/reading/rows"}}}, "b": 0}} }
+            }
+          },
+          {
+            "id": "rgb",
+            "component": "CodeBlock",
+            "title": "RGB",
+            "code": { "@path": "/reading/rows/1/meta" },
+            "visible": {
+              "@call": "not",
+              "args": { "value": {"@call": "eq", "args": {"a": {"@call": "len", "args": {"value": {"@path": "/reading/rows"}}}, "b": 0}} }
+            }
+          },
+          {
+            "id": "pick",
+            "component": "Button",
+            "label": "Pick colour",
+            "variant": "outline",
+            "on": { "press": {"functionCall": {"@call": "system_pick_color", "args": {}}} }
+          }
+        ]
+      }
+    },
+    "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+    "sources": ["system:*"]
+  }
+}

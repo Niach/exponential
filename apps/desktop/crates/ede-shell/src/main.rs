@@ -80,10 +80,10 @@
 //! #EDE-315: `/clipboard` (the clipboard manager's history, `clipboard.rs`)
 //! and `ede_clipboard {action, id?, value?}` (activate, pin, delete, qr,
 //! qr_close, clear, clear_confirm, clear_cancel, scope); Super+V and the
-//! taskbar's clipboard button open it. #EDE-314: `/widgets` (the strip, a
-//! widget's details, the Add widget picker; `widgets.rs`) and `ede_widgets
-//! {action, id?, kind?, zone?, value?}` (add, zone, move_left, move_right,
-//! remove, undo, place_search, place, refresh, pick, copy_hex, copy_rgb).
+//! taskbar's clipboard button open it. #EDE-314, #AOS-3: `/widgets` (the
+//! placed widgets by slot, the open details, the Add widget picker;
+//! `widgets.rs`) and `ede_widgets {action, id?, app?, screen?}` (add,
+//! move_left, move_right, remove).
 //!
 //! `arcos-shell [--windowed] [--popup] [--open <document>] [--exit-after <ms>]`
 //!   --windowed    normal windows instead of layer surfaces (macOS, any desktop)
@@ -123,6 +123,7 @@ mod holder_docs;
 mod voice_tray;
 mod issues;
 mod person_only;
+mod readings;
 mod assets;
 mod connect;
 mod first_run;
@@ -150,7 +151,6 @@ mod tray_icon;
 mod window_icons;
 mod window_menu;
 mod slots;
-mod system;
 mod widgets;
 
 use std::{
@@ -551,10 +551,10 @@ struct Shell {
     /// running, whatever desktop is open) and what those read of the computer.
     widgets: widgets::Shared,
     system_engine: Option<engine::SharedEngine>,
-    system: Rc<RefCell<system::System>>,
+    system: Rc<RefCell<readings::System>>,
     /// A colour pick's and a weather fetch's answers, off the main thread.
     picked_tx: mpsc::Sender<widgets::Picked>,
-    weather_tx: mpsc::Sender<system::Fetched>,
+    weather_tx: mpsc::Sender<readings::Fetched>,
     /// #EDE-273: System Settings' place (the grid or a module, the search).
     settings_nav: system_settings::Nav,
     /// #EDE-359: the holder page an Exponential module of System Settings
@@ -1933,6 +1933,11 @@ fn engine_empty(shell: &SharedShell, cx: &mut App) -> engine::SharedEngine {
     let system = shell.borrow().system.clone();
     eng.borrow_mut().desk = Some(Rc::new(widgets::ShellDesk { shell: shell.clone(), system }));
     eng
+}
+
+/// The goldens with widgets (`EDE_SHELL_DEMO_WIDGETS=1`).
+fn demo_widgets() -> bool {
+    demo() && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1")
 }
 
 /// #AOS-3: the installed apps that read this computer (the shipped widgets)
@@ -6302,9 +6307,9 @@ fn main() {
     // #EDE-314: THE widgets' sampler, and the answers of a colour pick and a weather fetch.
     let (asked_tx, asked_rx) = mpsc::channel();
     let (samples_tx, samples_rx) = mpsc::channel::<ede_widgets::Snapshot>();
-    system::sample(asked_rx, samples_tx);
+    readings::sample(asked_rx, samples_tx);
     let (picked_tx, picked_rx) = mpsc::channel::<widgets::Picked>();
-    let (weather_tx, weather_rx) = mpsc::channel::<system::Fetched>();
+    let (weather_tx, weather_rx) = mpsc::channel::<readings::Fetched>();
     // #EDE-227: while eDE's component runs as the session's helper, the
     // person's own app entries (the AppImage's, exp-desktop's) stay out of
     // the start menu, its search, the favourites and the pins: one Exponential.
@@ -6313,8 +6318,13 @@ fn main() {
     tracing::info!(?standalone, "the person's own app entries left out for the component");
     let mut installed = scanned.apps;
     installed.extend(builtin_apps(demo));
-    // #VAPP-273: the apps on the Engine: the factory ones, then the person's (the goldens only with EDE_APPS_DIR).
-    let engine_apps = if demo && std::env::var_os("EDE_APPS_DIR").is_none() { Vec::new() } else { engine::scan_installed(&engine::factory_apps_dir(), &engine::apps_dir()) };
+    // #VAPP-273: the apps on the Engine: the factory ones, then the person's
+    // (the goldens: with EDE_APPS_DIR, or the shipped widgets for [`demo_widgets`]).
+    let engine_apps = match demo && std::env::var_os("EDE_APPS_DIR").is_none() {
+        true if demo_widgets() => engine::scan(&engine::factory_apps_dir()).into_iter().filter(|a| a.reads_system()).collect(),
+        true => Vec::new(),
+        false => engine::scan_installed(&engine::factory_apps_dir(), &engine::apps_dir()),
+    };
     installed.extend(engine_apps.iter().filter(|a| !a.reads_system()).map(engine::launcher_entry));
     installed.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     tracing::info!(apps = installed.len(), engine_apps = engine_apps.len(), demo, "desktop entries");
@@ -6549,9 +6559,9 @@ fn main() {
         let page_docs: PageDocs = Rc::default();
         // #AOS-3: the placed widgets; a setup from before the slots keeps its own.
         let placed = {
-            // The goldens: `EDE_SHELL_DEMO_WIDGETS=1` = CPU, RAM, temperature and GPU, placed before the slots.
+            // The goldens': CPU, RAM, temperature and GPU, placed before the slots.
             let old = json!({"widgets": {"zones": [{"id": "right", "widgets": [{"id": "cpu-1", "kind": "cpu"}, {"id": "ram-1", "kind": "ram"}, {"id": "temp-1", "kind": "temp"}, {"id": "gpu-1", "kind": "gpu"}]}]}});
-            let demo_widgets = demo && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1");
+            let demo_widgets = demo_widgets();
             let slots = slots::Slots::open(if demo_widgets { &old } else { &saved }, demo_widgets || (!demo && first_run::ran_before(&config_dir)));
             if !demo && saved.get("slots").is_none() {
                 settings::persist_shell(slots.saved());
@@ -6702,7 +6712,7 @@ fn main() {
             },
             widgets: placed.clone(),
             system_engine: None,
-            system: Rc::new(RefCell::new(system::System::new(asked_tx))),
+            system: Rc::new(RefCell::new(readings::System::new(asked_tx))),
             picked_tx,
             weather_tx,
             _watcher: watcher,

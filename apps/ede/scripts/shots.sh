@@ -42,6 +42,8 @@ fi
 scratch="$(mktemp -d /tmp/ede-shot.XXXXXX)"
 export XDG_RUNTIME_DIR="$scratch/run"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
 export EDE_FACTORY_DIR="$here/ui"
+# The shipped widgets (#AOS-3), over a store of their own.
+export EDE_FACTORY_APPS_DIR="$here/apps" EDE_APPS_DATA_DIR="$scratch/apps"
 # A golden never ticks.
 export EDE_SHELL_CLOCK="${EDE_SHELL_CLOCK:-12:00}"
 # Nor turns the page: the calendar applet draws this day, not the runner's.

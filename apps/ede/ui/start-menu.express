@@ -3,7 +3,7 @@
 # above it, 860×620, with the keyboard. A narrow left sidebar holds the favourites (the taskbar's pins,
 # /shell/startMenu/favourites, ede_launch) at the top and Agent spaces (#EDE-369: the Agent spaces window,
 # ede_cu {action: all}) / lock / log out / power at the bottom. The main
-# column has the search box on top (/shell/startMenu/query) beside the person (/user), then two columns:
+# column has the search box on top (/shell/startMenu/query) beside the person (/user), the widgets a person placed here (/widgets/startMenu, #AOS-3), then two columns:
 # the CATEGORIES (/shell/startMenu/nav/categories, uicore shell.json startMenuNav: the holder's tree roots
 # Assistant, Home, Needs you, Chats, Drafts, Devices, each team, then Local (sidebar-tree.json edeLocal),
 # then the app groups; a hairline before the teams and before the apps) and the CONTENTS
@@ -28,6 +28,7 @@ $/shell/startMenu/query = ""
 $/user/host = ""
 $/user/login = ""
 $/user/name = ""
+$/widgets/startMenu = []
 root = Box(style={display: "flex", flexDirection: "row", width: 860, height: 620, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl", overflow: "hidden"}, children=[side, main])
 side = Box(style={display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", width: 60, flexShrink: 0, paddingTop: "$spacing.md", paddingBottom: "$spacing.md", backgroundColor: "$color.background", borderRightWidth: 1, borderColor: "$color.border"}, children=[favourites, power_column])
 favourites = List(gap="xs", children=_template($/shell/startMenu/favourites, favourite, key="id"))
@@ -45,12 +46,14 @@ logout = Button(label="Log out", icon="nav-sign-out", variant="ghost", size="ico
 power_tip = Tooltip(content="Power", children=[power])
 power = Menu(items=[{label: "Suspend", value: "suspend", icon: "ede-suspend"}, {label: "Restart", value: "reboot", icon: "ui-refresh"}, {label: "Shut down", value: "poweroff", icon: "ede-power", destructive: true}], side="right", align="end", children=[power_button], on={select: Event("ede_power")})
 power_button = Button(label="Power", icon="ede-power", variant="ghost", size="icon")
-main = Box(style={display: "flex", flexDirection: "column", flexGrow: 1, minWidth: 0}, children=[top, columns])
+main = Box(style={display: "flex", flexDirection: "column", flexGrow: 1, minWidth: 0}, children=[top, widgets, columns])
 top = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.md", padding: "$spacing.md"}, children=[search, top_fill, person])
 search = Input(label="Search", name="query", type="search", variant="box", placeholder="Search", value=$/shell/startMenu/query, on={submit: ede_start_menu(activate=true)}, style={width: 300})
 top_fill = Box(style={flexGrow: 1})
 person = Row(title=$/user/name, subtitle=$/user/host, density="compact", slots={trailing: "person_avatar"})
 person_avatar = Avatar(name=$/user/name, size="default", seed=$/user/login)
+widgets = Stack(direction="vertical", gap="xs", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingBottom: "$spacing.sm"}, children=_template($/widgets/startMenu, widget_leaf, key="id"), visible=not(value=eq(a=len(value=$/widgets/startMenu), b=0)))
+widget_leaf = Embed(surface={root: {id: "widget", component: "Box"}})
 columns = Box(style={display: "flex", flexDirection: "row", flexGrow: 1, minHeight: 0, paddingLeft: "$spacing.sm", paddingRight: "$spacing.sm", paddingBottom: "$spacing.sm", gap: "$spacing.sm"}, children=[categories_scroll, contents])
 categories_scroll = ScrollArea(direction="vertical", style={width: 250, flexShrink: 0}, children=[categories, category])
 categories = List(gap="none", children=_template($/shell/startMenu/nav/categories, category, key="id"))

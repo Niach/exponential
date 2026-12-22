@@ -92,7 +92,7 @@ pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_tray_menu", &["id", "service"]),
     ("ede_unpin", &["app"]),
     ("ede_voice", &["action", "item"]),
-    ("ede_widgets", &["action", "id", "index", "kind", "query", "value", "zone"]),
+    ("ede_widgets", &["action", "app", "id", "screen", "value"]),
     ("ede_window_menu", &["value"]),
     ("ede_workspace", &["index"]),
 ];

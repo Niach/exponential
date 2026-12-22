@@ -1,6 +1,6 @@
 //! #AOS-3: the placed widgets on screen. `slots.rs` says where a person's
 //! widgets are, the apps on the Engine paint them ([`follow`] keeps their
-//! surfaces to what is on screen), `system.rs` gives the shipped ones this
+//! surfaces to what is on screen), `readings.rs` gives the shipped ones this
 //! computer's readings. A dock widget and one in the start menu are leaves
 //! of those documents, a desktop widget is a layer surface on the `bottom`
 //! layer (over the ground, under the windows), stacked down the top right.
@@ -26,7 +26,7 @@ use serde_json::{json, Map, Value};
 
 use crate::engine::{self, details_surface, widget_surface, Running, SharedEngine};
 use crate::slots::{Placed, Slots, DESKTOP, DOCK_LEFT, DOCK_RIGHT, START_MENU};
-use crate::system::{self, System};
+use crate::readings::{self, System};
 use crate::SharedShell;
 
 /// The details popup (anchored at the pressed widget) and the picker.
@@ -162,7 +162,7 @@ impl engine::Desk for ShellDesk {
             details_close(&shell, cx);
             let tx = shell.borrow().picked_tx.clone();
             std::thread::spawn(move || {
-                let picked = crate::control::connect().and_then(|mut ede| system::pick_color(&mut ede)).map_err(|e| e.to_string());
+                let picked = crate::control::connect().and_then(|mut ede| readings::pick_color(&mut ede)).map_err(|e| e.to_string());
                 let _ = tx.send((app, placement, picked));
             });
         });
@@ -657,7 +657,7 @@ pub fn tick(shell: &SharedShell) {
     for (key, place, cached) in due {
         let tx = shell.borrow().weather_tx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send((key, system::fetch(&place, cached.as_ref(), now)));
+            let _ = tx.send((key, readings::fetch(&place, cached.as_ref(), now)));
         });
     }
 }

@@ -66,10 +66,11 @@
 # (sessions-panel.express anchored here: per session the trace, Stop, the waiting card's answers in place,
 # Open), a right click the applet menu (All chats, Needs you: ede_sessions {menu}; #EDE-362: the
 # shell's Chats and Needs you windows, chats.express and needs-you.express).
-# #EDE-314: the widgets (ede-widgets' strip, /widgets/strip: CPU, RAM, temperature, GPU, colour picker,
-# weather; added from Add widget, kept in shell.json) left of the status icons: an icon, the reading in
-# tabular figures and a small history line; a press opens its details (applet-widget.express anchored
-# here), a right click Move left / Move right / Remove (ede_widgets); a right click on the panel itself
+# #EDE-314, #AOS-3: the placed widgets (packages/eengine/fixtures/widget-slots.json: dock-left after the
+# app buttons, /widgets/left; dock-right left of the status icons, /widgets/right; kept in shell.json's
+# slots): each an app's screen the shell paints in widget_leaf, as wide as it is; a press that opens
+# another screen shows it above (applet-widget.express anchored here), a right click Move left / Move
+# right / Remove (ede_widgets); a right click on the panel itself
 # (Cinnamon's panel menu, #EDE-296) offers Add widget (widget-picker.express) and Panel settings
 # (ede_panel_menu). #EDE-315: the clipboard button
 # (applet_clipboard, shown while the clipboard manager runs) opens applet-clipboard.express.
@@ -112,11 +113,12 @@ $/previews/windows = []
 $/shell/taskbar/buttons = []
 $/time = "00:00"
 $/tray = []
-$/widgets/strip = []
+$/widgets/left = []
+$/widgets/right = []
 root = Box(style={display: "flex", flexDirection: "column", alignItems: "stretch", height: 48, backgroundColor: "$color.background"}, children=[panel_menu])
 panel_menu = Menu(items=[{label: "Add widget", value: "add-widget", icon: "ui-add"}, {label: "Panel settings", value: "panel-settings", icon: "nav-settings"}], openOn="contextmenu", children=[bar], on={select: Event("ede_panel_menu")})
 bar = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 48, paddingLeft: "$spacing.sm"}, children=[left, right])
-left = Stack(direction="horizontal", gap="sm", align="center", children=[corner, buttons])
+left = Stack(direction="horizontal", gap="sm", align="center", children=[corner, buttons, dock_left])
 corner = Stack(direction="horizontal", gap="xs", align="center", children=[start_menu_tip, new_tip])
 start_menu_tip = Tooltip(content="Start", children=[start_menu])
 start_menu = Menu(items=[{label: "Settings", value: "settings", icon: "nav-settings"}, {label: "Version history", value: "history", icon: "ui-history"}], openOn="contextmenu", children=[start], on={select: Event("ede_panel_menu")})
@@ -152,14 +154,13 @@ window_count = Box(style={position: "absolute", top: 0, left: 0}, children=[wind
 window_count_badge = CountBadge(count=$count, tone="muted")
 notification_count = Box(style={position: "absolute", top: 0, right: 0}, children=[notification_count_badge], visible=lt(a=0, b=$notifications))
 notification_count_badge = CountBadge(count=$notifications, tone="attention")
-right = Stack(direction="horizontal", gap="xs", align="center", children=[sessions, widgets, widget_menu, tray, tray_entry, applet_bluetooth_tip, needs_you_tip, needs_you_count, cu_tray_menu_tip, voice_tray_menu, bell_tip, bell_count, applet_clipboard_tip, applet_printers_tip, applet_drives_tip, applet_keyboard, applet_device_tip, applet_network_tip, applet_sound_tip, applet_battery_tip, session, corner_bar])
-widgets = Stack(direction="horizontal", gap="xs", align="center", children=_template($/widgets/strip, widget_menu, key="id"))
+right = Stack(direction="horizontal", gap="xs", align="center", children=[sessions, dock_right, widget_menu, tray, tray_entry, applet_bluetooth_tip, needs_you_tip, needs_you_count, cu_tray_menu_tip, voice_tray_menu, bell_tip, bell_count, applet_clipboard_tip, applet_printers_tip, applet_drives_tip, applet_keyboard, applet_device_tip, applet_network_tip, applet_sound_tip, applet_battery_tip, session, corner_bar])
+dock_left = Stack(direction="horizontal", gap="xs", align="center", children=_template($/widgets/left, widget_menu, key="id"))
+dock_right = Stack(direction="horizontal", gap="xs", align="center", children=_template($/widgets/right, widget_menu, key="id"))
 widget_menu = Menu(items=[{label: "Move left", value: "move_left"}, {label: "Move right", value: "move_right"}, {label: "Remove", value: "remove"}], openOn="contextmenu", side="top", align="start", children=[widget_tip], on={select: Event("ede_widgets", {id: $id})})
 widget_tip = Tooltip(content=$label, side="top", children=[widget_button])
-widget_button = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: 4, height: 32, paddingLeft: 6, paddingRight: 6, borderRadius: "$radius.sm", ":hover": {backgroundColor: "$color.accent"}}, pressable=true, children=[widget_icon, widget_value, widget_line], on={press: Event("applet")})
-widget_icon = Icon(name=$icon, size="sm")
-widget_value = Text(text=$value, variant="caption", style={fontVariantNumeric: "tabular-nums"})
-widget_line = Sparkline(values=$values, height=16, tone="primary", style={width: 28}, visible=not(value=eq(a=len(value=$values), b=0)))
+widget_button = Box(style={display: "flex", alignItems: "center", width: $width, height: 32, borderRadius: "$radius.sm", overflow: "hidden", ":hover": {backgroundColor: "$color.accent"}}, children=[widget_leaf])
+widget_leaf = Embed(surface={root: {id: "widget", component: "Box"}})
 tray = Stack(direction="horizontal", gap="none", align="center", children=_template($/tray, tray_entry, key="service"))
 tray_entry = Box(style={display: "flex", alignItems: "center"}, children=[tray_item_tip, tray_menu_tip])
 tray_item_tip = Tooltip(content=$title, children=[tray_item], visible=not(value=cond(if=$hasMenu, then=true, else=false)))
