@@ -24,7 +24,7 @@ fn job_identity() -> Identity {
 /// Opens (or creates) the job cache at `cache` and brings it up to the
 /// remote: every object, and refs equal to the server's. #EXP-2626: a quick
 /// job (a read) and a long one (a mirror push, a backup) run side by side on
-/// one cache (the runner's two lanes), so the sync itself holds an exclusive
+/// one cache (the runner's lanes), so the sync itself holds an exclusive
 /// file lock beside the cache; it is incremental (the pack cursor), so a
 /// read waits for seconds at most, never for the long job.
 pub fn sync_cache(git: &ExpGit, cache: &Path) -> Result<(LocalRepo, BTreeMap<String, String>)> {
@@ -125,6 +125,18 @@ pub fn run_job(git: &ExpGit, cache: &Path, args: &Value) -> Result<Value> {
             Ok(json!({ "files": files }))
         }
         "is_ancestor" => Ok(json!({ "yes": repo.is_ancestor(arg(args, "ancestor")?, arg(args, "of")?)? })),
+        // #FEED-412: the nearest of many (the server infers a PR's base from
+        // every open PR): one job, where a probe each queued one by one.
+        "nearest_ancestor" => {
+            let of = arg(args, "of")?;
+            let mut best: Option<&str> = None;
+            for sha in args["candidates"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                if repo.is_ancestor(sha, of)? && best.map_or(Ok(true), |best| repo.is_ancestor(best, sha))? {
+                    best = Some(sha);
+                }
+            }
+            Ok(json!({ "sha": best }))
+        }
         // #EXP-1617: a file at a commit (our CI reads `.exponential/ci.json`
         // to plan a run). `null` = no such file; non-UTF-8 bytes are replaced.
         "read_file" => {

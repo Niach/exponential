@@ -18,7 +18,7 @@ const startBridge = vi.fn(async (_host: unknown, _repo: unknown, _run: unknown):
 const mirrorTargetOf = vi.fn(async (_id: string): Promise<string | null> => null)
 vi.mock(`@/lib/ci/train-bridge`, () => ({ startBridge, mirrorTargetOf }))
 
-const { compose, dispatchEcodeTrain, readEcodeTrain, releaseEcodeTrains } = await import(`@/lib/ci/train`)
+const { COMPOSE_LOST_MS, compose, dispatchEcodeTrain, readEcodeTrain, releaseEcodeTrains } = await import(`@/lib/ci/train`)
 
 const BASE = `b`.repeat(40)
 const HEAD = `h`.repeat(40)
@@ -116,6 +116,29 @@ describe(`the ecode merge train`, () => {
     expect(startRun).not.toHaveBeenCalled()
   })
 
+  // #EXP-2795
+  it(`goes on from a queued job's answer without asking again; a ref the lost process published stands; a train that is over publishes nothing`, async () => {
+    startRun.mockClear()
+    const { fake, jobs, moves } = host({})
+    fake.moveBranches = async (_repo, list) => {
+      moves.push(list)
+      return false
+    }
+    let tip = HEAD
+    fake.branches = async () => ({ "exp-train/t1": tip })
+    const answer = async () => engine(`dispatched`, [COMPOSED[0]!])() as never
+    const outcome = await compose(fake, repo, inputs([{ prs: [pr(1)] }]), [], { answer })
+    expect(jobs).toEqual([])
+    expect([outcome.error, outcome.head]).toEqual([null, HEAD])
+    expect(startRun).toHaveBeenCalledTimes(1)
+    tip = BASE
+    expect((await compose(fake, repo, inputs([{ prs: [pr(1)] }]), [], { answer })).error).toBe(`the train ref exp-train/t1 already exists`)
+    moves.length = 0
+    expect((await compose(fake, repo, inputs([{ prs: [pr(1)] }]), [], { answer, ours: async () => false })).error).toBe(`the train was over before its compose`)
+    expect(moves).toEqual([])
+    expect(startRun).toHaveBeenCalledTimes(1)
+  })
+
   it(`a failed job is the outcome's error`, async () => {
     const { fake, moves } = host({ answer: () => ({ ok: false, reason: `invalid`, message: `no device` }) })
     const outcome = await compose(fake, repo, inputs([{ prs: [pr(1)] }]))
@@ -127,7 +150,7 @@ describe(`the ecode merge train`, () => {
     const quiet = vi.spyOn(console, `error`).mockImplementation(() => {})
     const fires = JSON.stringify({ version: 1, on: { merge_train: {} }, jobs: {} })
     const { fake, jobs } = host({ pipeline: fires, answer: engine(`none`, []) })
-    expect(await dispatchEcodeTrain(fake, repo, inputs([{ prs: [pr(1)] }]))).toEqual({ ok: true, runRef: `ecode:composing` })
+    expect(await dispatchEcodeTrain(fake, repo, inputs([{ prs: [pr(1)] }]))).toEqual({ ok: true, runRef: expect.stringMatching(/^ecode:composing:\d+$/) })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(jobs.find((j) => j.op === `compose`)).toMatchObject({ workflows: [`.exponential/ci.json`] })
     quiet.mockRestore()
@@ -165,6 +188,9 @@ describe(`the ecode merge train`, () => {
   it(`reads the outcome off the train row once composed`, () => {
     expect(readEcodeTrain(null)).toEqual({ outcome: null, finished: false })
     expect(readEcodeTrain(`ecode:composing`)).toEqual({ outcome: null, finished: false })
+    // #EXP-2795: composing while its process beats, lost once it stopped.
+    expect(readEcodeTrain(`ecode:composing:1000`, 1000 + COMPOSE_LOST_MS)).toEqual({ outcome: null, finished: false, composing: `alive` })
+    expect(readEcodeTrain(`ecode:composing:1000`, 1001 + COMPOSE_LOST_MS)).toEqual({ outcome: null, finished: false, composing: `lost` })
     const outcome = { train: `t1`, base_sha: BASE, head: `h`, checks: `dispatched`, units: [], error: null }
     expect(readEcodeTrain(`ecode:${JSON.stringify(outcome)}`)).toEqual({ outcome, finished: true })
     // #EXP-2534: the bridged mirror rides the record, never the outcome.
@@ -198,7 +224,7 @@ describe(`the ecode merge train`, () => {
     expect(outcome.error).toBe(`pushing exp-train/t1 to Niach/app failed: denied`)
     const quiet = vi.spyOn(console, `error`).mockImplementation(() => {})
     mirrorTargetOf.mockResolvedValueOnce(`Niach/app`)
-    expect(await dispatchEcodeTrain(host({ pipeline: null, answer: engine(`none`, []) }).fake, repo, inputs([]))).toEqual({ ok: true, runRef: `ecode:composing` })
+    expect(await dispatchEcodeTrain(host({ pipeline: null, answer: engine(`none`, []) }).fake, repo, inputs([]))).toEqual({ ok: true, runRef: expect.stringMatching(/^ecode:composing:\d+$/) })
     await new Promise((resolve) => setTimeout(resolve, 0))
     quiet.mockRestore()
   })

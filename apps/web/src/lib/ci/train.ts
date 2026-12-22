@@ -23,16 +23,21 @@
 // `readPipeline` finds it, also after a restart.
 
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
-import { and, eq } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
 import { PIPELINE_FILE } from "@exp/ecode"
 import type { TrainPipelineInputs, TrainPipelineOutcome, TrainPipelineUnit } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
 import { mergeTrains } from "@/db/schema"
 import type { ForgePipelineResult, ForgeRepo } from "@/lib/ecode/forge"
-import type { EcodeHost } from "@/lib/ecode/forge-ecode"
+import type { EcodeHost, EcodeJobOutcome } from "@/lib/ecode/forge-ecode"
 import { TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
 
+/** `ecode:composing:<ms>`: composing here, `<ms>` = its process's last beat. */
 const PENDING = `ecode:composing`
+/** #EXP-2795: the compose lives in the web process; a restart took it along
+ *  and the train waited 30 min for a report nobody would write. */
+const BEAT_MS = 20_000
+export const COMPOSE_LOST_MS = 2 * 60_000
 const PREFIX = `ecode:`
 /** How long the background compose waits for the worker to record the dispatch. */
 const RECORD_WAIT_MS = 30_000
@@ -73,17 +78,83 @@ export async function dispatchEcodeTrain(host: EcodeHost, repo: ForgeRepo, input
   if (inputs.mode === `test` && !pipelineFires(text) && !(await hasBridgeTarget(repo.id))) {
     return { ok: false, missing: true, message: `no ${PIPELINE_FILE} with an on.merge_train trigger at ${inputs.base}` }
   }
-  void compose(host, repo, inputs, pipelineFires(text) ? [PIPELINE_FILE] : [])
-    .then((outcome) => record(inputs.train_id, outcome))
-    .catch((err: unknown) => console.error(`[ci] train ${inputs.train_id} compose failed`, err))
-  return { ok: true, runRef: PENDING }
+  const runRef = beatRef()
+  drive(inputs.train_id, runRef, (ours) => compose(host, repo, inputs, pipelineFires(text) ? [PIPELINE_FILE] : [], { ours }))
+  return { ok: true, runRef }
+}
+
+const beatRef = () => `${PENDING}:${Date.now()}`
+
+/** Runs `work` in the background and beats on the train's row until it is
+ *  done, then records its outcome there. The row's `run_ref` is the claim:
+ *  every write expects the value this process wrote last, so a train taken
+ *  over (`resumeEcodeTrain`) or over is left alone. `ours` = still so. */
+function drive(trainId: string, claimed: string, work: (ours: () => Promise<boolean>) => Promise<EcodeTrainRecord>): void {
+  let mine = claimed
+  let last: Promise<boolean> = Promise.resolve(true)
+  const beatOnce = async (): Promise<boolean> => {
+    const next = beatRef()
+    const moved = await db
+      .update(mergeTrains)
+      .set({ runRef: next })
+      .where(and(eq(mergeTrains.id, trainId), eq(mergeTrains.runRef, mine), isNull(mergeTrains.finishedAt)))
+      .returning({ id: mergeTrains.id })
+    if (moved.length > 0) {
+      mine = next
+      return true
+    }
+    // Not recorded yet: the worker writes `run_ref` right after the dispatch.
+    const [row] = await db.select({ runRef: mergeTrains.runRef, finishedAt: mergeTrains.finishedAt }).from(mergeTrains).where(eq(mergeTrains.id, trainId)).limit(1)
+    return row !== undefined && row.finishedAt === null && (row.runRef === null || row.runRef === mine)
+  }
+  // One write at a time; a failed one (the database is away) is no verdict.
+  const beat = () => (last = last.then(beatOnce, beatOnce))
+  const timer = setInterval(() => void beat().catch(() => {}), BEAT_MS)
+  timer.unref?.()
+  void work(beat)
+    .finally(() => clearInterval(timer))
+    .then(async (outcome) => {
+      await last.catch(() => {})
+      await record(trainId, mine, outcome)
+    })
+    .catch((err: unknown) => console.error(`[ci] train ${trainId} compose failed`, err))
+}
+
+/** #EXP-2795: the train's compose was lost with its process. Its device job
+ *  is a row of its own, so this process claims the train, takes the job's
+ *  answer and goes on from there: nothing is composed twice. false = no such
+ *  job (the worker requeues the batch). */
+export async function resumeEcodeTrain(host: EcodeHost, repo: ForgeRepo, trainId: string, runRef: string | null): Promise<boolean> {
+  if (!runRef) return false
+  const queued = await host.composeJob?.(repo, trainId)
+  if (!queued) return false
+  const claim = beatRef()
+  const claimed = await db
+    .update(mergeTrains)
+    .set({ runRef: claim })
+    .where(and(eq(mergeTrains.id, trainId), eq(mergeTrains.runRef, runRef)))
+    .returning({ id: mergeTrains.id })
+  // Beaten or recorded since it was read: someone has it.
+  if (claimed.length === 0) return true
+  console.warn(`[ci] train ${trainId}: its compose was lost with its process; going on from its device job`)
+  const { train_id, base_sha, mode, units } = queued.job
+  drive(trainId, claim, (ours) => compose(host, repo, { train_id, base: ``, base_sha, mode, units: JSON.stringify(units) }, queued.job.workflows ?? [], { ours, answer: queued.answer }))
+  return true
 }
 
 /** Compose the batch (one device job) and start our run on it. Never
  *  throws: a failure is the outcome's `error`. `workflows` = our pipeline
  *  when it fires on `merge_train`: the engine's CI when the repo's
  *  `.exponential/merge-train.json` names none. */
-export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPipelineInputs, workflows: string[] = []): Promise<EcodeTrainRecord> {
+export async function compose(
+  host: EcodeHost,
+  repo: ForgeRepo,
+  inputs: TrainPipelineInputs,
+  workflows: string[] = [],
+  /** `answer` = a job already queued (none is asked); `ours` = the train is
+   *  still this process's, asked before anything is published. */
+  opts: { answer?: () => Promise<EcodeJobOutcome<`compose`>>; ours?: () => Promise<boolean> } = {}
+): Promise<EcodeTrainRecord> {
   let outcome: EcodeTrainRecord = {
     train: inputs.train_id,
     base_sha: inputs.base_sha,
@@ -94,21 +165,23 @@ export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPip
   }
   try {
     const units = JSON.parse(inputs.units) as TrainPipelineUnit[]
-    const job = await host.job(repo, {
+    const job = await (opts.answer?.() ?? host.job(repo, {
       op: `compose`,
       train_id: inputs.train_id,
       base_sha: inputs.base_sha,
       mode: inputs.mode,
       units,
       ...(workflows.length > 0 ? { workflows } : {}),
-    })
+    }))
     if (!job.ok) throw new Error(job.message)
     outcome = job.result.outcome
     const dispatch = job.result.dispatch ?? []
     if (outcome.error) outcome = { ...outcome, error: redactUrlQueries(outcome.error) }
     if (outcome.error || !outcome.head || !outcome.units.some((unit) => unit.outcome === `composed`)) return outcome
     const branch = `${TRAIN_REF_PREFIX}${inputs.train_id}`
-    if (!(await host.moveBranches(repo, [{ branch, expected: null, sha: outcome.head }]))) {
+    if (opts.ours && !(await opts.ours())) throw new Error(`the train was over before its compose`)
+    // At the head already: the lost process got this far.
+    if (!(await host.moveBranches(repo, [{ branch, expected: null, sha: outcome.head }])) && (await host.branches(repo))[branch] !== outcome.head) {
       throw new Error(`the train ref ${branch} already exists`)
     }
     // The engine's mode stands (skipped / proven / none); dispatched = our run.
@@ -133,20 +206,20 @@ export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPip
   }
 }
 
-async function record(trainId: string, outcome: EcodeTrainRecord): Promise<void> {
+async function record(trainId: string, mine: string, outcome: EcodeTrainRecord): Promise<void> {
   const deadline = Date.now() + RECORD_WAIT_MS
-  // The worker records the dispatch (`run_ref` = PENDING) right after we
+  // The worker records the dispatch (`run_ref` = `mine`) right after we
   // answered; never overwrite anything else.
   while (Date.now() < deadline) {
     const moved = await db
       .update(mergeTrains)
       .set({ runRef: redactUrlQueries(`${PREFIX}${JSON.stringify(outcome)}`) })
-      .where(and(eq(mergeTrains.id, trainId), eq(mergeTrains.runRef, PENDING)))
+      .where(and(eq(mergeTrains.id, trainId), eq(mergeTrains.runRef, mine)))
       .returning({ id: mergeTrains.id })
     if (moved.length > 0) return
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
-  console.error(`[ci] train ${trainId}: its row never recorded the dispatch; the outcome is dropped`)
+  console.error(`[ci] train ${trainId}: its row is not this compose's (never recorded, taken over or over); the outcome is dropped`)
 }
 
 /** #EXP-2192: `releasePipelines` of the ecode forge: every train ref
@@ -165,8 +238,12 @@ export async function releaseEcodeTrains(host: EcodeHost, repo: ForgeRepo, live:
 
 /** `readPipeline` of the ecode forge: the outcome on the row, once composed
  *  (+ its GitHub mirror, #EXP-2534). */
-export function readEcodeTrain(runRef: string | null): ForgePipelineResult {
+export function readEcodeTrain(runRef: string | null, now: number = Date.now()): ForgePipelineResult {
   if (!runRef || runRef === PENDING || !runRef.startsWith(PREFIX)) return { outcome: null, finished: false }
+  if (runRef.startsWith(`${PENDING}:`)) {
+    const beat = Number(runRef.slice(PENDING.length + 1))
+    return { outcome: null, finished: false, composing: now - beat > COMPOSE_LOST_MS ? `lost` : `alive` }
+  }
   try {
     const { bridge, bridgeRuns, ...outcome } = JSON.parse(runRef.slice(PREFIX.length)) as EcodeTrainRecord
     return { outcome, finished: true, ...(bridge ? { bridge } : {}), ...(bridgeRuns ? { bridgeRuns } : {}) }

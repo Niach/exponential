@@ -141,6 +141,9 @@ export interface ForgePipelineResult {
   outcome: TrainPipelineOutcome | null
   /** The run finished (with or without a report); false = unknown or running. */
   finished: boolean
+  /** #EXP-2795: the server composes this train: `alive` = its process beats,
+   *  `lost` = it stopped (a restart mid-compose). Absent = not known. */
+  composing?: `alive` | `lost`
   /** #EXP-2534 (merge-train.json `pipeline.mirrorBridge`): the GitHub
    *  mirror (`owner/name`) whose workflows run on the train too; its
    *  required checks gate the run. Absent = none. */
@@ -258,6 +261,9 @@ export interface Forge {
   ): Promise<{ ok: true; runRef: string | null } | { ok: false; missing: boolean; message: string }>
   /** The run's report (the `exp-train` result on `exp-train/<train_id>`). */
   readPipeline(repo: ForgeRepo, trainId: string, runRef: string | null): Promise<ForgePipelineResult>
+  /** #EXP-2795: go on with a train whose compose was `lost`; false = there
+   *  is nothing to go on with (requeue it). */
+  resumePipeline?(repo: ForgeRepo, trainId: string, runRef: string | null): Promise<boolean>
   /** #EXP-2192: drop the refs of every train but the `live` ones (eCode:
    *  `exp-train/<id>`, never an event); absent = the forge's pipeline cleans up. */
   releasePipelines?(repo: ForgeRepo, live: readonly string[]): Promise<void>
@@ -370,7 +376,7 @@ export function partialForgeForTests(ops: Partial<Forge> & Pick<Forge, `kind`>):
       if (key in target) return target[key as keyof Forge]
       if (key === `capabilities`) return []
       // An optional op not given is absent, never a throwing stub.
-      if (key === `releasePipelines` || key === `releasePipeline` || key === `checksSettled` || key === `cancelRunsAt` || key === `retryFailedRunsAt`) return undefined
+      if (key === `resumePipeline` || key === `releasePipelines` || key === `releasePipeline` || key === `checksSettled` || key === `cancelRunsAt` || key === `retryFailedRunsAt`) return undefined
       if (typeof key !== `string` || key === `then`) return undefined
       return () => {
         throw new Error(`fake forge: ${key} is not implemented`)
