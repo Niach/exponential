@@ -649,10 +649,10 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
         .set({ triggers: [{ kind: `schedule`, id: `t1`, cron: `* * * * *`, enabled: true }] as never, triggerState: { t1: { checkedAt: new Date(Date.now() - 600_000).toISOString() } } as never })
         .where(eq(agents.id, s.agentId))
       await together(
-        () => fireScheduledTriggers(),
+        () => fireScheduledTriggers(new Date(), made.users),
         () => as(s.member).sessions.send({ agentId: s.agentId, text: `one` } as never),
         () => as(s.member).sessions.send({ agentId: s.agentId, text: `two` } as never),
-        () => fireScheduledTriggers()
+        () => fireScheduledTriggers(new Date(), made.users)
       )
       expect(await db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.agentId, s.agentId), eq(sessions.userId, s.member)))).toHaveLength(1)
       await db.update(agents).set({ triggers: [] }).where(eq(agents.id, s.agentId))
@@ -679,7 +679,7 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
         () => as(r.member).sessions.send({ agentId: r.agentId, text: `two` } as never),
         () => as(r.member).sessions.send({ sessionId: r.root.id, text: `three` } as never),
         () => r.caller.sessions.reply({ sessionId: r.root.id, body: `four` }),
-        () => fireScheduledTriggers(),
+        () => fireScheduledTriggers(new Date(), made.users),
         () => endInvalidSpaces()
       )
       const agent = agentRunner(await findAssistant(db, r.member))
@@ -759,7 +759,7 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
       .update(agents)
       .set({ triggers: [{ kind: `schedule`, id: `t1`, cron: `* * * * *`, enabled: true }] as never, triggerState: { t1: { checkedAt: past } } as never })
       .where(eq(agents.id, r.agentId))
-    await fireScheduledTriggers()
+    await fireScheduledTriggers(new Date(), made.users)
     const [agent] = await db.select().from(agents).where(eq(agents.id, r.agentId))
     expect(agent!.triggerState.t1!.checkedAt! > past).toBe(true)
     expect(agent!.triggerState.t1!.firedAt).toBeUndefined()
