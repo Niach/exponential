@@ -6470,6 +6470,11 @@ fn main() {
         // #EDE-172 (P4): gpui's Wayland connection did its first roundtrip.
         control::refuse_ptrace();
         gpui_component::init(cx);
+        // A golden never moves: a spinner or a shimmer caught at another
+        // phase is another picture.
+        if demo {
+            cx.set_reduce_motion(true);
+        }
         // #EXP-2555: the IDE's caret (`theme::CARET`): blinks, then stays
         // solid after 10 s without an edit or a move. #EDE-302: each
         // phase [`CARET_BLINK_MS`]; every keystroke or caret move keeps it
