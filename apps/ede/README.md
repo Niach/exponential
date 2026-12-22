@@ -1472,7 +1472,7 @@ its `vault.json` without one).
   `ede_launch {app: <server app id>}` opens that team's window. Leaving a
   Local desktop sends the Exponential app `exponential://login` (no team).
   `ede_launch {app: <package id>}` opens its window, a plain
-  toplevel of the shell process whose app id is the package id (the
+  toplevel of the shell process whose app id is that id (the
   taskbar groups it under the launcher's entry; `--open-app <id>` opens one
   at start, for the goldens). Closing it leaves the app in the background;
   a widget's press opens it again.
