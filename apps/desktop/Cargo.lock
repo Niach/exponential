@@ -3389,7 +3389,7 @@ dependencies = [
 
 [[package]]
 name = "ede-observability"
-version = "0.2.32"
+version = "0.2.64"
 dependencies = [
  "crash-monitor",
  "libc",
@@ -3416,7 +3416,7 @@ dependencies = [
 
 [[package]]
 name = "ede-secrets"
-version = "0.2.32"
+version = "0.2.64"
 dependencies = [
  "base64 0.22.1",
  "crypto_box",
@@ -3432,7 +3432,7 @@ dependencies = [
 
 [[package]]
 name = "ede-services"
-version = "0.2.32"
+version = "0.2.64"
 dependencies = [
  "ede-observability",
  "ede-protocol",
@@ -3505,7 +3505,7 @@ dependencies = [
 
 [[package]]
 name = "ede-theme"
-version = "0.2.32"
+version = "0.2.64"
 dependencies = [
  "serde_json",
  "toml 0.8.23",
@@ -3513,7 +3513,7 @@ dependencies = [
 
 [[package]]
 name = "ede-ui"
-version = "0.2.32"
+version = "0.2.64"
 dependencies = [
  "ede-protocol",
  "eui-core",
