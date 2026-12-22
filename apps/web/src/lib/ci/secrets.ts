@@ -112,6 +112,22 @@ export function secretsReachRun(
   return run.ref === (repo.defaultBranchOverride ?? repo.defaultBranch) && (!run.rerunOf || (!!run.sha && run.sha === run.refHead))
 }
 
+/** A push of the default branch gets the secrets its merge-train run did
+ *  not: a job that names some is not tested by the train's run. */
+export async function secretsOnlyOnPush(repositoryId: string, ref: string | null): Promise<boolean> {
+  const [repo] = await db
+    .select({
+      provider: repositories.provider,
+      defaultBranch: repositories.defaultBranch,
+      defaultBranchOverride: repositories.defaultBranchOverride,
+      ciConfig: repositories.ciConfig,
+    })
+    .from(repositories)
+    .where(eq(repositories.id, repositoryId))
+    .limit(1)
+  return !!repo && secretsReachRun({ trigger: `push`, ref }, repo) && !secretsReachRun({ trigger: `merge_train`, ref, mergeTrainId: repositoryId }, repo)
+}
+
 /** The one log line a runner writes when a job's secrets were withheld. */
 export function withheldNotice(names: readonly string[], trigger: string): string {
   const what = trigger === `pull_request` ? `this pull request run` : trigger === `merge_train` ? `this merge-train run` : `this run`

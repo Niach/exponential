@@ -314,7 +314,13 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   if (errors.length === 0 && !plan) return { started: false, reason: `not_triggered` }
   // #EXP-2192: a landed train's push to its base is the commit the train's
   // `merge_train` run tested (green or still running): no second run.
-  if (plan && input.trigger === `push` && !input.rerunOf && (await trainTested(repo.id, input.sha, (plan.name ?? runName).slice(0, 64), plan.jobs))) {
+  // Not so a job that reads secrets only the push gets (#EXP-2861).
+  const secretsNow = async () => {
+    if (!plan?.jobs.some((job) => !job.skip && job.secrets.length > 0)) return false
+    const { secretsOnlyOnPush } = await import(`@/lib/ci/secrets`)
+    return secretsOnlyOnPush(repo.id, input.ref ?? null)
+  }
+  if (plan && input.trigger === `push` && !input.rerunOf && !(await secretsNow()) && (await trainTested(repo.id, input.sha, (plan.name ?? runName).slice(0, 64), plan.jobs))) {
     return { started: false, reason: `exists` }
   }
 

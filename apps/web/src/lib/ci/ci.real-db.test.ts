@@ -385,6 +385,20 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect((await push(deploy, withDeploy)).started).toBe(true)
     const pushes = await db.select({ sha: ciRuns.sha }).from(ciRuns).where(and(eq(ciRuns.repositoryId, f.repositoryId), eq(ciRuns.trigger, `push`)))
     expect(pushes.map((row) => row.sha).sort()).toEqual([red, deploy].sort())
+    // #EXP-2861: a job with secrets runs again after the landing where only the push gets them.
+    const protect = (pullRequestSecrets: boolean) =>
+      db.update(repositories).set({ provider: `ecode`, defaultBranch: `main`, ciConfig: { enabled: true, protectedDefaultBranch: true, pullRequestSecrets } }).where(eq(repositories.id, f.repositoryId))
+    const plain = { ...file, jobs: { quick: { runsOn: [`linux`], steps: [{ name: `quick`, run: `true` }] } } } as Record<string, unknown>
+    delete plain.secrets
+    const landed = async (sha: string, pipeline: object) => {
+      await runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `merge_train`, ref: `exp-train/t-${sha.slice(0, 4)}`, file: pipeline })
+      return (await push(sha, pipeline)).started
+    }
+    await protect(false)
+    expect(await landed(`d4`.repeat(20), file)).toBe(true)
+    expect(await landed(`e5`.repeat(20), plain)).toBe(false)
+    await protect(true)
+    expect(await landed(`f6`.repeat(20), file)).toBe(false)
   })
 
   it(`#EXP-2512: a runner's decline holds the queued job until a claim`, async () => {
