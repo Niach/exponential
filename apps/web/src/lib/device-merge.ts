@@ -19,8 +19,8 @@ import { deviceRowIsOnline } from "@/lib/steer-devices"
 //   desktop app's install key (its `installs` row names `from`). The
 //   service also has to have seen the app in its own data dir (the cap).
 // - ACCESS never widens: shares and runner teams of `from` are never
-//   written to `into`; what would only work through a
-//   share `into` lacks stays where it is. All of it is named in `leftOut`.
+//   written to `into`; what would only work through a share `into` lacks
+//   stays where it is. All of it is named in `leftOut`.
 // - NOTHING is deleted: `from` stays as an empty device, its owner removes
 //   it. A second call finds nothing to move.
 // - UNDO: the answer lists every id that moved (the app saves the dry run's
