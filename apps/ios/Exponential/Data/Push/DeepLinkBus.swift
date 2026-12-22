@@ -58,6 +58,9 @@ final class DeepLinkBus: @unchecked Sendable {
     // #VAPP-356: the app already running on top goes to this screen in
     // place; set by the navigator, cleared by the run view (`AppRunScreen`).
     var pendingAppScreen: AppScreenLanding?
+    // #VAPP-358 (home-widgets.json APP): an app widget's typed button, the
+    // small input over whatever shows (`AppWidgetInput`).
+    var pendingAppWidgetInput: AppWidgetInputTarget?
     // A web URL the app cannot render (another origin, a web-only page).
     // MainNavigator presents it in an in-app Safari sheet —
     // NEVER hand it back to UIApplication.open: the app is entitled for the
@@ -132,6 +135,10 @@ final class DeepLinkBus: @unchecked Sendable {
         pendingAppUserId = nil
         pendingAppAccountId = nil
         return target
+    }
+
+    func askAppWidgetInput(pick: String, action: Int) {
+        pendingAppWidgetInput = AppWidgets.Pick(id: pick).map { AppWidgetInputTarget(pick: $0, action: action) }
     }
 
     func navigateToLink(_ landing: LinkLanding) {

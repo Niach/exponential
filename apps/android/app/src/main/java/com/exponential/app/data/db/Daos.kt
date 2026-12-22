@@ -1012,6 +1012,10 @@ interface AppVersionDao {
 // VAPP-122: an app's records (the `records:<kind>` bindings derive over them).
 @Dao
 interface AppRecordDao {
+    /** One line per app that changes with any of its records (#VAPP-358, the App widget). */
+    @Query("SELECT app_id || ':' || COUNT(*) || ':' || MAX(updated_at) FROM app_records GROUP BY app_id ORDER BY app_id")
+    fun observeStamps(): Flow<List<String>>
+
     @Query("SELECT * FROM app_records WHERE app_id = :appId ORDER BY created_at DESC, id")
     fun observeByApp(appId: String): Flow<List<AppRecordEntity>>
 
