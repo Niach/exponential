@@ -50,13 +50,16 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-22-release-0-14-215",
+    id: "2026-12-22-release-0-14-216",
     date: "2026-12-22",
-    title: "Exponential 0.14.215 for Mac, Windows and Linux, iPhone 0.14.162 and Android 0.14.186",
-    summary: "Claude Opus 5.6 is the default in every app, and Android's issue pickers stay smooth while you type.",
-    body: r##"- **Opus 5.6**: every Claude session that never picked a model, and every one set to Opus, runs Claude Opus 5.6; the model pickers list Fable, Opus and Haiku.
-- **Sonnet and Opus 5.5**: gone from every picker; a device, agent or session set to Sonnet runs Opus 5.6.
-- **Android issue pickers**: the list no longer stutters while you search."##,
+    title: "Exponential 0.14.216 for Mac, Windows and Linux, iPhone 0.14.163 and Android 0.14.187",
+    summary: "Apps send their own notifications and put a value on your home screen, and the iPhone and Android apps stay responsive with a lot of data.",
+    body: r##"- **App notifications**: an app sends you a push itself, without waking an agent, and a tap opens the app's screen.
+- **Answer in the notification**: Done, a number or a short text on an app's notification is saved straight to the app's records.
+- **App widgets on the home screen**: on iPhone and Android an app can show a value, such as a streak, and log with one tap or a typed value.
+- **iPhone**: opening New issue or sending a message no longer freezes the app while it is syncing.
+- **Android**: an open chat uses less memory in teams with many issues.
+- **Voice on Linux**: the voice now also runs on AMD and Intel graphics cards."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

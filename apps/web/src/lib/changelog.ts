@@ -25,6 +25,18 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-22-release-0-14-216`,
+    date: `2026-12-22`,
+    title: `Exponential 0.14.216 for Mac, Windows and Linux, iPhone 0.14.163 and Android 0.14.187`,
+    summary: `Apps send their own notifications and put a value on your home screen, and the iPhone and Android apps stay responsive with a lot of data.`,
+    body: `- **App notifications**: an app sends you a push itself, without waking an agent, and a tap opens the app's screen.
+- **Answer in the notification**: Done, a number or a short text on an app's notification is saved straight to the app's records.
+- **App widgets on the home screen**: on iPhone and Android an app can show a value, such as a streak, and log with one tap or a typed value.
+- **iPhone**: opening New issue or sending a message no longer freezes the app while it is syncing.
+- **Android**: an open chat uses less memory in teams with many issues.
+- **Voice on Linux**: the voice now also runs on AMD and Intel graphics cards.`,
+  },
+  {
     id: `2026-12-22-release-0-14-215`,
     date: `2026-12-22`,
     title: `Exponential 0.14.215 for Mac, Windows and Linux, iPhone 0.14.162 and Android 0.14.186`,
