@@ -37,24 +37,29 @@ final class SessionOutbox {
             createdAt: Self.iso.string(from: Date()), attachmentIds: attachmentIds
         )
         guard let pool = try? db.pool(forAccountId: accountId) else { return }
-        try? pool.write { db in try entry.insert(db) }
+        pool.enqueueWrite { db in try entry.insert(db) }
         deliver(entry, accountId: accountId, scope: scope, db: db, api: api)
     }
 
     /// A failed bubble's Retry: the SAME clientId, back to `sending`.
     func retry(accountId: String, clientId: String, db: DatabaseManager, api: SessionsApi) {
-        guard let pool = try? db.pool(forAccountId: accountId),
-              var entry = try? pool.read({ db in try MessageOutboxEntity.fetchOne(db, key: clientId) })
-        else { return }
-        entry.state = MessageDelivery.LocalState.sending.rawValue
-        try? pool.write { [entry] db in try entry.update(db) }
-        deliver(entry, accountId: accountId, scope: nil, db: db, api: api)
+        guard let pool = try? db.pool(forAccountId: accountId) else { return }
+        Task {
+            let stored = try? await pool.write { db -> MessageOutboxEntity? in
+                guard var entry = try MessageOutboxEntity.fetchOne(db, key: clientId) else { return nil }
+                entry.state = MessageDelivery.LocalState.sending.rawValue
+                try entry.update(db)
+                return entry
+            }
+            guard let entry = stored ?? nil else { return }
+            deliver(entry, accountId: accountId, scope: nil, db: db, api: api)
+        }
     }
 
     /// A failed bubble's Delete, or an entry its synced row replaced.
     func remove(accountId: String, clientIds: [String], db: DatabaseManager) {
         guard !clientIds.isEmpty, let pool = try? db.pool(forAccountId: accountId) else { return }
-        _ = try? pool.write { db in try MessageOutboxEntity.deleteAll(db, keys: clientIds) }
+        pool.enqueueWrite { db in _ = try MessageOutboxEntity.deleteAll(db, keys: clientIds) }
     }
 
     /// On start: every `sending` entry without a messageId goes out again
@@ -62,15 +67,17 @@ final class SessionOutbox {
     /// one waits for its Retry.
     func resume(accountId: String, db: DatabaseManager, api: SessionsApi) {
         guard resumed.insert(accountId).inserted, let pool = try? db.pool(forAccountId: accountId) else { return }
-        let pending = (try? pool.read { db in
-            try MessageOutboxEntity
-                .filter(Column("state") == MessageDelivery.LocalState.sending.rawValue)
-                .filter(Column("message_id") == nil)
-                .order(Column("created_at"))
-                .fetchAll(db)
-        }) ?? []
-        for entry in pending {
-            deliver(entry, accountId: accountId, scope: nil, db: db, api: api)
+        Task {
+            let pending = (try? await pool.read { db in
+                try MessageOutboxEntity
+                    .filter(Column("state") == MessageDelivery.LocalState.sending.rawValue)
+                    .filter(Column("message_id") == nil)
+                    .order(Column("created_at"))
+                    .fetchAll(db)
+            }) ?? []
+            for entry in pending {
+                deliver(entry, accountId: accountId, scope: nil, db: db, api: api)
+            }
         }
     }
 
