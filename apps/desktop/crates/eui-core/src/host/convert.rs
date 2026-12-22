@@ -49,7 +49,7 @@ pub const CAPABILITY_SCOPE_TOOLS: &[(&str, &[&str])] = &[
 /// express-values.json `stdlib` names (+ CEL's `has` macro, handled apart).
 pub const STDLIB_FUNCTIONS: &[&str] = &[
     "abs", "all", "ceil", "coalesce", "contains", "date", "dateAdd", "dateDiff", "day", "dec", "distinct", "encode", "endsWith", "exists", "exists_one", "fill", "filter", "floor", "fold", "formatDate", "groupBy", "int", "isoWeek", "join", "lower", "map", "max", "min", "money", "month", "orElse", "replace", "round", "size", "sortBy", "split",
-    "startsWith", "sum", "text", "trim", "upper", "weekday", "year",
+    "startsWith", "streak", "sum", "text", "trim", "upper", "weekday", "year",
 ];
 const NET_OPS: &[&str] = &["https.get", "https.post"];
 /// express-convert.json `listMax`: the bound a format 6 list without `maxLength` gets.

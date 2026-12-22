@@ -4709,7 +4709,7 @@
         },
         {
           "path": "/queries/typo/aggregate/n",
-          "message": "an aggregate is [sum|avg|min|max|count|countDistinct|first|last, field] (count: the field is optional)"
+          "message": "an aggregate is [sum|avg|min|max|count|countDistinct|first|last|streak, field] (count: the field is optional; streak: then the missed days it survives, 0 to 365)"
         },
         {
           "path": "/exposes/0/run/records/query",

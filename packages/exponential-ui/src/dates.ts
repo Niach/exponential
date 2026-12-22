@@ -135,3 +135,22 @@ export function dayFromNumber(n: number): CalendarDay {
   const m = mp < 10 ? mp + 3 : mp - 9
   return { y: yoe + era * 400 + (m <= 2 ? 1 : 0), m, d }
 }
+
+/** VAPP-359: the most missed days in a row a streak may allow. */
+export const STREAK_GRACE_MAX = 365
+
+/** VAPP-359: THE streak: how many different days (day numbers, any order,
+ *  repeats count once) run back from `today` without a gap of more than
+ *  `grace` missed days. Today not logged yet never breaks it (the day is not
+ *  over); days after today are ignored. 0 = the streak is over. */
+export function streakOf(days: readonly number[], today: number, grace: number): number {
+  const past = [...new Set(days)].filter((d) => d <= today).sort((a, b) => b - a)
+  let count = 0
+  let next = today
+  for (const day of past) {
+    if (next - day > grace + 1) break
+    count += 1
+    next = day
+  }
+  return count
+}

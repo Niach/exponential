@@ -20,7 +20,7 @@
 // (the surface zone the host passes, an offset per instant: `env.offset`).
 
 import { EXPRESSION_CALL_NAMES } from "./cel-names"
-import { dayFromNumber, dayNumber, daysInMonth, formatDay, isoWeek, parseDay, weekdayOf } from "./dates"
+import { STREAK_GRACE_MAX, dayFromNumber, dayNumber, daysInMonth, formatDay, isoWeek, parseDay, streakOf, weekdayOf } from "./dates"
 
 /** The cost caps (spec §4.2): characters (code points), nesting, steps. */
 export const EXPRESSION_LIMITS = { maxLength: 1000, maxDepth: 32, maxSteps: 10_000 } as const
@@ -125,6 +125,7 @@ function roundHalfAway(x: number): number {
 
 const DAY_MS = 86_400_000
 const UNIT_MS: Record<string, number> = { second: 1000, minute: 60_000, hour: 3_600_000 }
+const STREAK_GRACE_ERROR = `streak grace is a whole number from 0 to ${STREAK_GRACE_MAX}`
 /** Every unit `dateAdd` / `dateDiff` take; `startOf` / `endOf` take the calendar ones. */
 export const DATE_UNITS: readonly string[] = [`second`, `minute`, `hour`, `day`, `week`, `month`, `quarter`, `year`]
 export const CALENDAR_UNITS: readonly string[] = [`day`, `week`, `month`, `quarter`, `year`]
@@ -353,6 +354,23 @@ function localDay(fn: string, v: unknown, env: Zone) {
   return dayFromNumber(t.date ? t.day : Math.floor(toLocal(env, t.ms) / DAY_MS))
 }
 
+/** VAPP-359: `streak(dates, today, grace?)`: the days logged in a row up to
+ *  today (`streakOf`); a null entry is skipped, a timestamp is its day in the
+ *  team zone, `grace` = the missed days in a row it survives (default 0). */
+function streak(args: unknown[], env: Zone): number {
+  const dayOf = (v: unknown) => {
+    const t = temporal(`streak`, v)
+    return t.date ? t.day : Math.floor(toLocal(env, t.ms) / DAY_MS)
+  }
+  const days = listOf(`streak`, args[0])
+    .filter((v) => v !== null && v !== undefined)
+    .map(dayOf)
+  const today = dayOf(args[1])
+  const grace = args.length > 2 ? wholeNumber(`streak`, args[2]) : 0
+  if (grace < 0 || grace > STREAK_GRACE_MAX) fail(STREAK_GRACE_ERROR)
+  return streakOf(days, today, grace)
+}
+
 function formatDuration(args: unknown[]): string {
   const h = number(`formatDuration`, args[0])
   const format = text(`formatDuration`, args[1])
@@ -558,6 +576,7 @@ export const EXPRESSION_FUNCTIONS: Readonly<Record<string, FunctionDef>> = {
     returns: always({ "?": `number` }),
   },
   countOf: { params: [`list`], args: [`values`], run: ([v]) => listOf(`countOf`, v).filter((x) => x !== null && x !== undefined).length, returns: always(`number`) },
+  streak: { params: [`list`, `temporal`, `number`], min: 2, args: [`dates`, `today`, `grace`], run: streak, returns: always(`number`) },
   sortBy: { params: [`list`, `string`, `string`], min: 2, args: [`values`, `field`, `order`], run: sortBy, returns: (types) => (Array.isArray(types[0]) ? types[0] : [`dyn`]) },
   groupOf: {
     params: [`list`, `string`],
@@ -587,7 +606,7 @@ export const EXPRESSION_BIND_FUNCTIONS: Readonly<Record<string, (args: Record<st
 
 /** VAPP-206: reachable from CEL only (`{call: expr}`): the bind table and the
  *  catalog keep their names. */
-export const CEL_ONLY: readonly string[] = [`size`, `string`, `text`, `trim`, `lower`, `upper`, `split`, `join`, `sumOf`, `avgOf`, `minOf`, `maxOf`, `countOf`, `sortBy`, `groupOf`]
+export const CEL_ONLY: readonly string[] = [`size`, `string`, `text`, `trim`, `lower`, `upper`, `split`, `join`, `sumOf`, `avgOf`, `minOf`, `maxOf`, `countOf`, `streak`, `sortBy`, `groupOf`]
 
 const MACROS = new Set([`map`, `filter`, `all`, `exists`])
 
@@ -1487,6 +1506,13 @@ class Checker {
       if (typeof d === `number` && (!Number.isInteger(d) || d < 0 || d > 10)) fail(`round needs 0 to 10 digits`)
     }
     if (node.fn === `sortBy` && typeof lit(2) === `string` && lit(2) !== `asc` && lit(2) !== `desc`) fail(`sortBy order is asc or desc`)
+    if (node.fn === `streak`) {
+      const list = types[0]!
+      const entry = Array.isArray(list) ? requiredType(list[0]!) : `dyn`
+      if (!accepts(`temporal`, entry)) fail(`streak needs a list of dates, got ${typeDisplay(list)}`)
+      const grace = lit(2)
+      if (typeof grace === `number` && (!Number.isInteger(grace) || grace < 0 || grace > STREAK_GRACE_MAX)) fail(STREAK_GRACE_ERROR)
+    }
     if (node.fn === `split` && lit(1) === ``) fail(`split needs a separator`)
     if (node.fn === `div` && lit(1) === 0) fail(`division by zero`)
     if (node.fn === `mod` && lit(1) === 0) fail(`modulo by zero`)

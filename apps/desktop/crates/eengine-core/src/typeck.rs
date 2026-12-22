@@ -571,6 +571,15 @@ impl Typer<'_> {
                 is(0, &|t| matches!(t, Ty::List(..)))?;
                 tys[0].clone()
             }
+            "streak" => {
+                arity(2, 3)?;
+                is(0, &|t| matches!(t, Ty::List(x, _) if matches!(x.strip_opt(), Ty::Date | Ty::Never)))?;
+                is(1, &date)?;
+                if n == 3 {
+                    is(2, &int)?;
+                }
+                Ty::Int
+            }
             "join" => {
                 arity(1, 2)?;
                 is(0, &|t| matches!(t, Ty::List(x, _) if matches!(x.strip_opt(), Ty::Text | Ty::Never)))?;

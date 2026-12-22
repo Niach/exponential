@@ -134,7 +134,7 @@ No doubles anywhere. `1` is an Int, `1.5` a Dec. `+ - *` on Int stay Int (checke
 
 ### A5.4 The CEL stdlib, engine 1
 
-The format 6 subset (`packages/exponential-ui/src/cel.ts`) without `now()`/`today()` (time is an input) and with doubles replaced by Int/Dec, plus: `dec`, `int`, `money`, `sum`, `distinct`, `l.fold(x, acc, init, body)`, `l.groupBy(x, key)` (groups in first-occurrence order), `l.sortBy(x, key)` (stable, then id), `join`, `replace`, `fill`, `formatDate` (tokens `yyyy yy MM dd HH mm ss SSS`, no locale names), `encode(text, charset)` (`utf-8`, `windows-1252`, `iso-8859-1`; returns a `File` blob), `startsWith`, `endsWith`, `contains`, `lower`/`upper` (ASCII only: Unicode tables vary by version), `year`/`month`/`day`, `dateAdd`, `dateDiff`, `date(dt, offsetMinutes)`, `??`. Signatures and cases: `express-values.json` `stdlib`, `celCases`.
+The format 6 subset (`packages/exponential-ui/src/cel.ts`) without `now()`/`today()` (time is an input) and with doubles replaced by Int/Dec, plus: `dec`, `int`, `money`, `sum`, `distinct`, `l.fold(x, acc, init, body)`, `l.groupBy(x, key)` (groups in first-occurrence order), `l.sortBy(x, key)` (stable, then id), `join`, `replace`, `fill`, `formatDate` (tokens `yyyy yy MM dd HH mm ss SSS`, no locale names), `encode(text, charset)` (`utf-8`, `windows-1252`, `iso-8859-1`; returns a `File` blob), `startsWith`, `endsWith`, `contains`, `lower`/`upper` (ASCII only: Unicode tables vary by version), `year`/`month`/`day`, `dateAdd`, `dateDiff`, `streak(dates, today, grace?)` (#VAPP-359), `date(dt, offsetMinutes)`, `??`. Signatures and cases: `express-values.json` `stdlib`, `celCases`.
 
 ## A6. Actions: one transaction (`express-actions.json`)
 
@@ -629,7 +629,7 @@ Today a binding is a URL (`records:entry?mine=1&by=date&sum=hours`). URLs stay a
 | Sort / limit | ✅ (limit ≤ 500); ✅ Q1 several sort keys (JSON) | + a cursor |
 | Group-by | ✅ Q1 any field, `author`, time buckets `day/week/month/quarter/year` (ISO weeks), plus `by=<date>&month=` | Buckets in the team timezone (today: the stored calendar day; a timestamp's UTC day) |
 | Aggregates | ✅ Q1 `sum avg min max count countDistinct first last` (per group + `totals`) | |
-| Running values | ✅ Q1 `running: {field: "sum"}` (sum count avg min max, over groups, rows or month days) and `before: <date>` (totals up to a date, seeding the running values) | streaks |
+| Running values | ✅ Q1 `running: {field: "sum"}` (sum count avg min max, over groups, rows or month days) and `before: <date>` (totals up to a date, seeding the running values) | ✅ streaks (#VAPP-359): the aggregate `["streak", <date field>, grace?]` per group and `streak(dates, today, grace?)` in CEL, format 6 and engine 1 |
 | Joins | ✅ R5 (#VAPP-219) `expand: ["customer"]` / `expand=customer` follows refs (one level): a record row, an issue summary `{id, identifier, title, status}`, a member `{id, name}`; dangling = null (TS + Rust, `records-query.json` ×4; the server's Q4 reads too) | There are no free joins. |
 | Sources | `records:<kind>`, `exp:issues`, `exp:boards`, `exp:members`, ✅ `exp:me` (#VAPP-206), `exp:sessions`, `exp:comments`, `exp:attachments`, `exp:devices`, ✅ `upstream:<server>/<tool>` (§6.3, the tool's answer, no query) | The same query shape over every `exp:` source (group issues by status or week), + `exp:pullRequests` |
 
