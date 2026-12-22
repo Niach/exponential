@@ -16,15 +16,15 @@
 //! setup and resolver commands). The child gets the job on stdin and prints
 //! its answer on stdout; it dies with the job thread.
 //!
-//! #EXP-2626: a repo's jobs run in two lanes ([`long_job`]): a read never
-//! waits for a mirror push or a backup of the same repo.
+//! #EXP-2626: a repo's jobs run in lanes ([`Lane`]): a read or a train's
+//! push never waits for a mirror push or a backup of the same repo.
 //!
 //! `pauseWhenBusy`: the jobs that run the repository's commands or move a
 //! whole repository ([`pausable`]: compose, backup, repack, restore, mirror,
 //! import) wait while a game runs, at most
 //! [`PAUSE_MAX`], and are declined while an update waits. The reads and the
 //! single-commit writes (read_file, list_dir, files, mergeability,
-//! is_ancestor, squash, rebase_onto) always run, at nice 19: a push's CI
+//! is_ancestor, nearest_ancestor, squash, rebase_onto) always run, at nice 19: a push's CI
 //! plan and a landing wait for them, and a declined read fails the plan.
 
 use std::io::{Read, Write};
@@ -129,24 +129,38 @@ fn refusal(message: &str) -> (bool, String) {
     (false, json!({ "ok": false, "reason": "runner", "message": message }).to_string())
 }
 
-/// #EXP-2626: the jobs that move a whole repository or run for minutes
-/// (the [`pausable`] ones and `push_train`): the LONG lane of a repo. Every
-/// other job is a quick one (a read, one commit) the server waits a minute
-/// or two for.
-pub fn long_job(op: &str) -> bool {
-    pausable(op) || op == "push_train"
+/// A repo's lanes: one job at a time in each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Lane {
+    /// #EXP-2626: the jobs that move a whole repository or run for minutes
+    /// (the [`pausable`] ones).
+    Long,
+    /// #EXP-2802: `push_train`, one ref to the mirror. In the long lane it
+    /// waited out a 12 min `mirror` push and the composed train was lost.
+    Train,
+    /// Every other job (a read, one commit): the server waits a minute or
+    /// two for it.
+    Quick,
 }
 
-/// One job at a time per (repo, lane); the two lanes of a repo and
+pub fn lane(op: &str) -> Lane {
+    match op {
+        "push_train" => Lane::Train,
+        _ if pausable(op) => Lane::Long,
+        _ => Lane::Quick,
+    }
+}
+
+/// One job at a time per (repo, lane); the lanes of a repo and
 /// different repos run in parallel. #EXP-2626: ONE lock per repo queued a
 /// push's `read_file` behind a first mirror push or a backup of a 740 MB
 /// repo, past the server's minute, so no CI run could plan. The lanes share
 /// the cache: its sync is locked in the child (`exp_jobs::sync_cache`), and
 /// a quick job writes objects only.
-fn repo_lock(repository_id: &str, long: bool) -> Arc<Mutex<()>> {
-    static LOCKS: OnceLock<Mutex<std::collections::HashMap<(String, bool), Arc<Mutex<()>>>>> = OnceLock::new();
+fn repo_lock(repository_id: &str, lane: Lane) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<std::collections::HashMap<(String, Lane), Arc<Mutex<()>>>>> = OnceLock::new();
     let mut locks = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    locks.entry((repository_id.to_string(), long)).or_default().clone()
+    locks.entry((repository_id.to_string(), lane)).or_default().clone()
 }
 
 /// The bare cache of one repo under `root`.
@@ -216,7 +230,7 @@ fn run(runner: &Runner, server: &str, command_id: &str, command: &EcodeCommand) 
         log::info!("ecode job {command_id} ({}): declined ({reason})", command.op);
         return refusal(&reason);
     }
-    let lock = repo_lock(&command.repository_id, long_job(&command.op));
+    let lock = repo_lock(&command.repository_id, lane(&command.op));
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let key = format!("ecode:{command_id}");
     let abort = Arc::new(AtomicBool::new(false));
@@ -539,17 +553,19 @@ mod tests {
 
     #[test]
     fn a_read_never_queues_behind_a_long_job_of_its_repo() {
-        for op in ["mirror", "backup", "import", "repack", "restore", "compose", "push_train"] {
-            assert!(long_job(op), "{op}");
+        for op in ["mirror", "backup", "import", "repack", "restore", "compose"] {
+            assert_eq!(lane(op), Lane::Long, "{op}");
         }
-        for op in ["read_file", "list_dir", "files", "mergeability", "is_ancestor", "squash", "rebase_onto"] {
-            assert!(!long_job(op), "{op}");
+        for op in ["read_file", "list_dir", "files", "mergeability", "is_ancestor", "nearest_ancestor", "squash", "rebase_onto"] {
+            assert_eq!(lane(op), Lane::Quick, "{op}");
         }
-        let mirror = repo_lock("lanes-r1", true);
+        let mirror = repo_lock("lanes-r1", lane("mirror"));
         let _held = mirror.lock().unwrap();
         // The mirror push holds the long lane: a read of the same repo still starts.
-        assert!(repo_lock("lanes-r1", false).try_lock().is_ok());
-        assert!(repo_lock("lanes-r1", true).try_lock().is_err());
+        assert!(repo_lock("lanes-r1", lane("read_file")).try_lock().is_ok());
+        assert!(repo_lock("lanes-r1", lane("backup")).try_lock().is_err());
+        // #EXP-2802: and so does a merge train's push.
+        assert!(repo_lock("lanes-r1", lane("push_train")).try_lock().is_ok());
     }
 
     #[test]

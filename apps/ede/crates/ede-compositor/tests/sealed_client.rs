@@ -444,7 +444,9 @@ fn the_polkit_agent_refuses_a_request_from_an_agent_space_before_anything_maps()
     // The person's Escape cancels the prompt, as on every sealed prompt:
     // the request ends as cancelled.
     common::space::person_key(&h, 1);
-    assert!(reply.recv_timeout(Duration::from_secs(15)).expect("Escape never cancelled the polkit prompt").is_err());
+    // #AOS-10: by the name polkitd counts as a dismissal (pkexec's 126).
+    let dismissed = reply.recv_timeout(Duration::from_secs(15)).expect("Escape never cancelled the polkit prompt").unwrap_err();
+    assert!(dismissed.starts_with("org.freedesktop.PolicyKit1.Error.Cancelled"), "{dismissed}");
     wait("the prompt stayed after Escape", || layers(&h) == 0);
     let reply = prompt_with_the_keyboard(&h, &mut app, &polkitd, &registered, "no-space", person.0.id());
     cancel(&h, &mut app, &t, &polkitd, &registered, "no-space", reply);
@@ -471,6 +473,7 @@ fn the_polkit_agent_refuses_a_request_from_an_agent_space_before_anything_maps()
     let script = r#"
         ( env -i sleep 120 & echo $! > "$D/orphan.tmp"; mv "$D/orphan.tmp" "$D/orphan" )
         sleep 120 & echo $! > "$D/child.tmp"; mv "$D/child.tmp" "$D/child"
+        setsid sh -c 'trap "" TERM; echo $$ > "$D/stray.tmp"; mv "$D/stray.tmp" "$D/stray"; sleep 120' &
         wait"#;
     let head = space.launch(vec!["sh".into(), "-c".into(), script.into()], [("D".to_string(), pids.to_string_lossy().into_owned())].into(), None).unwrap();
     let pid_in = |name: &str| {
@@ -479,6 +482,8 @@ fn the_polkit_agent_refuses_a_request_from_an_agent_space_before_anything_maps()
         std::fs::read_to_string(&file).unwrap().trim().parse::<u32>().unwrap()
     };
     let (child, orphan) = (pid_in("child"), pid_in("orphan"));
+    // One that left the launch's group and ignores being told to end.
+    pid_in("stray");
     // `$!` comes before the fork has run `env`, and `env` before `sleep`.
     wait("the space's children never ran sleep", || [child, orphan].into_iter().all(|pid| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| comm.trim() == "sleep")));
     wait("the orphan kept its parent", || parent_outside(orphan, head));
@@ -510,7 +515,11 @@ fn the_polkit_agent_refuses_a_request_from_an_agent_space_before_anything_maps()
     // opens the prompt and it takes the keyboard; polkitd's cancel closes
     // it and gives the keyboard back.
     space.destroy_space(info.id.clone()).unwrap();
-    wait("the closed space's launches never ended", || h.with(|ede| ede.spaces.launched()) == 0);
+    // #AOS-7: all of it, not its launches alone: while a process of the
+    // closed space still ends (here the stray, killed after its grace), a
+    // request from outside the session gets no keyboard, and step 4's prompt
+    // asked once and never took it.
+    wait("the closed space's processes never ended", || h.with(|ede| ede.spaces.none_alive()));
     let reply = prompt_with_the_keyboard(&h, &mut app, &polkitd, &registered, "from-person", person.0.id());
     picture(&h, "with-the-keyboard");
     cancel(&h, &mut app, &t, &polkitd, &registered, "from-person", reply);

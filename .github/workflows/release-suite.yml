@@ -548,9 +548,10 @@ jobs:
     needs: [dedupe, pick]
     if: needs.dedupe.outputs.run == 'true' && (!inputs.only || inputs.only == 'desktop')
     runs-on: ${{ fromJSON(needs.pick.outputs.linux) }}
-    # ~6 min warm; a hung test (2026-11-06: 2 h on a seal_keys deadlock) must
-    # never hold a self-hosted runner, so the job stops at 40 min.
-    timeout-minutes: 40
+    # ~6 min warm, 36 min and more on GitHub's runners (13 to compile), which
+    # the old 40 min limit cut off (#EXP-2918). A hung test (2026-11-06: 2 h on
+    # a seal_keys deadlock) must still never hold a self-hosted runner.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/apt-mirror

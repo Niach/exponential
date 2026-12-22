@@ -2574,8 +2574,8 @@
         "file": "shots/ede-chat/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 17530,
-        "sha256": "4900649d8c4ef9eb3de16d4ee865337a6d1486c4609d5021a3b53cf20e62a144"
+        "bytes": 17682,
+        "sha256": "1bfeb040d1f8796e41e90b0d0f2e886eeda291977d30b393be912b45a8ba84e9"
       }
     },
     "ede-chats": {
@@ -2628,8 +2628,8 @@
         "file": "shots/ede-first-run-appearance/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 16738,
-        "sha256": "f7dbfb1d0a766875193ae5598cb6a022dbc63b66cffd53de73e0011532e1f6bc"
+        "bytes": 15996,
+        "sha256": "f6e979d2704f002769c70176678257924d1fc7188b5a9bcb898dcba2fb750d5e"
       }
     },
     "ede-first-run-computer-use": {
@@ -2637,8 +2637,8 @@
         "file": "shots/ede-first-run-computer-use/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 16022,
-        "sha256": "014bb193478f9ff97fcb97646c9ae57da136bd53ed8fecf12d3af0a952b48896"
+        "bytes": 15168,
+        "sha256": "7e885ad0cc749d6139dc27d6352deee7be94977ff901c248cb9639570acc11ce"
       }
     },
     "ede-first-run-done": {
@@ -2646,8 +2646,8 @@
         "file": "shots/ede-first-run-done/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 14550,
-        "sha256": "ecadd1c4037702014f9b83fbd77d0f11f1f075387421cd4ae952ed278e1b915d"
+        "bytes": 13764,
+        "sha256": "cec5f91d4eba77507a72ae3a605c1a61a258846a21a7bed7650bfe76fe1d4949"
       }
     },
     "ede-first-run-import": {
@@ -2655,8 +2655,8 @@
         "file": "shots/ede-first-run-import/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 21806,
-        "sha256": "fa2afce5bc8cad9b72fb5684961c4ddb8400b00da74ec76a8422ec1e4b710a52"
+        "bytes": 21208,
+        "sha256": "12ea8bf7be4a66022b63ba44b5e204f9e8d022f1625cde174e3983030495c581"
       }
     },
     "ede-first-run-welcome": {
@@ -2664,8 +2664,8 @@
         "file": "shots/ede-first-run-welcome/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 11238,
-        "sha256": "c1f0daccb418c089d0b541ce2778b8a75178992a7999df597e47c5b4fee9e473"
+        "bytes": 10868,
+        "sha256": "d78fee9d6f6576a077394b239bc5b05be9da86c27ec6c205a7ad37d3d2223406"
       }
     },
     "ede-history": {

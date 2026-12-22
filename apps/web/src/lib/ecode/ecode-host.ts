@@ -12,7 +12,7 @@ import { commitChecks, pullRequests, repositories, type RepositorySync } from "@
 import type { ForgeCredentials, ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeEvent, EcodeHost, EcodePr } from "@/lib/ecode/forge-ecode"
 import { HEADS, compareAndSwapRefs, listRefs } from "@/lib/ecode/git-store"
-import { queueMaintenance, runJob } from "@/lib/ecode/jobs"
+import { queueMaintenance, queuedCompose, runJob } from "@/lib/ecode/jobs"
 import { noteRefChangeLater } from "@/lib/ecode/sync"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
@@ -217,6 +217,8 @@ export const pgEcodeHost: EcodeHost = {
     const { teamId } = await facts(repo)
     return runJob({ ...repo, teamId }, job)
   },
+
+  composeJob: (repo, trainId) => queuedCompose(repo.id, trainId),
 
   landed(repo) {
     // A bundle snapshot per landing (best effort; a device runs it when one

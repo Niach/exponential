@@ -78,8 +78,8 @@ export function compose(input: ComposeInput): ComposeResult {
     const resolved = new Set<string>()
     const drifted = new Set<string>()
     try {
-      for (const pr of unit.prs) {
-        const applied = apply(git, pr.head_sha, unit.method, config, run, () => {
+      for (const [i, pr] of unit.prs.entries()) {
+        const applied = applyPr(git, unit, i, config, run, () => {
           if (setupDone || !config.setup) return true
           setupDone = true
           return run(config.setup, input.dir)
@@ -151,8 +151,8 @@ function composesAlone(
   git.must(`checkout`, `--quiet`, `--detach`, baseSha)
   git.must(`reset`, `--quiet`, `--hard`, baseSha)
   try {
-    for (const pr of unit.prs) {
-      apply(git, pr.head_sha, unit.method, config, run, setup)
+    for (const [i, pr] of unit.prs.entries()) {
+      applyPr(git, unit, i, config, run, setup)
       if (!pendingCommit(git)) continue
       git.must(`commit`, `--quiet`, `--no-verify`, `-m`, `probe #${pr.number}`)
     }
@@ -179,6 +179,31 @@ function pendingCommit(git: Git): boolean {
   return git.run(`rev-parse`, `--verify`, `--quiet`, `MERGE_HEAD`).ok || !git.run(`diff`, `--cached`, `--quiet`).ok
 }
 
+/** The unit's PR `i` onto the tip, uncommitted. A stack's upper PR is merged
+ *  against the head of the PR below it: that one sits on the tip as a squash
+ *  git knows nothing of, so from the history alone every line of it the upper
+ *  PR changes again would conflict. For the merge the tip gets the lower head
+ *  as a second parent; the commit that lands does not. */
+function applyPr(git: Git, unit: TrainPipelineUnit, i: number, ...rest: ApplyRest): { resolved: string[]; drifted: string[] } {
+  const head = unit.prs[i].head_sha
+  if (i === 0 || unit.method === `merge`) return apply(git, head, unit.method, ...rest)
+  const tip = git.must(`rev-parse`, `HEAD`)
+  const joined = git.must(`commit-tree`, `${tip}^{tree}`, `-p`, tip, `-p`, unit.prs[i - 1].head_sha, `-m`, `exp-train: a stack's merge base`)
+  git.must(`reset`, `--quiet`, `--soft`, joined)
+  const applied = apply(git, head, unit.method, ...rest)
+  git.must(`reset`, `--quiet`, `--soft`, tip)
+  return applied
+}
+
+type ApplyRest = [config: TrainRepoConfig, run: (command: string, dir: string) => boolean, setup: () => boolean]
+
+/** The paths that differ at `rev` from EVERY merge base: with several (a
+ *  stack's upper PR that merged a newer base itself), a path equal to one of
+ *  them came from there. */
+function changedSince(git: Git, bases: string[], rev: string, ...filter: string[]): string[] {
+  return bases.map((base) => git.lines(`diff`, `--name-only`, ...filter, base, rev)).reduce((all, these) => all.filter((p) => these.includes(p)))
+}
+
 /** Squash (or merge) one head onto the tip, uncommitted, resolving generated files; → the rule
  *  names applied + the drifted lockfiles (`lockDrift`). Throws
  *  UnitConflict with the files that bounce it. */
@@ -198,9 +223,9 @@ function apply(
   // A regenerate/renumber rule BOTH the train and this unit touched (a
   // claimed path or one of its `inputs`, #EXP-2580) is stale even when git
   // merged it cleanly: it runs too, with or without a path of the unit's.
-  const mergeBase = git.must(`merge-base`, tip, head)
-  const ourChanges = git.lines(`diff`, `--name-only`, mergeBase, tip)
-  const theirChanges = git.lines(`diff`, `--name-only`, mergeBase, head)
+  const mergeBases = git.lines(`merge-base`, `--all`, tip, head)
+  const ourChanges = changedSince(git, mergeBases, tip)
+  const theirChanges = changedSince(git, mergeBases, head)
   const ruleOf = (p: string) => config.generated.find((r) => r.paths.some((g) => globMatch(g, p)))
   const rules = staleRules(config.generated, ourChanges, theirChanges)
   const stale = theirChanges.filter((p) => !conflicted.includes(p) && rules.includes(ruleOf(p)?.name ?? ``))
@@ -217,8 +242,7 @@ function apply(
   for (const step of verdict.steps) {
     const rule = config.generated.find((r) => r.name === step.name)!
     if (step.strategy === `renumber`) {
-      const added = git
-        .lines(`diff`, `--name-only`, `--diff-filter=A`, mergeBase, head)
+      const added = changedSince(git, mergeBases, head, `--diff-filter=A`)
         .filter((p) => fileNumber(p) !== null && rule.paths.some((g) => globMatch(g, p)))
       const globs = rule.verify ?? []
       const dropped = added.filter((p) => globs.some((g) => globMatch(g, p))).map((p) => git.show(head, p) ?? ``)
@@ -229,7 +253,7 @@ function apply(
       verify.push({ paths: [...new Set([...step.paths, ...added])], globs, dropped })
     } else {
       for (const p of step.paths) {
-        if (conflicted.includes(p)) pickBy(git, p, step.strategy, tip)
+        if (conflicted.includes(p)) pickBy(git, p, step.strategy, tip, mergeBases)
         else if (step.strategy === `regenerate`) pick(git, p, `ours`, tip)
       }
     }
@@ -336,13 +360,32 @@ function pick(git: Git, path: string, side: `ours` | `theirs`, tip: string): voi
   git.must(`add`, `--`, path)
 }
 
-function pickBy(git: Git, path: string, strategy: ResolveStrategy, tip: string): void {
+/** What both sides started from. Several merge bases (`applyPr`) are merged by
+ *  the file's own rule: git's own merge of them (stage 1) may hold conflict
+ *  markers. Throws UnitConflict when they don't merge: only this unit bounces. */
+function baseText(git: Git, path: string, strategy: ResolveStrategy, bases: string[]): string | null {
+  if (bases.length === 1) return git.stage(1, path)
+  return bases.map((b) => ({ rev: b, text: git.show(b, path) })).reduce((a, b) => {
+    if (a.text === null || b.text === null) return { rev: b.rev, text: a.text ?? b.text }
+    const root = git.show(git.must(`merge-base`, bases[0], b.rev), path)
+    let text: string | null = null
+    try {
+      text = strategy === `json-union` ? jsonUnion(root, a.text, b.text) : strategy === `json-sum` ? jsonSum(root, a.text, b.text) : prependUnion(root ?? ``, a.text, b.text)
+    } catch {
+      // not JSON
+    }
+    if (text === null) throw new UnitConflict([path])
+    return { rev: b.rev, text }
+  }).text
+}
+
+function pickBy(git: Git, path: string, strategy: ResolveStrategy, tip: string, bases: string[]): void {
   if (strategy === `regenerate`) return pick(git, path, `ours`, tip)
   if (strategy === `take-later`) return pick(git, path, `theirs`, tip)
-  const base = git.stage(1, path)
   const ours = git.stage(2, path)
   const theirs = git.stage(3, path)
   if (ours === null || theirs === null) return pick(git, path, theirs === null ? `ours` : `theirs`, tip)
+  const base = baseText(git, path, strategy, bases)
   let text: string
   if (strategy === `json-union`) text = jsonUnion(base, ours, theirs)
   else if (strategy === `json-sum`) text = jsonSum(base, ours, theirs)

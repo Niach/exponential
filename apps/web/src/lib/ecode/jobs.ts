@@ -17,7 +17,7 @@
 // (`ci-runner` `ecode_jobs.rs`), in a child capped like a CI step, so the
 // payload also carries the runner's limits (`memoryMaxMb`, `pauseWhenBusy`:
 // the heavy jobs wait while a game runs).
-import { and, arrayContains, desc, eq, gt, isNull, sql } from "drizzle-orm"
+import { and, arrayContains, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm"
 import type { ForgeReason } from "@exp/ecode"
 import { RUNNER_DEFAULTS } from "@exp/domain-contract/ci-run"
 import { db } from "@/db/connection"
@@ -50,7 +50,8 @@ const WAIT_MS: Record<EcodeJob[`op`], number> = {
   merge: 120_000,
   files: 60_000,
   rebase_onto: 120_000,
-  is_ancestor: 30_000,
+  is_ancestor: 60_000,
+  nearest_ancestor: 60_000,
   read_file: 60_000,
   list_dir: 60_000,
   // #EXP-1617: a whole batch, the repo's setup + resolver commands included.
@@ -156,6 +157,43 @@ export async function runJob<K extends EcodeJob[`op`]>(
     throw new ForgeError(503, `The team device did not answer the ${job.op} job in time`, `runner`)
   }
   return parseJobAnswer<K>(outcome.status, outcome.result)
+}
+
+/** #EXP-2795: the `compose` job queued for train `trainId`: its command
+ *  outlives the server process that waited for it. Null = none, or one that
+ *  was withdrawn. */
+export async function queuedCompose(
+  repositoryId: string,
+  trainId: string
+): Promise<{ job: Extract<EcodeJob, { op: `compose` }>; answer: () => Promise<EcodeJobOutcome<`compose`>> } | null> {
+  const rows = await db
+    .select({ id: deviceCommands.id, status: deviceCommands.status, payload: deviceCommands.payload, createdAt: deviceCommands.createdAt })
+    .from(deviceCommands)
+    .where(
+      and(
+        eq(deviceCommands.kind, ECODE_JOB_KIND),
+        inArray(deviceCommands.status, [`pending`, `done`]),
+        sql`${deviceCommands.payload}->>'repositoryId' = ${repositoryId}`,
+        sql`${deviceCommands.payload}->>'op' = 'compose'`,
+        sql`position(${trainId} in ${deviceCommands.payload}->>'args') > 0`
+      )
+    )
+    .orderBy(desc(deviceCommands.createdAt))
+  for (const row of rows) {
+    const job = JSON.parse(String((row.payload as Record<string, unknown>).args ?? `{}`)) as Extract<EcodeJob, { op: `compose` }>
+    if (job.train_id !== trainId) continue
+    return {
+      job,
+      answer: async () => {
+        const { awaitDeviceCommand } = await import(`@/lib/trpc/devices`)
+        const left = row.createdAt.getTime() + WAIT_MS.compose - Date.now()
+        const outcome = await awaitDeviceCommand(db, row.id, Math.max(0, left))
+        if (!outcome) throw new ForgeError(503, `The team device did not answer the compose job in time`, `runner`)
+        return parseJobAnswer<`compose`>(outcome.status, outcome.result)
+      },
+    }
+  }
+  return null
 }
 
 /** #EXP-2534: a job carrying another remote's token (`push_train`) keeps

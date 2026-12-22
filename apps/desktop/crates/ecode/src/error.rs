@@ -36,6 +36,30 @@ impl Error {
         }
     }
 
+    /// #EXP-2830: the server, its storage or the network failed, not the
+    /// request: worth another try, and never a verdict on the commit. A git
+    /// remote helper's error arrives as its text (`fatal: http 503: …`).
+    pub fn infrastructure(&self) -> bool {
+        match self {
+            Self::Http { status, .. } => *status == 0 || *status >= 500,
+            Self::Git { detail, .. } => {
+                let detail = detail.to_ascii_lowercase();
+                let status = |after: &str| {
+                    detail.match_indices(after).any(|(at, found)| {
+                        let digits: String = detail[at + found.len()..].chars().take_while(char::is_ascii_digit).collect();
+                        digits == "0" || (digits.len() == 3 && digits.starts_with('5'))
+                    })
+                };
+                status("http ")
+                    || status("returned error: ")
+                    || ["could not resolve host", "connection timed out", "connection refused", "connection reset", "operation timed out", "failed to connect"]
+                        .iter()
+                        .any(|text| detail.contains(text))
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn git(op: impl Into<String>, detail: impl fmt::Display) -> Self {
         Self::Git { op: op.into(), detail: detail.to_string() }
     }

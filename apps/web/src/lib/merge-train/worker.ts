@@ -372,6 +372,15 @@ async function livePrBases(repositoryId: string): Promise<Record<string, string>
   return Object.fromEntries(rows.map((row) => [row.head, row.base]))
 }
 
+/** #FEED-415: when a check ran, for the retarget rule (`baseChecks`). A job
+ *  its `paths` skip never starts: it counts from when the run settled it.
+ *  The row's own `createdAt` is no answer there: a re-run at the same head
+ *  updates the row, so it stays older than the retarget and the PR waited
+ *  `checks` until a push, with every check green. */
+function checkRanAt(row: { startedAt: Date | null; completedAt: Date | null; createdAt: Date }): Date {
+  return row.startedAt ?? row.completedAt ?? row.createdAt
+}
+
 type ReadinessInputs = Awaited<ReturnType<typeof readinessInputs>>
 
 async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
@@ -418,6 +427,7 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
             conclusion: pullRequestChecks.conclusion,
             required: pullRequestChecks.required,
             startedAt: pullRequestChecks.startedAt,
+            completedAt: pullRequestChecks.completedAt,
             createdAt: pullRequestChecks.createdAt,
           })
           .from(pullRequestChecks)
@@ -431,7 +441,7 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
     const based = baseChecks({
       required: required.get(pr.base) ?? [],
       baseChangedAt: pr.mergeBaseChangedAt?.toISOString() ?? null,
-      checks: (checks.get(pr.id) ?? []).map((row) => ({ name: row.name, startedAt: (row.startedAt ?? row.createdAt).toISOString(), row })),
+      checks: (checks.get(pr.id) ?? []).map((row) => ({ name: row.name, startedAt: checkRanAt(row).toISOString(), row })),
     })
     checks.set(pr.id, based.counted.map((check) => check.row))
     if (based.reported) reported.add(pr.id)
@@ -889,9 +899,14 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   }
   const report = await forge.readPipeline(fr, run.id, run.runRef)
   if (!report.outcome) {
-    if (report.finished || now.getTime() - run.createdAt.getTime() > PIPELINE_REPORT_TIMEOUT_MS) {
+    // #EXP-2795: a compose whose process is gone is picked up again (its
+    // device job lives on); one still beating may take longer than the report.
+    const age = now.getTime() - run.createdAt.getTime()
+    const lost = report.composing === `lost`
+    if (lost && age <= RUN_TIMEOUT_MS && (await forge.resumePipeline?.(fr, run.id, run.runRef))) return true
+    if (report.finished || lost || age > (report.composing ? RUN_TIMEOUT_MS : PIPELINE_REPORT_TIMEOUT_MS)) {
       await requeue([...units.flat(), ...pendingIds], run.base, now)
-      await finishRun(run, `error`, { error: report.finished ? `the pipeline finished without a report` : `no report in time` })
+      await finishRun(run, `error`, { error: report.finished ? `the pipeline finished without a report` : lost ? `the compose was lost with its server process` : `no report in time` })
       return false
     }
     return true
@@ -1314,13 +1329,13 @@ async function bridgedRepo(repo: RepoRow): Promise<boolean> {
  *  (a lone unit's tested_sha). */
 async function provenHead(pr: PrRow, head: string): Promise<boolean> {
   const rows = await db
-    .select({ required: pullRequestChecks.required, status: pullRequestChecks.status, conclusion: pullRequestChecks.conclusion, headSha: pullRequestChecks.headSha, startedAt: pullRequestChecks.startedAt, createdAt: pullRequestChecks.createdAt })
+    .select({ required: pullRequestChecks.required, status: pullRequestChecks.status, conclusion: pullRequestChecks.conclusion, headSha: pullRequestChecks.headSha, startedAt: pullRequestChecks.startedAt, completedAt: pullRequestChecks.completedAt, createdAt: pullRequestChecks.createdAt })
     .from(pullRequestChecks)
     .where(eq(pullRequestChecks.pullRequestId, pr.id))
   const required = rows.filter((r) => r.required && r.headSha === head)
   // #FEED-307: a run from before a retarget proves nothing on the new base.
   const changed = pr.mergeBaseChangedAt
-  if (changed && required.some((r) => (r.startedAt ?? r.createdAt) < changed)) return false
+  if (changed && required.some((r) => checkRanAt(r) < changed)) return false
   return required.length > 0 && required.every((r) => r.status === `completed` && PASSING.has(r.conclusion ?? ``))
 }
 
@@ -1336,7 +1351,7 @@ async function requiredGreen(repo: RepoRow, forge: Forge, pr: Pick<PrRow, `id` |
   const required = withRepoRequired(repo.ciConfig, names)
   // None required: nothing proves green.
   if (required.length === 0) return `none`
-  const counted = rows.filter((row) => !since || (row.startedAt ?? row.createdAt) >= since)
+  const counted = rows.filter((row) => !since || checkRanAt(row) >= since)
   return requiredChecksState(counted, required) === `success` ? `green` : `red`
 }
 

@@ -253,8 +253,8 @@ pub struct Lock {
     /// `["swaylock", "-f"]`. Empty (the default) = eDE's own sealed lock
     /// screen, `arcos-sealed lock` (#EDE-17).
     pub command: Vec<String>,
-    /// Lock before the machine suspends (logind PrepareForSleep) and on
-    /// `loginctl lock-session` (udev backend).
+    /// Lock before the machine suspends (logind PrepareForSleep, udev
+    /// backend). `loginctl lock-session` locks either way (#AOS-16).
     pub on_suspend: bool,
 }
 

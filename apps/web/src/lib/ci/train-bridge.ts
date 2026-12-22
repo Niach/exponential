@@ -10,7 +10,7 @@ import { PIPELINE_FILE } from "@exp/ecode"
 import { mirrorBridge, mirrorTarget, trainRef } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
 import { repositories, type RepositorySync } from "@/db/schema"
-import { forgeFor, type ForgeRepo } from "@/lib/ecode/forge"
+import { ForgeError, forgeFor, type ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeHost } from "@/lib/ecode/forge-ecode"
 
 interface SyncFacts {
@@ -44,6 +44,22 @@ export async function bridgeTarget(repositoryId: string, target: string, facts?:
   return { id: repositoryId, fullName: target, provider: `github`, token: credentials?.token ?? null }
 }
 
+const PUSH_ATTEMPTS = 3
+
+/** #EXP-2802: `job`, asked again when no device answered it in time (a
+ *  `mirror` push of the same repository held the device's lane for 12
+ *  minutes): the composed batch is kept, the push is the same forced ref. */
+export async function answered<T>(attempts: number, job: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await job()
+    } catch (err) {
+      if (attempt >= attempts || !(err instanceof ForgeError) || err.status !== 503) throw err
+      console.warn(`[ci] train push: ${err.message}; asking again (${attempt + 1} of ${attempts})`)
+    }
+  }
+}
+
 /** After compose published the train ref: push it to the GitHub mirror and
  *  start the base's GitHub workflows there. → the target (`owner/name`) and
  *  the started runs' ids (empty when GitHub did not name every one), null =
@@ -60,10 +76,12 @@ export async function startBridge(
   if (!bridge) return null
   const { syncCredentials, syncRefusal } = await import(`@/lib/ecode/sync`)
   const url = `https://github.com/${bridge.target}.git`
-  const credentials = await syncCredentials({ id: repo.id, teamId: facts.teamId, syncTokenCiphertext: facts.syncTokenCiphertext }, url, `push`)
-  if (!credentials.token) throw new Error(`${bridge.target}: ${await syncRefusal(facts, url)}`)
   const branch = trainRef(run.trainId)
-  const pushed = await host.job(repo, { op: `push_train`, ...credentials, branch, sha: run.head })
+  const pushed = await answered(PUSH_ATTEMPTS, async () => {
+    const credentials = await syncCredentials({ id: repo.id, teamId: facts.teamId, syncTokenCiphertext: facts.syncTokenCiphertext }, url, `push`)
+    if (!credentials.token) throw new Error(`${bridge.target}: ${await syncRefusal(facts, url)}`)
+    return host.job(repo, { op: `push_train`, ...credentials, branch, sha: run.head })
+  })
   if (!pushed.ok) throw new Error(`pushing ${branch} to ${bridge.target} failed: ${pushed.message}`)
   // The workflow runs start with the server's own token (#EXP-2863: the
   // device's push token carries no Actions rights).

@@ -1144,6 +1144,27 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect((await prRow(child)).mergeState).toBe(`testing`)
   })
 
+  it(`#FEED-415: a required check its paths skipped counts on the new base, though its row is older than the retarget`, async () => {
+    const w = await world()
+    fake.requiredOn.set(`exp/545`, [])
+    await w.pr(545)
+    const child = await w.pr(546, { base: `exp/545` })
+    const hourAgo = new Date(Date.now() - 60 * 60_000)
+    await db.update(pullRequestChecks).set({ createdAt: hourAgo, startedAt: hourAgo, completedAt: hourAgo }).where(eq(pullRequestChecks.pullRequestId, child))
+    await w.idle()
+    await pass(w.repoId, 2)
+    await applyPullRequestBase({ pullRequestId: child, base: `main` })
+    fake.prs.get(546)!.updatedAt = new Date()
+    // Skipped before the retarget only: nothing ran on the new base.
+    await db.update(pullRequestChecks).set({ startedAt: null, conclusion: `skipped` }).where(eq(pullRequestChecks.pullRequestId, child))
+    await pass(w.repoId)
+    expect(await prRow(child)).toMatchObject({ mergeState: `checks`, mergeWait: `checks` })
+    // The re-run skips it again: the same row, settled now, never started.
+    await db.update(pullRequestChecks).set({ completedAt: new Date(Date.now() + 1000) }).where(eq(pullRequestChecks.pullRequestId, child))
+    await pass(w.repoId)
+    expect((await prRow(child)).mergeState).toBe(`testing`)
+  })
+
   it(`#FEED-307: an explicit stack lands whole: a person's line never takes the PRs above, a forced stack goes untested`, async () => {
     const w = await world()
     const a = await w.pr(551)

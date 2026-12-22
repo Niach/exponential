@@ -17,12 +17,14 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=repo.env
 . "$here/repo.env"
 version="$(cat "$src/.version")"
-# Packed beside exponential-desktop (an ede-v* build: APP_DESKTOP_VERSION =
-# its version), the app needs that one and takes the file over from every
-# older one; packed alone (a desktop-v* build) it needs the oldest desktop
-# whose protocol it speaks.
-needs="${APP_DESKTOP_VERSION:-$APP_NEEDS_DESKTOP}"
-split="${APP_DESKTOP_VERSION:-$APP_SPLIT_DESKTOP}"
+# #AOS-21: it needs the oldest desktop whose protocol it speaks, also when
+# packed beside a newer one (an ede-v* build: APP_DESKTOP_VERSION = its
+# version): needing that one held the app back on every running session,
+# whose desktop never upgrades by itself. A pull request's build packs a
+# desktop older than both numbers: that one, or the two never install.
+older() { [ -n "${APP_DESKTOP_VERSION:-}" ] || { echo "$1"; return; }; printf '%s\n' "$1" "$APP_DESKTOP_VERSION" | sort -V | head -n 1; }
+needs="$(older "$APP_NEEDS_DESKTOP")"
+split="$(older "$APP_SPLIT_DESKTOP")"
 work="$(mktemp -d)"; chmod 755 "$work"
 trap 'rm -rf "$work"' EXIT
 summary="Exponential: the app as arcOS's component"
