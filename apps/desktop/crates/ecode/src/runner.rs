@@ -153,6 +153,13 @@ pub trait Sandbox: Send + Sync {
     fn prepare(&self, job: &JobSpec, remote: &dyn Remote) -> Result<PathBuf>;
     /// The command that runs `script` in `cwd` (no env yet: the runner sets it).
     fn shell(&self, cwd: &Path, script: &str) -> Command;
+    /// The step's process runs (`pid`, the command [`Sandbox::shell`] built).
+    fn started(&self, _pid: u32) {}
+    /// The step's process is gone (`None` = timed out or cancelled); why it
+    /// failed, when the sandbox knows more than its exit status.
+    fn ended(&self, _status: Option<ExitStatus>) -> Option<String> {
+        None
+    }
     /// Host env vars a step may inherit (the allowlist).
     fn passthrough(&self) -> &[String];
     /// Removes the workspace (best effort).
@@ -446,16 +453,17 @@ pub fn run_job(
 
         let result = run_step(sandbox, secrets, job, step, &workspace, job_deadline, sink);
         let step_conclusion = match result {
-            Ok(Ended::Exit(status)) if status.success() => CheckConclusion::Success,
-            Ok(Ended::Exit(status)) => {
-                say(sink, &format!("##[error]exited with {}\n", describe_exit(status)));
+            Ok((Ended::Exit(status), _)) if status.success() => CheckConclusion::Success,
+            Ok((Ended::Exit(status), why)) => {
+                let exit = format!("exited with {}", describe_exit(status));
+                say(sink, &format!("##[error]{}\n", why.map_or_else(|| exit.clone(), |why| format!("{why}; {exit}"))));
                 CheckConclusion::Failure
             }
-            Ok(Ended::TimedOut) => {
+            Ok((Ended::TimedOut, _)) => {
                 say(sink, "##[error]timed out; the process tree was killed\n");
                 CheckConclusion::TimedOut
             }
-            Ok(Ended::Cancelled) => {
+            Ok((Ended::Cancelled, _)) => {
                 say(sink, "##[error]cancelled; the process tree was killed\n");
                 CheckConclusion::Cancelled
             }
@@ -516,7 +524,7 @@ fn run_step(
     workspace: &Path,
     job_deadline: Instant,
     sink: &mut dyn LogSink,
-) -> Result<Ended> {
+) -> Result<(Ended, Option<String>)> {
     let cwd = step_dir(workspace, step.working_directory.as_deref())
         .ok_or_else(|| Error::Invalid("workingDirectory leaves the workspace".into()))?;
     let mut command = sandbox.shell(&cwd, &step.run);
@@ -541,6 +549,7 @@ fn run_step(
     // privacy grants (the env was cleared above).
     crate::spawn_policy::apply(&mut command, true).map_err(|e| Error::Invalid(format!("spawn: {e}")))?;
     let mut child = spawn_group(&mut command).map_err(|e| Error::Invalid(format!("spawn: {e}")))?;
+    sandbox.started(child.id());
 
     let (tx, rx) = mpsc::channel::<String>();
     let readers = [
@@ -606,7 +615,12 @@ fn run_step(
     if !rest.is_empty() {
         sink.log(&secrets.redact(&job.secrets, &rest));
     }
-    Ok(ended.unwrap_or(Ended::Cancelled))
+    let ended = ended.unwrap_or(Ended::Cancelled);
+    let why = sandbox.ended(match &ended {
+        Ended::Exit(status) => Some(*status),
+        _ => None,
+    });
+    Ok((ended, why))
 }
 
 #[cfg(test)]

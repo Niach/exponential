@@ -53,6 +53,14 @@ erechnung/erechner):
 - `ci_job`: one planned job, each step in its own `systemd-run --user --scope`
   (`MemoryMax` = the 8 GB, `CPUWeight=1`, SCHED_IDLE + nice 19) inside the
   namespace sandbox that hides the app's data (#EXP-2181).
+  A step's scope is `run-ci-<pid>-<ms>-<n>.scope`. Its memory (#EXP-2892,
+  `crates/ci-runner/src/memory.rs`): a step over 5 of its 8 GB gets 12 once,
+  one step at a time, while the slice's process memory is under 14 of its 24 GB
+  and no big run is there (a run that HOLDS 6 GB, whatever its cap; a leftover
+  `adb` in a finished run's scope does not count); the cap goes back when the
+  slice fills up and the step fits. `desktop-touched` also waits up to 30 min
+  for a big run to end before it builds (`scripts/ci/wait-big-run.sh`). A step
+  the kernel killed for memory says "out of memory" in its log.
 - `ecode_job` (cap `ecode-jobs`): the git work a hosted repository needs from a
   device: `read_file` / `list_dir` to plan a push's or PR's run, the merge
   train's `compose`, `squash` / `merge` / `rebase_onto` to land, `mergeability`,

@@ -16,6 +16,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("app/src/windows_integration.rs", 2, "Windows only"),
     ("backend-exponential/src/members.rs", 3, "Linux member spaces"),
     ("ci-runner/src/ecode_jobs.rs", 1, "this binary as `__ecode-job`, through ecode::spawn_policy (disclaimed)"),
+    ("ci-runner/src/memory.rs", 1, "Linux only (systemctl: a step scope's result)"),
     ("ci-runner/src/sandbox.rs", 4, "Linux probes; `contain` (prepared by its caller) and the step shell (ecode::spawn_policy at the step's spawn)"),
     ("cli/src/commands/daemon.rs", 10, "service management the person runs from their own terminal (launchctl/id by absolute path; systemctl/loginctl Linux)"),
     ("cloud-guest/src/agent.rs", 1, "Linux cloud guest"),

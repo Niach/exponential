@@ -21,6 +21,7 @@
 
 pub mod busy;
 pub mod ecode_jobs;
+mod memory;
 pub mod sandbox;
 
 use std::collections::{BTreeMap, HashSet};
