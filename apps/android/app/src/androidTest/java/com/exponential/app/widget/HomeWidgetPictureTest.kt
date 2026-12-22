@@ -164,7 +164,7 @@ class HomeWidgetPictureTest {
                 File(context.getExternalFilesDir(null), "app-widget-input.png").outputStream().use { out -> shot.compress(Bitmap.CompressFormat.PNG, 100, out) }
             }
         } finally {
-            HomeWidgetPrefs.remove(context, PLACED)
+            HomeWidgetPrefs.clear(context, PLACED)
         }
     }
 
