@@ -9,7 +9,8 @@ import type { NotificationType } from "@exp/db-schema/domain"
 import { notificationTypeValues } from "@exp/db-schema/domain"
 import type { Issue, Notification, Board, Team } from "@/db/schema"
 import { PAGE_END_CLEARANCE } from "@/components/team/mobile-tab-bar"
-import { inboxRowListed, inboxRowTarget } from "@exp/domain-contract/inbox-route"
+import { inboxRowListed, inboxRowTarget, type AppTarget } from "@exp/domain-contract/inbox-route"
+import { appTargetLink } from "@/lib/app-target-link"
 import { chatTeamSlug } from "@/lib/chat-teams"
 import { planPageFor } from "@exp/domain-contract/plan-page"
 import { sessionWaitingCard } from "@exp/domain-contract/chat-row-action"
@@ -98,6 +99,8 @@ type MessageGroup = {
   session: { teamSlug: string; sessionId: string } | null
   /** #EXP-1534: an `agent_signed_out` row opens its device's settings. */
   deviceId: string | null
+  /** #VAPP-356: an app's own notification opens the app on its screen. */
+  app: AppTarget | null
   items: [Notification]
   unread: number
 }
@@ -206,6 +209,7 @@ export function InboxView({
             teamName: null,
             session: null,
             deviceId: target.kind === `device` ? target.deviceId : null,
+            app: null,
             items: [n],
             unread: n.readAt ? 0 : 1,
           })
@@ -217,6 +221,7 @@ export function InboxView({
           // team) lists in every team's inbox and opens from it.
           if (!inboxRowListed({ type: n.type, teamId: n.teamId ?? null, issueId: null }, teamId ?? null, [...teamMap.keys()])) continue
           const team = n.teamId ? teamMap.get(n.teamId) : undefined
+          const rowTarget = inboxRowTarget(n)
           messages.push({
             kind: `message`,
             teamId: team?.id ?? null,
@@ -233,6 +238,7 @@ export function InboxView({
                 : null
             })(),
             deviceId: null,
+            app: rowTarget.kind === `app` ? rowTarget : null,
             items: [n],
             unread: n.readAt ? 0 : 1,
           })
@@ -375,6 +381,8 @@ export function InboxView({
                     void markGroupRead(g)
                     onRowOpen?.()
                     if (g.session) openSession(g.session)
+                    const appLink = g.app ? appTargetLink(g.app) : null
+                    if (appLink) void navigate(appLink)
                     const slug = routeTeamSlug ?? teams?.[0]?.slug
                     if (g.deviceId && slug) {
                       void navigate({

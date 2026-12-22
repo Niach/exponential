@@ -103,6 +103,7 @@
 //! keyboard applet, `open` with its menu open); the demo's window menu
 //! (`--open window-menu`) is the Terminal's.
 //! `EDE_SHELL_DEMO_TASKBAR_MENU=<app>` that taskbar group's menu open (#EDE-254).
+//! `EDE_SHELL_UPDATING=refresh|upgrade` System Info's updates running (#AOS-60).
 //! `EDE_SHELL_DEMO_NO_SOUND=1` no sound server (#EDE-305: the sound applet's disabled state).
 //! `EDE_SHELL_DEMO_SPACES=list|window|full` four sample agent spaces (#EXP-2024), the
 //! Agent spaces window open (#EDE-369), with the first space full screen.
@@ -292,6 +293,16 @@ impl Notifications {
         self.inbox.retain(|i| i.key != key);
         self.inbox_toasts.retain(|(k, _)| k != key);
         Some(item)
+    }
+
+    /// #VAPP-357: an entry whose action failed is unread again, and toasts.
+    fn inbox_unread(&mut self, item: inbox::InboxItem) {
+        self.read_locally.retain(|id| !item.unread_ids.contains(id));
+        if self.inbox_item(&item.key).is_some() {
+            return;
+        }
+        self.inbox_toasts.insert(0, (item.key.clone(), Instant::now() + INBOX_TOAST));
+        self.inbox.insert(0, item);
     }
 
     /// The ids the 100-row cut removed (their NotificationClosed is due).
@@ -991,7 +1002,15 @@ impl HostPlugin for Host {
                 let inbox_key = args.get("id").and_then(Value::as_str).map(String::from);
                 let (id, key) = (args.get("id").and_then(Value::as_u64), args.get("key").and_then(Value::as_str).map(String::from));
                 if let (Some(inbox_key), Some(key)) = (inbox_key, key.clone()) {
-                    cx.defer(move |cx| if key == "open" { inbox_open(&shell, &inbox_key, cx) } else { inbox_mark_read(&shell, &inbox_key, cx) });
+                    cx.defer(move |cx| {
+                        if key == "open" {
+                            inbox_open(&shell, &inbox_key, cx)
+                        } else if let Some(action) = domain::notification_actions::action_index(&key) {
+                            inbox_run_action(&shell, &inbox_key, action, cx)
+                        } else {
+                            inbox_mark_read(&shell, &inbox_key, cx)
+                        }
+                    });
                 } else if let (Some(id), Some(key)) = (id, key) {
                     cx.defer(move |cx| notification_invoke(&shell, id as u32, Some(&key), cx));
                 } else {
@@ -4318,8 +4337,20 @@ fn time_toast(change: &settings_pages::TimeChange, applied: &Result<(), String>,
 fn service_call(shell: &SharedShell, domain: String, action: String, args: Value, cx: &mut App) {
     let shell = shell.clone();
     cx.spawn(async move |cx| {
+        // #AOS-60: apt takes minutes; the pressed button shows it
+        // (`/updating`). In the task: the press still holds the page's window,
+        // and a refresh from there never reaches it.
+        let updates = domain == "updates";
+        if updates {
+            shell.borrow_mut().feed.set("/updating", json!(action));
+            cx.update(|cx| refresh(&shell, cx));
+        }
         let call = json!({"op": "call", "domain": domain, "action": action, "args": args});
         let result = blocking::unblock(move || control::services().and_then(|mut c| c.call(call))).await;
+        if updates {
+            shell.borrow_mut().feed.set("/updating", json!(""));
+            cx.update(|cx| refresh(&shell, cx));
+        }
         match result {
             Ok(v) => tracing::info!(%domain, %action, result = %v, "service"),
             Err(e) => {
@@ -5568,6 +5599,28 @@ fn inbox_mark_read(shell: &SharedShell, key: &str, cx: &mut App) {
     notifications_changed(shell, cx);
 }
 
+/// #VAPP-357: an app's own notification's button: its server runs the app's
+/// action and marks the row read. The entry leaves at once; when the action
+/// failed it is back in the bell, and toasts again.
+fn inbox_run_action(shell: &SharedShell, key: &str, action: u32, cx: &mut App) {
+    let Some(item) = shell.borrow().notifications.inbox_item(key) else { return };
+    let Some(id) = item.unread_ids.first().cloned() else { return };
+    let run = shell.borrow().workspaces.run_action(&item.account_id, id, action);
+    let Some(run) = run else { return };
+    shell.borrow_mut().notifications.inbox_read(key);
+    notifications_changed(shell, cx);
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let Err(err) = cx.background_executor().spawn(async move { run() }).await else { return };
+        tracing::warn!("notifications.runAction: {err}");
+        cx.update(|cx| {
+            shell.borrow_mut().notifications.inbox_unread(item);
+            notifications_changed(&shell, cx);
+        });
+    })
+    .detach();
+}
+
 fn inbox_toast_hide(shell: &SharedShell, key: &str, cx: &mut App) {
     shell.borrow_mut().notifications.inbox_toasts.retain(|(k, _)| k != key);
     notifications_changed(shell, cx);
@@ -6486,6 +6539,11 @@ fn main() {
         // #EDE-172 (P4): gpui's Wayland connection did its first roundtrip.
         control::refuse_ptrace();
         gpui_component::init(cx);
+        // A golden never moves: a spinner or a shimmer caught at another
+        // phase is another picture.
+        if demo {
+            cx.set_reduce_motion(true);
+        }
         // #EXP-2555: the IDE's caret (`theme::CARET`): blinks, then stays
         // solid after 10 s without an edit or a move. #EDE-302: each
         // phase [`CARET_BLINK_MS`]; every keystroke or caret move keeps it
@@ -6534,6 +6592,7 @@ fn main() {
         feed.set("/account", json!({"signingOut": false}));
         let installs = session_account::Installs::default();
         feed.set("/installs", installs.feed());
+        feed.set("/updating", json!(std::env::var("EDE_SHELL_UPDATING").ok().filter(|_| demo).unwrap_or_default()));
         feed.set("/sharing", settings_pages::demo_sharing().unwrap_or_else(|| share.feed()));
         if demo {
             feed.set("/osd", json!({"icon": "media-volume-down", "level": 45, "label": "45%"}));

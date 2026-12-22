@@ -45,6 +45,10 @@ class DeepLinkBus @Inject constructor() {
         // id) settings open.
         data class Device(val deviceId: String, val rooted: Boolean = false, val account: String? = null) : Target
 
+        // exponential://app/{id}: an app's own push tap or inbox row
+        // (#VAPP-356): the app running on that screen, else its home.
+        data class App(val app: com.exponential.app.domain.InboxRoute.AppTarget, val rooted: Boolean = false, val account: String? = null) : Target
+
         // #EXP-1674: ONE LINK SYSTEM (app-link.json). Any in-app link, a tapped
         // one or a verified https App Link: AppNavHost resolves it against the
         // local DB of the account matching `host` and applies `linkOpenOutcome`.
@@ -126,6 +130,10 @@ class DeepLinkBus @Inject constructor() {
 
     fun openDevice(deviceId: String, rooted: Boolean = false, account: String? = null) {
         _target.value = Target.Device(deviceId, rooted, account)
+    }
+
+    fun openApp(app: com.exponential.app.domain.InboxRoute.AppTarget, rooted: Boolean = false, account: String? = null) {
+        _target.value = Target.App(app, rooted, account)
     }
 
     fun openLink(link: AppLink, uri: android.net.Uri, host: String) {

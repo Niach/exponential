@@ -4,7 +4,8 @@ import GRDB
 // #EXP-1456: where an inbox row (and its push) opens ×4. An issue row opens
 // its issue; an issue-less row naming a session opens that session (an
 // agent's question or plan, a mention, a wall); #EXP-1534: an
-// `agent_signed_out` row opens its device's settings; `sessionTarget` is the S-3
+// `agent_signed_out` row opens its device's settings; #VAPP-356: an app's own
+// notification opens the app on its screen; `sessionTarget` is the S-3
 // session-open rule; #EXP-1987 `inboxRowListed`: which team's inbox lists it. fixtures/inbox-route.json; mirrors: TS
 // `src/inbox-route.ts`, desktop `domain::inbox_route`, Android
 // `domain/InboxRoute.kt`.
@@ -16,7 +17,22 @@ public enum InboxRoute {
         /// #EXP-1534: the Devices page with this device's settings open
         /// (`id` = the devices row id).
         case device(id: String)
+        /// #VAPP-356: the app on its screen.
+        case app(AppTarget)
         case none
+    }
+
+    /// #VAPP-356: an app on one of its screens (nil = its home).
+    public struct AppTarget: Equatable, Sendable {
+        public let appId: String
+        public let screen: String?
+        public let params: [String: String]
+
+        public init(appId: String, screen: String? = nil, params: [String: String] = [:]) {
+            self.appId = appId
+            self.screen = screen
+            self.params = params
+        }
     }
 
     public enum SessionTarget: Equatable, Sendable {
@@ -62,7 +78,8 @@ public enum InboxRoute {
     }
 
     public static func inboxRowTarget(
-        type: String, issueId: String?, sessionId: String?, deviceId: String? = nil
+        type: String, issueId: String?, sessionId: String?, deviceId: String? = nil,
+        appId: String? = nil, appScreen: String? = nil, appParams: String? = nil
     ) -> RowTarget {
         if let issueId = nonEmpty(issueId) {
             return .issue(id: issueId, resultsFace: type == DomainContract.notificationTypeAgentMessage)
@@ -73,7 +90,33 @@ public enum InboxRoute {
         if type == DomainContract.notificationTypeAgentSignedOut, let deviceId = nonEmpty(deviceId) {
             return .device(id: deviceId)
         }
+        if type == DomainContract.notificationTypeAgentMessage, let appId = nonEmpty(appId) {
+            return .app(AppTarget(appId: appId, screen: nonEmpty(appScreen), params: Self.appParams(appParams)))
+        }
         return .none
+    }
+
+    /// #VAPP-356: what an app's push carries in its data (`pushAppKeys`).
+    public enum PushAppKeys {
+        public static let appId = "appId"
+        public static let screen = "appScreen"
+        public static let params = "appParams"
+    }
+
+    /// #VAPP-356 (`pushAppCases`): the app screen a tapped push opens; nil =
+    /// no app's push.
+    public static func pushAppTarget(_ data: [AnyHashable: Any]) -> AppTarget? {
+        func value(_ key: String) -> String? { nonEmpty(data[key] as? String) }
+        guard let appId = value(PushAppKeys.appId), value("issueId") == nil, value("sessionId") == nil else { return nil }
+        return AppTarget(appId: appId, screen: value(PushAppKeys.screen), params: appParams(value(PushAppKeys.params)))
+    }
+
+    /// A screen's params off their JSON object text (the push's data, the
+    /// row's jsonb): malformed or no object = none, a value that is no
+    /// string is dropped.
+    static func appParams(_ json: String?) -> [String: String] {
+        guard let json, let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return [:] }
+        return object.compactMapValues { $0 as? String }
     }
 
     /// `agentId` + `userId` are the ROOT's (a child resolves through its root).

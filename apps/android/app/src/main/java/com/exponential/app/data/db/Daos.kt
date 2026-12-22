@@ -83,8 +83,11 @@ abstract class IssueDao(private val db: RoomDatabase) {
     @Query("SELECT * FROM issues WHERE upper(identifier) IN (:identifiers)")
     abstract suspend fun byIdentifiers(identifiers: List<String>): List<IssueEntity>
 
-    @Query("SELECT * FROM issues WHERE board_id = :boardId ORDER BY sort_order, created_at")
-    abstract fun observeByBoard(boardId: String): Flow<List<IssueEntity>>
+    @Query("SELECT $ISSUE_BRIEF_COLUMNS FROM issues WHERE board_id = :boardId ORDER BY sort_order, created_at")
+    protected abstract fun briefByBoard(boardId: String): Flow<List<IssueEntity>>
+
+    /** One board's issues, brief: the instances [observeAllBrief] hands out (#EXP-2909). */
+    fun observeByBoard(boardId: String): Flow<List<IssueEntity>> = briefByBoard(boardId).sharingBriefRows()
 
     // All issues (used by the inbox to resolve titles + the "needs review" list).
     @Query("SELECT * FROM issues")
@@ -106,15 +109,16 @@ abstract class IssueDao(private val db: RoomDatabase) {
 
     // #EXP-2793 (ANDROID-45): [pageByIds] with each description cut to its
     // first DESCRIPTION_BRIEF_CHARS characters (SQLite substr counts characters).
-    @Query(
-        "SELECT id, board_id, number, identifier, title, substr(description, 1, $DESCRIPTION_BRIEF_CHARS) AS description, " +
-            "status, status_id, priority, assignee_id, creator_id, source, due_date, sort_order, completed_at, duplicate_of_id, " +
-            "estimate, draft_id, assignee_agent_id, creator_agent_id, via_app_id, created_at, updated_at " +
-            "FROM issues WHERE id IN (:ids)",
-    )
+    @Query("SELECT $ISSUE_BRIEF_COLUMNS FROM issues WHERE id IN (:ids)")
     abstract suspend fun briefPageByIds(ids: List<String>): List<IssueEntity>
 
-    private val sharedBrief by lazy { db.wholeTableRows<IssueEntity>("issues", { it.id }, { allIds() }) { briefPageByIds(it) } }
+    // #EXP-2909: one cache for every brief read (the whole table, a board, my
+    // issues): the same row is one instance whichever read a screen holds.
+    private val briefRows = CanonicalRows<IssueEntity> { it.id }
+    private val sharedBrief by lazy { db.pagedTableRows("issues", briefRows, { allIds() }) { briefPageByIds(it) }.sharedRead() }
+
+    private fun Flow<List<IssueEntity>>.sharingBriefRows(): Flow<List<IssueEntity>> =
+        map { briefRows.canonical(it) }.flowOn(Dispatchers.Default)
 
     /**
      * #EXP-2793 (ANDROID-45): every issue, each description cut to its first
@@ -125,6 +129,9 @@ abstract class IssueDao(private val db: RoomDatabase) {
      * with its descriptions (23 MB on the ANDROID-45 rig) stayed reachable
      * from the Chats list and every chat for that ranking alone. Read only:
      * never write one of these rows back.
+     * #EXP-2909: also every screen that stays on the back stack under a chat
+     * (the issue page, the board list, My Issues, the composers): one still on
+     * [observeAll] keeps a second copy of the table, with whole descriptions.
      */
     fun observeAllBrief(): Flow<List<IssueEntity>> = sharedBrief
 
@@ -142,8 +149,11 @@ abstract class IssueDao(private val db: RoomDatabase) {
     abstract fun observeIdentifiersByTeam(teamId: String): Flow<List<String>>
 
     // Cross-board "My Issues" view (masterplan §5a): everything assigned to me.
-    @Query("SELECT * FROM issues WHERE assignee_id = :userId ORDER BY sort_order, created_at")
-    abstract fun observeByAssignee(userId: String): Flow<List<IssueEntity>>
+    @Query("SELECT $ISSUE_BRIEF_COLUMNS FROM issues WHERE assignee_id = :userId ORDER BY sort_order, created_at")
+    protected abstract fun briefByAssignee(userId: String): Flow<List<IssueEntity>>
+
+    /** Everything assigned to [userId], brief (as [observeByBoard]). */
+    fun observeByAssignee(userId: String): Flow<List<IssueEntity>> = briefByAssignee(userId).sharingBriefRows()
 
     // VAPP-119: a team's issues (through their boards), the app host's `exp:issues`.
     @Query("SELECT i.* FROM issues i JOIN boards b ON b.id = i.board_id WHERE b.team_id = :teamId")
@@ -1002,6 +1012,10 @@ interface AppVersionDao {
 // VAPP-122: an app's records (the `records:<kind>` bindings derive over them).
 @Dao
 interface AppRecordDao {
+    /** One line per app that changes with any of its records (#VAPP-358, the App widget). */
+    @Query("SELECT app_id || ':' || COUNT(*) || ':' || MAX(updated_at) FROM app_records GROUP BY app_id ORDER BY app_id")
+    fun observeStamps(): Flow<List<String>>
+
     @Query("SELECT * FROM app_records WHERE app_id = :appId ORDER BY created_at DESC, id")
     fun observeByApp(appId: String): Flow<List<AppRecordEntity>>
 
@@ -1737,3 +1751,9 @@ interface CloudDeviceDao {
 
 /** #EXP-2793: the most of a description [IssueDao.observeAllBrief] keeps. */
 const val DESCRIPTION_BRIEF_CHARS = 256
+
+/** Every column of an [IssueEntity], the description cut to [DESCRIPTION_BRIEF_CHARS] (SQLite substr counts characters). */
+private const val ISSUE_BRIEF_COLUMNS =
+    "id, board_id, number, identifier, title, substr(description, 1, $DESCRIPTION_BRIEF_CHARS) AS description, " +
+        "status, status_id, priority, assignee_id, creator_id, source, due_date, sort_order, completed_at, duplicate_of_id, " +
+        "estimate, draft_id, assignee_agent_id, creator_agent_id, via_app_id, created_at, updated_at"

@@ -17,7 +17,8 @@ final class InboxViewModel {
     /// One agent message (EXP-801): an issue-less `agent_message` row is its
     /// own entry — never bundled, each is a distinct thing someone's agent
     /// said. Tapping marks it read; #EXP-1456: a row naming a session (an
-    /// agent's decision, a mention) opens it (`target`).
+    /// agent's decision, a mention) opens it, #VAPP-356 an app's own the app
+    /// (`target`).
     struct MessageEntry: Identifiable {
         let notification: NotificationEntity
         /// Resolved team name (nil when unresolved); shown only with >1 team.
@@ -46,7 +47,8 @@ final class InboxViewModel {
     /// #EXP-1456: where a row opens (fixtures/inbox-route.json).
     nonisolated static func target(_ n: NotificationEntity) -> InboxRoute.RowTarget {
         InboxRoute.inboxRowTarget(
-            type: n.type, issueId: n.issueId, sessionId: n.sessionId, deviceId: n.deviceId
+            type: n.type, issueId: n.issueId, sessionId: n.sessionId, deviceId: n.deviceId,
+            appId: n.appId, appScreen: n.appScreen, appParams: n.appParams
         )
     }
 

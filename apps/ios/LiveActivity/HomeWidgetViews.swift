@@ -19,6 +19,14 @@ struct HomeWidgetContent: Equatable {
         let link: URL
     }
 
+    /// #VAPP-358: an app widget's value and buttons, in place of the rows.
+    struct App: Equatable {
+        /// `AppWidgets.Pick.id`.
+        let pick: String
+        let layout: HomeWidgets.AppLayout
+        let small: Bool
+    }
+
     let glyph: String
     let glyphTint: Color
     let title: String
@@ -26,6 +34,7 @@ struct HomeWidgetContent: Equatable {
     let rows: [Row]
     let empty: String
     let link: URL
+    var app: App? = nil
 
     static let signedOut = HomeWidgetContent(
         glyph: "", glyphTint: .clear, title: "", count: 0, rows: [], empty: HomeWidgets.Copy.signedOut,
@@ -145,7 +154,9 @@ struct HomeWidgetView: View {
                 line(content.empty)
             } else {
                 header
-                if content.rows.isEmpty {
+                if let app = content.app {
+                    AppWidgetBody(app: app)
+                } else if content.rows.isEmpty {
                     line(content.empty)
                 } else {
                     VStack(spacing: 0) {

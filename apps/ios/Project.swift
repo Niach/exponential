@@ -16,6 +16,8 @@ let sharedSources: SourceFilesList = [
     // capture specimen).
     "LiveActivity/SessionActivityAttributes.swift",
     "LiveActivity/SessionActivityViews.swift",
+    // #VAPP-358: an app widget's typed button opens the app, which performs it.
+    "LiveActivity/AppWidgetInputIntent.swift",
 ]
 // VAPP-110: the app host's app-extension catalog, bundled straight from
 // packages/ui/exponential-ui (the bytes the web and desktop hosts install;
@@ -348,17 +350,29 @@ let notificationServiceInfoPlist: [String: Plist.Value] = [
 // #EXP-1830 (home-widgets.json): it also hosts the home screen widgets,
 // which read the app's snapshot through ExpCore's Foundation-only
 // `HomeWidgets.swift` + `SharedAppGroup.swift` and draw the registry glyphs.
+// #VAPP-358: an app's widget calls the member's server itself
+// (`AppWidgets.Client`), with the token in the shared keychain group.
 let liveActivityInfoPlist: [String: Plist.Value] = [
     "CFBundleShortVersionString": .string(appMarketingVersion),
     "CFBundleVersion": .string(appBuildVersion),
     "NSExtension": .dictionary([
         "NSExtensionPointIdentifier": .string("com.apple.widgetkit-extension"),
     ]),
+    // The app's own rule: a self-hosted server on the local network.
+    "NSAppTransportSecurity": .dictionary([
+        "NSAllowsLocalNetworking": .boolean(true),
+    ]),
 ]
 let liveActivitySources: SourceFilesList = [
     "LiveActivity/**",
     "ExpCore/Sources/Domain/HomeWidgets.swift",
+    // #VAPP-358: an app's widget reads and writes as the signed-in account.
+    "ExpCore/Sources/Domain/AppWidgets.swift",
+    "ExpCore/Sources/Auth/KeychainStore.swift",
+    "ExpCore/Sources/Auth/ServerAccount.swift",
+    "ExpCore/Sources/AppConstants.swift",
     "ExpCore/Sources/Shared/SharedAppGroup.swift",
+    "ExpUI/Sources/AppIcons.generated.swift",
     "ExpUI/Sources/ColorHex.swift",
     "ExpUI/Sources/DesignTokens.generated.swift",
     "ExpUI/Sources/GlassTokens.swift",

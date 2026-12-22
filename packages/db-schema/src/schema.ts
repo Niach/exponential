@@ -2348,6 +2348,16 @@ export const cloudHostCommands = pgTable(
   ]
 )
 
+/** #VAPP-357 (notification-actions.json APP ACTIONS): one action an app's
+ *  notification offers: `action` of the app with fixed `args`; `input` = the
+ *  member types one param right on the notification. */
+export interface AppNotificationAction {
+  title: string
+  action: string
+  args?: Record<string, unknown>
+  input?: { param: string; kind: `number` | `text`; placeholder?: string }
+}
+
 export const notifications = pgTable(
   `notifications`,
   {
@@ -2397,6 +2407,18 @@ export const notifications = pgTable(
     // the push off every phone. Server-only (not in the shape allowlist), no
     // FK: the card's message may be pruned while the row stays.
     messageId: uuid(`message_id`),
+    // #VAPP-356 (inbox-route.json): an app's own notification: the app, the
+    // screen a tap opens (NULL = its home) and that screen's params. Synced.
+    appId: uuid(`app_id`).references((): AnyPgColumn => apps.id, {
+      onDelete: `cascade`,
+    }),
+    appScreen: text(`app_screen`),
+    appParams: jsonb(`app_params`).$type<Record<string, string>>(),
+    // #VAPP-357 (notification-actions.json APP ACTIONS): the app's actions the
+    // notification offers (synced), and when one ran (server-only: a second
+    // tap on another device answers CONFLICT).
+    appActions: jsonb(`app_actions`).$type<AppNotificationAction[]>(),
+    appActedAt: timestamp(`app_acted_at`, { withTimezone: true }),
     type: notificationTypeEnum().notNull(),
     title: varchar({ length: 500 }).notNull(),
     body: text(),
@@ -2416,6 +2438,7 @@ export const notifications = pgTable(
     // its issue_id FK cascade fires per deleted issue — without this every
     // issue delete (and issues.move's board_id rewrite) seq-scans the table.
     index(`idx_notifications_issue`).on(table.issueId),
+    index(`idx_notifications_app`).on(table.appId, table.createdAt),
     // Bounds the deliver()/deliverToTeam 30s dedupe NOT EXISTS (recipient +
     // recency) — without it the team-wide fan-out walks each recipient's
     // full notification history per event.

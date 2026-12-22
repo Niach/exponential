@@ -42,12 +42,39 @@ pub fn runtime_dir_of(data_dir: &Path, build: Build) -> PathBuf {
     }
 }
 
+/// #EXP-2311: retire the runtime dirs of earlier pins
+/// ([`platform::PREVIOUS_DIRS`]) before `build` is fetched into its dir:
+/// whatever of `build`'s artifacts an old dir already holds, verified by its
+/// manifest (the NVIDIA wheels, unchanged across pins), moves over; then
+/// the old dir is deleted. Run under the runtime's download lock.
+pub fn retire_old_runtimes(data_dir: &Path, build: Build) {
+    if build == Build::Gpu && platform::bundled_dir().is_some() {
+        return;
+    }
+    retire_old_runtimes_into(data_dir, &runtime_dir_of(data_dir, build), build.artifacts());
+}
+
+fn retire_old_runtimes_into(data_dir: &Path, dir: &Path, artifacts: &[Artifact]) {
+    for old in platform::PREVIOUS_DIRS {
+        let old = data_dir.join("talk").join(old);
+        if !old.is_dir() {
+            continue;
+        }
+        for artifact in artifacts {
+            artifact::adopt(&old, dir, artifact);
+        }
+        if let Err(err) = std::fs::remove_dir_all(&old) {
+            log::warn!("remove {}: {err}", old.display());
+        }
+    }
+}
+
 /// NEW-78: which pinned runtime build a process loads (ONE per process:
 /// both builds name their libraries alike).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Build {
-    /// The GPU build ([`platform::ARTIFACTS`]); its sessions also run on
-    /// the CPU. Needs the platform's GPU driver.
+    /// The GPU build this machine's driver runs ([`platform::gpu_build`]);
+    /// its sessions also run on the CPU. Needs the platform's GPU driver.
     Gpu,
     /// The CPU-only build ([`platform::CPU_ARTIFACTS`]).
     Cpu,
@@ -68,21 +95,21 @@ impl Build {
 
     pub fn artifacts(self) -> &'static [Artifact] {
         match self {
-            Build::Gpu => platform::ARTIFACTS,
+            Build::Gpu => platform::gpu_build().map_or(&[], |gpu| gpu.artifacts),
             Build::Cpu => platform::CPU_ARTIFACTS,
         }
     }
 
     fn dir_name(self) -> &'static str {
         match self {
-            Build::Gpu => platform::RUNTIME_DIR,
+            Build::Gpu => platform::gpu_build().map_or(platform::RUNTIME_DIR, |gpu| gpu.dir),
             Build::Cpu => platform::CPU_RUNTIME_DIR,
         }
     }
 
     fn libraries(self) -> (&'static str, &'static str) {
         match self {
-            Build::Gpu => (platform::LIBRARY, platform::GGML),
+            Build::Gpu => platform::gpu_build().map_or(("", ""), |gpu| (gpu.library, gpu.ggml)),
             Build::Cpu => (platform::CPU_LIBRARY, platform::CPU_GGML),
         }
     }
@@ -91,7 +118,7 @@ impl Build {
 /// Where a session runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Device {
-    /// The platform's GPU backend ([`platform::GPU_BACKEND`]).
+    /// The picked GPU build's backend ([`platform::gpu_backend`]).
     Gpu,
     Cpu,
 }
@@ -150,7 +177,7 @@ struct Fns {
     vad_n_probs: unsafe extern "C" fn(VadPtr) -> c_int,
     vad_probs: unsafe extern "C" fn(VadPtr) -> *mut f32,
     vad_free: unsafe extern "C" fn(VadPtr),
-    // NEW-91: Qwen3-TTS's own entry points (`src/qwen3_tts.h` of v0.8.45),
+    // NEW-91: Qwen3-TTS's own entry points (`src/qwen3_tts.h` of v0.8.55),
     // exported by the Linux and macOS builds; the Windows DLL exports only
     // the session ABI, so they are optional.
     qwen3: Option<Qwen3Fns>,
@@ -158,7 +185,7 @@ struct Fns {
 
 type Qwen3Ptr = *mut c_void;
 
-/// `qwen3_tts_context_params` (qwen3_tts.h, v0.8.45).
+/// `qwen3_tts_context_params` (qwen3_tts.h, v0.8.55).
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Qwen3Params {
@@ -229,7 +256,7 @@ fn open_library(path: &Path) -> Result<libloading::Library, String> {
 
 macro_rules! symbol {
     ($library:expr, $name:literal) => {
-        // SAFETY: the signature matches CrispASR v0.8.45's header
+        // SAFETY: the signature matches CrispASR v0.8.55's header
         // (crispasr_session.h / crispasr.h / ggml-backend.h).
         *unsafe { $library.get(concat!($name, "\0").as_bytes()) }
             .map_err(|err| format!("{}: {err}", $name))?
@@ -248,7 +275,7 @@ impl Runtime {
     /// NEW-78: load `build` from `dir` (verified like [`Runtime::load`]).
     pub fn load_build(dir: &Path, build: Build) -> Result<Runtime, String> {
         let available = match build {
-            Build::Gpu => platform::supported(),
+            Build::Gpu => platform::supported() && platform::gpu_driver_present(),
             Build::Cpu => platform::cpu_supported(),
         };
         if !available {
@@ -323,7 +350,7 @@ impl Runtime {
     pub fn open_streaming_tts(&self, model: &Path, codec: &Path, device: Device) -> Result<StreamingTts<'_>, String> {
         let qwen3 = self.fns.qwen3.as_ref().ok_or("this CrispASR build has no qwen3-tts streaming")?;
         let backend_name = CString::new(match device {
-            Device::Gpu => platform::GPU_BACKEND,
+            Device::Gpu => platform::gpu_backend(),
             Device::Cpu => "cpu",
         })
         .expect("static");
@@ -364,7 +391,7 @@ impl Runtime {
     /// preference is set and the session opened under [`Runtime::open_lock`]).
     fn open(&self, backend: &str, model: &Path, device: Device, threads: c_int) -> Result<SessionPtr, String> {
         let backend_name = CString::new(match device {
-            Device::Gpu => platform::GPU_BACKEND,
+            Device::Gpu => platform::gpu_backend(),
             Device::Cpu => "cpu",
         })
         .expect("static");
@@ -453,7 +480,7 @@ impl Runtime {
 fn qwen3_fns(library: &libloading::Library) -> Option<Qwen3Fns> {
     macro_rules! optional {
         ($name:literal) => {
-            // SAFETY: the signature matches CrispASR v0.8.45's qwen3_tts.h /
+            // SAFETY: the signature matches CrispASR v0.8.55's qwen3_tts.h /
             // crispasr.h.
             *unsafe { library.get(concat!($name, "\0").as_bytes()) }.ok()?
         };
@@ -794,7 +821,7 @@ impl Drop for VadStream<'_> {
 mod tests {
     #[test]
     fn qwen3_params_match_the_c_layout() {
-        // qwen3_tts_context_params (v0.8.45): int, int, bool, float, uint64_t, int, bool.
+        // qwen3_tts_context_params (v0.8.55): int, int, bool, float, uint64_t, int, bool.
         assert_eq!(std::mem::size_of::<super::Qwen3Params>(), 32);
         assert_eq!(std::mem::align_of::<super::Qwen3Params>(), 8);
     }
@@ -805,13 +832,55 @@ mod tests {
     #[test]
     fn every_runtime_keeps_the_ggml_base_library() {
         use super::platform;
-        for artifacts in [platform::ARTIFACTS, platform::CPU_ARTIFACTS] {
+        let gpu = platform::GPU_BUILDS.iter().map(|build| build.artifacts);
+        for artifacts in gpu.chain([platform::CPU_ARTIFACTS]) {
             if artifacts.is_empty() {
                 continue;
             }
             let kept: Vec<&str> = artifacts.iter().flat_map(|artifact| artifact.keep.iter().map(|(_, name)| *name)).collect();
             assert!(kept.contains(&platform::GGML_BASE), "{kept:?}");
         }
+    }
+
+    /// #EXP-2311: every GPU build of a platform unpacks into its own dir
+    /// (they share library names), apart from the CPU build and the old pins.
+    #[test]
+    fn every_build_has_its_own_dir() {
+        use super::platform;
+        let mut dirs: Vec<&str> = platform::GPU_BUILDS.iter().map(|build| build.dir).collect();
+        if platform::cpu_supported() {
+            dirs.push(platform::CPU_RUNTIME_DIR);
+        }
+        let unique: std::collections::BTreeSet<&str> = dirs.iter().copied().collect();
+        assert_eq!(unique.len(), dirs.len(), "{dirs:?}");
+        assert!(dirs.iter().all(|dir| !platform::PREVIOUS_DIRS.contains(dir)), "{dirs:?}");
+        assert!(dirs.iter().all(|dir| dir.contains(platform::VERSION)), "{dirs:?}");
+    }
+
+    /// #EXP-2311: what an old pin downloaded and the new one still pins (the
+    /// NVIDIA wheels) moves over; the old dir goes.
+    #[test]
+    fn an_old_runtime_dir_is_retired() {
+        use super::artifact::{self, Artifact, Pack};
+        let data = std::env::temp_dir().join(format!("crispasr-retire-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let talk = data.join("talk");
+        let old = talk.join("crispasr-0.8.45");
+        std::fs::create_dir_all(&old).unwrap();
+        static KEPT: Artifact =
+            Artifact { id: "wheel", url: "", sha256: "pin", size: 1, pack: Pack::File, keep: &[("x", "libkept.so.12")] };
+        std::fs::write(old.join("libkept.so.12"), "wheel").unwrap();
+        std::fs::write(old.join(".wheel.sha256"), "pin\nabc  libkept.so.12\n").unwrap();
+        std::fs::write(old.join("libcrispasr.so.1"), "old").unwrap();
+        let new = talk.join("crispasr-0.8.55");
+
+        super::retire_old_runtimes_into(&data, &new, &[KEPT]);
+        assert!(artifact::is_ready(&new, &KEPT));
+        assert!(!old.exists());
+        // Nothing left to retire: a no-op.
+        super::retire_old_runtimes_into(&data, &new, &[KEPT]);
+        assert!(artifact::is_ready(&new, &KEPT));
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

@@ -111,7 +111,8 @@ struct InboxListContent: View {
     /// first, then opens its session by `InboxRoute.sessionTarget` (the
     /// viewer's own agent conversation = the agent's page, a chat = the
     /// chat, else the session); #EXP-1534: a device target opens the
-    /// Devices page with that device's settings open; no target = only mark
+    /// Devices page with that device's settings open; #VAPP-356: an app
+    /// target opens the app on its screen; no target = only mark
     /// read.
     private func sessionRowButton<Label: View>(
         _ target: InboxRoute.RowTarget,
@@ -125,6 +126,8 @@ struct InboxListContent: View {
                 Task { pushRoute(await AppRoute.openingInbox(sessionId, accountId: accountId, deps: deps)) }
             case let .device(deviceRowId):
                 deps.deepLinkBus.navigateToDevice(deviceRowId, accountId: accountId)
+            case let .app(target):
+                deps.deepLinkBus.navigateToApp(target, accountId: accountId)
             case .issue, .none:
                 break
             }

@@ -744,7 +744,7 @@ impl Surfaces {
                 }
                 let view = cx.new(|cx| {
                     // #EDE-297: a panel's tooltips open off its edge (a 48 px taskbar has no room for them inside).
-                    let settings = SurfaceSettings { locale: "en-US".into(), mode: ModeSetting::Dark, hosted_popups, hosted_tooltips, ..SurfaceSettings::default() };
+                    let settings = SurfaceSettings { locale: "en-US".into(), mode: ModeSetting::Dark, hosted_popups, hosted_tooltips, reduced_motion: cx.reduce_motion(), ..SurfaceSettings::default() };
                     let mut v = SurfaceView::new(SurfaceViewOptions { surface_id: name.clone(), theme: Some(theme), mode: Mode::Dark, host: plugin, settings: Some(settings), ..Default::default() }, window, cx);
                     v.record_bounds(true);
                     v.set_hosted_max_height(hosted_room, cx);

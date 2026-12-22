@@ -1,14 +1,22 @@
 package com.exponential.app.domain
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
 // #EXP-1456: where an inbox row (and its push) opens ×4. An issue row opens
 // its issue; an issue-less row naming a session opens that session (an
 // agent's question or plan, a mention, a wall); #EXP-1534: an
-// `agent_signed_out` row opens its device's settings; [InboxRoute.sessionTarget] is
+// `agent_signed_out` row opens its device's settings; #VAPP-356: an app's own
+// notification opens the app on its screen; [InboxRoute.sessionTarget] is
 // the S-3 inter-session rule. Hand-ported from
 // `packages/domain-contract/src/inbox-route.ts`, locked to
 // `fixtures/inbox-route.json` by InboxRouteTest.
 
 object InboxRoute {
+    /** #VAPP-356: an app on one of its screens (null = its home). */
+    data class AppTarget(val appId: String, val screen: String?, val params: Map<String, String> = emptyMap())
+
     sealed interface RowTarget {
         /** [results] = open the issue's Results face (an agent's message about it, EXP-933). */
         data class Issue(val issueId: String, val results: Boolean) : RowTarget
@@ -16,6 +24,9 @@ object InboxRoute {
 
         /** #EXP-1534: the Devices page with this device's (devices row id) settings open. */
         data class Device(val deviceId: String) : RowTarget
+
+        /** #VAPP-356: an app's own notification: the app on its screen. */
+        data class App(val app: AppTarget) : RowTarget
         data object None : RowTarget
     }
 
@@ -30,14 +41,41 @@ object InboxRoute {
         issueId: String?,
         sessionId: String?,
         deviceId: String? = null,
+        app: AppTarget? = null,
     ): RowTarget = when {
         !issueId.isNullOrEmpty() ->
             RowTarget.Issue(issueId, results = type == DomainContract.notificationTypeAgentMessage)
         type in SESSION_ROW_TYPES && !sessionId.isNullOrEmpty() -> RowTarget.Session(sessionId)
         type == DomainContract.notificationTypeAgentSignedOut && !deviceId.isNullOrEmpty() ->
             RowTarget.Device(deviceId)
+        type == DomainContract.notificationTypeAgentMessage && app != null -> RowTarget.App(app)
         else -> RowTarget.None
     }
+
+    /** The push data keys of an app's own notification (`pushAppKeys`). */
+    object PushAppKeys {
+        const val APP_ID = "appId"
+        const val SCREEN = "appScreen"
+        const val PARAMS = "appParams"
+    }
+
+    /** #VAPP-356: the app a row or a push names ([params] = a JSON object of texts; malformed = none), else null. */
+    fun appTarget(appId: String?, screen: String?, params: String?): AppTarget? {
+        if (appId.isNullOrEmpty()) return null
+        val values = params?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }.orEmpty()
+        return AppTarget(
+            appId,
+            screen?.takeIf { it.isNotEmpty() },
+            values.mapNotNull { (name, value) ->
+                (value as? JsonPrimitive)?.takeIf { it.isString }?.let { name to it.content }
+            }.toMap(),
+        )
+    }
+
+    /** #VAPP-356 (`pushAppCases`): the app screen a tapped push opens; null = no app's push. */
+    fun pushAppTarget(data: Map<String, String>): AppTarget? =
+        if (!data["issueId"].isNullOrEmpty() || !data["sessionId"].isNullOrEmpty()) null
+        else appTarget(data[PushAppKeys.APP_ID], data[PushAppKeys.SCREEN], data[PushAppKeys.PARAMS])
 
     /**
      * #EXP-1987 (`listCases`): whether team [teamId]'s inbox (null = every

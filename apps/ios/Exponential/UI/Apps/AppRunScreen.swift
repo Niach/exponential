@@ -90,6 +90,12 @@ struct AppRunScreen: View {
             model.loadAccess(accountId: accountId, appId: appId, trpc: deps.trpc)
         }
         .onDisappear { model.stop() }
+        // #VAPP-356: a tapped notification of THIS app, already running.
+        .onChange(of: deps.deepLinkBus.pendingAppScreen) { _, landing in
+            guard let landing, landing.accountId == accountId, landing.appId == appId else { return }
+            deps.deepLinkBus.pendingAppScreen = nil
+            screenRequest = landing.screen
+        }
         // Each presentation on its OWN node (EXP-240).
         .background {
             Color.clear

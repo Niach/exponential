@@ -15,6 +15,7 @@ public enum HomeWidgets {
         case board
         case myIssues = "my-issues"
         case needsYou = "needs-you"
+        case app
     }
 
     public enum Copy {
@@ -30,6 +31,15 @@ public enum HomeWidgets {
         public static let boardGalleryDescription = "A board's open issues."
         public static let myIssuesGalleryDescription = "Your open issues."
         public static let needsYouGalleryDescription = "Plans and questions waiting on you."
+        public static let pickApp = "App"
+        public static let appGallery = "App"
+        public static let appGalleryDescription = "A value from one of your apps."
+        public static let emptyApps = "No app widgets"
+        public static let noValue = "–"
+        public static let logged = "Logged"
+        public static let gone = "Not available"
+        public static let cancel = "Cancel"
+        public static let failed = "Not saved, tap again"
     }
 
     /// Fixture `icons` (concepts, `packages/icons/icons.json`).
@@ -38,6 +48,7 @@ public enum HomeWidgets {
         public static let needsYou = "nav-needs-you"
         public static let plan = "coding-plan"
         public static let question = "ui-help"
+        public static let logged = "ui-check"
     }
 
     public static let openCategories = ["started", "unstarted", "backlog"]
@@ -54,6 +65,17 @@ public enum HomeWidgets {
         public static let headerGap: Double = 8
         public static let rowHeight: Double = 28
         public static let glyph: Double = 16
+        public static let valueText: Double = 32
+        public static let buttonHeight: Double = 32
+        public static let buttonGap: Double = 8
+        public static let buttonRadius: Double = 8
+        public static let buttonColumn: Double = 140
+    }
+
+    /// Fixture `appButtons`: how many of an app widget's actions a size offers.
+    public enum AppButtons {
+        public static let small = 1
+        public static let medium = 3
     }
 
     /// contract `issuePriority.displayOrder` (urgent first, none last;
@@ -259,6 +281,117 @@ public enum HomeWidgets {
         let hours = minutes / 60
         if hours < 24 { return "\(hours)h" }
         return "\(hours / 24)d"
+    }
+
+    // MARK: - An app's widget (#VAPP-358)
+
+    /// What the server says about one widget (`apps.widgets.read` `card`).
+    public struct AppCard: Codable, Equatable, Sendable {
+        public struct Input: Codable, Equatable, Sendable {
+            /// `number` | `text`.
+            public let kind: String
+            public let placeholder: String?
+
+            public init(kind: String, placeholder: String?) {
+                self.kind = kind
+                self.placeholder = placeholder
+            }
+        }
+
+        public struct Action: Codable, Equatable, Sendable {
+            public let title: String
+            public let input: Input?
+
+            public init(title: String, input: Input?) {
+                self.title = title
+                self.input = input
+            }
+        }
+
+        public let title: String
+        public let icon: String?
+        public let color: String?
+        /// The formatted value, nil = none yet.
+        public let value: String?
+        public let unit: String?
+        public let label: String?
+        /// The app says today is logged.
+        public let done: Bool
+        public let actions: [Action]
+
+        public init(
+            title: String, icon: String?, color: String?, value: String?, unit: String?, label: String?,
+            done: Bool, actions: [Action]
+        ) {
+            self.title = title
+            self.icon = icon
+            self.color = color
+            self.value = value
+            self.unit = unit
+            self.label = label
+            self.done = done
+            self.actions = actions
+        }
+    }
+
+    public struct AppButton: Equatable, Sendable {
+        public let index: Int
+        public let title: String
+        /// It asks for a value first.
+        public let typed: Bool
+        public let primary: Bool
+
+        public init(index: Int, title: String, typed: Bool, primary: Bool) {
+            self.index = index
+            self.title = title
+            self.typed = typed
+            self.primary = primary
+        }
+    }
+
+    public struct AppLayout: Equatable, Sendable {
+        public let title: String
+        public let icon: String?
+        public let color: String?
+        public let value: String
+        public let label: String?
+        public let buttons: [AppButton]
+        public let logged: String?
+
+        public init(
+            title: String, icon: String?, color: String?, value: String, label: String?, buttons: [AppButton],
+            logged: String?
+        ) {
+            self.title = title
+            self.icon = icon
+            self.color = color
+            self.value = value
+            self.label = label
+            self.buttons = buttons
+            self.logged = logged
+        }
+    }
+
+    /// An app's widget at one size; `failed` = the last tap was not saved.
+    public static func appWidget(_ card: AppCard, small: Bool, failed: Bool) -> AppLayout {
+        let offered = card.done ? [] : Array(card.actions.prefix(small ? AppButtons.small : AppButtons.medium))
+        let value = card.value.map { value in
+            card.unit.flatMap { $0.isEmpty ? nil : "\(value) \($0)" } ?? value
+        }
+        return AppLayout(
+            title: card.title,
+            icon: card.icon,
+            color: card.color,
+            value: value ?? Copy.noValue,
+            label: failed ? Copy.failed : card.label,
+            buttons: offered.enumerated().map { index, action in
+                AppButton(
+                    index: index, title: action.title, typed: action.input != nil,
+                    primary: index == offered.count - 1
+                )
+            },
+            logged: card.done && !card.actions.isEmpty ? Copy.logged : nil
+        )
     }
 
     // MARK: - The snapshot (app → app group → widgets)
@@ -483,6 +616,30 @@ public enum HomeWidgets {
             components.host = "needs-you"
             components.queryItems = [URLQueryItem(name: card, value: row.messageId)]
             return components.url ?? url("needs-you")
+        }
+        /// inbox-route.json's app target (`InboxRoute.PushAppKeys`, restated
+        /// like `card`): the app on `screen` with `params`, on the account
+        /// of `userId`.
+        public static let appHost = "app"
+        public static let appScreen = "appScreen"
+        public static let appParams = "appParams"
+        public static let userId = "userId"
+
+        public static func app(_ appId: String, screen: String?, params: [String: String], userId: String?) -> URL {
+            var components = URLComponents()
+            components.scheme = scheme
+            components.host = appHost
+            components.path = "/\(appId)"
+            var items: [URLQueryItem] = []
+            if let screen {
+                items.append(URLQueryItem(name: appScreen, value: screen))
+                if !params.isEmpty, let json = try? JSONEncoder().encode(params) {
+                    items.append(URLQueryItem(name: appParams, value: String(decoding: json, as: UTF8.self)))
+                }
+            }
+            if let userId { items.append(URLQueryItem(name: Self.userId, value: userId)) }
+            if !items.isEmpty { components.queryItems = items }
+            return components.url ?? url("home")
         }
         /// A signed-out widget: the app on its start screen.
         public static var app: URL { url("home") }

@@ -9,7 +9,7 @@ fn main() {
         println!("found: {:?} {}", gpu.vendor, gpu.name);
     }
     println!("runtime supported: {}", platform::supported());
-    println!("GPU driver present ({}): {}", platform::GPU_BACKEND, platform::gpu_driver_present());
+    println!("GPU driver present ({}): {}", platform::gpu_backend(), platform::gpu_driver_present());
     println!("driver version: {:?}", platform::driver_version());
     println!("if the driver were missing: {}", platform::no_driver_reason());
 }

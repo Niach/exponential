@@ -89,7 +89,7 @@ Requests go to its stdin, events come back on its stdout: one JSON object per li
 
 ## CrispASR
 
-The worker loads CrispASR 0.8.45 at runtime, after re-hashing every file. One process loads one build: the GPU build where the driver exists, else the CPU build.
+The worker loads CrispASR 0.8.55 at runtime, after re-hashing every file. One process loads one build: the GPU build where the driver exists, else the CPU build. On Linux the GPU build is CUDA on NVIDIA GPUs and Vulkan on AMD and Intel GPUs.
 
 | Type | What |
 |---|---|
