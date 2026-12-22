@@ -67,6 +67,22 @@ pub enum Answer {
     Cancel,
 }
 
+/// Wrong passwords (or failures of the helper) one request may have before
+/// it ends as failed, as polkit's own agents do (#AOS-10).
+pub const ATTEMPTS: u32 = 3;
+
+/// Why `BeginAuthentication` did not authenticate. polkitd knows the
+/// person's "no" by its error name alone (#AOS-10): `Cancelled` is a
+/// dismissal (`pkexec` ends with 126), anything else a failure (127).
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.freedesktop.PolicyKit1.Error")]
+pub enum Refusal {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    Failed(String),
+    Cancelled(String),
+}
+
 /// What the prompt hears from the agent.
 #[derive(Debug)]
 pub enum UiEvent {
@@ -155,7 +171,7 @@ pub struct Agent {
 #[zbus::interface(name = "org.freedesktop.PolicyKit1.AuthenticationAgent")]
 impl Agent {
     #[allow(clippy::too_many_arguments)]
-    async fn begin_authentication(&self, action_id: String, message: String, _icon_name: String, details: HashMap<String, String>, cookie: String, identities: Vec<(String, HashMap<String, OwnedValue>)>) -> zbus::fdo::Result<()> {
+    async fn begin_authentication(&self, action_id: String, message: String, _icon_name: String, details: HashMap<String, String>, cookie: String, identities: Vec<(String, HashMap<String, OwnedValue>)>) -> Result<(), Refusal> {
         // On its own thread (#EDE-87): the bus keeps serving, so polkitd's
         // `CancelAuthentication` (Ctrl+C on pkexec) closes the prompt; the
         // space check reads /proc and may ask the compositor.
@@ -165,7 +181,7 @@ impl Agent {
             let asker = match asked_from(&details, &*space_of) {
                 Asked::Space(space) => {
                     tracing::info!("refused a polkit request from agent space {}: {action_id}", number(&space));
-                    return Err(zbus::fdo::Error::Failed(format!("refused: asked from agent space {}", number(&space))));
+                    return Err(Refusal::Failed(format!("refused: asked from agent space {}", number(&space))));
                 }
                 Asked::Person => None,
                 // #EDE-143: not the person's session: named, no keyboard.
@@ -182,7 +198,7 @@ impl Agent {
                 .filter_map(user_name)
                 .collect();
             if users.is_empty() {
-                return Err(zbus::fdo::Error::Failed("no unix user to authenticate as".into()));
+                return Err(Refusal::Failed("no unix user to authenticate as".into()));
             }
             authenticate(&to_ui, Request { cookie, message, action_id, users, asker })
         })
@@ -194,21 +210,35 @@ impl Agent {
     }
 }
 
-/// Shows the prompt; the person may try again until the helper says yes or they cancel.
-fn authenticate(to_ui: &mpsc::Sender<UiEvent>, request: Request) -> zbus::fdo::Result<()> {
+/// Shows the prompt; the person may try again until the helper says yes,
+/// they cancel, or [`ATTEMPTS`] passwords were wrong.
+fn authenticate(to_ui: &mpsc::Sender<UiEvent>, request: Request) -> Result<(), Refusal> {
+    authenticate_with(to_ui, request, run_helper)
+}
+
+/// [`authenticate`] with the helper `helper` (a test's).
+fn authenticate_with(to_ui: &mpsc::Sender<UiEvent>, request: Request, helper: impl Fn(&str, &str, &str) -> Result<(), String>) -> Result<(), Refusal> {
     let (answer_tx, answer_rx) = mpsc::channel();
     let (cookie, user) = (request.cookie.clone(), request.users[0].clone());
-    to_ui.send(UiEvent::Begin(request, answer_tx)).map_err(|_| zbus::fdo::Error::Failed("the prompt is gone".into()))?;
+    to_ui.send(UiEvent::Begin(request, answer_tx)).map_err(|_| Refusal::Failed("the prompt is gone".into()))?;
+    let mut wrong = 0;
     let result = loop {
         match answer_rx.recv() {
-            Ok(Answer::Password(password)) => match run_helper(&user, &cookie, &password) {
+            Ok(Answer::Password(password)) => match helper(&user, &cookie, &password) {
                 Ok(()) => break Ok(()),
                 Err(e) => {
                     tracing::info!("polkit helper: {e}");
+                    wrong += 1;
+                    if wrong == ATTEMPTS {
+                        break Err(Refusal::Failed(format!("not authenticated after {ATTEMPTS} attempts")));
+                    }
                     let _ = to_ui.send(UiEvent::Failed(cookie.clone(), e));
                 }
             },
-            Ok(Answer::Cancel) | Err(_) => break Err(zbus::fdo::Error::Failed("cancelled".into())),
+            Ok(Answer::Cancel) => break Err(Refusal::Cancelled("the person cancelled".into())),
+            // The prompt closed without them: it never opened, a newer
+            // request took its place, or polkitd took this one back.
+            Err(_) => break Err(Refusal::Failed("the prompt closed".into())),
         }
     };
     let _ = to_ui.send(UiEvent::Done(cookie));
@@ -492,7 +522,9 @@ mod tests {
         let Ok(UiEvent::Begin(request, answer)) = ui.recv_timeout(Duration::from_secs(5)) else { panic!("the person's request opened no prompt") };
         assert_eq!((request.cookie.as_str(), request.asker.as_deref()), ("c-person", None), "the person's prompt names nobody and takes the keyboard");
         answer.send(Answer::Cancel).unwrap();
-        assert!(reply.recv_timeout(Duration::from_secs(5)).unwrap().is_err());
+        // #AOS-10: the name polkitd counts as a dismissal.
+        let dismissed = reply.recv_timeout(Duration::from_secs(5)).unwrap().unwrap_err();
+        assert!(dismissed.starts_with("org.freedesktop.PolicyKit1.Error.Cancelled"), "{dismissed}");
         assert!(matches!(ui.recv_timeout(Duration::from_secs(5)), Ok(UiEvent::Done(c)) if c == "c-person"), "the prompt closes");
         // #EDE-143: from outside the person's session: the prompt opens,
         // naming the subject's process (this test's own here).
@@ -503,6 +535,37 @@ mod tests {
         assert!(asker.ends_with(&format!("(process {me})")), "{asker}");
         answer.send(Answer::Cancel).unwrap();
         assert!(reply.recv_timeout(Duration::from_secs(5)).unwrap().is_err());
+    }
+
+    /// #AOS-10: the prompt says "wrong" and stays for the first wrong
+    /// passwords; the last one closes it and the request ends as failed,
+    /// never as the person's "no". A right one before that authenticates,
+    /// and a prompt that closed by itself is no dismissal either.
+    #[test]
+    fn a_request_ends_after_its_last_wrong_password() {
+        let ask = |passwords: &[&str]| {
+            let (to_ui, ui) = mpsc::channel();
+            let request = Request { cookie: "c".into(), message: String::new(), action_id: String::new(), users: vec!["alice".into()], asker: None };
+            let asked = std::thread::spawn(move || authenticate_with(&to_ui, request, |_, _, password| if password == "right" { Ok(()) } else { Err("wrong password".into()) }));
+            let Ok(UiEvent::Begin(_, answer)) = ui.recv_timeout(Duration::from_secs(5)) else { panic!("no prompt") };
+            for password in passwords {
+                answer.send(Answer::Password(password.to_string())).unwrap();
+            }
+            // Every answer is in; the prompt then closes.
+            drop(answer);
+            let result = asked.join().unwrap();
+            let events: Vec<_> = ui.iter().collect();
+            assert!(matches!(events.last(), Some(UiEvent::Done(c)) if c == "c"), "the prompt closes: {events:?}");
+            (result, events.iter().filter(|e| matches!(e, UiEvent::Failed(..))).count())
+        };
+        let (result, said_wrong) = ask(&["no", "no", "no", "right"]);
+        assert!(matches!(&result, Err(Refusal::Failed(why)) if why.contains("3 attempts")), "{result:?}");
+        assert_eq!(said_wrong, 2, "the last one ends it");
+        let (result, said_wrong) = ask(&["no", "no", "right"]);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(said_wrong, 2);
+        let (result, _) = ask(&["no"]);
+        assert!(matches!(&result, Err(Refusal::Failed(why)) if why.contains("closed")), "{result:?}");
     }
 
     /// The processes asked about: the subject's and the caller's, never

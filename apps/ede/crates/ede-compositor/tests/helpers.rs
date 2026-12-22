@@ -38,6 +38,8 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Ancho
 const ROLE: &str = "EDE172_HELPER_ROLE";
 const OUT: &str = "EDE172_HELPER_OUT";
 const PROBED: &str = "EDE172_HELPER_PROBED";
+/// The file `role_lock` waits for before it unlocks (unset = at once).
+const GO: &str = "EDE172_HELPER_GO";
 const GREEN: u32 = 0xff00_ff00;
 const BLACK: u32 = 0xff00_0000;
 const KEY_A: u32 = 30;
@@ -177,7 +179,10 @@ fn the_lock_unlocks_over_its_channel_and_no_second_connection_of_its_process_doe
     let out = dir.path().join("report");
     // #EDE-322: a lock client gets only the sealed allow list from the
     // compositor's environment: its role comes in its argv.
-    let argv: Vec<String> = ["/usr/bin/env".to_string(), format!("{ROLE}=lock"), format!("{OUT}={}", out.display())].into_iter().chain(role_argv("role_lock")).collect();
+    // #AOS-39: it unlocks once told to, not while this test still looks at
+    // the lock (a client faster than the test had it gone already).
+    let go = dir.path().join("go");
+    let argv: Vec<String> = ["/usr/bin/env".to_string(), format!("{ROLE}=lock"), format!("{OUT}={}", out.display()), format!("{GO}={}", go.display())].into_iter().chain(role_argv("role_lock")).collect();
     h.with(move |ede| {
         ede.helpers.on = true;
         ede.helpers.base_env = Some(base_env());
@@ -191,6 +196,7 @@ fn the_lock_unlocks_over_its_channel_and_no_second_connection_of_its_process_doe
         Ok(_) => panic!("the lock's grant was taken by its token"),
         Err(e) => panic!("{e}"),
     }
+    std::fs::write(&go, "").unwrap();
     let said = report(&out, "first");
     assert!(said.contains("second Forbidden\n"), "a second connection of the lock client unlocked: {said}");
     assert!(said.contains("first unlocked\n"), "the lock client's channel did not unlock: {said}");
@@ -251,6 +257,11 @@ fn role_lock() {
         Err(Error::Failed(f)) => format!("{:?}", f.code),
         Err(e) => e.to_string(),
     };
+    if let Some(go) = std::env::var_os(GO).map(PathBuf::from) {
+        while !go.exists() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
     say(&format!("second {}", outcome(second.unlock())));
     say(&format!("first {}", outcome(channel.unlock())));
 }

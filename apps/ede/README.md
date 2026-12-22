@@ -2091,7 +2091,7 @@ panel_margin = 10     # the IDE look (#EDE-48): the work area (maximize, tiling,
 
 [lock]
 command = ["swaylock", "-f", "-c", "000000"]   # any ext-session-lock client; empty (the default) = the sealed lock, `exponential-sealed lock`
-on_suspend = true     # lock before suspend and on `loginctl lock-session` (udev)
+on_suspend = true     # lock before suspend (udev); `loginctl lock-session` locks either way
 
 [idle]
 lock_after = 600      # seconds without input; 0 = never

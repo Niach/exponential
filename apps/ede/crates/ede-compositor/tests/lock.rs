@@ -10,7 +10,7 @@ use ede_compositor::{
     backend::headless::Harness,
     desk::DeskId,
     lock::LockState,
-    logind::{self, Held, Listener, Signal},
+    logind::{Held, Listener, Signal},
     protected::Refused,
     sealed::{Sealed, HEALTHY, MAX_RESPAWNS, NO_SURFACE},
     Config,
@@ -688,22 +688,42 @@ fn sealed_stand_in() {
     });
 }
 
-/// #EDE-70: the default config (the sealed lock, `on_suspend`) listens to
-/// logind, and both of its signals lock.
+/// #EDE-70: with the default config (the sealed lock, `on_suspend`) both of
+/// logind's signals lock.
 #[test]
 fn the_default_config_locks_on_logind_lock_and_before_suspend() {
     sealed_stand_in();
     let config = Config::default();
     assert!(config.lock.command.is_empty() && config.lock.on_suspend);
-    assert!(logind::listens(&config), "the default config does not listen to logind");
-    let mut off = Config::default();
-    off.lock.on_suspend = false;
-    assert!(!logind::listens(&off));
     for signal in [Signal::Lock, Signal::PrepareForSleep(true)] {
         let h = harness(Config::default());
         h.with(move |ede| Listener::new(|| None).handle(ede, signal));
         assert!(is_locked(&h), "{signal:?} did not lock");
     }
+}
+
+/// #AOS-16: with `on_suspend = false` a suspend does not lock and is not
+/// held back; `loginctl lock-session` still locks.
+#[test]
+fn without_on_suspend_a_logind_lock_locks_and_a_suspend_does_not() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static INHIBITOR: AtomicU32 = AtomicU32::new(0);
+    fn take() -> Option<Held> {
+        let held = Held::spawn(std::process::Command::new("sleep").arg("30")).ok()?;
+        INHIBITOR.store(held.0.id(), Ordering::SeqCst);
+        Some(held)
+    }
+    sealed_stand_in();
+    let mut config = Config::default();
+    config.lock.on_suspend = false;
+    let h = harness(config);
+    h.with(|ede| Listener::new(take).handle(ede, Signal::PrepareForSleep(true)));
+    assert!(!is_locked(&h), "a suspend locked with on_suspend = false");
+    let pid = INHIBITOR.load(Ordering::SeqCst);
+    assert_ne!(pid, 0, "no inhibitor was taken");
+    assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists(), "suspend is still held back");
+    h.with(|ede| Listener::new(|| None).handle(ede, Signal::Lock));
+    assert!(is_locked(&h), "loginctl lock-session did not lock with on_suspend = false");
 }
 
 /// #EDE-70: `lock` over ede-protocol (Lock in the start menu) locks with
