@@ -70,6 +70,29 @@ val buildUiFfi = tasks.register<Exec>("buildUiFfi") {
 }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(buildUiFfi) }
 
+// #EXP-2691: the HOST build of the facade the JVM unit tests load through JNA
+// (`$CARGO_TARGET_DIR/release`), rebuilt before every test task. No outputs
+// are declared, so Gradle never skips it: cargo is the freshness authority (a
+// no-op when the lib matches these sources, a rebuild when it doesn't, also
+// when another worktree on the same shared target built it last). The lib is
+// then a content-hashed input of the test tasks, so a changed lib reruns a
+// cached test task. A stale lib once recorded a snapshot CI's fresh build did
+// not match and bounced six merge trains (#EXP-2668).
+// `--features cli` = run-binding-tests.sh's build, so the two share one lib.
+val hostUiFfi = File(cargoTarget, "release/${System.mapLibraryName("exponential_ui_ffi")}")
+// A Gradle daemon started outside a login shell may lack ~/.cargo/bin on PATH.
+val cargo: String = (System.getenv("PATH").orEmpty().split(File.pathSeparator).map { File(it, "cargo") } +
+    File(System.getProperty("user.home"), ".cargo/bin/cargo")).firstOrNull { it.canExecute() }?.absolutePath ?: "cargo"
+val buildHostUiFfi = tasks.register<Exec>("buildHostUiFfi") {
+    description = "Builds the Exponential UI facade for this host (cargo build -p exponential-ui-ffi --release --features cli), the lib the JVM unit tests load."
+    workingDir = File(repoRoot, "apps/desktop")
+    environment("CARGO_TARGET_DIR", cargoTarget.absolutePath)
+    commandLine(cargo, "build", "--locked", "-p", "exponential-ui-ffi", "--release", "--features", "cli")
+    doLast {
+        if (!hostUiFfi.isFile) throw GradleException("cargo built no ${hostUiFfi.absolutePath}")
+    }
+}
+
 // The Maven coordinates (the POM maps project dependencies through them).
 // `-PuiVersion=…` sets the release version (VAPP-91).
 group = "at.exponential"
@@ -114,8 +137,10 @@ android {
             // #VAPP-291: the binding picks android.system.SystemCleaner at sdk 34, and
             // Robolectric's runs on the JDK's internal CleanerFactory.
             it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
-            // JNA finds the facade's host build (`cargo build -p exponential-ui-ffi --release --features cli`).
-            it.systemProperty("jna.library.path", File(cargoTarget, "release").absolutePath)
+            // JNA finds the facade's host build (buildHostUiFfi, #EXP-2691), an input by content.
+            it.dependsOn(buildHostUiFfi)
+            it.inputs.file(hostUiFfi).withPropertyName("hostUiFfi").withPathSensitivity(PathSensitivity.NONE)
+            it.systemProperty("jna.library.path", hostUiFfi.parentFile.absolutePath)
             it.systemProperty("exponential.ui.fixtures", File(repoRoot, "packages/exponential-ui/fixtures").absolutePath)
             it.systemProperty("exponential.ui.record", System.getenv("EXPONENTIAL_UI_RECORD") ?: "")
             // VAPP-138: every pass's delta-patched nodes and paint are checked against a full read (off under the bench).

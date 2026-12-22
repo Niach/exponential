@@ -70,7 +70,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.Chats
 import com.exponential.app.domain.ComposerMenu
-import com.exponential.app.domain.IssueSearch
 import com.exponential.app.domain.NewComposer
 import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.components.ComposerSubmitButton
@@ -713,7 +712,10 @@ internal fun NewComposerContextPage(
     val checked = remember(issues, text) {
         issues.filter { Regex("(^|\\s)#${Regex.escape(it.identifier)}(?![\\w-])").containsMatchIn(text) }.map { it.id }.toSet()
     }
-    val rows = remember(issues, query) { IssueSearch.rank(issues, query, exclude = emptySet()) }
+    // #EXP-2608: off the main thread through the page's own core index (the
+    // first frame at once, so the page never opens empty).
+    val index = com.exponential.app.ui.components.rememberIssueIndex(issues)
+    val rows = com.exponential.app.ui.components.rememberRankedOffMain(issues, query) { index.rank(issues, query) }
     val byId = remember(rows) { rows.associateBy { it.id } }
     val items = remember(rows) { rows.map { PickerItem(value = it.id, label = it.title, keywords = listOf(it.identifier, it.title)) } }
     Column(modifier = Modifier.fillMaxWidth().testTag("new-composer-context")) {

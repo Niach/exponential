@@ -335,10 +335,9 @@ fi
 # of after the command, and `job` names the tree the EXIT trap ends.
 # 2026-12-05 (#EXP-2351): a heavy or android job runs in a capped scope of
 # its own: `systemd-run --user --scope -p MemoryMax=$LANE_MEMORY_MAX` (16G
-# by default on Linux; 0 = none). In an agent run the run shim puts it in the
-# run's slice (expbg.slice) and stamps the session: the device ADOPTS it
-# (counted in the slice's cap, never flagged as an escape, stopped once the
-# session has no run left). Never wrap a lane job in systemd-run yourself.
+# by default on Linux; 0 = none), unless lane.sh already runs in a session's
+# run scope (#EXP-2510, below): then the job stays in the run. Never wrap a
+# lane job in systemd-run yourself.
 # #EXP-2570: a light job's scope is capped at LANE_LIGHT_MEMORY_MAX (4G).
 if [ "$lane" = light ]; then lane_mem_max=${LANE_LIGHT_MEMORY_MAX:-}; else lane_mem_max=${LANE_MEMORY_MAX:-}; fi
 if [ -z "$lane_mem_max" ]; then
@@ -359,7 +358,19 @@ else
   # shellcheck disable=SC2086
   set -- env -u XDG_RUNTIME_DIR $se_unset "$@"
 fi
-if [ "$lane" != ios ] && [ "$lane_mem_max" != 0 ] && command -v systemd-run >/dev/null 2>&1 \
+# #EXP-2510: a caller inside a session's run (its cgroup is a run scope,
+# `…/expbg.slice/run-exp-<session>-….scope`) keeps the job in that scope: a
+# sibling scope was flagged as an escape, sat outside the run's own cap and
+# outlived the session's end until a sweep found it. systemd cannot put a
+# unit under a scope, so there is no scope to nest: the run's cap holds it and
+# the run's end stops it. Callers outside a run (a terminal, CI) keep theirs.
+lane_in_run_scope() {
+  sed -n 's/^0:://p' "${LANE_CGROUP_FILE:-/proc/self/cgroup}" 2>/dev/null \
+    | grep -q '/expbg\.slice/run-exp-[^/]*\.scope\(/\|$\)'
+}
+if [ "$lane" != ios ] && [ "$lane_mem_max" != 0 ] && lane_in_run_scope; then
+  lane_log "$dir" "in-run owner=$owner session=$(lane_session)"
+elif [ "$lane" != ios ] && [ "$lane_mem_max" != 0 ] && command -v systemd-run >/dev/null 2>&1 \
   && systemd-run --user --scope --quiet --collect true >/dev/null 2>&1; then
   set -- systemd-run --user --scope --quiet --collect -p "MemoryMax=$lane_mem_max" -- "$@"
 fi

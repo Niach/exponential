@@ -408,23 +408,19 @@ impl Clis {
                 (None, false) => "Install".to_string(),
                 (None, true) => "Sign in".to_string(),
             };
-            let icon = match agent {
-                CodingAgent::Claude => "brand-claude",
-                CodingAgent::Codex => "brand-codex",
-            };
-            rows.push(list_row(slot(*agent), agent.label(), icon, &value, true));
+            rows.push(list_row(slot(*agent), agent.label(), Lead::Icon(agent_icon(*agent)), &value, true));
         }
         // #AOS-6 connects Dots; Duet has no bridge yet.
-        rows.push(list_row("dots", "Dots", "sparkles", "Coming soon", false));
-        rows.push(list_row("duet", "Duet", "users", "Coming soon", false));
+        rows.push(list_row("dots", "Dots", DOTS, "Coming soon", false));
+        rows.push(list_row("duet", "Duet", DUET, "Coming soon", false));
         let exponential = self.account().map(|account| account.email).unwrap_or_else(|| "Sign in".to_string());
-        rows.push(list_row("exponential", "Exponential", "brand-exponential", &exponential, true));
+        rows.push(list_row("exponential", "Exponential", Lead::Icon("brand-exponential"), &exponential, true));
         let mut children = vec![json!({"id": "agents_list", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": rows})];
         if let Some(pairing) = &self.pairing {
             let value = pairing.paired(&self.dir).unwrap_or_else(|| "Pair".to_string());
             children.push(json!({"id": "remote", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": [
                 {"id": "remote_title", "component": "Text", "props": {"text": "Remote", "variant": "label"}},
-                list_row("arc", "ARC", "smartphone", &value, true),
+                list_row("arc", "ARC", ARC, &value, true),
             ]}));
         }
         children
@@ -808,10 +804,46 @@ fn agent_icon(agent: CodingAgent) -> &'static str {
     }
 }
 
+/// What a row of the list leads with: a glyph of the registry, or a picture
+/// (`assets/arcos-icons`, sources beside them): icons.json holds one-colour
+/// glyphs only.
+#[derive(Clone, Copy)]
+enum Lead {
+    Icon(&'static str),
+    Picture { mime: &'static str, bytes: &'static [u8], round: bool },
+}
+
+const DOTS: Lead = Lead::Picture { mime: "image/png", bytes: include_bytes!("../../../../assets/arcos-icons/dots.png"), round: false };
+/// A square, opaque file: its corners are rounded here.
+const DUET: Lead = Lead::Picture { mime: "image/png", bytes: include_bytes!("../../../../assets/arcos-icons/duet.png"), round: true };
+const ARC: Lead = Lead::Picture { mime: "image/svg+xml", bytes: include_bytes!("../../../../assets/arcos-icons/arc-face.svg"), round: false };
+
+/// The side of a row's lead, the same for glyphs and pictures so the titles
+/// line up. 24 = the ARC face's own grid, one point per pixel of it.
+const LEAD: u32 = 24;
+
+fn lead(id: &str, lead: Lead) -> Value {
+    let child = match lead {
+        Lead::Icon(name) => json!({"id": format!("lead_{id}"), "component": "Icon", "props": {"name": name, "size": "sm"}}),
+        Lead::Picture { mime, bytes, round } => {
+            use base64::Engine as _;
+            let src = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes));
+            let mut props = json!({"src": src, "alt": "", "fit": "contain", "width": LEAD, "height": LEAD, "loading": "eager"});
+            if round {
+                props["style"] = json!({"borderRadius": 6});
+            }
+            json!({"id": format!("lead_{id}"), "component": "Image", "props": props})
+        }
+    };
+    json!({"id": format!("lead_box_{id}"), "component": "Box",
+        "style": {"display": "flex", "alignItems": "center", "justifyContent": "center", "width": LEAD, "height": LEAD, "flexShrink": 0}, "children": [child]})
+}
+
 /// A row of the list; a row that is not `open` is greyed and does nothing.
-fn list_row(id: &str, title: &str, icon: &str, value: &str, open: bool) -> Value {
+fn list_row(id: &str, title: &str, icon: Lead, value: &str, open: bool) -> Value {
     let row = json!({"id": format!("row_{id}"), "component": "Row",
-        "props": {"title": title, "icon": icon, "value": value, "surface": "card", "chevron": if open { "right" } else { "none" }, "pressable": open},
+        "props": {"title": title, "value": value, "surface": "card", "chevron": if open { "right" } else { "none" }, "pressable": open},
+        "slots": {"leading": lead(id, icon)},
         "on": if open { json!({"press": {"event": {"name": "open", "context": {"view": id}}}}) } else { json!({}) }});
     if open {
         row

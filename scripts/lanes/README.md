@@ -52,6 +52,13 @@ Never a foreground wait, a `sleep` or an `until` loop around a lane.
   2026-11-24 an overrun cargo build kept running after its handover and held
   mint's `expbg.slice` over its memory.high for four hours). The simulator and
   emulator lanes have no limit.
+- **Memory scope (#EXP-2351, #EXP-2510):** on Linux a heavy or android job
+  runs in `systemd-run --user --scope -p MemoryMax=$LANE_MEMORY_MAX` (16G), a
+  light one at `LANE_LIGHT_MEMORY_MAX` (4G); `0` = none. A caller already in
+  a session's run scope (`/proc/self/cgroup` under
+  `expbg.slice/run-exp-*.scope`) gets no scope of its own: the job stays in
+  the run, under the run's cap, and ends with the session (logged `in-run`).
+  A sibling scope was flagged by the device as an escape.
 - **A lane job goes with its lane.sh and its session (#FEED-306):** lane.sh
   runs the command in the background and ends its whole tree on any exit (a
   signal, Ctrl-C, the command's own end). When its caller is gone (a stopped

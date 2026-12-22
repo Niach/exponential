@@ -50,8 +50,8 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-21-arcos",
-    date: "2026-12-21",
+    id: "2026-12-22-arcos",
+    date: "2026-12-22",
     title: "Exponential Desktop is arcOS",
     summary: "The Linux desktop is called arcOS now: the package is arcos and the login screen says arcOS, and your settings come along.",
     body: r##"- **arcOS**: the package is `arcos`, the programs are `arcos-*` and the login screen entry is arcOS. An installed Exponential Desktop moves onto it with its next update.
