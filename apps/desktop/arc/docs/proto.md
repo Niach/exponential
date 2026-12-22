@@ -1,7 +1,7 @@
 # ARC wire v1
 
 The protocol between the ARC, the phone and an agent endpoint. It is frozen
-in #ARC-3 ("ARC wire v1: frozen" + amendments 1–18, 21, 23). Changing it needs a v2
+in #ARC-3 ("ARC wire v1: frozen" + amendments 1–18, 21–23). Changing it needs a v2
 or the lead's OK. The reference implementation is `crates/arc-proto`; the
 test vectors are in `fixtures/proto/*.json` (all byte strings are lowercase
 hex). Every implementation (firmware, phones, `arcd`, bridge) replays those
@@ -291,13 +291,17 @@ ARC → phone:
   `pair_proof` (the PAIR proof doesn't match), `pair_expired` (the QR's
   secret was used or expired) and `owned` (another user is pinned).
   Phones show it in the device row; unknown values as "refused".
-- `display.refresh {input?: uint, w?: uint, h?: uint, round?: bool}`: a DISPLAY part was missing, didn't
+- `display.refresh {input?: uint, w?: uint, h?: uint, round?: bool, icons?: uint}`: a DISPLAY part was missing, didn't
   decode, or its `asset_id` isn't the ARC's asset pack; from amendments 15 also
   once after every established session. The endpoint answers with a
   keyframe, or with `display.clear` when it has no surface (the phone as
   the endpoint always does: it paints none). `input` ≥ 1 (amendments 15) =
   the ARC takes input tables; without it none may be sent in this session.
   `w`, `h`, `round` (amendments 17): [the ARC's screen](#the-arcs-screen).
+  `icons` (amendments 22) = how many icons the ARC's pack has; without it 329,
+  the first pack's. The pack only grows at its end and every frame names the
+  first pack (`0x78fb9321`); for an icon the ARC doesn't have, the endpoint
+  sends its stand-in (eui-micro `STAND_INS`).
 
 Phone → ARC also: `display.clear {}`: the ARC drops its current surface and
 goes back to its own screens. The phone sends a DISPLAY keyframe after every
