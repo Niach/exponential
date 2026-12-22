@@ -206,6 +206,40 @@
       "name": "agent.info: ready"
     },
     {
+      "bytes": "41563111a561746a6167656e742e696e666f6377686f6b6578706f6e656e7469616c65766f696365657265616479676f7074696f6e7381a26377686f6b6578706f6e656e7469616c657374617465657265616479636b65795820c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+      "fields": {
+        "key": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+        "options": [
+          {
+            "state": "ready",
+            "who": "exponential"
+          }
+        ],
+        "t": "agent.info",
+        "voice": "ready",
+        "who": "exponential"
+      },
+      "name": "agent.info: Exponential answers"
+    },
+    {
+      "bytes": "41563111a761746a6167656e742e696e666f6377686f66636c6175646565766f696365657265616479676f7074696f6e7381a26377686f66636c61756465657374617465657265616479676163636f756e74683061316232633364656d6f64656c646f707573636b65795820c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+      "fields": {
+        "account": "0a1b2c3d",
+        "key": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+        "model": "opus",
+        "options": [
+          {
+            "state": "ready",
+            "who": "claude"
+          }
+        ],
+        "t": "agent.info",
+        "voice": "ready",
+        "who": "claude"
+      },
+      "name": "agent.info: a login and a model are picked"
+    },
+    {
       "bytes": "41563111a3617469617070732e696e666f687369676e6564496ef4646170707380",
       "fields": {
         "apps": [],
@@ -369,6 +403,25 @@
         "who": "exponential"
       },
       "name": "agent.use"
+    },
+    {
+      "bytes": "41563110a46174696167656e742e7573656377686f66636c61756465676163636f756e74683061316232633364656d6f64656c646f707573",
+      "fields": {
+        "account": "0a1b2c3d",
+        "model": "opus",
+        "t": "agent.use",
+        "who": "claude"
+      },
+      "name": "agent.use: a login and a model"
+    },
+    {
+      "bytes": "41563110a36174696167656e742e7573656377686f65636f646578656d6f64656c696770742d362d736f6c",
+      "fields": {
+        "model": "gpt-6-sol",
+        "t": "agent.use",
+        "who": "codex"
+      },
+      "name": "agent.use: only a model"
     },
     {
       "bytes": "41563110a1617468617070732e676574",

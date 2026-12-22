@@ -26,6 +26,7 @@ import com.exponential.app.data.intents.AppIntentRunner
 import com.exponential.app.data.push.DeepLinkBus
 import com.exponential.app.data.push.NotificationActions
 import com.exponential.app.data.push.PushDeepLinks
+import com.exponential.app.domain.InboxRoute
 import com.exponential.app.data.push.QuestionPush
 import com.exponential.app.data.share.ShareIntentParser
 import com.exponential.app.data.share.ShareIntentPlan
@@ -190,7 +191,8 @@ class MainActivity : ComponentActivity() {
         if (data.scheme != "exponential") return
         // #EXP-1830: a home widget's header or row (an explicit intent, so no
         // manifest filter): THE back stack rule, unlike a push's link.
-        if (intent.getBooleanExtra(EXTRA_FROM_WIDGET, false)) {
+        // An app's widget (#VAPP-358) opens like its push: `app` below.
+        if (intent.getBooleanExtra(EXTRA_FROM_WIDGET, false) && data.host != "app") {
             handleWidgetLink(data)
             return
         }
@@ -230,6 +232,14 @@ class MainActivity : ComponentActivity() {
             "device" -> data.pathSegments.firstOrNull()?.let {
                 pushAccount(linkUserId)?.let { account -> deepLinkBus.openDevice(it, rooted = true, account = account.id) }
             }
+            // an app's own push tap (#VAPP-356): the app on its screen.
+            "app" -> InboxRoute.appTarget(
+                data.pathSegments.firstOrNull(),
+                data.getQueryParameter(InboxRoute.PushAppKeys.SCREEN),
+                data.getQueryParameter(InboxRoute.PushAppKeys.PARAMS),
+            )?.let { app ->
+                pushAccount(linkUserId)?.let { account -> deepLinkBus.openApp(app, rooted = true, account = account.id) }
+            }
             // Fired by the server's post-GitHub-App-install page: closes the
             // Custom Tab (singleTask clear-top) and lands back on the repo
             // picker, which consumes this and re-fetches the repo list. The
@@ -258,6 +268,11 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra(NotificationActions.KEY_CARD_KIND),
                 intent.getStringExtra(QuestionPush.ROOT_ID_KEY),
             ),
+            app = InboxRoute.appTarget(
+                intent.getStringExtra(InboxRoute.PushAppKeys.APP_ID),
+                intent.getStringExtra(InboxRoute.PushAppKeys.SCREEN),
+                intent.getStringExtra(InboxRoute.PushAppKeys.PARAMS),
+            ),
         ) ?: return
         val account = pushAccount(intent.getStringExtra("userId"))?.id ?: return
         // Belt-and-braces beside the savedInstanceState gate: an in-process
@@ -278,6 +293,10 @@ class MainActivity : ComponentActivity() {
             is PushDeepLinks.Target.Device -> {
                 intent.removeExtra("deviceId")
                 deepLinkBus.openDevice(target.deviceId, rooted = true, account = account)
+            }
+            is PushDeepLinks.Target.App -> {
+                intent.removeExtra(InboxRoute.PushAppKeys.APP_ID)
+                deepLinkBus.openApp(target.app, rooted = true, account = account)
             }
             PushDeepLinks.Target.Inbox -> {
                 intent.removeExtra("type")

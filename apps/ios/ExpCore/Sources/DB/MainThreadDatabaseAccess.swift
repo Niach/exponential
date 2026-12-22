@@ -57,3 +57,12 @@ public enum MainThreadDatabaseAccess {
         if trap { assertionFailure("#PERF-5: main-thread database \(kind.rawValue): \(sql)") }
     }
 }
+
+extension DatabasePool {
+    /// #PERF-42: a write from the main thread never waits for the writer (a
+    /// sync holds it for seconds): it queues behind it, in call order (an
+    /// insert always precedes the later delete of its row). An error is dropped.
+    public func enqueueWrite(_ updates: @escaping @Sendable (Database) throws -> Void) {
+        asyncWrite(updates) { _, _ in }
+    }
+}

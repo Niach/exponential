@@ -283,7 +283,7 @@ mod tests {
     use super::*;
 
     fn info(who: Option<Who>, states: [State; 3]) -> Info {
-        Info { who, voice: Voice::Ready, options: Who::ALL.into_iter().zip(states).collect() }
+        Info { who, voice: Voice::Ready, options: Who::ALL.into_iter().zip(states).collect(), picked: None, key: None }
     }
 
     fn shown(info: &Info, offered: Offered) -> String {

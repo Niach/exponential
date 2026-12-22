@@ -78,6 +78,17 @@ sealed interface InboxEntry {
 
         /** The session to open (fixtures/inbox-route.json), or null. */
         val sessionId: String? get() = notification.sessionTarget()
+
+        /** #VAPP-356: the app screen to open (an app's own notification), or null. */
+        val app: InboxRoute.AppTarget?
+            get() = (
+                InboxRoute.inboxRowTarget(
+                    notification.type,
+                    notification.issueId,
+                    notification.sessionId,
+                    app = InboxRoute.appTarget(notification.appId, notification.appScreen, notification.appParams),
+                ) as? InboxRoute.RowTarget.App
+                )?.app
     }
 
     /**
@@ -251,6 +262,7 @@ class InboxViewModel @Inject constructor(
                     n.issueId?.let { put(it, rows.accountId) }
                     n.sessionId?.let { put(it, rows.accountId) }
                     n.deviceId?.let { put(it, rows.accountId) }
+                    n.appId?.let { put(it, rows.accountId) }
                 }
             }
         }

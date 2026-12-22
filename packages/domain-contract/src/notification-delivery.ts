@@ -18,6 +18,8 @@ export interface ThreadRow {
   /** The root of the row's session (a client without it synced: the session id). */
   sessionRootId: string | null
   deviceId: string | null
+  /** #VAPP-356: an app's own notification. */
+  appId?: string | null
 }
 
 /** The key a notification stacks and clears under. */
@@ -25,6 +27,7 @@ export function notificationThread(row: ThreadRow): string {
   if (row.issueId) return `issue:${row.issueId}`
   if (row.sessionRootId) return `session:${row.sessionRootId}`
   if (row.type === `agent_signed_out` && row.deviceId) return `device:${row.deviceId}`
+  if (row.appId) return `app:${row.appId}`
   return `inbox`
 }
 
@@ -223,6 +226,13 @@ export function androidChannel(source: string | null, sourceName: string | null)
       id: `${channels.agentPrefix}${source.slice(`agent:`.length)}`,
       name: sourceName || channels.agentsGroup.name,
       group: channels.agentsGroup.id,
+    }
+  }
+  if (source?.startsWith(`app:`)) {
+    return {
+      id: `${channels.appPrefix}${source.slice(`app:`.length)}`,
+      name: sourceName || channels.appsGroup.name,
+      group: channels.appsGroup.id,
     }
   }
   return { id: channels.fallback, name: null, group: null }

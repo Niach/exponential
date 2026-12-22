@@ -410,6 +410,17 @@ fun AppNavHost() {
                     }
                 }
             }
+            // #VAPP-356: an app's own push tap or inbox row = the app running
+            // on that screen (fixtures/inbox-route.json `app`).
+            is DeepLinkBus.Target.App -> guarded {
+                ScreenAccounts.open(target.account) {
+                    if (target.rooted) {
+                        navController.launchOnRoot(Routes.appTarget(target.app), tabSwitch)
+                    } else {
+                        navController.navigateDeepLink(Routes.appTarget(target.app))
+                    }
+                }
+            }
             // #EXP-1674: ONE LINK SYSTEM: a tapped link and a verified App Link
             // alike, by the one open rule (app-link.json `openCases`).
             is DeepLinkBus.Target.Link -> {
@@ -1046,6 +1057,8 @@ private fun AuthenticatedNav(
                 onOpenSession = { sessionId -> inboxDeepLinks.openSession(sessionId, account = inbox.accountOf(sessionId)) },
                 // #EXP-1534: an agent_signed_out row opens its device's settings.
                 onOpenDevice = { deviceId -> inboxDeepLinks.openDevice(deviceId, account = inbox.accountOf(deviceId)) },
+                // #VAPP-356: an app's own notification opens the app on its screen.
+                onOpenApp = { app -> inboxDeepLinks.openApp(app, account = inbox.accountOf(app.appId)) },
                 // EXP-1291: an agent message's issue row opens the issue.
                 onOpenIssueGuide = { id -> ScreenAccounts.open(inbox.accountOf(id)) { navController.navigate("issue/$id") } },
                 inboxViewModel = inbox,

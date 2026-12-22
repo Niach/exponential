@@ -156,8 +156,13 @@ pub struct ComputerRow {
     pub kind: ComputerKind,
     /// Its local device key (the public half, as the registries know it).
     pub key: String,
+    /// Its id in Exponential, what commands to it name; `None` = this row
+    /// doesn't come from there.
+    pub device_id: Option<String>,
     pub label: String,
     pub online: bool,
+    /// When Exponential last heard from it (unix ms).
+    pub last_seen_ms: Option<i64>,
     pub accounts: Vec<AccountRow>,
 }
 
@@ -379,7 +384,7 @@ mod tests {
         assert!(!same_account(&account("claude", Some("me@x.at")), &account("codex", Some("me@x.at"))));
         assert!(!same_email(Some(""), Some("")) && !same_email(None, None));
         assert!(!same_account(&account("codex", None), &account("codex", None)), "no email matches nothing");
-        let computer = |key: &str| ComputerRow { kind: ComputerKind::Computer, key: key.into(), label: String::new(), online: true, accounts: vec![] };
+        let computer = |key: &str| ComputerRow { kind: ComputerKind::Computer, key: key.into(), device_id: None, label: String::new(), online: true, last_seen_ms: None, accounts: vec![] };
         assert!(same_computer(&computer("k1"), &computer("k1")));
         assert!(!same_computer(&computer(""), &computer("")));
         assert!(!same_computer(&computer("k1"), &computer("k2")));

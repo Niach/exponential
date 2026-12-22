@@ -45,6 +45,10 @@ class NotificationActionsTest {
         assertEquals(keys.str("planQuestions"), NotificationActions.KEY_PLAN_QUESTIONS)
         assertEquals(keys.str("sealed"), NotificationActions.KEY_SEALED)
         assertEquals(keys.str("questionId"), NotificationActions.KEY_QUESTION_ID)
+        assertEquals(keys.str("appId"), NotificationActions.KEY_APP_ID)
+        assertEquals(keys.str("notificationId"), NotificationActions.KEY_NOTIFICATION_ID)
+        assertEquals(keys.str("appActions"), NotificationActions.KEY_APP_ACTIONS)
+        assertEquals(fixture.getValue("maxAppActions").jsonPrimitive.int, NotificationActions.MAX_APP_ACTIONS)
         assertEquals(fixture.getValue("maxOptionButtons").jsonPrimitive.int, NotificationActions.MAX_OPTION_BUTTONS)
     }
 
@@ -61,10 +65,16 @@ class NotificationActionsTest {
             val expected = case.getValue("expected").jsonArray.map {
                 val e = it.jsonObject
                 val kind = if (e.str("kind") == "text") NotificationActions.Kind.Text else NotificationActions.Kind.Button
-                NotificationActions.Action(e.str("id")!!, kind, e.str("title")!!)
+                NotificationActions.Action(e.str("id")!!, kind, e.str("title")!!, e.str("placeholder"))
             }
             assertEquals(case.str("name"), expected, got)
         }
+    }
+
+    @Test
+    fun `an app action's id names its place`() {
+        assertEquals(2, NotificationActions.appActionIndex("app:2"))
+        assertEquals(null, NotificationActions.appActionIndex("option:2"))
     }
 
     @Test

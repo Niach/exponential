@@ -55,11 +55,19 @@ class HomeWidgetsTest {
         assertEquals(copy.str("signedOut"), HomeWidgets.SIGNED_OUT)
         assertEquals(copy.str("sealedRow"), HomeWidgets.SEALED_ROW)
         assertEquals(copy.str("boardGallery"), HomeWidgets.BOARD_GALLERY)
+        assertEquals(copy.str("emptyApps"), HomeWidgets.EMPTY_APPS)
+        assertEquals(copy.str("appGallery"), HomeWidgets.APP_GALLERY)
+        assertEquals(copy.str("noValue"), HomeWidgets.NO_VALUE)
+        assertEquals(copy.str("logged"), HomeWidgets.LOGGED)
+        assertEquals(copy.str("failed"), HomeWidgets.FAILED)
+        assertEquals(copy.str("gone"), HomeWidgets.GONE)
+        assertEquals(copy.str("cancel"), HomeWidgets.CANCEL)
         val icons = fixture.getValue("icons").jsonObject
         assertEquals(icons.str("myIssues"), HomeWidgets.ICON_MY_ISSUES)
         assertEquals(icons.str("needsYou"), HomeWidgets.ICON_NEEDS_YOU)
         assertEquals(icons.str("plan"), HomeWidgets.ICON_PLAN)
         assertEquals(icons.str("question"), HomeWidgets.ICON_QUESTION)
+        assertEquals(icons.str("logged"), HomeWidgets.ICON_LOGGED)
         assertEquals(null, icons["pr"])
         assertEquals(fixture.getValue("openCategories").jsonArray.map { it.jsonPrimitive.content }, HomeWidgets.OPEN_CATEGORIES)
         assertEquals(fixture.getValue("categoryOrder").jsonArray.map { it.jsonPrimitive.content }, HomeWidgets.CATEGORY_ORDER)
@@ -72,6 +80,32 @@ class HomeWidgetsTest {
         assertEquals(look.getValue("headerGap").jsonPrimitive.int, HomeWidgets.LOOK_HEADER_GAP)
         assertEquals(look.getValue("rowHeight").jsonPrimitive.int, HomeWidgets.LOOK_ROW_HEIGHT)
         assertEquals(look.getValue("glyph").jsonPrimitive.int, HomeWidgets.LOOK_GLYPH)
+        assertEquals(look.getValue("valueText").jsonPrimitive.int, HomeWidgets.LOOK_VALUE_TEXT)
+        assertEquals(look.getValue("buttonHeight").jsonPrimitive.int, HomeWidgets.LOOK_BUTTON_HEIGHT)
+        assertEquals(look.getValue("buttonGap").jsonPrimitive.int, HomeWidgets.LOOK_BUTTON_GAP)
+        assertEquals(look.getValue("buttonRadius").jsonPrimitive.int, HomeWidgets.LOOK_BUTTON_RADIUS)
+        assertEquals(look.getValue("buttonColumn").jsonPrimitive.int, HomeWidgets.LOOK_BUTTON_COLUMN)
+        val buttons = fixture.getValue("appButtons").jsonObject
+        assertEquals(buttons.getValue("small").jsonPrimitive.int, HomeWidgets.APP_BUTTONS_SMALL)
+        assertEquals(buttons.getValue("medium").jsonPrimitive.int, HomeWidgets.APP_BUTTONS_MEDIUM)
+    }
+
+    @Test
+    fun appCases() {
+        for (case in cases("appCases")) {
+            val input = case.getValue("input").jsonObject
+            val card = Json.decodeFromJsonElement(HomeWidgets.AppCard.serializer(), input.getValue("card"))
+            val e = case.getValue("expected").jsonObject
+            val expected = HomeWidgets.AppLayout(
+                e.str("title")!!, e.str("icon"), e.str("color"), e.str("value")!!, e.str("label"),
+                e.getValue("buttons").jsonArray.map {
+                    val b = it.jsonObject
+                    HomeWidgets.AppButton(b.getValue("index").jsonPrimitive.int, b.str("title")!!, b.str("typed") == "true", b.str("primary") == "true")
+                },
+                e.str("logged"),
+            )
+            assertEquals(case.str("name"), expected, HomeWidgets.appWidget(card, input.str("size") == "small", input.str("failed") == "true"))
+        }
     }
 
     @Test

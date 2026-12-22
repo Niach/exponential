@@ -19,6 +19,8 @@ public enum NotificationRouting {
         /// #EXP-1534: a device's settings (an `agent_signed_out` push;
         /// `id` = the devices row id).
         case device(id: String)
+        /// #VAPP-356: an app's own notification: the app on its screen.
+        case app(InboxRoute.AppTarget)
         /// Nothing to open.
         case none
     }
@@ -70,8 +72,12 @@ public enum NotificationRouting {
         // navigator resolves where (`InboxRoute.sessionTarget`).
         if let sessionId = nonEmpty(userInfo["sessionId"]) { return .session(id: sessionId, card: card(userInfo)) }
         if type == DomainContract.notificationTypeSessionBlocked { return .inbox }
-        // An issue-less agent message renders in the inbox alone.
-        if type == DomainContract.notificationTypeAgentMessage { return .inbox }
+        if type == DomainContract.notificationTypeAgentMessage {
+            // #VAPP-356 (inbox-route.json `pushAppCases`): an app's own
+            // notification opens the app; any other issue-less agent message
+            // renders in the inbox alone.
+            return InboxRoute.pushAppTarget(userInfo).map(PushTarget.app) ?? .inbox
+        }
         return .none
     }
 }

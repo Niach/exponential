@@ -978,6 +978,17 @@ export async function teamToday(teamId: string, executor: Pick<Tx, `select`> = d
   return zone ? zoneDay((at) => zoneOffset(zone, at), ms) : undefined
 }
 
+/** #VAPP-357: the `today` an action's run on the server gets: the team's day,
+ *  else the day where the member it runs as is, else UTC's. Always a day: an
+ *  action that declares it refuses to run without one. */
+export async function runToday(teamId: string, userId: string, executor: Pick<Tx, `select`> = defaultDb, ms = Date.now()): Promise<string> {
+  const team = await teamToday(teamId, executor, ms)
+  if (team) return team
+  const [user] = await executor.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1)
+  const zone = resolveZone(user?.timezone)
+  return zone ? zoneDay((at) => zoneOffset(zone, at), ms) : new Date(ms).toISOString().slice(0, 10)
+}
+
 /** A JSON query over one kind's rows → the records value, or every problem
  *  with the query (a tool refuses rather than run half a query). Pure: the
  *  same `recordsValue` as the UI, the kind fixed, no other app. */

@@ -1490,6 +1490,7 @@ mod tests {
     fn the_login_is_planned_while_a_local_desktop_is_open(cx: &mut gpui::TestAppContext) {
         use sync::protocol::{RowKey, ShapeMessage};
         cx.executor().allow_parking();
+        pickup::always_room_for_test();
         let dir = crate::test_home::tempdir().unwrap();
         let data_dir = dir.path().to_path_buf();
         let auth = api::AuthStore::load(data_dir.clone());
@@ -1686,6 +1687,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         use sync::protocol::{RowKey, ShapeMessage};
         cx.executor().allow_parking();
+        pickup::always_room_for_test();
         let dir = crate::test_home::tempdir().unwrap();
         let data_dir = dir.path().to_path_buf();
         let (base, calls) = login_server();

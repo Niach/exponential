@@ -1,0 +1,4 @@
+- An app can send you a notification itself; a tap opens the app's screen
+- Done, a number or a short text in an app's notification is saved right away
+- An app can show a value on your home screen, with one-tap logging
+- An open chat uses less memory in teams with many issues

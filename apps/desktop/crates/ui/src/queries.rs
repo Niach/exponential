@@ -789,6 +789,11 @@ pub fn row_target(item: &domain::rows::Notification) -> domain::inbox_route::Inb
         item.issue_id.as_deref(),
         item.session_id.as_deref(),
         item.device_id.as_deref(),
+        domain::inbox_route::RowApp {
+            app_id: item.app_id.as_deref(),
+            screen: item.app_screen.as_deref(),
+            params: item.app_params.as_ref(),
+        },
     )
 }
 

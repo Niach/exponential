@@ -427,6 +427,8 @@ struct AppNavigator: View {
             ChatStoreHub.shared.sync(accounts: AppDependencies.chatStoreAccounts(deps.auth))
             systemSearch?.refresh()
         }
+        // #VAPP-358: an app widget's typed button.
+        .modifier(AppWidgetInput())
         .task {
             HomeWidgetsPublisher.shared.refresh(auth: deps.auth, db: deps.db)
             // Capture runs index nothing (the store is the seed's).
@@ -598,6 +600,17 @@ struct AppNavigator: View {
             deps.deepLinkBus.navigateToLaunch(launch)
             return
         }
+        // #VAPP-358: exponential://app/<appId>[?appScreen=&appParams=&userId=]
+        // (an app widget's tap): the route of an app's own notification.
+        if url.host == HomeWidgets.Links.appHost, let appId = url.pathComponents.dropFirst().first {
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            var data: [AnyHashable: Any] = [InboxRoute.PushAppKeys.appId: String(appId)]
+            for item in items { data[item.name] = item.value }
+            if let target = InboxRoute.pushAppTarget(data) {
+                deps.deepLinkBus.navigateToApp(target, userId: data[HomeWidgets.Links.userId] as? String)
+            }
+            return
+        }
         // exponential://session/<sessionId>[?userId=<id>]: Android's session
         // link, the same route as a session push tap.
         if url.host == "session", let sessionId = url.pathComponents.dropFirst().first {
@@ -636,6 +649,9 @@ struct MainNavigator: View {
     /// over it (back = the list). nil = the first open: the list alone.
     @State private var lastSettingsPage: AppRoute?
     @State private var teamState = TeamState()
+    /// #PERF-42: the viewer's activity per team, what `composeTarget`'s
+    /// default reads: loaded off main (`loadScopeActivity`), never in a body.
+    @State private var scopeActivity: [String: String] = [:]
     /// EXP-698 r5: the bulk-selection bar takes the tab bar's slot, so the
     /// list tells the bar to stand down while a selection is live.
     @State private var tabBarChrome = TabBarChrome()
@@ -816,6 +832,7 @@ struct MainNavigator: View {
                 Task { await deps.syncManager.initialSync() }
             }
         }
+        .task(id: scopeActivityKey) { await loadScopeActivity(scopeActivityKey) }
         .onChange(of: deps.auth.accounts) { _, _ in
             boardLoader?.refresh()
             shareTargets?.refresh()
@@ -833,6 +850,7 @@ struct MainNavigator: View {
             stopObserving()
             teamState.teams = []
             teamState.boards = []
+            scopeActivity = [:]
             startObserving()
         }
         .onDisappear {
@@ -891,6 +909,13 @@ struct MainNavigator: View {
                 navigate({ openDeviceFromLink() }, dropped: { _ = deps.deepLinkBus.consumeDevice() })
             }
         }
+        // #VAPP-356: an app's own notification (inbox row or push) opens the
+        // app on its screen.
+        .onChange(of: deps.deepLinkBus.pendingApp) { _, target in
+            if target != nil {
+                navigate({ openAppFromNotification() }, dropped: { _ = deps.deepLinkBus.consumeApp() })
+            }
+        }
         // #EXP-1674: a link that resolved to a screen (`LinkOpener`).
         .onChange(of: deps.deepLinkBus.pendingLinkLanding) { _, landing in
             if landing != nil {
@@ -941,6 +966,7 @@ struct MainNavigator: View {
             }
             if deps.deepLinkBus.pendingInbox { openInboxFromPush() }
             if deps.deepLinkBus.pendingDeviceRowId != nil { openDeviceFromLink() }
+            if deps.deepLinkBus.pendingApp != nil { openAppFromNotification() }
             if deps.deepLinkBus.pendingLinkLanding != nil { openLinkLanding() }
             if deps.deepLinkBus.pendingLaunch != nil { openLaunch() }
         }
@@ -1098,6 +1124,7 @@ struct MainNavigator: View {
         switch sidebar {
         case let .chat(rootId): return .chat(accountId: accountId, chatId: rootId)
         case let .agentChannel(agentId): return .agentChannel(accountId: accountId, agentId: agentId)
+        case let .app(appId): return .appRun(accountId: accountId, appId: appId)
         default: return nil
         }
     }
@@ -1281,13 +1308,40 @@ struct MainNavigator: View {
         if isSplit, case let .board(id) = sidebar { return (accountId, id, false) }
         let boards = teamState.boards
         let recents = ScopeRecents.read(accountId: accountId, surface: .issue)
-        let userId = deps.auth.userId
-        let activity = (try? deps.db.pool(forAccountId: accountId).read { db in
-            try ScopeWorld.activity(db, userId: userId)
-        }) ?? [:]
-        let world = ScopeWorld.world(teams: teamState.teams, boards: boards, activity: activity)
         guard teamState.firstBoard != nil else { return nil }
+        let world = ScopeWorld.world(teams: teamState.teams, boards: boards, activity: scopeActivity)
         return (accountId, ScopePicker.resolveDefault(world: world, mode: .teamBoard, recents: recents).boardId, true)
+    }
+
+    /// What makes the viewer's activity worth reading again: another account
+    /// or team, a page change, the New popup.
+    private struct ScopeActivityKey: Equatable {
+        let accountId: String?
+        let userId: String?
+        let teamIds: [String]
+        let depth: Int
+        let newMenuOpen: Bool
+    }
+
+    private var scopeActivityKey: ScopeActivityKey {
+        ScopeActivityKey(
+            accountId: deps.auth.activeAccountId, userId: deps.auth.userId,
+            teamIds: teamState.teams.map(\.id), depth: path.count, newMenuOpen: newMenuOpen
+        )
+    }
+
+    /// #PERF-42: `composeTarget` is read on every body pass; its query on the
+    /// main thread waited for a reader connection while a sync held them all,
+    /// 4-5 s, up to a watchdog kill.
+    private func loadScopeActivity(_ key: ScopeActivityKey) async {
+        guard let accountId = key.accountId, let pool = try? deps.db.pool(forAccountId: accountId) else {
+            scopeActivity = [:]
+            return
+        }
+        let userId = key.userId
+        let activity = try? await pool.read { db in try ScopeWorld.activity(db, userId: userId) }
+        guard !Task.isCancelled, let activity, activity != scopeActivity else { return }
+        scopeActivity = activity
     }
 
     /// EXP-1212: every navigator-level path change runs through here. A New
@@ -1942,6 +1996,25 @@ extension MainNavigator {
         landOnRoot(of: .devices)
     }
 
+    /// #VAPP-356 (inbox-route.json `app`): exactly an app screen link's
+    /// landing (THE run view over the Teams tab), under the account the
+    /// notification belongs to. The app already running on top goes to the
+    /// screen in place, never a second copy over it.
+    private func openAppFromNotification() {
+        let bus = deps.deepLinkBus
+        let accountId = bus.pendingAppAccountId ?? issueAccountId(forUserId: bus.pendingAppUserId)
+        guard let target = bus.consumeApp() else { return }
+        let screen = target.screen.map { Apps.ScreenRequest(screen: $0, params: target.params) }
+        if case .appRun(accountId, target.appId, _)? = viewingRoute {
+            bus.pendingAppScreen = AppScreenLanding(accountId: accountId, appId: target.appId, screen: screen)
+            return
+        }
+        bus.navigateToLink(LinkLanding(accountId: accountId, destination: .push(
+            .appRun(accountId: accountId, appId: target.appId, screen: screen), over: .teams
+        )))
+        openLinkLanding()
+    }
+
     /// #EXP-1638 / #EXP-1830 (app-shortcuts.json OPENING): open what an
     /// app-icon shortcut, a widget tap or an App Intent names, through the
     /// openers the app already has, with THE back stack rule: whatever was
@@ -1967,8 +2040,12 @@ extension MainNavigator {
         case .home:
             landOnRoot(of: .chats)
         case .shortcut(.newIssue):
-            guard let board = composeTarget else { return }
-            launch(Self.newIssueRoute(board))
+            Task { @MainActor in
+                // A cold start gets here before the first load.
+                await loadScopeActivity(scopeActivityKey)
+                guard let board = composeTarget else { return }
+                launch(Self.newIssueRoute(board))
+            }
         case .shortcut(.newChat):
             bus.pendingComposerFocus = true
             launch(.agent(accountId: accountId, seed: .empty))
@@ -2002,13 +2079,16 @@ extension MainNavigator {
             }
         case .myIssues:
             // The last board's own chip (no default: the first board's).
-            guard let target = composeTarget,
-                  let boardId = target.boardId ?? teamState.firstBoard?.id else {
-                landOnRoot(of: .chats)
-                return
+            Task { @MainActor in
+                await loadScopeActivity(scopeActivityKey)
+                guard let target = composeTarget,
+                      let boardId = target.boardId ?? teamState.firstBoard?.id else {
+                    landOnRoot(of: .chats)
+                    return
+                }
+                bus.pendingMyIssues = true
+                launch(.board(accountId: target.accountId, id: boardId))
             }
-            bus.pendingMyIssues = true
-            launch(.board(accountId: target.accountId, id: boardId))
         case let .needsYou(card):
             launch(.needsYou(accountId: accountId, card: card))
         }

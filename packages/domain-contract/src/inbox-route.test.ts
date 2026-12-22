@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/inbox-route.json" with { type: "json" }
-import { inboxRowListed, inboxRowTarget, sessionTarget } from "./inbox-route"
+import { appPushData, inboxRowListed, inboxRowTarget, pushAppTarget, sessionTarget } from "./inbox-route"
 
 describe(`inbox row target (EXP-1456)`, () => {
   for (const entry of fixture.cases) {
@@ -9,6 +9,20 @@ describe(`inbox row target (EXP-1456)`, () => {
       expect(inboxRowTarget(entry.row)).toEqual(entry.expected as never)
     })
   }
+})
+
+describe(`an app's push (#VAPP-356)`, () => {
+  for (const entry of fixture.pushAppCases) {
+    test(entry.name, () => {
+      expect(pushAppTarget(entry.data as unknown as Record<string, string>)).toEqual(entry.expected as never)
+    })
+  }
+  test(`the server's data reads back`, () => {
+    const target = { appId: `a`, screen: `today`, params: { habit: `walk` } }
+    expect(pushAppTarget(appPushData(target))).toEqual(target)
+    expect(Object.keys(appPushData(target))).toEqual(Object.values(fixture.pushAppKeys))
+    expect(pushAppTarget(appPushData({ appId: `a`, screen: null, params: {} }))).toEqual({ appId: `a`, screen: null, params: {} })
+  })
 })
 
 describe(`session target (EXP-1456)`, () => {

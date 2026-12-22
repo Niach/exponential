@@ -1318,6 +1318,41 @@
           ],
           "result": null
         },
+        "notifications.push": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "title",
+              "type": "Text"
+            },
+            {
+              "name": "body",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "screen",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "params",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "actions",
+              "type": "List<Any>?",
+              "default": null
+            },
+            {
+              "name": "to",
+              "type": "List<Text>?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
         "people.add": {
           "class": "effect",
           "params": [

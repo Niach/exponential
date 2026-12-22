@@ -409,7 +409,7 @@ class IssueDetailViewModel @AssistedInject constructor(
      */
     val relations: StateFlow<List<RelationRow>> = combine(
         dbFlow.scopedQuery(emptyList()) { it.issueRelationDao().observeForIssue(issueId) },
-        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
+        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() },
         teamStatuses,
     ) { rows, issues, statuses ->
         val issuesById = issues.associateBy { it.id }
@@ -442,7 +442,7 @@ class IssueDetailViewModel @AssistedInject constructor(
      */
     val relationsUi: StateFlow<RelationsUi> = combine(
         dbFlow.scopedQuery(emptyList()) { it.issueRelationDao().observeForIssue(issueId) },
-        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
+        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() },
         _relationsToggled,
         _relationsShowAll,
     ) { rows, issues, toggled, showAll ->
@@ -599,7 +599,7 @@ class IssueDetailViewModel @AssistedInject constructor(
                 roots,
                 db.sessionDao().observeAll(),
                 db.sessionIssueDao().observeAll(),
-                db.issueDao().observeAll(),
+                db.issueDao().observeAllBrief(),
                 // #EXP-1380: only the card-less rows the roots' titles read,
                 // never every synced message.
                 roots.map { rows -> rows.map { it.id }.sorted() }.distinctUntilChanged().flatMapLatest { ids ->
@@ -665,7 +665,7 @@ class IssueDetailViewModel @AssistedInject constructor(
 
     /** Candidate canonical issues: same team, not this issue. */
     val duplicateCandidates: StateFlow<List<IssueEntity>> = combine(
-        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
+        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() },
         dbFlow.scopedQuery(emptyList()) { it.boardDao().observeAll() },
         _board,
     ) { issues, boards, board ->
@@ -772,7 +772,7 @@ class IssueDetailViewModel @AssistedInject constructor(
      * IssueRefProvider.
      */
     val issueRefCandidates: StateFlow<List<IssueRefTarget>> = combine(
-        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
+        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() },
         dbFlow.scopedQuery(emptyList()) { it.boardDao().observeAll() },
         _board,
         teamStatuses,

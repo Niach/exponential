@@ -1,5 +1,6 @@
 package com.exponential.app.ui.inbox
 
+import com.exponential.app.domain.InboxRoute
 import com.exponential.app.domain.EmptyStateCopy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,6 +69,8 @@ fun InboxListContent(
     // #EXP-1534: an agent_signed_out row opens its device's settings
     // (the `devices` row id).
     onOpenDevice: (String) -> Unit = {},
+    // #VAPP-356: an app's own notification opens the app on its screen.
+    onOpenApp: (InboxRoute.AppTarget) -> Unit = {},
     // EXP-933: an issue row whose latest notification is an agent's message
     // opens the issue on its Results face.
     onOpenIssueGuide: (String) -> Unit = onOpenIssue,
@@ -106,6 +109,7 @@ fun InboxListContent(
                         unread = entry.unread,
                     ) {
                         viewModel.markMessageRead(entry.notification)
+                        entry.app?.let(onOpenApp)
                         entry.sessionId?.let(onOpenSession)
                     }
                     // A blocked run (EXP-980): marks read and opens the run —

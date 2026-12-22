@@ -1,5 +1,5 @@
-//! logind (the real session only): lock on `loginctl lock-session` and
-//! before the machine suspends.
+//! logind (the real session only): lock on `loginctl lock-session`, always,
+//! and before the machine suspends, with `[lock] on_suspend` (#AOS-16).
 //!
 //! The signals come from `gdbus monitor` on the system bus (no D-Bus
 //! library in the compositor). A delay inhibitor (`systemd-inhibit
@@ -85,11 +85,6 @@ fn take_inhibitor() -> Option<Held> {
         .ok()
 }
 
-/// Whether the real session listens to logind.
-pub fn listens(config: &crate::Config) -> bool {
-    config.lock.on_suspend
-}
-
 /// What logind's signals do, with the inhibitor that holds suspend back.
 pub struct Listener {
     inhibitor: Option<Held>,
@@ -106,8 +101,14 @@ impl Listener {
         match signal {
             Signal::Lock => state.request_lock(),
             Signal::PrepareForSleep(true) => {
+                let held = self.inhibitor.take();
+                // Read now: the setting changes while we run. Off: dropping
+                // `held` lets suspend go on at once.
+                if !state.config.lock.on_suspend {
+                    return;
+                }
                 state.request_lock();
-                let Some(held) = self.inhibitor.take() else { return };
+                let Some(held) = held else { return };
                 let since = Instant::now();
                 let _ = state.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(50)), move |_, _, state| {
                     if state.lock_confirmed() || since.elapsed() > Duration::from_secs(2) {
@@ -127,12 +128,10 @@ impl Listener {
     }
 }
 
-/// Starts listening when `[lock] on_suspend` is on, whichever lock is
-/// configured (`[lock] command` or the sealed lock).
+/// Starts listening, whichever lock is configured (`[lock] command` or the
+/// sealed lock) and whatever `[lock] on_suspend` says: `loginctl
+/// lock-session` always locks (#AOS-16).
 pub fn start(state: &mut Ede) {
-    if !listens(&state.config) {
-        return;
-    }
     let our_session = std::env::var("XDG_SESSION_ID").map(|id| session_path(&id)).unwrap_or_default();
     let mut monitor = match Held::spawn(Command::new("gdbus").args(["monitor", "--system", "--dest", "org.freedesktop.login1"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())) {
         Ok(child) => child,

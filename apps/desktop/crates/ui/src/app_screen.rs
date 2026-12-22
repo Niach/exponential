@@ -150,6 +150,24 @@ pub(crate) fn open_app_screen(
     crate::navigation::navigate(window, cx, Screen::AppRun { app });
 }
 
+/// #VAPP-356 (inbox-route.json `app`): an app's own notification opens the
+/// app's RUN VIEW on `screen`, else on its home.
+pub(crate) fn open_target(
+    window: &Window,
+    cx: &mut App,
+    app_id: String,
+    screen: Option<String>,
+    params: std::collections::BTreeMap<String, String>,
+) {
+    match screen {
+        Some(screen) => {
+            let params = params.into_iter().map(|(name, value)| (name, Value::String(value))).collect();
+            open_app_screen(window, cx, app_id, screen, params);
+        }
+        None => crate::navigation::navigate(window, cx, Screen::AppRun { app: app_id }),
+    }
+}
+
 /// The pending screen request for the editor `shows` answers for, consumed.
 fn take_screen_request(shows: impl Fn(&str) -> bool, cx: &mut App) -> Option<(String, serde_json::Map<String, Value>)> {
     let request = cx.try_global::<AppScreenRequest>()?.0.as_ref()?;

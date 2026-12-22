@@ -18,4 +18,11 @@
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_icon</item>
         <item name="postSplashScreenTheme">@style/Theme.Exponential</item>
     </style>
+
+    <!-- #VAPP-358: a widget's typed value, THE alert over the home screen. -->
+    <style name="Theme.Exponential.Overlay" parent="Theme.Exponential">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

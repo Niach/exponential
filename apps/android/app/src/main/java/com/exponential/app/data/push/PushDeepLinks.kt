@@ -2,6 +2,8 @@ package com.exponential.app.data.push
 
 import com.exponential.app.data.auth.ServerAccount
 import com.exponential.app.domain.InboxRoute
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Pure routing rules for a tapped push, shared by the two delivery paths: the
@@ -61,6 +63,9 @@ object PushDeepLinks {
         /** #EXP-1534: the Devices page with this device's (devices row id) settings open. */
         data class Device(val deviceId: String) : Target
 
+        /** #VAPP-356: an app's own notification: the app on its screen. */
+        data class App(val app: InboxRoute.AppTarget) : Target
+
         /** The My Work inbox — where an agent's message renders (EXP-801). */
         data object Inbox : Target
     }
@@ -84,6 +89,7 @@ object PushDeepLinks {
      * without (a broadcast, a pruned run) lands in the inbox, where its row
      * lives. #EXP-1534: an `agent_signed_out` naming a device opens that
      * device's settings; one without (the device was removed) the inbox.
+     * #VAPP-356: an app's own ([app]) opens the app on its screen.
      */
     fun target(
         type: String?,
@@ -91,10 +97,12 @@ object PushDeepLinks {
         sessionId: String? = null,
         deviceId: String? = null,
         card: Card? = null,
-    ): Target? = when (val row = InboxRoute.inboxRowTarget(type, issueId, sessionId, deviceId)) {
+        app: InboxRoute.AppTarget? = null,
+    ): Target? = when (val row = InboxRoute.inboxRowTarget(type, issueId, sessionId, deviceId, app)) {
         is InboxRoute.RowTarget.Issue -> if (row.results) Target.IssueGuide(row.issueId) else Target.Issue(row.issueId)
         is InboxRoute.RowTarget.Session -> Target.Session(row.sessionId, card)
         is InboxRoute.RowTarget.Device -> Target.Device(row.deviceId)
+        is InboxRoute.RowTarget.App -> Target.App(row.app)
         InboxRoute.RowTarget.None ->
             if (type == TYPE_AGENT_MESSAGE || type == TYPE_SESSION_BLOCKED || type == TYPE_AGENT_SIGNED_OUT) {
                 Target.Inbox
@@ -119,6 +127,10 @@ object PushDeepLinks {
                     (card.rootId?.let { "&$PARAM_ROOT=${percentEncode(it)}" } ?: "")
             } ?: "")
             is Target.Device -> "exponential://device/${target.deviceId}"
+            is Target.App -> "exponential://app/${target.app.appId}" + (target.app.screen?.let { screen ->
+                "?${InboxRoute.PushAppKeys.SCREEN}=${percentEncode(screen)}" +
+                    "&${InboxRoute.PushAppKeys.PARAMS}=${percentEncode(JsonObject(target.app.params.mapValues { JsonPrimitive(it.value) }).toString())}"
+            } ?: "")
             Target.Inbox -> "exponential://inbox"
         }
         if (targetUserId.isNullOrEmpty()) return base

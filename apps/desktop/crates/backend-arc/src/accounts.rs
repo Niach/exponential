@@ -50,6 +50,20 @@ impl Choice {
             none
         })
     }
+
+    /// What is picked for `agent` in the backend's `store`: nothing while
+    /// the other CLI is the picked one.
+    pub fn of(store: &Store, agent: CodingAgent) -> Choice {
+        let picked = Choice::load(&store.file(FILE), agent);
+        if picked.agent == agent {
+            return picked;
+        }
+        Choice {
+            agent,
+            account: None,
+            model: None,
+        }
+    }
 }
 
 /// This computer's account store. A worker's own data dir is its backend's,
@@ -183,6 +197,41 @@ fn subdirs(dir: &Path) -> impl Iterator<Item = PathBuf> {
     entries(dir).filter(|p| p.is_dir())
 }
 
+/// `agent` answers from the next turn on, on the login `account` (its id)
+/// and `model`: what `arcd agent use` and the phone's `agent.use` (amendments
+/// 24) both store. One left out stays as it was picked for `agent`. An `Err`
+/// for an unknown login or model comes before anything is changed.
+pub fn use_login(
+    store: &Store,
+    accounts: Option<&AccountStore>,
+    agent: CodingAgent,
+    account: Option<&str>,
+    model: Option<&str>,
+) -> Result<(), String> {
+    if let Some(id) = account {
+        if accounts.and_then(|s| profiles::get(s.dir(), agent, id)).is_none() {
+            return Err(format!("no {agent} login with this id on this computer"));
+        }
+    }
+    if let Some(model) = model {
+        let known = agent.model_values().contains(&model)
+            || (agent == CodingAgent::Claude && claude_model_pick(model).is_some());
+        if !known {
+            return Err(format!("model `{model}`: {}", agent.model_values().join(", ")));
+        }
+    }
+    let kept = Choice::of(store, agent);
+    let choice = Choice {
+        agent,
+        account: account.map(|id| id.trim().to_string()).or(kept.account),
+        model: model.map(str::to_string).or(kept.model),
+    };
+    store
+        .save_choice(&choice)
+        .map_err(|e| format!("save the agent's account: {e}"))?;
+    choose(store, Some(Who::of(agent))).map_err(|e| format!("save who answers: {e}"))
+}
+
 // --- `arcd agent` ------------------------------------------------------------
 
 pub const USAGE: &str = "  arcd agent [list]                 the logins your ARC's agent can run on, with their usage
@@ -220,24 +269,7 @@ fn run(store: &Store, agent: CodingAgent, accounts: &AccountStore, args: &[Strin
             let logins = accounts.usage(agent);
             let login = find(&logins, agent, account)?;
             let model = model.trim();
-            let known = agent.model_values().contains(&model)
-                || (agent == CodingAgent::Claude && claude_model_pick(model).is_some());
-            if !known {
-                return Err(format!("model `{model}`: {}", agent.model_values().join(", ")));
-            }
-            let choice = Choice {
-                agent,
-                account: Some(login.profile_id.clone()),
-                model: Some(model.into()),
-            };
-            store
-                .save_choice(&choice)
-                .map_err(|e| format!("save the agent's account: {e}"))?;
-            let who = match agent {
-                CodingAgent::Codex => Who::Codex,
-                _ => Who::Claude,
-            };
-            choose(store, Some(who)).map_err(|e| format!("save who answers: {e}"))?;
+            use_login(store, Some(accounts), agent, Some(&login.profile_id), Some(model))?;
             Ok(format!(
                 "Your ARC talks to {agent} as {} on {model}, from its next turn.",
                 login.name
@@ -426,6 +458,40 @@ pub(crate) mod tests {
         let out = arcd("list").unwrap();
         assert!(!out.contains('*') && !out.contains("None picked"), "{out}");
         assert!(out.lines().last().unwrap().starts_with("Your Assistant in Exponential answers"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_is_left_out_stays_picked() {
+        let rows = [("0000000a", "a@x.at", true, 0), ("0000000b", "b@x.at", true, 0)];
+        let (dir, accounts) = logins("use-login", &rows);
+        let store = Store::new(dir.join("arc"));
+        let pick = |agent, account, model| use_login(&store, Some(&accounts), agent, account, model);
+        let stored = || {
+            let c = Choice::load(&store.file(FILE), CodingAgent::Claude);
+            (c.agent, c.account, c.model)
+        };
+        let of = |agent, account: Option<&str>, model: Option<&str>| {
+            (agent, account.map(str::to_string), model.map(str::to_string))
+        };
+        use CodingAgent::{Claude, Codex};
+        pick(Claude, Some("0000000a"), Some("opus")).unwrap();
+        pick(Claude, Some("0000000b"), None).unwrap();
+        assert_eq!(stored(), of(Claude, Some("0000000b"), Some("opus")));
+        pick(Claude, None, Some("sonnet")).unwrap();
+        assert_eq!(stored(), of(Claude, Some("0000000b"), Some("sonnet")));
+        // Unknown: nothing changes, not even the half that is known.
+        choose(&store, Some(Who::Exponential)).unwrap();
+        assert!(pick(Claude, Some("0000000c"), Some("opus")).is_err());
+        assert!(pick(Claude, Some("0000000a"), Some("gpt-6-sol")).is_err());
+        assert!(pick(Codex, Some("0000000a"), None).is_err(), "a Claude login");
+        assert!(use_login(&store, None, Claude, Some("0000000a"), None).is_err());
+        assert_eq!(stored(), of(Claude, Some("0000000b"), Some("sonnet")));
+        assert_eq!(chosen(&store, Claude), Some(Who::Exponential));
+        // The other CLI starts with nothing of the first one's.
+        pick(Codex, None, Some("gpt-6-sol")).unwrap();
+        assert_eq!(stored(), of(Codex, None, Some("gpt-6-sol")));
+        assert_eq!(chosen(&store, Claude), Some(Who::Codex));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

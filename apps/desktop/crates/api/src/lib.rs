@@ -121,6 +121,7 @@ pub mod voice;
 pub mod teams;
 pub mod widgets;
 
+pub mod app_deep_link;
 mod encode;
 
 pub use accounts::{Account, AuthEvent, AuthStore};
