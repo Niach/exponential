@@ -15,6 +15,8 @@ import {
   type S3ClientConfig,
 } from "@aws-sdk/client-s3"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
+import { Agent as HttpAgent } from "node:http"
+import { Agent as HttpsAgent } from "node:https"
 import { StorageThrottledError } from "@/lib/storage/errors"
 import { outcomeOf, recordCall, recordPresign } from "@/lib/storage/call-stats"
 
@@ -62,7 +64,17 @@ export function storageClientConfig(
     maxAttempts: limits.maxAttempts,
     // A per-request `requestTimeout` (the `short` calls) throws instead of
     // only warning; no request sets one by default.
-    requestHandler: { connectionTimeout: limits.connectionTimeoutMs, throwOnRequestTimeout: true },
+    // #PERF-33: a fresh connection per request, no keep-alive. Every night
+    // (00-04Z) prod's storage calls ran out their 5 s attempts (~15 s calls)
+    // while the same bucket answered mint in 0.2-0.7 s in the same minutes:
+    // an idle pooled socket that the path drops without a FIN hangs the next
+    // request on it until the timeout. A new TLS handshake costs ~100 ms.
+    requestHandler: {
+      connectionTimeout: limits.connectionTimeoutMs,
+      throwOnRequestTimeout: true,
+      httpAgent: new HttpAgent({ keepAlive: false }),
+      httpsAgent: new HttpsAgent({ keepAlive: false }),
+    },
     credentials:
       process.env.S3_ACCESS_KEY && process.env.S3_SECRET_KEY
         ? {

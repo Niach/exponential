@@ -89,7 +89,7 @@ html:not(.dark) {
   --glass-stroke-section: var(--color-border-primary, #e5e5e5);
   --glass-stroke-card: var(--color-border-primary, #e5e5e5);
   --glass-stroke-strong: var(--color-border-secondary, #d4d4d4);
-  --glass-stroke-active: var(--color-border-secondary, #a1a1a1);
+  --glass-stroke-active: var(--color-border-secondary, #71717a);
   --glass-fill-own: #e7f0fe;
   --code-text: #2b59c8;
   --code-fill: #2b59c81f;
