@@ -214,6 +214,7 @@ class AppWidgetsRefresher @Inject constructor(
             PushDeepLinks.uri(PushDeepLinks.Target.App(InboxRoute.AppTarget(it.appId, answer?.screen, answer?.params.orEmpty())), userId)
         } ?: WidgetLinks.HOME
         root.setOnClickPendingIntent(R.id.home_widget_root, pendingOpen(id, open))
+        root.setViewPadding(R.id.home_widget_root, px(HomeWidgets.LOOK_PADDING), px(HomeWidgets.LOOK_PADDING), px(HomeWidgets.LOOK_PADDING), px(HomeWidgets.LOOK_PADDING))
         if (widget == null || widget.gone || answer == null) {
             root.setViewVisibility(R.id.home_widget_header, View.GONE)
             root.setViewVisibility(R.id.home_widget_rows, View.GONE)
@@ -237,26 +238,39 @@ class AppWidgetsRefresher @Inject constructor(
         body.setViewVisibility(R.id.home_widget_app_label, if (layout.label == null) View.GONE else View.VISIBLE)
         body.removeAllViews(R.id.home_widget_app_buttons)
         val busy = tap == Tap.Running
+        // The faces stay where `look` puts them; each one's tap area takes half the gap to the
+        // next, or, standing alone, what makes it TAP_ALONE_DP tall. It reaches into the card's
+        // own padding, so that gives way at the bottom.
+        val hasButtons = layout.buttons.isNotEmpty() || layout.logged != null
+        val alone = layout.buttons.size <= 1
+        val tapPadding = if (alone) (TAP_ALONE_DP - HomeWidgets.LOOK_BUTTON_HEIGHT) / 2 else HomeWidgets.LOOK_BUTTON_GAP / 2
+        val below = if (!small) HomeWidgets.LOOK_BUTTON_GAP / 2 else if (hasButtons) tapPadding else 0
+        root.setViewPadding(
+            R.id.home_widget_root,
+            px(HomeWidgets.LOOK_PADDING), px(HomeWidgets.LOOK_PADDING), px(HomeWidgets.LOOK_PADDING), px(HomeWidgets.LOOK_PADDING - below),
+        )
+        if (small && hasButtons) body.setViewPadding(R.id.home_widget_app_text, 0, 0, 0, px(HomeWidgets.LOOK_BUTTON_HEIGHT + tapPadding))
         layout.buttons.forEach { button ->
-            val view = button(button.title, button.primary, busy)
-            if (!busy && id != 0) view.setOnClickPendingIntent(R.id.home_widget_app_button, pendingTap(id, button))
+            val view = button(button.title, button.primary, busy, tapPadding)
+            if (!busy && id != 0) view.setOnClickPendingIntent(R.id.home_widget_app_button_tap, pendingTap(id, button))
             body.addView(R.id.home_widget_app_buttons, view)
         }
         layout.logged?.let { logged ->
-            val view = button(logged, primary = false, dimmed = false)
+            val view = button(logged, primary = false, dimmed = false, tapPadding)
             ExpIcons.byConcept(HomeWidgets.ICON_LOGGED)?.let {
                 view.setImageViewBitmap(R.id.home_widget_app_button_glyph, WidgetGlyphs.bitmap(it, DesignTokens.Palette.SecondaryForeground, px(HomeWidgets.LOOK_GLYPH)))
                 view.setViewVisibility(R.id.home_widget_app_button_glyph, View.VISIBLE)
             }
             body.addView(R.id.home_widget_app_buttons, view)
         }
-        body.setViewVisibility(R.id.home_widget_app_buttons, if (layout.buttons.isEmpty() && layout.logged == null) View.GONE else View.VISIBLE)
+        body.setViewVisibility(R.id.home_widget_app_buttons, if (hasButtons) View.VISIBLE else View.GONE)
         root.addView(R.id.home_widget_rows, body)
         return root
     }
 
-    private fun button(title: String, primary: Boolean, dimmed: Boolean): RemoteViews {
+    private fun button(title: String, primary: Boolean, dimmed: Boolean, tapPadding: Int): RemoteViews {
         val view = RemoteViews(context.packageName, R.layout.home_widget_app_button)
+        view.setViewPadding(R.id.home_widget_app_button_tap, 0, px(tapPadding), 0, px(tapPadding))
         view.setInt(R.id.home_widget_app_button, "setBackgroundResource", if (primary) R.drawable.home_widget_button_primary else R.drawable.home_widget_button_secondary)
         view.setTextViewText(R.id.home_widget_app_button_title, title)
         val color = if (primary) DesignTokens.Palette.PrimaryForeground else DesignTokens.Palette.SecondaryForeground
@@ -293,5 +307,7 @@ class AppWidgetsRefresher @Inject constructor(
         /** From three cells the buttons stand beside the value. */
         const val MEDIUM_MIN_WIDTH_DP = 250
         const val DIMMED = 0.5f
+        /** A lone button's tap area; stacked ones share the gap between their faces. */
+        const val TAP_ALONE_DP = 48
     }
 }

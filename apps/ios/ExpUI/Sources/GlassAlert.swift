@@ -218,7 +218,7 @@ public struct GlassAlert<Content: View>: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: GlassAlertMetrics.cornerRadius)
-                .stroke(GlassTokens.strokeCard, lineWidth: GlassTokens.hairline * 2)
+                .strokeBorder(GlassTokens.strokeCard, lineWidth: GlassTokens.hairline)
         )
         .frame(maxWidth: GlassAlertMetrics.maxWidth)
         .accessibilityElement(children: .contain)

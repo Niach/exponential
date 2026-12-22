@@ -259,8 +259,15 @@ struct AppWidgetBody: View {
         }
     }
 
+    /// What a button's tap area adds above and below its face, which stays
+    /// where `look` puts it: half the gap to the next one, or, standing
+    /// alone, what makes it 44pt tall.
+    private var tapPadding: CGFloat {
+        app.layout.buttons.count > 1 ? Look.buttonGap / 2 : (44 - Look.buttonHeight) / 2
+    }
+
     private var buttons: some View {
-        VStack(spacing: Look.buttonGap) {
+        VStack(spacing: 0) {
             ForEach(app.layout.buttons, id: \.index) { button in
                 Group {
                     if button.typed {
@@ -288,12 +295,17 @@ struct AppWidgetBody: View {
                     Text(logged)
                 }
                 .modifier(ButtonFace(primary: false))
+                .padding(.vertical, tapPadding)
             }
         }
+        .padding(.vertical, -tapPadding)
     }
 
     private func face(_ button: HomeWidgets.AppButton) -> some View {
-        Text(button.title).modifier(ButtonFace(primary: button.primary))
+        Text(button.title)
+            .modifier(ButtonFace(primary: button.primary))
+            .padding(.vertical, tapPadding)
+            .contentShape(Rectangle())
     }
 
     private struct ButtonFace: ViewModifier {
