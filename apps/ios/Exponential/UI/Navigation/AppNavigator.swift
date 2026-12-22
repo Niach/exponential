@@ -636,6 +636,9 @@ struct MainNavigator: View {
     /// over it (back = the list). nil = the first open: the list alone.
     @State private var lastSettingsPage: AppRoute?
     @State private var teamState = TeamState()
+    /// #PERF-42: the viewer's activity per team, what `composeTarget`'s
+    /// default reads: loaded off main (`loadScopeActivity`), never in a body.
+    @State private var scopeActivity: [String: String] = [:]
     /// EXP-698 r5: the bulk-selection bar takes the tab bar's slot, so the
     /// list tells the bar to stand down while a selection is live.
     @State private var tabBarChrome = TabBarChrome()
@@ -816,6 +819,7 @@ struct MainNavigator: View {
                 Task { await deps.syncManager.initialSync() }
             }
         }
+        .task(id: scopeActivityKey) { await loadScopeActivity(scopeActivityKey) }
         .onChange(of: deps.auth.accounts) { _, _ in
             boardLoader?.refresh()
             shareTargets?.refresh()
@@ -833,6 +837,7 @@ struct MainNavigator: View {
             stopObserving()
             teamState.teams = []
             teamState.boards = []
+            scopeActivity = [:]
             startObserving()
         }
         .onDisappear {
@@ -1281,13 +1286,40 @@ struct MainNavigator: View {
         if isSplit, case let .board(id) = sidebar { return (accountId, id, false) }
         let boards = teamState.boards
         let recents = ScopeRecents.read(accountId: accountId, surface: .issue)
-        let userId = deps.auth.userId
-        let activity = (try? deps.db.pool(forAccountId: accountId).read { db in
-            try ScopeWorld.activity(db, userId: userId)
-        }) ?? [:]
-        let world = ScopeWorld.world(teams: teamState.teams, boards: boards, activity: activity)
         guard teamState.firstBoard != nil else { return nil }
+        let world = ScopeWorld.world(teams: teamState.teams, boards: boards, activity: scopeActivity)
         return (accountId, ScopePicker.resolveDefault(world: world, mode: .teamBoard, recents: recents).boardId, true)
+    }
+
+    /// What makes the viewer's activity worth reading again: another account
+    /// or team, a page change, the New popup.
+    private struct ScopeActivityKey: Equatable {
+        let accountId: String?
+        let userId: String?
+        let teamIds: [String]
+        let depth: Int
+        let newMenuOpen: Bool
+    }
+
+    private var scopeActivityKey: ScopeActivityKey {
+        ScopeActivityKey(
+            accountId: deps.auth.activeAccountId, userId: deps.auth.userId,
+            teamIds: teamState.teams.map(\.id), depth: path.count, newMenuOpen: newMenuOpen
+        )
+    }
+
+    /// #PERF-42: `composeTarget` is read on every body pass; its query on the
+    /// main thread waited for a reader connection while a sync held them all,
+    /// 4-5 s, up to a watchdog kill.
+    private func loadScopeActivity(_ key: ScopeActivityKey) async {
+        guard let accountId = key.accountId, let pool = try? deps.db.pool(forAccountId: accountId) else {
+            scopeActivity = [:]
+            return
+        }
+        let userId = key.userId
+        let activity = try? await pool.read { db in try ScopeWorld.activity(db, userId: userId) }
+        guard !Task.isCancelled, let activity, activity != scopeActivity else { return }
+        scopeActivity = activity
     }
 
     /// EXP-1212: every navigator-level path change runs through here. A New
@@ -1967,8 +1999,12 @@ extension MainNavigator {
         case .home:
             landOnRoot(of: .chats)
         case .shortcut(.newIssue):
-            guard let board = composeTarget else { return }
-            launch(Self.newIssueRoute(board))
+            Task { @MainActor in
+                // A cold start gets here before the first load.
+                await loadScopeActivity(scopeActivityKey)
+                guard let board = composeTarget else { return }
+                launch(Self.newIssueRoute(board))
+            }
         case .shortcut(.newChat):
             bus.pendingComposerFocus = true
             launch(.agent(accountId: accountId, seed: .empty))
@@ -2002,13 +2038,16 @@ extension MainNavigator {
             }
         case .myIssues:
             // The last board's own chip (no default: the first board's).
-            guard let target = composeTarget,
-                  let boardId = target.boardId ?? teamState.firstBoard?.id else {
-                landOnRoot(of: .chats)
-                return
+            Task { @MainActor in
+                await loadScopeActivity(scopeActivityKey)
+                guard let target = composeTarget,
+                      let boardId = target.boardId ?? teamState.firstBoard?.id else {
+                    landOnRoot(of: .chats)
+                    return
+                }
+                bus.pendingMyIssues = true
+                launch(.board(accountId: target.accountId, id: boardId))
             }
-            bus.pendingMyIssues = true
-            launch(.board(accountId: target.accountId, id: boardId))
         case let .needsYou(card):
             launch(.needsYou(accountId: accountId, card: card))
         }
