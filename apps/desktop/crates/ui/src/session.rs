@@ -166,6 +166,7 @@ pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
                 crate::session_pickup::install(cx);
             } else {
                 crate::device_merge::start(account, cx);
+                crate::talk_host::follow_voice_settings(account, cx);
             }
             // §08 device presence: dial the steer control socket for this
             // account (no-op when steer is disabled/unconfigured). A viewer

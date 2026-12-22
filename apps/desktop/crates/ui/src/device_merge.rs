@@ -48,6 +48,18 @@ struct Plan {
     left_out: serde_json::Value,
 }
 
+impl Record {
+    /// Appended, never replaced: a merge whose answer got lost already moved
+    /// the rows an earlier list names. The same list twice is one.
+    fn note(&mut self, merge: &Merge, now: &str, moved: serde_json::Value, left_out: serde_json::Value) {
+        if self.plans.last().is_some_and(|last| (&last.moved, &last.left_out) == (&moved, &left_out)) {
+            return;
+        }
+        let (from, into) = (merge.from.clone(), merge.into.clone());
+        self.plans.push(Plan { from, into, planned_at: now.to_string(), moved, left_out });
+    }
+}
+
 fn record_path(data_dir: &Path, account_id: &str) -> PathBuf {
     data_dir.join("accounts").join(account_id).join("device-merge.json")
 }
@@ -152,28 +164,18 @@ impl Merge {
         for dry_run in [true, false] {
             match ask(&self.input(now, dry_run)) {
                 Ok(MergeAnswer::Planned { moved, left_out }) if dry_run => {
-                    let plan = Plan {
-                        from: self.from.clone(),
-                        into: self.into.clone(),
-                        planned_at: now.to_string(),
-                        moved,
-                        left_out,
-                    };
-                    // Appended: a merge whose answer got lost already moved
-                    // the rows an earlier list names.
-                    let known = record
-                        .plans
-                        .last()
-                        .is_some_and(|last| (&last.moved, &last.left_out) == (&plan.moved, &plan.left_out));
-                    if !known {
-                        record.plans.push(plan);
-                    }
+                    record.note(self, now, moved, left_out);
                     if let Err(err) = write_record(&self.record, &record) {
                         log::warn!("device merge: {}: {err}", self.record.display());
                         return Step::Later(RETRY_FAILED);
                     }
                 }
-                Ok(MergeAnswer::Merged { .. }) if !dry_run => break,
+                Ok(MergeAnswer::Merged { moved, left_out }) if !dry_run => {
+                    // What really moved: a row may have landed there since
+                    // the list was made.
+                    record.note(self, now, moved, left_out);
+                    break;
+                }
                 Ok(MergeAnswer::Nothing) => break,
                 Ok(MergeAnswer::Waiting { reason }) => {
                     log::debug!("device merge: waiting ({reason})");
@@ -284,16 +286,18 @@ mod tests {
             let record = read_record(&path);
             assert_eq!(record.plans[0].moved, moved);
             assert_eq!(record.done_at, None);
-            Ok(MergeAnswer::Merged { moved: moved.clone(), left_out: serde_json::json!({}) })
+            // One more landed there meanwhile.
+            Ok(MergeAnswer::Merged { moved: serde_json::json!({ "sessions": ["s1", "s2"] }), left_out: serde_json::json!({}) })
         });
         assert_eq!(step, Step::Done);
+        assert_eq!(read_record(&path).plans[1].moved["sessions"][1], "s2", "what really moved is kept too");
         assert_eq!(*asked.borrow(), [true, false]);
         assert_eq!(leftover_of(dir, "a1"), None, "one device from here on");
         assert!(Merge::load(&account(), dir, dir).is_none());
         // The service goes, the app is the device; the list stays.
         reopen(&account(), dir);
         assert!(leftover_of(dir, "a1").is_some());
-        assert_eq!(read_record(&path).plans.len(), 1);
+        assert_eq!(read_record(&path).plans.len(), 2);
     }
 
     #[test]
@@ -311,7 +315,7 @@ mod tests {
         assert!(leftover_of(home.path(), "a1").is_some());
         // It had gone through: the second list is empty, the first one stays.
         assert_eq!(merge.step("t4", &|input| Ok(if input.dry_run { answer("none") } else {
-            MergeAnswer::Merged { moved: serde_json::json!([]), left_out: serde_json::json!({}) }
+            MergeAnswer::Merged { moved: serde_json::json!(["none"]), left_out: serde_json::json!({}) }
         })), Step::Done);
         let plans = read_record(&merge.record).plans;
         assert_eq!(plans.iter().map(|plan| plan.planned_at.as_str()).collect::<Vec<_>>(), ["t1", "t4"]);

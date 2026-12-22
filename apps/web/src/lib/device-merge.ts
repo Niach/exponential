@@ -2,7 +2,7 @@ import { createPublicKey, verify } from "node:crypto"
 import { TRPCError } from "@trpc/server"
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 import { DESKTOP_APP_CAP } from "@exp/domain-contract/desktop-app"
-import { agents, deviceKeys, devices, installs, mcpServers, sessions } from "@/db/schema"
+import { agents, deviceKeys, devices, installApprovals, installs, mcpServers, sessions, teamMembers } from "@/db/schema"
 import { agentOnDevice } from "@/lib/agents/runner-sql"
 import { DEVICE_KEY_PROOF_SKEW_MS } from "@/lib/device-keys"
 import { firstSharerTeams, hostedByCondition, lockDeviceShares } from "@/lib/sessions/host"
@@ -16,11 +16,15 @@ import { deviceRowIsOnline } from "@/lib/steer-devices"
 //
 // - PROOF: one message signed by BOTH installs' keys, so one process holds
 //   both: the service's machine key (pinned for `into`, FEED-154) and the
-//   desktop app's install key (its `installs` row names `from`). The
-//   service also has to have seen the app in its own data dir (the cap).
+//   desktop app's install key (its `installs` row names `from`, and it is
+//   approved where the account approves its installs, #EXP-1950: a sign-in
+//   token alone brings no such install). The service also has to have seen
+//   the app in its own data dir (the cap).
 // - ACCESS never widens: shares and runner teams of `from` are never
 //   written to `into`; what would only work through a share `into` lacks
-//   stays where it is. All of it is named in `leftOut`.
+//   stays where it is: a shared session (its team may steer it), a team's
+//   agent with its conversations, an MCP server of a team the caller does
+//   not own. All of it is named in `leftOut`.
 // - NOTHING is deleted: `from` stays as an empty device, its owner removes
 //   it. A second call finds nothing to move.
 // - UNDO: the answer lists every id that moved (the app saves the dry run's
@@ -50,14 +54,16 @@ export type DeviceMergeLeftOut = {
   runnerTeamIds: string[]
   sessions: string[]
   agents: string[]
+  mcpServers: string[]
 }
 
 export type DeviceMergeResult =
   /** `from` is no device of the caller's (any more). */
   | { status: `nothing` }
   /** Ask again later: `busy` = `from` still reports; `target` = the service
-   *  has not registered as this computer's device yet. */
-  | { status: `waiting`; reason: `busy` | `target` }
+   *  has not registered as this computer's device yet; `install` = the app's
+   *  install has not registered, or waits for its approval. */
+  | { status: `waiting`; reason: `busy` | `target` | `install` }
   | { status: `planned` | `merged`; moved: DeviceMergePlan; leftOut: DeviceMergeLeftOut }
 
 const HEX_KEY = /^[0-9a-f]{64}$/
@@ -104,6 +110,17 @@ export function assertMergeSigned(userId: string, input: DeviceMergeInput, now: 
 const without = (teams: string[] | null, kept: string[] | null) =>
   (teams ?? []).filter((teamId) => !(kept ?? []).includes(teamId))
 
+/** #EXP-1950: an account whose installs are approved ones vouches only with
+ *  an approved one; an account that approves none has no such rule yet. */
+async function installStands(tx: Tx, userId: string, installId: string): Promise<boolean> {
+  const approved = await tx
+    .selectDistinct({ id: installs.id })
+    .from(installApprovals)
+    .innerJoin(installs, eq(installs.id, installApprovals.subjectInstallId))
+    .where(and(eq(installs.userId, userId), isNull(installs.revokedAt), inArray(installApprovals.kind, [`root`, `approve`])))
+  return approved.length === 0 || approved.some((row) => row.id === installId)
+}
+
 /** Moves `from`'s rows to `into` (or only names them: `dryRun`). The caller
  *  checked the signatures ({@link assertMergeSigned}). */
 export async function mergeDevicesInTx(
@@ -134,39 +151,26 @@ export async function mergeDevicesInTx(
     .where(eq(deviceKeys.deviceId, input.into))
     .limit(1)
   const [install] = await tx
-    .select({ id: installs.id })
+    .select()
     .from(installs)
-    .where(
-      and(
-        eq(installs.endpointId, input.install.endpointId),
-        eq(installs.userId, userId),
-        eq(installs.kind, `desktop`),
-        eq(installs.deviceId, from.id),
-        isNull(installs.revokedAt)
-      )
-    )
+    .where(eq(installs.endpointId, input.install.endpointId))
     .limit(1)
+  // Not there YET is no refusal: both register on their own.
+  if (!pin || !into.publicKey) return { status: `waiting`, reason: `target` }
+  if (!install) return { status: `waiting`, reason: `install` }
   const key = input.machine.publicKey
-  if (pin?.publicKey !== key || into.publicKey !== key || !install) throw unproven()
-
+  const isApp = install.userId === userId && install.kind === `desktop` && install.deviceId === from.id && !install.revokedAt
+  if (pin.publicKey !== key || into.publicKey !== key || !isApp) throw unproven()
+  if (!(await installStands(tx, userId, install.id))) return { status: `waiting`, reason: `install` }
   if (!into.caps.includes(DESKTOP_APP_CAP)) return { status: `waiting`, reason: `target` }
   // Its app is still a device somewhere: nothing moves under a running one.
   if (deviceRowIsOnline(from.lastSeenAt, now)) return { status: `waiting`, reason: `busy` }
 
-  // Sessions this account hosts on `from`. A teammate's came through a
-  // share: it needs the same share on `into`.
-  const hosted = await tx
-    .select({ id: sessions.id, userId: sessions.userId, teamId: sessions.teamId })
-    .from(sessions)
-    .where(and(eq(sessions.deviceId, input.from), hostedByCondition(userId)))
-  const intoShares = into.sharedTeamIds ?? []
-  const fromShares = from.sharedTeamIds ?? []
-  const sessionMoves = (row: { userId: string; teamId: string }) =>
-    row.userId === userId || intoShares.includes(row.teamId)
-
   // Agents: the caller's own (`owner_id`: whose conversation they wake),
   // and a team's that `from` hosts as its first sharer. The id alone proves
   // nothing: anyone can register it (FEED-148).
+  const intoShares = into.sharedTeamIds ?? []
+  const fromShares = from.sharedTeamIds ?? []
   const placed = await tx
     .select({ id: agents.id, ownerId: agents.ownerId, teamId: agents.teamId, role: agents.role })
     .from(agents)
@@ -180,22 +184,56 @@ export async function mergeDevicesInTx(
   const agentMoves = (agent: { role: string; teamId: string }) =>
     agent.role === `assistant` || intoShares.includes(agent.teamId) || !fromShares.includes(agent.teamId)
 
+  const agentsLeft = new Set(mine.filter((agent) => !agentMoves(agent)).map((agent) => agent.id))
+
+  // Sessions this account hosts on `from`. A shared one is steered by its
+  // team, a teammate's came through a share: both need the share on `into`
+  // (`visibilityMove`'s rule). An agent's conversation stays with its agent,
+  // and a tree stays in one piece.
+  const hosted = await tx
+    .select({
+      id: sessions.id,
+      rootId: sessions.rootId,
+      userId: sessions.userId,
+      teamId: sessions.teamId,
+      shared: sessions.shared,
+      agentId: sessions.agentId,
+    })
+    .from(sessions)
+    .where(and(eq(sessions.deviceId, input.from), hostedByCondition(userId)))
+  const treesLeft = new Set(
+    hosted
+      .filter(
+        (row) =>
+          ((row.shared || row.userId !== userId) && !intoShares.includes(row.teamId)) ||
+          (row.agentId !== null && agentsLeft.has(row.agentId))
+      )
+      .map((row) => row.rootId)
+  )
+  const sessionMoves = (row: { rootId: string }) => !treesLeft.has(row.rootId)
+
+  // An MCP server's device is its team's owner's to set (`setDevice`).
   const servers = await tx
-    .select({ id: mcpServers.id })
+    .select({ id: mcpServers.id, owned: teamMembers.userId })
     .from(mcpServers)
+    .leftJoin(
+      teamMembers,
+      and(eq(teamMembers.teamId, mcpServers.teamId), eq(teamMembers.userId, userId), eq(teamMembers.role, `owner`))
+    )
     .where(eq(mcpServers.deviceId, from.id))
 
   const moved: DeviceMergePlan = {
     sessions: hosted.filter(sessionMoves).map((row) => row.id),
-    agents: mine.filter(agentMoves).map((row) => row.id),
-    mcpServers: servers.map((row) => row.id),
+    agents: mine.filter((row) => !agentsLeft.has(row.id)).map((row) => row.id),
+    mcpServers: servers.filter((row) => row.owned !== null).map((row) => row.id),
     isDefault: from.isDefault,
   }
   const leftOut: DeviceMergeLeftOut = {
     sharedTeamIds: without(from.sharedTeamIds, into.sharedTeamIds),
     runnerTeamIds: without(from.runnerTeamIds, into.runnerTeamIds),
     sessions: hosted.filter((row) => !sessionMoves(row)).map((row) => row.id),
-    agents: mine.filter((row) => !agentMoves(row)).map((row) => row.id),
+    agents: [...agentsLeft],
+    mcpServers: servers.filter((row) => row.owned === null).map((row) => row.id),
   }
   if (input.dryRun) return { status: `planned`, moved, leftOut }
 

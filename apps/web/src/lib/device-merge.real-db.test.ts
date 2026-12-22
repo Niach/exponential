@@ -5,7 +5,7 @@ import { generateKeyPairSync, sign, type KeyObject } from "node:crypto"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { agents, deviceKeys, devices, installs, mcpServers, sessions, teamMembers, teams, userVoiceSettings } from "@/db/schema"
+import { agents, deviceKeys, devices, installApprovals, installs, mcpServers, sessions, teamMembers, teams, userVoiceSettings } from "@/db/schema"
 import { agentDefaultsWrite } from "@/lib/agents/runner"
 import { ensureAssistant } from "@/lib/agents/assistant"
 import { deviceMergeMessage, type DeviceMergeResult } from "@/lib/device-merge"
@@ -92,9 +92,9 @@ async function computer(owner: string, over: { from?: object; into?: object } = 
   }
   return { from, into, fromRow: fromRow!, intoRow: intoRow!, call }
 }
-async function session(userId: string, teamId: string, deviceId: string, status: `running` | `ended` = `running`): Promise<string> {
+async function session(userId: string, teamId: string, deviceId: string, status: `running` | `ended` = `running`, over: object = {}): Promise<string> {
   const id = crypto.randomUUID()
-  await db.insert(sessions).values({ id, rootId: id, teamId, userId, deviceId, status } as never)
+  await db.insert(sessions).values({ id, rootId: id, teamId, userId, deviceId, status, ...over } as never)
   return id
 }
 async function agent(ownerId: string, teamId: string, deviceId: string): Promise<string> {
@@ -172,22 +172,31 @@ describe.skipIf(!ready.ok)(`one computer, two installs (#EXP-2919)`, () => {
     const mateOnly = await session(mate, shared, pc.from)
     const mateBoth = await session(mate, both, pc.from)
     const own = await session(owner, shared, pc.from)
+    // The team steers a shared session, also its private child's tree.
+    const ownShared = await session(owner, shared, pc.from, `running`, { shared: true })
+    const child = await session(owner, shared, pc.from, `running`, { rootId: ownShared, parentId: ownShared, depth: 1 })
+    const ownBoth = await session(owner, both, pc.from, `running`, { shared: true })
     const agentOnly = await agent(boss, shared, pc.from)
     const agentBoth = await agent(boss, both, pc.from)
     // The owner's own agent of that team reached its members by the share too.
     const ownAgent = await agent(owner, shared, pc.from)
+    // Its conversation is where the agent is.
+    const talk = await session(owner, shared, pc.from, `running`, { agentId: ownAgent })
+    // A server of a team the caller does not own is its owner's to move.
+    const [server] = await db.insert(mcpServers).values({ teamId: both, name: `local-${id8()}`, transport: `stdio`, command: `x`, deviceId: pc.fromRow.id } as never).returning({ id: mcpServers.id })
     const result = await pc.call()
     expect(result.status).toBe(`merged`)
     if (result.status !== `merged`) return
+    expect(result.leftOut.mcpServers).toEqual([server!.id])
+    expect(new Set(result.leftOut.sessions)).toEqual(new Set([mateOnly, ownShared, child, talk]))
     expect(new Set(result.leftOut.agents)).toEqual(new Set([agentOnly, ownAgent]))
     expect(result.leftOut).toMatchObject({
       sharedTeamIds: [shared],
       runnerTeamIds: [shared],
-      sessions: [mateOnly],
     })
-    expect(new Set(result.moved.sessions)).toEqual(new Set([mateBoth, own]))
+    expect(new Set(result.moved.sessions)).toEqual(new Set([mateBoth, own, ownBoth]))
     expect(result.moved.agents).toEqual([agentBoth])
-    expect(await deviceOf(mateOnly)).toBe(pc.from)
+    for (const id of [mateOnly, ownShared, child, talk]) expect(await deviceOf(id)).toBe(pc.from)
     expect((await defaultsOf(agentOnly)).deviceId).toBe(pc.from)
     const into = await row(pc.intoRow.id)
     expect([into.sharedTeamIds, into.runnerTeamIds]).toEqual([[both], []])
@@ -235,7 +244,32 @@ describe.skipIf(!ready.ok)(`one computer, two installs (#EXP-2919)`, () => {
     expect(await busy.call()).toEqual({ status: `waiting`, reason: `busy` })
     const old = await computer(owner, { into: { caps: [] } })
     expect(await old.call()).toEqual({ status: `waiting`, reason: `target` })
+    // Neither side has registered its key yet: later, not never.
+    const fresh = await computer(owner)
+    await db.delete(installs).where(eq(installs.deviceId, fresh.fromRow.id))
+    expect(await fresh.call()).toEqual({ status: `waiting`, reason: `install` })
+    const unpinned = await computer(owner)
+    await db.delete(deviceKeys).where(eq(deviceKeys.deviceId, unpinned.into))
+    expect(await unpinned.call()).toEqual({ status: `waiting`, reason: `target` })
     await db.delete(devices).where(eq(devices.id, old.fromRow.id))
     expect(await old.call()).toEqual({ status: `nothing` })
+  })
+
+  it(`takes no unapproved install's word where the account approves its installs`, async () => {
+    const owner = await user()
+    const teamId = await team(owner)
+    const pc = await computer(owner)
+    const held = await session(owner, teamId, pc.from)
+    const endpoint = keys().hex
+    const [phone] = await db.insert(installs).values({ userId: owner, kind: `ios`, endpointId: endpoint, x25519Public: `A`.repeat(43) }).returning()
+    const approve = (subject: { id: string; endpointId: string }, kind: `root` | `approve`) =>
+      db.insert(installApprovals).values({ kind, subjectInstallId: subject.id, subjectEndpointId: subject.endpointId, approverInstallId: phone!.id, approverEndpointId: endpoint, signature: `A`.repeat(86) } as never)
+    await approve(phone!, `root`)
+    expect(await pc.call()).toEqual({ status: `waiting`, reason: `install` })
+    expect(await deviceOf(held)).toBe(pc.from)
+    const [app] = await db.select().from(installs).where(eq(installs.deviceId, pc.fromRow.id))
+    await approve(app!, `approve`)
+    expect((await pc.call()).status).toBe(`merged`)
+    expect(await deviceOf(held)).toBe(pc.into)
   })
 })

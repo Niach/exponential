@@ -122,6 +122,14 @@ pub(crate) fn changes(
         .collect()
 }
 
+/// The manager's environment without a `WAYLAND_DISPLAY` whose socket is
+/// gone: a session that ended may leave the name behind, and an X11 session
+/// started since need not say what it is.
+fn without_dead_wayland(manager: &str, alive: impl Fn(&str) -> bool) -> String {
+    let kept = |line: &&str| line.strip_prefix("WAYLAND_DISPLAY=").map_or(true, &alive);
+    manager.lines().filter(kept).collect::<Vec<_>>().join("\n")
+}
+
 /// Take the session's environment over once it exists, and again when it is
 /// another one; `true` = this process's screen changed.
 pub(crate) fn adopt() -> bool {
@@ -137,6 +145,9 @@ pub(crate) fn adopt() -> bool {
     let Ok(shown) = shown.map(|output| String::from_utf8_lossy(&output.stdout).into_owned()) else {
         return false;
     };
+    let shown = without_dead_wayland(&shown, |socket| {
+        own("XDG_RUNTIME_DIR").map_or(true, |dir| std::path::Path::new(&dir).join(socket).exists())
+    });
     let changes = changes(&shown, process, own);
     for (name, value) in &changes {
         match value {
@@ -268,5 +279,23 @@ mod tests {
         // A value systemd had to quote is left alone, the rest still comes.
         let quoted = "DISPLAY=:0\nXAUTHORITY=$'/home/a b/.Xauthority'\n";
         assert_eq!(names(&to_adopt(quoted, env(UNIT))), [("DISPLAY", ":0")]);
+    }
+
+    /// #EXP-2919: a Wayland session left its display and type behind, then
+    /// `startx` named only its own display.
+    #[test]
+    fn a_display_whose_socket_is_gone_is_not_taken() {
+        let manager = "DISPLAY=:1\nWAYLAND_DISPLAY=wayland-1\nXDG_SESSION_TYPE=wayland";
+        assert_eq!(without_dead_wayland(manager, |_| true), manager);
+        let left = without_dead_wayland(manager, |socket| socket != "wayland-1");
+        let own = |name: &str| match name {
+            "INVOCATION_ID" => Some("0f3a".to_string()),
+            "DISPLAY" => Some(":0".to_string()),
+            "WAYLAND_DISPLAY" => Some("wayland-1".to_string()),
+            _ => None,
+        };
+        let changes = changes(&left, Process::Service, own);
+        assert!(changes.contains(&("DISPLAY".to_string(), Some(":1".to_string()))));
+        assert!(changes.contains(&("WAYLAND_DISPLAY".to_string(), None)));
     }
 }

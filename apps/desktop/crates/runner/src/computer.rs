@@ -54,6 +54,19 @@ fn run_entry() -> Option<String> {
     None
 }
 
+/// Whether the installed service also STARTS at sign-in: `daemon install`
+/// writes the unit first and enables it after, and a person may disable it.
+/// Off, it is no device, so the app stays one. (launchd's agent and
+/// Windows' start entry exist only as started ones.)
+fn starts_at_sign_in(unit: &Path) -> bool {
+    if cfg!(target_os = "macos") {
+        return true;
+    }
+    let (Some(dir), Some(name)) = (unit.parent(), unit.file_name()) else { return false };
+    // `[Install] WantedBy=default.target`; the link is what `enable` makes.
+    dir.join("default.target.wants").join(name).symlink_metadata().is_ok()
+}
+
 /// Whether the per-user service serves this process's data dir: installed,
 /// and no `EXP_DATA_DIR` override (the installed one is another dir's).
 pub fn service_installed() -> bool {
@@ -70,7 +83,7 @@ pub fn service_installed() -> bool {
 /// does not, and the app is this computer's device. Only the INSTALLED
 /// service counts: a daemon started by hand is gone with its terminal.
 pub fn service_dir(data_dir: &Path, account_id: &str) -> Option<PathBuf> {
-    if !service_installed() {
+    if !service_installed() || !(cfg!(windows) || service_file().is_some_and(|unit| starts_at_sign_in(&unit))) {
         return None;
     }
     served_dir(data_dir, account_id)
@@ -78,6 +91,9 @@ pub fn service_dir(data_dir: &Path, account_id: &str) -> Option<PathBuf> {
 
 /// [`service_dir`] of a service known to be installed: its registry has the
 /// account, and it ran (its device id is there; nothing mints one here).
+/// Only from the app's OWN dir: a further account's backend keeps its run
+/// records in a dir of its own, so it could not continue the app's sessions;
+/// for that account the app stays the device.
 pub fn served_dir(data_dir: &Path, account_id: &str) -> Option<PathBuf> {
     let registry = match Registry::load(data_dir) {
         Ok(registry) => registry?,
@@ -90,7 +106,7 @@ pub fn served_dir(data_dir: &Path, account_id: &str) -> Option<PathBuf> {
         entry.kind == exponential_kind::KIND && entry.config_str(exponential_kind::ACCOUNT_ID) == Some(account_id)
     })?;
     let dir = Registry::data_dir_of(entry, data_dir);
-    dir.join("cli-device-id").is_file().then_some(dir)
+    (dir == data_dir && dir.join("cli-device-id").is_file()).then_some(dir)
 }
 
 /// The desktop app is (or no longer is) a viewer beside the service of
@@ -164,13 +180,27 @@ mod tests {
         let served = served_dir(dir, "a1").expect("the root backend's account");
         assert_eq!(served, dir);
         assert_eq!(api::device_identity::cli_device_id(&served), id);
-        // A second account has a data dir and a device of its own.
+        // A second account's backend has a dir of its own, without the app's
+        // records: the app stays that account's device.
         let work = Registry::data_dir_of(&registry.backends[1], dir);
         std::fs::create_dir_all(&work).unwrap();
         api::device_identity::cli_device_id(&work);
-        assert_eq!(served_dir(dir, "a2"), Some(work));
+        assert_eq!(served_dir(dir, "a2"), None);
         assert_eq!(served_dir(dir, "a3"), None, "not an Exponential account");
         assert_eq!(served_dir(dir, "a4"), None);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_unit_that_is_not_enabled_is_no_device() {
+        let home = Home::new("unit");
+        let unit = home.path().join("exponential-daemon.service");
+        std::fs::write(&unit, "[Unit]\n").unwrap();
+        assert!(!starts_at_sign_in(&unit));
+        let wants = home.path().join("default.target.wants");
+        std::fs::create_dir(&wants).unwrap();
+        std::os::unix::fs::symlink(&unit, wants.join("exponential-daemon.service")).unwrap();
+        assert!(starts_at_sign_in(&unit));
     }
 
     #[test]

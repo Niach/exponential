@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use etalk::call::CallVoice;
@@ -180,6 +181,36 @@ pub(crate) fn set_voice_settings(settings: VoiceSettings, cx: &mut App) {
     if crate::device_readiness::voice_rows(cx) != rows {
         refresh_doctor(cx);
     }
+}
+
+/// #EXP-2919: a viewer has no heartbeat to bring the member's voice settings
+/// ([`set_voice_settings`]): it asks for them, at once and on the beat's
+/// cadence, while `account` is the login.
+pub(crate) fn follow_voice_settings(account: &api::Account, cx: &mut App) {
+    static RUN: AtomicU64 = AtomicU64::new(0);
+    // A newer login's loop ends this one.
+    let run = RUN.fetch_add(1, Ordering::SeqCst) + 1;
+    let id = account.id.clone();
+    cx.spawn(async move |cx| {
+        let mut last = None;
+        while RUN.load(Ordering::SeqCst) == run {
+            let trpc = cx.update(|cx| {
+                crate::queries::login_account(cx).filter(|login| login.id == id).and_then(|_| crate::queries::login_client(cx))
+            });
+            if let Some(trpc) = trpc {
+                match cx.background_executor().spawn(async move { api::voice::voice_get(&trpc) }).await {
+                    Ok(settings) if RUN.load(Ordering::SeqCst) == run && last.as_ref() != Some(&settings) => {
+                        last = Some(settings.clone());
+                        cx.update(|cx| set_voice_settings(settings, cx));
+                    }
+                    Ok(_) => {}
+                    Err(err) => log::debug!("[ui] voice.get: {err}"),
+                }
+            }
+            cx.background_executor().timer(crate::device_sync::HEARTBEAT_INTERVAL).await;
+        }
+    })
+    .detach();
 }
 
 fn refresh_doctor(cx: &mut App) {
