@@ -1,0 +1,13 @@
+[package]
+name = "eengine-plan"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "One action of a format 7 app over its stored records, for every host in Rust (the IDE, Exponential Desktop's shell, app-host): the envelope's screens, and what a press lands."
+
+[dependencies]
+eengine = { path = "../eengine" }
+eengine-core = { path = "../eengine-core" }
+eengine-express = { path = "../eengine-express" }
+serde_json = { workspace = true }

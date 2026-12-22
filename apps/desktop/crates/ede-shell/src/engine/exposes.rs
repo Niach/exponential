@@ -7,7 +7,8 @@
 //! own keys, `get` by id) or writes through the Engine instance
 //! (`upsert`: the kind policy, the store, the live sources); an `action`
 //! run is one of Exponential's own tools, here the Local desktop's noun
-//! subset, called "via" the app; `upstream` and `agent` runs have no seam on
+//! subset, called "via" the app, or the app's own exposed action
+//! ([`with_actions`]), run by the engine; `upstream` and `agent` runs have no seam on
 //! a desktop and stay unlisted. The person's own agent on their own desktop
 //! holds `write`, so every `read` and `write` tool shows; `admin` never does.
 
@@ -26,10 +27,11 @@ use eui_core::host::{fill_query_templates, kind_computed, kind_refs, kind_transi
 use serde_json::{json, Map, Value};
 
 /// Writes through the running instance (its kind policy, its store, its
-/// live sources): the shell sends `records_upsert` into the app's main-thread
-/// pump and waits; a test calls the runner directly.
+/// live sources): the shell sends `records_upsert` or an app's own
+/// `actions_<name>` into the app's main-thread pump and waits; a test calls
+/// the runner directly.
 pub trait Writes: Send + Sync {
-    fn upsert(&self, args: &Value) -> Result<Value, String>;
+    fn call(&self, name: &str, args: &Value) -> Result<Value, String>;
 }
 
 /// The shell's writes: one `Inbound::Call` into the app's pump, answered
@@ -39,10 +41,10 @@ pub struct PumpWrites(pub flume::Sender<Inbound>);
 static TICKET: AtomicU64 = AtomicU64::new(1 << 40);
 
 impl Writes for PumpWrites {
-    fn upsert(&self, args: &Value) -> Result<Value, String> {
+    fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
         let (reply, answer) = flume::bounded(1);
         let ticket = TICKET.fetch_add(1, Ordering::SeqCst);
-        self.0.send(Inbound::Call { ticket, name: "records_upsert".into(), args: args.clone(), reply }).map_err(|_| "the app is gone".to_string())?;
+        self.0.send(Inbound::Call { ticket, name: name.into(), args: args.clone(), reply }).map_err(|_| "the app is gone".to_string())?;
         answer.recv_timeout(std::time::Duration::from_secs(30)).map_err(|_| "the app did not answer".to_string())?
     }
 }
@@ -96,6 +98,41 @@ pub fn server_names(apps: &[&super::EngineApp]) -> Vec<String> {
             format!("{}-{short}", head.trim_end_matches('-'))
         })
         .collect()
+}
+
+/// The screens' package with the envelope body's exposed actions among its
+/// `exposes` (the web's `actionTools`): each runs as `actions_<name>`.
+pub fn with_actions(mut package: Value, body: &Value) -> Value {
+    fn schema(ty: &str) -> Value {
+        match ty.trim_end_matches('?') {
+            "Int" => json!({"type": "integer"}),
+            "Dec" | "Money" => json!({"type": "number"}),
+            "Bool" => json!({"type": "boolean"}),
+            t => match t.strip_prefix("List<").and_then(|t| t.strip_suffix('>')) {
+                Some(item) => json!({"type": "array", "items": schema(item)}),
+                None => json!({"type": "string"}),
+            },
+        }
+    }
+    let mut exposes = package["exposes"].as_array().cloned().unwrap_or_default();
+    // Only what the engine runs here: an action through another port than the screens' own is not listed.
+    let runs = |a: &Value| a["uses"].as_array().into_iter().flatten().all(|p| p.as_str().is_some_and(|p| body["ports"][p]["kind"] == "ui"));
+    for (name, action) in body["actions"].as_object().into_iter().flatten().filter(|(_, a)| a["expose"].is_object() && runs(a)) {
+        // What the host fills itself is never asked of a caller.
+        let params: Vec<(&str, &str)> = action["params"].as_array().into_iter().flatten().filter_map(|p| Some((p["name"].as_str()?, p["type"].as_str()?))).filter(|(n, _)| !["now", "today", "me"].contains(&n.trim_start_matches('_'))).collect();
+        let required: Vec<&str> = params.iter().filter(|(_, t)| !t.ends_with('?')).map(|(n, _)| *n).collect();
+        let properties: Map<String, Value> = params.iter().map(|(n, t)| (n.to_string(), schema(t))).collect();
+        exposes.push(json!({
+            "name": name,
+            "title": name,
+            "description": action["expose"]["description"].as_str().unwrap_or(name),
+            "input": {"type": "object", "properties": properties, "required": required},
+            "access": if action["expose"]["access"] == "read" { "read" } else { "write" },
+            "run": {"action": format!("actions_{name}")},
+        }));
+    }
+    package["exposes"] = json!(exposes);
+    package
 }
 
 /// The exposes of a package this host lists: `records` and `action` runs,
@@ -261,7 +298,7 @@ impl AppTools {
                     Some(Value::String(id)) if is_uuid(id) => args["id"] = json!(id),
                     Some(_) => return error(&self.server, expose, "invalidArguments", "a record id is a uuid"),
                 }
-                match self.writes.upsert(&args) {
+                match self.writes.call("records_upsert", &args) {
                     Ok(value) => {
                         let id = value.get("id").cloned().unwrap_or(Value::Null);
                         answer(&self.server, expose, json!({"id": id, "created": resolved.get("id").is_none_or(Value::is_null)}))
@@ -278,6 +315,12 @@ impl AppTools {
     fn run_action(&self, expose: &Value, input: &Value, exponential: &Arc<dyn ToolProvider>, caller: &Caller) -> Value {
         let run = &expose["run"];
         let action = run["action"].as_str().unwrap_or("");
+        if action.starts_with("actions_") {
+            return match self.writes.call(action, input) {
+                Ok(value) => answer(&self.server, expose, value),
+                Err(e) => error(&self.server, expose, "toolError", &e.chars().take(500).collect::<String>()),
+            };
+        }
         let Some((tool, op)) = parse_action_name(action) else {
             return error(&self.server, expose, "notGranted", &format!("{action} is not an offered action"));
         };
@@ -416,8 +459,8 @@ mod tests {
     struct Direct(Mutex<Runner>);
 
     impl Writes for Direct {
-        fn upsert(&self, args: &Value) -> Result<Value, String> {
-            match self.0.lock().unwrap().dispatch("records_upsert", args) {
+        fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+            match self.0.lock().unwrap().dispatch(name, args) {
                 Dispatch::Done(eengine::CallResult::Value(v)) => Ok(v),
                 Dispatch::Done(eengine::CallResult::Refused(f)) => Err(f.message),
                 _ => Err("not a records call".into()),
@@ -440,12 +483,12 @@ mod tests {
     fn app() -> (Arc<AppTools>, Arc<Mutex<Runner>>) {
         let dir = tempfile::tempdir().unwrap();
         let file: Value = serde_json::from_str(SAMPLE).unwrap();
-        let stores = crate::engine::Stores::open(dir.path().join("data"), Vec::new()).unwrap();
+        let stores = crate::engine::Stores::open(dir.path().join("data")).unwrap();
         let providers = RunnerProviders { host_kind: "ede".into(), platform: "linux".into(), locale: "en-US".into(), storage: stores.storage.clone(), blobs: stores.blobs.clone(), vault: Arc::new(eengine::MemoryVault::default()), capabilities: Vec::new(), identity: None, synced: None };
         let config = RunnerConfig { id: "at.exponential.notes".into(), name: "Notes".into(), version: "1.0.0".into(), network: NetworkPolicy::Any };
         let mut runner = Runner::boot(config, &file, providers, FormFactor::Wide).expect("boots");
         let _ = runner.launch(Vec::new());
-        let package = runner.instance().package().clone();
+        let package = with_actions(runner.instance().package().clone(), &file["body"]);
         let runner = Arc::new(Mutex::new(runner));
         let writes = Arc::new(Direct(Mutex::new(Runner::boot(RunnerConfig { id: "at.exponential.notes".into(), name: "Notes".into(), version: "1.0.0".into(), network: NetworkPolicy::Any }, &file, RunnerProviders { host_kind: "ede".into(), platform: "linux".into(), locale: "en-US".into(), storage: stores.storage.clone(), blobs: stores.blobs.clone(), vault: Arc::new(eengine::MemoryVault::default()), capabilities: Vec::new(), identity: None, synced: None }, FormFactor::Wide).unwrap())));
         std::mem::forget(dir);
@@ -475,6 +518,7 @@ mod tests {
         assert_eq!(tools[2]["annotations"]["readOnlyHint"], json!(false));
         assert_eq!(tools[0]["_meta"]["at.exponential/app"], json!("at-exponential-notes"));
         assert_eq!(tools[1]["inputSchema"]["required"], json!(["text"]));
+        assert_eq!(tools[2]["inputSchema"], json!({"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}));
     }
 
     /// #EDE-144: a team without apps, then a Local desktop with one: the
@@ -501,7 +545,7 @@ mod tests {
         assert_eq!(names(&host), ["shell_edit", "at-exponential-notes__list_notes", "at-exponential-notes__find_notes", "at-exponential-notes__add_note"]);
         assert!(host.note.starts_with("base. ") && host.note.contains("(apps: at-exponential-notes)"), "{}", host.note);
         let added = host.provider.call(&caller(), "at-exponential-notes__add_note", json!({"text": "Buy milk"}));
-        assert_eq!(added["structuredContent"]["created"], json!(true), "{added}");
+        assert_eq!(added["structuredContent"]["ids"].as_array().map(Vec::len), Some(1), "{added}");
     }
 
     #[test]
@@ -512,8 +556,9 @@ mod tests {
         assert_eq!(missing["isError"], json!(true));
         assert!(missing["content"][0]["text"].as_str().unwrap().starts_with("invalidArguments: text is required"));
         let added = provider.call(&caller(), "at-exponential-notes__add_note", json!({"text": "Buy milk"}));
-        assert_eq!(added["structuredContent"]["created"], json!(true), "{added}");
-        let id = added["structuredContent"]["id"].as_str().unwrap().to_string();
+        let id = added["structuredContent"]["ids"][0].as_str().unwrap_or_else(|| panic!("{added}")).to_string();
+        let empty = provider.call(&caller(), "at-exponential-notes__add_note", json!({"text": ""}));
+        assert_eq!(empty["content"][0]["text"], json!("toolError: Write something first"));
         assert!(is_uuid(&id));
         let listed = provider.call(&caller(), "at-exponential-notes__list_notes", json!({}));
         assert_eq!(listed["structuredContent"]["count"], json!(1), "{listed}");
@@ -549,7 +594,7 @@ mod tests {
         let held = seats(vec![first.clone()]);
         let provider = AppsProvider { apps: held.clone(), exponential: Arc::new(Nouns(Mutex::new(Vec::new()))) };
         let added = provider.call(&caller(), "at-exponential-notes__add_note", json!({"text": "On the first"}));
-        assert_eq!(added["structuredContent"]["created"], json!(true), "{added}");
+        assert_eq!(added["structuredContent"]["ids"].as_array().map(Vec::len), Some(1), "{added}");
         // The Engine shuts down and boots again (a switcher pick).
         held.write().unwrap().clear();
         assert_eq!(provider.call(&caller(), "at-exponential-notes__list_notes", json!({}))["isError"], json!(true), "no app between the two");

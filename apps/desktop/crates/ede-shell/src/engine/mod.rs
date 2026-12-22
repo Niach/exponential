@@ -9,11 +9,9 @@
 //! of the shell process (the compositor and the taskbar see it by its app
 //! id), and each `screens[].widget` is a layer surface on the `bottom`
 //! layer, stacked down the top-right of the ground (shell-layout.json
-//! `widgets`), live while the window is closed. The capabilities: the
-//! desktop's natives (files, notifications, photos, print) plus eDE's own
-//! `windows`, `focus` and `launch` over ede-protocol ([`capabilities`]).
+//! `widgets`), live while the window is closed. Every app is a format 7
+//! envelope; an older package is logged and left out.
 
-pub mod capabilities;
 // #EDE-239: the Local desktop agent's MCP tools (#EDE-58); its runner went
 // with the chat overlay, the tools stay for its return.
 #[allow(dead_code)]
@@ -30,7 +28,7 @@ use std::sync::Arc;
 
 use eengine::{FormFactor, FsBlobStore, NetworkPolicy, RunnerConfig, SqliteRecordStore};
 use eengine_runner::paint::{self, Ctx, Inbound, RunnerView, WidgetView};
-use eengine_runner::runner::{Providers, Runner};
+use eengine_runner::runner::{is_envelope, Providers, Runner};
 use eengine_runner::vault::RunnerVault;
 use eui_core::host::PackageWidget;
 use eui_core::theme::ResolvedTheme;
@@ -52,7 +50,7 @@ pub struct EngineApp {
     pub description: String,
     pub version: String,
     pub path: PathBuf,
-    /// The package file as read (a signed file or a bare package).
+    /// The format 7 envelope as read.
     pub file: Value,
     /// #VAPP-273: on a connected team, the server's app id (the key of its
     /// records in the synced store); `None` on a Local desktop.
@@ -61,7 +59,28 @@ pub struct EngineApp {
     pub team: Option<String>,
 }
 
+/// The factory Notes was `at.exponential.notes` before format 7, whose ids
+/// take no dots: its records, folder, keystore entry and pins stay under that id.
+const KEPT_ID: (&str, &str) = ("at-exponential-notes", "at.exponential.notes");
+
 impl EngineApp {
+    /// The app of a format 7 envelope; `None` = another format or no id.
+    fn of(file: Value, path: PathBuf) -> Option<EngineApp> {
+        let text = |k: &str| file.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let id = Some(text("id")).filter(|id| is_envelope(&file) && !id.is_empty())?;
+        let (name, version) = (text("name"), text("packageVersion"));
+        Some(EngineApp {
+            name: if name.is_empty() { id.clone() } else { name },
+            description: text("description"),
+            version: if version.is_empty() { "0.0.0".into() } else { version },
+            id,
+            path,
+            file,
+            store_key: None,
+            team: None,
+        })
+    }
+
     /// #EXP-2782: the one running app this is: the server's app id on the
     /// login (two teams may publish the same package), else the package id.
     pub fn key(&self) -> &str {
@@ -173,7 +192,7 @@ pub fn scan_installed(factory: &Path, personal: &Path) -> Vec<EngineApp> {
     apps
 }
 
-/// Every `*.app.json` of `dir` that parses and names a package id, by file
+/// Every `*.app.json` of `dir` that is a format 7 envelope with an id, by file
 /// name; whether it VALIDATES is the Engine's call at boot (a refused one is
 /// logged and skipped, the others run).
 pub fn scan(dir: &Path) -> Vec<EngineApp> {
@@ -190,13 +209,14 @@ pub fn scan(dir: &Path) -> Vec<EngineApp> {
                 continue;
             }
         };
-        let pkg = eengine::package::package_of(&file);
-        let Some(id) = pkg.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
-            tracing::warn!(path = %path.display(), "an app package without an id");
+        let Some(mut app) = EngineApp::of(file, path.clone()) else {
+            tracing::warn!(path = %path.display(), "not a format 7 app");
             continue;
         };
-        let text = |k: &str| pkg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        out.push(EngineApp { id: id.to_string(), name: if text("name").is_empty() { id.to_string() } else { text("name") }, description: text("description"), version: if text("version").is_empty() { "0.0.0".into() } else { text("version") }, path, file, store_key: None, team: None });
+        if app.id == KEPT_ID.0 {
+            app.id = KEPT_ID.1.into();
+        }
+        out.push(app);
     }
     out
 }
@@ -311,15 +331,13 @@ impl Engine {
     }
 }
 
-/// What every app shares: the stores under the data directory and eDE's
-/// capabilities; a team's (#VAPP-273 `synced`) have the viewer and the
+/// What every app shares: the stores under the data directory; a team's (#VAPP-273 `synced`) have the viewer and the
 /// login's synced store instead of the local records. Every team has its
 /// own (#EXP-2782: files, vaults and viewer), the synced store is the login's.
 pub struct Stores {
     pub data_dir: PathBuf,
     pub storage: Arc<SqliteRecordStore>,
     pub blobs: Arc<FsBlobStore>,
-    pub capabilities: Vec<Arc<dyn eengine::Capability>>,
     pub identity: Option<Arc<dyn eengine::Identity>>,
     pub synced: Option<Arc<synced::LoginStores>>,
     /// An app's vault in its folder: the platform keystore, `vault.json`
@@ -333,11 +351,11 @@ fn platform_vault(app: &EngineApp, app_dir: &Path) -> Arc<dyn eengine::Vault> {
 
 impl Stores {
     /// Opens (or creates) the stores under `data_dir`.
-    pub fn open(data_dir: PathBuf, capabilities: Vec<Arc<dyn eengine::Capability>>) -> Result<Self, String> {
+    pub fn open(data_dir: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
         let storage = SqliteRecordStore::open(data_dir.join("records.sqlite")).map_err(|e| e.to_string())?;
         let blobs = FsBlobStore::new(data_dir.join("files"));
-        Ok(Stores { data_dir, storage: Arc::new(storage), blobs: Arc::new(blobs), capabilities, identity: None, synced: None, vault: platform_vault })
+        Ok(Stores { data_dir, storage: Arc::new(storage), blobs: Arc::new(blobs), identity: None, synced: None, vault: platform_vault })
     }
 
     /// The same stores for a team of the login: the viewer and the login's synced store.
@@ -375,16 +393,6 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
         let (tx, rx) = flume::unbounded::<Inbound>();
         let app_dir = stores.data_dir.join(app.key());
         let _ = std::fs::create_dir_all(&app_dir);
-        let on_tap: eengine_desktop::OnTap = {
-            let tx = tx.clone();
-            Arc::new(move |tap: Value| {
-                let _ = tx.send(Inbound::Tap(tap));
-            })
-        };
-        let mut desktop = eengine_desktop::DesktopConfig::new(app.name.clone(), on_tap);
-        desktop.app_id = Some(app.id.clone());
-        let mut capabilities = eengine_desktop::desktop_capabilities(desktop);
-        capabilities.extend(stores.capabilities.iter().cloned());
         let synced = match (&stores.synced, &app.store_key) {
             (Some(login), Some(key)) => Some(eengine_runner::runner::Synced { store: login.store.clone(), app: key.clone(), online: login.online.clone() }),
             _ => None,
@@ -402,7 +410,8 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
             storage: stores.storage.clone(),
             blobs: stores.blobs.clone(),
             vault,
-            capabilities,
+            // A format 7 app declares none (its permissions are ports).
+            capabilities: Vec::new(),
             identity: stores.identity.clone(),
             synced,
         };
@@ -418,7 +427,7 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
                 continue;
             }
         };
-        let theme = paint::theme_of(Some(&app.file));
+        let theme = paint::theme_of(Some(runner.instance().package()));
         let ctx_slot: Rc<RefCell<Option<Rc<Ctx>>>> = Rc::new(RefCell::new(None));
         let plugin = Rc::new(Plugin { files: runner.app_files() });
         let options = paint::host_options(theme.clone(), plugin, Some(&runner), tx.clone(), ctx_slot.clone());
@@ -446,14 +455,14 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
         ctx.refresh();
         tracing::info!(app = %app_id, widgets = widgets.len(), "app booted");
         // The pump: every inbound event of this app on the main thread, in
-        // order; a navigation (a widget's press, a notification tap) opens the
+        // order; a navigation (a widget's press) opens the
         // window. #EDE-141: its task is the app's ([`Running`]): the context's
         // own sender keeps the channel open, so the loop never ends by itself.
         let pump = {
             let (ctx, engine, key) = (ctx.clone(), Rc::downgrade(engine), app.key().to_string());
             cx.spawn(async move |cx| {
                 while let Ok(event) = rx.recv_async().await {
-                    let navigated = matches!(event, Inbound::Navigate { .. } | Inbound::Link(_) | Inbound::Tap(_));
+                    let navigated = matches!(event, Inbound::Navigate { .. } | Inbound::Link(_));
                     let _ = cx.update(|cx| {
                         ctx.handle(event, cx);
                         if let Some(engine) = engine.upgrade().filter(|_| navigated) {
@@ -539,7 +548,7 @@ pub fn app_seats(engine: &Engine) -> Vec<Arc<exposes::AppTools>> {
             (r, server, storage, package)
         })
         .filter_map(|(r, server, storage, package)| {
-            Some(Arc::new(exposes::AppTools { id: r.app.id.clone(), server, package, storage: storage?, me: r.me.clone(), writes: Arc::new(exposes::PumpWrites(r.ctx.tx.clone())) }))
+            Some(Arc::new(exposes::AppTools { id: r.app.id.clone(), server, package: exposes::with_actions(package, &r.app.file["body"]), storage: storage?, me: r.me.clone(), writes: Arc::new(exposes::PumpWrites(r.ctx.tx.clone())) }))
         })
         .collect()
 }
@@ -710,7 +719,7 @@ mod tests {
         let dir = super::local_data_dir(&first, "d3", None, &shared);
         assert_eq!(std::fs::read_to_string(dir.join("records.sqlite")).unwrap(), "old records");
         // An empty desktop's own store opens apart.
-        let stores = super::Stores::open(other.join("apps"), Vec::new()).unwrap();
+        let stores = super::Stores::open(other.join("apps")).unwrap();
         assert_eq!(stores.data_dir, other.join("apps"));
     }
 
@@ -719,22 +728,18 @@ mod tests {
     const SAMPLE: &str = include_str!("../../../../../ede/apps/notes.app.json");
 
     #[test]
-    fn the_sample_app_scans_validates_and_declares_a_widget() {
+    fn the_sample_app_scans_and_validates() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.app.json"), SAMPLE).unwrap();
         std::fs::write(dir.path().join("broken.app.json"), "{").unwrap();
-        std::fs::write(dir.path().join("nameless.app.json"), "{\"formatVersion\": 6}").unwrap();
+        std::fs::write(dir.path().join("nameless.app.json"), "{\"format\": \"exponential-app\", \"version\": 7}").unwrap();
+        std::fs::write(dir.path().join("six.app.json"), "{\"formatVersion\": 6, \"id\": \"six\"}").unwrap();
         std::fs::write(dir.path().join("readme.json"), "{}").unwrap();
         let apps = scan(dir.path());
         assert_eq!(apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["at.exponential.notes"]);
         let app = &apps[0];
-        assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.0.0"));
-        let pkg = eengine::package::package_of(&app.file);
-        let issues = eengine::package::validate(pkg);
-        assert!(issues.is_empty(), "{issues:?}");
-        let widgets = eui_core::host::package_widgets(pkg);
-        assert_eq!(widgets.len(), 1);
-        assert_eq!((widgets[0].screen.as_str(), widgets[0].template.as_str(), widgets[0].size.as_str()), ("notes", "tile", "s"));
+        assert_eq!((app.name.as_str(), app.version.as_str()), ("Notes", "1.1.0"));
+        assert_eq!(eui_core::host::package7::check_package_envelope(&app.file, None, eui_core::host::package7::ENGINE_VERSION), Ok(()));
         let entry = launcher_entry(app);
         assert_eq!((entry.id.as_str(), entry.name.as_str(), entry.exec.as_str()), ("at.exponential.notes", "Notes", ""));
         assert!(entry.keywords.contains("notes"));
@@ -752,10 +757,10 @@ mod tests {
         let factory = tempfile::tempdir().unwrap();
         let personal = tempfile::tempdir().unwrap();
         std::fs::write(factory.path().join("notes.app.json"), SAMPLE).unwrap();
-        std::fs::write(factory.path().join("clock.app.json"), SAMPLE.replace("at.exponential.notes", "at.exponential.clock")).unwrap();
+        std::fs::write(factory.path().join("clock.app.json"), SAMPLE.replace("at-exponential-notes", "clock")).unwrap();
         std::fs::write(personal.path().join("notes.app.json"), SAMPLE.replace("\"name\": \"Notes\"", "\"name\": \"My notes\"")).unwrap();
         let apps = scan_installed(factory.path(), personal.path());
-        assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect::<Vec<_>>(), [("at.exponential.clock", "Notes"), ("at.exponential.notes", "My notes")]);
+        assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect::<Vec<_>>(), [("clock", "Notes"), ("at.exponential.notes", "My notes")]);
         assert!(apps[1].path.starts_with(personal.path()));
         assert!(scan_installed(Path::new("/nonexistent"), personal.path()).len() == 1);
     }
@@ -784,7 +789,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.app.json"), SAMPLE).unwrap();
         let apps = scan(dir.path());
-        let mut stores = Stores::open(dir.path().join("data"), Vec::new()).unwrap();
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
         stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
         let (mut contexts, mut hosts, mut engines) = (Vec::new(), Vec::new(), Vec::new());
         // The desktop agent's seats on the apps, as the shell holds them.
@@ -834,8 +839,8 @@ mod tests {
         let package: Value = serde_json::from_str(SAMPLE).unwrap();
         let row = |v: Value| v.as_object().cloned().unwrap();
         let rows = vec![
-            row(json!({"id": "11111111-aaaa", "team_id": "t-1", "slug": "notes", "name": "Notes", "package": package.to_string(), "published_version": 1, "deleted_at": null})),
-            row(json!({"id": "22222222-bbbb", "team_id": "t-2", "slug": "notes", "name": "Notes", "package": package.to_string(), "published_version": 1, "deleted_at": null})),
+            row(json!({"id": "11111111-aaaa", "team_id": "t-1", "slug": "notes", "name": "Notes", "express": package.to_string(), "published_version": 1, "deleted_at": null})),
+            row(json!({"id": "22222222-bbbb", "team_id": "t-2", "slug": "notes", "name": "Notes", "express": package.to_string(), "published_version": 1, "deleted_at": null})),
         ];
         let note = |id: &str, app: &str, team: &str, text: &str| row(json!({"id": id, "app_id": app, "team_id": team, "kind": "note", "data": {"text": text}, "created_by": "u1", "author_id": "u1", "created_at": "2026-12-15T10:00:00Z", "updated_at": "2026-12-15T10:00:00Z"}));
         let records = vec![note("r1", "11111111-aaaa", "t-1", "Acme's"), note("r2", "22222222-bbbb", "t-2", "Side's"), note("r3", "11111111-aaaa", "t-2", "misfiled")];
@@ -846,7 +851,7 @@ mod tests {
         login.set_apps(&apps);
         login.store.set_all_rows(synced::record_rows(&records, &login.app_teams()));
         let stores = |team: &str, role: &str| {
-            let mut s = Stores::open(dir.path().join(team), Vec::new()).unwrap();
+            let mut s = Stores::open(dir.path().join(team)).unwrap();
             s.vault = |_, _| Arc::new(eengine::MemoryVault::default());
             s.connected(Arc::new(synced::MemberIdentity::new(EngineIdentity::Member { user_id: "u1".into(), role: Some(role.into()), access: None })), login.clone())
         };
@@ -860,13 +865,13 @@ mod tests {
         let texts = |i: usize| {
             let e = engine.borrow();
             let runner = e.running[i].ctx.runner.borrow();
-            let notes = runner.as_ref().unwrap().records("records:note").unwrap();
+            let notes = runner.as_ref().unwrap().records("records:Note").unwrap();
             notes["rows"].as_array().unwrap().iter().map(|r| r["text"].as_str().unwrap().to_string()).collect::<Vec<_>>()
         };
         assert_eq!((texts(0), texts(1)), (vec!["Acme's".to_string()], vec!["Side's".to_string()]));
         {
             let e = engine.borrow();
-            assert!(e.has("at.exponential.notes") && e.has("22222222-bbbb"));
+            assert!(e.has("at-exponential-notes") && e.has("22222222-bbbb"));
             assert_eq!((e.title(0), e.title(1)), ("Notes · Acme".to_string(), "Notes · Side".to_string()));
             // The start menu lists each team's, named like its window, opening that one.
             let entries = team_entries(&apps);
@@ -880,7 +885,9 @@ mod tests {
         }
         assert!(dir.path().join("t-1").join("11111111-aaaa").is_dir() && dir.path().join("t-2").join("22222222-bbbb").is_dir());
         // A write of one team's app shows in that app only, under its server id.
-        let entry = login.store.entry("22222222-bbbb", eengine::synced::record_call("records_upsert").unwrap(), &json!({"kind": "note", "data": {"text": "New"}}));
+        let dispatched = engine.borrow().running[1].ctx.runner.borrow_mut().as_mut().unwrap().dispatch("actions_add_note", &json!({"text": "New"}));
+        let eengine_runner::runner::Dispatch::Synced { entry, .. } = dispatched else { panic!("an action's writes go through the outbox") };
+        assert_eq!(entry.app_id, "22222222-bbbb");
         login.store.enqueue(entry, false).unwrap();
         assert_eq!((texts(0).len(), texts(1).len()), (1, 2));
 
@@ -894,12 +901,17 @@ mod tests {
         cx.update(|cx| shutdown(&engine, cx));
     }
 
+    /// Notes was a format 6 package before: what a person wrote then (kind
+    /// `note`, app `at.exponential.notes`) shows next to what they add now.
     #[test]
-    fn the_sample_app_boots_on_the_engine_and_lists_its_notes() {
+    fn the_sample_app_boots_on_the_engine_and_keeps_the_notes_of_format_6() {
+        use eengine::providers::RecordStore as _;
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.app.json"), SAMPLE).unwrap();
         let app = scan(dir.path()).remove(0);
-        let stores = Stores::open(dir.path().join("data"), Vec::new()).unwrap();
+        let stores = Stores::open(dir.path().join("data")).unwrap();
+        let old = eengine::providers::RecordWrite::Upsert { id: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0".into(), kind: "note".into(), data: json!({"text": "From before"}).as_object().cloned().unwrap(), create: true };
+        stores.storage.write("at.exponential.notes", &eengine::providers::WriteBatch { write_id: "w1".into(), writes: vec![old], at: "2026-12-01T10:00:00.000Z".into() }, None).unwrap();
         let providers = Providers {
             host_kind: "ede".into(),
             platform: "linux".into(),
@@ -916,11 +928,16 @@ mod tests {
         let paints = runner.launch(Vec::new());
         assert!(paints.iter().any(|p| matches!(p, eengine_runner::runner::Paint::Install(_))));
         assert_eq!(runner.instance().state().screen.as_deref(), Some("notes"));
-        // The genUI host runs `actions_add`'s plan; its records step is this call.
-        let answer = runner.dispatch("records_upsert", &json!({"kind": "note", "data": {"text": "Buy milk"}}));
+        let widgets = eui_core::host::package_widgets(runner.instance().package());
+        assert_eq!(widgets.iter().map(|w| (w.screen.as_str(), w.template.as_str(), w.size.as_str())).collect::<Vec<_>>(), [("notes", "tile", "s")]);
+        assert_eq!(runner.plan("add_note", &json!({"text": ""})).unwrap_err(), "Write something first");
+        let answer = runner.dispatch("actions_add_note", &json!({"text": "Buy milk"}));
         let eengine_runner::runner::Dispatch::Done(eengine::CallResult::Value(_)) = answer else { panic!("the write lands") };
-        let notes = runner.records("records:note").expect("a records source");
-        assert_eq!(notes["count"], 1);
-        assert_eq!(notes["rows"][0]["text"], "Buy milk");
+        let notes = runner.records("records:Note").expect("a records source");
+        assert_eq!(notes["rows"].as_array().unwrap().iter().map(|r| r["text"].as_str().unwrap()).collect::<Vec<_>>(), ["Buy milk", "From before"]);
+        // An old note is still that note: a write changes it in place.
+        let edit = runner.dispatch("records_upsert", &json!({"kind": "Note", "id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "data": {"text": "Edited"}}));
+        assert!(matches!(edit, eengine_runner::runner::Dispatch::Done(eengine::CallResult::Value(_))));
+        assert_eq!(runner.records("records:Note").unwrap()["count"], 2);
     }
 }

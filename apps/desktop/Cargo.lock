@@ -404,9 +404,7 @@ name = "app-host"
 version = "0.14.215"
 dependencies = [
  "chrono",
- "eengine",
- "eengine-core",
- "eengine-express",
+ "eengine-plan",
  "eui-core",
  "eui-micro",
  "image",
@@ -3464,7 +3462,6 @@ dependencies = [
  "ede-ui",
  "ede-widgets",
  "eengine",
- "eengine-desktop",
  "eengine-runner",
  "elocal",
  "emcp",
@@ -3645,6 +3642,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "eengine-plan"
+version = "0.1.0"
+dependencies = [
+ "eengine",
+ "eengine-core",
+ "eengine-express",
+ "serde_json",
+]
+
+[[package]]
 name = "eengine-provider"
 version = "0.1.0"
 dependencies = [
@@ -3666,6 +3673,8 @@ dependencies = [
  "dirs 6.0.0",
  "eengine",
  "eengine-desktop",
+ "eengine-express",
+ "eengine-plan",
  "eui-core",
  "eui-gpui",
  "flume 0.11.1",
@@ -3674,6 +3683,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "log",
+ "ring",
  "rust-embed",
  "security-framework",
  "serde_json",
@@ -15115,6 +15125,7 @@ dependencies = [
  "eengine",
  "eengine-core",
  "eengine-express",
+ "eengine-plan",
  "elocal",
  "emcp",
  "enet-core",

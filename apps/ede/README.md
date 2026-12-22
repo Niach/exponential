@@ -1475,7 +1475,7 @@ its `vault.json` without one).
   toplevel of the shell process whose app id is the package id (the
   taskbar groups it under the launcher's entry; `--open-app <id>` opens one
   at start, for the goldens). Closing it leaves the app in the background;
-  a widget's press or a notification tap opens it again.
+  a widget's press opens it again.
 - **Widgets (C26):** a screen with `widget: {template, size: s | m | l}`
   paints that template on its own layer surface on the `bottom` layer
   (over the ground, under the windows), stacked down the top-right of the
@@ -1483,14 +1483,10 @@ its `vault.json` without one).
   margin inside the panel's 10): `s` = 160×160, `m` = 336×160, `l` =
   336×336. Its `records:` sources stay live while the window is closed; a
   press that navigates opens the window on that screen.
-- **Capabilities:** the desktop's natives (`files`, `notifications`,
-  `photos`, `print` over the portals, `eengine-desktop`) and eDE's own
-  `windows` (`windows_list`), `focus` (`focus_window`) and `launch`
-  (`launch_app`), each an `ask` scope the package's manifest must declare
-  (the consent sheet asks once, in the window). They reach the compositor
-  over ede-protocol with one `ui` grant minted for the apps, never the
-  shell's root token; `launch` starts the launcher's desktop entries.
-  `shell.edit` stays host-only: no app can declare it.
+- **Format 7 only:** a package of an older format is logged and left out.
+  An action runs through the engine (crate `eengine-plan`, as in the IDE);
+  the ports the shell serves are the screens' own (`ui`): an action that
+  calls Exponential or a team MCP server lands nothing.
 - **`shell_edit`, the desktop's own agent:** the chat's local runs (#EDE-58)
   get one more tool on their hub, next to the noun subset: `shell_edit
   {name, document}` writes a shell document after genUI's validation (a
@@ -1504,13 +1500,16 @@ its `vault.json` without one).
   `at-exponential-notes__list_notes`), run as the web's apps broker runs
   them: a `records` tool reads the app's rows through the same records
   query (`list` with a named query and the run's own keys, `get` by id) or
-  writes through the instance (`upsert`); an `action` tool runs one of the
-  exponential nouns of the Local desktop via the app. `upstream` and
+  writes through the instance (`upsert`); an `action` tool runs the app's
+  own exposed action on the engine, or one of the exponential nouns of the
+  Local desktop via the app. `upstream` and
   `agent` runs have no seam on a desktop and stay unlisted; `admin` tools
   never show.
 - **The factory apps:** `apps/ede/apps/notes.app.json` (Notes: a records
   kind, an action, a screen with a widget) ships with the package;
-  `arcos-shell`'s tests boot it on the Engine.
+  `arcos-shell`'s tests boot it on the Engine. The shell knows it as
+  `at.exponential.notes`, its id before format 7, so its records and pins
+  stay where they are.
 
 ## The theme bridge: `arcos-theme` (#EDE-19)
 

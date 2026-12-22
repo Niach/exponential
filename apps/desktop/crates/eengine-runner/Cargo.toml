@@ -37,6 +37,8 @@ runner = ["dep:gpui_platform", "log/release_max_level_off"]
 [dependencies]
 eengine = { path = "../eengine", features = ["sqlite"] }
 eengine-desktop = { path = "../eengine-desktop" }
+eengine-express = { path = "../eengine-express" }
+eengine-plan = { path = "../eengine-plan" }
 eui-core = { path = "../eui-core" }
 # No `net`: the runner never reaches the network for its UI (file:/data: media only).
 eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner", "vendored-caret"] }
@@ -46,6 +48,8 @@ gpui-component.workspace = true
 gpui-component-assets.workspace = true
 serde_json = { workspace = true }
 uuid = { workspace = true }
+# Ed25519 for the format 7 envelope check (the curve is the host's).
+ring = "0.17"
 dirs = { workspace = true }
 flume = { workspace = true }
 url = "2.5"

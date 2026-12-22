@@ -2,173 +2,28 @@
 //! screen reads ONLY `apps.express` (the run view) or `express_draft ??
 //! express` (the editor's head preview); there is no format 6 fallback.
 //!
-//! - [`project`]: the envelope → the screens' package (`host::view` of crate
-//!   eengine-express: the format 6 shape the eUI host paints, MARKED with
-//!   `express: {actions}`) + the body the engine runs (`engineBody`).
-//! - [`plan`]: a press of one of the view's engine actions (`actions_<name>`
-//!   or `Event(name)`, routed by eui-gpui's `express_action` hook) runs the
-//!   action through the engine (`eengine_express::run`) over the app's
-//!   synced records (`host::state`); a commit becomes the
-//!   `apps.records.batch` writes (`host::changes`, PascalCase kinds: the
-//!   server stores them under the app's spelling), then the `ui` effects
-//!   (`setSurface` → the surface data, `toast`, `navigate`). A refusal or a
-//!   rollback lands nothing: the failed-action toast with its message.
+//! The envelope's screens and one action's run are crate `eengine-plan`'s
+//! ([`project`], [`plan`]); this is the IDE's half, eui-gpui's
+//! `express_action` hook: the app's synced records in, the plan's writes out
+//! (`apps.records.batch`; the server stores the kinds under the app's
+//! spelling), then the `ui` effects. A refusal or a rollback lands nothing:
+//! the failed-action toast with its message.
 //!
-//! The engine's ports (#VAPP-340, express-host.json `portCallCases` /
-//! `outboxCases`): the built-in `ui` kind and the `exponential` kind
-//! (`eengine::express_ports`). An `exponential` call is a format 6 typed
-//! action (`exponential_<noun>_<op>`), gated as a press of one is (the app's
+//! An `exponential` call (#VAPP-340) is a format 6 typed action
+//! (`exponential_<noun>_<op>`), gated as a press of one is (the app's
 //! grants, else the consent window) and run as the viewer: a `read` op during
 //! the run (the run replays with the answers it has), an effect gated before
-//! the commit and run after it, before the toasts. Any other port answers
-//! `portUnavailable` (the action lands nothing).
+//! the commit and run after it, before the toasts.
 
 use std::rc::Rc;
 
-use eengine::express_ports;
-use eengine_express::host;
+use eengine_plan::{plan, RunInputs, Step, MAX_PORT_READS};
+pub(crate) use eengine_plan::{project, Projected};
 use eui_gpui::runtime::{ExpressActionHook, ExpressActionPlan, ExpressActionRequest};
 use gpui::{App, Task};
 use serde_json::{json, Map, Value};
 
 use crate::toast::{self, Toast};
-
-/// A format 7 envelope projected for this host.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Projected {
-    /// The screens' package (format 6 shape, marked).
-    pub(crate) view: Value,
-    /// The body the engine runs (the keys engine 1 parses).
-    pub(crate) engine_body: Value,
-}
-
-/// The envelope's projection, `Err(why)` = refused (`format`, `version`,
-/// `kind`, `body`): the host paints nothing of it.
-pub(crate) fn project(envelope: &Value) -> Result<Projected, String> {
-    let v = host::view(envelope);
-    if let Some(why) = v.get("refused").and_then(Value::as_str) {
-        return Err(why.to_string());
-    }
-    // #VAPP-340: the screens' direct `exponential_*` calls the body declares
-    // run as format 6 ran them (express-host.json `functionCases`).
-    let mut view = v["view"].clone();
-    view["functions"] = json!(express_ports::host_functions(&envelope["body"]));
-    Ok(Projected { view, engine_body: v["engineBody"].clone() })
-}
-
-/// What a committed run lands (the pure part of [`plan`]).
-#[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct Planned {
-    /// `apps.records.batch` writes.
-    pub(crate) writes: Vec<Value>,
-    /// `ui.setSurface` writes, in step order.
-    pub(crate) sets: Vec<(String, Value)>,
-    /// `ui.toast`: (message, tone).
-    pub(crate) toasts: Vec<(String, String)>,
-    /// `ui.navigate`: the last one (screen, params).
-    pub(crate) navigate: Option<(String, Map<String, Value>)>,
-    /// #VAPP-340: the `exponential` calls (`{function, args}`), in step
-    /// order: each gated before the commit, run after it.
-    pub(crate) calls: Vec<Value>,
-}
-
-/// One engine run of [`plan`]: a `read` call it needs answered first
-/// (`{function, args}`; then run again with one more answer), or done.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Step {
-    Read(Value),
-    Done(Planned),
-}
-
-/// One run's inputs that are not the app's.
-pub(crate) struct RunInputs<'a> {
-    pub(crate) now_ms: i64,
-    pub(crate) rand_hex: &'a str,
-    pub(crate) device: &'a str,
-}
-
-/// The engine's ports on this host: the `exponential` reads, replayed
-/// ([`express_ports::Replay`]); `ui` ops are effects (never called here).
-struct Ports(express_ports::Replay);
-
-impl eengine_express::PortHost for Ports {
-    fn call(&mut self, _package: &str, port: &str, op: &str, args: &Value) -> Result<Value, String> {
-        self.0.answer(port, op, args)
-    }
-}
-
-/// Past this many `read` answers a run stops (a loop that never settles).
-pub(crate) const MAX_PORT_READS: usize = 32;
-
-/// `{op: insert|update|delete, kind, id, data?}` (`host::changes`) → the
-/// `apps.records.batch` write.
-pub(crate) fn batch_write(change: &Value) -> Option<Value> {
-    let (kind, id) = (change.get("kind")?.as_str()?, change.get("id")?.as_str()?);
-    let data = change.get("data").cloned().unwrap_or_else(|| json!({}));
-    Some(match change.get("op")?.as_str()? {
-        "insert" => json!({ "op": "upsert", "kind": kind, "data": data, "newId": id }),
-        "update" => json!({ "op": "upsert", "kind": kind, "id": id, "data": data }),
-        "delete" => json!({ "op": "delete", "id": id }),
-        _ => return None,
-    })
-}
-
-/// Run `action` of the app (`app_id` = the apps row) over its stored `rows`
-/// (`{id, kind, data}`) with the `read` answers so far: `Ok(Done)` =
-/// committed (what to land), `Ok(Read)` = a read to answer first, `Err` =
-/// refused or rolled back (the package's message, else the code).
-pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str, args: &Value, inputs: &RunInputs<'_>, answers: &[Result<Value, String>]) -> Result<Step, String> {
-    let projected = project(envelope).map_err(|why| format!("refused: {why}"))?;
-    let body = &envelope["body"];
-    let package = envelope.get("id").and_then(Value::as_str).unwrap_or_default();
-    let rows = Value::Array(rows.to_vec());
-    let state = host::state(&json!({ "body": body, "rows": rows }))?;
-    let args = host::args(&json!({ "body": body, "action": action, "args": args, "rows": rows }))?;
-    let request = json!({
-        "package": package,
-        "body": projected.engine_body,
-        "portKinds": express_ports::port_kinds(),
-        "state": state,
-        "invocation": {
-            "action": action,
-            "args": args,
-            "origin": "gesture",
-            "now": eengine_core::value::format_datetime(inputs.now_ms),
-            "rand": inputs.rand_hex,
-            "device": inputs.device,
-        },
-        // #VAPP-337: the ui effects in the screens' forms (`screenArgs`).
-        "screenForms": true,
-    });
-    let mut ports = Ports(express_ports::Replay::new(body.clone(), answers.to_vec()));
-    let answer: Value = serde_json::from_str(&eengine_express::run(&request.to_string(), &mut ports)?).map_err(|e| e.to_string())?;
-    if let Some(call) = ports.0.pending.take() {
-        return Ok(Step::Read(call));
-    }
-    if answer["outcome"] != "committed" {
-        let code = answer["code"].as_str().unwrap_or("rolledBack");
-        return Err(answer["message"].as_str().unwrap_or(code).to_string());
-    }
-    let released = express_ports::outbox(body, &answer["outbox"]);
-    if let Some(error) = released["error"].as_str() {
-        return Err(error.to_string());
-    }
-    let changes = host::changes(&json!({ "app": app_id, "body": body, "rows": rows, "post": answer["state"] }))?;
-    let mut out = Planned { writes: changes["changes"].as_array().into_iter().flatten().filter_map(batch_write).collect(), ..Planned::default() };
-    out.calls = released["calls"].as_array().into_iter().flatten().map(|c| json!({ "function": c["function"], "args": c["args"] })).collect();
-    for e in released["ui"].as_array().into_iter().flatten() {
-        let a = &e["args"];
-        match e["op"].as_str() {
-            Some("setSurface") => out.sets.push((a["path"].as_str().unwrap_or_default().to_string(), a.get("value").cloned().unwrap_or(Value::Null))),
-            Some("toast") => out.toasts.push((a["message"].as_str().unwrap_or_default().to_string(), a["tone"].as_str().unwrap_or("info").to_string())),
-            Some("navigate") => {
-                out.navigate = Some((a["screen"].as_str().unwrap_or_default().to_string(), a["params"].as_object().cloned().unwrap_or_default()));
-            }
-            _ => {}
-        }
-    }
-    Ok(Step::Done(out))
-}
 
 /// The app's synced records as the boundary reads them (`{id, kind, data}`).
 fn stored_rows(app_id: &str, cx: &App) -> Vec<Value> {
@@ -203,6 +58,11 @@ pub(crate) fn hook(app_id: String, envelope: Value, navigate: Option<Navigate>, 
         let rows = stored_rows(&app_id, cx);
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         let rand_hex = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        // #VAPP-328: the action's own inputs: the team zone's day, the member.
+        let team = sync::Store::try_global(cx).and_then(|s| s.collections().apps.read(cx).get(app_id.as_str())?.team_id.clone());
+        let offset = crate::exponential_ui_host::host_zone(team.as_deref(), cx)(now_ms as f64);
+        let today = chrono::DateTime::from_timestamp_millis(now_ms + i64::from(offset) * 60_000).map(|t| t.format("%Y-%m-%d").to_string());
+        let me = crate::queries::active_account(cx).map(|a| a.user_id);
         let device = crate::device_page::this_device_row_id(cx).unwrap_or_else(|| "desktop".into());
         let (app_id, envelope, navigate, exponential, request) = (app_id.clone(), envelope.clone(), navigate.clone(), exponential.clone(), request.clone());
         let info = move |call: &Value| eui_gpui::runtime::FunctionCallInfo {
@@ -212,7 +72,7 @@ pub(crate) fn hook(app_id: String, envelope: Value, navigate: Option<Navigate>, 
             args: call["args"].clone(),
         };
         cx.spawn(async move |cx| {
-            let inputs = RunInputs { now_ms, rand_hex: &rand_hex, device: &device };
+            let inputs = RunInputs { now_ms, rand_hex: &rand_hex, device: &device, today: today.as_deref(), me: me.as_deref() };
             let mut answers: Vec<Result<Value, String>> = Vec::new();
             let planned = loop {
                 match plan(&app_id, &envelope, &rows, &request.action, &request.args, &inputs, &answers)? {
@@ -269,6 +129,7 @@ pub(crate) fn hook(app_id: String, envelope: Value, navigate: Option<Navigate>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eengine_plan::{batch_write, Planned, Refused};
 
     fn envelope() -> Value {
         serde_json::from_str(include_str!("../../../../../samples/apps/v7/time-tracker/package.json")).unwrap()
@@ -281,7 +142,7 @@ mod tests {
         vec![json!({ "id": ENTRY, "kind": "entry", "data": { "date": "2026-11-12", "hours": 7.5, "note": "Review", "minutes": 450 } })]
     }
 
-    fn done(step: Result<Step, String>) -> Planned {
+    fn done(step: Result<Step, Refused>) -> Planned {
         match step {
             Ok(Step::Done(p)) => p,
             other => panic!("not done: {other:?}"),
@@ -328,7 +189,7 @@ mod tests {
     }
 
     fn inputs() -> RunInputs<'static> {
-        RunInputs { now_ms: 1_794_000_000_000, rand_hex: "ab".repeat(32).leak(), device: "d1" }
+        RunInputs { now_ms: 1_794_000_000_000, rand_hex: "ab".repeat(32).leak(), device: "d1", today: None, me: None }
     }
 
     #[test]
@@ -376,10 +237,23 @@ mod tests {
         assert_eq!(p.writes, vec![json!({ "op": "delete", "id": ENTRY })]);
     }
 
+    /// #VAPP-328: an action that declares `today` and `me` gets the host's.
+    #[test]
+    fn the_host_fills_the_inputs_an_action_declares() {
+        let mut env = envelope();
+        env["body"]["actions"]["log"]["params"].as_array_mut().unwrap().iter_mut().find(|p| p["name"] == "date").unwrap()["name"] = json!("today");
+        let text = env["body"]["actions"]["log"].to_string().replace("\"date\":\"date\"", "\"date\":\"today\"").replace("text(date)", "text(today)");
+        env["body"]["actions"]["log"] = serde_json::from_str(&text).unwrap();
+        let args = json!({ "hours": 1.5, "note": "", "project": "" });
+        assert!(plan(APP, &env, &rows(), "log", &args, &inputs(), &[]).is_err());
+        let p = done(plan(APP, &env, &rows(), "log", &args, &RunInputs { today: Some("2026-11-13"), me: Some("u1"), ..inputs() }, &[]));
+        assert_eq!(p.writes[0]["data"]["date"], json!("2026-11-13"));
+    }
+
     #[test]
     fn a_false_require_lands_nothing_with_its_message() {
         let args = json!({ "date": "2026-11-13", "hours": 0, "note": "", "project": "" });
-        assert_eq!(plan(APP, &envelope(), &rows(), "log", &args, &inputs(), &[]), Err("Log more than 0 hours".into()));
+        assert_eq!(plan(APP, &envelope(), &rows(), "log", &args, &inputs(), &[]), Err(Refused::App("Log more than 0 hours".into())));
     }
 
     #[test]

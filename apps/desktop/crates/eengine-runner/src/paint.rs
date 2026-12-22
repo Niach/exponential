@@ -14,8 +14,8 @@ use eengine::CallFrom;
 use eengine::{CallResult, FormFactor, LifecycleEvent};
 use eui_core::theme::{Mode, ResolvedTheme};
 use eui_gpui::host::HostPlugin;
-use eui_gpui::runtime::{Emit, ExponentialHost, HostFunction, HostOptions, SourceResolver};
-use gpui::{div, prelude::*, AnyWindowHandle, App, Context, Entity, Hsla, SharedString, Window};
+use eui_gpui::runtime::{Emit, ExponentialHost, ExpressActionPlan, ExpressActionRequest, HostFunction, HostOptions, SourceResolver};
+use gpui::{div, prelude::*, AnyWindowHandle, App, Context, Entity, Hsla, SharedString, Task, Window};
 use serde_json::{json, Map, Value};
 
 use crate::events;
@@ -35,6 +35,8 @@ pub enum Inbound {
     Tap(Value),
     StoreChanged,
     Toast(String),
+    /// The app's own toast: its words and tone.
+    Say(String, String),
     Resize(f32),
     Activation(bool),
     /// A later start without a link (Linux, Windows): come to the front.
@@ -216,6 +218,7 @@ impl Ctx {
                 return;
             }
             Inbound::Toast(message) => runner::toast_paints(&message),
+            Inbound::Say(message, tone) => runner::say_paints(&message, &tone),
             Inbound::Resize(width) => match self.runner.borrow_mut().as_mut() {
                 Some(r) => r.resize(width),
                 None => return,
@@ -319,6 +322,27 @@ pub fn host_options(theme: Arc<ResolvedTheme>, plugin: Rc<dyn HostPlugin>, boote
                 cx.background_executor().spawn(async move { answer.recv_async().await.unwrap_or_else(|_| Err("closed".into())) })
             });
             options.functions.insert(key, f);
+        }
+        {
+            // A format 7 app's actions: planned by the engine, landed by eui-gpui.
+            let (tx, slot) = (tx.clone(), ctx_slot.clone());
+            options.express_action = Some(Rc::new(move |request: &ExpressActionRequest, _cx: &mut App| {
+                let ctx = slot.borrow().clone();
+                let planned = ctx.and_then(|c| c.runner.borrow().as_ref().map(|r| r.plan(&request.action, &request.args)));
+                let tx = tx.clone();
+                Task::ready(planned.unwrap_or_else(|| Err("closed".into())).map(|p| ExpressActionPlan {
+                    writes: p.writes,
+                    sets: p.sets,
+                    after: Some(Box::new(move |_: &mut App| {
+                        for (message, tone) in p.toasts {
+                            let _ = tx.send(Inbound::Say(message, tone));
+                        }
+                        if let Some((screen, params)) = p.navigate {
+                            let _ = tx.send(Inbound::Navigate { screen, params });
+                        }
+                    })),
+                }))
+            }));
         }
         let slot = ctx_slot.clone();
         let next = bindings_next.clone();

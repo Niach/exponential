@@ -515,8 +515,6 @@ struct Shell {
     focus_next: system::FocusNext,
     /// The installed packages (the factory and the person's directories).
     engine_apps: Vec<engine::EngineApp>,
-    /// The launcher's entries, for the `launch` capability.
-    launchable: Arc<Vec<apps::App>>,
     /// #VAPP-273: the login's synced store and its teams' own, while the
     /// Engine runs the login's apps (#EXP-2782: every team's).
     engine_login: Option<engine::synced::Login>,
@@ -1900,7 +1898,7 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
     // #EDE-65 J5b: the Local desktop's own records, files and vaults.
     let Some(desktop) = local_desktop(shell) else { return };
     let current = shell.borrow().workspaces.desktops.current().map(str::to_string);
-    let stores = match engine::Stores::open(engine::local_data_dir(&desktop.dir, &desktop.entry.id, current.as_deref(), &engine::data_dir()), engine_capabilities(shell)) {
+    let stores = match engine::Stores::open(engine::local_data_dir(&desktop.dir, &desktop.entry.id, current.as_deref(), &engine::data_dir())) {
         Ok(stores) => stores,
         Err(e) => {
             tracing::warn!("apps: {e}");
@@ -1910,11 +1908,6 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
     let eng = engine::boot(apps, &stores, cx);
     engine_seat(shell, &eng, cx);
     shell.borrow_mut().engine = Some(eng);
-}
-
-fn engine_capabilities(shell: &SharedShell) -> Vec<Arc<dyn eengine::Capability>> {
-    let connect: Arc<dyn engine::capabilities::Connect> = Arc::new(engine::capabilities::Minted::default());
-    engine::capabilities::ede_capabilities(connect, shell.borrow().launchable.clone())
 }
 
 /// The running set moved: the agent's seats, the window's room, the widgets' column.
@@ -1979,7 +1972,7 @@ fn engine_login_run(shell: &SharedShell, cx: &mut App) -> Vec<engine::synced::Te
         None => {
             let synced = engine::synced::LoginStores::open(&shell.borrow().workspaces, &account);
             match synced {
-                Ok(synced) => engine::synced::Login::new(synced, &account.user_id, engine::data_dir().join("teams"), engine_capabilities(shell)),
+                Ok(synced) => engine::synced::Login::new(synced, &account.user_id, engine::data_dir().join("teams")),
                 Err(e) => {
                     tracing::warn!("the login's records: {e}");
                     return Vec::new();
@@ -6353,7 +6346,6 @@ fn main() {
     installed.extend(engine_apps.iter().map(engine::launcher_entry));
     installed.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     tracing::info!(apps = installed.len(), engine_apps = engine_apps.len(), demo, "desktop entries");
-    let launchable: Arc<Vec<apps::App>> = Arc::new(installed.clone());
     // #EXP-2024: THE capture loop (the windows' thumbnails, the agent spaces,
     // their list) on its own thread and connection, for the shell's life.
     let captures_shared = Arc::new(captures::Shared::default());
@@ -6676,7 +6668,6 @@ fn main() {
             launches: system::LaunchGuard::default(),
             focus_next: system::FocusNext::default(),
             engine_apps: Vec::new(),
-            launchable: Arc::new(Vec::new()),
             engine_login: None,
             issue_index: Arc::new(Vec::new()),
             issue_hits: Vec::new(),
@@ -6813,7 +6804,6 @@ fn main() {
         }
         // #VAPP-273: the apps on the Engine: booted, their widgets on the ground.
         shell.borrow_mut().engine_apps = engine_apps;
-        shell.borrow_mut().launchable = launchable.clone();
         engine_boot(&shell, cx);
         let open_apps = shell.borrow().options.open_app.clone();
         let eng = shell.borrow().engine.clone();

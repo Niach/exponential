@@ -36,7 +36,7 @@ pub struct TeamApp {
 }
 
 /// The team's apps from the account's `apps` rows: published, not deleted,
-/// the published package; by name.
+/// the published format 7 envelope; by name.
 pub fn team_apps(rows: &[Map<String, Value>], team_id: &str) -> Vec<TeamApp> {
     let mut out: Vec<TeamApp> = rows
         .iter()
@@ -45,20 +45,8 @@ pub fn team_apps(rows: &[Map<String, Value>], team_id: &str) -> Vec<TeamApp> {
         .filter_map(|row| serde_json::from_value::<domain::rows::AppRow>(Value::Object(row.clone())).ok())
         .filter(|a| a.deleted_at.is_none() && a.published_version.unwrap_or(0) > 0)
         .filter_map(|a| {
-            let package = a.package.clone()?;
-            let pkg = eengine::package::package_of(&package);
-            let id = pkg.get("id").and_then(Value::as_str).filter(|s| !s.is_empty())?.to_string();
-            let text = |k: &str| pkg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-            let app = EngineApp {
-                id,
-                name: if text("name").is_empty() { a.name.clone() } else { text("name") },
-                description: text("description"),
-                version: if text("version").is_empty() { "0.0.0".into() } else { text("version") },
-                path: std::path::PathBuf::from(format!("team:{}/{}", team_id, a.id)),
-                file: package,
-                store_key: Some(a.id.clone()),
-                team: None,
-            };
+            let mut app = EngineApp::of(a.express?, std::path::PathBuf::from(format!("team:{team_id}/{}", a.id)))?;
+            app.store_key = Some(a.id.clone());
             Some(TeamApp { app, team_id: team_id.to_string(), store_key: a.id, published: a.published_version })
         })
         .collect();
@@ -218,13 +206,12 @@ pub struct Login {
     pub synced: Arc<LoginStores>,
     user_id: String,
     data_dir: std::path::PathBuf,
-    capabilities: Vec<Arc<dyn eengine::Capability>>,
     teams: BTreeMap<String, Team>,
 }
 
 impl Login {
-    pub fn new(synced: LoginStores, user_id: &str, data_dir: std::path::PathBuf, capabilities: Vec<Arc<dyn eengine::Capability>>) -> Self {
-        Login { synced: Arc::new(synced), user_id: user_id.to_string(), data_dir, capabilities, teams: BTreeMap::new() }
+    pub fn new(synced: LoginStores, user_id: &str, data_dir: std::path::PathBuf) -> Self {
+        Login { synced: Arc::new(synced), user_id: user_id.to_string(), data_dir, teams: BTreeMap::new() }
     }
 
     /// The running apps follow `apps` (every team's): the gone ones go, the
@@ -242,7 +229,7 @@ impl Login {
                 team.identity.set(identity);
             } else {
                 let viewer = Arc::new(MemberIdentity::new(identity));
-                match super::Stores::open(self.data_dir.join(id), self.capabilities.clone()) {
+                match super::Stores::open(self.data_dir.join(id)) {
                     Ok(stores) => {
                         self.teams.insert(id.to_string(), Team { stores: stores.connected(viewer.clone(), self.synced.clone()), identity: viewer });
                     }
@@ -274,14 +261,14 @@ mod tests {
     fn the_teams_published_apps_become_engine_apps() {
         let package: Value = serde_json::from_str(SAMPLE).unwrap();
         let rows = vec![
-            row(json!({"id": "app-1", "team_id": "t-1", "slug": "notes", "name": "Notes (team)", "package": package.to_string(), "published_version": 3, "deleted_at": null})),
-            row(json!({"id": "app-2", "team_id": "t-1", "slug": "draft", "name": "Draft", "package": package.to_string(), "published_version": 0, "deleted_at": null})),
-            row(json!({"id": "app-3", "team_id": "t-2", "slug": "other", "name": "Other", "package": package.to_string(), "published_version": 1, "deleted_at": null})),
-            row(json!({"id": "app-4", "team_id": "t-1", "slug": "gone", "name": "Gone", "package": package.to_string(), "published_version": 1, "deleted_at": "2026-11-01 10:00:00"})),
+            row(json!({"id": "app-1", "team_id": "t-1", "slug": "notes", "name": "Notes (team)", "express": package.to_string(), "published_version": 3, "deleted_at": null})),
+            row(json!({"id": "app-2", "team_id": "t-1", "slug": "draft", "name": "Draft", "express": package.to_string(), "published_version": 0, "deleted_at": null})),
+            row(json!({"id": "app-3", "team_id": "t-2", "slug": "other", "name": "Other", "express": package.to_string(), "published_version": 1, "deleted_at": null})),
+            row(json!({"id": "app-4", "team_id": "t-1", "slug": "gone", "name": "Gone", "express": package.to_string(), "published_version": 1, "deleted_at": "2026-11-01 10:00:00"})),
         ];
         let apps = team_apps(&rows, "t-1");
         assert_eq!(apps.len(), 1);
-        assert_eq!((apps[0].app.id.as_str(), apps[0].store_key.as_str(), apps[0].published), ("at.exponential.notes", "app-1", Some(3)));
+        assert_eq!((apps[0].app.id.as_str(), apps[0].store_key.as_str(), apps[0].published), ("at-exponential-notes", "app-1", Some(3)));
         assert_eq!(apps[0].app.store_key.as_deref(), Some("app-1"));
         assert_eq!(apps[0].app.name, "Notes");
         // #EXP-2782: the login's: every team's, each under its own team.
