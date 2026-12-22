@@ -58,6 +58,7 @@ fn providers() -> Providers {
         capabilities: vec![Arc::new(Photos)],
         identity: None,
         synced: None,
+        extensions: Vec::new(),
     }
 }
 

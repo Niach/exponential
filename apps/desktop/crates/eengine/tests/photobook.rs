@@ -105,6 +105,7 @@ fn photobook() -> Book {
         capabilities: vec![photos, files, share, print, http],
         consent: None,
         audit: None,
+        extensions: Vec::new(),
     };
     let mut app = AppInstance::load(config, &sample()).expect("the Photobook loads");
     app.event(&LifecycleEvent::Launch);

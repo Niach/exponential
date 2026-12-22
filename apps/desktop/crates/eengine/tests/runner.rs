@@ -21,7 +21,7 @@ fn shell_cases() {
         let form: FormFactor = serde_json::from_value(c["formFactor"].clone()).unwrap();
         let got = runner_package(&c["package"], form);
         assert_eq!(got, c["expected"], "{}", c["name"]);
-        let issues = eengine::package::validate(&got);
+        let issues = eengine::package::validate(&got, &[]);
         assert!(issues.is_empty(), "{}: genUI accepts the wrapped package: {issues:?}", c["name"]);
     }
 }

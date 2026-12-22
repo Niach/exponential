@@ -95,6 +95,27 @@ impl EngineApp {
             None => self.id.clone(),
         }
     }
+
+    /// Does the shell serve everything the app declares: its own records and
+    /// the `ui` port? An app that also reads or calls Exponential or a team's
+    /// MCP server would open here with empty parts, so it opens in the
+    /// Exponential app ([`Self::holder_key`]).
+    pub fn served(&self) -> bool {
+        let body = &self.file["body"];
+        let records = |s: &Value| s.as_str().is_some_and(|s| s.starts_with("records:"));
+        body["sources"].as_array().is_none_or(|sources| sources.iter().all(records))
+            && body["ports"].as_object().is_none_or(|ports| ports.values().all(|p| p["kind"] == "ui"))
+    }
+
+    /// The app's page in the Exponential app, as its window key.
+    pub fn holder_key(app: &str) -> String {
+        format!("app:{app}")
+    }
+}
+
+/// The Exponential app's component catalogue, the definition every client installs.
+fn app_catalog() -> Option<eui_core::ExtensionDef> {
+    eui_core::extension::parse_extension(app_painters::APP_EXTENSION_JSON).map_err(|e| tracing::error!("the app catalogue does not parse: {e}")).ok()
 }
 
 /// The factory apps the package installs (`$EDE_FACTORY_APPS_DIR`, else
@@ -386,6 +407,7 @@ pub fn boot(apps: Vec<EngineApp>, stores: &Stores, cx: &mut App) -> SharedEngine
 /// = one came up.
 pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mut App) -> bool {
     let before = engine.borrow().running.len();
+    let catalog = app_catalog();
     for app in apps {
         if engine.borrow().settled(&app) {
             continue;
@@ -414,6 +436,7 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
             capabilities: Vec::new(),
             identity: stores.identity.clone(),
             synced,
+            extensions: catalog.iter().map(|c| c.id.clone()).collect(),
         };
         if let Some(login) = &stores.synced {
             login.pumps.lock().unwrap_or_else(|p| p.into_inner()).push(tx.clone());
@@ -430,7 +453,9 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
         let theme = paint::theme_of(Some(runner.instance().package()));
         let ctx_slot: Rc<RefCell<Option<Rc<Ctx>>>> = Rc::new(RefCell::new(None));
         let plugin = Rc::new(Plugin { files: runner.app_files() });
-        let options = paint::host_options(theme.clone(), plugin, Some(&runner), tx.clone(), ctx_slot.clone());
+        let mut options = paint::host_options(theme.clone(), plugin, Some(&runner), tx.clone(), ctx_slot.clone());
+        options.extensions = catalog.iter().cloned().collect();
+        options.painters = app_painters::painters(Rc::new(crate::assets::icon_path));
         let host = cx.new(|cx| ExponentialHost::new(options, cx));
         let ctx = Rc::new(Ctx::new(host, tx.clone()));
         *ctx_slot.borrow_mut() = Some(ctx.clone());
@@ -901,6 +926,30 @@ mod tests {
         cx.update(|cx| shutdown(&engine, cx));
     }
 
+    /// An app built on the Exponential app's catalogue runs here; one that
+    /// needs more than its own records opens in the Exponential app.
+    #[gpui::test]
+    fn a_team_app_on_the_app_catalogue_boots_and_one_the_shell_cant_serve_is_the_holders(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let dir = tempfile::tempdir().unwrap();
+        let mut file: Value = serde_json::from_str(SAMPLE).unwrap();
+        file["body"]["catalogId"] = json!(app_catalog().unwrap().id);
+        let of = |file: &Value| EngineApp::of(file.clone(), PathBuf::from("app")).unwrap();
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
+        stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
+        let engine = cx.update(|cx| boot(vec![of(&file)], &stores, cx));
+        assert_eq!(engine.borrow().running.len(), 1, "the catalogue is served");
+        cx.update(|cx| shutdown(&engine, cx));
+
+        assert!(of(&file).served());
+        for (source, port) in [("exp:issues", json!({})), ("upstream:linear/whoami", json!({})), ("records:Note", json!({"api": {"kind": "exponential", "ops": ["issues.create"]}})), ("records:Note", json!({"web": {"kind": "net", "ops": ["https.get"]}}))] {
+            let mut file = file.clone();
+            file["body"]["sources"] = json!(["records:*", source]);
+            file["body"]["ports"] = port.clone();
+            assert!(!of(&file).served(), "{source} {port}");
+        }
+    }
+
     /// Notes was a format 6 package before: what a person wrote then (kind
     /// `note`, app `at.exponential.notes`) shows next to what they add now.
     #[test]
@@ -922,6 +971,7 @@ mod tests {
             capabilities: Vec::new(),
             identity: None,
             synced: None,
+            extensions: Vec::new(),
         };
         let config = RunnerConfig { id: app.id.clone(), name: app.name.clone(), version: app.version.clone(), network: NetworkPolicy::Any };
         let mut runner = Runner::boot(config, &app.file, providers, FormFactor::Wide).expect("boots");

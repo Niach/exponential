@@ -3448,6 +3448,7 @@ name = "ede-shell"
 version = "0.14.215"
 dependencies = [
  "api",
+ "app-painters",
  "base64 0.22.1",
  "blocking",
  "chrono",

@@ -300,6 +300,9 @@ pub struct HostConfig {
     pub consent: Option<Arc<dyn crate::capability::ConsentUi>>,
     /// Where the broker's audit rows go.
     pub audit: Option<Arc<dyn crate::capability::CallAudit>>,
+    /// The ids of the extension catalogs this host paints beyond genUI's own:
+    /// a package built on any other is refused.
+    pub extensions: Vec<String>,
 }
 
 /// A host config problem (`validateCases`).

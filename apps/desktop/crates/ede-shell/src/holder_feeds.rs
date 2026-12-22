@@ -105,13 +105,28 @@ fn path() -> std::path::PathBuf {
 }
 
 /// Opens the page of a window key (`board:<id>`, `home`, …) in the holder,
-/// its window coming forward with `token`. Off the main loop.
-pub fn open_page(key: String, token: Option<String>) {
+/// its window coming forward with `token`. Off the main loop; the answer is
+/// `Err(why)` when no window opens (no holder runs, or it refused).
+pub fn open_page(key: String, token: Option<String>) -> flume::Receiver<Result<(), String>> {
+    let (tx, rx) = flume::bounded(1);
     std::thread::spawn(move || {
-        if let Err(e) = api::bus::call(&path(), &Request::Page { key: key.clone(), activation_token: token }) {
+        let opened = page_answer(api::bus::call(&path(), &Request::Page { key: key.clone(), activation_token: token }));
+        if let Err(e) = &opened {
             tracing::warn!(%key, "holder page: {e}");
         }
+        let _ = tx.send(opened);
     });
+    rx
+}
+
+/// What the person reads when a page's window did not open.
+fn page_answer(answer: std::io::Result<Reply>) -> Result<(), String> {
+    match answer {
+        Ok(Reply::Done) => Ok(()),
+        Ok(Reply::Refused { message }) => Err(message),
+        Ok(_) => Err("Update Exponential to open this.".into()),
+        Err(_) => Err("Exponential is not running.".into()),
+    }
 }
 
 /// The holder's issue hits for `query` (blocking: call it off the main
@@ -195,6 +210,15 @@ mod tests {
 
     fn feeds(v: Value) -> HolderFeeds {
         HolderFeeds { feeds: v }
+    }
+
+    /// A page that did not open says why: no holder, a refusal, an older app.
+    #[test]
+    fn a_page_that_does_not_open_says_why() {
+        assert_eq!(page_answer(Ok(Reply::Done)), Ok(()));
+        assert_eq!(page_answer(Err(std::io::ErrorKind::NotFound.into())), Err("Exponential is not running.".into()));
+        assert_eq!(page_answer(Ok(Reply::Refused { message: "no page app:x".into() })), Err("no page app:x".into()));
+        assert!(page_answer(Ok(Reply::Unsupported)).is_err());
     }
 
     #[test]

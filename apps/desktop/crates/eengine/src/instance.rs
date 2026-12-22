@@ -66,7 +66,7 @@ impl AppInstance {
             return Err(LoadError::Signature(issues.clone()));
         }
         let pkg = package_of(file).clone();
-        let issues = validate(&pkg);
+        let issues = validate(&pkg, &config.extensions);
         if !issues.is_empty() {
             return Err(LoadError::Invalid(issues));
         }

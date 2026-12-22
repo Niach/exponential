@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 eui-core = { path = "../eui-core" }
+# The Exponential app's component catalogue and its painters, the IDE's own set: team apps are built on it.
+app-painters = { path = "../app-painters" }
 # #EXP-2555: the shell's UI thread above same-weight work (rtkit).
 thread-priority = { path = "../thread-priority", features = ["rtkit"] }
 eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner", "vendored-caret"] }

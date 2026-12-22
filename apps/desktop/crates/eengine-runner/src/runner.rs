@@ -165,6 +165,8 @@ pub struct Providers {
     /// visible rows (the synced cache with the outbox over it) and every
     /// `records_*` call goes through its outbox, never `storage.write`.
     pub synced: Option<Synced>,
+    /// The extension catalogs this host paints ([`HostConfig::extensions`]).
+    pub extensions: Vec<String>,
 }
 
 /// A connected host's synced store for one app (`app` = the app's key in
@@ -319,6 +321,7 @@ impl Runner {
             // The runner paints the sheet itself (surface `consent`).
             consent: None,
             audit: None,
+            extensions: providers.extensions,
         };
         let instance = AppInstance::load(host_config, &package).map_err(|e| match e {
             LoadError::Signature(_) => RunnerFailure::Signature,
