@@ -95,21 +95,21 @@ impl Build {
 
     pub fn artifacts(self) -> &'static [Artifact] {
         match self {
-            Build::Gpu => platform::gpu_build().map_or(&[], |gpu| gpu.artifacts),
+            Build::Gpu => platform::gpu_build_or_first().map_or(&[], |gpu| gpu.artifacts),
             Build::Cpu => platform::CPU_ARTIFACTS,
         }
     }
 
     fn dir_name(self) -> &'static str {
         match self {
-            Build::Gpu => platform::gpu_build().map_or(platform::RUNTIME_DIR, |gpu| gpu.dir),
+            Build::Gpu => platform::gpu_build_or_first().map_or(platform::RUNTIME_DIR, |gpu| gpu.dir),
             Build::Cpu => platform::CPU_RUNTIME_DIR,
         }
     }
 
     fn libraries(self) -> (&'static str, &'static str) {
         match self {
-            Build::Gpu => platform::gpu_build().map_or(("", ""), |gpu| (gpu.library, gpu.ggml)),
+            Build::Gpu => platform::gpu_build_or_first().map_or(("", ""), |gpu| (gpu.library, gpu.ggml)),
             Build::Cpu => (platform::CPU_LIBRARY, platform::CPU_GGML),
         }
     }
