@@ -302,6 +302,8 @@ class StyleguideScreenshotsTest {
             "sg_new-composer-design",
             // #EXP-2782: a device tab's Account pick open (THE AccountPicker).
             "sg_new-composer-account",
+            // Opus 5.6: the Assistant tab's Model pick open (Fable, Opus, Haiku).
+            "sg_new-composer-model",
             // EXP-1553: THE PR row (a tree, a stack, an unlinked PR).
             "sg_pr-row",
             // Session 20b7fdc2: THE session row (web's `session-row` island).
@@ -2142,6 +2144,11 @@ class StyleguideScreenshotsTest {
         showNewComposer(NewComposerSpecimenKind.Account)
         flow.settle(longer = true)
         flow.screenshot("sg_new-composer-account")
+        // The open sheet's rows (Fable · Opus · Haiku) are painted by the eUI
+        // surface, not Compose Text nodes: settle like the Account pick.
+        showNewComposer(NewComposerSpecimenKind.Model)
+        flow.settle(longer = true)
+        flow.screenshot("sg_new-composer-model")
         show(com.exponential.app.ui.styleguide.SessionComposerSpecimenTestId) { com.exponential.app.ui.styleguide.SessionComposerSpecimenScreen() }
         flow.settle(longer = true)
         flow.screenshot("sg_session-composer")

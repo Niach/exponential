@@ -18,6 +18,7 @@ import {
   type SessionsSendResult,
 } from "@exp/db-schema/domain"
 import { contract } from "@exp/domain-contract"
+import { foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { db } from "@/db/connection"
 import {
   conversations,
@@ -984,7 +985,7 @@ export function modelCommand(input: SessionsSendInput, viaMcp: boolean): Session
     if (!viaMcp) return input
     throw new TRPCError({ code: `BAD_REQUEST`, message: `/model needs a model: pass model, e.g. "/model opus"` })
   }
-  return { ...input, text: undefined, model: input.model || match[1] }
+  return { ...input, text: undefined, model: foldRetiredModel(input.model || match[1]) }
 }
 
 /** Refuses a child the follow-up caps forbid: depth below the root, and
@@ -1170,6 +1171,16 @@ async function sendSessionAs(
   // pin lasts the session's whole life).
   if (args.input.designSystemPick !== undefined && (args.input.sessionId || args.input.agentId || args.input.appId)) {
     throw new TRPCError({ code: `BAD_REQUEST`, message: `designSystemPick only starts a new session (no sessionId, agentId or appId)` })
+  }
+  // Owner 2026-12-21: a retired model (`sonnet`, an old client's pick) runs
+  // as its replacement (`opus` = Opus 5.6), never refused.
+  args = {
+    ...args,
+    input: {
+      ...args.input,
+      ...(args.input.model ? { model: foldRetiredModel(args.input.model) } : {}),
+      ...(args.input.subagentModel ? { subagentModel: foldRetiredModel(args.input.subagentModel) } : {}),
+    },
   }
   const starter = effectiveStarter(args.userId, caller)
   const uploaderIds = [...new Set([args.userId, starter])]

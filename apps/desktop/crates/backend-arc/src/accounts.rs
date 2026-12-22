@@ -12,7 +12,7 @@ use arc_voice::Lang;
 use chrono::Utc;
 use eagent::accounts::pick::{spent_window, Window};
 use eagent::accounts::{profiles, AccountStore, Health, ProfileUsage};
-use eagent::agent::{claude_model_alias, CodingAgent};
+use eagent::agent::{claude_model_pick, CodingAgent};
 use eagent::local::LocalAgent;
 use serde::{Deserialize, Serialize};
 
@@ -221,7 +221,7 @@ fn run(store: &Store, agent: CodingAgent, accounts: &AccountStore, args: &[Strin
             let login = find(&logins, agent, account)?;
             let model = model.trim();
             let known = agent.model_values().contains(&model)
-                || (agent == CodingAgent::Claude && claude_model_alias(model).is_some());
+                || (agent == CodingAgent::Claude && claude_model_pick(model).is_some());
             if !known {
                 return Err(format!("model `{model}`: {}", agent.model_values().join(", ")));
             }

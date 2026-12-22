@@ -25,13 +25,31 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: `2026-12-22-arcos`,
-    date: `2026-12-22`,
+    id: `2026-12-24-arcos`,
+    date: `2026-12-24`,
     title: `Exponential Desktop is arcOS`,
     summary: `The Linux desktop is called arcOS now: the package is arcos and the login screen says arcOS, and your settings come along.`,
     body: `- **arcOS**: the package is \`arcos\`, the programs are \`arcos-*\` and the login screen entry is arcOS. An installed Exponential Desktop moves onto it with its next update.
 - **Your settings**: your folders move to \`~/.config/arcos\` (and the state, data and cache folders beside it) at your first login.
 - **One manual step**: if you only ever updated with the Updates button in Settings and it holds the update back, run \`sudo apt upgrade\` once.`,
+  },
+  {
+    id: `2026-12-22-release-0-14-215`,
+    date: `2026-12-22`,
+    title: `Exponential 0.14.215 for Mac, Windows and Linux, iPhone 0.14.162 and Android 0.14.186`,
+    summary: `Claude Opus 5.6 is the default in every app, and Android's issue pickers stay smooth while you type.`,
+    body: `- **Opus 5.6**: every Claude session that never picked a model, and every one set to Opus, runs Claude Opus 5.6; the model pickers list Fable, Opus and Haiku.
+- **Sonnet and Opus 5.5**: gone from every picker; a device, agent or session set to Sonnet runs Opus 5.6.
+- **Android issue pickers**: the list no longer stutters while you search.`,
+  },
+  {
+    id: `2026-12-21-opus-5-6`,
+    date: `2026-12-21`,
+    title: `Opus 5.6 is the default`,
+    summary: `Every Claude session, team agent and the Assistant now run Claude Opus 5.6; the model pickers list Fable, Opus and Haiku.`,
+    body: `- **Opus 5.6**: picking Opus, and every session that never picked a model, runs Claude Opus 5.6, on web, desktop, iPhone, Android and Exponential Desktop.
+- **Fewer models**: Sonnet and Opus 5.5 are gone from every model picker. A device, agent or session set to Sonnet now runs Opus 5.6, nothing to change by hand.
+- **genUI**: the hosted genUI models are Claude Haiku and Claude Opus.`,
   },
   {
     id: `2026-12-21-release-0-14-214`,

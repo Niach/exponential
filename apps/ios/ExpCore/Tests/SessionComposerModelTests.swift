@@ -28,8 +28,8 @@ final class SessionComposerModelTests: XCTestCase {
             live: "fable", rowModel: "opus", cli: "claude", launchDefaults: device
         ), "fable")
         XCTAssertEqual(LaunchVocabulary.composerModel(
-            live: nil, rowModel: "sonnet", cli: "claude", launchDefaults: device
-        ), "sonnet")
+            live: nil, rowModel: "haiku", cli: "claude", launchDefaults: device
+        ), "haiku")
         XCTAssertEqual(LaunchVocabulary.composerModel(
             live: nil, rowModel: nil, cli: "claude", launchDefaults: device
         ), "opus")

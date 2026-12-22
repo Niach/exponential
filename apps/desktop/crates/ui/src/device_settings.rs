@@ -2352,13 +2352,13 @@ mod tests {
         let (mut model, mut fallback) = (seeded.genui_model.clone(), seeded.genui_fallback.clone());
         let pick = |slot: &str| serde_json::json!({ "slot": slot });
         assert!(!super::apply_genui_pick(super::EVENT_GENUI_PICK, &pick("model"), Some(&serde_json::json!({ "open": true })), &mut model, &mut fallback));
-        assert!(!super::apply_genui_pick("readinessPick", &pick("model"), Some(&serde_json::json!({ "value": "sonnet" })), &mut model, &mut fallback));
+        assert!(!super::apply_genui_pick("readinessPick", &pick("model"), Some(&serde_json::json!({ "value": "opus" })), &mut model, &mut fallback));
         assert_eq!(model.as_deref(), Some("haiku"));
         assert!(super::apply_genui_pick(super::EVENT_GENUI_PICK, &pick("fallback"), Some(&serde_json::json!({ "value": "off" })), &mut model, &mut fallback));
-        assert!(super::apply_genui_pick(super::EVENT_GENUI_PICK, &pick("model"), Some(&serde_json::json!({ "value": "sonnet" })), &mut model, &mut fallback));
+        assert!(super::apply_genui_pick(super::EVENT_GENUI_PICK, &pick("model"), Some(&serde_json::json!({ "value": "opus" })), &mut model, &mut fallback));
         (seeded.genui_model, seeded.genui_fallback) = (model.clone(), fallback.clone());
         let wire = serde_json::to_value(coding::defaults_wire(&seeded)).unwrap();
-        assert_eq!((wire["genuiModel"].as_str(), wire["genuiFallback"].as_str()), (Some("sonnet"), Some("off")));
+        assert_eq!((wire["genuiModel"].as_str(), wire["genuiFallback"].as_str()), (Some("opus"), Some("off")));
         assert!(super::apply_genui_pick(super::EVENT_GENUI_PICK, &pick("model"), Some(&serde_json::json!({ "value": "off" })), &mut model, &mut fallback));
         assert_eq!(model, None, "Off is never stored");
     }

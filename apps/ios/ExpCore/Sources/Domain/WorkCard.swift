@@ -252,7 +252,7 @@ public enum WorkCards {
         return "\(minutes / 60)h \(minutes % 60)m"
     }
 
-    /// `claude-opus-5-5` → `opus`; anything else as given; blank → nil.
+    /// `claude-opus-5-6` → `opus`; anything else as given; blank → nil.
     public static func modelLabel(_ model: String?) -> String? {
         let trimmed = (model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }

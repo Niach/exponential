@@ -1165,6 +1165,42 @@ pub(crate) fn dev_composer_account_open() -> bool {
     *OPEN.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_ACCOUNT_OPEN").ok().as_deref() == Some("1"))
 }
 
+/// DEV-ONLY `EXP_DEV_COMPOSER_MODEL_OPEN=1`: the New composer's Model pick
+/// (THE Select, `composer_context_row::ContextSelect`) opens once its
+/// trigger held still for [`DEV_MENU_STEADY`] ([`dev_composer_model_open`]):
+/// the `new-composer-model` capture with `EXP_DEV_NEW_COMPOSER_TAB=assistant`.
+pub(crate) fn take_dev_composer_model(trigger: gpui::Bounds<gpui::Pixels>, window: &mut gpui::Window, cx: &mut App) -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    thread_local! {
+        static SINCE: std::cell::Cell<Option<(gpui::Bounds<gpui::Pixels>, std::time::Instant)>> =
+            const { std::cell::Cell::new(None) };
+    }
+    if !dev_composer_model_open() || TAKEN.load(Ordering::SeqCst) || trigger.size.width <= gpui::px(0.) || !crate::navigation::shapes_ready(cx) {
+        return false;
+    }
+    let steady = match SINCE.get() {
+        Some((at, since)) if at == trigger => since.elapsed() >= DEV_MENU_STEADY,
+        _ => {
+            SINCE.set(Some((trigger, std::time::Instant::now())));
+            let handle = window.window_handle();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(DEV_MENU_STEADY).await;
+                let _ = cx.update_window(handle, |_, window, _| window.refresh());
+            })
+            .detach();
+            false
+        }
+    };
+    steady && !TAKEN.swap(true, Ordering::SeqCst)
+}
+
+/// `EXP_DEV_COMPOSER_MODEL_OPEN=1` is set. Read once.
+pub(crate) fn dev_composer_model_open() -> bool {
+    static OPEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OPEN.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_MODEL_OPEN").ok().as_deref() == Some("1"))
+}
+
 /// #EXP-1660 — `EXP_DEV_COMPOSER_MENU=skills`: Home starts on Temporary
 /// session and opens "+" › Skills (THE skills picker, anchored to the +)
 /// once, the `composer-skills-menu` capture. Taken once.

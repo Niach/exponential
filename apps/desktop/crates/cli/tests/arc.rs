@@ -52,6 +52,15 @@ echo $$ > "$ARCD_DATA_DIR/cli-daemon.pid"
 while :; do sleep 0.1; done
 "#;
 
+/// Every executable these tests run is written by a child `sh` (`$1` = the
+/// source, `$2` = `to`). A write descriptor of this process could leak into a
+/// sibling test's fork (open there until that child execs), and running the
+/// file meanwhile fails with ETXTBSY (#EXP-2907; as `coding`'s run shim).
+fn write_by_child(script: &str, source: &str, to: &Path) {
+    let status = Command::new("/bin/sh").args(["-c", script, "sh", source]).arg(to).status().unwrap();
+    assert!(status.success(), "writing {}: {status}", to.display());
+}
+
 struct Machine {
     root: PathBuf,
 }
@@ -70,7 +79,11 @@ impl Machine {
         std::fs::write(machine.data().join("settings.json"), "{\"cliAutoUpdate\": false}\n").unwrap();
         machine.script("fake/systemctl", SYSTEMCTL);
         machine.script("fake/loginctl", "#!/bin/sh\necho yes\n");
-        std::fs::copy(env!("CARGO_BIN_EXE_exponential"), machine.bin().join("exponential")).unwrap();
+        write_by_child(
+            r#"cp -- "$1" "$2" && chmod 755 "$2""#,
+            env!("CARGO_BIN_EXE_exponential"),
+            &machine.bin().join("exponential"),
+        );
         machine
     }
 
@@ -94,9 +107,7 @@ impl Machine {
     }
 
     fn script(&self, path: &str, text: &str) {
-        let path = self.root.join(path);
-        std::fs::write(&path, text).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_by_child(r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#, text, &self.root.join(path));
     }
 
     fn command(&self, program: &Path) -> Command {
@@ -400,14 +411,13 @@ fn an_arc_paired_while_the_account_daemon_runs_is_answered() {
     let installed = machine.run("exponential", &["daemon", "install"]);
     assert!(installed.status.success(), "{}", text(&installed));
     wait("the account's daemon", || runner_core::host::daemon_pid(&machine.data()).is_some());
-    // As `exponential arc pair` beside a served account: the account becomes
-    // the root backend first, its data staying in place.
-    let account = AuthStore::load(machine.data()).accounts().remove(0);
-    let root = json!({ "version": 1, "backends": [{
-        "id": "a", "kind": runner::exponential_kind::KIND, "root": true,
-        "config": runner::exponential_kind::config_of(&account),
-    }]});
-    std::fs::write(machine.data().join("backends.json"), root.to_string()).unwrap();
+    // The host adopts the signed-in account as its root backend (#AOS-1), as
+    // `exponential arc pair` would. Its entry stays as saved: another one in
+    // its place restarts the account's worker (#EXP-2907).
+    wait("the adopted account", || machine.ids().len() == 1);
+    let account = machine.ids().remove(0);
+    wait("the account's worker", || machine.worker(&account).is_some());
+    let serving = machine.worker(&account);
     add_pairing(&machine.data(), "arc", 1);
     wait(&format!("the ARC's worker{}", machine.logs()), || machine.worker("arc").is_some());
     let first = machine.worker("arc").unwrap();
@@ -415,7 +425,7 @@ fn an_arc_paired_while_the_account_daemon_runs_is_answered() {
     add_pairing(&machine.data(), "arc-2", 2);
     wait(&format!("the second ARC's worker{}", machine.logs()), || machine.worker("arc-2").is_some());
     assert_eq!(machine.worker("arc"), Some(first), "the first ARC goes on");
-    assert!(machine.worker("a").is_some(), "the account runs too{}", machine.logs());
+    assert_eq!(machine.worker(&account), serving, "the account goes on too{}", machine.logs());
 }
 
 #[test]

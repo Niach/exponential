@@ -159,7 +159,7 @@ pub use codemode;
 /// NEW-58: the voice device's screen memory, re-exported for the same reason.
 pub use epilot_screen as screen;
 
-pub use agent::{claude_model_alias, CodingAgent, CodingAgentExt};
+pub use agent::{claude_model_alias, claude_model_pick, CodingAgent, CodingAgentExt};
 pub use argv::{
     permission_args, shell_args, AgentMcp, LaunchOptions, McpServerWire, McpWireTransport,
     MCP_SESSION_ID_ENV, MCP_TOKEN_ENV,

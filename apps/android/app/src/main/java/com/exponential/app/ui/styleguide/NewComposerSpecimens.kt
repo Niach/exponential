@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,6 +64,9 @@ enum class NewComposerSpecimenKind(val testId: String) {
     /** #EXP-2782: a device tab's Account pick open = THE AccountPicker,
      *  each login with its usage (5h when reported, week, model). */
     Account("new-composer-specimen-account"),
+    /** Opus 5.6 (2026-12-21): the Assistant tab's Model pick open, every
+     *  contract model (Fable, Opus = the default, Haiku), no Default row. */
+    Model("new-composer-specimen-model"),
 }
 
 private const val ME = "u1"
@@ -218,7 +222,24 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
                     NewComposer.TabKind.Agent -> {
                         NewComposerField("device", readOnlyField("device", "Device", DEVICE, NewComposerGlyphs.DEVICE))
                         NewComposerField("account", readOnlyField("account", "Account", ACCOUNT))
-                        if (row.fields.last().mode == NewComposer.FieldMode.Read) {
+                        if (kind == NewComposerSpecimenKind.Model) {
+                            // THE model field's genUI Select (NewComposerField's), held open.
+                            val codingModels = com.exponential.app.domain.DomainContract.codingModelValues
+                            GenUiSelect(
+                                surfaceId = "new-composer-model",
+                                props = fieldSelectProps(
+                                    "model",
+                                    com.exponential.app.ui.agent.MODEL_LABEL,
+                                    com.exponential.app.domain.DomainContract.deviceAgentDefaultsModel,
+                                    codingModels.map { FieldOption(modelLabel(it), it) },
+                                ),
+                                onChange = {},
+                                modifier = Modifier.widthIn(max = 220.dp).testTag("${NewComposer.TestIds.BOTTOM_ROW}-model"),
+                                open = true,
+                                description = com.exponential.app.ui.agent.MODEL_LABEL,
+                                node = "model",
+                            )
+                        } else if (row.fields.last().mode == NewComposer.FieldMode.Read) {
                             NewComposerField("model", readOnlyField("model", "Model", modelLabel(models.first()), NewComposerGlyphs.MODEL))
                         } else {
                             NewComposerField("model", modelEffortProps("claude", models, models.first(), "high"))

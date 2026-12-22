@@ -78,8 +78,8 @@ const conversation = async (id: string) => (await db.select().from(sessions).whe
 describe.skipIf(!ready.ok)(`#EXP-2696 an agent's model pick rides the message`, () => {
   it(`the first message creates the conversation on the picked model and effort`, async () => {
     const w = await world()
-    const sent = await sendSession({ userId: w.me, input: { agentId: w.assistant.id, text: `Hi.`, model: `sonnet`, effort: `high` } })
-    expect(await conversation(sent.sessionId)).toMatchObject({ model: `sonnet`, effort: `high` })
+    const sent = await sendSession({ userId: w.me, input: { agentId: w.assistant.id, text: `Hi.`, model: `haiku`, effort: `high` } })
+    expect(await conversation(sent.sessionId)).toMatchObject({ model: `haiku`, effort: `high` })
   })
 
   it(`a later message moves the resumed conversation; none named leaves it`, async () => {
@@ -101,7 +101,7 @@ describe.skipIf(!ready.ok)(`#EXP-2696 an agent's model pick rides the message`, 
     ).rejects.toThrow()
     const pinned = await world(`opus`)
     await expect(
-      sendSession({ userId: pinned.me, input: { agentId: pinned.assistant.id, text: `Hi.`, model: `sonnet` } })
+      sendSession({ userId: pinned.me, input: { agentId: pinned.assistant.id, text: `Hi.`, model: `haiku` } })
     ).rejects.toThrow(/its model is set in the agent's settings/)
     // Its own model is no change.
     const ok = await sendSession({ userId: pinned.me, input: { agentId: pinned.assistant.id, text: `Hi.`, model: `opus` } })

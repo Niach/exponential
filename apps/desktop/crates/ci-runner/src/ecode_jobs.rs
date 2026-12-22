@@ -270,7 +270,7 @@ fn self_exe(behind_helper: bool) -> PathBuf {
 /// The child's argv: the scope (memory cap, CPU weight), the namespace
 /// sandbox where the host hides its data, then this executable as a job.
 pub fn child_argv(runner: &Runner, memory_max_mb: Option<u64>) -> Vec<std::ffi::OsString> {
-    let mut argv = scope_args(scope_mode(), memory_max_mb);
+    let mut argv = scope_args(scope_mode(), memory_max_mb, None);
     let helper = helper_argv(&runner.containment);
     let behind_helper = !helper.is_empty();
     argv.extend(helper);

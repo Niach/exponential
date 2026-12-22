@@ -329,7 +329,7 @@ diff --git a/app/src/main/java/com/exponential/app/data/sync/BoardSnapshotCache.
     agents: [
       { index: 1, label: `review:correctness`, phaseIndex: 1, state: `done`, model: `opus`, durationMs: 41_000, toolCalls: 9 },
       { index: 2, label: `review:performance`, phaseIndex: 1, state: `done`, model: `opus`, durationMs: 52_000, toolCalls: 12 },
-      { index: 3, label: `verify:benchmarks`, phaseIndex: 2, state: `done`, model: `sonnet`, durationMs: 64_000, toolCalls: 7 },
+      { index: 3, label: `verify:benchmarks`, phaseIndex: 2, state: `done`, model: `haiku`, durationMs: 64_000, toolCalls: 7 },
     ],
     summary: `No blocking findings; the A54 p90 sits 12 ms over target`,
   },

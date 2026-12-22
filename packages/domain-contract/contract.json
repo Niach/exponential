@@ -460,8 +460,10 @@
     "values": ["claude", "codex"]
   },
   "codingModel": {
-    "$comment": "THE Claude model vocabulary for EVERY model pick (session model, subagents, chat, computer use), shown in this order by ONE model picker x4.",
-    "values": ["fable", "opus", "sonnet", "haiku"]
+    "$comment": "THE Claude model vocabulary for EVERY model pick (session model, subagents, chat, computer use), shown in this order by ONE model picker x4. Owner 2026-12-21: `opus` = Claude Opus 5.6 (`opusModel`, pinned at the device's CLI boundary like Fable), Opus 5.5 and every Sonnet are gone. `retired` = a model no picker offers any more and what a stored or sent one reads as (the server folds it on every write, migration 0358 rewrote the stored rows; a device folds its own settings file).",
+    "values": ["fable", "opus", "haiku"],
+    "opusModel": "claude-opus-5-6",
+    "retired": { "sonnet": "opus" }
   },
   "deviceComputerUseDefaults": {
     "model": "haiku"

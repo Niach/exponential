@@ -483,6 +483,12 @@
       "sig": "(Date) -> Int"
     },
     {
+      "name": "streak",
+      "sig": "(List<Date>, Date, Int?) -> Int",
+      "new": true,
+      "note": "VAPP-359: `streak(dates, today, grace = 0)`: how many different days run back from `today` with at most `grace` (0..365, else `overflow`) missed days in a row; today not logged yet never ends it, null entries and days after today are skipped"
+    },
+    {
       "name": "??",
       "sig": "T? ?? T -> T",
       "new": true,
@@ -952,6 +958,131 @@
       "expect": {
         "type": "Text?",
         "value": "y"
+      }
+    },
+    {
+      "id": "streak",
+      "expr": "streak(days, today)",
+      "env": {
+        "days": {
+          "type": "List<Date>",
+          "value": [
+            "2026-12-10",
+            "2026-12-08",
+            "2026-12-09",
+            "2026-12-09"
+          ]
+        },
+        "today": {
+          "type": "Date",
+          "value": "2026-12-10"
+        }
+      },
+      "expect": {
+        "type": "Int",
+        "value": 3
+      }
+    },
+    {
+      "id": "streak-today-open",
+      "expr": "streak(days, today)",
+      "env": {
+        "days": {
+          "type": "List<Date>",
+          "value": [
+            "2026-12-08",
+            "2026-12-09"
+          ]
+        },
+        "today": {
+          "type": "Date",
+          "value": "2026-12-10"
+        }
+      },
+      "expect": {
+        "type": "Int",
+        "value": 2
+      }
+    },
+    {
+      "id": "streak-over",
+      "expr": "streak(days, today)",
+      "env": {
+        "days": {
+          "type": "List<Date>",
+          "value": [
+            "2026-12-07",
+            "2026-12-08"
+          ]
+        },
+        "today": {
+          "type": "Date",
+          "value": "2026-12-10"
+        }
+      },
+      "expect": {
+        "type": "Int",
+        "value": 0
+      }
+    },
+    {
+      "id": "streak-grace",
+      "expr": "streak(days, today, 1)",
+      "env": {
+        "days": {
+          "type": "List<Date>",
+          "value": [
+            "2026-12-03",
+            "2026-12-06",
+            "2026-12-08",
+            "2026-12-11"
+          ]
+        },
+        "today": {
+          "type": "Date",
+          "value": "2026-12-10"
+        }
+      },
+      "expect": {
+        "type": "Int",
+        "value": 2
+      }
+    },
+    {
+      "id": "streak-grace-bound",
+      "expr": "streak(days, today, 366)",
+      "env": {
+        "days": {
+          "type": "List<Date>",
+          "value": [
+            "2026-12-09"
+          ]
+        },
+        "today": {
+          "type": "Date",
+          "value": "2026-12-10"
+        }
+      },
+      "expect": {
+        "error": "overflow"
+      }
+    },
+    {
+      "id": "streak-empty",
+      "expr": "streak(days, today)",
+      "env": {
+        "days": {
+          "type": "List<Date>",
+          "value": []
+        },
+        "today": {
+          "type": "Date",
+          "value": "2026-12-10"
+        }
+      },
+      "expect": {
+        "type": "Int",
+        "value": 0
       }
     }
   ]

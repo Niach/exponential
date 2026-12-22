@@ -16,7 +16,12 @@ use serde::{Deserialize, Serialize};
 
 /// THE claude model vocabulary (contract `codingModel.values`): Claude
 /// Code's family aliases, resolved by the CLI to the newest of each.
-pub const CLAUDE_MODEL_ALIASES: &[&str] = &["fable", "opus", "sonnet", "haiku"];
+pub const CLAUDE_MODEL_ALIASES: &[&str] = &["fable", "opus", "haiku"];
+
+/// Retired claude families (contract `codingModel.retired`) and the alias a
+/// stored pick of one reads as: Sonnet left every picker with Opus 5.6, so a
+/// setting that still says `sonnet` (or a `claude-sonnet-*` id) runs Opus.
+pub const CLAUDE_RETIRED_MODELS: &[(&str, &str)] = &[("sonnet", "opus")];
 
 /// THE one Fable a run ever gets: the `fable` alias (and every older Fable
 /// id a stored setting may still carry) is pinned to it at the CLI boundary,
@@ -28,14 +33,42 @@ pub const CLAUDE_FABLE_MODEL: &str = "claude-fable-5-2";
 /// [`CLAUDE_FABLE_MODEL`] at every claude spawn.
 pub const CLAUDE_FABLE_MODEL_ENV: &str = "ANTHROPIC_DEFAULT_FABLE_MODEL";
 
+/// THE one Opus a run ever gets (contract `codingModel.opusModel`): the
+/// `opus` alias, every older Opus id (`claude-opus-5-5`, `claude-opus-4-6[1m]`)
+/// and the retired Sonnet family are pinned to it at the CLI boundary.
+pub const CLAUDE_OPUS_MODEL: &str = "claude-opus-5-6";
+
+/// The env var the CLI resolves its own `opus` alias through: set to
+/// [`CLAUDE_OPUS_MODEL`] at every claude spawn, next to the Fable one.
+pub const CLAUDE_OPUS_MODEL_ENV: &str = "ANTHROPIC_DEFAULT_OPUS_MODEL";
+
 /// The value handed to the claude CLI (`--model`, `set_model`, the subagent
 /// env) for a picked `model`: anything in the Fable family becomes
-/// [`CLAUDE_FABLE_MODEL`]; every other value passes through trimmed.
+/// [`CLAUDE_FABLE_MODEL`], anything in the Opus family or a retired family
+/// folded onto it ([`claude_model_pick`]) becomes [`CLAUDE_OPUS_MODEL`];
+/// every other value passes through trimmed.
 pub fn claude_cli_model(model: &str) -> String {
-    match claude_model_alias(model) {
+    match claude_model_pick(model) {
         Some("fable") => CLAUDE_FABLE_MODEL.to_string(),
+        Some("opus") => CLAUDE_OPUS_MODEL.to_string(),
         _ => model.trim().to_string(),
     }
+}
+
+/// The alias a STORED claude pick reads as: a current alias or id folds onto
+/// its family ([`claude_model_alias`]), a retired family (`sonnet`,
+/// `claude-sonnet-4-5`) onto its successor ([`CLAUDE_RETIRED_MODELS`]);
+/// `None` for anything else. Settings loads and the CLI boundary use this;
+/// the `/model` confirmation does not (a reported Sonnet is not an Opus).
+pub fn claude_model_pick(stored: &str) -> Option<&'static str> {
+    if let Some(alias) = claude_model_alias(stored) {
+        return Some(alias);
+    }
+    let family = claude_model_family(stored);
+    CLAUDE_RETIRED_MODELS
+        .iter()
+        .find(|(retired, _)| *retired == family)
+        .map(|(_, successor)| *successor)
 }
 
 /// The claude `--effort` levels the CLI accepts (blank = omit the flag).
@@ -163,13 +196,19 @@ impl CodingAgent {
 /// value no menu entry matches. The `[1m]` suffix is a context window, not a
 /// tier, so it folds onto the same alias.
 pub fn claude_model_alias(reported: &str) -> Option<&'static str> {
-    let lowered = reported.trim().to_ascii_lowercase();
-    let bare = lowered.split('[').next().unwrap_or_default().trim();
-    let family = match bare.strip_prefix("claude-") {
-        Some(rest) => rest.split('-').next().unwrap_or_default(),
-        None => bare,
-    };
+    let family = claude_model_family(reported);
     CLAUDE_MODEL_ALIASES.iter().copied().find(|alias| *alias == family)
+}
+
+/// The family word of a claude alias or id (`claude-opus-4-6[1m]` → `opus`),
+/// lowercased; blank when there is none.
+fn claude_model_family(model: &str) -> String {
+    let lowered = model.trim().to_ascii_lowercase();
+    let bare = lowered.split('[').next().unwrap_or_default().trim();
+    match bare.strip_prefix("claude-") {
+        Some(rest) => rest.split('-').next().unwrap_or_default().to_string(),
+        None => bare.to_string(),
+    }
 }
 
 impl std::fmt::Display for CodingAgent {
@@ -232,18 +271,40 @@ mod tests {
             ("claude-fable-5-1", "fable"),
             ("claude-opus-4-6", "opus"),
             ("claude-opus-4-6[1m]", "opus"),
-            ("claude-sonnet-4-5", "sonnet"),
+            ("claude-opus-5-6", "opus"),
             // The aliases themselves round-trip, whatever the casing.
             ("fable", "fable"),
             ("opus", "opus"),
-            (" Sonnet ", "sonnet"),
+            (" Opus ", "opus"),
             ("haiku", "haiku"),
             ("claude-haiku-4-5", "haiku"),
         ] {
             assert_eq!(claude_model_alias(reported), Some(alias), "{reported}");
         }
-        for unknown in ["", "claude-3-5-haiku", "gpt-5.6-sol", "claude-"] {
+        // Sonnet is retired: a REPORTED Sonnet id confirms no picker entry.
+        for unknown in ["", "claude-3-5-haiku", "gpt-5.6-sol", "claude-", "sonnet", "claude-sonnet-4-5"] {
             assert_eq!(claude_model_alias(unknown), None, "{unknown}");
+        }
+    }
+
+    /// A stored pick of a retired family reads as its successor; current
+    /// aliases and ids fold as [`claude_model_alias`] does.
+    #[test]
+    fn stored_retired_picks_read_as_opus() {
+        for (stored, alias) in [
+            ("sonnet", "opus"),
+            (" Sonnet ", "opus"),
+            ("claude-sonnet-4-5", "opus"),
+            ("claude-sonnet-4-6[1m]", "opus"),
+            ("claude-opus-5-5", "opus"),
+            ("opus", "opus"),
+            ("fable", "fable"),
+            ("haiku", "haiku"),
+        ] {
+            assert_eq!(claude_model_pick(stored), Some(alias), "{stored}");
+        }
+        for unknown in ["", "gpt-5.6-sol", "claude-"] {
+            assert_eq!(claude_model_pick(unknown), None, "{unknown}");
         }
     }
 
@@ -255,8 +316,26 @@ mod tests {
         for picked in ["fable", " Fable ", "claude-fable-5-1", "claude-fable-5", "claude-fable-5-2[1m]"] {
             assert_eq!(claude_cli_model(picked), "claude-fable-5-2", "{picked}");
         }
-        for (picked, sent) in [("opus", "opus"), (" sonnet ", "sonnet"), ("claude-opus-5-5", "claude-opus-5-5")] {
+        for (picked, sent) in [("haiku", "haiku"), ("claude-haiku-4-5", "claude-haiku-4-5"), ("gpt-5.6-sol", "gpt-5.6-sol")] {
             assert_eq!(claude_cli_model(picked), sent);
+        }
+    }
+
+    /// Opus is always 5.6: the alias, every older Opus id and the retired
+    /// Sonnet family all reach the CLI as `claude-opus-5-6`.
+    #[test]
+    fn opus_and_retired_sonnet_reach_the_cli_as_opus_5_6() {
+        for picked in [
+            "opus",
+            " Opus ",
+            "claude-opus-5-5",
+            "claude-opus-4-6[1m]",
+            "claude-opus-5-6",
+            "sonnet",
+            " sonnet ",
+            "claude-sonnet-4-5",
+        ] {
+            assert_eq!(claude_cli_model(picked), CLAUDE_OPUS_MODEL, "{picked}");
         }
     }
 

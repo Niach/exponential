@@ -534,7 +534,7 @@ fun ChatScreen(
         onDismiss = viewModel::dismissSuggestion,
         onFile = viewModel::fileSuggestion,
         devices = startDevices.map { SuggestionDevice(it.deviceId, it.deviceLabel, deviceIcon(it, cloudDevices.isCloud(it.rowId))) },
-        // Contract `codingModel` (fable · opus · sonnet · haiku), never a Default row.
+        // Contract `codingModel` (fable · opus · haiku), never a Default row.
         models = DomainContract.codingModelValues.map { it to modelLabel(it) },
         pending = suggestionPending,
     )

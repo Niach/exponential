@@ -396,16 +396,16 @@ fn apply_mcp_env_gives_claude_the_token_only_on_the_acp_arm() {
 #[test]
 fn apply_subagent_model_env_sets_the_claude_var_only_when_picked() {
     let base = SpawnSpec::new("agent").env("KEEP", "1");
-    let picked = apply_subagent_model_env(base.clone(), CodingAgent::Claude, "sonnet");
+    let picked = apply_subagent_model_env(base.clone(), CodingAgent::Claude, "haiku");
     assert_eq!(picked.env.len(), 2, "{:?}", picked.env);
     assert_eq!(
         picked.env[1],
-        ("CLAUDE_CODE_SUBAGENT_MODEL".to_string(), "sonnet".to_string())
+        ("CLAUDE_CODE_SUBAGENT_MODEL".to_string(), "haiku".to_string())
     );
     // The value is the `--model` flag's, so the two can never drift.
     let flag = crate::argv::shell_args(
         &LaunchOptions {
-            model: "sonnet".to_string(),
+            model: "haiku".to_string(),
             ..LaunchOptions::defaults_for(&Settings::default(), CodingAgent::Claude)
         },
         &crate::argv::AgentMcp::ClaudeFile,
@@ -421,19 +421,23 @@ fn apply_subagent_model_env_sets_the_claude_var_only_when_picked() {
         assert_eq!(spawn.env, base.env, "{blank:?}");
     }
     // Codex has no subagent model to pin.
-    let codex = apply_subagent_model_env(base.clone(), CodingAgent::Codex, "sonnet");
+    let codex = apply_subagent_model_env(base.clone(), CodingAgent::Codex, "haiku");
     assert_eq!(codex.env, base.env);
 }
 
-/// Fable is always 5.2: a claude spawn pins the CLI's `fable` alias (so a
-/// typed `/model fable` lands on 5.2), a Fable pick reaches `--model` and
-/// the subagent env as the 5.2 id, and the default stays Opus.
+/// Fable is always 5.2 and Opus 5.6: a claude spawn pins the CLI's `fable`
+/// and `opus` aliases (so a typed `/model opus` lands on 5.6), a Fable pick
+/// reaches `--model` and the subagent env as the 5.2 id, an Opus (or retired
+/// Sonnet) pick as the 5.6 id, and the default stays Opus.
 #[test]
 fn fable_is_always_5_2_and_the_default_stays_opus() {
     let base = SpawnSpec::new("agent");
     assert_eq!(
         apply_fable_model_env(base.clone(), CodingAgent::Claude).env,
-        vec![("ANTHROPIC_DEFAULT_FABLE_MODEL".to_string(), "claude-fable-5-2".to_string())]
+        vec![
+            ("ANTHROPIC_DEFAULT_FABLE_MODEL".to_string(), "claude-fable-5-2".to_string()),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL".to_string(), "claude-opus-5-6".to_string()),
+        ]
     );
     assert!(apply_fable_model_env(base.clone(), CodingAgent::Codex).env.is_empty());
 
@@ -451,7 +455,10 @@ fn fable_is_always_5_2_and_the_default_stays_opus() {
     };
     assert_eq!(model_flag("fable"), "claude-fable-5-2");
     assert_eq!(model_flag("claude-fable-5-1"), "claude-fable-5-2");
-    assert_eq!(model_flag("opus"), "opus");
+    assert_eq!(model_flag("opus"), "claude-opus-5-6");
+    assert_eq!(model_flag("claude-opus-5-5"), "claude-opus-5-6");
+    assert_eq!(model_flag("sonnet"), "claude-opus-5-6");
+    assert_eq!(model_flag("haiku"), "haiku");
     let fable_subagents = apply_subagent_model_env(base, CodingAgent::Claude, "fable");
     assert_eq!(fable_subagents.env[0].1, "claude-fable-5-2");
 }
@@ -651,8 +658,8 @@ fn a_roots_pickers_decide_the_options() {
     assert_eq!(plain.subagent_model, "opus");
     assert_eq!(plain.subagent_model_or_model(), "opus");
     let mut pinned = root.clone();
-    pinned.subagent_model = Some("sonnet".to_string());
-    assert_eq!(session_launch_options(&pinned, &host, &deps.settings).subagent_model, "sonnet");
+    pinned.subagent_model = Some("haiku".to_string());
+    assert_eq!(session_launch_options(&pinned, &host, &deps.settings).subagent_model, "haiku");
     // A blank model anywhere still launches explicit.
     let mut blank_host = base_options();
     blank_host.model = String::new();

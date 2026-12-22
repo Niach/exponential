@@ -58,6 +58,7 @@ a wrong type) gives the call no value.
 | `string(x)` | (CEL only) | a number's or bool's text, a string as it is |
 | `trim(s)` `lower(s)` `upper(s)` | (CEL only) | `size(trim(x)) > 0` refuses a whitespace-only value |
 | `split(s, sep)` `join(list, sep?)` | (CEL only) | `sep` non-empty for `split`; `join` takes strings |
+| `streak(dates, today, grace?)` | (CEL only) | the different days logged in a row up to `today` (`streak(rows.map(r, r.date), today(), 1)`): today not logged yet keeps it, `grace` = the missed days in a row it survives (0..365, default 0; not counted), null entries and later days are skipped. The query aggregate `["streak", "date", grace?]` counts it per group, over every row |
 | `sumOf(list)` `avgOf(list)` `minOf(list)` `maxOf(list)` `countOf(list)` | (CEL only) | a null entry is skipped; `sumOf([])` is 0, the average, min and max of nothing are null (`number?`) |
 | `sortBy(list, field, order?)` | (CEL only) | `asc` (default) or `desc`, stable; a missing value last in either order |
 | `groupOf(list, field)` | (CEL only) | `[{key, rows}]` in first-seen order |

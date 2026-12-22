@@ -51,7 +51,7 @@ object DomainContract {
     val messageCardKindValues: List<String> = listOf("question", "plan", "subagent", "session", "picture", "event", "thread_started", "report", "suggestions", "replies", "ask", "surface", "action")
     val messageEventKindValues: List<String> = listOf("issue_linked", "issue_filed", "issue_unlinked", "pr_opened", "pr_merged", "pr_closed", "session_ended", "session_claimed", "session_blocked", "session_unclaimed", "session_stuck", "device_offline", "trigger_fired", "session_interrupted", "pr_merge_refused", "pr_checks", "pr_merge", "watch_fired")
     val codingAgentValues: List<String> = listOf("claude", "codex")
-    val codingModelValues: List<String> = listOf("fable", "opus", "sonnet", "haiku")
+    val codingModelValues: List<String> = listOf("fable", "opus", "haiku")
     val codingEffortValues: List<String> = listOf("low", "medium", "high", "xhigh", "max")
     val codexModelValues: List<String> = listOf("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna")
     val codexEffortValues: List<String> = listOf("low", "medium", "high", "xhigh", "max", "ultra")

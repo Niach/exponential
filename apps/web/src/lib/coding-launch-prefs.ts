@@ -109,6 +109,16 @@ export interface AgentLaunchDefaults {
   autoRotateAccounts?: boolean
 }
 
+/** Owner 2026-12-21: a RETIRED claude alias (contract `codingModel.retired`,
+ * `sonnet`) reads as the alias that replaced it (`opus` = Opus 5.6), so an
+ * old client's pick, a typed `/model sonnet` or a stored row keeps working;
+ * anything else passes through as given. */
+export function foldRetiredModel<T extends string | null | undefined>(model: T): T {
+  if (typeof model !== `string`) return model
+  const retired: Readonly<Record<string, string>> = contract.codingModel.retired
+  return (Object.hasOwn(retired, model.trim()) ? retired[model.trim()] : model) as T
+}
+
 /** The model values pickable for `agent` (EXP-201). Every model is explicit:
  * no blank "CLI default" choice, codex included. */
 export function agentModelValues(agent: string): readonly string[] {

@@ -224,7 +224,7 @@ pointer) drops that part; the rest still runs.
     { "or": [[["owner", "eq", "u1"]], [["owner", "eq", "u2"], ["hours", ">", 1]]] }  // one per query
   ],
   "group": ["author", { "bucket": "date", "by": "day" }],   // any field; author; day week month quarter year
-  "aggregate": { "hours": ["sum", "hours"], "n": ["count"] }, // sum avg min max count countDistinct first last
+  "aggregate": { "hours": ["sum", "hours"], "n": ["count"] }, // sum avg min max count countDistinct first last streak
   "running": { "hours": "sum" },                    // sum count avg min max, cumulative
   "before": "2026-10-01",                           // or {field, date}
   "sort": [["date", "desc"]], "limit": 500,         // also mine, user, app, sum, month: {field, key?}

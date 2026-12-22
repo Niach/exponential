@@ -640,12 +640,12 @@ describe(`private ui models (#EXP-2302)`, () => {
   })
 
   it(`Make active on an installed ui model = the device's genUI pick: launch defaults saved (fallback kept, stamp bumped), no command`, async () => {
-    const stored = { computerUse: true, genuiModel: `haiku`, genuiFallback: `sonnet` }
+    const stored = { computerUse: true, genuiModel: `haiku`, genuiFallback: `opus` }
     h.state.selectQueue = [[{ id: `row-1`, caps: [`models`], models: { dir: `d`, items: [voice] }, modelsPrivate: { items: [ui] }, launchDefaults: stored }]]
     expect(await caller.modelCommand({ deviceId: `dev-1`, action: `activate`, modelId: `r6-2b` })).toEqual({ commandId: null })
     expect(h.state.inserted).toHaveLength(0)
     expect(h.state.updates[0]?.set).toEqual({
-      launchDefaults: { computerUse: true, genuiModel: `local:r6-2b`, genuiFallback: `sonnet` },
+      launchDefaults: { computerUse: true, genuiModel: `local:r6-2b`, genuiFallback: `opus` },
       launchDefaultsUpdatedAt: expect.any(Date),
       updatedAt: expect.any(Date),
     })
@@ -1745,14 +1745,14 @@ describe(`devices.setLaunchDefaults`, () => {
     h.state.selectQueue = deviceRow()
     let result = await caller.setLaunchDefaults({
       deviceId: `dev-1`,
-      launchDefaults: { genuiModel: `sonnet`, genuiFallback: `off` },
+      launchDefaults: { genuiModel: `opus`, genuiFallback: `off` },
     })
-    expect(result.launchDefaults).toEqual({ genuiModel: `sonnet`, genuiFallback: `off` })
+    expect(result.launchDefaults).toEqual({ genuiModel: `opus`, genuiFallback: `off` })
 
     h.state.selectQueue = deviceRow()
     result = await caller.setLaunchDefaults({
       deviceId: `dev-1`,
-      launchDefaults: { genuiModel: `off`, genuiFallback: `opus` },
+      launchDefaults: { genuiModel: `off`, genuiFallback: `fable` },
     })
     expect(result.launchDefaults).toEqual({})
 
@@ -1763,7 +1763,7 @@ describe(`devices.setLaunchDefaults`, () => {
     })
     expect(result.launchDefaults).toEqual({ genuiModel: `local:ui.2b` })
 
-    h.state.selectQueue = deviceRow({ launchDefaults: { genuiModel: `haiku`, genuiFallback: `sonnet` } })
+    h.state.selectQueue = deviceRow({ launchDefaults: { genuiModel: `haiku`, genuiFallback: `opus` } })
     result = await caller.setLaunchDefaults({
       deviceId: `dev-1`,
       launchDefaults: { computerUse: true },
@@ -1771,15 +1771,37 @@ describe(`devices.setLaunchDefaults`, () => {
     expect(result.launchDefaults).toEqual({ computerUse: true })
   })
 
+  // Owner 2026-12-21: an old client still offering Sonnet saves Opus (5.6).
+  it(`saves a retired sonnet pick in every model key as opus`, async () => {
+    h.state.selectQueue = deviceRow()
+    const result = await caller.setLaunchDefaults({
+      deviceId: `dev-1`,
+      launchDefaults: {
+        computerUse: true,
+        computerUseModel: `sonnet`,
+        genuiModel: `sonnet`,
+        genuiFallback: `sonnet`,
+        agents: { claude: { model: `sonnet`, effort: `high` } },
+      },
+    })
+    expect(result.launchDefaults).toEqual({
+      computerUse: true,
+      computerUseModel: `opus`,
+      genuiModel: `opus`,
+      genuiFallback: `opus`,
+      agents: { claude: { model: `opus`, effort: `high` } },
+    })
+  })
+
   it(`clamps computerUseModel to the contract and clears it on omission`, async () => {
     h.state.selectQueue = deviceRow()
     let result = await caller.setLaunchDefaults({
       deviceId: `dev-1`,
-      launchDefaults: { computerUse: true, computerUseModel: `sonnet` },
+      launchDefaults: { computerUse: true, computerUseModel: `opus` },
     })
     expect(result.launchDefaults).toEqual({
       computerUse: true,
-      computerUseModel: `sonnet`,
+      computerUseModel: `opus`,
     })
 
     h.state.selectQueue = deviceRow()
@@ -1858,11 +1880,11 @@ describe(`devices.setLaunchDefaults`, () => {
     h.state.selectQueue = deviceRow({ launchDefaults: stored })
     result = await caller.setLaunchDefaults({
       deviceId: `dev-1`,
-      launchDefaults: { computerUse: true, computerUseModel: `sonnet` },
+      launchDefaults: { computerUse: true, computerUseModel: `opus` },
     })
     expect(result.launchDefaults).toEqual({
       computerUse: true,
-      computerUseModel: `sonnet`,
+      computerUseModel: `opus`,
       computerUseDisplayId: `edid:0123456789abcdef`,
     })
 

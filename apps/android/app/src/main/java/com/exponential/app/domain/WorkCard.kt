@@ -174,7 +174,7 @@ object WorkCards {
 
     private val CLAUDE_MODEL = Regex("^claude-([a-z]+)")
 
-    /** `claude-opus-5-5` → `opus`; anything else as given; blank → null. */
+    /** `claude-opus-5-6` → `opus`; anything else as given; blank → null. */
     fun modelLabel(model: String?): String? {
         val trimmed = model?.trim().orEmpty()
         if (trimmed.isEmpty()) return null

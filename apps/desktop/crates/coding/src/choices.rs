@@ -1,17 +1,16 @@
 //! The model and effort lists every coding surface offers (the IDE's
 //! selects, the daemon's pages): plain data, no UI.
 
-/// THE claude model list — contract `codingModel` (fable, opus, sonnet,
-/// haiku), the ONE set every claude model pick offers: the run's Model and
-/// the Computer use model. Models are explicit ALWAYS: no blank "Default" /
+/// THE claude model list — contract `codingModel` (fable, opus, haiku;
+/// Sonnet is retired and reads as Opus), the ONE set every claude model
+/// pick offers: the run's Model and the Computer use model. Models are explicit ALWAYS: no blank "Default" /
 /// "CLI default" row in any of them. These are the CLI's family aliases,
 /// which it resolves to the newest model of that family (Claude Code ≥
 /// 2.1.257: `opus` → the newest Opus); the labels carry no version
 /// number on purpose — see `coding::settings::DEFAULT_CLAUDE_MODEL`.
-pub const MODEL_CHOICES: [(&str, &str); 4] = [
+pub const MODEL_CHOICES: [(&str, &str); 3] = [
     ("Fable", "fable"),
     ("Opus", "opus"),
-    ("Sonnet", "sonnet"),
     ("Haiku", "haiku"),
 ];
 

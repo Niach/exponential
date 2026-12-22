@@ -677,7 +677,7 @@ pub(crate) struct SessionComposerControls {
 
 /// EXP-877 — THE model pin: the model the run is on (`value`, off
 /// `config_state.options[model]`). `picker` (claude) makes it a menu over THE
-/// model list ([`crate::coding_selects::MODEL_CHOICES`], all four, no
+/// model list ([`crate::coding_selects::MODEL_CHOICES`], all three, no
 /// default row); picking calls `on_pick` with the alias (the session view
 /// sends `/model <alias>`). Codex has no such prompt, so its pin is the same
 /// word + chevron, disabled (web's disabled `ModelPicker`). `None` for a
@@ -1252,7 +1252,7 @@ mod tests {
     #[test]
     fn the_pin_falls_back_like_web() {
         let agents = serde_json::json!({
-            "claude": { "model": "opus", "threadModel": "sonnet" },
+            "claude": { "model": "opus", "threadModel": "haiku" },
             "codex": { "model": "", "threadModel": "" },
         });
         let row = |cli: Option<&str>, model: Option<&str>| SessionRow {

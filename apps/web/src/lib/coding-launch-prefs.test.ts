@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { agentEffortValues, agentModelValues, defaultModelFor } from "@/lib/coding-launch-prefs"
+import { agentEffortValues, agentModelValues, defaultModelFor, foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { effortLabel, modelLabel } from "@/components/launch-dialog/launch-options-pane"
 
 // Session ceece8e3 (owner 2026-12-12): GPT-6.3 Astra is codex's default for
@@ -30,5 +30,24 @@ describe(`codex models`, () => {
   it(`offers codex's ultra effort`, () => {
     expect(agentEffortValues(`codex`)).toContain(`ultra`)
     expect(effortLabel(`ultra`)).toBe(`Ultra`)
+  })
+})
+
+// Owner 2026-12-21: Opus 5.6 is the default; Opus 5.5 and Sonnet are gone.
+describe(`claude models (Opus 5.6)`, () => {
+  it(`lists Fable, Opus and Haiku, no Sonnet, and defaults to opus`, () => {
+    expect(agentModelValues(`claude`)).toEqual([`fable`, `opus`, `haiku`])
+    expect(defaultModelFor(`claude`)).toBe(`opus`)
+  })
+
+  it(`a retired sonnet folds onto opus; everything else passes through`, () => {
+    expect(foldRetiredModel(`sonnet`)).toBe(`opus`)
+    expect(foldRetiredModel(` sonnet `)).toBe(`opus`)
+    for (const kept of [`opus`, `fable`, `haiku`, `gpt-6.3-astra`, `local:r9-4b`, `off`, ``]) {
+      expect(foldRetiredModel(kept)).toBe(kept)
+    }
+    expect(foldRetiredModel(null)).toBeNull()
+    expect(foldRetiredModel(undefined)).toBeUndefined()
+    expect(foldRetiredModel(`toString`)).toBe(`toString`)
   })
 })

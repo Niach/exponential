@@ -63,7 +63,7 @@ class DraftStartTest {
             draft.copy(issueIds = setOf("i1", "i2")),
             draft.copy(issueIds = emptySet()),
             draft.copy(attachments = emptySet()),
-            draft.copy(model = "sonnet"),
+            draft.copy(model = "haiku"),
             draft.copy(account = "profile-2"),
         ).forEach { change ->
             assertNotEquals(first.startId, DraftStart.resolve(first, change, mint).startId)

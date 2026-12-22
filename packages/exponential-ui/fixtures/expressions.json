@@ -1404,6 +1404,81 @@
       "name": "sortBy's order",
       "expr": "sortBy([], 'a', 'up')",
       "error": "sortBy order is asc or desc"
+    },
+    {
+      "name": "streak: days in a row up to today",
+      "expr": "streak(['2026-11-08', '2026-11-09', '2026-11-10'], '2026-11-10')",
+      "value": 3
+    },
+    {
+      "name": "streak: today not logged yet keeps it",
+      "expr": "streak(['2026-11-08', '2026-11-09'], '2026-11-10')",
+      "value": 2
+    },
+    {
+      "name": "streak: yesterday missed ends it",
+      "expr": "streak(['2026-11-07', '2026-11-08'], '2026-11-10')",
+      "value": 0
+    },
+    {
+      "name": "streak: grace 1 survives one missed day, which is not counted",
+      "expr": "streak(['2026-11-05', '2026-11-07', '2026-11-08'], '2026-11-10', 1)",
+      "value": 3
+    },
+    {
+      "name": "streak: grace 1 ends at two missed days",
+      "expr": "streak(['2026-11-04', '2026-11-07', '2026-11-08', '2026-11-10'], '2026-11-10', 1)",
+      "value": 3
+    },
+    {
+      "name": "streak: any order, a day logged twice counts once",
+      "expr": "streak(['2026-11-10', '2026-11-08', '2026-11-09', '2026-11-10', '2026-11-08'], '2026-11-10')",
+      "value": 3
+    },
+    {
+      "name": "streak: null entries and days after today are skipped",
+      "expr": "streak(['2026-11-09', null, '2026-11-10', '2026-11-11'], '2026-11-10')",
+      "value": 2
+    },
+    {
+      "name": "streak: nothing logged",
+      "expr": "streak([], '2026-11-10')",
+      "value": 0
+    },
+    {
+      "name": "streak: over a month end",
+      "expr": "streak(['2026-10-30', '2026-10-31', '2026-11-01'], '2026-11-01')",
+      "value": 3
+    },
+    {
+      "name": "streak: a timestamp is its day in the team zone",
+      "expr": "streak(['2026-11-01T23:30:00Z', '2026-11-01T10:00:00Z'], today())",
+      "value": 2
+    },
+    {
+      "name": "streak over rows",
+      "expr": "streak(rows.map(r, r.day), '2026-11-03')",
+      "value": 2
+    },
+    {
+      "name": "streak needs dates",
+      "expr": "streak([1], today())",
+      "error": "streak needs a date, got number"
+    },
+    {
+      "name": "streak needs a list",
+      "expr": "streak('2026-11-02', today())",
+      "error": "streak needs a list, got string"
+    },
+    {
+      "name": "streak grace is bounded",
+      "expr": "streak([], today(), 0 - 1)",
+      "error": "streak grace is a whole number from 0 to 365"
+    },
+    {
+      "name": "streak grace is whole",
+      "expr": "streak([], today(), 1.5)",
+      "error": "streak needs a whole number, got 1.5"
     }
   ],
   "checkTypes": {
@@ -1941,6 +2016,26 @@
       "name": "a map's unknown field",
       "expr": "{'a': 1}.b",
       "error": "unknown field b"
+    },
+    {
+      "name": "streak is a number",
+      "expr": "streak(rows.map(r, r.date), today(), 1)",
+      "type": "number"
+    },
+    {
+      "name": "streak needs a list of dates",
+      "expr": "streak(rows.map(r, r.hours), today())",
+      "error": "streak needs a list of dates, got list"
+    },
+    {
+      "name": "streak grace literal",
+      "expr": "streak([day], today(), 366)",
+      "error": "streak grace is a whole number from 0 to 365"
+    },
+    {
+      "name": "streak needs today",
+      "expr": "streak([day])",
+      "error": "streak takes 2 or 3 arguments"
     }
   ],
   "callData": {

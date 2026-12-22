@@ -498,6 +498,29 @@ impl Ctx<'_> {
                 }
                 Value::List(out)
             }
+            // VAPP-359: the days in a row up to `today`, at most `grace` missed
+            // between two (eui-core `dates::streak_of`, the same rule).
+            "streak" => {
+                let Value::List(l) = &v[0] else { return Err(err("typeMismatch")) };
+                let today = date(&v[1])?;
+                let grace = v.get(2).map_or(Ok(0), int)?;
+                if !(0..=365).contains(&grace) {
+                    return Err(err("overflow"));
+                }
+                let mut past: Vec<i32> = l.iter().filter(|x| !x.is_null()).map(date).collect::<Result<_, _>>()?;
+                past.retain(|d| *d <= today);
+                past.sort_unstable_by(|a, b| b.cmp(a));
+                past.dedup();
+                let (mut count, mut next) = (0, today);
+                for day in past {
+                    if i64::from(next) - i64::from(day) > grace + 1 {
+                        break;
+                    }
+                    count += 1;
+                    next = day;
+                }
+                Value::Int(count)
+            }
             "join" => {
                 let Value::List(l) = &v[0] else { return Err(err("typeMismatch")) };
                 let sep = if v.len() > 1 { text(&v[1])? } else { String::new() };

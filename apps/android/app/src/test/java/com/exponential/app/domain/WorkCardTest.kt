@@ -208,7 +208,7 @@ class WorkCardTest {
         assertEquals("1h 12m", WorkCards.durationShort(72 * 60_000L))
         assertEquals("2h", WorkCards.durationShort(120 * 60_000L))
         assertEquals("8m 29s", WorkCards.durationLong(509_000))
-        assertEquals("opus", WorkCards.modelLabel("claude-opus-5-5"))
+        assertEquals("opus", WorkCards.modelLabel("claude-opus-5-6"))
         assertEquals("gpt-5", WorkCards.modelLabel(" gpt-5 "))
         assertEquals(null, WorkCards.modelLabel("  "))
     }

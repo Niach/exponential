@@ -186,7 +186,7 @@ struct ChatCardsScreen: View {
     private static let agents = [
         WorkCardWorkflowAgent(index: 1, label: "review:correctness", phaseIndex: 1, model: "opus", state: "done", durationMs: 41_000),
         WorkCardWorkflowAgent(index: 2, label: "review:performance", phaseIndex: 1, model: "opus", state: "done", durationMs: 52_000),
-        WorkCardWorkflowAgent(index: 3, label: "verify:benchmarks", phaseIndex: 2, model: "sonnet", state: "done", durationMs: 64_000),
+        WorkCardWorkflowAgent(index: 3, label: "verify:benchmarks", phaseIndex: 2, model: "haiku", state: "done", durationMs: 64_000),
     ]
 
     @ViewBuilder

@@ -508,12 +508,12 @@ mod tests {
         assert!(alone.ends_with(&computer_use_section("haiku")));
         assert!(alone.contains("subagent at a time on model `haiku`"));
         assert!(!alone.contains("{model}"));
-        let both = system_append_with(Some("Rules"), &computer("sonnet"));
+        let both = system_append_with(Some("Rules"), &computer("opus"));
         let section = both.find("# Computer use").unwrap();
         let team = both.find(TEAM_PROMPT_HEADING).unwrap();
         assert!(playbook(false).trim_end().len() < section && section < team);
         assert!(both.ends_with("\n\nRules\n"));
-        assert!(both.contains("model `sonnet`"));
+        assert!(both.contains("model `opus`"));
         assert!(!COMPUTER_USE_SECTION.contains('\u{2014}'));
         assert!(COMPUTER_USE_SECTION.len() < 1900, "{} bytes", COMPUTER_USE_SECTION.len());
     }
@@ -529,10 +529,10 @@ mod tests {
         assert!(alone.starts_with(playbook(false).trim_end()));
         assert!(alone.ends_with(&space_computer_use_section("haiku")));
         assert!(!alone.contains(COMPUTER_USE_SECTION.lines().nth(2).unwrap()), "never the person's section");
-        let both = system_append_with(Some("Rules"), &Extras { computer_use: Some(ComputerUse::Space("sonnet".to_string())), ..Extras::NONE });
+        let both = system_append_with(Some("Rules"), &Extras { computer_use: Some(ComputerUse::Space("opus".to_string())), ..Extras::NONE });
         let section = both.find("# Computer use").unwrap();
         assert!(playbook(false).trim_end().len() < section && section < both.find(TEAM_PROMPT_HEADING).unwrap());
-        assert!(both.contains("subagent at a time on model `sonnet`") && !both.contains("{model}"));
+        assert!(both.contains("subagent at a time on model `opus`") && !both.contains("{model}"));
         assert!(SPACE_COMPUTER_USE_SECTION.len() < 1900, "{} bytes", SPACE_COMPUTER_USE_SECTION.len());
         assert!(!SPACE_COMPUTER_USE_SECTION.contains('\u{2014}'));
         let lower = SPACE_COMPUTER_USE_SECTION.to_lowercase();

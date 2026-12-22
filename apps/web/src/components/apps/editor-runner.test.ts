@@ -18,15 +18,15 @@ const options = [option(`claude`, `p1`, `a@example.com`), option(`claude`, `p2`,
 
 describe(`endedRootRunner (#EXP-1729)`, () => {
   it(`reads the root's own login and model; nothing picked sends nothing`, () => {
-    const held = endedRootRunner({ cli: `claude`, account: `p1`, model: `sonnet` }, options, {})
+    const held = endedRootRunner({ cli: `claude`, account: `p1`, model: `haiku` }, options, {})
     expect(held.options.map((o) => o.id)).toEqual([`p1`, `p2`])
     expect(held.accountKey).toBe(`claude:p1`)
-    expect(held.model).toBe(`sonnet`)
+    expect(held.model).toBe(`haiku`)
     expect(held.send).toEqual({})
   })
 
   it(`a pick rides the send`, () => {
-    const held = endedRootRunner({ cli: `claude`, account: `p1`, model: `sonnet` }, options, { account: `claude:p2`, model: `opus` })
+    const held = endedRootRunner({ cli: `claude`, account: `p1`, model: `haiku` }, options, { account: `claude:p2`, model: `opus` })
     expect(held.accountKey).toBe(`claude:p2`)
     expect(held.send).toEqual({ account: `p2`, model: `opus` })
   })
