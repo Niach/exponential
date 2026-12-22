@@ -48,6 +48,8 @@ gpui-component.workspace = true
 gpui-component-assets.workspace = true
 serde_json = { workspace = true }
 uuid = { workspace = true }
+# The computer's zone.
+chrono = { version = "0.4.38", default-features = false, features = ["std", "clock"] }
 # Ed25519 for the format 7 envelope check (the curve is the host's).
 ring = "0.17"
 dirs = { workspace = true }

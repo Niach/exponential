@@ -21,19 +21,19 @@ pub mod shell_edit;
 pub mod synced;
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use eengine::{FormFactor, FsBlobStore, NetworkPolicy, RunnerConfig, SqliteRecordStore};
 use eengine_runner::paint::{self, Ctx, Inbound, RunnerView, WidgetView};
-use eengine_runner::runner::{is_envelope, Providers, Runner};
+use eengine_runner::runner::{is_envelope, local_zone, Providers, Runner};
 use eengine_runner::vault::RunnerVault;
 use eui_core::host::PackageWidget;
 use eui_core::theme::ResolvedTheme;
 use eui_gpui::host::HostPlugin;
-use eui_gpui::runtime::ExponentialHost;
+use eui_gpui::runtime::{ExponentialHost, ZoneFn};
 use gpui::{
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
     point, prelude::*, px, size, AnyWindowHandle, App, Bounds, Subscription, Task, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowId, WindowKind, WindowOptions,
@@ -87,6 +87,12 @@ impl EngineApp {
         self.store_key.as_deref().unwrap_or(&self.id)
     }
 
+    /// Is this the app a window, a pin or a menu entry names (`app`): its
+    /// key or its package, Notes also by the id it was pinned under before.
+    pub fn is(&self, app: &str) -> bool {
+        self.key() == app || self.id == app || (self.id == KEPT_ID.0 && app == KEPT_ID.1)
+    }
+
     /// The app's entry in the platform keystore: a team's app has its own
     /// grants, never another team's (nor a Local desktop's) of the same package.
     pub fn vault_id(&self) -> String {
@@ -96,20 +102,49 @@ impl EngineApp {
         }
     }
 
-    /// Does the shell serve everything the app declares: its own records and
-    /// the `ui` port? An app that also reads or calls Exponential or a team's
-    /// MCP server would open here with empty parts, so it opens in the
+    /// A published app without a format 7 package: no client runs it until
+    /// its team publishes it again.
+    pub fn outdated(&self) -> bool {
+        !is_envelope(&self.file)
+    }
+
+    /// Does the shell serve everything the app uses: its own records and the
+    /// `ui` port? An app that also reads or calls Exponential, a team's MCP
+    /// server or another app's records, or that has files (they live on the
+    /// server), would open here with empty parts, so it opens in the
     /// Exponential app ([`Self::holder_key`]).
     pub fn served(&self) -> bool {
         let body = &self.file["body"];
         let records = |s: &Value| s.as_str().is_some_and(|s| s.starts_with("records:"));
-        body["sources"].as_array().is_none_or(|sources| sources.iter().all(records))
+        let file_field = |f: &Value| f["type"].as_str().is_some_and(|t| matches!(t.trim_end_matches('?'), "File" | "List<File>"));
+        !self.outdated()
+            && body["sources"].as_array().is_none_or(|sources| sources.iter().all(records))
             && body["ports"].as_object().is_none_or(|ports| ports.values().all(|p| p["kind"] == "ui"))
+            && body["records"].as_object().is_none_or(|kinds| !kinds.values().filter_map(|k| k["fields"].as_object()).flat_map(|f| f.values()).any(file_field))
+            && !reaches_out(&body["templates"])
+            && !reaches_out(&body["queries"])
     }
 
     /// The app's page in the Exponential app, as its window key.
     pub fn holder_key(app: &str) -> String {
         format!("app:{app}")
+    }
+}
+
+/// Does a screen (any part of its JSON) read another app's records (a
+/// `records:` source's `app`, bound as its param, or a query's) or use
+/// the app's files (a `FileUpload`, an `app-file:` picture)?
+fn reaches_out(v: &Value) -> bool {
+    match v {
+        Value::String(s) => s.contains("app-file:") || eui_core::host::parse_source(s).is_some_and(|s| s.scheme == "records" && s.params.contains_key("app")),
+        Value::Array(items) => items.iter().any(reaches_out),
+        Value::Object(o) => {
+            o.get("component").is_some_and(|c| c == "FileUpload")
+                || (o.get("source").and_then(Value::as_str).is_some_and(|s| s.starts_with("records:")) && o.get("params").is_some_and(|p| p.get("app").is_some()))
+                || (o.contains_key("from") && o.contains_key("app"))
+                || o.values().any(reaches_out)
+        }
+        _ => false,
     }
 }
 
@@ -319,8 +354,8 @@ pub struct Engine {
     /// minus the sidebar, the taskbar and the panel margins); the runner's
     /// 1024×720 when it fits. The shell sets it at start and on an output change.
     pub window_max: (u32, u32),
-    /// The packages the Engine refused (key, version): not tried again as the login's apps move.
-    refused: HashSet<(String, String)>,
+    /// The packages the Engine refused, by key: not tried again until another one comes.
+    refused: HashMap<String, Value>,
     /// A closed app window sends its app to the background; it ends with the engine (#EDE-141).
     _closed: Option<Subscription>,
 }
@@ -333,12 +368,12 @@ pub type SharedEngine = Rc<RefCell<Engine>>;
 impl Engine {
     /// An app of this package id (or key) runs.
     pub fn has(&self, app: &str) -> bool {
-        self.running.iter().any(|r| r.app.id == app || r.app.key() == app)
+        self.running.iter().any(|r| r.app.is(app))
     }
 
-    /// Runs already, or was refused at this version.
+    /// Runs already, or was refused, as this very package.
     fn settled(&self, app: &EngineApp) -> bool {
-        self.running.iter().any(|r| r.app.key() == app.key()) || self.refused.contains(&(app.key().to_string(), app.version.clone()))
+        self.running.iter().any(|r| r.app.key() == app.key() && r.app.file == app.file) || self.refused.get(app.key()) == Some(&app.file)
     }
 
     /// The window's title: the app's name, with its team's when another
@@ -361,6 +396,8 @@ pub struct Stores {
     pub blobs: Arc<FsBlobStore>,
     pub identity: Option<Arc<dyn eengine::Identity>>,
     pub synced: Option<Arc<synced::LoginStores>>,
+    /// The zone the apps' days are in: the team's, else the computer's.
+    pub zone: ZoneFn,
     /// An app's vault in its folder: the platform keystore, `vault.json`
     /// beside it ([`RunnerVault::platform`]); a test's stays in memory.
     pub vault: fn(&EngineApp, &Path) -> Arc<dyn eengine::Vault>,
@@ -376,11 +413,12 @@ impl Stores {
         std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
         let storage = SqliteRecordStore::open(data_dir.join("records.sqlite")).map_err(|e| e.to_string())?;
         let blobs = FsBlobStore::new(data_dir.join("files"));
-        Ok(Stores { data_dir, storage: Arc::new(storage), blobs: Arc::new(blobs), identity: None, synced: None, vault: platform_vault })
+        Ok(Stores { data_dir, storage: Arc::new(storage), blobs: Arc::new(blobs), identity: None, synced: None, zone: local_zone(), vault: platform_vault })
     }
 
     /// The same stores for a team of the login: the viewer and the login's synced store.
-    pub fn connected(mut self, identity: Arc<dyn eengine::Identity>, login: Arc<synced::LoginStores>) -> Self {
+    pub fn connected(mut self, identity: Arc<synced::MemberIdentity>, login: Arc<synced::LoginStores>) -> Self {
+        self.zone = identity.zone();
         self.identity = Some(identity);
         self.synced = Some(login);
         self
@@ -403,15 +441,18 @@ pub fn boot(apps: Vec<EngineApp>, stores: &Stores, cx: &mut App) -> SharedEngine
 }
 
 /// Boots `apps` into a running engine (#EXP-2782: a team's, next to the
-/// other teams'), leaving out those that already run or were refused; true
-/// = one came up.
+/// other teams'), leaving out those that already run or were refused. A
+/// newly published package replaces the one that runs, its open window with
+/// it. True = the running set moved.
 pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mut App) -> bool {
-    let before = engine.borrow().running.len();
+    let mut moved = false;
     let catalog = app_catalog();
     for app in apps {
         if engine.borrow().settled(&app) {
             continue;
         }
+        let reopen = engine.borrow().running.iter().any(|r| r.app.key() == app.key() && r.window.is_some());
+        moved |= retain(engine, |a| a.key() != app.key(), cx);
         let (tx, rx) = flume::unbounded::<Inbound>();
         let app_dir = stores.data_dir.join(app.key());
         let _ = std::fs::create_dir_all(&app_dir);
@@ -437,6 +478,7 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
             identity: stores.identity.clone(),
             synced,
             extensions: catalog.iter().map(|c| c.id.clone()).collect(),
+            zone: stores.zone.clone(),
         };
         if let Some(login) = &stores.synced {
             login.pumps.lock().unwrap_or_else(|p| p.into_inner()).push(tx.clone());
@@ -446,7 +488,7 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
             Ok(r) => r,
             Err(kind) => {
                 tracing::warn!(app = %app.id, path = %app.path.display(), ?kind, "the Engine refused the package");
-                engine.borrow_mut().refused.insert((app.key().to_string(), app.version.clone()));
+                engine.borrow_mut().refused.insert(app.key().to_string(), app.file.clone());
                 continue;
             }
         };
@@ -497,15 +539,19 @@ pub fn add(engine: &SharedEngine, apps: Vec<EngineApp>, stores: &Stores, cx: &mu
                 }
             })
         };
+        let key = app.key().to_string();
         engine.borrow_mut().running.push(Running { app, ctx, me, theme, window: None, widgets, widget_windows: Vec::new(), _store: Some(store), ctx_slot, _pump: pump });
+        if reopen {
+            open_window(engine, &key, cx);
+        }
+        moved = true;
     }
-    let after = engine.borrow().running.len();
-    after > before
+    moved
 }
 
 /// An engine no app runs on yet.
 pub fn empty(cx: &mut App) -> SharedEngine {
-    let engine: SharedEngine = Rc::new(RefCell::new(Engine { running: Vec::new(), window_max: WINDOW_SIZE, refused: HashSet::new(), _closed: None }));
+    let engine: SharedEngine = Rc::new(RefCell::new(Engine { running: Vec::new(), window_max: WINDOW_SIZE, refused: HashMap::new(), _closed: None }));
     // A closed window: the app goes to the background and may be opened
     // again. #EDE-141: one handler per engine, gone with it.
     let closed = {
@@ -582,7 +628,7 @@ pub fn app_seats(engine: &Engine) -> Vec<Arc<exposes::AppTools>> {
 /// key): #EXP-2782: a package several teams publish opens each team's
 /// (their titles name the team), none is picked for the person.
 pub fn open_app(engine: &SharedEngine, app: &str, cx: &mut App) {
-    let keys: Vec<String> = engine.borrow().running.iter().filter(|r| r.app.id == app || r.app.key() == app).map(|r| r.app.key().to_string()).collect();
+    let keys: Vec<String> = engine.borrow().running.iter().filter(|r| r.app.is(app)).map(|r| r.app.key().to_string()).collect();
     for key in keys {
         open_window(engine, &key, cx);
     }
@@ -878,7 +924,9 @@ mod tests {
         let stores = |team: &str, role: &str| {
             let mut s = Stores::open(dir.path().join(team)).unwrap();
             s.vault = |_, _| Arc::new(eengine::MemoryVault::default());
-            s.connected(Arc::new(synced::MemberIdentity::new(EngineIdentity::Member { user_id: "u1".into(), role: Some(role.into()), access: None })), login.clone())
+            let viewer = EngineIdentity::Member { user_id: "u1".into(), role: Some(role.into()), access: None };
+            let names = Arc::new(HashMap::from([("u1".to_string(), "Mia Weber".to_string())]));
+            s.connected(Arc::new(synced::MemberIdentity::new(synced::Membership { viewer, names, zone: None })), login.clone())
         };
         let (acme, side) = (stores("t-1", "owner"), stores("t-2", "member"));
         let of = |team: &str| apps.iter().filter(|a| a.team_id == team).map(|a| a.app.clone()).collect::<Vec<_>>();
@@ -894,6 +942,7 @@ mod tests {
             notes["rows"].as_array().unwrap().iter().map(|r| r["text"].as_str().unwrap().to_string()).collect::<Vec<_>>()
         };
         assert_eq!((texts(0), texts(1)), (vec!["Acme's".to_string()], vec!["Side's".to_string()]));
+        assert_eq!(engine.borrow().running[0].ctx.runner.borrow().as_ref().unwrap().records("records:Note").unwrap()["rows"][0]["author"], "Mia Weber");
         {
             let e = engine.borrow();
             assert!(e.has("at-exponential-notes") && e.has("22222222-bbbb"));
@@ -948,6 +997,98 @@ mod tests {
             file["body"]["ports"] = port.clone();
             assert!(!of(&file).served(), "{source} {port}");
         }
+        // What `sources` does not show: another app's records, files.
+        let bound = |source: &str| json!([{"path": "/notes", "source": source}]);
+        for (at, part) in [
+            ("/body/templates/notes/bindings", bound("records:Note?app=crm")),
+            ("/body/templates/notes/bindings", bound("records:Note?query=recent&app=crm")),
+            ("/body/templates/notes/components/0", json!({"id": "root", "component": "Button", "label": "CRM", "on": {"press": {"bind": {"path": "/notes", "source": "records:Note", "params": {"app": "crm"}}}}})),
+            ("/body/templates/notes/components/0", json!({"id": "root", "component": "FileUpload", "name": "scan", "label": "Scan"})),
+            ("/body/templates/notes/components/0", json!({"id": "root", "component": "Image", "src": {"@call": "concat", "args": {"values": ["app-file:", {"@path": "/id"}]}}})),
+            ("/body/queries/recent", json!({"from": "Note", "app": "crm"})),
+            ("/body/records/Note/fields/text", json!({"type": "File?"})),
+        ] {
+            let mut file = file.clone();
+            *file.pointer_mut(at).unwrap() = part.clone();
+            assert!(!of(&file).served(), "{part}");
+        }
+        let mut own = file.clone();
+        *own.pointer_mut("/body/templates/notes/bindings").unwrap() = bound("records:Note?query=recent&limit=5");
+        assert!(of(&own).served());
+    }
+
+    /// A team publishes a new version: the running app is replaced at once,
+    /// its window with it; a refused one is tried again when another comes.
+    #[gpui::test]
+    fn a_newly_published_package_replaces_the_running_one(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let dir = tempfile::tempdir().unwrap();
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
+        stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
+        let of = |change: &dyn Fn(&mut Value)| {
+            let mut file: Value = serde_json::from_str(SAMPLE).unwrap();
+            change(&mut file);
+            EngineApp::of(file, PathBuf::from("app")).unwrap()
+        };
+        let (first, second) = (of(&|_| ()), of(&|f| f["body"]["screens"][0]["title"] = json!("My notes")));
+        let engine = cx.update(|cx| boot(vec![first.clone()], &stores, cx));
+        cx.update(|cx| open_app(&engine, &first.id, cx));
+        let ctx = engine.borrow().running[0].ctx.clone();
+        assert!(!cx.update(|cx| add(&engine, vec![first.clone()], &stores, cx)), "the same package stays");
+        assert!(Rc::ptr_eq(&engine.borrow().running[0].ctx, &ctx));
+        assert_eq!(first.version, second.version, "whatever its version says");
+        assert!(cx.update(|cx| add(&engine, vec![second.clone()], &stores, cx)));
+        {
+            let e = engine.borrow();
+            assert_eq!(e.running.len(), 1);
+            assert_eq!(e.running[0].ctx.runner.borrow().as_ref().unwrap().instance().package()["screens"][0]["title"], "My notes");
+            assert!(e.running[0].window.is_some(), "its window is open again");
+        }
+        let broken = of(&|f| f["body"]["templates"] = json!({}));
+        assert!(cx.update(|cx| add(&engine, vec![broken.clone()], &stores, cx)), "the old version does not write on");
+        assert!(engine.borrow().running.is_empty());
+        assert!(!cx.update(|cx| add(&engine, vec![broken], &stores, cx)), "refused once");
+        assert!(cx.update(|cx| add(&engine, vec![second], &stores, cx)));
+        cx.update(|cx| shutdown(&engine, cx));
+    }
+
+    /// An action's `today` and the day a calendar marks are the
+    /// zone's day, not UTC's: 25 hours apart, these two never agree.
+    #[test]
+    fn an_apps_day_is_its_zones() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut file: Value = serde_json::from_str(SAMPLE).unwrap();
+        file["body"]["actions"]["add_note"]["params"].as_array_mut().unwrap().push(json!({"name": "today", "type": "Date"}));
+        file["body"]["actions"]["add_note"]["steps"][1]["fields"]["text"] = json!("string(today)");
+        let app = EngineApp::of(file, PathBuf::from("app")).unwrap();
+        let mut days = Vec::new();
+        for hours in [14, -11] {
+            let stores = Stores::open(dir.path().join(hours.to_string())).unwrap();
+            let providers = Providers {
+                host_kind: "ede".into(),
+                platform: "linux".into(),
+                locale: "en-US".into(),
+                storage: stores.storage.clone(),
+                blobs: stores.blobs.clone(),
+                vault: Arc::new(eengine::MemoryVault::default()),
+                capabilities: Vec::new(),
+                identity: None,
+                synced: None,
+                extensions: Vec::new(),
+                zone: Arc::new(move |_| hours * 60),
+            };
+            let config = RunnerConfig { id: app.id.clone(), name: app.name.clone(), version: app.version.clone(), network: NetworkPolicy::Any };
+            let runner = Runner::boot(config, &app.file, providers, FormFactor::Wide).expect("boots");
+            let day = || (chrono::Utc::now() + chrono::Duration::hours(hours.into())).format("%Y-%m-%d").to_string();
+            let before = day();
+            let planned = runner.plan("add_note", &json!({"text": "x"})).unwrap();
+            let written = planned.writes[0]["data"]["text"].as_str().unwrap().to_string();
+            assert!([before, day()].contains(&written), "{written} at {hours} h");
+            assert_eq!((runner.zone())(0.0), hours * 60, "the screens' zone");
+            assert_eq!(runner.records("records:Note?by=createdAt").unwrap()["month"]["today"], written.as_str(), "a calendar's");
+            days.push(written);
+        }
+        assert_ne!(days[0], days[1]);
     }
 
     /// Notes was a format 6 package before: what a person wrote then (kind
@@ -972,6 +1113,7 @@ mod tests {
             identity: None,
             synced: None,
             extensions: Vec::new(),
+            zone: local_zone(),
         };
         let config = RunnerConfig { id: app.id.clone(), name: app.name.clone(), version: app.version.clone(), network: NetworkPolicy::Any };
         let mut runner = Runner::boot(config, &app.file, providers, FormFactor::Wide).expect("boots");

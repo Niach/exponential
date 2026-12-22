@@ -313,6 +313,7 @@ pub fn host_options(theme: Arc<ResolvedTheme>, plugin: Rc<dyn HostPlugin>, boote
         }));
     }
     if let Some(r) = booted {
+        options.zone = Some(r.zone());
         for name in runner::function_names(r.instance().package()) {
             let (tx, slot, key) = (tx.clone(), ctx_slot.clone(), name.clone());
             let f: HostFunction = Rc::new(move |args: Value, _call, cx: &mut App| {
