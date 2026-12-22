@@ -1918,8 +1918,26 @@ fn engine_seat(shell: &SharedShell, eng: &engine::SharedEngine, cx: &mut App) {
 /// login, each over its own team's records, files, grants and role. Nothing
 /// while the holder has no store yet (its first delta comes back here).
 fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
+    // The team apps in a window, and whether it is the active one.
+    let open: Vec<(engine::EngineApp, bool)> = {
+        let engine = shell.borrow().engine.clone();
+        engine.map(|e| e.borrow().running.iter().filter_map(|r| Some((r.app.clone(), r.window?))).collect::<Vec<_>>()).unwrap_or_default()
+    }
+    .into_iter()
+    .map(|(app, window)| (app, window.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)))
+    .collect();
     let apps = engine_login_run(shell, cx);
     team_apps_set(shell, &apps, cx);
+    // A new package the shell doesn't run closed its window: as a press on
+    // the app; behind another window, a toast alone.
+    for (app, active) in open {
+        let Some(now) = apps.in_holder.iter().find(|a| a.app.key() == app.key()).map(|a| &a.app) else { continue };
+        if active || now.outdated() {
+            launch_or_own(shell, app.key(), cx);
+        } else {
+            failed_action(shell, "reopen", &now.name, "Its new version opens in the Exponential app.", cx);
+        }
+    }
 }
 
 /// #EXP-2782: the start menu lists the login's published team apps (one
@@ -2587,7 +2605,7 @@ fn launch_or_own(shell: &SharedShell, app: &str, cx: &mut App) {
     if wanted == system_settings::APP_ID {
         settings_show(shell, cx);
     } else if let Some(app) = in_holder.as_ref().filter(|a| a.outdated()) {
-        failed_action(shell, "open", &app.name, "Its team has to publish it again before it opens.", cx);
+        failed_action(shell, "open", &app.name, OUTDATED_APP, cx);
     } else if let Some(app) = in_holder {
         let key = engine::EngineApp::holder_key(app.key());
         route_open(shell, &key, link_router::Route::Holder(key.clone()), cx);
@@ -2608,15 +2626,18 @@ fn exponential_open(shell: &SharedShell, cx: &mut App) {
     page_show(shell, "chats", cx);
 }
 
+/// Why an app that exists in an older format alone does not open.
+const OUTDATED_APP: &str = "It has to be published again before it opens.";
+
 /// #EDE-64: the sidebar hands off to the Exponential app (Inbox, New issue,
 /// Needs you, Chats): its window comes forward when one is up, a burst of
 /// clicks launches anything once.
 fn launch_app(shell: &SharedShell, app: &str, cx: &mut App) {
     let wanted = app.trim_end_matches(".desktop");
     // An installed app the Engine does not run now.
-    let idle = shell.borrow().engine_apps.iter().find(|a| a.is(wanted)).map(|a| a.name.clone());
-    if let Some(name) = idle {
-        let why = if on_local(shell) { "This version of arcOS can't run it." } else { "It opens on a Local desktop only." };
+    let idle = shell.borrow().engine_apps.iter().find(|a| a.is(wanted)).map(|a| (a.name.clone(), a.outdated()));
+    if let Some((name, outdated)) = idle {
+        let why = if outdated { OUTDATED_APP } else if on_local(shell) { "This version of arcOS can't run it." } else { "It opens on a Local desktop only." };
         failed_action(shell, "open", &name, why, cx);
         return;
     }
