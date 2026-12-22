@@ -93,6 +93,8 @@ export interface Crate {
   dir: string
   /** Repo-relative directories of its path dependencies. */
   pathDeps: string[]
+  /** Whether it has a library target (`exp-cli` has none). */
+  hasLib: boolean
   /** Its test targets (`[[test]]` / tests/*.rs). */
   tests: string[]
   /** Its bin targets. */
@@ -102,6 +104,9 @@ export interface Crate {
   binFeatures?: Record<string, string[]>
 }
 
+/** The target kinds `cargo test --lib` selects. */
+const LIB_KINDS = [`lib`, `rlib`, `dylib`, `cdylib`, `staticlib`, `proc-macro`]
+
 /** `cargo metadata --no-deps` → the workspace's crates, repo-relative. */
 export function cratesOf(metadata: { packages: Array<{ name: string; manifest_path: string; dependencies: Array<{ path?: string }>; targets: Array<{ name: string; kind: string[]; "required-features"?: string[] }> }> }, repoRoot: string): Crate[] {
   const rel = (path: string) => relative(repoRoot, path).split(`\\`).join(`/`)
@@ -109,6 +114,7 @@ export function cratesOf(metadata: { packages: Array<{ name: string; manifest_pa
     name: p.name,
     dir: rel(dirname(p.manifest_path)),
     pathDeps: p.dependencies.flatMap((d) => (d.path ? [rel(d.path)] : [])),
+    hasLib: p.targets.some((t) => t.kind.some((k) => LIB_KINDS.includes(k))),
     tests: p.targets.filter((t) => t.kind.includes(`test`)).map((t) => t.name),
     bins: p.targets.filter((t) => t.kind.includes(`bin`)).map((t) => t.name),
     binFeatures: Object.fromEntries(
@@ -237,7 +243,9 @@ export function commands(selected: string[], step: StepSpec, crates: Crate[], th
     out.push([...base, ...names.flatMap((n) => [`-p`, n]), ...(features.length > 0 ? [`--features`, features.join(`,`)] : []), ...targets, ...tail])
   }
   const plain = selected.filter((n) => !LIB_ONLY.has(n) && !EXTRA_TESTS[n] && !SKIP_BINARIES[n])
-  invocation(plain, [`--lib`, `--bins`, `--tests`])
+  // #EXP-2908: cargo refuses `--lib` when NO selected crate has a library
+  // ("no library targets found"); beside one that has, it is fine.
+  invocation(plain, [...(plain.some((n) => crate(n)?.hasLib) ? [`--lib`] : []), `--bins`, `--tests`])
   invocation(selected.filter((n) => LIB_ONLY.has(n)), [`--lib`])
   for (const n of selected.filter((n) => EXTRA_TESTS[n])) invocation([n], [`--lib`, ...EXTRA_TESTS[n]!.flatMap((t) => [`--test`, t])])
   for (const n of selected.filter((n) => SKIP_BINARIES[n])) {

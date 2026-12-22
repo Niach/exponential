@@ -7,6 +7,7 @@ const crate = (name: string, pathDeps: string[] = [], extra: Partial<Crate> = {}
   name,
   dir: `apps/desktop/crates/${name}`,
   pathDeps: pathDeps.map((d) => (d.includes(`/`) ? d : `apps/desktop/crates/${d}`)),
+  hasLib: true,
   tests: [],
   bins: [],
   ...extra,
@@ -83,6 +84,22 @@ describe(`#EXP-2787 desktop-touched: the step's crates a change touches`, () => 
     const step = (features: string[]) => ({ packages: [`exponential-net-ffi`], features, filter: NEXTEST_FILTER })
     expect(commands([`exponential-net-ffi`], step([]), crates)[0]!.join(` `)).not.toContain(`--bin`)
     expect(commands([`exponential-net-ffi`], step([`exponential-net-ffi/cli`]), crates)[0]!.join(` `)).toContain(`--bin uniffi-bindgen`)
+  })
+
+  it(`#EXP-2908: --lib only when a selected crate has a library (cargo: "no library targets found")`, () => {
+    const pkg = (name: string, kinds: string[]) => ({
+      name,
+      manifest_path: `/r/apps/desktop/crates/${name}/Cargo.toml`,
+      dependencies: [],
+      targets: kinds.map((kind) => ({ name, kind: [kind] })),
+    })
+    const crates = cratesOf({ packages: [pkg(`exp-cli`, [`bin`, `test`]), pkg(`api`, [`lib`]), pkg(`derive`, [`proc-macro`])] }, `/r`)
+    expect(crates.map((c) => c.hasLib)).toEqual([false, true, true])
+    const step = { packages: [`exp-cli`, `api`], features: [], filter: NEXTEST_FILTER }
+    const targets = (selected: string[]) => commands(selected, step, crates).map((c) => c.slice(4, c.indexOf(`--`)).join(` `))
+    expect(targets([`exp-cli`])).toEqual([`-p exp-cli --bins --tests`])
+    expect(targets([`exp-cli`, `api`])).toEqual([`-p exp-cli -p api --lib --bins --tests`])
+    expect(targets([`api`])).toEqual([`-p api --lib --bins --tests`])
   })
 
   it(`#EXP-2801, #EXP-2849: ui's lag gates leave the parallel run for one of their own, one thread`, () => {
