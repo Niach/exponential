@@ -103,6 +103,7 @@
 //! keyboard applet, `open` with its menu open); the demo's window menu
 //! (`--open window-menu`) is the Terminal's.
 //! `EDE_SHELL_DEMO_TASKBAR_MENU=<app>` that taskbar group's menu open (#EDE-254).
+//! `EDE_SHELL_UPDATING=refresh|upgrade` System Info's updates running (#AOS-60).
 //! `EDE_SHELL_DEMO_NO_SOUND=1` no sound server (#EDE-305: the sound applet's disabled state).
 //! `EDE_SHELL_DEMO_SPACES=list|window|full` four sample agent spaces (#EXP-2024), the
 //! Agent spaces window open (#EDE-369), with the first space full screen.
@@ -4319,8 +4320,20 @@ fn time_toast(change: &settings_pages::TimeChange, applied: &Result<(), String>,
 fn service_call(shell: &SharedShell, domain: String, action: String, args: Value, cx: &mut App) {
     let shell = shell.clone();
     cx.spawn(async move |cx| {
+        // #AOS-60: apt takes minutes; the pressed button shows it
+        // (`/updating`). In the task: the press still holds the page's window,
+        // and a refresh from there never reaches it.
+        let updates = domain == "updates";
+        if updates {
+            shell.borrow_mut().feed.set("/updating", json!(action));
+            cx.update(|cx| refresh(&shell, cx));
+        }
         let call = json!({"op": "call", "domain": domain, "action": action, "args": args});
         let result = blocking::unblock(move || control::services().and_then(|mut c| c.call(call))).await;
+        if updates {
+            shell.borrow_mut().feed.set("/updating", json!(""));
+            cx.update(|cx| refresh(&shell, cx));
+        }
         match result {
             Ok(v) => tracing::info!(%domain, %action, result = %v, "service"),
             Err(e) => {
@@ -6563,6 +6576,7 @@ fn main() {
         feed.set("/account", json!({"signingOut": false}));
         let installs = session_account::Installs::default();
         feed.set("/installs", installs.feed());
+        feed.set("/updating", json!(std::env::var("EDE_SHELL_UPDATING").ok().filter(|_| demo).unwrap_or_default()));
         feed.set("/sharing", settings_pages::demo_sharing().unwrap_or_else(|| share.feed()));
         if demo {
             feed.set("/osd", json!({"icon": "media-volume-down", "level": 45, "label": "45%"}));

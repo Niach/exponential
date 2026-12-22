@@ -165,14 +165,16 @@ pub fn u64_of(props: &HashMap<String, OwnedValue>, key: &str) -> u64 {
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A command's stdout, `None` when it is missing, failed or ran longer than
-/// [`COMMAND_TIMEOUT`].
+/// [`COMMAND_TIMEOUT`]. It runs in the `C.UTF-8` locale (#AOS-60): its text
+/// is parsed, and a German apt or lpstat words it differently.
 pub fn command(program: &str, args: &[&str]) -> Option<String> {
     command_within(program, args, COMMAND_TIMEOUT)
 }
 
 /// [`command`], killed after `limit`.
 pub fn command_within(program: &str, args: &[&str], limit: Duration) -> Option<String> {
-    let mut child = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    // LANGUAGE too: some glibc versions let it translate even under C.UTF-8.
+    let mut child = Command::new(program).args(args).env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdout = child.stdout.take()?;
     // Read while it runs: a full pipe would stall it.
     let reader = std::thread::spawn(move || {
@@ -283,6 +285,17 @@ mod tests {
         assert!(power::login(&conn, "dance").is_err());
         assert_eq!(*login.0.lock().unwrap(), vec![("PowerOff".to_string(), true, true), ("Reboot".to_string(), true, true)]);
         assert_eq!(call_asking::<_, ()>(&conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "Halt", &(true,)), Err("Unknown method 'Halt'".into()), "the sentence, not `org.freedesktop.DBus.Error.UnknownMethod: …`");
+    }
+
+    /// #AOS-60: the child runs in `C.UTF-8` whatever the session speaks.
+    #[test]
+    fn a_command_runs_in_the_c_locale_of_a_german_session() {
+        std::env::set_var("LC_ALL", "de_DE.UTF-8");
+        std::env::set_var("LANGUAGE", "de");
+        let seen = command("sh", &["-c", "printf '%s|%s|%s' \"$LC_ALL\" \"${LANGUAGE-unset}\" Büro"]);
+        std::env::remove_var("LC_ALL");
+        std::env::remove_var("LANGUAGE");
+        assert_eq!(seen.as_deref(), Some("C.UTF-8|unset|Büro"));
     }
 
     #[test]
