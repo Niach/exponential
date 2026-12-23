@@ -25,8 +25,15 @@ pub struct LeavePlan {
 }
 
 /// The desktop store's own file names (beside the account's sync store).
-pub const DESKTOP_STORE_FILES: [&str; 4] =
-    ["chat-store.sqlite", "chat-store.sqlite-wal", "chat-store.sqlite-shm", "chat-store.sqlite-journal"];
+/// `-compact` is what a compaction cut short leaves (#ERR-59): the chats too.
+pub const DESKTOP_STORE_FILES: [&str; 6] = [
+    "chat-store.sqlite",
+    "chat-store.sqlite-wal",
+    "chat-store.sqlite-shm",
+    "chat-store.sqlite-journal",
+    "chat-store.sqlite-compact",
+    "chat-store.sqlite-compact-journal",
+];
 
 /// Whether `account` is one safe path segment: 1 to 255 of `[A-Za-z0-9._-]`,
 /// never all dots (`.`, `..`), never a separator. Real desktop account dirs
