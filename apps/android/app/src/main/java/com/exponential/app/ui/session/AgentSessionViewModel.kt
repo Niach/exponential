@@ -1323,6 +1323,9 @@ class AgentSessionViewModel @AssistedInject constructor(
     // connection shows the text again.
     private val draftBinding = ComposerDraftBinding(viewModelScope, composerDrafts, connection.draft, connection::setDraft)
 
+    /** App-wide: a send stored after the screen closed still settles its draft. */
+    private val draftScope = composerDrafts.scope
+
     init {
         viewModelScope.launch {
             combine(screenAccountId, session.map { it?.teamId }.distinctUntilChanged()) { account, teamId ->
@@ -1705,9 +1708,10 @@ class AgentSessionViewModel @AssistedInject constructor(
         }
         val accountId = screenAccountId.value ?: return
         _uploadError.value = null
-        // The press: the field and the files leave, the synced draft is deleted.
+        // The press: the field and the files leave. The draft goes once the
+        // message is in the outbox (#ERR-59), never before.
+        val sentDraft = draftBinding.holdForSend()
         connection.settleSend(ComposerSend.Outcome.Sent, text, images)
-        draftBinding.discard()
         val mcpPick = agentMcpSendPick()
         val computerUse = agentComputerUsePick.sendKey()
         val move = appMove
@@ -1728,6 +1732,11 @@ class AgentSessionViewModel @AssistedInject constructor(
                 }
             },
             onSent = { mcpPick?.let(::agentMcpSent) },
+            onStored = { stored ->
+                draftScope.launch {
+                    if (stored) draftBinding.settleSent(sentDraft, text) else draftBinding.putBack(sentDraft, text)
+                }
+            },
             // #EXP-2161: the failed bubble keeps the text; WHY (the Assistant
             // has no device, member-space.json `copy.noDevice`) is news.
             onFailed = { t ->
