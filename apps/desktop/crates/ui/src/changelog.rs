@@ -50,16 +50,12 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-22-release-0-14-216",
-    date: "2026-12-22",
-    title: "Exponential 0.14.216 for Mac, Windows and Linux, iPhone 0.14.163 and Android 0.14.187",
-    summary: "Apps send their own notifications and put a value on your home screen, and the iPhone and Android apps stay responsive with a lot of data.",
-    body: r##"- **App notifications**: an app sends you a push itself, without waking an agent, and a tap opens the app's screen.
-- **Answer in the notification**: Done, a number or a short text on an app's notification is saved straight to the app's records.
-- **App widgets on the home screen**: on iPhone and Android an app can show a value, such as a streak, and log with one tap or a typed value.
-- **iPhone**: opening New issue or sending a message no longer freezes the app while it is syncing.
-- **Android**: an open chat uses less memory in teams with many issues.
-- **Voice on Linux**: the voice now also runs on AMD and Intel graphics cards."##,
+    id: "2026-12-23-android-0-14-188",
+    date: "2026-12-23",
+    title: "Android 0.14.188",
+    summary: "Android no longer closes again and again after an update, and text you typed is still there after the app was closed.",
+    body: r##"- **No more crash loop after an update**: tidying up the local data of an account with a lot of data no longer needs memory the size of all that data, which could close the app again and again.
+- **Your text stays**: what you typed in a chat is still there after the app crashed or Android closed it."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
