@@ -129,6 +129,7 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
                 // resume() on each of them. Adding a kick of either kind here
                 // buys nothing and costs a second redial per open session.
                 syncManager.setForeground(true)
+                composerDrafts.retry()
                 // EXP-1531: the network may have changed while we were away:
                 // the eNet nodes re-probe and migrate their paths.
                 enetNodeManager.networkChange("foreground")
