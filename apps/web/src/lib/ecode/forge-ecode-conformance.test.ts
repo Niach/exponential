@@ -189,6 +189,13 @@ class MemoryHost implements EcodeHost {
         }
         return ok({ yes: false })
       }
+      case `nearest_ancestor`: {
+        const j = job as Extract<EcodeJob, { op: `nearest_ancestor` }>
+        for (let cursor: string | null = j.of; cursor !== null; cursor = s.commits[cursor]?.parent ?? null) {
+          if (j.candidates.includes(cursor)) return ok({ sha: cursor })
+        }
+        return ok({ sha: null })
+      }
     }
     throw new Error(`unknown job`)
   }

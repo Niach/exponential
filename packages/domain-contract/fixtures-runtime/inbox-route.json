@@ -1,1 +1,7 @@
-{}
+{
+  "pushAppKeys": {
+    "appId": "appId",
+    "screen": "appScreen",
+    "params": "appParams"
+  }
+}

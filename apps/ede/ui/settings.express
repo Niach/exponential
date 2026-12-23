@@ -29,6 +29,7 @@
 surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_doc", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share", "ede_lock", "ede_first_run"]}})
 $/accounts = []
 $/account/signingOut = false
+$/updating = ""
 $/config/diagnostics/send = true
 $/config/display/fractional_scaling = false
 $/config/display/xwayland_native_scaling = true
@@ -771,9 +772,11 @@ updates_section_f = Box(style={display: "flex", flexDirection: "column", borderW
 updates_count = Row(title="Available", value=$/services/updates/countText, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
 updates_section_s1 = Separator()
 updates_actions = SettingsRow(label="Software updates", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[updates_actions_c])
-updates_actions_c = Stack(direction="horizontal", gap="sm", children=[refresh, upgrade, software])
-refresh = Button(label="Check again", icon="ui-refresh", variant="outline", on={press: ede_service(action="refresh", domain="updates")})
-upgrade = Button(label="Install all", icon="settings-import", on={press: ede_service(action="upgrade", domain="updates")})
+updates_actions_c = Stack(direction="horizontal", gap="sm", children=[refresh, refresh_busy, upgrade, upgrade_busy, software])
+refresh = Button(label="Check again", icon="ui-refresh", variant="outline", visible=not(value=eq(a=$/updating, b="refresh")), disabled=not(value=eq(a=$/updating, b="")), on={press: ede_service(action="refresh", domain="updates")})
+refresh_busy = Button(label="Checking", variant="outline", loading=true, visible=eq(a=$/updating, b="refresh"))
+upgrade = Button(label="Install all", icon="settings-import", visible=not(value=eq(a=$/updating, b="upgrade")), disabled=not(value=eq(a=$/updating, b="")), on={press: ede_service(action="upgrade", domain="updates")})
+upgrade_busy = Button(label="Installing", loading=true, visible=eq(a=$/updating, b="upgrade"))
 software = Button(label="Software", icon="nav-apps", variant="ghost", on={press: ede_launch(command="mintinstall || gnome-software")})
 about_hero = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden", gap: "$spacing.xs", padding: "$spacing.lg"}, children=[about_hero_h, about_hero_os, about_hero_hw])
 about_hero_h = Text(text=$/services/about/hostname, style={fontSize: 24, lineHeight: 30, fontWeight: 600})

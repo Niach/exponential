@@ -558,6 +558,14 @@ mod tests {
         // descends from is the person's session).
         let mut child = std::process::Command::new("sleep").arg("30").env("AT_SPI_BUS_ADDRESS", "unix:path=/elsewhere").spawn().unwrap();
         let pid = child.id();
+        // #AOS-58: `spawn` can return while the exec still sets the process
+        // up: its environment reads as empty until that is done (nothing the
+        // compositor reads: a client has connected by then).
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| comm.trim() == "sleep") || std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| env.is_empty()) {
+            assert!(std::time::Instant::now() < deadline, "the sleep never exec'd");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         let names = names_of(pid).unwrap().unwrap();
         assert!(names.iter().any(|n| n == "sleep"), "{names:?}");
         assert_eq!(process_protected(pid, &[]), Some(false));

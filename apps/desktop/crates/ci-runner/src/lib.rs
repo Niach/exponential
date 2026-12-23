@@ -307,6 +307,20 @@ fn job_secrets(trpc: &TrpcClient, job_id: &str, token: &str) -> Result<(Vec<(Str
     Ok((out.values.into_iter().collect(), out.notice.filter(|n| !n.is_empty())))
 }
 
+/// How often one job goes back to the queue for a failed checkout. The server
+/// queues a released job again every time, so a commit whose fetch never works
+/// has to end red here instead of going round for good.
+const MAX_HAND_BACKS: u32 = 10;
+
+/// Counts a hand-back of `job_id`; false once it has had them all.
+fn may_hand_back(job_id: &str) -> bool {
+    static COUNTS: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
+    let mut counts = COUNTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let count = counts.entry(job_id.to_string()).or_default();
+    *count += 1;
+    *count <= MAX_HAND_BACKS
+}
+
 /// `ci.release{jobId, token}`: the job goes back to the queue (once).
 fn release(trpc: &TrpcClient, job_id: &str, token: &str) -> Result<bool, api::ApiError> {
     #[derive(serde::Serialize)]
@@ -408,6 +422,19 @@ fn run_claimed(
     let sandbox = JobSandbox::new(&runner.work_root, containment);
     let outcome = ecode::run_job(&sandbox, &remote, &secrets, job, &mut sink);
     sink.flush();
+    // #EXP-2830: a checkout the server or the network failed is no result
+    // of the commit: back to the queue; a job the server does not take back
+    // finishes red below.
+    if outcome.hand_back && !abort.load(Ordering::SeqCst) && !sink.cancel && may_hand_back(&job.id) {
+        match release(trpc, &job.id, token) {
+            Ok(true) => {
+                log::warn!("ci job {}: its checkout failed on the server's side; handed back", job.id);
+                return (true, "Handed back: the checkout failed on the server's side.".to_string());
+            }
+            Ok(false) => {}
+            Err(err) => log::warn!("ci job {}: release failed ({err})", job.id),
+        }
+    }
     if abort.load(Ordering::SeqCst) {
         // The host quits or restarts: the job goes back to the queue. Never
         // `finish` it: a server without `ci.release` concludes it by its own
@@ -523,6 +550,14 @@ pub(crate) mod tests {
 
     /// The decline tests share the process-wide drain flag.
     pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
+
+    // #EXP-2830
+    #[test]
+    fn a_job_is_handed_back_a_limited_number_of_times() {
+        assert!((0..MAX_HAND_BACKS).all(|_| may_hand_back("job-that-never-fetches")));
+        assert!(!may_hand_back("job-that-never-fetches"));
+        assert!(may_hand_back("another-job"));
+    }
 
     #[test]
     fn the_command_payload_carries_the_runner_settings() {

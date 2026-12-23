@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { execFileSync } from "node:child_process"
 import fixture from "@exp/domain-contract/fixtures/merge-train.json"
 import { db } from "@/db/connection"
-import { boards, ciRuns, commitChecks, devices, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
+import { boards, ciRuns, commitChecks, deviceCommands, devices, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb, retryingConflict } from "@/test/real-db"
 
 // #EXP-2170 (Phase 0 dogfood): the merge train over a HOSTED repository
@@ -152,6 +152,49 @@ describe.skipIf(!ready.ok)(`#EXP-2170: the merge train on a hosted repository`, 
     expect(pr).toMatchObject({ mergeState: `testing`, mergeTrainId: runs[0]!.id, mergeHeadSha: HEAD })
     // The dispatch read the pipeline file on a device (eCode's own train).
     expect(jobs.calls.map((c) => c.op)).toContain(`read_file`)
+  })
+
+  // #EXP-2795: a web restart took the compose promise along; the train sat on
+  // `ecode:composing` for 30 min.
+  it(`a compose lost with its process goes on from its device job; without one the batch is requeued at once`, async () => {
+    const w = await hostedWorld()
+    const COMPOSED = `c`.repeat(40)
+    const [device] = await db.select({ id: devices.id }).from(devices).where(eq(devices.userId, w.owner))
+    const lose = async (job: boolean) => {
+      const [run] = await db
+        .insert(mergeTrains)
+        .values({ teamId: w.teamId, repositoryId: w.repoId, base: `main`, baseSha: MAIN, units: [[w.prId]], heads: { [w.prId]: HEAD }, state: `testing`, runRef: `ecode:composing:${Date.now() - 3 * 60_000}` })
+        .returning({ id: mergeTrains.id })
+      await db.update(pullRequests).set({ mergeState: `testing`, mergeTrainId: run!.id }).where(eq(pullRequests.id, w.prId))
+      if (job) {
+        const units = [{ prs: [{ number: 1, head_sha: HEAD, title: `t` }] }]
+        const outcome = { train: run!.id, base_sha: MAIN, head: COMPOSED, checks: `none`, units: [{ prs: [1], outcome: `composed`, files: [], resolved: [] }], error: null }
+        await db.insert(deviceCommands).values({
+          deviceRowId: device!.id,
+          userId: w.owner,
+          kind: `ecode_job`,
+          status: `done`,
+          payload: { repositoryId: w.repoId, op: `compose`, args: JSON.stringify({ op: `compose`, train_id: run!.id, base_sha: MAIN, mode: `test`, units }), token: `t` },
+          result: JSON.stringify({ ok: true, result: { outcome, dispatch: [] } }),
+        })
+      }
+      return run!.id
+    }
+    const row = async (id: string) => (await db.select().from(mergeTrains).where(eq(mergeTrains.id, id)))[0]!
+
+    const kept = await lose(true)
+    await worker.runRepository(w.repoId)
+    await vi.waitFor(async () => expect((await row(kept)).runRef).toContain(COMPOSED), { timeout: 10_000 })
+    expect((await listRefs(w.repoId))[`refs/heads/exp-train/${kept}`]).toBe(COMPOSED)
+    expect(jobs.calls.filter((c) => c.op === `compose`)).toHaveLength(0)
+    await db.update(mergeTrains).set({ state: `cancelled`, finishedAt: new Date() }).where(eq(mergeTrains.id, kept))
+
+    const gone = await lose(false)
+    await worker.runRepository(w.repoId)
+    expect(await row(gone)).toMatchObject({ state: `error`, error: `the compose was lost with its server process` })
+    // Requeued and composed again in the same pass.
+    const live = await db.select().from(mergeTrains).where(and(eq(mergeTrains.repositoryId, w.repoId), eq(mergeTrains.state, `testing`)))
+    expect(live).toHaveLength(1)
   })
 
   // #EXP-2192: every landing left `exp-train/<id>` on the hosted repo.

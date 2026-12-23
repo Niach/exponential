@@ -191,7 +191,7 @@ pub fn mount_lifted(doc: &Document, feed: &Feed, theme: Arc<ResolvedTheme>, host
 fn mount_with(doc: &Document, feed: &Feed, theme: Arc<ResolvedTheme>, host: Rc<dyn HostPlugin>, mode: Mode, lift_layers: bool, window: &mut Window, cx: &mut App) -> Entity<SurfaceView> {
     let (doc, feed) = (doc.clone(), feed.clone());
     cx.new(|cx| {
-        let settings = SurfaceSettings { locale: "en-US".into(), mode: ModeSetting::Dark, ..SurfaceSettings::default() };
+        let settings = SurfaceSettings { locale: "en-US".into(), mode: ModeSetting::Dark, reduced_motion: cx.reduce_motion(), ..SurfaceSettings::default() };
         let mut view = SurfaceView::new(SurfaceViewOptions { surface_id: doc.name.clone(), theme: Some(theme), mode, host, settings: Some(settings), lift_layers, ..Default::default() }, window, cx);
         view.record_bounds(true);
         crate::load(&mut view, &doc, &feed, cx);

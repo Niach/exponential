@@ -1,0 +1,111 @@
+name: smoke-voice-windows
+
+# #EXP-2311: the pinned voice engine (CrispASR) works on Windows. On
+# windows-latest, for both pinned Windows runtimes (the CPU build, and the
+# Vulkan build): load it, turn a recording into text, make one spoken reply
+# on the CPU (the runner has no GPU) and transcribe that reply again. Then the
+# PACKAGED app's speech worker, from the newest release build of
+# build-desktop.yml, does the listening half itself. The voice on a real GPU
+# is not covered: no hosted runner has one.
+# Runs when the engine's pins or bindings change, and by dispatch for a
+# release (`run_id` = its build-desktop run). Not part of `gate`.
+# On a branch that bumps the pin the packaged half still tests the last built
+# app, so the OLD pin: dispatch with the release's `run_id` covers the new one.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "build-desktop run whose Windows exe to test (empty = the newest)"
+        required: false
+  # The hosted repo's PRs reach GitHub as branch pushes, never as PRs.
+  push:
+    branches: ['exp/**']
+    paths:
+      - ".github/workflows/smoke-voice-windows.yml"
+      - "apps/desktop/crates/etalk-crispasr/**"
+      - "apps/desktop/crates/etalk-engine/examples/voice_smoke.rs"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: smoke-voice-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Never saved: this job runs a downloaded exe, and what it leaves
+          # behind must not reach the caches (README, Release trust boundary).
+          save-if: false
+          workspaces: apps/desktop
+          key: windows-voice-smoke
+      - uses: ./.github/actions/cargo-fetch
+
+      - name: The packaged app
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: exp-desktop-production-x86_64-pc-windows-msvc
+          RUN_ID: ${{ inputs.run_id }}
+        # Only an exe that build-desktop.yml built from a release tag or, by
+        # dispatch, from master is ever run: any branch can upload an artifact
+        # of this name.
+        run: |
+          set -euo pipefail
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/build-desktop.yml/runs?per_page=100"
+          trusted="$(gh api "$runs" --jq '.workflow_runs[]
+            | select(.head_repository.full_name == "'"$GITHUB_REPOSITORY"'")
+            | select((.event == "push" and (.head_branch | startswith("desktop-v")))
+                or (.event == "workflow_dispatch" and .head_branch == "master"))
+            | .id' | tr -d '\r')"
+          run=""
+          for id in $trusted; do
+            if [ -n "$RUN_ID" ] && [ "$id" != "$RUN_ID" ]; then continue; fi
+            count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?name=$ARTIFACT" \
+              --jq '[.artifacts[] | select(.expired | not)] | length' | tr -d '\r')"
+            if [ "$count" != 0 ]; then run="$id"; break; fi
+          done
+          if [ -z "$run" ]; then
+            echo "no release build of build-desktop.yml with a Windows exe${RUN_ID:+ (run_id $RUN_ID)}" >&2
+            exit 1
+          fi
+          gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha,createdAt,url
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$ARTIFACT" -D packaged
+          find packaged -name '*.exe' -exec sha256sum {} +
+
+      - name: Build the smoke test
+        shell: bash
+        run: cargo build --release --locked --manifest-path apps/desktop/Cargo.toml -p etalk-engine --example voice_smoke
+
+      # What most people run: windows-latest ships a Vulkan loader, so the app
+      # picks the Vulkan runtime. No GPU here: its sessions run on the CPU.
+      - name: The Vulkan runtime (the runner's own loader)
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Recurse packaged -Filter *.exe | Select-Object -First 1).FullName
+          & apps\desktop\target\release\examples\voice_smoke.exe "$env:RUNNER_TEMP\voice" --worker $exe 2>&1 | Tee-Object -Variable log | Out-Host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not ($log -match 'runtime: CrispASR \S+ Gpu \(vulkan\)')) { Write-Host 'the Vulkan runtime was not picked'; exit 1 }
+
+      # A machine without any graphics driver: the loader is moved away (a
+      # throwaway runner), so the app picks the CPU runtime (other DLLs).
+      - name: The CPU runtime (no Vulkan loader)
+        shell: pwsh
+        run: |
+          $dll = 'C:\Windows\System32\vulkan-1.dll'
+          takeown /F $dll | Out-Host
+          icacls $dll /grant 'Administrators:F' | Out-Host
+          Rename-Item $dll 'vulkan-1.dll.off' -ErrorAction Stop
+          $exe = (Get-ChildItem -Recurse packaged -Filter *.exe | Select-Object -First 1).FullName
+          & apps\desktop\target\release\examples\voice_smoke.exe "$env:RUNNER_TEMP\voice" --worker $exe 2>&1 | Tee-Object -Variable log | Out-Host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not ($log -match 'runtime: CrispASR \S+ Cpu ')) { Write-Host 'the CPU runtime was not picked'; exit 1 }

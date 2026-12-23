@@ -10,7 +10,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 
 /**
- * #EXP-1830 (home-widgets.json `kinds`): the three home screen widgets. Each
+ * #EXP-1830 (home-widgets.json `kinds`): the four home screen widgets. Each
  * provider only asks [HomeWidgetsRefresher] to draw; the refresher owns the
  * data (the active account's database, in-process) and the RemoteViews.
  */
@@ -18,12 +18,14 @@ enum class HomeWidgetKind(val wire: String) {
     Board("board"),
     MyIssues("my-issues"),
     NeedsYou("needs-you"),
+    App("app"),
     ;
 
     fun providerClass(): Class<out AppWidgetProvider> = when (this) {
         Board -> BoardWidgetProvider::class.java
         MyIssues -> MyIssuesWidgetProvider::class.java
         NeedsYou -> NeedsYouWidgetProvider::class.java
+        App -> AppWidgetProviderApp::class.java
     }
 }
 
@@ -67,6 +69,9 @@ class MyIssuesWidgetProvider : HomeWidgetProvider(HomeWidgetKind.MyIssues)
 
 class NeedsYouWidgetProvider : HomeWidgetProvider(HomeWidgetKind.NeedsYou)
 
+/** #VAPP-358: an app's widget. */
+class AppWidgetProviderApp : HomeWidgetProvider(HomeWidgetKind.App)
+
 /** A widget's pick (home-widgets.json: the board, the teams), per widget id. */
 object HomeWidgetPrefs {
     private const val PREFS = "home_widgets"
@@ -87,7 +92,14 @@ object HomeWidgetPrefs {
         prefs(context).edit().putString("teams:$id", teamIds.joinToString(",")).apply()
     }
 
+    /** #VAPP-358: the app widget placed as [id], with its last card (JSON). */
+    fun app(context: Context, id: Int): String? = prefs(context).getString("app:$id", null)
+
+    fun setApp(context: Context, id: Int, placed: String) {
+        prefs(context).edit().putString("app:$id", placed).apply()
+    }
+
     fun clear(context: Context, id: Int) {
-        prefs(context).edit().remove("board:$id").remove("teams:$id").apply()
+        prefs(context).edit().remove("app:$id").remove("board:$id").remove("teams:$id").apply()
     }
 }

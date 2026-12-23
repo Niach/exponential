@@ -16,17 +16,21 @@ private let logger = Logger(subsystem: "at.exponential", category: "Notification
 /// `rootId` without the session row, a card not synced here is read first
 /// (`MessageSnapshot`) so the answer path can re-seal it. Success removes the
 /// notification; a failure replaces it with `copy.failed`, opening the
-/// session. The push's `userId` picks the account.
+/// session. The push's `userId` picks the account. #VAPP-357: an app's own
+/// notification (`app:<i>`) names no session: the server runs the app's action
+/// (`NotificationsApi.runAction`), and a failure opens the app's screen.
 final class NotificationActionRunner: Sendable {
     private let auth: AuthRepository
     private let db: DatabaseManager
     private let sessionsApi: SessionsApi
+    private let notificationsApi: NotificationsApi
     private let snapshot: MessageSnapshot
 
-    init(auth: AuthRepository, db: DatabaseManager, sessionsApi: SessionsApi) {
+    init(auth: AuthRepository, db: DatabaseManager, sessionsApi: SessionsApi, notificationsApi: NotificationsApi) {
         self.auth = auth
         self.db = db
         self.sessionsApi = sessionsApi
+        self.notificationsApi = notificationsApi
         self.snapshot = MessageSnapshot(auth: auth, db: db)
     }
 
@@ -44,6 +48,7 @@ final class NotificationActionRunner: Sendable {
         actionId == NotificationActions.approve || actionId == NotificationActions.requestChanges
             || actionId == NotificationActions.answer || actionId == NotificationActions.reply
             || actionId.hasPrefix(NotificationActions.optionPrefix)
+            || NotificationActions.appActionIndex(actionId) != nil
     }
 
     static func tap(_ response: UNNotificationResponse) -> Tap {
@@ -84,8 +89,15 @@ final class NotificationActionRunner: Sendable {
 
     /// True = the server took it; false = refused here (nothing was sent).
     private func perform(_ tap: Tap) async throws -> Bool {
-        guard let accountId = accountId(userId: tap.data["userId"]),
-              let sessionId = tap.data["sessionId"], !sessionId.isEmpty else { return false }
+        guard let accountId = accountId(userId: tap.data["userId"]) else { return false }
+        if let action = NotificationActions.appActionIndex(tap.actionId) {
+            // A text action's empty value is never sent.
+            guard let id = tap.data[NotificationActions.DataKeys.notificationId], !id.isEmpty,
+                  tap.text?.isEmpty != true else { return false }
+            try await notificationsApi.runAction(accountId: accountId, id: id, action: action, value: tap.text)
+            return true
+        }
+        guard let sessionId = tap.data["sessionId"], !sessionId.isEmpty else { return false }
         let sealed = tap.data[NotificationActions.DataKeys.sealed] == "1"
         let messageId = tap.data[NotificationActions.DataKeys.messageId].flatMap { $0.isEmpty ? nil : $0 }
         let cardLocal = messageId.map { cardIsLocal(accountId: accountId, messageId: $0) } ?? false
@@ -157,12 +169,16 @@ final class NotificationActionRunner: Sendable {
         return ((try? pool.read { try MessageEntity.fetchOne($0, key: messageId) })??.card) != nil
     }
 
-    /// Replaces the push with `copy.failed`; a tap opens the session.
+    /// Replaces the push with `copy.failed`; a tap opens the session, an
+    /// app's own notification the app's screen.
     private func showFailed(_ tap: Tap, center: UNUserNotificationCenter) async {
         let content = UNMutableNotificationContent()
         content.title = NotificationActions.Copy.failed
         var info: [String: String] = [:]
-        for key in ["sessionId", "userId", "teamId", "type"] { info[key] = tap.data[key] }
+        let appKeys = InboxRoute.PushAppKeys.self
+        for key in ["sessionId", "userId", "teamId", "type", appKeys.appId, appKeys.screen, appKeys.params] {
+            info[key] = tap.data[key]
+        }
         content.userInfo = info
         content.sound = .default
         do {

@@ -6,6 +6,7 @@ import {
   repositoryCollection,
   sessionCollection,
 } from "@/lib/collections"
+import { hasDesktopApp } from "@exp/domain-contract/desktop-app"
 import { listedDevices } from "@/lib/steer-devices"
 import { trpc } from "@/lib/trpc-client"
 import { useIsMobile } from "@exp/ui"
@@ -230,7 +231,7 @@ export function useGettingStartedProgress(
       (device) => device.userId === currentUserId
     )
     return {
-      desktop: own.some((device) => device.kind === `desktop`),
+      desktop: own.some(hasDesktopApp),
       server: own.some((device) => device.kind === `server`),
       // #EXP-2175: any synced device (own or shared) runs CI.
       runner: listedDevices(deviceRows as Device[]).some(

@@ -6,8 +6,9 @@
 #    /usr/bin/exponential-app; installing the new desktop and exponential-app
 #    moves the file to exponential-app in one upgrade.
 # 2. The unit's script: it takes no arguments; against a repository with a
-#    newer app it upgrades exponential-app alone; then it is up to date; an
-#    app that needs a newer exponential-desktop waits (the desktop never
+#    newer app it upgrades exponential-app alone, also when that app was
+#    packed beside a newer desktop (#AOS-21); then it is up to date; an app
+#    that needs a newer exponential-desktop waits (the desktop never
 #    upgrades through it).
 set -euo pipefail
 P="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,17 +19,29 @@ app() { # <version> <the desktop it is packed beside> <out>
   rm -rf "$T/as"; CARGO_TARGET_DIR="$T/bin" "$P/stage-app.sh" --no-build "$T/as" >/dev/null
   printf '%s\n' "$1" > "$T/as/usr/share/exponential-app/version"; echo "$1" > "$T/as/.version"
   printf '#!/bin/sh\necho %s\n' "$1" > "$T/as/usr/bin/exponential-app"
-  APP_DESKTOP_VERSION="$2" "$P/pack-app.sh" "$T/as" "$3" deb noble >/dev/null
+  APP_DESKTOP_VERSION="$2" "$T/pack/pack-app.sh" "$T/as" "$3" deb noble >/dev/null
+}
+# The packer with numbers of the test's own: the app needs desktop $1.
+needs() {
+  rm -rf "$T/pack"; mkdir "$T/pack"; cp "$P/pack-app.sh" "$T/pack/"
+  sed "s/^APP_NEEDS_DESKTOP=.*/APP_NEEDS_DESKTOP=$1/; s/^APP_SPLIT_DESKTOP=.*/APP_SPLIT_DESKTOP=0.2.51/" "$P/repo.env" > "$T/pack/repo.env"
 }
 desktop() { # <version> <out>
   rm -rf "$T/d"; mkdir -p "$T/d/DEBIAN"
   printf 'Package: exponential-desktop\nVersion: %s-1~noble1\nArchitecture: amd64\nMaintainer: x <x@x>\nDepends: exponential-app\nDescription: stand-in\n stand-in\n' "$1" > "$T/d/DEBIAN/control"
   dpkg-deb --root-owner-group --build "$T/d" "$2/exponential-desktop_$1-1~noble1_amd64.deb" >/dev/null
 }
-# Installed: desktop 0.2.51 + app 0.14.208. b: app 0.14.209. c: app 0.14.210 needing desktop 0.2.52.
+# Installed: desktop 0.2.51 + app 0.14.208. b: app 0.14.209 packed beside
+# desktop 0.2.52, needing 0.2.51. c: app 0.14.210 needing desktop 0.2.52.
+# old: a pull request's build, a desktop older than what the app needs.
+needs 0.2.51
 desktop 0.2.51 "$T/a"; app 0.14.208 0.2.51 "$T/a"
-desktop 0.2.51 "$T/b"; app 0.14.209 0.2.51 "$T/b"
+desktop 0.2.51 "$T/b"; desktop 0.2.52 "$T/b"; app 0.14.209 0.2.52 "$T/b"
+needs 0.2.52
 desktop 0.2.51 "$T/c"; desktop 0.2.52 "$T/c"; app 0.14.210 0.2.52 "$T/c"
+mkdir "$T/old"; app 0.14.210 0.2.32 "$T/old"
+dpkg-deb -f "$T"/old/*.deb Depends | grep -qF 'exponential-desktop (>= 0.2.32)'
+dpkg-deb -f "$T"/old/*.deb Breaks | grep -qF 'exponential-desktop (<< 0.2.32)'
 chmod -R a+rX "$T"
 docker run --rm -v "$T:/t:ro" mirror.gcr.io/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18 bash -euc '
   export DEBIAN_FRONTEND=noninteractive
@@ -47,6 +60,7 @@ docker run --rm -v "$T:/t:ro" mirror.gcr.io/library/ubuntu:24.04@sha256:b70dd3c4
     printf "Types: deb\nURIs: file:/srv\nSuites: ./\nTrusted: yes\n" > /etc/apt/sources.list.d/exponential.sources; }
   serve b; /usr/libexec/exponential-app-upgrade > /tmp/o 2>&1 || { cat /tmp/o; exit 1; }
   test "$(/usr/bin/exponential-app)" = 0.14.209 && test "$(cat /usr/share/exponential-app/version)" = 0.14.209
+  test "$(dpkg-query -W -f="\${Version}" exponential-desktop)" = 0.2.51-1~noble1
   echo "ok: $(tail -n 1 /tmp/o)"
   /usr/libexec/exponential-app-upgrade 2>&1 | tail -n 1 | grep "up to date"
   serve c; /usr/libexec/exponential-app-upgrade 2>&1 | tail -n 1 | tee /tmp/o | grep -q "waiting: the upgrade would also change: exponential-app exponential-desktop"

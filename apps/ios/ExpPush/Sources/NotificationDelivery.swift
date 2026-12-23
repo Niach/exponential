@@ -36,6 +36,10 @@ public enum NotificationDelivery {
         public static let agentPrefix = "source-agent-"
         public static let agentsGroupId = "team-agents"
         public static let agentsGroupName = "Team agents"
+        /// #VAPP-356: an app's own notifications.
+        public static let appPrefix = "source-app-"
+        public static let appsGroupId = "apps"
+        public static let appsGroupName = "Apps"
         public static let fallback = "issues_default"
     }
 
@@ -47,12 +51,15 @@ public enum NotificationDelivery {
         /// The root of the row's session (a client without it synced: the session id).
         public let sessionRootId: String?
         public let deviceId: String?
+        /// #VAPP-356: an app's own notification.
+        public let appId: String?
 
-        public init(type: String, issueId: String?, sessionRootId: String?, deviceId: String?) {
+        public init(type: String, issueId: String?, sessionRootId: String?, deviceId: String?, appId: String? = nil) {
             self.type = type
             self.issueId = issueId
             self.sessionRootId = sessionRootId
             self.deviceId = deviceId
+            self.appId = appId
         }
     }
 
@@ -64,8 +71,13 @@ public enum NotificationDelivery {
         if let issueId = row.issueId, !issueId.isEmpty { return "issue:\(issueId)" }
         if let rootId = row.sessionRootId, !rootId.isEmpty { return "session:\(rootId)" }
         if row.type == "agent_signed_out", let deviceId = row.deviceId, !deviceId.isEmpty { return "device:\(deviceId)" }
+        if let appId = row.appId, !appId.isEmpty { return appThread(appId) }
         return inboxThread
     }
+
+    /// #VAPP-356: the thread of an app's own notifications and of the app on
+    /// screen.
+    public static func appThread(_ appId: String) -> String { "app:\(appId)" }
 
     // MARK: - Presentation
 
@@ -207,6 +219,7 @@ public enum NotificationDelivery {
     }
 
     private static let agentPrefix = "agent:"
+    private static let appSourcePrefix = "app:"
 
     public static func sourceAllowed(_ prefs: SourcePrefs?, _ source: String?) -> Bool {
         guard let source, let prefs else { return true }
@@ -332,6 +345,13 @@ public enum NotificationDelivery {
                 id: "\(Channels.agentPrefix)\(source.dropFirst(agentPrefix.count))",
                 name: name,
                 group: Channels.agentsGroupId
+            )
+        }
+        if let source, source.hasPrefix(appSourcePrefix) {
+            return AndroidChannel(
+                id: "\(Channels.appPrefix)\(source.dropFirst(appSourcePrefix.count))",
+                name: (sourceName?.isEmpty == false) ? sourceName : Channels.appsGroupName,
+                group: Channels.appsGroupId
             )
         }
         return AndroidChannel(id: Channels.fallback, name: nil, group: nil)

@@ -2,6 +2,7 @@ import { z } from "zod"
 import { and, eq, isNull, or, sql } from "drizzle-orm"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { issues, notifications, teamMembers } from "@/db/schema"
+import { runNotificationAction } from "@/lib/apps/member-action"
 import { assertTeamMember } from "@/lib/auth/membership"
 import { notificationTypeValues } from "@/lib/domain"
 import { emailEnabled } from "@/lib/email-enabled"
@@ -51,6 +52,27 @@ export const notificationsRouter = router({
               isNull(notifications.readAt)
             )
           )
+          .returning(dismissReturning)
+        return { txId, rows }
+      })
+      fireAndForgetDismiss({ userId, rows: result.rows })
+      return { txId: result.txId }
+    }),
+
+  // #VAPP-357 (notification-actions.json APP ACTIONS): one action of an app's
+  // own notification, run as the caller without a session; then the row is
+  // read, which pulls the notification off their other devices.
+  runAction: authedProcedure
+    .input(z.object({ id: z.string().uuid(), action: z.number().int().min(0).max(9), value: z.string().max(2_000).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.session.user.id
+      await runNotificationAction(userId, input)
+      const result = await ctx.db.transaction(async (tx) => {
+        const txId = await generateTxId(tx)
+        const rows = await tx
+          .update(notifications)
+          .set({ readAt: new Date() })
+          .where(and(eq(notifications.id, input.id), eq(notifications.userId, userId), isNull(notifications.readAt)))
           .returning(dismissReturning)
         return { txId, rows }
       })

@@ -29,6 +29,8 @@ final class HomeWidgetsPublisher {
     private struct Bound {
         let userId: String?
         let task: Task<Void, Never>
+        /// #VAPP-358: its apps' records changed: the app widgets reload.
+        let records: Task<Void, Never>
         var lists: Lists?
         /// The Needs you rows its session lists last pushed.
         var needsYou: [HomeWidgets.Snapshot.NeedsYouItem] = []
@@ -46,6 +48,7 @@ final class HomeWidgetsPublisher {
         order = signedIn.map(\.id)
         for (accountId, kept) in bound where !signedIn.contains(where: { $0.id == accountId && $0.userId == kept.userId }) {
             kept.task.cancel()
+            kept.records.cancel()
             bound[accountId] = nil
         }
         for account in signedIn where bound[account.id] == nil {
@@ -63,8 +66,17 @@ final class HomeWidgetsPublisher {
                     self.write()
                 }
             }
-            bound[accountId] = Bound(userId: account.userId, task: task)
+            let stamps = reads.shared("homeWidgetRecords", tables: ["app_records"], minInterval: Self.throttle) { writer in
+                try await writer.read { try Self.recordStamps($0) }
+            }
+            let records = Task { @MainActor in
+                for await _ in stamps.values() { Self.reloadApps() }
+            }
+            bound[accountId] = Bound(userId: account.userId, task: task, records: records)
         }
+        // #VAPP-358: no card of a signed-out account stays; its widget says so.
+        AppWidgets.Store().keep(accountIds: Set(order))
+        Self.reloadApps()
         write()
     }
 
@@ -143,8 +155,28 @@ final class HomeWidgetsPublisher {
             snapshot = HomeWidgets.merged(parts)
         }
         if HomeWidgets.writeSnapshot(snapshot) {
-            WidgetCenter.shared.reloadAllTimelines()
+            // An app's widget asks the server: only its own changes reload it.
+            for kind in HomeWidgets.Kind.allCases where kind != .app {
+                WidgetCenter.shared.reloadTimelines(ofKind: kind.rawValue)
+            }
         }
+    }
+
+    /// #VAPP-358: the app widgets read their cards again.
+    static func reloadApps() {
+        WidgetCenter.shared.reloadTimelines(ofKind: HomeWidgets.Kind.app.rawValue)
+    }
+
+    /// Per app how many records and the newest change: what a widget's value
+    /// can move with.
+    nonisolated private static func recordStamps(_ db: Database) throws -> [String: String] {
+        let rows = try Row.fetchAll(
+            db, sql: "SELECT app_id, COUNT(*) AS n, MAX(updated_at) AS at FROM app_records GROUP BY app_id"
+        )
+        return Dictionary(uniqueKeysWithValues: rows.map { row in
+            let appId: String = row["app_id"], n: Int = row["n"], at: String? = row["at"]
+            return (appId, "\(n) \(at ?? "")")
+        })
     }
 
     private static let glyphs = HomeWidgets.Snapshot.Glyphs(

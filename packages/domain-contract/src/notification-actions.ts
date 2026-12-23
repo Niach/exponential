@@ -8,10 +8,12 @@ import fixture from "../fixtures-runtime/notification-actions.json" with { type:
 export const NOTIFICATION_ACTIONS = fixture
 
 export interface NotificationAction {
-  /** `approve` | `request-changes` | `answer` | `reply` | `open` | `option:<i>` */
+  /** `approve` | `request-changes` | `answer` | `reply` | `open` | `option:<i>` | `app:<i>` */
   id: string
   kind: `button` | `text`
   title: string
+  /** #VAPP-357: an app action's own text-field hint. */
+  placeholder?: string
 }
 
 const FLAGS = /\s\(((?:several allowed|free text allowed)(?:, (?:several allowed|free text allowed))*)\)$/
@@ -41,6 +43,39 @@ function parseOptions(raw: unknown): string[] {
   try {
     const parsed: unknown = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed.filter((option): option is string => typeof option === `string`) : []
+  } catch {
+    return []
+  }
+}
+
+/** #VAPP-357: the push keys of an app's actions: what the phone draws, never
+ *  what runs (the row holds the action and its args, server-side). */
+export function appActionsPushData(
+  actions: readonly { title: string; input?: { placeholder?: string } }[]
+): Record<string, string> {
+  if (!actions.length) return {}
+  return {
+    [fixture.dataKeys.appActions]: JSON.stringify(
+      actions.map((a) => ({
+        title: a.title,
+        ...(a.input ? { text: true } : {}),
+        ...(a.input?.placeholder ? { placeholder: a.input.placeholder } : {}),
+      }))
+    ),
+  }
+}
+
+function parseAppActions(raw: unknown): NotificationAction[] {
+  if (typeof raw !== `string`) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.slice(0, fixture.maxAppActions).flatMap((entry, i): NotificationAction[] => {
+      const row = (entry ?? {}) as { title?: unknown; text?: unknown; placeholder?: unknown }
+      if (typeof row.title !== `string` || !row.title) return []
+      const action = row.text === true ? text(`app:${i}`, row.title) : button(`app:${i}`, row.title)
+      return [typeof row.placeholder === `string` && row.text === true ? { ...action, placeholder: row.placeholder } : action]
+    })
   } catch {
     return []
   }
@@ -86,5 +121,13 @@ export function notificationActions(input: {
   if (data.type === `session_blocked` && data.sessionId) {
     return sealed && !input.keyHeld ? [] : [text(`reply`, fixture.copy.reply)]
   }
+  // #VAPP-357: an app's own notification runs the app's actions.
+  if (data.appId && data[keys.notificationId]) return parseAppActions(data[keys.appActions])
   return []
+}
+
+/** #VAPP-357: what a desktop's OS notification offers from the synced
+ *  row's `app_actions`: the button actions (nothing to type into there). */
+export function rowActions(actions: readonly { title: string; input?: unknown }[] | null | undefined): NotificationAction[] {
+  return (actions ?? []).slice(0, fixture.maxAppActions).flatMap((a, i) => (a.input ? [] : [button(`app:${i}`, a.title)]))
 }

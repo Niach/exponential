@@ -14,7 +14,8 @@
 //!
 //! Parakeet runs on the GPU when ggml finds one with [`MIN_GPU_BYTES`] free
 //! (CUDA 10-30 ms per clip of up to 4 s on the 4090, so the open segment is
-//! re-transcribed for partials), else on the CPU (110-540 ms per segment:
+//! re-transcribed for partials; #EXP-2311: never an integrated GPU on
+//! Linux), else on the CPU (110-540 ms per segment:
 //! no partials, only the finished segments). The models (674 MB + 0.9 MB)
 //! download on the first Listen, verified against their pinned sha256;
 //! that Listen answers `ListenFailed { reason: downloading }`.
@@ -22,7 +23,8 @@
 //! Transcripts never reach stderr (the host logs it at info): ggml and
 //! whisper logs pass `crispasr`'s warnings-only filter, and Parakeet's own
 //! `fprintf`s in v0.8.45 print counts, timings and paths only (checked in
-//! its source and on the pinned library, GPU and CPU, 2026-10-26); its one
+//! its source and on the pinned library, GPU and CPU, 2026-10-26; #EXP-2311:
+//! v0.8.55 adds one, a chunk count, 2026-12-21); its one
 //! token dump sits behind `CRISPASR_PARAKEET_DEBUG`, which the host strips
 //! from the worker's environment.
 //!
@@ -115,6 +117,13 @@ pub struct Engines {
     vad_model: PathBuf,
 }
 
+/// Whether Parakeet runs on `gpu`: it has room, and (#EXP-2311) on Linux it
+/// is not an integrated one. Measured on an Intel UHD 770 (2026-12-22): a
+/// 9.1 s clip cost 6.6 s of compute with its partials, on the CPU 1.1 s.
+fn transcribes_on(gpu: &etalk_crispasr::Gpu, linux: bool) -> bool {
+    gpu.free_bytes >= MIN_GPU_BYTES && !(linux && gpu.integrated)
+}
+
 impl Engines {
     /// Whether everything listening needs is on disk and verified.
     pub fn files_ready(data_dir: &Path) -> bool {
@@ -152,7 +161,7 @@ impl Engines {
         let model = dir.join(models::PARAKEET_TDT_0_6B_V3.keep[0].1);
         let gpu = !cpu
             && runtime.build() == Build::Gpu
-            && runtime.gpus().iter().any(|gpu| gpu.free_bytes >= MIN_GPU_BYTES);
+            && runtime.gpus().iter().any(|gpu| transcribes_on(gpu, cfg!(target_os = "linux")));
         let started = Instant::now();
         let (asr, device) = match gpu.then(|| runtime.open_asr(BACKEND, &model, Device::Gpu)) {
             Some(Ok(asr)) => (asr, Device::Gpu),
@@ -2139,6 +2148,15 @@ mod tests {
     use super::*;
 
     /// #1238 review: the download backoff grows with every failed attempt.
+    #[test]
+    fn an_integrated_gpu_on_linux_never_transcribes() {
+        let gpu = |integrated, free_bytes| etalk_crispasr::Gpu { description: "gpu".into(), integrated, total_bytes: 50_000_000_000, free_bytes };
+        assert!(transcribes_on(&gpu(false, MIN_GPU_BYTES), true));
+        assert!(!transcribes_on(&gpu(false, MIN_GPU_BYTES - 1), true));
+        assert!(!transcribes_on(&gpu(true, 45_000_000_000), true));
+        assert!(transcribes_on(&gpu(true, 45_000_000_000), false));
+    }
+
     #[test]
     fn a_failed_model_download_backs_off_further_each_time() {
         let mut ears = Ears::new(std::env::temp_dir().join("voice-listen-backoff"));

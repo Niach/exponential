@@ -35,7 +35,11 @@ final class NotificationActionsTests: XCTestCase {
         XCTAssertEqual(keys["planQuestions"], NotificationActions.DataKeys.planQuestions)
         XCTAssertEqual(keys["sealed"], NotificationActions.DataKeys.sealed)
         XCTAssertEqual(keys["questionId"], NotificationActions.DataKeys.questionId)
+        XCTAssertEqual(keys["appId"], NotificationActions.DataKeys.appId)
+        XCTAssertEqual(keys["notificationId"], NotificationActions.DataKeys.notificationId)
+        XCTAssertEqual(keys["appActions"], NotificationActions.DataKeys.appActions)
         XCTAssertEqual(f["maxOptionButtons"] as? Int, NotificationActions.maxOptionButtons)
+        XCTAssertEqual(f["maxAppActions"] as? Int, NotificationActions.maxAppActions)
     }
 
     func testReplaysEveryActionCase() throws {
@@ -53,7 +57,8 @@ final class NotificationActionsTests: XCTestCase {
                 NotificationActions.Action(
                     id: $0["id"] ?? "",
                     kind: NotificationActions.Kind(rawValue: $0["kind"] ?? "") ?? .button,
-                    title: $0["title"] ?? ""
+                    title: $0["title"] ?? "",
+                    placeholder: $0["placeholder"]
                 )
             }
             XCTAssertEqual(actions, expected, name)
@@ -99,6 +104,27 @@ final class NotificationActionsTests: XCTestCase {
         let b = N.notificationActions(data: ["sessionId": "s", "messageId": "m", "cardKind": "question", "options": #"["A","C"]"#, "custom": "1"], keyHeld: false, openedAskText: nil)
         XCTAssertNotEqual(N.categoryIdentifier(a), N.categoryIdentifier(b))
         XCTAssertTrue(N.categoryIdentifier(a).hasPrefix(N.categoryPrefix))
+    }
+
+    // #VAPP-357: an app's actions: both behind the unlock, never foreground;
+    // the field's hint = the action's placeholder, else its title.
+    func testAppActionsDraw() {
+        typealias N = NotificationActions
+        func actions(_ json: String) -> [N.Action] {
+            N.notificationActions(data: ["appId": "a", "notificationId": "n", "appActions": json], keyHeld: false, openedAskText: nil)
+        }
+        let kg = actions(#"[{"title":"Done"},{"title":"Weight","text":true,"placeholder":"kg"},{"title":"Note","text":true}]"#)
+        let category = N.category(kg)
+        XCTAssertEqual(category.actions.map(\.identifier), ["app:0", "app:1", "app:2"])
+        XCTAssertEqual(category.actions.map(\.options), Array(repeating: [.authenticationRequired], count: 3))
+        XCTAssertFalse(category.actions[0] is UNTextInputNotificationAction)
+        XCTAssertEqual((category.actions[1] as? UNTextInputNotificationAction)?.textInputPlaceholder, "kg")
+        XCTAssertEqual((category.actions[2] as? UNTextInputNotificationAction)?.textInputPlaceholder, "Note")
+        let lb = actions(#"[{"title":"Done"},{"title":"Weight","text":true,"placeholder":"lb"},{"title":"Note","text":true}]"#)
+        XCTAssertNotEqual(N.categoryIdentifier(kg), N.categoryIdentifier(lb))
+        XCTAssertEqual(N.appActionIndex("app:2"), 2)
+        XCTAssertNil(N.appActionIndex("option:2"))
+        XCTAssertNil(N.appActionIndex("app:x"))
     }
 
     func testMergedCapsOurCategoriesAndKeepsOthers() {

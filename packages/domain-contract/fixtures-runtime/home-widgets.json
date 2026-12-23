@@ -2,7 +2,8 @@
   "kinds": [
     "board",
     "my-issues",
-    "needs-you"
+    "needs-you",
+    "app"
   ],
   "copy": {
     "myIssues": "My issues",
@@ -16,13 +17,23 @@
     "boardGallery": "Board",
     "boardGalleryDescription": "A board's open issues.",
     "myIssuesGalleryDescription": "Your open issues.",
-    "needsYouGalleryDescription": "Plans and questions waiting on you."
+    "needsYouGalleryDescription": "Plans and questions waiting on you.",
+    "pickApp": "App",
+    "appGallery": "App",
+    "appGalleryDescription": "A value from one of your apps.",
+    "emptyApps": "No app widgets",
+    "noValue": "–",
+    "logged": "Logged",
+    "gone": "Not available",
+    "cancel": "Cancel",
+    "failed": "Not saved, tap again"
   },
   "icons": {
     "myIssues": "nav-my-issues",
     "needsYou": "nav-needs-you",
     "plan": "coding-plan",
-    "question": "ui-help"
+    "question": "ui-help",
+    "logged": "ui-check"
   },
   "openCategories": [
     "started",
@@ -43,6 +54,15 @@
     "padding": 14,
     "headerGap": 8,
     "rowHeight": 28,
-    "glyph": 16
+    "glyph": 16,
+    "valueText": 32,
+    "buttonHeight": 32,
+    "buttonGap": 8,
+    "buttonRadius": 8,
+    "buttonColumn": 140
+  },
+  "appButtons": {
+    "small": 1,
+    "medium": 3
   }
 }

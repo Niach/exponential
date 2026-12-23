@@ -265,6 +265,11 @@ fn clone_fetch_push_jobs_and_a_restored_backup() {
     assert_eq!(files["files"][0]["change"], "added");
     assert_eq!(files["files"][0]["additions"], 1);
     assert_eq!(run(json!({ "op": "is_ancestor", "ancestor": c1, "of": c3 })), json!({ "yes": true }));
+    // #FEED-412: the nearest of the candidates below, whatever their order; none = null.
+    for candidates in [json!([c1, c2, t1]), json!([t1, c2, c1])] {
+        assert_eq!(run(json!({ "op": "nearest_ancestor", "of": c3, "candidates": candidates })), json!({ "sha": c2 }));
+    }
+    assert_eq!(run(json!({ "op": "nearest_ancestor", "of": c3, "candidates": [t1] })), json!({ "sha": null }));
     // #EXP-1617: a file at a commit (our CI's pipeline read), and a missing one.
     assert_eq!(run(json!({ "op": "read_file", "sha": c3, "path": "c.txt" })), json!({ "text": "three\n" }));
     assert_eq!(run(json!({ "op": "read_file", "sha": c1, "path": "c.txt" })), json!({ "text": null }));

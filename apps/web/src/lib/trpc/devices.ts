@@ -116,6 +116,8 @@ import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
+import { assertMergeSigned, mergeDevicesInTx } from "@/lib/device-merge"
+import { syncVoiceMirror } from "@/lib/agents/assistant"
 import { LANE_CLASSES, reportLaneGrants } from "@/lib/sessions/lane-grants"
 import {
   createInstallToken,
@@ -2792,6 +2794,42 @@ export const devicesRouter = router({
         return id
       })
       return { ok: true, txid }
+    }),
+
+  // #EXP-2919: one computer = one device: moves what the desktop app's own
+  // device held onto its computer's service (`lib/device-merge.ts`: the
+  // proof, what moves, what is left out). Never deletes `from`; a repeat
+  // changes nothing. `dryRun` only names what would move.
+  merge: standingProcedure
+    .input(
+      z
+        .object({
+          from: deviceIdInput,
+          into: deviceIdInput,
+          signedAt: z.string().max(64),
+          machine: z.object({ publicKey: z.string().max(64), signature: z.string().max(128) }),
+          install: z.object({ endpointId: z.string().max(64), signature: z.string().max(128) }),
+          dryRun: z.boolean().optional(),
+        })
+        .refine((v) => v.from !== v.into, { message: `A device does not merge into itself` })
+    )
+    .mutation(async ({ ctx, input }) => {
+      assertNotSpace(input.from)
+      assertNotSpace(input.into)
+      await assertNotAgentApiKeySession(ctx.db, ctx.session, `Agent keys cannot merge devices`)
+      const userId = ctx.session.user.id
+      const now = new Date()
+      assertMergeSigned(userId, input, now)
+      const result = await ctx.db.transaction((tx) => mergeDevicesInTx(tx, userId, input, now))
+      if (result.status !== `merged`) return result
+      // The Assistant's device is the voice device: the mirror follows it.
+      await syncVoiceMirror(ctx.db, userId)
+      const { moved, leftOut } = result
+      console.info(
+        `[devices.merge] ${input.from} -> ${input.into}: ${moved.sessions.length} sessions, ${moved.agents.length} agents, ${moved.mcpServers.length} MCP servers; left out ${leftOut.sessions.length} sessions, ${leftOut.agents.length} agents, ${leftOut.sharedTeamIds.length} shares`
+      )
+      nudgeDevice(userId, input.into)
+      return result
     }),
 
   // Drops the registry row; worktrees + queued commands go with it (FK

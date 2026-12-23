@@ -72,6 +72,7 @@ class HomeWidgetsRefresher @Inject constructor(
     @ApplicationContext private val context: Context,
     private val auth: AuthRepository,
     private val holder: DatabaseHolder,
+    private val appWidgets: AppWidgetsRefresher,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -91,7 +92,8 @@ class HomeWidgetsRefresher @Inject constructor(
     fun refreshPlaced() {
         placed.value = runCatching {
             val manager = AppWidgetManager.getInstance(context)
-            HomeWidgetKind.entries.any { manager.getAppWidgetIds(ComponentName(context, it.providerClass())).isNotEmpty() }
+            // An app's widget reads none of this ([AppWidgetsRefresher]).
+            HomeWidgetKind.entries.filter { it != HomeWidgetKind.App }.any { manager.getAppWidgetIds(ComponentName(context, it.providerClass())).isNotEmpty() }
         }.getOrDefault(false)
     }
 
@@ -102,6 +104,7 @@ class HomeWidgetsRefresher @Inject constructor(
      * run only while one is placed.
      */
     fun start() {
+        appWidgets.start()
         refreshPlaced()
         scope.launch {
             // #EXP-2760: throttle-latest, never a debounce: the shared
@@ -255,7 +258,7 @@ class HomeWidgetsRefresher @Inject constructor(
     /** Redraw every placed widget of every kind. */
     private fun drawAll() {
         val manager = AppWidgetManager.getInstance(context)
-        HomeWidgetKind.entries.forEach { kind ->
+        HomeWidgetKind.entries.filter { it != HomeWidgetKind.App }.forEach { kind ->
             val ids = manager.getAppWidgetIds(ComponentName(context, kind.providerClass()))
             if (ids.isNotEmpty()) draw(kind, ids)
         }
@@ -268,6 +271,7 @@ class HomeWidgetsRefresher @Inject constructor(
      * goAsync, which keeps the process alive meanwhile).
      */
     fun update(kind: HomeWidgetKind, ids: IntArray, done: () -> Unit) {
+        if (kind == HomeWidgetKind.App) return appWidgets.update(ids, done)
         refreshPlaced()
         scope.launch {
             try {
@@ -281,6 +285,7 @@ class HomeWidgetsRefresher @Inject constructor(
 
     /** Draw [ids] of [kind] from the last data (a provider callback, a pick). */
     fun draw(kind: HomeWidgetKind, ids: IntArray) {
+        if (kind == HomeWidgetKind.App) return appWidgets.draw(ids)
         refreshPlaced()
         val manager = AppWidgetManager.getInstance(context)
         // #EXP-2760: no read yet (a fresh process): keep what the widget shows;
@@ -365,6 +370,7 @@ class HomeWidgetsRefresher @Inject constructor(
                     WidgetLinks.NEEDS_YOU,
                 )
             }
+            HomeWidgetKind.App -> signedOut // drawn by [AppWidgetsRefresher]
         }
     }
 

@@ -163,6 +163,16 @@ pub(crate) fn own_agent_status(
     if let Some(demo) = dev_agent_status() {
         return (demo.accounts, demo.usage);
     }
+    // #EXP-2919: beside the computer's service only that one collects the
+    // logins and their usage; its synced row has them.
+    if !crate::ede_component::Role::current().is_device() {
+        if let Some(row) = crate::device_page::this_device_row_id(cx) {
+            let (accounts, usage) = crate::chat_screen::device_agent_status(&row, cx);
+            if !accounts.is_empty() {
+                return (accounts, usage);
+            }
+        }
+    }
     let hub = CodingHub::global(cx);
     let hub = hub.read(cx);
     let status = hub.agent_status.clone().unwrap_or_default();

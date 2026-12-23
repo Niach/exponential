@@ -80,6 +80,7 @@ fn start(registry: &Arc<Registry>, dir: &std::path::Path, user: &str, kind: Inst
         label: None,
         identity_path: enet::identity_path(dir, &format!("account-{user}"), kind),
         net: NetConfig::local_only(),
+        leftover_device: false,
     };
     InstallNode::start(
         &tokio::runtime::Handle::current(),

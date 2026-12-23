@@ -111,7 +111,14 @@ pub struct StepState {
 pub struct JobOutcome {
     pub conclusion: CheckConclusion,
     pub steps: Vec<StepState>,
+    /// #EXP-2830: the checkout failed on the server's or the network's side
+    /// after every try: nothing of the commit ran, so the host hands the job
+    /// back instead of reporting it red.
+    pub hand_back: bool,
 }
+
+/// The waits between a job's checkout tries (`Error::infrastructure` only).
+const CHECKOUT_RETRY_DELAYS: [Duration; 3] = [Duration::from_secs(5), Duration::from_secs(20), Duration::from_secs(60)];
 
 /// Where a running job's output goes. Every text is already redacted.
 pub trait LogSink: Send {
@@ -258,7 +265,8 @@ impl Sandbox for ProcessSandbox {
         let target = job_ref(job);
         let by_sha = remote.fetch(&mirror, &[&format!("+{}:{target}", job.sha)]);
         if let Err(error) = by_sha {
-            let Some(git_ref) = &job.git_ref else { return Err(error) };
+            // #EXP-2830: a server that is away is no missing commit.
+            let Some(git_ref) = job.git_ref.as_ref().filter(|_| !error.infrastructure()) else { return Err(error) };
             remote.fetch(&mirror, &[&format!("+{git_ref}:{target}")])?;
         }
         let workspace = self.workspace(job);
@@ -412,6 +420,29 @@ pub fn run_job(
     job: &JobSpec,
     sink: &mut dyn LogSink,
 ) -> JobOutcome {
+    run_job_with(sandbox, remote, secrets, job, sink, &CHECKOUT_RETRY_DELAYS)
+}
+
+/// Waits `delay` unless the job is cancelled or its time is up; false = stop.
+fn wait_to_retry(delay: Duration, job_deadline: Instant, sink: &mut dyn LogSink) -> bool {
+    let until = Instant::now() + delay;
+    while Instant::now() < until {
+        if sink.cancelled() || Instant::now() >= job_deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(250).min(delay));
+    }
+    true
+}
+
+fn run_job_with(
+    sandbox: &dyn Sandbox,
+    remote: &dyn Remote,
+    secrets: &dyn SecretSource,
+    job: &JobSpec,
+    sink: &mut dyn LogSink,
+    retry_delays: &[Duration],
+) -> JobOutcome {
     let started = Instant::now();
     let job_deadline = started + Duration::from_secs((job.timeout_min.max(1) as u64) * 60);
     let mut steps: Vec<StepState> = job
@@ -429,12 +460,24 @@ pub fn run_job(
     let say = |sink: &mut dyn LogSink, text: &str| sink.log(&secrets.redact(&job.secrets, text));
 
     say(sink, &format!("##[group]Checkout {}\n", short(&job.sha)));
-    let workspace = match sandbox.prepare(job, remote) {
-        Ok(workspace) => workspace,
-        Err(error) => {
-            say(sink, &format!("##[error]checkout failed: {error}\n"));
-            return finish(sink, steps, CheckConclusion::Failure);
+    let mut delays = retry_delays.iter();
+    let workspace = loop {
+        let error = match sandbox.prepare(job, remote) {
+            Ok(workspace) => break workspace,
+            Err(error) => error,
+        };
+        let infrastructure = error.infrastructure();
+        if let Some(delay) = delays.next().filter(|_| infrastructure) {
+            say(sink, &format!("##[warning]checkout failed: {error}; trying again in {} s\n", delay.as_secs()));
+            if wait_to_retry(*delay, job_deadline, sink) {
+                continue;
+            }
+            if sink.cancelled() {
+                return finish(sink, steps, CheckConclusion::Cancelled);
+            }
         }
+        say(sink, &format!("##[error]checkout failed: {error}\n"));
+        return JobOutcome { hand_back: infrastructure, ..finish(sink, steps, CheckConclusion::Failure) };
     };
     say(sink, "##[endgroup]\n");
 
@@ -498,7 +541,7 @@ fn finish(sink: &mut dyn LogSink, mut steps: Vec<StepState>, conclusion: CheckCo
         step.conclusion = Some(CheckConclusion::Skipped);
     }
     sink.steps(&steps);
-    JobOutcome { conclusion, steps }
+    JobOutcome { conclusion, steps, hand_back: false }
 }
 
 fn short(sha: &str) -> &str {
@@ -669,6 +712,70 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&self.0);
             }
         }
+    }
+
+    /// Fails its first `failures` checkouts with `error`, then checks out.
+    struct Flaky {
+        inner: ProcessSandbox,
+        failures: std::sync::atomic::AtomicUsize,
+        error: fn() -> Error,
+        tries: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Sandbox for Flaky {
+        fn prepare(&self, job: &JobSpec, remote: &dyn Remote) -> Result<PathBuf> {
+            use std::sync::atomic::Ordering::SeqCst;
+            self.tries.fetch_add(1, SeqCst);
+            if self.failures.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() {
+                return Err((self.error)());
+            }
+            self.inner.prepare(job, remote)
+        }
+        fn shell(&self, cwd: &Path, script: &str) -> Command {
+            self.inner.shell(cwd, script)
+        }
+        fn passthrough(&self) -> &[String] {
+            self.inner.passthrough()
+        }
+        fn release(&self, job: &JobSpec, workspace: &Path) {
+            self.inner.release(job, workspace)
+        }
+    }
+
+    // #EXP-2830: three runs went red, one bounced its train, on a storage 503.
+    #[test]
+    fn a_checkout_that_fails_on_the_server_is_tried_again_then_handed_back() {
+        let away = || Error::git("git fetch", "fatal: http 503: download from the bucket failed");
+        let missing = || Error::git("git fetch", "fatal: remote error: upload-pack: not our ref");
+        let (origin, sha) = origin();
+        let remote = GitRemote::anonymous(origin.0.display().to_string());
+        let delays = [Duration::from_millis(1); 2];
+        let run = |failures: usize, error: fn() -> Error| {
+            let root = tempdir::Dir::new("flaky");
+            let sandbox = Flaky { inner: ProcessSandbox::new(&root.0), failures: failures.into(), error, tries: 0.into() };
+            let mut sink = MemorySink::default();
+            let outcome = run_job_with(&sandbox, &remote, &MapSecrets::default(), &job(&sha, vec![step("read", "cat hello.txt")]), &mut sink, &delays);
+            (outcome.conclusion, outcome.hand_back, sandbox.tries.into_inner())
+        };
+        assert_eq!(run(2, away), (CheckConclusion::Success, false, 3));
+        assert_eq!(run(9, away), (CheckConclusion::Failure, true, 3));
+        // The commit's own fault is a verdict, at once.
+        assert_eq!(run(9, missing), (CheckConclusion::Failure, false, 1));
+    }
+
+    #[test]
+    fn only_the_servers_side_counts_as_infrastructure() {
+        let git = |detail: &str| Error::git("git fetch", detail).infrastructure();
+        assert!(git("fatal: http 503: download from the bucket failed"));
+        assert!(git("fatal: http 0: error sending request"));
+        assert!(git("fatal: unable to access 'https://x/': The requested URL returned error: 502"));
+        assert!(git("fatal: unable to access 'https://x/': Could not resolve host: x"));
+        assert!(!git("fatal: http 404: no such repository"));
+        assert!(!git("fatal: unable to access 'https://x/': The requested URL returned error: 403"));
+        assert!(!git("fatal: couldn't find remote ref 5035035"));
+        assert!(Error::Http { status: 500, detail: String::new() }.infrastructure());
+        assert!(!Error::Http { status: 401, detail: String::new() }.infrastructure());
+        assert!(!Error::Invalid("not a commit sha".into()).infrastructure());
     }
 
     fn step(name: &str, run: &str) -> JobStep {

@@ -51,16 +51,28 @@ use serde_json::{json, Value};
 
 use crate::Registry;
 
-/// Every subscriber's stream, and whether it is the person's (#EDE-316).
+/// A connection's one way out (#AOS-9): its replies (its own thread) and
+/// the broadcasts (the poll threads) each write a whole frame under its
+/// lock; a frame is two writes, and two writers without it mix theirs.
+#[derive(Clone)]
+struct Writer(Arc<Mutex<UnixStream>>);
+
+impl Writer {
+    fn send(&self, frame: &[u8]) -> std::io::Result<()> {
+        write_frame(&mut *self.0.lock().unwrap_or_else(|p| p.into_inner()), frame)
+    }
+}
+
+/// Every subscriber's writer, and whether it is the person's (#EDE-316).
 #[derive(Clone, Default)]
-pub struct Subscribers(Arc<Mutex<Vec<(UnixStream, bool)>>>);
+pub struct Subscribers(Arc<Mutex<Vec<(Writer, bool)>>>);
 
 impl Subscribers {
     /// To every subscriber; with `person_only`, to the person's alone.
     pub fn broadcast(&self, event: &Value, person_only: bool) {
         let bytes = serde_json::to_vec(event).unwrap_or_default();
         let mut subs = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        subs.retain_mut(|(s, person)| (person_only && !*person) || write_frame(s, &bytes).is_ok());
+        subs.retain(|(s, person)| (person_only && !*person) || s.send(&bytes).is_ok());
     }
 
     pub fn is_empty(&self) -> bool {
@@ -221,12 +233,13 @@ pub fn serve_intake(intake: OwnedFd, registry: Arc<Registry>) -> std::io::Result
 }
 
 fn serve_client(mut stream: UnixStream, registry: &Registry, subscribers: &Subscribers, held: &[Capability], person: bool) {
+    let Ok(writer) = stream.try_clone().map(|s| Writer(Arc::new(Mutex::new(s)))) else { return };
     loop {
         let Ok(frame) = read_frame(&mut stream) else { return };
         let call: Value = match serde_json::from_slice(&frame) {
             Ok(v) => v,
             Err(e) => {
-                let _ = write_frame(&mut stream, &serde_json::to_vec(&json!({"id": 0, "error": e.to_string()})).unwrap());
+                let _ = writer.send(&serde_json::to_vec(&json!({"id": 0, "error": e.to_string()})).unwrap());
                 continue;
             }
         };
@@ -236,20 +249,16 @@ fn serve_client(mut stream: UnixStream, registry: &Registry, subscribers: &Subsc
             Ok(Some(result)) => json!({"id": id, "result": result}),
             Ok(None) => {
                 // subscribe: this stream joins the broadcast.
-                if let Ok(clone) = stream.try_clone() {
-                    subscribers.0.lock().unwrap_or_else(|p| p.into_inner()).push((clone, person));
-                }
+                subscribers.0.lock().unwrap_or_else(|p| p.into_inner()).push((writer.clone(), person));
                 subscribed = true;
                 json!({"id": id, "result": null})
             }
             Err(e) => json!({"id": id, "error": e}),
         };
-        if write_frame(&mut stream, &serde_json::to_vec(&reply).unwrap()).is_err() {
+        if writer.send(&serde_json::to_vec(&reply).unwrap()).is_err() {
             return;
         }
-        // The poll threads sleep while nobody listens (#EXP-2555): wake them
-        // once the subscribe's reply is out, so their first broadcast never
-        // writes into the middle of it.
+        // The poll threads sleep while nobody listens (#EXP-2555).
         if subscribed {
             registry.wake_polls();
         }
@@ -368,4 +377,73 @@ pub fn wait_event(client: &mut Client, t: Duration) -> Option<Value> {
     let _ = client.set_read_timeout(Some(t));
     let _ = tx.send(client.next_event().ok());
     rx.recv().ok().flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Big;
+
+    impl crate::Service for Big {
+        fn name(&self) -> &'static str {
+            "big"
+        }
+        fn description(&self) -> &'static str {
+            "a test"
+        }
+        fn snapshot(&self) -> Value {
+            json!({"text": "x".repeat(4096)})
+        }
+        fn actions(&self) -> Vec<crate::ActionSpec> {
+            Vec::new()
+        }
+        fn call(&self, _: &str, _: &Value) -> Result<Value, String> {
+            Ok(Value::Null)
+        }
+    }
+
+    /// #AOS-9: a subscribed connection's replies and the broadcasts to it,
+    /// from several threads at once, each arrive as whole frames.
+    #[test]
+    fn replies_and_broadcasts_never_mix_on_one_connection() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let registry = Arc::new(Registry::new(vec![Box::new(Big)]));
+        let subscribers = Subscribers::default();
+        spawn_client(theirs, &registry, &subscribers, Vec::new(), false).unwrap();
+        let mut client = Client::from_fd(ours.into());
+        client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let casters: Vec<_> = (0..3)
+            .map(|_| {
+                let (subscribers, stop) = (subscribers.clone(), stop.clone());
+                thread::spawn(move || {
+                    let event = json!({"event": "services.changed", "domain": "other", "snapshot": "y".repeat(1024)});
+                    while !stop.load(Ordering::Relaxed) {
+                        subscribers.broadcast(&event, false);
+                    }
+                })
+            })
+            .collect();
+        let mut run = || -> Result<(), String> {
+            client.subscribe()?;
+            for _ in 0..500 {
+                let got = client.get("big")?;
+                if got["text"].as_str().map(str::len) != Some(4096) {
+                    return Err(format!("{got}"));
+                }
+                client.pending.clear();
+            }
+            Ok(())
+        };
+        let outcome = run();
+        stop.store(true, Ordering::Relaxed);
+        // Closed: a broadcast that waits for the reader ends.
+        drop(client);
+        for caster in casters {
+            caster.join().unwrap();
+        }
+        outcome.unwrap();
+    }
 }

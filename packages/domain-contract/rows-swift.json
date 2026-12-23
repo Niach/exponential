@@ -314,6 +314,8 @@
     "notifications": {
       "struct": "NotificationEntity",
       "initDefaults": false,
+      "skip": ["app_actions"],
+      "store": {"drop": ["app_actions"]},
       "columns": {
         "team_id": {"init": "nil"},
         "session_id": {"init": "nil"},

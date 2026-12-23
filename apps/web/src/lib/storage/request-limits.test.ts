@@ -38,7 +38,10 @@ describe(`STORAGE_REQUEST_LIMITS`, () => {
   it(`every storage client is built with them`, () => {
     const config = storageClientConfig(`http://store.invalid`)
     expect(config.maxAttempts).toBe(3)
-    expect(config.requestHandler).toEqual({ connectionTimeout: 5_000, throwOnRequestTimeout: true })
+    expect(config.requestHandler).toMatchObject({ connectionTimeout: 5_000, throwOnRequestTimeout: true })
+    const handler = config.requestHandler as { httpAgent: { keepAlive: boolean }; httpsAgent: { keepAlive: boolean } }
+    expect(handler.httpAgent.keepAlive).toBe(false)
+    expect(handler.httpsAgent.keepAlive).toBe(false)
   })
 
   it(`only a short request carries a request timeout`, () => {
@@ -71,5 +74,28 @@ describe(`STORAGE_REQUEST_LIMITS`, () => {
     expect(requests).toBe(1)
     expect(performance.now() - started).toBeLessThan(2_000)
     client.destroy()
+  })
+})
+
+describe(`storage connections`, () => {
+  // #PERF-33: no request rides on an idle pooled socket; a socket the path
+  // dropped silently hung the next request until its attempt timed out.
+  it(`every request opens its own connection`, async () => {
+    let connections = 0
+    const store = createServer((req, res) => {
+      req.resume()
+      req.on(`end`, () => res.writeHead(200, { etag: `"e"` }).end())
+    })
+    store.on(`connection`, () => connections++)
+    await new Promise<void>((resolve) => store.listen(0, `127.0.0.1`, resolve))
+    const client = new S3Client(storageClientConfig(`http://127.0.0.1:${(store.address() as AddressInfo).port}`))
+    for (let i = 0; i < 3; i++) {
+      const put = new PutObjectCommand({ Bucket: `b`, Key: `k${i}`, Body: new TextEncoder().encode(`chunk`), ContentLength: 5 })
+      await client.send(put, ...storageSendArgs(true))
+    }
+    expect(connections).toBe(3)
+    client.destroy()
+    store.closeAllConnections()
+    await new Promise((resolve) => store.close(resolve))
   })
 })

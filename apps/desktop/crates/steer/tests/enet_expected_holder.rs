@@ -40,6 +40,7 @@ async fn a_stopped_nodes_end_never_clears_the_next_nodes_expected_holder() {
             label: None,
             identity_path: identity_path(&dir, account, InstallKind::Desktop),
             net: NetConfig::local_only(),
+            leftover_device: false,
         };
         InstallNode::start(&tokio::runtime::Handle::current(), spec, Arc::new(Refusing), Arc::new(Vec::new))
     };

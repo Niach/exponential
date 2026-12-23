@@ -210,6 +210,10 @@ pub fn handle_open_urls(urls: Vec<String>, cx: &mut App) {
             open_session_deep_link(link, cx);
             continue;
         }
+        if let Some(link) = api::app_deep_link::AppDeepLink::parse(&url) {
+            open_app_deep_link(link, cx);
+            continue;
+        }
         if let Some(team_id) = parse_new_issue_deep_link(&url) {
             open_new_issue_deep_link(team_id, cx);
             continue;
@@ -279,6 +283,17 @@ fn open_local_deep_link(desktop_id: &str, cx: &mut App) {
     if !crate::local_desktops::enter(desktop_id, cx) {
         log::info!("[ui] open-urls: local deep link {desktop_id} matches no Local desktop — ignored");
     }
+}
+
+/// #VAPP-356: the app on its screen, like its inbox row; an app this account
+/// does not sync is ignored like an unknown issue link.
+fn open_app_deep_link(link: api::app_deep_link::AppDeepLink, cx: &mut App) {
+    if Store::global(cx).collections().apps.read(cx).get(&link.app_id).is_none() {
+        log::info!("[ui] open-urls: app deep link {} matches no synced app — ignored", link.app_id);
+        return;
+    }
+    let Some(window) = crate::navigation::active_or_primary_window(cx) else { return };
+    let _ = window.update(cx, |_, window, cx| crate::app_screen::open_target(window, cx, link.app_id, link.screen, link.params));
 }
 
 /// #EDE-65 `exponential://session/<id>[?opens=plan|card|results|chat&message=<id>]`:

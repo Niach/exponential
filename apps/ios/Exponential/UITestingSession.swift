@@ -1,5 +1,6 @@
 #if DEBUG
 import ExpCore
+import ExpPush
 import Foundation
 import UIKit
 
@@ -91,6 +92,18 @@ enum UITestingSession {
             nil,
             .deliverImmediately
         )
+    }
+
+    /// #VAPP-357: `simctl push` never starts the notification service
+    /// extension, so `EXP_UITEST_PUSH_ACTIONS` (a push's `appActions`)
+    /// registers the category it would register; the suite names it in `aps`.
+    static func registerPushActions() {
+        guard isUITesting, let raw = ProcessInfo.processInfo.environment["EXP_UITEST_PUSH_ACTIONS"] else { return }
+        typealias Keys = NotificationActions.DataKeys
+        NotificationActions.register(NotificationActions.notificationActions(
+            data: [Keys.appId: "app", Keys.notificationId: "row", Keys.appActions: raw],
+            keyHeld: false, openedAskText: nil
+        )) { _ in }
     }
 
     /// After `AuthRepository` exists: persist the injected session, if any.

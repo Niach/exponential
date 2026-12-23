@@ -62,7 +62,8 @@ final class NotificationDeliveryTests: XCTestCase {
                 type: try XCTUnwrap(string(input["type"])),
                 issueId: string(input["issueId"]),
                 sessionRootId: string(input["sessionRootId"]),
-                deviceId: string(input["deviceId"])
+                deviceId: string(input["deviceId"]),
+                appId: string(input["appId"])
             )
             XCTAssertEqual(D.notificationThread(row), string(c["expected"]), string(c["name"]) ?? "")
         }

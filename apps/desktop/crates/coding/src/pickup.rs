@@ -999,6 +999,16 @@ pub fn hold_for_memory(
     tell
 }
 
+static ROOM_FOR_TEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// #EXP-2902: for a test that starts a session through the real pass: this
+/// process no longer holds starts for the disk or memory of the machine the
+/// test happens to run on (GitHub's runners have less than the 30 GB floor).
+#[doc(hidden)]
+pub fn always_room_for_test() {
+    ROOM_FOR_TEST.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 static MEMORY_HOLD: std::sync::Mutex<Option<crate::memory_guard::MemoryHold>> = std::sync::Mutex::new(None);
 
 /// [`hold_for_memory`] against this machine's `MemAvailable` and floor,
@@ -1006,6 +1016,9 @@ static MEMORY_HOLD: std::sync::Mutex<Option<crate::memory_guard::MemoryHold>> = 
 /// #EXP-2582: also holds them while the device is saturated (the last
 /// doctor run's [`crate::lane_queue::last_saturated`]: [`hold_for_saturated`]).
 pub fn drop_memory_held(actions: &mut Vec<PickupAction>) -> Vec<(String, String)> {
+    if ROOM_FOR_TEST.load(std::sync::atomic::Ordering::SeqCst) {
+        return Vec::new();
+    }
     let saturated = crate::lane_queue::last_saturated().map(|reading| saturated_reason(&reading));
     let mut tell = {
         let mut told = locked(&SATURATED_TOLD);

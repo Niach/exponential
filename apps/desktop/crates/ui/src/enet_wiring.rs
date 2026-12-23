@@ -102,14 +102,17 @@ pub fn start(account: &api::Account, cx: &mut App) {
         &account.instance_url,
         auth.auth.token_provider(&account.id),
     ));
+    let leftover = crate::device_merge::leftover(account, &auth.data_dir);
     let spec = InstallSpec {
         kind: InstallKind::Desktop,
         user_id: account.user_id.clone(),
-        // #AOS-1: a viewer's install stands under no device row.
-        device_id: role.install_device_id(&auth.data_dir),
+        // #AOS-1: a viewer's install stands under no device row; #EXP-2919:
+        // but the app's former one until that merged into the service's.
+        device_id: role.install_device_id(&auth.data_dir).or_else(|| leftover.clone()),
         label: Some(api::users::hostname()),
         identity_path: steer::enet::identity_path(&auth.data_dir, &account.id, InstallKind::Desktop),
         net: steer::enet::EnetConfig::default(),
+        leftover_device: leftover.is_some(),
     };
     let transfers_trpc = Arc::clone(&trpc);
     let node = InstallNode::start(

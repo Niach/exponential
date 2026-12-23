@@ -365,6 +365,69 @@ fn squashes_every_pr_in_order_with_its_title_a_stack_bottom_first() {
     assert_eq!(r.read("c.txt"), "c\n");
 }
 
+// #559 to #561 (2026-12-22): each merged cleanly into master, together they bounced.
+#[test]
+fn a_stacks_upper_pr_that_changes_the_lower_ones_lines_again_composes_also_after_merging_a_newer_base() {
+    plain_spawn_policy();
+    if skip() { return }
+    let r = Repo::new(&[("a.txt", "a\n"), ("b.txt", "b\n")], Some(&policy()));
+    let low = r.branch(&[("a.txt", Some("low\n")), ("new.txt", Some("low\n"))]);
+    let moved = r.branch(&[("b.txt", Some("moved\n"))]);
+    must(&r.dir, &["checkout", "--quiet", "--detach", &low]);
+    must(&r.dir, &["merge", "--quiet", "--no-edit", &moved]);
+    let merged = must(&r.dir, &["rev-parse", "HEAD"]);
+    let tip = r.branch_from(&[("c.txt", Some("tip\n"))], &moved);
+    for from in [&low, &merged] {
+        let high = r.branch_from(&[("a.txt", Some("high\n")), ("new.txt", Some("low\nhigh\n"))], from);
+        let outcome = r.compose(&tip, TrainMode::Test, vec![unit(vec![pr(2, &low), pr(3, &high)])]).outcome;
+        assert_eq!(outcome.units[0].outcome, UnitOutcome::Composed, "{:?}", outcome.units[0].files);
+        assert!(outcome.units[0].resolved.is_empty());
+        let head = outcome.head.unwrap();
+        // Plain squashes in one line: the lower head is no parent of what lands.
+        let parent = must(&r.dir, &["rev-parse", &format!("{head}^")]);
+        assert_eq!(
+            must(&r.dir, &["log", "--format=%s|%P", &format!("{tip}..{head}")]),
+            format!("EXP-3: change (#3)|{parent}\nEXP-2: change (#2)|{tip}")
+        );
+        assert_eq!(["a.txt", "b.txt", "c.txt", "new.txt"].map(|p| r.read(p)), ["high\n", "moved\n", "tip\n", "low\nhigh\n"]);
+        assert_eq!(must(&r.dir, &["show", &format!("{parent}:a.txt")]), "low");
+    }
+}
+
+// The lower PR and a newer base both changed the file, the upper PR merged
+// that base: two merge bases, which git's own merge leaves in conflict.
+#[test]
+fn json_rules_count_every_change_once_when_a_stacks_upper_pr_merged_a_newer_base() {
+    plain_spawn_policy();
+    if skip() { return }
+    let text = |v: &Value| format!("{}\n", serde_json::to_string_pretty(v).unwrap());
+    let cases = [
+        (
+            ResolveStrategy::JsonUnion,
+            [json!({"a": 1, "z": 1}), json!({"a": 1, "l": 1, "z": 1}), json!({"a": 1, "m": 1, "z": 1}), json!({"a": 1, "l": 1, "m": 1, "z": 1}), json!({"a": 1, "l": 1, "m": 1, "u": 1, "z": 1}), json!({"a": 1, "m": 1, "t": 1, "z": 1})],
+            json!({"a": 1, "l": 1, "m": 1, "t": 1, "u": 1, "z": 1}),
+        ),
+        (ResolveStrategy::JsonSum, [10, 12, 11, 13, 16, 15].map(|k| json!({"k": k})), json!({"k": 20})),
+    ];
+    for (strategy, files, want) in cases {
+        let [base, low, moved, merged, high, tip] = files.map(|v| text(&v));
+        let config = TrainRepoConfig { generated: vec![rule("f", &["f.json"], strategy, None, None)], ..policy() };
+        let r = Repo::new(&[("f.json", &base)], Some(&config));
+        let lower = r.branch(&[("f.json", Some(&low))]);
+        let newer = r.branch(&[("f.json", Some(&moved))]);
+        let onto = r.branch_from(&[("f.json", Some(&tip))], &newer);
+        must(&r.dir, &["checkout", "--quiet", "--detach", &lower]);
+        must(&r.dir, &["merge", "--quiet", "--no-edit", "-X", "ours", &newer]);
+        write(&r.dir, &[("f.json".into(), Some(merged))]);
+        must(&r.dir, &["commit", "--quiet", "--amend", "--no-edit", "-a"]);
+        let upper = r.branch_from(&[("f.json", Some(&high))], &must(&r.dir, &["rev-parse", "HEAD"]));
+        let outcome = r.compose(&onto, TrainMode::Test, vec![unit(vec![pr(2, &lower), pr(3, &upper)])]).outcome;
+        assert_eq!(outcome.units[0].outcome, UnitOutcome::Composed, "{strategy:?}: {:?}", outcome.units[0].files);
+        assert_eq!(outcome.units[0].resolved, ["f"]);
+        assert_eq!(serde_json::from_str::<Value>(&r.read("f.json")).unwrap(), want, "{strategy:?}");
+    }
+}
+
 #[test]
 fn feed318_a_merge_unit_is_one_merge_commit_that_keeps_the_heads_own_commits() {
     plain_spawn_policy();

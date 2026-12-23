@@ -7,6 +7,7 @@ import {
   checkInProblem,
   type AgentTriggerLike,
 } from "@exp/domain-contract/agent-settings"
+import { hasDesktopApp } from "@exp/domain-contract/desktop-app"
 import type { AgentTrigger } from "@exp/db-schema/domain"
 import { createHash } from "node:crypto"
 import { db } from "@/db/connection"
@@ -73,14 +74,14 @@ export async function findAssistant(exec: Exec, ownerId: string): Promise<Agent 
  *  newest device that is no phone; null = none yet (the page reads `copy.noDevice`). */
 async function assistantDevice(exec: Exec, userId: string): Promise<string | null> {
   const own = await exec
-    .select({ deviceId: devices.deviceId, kind: devices.kind })
+    .select({ deviceId: devices.deviceId, kind: devices.kind, caps: devices.caps })
     .from(devices)
     // #EXP-2161: never a member space.
     .where(and(eq(devices.userId, userId), isNull(devices.spaceHostId)))
     .orderBy(desc(devices.lastSeenAt))
   // #EXP-2746: a phone runs only its on-device model, never an Assistant.
   const runners = own.filter((row) => row.kind !== `phone`)
-  return (runners.find((row) => row.kind === `desktop`) ?? runners[0])?.deviceId ?? null
+  return (runners.find(hasDesktopApp) ?? runners[0])?.deviceId ?? null
 }
 
 /** The member's Assistant, created on first use. Null while they have no
@@ -142,7 +143,8 @@ export function checkedAgentTriggers<T extends AgentTriggerLike>(_role: string, 
  *  `agent_id` while it is one of their Assistants, else their oldest
  *  Assistant (#EXP-1935: only in teams they still belong to; the one of a
  *  team they left is no longer theirs to message); the device = its device when that is one of their own
- *  desktops (voice.json: phones and servers never run the voice). */
+ *  desktops (voice.json: phones and servers never run the voice; #EXP-2919:
+ *  a service beside the desktop app counts, `hasDesktopApp`). */
 export async function voiceAssistantOf(
   exec: Exec,
   userId: string,
@@ -165,11 +167,11 @@ export async function voiceAssistantOf(
   const assistant = mine.find((row) => row.id === storedAgentId) ?? mine[0]
   if (!assistant) return { agentId: null, voiceDeviceId: null }
   const [device] = await exec
-    .select({ kind: devices.kind })
+    .select({ kind: devices.kind, caps: devices.caps })
     .from(devices)
     .where(and(eq(devices.userId, userId), eq(devices.deviceId, assistant.deviceId)))
     .limit(1)
-  return { agentId: assistant.id, voiceDeviceId: device?.kind === `desktop` ? assistant.deviceId : null }
+  return { agentId: assistant.id, voiceDeviceId: device && hasDesktopApp(device) ? assistant.deviceId : null }
 }
 
 /** Re-derive the mirror columns and nudge the old and the new voice device.

@@ -16,6 +16,8 @@ pub struct Host {
     pub ci_runner: bool,
     /// #EXP-1617 (Q6): it also serves GitHub Actions for opted-in repos.
     pub actions_runner: bool,
+    /// #EXP-2919: the desktop app is on this computer too ([`crate::computer`]).
+    pub desktop_app: bool,
 }
 
 impl Host {
@@ -24,6 +26,7 @@ impl Host {
     /// where a runner release exists for this machine.
     pub fn daemon() -> Self {
         Self {
+            desktop_app: false,
             update_check: true,
             ci_runner: true,
             actions_runner: crate::actions_runner::platform_asset().is_some(),
@@ -63,6 +66,9 @@ pub fn device_caps_with(advertised: &coding::AgentAdvertisement, key_holder: boo
     if host.actions_runner {
         caps.push(crate::actions_runner::ACTIONS_RUNNER_CAP.to_string());
     }
+    if host.desktop_app {
+        caps.push(crate::computer::DESKTOP_APP_CAP.to_string());
+    }
     // #FEED-244: it paints app screens (`app_screenshot`) when a renderer
     // is here or released for this machine.
     if updater::app_shot::capable() {
@@ -87,6 +93,10 @@ mod tests {
         let bare = device_caps_with(&advert, false, Host::default());
         assert!(!bare.contains(&ci_runner::CI_RUNNER_CAP.to_string()));
         assert!(!bare.contains(&ci_runner::ECODE_JOBS_CAP.to_string()));
-        assert!(device_caps_with(&advert, false, Host::daemon()).contains(&UPDATE_CHECK_CAP.to_string()));
+        let daemon = device_caps_with(&advert, false, Host::daemon());
+        assert!(daemon.contains(&UPDATE_CHECK_CAP.to_string()));
+        let app = crate::computer::DESKTOP_APP_CAP.to_string();
+        assert!(!daemon.contains(&app));
+        assert!(device_caps_with(&advert, false, Host { desktop_app: true, ..Host::daemon() }).contains(&app));
     }
 }

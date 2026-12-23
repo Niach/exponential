@@ -117,6 +117,7 @@ final class AppDependencies: @unchecked Sendable {
         // erasing the simulator (capture-only, `-uiTesting` + DEBUG).
         UITestingSession.resetIfRequested(accountStore: accountStore)
         UITestingSession.installEndEditingHook()
+        UITestingSession.registerPushActions()
         #endif
         let auth = AuthRepository(accountStore: accountStore)
         let httpClient = HTTPClient(auth: auth)
@@ -326,7 +327,9 @@ final class AppDependencies: @unchecked Sendable {
         self.notificationDelegate = NotificationDelegate(
             pushTokenManager: pushTokenManager,
             deepLinkBus: deepLinkBus,
-            actions: NotificationActionRunner(auth: auth, db: db, sessionsApi: sessionsApi)
+            actions: NotificationActionRunner(
+                auth: auth, db: db, sessionsApi: sessionsApi, notificationsApi: notificationsApi
+            )
         )
 
         self.timezoneClaimer = TimezoneClaimer(usersApi: usersApi, auth: auth)

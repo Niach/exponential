@@ -75,6 +75,9 @@ export type EcodeJob =
   | { op: `files`; base: string; head: string }
   | { op: `rebase_onto`; tip: string; onto: string; upstream: string }
   | { op: `is_ancestor`; ancestor: string; of: string }
+  /** #FEED-412: the candidate nearest below `of` (the most commits under
+   *  it), in ONE job; null = none is an ancestor. */
+  | { op: `nearest_ancestor`; of: string; candidates: string[] }
   /** #EXP-1617: a file at a commit (our CI's `.exponential/ci.json`). */
   | { op: `read_file`; sha: string; path: string }
   /** #EXP-1617: the files directly in a directory (our CI's workflows). */
@@ -96,6 +99,7 @@ export interface EcodeJobAnswers {
   files: { files: ForgeFile[] }
   rebase_onto: { sha: string }
   is_ancestor: { yes: boolean }
+  nearest_ancestor: { sha: string | null }
   read_file: { text: string | null }
   list_dir: { files: string[] | null }
   /** `dispatch` = the repo's CI workflows when `outcome.checks` = dispatched. */
@@ -133,6 +137,9 @@ export interface EcodeHost {
   publish(repo: ForgeRepo, events: EcodeEvent[], opts?: { trainLanding?: boolean }): Promise<void>
   /** A git job on a team device. Throws ForgeError 503 when no device can run it. */
   job<K extends EcodeJob[`op`]>(repo: ForgeRepo, job: Extract<EcodeJob, { op: K }>): Promise<EcodeJobOutcome<K>>
+  /** #EXP-2795: the `compose` job already queued for a train: what it was
+   *  asked, and its answer (awaited); null = none was queued, or withdrawn. */
+  composeJob?(repo: ForgeRepo, trainId: string): Promise<{ job: Extract<EcodeJob, { op: `compose` }>; answer: () => Promise<EcodeJobOutcome<`compose`>> } | null>
   /** After a landing on `base`: the bundle backup and the mirror push (best effort). */
   landed(repo: ForgeRepo, base: string, sha: string): void
   defaultBranch(repo: ForgeRepo): Promise<string | null>
@@ -405,13 +412,28 @@ export function createEcodeForge(host: EcodeHost): Forge {
       const tip = branches[head]
       if (!tip) return { base: defaultBranch, prNumber: null }
       const live = candidates ?? (await host.prs(repo)).filter(isLive).map((pr) => ({ number: pr.number, branch: pr.head }))
-      // Nearest first: the candidate with the most commits under `head`
-      // wins; an ancestry probe per candidate (a device job each).
+      // Nearest first: the candidate with the most commits under `head` wins.
+      // #FEED-412: one device job for all of them; a job per open PR took
+      // `pr open` past its caller's wait once the repository had many.
+      const tips = live.flatMap((c) => {
+        const sha = c.branch === head || stopBranches?.includes(c.branch) ? undefined : branches[c.branch]
+        return sha ? [{ ...c, sha }] : []
+      })
+      if (tips.length === 0) return { base: defaultBranch, prNumber: null }
+      const nearest = await host
+        .job(repo, { op: `nearest_ancestor`, of: tip, candidates: [...new Set(tips.map((c) => c.sha))] })
+        .then(unwrap)
+        // A device from before the op: one probe per candidate, as below.
+        .catch((err: unknown) => {
+          if (err instanceof Error && err.message.includes(`unknown eCode job`)) return null
+          throw err
+        })
+      if (nearest) {
+        const under = tips.filter((c) => c.sha === nearest.sha).at(-1)
+        return under ? { base: under.branch, prNumber: under.number } : { base: defaultBranch, prNumber: null }
+      }
       let best: { base: string; prNumber: number; sha: string } | null = null
-      for (const candidate of live) {
-        if (candidate.branch === head || stopBranches?.includes(candidate.branch)) continue
-        const sha = branches[candidate.branch]
-        if (!sha) continue
+      for (const { sha, ...candidate } of tips) {
         const under = unwrap(await host.job(repo, { op: `is_ancestor`, ancestor: sha, of: tip })).yes
         if (!under) continue
         if (best) {
@@ -496,6 +518,10 @@ export function createEcodeForge(host: EcodeHost): Forge {
     async readPipeline(_repo, _trainId, runRef) {
       const { readEcodeTrain } = await import(`@/lib/ci/train`)
       return readEcodeTrain(runRef)
+    },
+    async resumePipeline(repo, trainId, runRef) {
+      const { resumeEcodeTrain } = await import(`@/lib/ci/train`)
+      return resumeEcodeTrain(host, repo, trainId, runRef)
     },
     async releasePipelines(repo, live) {
       const { releaseEcodeTrains } = await import(`@/lib/ci/train`)
