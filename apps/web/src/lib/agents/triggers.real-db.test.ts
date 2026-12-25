@@ -30,13 +30,15 @@ const ready = await probeRealDb(`
 `)
 if (!ready.ok) console.info(`[agent-triggers.real-db] skipped: ${ready.reason}`)
 
-const { fireScheduledTriggers, fireEventTriggersInTx } = await import(`@/lib/agents/triggers`)
+const { fireScheduledTriggers: tick, fireEventTriggersInTx } = await import(`@/lib/agents/triggers`)
 const { emitEventInTx } = await import(`@/lib/events`)
 const { sendSession } = await import(`@/lib/sessions/send`)
 const { recordIssueEvent } = await import(`@/lib/integrations/activity`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
 const made = { teams: [] as string[], users: [] as string[] }
+// Only this suite's agents: the database is shared (#EXP-2925).
+const fireScheduledTriggers = (now: Date) => tick(now, made.users)
 
 async function user(): Promise<string> {
   const id = `trig-test-${id8()}`
