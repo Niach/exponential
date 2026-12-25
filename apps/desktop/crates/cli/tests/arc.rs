@@ -34,6 +34,8 @@ start() {
   [ -f "$file" ] || exit 5
   exec=$(sed -n 's/^ExecStart=//p' "$file")
   env=$(sed -n 's/^Environment=//p' "$file")
+  # systemd creates the unit's log.
+  log=$(sed -n 's/^StandardOutput=append://p' "$file"); [ -z "$log" ] || : >> "$log"
   setsid env $env $exec </dev/null >>"$UNIT_PIDS/$unit.log" 2>&1 &
   echo $! > "$pidfile"
 }

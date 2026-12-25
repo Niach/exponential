@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context as _};
 
 use runner::background;
-use runner_core::backends::Registry;
 
 use super::{reject_unknown_flags, take_flag, take_value, CommandResult};
 use crate::{context, registry};
@@ -103,7 +102,8 @@ fn install(args: &[String]) -> CommandResult {
         background::start()?;
         return report_started(&context::data_dir(), None);
     }
-    let removed = unless_off && !service_installed() && matches!(Registry::load(&context::data_dir()), Ok(Some(_)));
+    // Only the installed service writes this log.
+    let removed = unless_off && !service_installed() && service_log_path(&context::data_dir()).exists();
     let installed = install_service(label)?;
     if removed {
         background::set(false)?;
