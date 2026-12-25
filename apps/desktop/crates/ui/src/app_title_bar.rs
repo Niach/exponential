@@ -159,7 +159,17 @@ pub(crate) fn interactive(children: impl IntoElement) -> impl IntoElement {
 pub(crate) fn chrome_only_title_bar() -> impl IntoElement {
     // No hairline: with nothing in the strip, the vendored bottom border is
     // just a rule across the top of a surface that should read as one page.
-    TitleBar::new().border_b_0()
+    shell_title_bar().border_b_0()
+}
+
+/// A shell window's strip: its ✕ asks what the window's own close asks
+/// (#EXP-2931, [`crate::background::may_close`]).
+pub(crate) fn shell_title_bar() -> TitleBar {
+    TitleBar::new().on_close_window(|_, window, cx| {
+        if crate::background::may_close(window, cx) {
+            window.remove_window();
+        }
+    })
 }
 
 #[cfg(test)]

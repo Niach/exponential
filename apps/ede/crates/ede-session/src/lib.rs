@@ -513,7 +513,7 @@ mod tests {
         // unit, installed at a login where no daemon runs (again after a
         // failed enable or start), and the oneshot fails when it is not up.
         let install = std::fs::read_to_string(root.join("systemd/exponential-daemon-install.service")).unwrap();
-        assert!(install.contains("ExecStart=/usr/bin/exponential daemon install\n"));
+        assert!(install.contains("ExecStart=/usr/bin/exponential daemon install --unless-off\n"));
         assert!(install.contains("After=graphical-session.target exponential-daemon.service\n"), "a starting daemon answers first");
         assert!(!install.contains("ConditionPathExists=!"), "a unit file alone never skips it: only a running daemon does");
         assert!(install.contains("ExecCondition=/bin/sh -c '! /usr/bin/exponential daemon status >/dev/null 2>&1'\n"), "a running daemon stays the one");

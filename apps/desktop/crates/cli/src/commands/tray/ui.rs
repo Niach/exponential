@@ -78,7 +78,8 @@ pub fn popup_height(data: &Value) -> f64 {
 
 /// The settings page's height.
 pub fn settings_height(data: &Value) -> f64 {
-    if data["paired"] == true { 450.0 } else { 358.0 }
+    let background = if data["hasBackground"] == true { 96.0 } else { 0.0 };
+    background + if data["paired"] == true { 450.0 } else { 358.0 }
 }
 
 #[cfg(test)]

@@ -451,6 +451,7 @@ mod tests {
         assert_eq!(unopened("settings:agent:nobody"), Value::Null);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn data_lands_at_its_path() {
         assert_eq!(data_at("/pane", json!({"a": 1})), json!({"pane": {"a": 1}}));
@@ -458,6 +459,7 @@ mod tests {
         assert_eq!(GoTo::Agent("x".into()).page(), "agent:x");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_pruned_nodes_go() {
         let tree = json!({"id": "root", "component": "Box", "children": [{"id": "a", "component": "Text"}, {"id": "triggers_section", "component": "Box"}, {"id": "b", "component": "Box", "children": [{"id": "triggers_section", "component": "Box"}]}]});

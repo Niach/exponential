@@ -23,7 +23,7 @@ fn main() {
     std::env::set_var("ARC_TRAY_RUNNER", &copy);
 
     let (said, hear) = flume::unbounded();
-    let runner = arc_tray::runner::start(false, move |state| {
+    let runner = arc_tray::runner::start(arc_tray::runner::Start::Opened, move |state| {
         let _ = said.send(state);
     })
     .unwrap();

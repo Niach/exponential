@@ -93,13 +93,33 @@ pub struct Runner {
     presses: flume::Sender<Value>,
 }
 
-/// Starts it; `on` hears every state, then `None` once it ended. `hidden`:
-/// nobody opened the app just now, so no setup by itself.
-pub fn start(hidden: bool, on: impl Fn(Option<Value>) + Send + 'static) -> std::io::Result<Runner> {
+/// Who the runner starts for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// The person opened the app.
+    Opened,
+    /// The system started it: no setup by itself.
+    Hidden,
+    /// The runner ended (an update) under an app the person opened.
+    Again,
+}
+
+impl Start {
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            Start::Opened => &[],
+            Start::Hidden => &["--hidden"],
+            Start::Again => &["--hidden", "--opened"],
+        }
+    }
+}
+
+/// Starts it; `on` hears every state, then `None` once it ended.
+pub fn start(start: Start, on: impl Fn(Option<Value>) + Send + 'static) -> std::io::Result<Runner> {
     // On macOS the runner answers for itself: its file is one the person's
     // other programs can write, so it never borrows ARC.app's permissions.
     let mut command = background_command(exe());
-    command.arg("__tray").args(hidden.then_some("--hidden")).stdin(Stdio::piped()).stdout(Stdio::piped());
+    command.arg("__tray").args(start.args()).stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = command.spawn()?;
     let stdout = child.stdout.take().expect("piped");
     let mut stdin = child.stdin.take().expect("piped");

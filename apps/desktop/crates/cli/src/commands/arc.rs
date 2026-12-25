@@ -99,7 +99,11 @@ pub fn run(args: &[String]) -> CommandResult {
             }
             let mut add = vec!["add".to_string(), "arc".to_string()];
             add.extend(rest.iter().cloned());
-            return super::backends::run(&add);
+            let paired = super::backends::run(&add);
+            if matches!(paired, Ok(code) if code == ExitCode::SUCCESS) {
+                runner::background::turn_on_if_off();
+            }
+            return paired;
         }
         Some("install") => return install(&data, rest),
         Some("migrate") => return arc_migrate::run(rest),

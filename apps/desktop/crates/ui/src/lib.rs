@@ -21,6 +21,7 @@
 //! stays reachable behind `EXP_DEV_BOARD=1`.
 
 mod account_switch;
+pub mod background;
 pub mod quit_reason;
 mod ci_runner_host;
 mod call_view;

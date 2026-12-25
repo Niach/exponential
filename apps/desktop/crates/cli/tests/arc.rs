@@ -37,10 +37,13 @@ start() {
   setsid env $env $exec </dev/null >>"$UNIT_PIDS/$unit.log" 2>&1 &
   echo $! > "$pidfile"
 }
+link="$XDG_CONFIG_HOME/systemd/user/default.target.wants/$unit.service"
 case "$verb" in
-  enable) if [ -n "$now" ]; then start; fi;;
+  enable) mkdir -p "${link%/*}"; ln -sf "$file" "$link"; if [ -n "$now" ]; then start; fi;;
+  start) kill -0 "$(cat "$pidfile" 2>/dev/null || echo 0x)" 2>/dev/null || start;;
+  stop) stop;;
   restart) stop; start;;
-  disable) if [ -n "$now" ]; then stop; fi;;
+  disable) rm -f "$link"; if [ -n "$now" ]; then stop; fi;;
 esac
 exit 0
 "#;
@@ -70,7 +73,7 @@ impl Machine {
         let root = std::env::temp_dir().join(format!("exp-arc-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let machine = Self { root };
-        for dir in ["fake", "units", "run"] {
+        for dir in ["fake", "units", "run/systemd"] {
             std::fs::create_dir_all(machine.root.join(dir)).unwrap();
         }
         std::fs::create_dir_all(machine.config().join("systemd/user")).unwrap();
@@ -440,4 +443,41 @@ fn an_arc_paired_while_an_arc_only_daemon_runs_is_answered() {
     add_pairing(&machine.data(), "arc-2", 2);
     wait(&format!("the second ARC's worker{}", machine.logs()), || machine.worker("arc-2").is_some());
     assert_eq!(machine.worker("arc"), Some(first), "the first ARC goes on");
+}
+
+/// #EXP-2931: with "Run in the background" off the service runs with the app
+/// and ends after it; a login that makes sure of it leaves the switch off.
+#[test]
+fn a_service_that_is_off_runs_with_the_app() {
+    let machine = Machine::new("background");
+    let running = || runner_core::host::daemon_pid(&machine.data()).is_some();
+    let starts_at_login = || machine.config().join("systemd/user/default.target.wants/exponential-daemon.service").symlink_metadata().is_ok();
+    let install = |args: &[&str]| {
+        let done = machine.run("exponential", &[&["daemon", "install"], args].concat());
+        assert!(done.status.success(), "{}", text(&done));
+    };
+    install(&["--unless-off"]);
+    wait("a first install", running);
+    assert!(starts_at_login(), "a new computer's switch is on");
+
+    // The app is open, and the person turns the switch off in it.
+    let app = std::fs::File::create(machine.data().join("app-open")).unwrap();
+    app.lock_shared().unwrap();
+    machine.systemctl(&["--user", "disable", "exponential-daemon"]);
+    std::thread::sleep(Duration::from_secs(40));
+    assert!(running(), "the app is open{}", machine.logs());
+    drop(app);
+    wait("the service ends after the app", || !running());
+
+    install(&["--unless-off"]);
+    wait("the next login", running);
+    assert!(!starts_at_login(), "a login leaves the switch off");
+    let removed = machine.run("exponential", &["daemon", "uninstall"]);
+    assert!(removed.status.success(), "{}", text(&removed));
+    wait("the removed service", || !running());
+    install(&["--unless-off"]);
+    wait("the login after", running);
+    assert!(!starts_at_login(), "a removed service comes back off");
+    install(&[]);
+    assert!(starts_at_login(), "installing the command line turns it on");
 }

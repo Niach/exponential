@@ -412,6 +412,10 @@ pub trait TalkHost: 'static {
     fn desktop_audio(&self, device_id: &str, cx: &App) -> (DesktopAudioCapability, Vec<AudioApp>);
     fn icon(&self, icon: TalkIcon<'_>) -> Icon;
     fn open(&self, surface: Surface, cx: &mut App);
+    /// The person quits the app from the tray, or nothing keeps it up.
+    fn quit(&self, cx: &mut App) {
+        cx.quit();
+    }
     fn notify(&self, notice: Notice, cx: &mut App);
     /// Talk's readiness changed (the speech state, the listening device):
     /// a host with a device doctor reports it again.
@@ -509,6 +513,13 @@ pub(crate) fn notify(notice: Notice, cx: &mut App) {
 pub(crate) fn open(surface: Surface, cx: &mut App) {
     if let Some(host) = host(cx) {
         host.open(surface, cx);
+    }
+}
+
+pub(crate) fn quit(cx: &mut App) {
+    match host(cx) {
+        Some(host) => host.quit(cx),
+        None => cx.quit(),
     }
 }
 

@@ -22,6 +22,7 @@ use gpui_component::ActiveTheme as _;
 pub(crate) const ICON: &str = "deviceIcon";
 pub(crate) const NAME: &str = "deviceName";
 pub(crate) const DEFAULT: &str = "deviceDefault";
+pub(crate) const BACKGROUND: &str = "deviceBackground";
 /// #EXP-2305: a Teams row's Select changed (`{row}`).
 pub(crate) const TEAMS: &str = "deviceTeams";
 pub(crate) const MEMBER_REMOVE: &str = "deviceMemberRemove";
@@ -111,6 +112,12 @@ fn identity(ink: &Ink, icon: &str, pickable: bool) -> Value {
 /// The Default device switch (EXP-622).
 fn default_row(ink: &Ink, checked: bool) -> Value {
     ink.group("default_group", vec![switch_row(ink, "device_default", "Default device", None, checked, false, json!({"name": DEFAULT}))])
+}
+
+/// #EXP-2931: the own computer's switch ([`runner::background`]).
+fn background_row(ink: &Ink, checked: bool) -> Value {
+    let hint = "Sessions, CI and ARC keep working when the app is closed.";
+    ink.group("background_group", vec![switch_row(ink, "device_background", "Run in the background", Some(hint), checked, false, json!({"name": BACKGROUND}))])
 }
 
 /// #EXP-2305 (device-sharing.json): one row of the Teams section: the
@@ -335,6 +342,8 @@ pub(crate) struct PageInput<'a> {
     /// The resolved glyph and whether it may be picked here.
     pub identity: Option<(String, bool)>,
     pub default: Option<bool>,
+    /// "Run in the background" (this computer, where it has the service).
+    pub background: Option<bool>,
     /// A write of the device's own fields (name, icon, default) runs.
     pub saving: bool,
     /// #EXP-2305: the Teams section (own devices only).
@@ -371,6 +380,9 @@ fn build(input: &PageInput, readiness: Option<Ink>, cx: &App) -> Value {
     }
     if let Some(checked) = input.default {
         children.push(default_row(&ink, checked));
+    }
+    if let Some(checked) = input.background {
+        children.push(background_row(&ink, checked));
     }
     if let Some(t) = &input.teams {
         children.push(teams(&ink, t));
@@ -493,6 +505,7 @@ mod tests {
             let input = PageInput {
                 identity: Some(("server".into(), true)),
                 default: Some(false),
+                background: Some(true),
                 saving: true,
                 teams: Some(Teams { rows: Some(teams_rows()), saving: true }),
                 members: Some(Members { members: vec![Member { space_id: "s1".into(), name: "Ada".into() }], removing: None }),
@@ -514,5 +527,54 @@ mod tests {
             let issues = super::super::doc::unexpected_issues(&bound, &outcome.issues);
             assert!(issues.is_empty(), "{issues:?}");
         });
+    }
+
+    /// #EXP-2931 picture: the own computer's General page, headless:
+    /// `EXP_DEVICE_SHOTS=/tmp/device cargo test -p ui --lib -- --ignored own_computer_page_picture`.
+    #[test]
+    #[ignore]
+    fn own_computer_page_picture() {
+        use gpui::{div, px, size, AppContext as _, Entity, IntoElement, ParentElement as _, Render, Styled as _};
+        use std::{rc::Rc, sync::Arc};
+        let dir = std::env::var("EXP_DEVICE_SHOTS").expect("EXP_DEVICE_SHOTS = the output folder");
+        struct Host(Entity<eui_gpui::view::SurfaceView>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().size_full().p_4().bg(cx.theme().background).child(self.0.clone())
+            }
+        }
+        let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), Arc::new(crate::shell_bench::Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let window = cx
+            .open_window(size(px(680.), px(520.)), |window, cx| {
+                let agents = [CodingAgent::Claude, CodingAgent::Codex];
+                let input = PageInput {
+                    identity: Some(("device-laptop".into(), true)),
+                    default: Some(true),
+                    background: Some(true),
+                    teams: Some(Teams { rows: Some(teams_rows()), saving: false }),
+                    defaults: Some(Defaults { agents: &agents, tab: CodingAgent::Claude, model: "opus", effort: "high", auto_rotate: Some(true), offline: false, saving: false }),
+                    ..Default::default()
+                };
+                let tree = document(&input, false, cx);
+                let view = crate::ci_run::mount_host("device-settings", Rc::new(super::super::doc::ide_plugin()), window, cx);
+                crate::ci_run::set_data(&view, "/pane", json!({"name": "MacBook"}), cx);
+                crate::ci_run::show(&view, &mut Value::Null, tree, cx);
+                cx.new(|_| Host(view))
+            })
+            .expect("a headless window");
+        for _ in 0..4 {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .expect("a frame draws");
+            cx.run_until_parked();
+        }
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-device.png")).expect("saved");
+        std::mem::forget(cx);
     }
 }

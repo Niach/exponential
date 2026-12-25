@@ -4,8 +4,8 @@
 # /usr/bin/exponential (by full path: a CLI from the install script earlier
 # on PATH never decides it). The installed exponential-daemon.service
 # (WantedBy=default.target) runs from then on, so later logins skip this.
-# A login where the daemon is not up (an install whose enable or start
-# failed, a `daemon uninstall`) installs it again; the oneshot fails when the
+# A login where the daemon is not up (an install whose start failed, a
+# `daemon uninstall`: back with "Run in the background" off) makes sure of it; the oneshot fails when the
 # daemon is still not up after it, so the failure shows in the journal.
 # On eDE the daemon is the computer's one Exponential device (it adopts the
 # sign-in); exponential-app is a viewer install.
@@ -24,6 +24,8 @@ Type=oneshot
 # A daemon that runs already (a machine's own always-on one, started by hand
 # or by another service) stays the one: no second unit, no pidfile fight.
 ExecCondition=/bin/sh -c '! /usr/bin/exponential daemon status >/dev/null 2>&1'
-ExecStart=/usr/bin/exponential daemon install
+# #EXP-2931: a login never turns "Run in the background" back on. Off, the
+# installed service only starts, and ends with the session.
+ExecStart=/usr/bin/exponential daemon install --unless-off
 # Up within 30 s, or this run failed.
 ExecStartPost=/bin/sh -c 'for i in $$(seq 30); do /usr/bin/exponential daemon status >/dev/null 2>&1 && exit 0; sleep 1; done; echo "the daemon is not running after the install" >&2; exit 1'

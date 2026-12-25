@@ -54,14 +54,26 @@ fn run_entry() -> Option<String> {
     None
 }
 
-/// Whether the installed service also STARTS at sign-in: `daemon install`
-/// writes the unit first and enables it after, and a person may disable it.
-/// Off, it is no device, so the app stays one. (launchd's agent and
-/// Windows' start entry exist only as started ones.)
-fn starts_at_sign_in(unit: &Path) -> bool {
-    if cfg!(target_os = "macos") {
-        return true;
-    }
+/// The Windows start entry's launcher, log and arguments.
+#[cfg(windows)]
+pub fn run_command() -> Option<(PathBuf, PathBuf, Vec<String>)> {
+    let line = run_entry()?;
+    // Every part is quoted (a path never holds a quote).
+    let mut parts = line.split('"').skip(1).step_by(2).map(str::to_string);
+    let (launcher, log) = (parts.next()?.into(), parts.next()?.into());
+    Some((launcher, log, parts.collect()))
+}
+
+/// Whether systemd runs this computer (`sd_booted(3)`) or this user's units.
+pub(crate) fn systemd_runs() -> bool {
+    let user = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty());
+    Path::new("/run/systemd/system").is_dir() || user.is_some_and(|dir| Path::new(&dir).join("systemd").is_dir())
+}
+
+/// Whether the installed systemd unit STARTS at sign-in: `daemon install`
+/// writes the unit first and enables it after. The other systems':
+/// [`crate::background::is_on`].
+pub(crate) fn starts_at_sign_in(unit: &Path) -> bool {
     let (Some(dir), Some(name)) = (unit.parent(), unit.file_name()) else { return false };
     // `[Install] WantedBy=default.target`; the link is what `enable` makes.
     dir.join("default.target.wants").join(name).symlink_metadata().is_ok()
@@ -82,10 +94,9 @@ pub fn service_installed() -> bool {
 /// The data dir the installed service serves `account_id` from; `None` = it
 /// does not, and the app is this computer's device. Only the INSTALLED
 /// service counts: a daemon started by hand is gone with its terminal.
+/// #EXP-2931: with "Run in the background" off too: the app starts it.
 pub fn service_dir(data_dir: &Path, account_id: &str) -> Option<PathBuf> {
-    if !service_installed() || !(cfg!(windows) || service_file().is_some_and(|unit| starts_at_sign_in(&unit))) {
-        return None;
-    }
+    crate::background::is_on()?;
     served_dir(data_dir, account_id)
 }
 
@@ -192,7 +203,7 @@ mod tests {
 
     #[test]
     #[cfg(target_os = "linux")]
-    fn a_unit_that_is_not_enabled_is_no_device() {
+    fn a_unit_starts_at_sign_in_once_it_is_enabled() {
         let home = Home::new("unit");
         let unit = home.path().join("exponential-daemon.service");
         std::fs::write(&unit, "[Unit]\n").unwrap();

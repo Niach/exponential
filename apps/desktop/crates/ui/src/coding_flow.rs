@@ -736,6 +736,7 @@ pub fn install_quit_hook(cx: &mut App) {
         // #FEED-329: what quit it, beside what the quit does.
         log::info!("[ui] quit: {}", crate::quit_reason::reason());
         crate::quit_reason::note_quit();
+        crate::background::quitting(cx);
         // #EXP-2174: running CI jobs are cut and handed back to the server
         // (queued again, every time) before the app goes.
         if let Some(runner) = crate::ci_runner_host::runner().filter(|_| ci_runner::running() > 0) {

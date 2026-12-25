@@ -301,6 +301,9 @@ impl Shell {
         let update_state = UpdateState::global(cx);
         cx.observe(&update_state, |_, _, cx| cx.notify()).detach();
 
+        // #EXP-2931: the last window may ask first (Linux' own ✕:
+        // `app_title_bar`).
+        window.on_window_should_close(cx, crate::background::may_close);
         shared.update(cx, |state, cx| {
             state.windows_open += 1;
             cx.notify();
@@ -336,8 +339,8 @@ impl Shell {
                 // worker stays resident (the tray's Quit is the way out).
                 // #EDE-64: so does the eDE session's device.
                 #[cfg(not(target_os = "macos"))]
-                if shared.read(cx).windows_open == 0 && !etalk_gpui::voice_tray::keeps_running(cx) && !crate::window_hooks::resident_device(cx) {
-                    crate::quit_reason::quit("the last window closed", cx);
+                if shared.read(cx).windows_open == 0 && !crate::window_hooks::stays_without_window(cx) {
+                    crate::background::leave("the last window closed", cx);
                 }
             }
         })
@@ -885,7 +888,7 @@ impl Render for Shell {
                                     .child(
                                         // No hairline: the card's own stroke is the
                                         // edge (EXP-723).
-                                        crate::title_bar::TitleBar::new()
+                                        crate::app_title_bar::shell_title_bar()
                                             .border_b_0()
                                             .h(px(crate::app_title_bar::WORK_TABS_BAND_H))
                                             .pl(px(TAB_BAND_INSET))
