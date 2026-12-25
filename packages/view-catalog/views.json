@@ -10780,7 +10780,7 @@
       "id": "ede-widget-picker",
       "group": "ede",
       "title": "Exponential Desktop · Add widget",
-      "blurb": "The factory Add widget picker (apps/ede/ui/widget-picker.express, #EDE-314): the panel's right-click Add widget opens it over the panel's right end: search, the panel area menu, the widgets that ship with eDE each with a live sample and Add / Added, the count added and Done.",
+      "blurb": "The factory Add widget picker (apps/ede/ui/widget-picker.express, #EDE-314): the panel's right-click Add widget opens it over the panel's right end: search, every dock widget of the running apps (#AOS-3) with Add / Added, the count added and Done.",
       "order": 34,
       "ede": {
         "env": {"EDE_SHELL_DEMO_WIDGETS": "1"},
@@ -10802,7 +10802,7 @@
       "id": "ede-applet-widget",
       "group": "ede",
       "title": "Exponential Desktop · widget details",
-      "blurb": "A taskbar widget's details (apps/ede/ui/applet-widget.express, #EDE-314): a press on a widget opens its readings above it, each with its value in tabular figures and a history line (Processor: all cores then one row per core in the golden); the weather's place search, the MET Norway line and credit, the colour picker's actions; Remove.",
+      "blurb": "A taskbar widget's details (apps/ede/ui/applet-widget.express, #EDE-314): a press on a widget opens a screen of its app above it (#AOS-3; Processor in the golden, apps/ede/apps/system.app.json: all cores, then one row per core, each with its value in tabular figures and a history line); Remove.",
       "order": 32,
       "ede": {
         "env": {"EDE_SHELL_DEMO_WIDGETS": "1"},

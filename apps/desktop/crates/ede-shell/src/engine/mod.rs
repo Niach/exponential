@@ -982,7 +982,7 @@ mod tests {
     #[derive(Default)]
     struct Noted {
         bound: RefCell<Vec<(u64, String, String, std::collections::BTreeMap<String, String>)>>,
-        next: Cell<u64>,
+        next: std::cell::Cell<u64>,
     }
 
     impl Desk for Noted {
