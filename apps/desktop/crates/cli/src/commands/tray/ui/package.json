@@ -217,8 +217,10 @@
       {"id": "n6", "component": "Switch", "label": "", "name": "autoUpdate", "checked": {"@path": "/autoUpdate"}, "on": {"change": {"event": {"name": "set", "context": {"key": "autoUpdate", "value": {"@path": "/autoUpdate"}}}}}},
       {"id": "n7", "component": "SettingsRow", "label": "Update automatically", "stackBelow": "never", "children": ["n6"]},
       {"id": "n20", "component": "Switch", "label": "", "name": "background", "checked": {"@path": "/background"}, "on": {"change": {"event": {"name": "set", "context": {"key": "background", "value": {"@path": "/background"}}}}}},
-      {"id": "n21", "component": "SettingsRow", "label": "Run in the background", "description": "Sessions, CI and ARC keep working when the app is closed.", "stackBelow": "never", "visible": {"@path": "/hasBackground"}, "children": ["n20"]},
-      {"id": "n8", "component": "Section", "children": ["n7", "n21"]},
+      {"id": "n21", "component": "SettingsRow", "label": "Run in the background", "description": "Sessions, CI and ARC keep working when the app is closed.", "stackBelow": "never", "children": ["n20"]},
+      {"id": "n22", "component": "Section", "children": ["n21"]},
+      {"id": "n23", "component": "Card", "padded": false, "visible": {"@path": "/hasBackground"}, "children": ["n22"]},
+      {"id": "n8", "component": "Section", "children": ["n7"]},
       {"id": "n9", "component": "Card", "padded": false, "children": ["n8"]},
       {"id": "n10", "component": "Row", "title": "Version", "value": {"@path": "/version"}, "surface": "flat"},
       {"id": "n11", "component": "Row", "title": "Voice", "value": {"@path": "/voice"}, "surface": "flat"},
@@ -230,7 +232,7 @@
       {"id": "n16", "component": "Row", "title": "Quit", "surface": "flat", "pressable": true, "on": {"press": {"event": {"name": "quit"}}}},
       {"id": "n17", "component": "Section", "children": ["n19", "n15", "n16"]},
       {"id": "n18", "component": "Card", "padded": false, "children": ["n17"]},
-      {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n9", "n14", "n18"]}
+      {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n23", "n9", "n14", "n18"]}
     ]}
   }
 }

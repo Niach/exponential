@@ -552,7 +552,7 @@ mod tests {
             .open_window(size(px(680.), px(520.)), |window, cx| {
                 let agents = [CodingAgent::Claude, CodingAgent::Codex];
                 let input = PageInput {
-                    identity: Some(("device-laptop".into(), true)),
+                    identity: Some(("laptop".into(), true)),
                     default: Some(true),
                     background: Some(true),
                     teams: Some(Teams { rows: Some(teams_rows()), saving: false }),
