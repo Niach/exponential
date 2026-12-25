@@ -2651,8 +2651,10 @@ fn launch_or_own(shell: &SharedShell, app: &str, cx: &mut App) {
     let wanted = app.trim_end_matches(".desktop");
     let running = shell.borrow().engine.clone().filter(|e| e.borrow().has(wanted));
     if let Some(engine) = running {
-        // #VAPP-273: an app on the Engine: its window, in this process.
-        engine::open_app(&engine, wanted, cx);
+        // #VAPP-273: an app on the Engine: its window, in this process, over
+        // the focused one (it is the person's press).
+        let opened = engine::open_app(&engine, wanted, cx);
+        bring_forward(shell, &opened.iter().map(String::as_str).collect::<Vec<_>>());
         return;
     }
     let in_holder = shell.borrow().holder_apps.iter().find(|a| a.is(wanted)).cloned();
@@ -4170,6 +4172,9 @@ fn route_open(shell: &SharedShell, link: &str, route: link_router::Route, cx: &m
         }
         // #EDE-362: the Chats list and Needs you are the shell's own windows.
         Route::Holder(key) if !local && pages::base_document(&key).is_some() => page_show(shell, &key, cx),
+        // A team app's page in the menu is that app: the shell's window of
+        // one it runs, the reason one can't open.
+        Route::Holder(key) if app_is_the_shells(shell, &key) => launch_or_own(shell, key.trim_start_matches("app:"), cx),
         Route::Holder(key) => {
             let token = start_menu_token(shell);
             // #EDE-258: a Local desktop's holder goes back to the account first.
@@ -4178,6 +4183,12 @@ fn route_open(shell: &SharedShell, link: &str, route: link_router::Route, cx: &m
         }
         Route::App(url) => hand_off(shell, &url, cx),
     }
+}
+
+/// Is the holder's page `key` an app that [`launch_or_own`] doesn't open there?
+fn app_is_the_shells(shell: &SharedShell, key: &str) -> bool {
+    let s = shell.borrow();
+    key.strip_prefix("app:").is_some_and(|app| s.engine.as_ref().is_some_and(|e| e.borrow().has(app)) || s.holder_apps.iter().any(|a| a.is(app) && a.outdated()))
 }
 
 /// #EDE-363: the page window `key` (`issue:<identifier>`, `board:<id>`) on

@@ -736,22 +736,23 @@ pub fn app_seats(engine: &Engine) -> Vec<Arc<exposes::AppTools>> {
 /// The window of every running app of package `app` (or the one of that
 /// key): #EXP-2782: a package several teams publish opens each team's
 /// (their titles name the team), none is picked for the person.
-pub fn open_app(engine: &SharedEngine, app: &str, cx: &mut App) {
+pub fn open_app(engine: &SharedEngine, app: &str, cx: &mut App) -> Vec<String> {
     let keys: Vec<String> = engine.borrow().running.iter().filter(|r| r.app.is(app)).map(|r| r.app.key().to_string()).collect();
-    for key in keys {
-        open_window(engine, &key, cx);
+    for key in &keys {
+        open_window(engine, key, cx);
     }
+    keys
 }
 
 /// The app's window: a plain toplevel of the shell process (its app id is
-/// the package id, so the taskbar groups it under the launcher's entry);
+/// the app's key, so the taskbar groups it under its pin and entry);
 /// an open one comes to the front.
 pub fn open_window(engine: &SharedEngine, key: &str, cx: &mut App) {
     let Some(i) = engine.borrow().running.iter().position(|r| r.app.key() == key) else { return };
     let (ctx, app_id, theme, title, existing) = {
         let e = engine.borrow();
         let r = &e.running[i];
-        (r.ctx.clone(), r.app.id.clone(), r.theme.clone(), e.title(i), r.window)
+        (r.ctx.clone(), key.to_string(), r.theme.clone(), e.title(i), r.window)
     };
     if let Some(window) = existing {
         let _ = window.update(cx, |_, window, _| window.activate_window());
@@ -764,7 +765,7 @@ pub fn open_window(engine: &SharedEngine, key: &str, cx: &mut App) {
         kind: WindowKind::Normal,
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
-        app_id: Some(app_id.clone()),
+        app_id: Some(app_id),
         ..Default::default()
     };
     let opened = cx.open_window(options, |window, cx| cx.new(|cx| window_view(&ctx, theme, window, cx)));
@@ -774,9 +775,9 @@ pub fn open_window(engine: &SharedEngine, key: &str, cx: &mut App) {
             ctx.window.set(Some(any));
             engine.borrow_mut().running[i].window = Some(any);
             let _ = any.update(cx, |_, window, _| window.activate_window());
-            tracing::info!(app = %app_id, key, "app window opened");
+            tracing::info!(key, "app window opened");
         }
-        Err(e) => tracing::warn!(app = %app_id, key, "app window: {e}"),
+        Err(e) => tracing::warn!(key, "app window: {e}"),
     }
 }
 
