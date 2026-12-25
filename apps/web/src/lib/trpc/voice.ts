@@ -33,6 +33,7 @@ import { TRPCError } from "@trpc/server"
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 
 import { VOICE_DEFAULTS, VOICE_LANGUAGES, VOICE_LIMITS, VOICE_SHORTCUT_GRAMMAR, shortcutCanonical, wakePhraseError } from "@exp/etalk/voice"
+import { hasDesktopApp } from "@exp/domain-contract/desktop-app"
 import { callTarget, type CallTargetDevice } from "@exp/etalk/voice-call"
 import {
   autoStopHours,
@@ -352,13 +353,13 @@ export async function callDevicesOf(
   now: Date
 ): Promise<{ desktops: CallTargetDevice[]; servers: CallTargetDevice[] }> {
   const rows = await database
-    .select({ deviceId: devices.deviceId, kind: devices.kind, label: devices.label, lastSeenAt: devices.lastSeenAt, doctor: devices.doctor })
+    .select({ deviceId: devices.deviceId, kind: devices.kind, caps: devices.caps, label: devices.label, lastSeenAt: devices.lastSeenAt, doctor: devices.doctor })
     .from(devices)
     .where(and(eq(devices.userId, userId), inArray(devices.kind, [`desktop`, `server`]), isNull(devices.spaceHostId)))
   const sorted = [...rows].sort((a, b) => new Date(b.lastSeenAt ?? 0).getTime() - new Date(a.lastSeenAt ?? 0).getTime())
-  const of = (kind: string) =>
+  const of = (desktop: boolean) =>
     sorted
-      .filter((row) => row.kind === kind)
+      .filter((row) => hasDesktopApp(row) === desktop)
       .map((row) => ({
         id: row.deviceId,
         name: row.label ?? row.deviceId,
@@ -366,7 +367,7 @@ export async function callDevicesOf(
         speech: callSpeechOf(row.doctor),
         meeting: Boolean(settings.meetingStartedAt) && row.deviceId === settings.voiceDeviceId,
       }))
-  return { desktops: of(`desktop`), servers: of(`server`) }
+  return { desktops: of(true), servers: of(false) }
 }
 
 /** #EXP-1941: the member's own device advertises `call-seal` (its host

@@ -25,13 +25,33 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: `2026-12-24-arcos`,
-    date: `2026-12-24`,
+    id: `2026-12-26-arcos`,
+    date: `2026-12-26`,
     title: `Exponential Desktop is arcOS`,
     summary: `The Linux desktop is called arcOS now: the package is arcos and the login screen says arcOS, and your settings come along.`,
     body: `- **arcOS**: the package is \`arcos\`, the programs are \`arcos-*\` and the login screen entry is arcOS. An installed Exponential Desktop moves onto it with its next update.
 - **Your settings**: your folders move to \`~/.config/arcos\` (and the state, data and cache folders beside it) at your first login.
-- **One manual step**: if you only ever updated with the Updates button in Settings and it holds the update back, run \`sudo apt upgrade\` once.`,
+- **One manual step**: if the Updates button holds the update back, or the page says Up to date although you haven't got arcOS yet, run \`sudo apt update && sudo apt full-upgrade\` once.`,
+  },
+  {
+    id: `2026-12-23-android-0-14-188`,
+    date: `2026-12-23`,
+    title: `Android 0.14.188`,
+    summary: `Android no longer closes again and again after an update, and text you typed is still there after the app was closed.`,
+    body: `- **No more crash loop after an update**: tidying up the local data of an account with a lot of data no longer needs memory the size of all that data, which could close the app again and again.
+- **Your text stays**: what you typed in a chat is still there after the app crashed or Android closed it.`,
+  },
+  {
+    id: `2026-12-22-release-0-14-216`,
+    date: `2026-12-22`,
+    title: `Exponential 0.14.216 for Mac, Windows and Linux, iPhone 0.14.163 and Android 0.14.187`,
+    summary: `Apps send their own notifications and put a value on your home screen, and the iPhone and Android apps stay responsive with a lot of data.`,
+    body: `- **App notifications**: an app sends you a push itself, without waking an agent, and a tap opens the app's screen.
+- **Answer in the notification**: Done, a number or a short text on an app's notification is saved straight to the app's records.
+- **App widgets on the home screen**: on iPhone and Android an app can show a value, such as a streak, and log with one tap or a typed value.
+- **iPhone**: opening New issue or sending a message no longer freezes the app while it is syncing.
+- **Android**: an open chat uses less memory in teams with many issues.
+- **Voice on Linux**: the voice now also runs on AMD and Intel graphics cards.`,
   },
   {
     id: `2026-12-22-release-0-14-215`,

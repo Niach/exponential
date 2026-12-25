@@ -16,9 +16,12 @@ them after an hour (no sentry-cli run sits an hour between its chunk upload
 and its assemble call). It is also what frees the bytes of the files
 `retention` dropped.
 
-retention, by count (#EXP-2147; since 2026-12-02): per platform (desktop, CLI, iOS,
+retention, by count (#EXP-2147; since 2026-12-02; 2 instead of 3 since
+2026-12-22, #EXP-2920): per platform (desktop, CLI, iOS,
 Android, eDE) a debug file is kept while it belongs to one of the platform's
-last GLITCHTIP_DIF_KEEP releases (default 3) or to its floor release: the
+last GLITCHTIP_DIF_KEEP releases (default 2), to the version /api/version
+advertises as `latest` (what most people run: a tag is ahead of it while its
+build, or Apple's review, is still running), or to its floor release: the
 oldest release at or above CLIENT_MIN_VERSION (GET /api/version, public),
 the oldest build a client may still run. Everything between goes, and
 (#ERR-40, since 2026-12-09) everything below the floor release, even one of
@@ -52,7 +55,7 @@ CHUNK_GRACE = timedelta(hours=1)
 VERSION_MIN_AGE = timedelta(hours=6)
 # A release's build uploads within this long of its tag.
 UPLOAD_WINDOW = timedelta(hours=3)
-KEEP_RELEASES = int(os.environ.get("GLITCHTIP_DIF_KEEP", "3"))
+KEEP_RELEASES = int(os.environ.get("GLITCHTIP_DIF_KEEP", "2"))
 HASH_SUFFIX = re.compile(r"-[0-9a-f]{16}$")
 
 REPO_API = "https://api.github.com/repos/Niach/exponential"
@@ -106,10 +109,10 @@ def floor_release(floor, versions):
     return min((version for version in versions if version >= floor), default=max(versions, default=None))
 
 
-def select_by_version(symbols, floors, tags, now, keep_releases=KEEP_RELEASES):
+def select_by_version(symbols, floors, tags, now, keep_releases=KEEP_RELEASES, live=None):
     """The symbols to delete, [(Symbol, version)]. Pure; raises Refused.
 
-    floors: {platform: "0.14.140"}; tags: {platform: [("0.14.140", datetime)]}."""
+    floors and live (the advertised versions): {platform: "0.14.140"}; tags: {platform: [("0.14.140", datetime)]}."""
     drop = []
     by_platform = defaultdict(list)
     for symbol in symbols:
@@ -128,6 +131,7 @@ def select_by_version(symbols, floors, tags, now, keep_releases=KEEP_RELEASES):
         # #ERR-40: nothing below the floor release stays, not even one of the
         # last releases: a build below the floor gets HTTP 426 and sends no crashes.
         lowest = floor_release(floor, versions)
+        kept |= {parse_version((live or {}).get(platform))} & versions
         kept = {version for version in kept if version >= lowest} | {lowest}
 
         def version_of(symbol):
@@ -200,10 +204,12 @@ def get_json(url):
 
 
 def fetch_floors(tags):
+    """(floors, live): the floor and the advertised version per platform."""
     payload = get_json(VERSION_URL)
+    live = {platform: (payload.get(platform) or {}).get("latest") for platform in VERSION_PLATFORMS}
     floors = {platform: (payload.get(platform) or {}).get("min") for platform in VERSION_PLATFORMS}
     floors["ede"] = ede_floor(floors["desktop"], [version for version, _ in tags.get("ede", [])], desktop_component)
-    return floors
+    return floors, live
 
 
 def desktop_component(ede_version):
@@ -307,10 +313,10 @@ def retention(apply):
     dated = fetch_tags(cache.get(TAG_CACHE_KEY) or {})
     cache.set(TAG_CACHE_KEY, dated, timeout=None)
     tags = tags_by_platform(dated)
-    floors = fetch_floors(tags)
+    floors, live = fetch_floors(tags)
     print("floors: " + ", ".join(f"{platform} {floors[platform]}" for platform in TAG_PLATFORMS))
-    print(f"keeping per platform: the last {KEEP_RELEASES} releases + the floor release, nothing below the floor")
-    drop = select_by_version(symbols, floors, tags, now)
+    print(f"keeping per platform: the last {KEEP_RELEASES} releases + the advertised one + the floor release, nothing below the floor")
+    drop = select_by_version(symbols, floors, tags, now, live=live)
     gone = {symbol.id for symbol, _ in drop}
     for symbol, version in sorted(drop, key=lambda entry: entry[0].created):
         label = ".".join(map(str, version))

@@ -803,18 +803,28 @@ mod tests {
         assert!(!survived, "the agent's leftover outlived it");
     }
 
+    /// Waits for the `ready` line a test child prints once its `trap` is
+    /// installed: only then may the test signal it (EXP-2923: a fixed sleep
+    /// lost that race on a loaded runner).
+    fn wait_until_ready(child: &ChildLines) {
+        let line = child.lines.recv_timeout(Duration::from_secs(30)).expect("the child reports its trap");
+        assert_eq!(line, "ready");
+    }
+
     /// EXP-758: the teardown ASKS first. A child that handles SIGTERM runs
     /// its own shutdown (claude's session-end hooks) and its exit code is
     /// what the run reports; a SIGKILL would have replaced both with a
     /// signal death.
     #[test]
     fn dropping_a_child_terminates_it_before_it_kills_it() {
-        let spec = SpawnSpec::new("sh").args(["-c", "trap 'exit 3' TERM; sleep 30"]);
+        // Short sleeps, not one long one: a signal that lands just before the
+        // shell forks its `sleep` misses that `sleep`, and the trap only runs
+        // once it is over.
+        let spec = SpawnSpec::new("sh")
+            .args(["-c", "trap 'exit 3' TERM; echo ready; while :; do sleep 0.05; done"]);
         let child = spawn_lines(&spec, StderrPolicy::Drop).expect("sh spawns");
         let exit = child.exit.clone();
-        // The trap has to be installed before the signal lands; `sleep`
-        // running IS that proof, so wait for the process group to settle.
-        std::thread::sleep(Duration::from_millis(250));
+        wait_until_ready(&child);
 
         let started = Instant::now();
         drop(child);
@@ -838,10 +848,11 @@ mod tests {
     fn a_child_that_ignores_sigterm_is_killed_after_the_grace() {
         // `sleep` dies with the process group, so the loop is what keeps this
         // shell alive through a SIGTERM it ignores.
-        let spec = SpawnSpec::new("sh").args(["-c", "trap '' TERM; while :; do sleep 0.2; done"]);
+        let spec = SpawnSpec::new("sh")
+            .args(["-c", "trap '' TERM; echo ready; while :; do sleep 0.2; done"]);
         let child = spawn_lines(&spec, StderrPolicy::Drop).expect("sh spawns");
         let exit = child.exit.clone();
-        std::thread::sleep(Duration::from_millis(250));
+        wait_until_ready(&child);
 
         let started = Instant::now();
         drop(child);

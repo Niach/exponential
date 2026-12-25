@@ -30,6 +30,7 @@ mod action_error;
 mod annotator;
 mod answer_attachments;
 // EXP-1252: moving a live session to another device (the session composer's Device pin).
+mod device_merge;
 mod device_move;
 mod agent_login;
 mod agent_login_outcome;

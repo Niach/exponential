@@ -224,6 +224,9 @@ object Routes {
     const val APP_RUN_PATTERN = "app-run/{appId}?screen={screen}&params={params}"
     val APP_RUN_ARGS = listOf("screen", "params")
     fun appRun(appId: String): String = "app-run/$appId"
+    /** #VAPP-356: the app on its screen, else on its home. */
+    fun appTarget(app: com.exponential.app.domain.InboxRoute.AppTarget): String =
+        app.screen?.let { appScreen(app.appId, it, app.params) } ?: appRun(app.appId)
     fun appScreen(appId: String, screen: String, params: Map<String, String>): String {
         val json = kotlinx.serialization.json.JsonObject(params.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }).toString()
         return "app-run/$appId?screen=${com.exponential.app.domain.encodeRouteValue(screen)}&params=${com.exponential.app.domain.encodeRouteValue(json)}"

@@ -13,12 +13,14 @@ import androidx.core.app.RemoteInput
 import com.exponential.app.ExponentialApp
 import com.exponential.app.R
 import com.exponential.app.data.api.AnswerInput
+import com.exponential.app.data.api.NotificationsApi
 import com.exponential.app.data.api.SessionsApi
 import com.exponential.app.data.api.SessionsSendInput
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.electric.MessageSnapshot
 import com.exponential.app.data.sealed.SealedKeys
 import com.exponential.app.data.sealed.TreeKeyStore
+import com.exponential.app.domain.InboxRoute
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -41,6 +43,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * ([MessageSnapshot]) so the answer path can re-seal it. Success removes the
  * notification; a failure replaces it with [NotificationActions.FAILED],
  * opening the session.
+ *
+ * #VAPP-357 (APP ACTIONS): an app's own notification names no session; its
+ * `app:<i>` runs the app's action on the server ([NotificationsApi.runAction])
+ * and a failure opens the app's screen.
  */
 class NotificationActionReceiver : BroadcastReceiver() {
 
@@ -48,6 +54,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
     @InstallIn(SingletonComponent::class)
     interface Deps {
         fun sessionsApi(): SessionsApi
+        fun notificationsApi(): NotificationsApi
         fun databaseHolder(): DatabaseHolder
         fun treeKeyStore(): TreeKeyStore
         fun messageSnapshot(): MessageSnapshot
@@ -57,7 +64,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
         if (intent.action != ACTION) return
         val actionId = intent.getStringExtra(EXTRA_ACTION) ?: return
         val accountId = intent.getStringExtra(EXTRA_ACCOUNT) ?: return
-        val sessionId = intent.getStringExtra(EXTRA_SESSION) ?: return
+        val sessionId = intent.getStringExtra(EXTRA_SESSION)
+        val rowId = intent.getStringExtra(EXTRA_ROW)
+        val openUri = intent.getStringExtra(EXTRA_OPEN) ?: return
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION, 0)
         // #EXP-1815: a push's notification is tagged by its thread.
         val notificationTag = intent.getStringExtra(EXTRA_TAG)
@@ -67,7 +76,14 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         scope.launch {
             val ok = try {
-                withTimeoutOrNull(TIMEOUT_MS) { perform(deps, intent, actionId, accountId, sessionId, text) } ?: false
+                withTimeoutOrNull(TIMEOUT_MS) {
+                    val appAction = NotificationActions.appActionIndex(actionId)
+                    when {
+                        appAction != null -> rowId != null && runAppAction(deps, accountId, rowId, appAction, intent.getBooleanExtra(EXTRA_TYPED, false), text)
+                        sessionId != null -> perform(deps, intent, actionId, accountId, sessionId, text)
+                        else -> false
+                    }
+                } ?: false
             } catch (err: CancellationException) {
                 throw err
             } catch (err: Throwable) {
@@ -77,14 +93,21 @@ class NotificationActionReceiver : BroadcastReceiver() {
             }
             try {
                 if (ok) {
-                    NotificationManagerCompat.from(app).cancel(notificationTag, notificationId)
+                    PushNotifier.finish(app, notificationTag, notificationId, typed = text != null)
                 } else {
-                    showFailed(app, notificationTag, notificationId, sessionId, intent.getStringExtra(EXTRA_USER))
+                    showFailed(app, notificationTag, notificationId, openUri)
                 }
             } finally {
                 pending.finish()
             }
         }
+    }
+
+    /** #VAPP-357: the app's action, run by the server; an empty typed value is never sent. */
+    private suspend fun runAppAction(deps: Deps, accountId: String, rowId: String, action: Int, typed: Boolean, text: String?): Boolean {
+        if (typed && text.isNullOrEmpty()) return false
+        deps.notificationsApi().runAction(accountId, rowId, action, text.takeIf { typed })
+        return true
     }
 
     /** True = the server took it; false = refused here (nothing was sent). */
@@ -152,11 +175,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
         return true
     }
 
-    private fun showFailed(context: Context, notificationTag: String?, notificationId: Int, sessionId: String, userId: String?) {
+    private fun showFailed(context: Context, notificationTag: String?, notificationId: Int, openUri: String) {
         val open = PendingIntent.getActivity(
             context,
             notificationId,
-            openIntent(context, sessionId, userId),
+            openIntent(context, openUri),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val failed = context.getString(R.string.notification_action_failed)
@@ -178,8 +201,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
         private const val ACTION = "com.exponential.app.action.NOTIFICATION_ACTION"
         private const val EXTRA_ACTION = "actionId"
         private const val EXTRA_ACCOUNT = "accountId"
-        private const val EXTRA_USER = "userId"
         private const val EXTRA_SESSION = "sessionId"
+        private const val EXTRA_ROW = "notificationRowId"
+        private const val EXTRA_TYPED = "typed"
+        private const val EXTRA_OPEN = "openUri"
         private const val EXTRA_MESSAGE = "messageId"
         private const val EXTRA_ROOT = "rootId"
         private const val EXTRA_LABEL = "label"
@@ -196,9 +221,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-        /** The session a tap opens (inbox-route.json), under the push's user. */
-        fun openIntent(context: Context, sessionId: String, userId: String?): Intent =
-            Intent(Intent.ACTION_VIEW, Uri.parse(PushDeepLinks.uri(PushDeepLinks.Target.Session(sessionId), userId))).apply {
+        private fun openIntent(context: Context, uri: String): Intent =
+            Intent(Intent.ACTION_VIEW, Uri.parse(uri)).apply {
                 setPackage(context.packageName)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
@@ -220,7 +244,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
             notificationTag: String? = null,
         ): List<NotificationCompat.Action> {
             val sessionId = data["sessionId"]?.takeIf { it.isNotEmpty() }
-            if (accountId == null || sessionId == null) return emptyList()
+            // What a failure opens: the session, or the app's screen (inbox-route.json).
+            val target = sessionId?.let { PushDeepLinks.Target.Session(it) }
+                ?: InboxRoute.pushAppTarget(data)?.let { PushDeepLinks.Target.App(it) }
+            if (accountId == null || target == null) return emptyList()
+            val openUri = PushDeepLinks.uri(target, data["userId"])
             return actions.mapIndexed { index, action ->
                 if (action.id == NotificationActions.OPEN) {
                     return@mapIndexed NotificationCompat.Action.Builder(0, context.getString(R.string.notification_action_open), contentIntent).build()
@@ -231,8 +259,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     setData(Uri.parse("exponential-action://$notificationId/${Uri.encode(action.id)}"))
                     putExtra(EXTRA_ACTION, action.id)
                     putExtra(EXTRA_ACCOUNT, accountId)
-                    putExtra(EXTRA_USER, data["userId"])
                     putExtra(EXTRA_SESSION, sessionId)
+                    putExtra(EXTRA_ROW, data[NotificationActions.KEY_NOTIFICATION_ID])
+                    putExtra(EXTRA_TYPED, action.kind == NotificationActions.Kind.Text)
+                    putExtra(EXTRA_OPEN, openUri)
                     putExtra(EXTRA_MESSAGE, data[NotificationActions.KEY_MESSAGE_ID])
                     putExtra(EXTRA_ROOT, data[QuestionPush.ROOT_ID_KEY])
                     putExtra(EXTRA_SEALED, data[NotificationActions.KEY_SEALED] == "1")
@@ -261,7 +291,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     .setAuthenticationRequired(true)
                 if (text) {
                     builder.addRemoteInput(
-                        RemoteInput.Builder(REMOTE_INPUT_KEY).setLabel(placeholder(context, action.id)).build(),
+                        RemoteInput.Builder(REMOTE_INPUT_KEY).setLabel(placeholder(context, action)).build(),
                     )
                     builder.setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
                     builder.setShowsUserInterface(false)
@@ -280,10 +310,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
             else -> action.title
         }
 
-        private fun placeholder(context: Context, id: String): String = when (id) {
+        private fun placeholder(context: Context, action: NotificationActions.Action): String = when (action.id) {
             NotificationActions.REQUEST_CHANGES -> context.getString(R.string.notification_action_request_changes_placeholder)
             NotificationActions.ANSWER -> context.getString(R.string.notification_action_answer_placeholder)
-            else -> context.getString(R.string.notification_action_reply_placeholder)
+            NotificationActions.REPLY -> context.getString(R.string.notification_action_reply_placeholder)
+            else -> action.placeholder ?: action.title
         }
     }
 }

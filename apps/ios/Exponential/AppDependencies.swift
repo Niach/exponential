@@ -117,6 +117,7 @@ final class AppDependencies: @unchecked Sendable {
         // erasing the simulator (capture-only, `-uiTesting` + DEBUG).
         UITestingSession.resetIfRequested(accountStore: accountStore)
         UITestingSession.installEndEditingHook()
+        UITestingSession.registerPushActions()
         #endif
         let auth = AuthRepository(accountStore: accountStore)
         let httpClient = HTTPClient(auth: auth)
@@ -326,7 +327,9 @@ final class AppDependencies: @unchecked Sendable {
         self.notificationDelegate = NotificationDelegate(
             pushTokenManager: pushTokenManager,
             deepLinkBus: deepLinkBus,
-            actions: NotificationActionRunner(auth: auth, db: db, sessionsApi: sessionsApi)
+            actions: NotificationActionRunner(
+                auth: auth, db: db, sessionsApi: sessionsApi, notificationsApi: notificationsApi
+            )
         )
 
         self.timezoneClaimer = TimezoneClaimer(usersApi: usersApi, auth: auth)
@@ -415,5 +418,8 @@ extension AppDependencies {
     /// go. A session expiry never comes here (its store stays).
     func signOutChatStore(accountId: String) {
         ChatStoreHub.shared.signOut(accountId: accountId)
+        // #ERR-59: the unsent composer drafts on this device, too.
+        let composerDrafts = composerDrafts
+        Task { @MainActor in composerDrafts.signOut(accountId: accountId) }
     }
 }

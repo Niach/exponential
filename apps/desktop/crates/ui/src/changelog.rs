@@ -50,13 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-24-arcos",
-    date: "2026-12-24",
+    id: "2026-12-26-arcos",
+    date: "2026-12-26",
     title: "Exponential Desktop is arcOS",
     summary: "The Linux desktop is called arcOS now: the package is arcos and the login screen says arcOS, and your settings come along.",
     body: r##"- **arcOS**: the package is `arcos`, the programs are `arcos-*` and the login screen entry is arcOS. An installed Exponential Desktop moves onto it with its next update.
 - **Your settings**: your folders move to `~/.config/arcos` (and the state, data and cache folders beside it) at your first login.
-- **One manual step**: if you only ever updated with the Updates button in Settings and it holds the update back, run `sudo apt upgrade` once."##,
+- **One manual step**: if the Updates button holds the update back, or the page says Up to date although you haven't got arcOS yet, run `sudo apt update && sudo apt full-upgrade` once."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

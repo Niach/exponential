@@ -152,6 +152,7 @@ class ServerDetailViewModel @Inject constructor(
     private val pushTokenManager: PushTokenManager,
     private val enetNodeManager: EnetNodeManager,
     private val authApi: AuthApi,
+    private val composerDrafts: com.exponential.app.data.composer.ComposerDrafts,
     private val chatStores: com.exponential.app.data.chatstore.ChatStoreManager,
     screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
@@ -236,6 +237,7 @@ class ServerDetailViewModel @Inject constructor(
             enetNodeManager.signOut(accountId, revoke = false, forget = true)
             // #EDE-114 (chat-store.json SIGN-OUT): the account's chat store goes with it.
             chatStores.signOut(accountId)
+            composerDrafts.signOut(accountId)
             syncManager.signOut(accountId)
             auth.removeAccount(accountId)
             databaseHolder.deleteFiles(accountId)
@@ -260,6 +262,7 @@ class ServerDetailViewModel @Inject constructor(
             if (instanceUrl != null && token != null) authApi.signOut(instanceUrl, token)
             // #EDE-114 (chat-store.json SIGN-OUT): a deliberate sign-out deletes the account's chat store.
             chatStores.signOut(accountId)
+            composerDrafts.signOut(accountId)
             syncManager.signOut(accountId)
             auth.removeAccount(accountId)
             // Keep the server URL around so the user can hit Reauthenticate
@@ -654,6 +657,7 @@ class ServerDetailViewModel @Inject constructor(
             // live) and BEFORE the token drops locally (REV2-15).
             if (instanceUrl != null && token != null) authApi.signOut(instanceUrl, token)
             chatStores.signOut(accountId)
+            composerDrafts.signOut(accountId)
             syncManager.signOut(accountId)
             auth.removeAccount(accountId)
             databaseHolder.deleteFiles(accountId)

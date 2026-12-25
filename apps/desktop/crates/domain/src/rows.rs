@@ -551,6 +551,17 @@ impl DeviceRow {
         Self::string_list(&self.caps)
     }
 
+    /// #EXP-2919 (`packages/domain-contract/src/desktop-app.ts`): the desktop
+    /// app runs on this device: it can be the voice device. A row without a
+    /// kind is a desktop.
+    pub fn has_desktop_app(&self) -> bool {
+        match self.kind.as_deref() {
+            None | Some("desktop") => true,
+            Some("server") => self.has_cap("desktop-app"),
+            _ => false,
+        }
+    }
+
     pub fn is_server(&self) -> bool {
         self.kind.as_deref() == Some("server")
     }

@@ -651,6 +651,58 @@ pub fn set_default(trpc: &TrpcClient, device_id: &str, is_default: bool) -> Resu
     Ok(())
 }
 
+/// `devices.merge` (#EXP-2919): moves what the desktop app's device `from`
+/// held onto its computer's service `into`. Both installs' keys sign
+/// [`merge_message`], so only a process on that computer can ask.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeDevices {
+    pub from: String,
+    pub into: String,
+    pub signed_at: String,
+    pub machine: MachineProof,
+    pub install: InstallProof,
+    /// Only name what would move.
+    pub dry_run: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineProof {
+    pub public_key: String,
+    pub signature: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallProof {
+    pub endpoint_id: String,
+    pub signature: String,
+}
+
+/// The bytes both keys sign, byte for byte the server's `deviceMergeMessage`.
+pub fn merge_message(user_id: &str, from: &str, into: &str, public_key: &str, endpoint_id: &str, signed_at: &str) -> String {
+    format!("exponential-device-merge:v1\n{user_id}\n{from}\n{into}\n{public_key}\n{endpoint_id}\n{signed_at}")
+}
+
+/// `devices.merge`'s answer; `moved` / `left_out` = the ids, as sent.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum MergeAnswer {
+    /// `from` is no device of the account (any more).
+    Nothing,
+    /// Ask again: `from` still reports, or the service is not ready.
+    Waiting { reason: String },
+    #[serde(rename_all = "camelCase")]
+    Planned { moved: serde_json::Value, left_out: serde_json::Value },
+    #[serde(rename_all = "camelCase")]
+    Merged { moved: serde_json::Value, left_out: serde_json::Value },
+}
+
+pub fn merge(trpc: &TrpcClient, input: &MergeDevices) -> Result<MergeAnswer, ApiError> {
+    trpc.mutation("devices.merge", input)
+}
+
 /// `devices.setLaunchDefaults` output (EXP-481). `conflict: true` = the CAS
 /// stamp was stale — the caller ADOPTS the returned server copy (server
 /// wins offline-concurrent races, deterministically).
@@ -1170,6 +1222,28 @@ mod tests {
 
     fn client(base: &str) -> TrpcClient {
         TrpcClient::new(base, Arc::new(StaticToken("tok".to_string())))
+    }
+
+    /// The same bytes as the server's (`lib/device-merge.test.ts`).
+    #[test]
+    fn merge_message_is_the_servers() {
+        let (key, endpoint) = ("aa".repeat(32), "bb".repeat(32));
+        assert_eq!(
+            merge_message("user-1", "app-1", "service-1", &key, &endpoint, "2026-12-22T04:00:00.000Z"),
+            format!("exponential-device-merge:v1\nuser-1\napp-1\nservice-1\n{key}\n{endpoint}\n2026-12-22T04:00:00.000Z")
+        );
+    }
+
+    #[test]
+    fn merge_answers_decode() {
+        let of = |json: &str| serde_json::from_str::<MergeAnswer>(json).unwrap();
+        assert_eq!(of(r#"{"status":"nothing"}"#), MergeAnswer::Nothing);
+        assert_eq!(of(r#"{"status":"waiting","reason":"busy"}"#), MergeAnswer::Waiting { reason: "busy".into() });
+        let empty = serde_json::json!({});
+        assert_eq!(
+            of(r#"{"status":"merged","moved":{},"leftOut":{}}"#),
+            MergeAnswer::Merged { moved: empty.clone(), left_out: empty }
+        );
     }
 
     #[test]

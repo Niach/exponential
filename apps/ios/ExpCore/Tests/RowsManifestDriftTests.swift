@@ -36,6 +36,7 @@ final class RowsManifestDriftTests: XCTestCase {
         Diff(table: "issue_labels", column: "board_id", reason: "denormalized trash fan-out key; iOS scopes labels by issue_id"),
         Diff(table: "messages", column: "issue_brief", reason: "#EXP-1584 the forwarded issues' section only the device hands the agent"),
         Diff(table: "messages", column: "via", reason: "#ARC-66 where a message was spoken (arc); only the device reads it, to hand the agent the ARC skill"),
+        Diff(table: "notifications", column: "app_actions", reason: "#VAPP-357 an app notification's actions; the phones draw them from the push (notification-actions.json)"),
         Diff(table: "sessions", column: "seal_rotate_epoch", reason: "#FEED-177 a private turn's rotation flag; phones learn due roots from sessionKeys.due, never the row (sealed-content.json rotation, #EXP-2411)"),
         Diff(table: "sessions", column: "subagent_key", reason: "#EXP-1731 a CLI subagent row the device writes; it lists like any child and the server redirects a send to its parent (subagents.json), no phone reader (#EXP-2411)"),
         Diff(table: "sessions", column: "subagent_model", reason: "EXP-1583 the daemon reads it at launch"),

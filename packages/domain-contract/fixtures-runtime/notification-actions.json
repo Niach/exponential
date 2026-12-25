@@ -18,7 +18,11 @@
     "custom": "custom",
     "planQuestions": "planQuestions",
     "sealed": "sealed",
-    "questionId": "questionId"
+    "questionId": "questionId",
+    "appId": "appId",
+    "notificationId": "notificationId",
+    "appActions": "appActions"
   },
-  "maxOptionButtons": 3
+  "maxOptionButtons": 3,
+  "maxAppActions": 3
 }

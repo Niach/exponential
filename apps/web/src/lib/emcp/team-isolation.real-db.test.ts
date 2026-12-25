@@ -565,6 +565,8 @@ const CASES: Record<string, Case> = {
   [`notifications.list`]: r(`notifications.list`, () => ({ op: `list` })),
   [`notifications.mark_read B`]: wr(`notifications.mark_read`, (w) => ({ op: `mark_read`, id: w.b.notificationId })),
   [`notifications.mark_read all`]: r(`notifications.mark_read`, () => ({ op: `mark_read`, all: true })),
+  // VAPP-356: only an app's action sends one; an agent caller is refused.
+  [`notifications.push`]: wr(`notifications.push`, () => ({ op: `push`, title: `leak` })),
 }
 
 /** Ops whose case cannot assert the B rule as a refusal, with why. */

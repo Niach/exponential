@@ -46,6 +46,7 @@ import { runVia, validateExposes, type AgentRun } from "@exp/emcp/exposes"
 import { handOff } from "@/lib/apps/agent-handoff"
 import { templateImportText } from "@/lib/apps/templates"
 import { appRowIconFill } from "@/lib/apps/app-icon"
+import { listAppWidgets, readAppWidgets, runAppWidget } from "@/lib/apps/app-widgets"
 import { claimDeviceHook } from "@/lib/apps/device-hooks"
 import { isAgentApiKeySession } from "@/lib/auth/api-key-kind"
 import { headReader, publishedReader, readerExposes, readerPackage, readerUpstreams } from "@/lib/apps/app-reader"
@@ -491,6 +492,8 @@ async function importAppText(
     }
   }
 }
+
+const widgetRefSchema = z.object({ appId: uuid, name: z.string().min(1).max(48) })
 
 const importInputSchema = z.object({ teamId: uuid, text: z.string().max(APP_EXPORT_LIMITS.importMaxBytes * 2) })
 
@@ -955,6 +958,18 @@ export const appsRouter = router({
         .refine((input) => input.via === `import` || input.writes.length <= ACTION_LIMITS.steps, { message: `At most ${ACTION_LIMITS.steps} writes per action`, path: [`writes`] })
       )
       .mutation(async ({ ctx, input }) => commitRecordBatch(ctx.session.user.id, input, input.writes, ctx.db, input.writeId, input.via ?? `action`, await recordsViaApp(ctx, input))),
+  }),
+
+  // #VAPP-358 (home-widgets.json APP): the phones' home-screen widgets: what
+  // the member's apps offer, the placed ones' cards, one tap on a button.
+  widgets: router({
+    list: authedProcedure.query(async ({ ctx }) => ({ widgets: await listAppWidgets(ctx.session.user.id) })),
+    read: authedProcedure
+      .input(z.object({ widgets: z.array(widgetRefSchema).max(20) }))
+      .query(async ({ ctx, input }) => ({ widgets: await readAppWidgets(ctx.session.user.id, input.widgets) })),
+    run: authedProcedure
+      .input(widgetRefSchema.extend({ action: z.number().int().min(0).max(9), title: z.string().max(100), writeId: uuid, value: z.string().max(2_000).optional() }))
+      .mutation(async ({ ctx, input }) => ({ widget: await runAppWidget(ctx.session.user.id, input) })),
   }),
 
   /** #VAPP-236 (eApps A2): the `handoff` action (`exponential.apps.handoff`):

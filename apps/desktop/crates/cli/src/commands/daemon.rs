@@ -330,26 +330,7 @@ fn uninstall(args: &[String]) -> CommandResult {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The service file `daemon install` writes (systemd user unit, launchd agent).
-fn service_file() -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
-        Some(dirs::home_dir()?.join("Library/LaunchAgents/at.exponential.cli.plist"))
-    } else {
-        Some(dirs::config_dir()?.join("systemd/user/exponential-daemon.service"))
-    }
-}
-
-/// Whether the per-user service serves this process's data dir: installed,
-/// and no `EXP_DATA_DIR` override ([`service_guard`]).
-pub fn service_installed() -> bool {
-    if api::data_dir_override().is_some() {
-        return false;
-    }
-    if cfg!(windows) {
-        return windows::installed().is_some();
-    }
-    service_file().is_some_and(|file| file.exists())
-}
+pub use runner::computer::service_installed;
 
 /// EXP-641: restart the installed service so a daemon it supervises picks up
 /// a freshly installed binary (`exponential update` swaps the file; the
@@ -473,8 +454,10 @@ mod windows {
 
     use crate::context;
 
-    const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    const RUN_VALUE: &str = "ExponentialService";
+    /// The Run value as installed.
+    pub use runner::computer::run_entry as installed;
+    use runner::computer::{RUN_KEY, RUN_VALUE};
+
     /// The daemon's own quit sweep takes up to 80 s.
     const STOP_WAIT: Duration = Duration::from_secs(100);
 
@@ -490,13 +473,6 @@ mod windows {
             .chain(args.iter().map(|arg| quoted(arg)))
             .collect::<Vec<_>>()
             .join(" ")
-    }
-
-    /// The Run value as installed.
-    pub fn installed() -> Option<String> {
-        let output = reg(&["query", RUN_KEY, "/v", RUN_VALUE]).ok().filter(|output| output.status.success())?;
-        let text = String::from_utf8_lossy(&output.stdout).into_owned();
-        text.lines().find_map(|line| Some(line.split_once("REG_SZ")?.1.trim().to_string()))
     }
 
     pub fn install(exe: &Path, log: &Path, label: Option<&str>, keep_running: bool) -> anyhow::Result<()> {

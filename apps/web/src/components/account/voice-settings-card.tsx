@@ -72,6 +72,7 @@ import { useNow } from "@/hooks/use-now"
 import { useSession } from "@/hooks/use-session"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { agentCollection, deviceCollection, teamCollection } from "@/lib/collections"
+import { asDesktop } from "@exp/domain-contract/desktop-app"
 import { deviceRowIsOnline, listedDevices } from "@/lib/steer-devices"
 import { trpc } from "@/lib/trpc-client"
 
@@ -83,6 +84,7 @@ export interface VoiceDeviceRow {
   deviceId: string
   name: string
   kind: string
+  caps?: readonly string[] | null
   icon?: string | null
   /** #NEW-57: the device doctor's `desktopAudio` (absent = `none`, `[]`). */
   desktopAudio?: { capability: string; apps: readonly AudioApp[] } | null
@@ -182,7 +184,7 @@ export function VoiceSettingsCard({
   const deviceItems = useMemo(() => {
     const byId = new Map(devices.map((device) => [device.deviceId, device] as const))
     const pickable: DevicePickerDevice[] = voiceDeviceOptions(
-      devices.map((device) => ({ deviceId: device.deviceId, name: device.name, kind: device.kind }))
+      devices.map((device) => ({ deviceId: device.deviceId, name: device.name, kind: asDesktop(device).kind }))
     ).flatMap((option) => {
       if (option.id === null) return []
       const device = byId.get(option.id)
@@ -526,6 +528,7 @@ export function useVoiceDeviceRows(): VoiceDeviceRow[] {
           deviceId: device.deviceId,
           name: device.label,
           kind: device.kind,
+          caps: device.caps,
           icon: device.icon,
           desktopAudio: device.doctor?.desktopAudio ?? null,
           online: deviceRowIsOnline(device.lastSeenAt, now),

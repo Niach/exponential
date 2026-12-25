@@ -512,17 +512,17 @@ mismatch deletes the file and the voice backs off (1 min doubling to 1 h).
 
 | what | version | licence | where from | platforms |
 |---|---|---|---|---|
-| CrispASR runtime: `libcrispasr` + ggml (`libggml*`), plus libgomp (GCC Runtime Library Exception) and the reference BLAS on Linux | v0.8.45 release assets | MIT (its `THIRD_PARTY_NOTICES.txt` lists the rest; built without espeak-ng, the only GPL component it knows) | github.com/CrispStrobe/CrispASR releases | Linux x86_64 (CUDA) and Windows x86_64 (Vulkan): downloaded; macOS arm64 (Metal): shipped in the bundle |
+| CrispASR runtime: `libcrispasr` + ggml (`libggml*`), plus libgomp (GCC Runtime Library Exception) and the reference BLAS on Linux | v0.8.55 release assets | MIT (its `THIRD_PARTY_NOTICES.txt` lists the rest; built without espeak-ng, the only GPL component it knows) | github.com/CrispStrobe/CrispASR releases | Linux x86_64 (CUDA on NVIDIA; #EXP-2311: Vulkan on AMD and Intel, with the system's Vulkan loader) and Windows x86_64 (Vulkan): downloaded; macOS arm64 (Metal): shipped in the bundle |
 | NVIDIA CUDA runtime (`libcudart.so.12`) and cuBLAS (`libcublas.so.12`, `libcublasLt.so.12`) | 12.9.79 / 12.9.2.10 | NVIDIA CUDA Toolkit EULA (proprietary, redistributable); its text is kept beside the files | NVIDIA's own wheels on PyPI (`nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`) | Linux x86_64 only |
 | Qwen3-TTS 12 Hz 0.6B Base, F16 GGUF | cstr/qwen3-tts-0.6b-base-GGUF @ 94072f5 | Apache-2.0 | Hugging Face | all three |
 | Qwen3-TTS 12 Hz tokenizer (codec), F16 GGUF | cstr/qwen3-tts-tokenizer-12hz-GGUF @ 344e279 | Apache-2.0 | Hugging Face | all three |
-| NEW-78: CrispASR CPU-only runtime (`libcrispasr` + ggml; on Linux with libgomp (GCC Runtime Library Exception), OpenBLAS (BSD-3-Clause), libgfortran (GCC Runtime Library Exception) and libquadmath (LGPL-2.1)) | v0.8.45 release assets | MIT (+ the listed) | github.com/CrispStrobe/CrispASR releases | Linux x86_64 and Windows x86_64 without a GPU driver, for push to talk only |
-| NEW-78: GNU OpenMP runtime `libgomp.so.1` (inside both Linux CrispASR archives, the CUDA and the CPU-only one; unmodified, from Ubuntu 22.04's `gcc-12`) | as built into CrispASR v0.8.45 | GPL-3.0-or-later WITH GCC-exception-3.1 (GCC Runtime Library Exception); corresponding source: `apt-get source gcc-12`, gcc.gnu.org, or the CrispASR maintainers (their `THIRD_PARTY_NOTICES.txt`) | github.com/CrispStrobe/CrispASR releases | Linux x86_64 only |
+| NEW-78: CrispASR CPU-only runtime (`libcrispasr` + ggml; on Linux with libgomp (GCC Runtime Library Exception), OpenBLAS (BSD-3-Clause), libgfortran (GCC Runtime Library Exception) and libquadmath (LGPL-2.1)) | v0.8.55 release assets | MIT (+ the listed) | github.com/CrispStrobe/CrispASR releases | Linux x86_64 and Windows x86_64 without a GPU driver, for push to talk only |
+| NEW-78: GNU OpenMP runtime `libgomp.so.1` (inside every Linux CrispASR archive, CUDA, Vulkan and CPU-only; unmodified, from Ubuntu 22.04's `gcc-12`) | as built into CrispASR v0.8.55 | GPL-3.0-or-later WITH GCC-exception-3.1 (GCC Runtime Library Exception); corresponding source: `apt-get source gcc-12`, gcc.gnu.org, or the CrispASR maintainers (their `THIRD_PARTY_NOTICES.txt`) | github.com/CrispStrobe/CrispASR releases | Linux x86_64 only |
 | NEW-78: Parakeet TDT 0.6B v3 (NVIDIA), Q8_0 GGUF | cstr/parakeet-tdt-0.6b-v3-GGUF @ dff69b0 | **CC BY 4.0** (attribution + "converted and quantised by cstr" in the notices) | Hugging Face | all three |
 | NEW-78: Silero VAD v6.2, ggml | ggml-org/whisper-vad @ 9ffd54a | MIT | Hugging Face | all three |
 
-Sizes of the first-use download: Linux ~2.97 GB (runtime 196 MB, cuBLAS
-581 MB, model 1.83 GB, codec 358 MB), macOS ~2.19 GB (the models only; the
+Sizes of the first-use download: Linux ~2.97 GB with NVIDIA (runtime 198 MB, cuBLAS
+581 MB, model 1.83 GB, codec 358 MB), ~2.22 GB with AMD or Intel (Vulkan runtime 26 MB), macOS ~2.19 GB (the models only; the
 bundle grows by ~25 MB), Windows ~2.28 GB.
 
 On disk: Linux ~3.29 GB unpacked (runtime + cuBLAS 1.09 GB, models
@@ -533,8 +533,10 @@ bundle, Windows ~2.3 GB.
 
 | path | what | written by |
 |---|---|---|
-| `crispasr-0.8.45/` | the runtime libraries, their licences, one `.<artifact id>.sha256` manifest per artifact (Linux, Windows; macOS reads `Contents/Frameworks` of the bundle instead) | `etalk_crispasr::artifact::ensure` |
-| `crispasr-0.8.45-cpu/` | NEW-78: the CPU-only runtime, where no GPU driver exists (Linux, Windows) | same |
+| `crispasr-0.8.55/` | the runtime libraries (Linux: the CUDA build), their licences, one `.<artifact id>.sha256` manifest per artifact (Linux, Windows; macOS reads `Contents/Frameworks` of the bundle instead) | `etalk_crispasr::artifact::ensure` |
+| `crispasr-0.8.55-vulkan/` | #EXP-2311: Linux's Vulkan build, on AMD and Intel GPUs | same |
+| `crispasr-0.8.55-cpu/` | NEW-78: the CPU-only runtime, where no GPU driver exists (Linux, Windows) | same |
+| `crispasr-0.8.45*/` | an earlier pin: what it holds that the current one still pins (the NVIDIA wheels) moves over, then it is deleted | `etalk_crispasr::retire_old_runtimes` |
 | `models/` | `qwen3-tts-12hz-0.6b-base.gguf`, `qwen3-tts-tokenizer-12hz.gguf`, NEW-78's `parakeet-tdt-0.6b-v3-q8_0.gguf` (674 MB) and `ggml-silero-v6.2.0.bin` (0.9 MB), and their manifests | same |
 | `voices/` | `builtin-<language>.wav`, the built-in clips written out for CrispASR (rewritten when they differ) | `etalk_engine::builtin::materialize` |
 | `no-gpu.txt` | the "this GPU and driver were too slow" verdict (fingerprint + time, 30 days) | the speech worker |

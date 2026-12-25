@@ -177,9 +177,16 @@ pub enum Command {
     /// Amendments 21 (#ARC-63), phone → endpoint only: who answers on this
     /// computer. `agent.get {}`, answered with `agent.info`.
     AgentGet,
-    /// `agent.use {who}`: `exponential` | `claude` | `codex` answers from now
-    /// on, also while its sign-in is missing. Answered with `agent.info`.
-    AgentUse { who: String },
+    /// `agent.use {who, account?, model?}`: `exponential` | `claude` | `codex`
+    /// answers from now on, also while its sign-in is missing. Answered with
+    /// `agent.info`. Amendments 24 (#ARC-44), only with `claude` or `codex`:
+    /// `account` = the login's id in the computer's account store, `model` =
+    /// one of that CLI's models; left out = as picked before.
+    AgentUse {
+        who: String,
+        account: Option<String>,
+        model: Option<String>,
+    },
     /// Amendments 23 (#ARC-67), phone → endpoint only: the user's apps on
     /// this computer. `apps.get {}`, answered with `apps.info`.
     AppsGet,
@@ -387,15 +394,20 @@ pub enum Event {
     /// for 10 s) | `error`.
     ListenError { listen: u32, reason: String },
     /// Amendments 21 (#ARC-63), endpoint → phone only: `agent.info {who,
-    /// voice, progress?, options[]}`. `who` answers now (empty = nobody
+    /// voice, progress?, options[], account?, model?, key}`. `who` answers now (empty = nobody
     /// chosen); `voice` = `ready` | `loading` | `unavailable`; `progress` =
     /// the percent of its download, only while `loading`. At most [`MAX_AGENT_OPTIONS`].
-    /// Sent again when something changes.
+    /// Sent again when something changes. Amendments 24 (#ARC-44): `account`
+    /// and `model` = what is picked for `who`; `key` = the public half of the
+    /// computer's local device key, `None` only from a computer before 24.
     AgentInfo {
         who: String,
         voice: String,
         progress: Option<u8>,
         options: Vec<AgentOption>,
+        account: Option<String>,
+        model: Option<String>,
+        key: Option<[u8; 32]>,
     },
     /// Amendments 23 (#ARC-67), endpoint → phone only: `apps.info
     /// {signedIn, apps[]}`, at once for `apps.*` and again when something
@@ -531,7 +543,15 @@ impl Command {
                 m.push(entry("id", checked(id)?));
                 m.push(entry("arc", Value::Bytes(arc.to_vec())));
             }
-            Command::AgentUse { who } => m.push(entry("who", checked(who)?)),
+            Command::AgentUse { who, account, model } => {
+                m.push(entry("who", checked(who)?));
+                if let Some(account) = account {
+                    m.push(entry("account", checked(account)?));
+                }
+                if let Some(model) = model {
+                    m.push(entry("model", checked(model)?));
+                }
+            }
             Command::ListenStart { listen, lang } => {
                 m.push(entry("listen", uint(*listen as u64)));
                 m.push(entry("lang", checked(lang)?));
@@ -642,6 +662,8 @@ impl Command {
             "agent.get" => Command::AgentGet,
             "agent.use" => Command::AgentUse {
                 who: cbor::req_text(m, "who", W)?,
+                account: cbor::opt_text(m, "account", W)?,
+                model: cbor::opt_text(m, "model", W)?,
             },
             "apps.get" => Command::AppsGet,
             t @ ("apps.show" | "apps.hide") => {
@@ -836,6 +858,9 @@ impl Event {
                 voice,
                 progress,
                 options,
+                account,
+                model,
+                key,
             } => {
                 if options.len() > MAX_AGENT_OPTIONS {
                     return Err(Error::TooLarge(options.len()));
@@ -856,6 +881,15 @@ impl Event {
                     m.push(entry("progress", uint(u64::from((*progress).min(100)))));
                 }
                 m.push(entry("options", Value::Array(options)));
+                if let Some(account) = account {
+                    m.push(entry("account", checked(account)?));
+                }
+                if let Some(model) = model {
+                    m.push(entry("model", checked(model)?));
+                }
+                if let Some(key) = key {
+                    m.push(entry("key", Value::Bytes(key.to_vec())));
+                }
             }
             Event::AppsInfo { signed_in, apps } => {
                 if apps.len() > MAX_APPS {
@@ -1057,6 +1091,12 @@ impl Event {
                     voice: cbor::req_text(m, "voice", W)?,
                     progress: cbor::opt_uint(m, "progress", W)?.map(|p| p.min(100) as u8),
                     options,
+                    account: cbor::opt_text(m, "account", W)?,
+                    model: cbor::opt_text(m, "model", W)?,
+                    key: match cbor::get(m, "key") {
+                        None | Some(Value::Null) => None,
+                        Some(v) => Some(cbor::key32(v, W)?),
+                    },
                 }
             }
             "apps.info" => {

@@ -75,19 +75,23 @@ class ComposerDraftBinding(
     }
 
     /**
-     * The field's target now; null [accountId], [target] or [teamId] = a
-     * plain field (the team not resolved yet, an edit composer). Re-binding
-     * the same target is a no-op.
+     * The field's target now; null [accountId] or [target] = a plain field (an
+     * edit composer). A null [teamId] (not resolved yet) binds all the same:
+     * what is typed is kept on this device and goes out once the team is
+     * known (#ERR-59). Re-binding the same target is a no-op.
      */
     fun bind(accountId: String?, target: ComposerDraft.Target?, teamId: String?) {
-        val next = if (accountId != null && target != null && !teamId.isNullOrEmpty()) {
-            Bound(ComposerDraftWriter.Id(accountId, target.key), teamId)
+        val next = if (accountId != null && target != null) {
+            Bound(ComposerDraftWriter.Id(accountId, target.key), teamId.orEmpty())
         } else {
             null
         }
         if (next?.id == bound?.id) {
             // Same key: only the team may have moved (a draft files there).
+            // A team once known is never taken back.
+            if (next == null || next.teamId.isEmpty()) return
             bound = next
+            writer.team(next.id, next.teamId)
             return
         }
         val previous = bound
@@ -147,6 +151,25 @@ class ComposerDraftBinding(
         }
         val stored = writer.local(at.id) ?: sentText
         writer.write(at.id, at.teamId, ComposerSend.textAfterSend(sentText, stored), now = true)
+    }
+
+    /**
+     * #ERR-59: Send was pressed and the message is about to be stored. The
+     * caller empties the field next, which is NOT an edit: the draft stays as
+     * it is until [settleSent] (stored) or [putBack] (it could not be).
+     */
+    fun holdForSend(): Bound? {
+        known = ""
+        edited = true
+        return bound
+    }
+
+    /** The message could not be stored: its text is in the field again, before anything typed since. */
+    fun putBack(at: Bound?, sentText: String) {
+        if (at == null || at.id != bound?.id) return
+        val typed = field.value
+        setField(if (typed.isBlank()) sentText else "$sentText\n\n$typed")
+        writeNow()
     }
 
     /** Discard the draft (a reply's Cancel): empties the field and deletes the row. */
