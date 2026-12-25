@@ -370,6 +370,61 @@ fn a_failed_migration_puts_the_older_arcd_back() {
     assert!(!machine.data().join("arcd-migration.json").exists());
 }
 
+/// The service moves an older arcd in by itself; one cut off half way goes
+/// back and moves again; a person's way back stays.
+#[test]
+fn the_service_moves_an_older_arcd_in_by_itself() {
+    let machine = Machine::new("itself");
+    machine.sign_in();
+    let device = machine.old_arcd();
+    // A migration killed after the older arcd stopped: nobody has the key.
+    machine.systemctl(&["--user", "disable", "--now", "arcd.service"]);
+    let old = machine.old();
+    std::fs::create_dir_all(machine.data().join("arc").join(&device)).unwrap();
+    let record = json!({
+        "moved": [], "legacy": old, "backends": [], "devices": [device.clone()], "root": null,
+        "link": null, "service": true, "installed": true, "unfinished": true,
+    });
+    std::fs::write(machine.data().join("arcd-migration.json"), record.to_string()).unwrap();
+
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    let whole = || {
+        let record = std::fs::read_to_string(machine.data().join("arcd-migration.json")).unwrap_or_default();
+        record.contains("\"unfinished\": false")
+    };
+    wait(&format!("the older arcd moved{}", machine.logs()), whole);
+    assert!(machine.old_pid().is_none() && !old.exists());
+    assert!(!machine.config().join("systemd/user/arcd.service").exists());
+    assert_eq!(machine.ids().len(), 2, "{:?}{}", machine.ids(), machine.logs());
+    assert!(machine.worker("arc").is_some() && machine.data().join("arc").join(&device).join("identity").exists());
+
+    let back = machine.run("exponential", &["arc", "migrate", "--rollback"]);
+    assert!(back.status.success(), "{}{}", text(&back), machine.logs());
+    wait("the older arcd again", || machine.old_pid().is_some());
+    machine.systemctl(&["--user", "restart", "exponential-daemon"]);
+    std::thread::sleep(Duration::from_secs(20));
+    assert!(machine.old_pid().is_some() && !machine.ids().contains(&"arc".to_string()), "a person put it back{}", machine.logs());
+}
+
+/// The same person is paired with this runner already: the older arcd only
+/// goes away.
+#[test]
+fn an_older_arcd_of_a_person_paired_here_only_goes() {
+    let machine = Machine::new("known");
+    machine.old_arcd();
+    std::fs::create_dir_all(machine.data()).unwrap();
+    machine.pair(&machine.data());
+    let moved = machine.run("exponential", &["arc", "migrate"]);
+    assert!(moved.status.success(), "{}{}", text(&moved), machine.logs());
+    assert_eq!(machine.ids(), ["arc"]);
+    assert!(machine.old_pid().is_none() && !machine.old().exists());
+    let back = machine.run("exponential", &["arc", "migrate", "--rollback"]);
+    assert!(back.status.success(), "{}{}", text(&back), machine.logs());
+    wait("the older arcd again", || machine.old_pid().is_some());
+    assert_eq!(machine.ids(), ["arc"], "this runner's own pairing stays");
+}
+
 /// What `exponential arc pair` leaves behind for the phone `n`: its store
 /// under `data` and its entry in the registry, as the running daemon sees a
 /// pairing appear (#ARC-72).

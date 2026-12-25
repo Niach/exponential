@@ -1,11 +1,13 @@
 //! `arcd migrate` (#EXP-2807): an older, separate arcd (its own data dir,
 //! service and binary) becomes the ARC backend of this machine's one runner.
 //!
-//! It runs only when asked for (`arcd install`, `arcd migrate`), never from
-//! an update or the daemon. The order keeps ONE holder of the pairing's key
-//! at any time: the old service stops before the new worker can start, and
-//! the old dir, unit and binary are renamed, never deleted. A failed step
-//! puts everything back; `--rollback` does the same later.
+//! The installed service does it by itself once nothing runs in it
+//! ([`watch`]); `arcd install` and `arcd migrate` do it now. The order keeps
+//! ONE holder of the pairing's key at any time: the old service stops before
+//! the new worker can start, and the old dir, unit and binary are renamed,
+//! never deleted. A failed step puts everything back, and so does the
+//! service's next start when a migration was cut off; `--rollback` does the
+//! same later, and the service then leaves the older arcd alone.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -26,6 +28,18 @@ const LABEL: &str = "com.agentremotecontrols.arcd";
 const MIGRATED: &str = "migrated";
 /// What the migration did, for the way back.
 const RECORD: &str = "arcd-migration.json";
+/// Held by the one migration (or way back) that runs.
+const LOCK: &str = "arcd-migration.lock";
+/// The service leaves the older arcd alone: [`KEPT`] once a person put it
+/// back, else the version whose try failed.
+const STAYS: &str = "arcd-stays";
+const KEPT: &str = "kept";
+/// The service's own run of this command.
+const BY_SERVICE: &str = "--by-service";
+/// How long after its start the service looks, and how often again while
+/// sessions run in it.
+const FIRST_LOOK: Duration = Duration::from_secs(10);
+const LOOK: Duration = Duration::from_secs(60);
 /// The old speech folder: its models are the machine's here.
 const SPEECH: &str = "speech";
 /// How long the old daemon has to stop, the new worker to come up.
@@ -52,6 +66,9 @@ struct Record {
     service: bool,
     /// The migration installed this runner's service (there was none).
     installed: bool,
+    /// Cut off before its end. (A record from before this field is whole.)
+    #[serde(default)]
+    unfinished: bool,
 }
 
 /// The unit (Linux) or agent (macOS) of the old arcd.
@@ -94,6 +111,9 @@ fn device(entry: &Entry) -> anyhow::Result<String> {
 struct Found {
     legacy: PathBuf,
     entries: Vec<Entry>,
+    /// Pairings of a person this runner is paired with already: they go
+    /// with the older arcd.
+    known: Vec<Entry>,
     service: Option<PathBuf>,
     exe: Option<PathBuf>,
     drop_ins: Vec<PathBuf>,
@@ -103,18 +123,16 @@ fn find(data: &Path) -> anyhow::Result<Found> {
     let legacy = legacy(data).ok_or_else(|| anyhow!("no older arcd with a pairing on this computer"))?;
     let entries = Registry::load(&legacy).map_err(|err| anyhow!(err))?.unwrap_or_default().backends;
     let here = Registry::load(data).map_err(|err| anyhow!(err))?.unwrap_or_default();
+    let (known, entries): (Vec<Entry>, Vec<Entry>) = entries.into_iter().partition(|entry| {
+        let user = entry.config_str("user");
+        user.is_some() && here.backends.iter().any(|known| known.kind == entry.kind && known.config_str("user") == user)
+    });
     for entry in &entries {
         if entry.kind != "arc" {
             bail!("backend `{}` of the older arcd is a `{}`, not an ARC", entry.id, entry.kind);
         }
         let device = device(entry)?;
         Store::of(&legacy, &device).load().map_err(|err| anyhow!("the older arcd's pairing `{}` does not load: {err}", entry.id))?;
-        let taken = here.backends.iter().find(|known| {
-            known.kind == entry.kind && known.config_str("user").is_some() && known.config_str("user") == entry.config_str("user")
-        });
-        if let Some(known) = taken {
-            bail!("this runner is paired with the same person already (backend `{}`)", known.id);
-        }
         if Store::of(data, &device).dir().exists() {
             bail!("{} is there already", Store::of(data, &device).dir().display());
         }
@@ -126,7 +144,7 @@ fn find(data: &Path) -> anyhow::Result<Found> {
         .and_then(|file| std::fs::read_dir(with_suffix(file, "d")).ok())
         .map(|dir| dir.flatten().map(|entry| entry.path()).collect())
         .unwrap_or_default();
-    Ok(Found { legacy, entries, exe: service_exe(&text), service, drop_ins })
+    Ok(Found { legacy, entries, known, exe: service_exe(&text), service, drop_ins })
 }
 
 /// `path` with `.suffix` added.
@@ -137,16 +155,114 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// The migration's lock, or `None` while another one runs.
+fn lock(data: &Path) -> anyhow::Result<Option<std::fs::File>> {
+    std::fs::create_dir_all(data)?;
+    let file = std::fs::File::options().create(true).truncate(false).write(true).open(data.join(LOCK))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
+    }
+}
+
+/// Whether the service still has to do something about an older arcd.
+fn due(data: &Path) -> bool {
+    if read_record(data).is_ok_and(|record| record.unfinished) {
+        return true;
+    }
+    let stays = std::fs::read_to_string(data.join(STAYS)).unwrap_or_default();
+    stays != KEPT && stays != crate::cli_version() && legacy(data).is_some()
+}
+
+/// The installed service's host: an older arcd moves in by itself, in a
+/// process of its own (the host starts again for the new backend), once no
+/// session runs in the host.
+pub fn watch(data: &Path) {
+    if !cfg!(unix) || api::data_dir_override().is_some() || !daemon::service_installed() || !due(data) {
+        return;
+    }
+    let data = data.to_path_buf();
+    let watching = std::thread::Builder::new().name("older-arcd".into()).spawn(move || {
+        let host = std::process::id();
+        std::thread::sleep(FIRST_LOOK);
+        while !daemon::shutdown_requested() && due(&data) {
+            if runner_core::host::daemon_pid(&data) == Some(host) && registry::sessions_owned_by(&data, host) == 0 {
+                log::info!("an older arcd is on this computer: moving it into this runner");
+                match runner_core::host::running_exe().and_then(|exe| background_command(exe).args(["arc", "migrate", BY_SERVICE]).stdin(Stdio::null()).status()) {
+                    Ok(status) => log::info!("the older arcd's move ended: {status}"),
+                    Err(err) => log::warn!("move the older arcd: {err}"),
+                }
+            }
+            std::thread::sleep(LOOK);
+        }
+    });
+    if let Err(err) = watching {
+        log::warn!("watch for an older arcd: {err}");
+    }
+}
+
+/// The service's own migration: what an earlier one left half done goes
+/// back first, and a failure is not tried again before the next version.
+fn by_service(data: &Path) -> CommandResult {
+    let Some(_lock) = lock(data)? else { return Ok(ExitCode::SUCCESS) };
+    let mut done = Ok(());
+    if let Some(mut record) = read_record(data).ok().filter(|record| record.unfinished) {
+        println!("A migration was cut off: putting the older arcd back first.");
+        // This runs in the service: it stays.
+        record.installed = false;
+        done = rollback(data, &record);
+    }
+    let done = done.and_then(|()| if due(data) { migrate_or_back(data, &find(data)?, true) } else { Ok(()) });
+    if let Err(err) = done {
+        std::fs::write(data.join(STAYS), crate::cli_version())?;
+        return Err(err);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Migrates, or puts everything back.
+fn migrate_or_back(data: &Path, found: &Found, by_service: bool) -> anyhow::Result<()> {
+    let mut record = Record {
+        moved: vec![],
+        legacy: found.legacy.clone(),
+        backends: vec![],
+        devices: vec![],
+        root: None,
+        link: None,
+        service: found.service.is_some(),
+        installed: false,
+        unfinished: true,
+    };
+    let moved = migrate(data, found, &mut record, by_service).and_then(|()| {
+        record.unfinished = false;
+        save_record(data, &record)
+    });
+    if let Err(err) = moved {
+        eprintln!("Migration failed: {err:#}\nPutting the older arcd back.");
+        rollback(data, &record).context("put the older arcd back")?;
+        return Err(err.context("nothing was migrated; the older arcd is back as it was"));
+    }
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> CommandResult {
     daemon::service_guard(api::data_dir_override().as_deref(), "arc migrate")?;
     let mut args = args.to_vec();
     let dry = take_flag(&mut args, "--dry-run");
     let now = take_flag(&mut args, "--now");
     let back = take_flag(&mut args, "--rollback");
+    let service = take_flag(&mut args, BY_SERVICE);
     reject_unknown_flags(&args)?;
     let data = context::data_dir();
+    if service {
+        return by_service(&data);
+    }
+    let _lock = lock(&data)?.ok_or_else(|| anyhow!("the older arcd is being moved right now: try again in a minute"))?;
     if back {
         let record = read_record(&data)?;
+        // First: the service looks while the older arcd comes back.
+        std::fs::write(data.join(STAYS), KEPT)?;
         rollback(&data, &record)?;
         println!("The older arcd is back as it was.");
         return Ok(ExitCode::SUCCESS);
@@ -161,21 +277,8 @@ pub fn run(args: &[String]) -> CommandResult {
     if live > 0 && !now {
         bail!("the daemon hosts {live} session(s), and adding a backend restarts it: run this again when they are done, or with --now (they continue after the restart)");
     }
-    let mut record = Record {
-        moved: vec![],
-        legacy: found.legacy.clone(),
-        backends: vec![],
-        devices: vec![],
-        root: None,
-        link: None,
-        service: found.service.is_some(),
-        installed: false,
-    };
-    if let Err(err) = migrate(&data, &found, &mut record) {
-        eprintln!("Migration failed: {err:#}\nPutting the older arcd back.");
-        rollback(&data, &record).context("put the older arcd back")?;
-        return Err(err.context("nothing was migrated; the older arcd is back as it was"));
-    }
+    migrate_or_back(&data, &found, false)?;
+    let _ = std::fs::remove_file(data.join(STAYS));
     println!("\nYour ARC is answered by this runner now; the pairing is the same.");
     println!("`arcd migrate --rollback` puts the older arcd back.");
     Ok(ExitCode::SUCCESS)
@@ -185,6 +288,9 @@ fn describe(found: &Found, data: &Path, live: usize) {
     println!("Older arcd: {}", found.legacy.display());
     for entry in &found.entries {
         println!("  pairing `{}`: {}", entry.id, entry.config_str("name").unwrap_or("?"));
+    }
+    for entry in &found.known {
+        println!("  pairing `{}`: not needed, this runner is paired with the same person already", entry.id);
     }
     println!("Into:       {}", data.display());
     match &found.service {
@@ -207,7 +313,7 @@ fn describe(found: &Found, data: &Path, live: usize) {
     }
 }
 
-fn migrate(data: &Path, found: &Found, record: &mut Record) -> anyhow::Result<()> {
+fn migrate(data: &Path, found: &Found, record: &mut Record, by_service: bool) -> anyhow::Result<()> {
     save_record(data, record)?;
     // 1. The old daemon stops: from here nobody holds the key.
     stop_old(&found.legacy, found.service.as_deref())?;
@@ -257,8 +363,8 @@ fn migrate(data: &Path, found: &Found, record: &mut Record) -> anyhow::Result<()
     save_record(data, record)?;
     registry.save(data).map_err(|err| anyhow!(err))?;
 
-    // 5. One service.
-    if runner_core::host::daemon_pid(data).is_none() || !daemon::service_installed() {
+    // 5. One service (already there when it does this itself).
+    if !by_service && (runner_core::host::daemon_pid(data).is_none() || !daemon::service_installed()) {
         record.installed = !daemon::service_installed();
         save_record(data, record)?;
         // It waits until the daemon runs, and only says so when it does not.

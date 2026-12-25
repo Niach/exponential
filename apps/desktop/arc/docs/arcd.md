@@ -48,10 +48,15 @@ brings its pairing over, so the phone and the ARC keep working unpaired:
 4. The pairing joins `backends.json`, beside the account the daemon serves
    already. The daemon restarts into one worker per backend.
 
-It runs only when asked for. While the daemon hosts sessions it refuses
-(`--now` overrides: they continue after the restart). When a step fails it puts
-everything back.
-`--rollback` does that later, with the voices and device list of today. What
+The installed service does this by itself, soon after it starts and once no
+session runs in it. A move that fails is tried again with the next version;
+one that was cut off is put back at the next start and then done again. By
+hand, `arcd migrate` refuses while the daemon hosts sessions (`--now`
+overrides: they continue after the restart). When a step fails it puts
+everything back. A pairing with a person this runner is paired with already is
+not copied: it goes away with the older arcd.
+`--rollback` does that later, with the voices and device list of today, and
+the service leaves the older arcd alone from then on. What
 a drop-in of the old unit set no longer applies; the dry run lists them.
 
 ## Agent login

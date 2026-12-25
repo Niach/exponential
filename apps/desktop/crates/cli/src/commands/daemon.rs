@@ -47,7 +47,11 @@ fn run_daemon(args: &[String]) -> CommandResult {
         Some(id) => runner::machine::worker(&kinds, &id, label_flag),
         // #EXP-2751: the machine's backends as `backends.json` lists them,
         // and (#AOS-1) the local backend every machine runs.
-        None => runner::machine::host(&kinds, label_flag),
+        None => {
+            // #EXP-2807: an older, separate arcd moves in by itself.
+            super::arc_migrate::watch(&context::data_dir());
+            runner::machine::host(&kinds, label_flag)
+        }
     }
 }
 
