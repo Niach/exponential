@@ -17,11 +17,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Context as _};
+use anyhow::Context as _;
 use api::accounts::AuthStore;
-use api::login::{AuthClient, DevicePoll};
+use api::login::{AuthClient, DeviceSignInError};
 use backend_arc::answers::{self, Info, State, Who};
-use backend_arc::here::{unix_now, Here};
+use backend_arc::here::{self, unix_now, Here};
 use backend_arc::kind::{self, AddArgs, Settings};
 use backend_arc::pair::Progress;
 use eagent::agent::CodingAgent;
@@ -30,7 +30,7 @@ use runner_core::backends::{AgentPolicy, Entry, Registry};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
-use self::view::{Browser, Computer, Offered, Setup};
+use self::view::{Browser, Computer, Offered, Phone, Setup};
 use super::{backends, CommandResult};
 use crate::context;
 
@@ -46,6 +46,10 @@ const SIGN_IN: Duration = Duration::from_secs(15 * 60);
 /// How long "Remove" and a fresh start may take until the popup may say that
 /// the service isn't running.
 const START_GRACE: Duration = Duration::from_secs(20);
+/// How long a phone that scanned has to start signing this computer in,
+/// counted from the pairing: the service starts and the phone comes back.
+/// An older app never does.
+const PHONE_ASKS: Duration = Duration::from_secs(20);
 
 const LOCK: &str = "tray.lock";
 /// A second start asks the first one to the front with this file.
@@ -151,6 +155,10 @@ struct Tray {
     first: bool,
     /// Since when the service may still be coming up.
     starting: Option<Instant>,
+    /// The phone that connects scanned the code (no codes were compared).
+    scanned: bool,
+    /// When it was paired: it may sign this computer in now.
+    asks: Option<Instant>,
 }
 
 impl Tray {
@@ -183,6 +191,24 @@ impl Tray {
             page: Arc::default(),
             first: false,
             starting: None,
+            scanned: false,
+            asks: None,
+        }
+    }
+
+    fn here(&self) -> Here {
+        let settings = self.entry().and_then(|entry| Settings::of(&entry, &self.data_dir).ok());
+        settings.map(|settings| Here::load(settings.store.dir())).unwrap_or_default()
+    }
+
+    /// Whether the phone signs this computer in.
+    fn phone(&self) -> Phone {
+        match self.here().link {
+            Some(here::Link::Confirm) => Phone::Confirm,
+            // Only right after the pairing it was about.
+            Some(here::Link::Failed) if self.asks.is_some() => Phone::Failed,
+            None if self.asks.is_some_and(|since| since.elapsed() < PHONE_ASKS) => Phone::Soon,
+            _ => Phone::None,
         }
     }
 
@@ -195,8 +221,9 @@ impl Tray {
         let front = std::fs::remove_file(self.data_dir.join(FRONT)).is_ok();
         let popup = view::tray(&computer, self.info.as_ref());
         let settings = view::settings(&computer, self.info.as_ref());
+        let phone = if matches!(self.setup, Some(Setup::Steps { .. })) { self.phone() } else { Phone::None };
         let mut state = json!({
-            "setup": self.setup.as_ref().map(|setup| view::setup(setup, self.info.as_ref())),
+            "setup": self.setup.as_ref().map(|setup| view::setup(setup, self.info.as_ref(), phone)),
             "height": {"tray": ui::popup_height(&popup), "settings": ui::settings_height(&settings)},
             "tray": popup,
             "settings": settings,
@@ -255,9 +282,8 @@ impl Tray {
         if self.asked.elapsed() >= if waiting { ASK_SOON } else { ASK_IDLE } {
             self.ask_now();
         }
-        if let (Some(Setup::Hello { since }), Some(entry)) = (&self.setup, self.entry()) {
-            let here = Settings::of(&entry, &self.data_dir).map(|settings| Here::load(settings.store.dir())).unwrap_or_default();
-            if here.answered.is_some_and(|at| at >= *since) {
+        if let Some(Setup::Hello { since }) = &self.setup {
+            if self.here().answered.is_some_and(|at| at >= *since) {
                 self.setup = Some(Setup::Works);
             }
         }
@@ -284,6 +310,7 @@ impl Tray {
         match event {
             Event::Press(press) => self.press(&press),
             Event::Pairing { run, progress } if run == self.run => {
+                self.scanned = matches!(progress, Progress::Scanned { .. });
                 self.setup = Some(match progress {
                     Progress::Waiting(waiting) => Setup::Scan { link: waiting.link, ticket: waiting.ticket, replaces: self.entry().is_some() },
                     Progress::Scanned { phone } => Setup::Connecting { title: format!("Connecting {phone}…") },
@@ -296,6 +323,7 @@ impl Tray {
             Event::Paired { run, result } if run == self.run => match result {
                 Ok(offered) => {
                     self.first = true;
+                    self.asks = self.scanned.then(Instant::now);
                     // What was known is about the pairing before.
                     self.info = None;
                     self.setup = Some(Setup::Steps { offered, browser: None });
@@ -331,6 +359,15 @@ impl Tray {
             }
             Event::Info(info) => {
                 self.info = info;
+                // The phone signed this computer in meanwhile: the browser's
+                // sign-in ends.
+                let signed_in = self.info.as_ref().is_some_and(|info| view::state(info, Who::Exponential) != &State::SignIn);
+                if signed_in && matches!(self.setup, Some(Setup::Steps { browser: Some(Browser::Exponential), .. })) {
+                    self.stop_running();
+                    if let Some(Setup::Steps { browser, .. }) = &mut self.setup {
+                        *browser = None;
+                    }
+                }
                 let done = self.info.as_ref().is_some_and(view::ready);
                 if done && matches!(self.setup, Some(Setup::Steps { browser: None, .. })) {
                     self.setup = self.first.then(|| Setup::Hello { since: unix_now() });
@@ -384,9 +421,11 @@ impl Tray {
                     self.steps();
                 }
             }
+            "sign_out" => self.sign_out(),
             "later" | "done" => {
                 self.stop_running();
                 self.first = false;
+                self.asks = None;
                 self.setup = None;
             }
             "remove" => self.setup = Some(Setup::Remove),
@@ -442,6 +481,20 @@ impl Tray {
                 let _ = tx.send(Event::Pairing { run, progress });
             });
             let _ = tx.send(Event::Paired { run, result });
+        });
+    }
+
+    /// Signs this computer out of Exponential; the ARC and the CLIs' logins
+    /// stay.
+    fn sign_out(&mut self) {
+        let auth = AuthStore::load(self.data_dir.clone());
+        let Some(account) = auth.signed_in_accounts().into_iter().find(|account| !account.is_local()) else { return };
+        let (data_dir, ask) = (self.data_dir.clone(), self.ask.clone());
+        std::thread::spawn(move || {
+            if let Err(err) = runner::pages::sign_out(&data_dir, &account.id) {
+                log::error!("tray: sign out: {err}");
+            }
+            let _ = ask.send(true);
         });
     }
 
@@ -580,6 +633,14 @@ pub struct PagesArc;
 
 #[cfg(unix)]
 impl runner::pages::ArcPairing for PagesArc {
+    fn phone_sign_in(&self, dir: &Path) -> runner::pages::PhoneSignIn {
+        let settings = arc_entry(dir).and_then(|entry| Settings::of(&entry, dir).ok());
+        match settings.and_then(|settings| Here::load(settings.store.dir()).link) {
+            Some(here::Link::Confirm) => runner::pages::PhoneSignIn::Confirm,
+            _ => runner::pages::PhoneSignIn::None,
+        }
+    }
+
     fn paired(&self, dir: &Path) -> Option<String> {
         arc_entry(dir).map(|entry| entry.config_str("name").filter(|name| !name.is_empty()).unwrap_or("ARC").to_string())
     }
@@ -637,36 +698,21 @@ fn pair(data_dir: &Path, stopped: oneshot::Receiver<()>, on_progress: impl FnMut
     Ok(if answer == device_registry::Answer::Computer { Offered::Clis } else { Offered::All })
 }
 
-/// The browser sign-in of `exponential login`.
+/// The browser sign-in of `exponential login`. An account that is here by
+/// then (the phone was faster) stays.
 fn sign_in_exponential(data_dir: &Path, stop: &AtomicBool, page: &std::sync::Mutex<Option<String>>) -> anyhow::Result<()> {
     let client = AuthClient::new();
-    let instance = std::env::var("EXP_INSTANCE").unwrap_or_else(|_| super::login::DEFAULT_INSTANCE.to_string());
-    let instance = api::login::normalize_instance_url(&instance);
+    let instance = api::login::default_instance();
     let grant = client.request_device_code(&instance).context("start the sign-in")?;
     let url = grant.verification_uri_complete.clone().unwrap_or_else(|| grant.verification_uri.clone());
     *page.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(url.clone());
     open::that_detached(url).context("open the browser")?;
-    let deadline = Instant::now() + Duration::from_secs(grant.expires_in);
-    let mut interval = Duration::from_secs(grant.interval.max(1));
-    loop {
-        if Instant::now() >= deadline {
-            bail!("the sign-in page expired");
-        }
-        std::thread::sleep(interval);
-        if stop.load(Ordering::SeqCst) {
-            bail!("stopped");
-        }
-        match client.poll_device_token(&instance, &grant.device_code)? {
-            DevicePoll::Authorized { token } => {
-                super::login::finish(&client, &instance, token)?;
-                backends::prepare_install(data_dir)?;
-                return Ok(());
-            }
-            DevicePoll::Pending => {}
-            DevicePoll::SlowDown => interval += Duration::from_secs(5),
-            DevicePoll::Expired => bail!("the sign-in page expired"),
-            DevicePoll::Denied => bail!("declined in the browser"),
-        }
+    let stopped = || stop.load(Ordering::SeqCst);
+    let token = client.wait_for_device(&instance, &grant, &stopped)?;
+    match client.sign_in_computer(data_dir, &instance, &token, &stopped) {
+        Ok(()) => backends::prepare_install(data_dir),
+        Err(DeviceSignInError::AlreadySignedIn) => Ok(()),
+        Err(err) => Err(err.into()),
     }
 }
 

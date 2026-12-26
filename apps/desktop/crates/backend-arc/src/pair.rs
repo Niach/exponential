@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use device_registry::scan::{SCAN_TTL_SECS, SECRET_LEN};
-use device_registry::{Answer, Candidate, CandidateStep, Caps, DeviceKind, ScanLink, ScanWindow};
+use device_registry::{Answer, Candidate, CandidateStep, Caps, DeviceKey, DeviceKind, ScanLink, ScanWindow};
 use enet_core::{EndpointId, Event, Node, Ticket};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -106,6 +106,9 @@ pub struct Pairing {
     pub paired: Paired,
     /// Who should answer, when the phone that scanned said so.
     pub answer: Answer,
+    /// The phone that proved it scanned the code on this screen; `None` =
+    /// two people compared codes instead.
+    pub scanned: Option<DeviceKey>,
 }
 
 /// What ends the wait for the next message.
@@ -217,8 +220,12 @@ pub async fn pair(
                 }
                 CandidateStep::Paired { cert, registry } => {
                     answered = from;
-                    let answer = candidate.scanned().map_or(Answer::Unset, |scan| scan.answer);
-                    return Ok(Pairing { paired: Paired { seed, cert, registry }, answer });
+                    let scan = candidate.scanned();
+                    return Ok(Pairing {
+                        paired: Paired { seed, cert, registry },
+                        answer: scan.map_or(Answer::Unset, |scan| scan.answer),
+                        scanned: scan.map(|scan| scan.approver),
+                    });
                 }
                 CandidateStep::Declined => {
                     answered = from;

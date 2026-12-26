@@ -104,6 +104,9 @@ async fn a_scan_pairs_without_comparing() {
     assert_eq!(pairing.answer, Answer::Exponential);
     assert_eq!(scanned, ["Anna's iPhone"]);
     assert_eq!(pairing.paired.cert.caps, Caps::RUNNER);
+    // This phone may sign the computer in (#ARC-44).
+    let phone = Identity::from_bytes([0x41; 32]).endpoint_id();
+    assert_eq!(pairing.scanned.as_ref(), Some(phone.as_bytes()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -121,6 +124,7 @@ async fn a_wrong_secret_falls_back_to_comparing() {
     .await;
     assert_eq!(pairing.answer, Answer::Unset);
     assert_eq!(seen, [phone_code.await.unwrap()]);
+    assert_eq!(pairing.scanned, None, "a compared code signs nobody in");
 }
 
 /// A stand-in phone for trying the tray app by hand: reads what it scans (a

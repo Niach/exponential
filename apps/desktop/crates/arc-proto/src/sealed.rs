@@ -187,6 +187,11 @@ pub enum Command {
         account: Option<String>,
         model: Option<String>,
     },
+    /// Amendments 26 (#ARC-44), phone → endpoint only: sign this computer in
+    /// to Exponential. `agent.link {}`, answered with `agent.link.info`.
+    AgentLink,
+    /// `agent.link.cancel {}`: the phone that asked no longer wants it.
+    AgentLinkCancel,
     /// Amendments 23 (#ARC-67), phone → endpoint only: the user's apps on
     /// this computer. `apps.get {}`, answered with `apps.info`.
     AppsGet,
@@ -409,6 +414,16 @@ pub enum Event {
         model: Option<String>,
         key: Option<[u8; 32]>,
     },
+    /// Amendments 26 (#ARC-44), endpoint → phone only: `agent.link.info
+    /// {state, server?, code?}`, at once and again on every change. `state` =
+    /// `confirm` | `done` | `already` | `local` | `failed`; `server` and
+    /// `code` only with `confirm`: the code to approve, and where. `code` is
+    /// never logged.
+    AgentLinkInfo {
+        state: String,
+        server: Option<String>,
+        code: Option<String>,
+    },
     /// Amendments 23 (#ARC-67), endpoint → phone only: `apps.info
     /// {signedIn, apps[]}`, at once for `apps.*` and again when something
     /// changes. `signedIn: false` = the computer has no Exponential sign-in;
@@ -498,6 +513,8 @@ impl Command {
             Command::ListenCancel { .. } => "listen.cancel",
             Command::AgentGet => "agent.get",
             Command::AgentUse { .. } => "agent.use",
+            Command::AgentLink => "agent.link",
+            Command::AgentLinkCancel => "agent.link.cancel",
             Command::AppsGet => "apps.get",
             Command::AppsShow { .. } => "apps.show",
             Command::AppsHide { .. } => "apps.hide",
@@ -538,7 +555,11 @@ impl Command {
                 m.push(entry("voice", checked(voice)?));
                 m.push(entry("name", capped(name, MAX_VOICE_NAME)?));
             }
-            Command::ListenCheck | Command::AgentGet | Command::AppsGet => {}
+            Command::ListenCheck
+            | Command::AgentGet
+            | Command::AgentLink
+            | Command::AgentLinkCancel
+            | Command::AppsGet => {}
             Command::AppsShow { id, arc } | Command::AppsHide { id, arc } => {
                 m.push(entry("id", checked(id)?));
                 m.push(entry("arc", Value::Bytes(arc.to_vec())));
@@ -665,6 +686,8 @@ impl Command {
                 account: cbor::opt_text(m, "account", W)?,
                 model: cbor::opt_text(m, "model", W)?,
             },
+            "agent.link" => Command::AgentLink,
+            "agent.link.cancel" => Command::AgentLinkCancel,
             "apps.get" => Command::AppsGet,
             t @ ("apps.show" | "apps.hide") => {
                 let id = cbor::req_text(m, "id", W)?;
@@ -715,6 +738,7 @@ impl Event {
             Event::ListenText { .. } => "listen.text",
             Event::ListenError { .. } => "listen.error",
             Event::AgentInfo { .. } => "agent.info",
+            Event::AgentLinkInfo { .. } => "agent.link.info",
             Event::AppsInfo { .. } => "apps.info",
             Event::DisplayAck { .. } => "display.ack",
             Event::Unknown(t) => t,
@@ -889,6 +913,15 @@ impl Event {
                 }
                 if let Some(key) = key {
                     m.push(entry("key", Value::Bytes(key.to_vec())));
+                }
+            }
+            Event::AgentLinkInfo { state, server, code } => {
+                m.push(entry("state", checked(state)?));
+                if let Some(server) = server {
+                    m.push(entry("server", checked(server)?));
+                }
+                if let Some(code) = code {
+                    m.push(entry("code", checked(code)?));
                 }
             }
             Event::AppsInfo { signed_in, apps } => {
@@ -1099,6 +1132,11 @@ impl Event {
                     },
                 }
             }
+            "agent.link.info" => Event::AgentLinkInfo {
+                state: cbor::req_text(m, "state", W)?,
+                server: cbor::opt_text(m, "server", W)?,
+                code: cbor::opt_text(m, "code", W)?,
+            },
             "apps.info" => {
                 let apps = match cbor::get(m, "apps") {
                     Some(Value::Array(a)) if a.len() <= MAX_APPS => a
@@ -1210,6 +1248,24 @@ mod tests {
             Sealed::decode(&b).unwrap(),
             Sealed::Event(Event::Unknown("dance".into()))
         );
+    }
+
+    /// Amendments 26 both ways: one side is always older for a while.
+    #[test]
+    fn agent_link_between_old_and_new() {
+        // To an older endpoint `agent.link` is what `agent.dance` is here:
+        // ignored, never an error.
+        for t in ["agent.dance", "agent.link.dance"] {
+            let v = Value::Map(vec![entry("t", text(t))]);
+            assert_eq!(Command::from_value(&v).unwrap(), Command::Unknown(t.into()));
+            assert_eq!(Event::from_value(&v).unwrap(), Event::Unknown(t.into()));
+        }
+        // A newer side adds keys and states.
+        let v = Value::Map(vec![entry("later", uint(1)), entry("t", text("agent.link"))]);
+        assert_eq!(Command::from_value(&v).unwrap(), Command::AgentLink);
+        let v = Value::Map(vec![entry("t", text("agent.link.info")), entry("later", uint(1)), entry("state", text("resting"))]);
+        let info = Event::AgentLinkInfo { state: "resting".into(), server: None, code: None };
+        assert_eq!(Event::from_value(&v).unwrap(), info);
     }
 
     #[test]

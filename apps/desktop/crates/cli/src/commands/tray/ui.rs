@@ -78,7 +78,9 @@ pub fn popup_height(data: &Value) -> f64 {
 
 /// The settings page's height.
 pub fn settings_height(data: &Value) -> f64 {
-    if data["paired"] == true { 450.0 } else { 358.0 }
+    let base = if data["paired"] == true { 450.0 } else { 358.0 };
+    // The account's card and its gap.
+    if data["signedIn"] == true { base + 72.0 } else { base }
 }
 
 #[cfg(test)]

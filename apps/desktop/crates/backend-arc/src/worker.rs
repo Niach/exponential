@@ -46,6 +46,8 @@ pub struct WorkerConfig {
     pub net: NetConfig,
     /// #ARC-27: `generate_ui` among the ARC's tools (`None` = off).
     pub genui: Option<Arc<crate::genui::Genui>>,
+    /// Exponential's sign-in, for the phone that just scanned (#ARC-44).
+    pub sign_in: Arc<dyn crate::link::SignIn>,
 }
 
 /// How a worker ended.
@@ -129,6 +131,23 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
         token: token.as_str().to_string(),
     };
 
+    // #ARC-44: the scan that paired this computer, taken away before any
+    // phone is heard.
+    let link = {
+        let registry = net.registry().clone();
+        let here = move |phone: &device_registry::DeviceKey| {
+            registry.with(|r| r.current(device_registry::net::now_secs()).contains(phone))
+        };
+        let window = crate::link::Window::take(&cfg.store, &here);
+        let tx = hub_tx.clone();
+        crate::link::watch(window, cfg.sign_in.clone(), here, move |phone, event| {
+            if let Ok(to) = enet_core::EndpointId::from_bytes(phone) {
+                let _ = tx.send(Input::LinkInfo { to: to.to_string(), event });
+            }
+        })
+    };
+    let linking = link.busy();
+
     let stopping = Arc::new(AtomicBool::new(false));
     let busy = Arc::new(AtomicBool::new(false));
     let hub_thread = {
@@ -202,7 +221,8 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                     default_lang: setting,
                 })
                 .with_answers(answers)
-                .with_apps(apps);
+                .with_apps(apps)
+                .with_link(link);
                 let mut here = hub.here();
                 here.save(&here_dir);
                 let mut last_tick = Instant::now();
@@ -238,7 +258,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
     while !stop() {
         if last_renew.elapsed() >= RENEW_EVERY {
             last_renew = Instant::now();
-            if !busy.load(Ordering::SeqCst) && renew() {
+            if !busy.load(Ordering::SeqCst) && !linking.load(Ordering::SeqCst) && renew() {
                 log::info!("arc: a new build is installed: starting again on it");
                 ended = Ended::Renew;
                 break;

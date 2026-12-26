@@ -115,6 +115,15 @@ struct State {
     tokens: HashMap<String, String>,
 }
 
+/// How [`AuthStore::sign_in_first`] ended.
+pub enum First {
+    SignedIn(Arc<AuthStore>, Account),
+    /// Somebody is signed in already: nothing changed.
+    Taken,
+    /// The caller no longer wants it: nothing changed.
+    Stopped,
+}
+
 /// The account/session store. gpui-free; `Arc`-shared across the app shell,
 /// the tRPC clients, and the sync manager's token providers.
 pub struct AuthStore {
@@ -288,6 +297,33 @@ impl AuthStore {
             account_id: account.id.clone(),
         });
         Ok(account)
+    }
+
+    /// [`Self::sign_in`] on a computer nobody is signed in on (a Local
+    /// desktop's account is nobody): one that has an account keeps it. The
+    /// sign-ins that go through here (the phone's, the tray's, the Agent
+    /// page's; several processes) wait for each other, so only the first
+    /// counts. `stopped` is asked last, inside.
+    pub fn sign_in_first(
+        data_dir: &std::path::Path,
+        instance_url: &str,
+        token: &str,
+        user: &AuthUser,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<First, ApiError> {
+        let lock = fs::File::create(data_dir.join("sign-in.lock"))
+            .and_then(|file| file.lock().map(|()| file))
+            .map_err(|err| ApiError::Io(err.to_string()))?;
+        let store = Self::load(data_dir.to_path_buf());
+        if store.signed_in_accounts().iter().any(|account| !account.is_local()) {
+            return Ok(First::Taken);
+        }
+        if stopped() {
+            return Ok(First::Stopped);
+        }
+        let account = store.sign_in(instance_url, token, user)?;
+        drop(lock);
+        Ok(First::SignedIn(store, account))
     }
 
     /// One-way LOCAL stamp mirroring the server's `onboarding.complete`
@@ -584,6 +620,24 @@ mod tests {
             is_admin: Some(false),
             onboarding_completed_at: Some("2026-01-01T00:00:00.000Z".to_string()),
         }
+    }
+
+    /// #ARC-44: only the first sign-in of a computer counts and a stopped one
+    /// leaves nothing.
+    #[test]
+    fn only_the_first_sign_in_counts() {
+        let dir = TempDir::new("first");
+        let go = || false;
+        let first = |user: &AuthUser, stopped: &dyn Fn() -> bool| {
+            AuthStore::sign_in_first(&dir.0, "https://one.example", "token-1", user, stopped).unwrap()
+        };
+        assert!(matches!(first(&user(), &|| true), First::Stopped));
+        assert!(AuthStore::load(dir.0.clone()).signed_in_accounts().is_empty());
+        assert!(matches!(first(&user(), &go), First::SignedIn(..)));
+        let other = AuthUser { id: "user-2".into(), email: "other@example.com".into(), ..user() };
+        assert!(matches!(first(&other, &go), First::Taken));
+        let accounts = AuthStore::load(dir.0.clone()).signed_in_accounts();
+        assert_eq!(accounts.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(), ["danny@example.com"]);
     }
 
     /// #EXP-2751: a backend's own store mirrors the machine's sign-in and

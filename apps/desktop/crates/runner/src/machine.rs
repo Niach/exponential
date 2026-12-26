@@ -109,6 +109,26 @@ pub fn adopt_root(data_dir: &Path, kinds: &Kinds, taken: &[&str]) -> Option<Entr
     Some(root)
 }
 
+/// Whether `registry` holds a backend whose data may be the machine's
+/// ([`backends::Kind::may_be_root`]: an Exponential account).
+pub fn has_account(kinds: &Kinds, registry: &Registry) -> bool {
+    registry.backends.iter().any(|entry| kinds.get(&entry.kind).is_some_and(|kind| kind.may_be_root()))
+}
+
+/// A sign-in on a machine whose registry holds only other kinds (an ARC),
+/// which [`layout`] doesn't adopt by itself: registered as the root beside
+/// them, for the running host to pick up. `None` = nothing to do (an empty
+/// registry adopts on its own, an adopted root follows).
+pub fn adopt_sign_in(data_dir: &Path, kinds: &Kinds) -> Result<Option<Entry>, String> {
+    let Some(mut registry) = Registry::load(data_dir)?.filter(|registry| !registry.backends.is_empty() && !has_account(kinds, registry)) else {
+        return Ok(None);
+    };
+    let Some(root) = adopt_root(data_dir, kinds, &registry.ids()) else { return Ok(None) };
+    registry.add(root.clone())?;
+    registry.save(data_dir)?;
+    Ok(Some(root))
+}
+
 /// #AOS-1: an adopted root follows the sign-in ([`backends::Kind::follow`]):
 /// its account signed out and another signed in, it serves that one (saved;
 /// a failed save is logged and tried again on the next check).

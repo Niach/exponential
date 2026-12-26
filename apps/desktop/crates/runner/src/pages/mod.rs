@@ -20,6 +20,7 @@ use std::{
 };
 
 use api::bus::{DocBoard, DocEvent, Peer, Reply, Request};
+use runner_core::backends::Kinds;
 use serde_json::{json, Value};
 
 /// One page of the daemon.
@@ -48,6 +49,32 @@ pub enum ArcStep {
     Compare { code: String, answer: Box<dyn FnOnce(bool) + Send> },
 }
 
+/// #ARC-44: the phone that scanned signs this computer in to Exponential.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhoneSignIn {
+    /// It doesn't (or did).
+    None,
+    /// The person confirms it there.
+    Confirm,
+}
+
+/// Signs `account_id` out of Exponential on this computer (`exponential
+/// logout`, in its own process: what it closes belongs to other backends'
+/// workers). Everything else stays: the ARC, the CLIs' logins, the daemon.
+pub fn sign_out(dir: &Path, account_id: &str) -> Result<(), String> {
+    let exe = runner_core::host::running_exe().map_err(|err| err.to_string())?;
+    let done = terminal::process::background_command(exe)
+        .arg("logout")
+        .env("EXP_DATA_DIR", dir)
+        .env("EXP_ACCOUNT", account_id)
+        .env_remove(crate::machine::MACHINE_DATA_DIR_VAR)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|err| err.to_string())?;
+    // Its words name the account: not for a log.
+    done.status.success().then_some(()).ok_or_else(|| "The sign-out didn't finish.".to_string())
+}
+
 /// #AOS-2: pairing an ARC, which the cli brings (the runner has no ARC
 /// backend): the Agent page pairs through it, and the tray on arcOS opens
 /// that page instead of pairing itself.
@@ -57,6 +84,10 @@ pub trait ArcPairing: Send + Sync {
     /// Pairs a new one (blocking) until it is paired or `stop` says so;
     /// `Ok` = its name.
     fn pair(&self, dir: &Path, stop: std::sync::mpsc::Receiver<()>, on_step: &mut dyn FnMut(ArcStep)) -> Result<String, String>;
+    /// Whether the phone signs this computer in right now.
+    fn phone_sign_in(&self, _dir: &Path) -> PhoneSignIn {
+        PhoneSignIn::None
+    }
 }
 
 static ARC_PAIRING: std::sync::OnceLock<Arc<dyn ArcPairing>> = std::sync::OnceLock::new();
@@ -85,6 +116,7 @@ struct Shown {
 /// The daemon's pages and the board the shell long-polls.
 pub struct Pages {
     dir: PathBuf,
+    kinds: Kinds,
     board: DocBoard,
     shown: Mutex<HashMap<String, Shown>>,
     seq: Mutex<u64>,
@@ -92,8 +124,9 @@ pub struct Pages {
 }
 
 impl Pages {
-    pub fn new(dir: &Path) -> Arc<Pages> {
-        Arc::new(Pages { dir: dir.to_path_buf(), board: DocBoard::default(), shown: Mutex::default(), seq: Mutex::new(0), shared: Arc::default() })
+    /// `kinds` = the host's: a sign-in registers its backend under them.
+    pub fn new(dir: &Path, kinds: Kinds) -> Arc<Pages> {
+        Arc::new(Pages { dir: dir.to_path_buf(), kinds, board: DocBoard::default(), shown: Mutex::default(), seq: Mutex::new(0), shared: Arc::default() })
     }
 
     /// Answers the daemon's socket (unix; the shell is Linux-only).
@@ -104,7 +137,7 @@ impl Pages {
 
     fn open(&self, key: &str) -> Option<Box<dyn Page>> {
         match key {
-            clis::KEY => Some(Box::new(clis::Clis::new(&self.dir))),
+            clis::KEY => Some(Box::new(clis::Clis::new(&self.dir).with_kinds(self.kinds.clone()))),
             computer_use::KEY => Some(Box::new(computer_use::ComputerUse::new(&self.dir))),
             _ => None,
         }
@@ -269,7 +302,7 @@ mod tests {
     #[test]
     fn only_the_daemons_pages_are_answered() {
         let dir = temp("keys");
-        let pages = Pages::new(&dir);
+        let pages = Pages::new(&dir, Kinds::default());
         assert_eq!(pages.handle(&Peer { pid: 0, uid: 0 }, Request::Doc { key: "settings:agents".into(), after: None }), Reply::Unsupported);
         for key in api::bus::DAEMON_PAGES {
             assert!(doc(&pages, key)["root"].is_object(), "{key}");
@@ -281,7 +314,7 @@ mod tests {
     #[test]
     fn a_pick_is_saved_and_shown() {
         let dir = temp("pick");
-        let pages = Pages::new(&dir);
+        let pages = Pages::new(&dir, Kinds::default());
         act(&pages, clis::KEY, "pick", json!({"field": "codexEffort"}), json!("high"));
         assert_eq!(coding::Settings::load(&coding::Settings::default_path(&dir)).codex_effort, "high");
         assert_eq!(doc(&pages, clis::KEY)["data"]["codex"]["effort"], "high");
@@ -296,7 +329,7 @@ mod tests {
     #[test]
     fn a_work_screen_not_offered_is_dropped() {
         let dir = temp("screen");
-        let pages = Pages::new(&dir);
+        let pages = Pages::new(&dir, Kinds::default());
         let offered = doc(&pages, computer_use::KEY)["data"]["screens"].clone();
         assert_eq!(offered.as_array().map(Vec::len), Some(1), "Auto alone: {offered}");
         act(&pages, computer_use::KEY, "workScreen", json!({}), json!("id:forged"));

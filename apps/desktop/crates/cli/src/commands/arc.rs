@@ -54,6 +54,11 @@ pub fn kind() -> ArcKind {
         speech_exe: runner_core::host::running_exe().ok(),
         stop: Some(Arc::new(runner::daemon::shutdown_requested)),
         renew: Some(Arc::new(move || binary.replaced())),
+        signed_in: Some(Arc::new(|machine_dir| {
+            if let Err(err) = super::backends::prepare_install(machine_dir) {
+                log::warn!("arc: the new sign-in isn't run yet: {err:#}");
+            }
+        })),
     }
 }
 

@@ -150,7 +150,7 @@ pub fn register(data_dir: &Path, kind: &dyn backends::Kind, config: serde_json::
         agents,
         added_at: Some(chrono::Utc::now().to_rfc3339()),
         // The machine's first account keeps its data at the top.
-        root: kind.may_be_root() && !has_account(&kinds, &registry),
+        root: kind.may_be_root() && !runner::machine::has_account(&kinds, &registry),
         adopted: false,
     };
     let summary = kind.describe(&entry);
@@ -215,12 +215,6 @@ fn worker_restarts(pidfile: &Path, before: Option<u32>) -> bool {
     false
 }
 
-/// Whether `registry` holds a backend whose data may be the machine's
-/// ([`backends::Kind::may_be_root`]: an Exponential account).
-fn has_account(kinds: &Kinds, registry: &Registry) -> bool {
-    registry.backends.iter().any(|entry| kinds.get(&entry.kind).is_some_and(|kind| kind.may_be_root()))
-}
-
 /// Whether this machine's daemon runs (or its service is installed).
 fn daemon_serves(data_dir: &Path) -> bool {
     runner_core::host::daemon_pid(data_dir).is_some() || super::daemon::service_installed()
@@ -229,7 +223,7 @@ fn daemon_serves(data_dir: &Path) -> bool {
 /// The account the daemon serves here, as the root entry `registry` lacks.
 pub fn served_root(data_dir: &Path, registry: &Registry) -> anyhow::Result<Option<Entry>> {
     let kinds = kinds();
-    if has_account(&kinds, registry) || !daemon_serves(data_dir) {
+    if runner::machine::has_account(&kinds, registry) || !daemon_serves(data_dir) {
         return Ok(None);
     }
     Ok(runner::machine::adopt_root(data_dir, &kinds, &registry.ids()))
@@ -240,20 +234,17 @@ pub fn served_root(data_dir: &Path, registry: &Registry) -> anyhow::Result<Optio
 /// account; one that is signed in by now becomes the root backend beside
 /// them. With no backend registered the daemon adopts the sign-in itself.
 pub fn prepare_install(data_dir: &Path) -> anyhow::Result<()> {
-    let Some(mut registry) = Registry::load(data_dir).map_err(|err| anyhow!(err))?.filter(|registry| !registry.backends.is_empty()) else {
-        return Ok(());
-    };
     let kinds = kinds();
-    if !has_account(&kinds, &registry) {
-        if let Some(root) = runner::machine::adopt_root(data_dir, &kinds, &registry.ids()) {
-            println!("Registered this machine's account as backend `{}`.", root.id);
-            registry.add(root).map_err(|err| anyhow!(err))?;
-            registry.save(data_dir).map_err(|err| anyhow!(err))?;
-        } else if !api::accounts::AuthStore::load(data_dir.to_path_buf()).signed_in_accounts().is_empty() {
-            // Signed in, but to which one (several accounts)?
-            if let Err(err) = context::load() {
-                eprintln!("No Exponential account runs in the daemon: {err:#}");
-            }
+    if let Some(root) = runner::machine::adopt_sign_in(data_dir, &kinds).map_err(|err| anyhow!(err))? {
+        println!("Registered this machine's account as backend `{}`.", root.id);
+        return Ok(());
+    }
+    let registry = Registry::load(data_dir).map_err(|err| anyhow!(err))?.unwrap_or_default();
+    let unserved = !registry.backends.is_empty() && !runner::machine::has_account(&kinds, &registry);
+    if unserved && !api::accounts::AuthStore::load(data_dir.to_path_buf()).signed_in_accounts().is_empty() {
+        // Signed in, but to which one (several accounts)?
+        if let Err(err) = context::load() {
+            eprintln!("No Exponential account runs in the daemon: {err:#}");
         }
     }
     Ok(())
@@ -332,9 +323,9 @@ mod tests {
         let kinds = kinds();
         let mut registry = Registry::default();
         registry.add(entry("arc", "arc")).unwrap();
-        assert!(!has_account(&kinds, &registry));
+        assert!(!runner::machine::has_account(&kinds, &registry));
         registry.add(entry("home", runner::exponential_kind::KIND)).unwrap();
-        assert!(has_account(&kinds, &registry));
+        assert!(runner::machine::has_account(&kinds, &registry));
     }
 
     /// #ARC-72: the same phone pairs this computer again. The phone keeps

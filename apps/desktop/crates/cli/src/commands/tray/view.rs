@@ -29,6 +29,20 @@ pub enum Offered {
     Clis,
 }
 
+/// The phone that scanned signs this computer in to Exponential (#ARC-44).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Phone {
+    /// It doesn't: the person signs in here.
+    #[default]
+    None,
+    /// It scanned a moment ago and may be about to.
+    Soon,
+    /// The person confirms it there.
+    Confirm,
+    /// It didn't work.
+    Failed,
+}
+
 /// A sign-in that runs in the browser.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Browser {
@@ -84,7 +98,7 @@ fn connecting(title: &str) -> Value {
 }
 
 /// The setup window; `None` from [`Info`] = not known yet.
-pub fn setup(setup: &Setup, info: Option<&Info>) -> Value {
+pub fn setup(setup: &Setup, info: Option<&Info>, phone: Phone) -> Value {
     match setup {
         Setup::Scan { link, ticket, replaces } => screen(
             "scan",
@@ -93,7 +107,7 @@ pub fn setup(setup: &Setup, info: Option<&Info>) -> Value {
         Setup::Compare { code } => screen("compare", json!({"code": code})),
         Setup::Connecting { title } => connecting(title),
         Setup::Steps { offered, browser } => match info {
-            Some(info) => step(info, *offered, *browser),
+            Some(info) => step(info, *offered, *browser, phone),
             None => connecting("One moment…"),
         },
         Setup::Hello { .. } => screen("hello", json!({})),
@@ -109,7 +123,7 @@ pub fn setup(setup: &Setup, info: Option<&Info>) -> Value {
     }
 }
 
-fn step(info: &Info, offered: Offered, browser: Option<Browser>) -> Value {
+fn step(info: &Info, offered: Offered, browser: Option<Browser>, phone: Phone) -> Value {
     let Some(who) = info.who else {
         return match offered {
             Offered::Clis if Who::ALL[1..].iter().all(|who| state(info, *who) != &State::Ready) => agents(browser),
@@ -122,8 +136,15 @@ fn step(info: &Info, offered: Offered, browser: Option<Browser>) -> Value {
         State::Approve(code) => screen("approve", json!({"code": code})),
         State::SignIn if who == Who::Exponential => {
             let running = browser == Some(Browser::Exponential);
-            let line = if running { "Finish in your browser, then come back here." } else { "Your browser opens. Come back here when you’re done." };
-            screen("exponential", json!({"line": line, "button": if running { "Open again" } else { "Sign in" }}))
+            let (title, line, button) = match phone {
+                _ if running => (SIGN_IN, "Finish in your browser, then come back here.", "Open again"),
+                Phone::Soon => return connecting("One moment…"),
+                Phone::Confirm => ("Confirm on your phone", "This computer then signs in by itself.", "Sign in here instead"),
+                Phone::Failed => (SIGN_IN, "That didn’t work on your phone. You can sign in here instead.", "Sign in"),
+                Phone::None => (SIGN_IN, "Your browser opens. Come back here when you’re done.", "Sign in"),
+            };
+            let waits = !running && phone == Phone::Confirm;
+            screen("exponential", json!({"title": title, "line": line, "waits": waits, "button": button, "asks": !waits}))
         }
         State::SignIn | State::AgentSignIn => agents(browser),
         State::Ready => voice(info.voice),
@@ -134,6 +155,8 @@ fn step(info: &Info, offered: Offered, browser: Option<Browser>) -> Value {
 pub fn ready(info: &Info) -> bool {
     info.who.is_some_and(|who| state(info, who) == &State::Ready) && !matches!(info.voice, Voice::Loading(_))
 }
+
+const SIGN_IN: &str = "Sign in to Exponential";
 
 fn voice(voice: Voice) -> Value {
     let percent = if let Voice::Loading(percent) = voice { percent } else { None };
@@ -275,7 +298,8 @@ pub fn settings(computer: &Computer, info: Option<&Info>) -> Value {
         Some(Voice::Unavailable) => "Off".to_string(),
         None => "—".to_string(),
     };
-    json!({"autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired})
+    let email = computer.emails.get(Who::Exponential.id()).cloned().unwrap_or_default();
+    json!({"autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired, "signedIn": !email.is_empty(), "email": email})
 }
 
 #[cfg(test)]
@@ -287,7 +311,7 @@ mod tests {
     }
 
     fn shown(info: &Info, offered: Offered) -> String {
-        setup(&Setup::Steps { offered, browser: None }, Some(info))["screen"].as_str().unwrap().to_string()
+        setup(&Setup::Steps { offered, browser: None }, Some(info), Phone::None)["screen"].as_str().unwrap().to_string()
     }
 
     #[test]
@@ -304,8 +328,27 @@ mod tests {
     }
 
     #[test]
+    fn the_phone_signs_in_or_the_browser_does() {
+        use State::*;
+        let shown = |state, browser, phone| {
+            let info = info(Some(Who::Exponential), [state, SignIn, Ready]);
+            let shown = setup(&Setup::Steps { offered: Offered::All, browser }, Some(&info), phone);
+            (shown["screen"].as_str().unwrap().to_string(), shown["data"]["title"].as_str().unwrap_or_default().to_string(), shown["data"]["button"].as_str().unwrap_or_default().to_string())
+        };
+        let is = |screen: &str, title: &str, button: &str| (screen.to_string(), title.to_string(), button.to_string());
+        assert_eq!(shown(SignIn, None, Phone::Soon), is("connecting", "One moment…", ""));
+        assert_eq!(shown(SignIn, None, Phone::Confirm), is("exponential", "Confirm on your phone", "Sign in here instead"));
+        // An app too old never asks; one that fails leaves today's way.
+        for phone in [Phone::None, Phone::Failed] {
+            assert_eq!(shown(SignIn, None, phone), is("exponential", SIGN_IN, "Sign in"));
+        }
+        assert_eq!(shown(SignIn, Some(Browser::Exponential), Phone::Confirm), is("exponential", SIGN_IN, "Open again"));
+        assert_eq!(shown(Ready, None, Phone::Confirm).0, "voice");
+    }
+
+    #[test]
     fn a_new_phone_is_told_what_it_replaces() {
-        let scan = |replaces| setup(&Setup::Scan { link: "l".into(), ticket: "t".into(), replaces }, None)["data"]["replaces"].clone();
+        let scan = |replaces| setup(&Setup::Scan { link: "l".into(), ticket: "t".into(), replaces }, None, Phone::None)["data"]["replaces"].clone();
         assert_eq!((scan(true), scan(false)), (json!(true), json!(false)));
     }
 
@@ -315,7 +358,7 @@ mod tests {
         let none = info(None, [SignIn, SignIn, SignIn]);
         // "This computer" on the phone, nobody signed in here: sign in first.
         assert_eq!(shown(&none, Offered::Clis), "agent");
-        let options = |info: &Info, offered| setup(&Setup::Steps { offered, browser: None }, Some(info))["data"]["options"].as_array().unwrap().len();
+        let options = |info: &Info, offered| setup(&Setup::Steps { offered, browser: None }, Some(info), Phone::None)["data"]["options"].as_array().unwrap().len();
         assert_eq!(options(&none, Offered::All), 3);
         assert_eq!(options(&info(None, [SignIn, Ready, Ready]), Offered::Clis), 2);
     }
@@ -327,7 +370,7 @@ mod tests {
         assert!(ready(&there));
         there.voice = Voice::Loading(Some(42));
         assert!(!ready(&there));
-        assert_eq!(setup(&Setup::Steps { offered: Offered::All, browser: None }, Some(&there))["data"]["text"], "Getting voice ready… 42%");
+        assert_eq!(setup(&Setup::Steps { offered: Offered::All, browser: None }, Some(&there), Phone::None)["data"]["text"], "Getting voice ready… 42%");
         there.voice = Voice::Unavailable;
         assert!(ready(&there), "the ARC shows the answer as text");
     }

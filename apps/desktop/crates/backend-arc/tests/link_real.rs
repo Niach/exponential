@@ -1,0 +1,311 @@
+//! One scan signs a computer in, against a real Exponential and the real
+//! `exponential` (#ARC-44): its tray half pairs and starts the service, a
+//! scripted phone scans, asks and approves with its own account, and the
+//! server then lists the computer once, under its one device key. Ignored;
+//! run it by hand against a LOCAL server, on a network without the internet:
+//! `LINK_REAL_BIN=<exponential> LINK_REAL_SERVER=http://… LINK_REAL_DIR=<empty
+//! dir> LINK_REAL_ROUNDS=10 cargo test -p backend-arc --test link_real --
+//! --ignored --nocapture`. It prints counts and states, never a secret.
+
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command as Process, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use api::accounts::AuthStore;
+use api::login::AuthClient;
+use arc_proto::sealed::Command;
+use enet_core::{EndpointId, NetConfig, RelayChoice};
+use serde_json::{json, Value};
+
+use phone::{Info, Phone};
+
+mod phone;
+
+/// One call to the server, as the phone's account and from an address of its
+/// own: the server takes 5 codes in 10 minutes from one.
+fn call(server: &str, token: Option<&str>, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+    let host = server.strip_prefix("http://").expect("a local http server");
+    let mut stream = TcpStream::connect(host).expect("the server");
+    stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let body = body.map(|body| body.to_string()).unwrap_or_default();
+    let bearer = token.map(|token| format!("Authorization: Bearer {token}\r\n")).unwrap_or_default();
+    let mut from = [0u8; 3];
+    getrandom::fill(&mut from).unwrap();
+    // 1.0: the answer comes in one piece.
+    write!(stream, "{method} {path} HTTP/1.0\r\nHost: {host}\r\nOrigin: {server}\r\nX-Forwarded-For: 10.{}.{}.{}\r\n{bearer}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", from[0], from[1], from[2], body.len()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    let (head, body) = answer.split_once("\r\n\r\n").expect("an answer");
+    let status = head.split_whitespace().nth(1).and_then(|status| status.parse().ok()).expect("a status");
+    (status, serde_json::from_str(body).unwrap_or(Value::Null))
+}
+
+/// The person: an account and what their phone does with it.
+struct Person {
+    server: String,
+    token: String,
+}
+
+impl Person {
+    fn new(server: &str, who: &str) -> Person {
+        let mut password = [0u8; 16];
+        getrandom::fill(&mut password).unwrap();
+        let sign_up = json!({"email": format!("{who}@example.test"), "password": hex::encode(password), "name": who});
+        let (status, said) = call(server, None, "POST", "/api/auth/sign-up/email", Some(sign_up));
+        assert_eq!(status, 200, "sign up");
+        Person { server: server.into(), token: said["token"].as_str().expect("a session").into() }
+    }
+
+    /// Claims the code, then answers it.
+    fn answer(&self, code: &str, how: &str) {
+        let body = json!({"userCode": code});
+        let steps = [("GET", format!("/api/auth/device?user_code={code}"), None), ("POST", format!("/api/auth/device/{how}"), Some(body))];
+        for (method, path, body) in steps {
+            let (status, said) = call(&self.server, Some(&self.token), method, &path, body);
+            assert_eq!((status, said["error"].as_str()), (200, None), "{method} to {how}");
+        }
+    }
+
+    fn approve(&self, code: &str) {
+        self.answer(code, "approve");
+    }
+
+    fn decline(&self, code: &str) {
+        self.answer(code, "deny");
+    }
+
+    /// The keys of the computers in the account.
+    fn computers(&self) -> Vec<String> {
+        let (status, said) = call(&self.server, Some(&self.token), "GET", "/api/trpc/devices.mine", None);
+        assert_eq!(status, 200, "devices.mine");
+        let rows = said["result"]["data"].as_array().expect("devices").clone();
+        rows.iter().map(|row| row["publicKey"].as_str().unwrap_or("no key").to_string()).collect()
+    }
+
+    /// How often the server lists the computer of `dir`, once it does; the
+    /// service registers it a moment after the sign-in.
+    fn lists(&self, dir: &Path) -> usize {
+        until("the computer in the account", || {
+            let key = api::device_identity::machine_public_key(dir, dir)?;
+            let times = self.computers().iter().filter(|listed| **listed == key).count();
+            (times > 0).then_some(times)
+        })
+    }
+}
+
+fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+    let start = Instant::now();
+    loop {
+        if let Some(seen) = look() {
+            return seen;
+        }
+        assert!(start.elapsed() < Duration::from_secs(90), "{what}: not within 90 s");
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// `exponential __tray` with a data dir of its own; it runs the service too.
+struct Tray {
+    child: Child,
+    stdin: ChildStdin,
+    state: Arc<Mutex<Value>>,
+    dir: PathBuf,
+}
+
+impl Tray {
+    fn start(bin: &str, server: &str, dir: &Path) -> Tray {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("settings.json"), "{\"cliAutoUpdate\": false}\n").unwrap();
+        let log = std::fs::File::options().create(true).append(true).open(dir.join("tray.log")).unwrap();
+        let mut child = Process::new(bin)
+            .arg("__tray")
+            .env("EXP_DATA_DIR", dir)
+            .env("EXP_INSTANCE", server)
+            .env("EXP_RUN_SCOPE", "off")
+            .env("EXP_DIAGNOSTICS", "0")
+            .env("RUST_LOG", "info")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(log)
+            .spawn()
+            .expect("the tray's program");
+        let state = Arc::new(Mutex::new(Value::Null));
+        let (stdin, stdout, told) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), state.clone());
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Some(state) = serde_json::from_str::<Value>(&line).ok().filter(|line| line.get("tray").is_some()) {
+                    *told.lock().unwrap() = state;
+                }
+            }
+        });
+        Tray { child, stdin, state, dir: dir.into() }
+    }
+
+    fn press(&mut self, press: Value) {
+        writeln!(self.stdin, "{press}").unwrap();
+    }
+
+    fn shows(&self, what: &str, look: impl Fn(&Value) -> Option<String>) -> String {
+        until(what, || look(&self.state.lock().unwrap()))
+    }
+
+    /// The setup window says this somewhere.
+    fn says(&self, words: &str) {
+        self.shows(words, |state| state["setup"].to_string().contains(words).then(String::new));
+    }
+
+    fn account(&self) -> Option<String> {
+        let accounts = AuthStore::load(self.dir.clone()).signed_in_accounts();
+        assert!(accounts.len() <= 1);
+        accounts.into_iter().next().map(|account| account.email)
+    }
+}
+
+impl Drop for Tray {
+    fn drop(&mut self) {
+        // The service is the tray's own child here, by its pidfile.
+        let service = runner_core::host::daemon_pid(&self.dir);
+        let _ = writeln!(self.stdin, "{}", json!({"do": "quit"}));
+        let _ = self.child.wait();
+        if let Some(pid) = service {
+            let _ = Process::new("kill").arg(pid.to_string()).status();
+            until("the service ended", || runner_core::host::daemon_pid(&self.dir).is_none().then_some(()));
+        }
+    }
+}
+
+/// Scans what the tray shows and pairs, until the phone may ask.
+async fn scan(tray: &Tray, phone: &mut Phone, other: &Phone) -> EndpointId {
+    let link = tokio::task::block_in_place(|| tray.shows("the code to scan", |state| state["setup"]["data"]["link"].as_str().map(str::to_string)));
+    let computer = phone.pair(&link, other).await;
+    for addr in tokio::task::block_in_place(|| until("the service's ports", || service_at(&tray.dir))) {
+        phone.meet(computer, addr);
+        other.meet(computer, addr);
+    }
+    computer
+}
+
+/// Where the ARC's part of the service listens (Linux): the relay, which
+/// finds it otherwise, isn't on this network.
+fn service_at(dir: &Path) -> Option<Vec<SocketAddr>> {
+    let pid = std::fs::read_to_string(dir.join("backends/arc/worker.pid")).ok()?;
+    let sockets: Vec<String> = std::fs::read_dir(format!("/proc/{}/fd", pid.trim())).ok()?
+        .flatten()
+        .filter_map(|fd| std::fs::read_link(fd.path()).ok()?.to_str().map(str::to_string))
+        .collect();
+    let udp = std::fs::read_to_string("/proc/net/udp").ok()?;
+    let mine = udp.lines().skip(1).filter_map(|line| {
+        let of: Vec<&str> = line.split_whitespace().collect();
+        let port = u16::from_str_radix(of.get(1)?.split_once(':')?.1, 16).ok()?;
+        sockets.contains(&format!("socket:[{}]", of.get(9)?)).then(|| SocketAddr::from(([127, 0, 0, 1], port)))
+    });
+    Some(mine.collect()).filter(|ports: &Vec<SocketAddr>| !ports.is_empty())
+}
+
+fn code(info: &Info, server: &str) -> String {
+    let (state, from, code) = info;
+    assert_eq!((state.as_str(), from.as_deref()), ("confirm", Some(server)));
+    code.clone().expect("a code")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore]
+async fn one_scan_against_a_real_server() {
+    let set = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}"));
+    let (bin, server, root) = (set("LINK_REAL_BIN"), set("LINK_REAL_SERVER"), PathBuf::from(set("LINK_REAL_DIR")));
+    let rounds: usize = set("LINK_REAL_ROUNDS").parse().unwrap();
+    // Every address, no relay: this network has only the test's machines.
+    let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
+    let mut seed = [0u8; 2];
+    getrandom::fill(&mut seed).unwrap();
+    let anna = Person::new(&server, &format!("anna-{}", hex::encode(seed)));
+    let secrets = [anna.token.as_str(), "@example.test"];
+    let wait = |what: Duration| tokio::time::sleep(what);
+
+    // New computers, one after the other.
+    let (mut signed_in, mut slowest) = (0, Duration::ZERO);
+    for round in 0..rounds {
+        let mut phone = Phone::new(seed[0], seed[1], net(), &secrets).await;
+        let other = Phone::new(seed[0].wrapping_add(1), seed[1], net(), &[]).await;
+        let mut tray = Tray::start(&bin, &server, &root.join(format!("new-{round}")));
+        let from = Instant::now();
+        let computer = scan(&tray, &mut phone, &other).await;
+        let asked = phone.asks(computer).await;
+        anna.approve(&code(&asked, &server));
+        assert_eq!(phone.ends().await, "done");
+        slowest = slowest.max(from.elapsed());
+        let times = tokio::task::block_in_place(|| anna.lists(&tray.dir));
+        assert_eq!((times, anna.computers().len()), (1, round + 1), "one computer, one device");
+        assert!(tray.account().is_some());
+        assert_eq!(phone.asks(computer).await.0, "already");
+        tray.press(json!({"do": "later"}));
+        signed_in += 1;
+        println!("round {}: signed in, listed {times}x", round + 1);
+    }
+    println!("new computers: {rounds} attempts, {signed_in} signed in, {} failed; slowest scan to done {slowest:?}", rounds - signed_in);
+
+    // One computer: another phone, cancelled, declined, signed in, signed
+    // out, started again.
+    let mut phone = Phone::new(seed[0], seed[1], net(), &secrets).await;
+    let mut other = Phone::new(seed[0].wrapping_add(1), seed[1], net(), &[]).await;
+    let dir = root.join("same");
+    let mut tray = Tray::start(&bin, &server, &dir);
+    let computer = scan(&tray, &mut phone, &other).await;
+    let first = code(&phone.asks(computer).await, &server);
+    tokio::task::block_in_place(|| tray.says("Confirm on your phone"));
+    println!("another phone: {}", other.asks(computer).await.0);
+    assert!(phone.say(computer, Command::AgentLinkCancel).await);
+    assert_eq!(phone.ends().await, "failed");
+    tokio::task::block_in_place(|| tray.says("Sign in to Exponential"));
+    let second = code(&phone.asks(computer).await, &server);
+    assert_ne!(first, second);
+    anna.decline(&second);
+    assert_eq!(phone.ends().await, "failed");
+    assert_eq!(tray.account(), None);
+    println!("cancelled, declined: signed out");
+    anna.approve(&code(&phone.asks(computer).await, &server));
+    assert_eq!(phone.ends().await, "done");
+    let times = tokio::task::block_in_place(|| anna.lists(&dir));
+    assert_eq!((times, anna.computers().len()), (1, rounds + 1));
+    println!("signed in after both: listed {times}x");
+
+    tray.press(json!({"do": "sign_out"}));
+    tokio::task::block_in_place(|| until("signed out", || tray.account().is_none().then_some(())));
+    wait(Duration::from_secs(3)).await;
+    assert!(runner_core::host::daemon_pid(&dir).is_some(), "the service goes on");
+    assert_eq!(phone.asks(computer).await.0, "local");
+    println!("signed out: the service runs, the phone gets `local`");
+
+    // The person signs in at the computer: still the same one device.
+    drop(tray);
+    let grant = tokio::task::block_in_place(|| AuthClient::new().request_device_code(&server).expect("a code"));
+    anna.approve(&grant.user_code);
+    let signed = tokio::task::block_in_place(|| {
+        let client = AuthClient::new();
+        let token = client.wait_for_device(&server, &grant, &|| false)?;
+        client.sign_in_computer(&dir, &server, &token, &|| false)
+    });
+    assert_eq!(signed, Ok(()));
+    let tray = Tray::start(&bin, &server, &dir);
+    let mut service = Process::new(&bin)
+        .arg("daemon")
+        .env("EXP_DATA_DIR", &dir)
+        .env("EXP_INSTANCE", &server)
+        .env("EXP_RUN_SCOPE", "off")
+        .env("EXP_DIAGNOSTICS", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    tokio::task::block_in_place(|| until("the service", || runner_core::host::daemon_pid(&dir)));
+    wait(Duration::from_secs(10)).await;
+    let times = tokio::task::block_in_place(|| anna.lists(&dir));
+    assert_eq!((times, anna.computers().len()), (1, rounds + 1));
+    println!("signed in again after a restart: listed {times}x, {} computers in all", anna.computers().len());
+    drop(tray);
+    let _ = service.wait();
+}

@@ -1303,6 +1303,16 @@ fn voice_wire() -> Value {
                 }),
             ),
             v(
+                "agent.link",
+                json!({"t": "agent.link"}),
+                Sealed::Command(Command::AgentLink),
+            ),
+            v(
+                "agent.link.cancel",
+                json!({"t": "agent.link.cancel"}),
+                Sealed::Command(Command::AgentLinkCancel),
+            ),
+            v(
                 "agent.use: only a model",
                 json!({"t": "agent.use", "who": "codex", "model": "gpt-6-sol"}),
                 Sealed::Command(Command::AgentUse {
@@ -1387,6 +1397,11 @@ fn voice_wire() -> Value {
             agent_info("ready", "exponential", "ready", None, &[("exponential", "ready", None), ("claude", "ready", None), ("codex", "sign_in", None)]),
             agent_info_24("Exponential answers", "exponential", None, None),
             agent_info_24("a login and a model are picked", "claude", Some("0a1b2c3d"), Some("opus")),
+            agent_link_info("confirm", Some(("https://app.exponential.at", "ABCD2345"))),
+            agent_link_info("done", None),
+            agent_link_info("already", None),
+            agent_link_info("local", None),
+            agent_link_info("failed", None),
             apps_info("not signed in", false, None),
             apps_info("available", true, None),
             apps_info("showing on an ARC", true, Some(ARC_KEY)),
@@ -1426,6 +1441,21 @@ fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>) -> serde_json::
     });
     let message = Sealed::Event(Event::AppsInfo { signed_in, apps });
     voice_vector(&format!("apps.info: {name}"), fields, message)
+}
+
+/// An `agent.link.info` of amendments 26; `confirm` = its server and code.
+fn agent_link_info(state: &str, confirm: Option<(&str, &str)>) -> serde_json::Value {
+    let mut fields = json!({"t": "agent.link.info", "state": state});
+    if let Some((server, code)) = confirm {
+        fields["server"] = json!(server);
+        fields["code"] = json!(code);
+    }
+    let message = Sealed::Event(Event::AgentLinkInfo {
+        state: state.into(),
+        server: confirm.map(|c| c.0.into()),
+        code: confirm.map(|c| c.1.into()),
+    });
+    voice_vector(&format!("agent.link.info: {state}"), fields, message)
 }
 
 /// An `agent.info` of amendments 21, as a computer before 24 sends it.

@@ -13,12 +13,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context as _};
 use api::accounts::AuthStore;
-use api::login::{normalize_instance_url, AuthClient, DevicePoll};
+use api::login::{normalize_instance_url, AuthClient, DevicePoll, DEFAULT_INSTANCE};
 
 use super::{reject_unknown_flags, take_flag, take_value, CommandResult};
 use crate::term;
-
-pub(super) const DEFAULT_INSTANCE: &str = "https://app.exponential.at";
 
 /// How to sign in, given the environment.
 #[derive(Debug, PartialEq, Eq)]
@@ -168,7 +166,7 @@ fn local_display_available() -> bool {
 /// hidden `expu_` personal key the agent MCP wiring rides. (When EXP_TOKEN
 /// was itself an API key this mints a second, device-named key — fine: the
 /// provisioned key stays the user's, the device key is the launcher's.)
-pub(super) fn finish(auth_client: &AuthClient, instance: &str, token: String) -> CommandResult {
+fn finish(auth_client: &AuthClient, instance: &str, token: String) -> CommandResult {
     let user = auth_client
         .fetch_session(instance, &token)
         .context("validate the credential")?

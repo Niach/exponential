@@ -53,13 +53,15 @@
       {"id": "n3", "component": "Box", "style": {"width": 26, "height": 3, "borderRadius": 2, "backgroundColor": "$color.borderStrong"}},
       {"id": "n4", "component": "Stack", "direction": "horizontal", "gap": "sm", "children": ["n1", "n2", "n3"]},
       {"id": "n5", "component": "Image", "src": "asset:logo", "alt": "Exponential", "width": 72, "height": 72},
-      {"id": "n6", "component": "Text", "text": "Sign in to Exponential", "variant": "title", "align": "center", "style": {"fontSize": 22, "fontWeight": 600, "textAlign": "center"}},
+      {"id": "n6", "component": "Text", "text": {"@path": "/title"}, "variant": "title", "align": "center", "style": {"fontSize": 22, "fontWeight": 600, "textAlign": "center"}},
       {"id": "n7", "component": "Text", "text": {"@path": "/line"}, "variant": "body", "align": "center", "style": {"color": "$color.mutedForeground", "maxWidth": 320}},
       {"id": "n8", "component": "Stack", "direction": "vertical", "gap": "sm", "align": "center", "children": ["n6", "n7"]},
-      {"id": "n9", "component": "Stack", "direction": "vertical", "gap": "md", "align": "center", "justify": "center", "style": {"flexGrow": 1, "flexShrink": 1}, "children": ["n5", "n8"]},
-      {"id": "n10", "component": "Button", "label": {"@path": "/button"}, "size": "lg", "variant": "default", "on": {"press": {"event": {"name": "sign_in_exponential"}}}},
+      {"id": "n13", "component": "Spinner", "size": "default", "visible": {"@path": "/waits"}},
+      {"id": "n9", "component": "Stack", "direction": "vertical", "gap": "md", "align": "center", "justify": "center", "style": {"flexGrow": 1, "flexShrink": 1}, "children": ["n5", "n8", "n13"]},
+      {"id": "n10", "component": "Button", "label": {"@path": "/button"}, "size": "lg", "variant": "default", "visible": {"@path": "/asks"}, "on": {"press": {"event": {"name": "sign_in_exponential"}}}},
+      {"id": "n14", "component": "Button", "label": {"@path": "/button"}, "size": "lg", "variant": "secondary", "visible": {"@path": "/waits"}, "on": {"press": {"event": {"name": "sign_in_exponential"}}}},
       {"id": "n11", "component": "Button", "label": "Later", "size": "lg", "variant": "link", "on": {"press": {"event": {"name": "later"}}}},
-      {"id": "n12", "component": "Stack", "direction": "vertical", "gap": "sm", "align": "stretch", "children": ["n10", "n11"]},
+      {"id": "n12", "component": "Stack", "direction": "vertical", "gap": "sm", "align": "stretch", "children": ["n10", "n14", "n11"]},
       {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 24, "padding": 28, "height": 600, "backgroundColor": "$color.background"}, "children": ["n4", "n9", "n12"]}
     ]},
     "approve": {"components": [
@@ -228,7 +230,12 @@
       {"id": "n16", "component": "Row", "title": "Quit", "surface": "flat", "pressable": true, "on": {"press": {"event": {"name": "quit"}}}},
       {"id": "n17", "component": "Section", "children": ["n19", "n15", "n16"]},
       {"id": "n18", "component": "Card", "padded": false, "children": ["n17"]},
-      {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n9", "n14", "n18"]}
+      {"id": "exp_icon", "component": "Icon", "name": "brand-exponential", "size": "default"},
+      {"id": "exp_out", "component": "Button", "label": "Sign out", "size": "sm", "variant": "secondary", "on": {"press": {"event": {"name": "sign_out"}}}},
+      {"id": "exp", "component": "Row", "title": "Exponential", "subtitle": {"@path": "/email"}, "surface": "flat", "slots": {"leading": "exp_icon", "trailing": "exp_out"}},
+      {"id": "n20", "component": "Section", "children": ["exp"]},
+      {"id": "n21", "component": "Card", "padded": false, "visible": {"@path": "/signedIn"}, "children": ["n20"]},
+      {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n9", "n21", "n14", "n18"]}
     ]}
   }
 }

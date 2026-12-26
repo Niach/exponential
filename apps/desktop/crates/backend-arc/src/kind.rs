@@ -32,6 +32,8 @@ pub struct ArcKind {
     /// Whether another build of this binary is installed now: an idle worker
     /// then ends with `EXIT_RESTART`.
     pub renew: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// What the host does once the phone signed this computer in (#ARC-44).
+    pub signed_in: Option<crate::link::SignedIn>,
 }
 
 impl std::fmt::Debug for ArcKind {
@@ -222,6 +224,12 @@ pub fn pair_new(data_dir: &Path, a: &AddArgs, stop: impl std::future::Future<Out
     let saved = result.and_then(|p| {
         store.save_paired(&p.paired).map_err(|e| format!("save the pairing: {e}"))?;
         crate::answers::from_pairing(&store, p.answer.byte()).map_err(|e| format!("save who answers: {e}"))?;
+        if let Some(phone) = &p.scanned {
+            // Without it the person signs in at the computer.
+            if let Err(e) = crate::link::remember(&store, phone) {
+                log::warn!("arc: the phone can't sign this computer in: {e}");
+            }
+        }
         Ok((p.paired, p.answer))
     });
     let (paired, answer) = match saved {
@@ -314,6 +322,11 @@ impl Kind for ArcKind {
             speech_exe: if s.speech { self.speech_exe.clone() } else { None },
             net: net_config(s.local),
             genui: crate::genui::Genui::start(&worker.data_dir, choice),
+            sign_in: Arc::new(crate::link::ComputerSignIn {
+                machine_dir: worker.data_dir.clone(),
+                instance: api::login::default_instance(),
+                signed_in: self.signed_in.clone(),
+            }),
         };
         let extra = self.stop.clone();
         let renew = self.renew.clone();

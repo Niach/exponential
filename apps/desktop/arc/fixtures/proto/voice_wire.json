@@ -240,6 +240,48 @@
       "name": "agent.info: a login and a model are picked"
     },
     {
+      "bytes": "41563111a461746f6167656e742e6c696e6b2e696e666f65737461746567636f6e6669726d66736572766572781a68747470733a2f2f6170702e6578706f6e656e7469616c2e617464636f6465684142434432333435",
+      "fields": {
+        "code": "ABCD2345",
+        "server": "https://app.exponential.at",
+        "state": "confirm",
+        "t": "agent.link.info"
+      },
+      "name": "agent.link.info: confirm"
+    },
+    {
+      "bytes": "41563111a261746f6167656e742e6c696e6b2e696e666f65737461746564646f6e65",
+      "fields": {
+        "state": "done",
+        "t": "agent.link.info"
+      },
+      "name": "agent.link.info: done"
+    },
+    {
+      "bytes": "41563111a261746f6167656e742e6c696e6b2e696e666f65737461746567616c7265616479",
+      "fields": {
+        "state": "already",
+        "t": "agent.link.info"
+      },
+      "name": "agent.link.info: already"
+    },
+    {
+      "bytes": "41563111a261746f6167656e742e6c696e6b2e696e666f657374617465656c6f63616c",
+      "fields": {
+        "state": "local",
+        "t": "agent.link.info"
+      },
+      "name": "agent.link.info: local"
+    },
+    {
+      "bytes": "41563111a261746f6167656e742e6c696e6b2e696e666f657374617465666661696c6564",
+      "fields": {
+        "state": "failed",
+        "t": "agent.link.info"
+      },
+      "name": "agent.link.info: failed"
+    },
+    {
       "bytes": "41563111a3617469617070732e696e666f687369676e6564496ef4646170707380",
       "fields": {
         "apps": [],
@@ -413,6 +455,20 @@
         "who": "claude"
       },
       "name": "agent.use: a login and a model"
+    },
+    {
+      "bytes": "41563110a161746a6167656e742e6c696e6b",
+      "fields": {
+        "t": "agent.link"
+      },
+      "name": "agent.link"
+    },
+    {
+      "bytes": "41563110a16174716167656e742e6c696e6b2e63616e63656c",
+      "fields": {
+        "t": "agent.link.cancel"
+      },
+      "name": "agent.link.cancel"
     },
     {
       "bytes": "41563110a36174696167656e742e7573656377686f65636f646578656d6f64656c696770742d362d736f6c",

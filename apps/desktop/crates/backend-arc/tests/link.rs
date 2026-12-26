@@ -1,0 +1,230 @@
+//! One scan pairs and signs the computer in (#ARC-44, amendments 26): a phone
+//! pairs over real eNet nodes on localhost, asks the real worker with
+//! `agent.link`, approves the code it gets at a stand-in server, and the
+//! computer has that account. Which phone may, and when it ends, is
+//! `src/link.rs`'s own tests.
+
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::{SocketAddr, TcpListener, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use api::accounts::AuthStore;
+use arc_proto::sealed::Command;
+use backend_arc::here::Here;
+use backend_arc::kind::{pair_new, AddArgs, Settings};
+use backend_arc::link::{ComputerSignIn, FILE};
+use backend_arc::pair::Progress;
+use backend_arc::worker::{self, WorkerConfig};
+use device_registry::Answer;
+use enet_core::NetConfig;
+use runner_core::backends::Entry;
+use serde_json::{json, Value};
+
+use phone::{Phone, WAIT};
+
+mod phone;
+
+const EMAIL: &str = "anna@example.test";
+const TOKEN: &str = "session-token-of-this-test";
+const DEVICE_CODE: &str = "polling-code-of-this-test";
+
+/// Exponential, as far as a device sign-in goes.
+#[derive(Default)]
+struct Server {
+    codes: usize,
+    approved: bool,
+    declined: bool,
+    signed_out: usize,
+}
+
+fn serve() -> (String, Arc<Mutex<Server>>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = Arc::new(Mutex::new(Server::default()));
+    let state = server.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let mut reader = BufReader::new(stream);
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some((_, n)) = line.split_once(':').filter(|(name, _)| name.eq_ignore_ascii_case("content-length")) {
+                    length = n.trim().parse().unwrap_or(0);
+                }
+                head += &line;
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let (status, answer) = answer(&mut state.lock().unwrap(), &head);
+            let answer = answer.to_string();
+            let _ = write!(
+                reader.get_mut(),
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    (base, server)
+}
+
+fn answer(server: &mut Server, head: &str) -> (u16, Value) {
+    let path = head.split_whitespace().nth(1).unwrap_or_default();
+    match path {
+        "/api/auth/device/code" => {
+            server.codes += 1;
+            server.approved = false;
+            server.declined = false;
+            let code = json!({"device_code": DEVICE_CODE, "user_code": format!("CODE234{}", server.codes), "verification_uri": "/auth/device", "expires_in": 600, "interval": 1});
+            (200, code)
+        }
+        "/api/auth/device/token" if server.approved => (200, json!({"access_token": TOKEN})),
+        "/api/auth/device/token" if server.declined => (400, json!({"error": "access_denied"})),
+        "/api/auth/device/token" => (400, json!({"error": "authorization_pending"})),
+        "/api/auth/get-session" => (200, json!({"user": {"id": "user-a", "email": EMAIL}})),
+        "/api/auth/sign-out" => {
+            server.signed_out += 1;
+            (200, json!({"success": true}))
+        }
+        _ => (404, json!({})),
+    }
+}
+
+fn state(state: &str) -> phone::Info {
+    (state.into(), None, None)
+}
+
+/// The real worker under `dir`, until it is dropped.
+struct Computer {
+    stop: Arc<AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
+    addr: SocketAddr,
+}
+
+impl Computer {
+    fn start(dir: &Path, settings: &Settings, instance: &str, runs: &Arc<Mutex<Vec<PathBuf>>>) -> Computer {
+        // A port that is free now: the phone must know where to call.
+        let addr = UdpSocket::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap();
+        let runs = runs.clone();
+        let cfg = WorkerConfig {
+            store: settings.store.clone(),
+            machine_dir: dir.to_path_buf(),
+            agent: settings.agent,
+            cwd: dir.to_path_buf(),
+            language: "en".into(),
+            speech_exe: None,
+            net: NetConfig { bind_addr: Some(addr), ..NetConfig::local_only() },
+            genui: None,
+            sign_in: Arc::new(ComputerSignIn {
+                machine_dir: dir.to_path_buf(),
+                instance: instance.into(),
+                signed_in: Some(Arc::new(move |dir| runs.lock().unwrap().push(dir.to_path_buf()))),
+            }),
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let worker = std::thread::spawn(move || {
+            worker::run(cfg, &|| stopping.load(Ordering::SeqCst), &|| false).expect("the worker runs");
+        });
+        Computer { stop, worker: Some(worker), addr }
+    }
+}
+
+impl Drop for Computer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn emails(dir: &Path) -> Vec<String> {
+    AuthStore::load(dir.to_path_buf()).signed_in_accounts().into_iter().map(|account| account.email).collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_scan_pairs_and_signs_in() {
+    let dir = std::env::temp_dir().join(format!("arc-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (instance, server) = serve();
+    let mut phone = Phone::new(0x41, 0x5a, NetConfig::local_only(), &[TOKEN, DEVICE_CODE, EMAIL]).await;
+    let mut other = Phone::new(0x43, 0x5a, NetConfig::local_only(), &[]).await;
+
+    // The pairing, as `arcd pair`, the tray app and the Agent page do it.
+    let (show, shown) = tokio::sync::oneshot::channel();
+    let pairing = {
+        let (dir, mut show) = (dir.clone(), Some(show));
+        let args = AddArgs {
+            name: "MacBook Pro".into(),
+            cwd: dir.clone(),
+            speech: false,
+            local: true,
+            timeout: WAIT,
+            ..AddArgs::parse(&[]).unwrap()
+        };
+        tokio::task::spawn_blocking(move || {
+            pair_new(&dir, &args, std::future::pending(), |progress| {
+                if let Progress::Waiting(waiting) = progress {
+                    let _ = show.take().map(|show| show.send(waiting.link));
+                }
+            })
+        })
+    };
+    let computer = phone.pair(&shown.await.unwrap(), &other).await;
+    let (config, answer) = pairing.await.unwrap().unwrap();
+    assert_eq!(answer, Answer::Exponential);
+    let entry: Entry = serde_json::from_value(json!({"id": "arc", "kind": "arc", "config": config})).unwrap();
+    let settings = Settings::of(&entry, &dir).unwrap();
+    assert!(settings.store.file(FILE).exists());
+
+    // The service starts and the phone comes back.
+    let runs = Arc::default();
+    let up = Computer::start(&dir, &settings, &instance, &runs);
+    phone.meet(computer, up.addr);
+    other.meet(computer, up.addr);
+    assert_eq!(other.asks(computer).await, state("local"), "only the phone that scanned");
+    assert!(!settings.store.file(FILE).exists());
+
+    // Declined, then cancelled: signed out and usable.
+    let confirm = |n: usize| ("confirm".to_string(), Some(instance.clone()), Some(format!("CODE234{n}")));
+    assert_eq!(phone.asks(computer).await, confirm(1));
+    assert_eq!(Here::load(settings.store.dir()).link, Some(backend_arc::here::Link::Confirm));
+    server.lock().unwrap().declined = true;
+    assert_eq!(phone.ends().await, "failed");
+    assert_eq!(phone.asks(computer).await, confirm(2));
+    assert!(phone.say(computer, Command::AgentLinkCancel).await);
+    assert_eq!(phone.ends().await, "failed");
+    assert!(emails(&dir).is_empty() && runs.lock().unwrap().is_empty());
+
+    // Approved: this computer has the account and the host runs it.
+    assert_eq!(phone.asks(computer).await, confirm(3));
+    server.lock().unwrap().approved = true;
+    assert_eq!(phone.ends().await, "done");
+    assert_eq!(emails(&dir), [EMAIL]);
+    assert_eq!(*runs.lock().unwrap(), std::slice::from_ref(&dir));
+    assert_eq!(phone.asks(computer).await, state("already"));
+    assert_eq!(server.lock().unwrap().codes, 3);
+
+    // Signed out and started again: that scan is used up.
+    drop(up);
+    let auth = AuthStore::load(dir.clone());
+    for account in auth.signed_in_accounts() {
+        auth.sign_out(&account.id);
+    }
+    let up = Computer::start(&dir, &settings, &instance, &runs);
+    phone.meet(computer, up.addr);
+    assert_eq!(phone.asks(computer).await, state("local"));
+    assert!(emails(&dir).is_empty());
+    let server = server.lock().unwrap();
+    assert_eq!((server.codes, server.signed_out), (3, 0));
+    drop(server);
+    drop(up);
+    let _ = std::fs::remove_dir_all(&dir);
+}

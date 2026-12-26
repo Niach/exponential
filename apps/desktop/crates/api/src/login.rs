@@ -184,6 +184,46 @@ pub enum DevicePoll {
     Denied,
 }
 
+/// Why a device sign-in ended without an account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceSignInError {
+    /// The caller stopped it.
+    Stopped,
+    Expired,
+    Denied,
+    /// Another sign-in on this computer was first: nothing is switched.
+    AlreadySignedIn,
+    /// The server or this computer's disk; the words name no secret.
+    Failed(&'static str),
+}
+
+impl std::fmt::Display for DeviceSignInError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            DeviceSignInError::Stopped => "stopped",
+            DeviceSignInError::Expired => "the code expired",
+            DeviceSignInError::Denied => "declined",
+            DeviceSignInError::AlreadySignedIn => "somebody signed in here meanwhile",
+            DeviceSignInError::Failed(why) => why,
+        })
+    }
+}
+
+impl std::error::Error for DeviceSignInError {}
+
+/// The cloud: where a sign-in starts when nothing else is set.
+pub const DEFAULT_INSTANCE: &str = "https://app.exponential.at";
+
+/// The instance this computer signs in to without being asked for one:
+/// `EXP_INSTANCE`, else [`DEFAULT_INSTANCE`].
+pub fn default_instance() -> String {
+    let set = std::env::var("EXP_INSTANCE").ok().filter(|instance| !instance.trim().is_empty());
+    normalize_instance_url(set.as_deref().unwrap_or(DEFAULT_INSTANCE))
+}
+
+/// How often a wait for a device sign-in asks whether it goes on.
+const STOP_CHECK: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// What the server said to one approver-side device-code call (EXP-1169:
 /// the server card's code field). A refusal is a RESULT, never an `Err`;
 /// only transport failures error.
@@ -493,6 +533,77 @@ impl AuthClient {
         Ok(DevicePoll::Authorized {
             token: parsed.access_token,
         })
+    }
+
+    /// Polls `grant` until somebody approves it: the session token, which is
+    /// still nobody's here ([`Self::sign_in_computer`] keeps it). Blocks;
+    /// `stopped` is asked often. A server out of reach is asked again.
+    pub fn wait_for_device(&self, instance_url: &str, grant: &DeviceCodeGrant, stopped: &dyn Fn() -> bool) -> Result<String, DeviceSignInError> {
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + Duration::from_secs(grant.expires_in);
+        let mut interval = Duration::from_secs(grant.interval.max(1));
+        loop {
+            let next = Instant::now() + interval;
+            while Instant::now() < next {
+                if stopped() {
+                    return Err(DeviceSignInError::Stopped);
+                }
+                if Instant::now() >= deadline {
+                    return Err(DeviceSignInError::Expired);
+                }
+                std::thread::sleep(STOP_CHECK.min(interval));
+            }
+            match self.poll_device_token(instance_url, &grant.device_code) {
+                Ok(DevicePoll::Authorized { token }) => return Ok(token),
+                Ok(DevicePoll::Pending) | Err(ApiError::Transport { .. } | ApiError::Http { status: 500.., .. }) => {}
+                // Too many of a network's computers at once, too.
+                Ok(DevicePoll::SlowDown) | Err(ApiError::Http { status: 429, .. }) => interval += Duration::from_secs(5),
+                Ok(DevicePoll::Expired) => return Err(DeviceSignInError::Expired),
+                Ok(DevicePoll::Denied) => return Err(DeviceSignInError::Denied),
+                Err(_) => return Err(DeviceSignInError::Failed("the server refused the sign-in")),
+            }
+        }
+    }
+
+    /// Keeps a fresh device session as this computer's account under
+    /// `data_dir`, only while nobody is signed in and `stopped` is still
+    /// false. Any other end signs that session out again.
+    pub fn sign_in_computer(
+        &self,
+        data_dir: &std::path::Path,
+        instance_url: &str,
+        token: &str,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<(), DeviceSignInError> {
+        let kept = (|| {
+            let user = self
+                .fetch_session(instance_url, token)
+                .ok()
+                .flatten()
+                .ok_or(DeviceSignInError::Failed("the server didn't say who signed in"))?;
+            let first = crate::accounts::AuthStore::sign_in_first(data_dir, instance_url, token, &user, stopped)
+                .map_err(|_| DeviceSignInError::Failed("this computer couldn't keep the sign-in"))?;
+            match first {
+                crate::accounts::First::SignedIn(auth, account) => Ok((auth, account)),
+                crate::accounts::First::Taken => Err(DeviceSignInError::AlreadySignedIn),
+                crate::accounts::First::Stopped => Err(DeviceSignInError::Stopped),
+            }
+        })();
+        match kept {
+            Ok((auth, account)) => {
+                let trpc = crate::trpc::TrpcClient::new(&account.instance_url, auth.token_provider(&account.id));
+                if let Err(err) = crate::users::ensure_personal_key(&trpc, auth.token_store(), &account.id) {
+                    log::warn!("personal API key mint deferred: {err}");
+                }
+                Ok(())
+            }
+            Err(err) => {
+                if self.sign_out(instance_url, token).is_err() {
+                    log::warn!("an unused sign-in could not be ended on the server");
+                }
+                Err(err)
+            }
+        }
     }
 
     /// EXP-1169, the APPROVER side of the grant above:
