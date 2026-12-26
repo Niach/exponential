@@ -491,7 +491,7 @@ impl Tray {
         let Some(account) = auth.signed_in_accounts().into_iter().find(|account| !account.is_local()) else { return };
         let (data_dir, ask) = (self.data_dir.clone(), self.ask.clone());
         std::thread::spawn(move || {
-            if let Err(err) = runner::pages::sign_out(&data_dir, &account.id) {
+            if let Err(err) = runner::machine::sign_out(&data_dir, &account.id) {
                 log::error!("tray: sign out: {err}");
             }
             let _ = ask.send(true);

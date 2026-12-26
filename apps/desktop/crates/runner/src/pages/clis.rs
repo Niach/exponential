@@ -427,7 +427,7 @@ impl Clis {
         }
         let (dir, failure, running) = (self.dir.clone(), Arc::clone(&self.failure), Arc::clone(&self.signing_out));
         let spawned = std::thread::Builder::new().name("pages-exp-sign-out".into()).spawn(move || {
-            if let Err(err) = super::sign_out(&dir, &account.id) {
+            if let Err(err) = crate::machine::sign_out(&dir, &account.id) {
                 *failure.lock().expect("failure") = Some(("Couldn't sign out".into(), err));
             }
             running.store(false, Ordering::SeqCst);

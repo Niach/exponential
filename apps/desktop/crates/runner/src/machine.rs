@@ -109,6 +109,23 @@ pub fn adopt_root(data_dir: &Path, kinds: &Kinds, taken: &[&str]) -> Option<Entr
     Some(root)
 }
 
+/// Signs `account_id` out of Exponential on this computer (`exponential
+/// logout`, in its own process: what it closes belongs to other backends'
+/// workers). Everything else stays: the ARC, the CLIs' logins, the daemon.
+pub fn sign_out(dir: &Path, account_id: &str) -> Result<(), String> {
+    let exe = runner_core::host::running_exe().map_err(|err| err.to_string())?;
+    let done = terminal::process::background_command(exe)
+        .arg("logout")
+        .env("EXP_DATA_DIR", dir)
+        .env("EXP_ACCOUNT", account_id)
+        .env_remove(MACHINE_DATA_DIR_VAR)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|err| err.to_string())?;
+    // Its words name the account: not for a log.
+    done.status.success().then_some(()).ok_or_else(|| "The sign-out didn't finish.".to_string())
+}
+
 /// Whether `registry` holds a backend whose data may be the machine's
 /// ([`backends::Kind::may_be_root`]: an Exponential account).
 pub fn has_account(kinds: &Kinds, registry: &Registry) -> bool {

@@ -58,23 +58,6 @@ pub enum PhoneSignIn {
     Confirm,
 }
 
-/// Signs `account_id` out of Exponential on this computer (`exponential
-/// logout`, in its own process: what it closes belongs to other backends'
-/// workers). Everything else stays: the ARC, the CLIs' logins, the daemon.
-pub fn sign_out(dir: &Path, account_id: &str) -> Result<(), String> {
-    let exe = runner_core::host::running_exe().map_err(|err| err.to_string())?;
-    let done = terminal::process::background_command(exe)
-        .arg("logout")
-        .env("EXP_DATA_DIR", dir)
-        .env("EXP_ACCOUNT", account_id)
-        .env_remove(crate::machine::MACHINE_DATA_DIR_VAR)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|err| err.to_string())?;
-    // Its words name the account: not for a log.
-    done.status.success().then_some(()).ok_or_else(|| "The sign-out didn't finish.".to_string())
-}
-
 /// #AOS-2: pairing an ARC, which the cli brings (the runner has no ARC
 /// backend): the Agent page pairs through it, and the tray on arcOS opens
 /// that page instead of pairing itself.
