@@ -361,8 +361,12 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(told[0]!.body).toMatch(/changes UI on web, ios/)
     expect(told[0]!.consumedAt).toBeNull()
     expect((await worker.queueReport(a))?.missingPictures).toEqual([`web`, `ios`])
-    // Its own turn end re-reads readiness: the same set is never said twice.
+    // Its own turn end re-reads readiness: the same set is never said twice,
+    // and a pass that changes nothing writes nothing (#ERR-40: every write
+    // is a synced update of the row).
+    const { updatedAt } = await prRow(a)
     await pass(w.repoId)
+    expect((await prRow(a)).updatedAt).toEqual(updatedAt)
     expect((await lines(child)).map(outcomeOf)).toEqual([`pictures`])
     const [row] = await db.select({ id: sessions.id, rootId: sessions.rootId, teamId: sessions.teamId, shared: sessions.shared, userId: sessions.userId }).from(sessions).where(eq(sessions.id, child))
     const picture = (label: string) =>
