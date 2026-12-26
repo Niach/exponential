@@ -579,23 +579,33 @@ Who may, checked by the computer:
   device-registry). A pairing where people compared codes gets `local`.
 - For 10 minutes from that pairing, on a clock that no one can set and that
   counts sleep. They belong to that phone's key and that pairing, and end
-  early after one success, when the phone is removed from the user's devices,
-  or when the endpoint restarts.
+  early after one success, as soon as anybody is signed in there (also when
+  they sign out again), when the phone is removed from the user's devices, or
+  when the endpoint restarts.
 - The pairing may run in another program than the endpoint, so it leaves the
   scan in a file: only the user can read or write it, it is written in one
   step, and it holds the phone's public key, the time since the computer
-  started and when that was. The endpoint deletes it when it starts, before
-  it listens. A file that is broken, from the future, from before a reboot,
+  started and when that was. On Windows the user's profile folder protects
+  it. The endpoint deletes it when it starts, before it handles any message. A file that is broken, from the future, from before a reboot,
   older than 10 minutes or of a phone that isn't in the pairing counts as
   none; one that can't be deleted too.
-- One attempt at a time, at most 2 minutes and never past the 10. It also
-  ends when the phone is removed, cancels, or stays away for 15 s.
-- An account that signed in meanwhile stays; the computer never switches.
+- One attempt at a time per ARC on the computer (each ARC has its own
+  endpoint), at most 2 minutes and never past the 10. It also ends when the
+  phone is removed, cancels, or stays away for 15 s. The next one starts at
+  the earliest 5 s later; asking meanwhile is fine and gets its `confirm`
+  then.
+- An account that signed in meanwhile stays; the computer never switches,
+  however many sign-ins run on it. When it can't tell whether somebody is
+  signed in, somebody is.
 
 What the computer signs in with: a session with a device's normal rights,
-under the computer's one device key (`key` in `agent.info`). It appears in the
-account's device list and can be removed there. The computer shows on its own
-screen which account it is, with "Sign out" beside it.
+under the computer's one device key (`key` in `agent.info`), and an API key
+the computer's agents use. It appears in the account's device list. The
+computer shows on its own screen which account it is, with "Sign out" beside
+it. **"Sign out" at the computer is what ends the access**: it revokes the
+keys and ends the session on the server. Without a server in reach it only
+forgets them, and says so. Removing the computer from the device list ends
+neither today (#EXP-2934).
 
 What the phone must do, because **it can't prove where a code came from**: a
 dishonest computer can start a sign-in somewhere else and pass that code on,

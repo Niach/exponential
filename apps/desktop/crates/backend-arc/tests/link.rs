@@ -9,6 +9,7 @@ use std::net::{SocketAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use api::accounts::AuthStore;
 use arc_proto::sealed::Command;
@@ -37,6 +38,9 @@ struct Server {
     approved: bool,
     declined: bool,
     signed_out: usize,
+    /// Who signed in is asked, and the answer waits while `hold`.
+    asked: bool,
+    hold: bool,
 }
 
 fn serve() -> (String, Arc<Mutex<Server>>) {
@@ -61,6 +65,12 @@ fn serve() -> (String, Arc<Mutex<Server>>) {
             }
             let mut body = vec![0; length];
             let _ = reader.read_exact(&mut body);
+            if head.contains(" /api/auth/get-session ") {
+                state.lock().unwrap().asked = true;
+                while state.lock().unwrap().hold {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
             let (status, answer) = answer(&mut state.lock().unwrap(), &head);
             let answer = answer.to_string();
             let _ = write!(
@@ -203,14 +213,30 @@ async fn one_scan_pairs_and_signs_in() {
     assert_eq!(phone.ends().await, "failed");
     assert!(emails(&dir).is_empty() && runs.lock().unwrap().is_empty());
 
-    // Approved: this computer has the account and the host runs it.
+    // Approved, then cancelled before it is kept: that session is ended.
     assert_eq!(phone.asks(computer).await, confirm(3));
+    {
+        let mut server = server.lock().unwrap();
+        (server.approved, server.hold, server.asked) = (true, true, false);
+    }
+    while !server.lock().unwrap().asked {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(phone.say(computer, Command::AgentLinkCancel).await);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    server.lock().unwrap().hold = false;
+    assert_eq!(phone.ends().await, "failed");
+    assert_eq!(server.lock().unwrap().signed_out, 1);
+    assert!(emails(&dir).is_empty() && runs.lock().unwrap().is_empty());
+
+    // Approved: this computer has the account and the host runs it.
+    assert_eq!(phone.asks(computer).await, confirm(4));
     server.lock().unwrap().approved = true;
     assert_eq!(phone.ends().await, "done");
     assert_eq!(emails(&dir), [EMAIL]);
     assert_eq!(*runs.lock().unwrap(), std::slice::from_ref(&dir));
     assert_eq!(phone.asks(computer).await, state("already"));
-    assert_eq!(server.lock().unwrap().codes, 3);
+    assert_eq!(server.lock().unwrap().codes, 4);
 
     // Signed out and started again: that scan is used up.
     drop(up);
@@ -223,7 +249,7 @@ async fn one_scan_pairs_and_signs_in() {
     assert_eq!(phone.asks(computer).await, state("local"));
     assert!(emails(&dir).is_empty());
     let server = server.lock().unwrap();
-    assert_eq!((server.codes, server.signed_out), (3, 0));
+    assert_eq!((server.codes, server.signed_out), (4, 1));
     drop(server);
     drop(up);
     let _ = std::fs::remove_dir_all(&dir);

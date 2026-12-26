@@ -1174,7 +1174,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         let after = hosted();
-        assert_eq!(after.ids(), ["arc", "me", "local"], "Exponential runs beside the ARC");
+        assert_eq!(after.ids(), ["arc", "exponential", "local"], "Exponential runs beside the ARC");
         assert_eq!(after.get("arc"), before.get("arc"), "the ARC's worker stays");
         assert!(page.toast().is_none());
         let _ = std::fs::remove_dir_all(&dir);

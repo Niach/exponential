@@ -165,6 +165,15 @@ pub struct DeviceCodeGrant {
     pub interval: u64,
 }
 
+impl DeviceCodeGrant {
+    /// Times a clock can count, whatever the server said.
+    fn sane(mut self) -> Self {
+        self.expires_in = self.expires_in.clamp(1, 60 * 60);
+        self.interval = self.interval.clamp(1, 60);
+        self
+    }
+}
+
 fn default_device_interval() -> u64 {
     5
 }
@@ -474,8 +483,9 @@ impl AuthClient {
                 .body(payload.to_string()),
         )?
         .ok_or_status()?;
-        serde_json::from_str(&response.body)
-            .map_err(|e| ApiError::Decode(format!("device/code: {e}")))
+        let grant: DeviceCodeGrant = serde_json::from_str(&response.body)
+            .map_err(|e| ApiError::Decode(format!("device/code: {e}")))?;
+        Ok(grant.sane())
     }
 
     /// `POST /api/auth/device/token` — one poll of the device-code grant.
@@ -540,8 +550,9 @@ impl AuthClient {
     /// `stopped` is asked often. A server out of reach is asked again.
     pub fn wait_for_device(&self, instance_url: &str, grant: &DeviceCodeGrant, stopped: &dyn Fn() -> bool) -> Result<String, DeviceSignInError> {
         use std::time::{Duration, Instant};
+        let grant = grant.clone().sane();
         let deadline = Instant::now() + Duration::from_secs(grant.expires_in);
-        let mut interval = Duration::from_secs(grant.interval.max(1));
+        let mut interval = Duration::from_secs(grant.interval);
         loop {
             let next = Instant::now() + interval;
             while Instant::now() < next {
@@ -1164,6 +1175,21 @@ fn extract_session_token_cookie(set_cookie: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whatever a server says, the clock can count it.
+    #[test]
+    fn a_grants_times_are_clamped() {
+        for (said, kept) in [((u64::MAX, u64::MAX), (3600, 60)), ((0, 0), (1, 1)), ((600, 5), (600, 5))] {
+            let grant: DeviceCodeGrant = serde_json::from_value(serde_json::json!({
+                "device_code": "d", "user_code": "u", "verification_uri": "v", "expires_in": said.0, "interval": said.1,
+            }))
+            .unwrap();
+            let sane = grant.clone().sane();
+            assert_eq!((sane.expires_in, sane.interval), kept);
+            let ended = AuthClient::new().wait_for_device("http://127.0.0.1:9", &grant, &|| true);
+            assert_eq!(ended, Err(DeviceSignInError::Stopped));
+        }
+    }
 
     #[test]
     fn normalizes_instance_urls() {

@@ -14,6 +14,11 @@ pub fn logout(args: &[String]) -> CommandResult {
     // leave the key untouched, so skip the call: keys are revoked under
     // Settings → Security.
     if let Some(token) = ctx.auth.token(&ctx.account.id) {
+        // The computer's keys first: the session revokes them.
+        if let Err(err) = api::users::revoke_computer_keys(&ctx.trpc, &ctx.data_dir, &ctx.account.id) {
+            log::warn!("revoking this computer's keys failed (continuing locally): {err}");
+            eprintln!("This computer's key could not be revoked on the server. Delete it under Settings → API keys.");
+        }
         if token.starts_with("expu_") {
             log::debug!("credential is an API key — skipping server-side sign-out");
         } else {

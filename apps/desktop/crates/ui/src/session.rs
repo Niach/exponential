@@ -352,6 +352,10 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) {
                     }
                 }
             }
+            let trpc = api::TrpcClient::new(&account.instance_url, Arc::new(api::StaticToken(token.clone())));
+            if let Err(err) = api::users::revoke_computer_keys(&trpc, &data_dir, &account.id) {
+                eprintln!("[exp-desktop] session: revoking this computer's keys failed: {err}");
+            }
             if let Err(err) = client.sign_out(&account.instance_url, &token) {
                 eprintln!("[exp-desktop] session: server-side sign-out failed: {err}");
             }
@@ -423,8 +427,13 @@ pub fn reset_ide_data(cx: &mut App) {
         if let Some(token) = auth.auth.token(&account.id) {
             let client = Arc::clone(&auth.client);
             let instance = account.instance_url.clone();
+            let (data_dir, account_id) = (auth.data_dir.clone(), account.id.clone());
             cx.background_executor()
                 .spawn(async move {
+                    let trpc = api::TrpcClient::new(&instance, Arc::new(api::StaticToken(token.clone())));
+                    if let Err(err) = api::users::revoke_computer_keys(&trpc, &data_dir, &account_id) {
+                        log::warn!("[exp-desktop] reset: revoking this computer's keys failed: {err}");
+                    }
                     if let Err(err) = client.sign_out(&instance, &token) {
                         log::warn!("[exp-desktop] reset: server-side sign-out failed: {err}");
                     }

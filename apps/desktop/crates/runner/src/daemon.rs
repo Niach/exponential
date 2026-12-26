@@ -422,7 +422,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         .unwrap_or_else(api::users::hostname);
     log::info!(
         "daemon starting: {} as `{device_label}` ({device_id}) on {}",
-        ctx.account.email,
+        ctx.account.id,
         ctx.account.instance_url
     );
     // #EXP-2161: this IS a member's space: what belongs to the host (runners,

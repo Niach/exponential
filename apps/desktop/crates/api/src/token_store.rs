@@ -117,6 +117,15 @@ impl TokenStore {
         self.file_get(account_id, kind)
     }
 
+    /// [`Self::get`] that tells a missing secret from an unreadable one.
+    pub fn look(&self, account_id: &str, kind: SecretKind) -> Result<Option<String>, ApiError> {
+        match fs::read_to_string(self.file_path(account_id, kind)) {
+            Ok(raw) => Ok(Some(raw.trim_end_matches(['\n', '\r']).to_string()).filter(|secret| !secret.is_empty())),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(ApiError::TokenStore(format!("read: {err}"))),
+        }
+    }
+
     /// Read a secret. The `timeout` is vestigial (it bounded OS-keyring
     /// prompts); a local 0600-file read never blocks, so this is just
     /// [`TokenStore::get`]. Kept so §7.2 call sites read as intended.
@@ -142,16 +151,35 @@ impl TokenStore {
 
     /// Delete every secret kind for an account (full account removal).
     pub fn delete_all(&self, account_id: &str) {
-        for kind in [
-            SecretKind::SessionToken,
-            SecretKind::PersonalApiKey,
-            SecretKind::PersonalApiKeyId,
-        ] {
+        self.delete(account_id, SecretKind::SessionToken);
+        self.delete_keys(account_id);
+        self.purge_retired_mcp(account_id);
+    }
+
+    /// Deletes the account's `expu_` keys, the per-team ones (#EXP-1383) too.
+    pub fn delete_keys(&self, account_id: &str) {
+        for kind in [SecretKind::PersonalApiKey, SecretKind::PersonalApiKeyId, SecretKind::PersonalApiKeyPurpose] {
             self.delete(account_id, kind);
         }
-        // #EXP-1383: every per-team agent key of the account goes with it.
         let _ = fs::remove_dir_all(self.account_dir(account_id).join(AGENT_TEAM_KEYS_DIR));
-        self.purge_retired_mcp(account_id);
+    }
+
+    /// The server's row id of every `expu_` key stored for the account.
+    /// `None` = a key whose id isn't known.
+    pub fn key_ids(&self, account_id: &str) -> Vec<Option<String>> {
+        let mut ids = Vec::new();
+        if self.get(account_id, SecretKind::PersonalApiKey).is_some() {
+            ids.push(self.get(account_id, SecretKind::PersonalApiKeyId));
+        }
+        let teams = fs::read_dir(self.account_dir(account_id).join(AGENT_TEAM_KEYS_DIR));
+        for file in teams.into_iter().flatten().flatten() {
+            let team = file.file_name().to_string_lossy().into_owned();
+            // `<team>` is the key, `<team>.id` its id, `.….part` a write.
+            if !team.contains('.') {
+                ids.push(self.get(account_id, SecretKind::AgentTeamKeyId(team)));
+            }
+        }
+        ids
     }
 
     /// EXP-792: the retired device-held MCP credentials (`accounts/<id>/mcp/`,

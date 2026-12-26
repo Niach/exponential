@@ -66,6 +66,14 @@ pub enum Layout {
 /// a kind adopts first ([`runner_core::backends::Kind::adopt`]; only the
 /// host calls this, so only the host writes).
 pub fn layout(data_dir: &Path, kinds: &Kinds) -> Result<Layout, String> {
+    // Whoever signed this computer in did not get to it.
+    if api::accounts::new_sign_in(data_dir) {
+        match adopt_sign_in(data_dir, kinds) {
+            Ok(Some(root)) => log::info!("backend `{}`: the new sign-in runs from now on", root.id),
+            Ok(None) => {}
+            Err(err) => log::warn!("backends: the new sign-in isn't run yet: {err}"),
+        }
+    }
     let mut registry = match Registry::load(data_dir)? {
         // An empty registry (its last backend removed) adopts too.
         Some(registry) if !registry.backends.is_empty() => registry,
@@ -137,6 +145,14 @@ pub fn has_account(kinds: &Kinds, registry: &Registry) -> bool {
 /// them, for the running host to pick up. `None` = nothing to do (an empty
 /// registry adopts on its own, an adopted root follows).
 pub fn adopt_sign_in(data_dir: &Path, kinds: &Kinds) -> Result<Option<Entry>, String> {
+    // After the sign-in itself, and never two at once.
+    let _lock = api::accounts::sign_in_lock(data_dir).map_err(|err| err.to_string())?;
+    let adopted = adopt_beside(data_dir, kinds)?;
+    api::accounts::new_sign_in_taken(data_dir);
+    Ok(adopted)
+}
+
+fn adopt_beside(data_dir: &Path, kinds: &Kinds) -> Result<Option<Entry>, String> {
     let Some(mut registry) = Registry::load(data_dir)?.filter(|registry| !registry.backends.is_empty() && !has_account(kinds, registry)) else {
         return Ok(None);
     };
@@ -727,6 +743,31 @@ mod tests {
         assert!(matches!(layout(&hand, &kinds), Ok(Layout::Supervised(_))));
         assert_eq!(root(&hand), added, "never moved to Z");
         let _ = std::fs::remove_dir_all(&hand);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #ARC-44: the phone signed this computer in beside an ARC, and the
+    /// worker ended before the account was registered: the host does it, once.
+    #[test]
+    fn a_new_sign_in_nobody_registered_is_picked_up_by_the_host() {
+        let dir = temp_dir("left");
+        let signed_in = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let kinds = kinds(&signed_in);
+        let mut registry = Registry::default();
+        registry.add(Entry { kind: "guest".to_string(), ..entry("arc", false) }).unwrap();
+        registry.save(&dir).unwrap();
+        let ids = || Registry::load(&dir).unwrap().unwrap().ids().into_iter().map(str::to_string).collect::<Vec<_>>();
+        layout(&dir, &kinds).ok().unwrap();
+        assert_eq!(ids(), ["arc"], "a sign-in from before is nobody's to register");
+        let user: api::login::AuthUser = serde_json::from_value(serde_json::json!({"id": "u1", "email": "me@x.at"})).unwrap();
+        let first = api::accounts::AuthStore::sign_in_first(&dir, "https://one.example", "token", &user, &|| false);
+        assert!(matches!(first, Ok(api::accounts::First::SignedIn(..))));
+        layout(&dir, &kinds).ok().unwrap();
+        assert_eq!(ids(), ["arc", "home"]);
+        // Removed by hand: it stays removed.
+        registry.save(&dir).unwrap();
+        layout(&dir, &kinds).ok().unwrap();
+        assert_eq!(ids(), ["arc"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

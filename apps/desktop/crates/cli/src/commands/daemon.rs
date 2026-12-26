@@ -112,6 +112,7 @@ fn install(args: &[String]) -> CommandResult {
     if let Some(parent) = service_log.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    coding::logging::make(&service_log);
     if cfg!(windows) {
         windows::install(&exe, &service_log, label.as_deref(), keep_running)?;
         if keep_running {

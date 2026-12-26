@@ -42,11 +42,14 @@ pub fn sign_out(auth: &Arc<AuthStore>, data_dir: &Path, account: &Account, asked
         std::thread::sleep(Duration::from_millis(200));
     }
     let Some(token) = auth.token(&account.id) else { return false };
-    tracing::info!(account = %account.email, asked, "no holder took the sign-out: signed out here");
+    tracing::info!(account = %account.id, asked, "no holder took the sign-out: signed out here");
     let trpc = api::TrpcClient::new(&account.instance_url, Arc::new(api::StaticToken(token.clone())));
     let home = data_dir.join("accounts").join(&account.id);
     for identity in ["enet-identity", "cli-enet-identity"] {
         api::installs::revoke_stored(&trpc, &home.join(identity));
+    }
+    if let Err(e) = api::users::revoke_computer_keys(&trpc, data_dir, &account.id) {
+        tracing::warn!("revoking this computer's keys failed (continuing here): {e}");
     }
     if let Err(e) = api::AuthClient::new().sign_out(&account.instance_url, &token) {
         tracing::warn!("the server-side sign-out failed (continuing here): {e}");

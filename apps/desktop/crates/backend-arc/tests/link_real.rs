@@ -85,6 +85,14 @@ impl Person {
         rows.iter().map(|row| row["publicKey"].as_str().unwrap_or("no key").to_string()).collect()
     }
 
+    /// The ids of the account's keys.
+    fn keys(&self) -> Vec<String> {
+        let (status, said) = call(&self.server, Some(&self.token), "GET", "/api/trpc/users.listPersonalApiKeys", None);
+        assert_eq!(status, 200, "users.listPersonalApiKeys");
+        let rows = said["result"]["data"]["keys"].as_array().expect("keys").clone();
+        rows.iter().map(|row| row["id"].as_str().expect("an id").to_string()).collect()
+    }
+
     /// How often the server lists the computer of `dir`, once it does; the
     /// service registers it a moment after the sign-in.
     fn lists(&self, dir: &Path) -> usize {
@@ -94,6 +102,32 @@ impl Person {
             (times > 0).then_some(times)
         })
     }
+}
+
+/// The ids of the keys this computer keeps.
+fn kept_keys(dir: &Path) -> Vec<String> {
+    let store = api::token_store::TokenStore::new(dir.into());
+    let accounts = std::fs::read_dir(dir.join("accounts")).into_iter().flatten().flatten();
+    accounts.flat_map(|account| store.key_ids(&account.file_name().to_string_lossy())).map(|id| id.expect("its id")).collect()
+}
+
+/// Every log below `dir`: how many, and those that name `who`.
+fn logs(dir: &Path, who: &str) -> (usize, Vec<PathBuf>) {
+    let (mut count, mut named, mut dirs) = (0, Vec::new(), vec![dir.to_path_buf()]);
+    while let Some(dir) = dirs.pop() {
+        for file in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = file.path();
+            if file.file_type().unwrap().is_dir() {
+                dirs.push(path);
+            } else if path.to_string_lossy().contains(".log") {
+                count += 1;
+                if String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains(who) {
+                    named.push(path);
+                }
+            }
+        }
+    }
+    (count, named)
 }
 
 fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
@@ -221,7 +255,8 @@ async fn one_scan_against_a_real_server() {
     let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
     let mut seed = [0u8; 2];
     getrandom::fill(&mut seed).unwrap();
-    let anna = Person::new(&server, &format!("anna-{}", hex::encode(seed)));
+    let who = format!("anna-{}", hex::encode(seed));
+    let anna = Person::new(&server, &who);
     let secrets = [anna.token.as_str(), "@example.test"];
     let wait = |what: Duration| tokio::time::sleep(what);
 
@@ -272,12 +307,19 @@ async fn one_scan_against_a_real_server() {
     assert_eq!((times, anna.computers().len()), (1, rounds + 1));
     println!("signed in after both: listed {times}x");
 
+    let keys = kept_keys(&dir);
+    assert!(!keys.is_empty() && keys.iter().all(|key| anna.keys().contains(key)), "the computer's keys");
+    let before = anna.keys().len();
     tray.press(json!({"do": "sign_out"}));
     tokio::task::block_in_place(|| until("signed out", || tray.account().is_none().then_some(())));
     wait(Duration::from_secs(3)).await;
     assert!(runner_core::host::daemon_pid(&dir).is_some(), "the service goes on");
     assert_eq!(phone.asks(computer).await.0, "local");
     println!("signed out: the service runs, the phone gets `local`");
+    let left = anna.keys();
+    assert!(keys.iter().all(|key| !left.contains(key)) && kept_keys(&dir).is_empty());
+    assert_eq!(left.len(), before - keys.len(), "the other computers keep theirs");
+    println!("signed out: its {} keys are revoked, the other computers' {} stay", keys.len(), left.len());
 
     // The person signs in at the computer: still the same one device.
     drop(tray);
@@ -308,4 +350,7 @@ async fn one_scan_against_a_real_server() {
     println!("signed in again after a restart: listed {times}x, {} computers in all", anna.computers().len());
     drop(tray);
     let _ = service.wait();
+    let (count, named) = logs(&root, &who);
+    assert!(count > 0 && named.is_empty(), "the address is in {named:?}");
+    println!("{count} logs, none names the account");
 }

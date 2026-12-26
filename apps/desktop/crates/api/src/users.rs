@@ -347,6 +347,49 @@ pub fn revoke_personal_api_key(trpc: &TrpcClient, id: &str) -> Result<(), ApiErr
     Ok(())
 }
 
+/// THE end of this computer's `expu_` keys on an explicit sign-out: revokes
+/// the personal key and every per-team agent key the account has under
+/// `data_dir` and in its backends' own dirs (`backends/<id>`), and deletes
+/// them there. Call it while the session `trpc` uses still lives; never for
+/// a session that merely expired.
+///
+/// The desktop app and the daemon share the data dir, its one session and
+/// its one key: whoever signs out ends the sign-in of both, so nothing that
+/// is still signed in here loses a key.
+///
+/// The files go either way. An error = a key may still be valid on the
+/// server.
+pub fn revoke_computer_keys(trpc: &TrpcClient, data_dir: &std::path::Path, account_id: &str) -> Result<(), ApiError> {
+    let backends = std::fs::read_dir(data_dir.join("backends"));
+    let dirs = std::iter::once(data_dir.to_path_buf()).chain(backends.into_iter().flatten().flatten().map(|dir| dir.path()));
+    let stores: Vec<TokenStore> = dirs.map(TokenStore::new).collect();
+    let mut failed = None;
+    // Again: a session that starts right now may have made a new one.
+    for _ in 0..3 {
+        let ids: Vec<Option<String>> = stores.iter().flat_map(|store| store.key_ids(account_id)).collect();
+        for store in &stores {
+            store.delete_keys(account_id);
+        }
+        if ids.is_empty() {
+            break;
+        }
+        for id in ids {
+            // Out of reach: the others would only wait as long again.
+            if matches!(failed, Some(ApiError::Transport { .. })) {
+                break;
+            }
+            let revoked = match id {
+                Some(id) => revoke_personal_api_key(trpc, &id),
+                None => Err(ApiError::TokenStore("a key without its id".into())),
+            };
+            if let Err(err) = revoked {
+                failed = Some(err);
+            }
+        }
+    }
+    failed.map_or(Ok(()), Err)
+}
+
 /// `mcpGrants.hasAny` — query (GET): whether the user has authorized any MCP
 /// OAuth client. One half of the getting-started "Connect your tools via
 /// MCP" signal (EXP-548, web parity: a grant OR a personal API key).
@@ -779,6 +822,70 @@ mod tests {
 
     fn client(base: &str) -> TrpcClient {
         TrpcClient::new(base, Arc::new(StaticToken("tok".to_string())))
+    }
+
+    /// #ARC-44: a sign-out revokes every key this computer keeps for the
+    /// account, a backend's own too, and deletes it whatever the server says.
+    #[test]
+    fn a_sign_out_revokes_this_computers_keys() {
+        use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, revoked) = flume::unbounded();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().map_while(Result::ok) {
+                let (mut reader, mut length, mut line) = (BufReader::new(stream), 0, String::new());
+                let mut first = String::new();
+                while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                    if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
+                    }
+                    if first.is_empty() {
+                        first = line.clone();
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                assert!(first.starts_with("POST /api/trpc/users.revokePersonalApiKey"), "{first}");
+                let input: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                tx.send(input["id"].as_str().unwrap().to_string()).unwrap();
+                let ok = r#"{"result":{"data":{"ok":true}}}"#;
+                write!(reader.get_mut(), "HTTP/1.1 200 X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ok}", ok.len()).unwrap();
+            }
+        });
+        let dir = TempDir::new("sign-out-keys");
+        let stores = [TokenStore::new(dir.0.clone()), TokenStore::new(dir.0.join("backends/work"))];
+        let fill = |id: bool| {
+            for (n, store) in stores.iter().enumerate() {
+                store.set("acct", SecretKind::PersonalApiKey, "expu_secret").unwrap();
+                if id {
+                    store.set("acct", SecretKind::PersonalApiKeyId, &format!("key-{n}")).unwrap();
+                }
+                store.set("acct", SecretKind::AgentTeamKey("team-1".into()), "expu_team").unwrap();
+                store.set("acct", SecretKind::AgentTeamKeyId("team-1".into()), &format!("team-key-{n}")).unwrap();
+            }
+        };
+        let gone = || stores.iter().all(|store| store.key_ids("acct").is_empty());
+        fill(true);
+        stores[0].set("other", SecretKind::PersonalApiKey, "expu_other").unwrap();
+        stores[0].set("other", SecretKind::PersonalApiKeyId, "other-key").unwrap();
+        revoke_computer_keys(&client(&base), &dir.0, "acct").unwrap();
+        let mut ids: Vec<String> = revoked.try_iter().collect();
+        ids.sort();
+        assert_eq!(ids, ["key-0", "key-1", "team-key-0", "team-key-1"]);
+        assert!(gone());
+        assert_eq!(stores[0].key_ids("other"), [Some("other-key".to_string())], "another account's stays");
+        // Nothing stored: nothing asked.
+        revoke_computer_keys(&client(&base), &dir.0, "acct").unwrap();
+        assert!(revoked.is_empty());
+        // A key without its id can't be revoked: said, and deleted here.
+        stores.iter().for_each(|store| store.delete_keys("acct"));
+        fill(false);
+        assert!(revoke_computer_keys(&client(&base), &dir.0, "acct").is_err() && gone());
+        // No server.
+        fill(true);
+        assert!(revoke_computer_keys(&client("http://127.0.0.1:9"), &dir.0, "acct").is_err() && gone());
     }
 
     const MINT_BODY: &str = r#"{"result":{"data":{

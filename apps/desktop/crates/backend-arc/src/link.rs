@@ -31,6 +31,9 @@ pub const WINDOW: Duration = Duration::from_secs(10 * 60);
 const ATTEMPT: Duration = Duration::from_secs(2 * 60);
 /// How long an attempt goes on without its phone, which may come back.
 const AWAY: Duration = Duration::from_secs(15);
+/// How long after an attempt the next one may start, however often a phone
+/// asks.
+const PAUSE: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(5) };
 /// How often an open window looks whether its phone is still the user's.
 const LOOK: Duration = Duration::from_secs(1);
 
@@ -144,6 +147,8 @@ impl SignIn for ComputerSignIn {
 
     fn signed_in(&self) -> bool {
         crate::exponential::standing(&self.machine_dir) != crate::exponential::Standing::SignedOut
+            // Nobody can tell = somebody.
+            || api::accounts::anybody_signed_in(&self.machine_dir).unwrap_or(true)
     }
 
     fn start(&self) -> Result<DeviceCodeGrant, DeviceSignInError> {
@@ -183,6 +188,8 @@ enum Told {
 /// The attempt that runs; there is only one.
 struct Attempt {
     stop: Arc<AtomicBool>,
+    /// It saw somebody signed in here.
+    taken: Arc<AtomicBool>,
     code: Option<String>,
     /// Asked for again while it was ending.
     again: bool,
@@ -235,6 +242,8 @@ fn watch_with(
     let watcher = Watcher {
         window,
         attempt: None,
+        waits: None,
+        next: Instant::now(),
         sign_in,
         here: Arc::new(here),
         tell,
@@ -249,10 +258,39 @@ fn watch_with(
     link
 }
 
+fn tell(tx: &flume::WeakSender<Told>, told: Told) -> bool {
+    tx.upgrade().is_some_and(|tx| tx.send(told).is_ok())
+}
+
+/// Says how an attempt ended when it is dropped, also by a panic.
+struct End {
+    tx: flume::WeakSender<Told>,
+    result: Result<(), DeviceSignInError>,
+}
+
+impl Drop for End {
+    fn drop(&mut self) {
+        tell(&self.tx, Told::Ended(self.result.clone()));
+    }
+}
+
+impl<T> Drop for Watcher<T> {
+    fn drop(&mut self) {
+        if let Some(attempt) = &self.attempt {
+            attempt.stop.store(true, Ordering::SeqCst);
+        }
+        self.busy.store(false, Ordering::SeqCst);
+    }
+}
+
 struct Watcher<T> {
     window: Option<Window>,
     /// The window's phone's.
     attempt: Option<Attempt>,
+    /// The window's phone asked during the [`PAUSE`]; since when it is gone.
+    waits: Option<Option<Instant>>,
+    /// When the next attempt may start.
+    next: Instant,
     sign_in: Arc<dyn SignIn>,
     here: Arc<dyn Fn(&DeviceKey) -> bool + Send + Sync>,
     tell: T,
@@ -263,21 +301,29 @@ struct Watcher<T> {
 
 impl<T: Fn(&DeviceKey, Event)> Watcher<T> {
     fn run(mut self, rx: flume::Receiver<Told>) {
+        let mut held = None;
         loop {
-            // A window ends by itself: its time, or its phone removed.
-            let told = match self.window {
-                Some(_) => rx.recv_timeout(LOOK),
-                None => rx.recv().map_err(|_| flume::RecvTimeoutError::Disconnected),
+            let told = match (held.take(), &self.window) {
+                (Some(told), _) => Ok(told),
+                // A window ends by itself: its time, or its phone removed.
+                (None, Some(_)) => rx.recv_timeout(match self.waits {
+                    Some(_) => LOOK.min(self.next.saturating_duration_since(Instant::now())),
+                    None => LOOK,
+                }),
+                (None, None) => rx.recv().map_err(|_| flume::RecvTimeoutError::Disconnected),
             };
             match told {
-                Ok(told) => self.on(told),
+                Ok(told) => {
+                    // The same again and again counts once.
+                    if let Told::Ask(ask) = &told {
+                        held = rx.try_iter().find(|next| !matches!(next, Told::Ask(next) if next == ask));
+                    }
+                    self.on(told);
+                }
                 Err(flume::RecvTimeoutError::Timeout) => {}
                 Err(flume::RecvTimeoutError::Disconnected) => break,
             }
             self.look();
-        }
-        if let Some(attempt) = &self.attempt {
-            attempt.stop.store(true, Ordering::SeqCst);
         }
     }
 
@@ -294,9 +340,27 @@ impl<T: Fn(&DeviceKey, Event)> Watcher<T> {
                 attempt.stop.store(true, Ordering::SeqCst);
                 attempt.again = false;
             }
-        } else if over {
+            return;
+        }
+        // Somebody signed in: this scan is used up, also once they sign out.
+        let phone = window.phone;
+        let taken = !over && self.sign_in.signed_in();
+        let away = self.waits.flatten().is_some_and(|since| since.elapsed() >= AWAY);
+        if over || taken {
             self.window = None;
         }
+        if over || taken || away {
+            if self.waits.take().is_some() {
+                self.say(&phone, if taken { "already" } else { "failed" });
+            }
+        } else if self.waits.is_some() && Instant::now() >= self.next {
+            self.waits = None;
+            self.start();
+        }
+    }
+
+    fn on_window(&self, phone: &DeviceKey) -> bool {
+        self.window.as_ref().is_some_and(|window| window.phone == *phone)
     }
 
     fn on(&mut self, told: Told) {
@@ -304,17 +368,23 @@ impl<T: Fn(&DeviceKey, Event)> Watcher<T> {
         self.look();
         match told {
             Told::Ask(Ask::Link { phone }) => self.link(phone),
-            Told::Ask(Ask::Cancel { phone }) => {
-                if let Some(attempt) = self.attempt.as_mut().filter(|_| self.window.as_ref().is_some_and(|w| w.phone == phone)) {
+            Told::Ask(Ask::Cancel { phone }) if self.on_window(&phone) => {
+                if let Some(attempt) = &mut self.attempt {
                     attempt.stop.store(true, Ordering::SeqCst);
                     attempt.again = false;
+                } else if self.waits.take().is_some() {
+                    self.say(&phone, "failed");
                 }
             }
-            Told::Ask(Ask::Gone { phone }) => {
-                if let Some(attempt) = self.attempt.as_mut().filter(|_| self.window.as_ref().is_some_and(|w| w.phone == phone)) {
+            Told::Ask(Ask::Gone { phone }) if self.on_window(&phone) => {
+                if let Some(attempt) = &mut self.attempt {
                     attempt.away.get_or_insert_with(Instant::now);
+                } else if let Some(away) = &mut self.waits {
+                    away.get_or_insert_with(Instant::now);
                 }
             }
+            // Another phone's.
+            Told::Ask(Ask::Cancel { .. } | Ask::Gone { .. }) => {}
             Told::Code(code) => {
                 let Some(attempt) = &mut self.attempt else { return };
                 attempt.code = Some(code);
@@ -328,7 +398,9 @@ impl<T: Fn(&DeviceKey, Event)> Watcher<T> {
 
     fn link(&mut self, phone: DeviceKey) {
         // Nothing new for the phone: `agent.info` says so too.
-        if self.sign_in.signed_in() && self.attempt.is_none() {
+        if self.attempt.is_none() && self.sign_in.signed_in() {
+            self.window = None;
+            self.waits = None;
             return self.say(&phone, "already");
         }
         if self.window.as_ref().is_none_or(|window| window.phone != phone) {
@@ -343,15 +415,17 @@ impl<T: Fn(&DeviceKey, Event)> Watcher<T> {
                     self.confirm();
                 }
             }
+            None if Instant::now() < self.next => self.waits = Some(None),
             None => self.start(),
         }
     }
 
     fn start(&mut self) {
         let Some(window) = self.window.clone() else { return };
-        let stop = Arc::new(AtomicBool::new(false));
+        let (stop, taken) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         self.attempt = Some(Attempt {
             stop: stop.clone(),
+            taken: taken.clone(),
             code: None,
             again: false,
             away: None,
@@ -361,16 +435,24 @@ impl<T: Fn(&DeviceKey, Event)> Watcher<T> {
         let (sign_in, here, now, tx) = (self.sign_in.clone(), self.here.clone(), self.now.clone(), self.tx.clone());
         let ends = window.ends.min(now() + ATTEMPT);
         let run = move || {
-            let send = |told| tx.upgrade().is_some_and(|tx| tx.send(told).is_ok());
+            // Told however the thread ends, or nobody could ask again.
+            let mut end = End {
+                tx,
+                result: Err(DeviceSignInError::Failed("the attempt broke off")),
+            };
             // Asked again right before the account is kept.
-            let stopped = || stop.load(Ordering::SeqCst) || now() >= ends || !here(&window.phone) || sign_in.signed_in();
-            let result = sign_in.start().and_then(|grant| {
-                if !send(Told::Code(grant.user_code.clone())) {
+            let stopped = || {
+                if sign_in.signed_in() {
+                    taken.store(true, Ordering::SeqCst);
+                }
+                taken.load(Ordering::SeqCst) || stop.load(Ordering::SeqCst) || now() >= ends || !here(&window.phone)
+            };
+            end.result = sign_in.start().and_then(|grant| {
+                if !tell(&end.tx, Told::Code(grant.user_code.clone())) {
                     return Err(DeviceSignInError::Stopped);
                 }
                 sign_in.finish(&grant, &stopped)
             });
-            send(Told::Ended(result));
         };
         if std::thread::Builder::new().name("arc-link-sign-in".into()).spawn(run).is_err() {
             self.ended(Err(DeviceSignInError::Failed("no thread")));
@@ -380,6 +462,7 @@ impl<T: Fn(&DeviceKey, Event)> Watcher<T> {
     fn ended(&mut self, result: Result<(), DeviceSignInError>) {
         let Some(attempt) = self.attempt.take() else { return };
         self.busy.store(false, Ordering::SeqCst);
+        self.next = Instant::now() + PAUSE;
         let Some(window) = self.window.clone() else { return };
         let phone = window.phone;
         if self.over(&window) {
@@ -393,8 +476,12 @@ impl<T: Fn(&DeviceKey, Event)> Watcher<T> {
             }
             Err(why) => {
                 log::info!("arc: this computer is not signed in by the phone: {why}");
-                self.say(&phone, if self.sign_in.signed_in() { "already" } else { "failed" });
-                if attempt.again {
+                let taken = attempt.taken.load(Ordering::SeqCst) || self.sign_in.signed_in();
+                if taken {
+                    self.window = None;
+                }
+                self.say(&phone, if taken { "already" } else { "failed" });
+                if attempt.again && !taken {
                     self.link(phone);
                 }
             }
@@ -451,6 +538,8 @@ mod tests {
         started: AtomicU64,
         /// Accounts kept.
         kept: AtomicU64,
+        /// The next attempt panics.
+        breaks: AtomicBool,
     }
 
     impl Fake {
@@ -475,6 +564,7 @@ mod tests {
             .unwrap())
         }
         fn finish(&self, _: &DeviceCodeGrant, stopped: &dyn Fn() -> bool) -> Result<(), DeviceSignInError> {
+            assert!(!self.breaks.swap(false, Ordering::SeqCst), "made to break");
             loop {
                 if stopped() {
                     return Err(DeviceSignInError::Stopped);
@@ -635,6 +725,67 @@ mod tests {
         // A cancel with nothing running says nothing.
         r.link.ask(Ask::Cancel { phone: PHONE });
         r.quiet();
+    }
+
+    /// Whoever signs in at the computer uses the scan up, also when they are
+    /// out again before the phone asks.
+    #[test]
+    fn a_sign_in_at_the_computer_ends_the_window() {
+        let r = open();
+        r.fake.signed_in.store(true, Ordering::SeqCst);
+        std::thread::sleep(LOOK + Duration::from_millis(500));
+        r.fake.signed_in.store(false, Ordering::SeqCst);
+        assert_eq!(r.link(PHONE), "local");
+        // The phone asked meanwhile.
+        let r = open();
+        r.fake.signed_in.store(true, Ordering::SeqCst);
+        assert_eq!(r.link(PHONE), "already");
+        r.fake.signed_in.store(false, Ordering::SeqCst);
+        assert_eq!(r.link(PHONE), "local");
+        // While its attempt ran.
+        let r = open();
+        assert_eq!(r.link(PHONE), "confirm");
+        r.fake.signed_in.store(true, Ordering::SeqCst);
+        assert_eq!(r.hears(PHONE).0, "already");
+        r.fake.signed_in.store(false, Ordering::SeqCst);
+        assert_eq!(r.link(PHONE), "local");
+        assert_eq!(r.fake.kept.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn asking_again_and_again_starts_one_attempt() {
+        let r = open();
+        for _ in 0..500 {
+            r.link.ask(Ask::Link { phone: PHONE });
+        }
+        assert_eq!(r.hears(PHONE), ("confirm".into(), Some("CODE1".into())));
+        r.link.ask(Ask::Cancel { phone: PHONE });
+        let from = Instant::now();
+        while r.hears(PHONE).0 != "failed" {}
+        for _ in 0..500 {
+            r.link.ask(Ask::Link { phone: PHONE });
+        }
+        assert_eq!(r.hears(PHONE), ("confirm".into(), Some("CODE2".into())));
+        assert!(from.elapsed() >= PAUSE - Duration::from_millis(50), "a pause between two");
+        assert_eq!(r.fake.started.load(Ordering::SeqCst), 2);
+        // Cancelled during the pause: the next one never starts.
+        r.link.ask(Ask::Cancel { phone: PHONE });
+        while r.hears(PHONE).0 != "failed" {}
+        r.link.ask(Ask::Link { phone: PHONE });
+        r.link.ask(Ask::Cancel { phone: PHONE });
+        assert_eq!(r.hears(PHONE).0, "failed");
+        std::thread::sleep(PAUSE * 2);
+        assert_eq!(r.fake.started.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn an_attempt_that_breaks_off_ends() {
+        let r = open();
+        r.fake.breaks.store(true, Ordering::SeqCst);
+        r.link.ask(Ask::Link { phone: PHONE });
+        while r.hears(PHONE).0 != "failed" {}
+        assert!(!r.link.busy().load(Ordering::SeqCst));
+        assert_eq!(r.link(PHONE), "confirm");
     }
 
     /// Removing the phone ends its window for good, and what it started.

@@ -253,6 +253,22 @@ impl AuthStore {
         token: &str,
         user: &AuthUser,
     ) -> Result<Account, ApiError> {
+        // One sign-in at a time on this computer. A disk that can't lock
+        // still signs in.
+        let dir = self.accounts_path.parent().unwrap_or(std::path::Path::new("."));
+        let _lock = sign_in_lock(dir)
+            .map_err(|err| log::warn!("sign-in: no lock: {err}"))
+            .ok();
+        self.sign_in_locked(instance_url, token, user)
+    }
+
+    /// [`Self::sign_in`] with [`sign_in_lock`] held.
+    fn sign_in_locked(
+        &self,
+        instance_url: &str,
+        token: &str,
+        user: &AuthUser,
+    ) -> Result<Account, ApiError> {
         let instance_url = normalize_instance_url(instance_url);
         let account = Account {
             id: account_id_for(&instance_url, &user.id),
@@ -264,17 +280,11 @@ impl AuthStore {
             onboarding_completed_at: user.onboarding_completed_at.clone(),
         };
 
-        self.token_store
-            .set(&account.id, SecretKind::SessionToken, token)?;
-        // EXP-792: same as the load path, for an account that was signed
-        // out before the upgrade and comes back now.
-        self.token_store.purge_retired_mcp(&account.id);
-
         {
             let mut state = self.state.write().unwrap();
-            self.adopt_disk_locked(&mut state);
-            state.tokens.insert(account.id.clone(), token.to_string());
-            match state.accounts.iter_mut().find(|a| a.id == account.id) {
+            self.adopt_disk_locked(&mut state)?;
+            let mut accounts = state.accounts.clone();
+            match accounts.iter_mut().find(|a| a.id == account.id) {
                 Some(existing) => {
                     // Preserve the previously-known one-way flag so a login
                     // response that omits it doesn't re-trigger the wizard
@@ -288,10 +298,27 @@ impl AuthStore {
                         ..account.clone()
                     };
                 }
-                None => state.accounts.push(account.clone()),
+                None => accounts.push(account.clone()),
             }
-            self.persist_locked(&state);
+            let before = self.token_store.get(&account.id, SecretKind::SessionToken);
+            self.token_store
+                .set(&account.id, SecretKind::SessionToken, token)?;
+            if let Err(err) = self.persist_locked(&accounts) {
+                // Not signed in: the new token doesn't stay behind.
+                let restored = before.is_some_and(|before| {
+                    self.token_store.set(&account.id, SecretKind::SessionToken, &before).is_ok()
+                });
+                if !restored {
+                    self.token_store.delete(&account.id, SecretKind::SessionToken);
+                }
+                return Err(err);
+            }
+            state.accounts = accounts;
+            state.tokens.insert(account.id.clone(), token.to_string());
         }
+        // EXP-792: same as the load path, for an account that was signed
+        // out before the upgrade and comes back now.
+        self.token_store.purge_retired_mcp(&account.id);
 
         let _ = self.events_tx.send(AuthEvent::SignedIn {
             account_id: account.id.clone(),
@@ -311,17 +338,19 @@ impl AuthStore {
         user: &AuthUser,
         stopped: &dyn Fn() -> bool,
     ) -> Result<First, ApiError> {
-        let lock = fs::File::create(data_dir.join("sign-in.lock"))
-            .and_then(|file| file.lock().map(|()| file))
-            .map_err(|err| ApiError::Io(err.to_string()))?;
-        let store = Self::load(data_dir.to_path_buf());
-        if store.signed_in_accounts().iter().any(|account| !account.is_local()) {
+        let lock = sign_in_lock(data_dir)?;
+        if anybody_signed_in(data_dir)? {
             return Ok(First::Taken);
         }
         if stopped() {
             return Ok(First::Stopped);
         }
-        let account = store.sign_in(instance_url, token, user)?;
+        let store = Self::load(data_dir.to_path_buf());
+        // Before the account: whoever dies in between leaves the word.
+        if let Err(err) = fs::write(data_dir.join(NEW_SIGN_IN), "") {
+            log::warn!("{NEW_SIGN_IN}: {err}");
+        }
+        let account = store.sign_in_locked(instance_url, token, user)?;
         drop(lock);
         Ok(First::SignedIn(store, account))
     }
@@ -334,11 +363,13 @@ impl AuthStore {
     /// way); no event — the wizard advances on its own state.
     pub fn set_onboarding_completed(&self, account_id: &str, completed_at: &str) {
         let mut state = self.state.write().unwrap();
-        self.adopt_disk_locked(&mut state);
+        if !self.adopt_or_log(&mut state) {
+            return;
+        }
         if let Some(account) = state.accounts.iter_mut().find(|a| a.id == account_id) {
             if account.onboarding_completed_at.is_none() {
                 account.onboarding_completed_at = Some(completed_at.to_string());
-                self.persist_locked(&state);
+                self.persist_or_log(&state);
             }
         }
     }
@@ -351,7 +382,9 @@ impl AuthStore {
     /// known name.
     pub fn update_identity(&self, account_id: &str, email: &str, name: Option<&str>) {
         let mut state = self.state.write().unwrap();
-        self.adopt_disk_locked(&mut state);
+        if !self.adopt_or_log(&mut state) {
+            return;
+        }
         if let Some(account) = state.accounts.iter_mut().find(|a| a.id == account_id) {
             let name = name.map(str::to_string).or_else(|| account.name.clone());
             if account.email == email && account.name == name {
@@ -359,7 +392,7 @@ impl AuthStore {
             }
             account.email = email.to_string();
             account.name = name;
-            self.persist_locked(&state);
+            self.persist_or_log(&state);
         }
     }
 
@@ -370,12 +403,12 @@ impl AuthStore {
     pub fn mirror(&self, account: &Account, token: Option<&str>) -> Result<bool, ApiError> {
         let (changed_account, had_token) = {
             let mut state = self.state.write().unwrap();
-            self.adopt_disk_locked(&mut state);
+            self.adopt_disk_locked(&mut state)?;
             let changed_account = state.accounts.iter().find(|a| a.id == account.id) != Some(account);
             if changed_account {
                 state.accounts.retain(|a| a.id != account.id);
                 state.accounts.push(account.clone());
-                self.persist_locked(&state);
+                self.persist_locked(&state.accounts)?;
             }
             (changed_account, state.tokens.get(&account.id).cloned())
         };
@@ -415,10 +448,14 @@ impl AuthStore {
     pub fn remove_account(&self, account_id: &str) {
         let had_token = {
             let mut state = self.state.write().unwrap();
-            self.adopt_disk_locked(&mut state);
+            // An unreadable file stays as it is; without its token the
+            // account is signed out all the same.
+            let readable = self.adopt_or_log(&mut state);
             let had = state.tokens.remove(account_id).is_some();
             state.accounts.retain(|a| a.id != account_id);
-            self.persist_locked(&state);
+            if readable {
+                self.persist_or_log(&state);
+            }
             had
         };
         self.token_store.delete_all(account_id);
@@ -558,26 +595,88 @@ impl AuthStore {
 
     /// #EDE-226: several processes share `accounts.json`: a write starts from
     /// what is on disk, so it never puts back what another process removed
-    /// and never drops what it added. Unreadable = this process's own.
-    fn adopt_disk_locked(&self, state: &mut State) {
-        let disk = fs::read_to_string(&self.accounts_path).ok().and_then(|raw| serde_json::from_str::<AccountsFile>(&raw).ok());
-        if let Some(file) = disk {
-            state.accounts = file.accounts;
+    /// and never drops what it added. An unreadable file is an
+    /// error: nothing may be written over it.
+    fn adopt_disk_locked(&self, state: &mut State) -> Result<(), ApiError> {
+        if let Some(accounts) = read_accounts(&self.accounts_path)? {
+            state.accounts = accounts;
         }
+        Ok(())
     }
 
-    fn persist_locked(&self, state: &State) {
+    /// `false` = the file can't be read: nothing may be written over it.
+    fn adopt_or_log(&self, state: &mut State) -> bool {
+        self.adopt_disk_locked(state).map_err(|err| log::warn!("{err}")).is_ok()
+    }
+
+    fn persist_locked(&self, accounts: &[Account]) -> Result<(), ApiError> {
+        let failed = |err: String| ApiError::Io(format!("accounts.json: {err}"));
         if let Some(dir) = self.accounts_path.parent() {
-            let _ = fs::create_dir_all(dir);
+            fs::create_dir_all(dir).map_err(|err| failed(err.to_string()))?;
         }
         let file = AccountsFile {
-            accounts: state.accounts.clone(),
+            accounts: accounts.to_vec(),
         };
-        if let Ok(json) = serde_json::to_string_pretty(&file) {
-            // In one step (#EDE-226): the other processes follow this file.
-            if let Err(e) = crate::token_store::write_private(&self.accounts_path, json.as_bytes()) {
-                log::warn!("accounts.json: {e}");
-            }
+        let json = serde_json::to_string_pretty(&file).map_err(|err| failed(err.to_string()))?;
+        // In one step (#EDE-226): the other processes follow this file.
+        crate::token_store::write_private(&self.accounts_path, json.as_bytes()).map_err(|err| failed(err.to_string()))
+    }
+
+    fn persist_or_log(&self, state: &State) {
+        if let Err(err) = self.persist_locked(&state.accounts) {
+            log::warn!("{err}");
+        }
+    }
+}
+
+/// The file's accounts. `None` = there is no file; one that can't be read is
+/// an error, never "no accounts".
+fn read_accounts(path: &std::path::Path) -> Result<Option<Vec<Account>>, ApiError> {
+    let unreadable = |err: String| ApiError::Io(format!("{} can't be read: {err}", path.display()));
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(unreadable(err.to_string())),
+    };
+    // Its error could quote the file: only where it is.
+    let file: AccountsFile =
+        serde_json::from_str(&raw).map_err(|err| unreadable(format!("line {}, column {}", err.line(), err.column())))?;
+    Ok(Some(file.accounts))
+}
+
+/// Whether an Exponential account (no Local desktop's) is signed in under
+/// `data_dir`. An error = nobody can tell: treat it as signed in.
+pub fn anybody_signed_in(data_dir: &std::path::Path) -> Result<bool, ApiError> {
+    let tokens = TokenStore::new(data_dir.to_path_buf());
+    for account in read_accounts(&data_dir.join("accounts.json"))?.unwrap_or_default() {
+        if !account.is_local() && tokens.look(&account.id, SecretKind::SessionToken)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Held by whoever signs this computer in, or takes a sign-in over, until
+/// it is dropped. Never held across a call to a server.
+pub fn sign_in_lock(data_dir: &std::path::Path) -> Result<fs::File, ApiError> {
+    fs::create_dir_all(data_dir)
+        .and_then(|()| fs::File::create(data_dir.join("sign-in.lock")))
+        .and_then(|file| file.lock().map(|()| file))
+        .map_err(|err| ApiError::Io(format!("sign-in.lock: {err}")))
+}
+
+/// A computer's first sign-in that its host hasn't taken over yet.
+const NEW_SIGN_IN: &str = "sign-in.new";
+
+pub fn new_sign_in(data_dir: &std::path::Path) -> bool {
+    data_dir.join(NEW_SIGN_IN).exists()
+}
+
+/// The host runs it, or had nothing to do.
+pub fn new_sign_in_taken(data_dir: &std::path::Path) {
+    if let Err(err) = fs::remove_file(data_dir.join(NEW_SIGN_IN)) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            log::warn!("{NEW_SIGN_IN}: {err}");
         }
     }
 }
@@ -638,6 +737,124 @@ mod tests {
         assert!(matches!(first(&other, &go), First::Taken));
         let accounts = AuthStore::load(dir.0.clone()).signed_in_accounts();
         assert_eq!(accounts.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(), ["danny@example.com"]);
+    }
+
+    /// What can't be read is not "nobody", and nothing is written over it.
+    #[test]
+    fn an_unreadable_accounts_file_is_no_empty_one() {
+        let dir = TempDir::new("unreadable");
+        let path = dir.0.join("accounts.json");
+        let first = || AuthStore::sign_in_first(&dir.0, "https://one.example", "token-2", &user(), &|| false);
+        for broken in ["", "{\"accounts\": [{\"email\": \"danny@example.com\"", "null"] {
+            fs::write(&path, broken).unwrap();
+            assert!(anybody_signed_in(&dir.0).is_err());
+            let err = first().err().expect("no sign-in").to_string();
+            assert!(!err.contains("danny@"), "{err}");
+            let store = test_store(&dir);
+            assert!(store.sign_in("https://one.example", "token-3", &user()).is_err());
+            let account = Account { id: "x".into(), ..account_of(&user()) };
+            assert!(store.mirror(&account, Some("token-4")).is_err());
+            store.set_onboarding_completed("x", "2026-01-01T00:00:00.000Z");
+            store.update_identity("x", "other@example.com", None);
+            store.remove_account("x");
+            assert_eq!(fs::read_to_string(&path).unwrap(), broken);
+            assert!(!dir.0.join("accounts").join(account_of(&user()).id).join("token").exists());
+        }
+        fs::remove_file(&path).unwrap();
+        assert!(!anybody_signed_in(&dir.0).unwrap());
+        // A directory can't be read either.
+        fs::create_dir(&path).unwrap();
+        assert!(anybody_signed_in(&dir.0).is_err() && first().is_err());
+        fs::remove_dir(&path).unwrap();
+        assert!(matches!(first(), Ok(First::SignedIn(..))));
+        // Nor is a token that can't be read a missing one.
+        let token = dir.0.join("accounts").join(account_of(&user()).id).join("token");
+        fs::remove_file(&token).unwrap();
+        assert!(!anybody_signed_in(&dir.0).unwrap());
+        fs::create_dir(&token).unwrap();
+        assert!(anybody_signed_in(&dir.0).is_err());
+    }
+
+    fn account_of(user: &AuthUser) -> Account {
+        Account {
+            id: account_id_for("https://one.example", &user.id),
+            instance_url: "https://one.example".into(),
+            user_id: user.id.clone(),
+            email: user.email.clone(),
+            name: None,
+            is_admin: false,
+            onboarding_completed_at: None,
+        }
+    }
+
+    /// A sign-in that can't be written down is none, and its token goes.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_save_is_no_sign_in() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = TempDir::new("no-save");
+        let store = test_store(&dir);
+        let mode = |mode| fs::set_permissions(&dir.0, fs::Permissions::from_mode(mode)).unwrap();
+        // The folders of the tokens are there, only the file can't be made.
+        fs::create_dir_all(dir.0.join("accounts")).unwrap();
+        fs::write(dir.0.join("sign-in.lock"), "").unwrap();
+        mode(0o500);
+        // Root writes anyway.
+        if fs::write(dir.0.join("probe"), "").is_err() {
+            let token = dir.0.join("accounts").join(account_of(&user()).id).join("token");
+            assert!(AuthStore::sign_in_first(&dir.0, "https://one.example", "token-1", &user(), &|| false).is_err());
+            assert!(!token.exists());
+            assert!(store.sign_in("https://one.example", "token-1", &user()).is_err());
+            assert!(!token.exists() && store.signed_in_accounts().is_empty() && store.events().try_recv().is_err());
+            // Signed in again: the sign-in from before stays.
+            mode(0o700);
+            store.sign_in("https://one.example", "token-1", &user()).unwrap();
+            mode(0o500);
+            assert!(store.sign_in("https://one.example", "token-2", &user()).is_err());
+            assert_eq!(fs::read_to_string(&token).unwrap().trim(), "token-1");
+        }
+        mode(0o700);
+    }
+
+    /// Really at once, each like a process of its own: one account stays.
+    #[test]
+    fn of_two_sign_ins_at_once_one_counts() {
+        for round in 0..20 {
+            let dir = TempDir::new(&format!("at-once-{round}"));
+            let start = std::sync::Barrier::new(4);
+            let kept: Vec<bool> = std::thread::scope(|scope| {
+                let one = |n: usize| {
+                    let (dir, start) = (&dir.0, &start);
+                    scope.spawn(move || {
+                        let user = AuthUser { id: format!("user-{n}"), ..user() };
+                        start.wait();
+                        let first = AuthStore::sign_in_first(dir, "https://one.example", &format!("token-{n}"), &user, &|| false);
+                        matches!(first.unwrap(), First::SignedIn(..))
+                    })
+                };
+                (0..4).map(one).collect::<Vec<_>>().into_iter().map(|thread| thread.join().unwrap()).collect()
+            });
+            assert_eq!(kept.iter().filter(|kept| **kept).count(), 1);
+            assert_eq!(AuthStore::load(dir.0.clone()).signed_in_accounts().len(), 1);
+        }
+        // Beside an ordinary sign-in: none is lost, the first one only counts
+        // when it was first.
+        for round in 0..20 {
+            let dir = TempDir::new(&format!("beside-{round}"));
+            let start = std::sync::Barrier::new(2);
+            let other = AuthUser { id: "user-2".into(), ..user() };
+            let first = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let store = test_store(&dir);
+                    start.wait();
+                    store.sign_in("https://one.example", "token-2", &other).unwrap();
+                });
+                start.wait();
+                matches!(AuthStore::sign_in_first(&dir.0, "https://one.example", "token-1", &user(), &|| false).unwrap(), First::SignedIn(..))
+            });
+            let ids: Vec<String> = AuthStore::load(dir.0.clone()).signed_in_accounts().into_iter().map(|a| a.user_id).collect();
+            assert_eq!(ids, if first { vec!["user-1", "user-2"] } else { vec!["user-2"] });
+        }
     }
 
     /// #EXP-2751: a backend's own store mirrors the machine's sign-in and
