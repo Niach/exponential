@@ -156,7 +156,7 @@ scanned offer (tag 5) in place of the plain one:
   approver's eNet endpoint id, `device_pk` the ticket's.
 - `answer` = who the person wants to answer: 0 not chosen, 1 Exponential,
   2 Claude or Codex on the computer (an unknown one = 0). `name` = the
-  approver's name.
+  approver's name. Only this offer carries them.
 - An offer that isn't taken changes nothing on the computer and is answered
   with `scan refused`: 1 = scan the new code, 2 = go on with the plain offer
   (tag 1) and compare the codes.
@@ -168,13 +168,19 @@ An approver that does not grant within 30 s is dropped and a new code shows.
 The proof tells the computer about the phone, not the reverse: anyone can make
 a link or print a code. So the phone:
 
-- asks before it offers ("Connect this computer?"), always when the link was
-  opened from outside the app's own scanner;
+- sends the scanned offer only for a link that the app's own scanner read. One
+  from anywhere else (the phone's camera, a link, a message, a paste) or of
+  unknown origin asks first ("Connect this computer?"), and then goes on with
+  the plain offer to the link's ticket: both sides [compare](#comparing);
+- never lets a computer from such a link replace the agent that answers now
+  without asking;
+- shows the computer's name only cleaned and shortened: the computer picks it;
 - takes answers only from the ticket's endpoint id, and lets only that id dial
   back, only while it pairs;
 - grants with `Approver::approve_scanned`: the request's `device_pk` is the
   ticket's, its kind is runner, and the certificate gets the cap `runner` and
-  nothing else, whatever was asked for;
+  nothing else, whatever was asked for. The same rules hold when the codes
+  were compared;
 - never logs, stores or copies the link, and reads `https` links only;
 - after "wrong proof" goes on to comparing only when the person chooses to.
 
@@ -183,13 +189,16 @@ analytics, keeps nothing, and clears the fragment with `history.replaceState`.
 
 ### Comparing
 
-A pasted `enet1…` ticket has no secret, so both people look: the phone sends
-the plain offer, and both screens show the compare code = the pairing code of
-`SHA-256("device-registry/compare/v1" ‖ device_pk ‖ user_pk)` (vector:
-`pairing.json` `compare_code`). It names both ends. The phone grants once its
-person confirms; the computer holds the grant until its own person confirms
-too. A no there forgets that peer. Only the peer whose offer the computer took
-may grant or decline.
+A pasted `enet1…` ticket has no secret, and a link from outside the app's own
+scanner proves nothing to the phone, so both people look: the phone sends the
+plain offer (also while the scan code is showing), and both screens show the
+compare code = the pairing code of `SHA-256("device-registry/compare/v1" ‖
+device_pk ‖ user_pk)` (vector: `pairing.json` `compare_code`). It names both
+ends. The phone grants once its person confirms; the computer holds the grant
+until its own person confirms too. A no there forgets that peer; it isn't sent,
+so a phone that already said yes keeps the computer on its list and can't reach
+it. A no on the phone sends `decline`, and the computer shows a new code. Only
+the peer whose offer the computer took may grant or decline.
 
 Vectors: `fixtures/registry/scan.json`.
 

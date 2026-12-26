@@ -21,10 +21,13 @@ Your own Claude Code or Codex answers, with the login you already use on your co
 2. In the ARC app, open **Agent** and tap **Add a computer**.
 3. Tap **Scan the code** (**Scan code** on iPhone) and point your phone at the code in Terminal. The app shows **Added** when your computer is connected.
 
-**Can't scan?** Paste the code instead:
+**Can't scan?** Paste the code instead: copy the long code from Terminal, paste it into the app and tap **Add**. Then compare the short code, as below.
 
-1. Copy the long code from Terminal, paste it into the app and tap **Add**.
-2. Your phone and Terminal both show a short code. If they are the same, tap **It matches** on your phone, then type `y` in Terminal and press Return.
+**Pasted the code, scanned it with your phone's camera, or opened a link?** Then you compare a short code first, so nobody else's computer can connect to your ARC:
+
+1. If the app asks **Connect this computer?**, tap **Continue**. Only do this if it's your computer.
+2. Your phone and your computer both show a short code. If they are the same, tap **It matches** on your phone, then confirm on your computer: in Terminal, type `y` and press Return.
+3. If something already answers your ARC, the app asks which one to use. Tap **Keep …** to leave it as it is, or **Use …** for the new computer.
 
 Your computer has to be on and online for your ARC to reach it. To check everything, run `arcd doctor`. To pair again, run `arcd pair`.
 
