@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { engineFindings, portLines, portsLine, screenCallsLine, sealedWritesLine, unsealedWrites } from "./engine-check"
+import { engineFindings, leftOutFields, portLines, portsLine, screenCallsLine, sealedWritesLine, unsealedWrites } from "./engine-check"
 
 const ROOT = join(__dirname, `..`, `..`, `..`, `..`, `..`, `..`)
 const v7 = (id: string) => JSON.parse(readFileSync(join(ROOT, `samples/apps/v7/${id}/package.json`), `utf8`))
@@ -114,5 +114,25 @@ describe(`the port-kind gate`, () => {
     expect(sealedWritesLine({ ports: {}, templates: {} })).toBeNull()
     expect(unsealedWrites(ended)).toEqual([`sealedWriteUnsealed exponential_sessions_end`])
     expect(unsealedWrites(env.body as never)).toEqual([])
+  })
+})
+
+describe(`the conversion check (VAPP-360)`, () => {
+  const fields = { b: { type: `Dec?` } }
+  const app = (value: string, want: string) => ({
+    format: `exponential-app`, version: 7, kind: `app`, id: `t`, packageVersion: `1.0.0`, engine: 1, name: `T`,
+    body: {
+      records: { Note: { fields } },
+      actions: { save: { params: [{ name: `id`, type: `Ref<Note>` }, { name: `b`, type: `Dec?` }], uses: [], steps: [{ op: `update`, target: `id`, fields: { b: value } }] } },
+      tests: [{ name: `keeps b`, given: { state: { Note: [{ id: `a`.repeat(32), b: `7.5` }] } }, run: { action: `save`, args: { id: `a`.repeat(32) } }, expect: { outcome: `committed`, records: { Note: [{ b: want }] } } }],
+    },
+  })
+  it(`compares the committed records, not only the outcome`, async () => {
+    expect(await engineFindings(app(`b`, `7.5`))).toEqual([`test "keeps b": records.Note differ`])
+    expect(await engineFindings(app(`orElse(b, id.b)`, `7.5`))).toEqual([])
+  })
+  it(`finds the fields a left-out param overwrites`, () => {
+    expect(leftOutFields(app(`b`, `7.5`).body)).toEqual([`b`])
+    expect(leftOutFields(app(`orElse(b, id.b)`, `7.5`).body)).toEqual([])
   })
 })

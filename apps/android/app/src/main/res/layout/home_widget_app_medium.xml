@@ -4,6 +4,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:layout_marginTop="@dimen/home_widget_button_tap_out"
     android:gravity="center_vertical"
     android:orientation="horizontal">
 
@@ -47,7 +48,5 @@
         android:layout_width="@dimen/home_widget_button_column"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
-        android:divider="@drawable/home_widget_button_gap"
-        android:orientation="vertical"
-        android:showDividers="middle" />
+        android:orientation="vertical" />
 </LinearLayout>

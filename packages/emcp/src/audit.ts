@@ -7,6 +7,8 @@ import fixture from "../fixtures/audit.json" with { type: "json" }
 
 export const CALL_STATUSES = fixture.statuses as readonly CallStatus[]
 export const AUDIT_RETENTION_DAYS: number = fixture.retentionDays
+/** #ERR-40: a client's own polling; an `ok` one leaves no row. */
+export const UNAUDITED_METHODS: readonly string[] = fixture.unauditedMethods
 
 export type CallStatus = `ok` | `denied` | `invalid` | `failed` | `upstream`
 

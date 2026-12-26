@@ -6,7 +6,7 @@
 // never stored, only their canonical hash; `error` is a short code, never
 // the message.
 import { lte } from "drizzle-orm"
-import { argsHash, AUDIT_RETENTION_DAYS, callStatus, type CallOutcome, type CallStatus } from "@exp/emcp/audit"
+import { argsHash, AUDIT_RETENTION_DAYS, callStatus, UNAUDITED_METHODS, type CallOutcome, type CallStatus } from "@exp/emcp/audit"
 import { DELETE_BURST_AUDIT_ERROR, destructiveTarget } from "@exp/emcp/deletes"
 import { db } from "@/db/connection"
 import { mcpCalls } from "@/db/schema"
@@ -181,7 +181,8 @@ export function auditedRequests(body: unknown, options: Pick<AuditOptions, `tool
 }
 
 /** The audit rows of one request: #NEW-147 one per JSON-RPC request (every
- * method; a `tools/call` classified by its tool answer), in request order. */
+ * method; a `tools/call` classified by its tool answer), in request order;
+ * none for a poll that answered (`UNAUDITED_METHODS`). */
 export function auditRows(
   caller: AuditCaller,
   requestBody: unknown,
@@ -208,7 +209,7 @@ export function auditRows(
       sessionId: caller.sessionId ?? null,
       target: tool ? destructiveTarget(call.tool, call.args) : null,
     }
-  })
+  }).filter((row) => row.status !== `ok` || !UNAUDITED_METHODS.includes(row.method))
 }
 
 /** Insert the rows; never throws. */
