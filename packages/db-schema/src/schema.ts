@@ -1901,8 +1901,29 @@ export const deviceRemovals = pgTable(
       .references(() => users.id, { onDelete: `cascade` }),
     deviceId: varchar(`device_id`, { length: 128 }).notNull(),
     removedAt: timestamp(`removed_at`, { withTimezone: true }).notNull().defaultNow(),
+    // #EXP-2934: the machine comes back only with a sign-in newer than the
+    // removal. False = a removal from before that rule, or the machine's
+    // own: its next launch brings it back.
+    signInRequired: boolean(`sign_in_required`).notNull().default(false),
   },
   (table) => [primaryKey({ columns: [table.userId, table.deviceId] })]
+)
+
+// #EXP-2934: the sign-ins (`auth_sessions.id`, or the API key's id) each
+// machine registered with, so Remove ends them and the keys they made
+// (lib/auth/device-sign-ins.ts). A history without FKs on purpose: a key
+// outlives the expired sign-in that made it. Server-only.
+export const deviceSignIns = pgTable(
+  `device_sign_ins`,
+  {
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    deviceId: varchar(`device_id`, { length: 128 }).notNull(),
+    signInId: text(`sign_in_id`).notNull(),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.deviceId, table.signInId] })]
 )
 
 // EXP-481: per-device worktree inventory, reported by the device

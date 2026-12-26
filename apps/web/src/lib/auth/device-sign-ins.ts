@@ -1,0 +1,254 @@
+// #EXP-2934: removing a computer cuts it off. `device_sign_ins` keeps which
+// sign-ins (an `auth_sessions` row, or the API key of a token daemon) each
+// machine registered with, `apikeys.minted_by_sign_in_id` which sign-in made
+// a key. Remove ends the machine's sign-ins with the keys they made, and the
+// machine comes back only with a sign-in newer than the removal.
+//
+// - SHARED: the desktop app and the background service of one computer use
+//   one sign-in (and one stored key), so a sign-in another device of the
+//   account also registered with stays (#EXP-2919: removing the leftover
+//   device never signs the remaining one out).
+// - ITS OWN: a machine that removes itself keeps its sign-in, and its next
+//   launch brings it back (a phone's switch, a service turned off).
+// - A CLOUD DEVICE keeps its sign-in too: reset and delete are its cut-off,
+//   and nobody can sign in on it again.
+import { and, desc, eq, inArray, isNull, like, ne, sql } from "drizzle-orm"
+import { apikeys, authSessions } from "@/db/auth-schema"
+import { cloudDevices, deviceRemovals, devices, deviceSignIns, installs, sessions } from "@/db/schema"
+import { parseApiKeyMetadata } from "@/lib/auth/api-key-kind"
+import { dropReaderKeysInTx } from "@/lib/sessions/tree-keys"
+import type { Tx } from "@/lib/sessions/tx"
+import type { Context } from "@/lib/trpc"
+
+type Db = Context[`db`]
+type Machine = { userId: string; deviceId: string }
+
+// What this process already wrote, so a heartbeat costs no query.
+const NOTED_MAX = 20_000
+const noted = new Set<string>()
+const notedKey = (machine: Machine, signInId: string) => `${machine.userId}\0${machine.deviceId}\0${signInId}`
+
+function remember(key: string): void {
+  if (noted.size >= NOTED_MAX) noted.clear()
+  noted.add(key)
+}
+
+async function noteInTx(tx: Db | Tx, machine: Machine, signInId: string): Promise<void> {
+  await tx.insert(deviceSignIns).values({ ...machine, signInId }).onConflictDoNothing()
+}
+
+/** A heartbeat the machine's row accepted: its sign-in is this one. */
+export async function noteDeviceSignIn(db: Db, machine: Machine, signInId: string | null | undefined): Promise<void> {
+  if (!signInId) return
+  const key = notedKey(machine, signInId)
+  if (noted.has(key)) return
+  await noteInTx(db, machine, signInId)
+  remember(key)
+}
+
+/** Those of `signInIds` that another device in the account's list uses. */
+async function usedElsewhere(tx: Tx, machine: Machine, signInIds: readonly string[]): Promise<Set<string>> {
+  if (signInIds.length === 0) return new Set()
+  const rows = await tx
+    .select({ id: deviceSignIns.signInId })
+    .from(deviceSignIns)
+    .innerJoin(devices, and(eq(devices.userId, deviceSignIns.userId), eq(devices.deviceId, deviceSignIns.deviceId)))
+    .where(
+      and(
+        eq(deviceSignIns.userId, machine.userId),
+        ne(deviceSignIns.deviceId, machine.deviceId),
+        inArray(deviceSignIns.signInId, [...signInIds])
+      )
+    )
+  return new Set(rows.map((row) => row.id))
+}
+
+/** The sign-ins go first: a mint holds its sign-in's row (`tieKeyToSignIn`),
+ *  so a key made meanwhile is deleted here or never handed out. */
+async function endSignInsInTx(tx: Tx, userId: string, signInIds: readonly string[]): Promise<void> {
+  if (signInIds.length === 0) return
+  const ids = [...signInIds]
+  await tx.delete(authSessions).where(and(eq(authSessions.userId, userId), inArray(authSessions.id, ids)))
+  await tx.delete(apikeys).where(and(eq(apikeys.referenceId, userId), inArray(apikeys.id, ids)))
+  await tx.delete(apikeys).where(and(eq(apikeys.referenceId, userId), inArray(apikeys.mintedBySignInId, ids)))
+}
+
+/** The keys of the sessions that run on the machine. */
+async function endSessionKeysOnInTx(tx: Tx, machine: Machine): Promise<void> {
+  const rows = await tx
+    .select({ id: apikeys.id, metadata: apikeys.metadata })
+    .from(apikeys)
+    .where(and(eq(apikeys.referenceId, machine.userId), like(apikeys.metadata, `%"sessionId"%`)))
+  const bound = rows.flatMap((row) => {
+    const sessionId = parseApiKeyMetadata(row.metadata).sessionId
+    return sessionId ? [{ id: row.id, sessionId }] : []
+  })
+  if (bound.length === 0) return
+  const here = await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(inArray(sessions.id, [...new Set(bound.map((row) => row.sessionId))]), eq(sessions.deviceId, machine.deviceId)))
+  const ids = new Set(here.map((row) => row.id))
+  const doomed = bound.filter((row) => ids.has(row.sessionId)).map((row) => row.id)
+  if (doomed.length > 0) await tx.delete(apikeys).where(inArray(apikeys.id, doomed))
+}
+
+/**
+ * `devices.remove`, in its transaction (`lockDeviceShares` held) and BEFORE
+ * the row goes: ends the machine's sign-ins and revokes its keys and
+ * installs. Answers whether the machine needs a new sign-in to come back.
+ */
+export async function cutOffDeviceInTx(
+  tx: Tx,
+  machine: Machine & { rowId: string },
+  callerSignInId: string | null | undefined
+): Promise<{ signInRequired: boolean }> {
+  const mine = and(eq(deviceSignIns.userId, machine.userId), eq(deviceSignIns.deviceId, machine.deviceId))
+  const linked = (await tx.select({ id: deviceSignIns.signInId }).from(deviceSignIns).where(mine)).map((row) => row.id)
+  if (callerSignInId && linked.includes(callerSignInId)) return { signInRequired: false }
+  const [cloud] = await tx
+    .select({ id: cloudDevices.id })
+    .from(cloudDevices)
+    .where(and(eq(cloudDevices.deviceRowId, machine.rowId), ne(cloudDevices.state, `deleted`)))
+    .limit(1)
+  if (cloud) return { signInRequired: false }
+
+  const kept = await usedElsewhere(tx, machine, linked)
+  const ending = linked.filter((id) => !kept.has(id))
+  await endSignInsInTx(tx, machine.userId, ending)
+  await endSessionKeysOnInTx(tx, machine)
+  await tx.delete(deviceSignIns).where(mine)
+  // Peers reach the computer through its install. A revoked one starts over
+  // with a new identity at the next sign-in; on a shared sign-in it may be
+  // the remaining device's app.
+  if (ending.length > 0 && kept.size === 0) {
+    const live = await tx
+      .select({ id: installs.id })
+      .from(installs)
+      .where(and(eq(installs.userId, machine.userId), eq(installs.deviceId, machine.rowId), isNull(installs.revokedAt)))
+    const ids = live.map((row) => row.id)
+    if (ids.length > 0) {
+      await tx.update(installs).set({ revokedAt: new Date() }).where(inArray(installs.id, ids))
+      await dropReaderKeysInTx(tx, { installIds: ids })
+    }
+  }
+  return { signInRequired: true }
+}
+
+/** When the sign-in was made; null = it no longer stands. */
+async function signedInAt(tx: Tx, userId: string, signInId: string): Promise<Date | null> {
+  const [session] = await tx
+    .select({ at: authSessions.createdAt })
+    .from(authSessions)
+    .where(and(eq(authSessions.id, signInId), eq(authSessions.userId, userId)))
+    .limit(1)
+  if (session) return session.at
+  const [key] = await tx
+    .select({ at: apikeys.createdAt })
+    .from(apikeys)
+    .where(and(eq(apikeys.id, signInId), eq(apikeys.referenceId, userId)))
+    .limit(1)
+  return key?.at ?? null
+}
+
+export type Admission = {
+  admitted: boolean
+  /** The refused sign-in ended here: drop the caches. */
+  ended: boolean
+}
+
+/**
+ * A machine registers (`launch` = the first register of a fresh start), or
+ * its heartbeat found no row (`launch` null: asks, never brings it back).
+ * While its removal stands it is refused, and a sign-in older than the
+ * removal ends now: the computer was away, or its sign-in wasn't known, when
+ * it was removed. The caller holds `lockDeviceShares`, so a Remove running
+ * meanwhile sees the sign-in noted here.
+ */
+export async function admitDeviceInTx(
+  tx: Tx,
+  machine: Machine,
+  signInId: string | null | undefined,
+  launch: boolean | null
+): Promise<Admission> {
+  const removal = and(eq(deviceRemovals.userId, machine.userId), eq(deviceRemovals.deviceId, machine.deviceId))
+  const [removed] = await tx
+    .select({ removedAt: deviceRemovals.removedAt, signInRequired: deviceRemovals.signInRequired })
+    .from(deviceRemovals)
+    .where(removal)
+    .limit(1)
+  if (removed) {
+    let back = launch === true
+    if (removed.signInRequired) {
+      const at = signInId ? await signedInAt(tx, machine.userId, signInId) : null
+      const fresh = at !== null && at > removed.removedAt
+      if (!fresh && signInId && !(await usedElsewhere(tx, machine, [signInId])).has(signInId)) {
+        await endSignInsInTx(tx, machine.userId, [signInId])
+        return { admitted: false, ended: true }
+      }
+      // The new sign-in is the go-ahead: a desktop app that signed in again
+      // without a restart registers without `launch`.
+      back = fresh && launch !== null
+    }
+    if (!back) return { admitted: false, ended: false }
+    await tx.delete(deviceRemovals).where(removal)
+  }
+  if (signInId && launch !== null) await noteInTx(tx, machine, signInId)
+  return { admitted: true, ended: false }
+}
+
+/** Marks a key just made with the sign-in that made it. False = that
+ *  sign-in ended meanwhile: the caller deletes the key. */
+export async function tieKeyToSignIn(db: Db, userId: string, keyId: string, signInId: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [standing] = await tx
+      .select({ id: authSessions.id })
+      .from(authSessions)
+      .where(and(eq(authSessions.id, signInId), eq(authSessions.userId, userId)))
+      .limit(1)
+      .for(`key share`)
+    if (!standing) return false
+    await tx.update(apikeys).set({ mintedBySignInId: signInId }).where(eq(apikeys.id, keyId))
+    return true
+  })
+}
+
+// Keys looked at lately (`learnKeySignIn`): once per process and 10 minutes.
+const LEARN_EVERY_MS = 10 * 60_000
+const learned = new Map<string, number>()
+
+/** A computer's key from before #EXP-2934 carries no sign-in: its first use
+ *  for a session tells whose it is, the newest sign-in of the session's
+ *  device. */
+export async function learnKeySignIn(db: Db, userId: string, keyId: string, sessionId: string): Promise<void> {
+  const now = Date.now()
+  if ((learned.get(keyId) ?? 0) > now) return
+  if (learned.size >= NOTED_MAX) learned.clear()
+  learned.set(keyId, now + LEARN_EVERY_MS)
+  const [device] = await db
+    .select({ signInId: deviceSignIns.signInId })
+    .from(sessions)
+    .innerJoin(deviceSignIns, and(eq(deviceSignIns.deviceId, sessions.deviceId), eq(deviceSignIns.userId, userId)))
+    .where(eq(sessions.id, sessionId))
+    .orderBy(desc(deviceSignIns.createdAt))
+    .limit(1)
+  if (!device) return
+  await db
+    .update(apikeys)
+    .set({ mintedBySignInId: device.signInId })
+    .where(
+      and(
+        eq(apikeys.id, keyId),
+        eq(apikeys.referenceId, userId),
+        isNull(apikeys.mintedBySignInId),
+        isNull(apikeys.mintedByKeyId),
+        sql`${apikeys.id} <> ${device.signInId}`
+      )
+    )
+}
+
+/** Test seam. */
+export function clearDeviceSignInMemory(): void {
+  noted.clear()
+  learned.clear()
+}

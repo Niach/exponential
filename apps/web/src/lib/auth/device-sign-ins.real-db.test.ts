@@ -1,0 +1,251 @@
+// @vitest-environment node
+// #EXP-2934 against the REAL migrated Postgres, the production auth config
+// and the real routes: removing a computer ends its sign-in and its keys, it
+// comes back only after a new sign-in, and the device that stays is never
+// signed out with it (#EXP-2919).
+import { randomBytes } from "node:crypto"
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { probeRealDb } from "@/test/real-db"
+
+const BASE = `http://localhost:3000`
+process.env.BETTER_AUTH_URL = BASE
+process.env.BETTER_AUTH_SECRET ||= `real-db-sign-ins-secret-0123456789`
+process.env.AUTH_RATE_LIMIT_ENABLED = `false`
+process.env.AUTH_SIGNUP_ENABLED = `true`
+
+vi.mock(`@/lib/steer`, async (original) => ({ ...(await original<object>()), relayPostNudge: async () => {}, relayPostKill: async () => {} }))
+
+const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'device_sign_ins') AS ok`)
+if (!ready.ok) console.info(`[device-sign-ins.real-db] skipped: ${ready.reason}`)
+
+const { db } = await import(`@/db/connection`)
+const { and, eq, sql } = await import(`drizzle-orm`)
+const { apikeys, authSessions } = await import(`@/db/auth-schema`)
+const { cloudDevices, deviceRemovals, devices, deviceSignIns, installs, sessions, teams, teamMembers } = await import(`@/db/schema`)
+const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
+const { Route: TrpcRoute } = await import(`@/routes/api/trpc/$`)
+const { invalidateSessionCache } = await import(`./resolve-bearer`)
+const { clearDeviceSignInMemory, learnKeySignIn, tieKeyToSignIn } = await import(`./device-sign-ins`)
+
+type Handler = (ctx: { request: Request }) => Promise<Response>
+type Handlers = { options: { server: { handlers: { GET: Handler; POST: Handler } } } }
+const authRoute = (AuthRoute as unknown as Handlers).options.server.handlers
+const trpcRoute = (TrpcRoute as unknown as Handlers).options.server.handlers
+const post = (path: string, json: unknown) =>
+  authRoute.POST({ request: new Request(`${BASE}/api/auth${path}`, { method: `POST`, headers: { origin: BASE, "content-type": `application/json` }, body: JSON.stringify(json) }) })
+async function call(name: string, json: unknown, bearer: string) {
+  const res = await trpcRoute.POST({
+    request: new Request(`${BASE}/api/trpc/${name}`, { method: `POST`, headers: { origin: BASE, "content-type": `application/json`, authorization: `Bearer ${bearer}` }, body: JSON.stringify(json) }),
+  })
+  const body = (await res.json()) as { result?: { data: Record<string, unknown> } }
+  return { status: res.status, data: body.result?.data ?? {} }
+}
+
+async function team(owner: string): Promise<string> {
+  const [row] = await db.insert(teams).values({ name: `Cut`, slug: `cut-${crypto.randomUUID().slice(0, 8)}` }).returning({ id: teams.id })
+  made.teams.push(row!.id)
+  await db.insert(teamMembers).values({ teamId: row!.id, userId: owner, role: `owner` })
+  return row!.id
+}
+
+const made: { emails: string[]; teams: string[] } = { emails: [], teams: [] }
+type Person = { email: string; password: string; userId: string }
+type SignIn = { token: string; id: string }
+
+async function signIn(person: Pick<Person, `email` | `password`>): Promise<SignIn> {
+  const { token } = (await (await post(`/sign-in/email`, person)).json()) as { token: string }
+  const [row] = await db.select({ id: authSessions.id }).from(authSessions).where(eq(authSessions.token, token))
+  return { token, id: row!.id }
+}
+/** A person and the browser they click Remove in. */
+async function person(): Promise<Person & { browser: SignIn }> {
+  const email = `cut-${crypto.randomUUID().slice(0, 8)}@sign-ins.test`
+  const password = `pw-${randomBytes(9).toString(`hex`)}`
+  made.emails.push(email)
+  const body = (await (await post(`/sign-up/email`, { email, password, name: `Cut Tester` })).json()) as { user: { id: string } }
+  return { email, password, userId: body.user.id, browser: await signIn({ email, password }) }
+}
+const box = () => `box-${crypto.randomUUID().slice(0, 12)}`
+const register = (deviceId: string, bearer: string, launch = true) =>
+  call(`devices.register`, { deviceId, label: `box`, kind: `server`, doctor: { checkedAt: new Date().toISOString(), items: [] }, ...(launch ? { launch } : {}) }, bearer)
+const heartbeat = (deviceId: string, bearer: string) =>
+  call(`devices.heartbeat`, { deviceId, activeSessions: 0, defaultsSyncedAt: null }, bearer)
+const remove = (deviceId: string, bearer: string) => call(`devices.remove`, { deviceId }, bearer)
+async function mint(bearer: string, input: Record<string, unknown> = {}) {
+  const { status, data } = await call(`users.mintPersonalApiKey`, { name: `Device: box`, purpose: `agent`, ...input }, bearer)
+  expect(status).toBe(200)
+  return { id: data.id as string, key: data.key as string }
+}
+const keyStands = async (id: string) => (await db.select({ id: apikeys.id }).from(apikeys).where(eq(apikeys.id, id))).length === 1
+const signInStands = async (id: string) => (await db.select({ id: authSessions.id }).from(authSessions).where(eq(authSessions.id, id))).length === 1
+const listed = async (userId: string, deviceId: string) =>
+  (await db.select({ id: devices.id }).from(devices).where(and(eq(devices.userId, userId), eq(devices.deviceId, deviceId))))[0]?.id ?? null
+async function install(userId: string, deviceRowId: string) {
+  const [row] = await db
+    .insert(installs)
+    .values({ userId, kind: `daemon`, deviceId: deviceRowId, endpointId: randomBytes(32).toString(`hex`), x25519Public: randomBytes(32).toString(`base64url`) })
+    .returning({ id: installs.id })
+  return async () => (await db.select({ at: installs.revokedAt }).from(installs).where(eq(installs.id, row!.id)))[0]!.at !== null
+}
+
+beforeEach(() => {
+  invalidateSessionCache()
+  clearDeviceSignInMemory()
+})
+afterAll(async () => {
+  if (!ready.ok) return
+  for (const id of made.teams) await db.delete(teams).where(eq(teams.id, id))
+  for (const email of made.emails) await db.execute(sql`DELETE FROM users WHERE email = ${email}`)
+})
+
+describe.skipIf(!ready.ok)(`removing a computer`, () => {
+  it(`ends its sign-in, its keys and its install, and nobody else's`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const id = box()
+    expect((await register(id, pc.token)).data).toMatchObject({ ok: true })
+    const [agentKey, ownKey, browserKey] = [await mint(pc.token), await mint(pc.token, { purpose: `personal` }), await mint(me.browser.token)]
+    const keysKey = await mint(agentKey.key).catch(() => null)
+    const revoked = await install(me.userId, (await listed(me.userId, id))!)
+    expect((await remove(id, me.browser.token)).status).toBe(200)
+    expect([await signInStands(pc.id), await keyStands(agentKey.id), await keyStands(ownKey.id)]).toEqual([false, false, false])
+    expect(keysKey).toBeNull()
+    expect(await revoked()).toBe(true)
+    expect([await signInStands(me.browser.id), await keyStands(browserKey.id)]).toEqual([true, true])
+    for (const bearer of [pc.token, agentKey.key, ownKey.key]) {
+      expect((await heartbeat(id, bearer)).status).toBe(401)
+      expect((await register(id, bearer)).status).toBe(401)
+    }
+    expect(await listed(me.userId, id)).toBeNull()
+  })
+
+  it(`comes back after a new sign-in, also without a restart`, async () => {
+    const me = await person()
+    const id = box()
+    await register(id, (await signIn(me)).token)
+    await remove(id, me.browser.token)
+    const again = await signIn(me)
+    expect((await register(id, again.token, false)).data).toMatchObject({ ok: true, removed: false })
+    expect(await listed(me.userId, id)).not.toBeNull()
+    expect((await heartbeat(id, again.token)).data).toMatchObject({ ok: true })
+  })
+
+  it(`the leftover device of one computer goes, the remaining one stays signed in (#EXP-2919)`, async () => {
+    const me = await person()
+    const shared = await signIn(me)
+    const [app, service] = [box(), box()]
+    await register(app, shared.token)
+    await register(service, shared.token)
+    const key = await mint(shared.token)
+    const revoked = await install(me.userId, (await listed(me.userId, app))!)
+    expect((await remove(app, me.browser.token)).status).toBe(200)
+    expect([await signInStands(shared.id), await keyStands(key.id), await revoked()]).toEqual([true, true, false])
+    expect((await heartbeat(service, shared.token)).data).toMatchObject({ ok: true })
+    // The leftover doesn't return on the same sign-in, and asking ends nothing.
+    expect((await register(app, shared.token)).data).toMatchObject({ ok: false, removed: true })
+    expect(await signInStands(shared.id)).toBe(true)
+    // The last device on it takes it along, the key an earlier sign-in made too.
+    const later = await signIn(me)
+    await heartbeat(service, later.token)
+    await remove(service, me.browser.token)
+    expect([await signInStands(shared.id), await signInStands(later.id), await keyStands(key.id)]).toEqual([false, false, false])
+  })
+
+  it(`a computer that was away since before the links is signed out when it returns`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const id = box()
+    await register(id, pc.token)
+    const key = await mint(pc.token)
+    await db.delete(deviceSignIns).where(eq(deviceSignIns.userId, me.userId))
+    await remove(id, me.browser.token)
+    expect(await signInStands(pc.id)).toBe(true)
+    expect((await register(id, pc.token)).data).toMatchObject({ ok: false, removed: true })
+    expect([await signInStands(pc.id), await keyStands(key.id)]).toEqual([false, false])
+    expect((await register(id, pc.token)).status).toBe(401)
+  })
+
+  it(`a heartbeat links a computer that has been running, and signs out a removed one`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const id = box()
+    await register(id, pc.token)
+    await db.delete(deviceSignIns).where(eq(deviceSignIns.userId, me.userId))
+    await heartbeat(id, pc.token)
+    expect(await db.select({ id: deviceSignIns.signInId }).from(deviceSignIns).where(eq(deviceSignIns.deviceId, id))).toEqual([{ id: pc.id }])
+    await db.delete(deviceSignIns).where(eq(deviceSignIns.userId, me.userId))
+    await remove(id, me.browser.token)
+    expect((await heartbeat(id, pc.token)).data).toMatchObject({ ok: false, removed: true })
+    expect(await signInStands(pc.id)).toBe(false)
+  })
+
+  it(`a computer that removes itself stays signed in and returns on its next launch`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const id = box()
+    await register(id, pc.token)
+    await remove(id, pc.token)
+    expect(await signInStands(pc.id)).toBe(true)
+    expect((await register(id, pc.token, false)).data).toMatchObject({ ok: false, removed: true })
+    expect((await register(id, pc.token)).data).toMatchObject({ ok: true })
+  })
+
+  it(`a removal from before this rule still ends with the next launch`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const id = box()
+    await db.insert(deviceRemovals).values({ userId: me.userId, deviceId: id })
+    expect((await register(id, pc.token)).data).toMatchObject({ ok: true })
+  })
+
+  it(`a cloud device keeps its sign-in: reset and delete are its cut-off`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const id = box()
+    await register(id, pc.token)
+    await db.insert(cloudDevices).values({ userId: me.userId, teamId: await team(me.userId), tier: `s`, deviceRowId: await listed(me.userId, id), authSessionId: pc.id } as never)
+    await remove(id, me.browser.token)
+    expect(await signInStands(pc.id)).toBe(true)
+    expect((await register(id, pc.token)).data).toMatchObject({ ok: true })
+  })
+
+  it(`a computer signed in with an API key loses that key`, async () => {
+    const me = await person()
+    const token = await mint(me.browser.token, { purpose: `personal` })
+    const id = box()
+    expect((await register(id, token.key)).data).toMatchObject({ ok: true })
+    const child = await mint(token.key)
+    await remove(id, me.browser.token)
+    expect([await keyStands(token.id), await keyStands(child.id), await signInStands(me.browser.id)]).toEqual([false, false, true])
+  })
+
+  it(`an older key learns its computer from the session it speaks for`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const id = box()
+    await register(id, pc.token)
+    const [old, bound] = [await mint(pc.token), await mint(pc.token)]
+    const sessionId = crypto.randomUUID()
+    await db.insert(sessions).values({ id: sessionId, rootId: sessionId, teamId: await team(me.userId), userId: me.userId, deviceId: id } as never)
+    await db.update(apikeys).set({ mintedBySignInId: null }).where(eq(apikeys.referenceId, me.userId))
+    await db.update(apikeys).set({ metadata: JSON.stringify({ kind: `agent`, sessionId }) }).where(eq(apikeys.id, bound.id))
+    await learnKeySignIn(db, me.userId, old.id, sessionId)
+    const [row] = await db.select({ by: apikeys.mintedBySignInId }).from(apikeys).where(eq(apikeys.id, old.id))
+    expect(row!.by).toBe(pc.id)
+    await remove(id, me.browser.token)
+    expect([await keyStands(old.id), await keyStands(bound.id)]).toEqual([false, false])
+  })
+
+  it(`a key made while its sign-in ends is not handed out`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const key = await mint(me.browser.token)
+    let tied: Promise<boolean> | undefined
+    await db.transaction(async (tx) => {
+      await tx.delete(authSessions).where(eq(authSessions.id, pc.id))
+      tied = tieKeyToSignIn(db, me.userId, key.id, pc.id)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    })
+    expect(await tied).toBe(false)
+  })
+})

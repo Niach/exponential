@@ -222,6 +222,18 @@ import { MAX_AGENT_PROFILES, MAX_DEVICE_DOCTOR_ITEMS } from "@/db/schema"
 
 // The callers here have no sign-in row.
 vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+// #EXP-2934: against the real database in auth/device-sign-ins.real-db.test.ts.
+const signIns = vi.hoisted(() => ({ admit: vi.fn(), cutOff: vi.fn() }))
+vi.mock(`@/lib/auth/device-sign-ins`, () => ({
+  admitDeviceInTx: signIns.admit,
+  cutOffDeviceInTx: signIns.cutOff,
+  noteDeviceSignIn: async () => {},
+  tieKeyToSignIn: async () => true,
+}))
+beforeEach(() => {
+  signIns.admit.mockReset().mockResolvedValue({ admitted: true, ended: false })
+  signIns.cutOff.mockReset().mockResolvedValue({ signInRequired: true })
+})
 
 const caller = devicesRouter.createCaller({
   session: { user: { id: `actor`, name: `Actor`, email: `a@example.com` } },
@@ -763,7 +775,7 @@ describe(`devices.heartbeat`, () => {
 
   it(`says removed when its owner removed it, so the device stops re-registering (EXP-1417)`, async () => {
     h.state.updateReturning = [[]]
-    h.state.selectQueue = [[{ removedAt: new Date() }]]
+    signIns.admit.mockResolvedValue({ admitted: false, ended: false })
     const result = await caller.heartbeat({
       deviceId: `dev-gone`,
       activeSessions: 0,
@@ -950,7 +962,7 @@ describe(`devices.remove`, () => {
     const result = await caller.remove({ deviceId: `dev-1` })
     expect(result).toMatchObject({ ok: true })
     expect(h.state.deletes).toBe(1)
-    expect(h.state.inserted).toEqual([expect.objectContaining({ userId: `actor`, deviceId: `dev-1` })])
+    expect(h.state.inserted).toEqual([expect.objectContaining({ userId: `actor`, deviceId: `dev-1`, signInRequired: true })])
   })
 
   it(`404s a device the caller does not have, instead of a silent success (EXP-1417)`, async () => {
@@ -1059,13 +1071,13 @@ describe(`devices.register — the cloud kind (#EXP-2363)`, () => {
 
 describe(`devices.register — removal + key (EXP-1417, FEED-154)`, () => {
   it(`refuses a non-launch register of a removed machine and writes nothing`, async () => {
-    h.state.selectQueue = [[{ removedAt: new Date() }]]
+    signIns.admit.mockResolvedValue({ admitted: false, ended: false })
     const result = await caller.register({ doctor: DOCTOR, deviceId: `dev-1`, label: `box`, kind: `server` })
     expect(result).toMatchObject({ ok: false, removed: true })
     expect(h.state.inserted).toHaveLength(0)
   })
 
-  it(`a launch register clears the removal and registers`, async () => {
+  it(`a launch register asks as one and registers`, async () => {
     const result = await caller.register({
       doctor: DOCTOR,
       deviceId: `dev-1`,
@@ -1074,7 +1086,7 @@ describe(`devices.register — removal + key (EXP-1417, FEED-154)`, () => {
       launch: true,
     })
     expect(result).toMatchObject({ ok: true, removed: false })
-    expect(h.state.deletes).toBe(1)
+    expect(signIns.admit).toHaveBeenCalledWith(expect.anything(), { userId: `actor`, deviceId: `dev-1` }, undefined, true)
     expect(h.state.inserted).toHaveLength(1)
     // FEED-159: every register records the first-seen account (insert-or-ignore).
     expect(h.state.firstSeen).toEqual([{ deviceId: `dev-1`, userId: `actor` }])

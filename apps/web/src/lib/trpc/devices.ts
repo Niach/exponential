@@ -116,6 +116,8 @@ import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
+import { admitDeviceInTx, cutOffDeviceInTx, noteDeviceSignIn } from "@/lib/auth/device-sign-ins"
+import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { assertMergeSigned, mergeDevicesInTx } from "@/lib/device-merge"
 import { syncVoiceMirror } from "@/lib/agents/assistant"
 import { LANE_CLASSES, reportLaneGrants } from "@/lib/sessions/lane-grants"
@@ -1175,18 +1177,16 @@ export const devicesRouter = router({
       // EXP-1417: Remove sticks. A removed machine's still-running build
       // re-registered it on the next heartbeat miss or re-dial; while the
       // removal stands only a fresh launch brings it back.
-      const removal = and(eq(deviceRemovals.userId, userId), eq(deviceRemovals.deviceId, input.deviceId))
-      if (input.launch) {
-        await ctx.db.delete(deviceRemovals).where(removal)
-      } else {
-        const [removed] = await ctx.db
-          .select({ removedAt: deviceRemovals.removedAt })
-          .from(deviceRemovals)
-          .where(removal)
-          .limit(1)
-        if (removed) {
-          return { ok: false, removed: true, keyAccepted: false, launchDefaults: null, launchDefaultsUpdatedAt: null }
-        }
+      // #EXP-2934: after a Remove only with a sign-in newer than it, and the
+      // older one ends here.
+      const signInId = ctx.session.session?.id
+      const admission = await ctx.db.transaction(async (tx) => {
+        await lockDeviceShares(tx, input.deviceId)
+        return admitDeviceInTx(tx, { userId, deviceId: input.deviceId }, signInId, input.launch ?? false)
+      })
+      if (admission.ended) invalidateSessionCache()
+      if (!admission.admitted) {
+        return { ok: false, removed: true, keyAccepted: false, launchDefaults: null, launchDefaultsUpdatedAt: null }
       }
       const proof = input.key ? checkDeviceKeyProof({ userId, deviceId: input.deviceId, proof: input.key }, now) : null
       const publicKey = input.key && proof?.ok ? input.key.publicKey : null
@@ -1450,12 +1450,18 @@ export const devicesRouter = router({
       if (!row) {
         // EXP-1417: removed by its owner: the device stops re-registering
         // until its next launch (only a launch register brings it back).
-        const [removed] = await ctx.db
-          .select({ removedAt: deviceRemovals.removedAt })
-          .from(deviceRemovals)
-          .where(and(eq(deviceRemovals.userId, ctx.session.user.id), eq(deviceRemovals.deviceId, input.deviceId)))
-          .limit(1)
-        return removed ? { ok: false, updateRequested: false, removed: true } : { ok: false, updateRequested: false }
+        const admission = await ctx.db.transaction(async (tx) => {
+          await lockDeviceShares(tx, input.deviceId)
+          return admitDeviceInTx(tx, { userId: ctx.session.user.id, deviceId: input.deviceId }, ctx.session.session?.id, null)
+        })
+        if (admission.ended) invalidateSessionCache()
+        return admission.admitted
+          ? { ok: false, updateRequested: false }
+          : { ok: false, updateRequested: false, removed: true }
+      }
+      // #EXP-2934: a machine that has been running since before the links.
+      if (!ctx.space) {
+        await noteDeviceSignIn(ctx.db, { userId: ctx.session.user.id, deviceId: input.deviceId }, ctx.session.session?.id)
       }
 
       // NEW-1: the device is back: its sessions the watchdog parked as
@@ -2840,8 +2846,9 @@ export const devicesRouter = router({
   // registered the box's id and shared it before the owner re-shared would
   // inherit the still-live runs and agents. EXP-1417: the removal is
   // recorded, so the machine's still-running build no longer re-creates the
-  // row on its next heartbeat miss or re-dial; only a fresh launch does
-  // (`register({launch: true})`). An unknown device is NOT_FOUND, never a
+  // row on its next heartbeat miss or re-dial. #EXP-2934: its sign-ins and
+  // the keys they made end too, so it comes back only after a new sign-in
+  // there (lib/auth/device-sign-ins.ts has the exceptions). An unknown device is NOT_FOUND, never a
   // silent success.
   remove: authedProcedure
     .input(z.object({ deviceId: deviceIdInput }))
@@ -2890,14 +2897,20 @@ export const devicesRouter = router({
         // #EXP-1951: the trees its installs read as the device (the row's
         // delete unbinds them), flagged once the row is gone.
         const read = await rootsHeldBy(tx, { deviceRowIds: [row.id] })
+        // #EXP-2934: its sign-ins, keys and installs end with it.
+        const { signInRequired } = await cutOffDeviceInTx(
+          tx,
+          { userId, deviceId: input.deviceId, rowId: row.id },
+          ctx.session.session?.id
+        )
         await tx.delete(devices).where(eq(devices.id, row.id))
         await dropNonReaderKeysInTx(tx, read)
         await tx
           .insert(deviceRemovals)
-          .values({ userId, deviceId: input.deviceId, removedAt: new Date() })
+          .values({ userId, deviceId: input.deviceId, removedAt: new Date(), signInRequired })
           .onConflictDoUpdate({
             target: [deviceRemovals.userId, deviceRemovals.deviceId],
-            set: { removedAt: new Date() },
+            set: { removedAt: new Date(), signInRequired },
           })
         // #NEW-71: `voice_device_id` has no FK; a removed voice device reads
         // as None (`clearOnNone`), so a re-registration never listens again
@@ -2919,6 +2932,8 @@ export const devicesRouter = router({
           )
         return { txid: id, ending, label: row.label, spaces }
       })
+      // The ended sign-ins and keys stop resolving in this process at once.
+      invalidateSessionCache()
       await finishEndedSpaces(spaces)
       await endHostedSessions(ending, { actorId: userId, deviceLabel: label, cause: `removed` })
       return { ok: true, txid }

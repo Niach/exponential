@@ -261,7 +261,7 @@ object Prompts {
             "remove-device",
             mapOf(
                 "title" to "Remove \"{name}\"?",
-                "body" to "It comes back the next time Exponential starts on it. Sessions teammates started on it end.",
+                "body" to "It comes back only after a new sign-in there. Sessions teammates started on it end.",
             ),
             listOf("name"),
             "remove",

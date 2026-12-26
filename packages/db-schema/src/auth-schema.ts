@@ -459,10 +459,16 @@ export const apikeys = pgTable(
     metadata: text(`metadata`),
     // The key that minted this one, which takes it along when deleted.
     mintedByKeyId: text(`minted_by_key_id`).references((): AnyPgColumn => apikeys.id, { onDelete: `cascade` }),
+    // #EXP-2934: the sign-in (`auth_sessions.id`, or the API key a computer
+    // is signed in with) whose computer made this key: Remove revokes it
+    // with that sign-in (lib/auth/device-sign-ins.ts). No FK: a sign-in
+    // that expires leaves its keys.
+    mintedBySignInId: text(`minted_by_sign_in_id`),
   },
   (table) => [
     index(`apikeys_config_id_idx`).on(table.configId),
     index(`apikeys_minted_by_key_id_idx`).on(table.mintedByKeyId),
+    index(`apikeys_minted_by_sign_in_id_idx`).on(table.mintedBySignInId),
     index(`apikeys_reference_id_idx`).on(table.referenceId),
     index(`apikeys_key_idx`).on(table.key),
   ]

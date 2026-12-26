@@ -37,6 +37,7 @@ import {
   type ApiKeyScope,
 } from "@/lib/auth/api-key-kind"
 import { assertTeamMember, getPersonalTeamId, getUserTeamIds } from "@/lib/auth/membership"
+import { tieKeyToSignIn } from "@/lib/auth/device-sign-ins"
 import { isSessionBoundKey, sweepSessionBoundKeys } from "@/lib/auth/session-bound-keys"
 import { loadActingSession } from "@/lib/sessions/acting"
 import { boardVisible } from "@/lib/board-visibility"
@@ -265,6 +266,12 @@ export const usersRouter = router({
           await ctx.db.delete(apikeys).where(eq(apikeys.id, created.id))
           throw new TRPCError({ code: `UNAUTHORIZED` })
         }
+      }
+      // #EXP-2934: removing the computer revokes the keys it made.
+      const signInId = mintingKeyId ? null : ctx.session.session?.id
+      if (signInId && !(await tieKeyToSignIn(ctx.db, ctx.session.user.id, created.id, signInId))) {
+        await ctx.db.delete(apikeys).where(eq(apikeys.id, created.id))
+        throw new TRPCError({ code: `UNAUTHORIZED` })
       }
       if (space && !(await loadSpaceGrant(ctx.db, space.userId, space.spaceId))) {
         // The space ended while the key was made.
