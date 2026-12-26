@@ -1,8 +1,11 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest"
+import { afterAll, describe, expect, it } from "vitest"
 import { and, asc, eq, sql } from "drizzle-orm"
-import { boards, events, issues, labels, teamMembers, teams } from "@/db/schema"
+import { db } from "@/db/connection"
+import { boards, events, issues, labels, teamMembers, teams, users } from "@/db/schema"
 import { inRollback, probeRealDb, type RealDbTx } from "@/test/real-db"
+import { registerNounTools } from "./emcp/nouns"
+import { FULL_ACCESS } from "./emcp/scope"
 import { emitEventInTx } from "./events"
 import { recordIssueEvent } from "./integrations/activity"
 import { appOrigin, runWithEventOrigin } from "./event-origin-scope"
@@ -40,6 +43,12 @@ async function world(tx: RealDbTx) {
   return { userId, teamId, boardId: board!.id, issue: issue!, labelId: label!.id }
 }
 
+const made = { teams: [] as string[], users: [] as string[] }
+afterAll(async () => {
+  for (const id of made.teams) await db.delete(teams).where(eq(teams.id, id))
+  for (const id of made.users) await db.delete(users).where(eq(users.id, id))
+})
+
 const rows = (tx: RealDbTx, teamId: string) =>
   tx.select().from(events).where(eq(events.teamId, teamId)).orderBy(asc(events.seq))
 
@@ -66,6 +75,34 @@ describe.skipIf(!ready.ok)(`event log v2 (real db)`, () => {
       const [{ xid }] = (await tx.execute(sql`SELECT pg_current_xact_id()::text AS xid`)).rows as Array<{ xid: string }>
       expect([String(a.txId), String(b.txId)]).toEqual([xid, xid])
     })
+  })
+
+  it(`events list: newest first by seq among one transaction's events, which share created_at (#EXP-2926)`, async () => {
+    const userId = `events-list-${id8()}`
+    await db.insert(users).values({ id: userId, name: `Tester`, email: `${userId}@events.test` })
+    made.users.push(userId)
+    const [team] = await db.insert(teams).values({ name: `Events`, slug: `events-${id8()}` }).returning({ id: teams.id })
+    made.teams.push(team!.id)
+    await db.insert(teamMembers).values({ teamId: team!.id, userId, role: `owner` })
+    const ids = await db.transaction(async (tx) => {
+      const out: string[] = []
+      for (const name of [`first`, `second`, `third`]) {
+        out.push((await emitEventInTx(tx, { teamId: team!.id, name, payload: {}, emittedBy: { server: true } })).id)
+      }
+      // Their place in the table and its index is not their order: rewrite the
+      // first one with a changed index key and back, and it lies last.
+      const first = eq(events.id, out[0]!)
+      const [{ at }] = (await tx.select({ at: sql<string>`${events.createdAt}::text` }).from(events).where(first)) as [{ at: string }]
+      await tx.update(events).set({ createdAt: new Date(0) }).where(first)
+      await tx.update(events).set({ createdAt: sql`${at}::timestamptz` }).where(first)
+      return out
+    })
+    let list: ((args: Record<string, unknown>, extra?: unknown) => Promise<{ content: Array<{ text?: string }> }>) | undefined
+    const server = { registerTool: (name: string, _def: unknown, handler: typeof list) => void (name === `exponential_events` && (list = handler)) }
+    registerNounTools(server as never, { id: userId } as never, new Request(`https://x.test/api/mcp`), FULL_ACCESS)
+    const page = async (offset: number) =>
+      (JSON.parse((await list!({ op: `list`, teamId: team!.id, limit: 1, offset }, {})).content[0]!.text!) as { events: Array<{ id: string }> }).events.map((e) => e.id)
+    expect([...(await page(0)), ...(await page(1)), ...(await page(2))]).toEqual([...ids].reverse())
   })
 
   it(`a repeated idempotency key is one row and fires nothing again`, async () => {
