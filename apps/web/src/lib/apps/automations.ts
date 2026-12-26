@@ -149,7 +149,8 @@ export async function auditFiring(app: AutomationApp, name: string, tool: string
       tool: tool.slice(0, 128),
       method: `tools/call`,
       status,
-      error,
+      // mcp_calls.error holds 64 characters: a longer text lost the whole row.
+      error: error?.slice(0, 64) ?? null,
       latencyMs: Math.max(0, Math.floor(Date.now() - startedAt)),
       argsHash: argsHash(input),
       sessionId: null,

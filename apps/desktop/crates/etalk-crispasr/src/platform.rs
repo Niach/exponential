@@ -406,6 +406,14 @@ pub fn gpu_build() -> Option<&'static GpuBuild> {
     *PICKED.get_or_init(imp::select)
 }
 
+/// The picked GPU build, or the platform's first where no driver picks one:
+/// what `Build::Gpu` names its files by. Without a driver it must not read as
+/// a build with no files, which would count as installed. Whether a GPU build
+/// can run here is [`gpu_driver_present`]'s answer alone.
+pub fn gpu_build_or_first() -> Option<&'static GpuBuild> {
+    gpu_build().or_else(|| GPU_BUILDS.first().copied())
+}
+
 /// The platform's GPU driver exists ([`gpu_build`] picked one).
 pub fn gpu_driver_present() -> bool {
     gpu_build().is_some()

@@ -177,7 +177,7 @@
             "fields": {
               "yesterday": "yesterday",
               "today": "today",
-              "blockers": "(blockers != null) && blockers != '' ? blockers : null"
+              "blockers": "orElse((blockers != null) && blockers != '' ? blockers : null, entry.blockers)"
             }
           },
           {
@@ -1062,7 +1062,7 @@
           "args": {
             "yesterday": "Wrote tests",
             "today": "Ship it",
-            "blockers": "",
+            "blockers": null,
             "_today": "2026-11-04",
             "me": "member"
           },
@@ -1482,10 +1482,10 @@
       }
     ]
   },
-  "hash": "blake3:561944c1c8df425fb5beb4a4c1397f37e246c1040d3f3e962f377a73a346ccd1",
+  "hash": "blake3:ff9db27ebb2b82f51040c3ac4475bb2846ff06fd59edf9846e0b7294c20e9557",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "ebjt4ZpP9ghhGIDjip7BUd9mpbVobb7botxqsiXtDEInjRfy-8xU3vgJfpgfpgC9fZbyUuDMeP_GddfC895CAQ"
+    "sig": "3kQ-gn7dSdlFTl_WVMqQB4R3S_VQ8AJxmXd3982bwOEDRsFECXfnFtaBE76efh1N4bx19Z4O2HeQRShkrmnaAQ"
   }
 }

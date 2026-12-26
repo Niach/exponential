@@ -95,6 +95,10 @@ struct ExponentialApp: App {
                         PhoneRunnerBackground.schedule(host: dependencies.phoneRunner)
                     case .active:
                         dependencies.syncManager.sceneDidBecomeActive()
+                        // #ERR-59: drafts a killed process never sent, and failed ones.
+                        let drafts = dependencies.composerDrafts
+                        SessionOutbox.shared.drafts = drafts
+                        drafts.resume(accountIds: dependencies.auth.accounts.filter { $0.token != nil }.map(\.id))
                         // The steer sockets rarely survive a suspension either
                         // (EXP-243) — and since EXP-621 they are app-scoped, so
                         // revival belongs here rather than in the one session

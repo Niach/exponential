@@ -179,6 +179,7 @@ export const ciJobsColumns = {
   queuedAt: z.date(),
   startedAt: z.date().nullable(),
   completedAt: z.date().nullable(),
+  recent: z.boolean(),
   spec: json as unknown as z.ZodType<Row<typeof S.ciJobs>["spec"]>,
   jobTokenHash: z.string().nullable(),
   secretsFetchedAt: z.date().nullable(),

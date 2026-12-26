@@ -378,6 +378,7 @@ final class NewComposerModel {
             try? await Task.sleep(for: .milliseconds(100))
         }
         let writer = deps.composerDrafts.writer(accountId: accountId)
+        await writer.restored()
         let row = await deps.composerDrafts.row(accountId: accountId, key: key)
         let text = writer.local(key) ?? row?.text
         let stateJSON = writer.localState(key) ?? row?.state

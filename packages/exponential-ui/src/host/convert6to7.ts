@@ -436,7 +436,9 @@ function celSlot(ctx: Ctx, v: unknown, at: string): string | null {
       for (const name of r.inputs) push(ctx.scope.inputs, name)
     } else for (const name of r.inputs) issue(ctx, at, name === `me` ? `actorVar` : `clock`, name)
     ctx.lastSurface = r.surface
-    return r.expr
+    const guarded = guardIndexes(r.expr)
+    if (guarded !== r.expr) warn(ctx, at, `indexGuard`)
+    return guarded
   }
   if (typeof v === `number`) return numberText(v)
   if (typeof v === `boolean` || v === null) return String(v)
@@ -998,6 +1000,10 @@ function convertTests(ctx: Ctx, tests: unknown[], pkg: Record<string, unknown>, 
     for (const p of actions[name].params) {
       const base = p.name.replace(/^_/, ``)
       if (own(ACTION_INPUTS, base) && !own(params, p.name) && (p.name === base || p.name === `_${base}`) && ACTION_INPUTS[base] === p.type) args[p.name] = base === `now` ? now : base === `today` ? now.slice(0, 10) : TEST_AS
+      else if (p.name === CLEARED_INPUT.name && p.type === CLEARED_INPUT.type) {
+        const emptied = actions[name].params.filter((x) => x.type.endsWith(`?`) && params[x.name] === ``).map((x) => x.name)
+        if (emptied.length) args[p.name] = emptied
+      } else if (own(params, p.name) && params[p.name] === `` && p.type.endsWith(`?`)) args[p.name] = null
       else if (own(params, p.name)) args[p.name] = mapIds(jsonForm(p.type, params[p.name]), ids)
     }
     // Expect: an error = the require that raised it; records and effects match as format 6 did, per kind as multisets.
@@ -1114,6 +1120,185 @@ function tokenize(src: string): Tok[] {
 }
 
 const KEYWORDS = [`in`, `true`, `false`, `null`]
+
+// ---- index guards (VAPP-360) ----
+// Format 6 read a list index past either end as null, and a field of that
+// null as null; engine 1 refuses both (`index`, `null`), which rolls the
+// action back. A converted `L[i].f` says it: `(size(L) > i ? L[i].f : null)`.
+
+const LIST_CALLS = [`filter`, `map`, `sortBy`, `split`, `distinct`]
+const MACROS = [`all`, `exists`, `exists_one`, `filter`, `fold`, `groupBy`, `map`, `sortBy`]
+/** `list` (its tokens joined) is known to be longer than `index`. */
+type SizeFact = { list: string; index: number }
+
+/** `src` with every list index that may be past the end guarded; one its
+ *  author already guarded (`size(L) > n ? … L[n] … : …`) stays as it is. */
+export function guardIndexes(src: string): string {
+  const toks = tokenize(src)
+  if (!toks.some((t, i) => t.text === `[` && i > 0)) return src
+  const text = (i: number) => (toks[i]?.t === `str` ? `` : (toks[i]?.text ?? ``))
+  const joined = (a: number, b: number) => toks.slice(a, b).map((t) => t.text).join(` `)
+  const gap = (i: number) => (i > 0 ? src.slice(toks[i - 1].e, toks[i].s) : src.slice(0, toks[i].s))
+  const close = (a: number): number => {
+    let depth = 0
+    for (let k = a; k < toks.length; k++) {
+      const x = text(k)
+      if (x === `(` || x === `[` || x === `{`) depth++
+      else if (x === `)` || x === `]` || x === `}`) {
+        depth--
+        if (depth === 0) return k
+      }
+    }
+    return toks.length
+  }
+  /** The tokens in [a, b) outside brackets with one of these texts. */
+  const tops = (a: number, b: number, ...what: string[]): number[] => {
+    const out: number[] = []
+    for (let k = a; k < b; k++) {
+      const x = text(k)
+      if (what.includes(x)) out.push(k)
+      if (x === `(` || x === `[` || x === `{`) k = close(k)
+    }
+    return out
+  }
+  const factsOf = (a: number, b: number): SizeFact[] => {
+    if (tops(a, b, `||`).length) return []
+    const cuts = [a - 1, ...tops(a, b, `&&`), b]
+    return cuts.slice(1).flatMap((end, i) => {
+      const at = cuts[i] + 1
+      const c = at + 1 < end && text(at) === `size` && text(at + 1) === `(` ? close(at + 1) : -1
+      return c > 0 && end === c + 3 && text(c + 1) === `>` && /^\d+$/.test(text(c + 2)) ? [{ list: joined(at + 2, c), index: Number(text(c + 2)) }] : []
+    })
+  }
+  /** [a, b) with its guards, without the space before it. */
+  const emit = (a: number, b: number, facts: SizeFact[]): string => {
+    if (a >= b) return ``
+    const comma = tops(a, b, `,`)[0]
+    if (comma !== undefined) return `${emit(a, comma, facts)}${gap(comma)},${comma + 1 < b ? gap(comma + 1) : ``}${emit(comma + 1, b, facts)}`
+    const q = tops(a, b, `?`)[0]
+    if (q !== undefined) {
+      const from = (tops(a, q, `:`).pop() ?? a - 1) + 1
+      let nested = 0
+      const colon = tops(q + 1, b, `?`, `:`).find((k) => (text(k) === `?` ? (nested++, false) : nested-- === 0))
+      if (colon !== undefined && colon + 1 < b && q + 1 < colon) {
+        const then = emit(q + 1, colon, [...facts, ...factsOf(from, q)])
+        return `${emit(a, q, facts)}${gap(q)}?${gap(q + 1)}${then}${gap(colon)}:${gap(colon + 1)}${emit(colon + 1, b, facts)}`
+      }
+    }
+    let out = ``
+    for (let k = a; k < b; ) {
+      if (k > a) out += gap(k)
+      const primary = toks[k].t === `str` || (toks[k].t === `id` && !KEYWORDS.includes(toks[k].text)) || text(k) === `(` || text(k) === `[`
+      if (!primary) {
+        out += toks[k++].text
+        continue
+      }
+      const [chain, next] = chainAt(k, b, facts)
+      out += chain
+      k = next
+    }
+    return out
+  }
+  const group = (open: number, facts: SizeFact[]): string => {
+    const c = Math.min(close(open), toks.length - 1)
+    return open + 1 < c ? `${toks[open].text}${gap(open + 1)}${emit(open + 1, c, facts)}${gap(c)}${toks[c].text}` : `${toks[open].text}${gap(c)}${toks[c].text}`
+  }
+  const call = (name: number, facts: SizeFact[]): string => {
+    // A macro's variable hides what was known about a list of that name.
+    const own1 = MACROS.includes(toks[name].text) ? facts.filter((f) => !f.list.split(` `).includes(text(name + 2))) : facts
+    return `${toks[name].text}${gap(name + 1)}${group(name + 1, own1)}`
+  }
+  /** The operand starting at `start` with everything read off it, and the token after it. */
+  const chainAt = (start: number, b: number, facts: SizeFact[]): [string, number] => {
+    let out: string
+    let k: number
+    let isList = false
+    if (toks[start].t === `id` && text(start + 1) === `(`) {
+      out = call(start, facts)
+      k = close(start + 1) + 1
+      isList = LIST_CALLS.includes(toks[start].text) || (toks[start].text === `orElse` && text(k - 2) === `]` && text(k - 3) === `[`)
+    } else if (toks[start].t !== `str` && toks[start].t !== `id`) {
+      out = group(start, facts)
+      k = close(start) + 1
+      isList = text(start) === `[`
+    } else {
+      out = toks[start].text
+      k = start + 1
+      isList = out.startsWith(`_d_`)
+    }
+    while (k < b) {
+      if (text(k) === `.` && toks[k + 1]?.t === `id`) {
+        if (text(k + 2) === `(`) {
+          out += `${gap(k)}.${gap(k + 1)}${call(k + 1, facts)}`
+          isList = LIST_CALLS.includes(toks[k + 1].text)
+          k = close(k + 2) + 1
+        } else {
+          out += `${gap(k)}.${gap(k + 1)}${toks[k + 1].text}`
+          isList = false
+          k += 2
+        }
+        continue
+      }
+      if (text(k) !== `[`) break
+      const c = close(k)
+      const index = group(k, facts)
+      const literal = c === k + 2 && /^\d+$/.test(text(k + 1)) ? Number(text(k + 1)) : null
+      let end = c + 1
+      let fields = ``
+      while (text(end) === `.` && toks[end + 1]?.t === `id` && text(end + 2) !== `(`) {
+        fields += `.${toks[end + 1].text}`
+        end += 2
+      }
+      const list = joined(start, k)
+      if (toks[k + 1]?.t === `str` || c >= b || (literal !== null && facts.some((f) => f.list === list && f.index >= literal))) {
+        out += `${gap(k)}${index}${end > c + 1 ? src.slice(toks[c].e, toks[end - 1].e) : ``}`
+      } else {
+        const of = isList ? out : `orElse(${out}, [])`
+        const i = index.slice(1, -1).trim()
+        out = `(${literal !== null ? `size(${of}) > ${i}` : `(${i}) >= 0 && size(${of}) > (${i})`} ? ${of}[${i}]${fields} : null)`
+      }
+      isList = false
+      k = end
+    }
+    return [out, k]
+  }
+  return `${gap(0)}${emit(0, toks.length, [])}${src.slice(toks[toks.length - 1].e)}`
+}
+
+// ---- left-out values of a patch (VAPP-360) ----
+
+/** The host-filled param naming the optional params a screen passed as ""
+ *  (express-host.json): what tells an emptied field from one left out. */
+export const CLEARED_INPUT = { name: `_cleared`, type: `List<Text>?` } as const
+
+/** Format 6's patch rule (VAPP-206) for a converted action's `update`s: an
+ *  expression that is null leaves the stored value, an optional param passed
+ *  as "" clears it, a literal null clears it. */
+function keepStored(ctx: Ctx, at: string, a: Action7) {
+  const optional = new Set(a.params.filter((p) => p.type.endsWith(`?`)).map((p) => p.name))
+  let kept = false
+  let cleared = false
+  const keep = (expr: string, stored: string): string => {
+    const toks = tokenize(expr)
+    if (toks.length === 1 && optional.has(toks[0].text)) {
+      cleared = kept = true
+      return `"${toks[0].text}" in orElse(${CLEARED_INPUT.name}, []) ? ${toks[0].text} : orElse(${toks[0].text}, ${stored})`
+    }
+    if (toks.length < 2 || !toks.some((t) => t.t !== `str` && (optional.has(t.text) || [`null`, `.`, `[`, `coalesce`].includes(t.text)))) return expr
+    kept = true
+    return `orElse(${expr}, ${stored})`
+  }
+  const walk = (steps: Step[]) => {
+    for (const s of steps) {
+      if (s.op === `update` && isObject(s.fields)) s.fields = Object.fromEntries(Object.entries(s.fields).map(([f, v]) => [f, typeof v === `string` ? keep(v, `${String(s.target)}.${f}`) : v]))
+      for (const key of [`steps`, `then`, `else`]) if (Array.isArray(s[key])) walk(s[key] as Step[])
+    }
+  }
+  walk(a.steps)
+  if (cleared) a.params.push({ ...CLEARED_INPUT })
+  if (kept) warn(ctx, at, `keepStored`)
+}
+
 const HIGH = [`+`, `-`, `*`, `/`, `%`]
 const MUL = [`*`, `/`, `%`]
 const CMP = [`==`, `!=`, `<`, `<=`, `>`, `>=`]
@@ -1632,7 +1817,10 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
       if (notes.length) warn(ctx, `/records/${escape(kind)}/computed/${escape(name)}`, `celTyped`, notes.join(`, `))
     }
   }
-  for (const [name, a] of Object.entries(actions)) typeFixAction(ctx, actionAt[name], a, kindTypes)
+  for (const [name, a] of Object.entries(actions)) {
+    typeFixAction(ctx, actionAt[name], a, kindTypes)
+    keepStored(ctx, actionAt[name], a)
+  }
 
   // Reported, not converted.
   if (pkg.migrations !== undefined) issue(ctx, `/migrations`, `migrations`)

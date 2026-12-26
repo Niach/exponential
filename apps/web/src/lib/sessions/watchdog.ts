@@ -102,6 +102,7 @@ export interface WatchdogRun {
   ciLogsPruned: number
   /** #EXP-2721: finished CI runs past the CI page's window deleted (hourly). */
   ciRunsPruned: number
+  ciJobsUnsynced: number
   /** EXP-1706: live PRs whose state the reconciler re-read. */
   prsReconciled: number
   /** #EXP-1797: issues purged from the trash past its retention. */
@@ -1140,6 +1141,13 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
       .then((m) => m.ciRetentionPass(now))
       .catch((err) => {
         console.error(`[watchdog] CI retention failed`, err)
+        return 0
+      }),
+    // #ERR-40: jobs past the `ci-jobs` shape's window leave it (lib/ci/recent.ts).
+    ciJobsUnsynced: await import(`@/lib/ci/recent`)
+      .then((m) => m.sweepRecentCiJobs(now))
+      .catch((err) => {
+        console.error(`[watchdog] CI job window failed`, err)
         return 0
       }),
     // EXP-1706 (issue-lifecycle.json `reconcile`): a lost `closed` delivery

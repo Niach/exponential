@@ -12,8 +12,8 @@
 //! the `docs` view gives it to the external-content FTS table), state slots
 //! keep only their newest, [`SqliteStore::maintain`] holds the size cap and
 //! hands freed pages back to the disk (incremental auto-vacuum; an older
-//! store converts by one VACUUM once it has room). Writes go through a write
-//! gate, so a long maintenance step (an index build, the VACUUM) runs on its
+//! store converts by one compaction once it has room). Writes go through a write
+//! gate, so a long maintenance step (an index build, the compaction) runs on its
 //! own connection while reads go on.
 
 use std::collections::HashMap;
@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use rusqlite::backup::{Backup, StepResult};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -124,6 +125,11 @@ const FLOOR_KEY: &str = "retention.floor.";
 /// One-time sweeps, done once their key is set.
 const SLOTS_SWEPT: &str = "maintenance.slots.v1";
 const FOLDED_EMPTIED: &str = "maintenance.folded.v1";
+/// #ERR-59: when the running compaction began (ms); left behind by one that
+/// was killed or failed.
+const COMPACT_BEGAN: &str = "maintenance.compact.began";
+/// How long after such a compaction the next one waits.
+const COMPACT_AGAIN_MS: i64 = 24 * 60 * 60 * 1000;
 /// Pages one incremental-vacuum step hands back (4 MB at 4 KB pages).
 const VACUUM_STEP_PAGES: i64 = 1024;
 /// Room left on the disk beyond what a compaction needs.
@@ -608,6 +614,12 @@ impl SqliteStore {
         self.holds.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
         let mut timed: Vec<(&'static str, u64)> = Vec::new();
         let mut time = |step: &'static str, started: Instant| timed.push((step, started.elapsed().as_millis() as u64));
+        // What a killed compaction left (never this process's running one: it
+        // holds the gate; another process's gives up, see `compact_through`).
+        if let Some(path) = &self.path {
+            let _gate = self.gate();
+            remove_copy(&compact_copy(path));
+        }
         let file_at_start = self.file_bytes()?;
         let started = Instant::now();
         done.slots_dropped = self.sweep_slots(stop)?;
@@ -652,7 +664,7 @@ impl SqliteStore {
         }
         if !incremental && self.reindexing().is_none() && !self.has_table("docs_fts_old")? && !stop() {
             let started = Instant::now();
-            self.compact(&mut done)?;
+            self.compact(plan.now_ms, &mut done)?;
             time("compact", started);
             // Compacted, the live bytes are exact: the cap once more.
             if let Some(cap) = plan.cap_bytes.filter(|_| done.compacted && !stop()) {
@@ -1007,7 +1019,13 @@ impl SqliteStore {
                 let _gate = self.gate();
                 let conn = self.conn();
                 // Its own shadow table: the index is never asked again.
-                conn.execute("DELETE FROM docs_fts_old_data WHERE id IN (SELECT id FROM docs_fts_old_data LIMIT ?1)", params![pace.size as i64])?
+                // Apple's SQLite guards shadow tables (defensive mode, on by default there).
+                let guard = rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE;
+                let was = conn.db_config(guard)?;
+                conn.set_db_config(guard, false)?;
+                let gone = conn.execute("DELETE FROM docs_fts_old_data WHERE id IN (SELECT id FROM docs_fts_old_data LIMIT ?1)", params![pace.size as i64]);
+                conn.set_db_config(guard, was)?;
+                gone?
             };
             self.held("reindex.drop", started);
             if gone == 0 {
@@ -1019,13 +1037,22 @@ impl SqliteStore {
         self.conn().execute_batch("DROP TABLE docs_fts_old;")
     }
 
-    /// ONE-TIME COMPACTION of a store from before (no auto-vacuum): one
-    /// in-place VACUUM that also turns incremental auto-vacuum on, only with
-    /// room for twice the live bytes (its copy and the WAL); without, it
-    /// waits for a later pass. On a connection of its own: reads go on,
-    /// writes wait for it (the write gate). A VACUUM cut short (killed, the
-    /// disk full) rolls back: the store stays as it was.
-    fn compact(&self, done: &mut Maintained) -> Result<(), Error> {
+    /// ONE-TIME COMPACTION of a store from before (no auto-vacuum): turns
+    /// incremental auto-vacuum on and drops the free pages, only with room
+    /// for twice the live bytes (its copy and the WAL); without, it waits
+    /// for a later pass. On connections of its own: reads go on, writes wait
+    /// for it (the write gate).
+    ///
+    /// #ERR-59: never a plain VACUUM. That one builds its copy in SQLite's
+    /// temp store, and Android's SQLite is compiled to keep it in MEMORY
+    /// whatever the pragma says (`SQLITE_TEMP_STORE=3`): the whole store
+    /// went to the native heap and the app died of it. The copy is a file
+    /// beside the store instead ([`compact_through`]).
+    ///
+    /// A compaction that never came to its end (the app was killed, or it
+    /// failed) is tried again only after [`COMPACT_AGAIN_MS`], so no start
+    /// can run into the same end as the one before.
+    fn compact(&self, now_ms: i64, done: &mut Maintained) -> Result<(), Error> {
         let live = self.live_bytes()?;
         let Some(path) = self.path.clone() else {
             let _gate = self.gate();
@@ -1033,26 +1060,34 @@ impl SqliteStore {
             done.compacted = true;
             return Ok(());
         };
+        if let Some(began) = self.meta(COMPACT_BEGAN)?.and_then(|mark| mark.split('.').next()?.parse::<i64>().ok()) {
+            if (began..began.saturating_add(COMPACT_AGAIN_MS)).contains(&now_ms) {
+                return Ok(());
+            }
+        }
         if free_disk_bytes(&path).is_some_and(|free| free < 2 * live + DISK_MARGIN_BYTES) {
             done.waiting_for_room = true;
             return Ok(());
         }
-        let _gate = self.gate();
+        let copy = compact_copy(&path);
+        let gate = self.gate();
+        if self.auto_vacuum()? == 2 {
+            // Another pass of this process just did it.
+            return Ok(());
+        }
         let started = Instant::now();
-        let conn = connect(&path)?;
-        // A small store builds its copy in memory (a phone's temp dir may
-        // not be writable); a big one in the temp dir.
-        let temp = if live < 512 * 1024 * 1024 { "MEMORY" } else { "DEFAULT" };
-        match conn.execute_batch(&format!("PRAGMA temp_store={temp}; PRAGMA auto_vacuum=INCREMENTAL; VACUUM;")) {
-            Ok(()) => {
-                let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
-                done.compacted = true;
-            }
+        let compacted = compact_through(&path, &copy, &format!("{now_ms}.{}", std::process::id()), &|| ());
+        remove_copy(&copy);
+        drop(gate);
+        match compacted {
+            Ok(true) => done.compacted = true,
+            Ok(false) => done.waiting_for_room = true,
             Err(rusqlite::Error::SqliteFailure(err, _)) if matches!(err.code, rusqlite::ErrorCode::DiskFull | rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
                 done.waiting_for_room = true;
             }
             Err(err) => return Err(err),
         }
+        self.conn().execute("DELETE FROM meta WHERE key = ?1", params![COMPACT_BEGAN])?;
         self.held("compact", started);
         Ok(())
     }
@@ -1282,6 +1317,80 @@ fn connect(path: &Path) -> Result<Connection, Error> {
         "PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA journal_size_limit=67108864;",
     )?;
     Ok(conn)
+}
+
+/// Where a compaction builds its copy: beside the store, so it is as
+/// protected and goes with a sign-out ([`crate::leave::DESKTOP_STORE_FILES`]).
+fn compact_copy(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push("-compact");
+    PathBuf::from(name)
+}
+
+/// Removes the copy (also one a killed compaction left) and its journal.
+fn remove_copy(copy: &Path) {
+    let _ = std::fs::remove_file(copy);
+    let mut journal = copy.as_os_str().to_owned();
+    journal.push("-journal");
+    let _ = std::fs::remove_file(PathBuf::from(journal));
+}
+
+/// Writes the store at `path` compacted (incremental auto-vacuum) to `copy`,
+/// then takes the copy's pages back into the store in ONE transaction: cut
+/// short at any point (killed, the disk full) the store stays as it was.
+/// Page caches aside, nothing is held in memory. `false` = another process
+/// wrote to the store meanwhile (its write is not in the copy) or holds it:
+/// nothing changed, a later pass tries again. `copied` runs once the copy is
+/// written (the tests write to the store there). `mark` is noted in the store
+/// as [`COMPACT_BEGAN`]; the caller clears it at a clean end.
+fn compact_through(path: &Path, copy: &Path, mark: &str, copied: &dyn Fn()) -> Result<bool, Error> {
+    let mut store = connect(path)?;
+    store.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![COMPACT_BEGAN, mark])?;
+    // `data_version` moves when ANOTHER connection commits.
+    let watch = connect(path)?;
+    let version = || watch.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0));
+    let before = version()?;
+    // An empty file is a fine target, so the copy is the user's only from
+    // its first byte on (it holds the bodies opened). Apple's SQLite (iOS,
+    // not `bundled`) refuses any file that exists, an empty one too; there
+    // the app's sandbox and the directory's protection keep the copy.
+    #[cfg(feature = "bundled")]
+    {
+        let mut create = std::fs::OpenOptions::new();
+        create.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut create, 0o600);
+        create.open(copy).map_err(|_| cannot_open(copy))?;
+    }
+    let target = copy.to_str().ok_or_else(|| cannot_open(copy))?;
+    store.execute("VACUUM INTO ?1", params![target])?;
+    copied();
+    {
+        // Only ever the copy made here: complete, and with this mark in it (another
+        // process may have removed it, or put its own in its place).
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let compact = Connection::open_with_flags(copy, flags)?;
+        let held: String = compact.query_row("SELECT value FROM meta WHERE key = ?1", params![COMPACT_BEGAN], |row| row.get(0))?;
+        if held != mark {
+            return Ok(false);
+        }
+        let back = Backup::new(&compact, &mut store)?;
+        // The first step takes the store's write lock: from here on nobody
+        // else writes, so what `watch` sees now is all there was.
+        if !matches!(back.step(1)?, StepResult::More | StepResult::Done) || version()? != before {
+            return Ok(false);
+        }
+        if !matches!(back.step(-1)?, StepResult::Done) {
+            return Ok(false);
+        }
+    }
+    drop(watch);
+    let _ = store.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    Ok(true)
+}
+
+fn cannot_open(path: &Path) -> Error {
+    Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN), Some(format!("cannot create {}", path.display())))
 }
 
 /// `fold(text)`: the folded form the index holds ([`text::folded`]).
@@ -1772,6 +1881,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         let conn = Connection::open(path).unwrap();
         conn.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
         conn.execute_batch(OLD_SCHEMA).unwrap();
+        conn.execute_batch("BEGIN;").unwrap();
         for event in events {
             conn.execute(
                 "INSERT OR IGNORE INTO events (session_id, device_id, seq, root_id, kind, at, stored_at, event) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -1795,7 +1905,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 conn.execute("INSERT INTO docs_fts (rowid, folded) VALUES (last_insert_rowid(), ?1)", params![folded]).unwrap();
             }
         }
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+        conn.execute_batch("COMMIT; PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
     }
 
     fn file_len(path: &Path) -> u64 {
@@ -1873,6 +1983,192 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         let again = store.maintain(&Maintenance { now_ms: 10_000, ..Maintenance::default() }, &|| false).unwrap();
         assert_eq!((again.slots_dropped, again.steps_dropped, again.compacted), (0, 0, false));
         drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An old store swept and ready to be compacted, with synced messages in
+    /// it and `mb` MB of tool steps.
+    fn store_to_compact(name: &str, mb: i64) -> (PathBuf, PathBuf) {
+        let dir = temp_store_dir(name);
+        let path = dir.join("chat-store.sqlite");
+        let events: Vec<StoredEvent> = (0..3).flat_map(|n| generated(&format!("s{n:02}"), "laptop", 1_000, 20, 600)).collect();
+        write_old_store(&path, &events);
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "WITH RECURSIVE n (seq) AS (SELECT 1 UNION ALL SELECT seq + 1 FROM n WHERE seq < ?1 * 300) \
+                 INSERT INTO events (session_id, device_id, seq, root_id, kind, at, stored_at, event) \
+                 SELECT 'bulk', 'laptop', seq, 'root-bulk', 'tool', 1000, 1000, json_object('kind', 'tool', 'at', 1000, 'output', hex(randomblob(1600))) FROM n",
+                params![mb],
+            )
+            .unwrap();
+        let store = SqliteStore::open(&path).unwrap();
+        let messages: Vec<StoredMessage> = (0..500)
+            .map(|n| {
+                serde_json::from_value(json!({
+                    "id": format!("m{n}"), "rootId": "root-s00", "sessionId": "s00", "authorKind": "user", "body": format!("synced wombat {n}"), "createdAt": 1_000 + n,
+                }))
+                .unwrap()
+            })
+            .collect();
+        store.put_messages(&messages).unwrap();
+        let stop = || store.meta(FOLDED_EMPTIED).unwrap().is_some();
+        store.maintain(&Maintenance { now_ms: 10_000, ..Maintenance::default() }, &stop).unwrap();
+        assert_eq!(store.auto_vacuum().unwrap(), 0, "not compacted yet");
+        (dir, path)
+    }
+
+    /// Rows per table: what no compaction may change.
+    fn rows(store: &SqliteStore) -> Vec<i64> {
+        let conn = store.conn();
+        ["events", "tools", "messages", "doc_rows"]
+            .iter()
+            .map(|table| conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row.get(0)).unwrap())
+            .collect()
+    }
+
+    fn day(n: i64) -> Maintenance {
+        Maintenance { now_ms: 10_000 + n * COMPACT_AGAIN_MS, ..Maintenance::default() }
+    }
+
+    /// Not a test of its own: the process the tests below measure and kill.
+    #[test]
+    #[ignore = "run by the compaction tests in a process of its own"]
+    fn compaction_child() {
+        let Some(path) = std::env::var_os("CHAT_STORE_CHILD") else { return };
+        #[cfg(unix)]
+        if let Ok(limit) = std::env::var("CHAT_STORE_CHILD_FILE_LIMIT") {
+            let limit = limit.parse().unwrap();
+            // SAFETY: plain libc calls on this child process alone.
+            unsafe {
+                libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+                assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &libc::rlimit { rlim_cur: limit, rlim_max: limit }), 0);
+            }
+        }
+        let store = SqliteStore::open(Path::new(&path)).unwrap();
+        // SAFETY: resets SQLite's own high-water mark.
+        unsafe { rusqlite::ffi::sqlite3_memory_highwater(1) };
+        let done = store.maintain(&day(0), &|| false);
+        let compacted = done.map(|done| done.compacted);
+        println!("child: peak={} compacted={compacted:?}", unsafe { rusqlite::ffi::sqlite3_memory_highwater(0) });
+    }
+
+    fn child(path: &Path) -> std::process::Command {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "sqlite::tests::compaction_child", "--ignored", "--nocapture"]).env("CHAT_STORE_CHILD", path);
+        command.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+        command
+    }
+
+    /// #ERR-59: a compaction holds page caches in memory, never the store.
+    #[test]
+    fn a_compaction_never_takes_the_store_into_memory() {
+        let (dir, path) = store_to_compact("compact-memory", 40);
+        let size = file_len(&path) as i64;
+        assert!(size > 24 * 1024 * 1024, "{size}");
+        let out = String::from_utf8(child(&path).output().unwrap().stdout).unwrap();
+        let peak: i64 = out.split("peak=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap().parse().unwrap();
+        assert!(out.contains("compacted=Ok(true)"), "{out}");
+        assert!(peak < 12 * 1024 * 1024, "SQLite held {peak} bytes for a store of {size}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #ERR-59: killed at any point of the compaction the store is whole
+    /// (the old one or the new one), the next start does not compact again,
+    /// and the pass that does finishes it and leaves no copy behind.
+    #[test]
+    fn a_compaction_killed_halfway_loses_nothing_and_does_not_loop() {
+        let (dir, path) = store_to_compact("compact-kill", 40);
+        let old = std::fs::read(&path).unwrap();
+        let want = rows(&SqliteStore::open(&path).unwrap());
+        let (mut cut, mut wait) = (0, 0);
+        loop {
+            for suffix in ["-wal", "-shm", "-compact", "-compact-journal"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+            }
+            std::fs::write(&path, &old).unwrap();
+            let mut process = child(&path).spawn().unwrap();
+            while !compact_copy(&path).exists() && process.try_wait().unwrap().is_none() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::thread::sleep(Duration::from_millis(wait));
+            wait += 20;
+            let _ = process.kill();
+            process.wait().unwrap();
+
+            let store = SqliteStore::open(&path).unwrap();
+            integrity(&store);
+            assert_eq!(rows(&store), want, "killed after {wait} ms");
+            if store.meta(COMPACT_BEGAN).unwrap().is_none() {
+                // It came to its end before the kill.
+                assert_eq!(store.auto_vacuum().unwrap(), 2);
+                break;
+            }
+            cut += 1;
+            let whole = store.auto_vacuum().unwrap() == 2;
+            // The next start: no second try yet, and no copy left.
+            let next = store.maintain(&day(0), &|| false).unwrap();
+            assert!(!next.compacted);
+            assert!(!compact_copy(&path).exists(), "the leftover copy is gone");
+            let later = store.maintain(&day(1), &|| false).unwrap();
+            assert_eq!(later.compacted, !whole);
+            assert_eq!(store.auto_vacuum().unwrap(), 2);
+            assert!(!compact_copy(&path).exists());
+            integrity(&store);
+            assert_eq!(rows(&store), want);
+        }
+        assert!(cut >= 3, "only {cut} kills fell into the compaction");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #ERR-59: the disk full halfway (here: a file size limit) leaves the
+    /// store as it was and no copy.
+    #[cfg(unix)]
+    #[test]
+    fn a_compaction_without_room_changes_nothing() {
+        let (dir, path) = store_to_compact("compact-full", 40);
+        let want = rows(&SqliteStore::open(&path).unwrap());
+        let out = child(&path).env("CHAT_STORE_CHILD_FILE_LIMIT", "8000000").output().unwrap();
+        let out = String::from_utf8(out.stdout).unwrap();
+        assert!(out.contains("child:") && !out.contains("Ok(true)"), "{out}");
+        assert!(!compact_copy(&path).exists());
+        let store = SqliteStore::open(&path).unwrap();
+        integrity(&store);
+        assert_eq!((rows(&store), store.auto_vacuum().unwrap()), (want, 0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #ERR-59: what another process writes while the copy is built is never
+    /// lost: that compaction is given up and the next one takes it along.
+    #[test]
+    fn a_write_during_the_compaction_is_kept() {
+        let (dir, path) = store_to_compact("compact-write", 4);
+        let copy = compact_copy(&path);
+        let other = SqliteStore::open(&path).unwrap();
+        assert!(!compact_through(&path, &copy, "10000.1", &|| other.set_meta("other", "kept").unwrap()).unwrap());
+        remove_copy(&copy);
+        assert_eq!((other.meta("other").unwrap().as_deref(), other.auto_vacuum().unwrap()), (Some("kept"), 0));
+        let want = rows(&other);
+        // The copy gone, or somebody else's (a second process compacting):
+        // never taken for the store.
+        assert!(compact_through(&path, &copy, "10000.1", &|| remove_copy(&copy)).is_err());
+        let foreign = || {
+            remove_copy(&copy);
+            SqliteStore::open(&copy).unwrap().set_meta(COMPACT_BEGAN, "10000.2").unwrap();
+        };
+        assert!(!compact_through(&path, &copy, "10000.1", &foreign).unwrap());
+        remove_copy(&copy);
+        integrity(&other);
+        assert_eq!((rows(&other), other.auto_vacuum().unwrap()), (want.clone(), 0));
+        // Another connection reading on does not stop it.
+        assert!(compact_through(&path, &copy, "10000.1", &|| drop(rows(&other))).unwrap());
+        remove_copy(&copy);
+        integrity(&other);
+        assert_eq!((other.meta("other").unwrap().as_deref(), other.auto_vacuum().unwrap()), (Some("kept"), 2));
+        assert_eq!(rows(&other), want);
+        // And it goes on writing.
+        other.set_meta("other", "again").unwrap();
+        integrity(&SqliteStore::open(&path).unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -263,7 +263,7 @@ export function registerAgentTools(scope: ToolScope) {
           })
           .from(events)
           .where(and(eq(events.teamId, teamId), name ? eq(events.name, name) : undefined))
-          .orderBy(desc(events.createdAt))
+          .orderBy(desc(events.createdAt), desc(events.seq))
           .limit(limit ?? 50)
           .offset(offset ?? 0)
         return ok({ events: rows })

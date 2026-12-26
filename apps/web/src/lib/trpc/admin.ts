@@ -1252,6 +1252,10 @@ export const adminRouter = router({
           userId: input.userId,
           tier: input.tier,
           source: `comp`,
+          // The clock the plan check reads (cloud/devices.ts): the column's
+          // default is the database's, so a grant could start after "now"
+          // and a create right after it was refused (#EXP-2732).
+          startsAt: new Date(),
           endsAt: input.endsAt ? new Date(input.endsAt) : null,
           grantedBy: ctx.session.user.id,
           note: input.note || null,

@@ -205,6 +205,10 @@ export async function stepPullRequestInTx(
   // A bounce is a train verdict, not a readiness wait: the pill reads the state.
   if (post === `conflict` || post === `failing`) set.mergeWait = null
   if (after.state === `held` || after.state === `merged`) set.mergeWait = null
+  // #ERR-40: a value the row already has is no change. Every write is a synced
+  // update (the trigger stamps `updated_at`), and a pass steps every live PR:
+  // clearing an empty `mergePosition` rewrote each waiting PR every ~25 s.
+  for (const key of Object.keys(set) as Array<keyof PrRow>) if (set[key] === pr[key]) delete set[key]
   if (Object.keys(set).length > 0) {
     await generateTxId(tx)
     await tx.update(pullRequests).set(set).where(eq(pullRequests.id, pr.id))

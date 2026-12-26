@@ -1564,10 +1564,17 @@ class AgentComposerViewModel @Inject constructor(
                     val target = me?.let { com.exponential.app.domain.ComposerDraft.Target(com.exponential.app.domain.ComposerDraft.Kind.New, it) }
                     // Read the synced row ONCE, before the binding follows it.
                     if (account != null && target != null && draftBinding.bound?.id?.key != target.key) {
+                        // #ERR-59: what a killed process never sent comes first.
+                        composerDrafts.restored.join()
+                        val unsent = composerDrafts.writer.localState(
+                            com.exponential.app.data.composer.ComposerDraftWriter.Id(account, target.key),
+                        )
                         val dao = runCatching { holder.database(forAccountId = account).composerDraftDao() }.getOrNull()
                         val row = dao?.let { runCatching { it.observeByKey(target.key).first() }.getOrNull() }
                         if (carriedIn) {
                             // #EXP-2782: moved here from another server: its text wins.
+                        } else if (unsent != null) {
+                            _restored.value = com.exponential.app.domain.ComposerDraft.parseState(unsent.toString())
                         } else if (row != null) {
                             _restored.value = com.exponential.app.domain.ComposerDraft.parseState(row.state)
                         } else if (_draft.value.isBlank()) {

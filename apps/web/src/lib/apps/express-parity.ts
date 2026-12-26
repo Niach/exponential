@@ -112,8 +112,8 @@ export const PARITY_NOW = `2026-12-01T09:00:00.000Z`
  *  are uuids). The host must leave it as text; a row id it is not. */
 export const PARITY_UUID = `7c9e6679-7425-40de-944b-e07fc1f90ae7`
 
-/** The action inputs a converted action declares (`now`, `today`, `me`, or `_<input>`). */
-const HOST_INPUTS: Record<string, string> = { now: `DateTime`, today: `Date`, me: `Text` }
+/** The action inputs a converted action declares (`now`, `today`, `me`, or `_<input>`; #VAPP-360 `_cleared`). */
+const HOST_INPUTS: Record<string, string> = { now: `DateTime`, today: `Date`, me: `Text`, cleared: `List<Text>?` }
 
 /** A param that names a row by id (`id`, `entry`, `userId`, `ids`,
  *  `selected`…): the port phase passes the created row's stored id there. */

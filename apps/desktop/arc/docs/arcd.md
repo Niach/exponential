@@ -64,7 +64,8 @@ picks CLI, login (profile id or email) and model, one pick per ARC backend
 Every fresh run picks as Exponential's own sessions do
 (`eagent::accounts`): the chosen login, unless it is signed out or a claude
 login out of quota, then the next healthy one. The ARC says so once with the
-next answer, and the phone's feed gets a `note`. The conversation goes on when
+next answer, and the phone's feed gets a `note`; both name the agent, never
+the login or its address. The conversation goes on when
 the login the run starts on has it: claude logins share their conversations,
 codex logins do not. With nothing picked it is the login last used on this
 computer. Without Exponential's logins the agent uses the CLI's own login.
