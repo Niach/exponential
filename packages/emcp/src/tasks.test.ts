@@ -8,6 +8,7 @@ import { secretFields } from "./elicitation"
 import {
   cardAnswer,
   cardRequest,
+  pollIntervalOf,
   TASK_WATCHER_KIND,
   taskHandle,
   taskReduce,
@@ -56,6 +57,16 @@ describe(`taskReduce`, () => {
         task = taskReduce(task, step.event as TaskEvent)
         expect(taskWire(task)).toEqual(step.expected as never)
       }
+    })
+  }
+})
+
+describe(`pollIntervalOf`, () => {
+  for (const entry of fixture.pollCases) {
+    test(`${entry.quietMs} ms quiet`, () => {
+      expect(pollIntervalOf(entry.quietMs)).toBe(entry.expected)
+      const task = fixture.reduceCases[0]!.task as unknown as TaskState
+      expect(taskWire(task, task.lastUpdatedAt + entry.quietMs).pollIntervalMs).toBe(entry.expected)
     })
   }
 })

@@ -91,6 +91,9 @@ describe(`classifying a built-in call`, () => {
       [`tasks/get`, `tasks/get`, `failed`],
     ])
     expect(JSON.stringify(rows)).not.toContain(`boom`)
+    // #ERR-40: a poll that answered leaves no row; the failed one above does.
+    const polls = [{ jsonrpc: `2.0`, id: 1, method: `tasks/get`, params: { taskId: `tsk_x` } }, { jsonrpc: `2.0`, id: 2, method: `ping` }]
+    expect(auditRows(caller, polls, [ok(1), ok(2)], 5)).toEqual([])
     expect(JSON.stringify(rows)).not.toContain(`"get"`)
   })
 })
