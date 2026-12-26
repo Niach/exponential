@@ -12,7 +12,7 @@ import { inRollback, probeRealDb, type RealDbTx } from "@/test/real-db"
 const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'apps' AND column_name = 'express') AS ok`)
 if (!ready.ok) console.info(`[express-migrate.real-db] skipped: ${ready.reason}`)
 
-const { runExpress7Migration, formatExpress7Report, rollbackExpress7 } = await import(`@/lib/apps/express-migrate`)
+const { runExpress7Migration, formatExpress7Report, rollbackExpress7, migrateExpress7Once } = await import(`@/lib/apps/express-migrate`)
 const { storedKindOf } = await import(`@/lib/apps/records-service`)
 const { writeVersionInTx, publishVersionInTx } = await import(`@/lib/trpc/apps`)
 const { FORMAT6_RETIRED, versionWrite } = await import(`@/lib/apps/express`)
@@ -218,6 +218,64 @@ describe.skipIf(!ready.ok)(`express-migrate on a real database`, () => {
       const after = await appRow(tx, held)
       expect([after.express_hash, after.express, after.express_draft, after.published_version]).toEqual([before.express_hash, before.express, before.express_draft, number])
       expect(await versions(tx, held)).toEqual(rows)
+    })
+  })
+
+  // #VAPP-360: a package an earlier converter wrote (its optional params overwrite the stored value).
+  const KEPT = /\\"(\w+)\\" in orElse\(_cleared, \[\]\) \? \1 : orElse\(\1, \w+\.\1\)/g
+  const asEarlierConverter = async (tx: RealDbTx, id: string) => {
+    const row = await appRow(tx, id)
+    const old = JSON.parse(JSON.stringify(row.express).replace(KEPT, `$1`)) as Record<string, unknown>
+    expect(old).not.toEqual(row.express)
+    old.hash = `blake3:${`0`.repeat(64)}`
+    await tx.execute(sql`UPDATE apps SET express = ${JSON.stringify(old)}::jsonb, express_hash = ${old.hash as string} WHERE id = ${id}::uuid`)
+    await tx.execute(sql`UPDATE app_versions SET package = ${JSON.stringify(old)}::jsonb, package_hash = ${old.hash as string} WHERE app_id = ${id}::uuid AND format = 7`)
+  }
+
+  it(`converts an unedited app again as a new version, and counts the values it set to null`, async () => {
+    await inRollback(async (tx) => {
+      const s = await seed(tx)
+      const id = await s.app(`tracker-${id8()}`, TIME_TRACKER)
+      await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
+      await asEarlierConverter(tx, id)
+      const rec = (await tx.execute<{ id: string }>(sql`INSERT INTO app_records (app_id, team_id, kind, data, created_by, author_id) VALUES (${id}, ${s.teamId}, 'entry', '{"date":"2026-11-02","hours":7.5,"note":"old"}'::jsonb, ${s.userId}, ${s.userId}) RETURNING id`)).rows[0]!.id
+      for (const [patch, before] of [[`{"note":null}`, `{"note":"old"}`], [`{"note":null}`, `{}`], [`{"note":"new"}`, `{"note":"old"}`]])
+        await tx.execute(sql`INSERT INTO app_record_events (record_id, app_id, team_id, kind, op, via, patch, before) VALUES (${rec}, ${id}, ${s.teamId}, 'entry', 'update', 'app', ${patch}::jsonb, ${before}::jsonb)`)
+      const dry = await runExpress7Migration(tx as Client, { apply: false, teamId: s.teamId })
+      expect(dry.apps[0]).toMatchObject({ status: `migrate`, leftOutWrites: 4, overwritten: 1 })
+      expect(formatExpress7Report(dry)).toContain(`left-out values, team ${s.teamId}: apps 1 (a later version 0, of those converted from format 6 on write 0), stored values set to null since: at most 1`)
+      const was = await versions(tx, id)
+      expect((await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })).totals).toMatchObject({ migrate: 1, versionsWritten: 1 })
+      expect((await versions(tx, id)).slice(0, was.length)).toEqual(was)
+      expect(JSON.stringify((await appRow(tx, id)).express)).toMatch(KEPT)
+      expect((await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })).apps[0]).toMatchObject({ status: `current` })
+    })
+  })
+
+  it(`a self-hosted instance that ran the first migration runs once more, then never again`, async () => {
+    await inRollback(async (tx) => {
+      const s = await seed(tx)
+      const id = await s.app(`tracker-${id8()}`, TIME_TRACKER)
+      await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
+      await asEarlierConverter(tx, id)
+      await tx.execute(sql`DELETE FROM data_migrations WHERE name LIKE 'express7%'`)
+      await tx.execute(sql`INSERT INTO data_migrations (name, report) VALUES ('express7', '{}'::jsonb)`)
+      expect((await migrateExpress7Once(tx as Client))!.apps.find((a) => a.id === id)).toMatchObject({ status: `migrate` })
+      expect(JSON.stringify((await appRow(tx, id)).express)).toMatch(KEPT)
+      expect(await migrateExpress7Once(tx as Client)).toBeNull()
+    })
+  })
+
+  it(`a served app that a later check holds keeps serving what it has`, async () => {
+    await inRollback(async (tx) => {
+      const s = await seed(tx)
+      const id = await s.app(`tracker-${id8()}`, TIME_TRACKER)
+      await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
+      await tx.execute(sql`UPDATE apps SET package = ${JSON.stringify(HELD)}::jsonb WHERE id = ${id}::uuid`)
+      const before = JSON.stringify([await appRow(tx, id), await versions(tx, id)])
+      const again = await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
+      expect(again.apps[0]).toMatchObject({ status: `held` })
+      expect(JSON.stringify([await appRow(tx, id), await versions(tx, id)])).toBe(before)
     })
   })
 

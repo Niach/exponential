@@ -171,7 +171,7 @@
             "op": "update",
             "target": "album",
             "fields": {
-              "cover": "(cover != null) && cover != '' ? null : orElse(picked.photos, [])[0].fileId"
+              "cover": "orElse((cover != null) && cover != '' ? null : (size(orElse(picked.photos, [])) > 0 ? orElse(picked.photos, [])[0].fileId : null), album.cover)"
             }
           },
           {
@@ -224,7 +224,7 @@
             "op": "update",
             "target": "page",
             "fields": {
-              "photos": "photos + orElse(picked.photos, []).map(p, p.fileId)"
+              "photos": "orElse(photos + orElse(picked.photos, []).map(p, p.fileId), page.photos)"
             }
           }
         ]
@@ -256,7 +256,7 @@
             "call": "pdf",
             "args": {
               "title": "title",
-              "blocks": "[{'heading': title}] + ((cover != null) ? [{'image': cover}] : []) + sortBy(orElse(data.pages.rows, []).filter(p, size(p.photos) > 0).map(p, {'k': p.createdAt + p.id + '0', 'b': {'image': p.photos[0]}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 1).map(p, {'k': p.createdAt + p.id + '1', 'b': {'image': p.photos[1]}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 2).map(p, {'k': p.createdAt + p.id + '2', 'b': {'image': p.photos[2]}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 3).map(p, {'k': p.createdAt + p.id + '3', 'b': {'image': p.photos[3]}}) + orElse(data.pages.rows, []).filter(p, has(p.caption)).map(p, {'k': p.createdAt + p.id + '4', 'b': {'text': p.caption}}) + orElse(data.pages.rows, []).map(p, {'k': p.createdAt + p.id + '/', 'b': {'pageBreak': true}}), 'k').map(x, x.b)"
+              "blocks": "[{'heading': title}] + ((cover != null) ? [{'image': cover}] : []) + sortBy(orElse(data.pages.rows, []).filter(p, size(p.photos) > 0).map(p, {'k': p.createdAt + p.id + '0', 'b': {'image': (size(orElse(p.photos, [])) > 0 ? orElse(p.photos, [])[0] : null)}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 1).map(p, {'k': p.createdAt + p.id + '1', 'b': {'image': (size(orElse(p.photos, [])) > 1 ? orElse(p.photos, [])[1] : null)}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 2).map(p, {'k': p.createdAt + p.id + '2', 'b': {'image': (size(orElse(p.photos, [])) > 2 ? orElse(p.photos, [])[2] : null)}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 3).map(p, {'k': p.createdAt + p.id + '3', 'b': {'image': (size(orElse(p.photos, [])) > 3 ? orElse(p.photos, [])[3] : null)}}) + orElse(data.pages.rows, []).filter(p, has(p.caption)).map(p, {'k': p.createdAt + p.id + '4', 'b': {'text': p.caption}}) + orElse(data.pages.rows, []).map(p, {'k': p.createdAt + p.id + '/', 'b': {'pageBreak': true}}), 'k').map(x, x.b)"
             },
             "let": "pdf"
           },
@@ -968,10 +968,10 @@
       }
     ]
   },
-  "hash": "blake3:0a93478486fafc621eea13e3871ac9bc2ed9a154d2daf1c79121db6f7f01bf34",
+  "hash": "blake3:80ff3edd1f638768de1f00b69cc13a9fc852d097f4a5d7ddeb3aec8403fa2f9a",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "Pu8QQ0Kt1_hjfzLYmvAuZ6e3WX-TQpb0c3V_Iq5Zl-ZhoLg7bsMtPaBtB4potIc1im0ugzesIR8QItvwY7rhAA"
+    "sig": "kKrgGg1Df4oqWR1Do3RKdyYDY0Hml1-AEm3oDKC4ESB3vTo1VeOv8rFE5mrrK03LCIvxOehlzcZeDxtsm_3HDA"
   }
 }

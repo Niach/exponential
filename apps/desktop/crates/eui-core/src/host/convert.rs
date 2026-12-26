@@ -569,7 +569,11 @@ impl Ctx {
                     }
                 }
                 self.last_surface = r.surface.clone();
-                Some(r.expr)
+                let guarded = guard_indexes(&r.expr);
+                if guarded != r.expr {
+                    self.warn(at, "indexGuard", None);
+                }
+                Some(guarded)
             }
             Value::Number(_) => Some(number_text(v)),
             Value::Bool(b) => Some(b.to_string()),
@@ -1517,6 +1521,13 @@ impl Ctx {
                         _ => TEST_AS.into(),
                     };
                     args.insert(pname.into(), Value::String(v));
+                } else if pname == CLEARED_INPUT.0 && ptype == CLEARED_INPUT.1 {
+                    let emptied: Vec<&Value> = action7["params"].as_array().into_iter().flatten().filter(|x| x["type"].as_str().is_some_and(|t| t.ends_with('?')) && x["name"].as_str().and_then(|n| params.get(n)).and_then(Value::as_str) == Some("")).map(|x| &x["name"]).collect();
+                    if !emptied.is_empty() {
+                        args.insert(pname.into(), json!(emptied));
+                    }
+                } else if ptype.ends_with('?') && params.get(pname).and_then(Value::as_str) == Some("") {
+                    args.insert(pname.into(), Value::Null);
                 } else if let Some(v) = params.get(pname) {
                     args.insert(pname.into(), map_ids(&json_form(ptype, v), &ids));
                 }
@@ -1894,6 +1905,7 @@ pub fn convert_package6(input: &Value) -> Value {
     }
     for (k, (_, a)) in actions.iter_mut().enumerate() {
         type_fix_action(&mut ctx, &action_at[k], a, &kind_types);
+        keep_stored(&mut ctx, &action_at[k], a);
     }
 
     // Reported, not converted.
@@ -2208,6 +2220,241 @@ fn tokenize(src: &[char]) -> Vec<Tok> {
         i = j;
     }
     out
+}
+
+// ---- index guards (VAPP-360; TS `guardIndexes`) ----
+// Format 6 read a list index past either end as null, and a field of that
+// null as null; engine 1 refuses both, so `L[i].f` is converted to
+// `(size(L) > i ? L[i].f : null)`.
+
+const LIST_CALLS: &[&str] = &["filter", "map", "sortBy", "split", "distinct"];
+const MACROS: &[&str] = &["all", "exists", "exists_one", "filter", "fold", "groupBy", "map", "sortBy"];
+
+/// `list` (its tokens joined) is known to be longer than `index`.
+#[derive(Clone)]
+struct SizeFact {
+    list: String,
+    index: u64,
+}
+
+struct Guard<'a> {
+    src: &'a [char],
+    toks: Vec<Tok>,
+}
+
+impl Guard<'_> {
+    fn text(&self, i: usize) -> &str {
+        self.toks.get(i).filter(|t| t.t != TokKind::Str).map_or("", |t| t.text.as_str())
+    }
+    fn is_id(&self, i: usize) -> bool {
+        self.toks.get(i).is_some_and(|t| t.t == TokKind::Id)
+    }
+    fn joined(&self, a: usize, b: usize) -> String {
+        self.toks[a..b].iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ")
+    }
+    fn slice(&self, a: usize, b: usize) -> String {
+        self.src[a..b].iter().collect()
+    }
+    fn gap(&self, i: usize) -> String {
+        self.slice(if i > 0 { self.toks[i - 1].e } else { 0 }, self.toks[i].s)
+    }
+    fn number(&self, i: usize) -> Option<u64> {
+        Some(self.text(i)).filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))?.parse().ok()
+    }
+    fn close(&self, a: usize) -> usize {
+        let mut depth = 0;
+        for k in a..self.toks.len() {
+            match self.text(k) {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return k;
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.toks.len()
+    }
+    /// The tokens in [a, b) outside brackets with one of these texts.
+    fn tops(&self, a: usize, b: usize, what: &[&str]) -> Vec<usize> {
+        let mut out = vec![];
+        let mut k = a;
+        while k < b {
+            let x = self.text(k);
+            if what.contains(&x) {
+                out.push(k);
+            }
+            if matches!(x, "(" | "[" | "{") {
+                k = self.close(k);
+            }
+            k += 1;
+        }
+        out
+    }
+    fn facts_of(&self, a: usize, b: usize) -> Vec<SizeFact> {
+        if !self.tops(a, b, &["||"]).is_empty() {
+            return vec![];
+        }
+        let mut out = vec![];
+        let mut at = a;
+        let mut ends = self.tops(a, b, &["&&"]);
+        ends.push(b);
+        for end in ends {
+            if at + 1 < end && self.text(at) == "size" && self.text(at + 1) == "(" {
+                let c = self.close(at + 1);
+                if end == c + 3 && self.text(c + 1) == ">" {
+                    if let Some(index) = self.number(c + 2) {
+                        out.push(SizeFact { list: self.joined(at + 2, c), index });
+                    }
+                }
+            }
+            at = end + 1;
+        }
+        out
+    }
+    /// [a, b) with its guards, without the space before it.
+    fn emit(&self, a: usize, b: usize, facts: &[SizeFact]) -> String {
+        if a >= b {
+            return String::new();
+        }
+        if let Some(&comma) = self.tops(a, b, &[","]).first() {
+            let gap = if comma + 1 < b { self.gap(comma + 1) } else { String::new() };
+            return format!("{}{},{gap}{}", self.emit(a, comma, facts), self.gap(comma), self.emit(comma + 1, b, facts));
+        }
+        if let Some(&q) = self.tops(a, b, &["?"]).first() {
+            let from = self.tops(a, q, &[":"]).last().map_or(a, |k| k + 1);
+            let mut nested = 0;
+            let colon = self.tops(q + 1, b, &["?", ":"]).into_iter().find(|&k| {
+                if self.text(k) == "?" {
+                    nested += 1;
+                    return false;
+                }
+                nested -= 1;
+                nested < 0
+            });
+            if let Some(colon) = colon.filter(|&c| c + 1 < b && q + 1 < c) {
+                let known: Vec<SizeFact> = facts.iter().cloned().chain(self.facts_of(from, q)).collect();
+                return format!(
+                    "{}{}?{}{}{}:{}{}",
+                    self.emit(a, q, facts),
+                    self.gap(q),
+                    self.gap(q + 1),
+                    self.emit(q + 1, colon, &known),
+                    self.gap(colon),
+                    self.gap(colon + 1),
+                    self.emit(colon + 1, b, facts)
+                );
+            }
+        }
+        let mut out = String::new();
+        let mut k = a;
+        while k < b {
+            if k > a {
+                out += &self.gap(k);
+            }
+            let tok = &self.toks[k];
+            let primary = tok.t == TokKind::Str || (tok.t == TokKind::Id && !KEYWORDS.contains(&tok.text.as_str())) || matches!(self.text(k), "(" | "[");
+            if !primary {
+                out += &tok.text;
+                k += 1;
+                continue;
+            }
+            let (chain, next) = self.chain_at(k, b, facts);
+            out += &chain;
+            k = next;
+        }
+        out
+    }
+    fn group(&self, open: usize, facts: &[SizeFact]) -> String {
+        let c = self.close(open).min(self.toks.len() - 1);
+        let (o, e) = (&self.toks[open].text, &self.toks[c].text);
+        if open + 1 < c {
+            format!("{o}{}{}{}{e}", self.gap(open + 1), self.emit(open + 1, c, facts), self.gap(c))
+        } else {
+            format!("{o}{}{e}", self.gap(c))
+        }
+    }
+    fn call(&self, name: usize, facts: &[SizeFact]) -> String {
+        // A macro's variable hides what was known about a list of that name.
+        let var = self.text(name + 2);
+        let known: Vec<SizeFact> = if MACROS.contains(&self.toks[name].text.as_str()) { facts.iter().filter(|f| !f.list.split(' ').any(|t| t == var)).cloned().collect() } else { facts.to_vec() };
+        format!("{}{}{}", self.toks[name].text, self.gap(name + 1), self.group(name + 1, &known))
+    }
+    /// The operand starting at `start` with everything read off it, and the token after it.
+    fn chain_at(&self, start: usize, b: usize, facts: &[SizeFact]) -> (String, usize) {
+        let first = &self.toks[start];
+        let (mut out, mut k, mut is_list);
+        if first.t == TokKind::Id && self.text(start + 1) == "(" {
+            out = self.call(start, facts);
+            k = self.close(start + 1) + 1;
+            is_list = LIST_CALLS.contains(&first.text.as_str()) || (first.text == "orElse" && self.text(k - 2) == "]" && self.text(k - 3) == "[");
+        } else if first.t == TokKind::Op {
+            out = self.group(start, facts);
+            k = self.close(start) + 1;
+            is_list = first.text == "[";
+        } else {
+            out = first.text.clone();
+            k = start + 1;
+            is_list = out.starts_with("_d_");
+        }
+        while k < b {
+            if self.text(k) == "." && self.is_id(k + 1) {
+                out += &format!("{}.{}", self.gap(k), self.gap(k + 1));
+                if self.text(k + 2) == "(" {
+                    out += &self.call(k + 1, facts);
+                    is_list = LIST_CALLS.contains(&self.toks[k + 1].text.as_str());
+                    k = self.close(k + 2) + 1;
+                } else {
+                    out += &self.toks[k + 1].text;
+                    is_list = false;
+                    k += 2;
+                }
+                continue;
+            }
+            if self.text(k) != "[" {
+                break;
+            }
+            let c = self.close(k);
+            let index = self.group(k, facts);
+            let literal = if c == k + 2 { self.number(k + 1) } else { None };
+            let mut end = c + 1;
+            let mut fields = String::new();
+            while self.text(end) == "." && self.is_id(end + 1) && self.text(end + 2) != "(" {
+                fields += &format!(".{}", self.toks[end + 1].text);
+                end += 2;
+            }
+            let list = self.joined(start, k);
+            let text_key = self.toks.get(k + 1).is_some_and(|t| t.t == TokKind::Str);
+            if text_key || c >= b || literal.is_some_and(|n| facts.iter().any(|f| f.list == list && f.index >= n)) {
+                out += &format!("{}{index}", self.gap(k));
+                if end > c + 1 {
+                    out += &self.slice(self.toks[c].e, self.toks[end - 1].e);
+                }
+            } else {
+                let of = if is_list { out } else { format!("orElse({out}, [])") };
+                let i = crate::host::js_trim(&index[1..index.len() - 1]).to_string();
+                let cond = if literal.is_some() { format!("size({of}) > {i}") } else { format!("({i}) >= 0 && size({of}) > ({i})") };
+                out = format!("({cond} ? {of}[{i}]{fields} : null)");
+            }
+            is_list = false;
+            k = end;
+        }
+        (out, k)
+    }
+}
+
+/// `src` with every list index that may be past the end guarded; one its
+/// author already guarded (`size(L) > n ? … L[n] … : …`) stays as it is.
+pub fn guard_indexes(src: &str) -> String {
+    let chars: Vec<char> = src.chars().collect();
+    let g = Guard { src: &chars, toks: tokenize(&chars) };
+    if !g.toks.iter().skip(1).any(|t| t.text == "[") {
+        return src.to_string();
+    }
+    let n = g.toks.len();
+    format!("{}{}{}", g.gap(0), g.emit(0, n, &[]), g.slice(g.toks[n - 1].e, chars.len()))
 }
 
 fn base7(t: &str) -> String {
@@ -2573,6 +2820,70 @@ fn value_positions(ed: &mut Edits, env: &TypeEnv, want: &str, a: usize, b: usize
         ed.name(a, &v);
     } else if want == "Text" && toks[a].t == TokKind::Id && (is_textual(ty.as_deref()) || is_scalar(ty.as_deref())) {
         ed.wrap(a, b - 1, "text");
+    }
+}
+
+// ---- left-out values of a patch (VAPP-360; the TS `keepStored`) ----
+
+/// The host-filled param naming the optional params a screen passed as "".
+pub const CLEARED_INPUT: (&str, &str) = ("_cleared", "List<Text>?");
+
+/// Format 6's patch rule (VAPP-206) for a converted action's `update`s: an
+/// expression that is null leaves the stored value, an optional param passed
+/// as "" clears it, a literal null clears it.
+fn keep_stored(ctx: &mut Ctx, at: &str, action: &mut Value) {
+    struct Keep {
+        optional: Vec<String>,
+        kept: bool,
+        cleared: bool,
+    }
+    impl Keep {
+        fn field(&mut self, expr: &str, stored: &str) -> String {
+            let toks = tokenize(&expr.chars().collect::<Vec<_>>());
+            let optional = |t: &Tok| self.optional.contains(&t.text);
+            if toks.len() == 1 && optional(&toks[0]) {
+                (self.kept, self.cleared) = (true, true);
+                let p = &toks[0].text;
+                return format!("\"{p}\" in orElse({}, []) ? {p} : orElse({p}, {stored})", CLEARED_INPUT.0);
+            }
+            if toks.len() < 2 || !toks.iter().any(|t| t.t != TokKind::Str && (optional(t) || ["null", ".", "[", "coalesce"].contains(&t.text.as_str()))) {
+                return expr.to_string();
+            }
+            self.kept = true;
+            format!("orElse({expr}, {stored})")
+        }
+        fn walk(&mut self, steps: &mut [Value]) {
+            for s in steps {
+                if s["op"].as_str() == Some("update") {
+                    let target = s["target"].as_str().unwrap_or("").to_string();
+                    if let Some(fields) = s.get_mut("fields").and_then(Value::as_object_mut) {
+                        for (f, v) in fields.iter_mut() {
+                            if let Some(e) = v.as_str() {
+                                *v = Value::String(self.field(e, &format!("{target}.{f}")));
+                            }
+                        }
+                    }
+                }
+                for key in ["steps", "then", "else"] {
+                    if let Some(inner) = s.get_mut(key).and_then(Value::as_array_mut) {
+                        self.walk(inner);
+                    }
+                }
+            }
+        }
+    }
+    let optional = action["params"].as_array().into_iter().flatten().filter(|p| p["type"].as_str().is_some_and(|t| t.ends_with('?'))).filter_map(|p| p["name"].as_str().map(String::from)).collect();
+    let mut keep = Keep { optional, kept: false, cleared: false };
+    if let Some(steps) = action.get_mut("steps").and_then(Value::as_array_mut) {
+        keep.walk(steps);
+    }
+    if keep.cleared {
+        if let Some(params) = action.get_mut("params").and_then(Value::as_array_mut) {
+            params.push(json!({ "name": CLEARED_INPUT.0, "type": CLEARED_INPUT.1 }));
+        }
+    }
+    if keep.kept {
+        ctx.warn(at, "keepStored", None);
     }
 }
 
