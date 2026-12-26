@@ -220,6 +220,8 @@ export const installsRouter = router({
         platform: input.platform || null,
         appVersion: client && (input.kind === `desktop` || input.kind === `daemon` || space) ? client.version.slice(0, 32) : null,
         deviceId: deviceRowId,
+        // #EXP-2934: a space's install ends with its space.
+        signInId: space ? null : (ctx.session.session?.id ?? null),
         x25519Public: input.x25519Public,
         // #EXP-1950: kept, so a client re-checks the binding (`installMessage`).
         registrationSignature: input.signature,

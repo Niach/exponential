@@ -228,11 +228,13 @@ vi.mock(`@/lib/auth/device-sign-ins`, () => ({
   admitDeviceInTx: signIns.admit,
   cutOffDeviceInTx: signIns.cutOff,
   noteDeviceSignIn: async () => {},
+  noteMergedSignInInTx: async () => {},
+  lockRemovals: async () => {},
   tieKeyToSignIn: async () => true,
 }))
 beforeEach(() => {
   signIns.admit.mockReset().mockResolvedValue({ admitted: true, ended: false })
-  signIns.cutOff.mockReset().mockResolvedValue({ signInRequired: true })
+  signIns.cutOff.mockReset().mockResolvedValue(undefined)
 })
 
 const caller = devicesRouter.createCaller({

@@ -116,7 +116,7 @@ import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
-import { admitDeviceInTx, cutOffDeviceInTx, noteDeviceSignIn } from "@/lib/auth/device-sign-ins"
+import { admitDeviceInTx, cutOffDeviceInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { assertMergeSigned, mergeDevicesInTx } from "@/lib/device-merge"
 import { syncVoiceMirror } from "@/lib/agents/assistant"
@@ -2826,7 +2826,15 @@ export const devicesRouter = router({
       const userId = ctx.session.user.id
       const now = new Date()
       assertMergeSigned(userId, input, now)
-      const result = await ctx.db.transaction((tx) => mergeDevicesInTx(tx, userId, input, now))
+      const result = await ctx.db.transaction(async (tx) => {
+        const merged = await mergeDevicesInTx(tx, userId, input, now)
+        // #EXP-2934: the caller is the app, a viewer from now on: its sign-in
+        // stays when the leftover goes and ends with the computer.
+        if (merged.status === `merged`) {
+          await noteMergedSignInInTx(tx, userId, [input.from, input.into], ctx.session.session?.id)
+        }
+        return merged
+      })
       if (result.status !== `merged`) return result
       // The Assistant's device is the voice device: the mirror follows it.
       await syncVoiceMirror(ctx.db, userId)
@@ -2848,7 +2856,7 @@ export const devicesRouter = router({
   // recorded, so the machine's still-running build no longer re-creates the
   // row on its next heartbeat miss or re-dial. #EXP-2934: its sign-ins and
   // the keys they made end too, so it comes back only after a new sign-in
-  // there (lib/auth/device-sign-ins.ts has the exceptions). An unknown device is NOT_FOUND, never a
+  // there (lib/auth/device-sign-ins.ts). An unknown device is NOT_FOUND, never a
   // silent success.
   remove: authedProcedure
     .input(z.object({ deviceId: deviceIdInput }))
@@ -2857,6 +2865,7 @@ export const devicesRouter = router({
       assertOutsideSpace()
       const { txid, ending, label, spaces } = await ctx.db.transaction(async (tx) => {
         const id = await generateTxId(tx)
+        await lockRemovals(tx, userId)
         await lockDeviceShares(tx, input.deviceId)
         // FEED-159: the shares (and so which teams disarm) are read HERE,
         // locked, never from a probe before the transaction: a team shared
@@ -2898,19 +2907,15 @@ export const devicesRouter = router({
         // delete unbinds them), flagged once the row is gone.
         const read = await rootsHeldBy(tx, { deviceRowIds: [row.id] })
         // #EXP-2934: its sign-ins, keys and installs end with it.
-        const { signInRequired } = await cutOffDeviceInTx(
-          tx,
-          { userId, deviceId: input.deviceId, rowId: row.id },
-          ctx.session.session?.id
-        )
+        await cutOffDeviceInTx(tx, { userId, deviceId: input.deviceId, rowId: row.id })
         await tx.delete(devices).where(eq(devices.id, row.id))
         await dropNonReaderKeysInTx(tx, read)
         await tx
           .insert(deviceRemovals)
-          .values({ userId, deviceId: input.deviceId, removedAt: new Date(), signInRequired })
+          .values({ userId, deviceId: input.deviceId, removedAt: new Date(), signInRequired: true })
           .onConflictDoUpdate({
             target: [deviceRemovals.userId, deviceRemovals.deviceId],
-            set: { removedAt: new Date(), signInRequired },
+            set: { removedAt: new Date(), signInRequired: true },
           })
         // #NEW-71: `voice_device_id` has no FK; a removed voice device reads
         // as None (`clearOnNone`), so a re-registration never listens again

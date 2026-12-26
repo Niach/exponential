@@ -1803,6 +1803,9 @@ export const installs = pgTable(
     // desktop app and a daemon on one machine may differ). NULL = a build
     // that never said, or a phone / the web. Server-only.
     appVersion: varchar(`app_version`, { length: 32 }),
+    // #EXP-2934: the sign-in it last registered on (`auth_sessions.id` or an
+    // API key's id): revoked with it when its computer is removed. No FK.
+    signInId: text(`sign_in_id`),
     endpointId: varchar(`endpoint_id`, { length: 64 }).notNull().unique(),
     x25519Public: varchar(`x25519_public`, { length: 43 }).notNull(),
     createdAt: timestamp(`created_at`, { withTimezone: true })
@@ -1823,7 +1826,7 @@ export const installs = pgTable(
     // (`installs.requestApproval`). Null = never asked (an older build).
     approvalRequestedAt: timestamp(`approval_requested_at`, { withTimezone: true }),
   },
-  (table) => [index(`idx_installs_user`).on(table.userId)]
+  (table) => [index(`idx_installs_user`).on(table.userId), index(`idx_installs_sign_in`).on(table.signInId)]
 )
 
 // #EXP-1950 (fixtures/install-trust.json): the signed approvals between
@@ -1902,8 +1905,8 @@ export const deviceRemovals = pgTable(
     deviceId: varchar(`device_id`, { length: 128 }).notNull(),
     removedAt: timestamp(`removed_at`, { withTimezone: true }).notNull().defaultNow(),
     // #EXP-2934: the machine comes back only with a sign-in newer than the
-    // removal. False = a removal from before that rule, or the machine's
-    // own: its next launch brings it back.
+    // removal. False = a removal from before that rule: its next launch
+    // brings it back.
     signInRequired: boolean(`sign_in_required`).notNull().default(false),
   },
   (table) => [primaryKey({ columns: [table.userId, table.deviceId] })]

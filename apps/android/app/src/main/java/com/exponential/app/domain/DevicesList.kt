@@ -93,7 +93,7 @@ object DevicesList {
      *  page's Danger zone (band, the row's muted sentence, its button). */
     object DangerZone {
         const val BAND = "Danger zone"
-        const val TEXT = "Remove this device until Exponential starts on it again."
+        const val TEXT = "Remove this device until someone signs in on it again."
         const val BUTTON = "Remove device"
     }
 

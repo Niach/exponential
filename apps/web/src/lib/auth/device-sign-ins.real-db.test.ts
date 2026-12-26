@@ -3,7 +3,7 @@
 // and the real routes: removing a computer ends its sign-in and its keys, it
 // comes back only after a new sign-in, and the device that stays is never
 // signed out with it (#EXP-2919).
-import { randomBytes } from "node:crypto"
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { probeRealDb } from "@/test/real-db"
 
@@ -25,7 +25,8 @@ const { cloudDevices, deviceRemovals, devices, deviceSignIns, installs, sessions
 const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
 const { Route: TrpcRoute } = await import(`@/routes/api/trpc/$`)
 const { invalidateSessionCache } = await import(`./resolve-bearer`)
-const { clearDeviceSignInMemory, learnKeySignIn, tieKeyToSignIn } = await import(`./device-sign-ins`)
+const { installMessage } = await import(`@/lib/trpc/installs`)
+const { clearDeviceSignInMemory, learnKeySignIn, noteMergedSignInInTx, tieKeyToSignIn } = await import(`./device-sign-ins`)
 
 type Handler = (ctx: { request: Request }) => Promise<Response>
 type Handlers = { options: { server: { handlers: { GET: Handler; POST: Handler } } } }
@@ -80,12 +81,23 @@ const keyStands = async (id: string) => (await db.select({ id: apikeys.id }).fro
 const signInStands = async (id: string) => (await db.select({ id: authSessions.id }).from(authSessions).where(eq(authSessions.id, id))).length === 1
 const listed = async (userId: string, deviceId: string) =>
   (await db.select({ id: devices.id }).from(devices).where(and(eq(devices.userId, userId), eq(devices.deviceId, deviceId))))[0]?.id ?? null
-async function install(userId: string, deviceRowId: string) {
+/** An install as an older build left it (no sign-in), or registered on one. */
+async function install(userId: string, deviceRowId: string | null, signInId: string | null = null) {
   const [row] = await db
     .insert(installs)
-    .values({ userId, kind: `daemon`, deviceId: deviceRowId, endpointId: randomBytes(32).toString(`hex`), x25519Public: randomBytes(32).toString(`base64url`) })
+    .values({ userId, kind: `desktop`, deviceId: deviceRowId, signInId, endpointId: randomBytes(32).toString(`hex`), x25519Public: randomBytes(32).toString(`base64url`) })
     .returning({ id: installs.id })
   return async () => (await db.select({ at: installs.revokedAt }).from(installs).where(eq(installs.id, row!.id)))[0]!.at !== null
+}
+/** `installs.register` as an app calls it, on its own fresh identity. */
+async function registerInstall(userId: string, bearer: string) {
+  const { publicKey, privateKey } = generateKeyPairSync(`ed25519`)
+  const endpointId = Buffer.from(publicKey.export({ format: `jwk` }).x!, `base64url`).toString(`hex`)
+  const x25519Public = randomBytes(32).toString(`base64url`)
+  const signedAt = new Date().toISOString()
+  const signature = sign(null, Buffer.from(installMessage(userId, endpointId, x25519Public, signedAt)), privateKey).toString(`base64url`)
+  expect((await call(`installs.register`, { kind: `desktop`, endpointId, x25519Public, signedAt, signature }, bearer)).status).toBe(200)
+  return async () => (await db.select({ at: installs.revokedAt }).from(installs).where(eq(installs.endpointId, endpointId)))[0]!.at !== null
 }
 
 beforeEach(() => {
@@ -107,7 +119,10 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     const [agentKey, ownKey, browserKey] = [await mint(pc.token), await mint(pc.token, { purpose: `personal` }), await mint(me.browser.token)]
     const keysKey = await mint(agentKey.key).catch(() => null)
     const revoked = await install(me.userId, (await listed(me.userId, id))!)
+    // The computer's app, a viewer beside the service, and the browser's.
+    const [viewerRevoked, browserRevoked] = [await registerInstall(me.userId, pc.token), await registerInstall(me.userId, me.browser.token)]
     expect((await remove(id, me.browser.token)).status).toBe(200)
+    expect([await viewerRevoked(), await browserRevoked()]).toEqual([true, false])
     expect([await signInStands(pc.id), await keyStands(agentKey.id), await keyStands(ownKey.id)]).toEqual([false, false, false])
     expect(keysKey).toBeNull()
     expect(await revoked()).toBe(true)
@@ -158,10 +173,12 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     await register(id, pc.token)
     const key = await mint(pc.token)
     await db.delete(deviceSignIns).where(eq(deviceSignIns.userId, me.userId))
+    const [old, later] = [await install(me.userId, await listed(me.userId, id)), await install(me.userId, null, pc.id)]
     await remove(id, me.browser.token)
-    expect(await signInStands(pc.id)).toBe(true)
+    // Its install goes at once: no new tree key is wrapped for it.
+    expect([await signInStands(pc.id), await old(), await later()]).toEqual([true, true, false])
     expect((await register(id, pc.token)).data).toMatchObject({ ok: false, removed: true })
-    expect([await signInStands(pc.id), await keyStands(key.id)]).toEqual([false, false])
+    expect([await signInStands(pc.id), await keyStands(key.id), await later()]).toEqual([false, false, true])
     expect((await register(id, pc.token)).status).toBe(401)
   })
 
@@ -179,15 +196,38 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     expect(await signInStands(pc.id)).toBe(false)
   })
 
-  it(`a computer that removes itself stays signed in and returns on its next launch`, async () => {
+  it(`a computer that removes itself is signed out like any other`, async () => {
     const me = await person()
     const pc = await signIn(me)
     const id = box()
     await register(id, pc.token)
-    await remove(id, pc.token)
-    expect(await signInStands(pc.id)).toBe(true)
-    expect((await register(id, pc.token, false)).data).toMatchObject({ ok: false, removed: true })
-    expect((await register(id, pc.token)).data).toMatchObject({ ok: true })
+    expect((await remove(id, pc.token)).status).toBe(200)
+    expect(await signInStands(pc.id)).toBe(false)
+    expect((await register(id, pc.token)).status).toBe(401)
+  })
+
+  it(`two devices on one sign-in, removed at the same moment, take it along`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const [one, two] = [box(), box()]
+    await register(one, pc.token)
+    await register(two, pc.token)
+    const answers = await Promise.all([one, two].map((id) => remove(id, me.browser.token)))
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200])
+    expect(await signInStands(pc.id)).toBe(false)
+  })
+
+  it(`after a merge the app's sign-in outlives the leftover and ends with the computer`, async () => {
+    const me = await person()
+    const [app, service] = [await signIn(me), await signIn(me)]
+    const [from, into] = [box(), box()]
+    await register(from, app.token)
+    await register(into, service.token)
+    await db.transaction((tx) => noteMergedSignInInTx(tx, me.userId, [from, into], app.id))
+    await remove(from, me.browser.token)
+    expect(await signInStands(app.id)).toBe(true)
+    await remove(into, me.browser.token)
+    expect([await signInStands(app.id), await signInStands(service.id)]).toEqual([false, false])
   })
 
   it(`a removal from before this rule still ends with the next launch`, async () => {
@@ -198,15 +238,15 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     expect((await register(id, pc.token)).data).toMatchObject({ ok: true })
   })
 
-  it(`a cloud device keeps its sign-in: reset and delete are its cut-off`, async () => {
+  it(`a cloud device is deleted, not removed`, async () => {
     const me = await person()
     const pc = await signIn(me)
     const id = box()
     await register(id, pc.token)
     await db.insert(cloudDevices).values({ userId: me.userId, teamId: await team(me.userId), tier: `s`, deviceRowId: await listed(me.userId, id), authSessionId: pc.id } as never)
-    await remove(id, me.browser.token)
-    expect(await signInStands(pc.id)).toBe(true)
-    expect((await register(id, pc.token)).data).toMatchObject({ ok: true })
+    expect((await remove(id, me.browser.token)).status).toBe(400)
+    expect(await listed(me.userId, id)).not.toBeNull()
+    expect((await heartbeat(id, pc.token)).data).toMatchObject({ ok: true })
   })
 
   it(`a computer signed in with an API key loses that key`, async () => {

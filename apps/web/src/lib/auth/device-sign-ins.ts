@@ -5,14 +5,18 @@
 // machine comes back only with a sign-in newer than the removal.
 //
 // - SHARED: the desktop app and the background service of one computer use
-//   one sign-in (and one stored key), so a sign-in another device of the
+//   one data dir and so one sign-in and one stored key (desktop
+//   `runner/src/computer.rs` `served_dir`). A sign-in another device of the
 //   account also registered with stays (#EXP-2919: removing the leftover
-//   device never signs the remaining one out).
-// - ITS OWN: a machine that removes itself keeps its sign-in, and its next
-//   launch brings it back (a phone's switch, a service turned off).
-// - A CLOUD DEVICE keeps its sign-in too: reset and delete are its cut-off,
-//   and nobody can sign in on it again.
-import { and, desc, eq, inArray, isNull, like, ne, sql } from "drizzle-orm"
+//   device never signs the remaining one out); a merge notes the app's
+//   sign-in on both devices.
+// - INSTALLS go with the sign-in they registered on (`installs.sign_in_id`),
+//   a viewer app's too, which stands under no device row.
+// - UNKNOWN: a computer that was away since before the links is signed out,
+//   its installs too, when it next registers or beats.
+// - A CLOUD DEVICE is deleted, never removed: its machine would run on unseen.
+import { TRPCError } from "@trpc/server"
+import { and, desc, eq, inArray, isNull, like, ne, sql, type SQL } from "drizzle-orm"
 import { apikeys, authSessions } from "@/db/auth-schema"
 import { cloudDevices, deviceRemovals, devices, deviceSignIns, installs, sessions } from "@/db/schema"
 import { parseApiKeyMetadata } from "@/lib/auth/api-key-kind"
@@ -71,6 +75,17 @@ async function endSignInsInTx(tx: Tx, userId: string, signInIds: readonly string
   await tx.delete(authSessions).where(and(eq(authSessions.userId, userId), inArray(authSessions.id, ids)))
   await tx.delete(apikeys).where(and(eq(apikeys.referenceId, userId), inArray(apikeys.id, ids)))
   await tx.delete(apikeys).where(and(eq(apikeys.referenceId, userId), inArray(apikeys.mintedBySignInId, ids)))
+  await revokeInstallsInTx(tx, and(eq(installs.userId, userId), inArray(installs.signInId, ids)))
+}
+
+/** Peers reach a computer, and wrap tree keys for it, through its installs.
+ *  A revoked one starts over with a new identity at the next sign-in. */
+async function revokeInstallsInTx(tx: Tx, which: SQL | undefined): Promise<void> {
+  const live = await tx.select({ id: installs.id }).from(installs).where(and(which, isNull(installs.revokedAt)))
+  const ids = live.map((row) => row.id)
+  if (ids.length === 0) return
+  await tx.update(installs).set({ revokedAt: new Date() }).where(inArray(installs.id, ids))
+  await dropReaderKeysInTx(tx, { installIds: ids })
 }
 
 /** The keys of the sessions that run on the machine. */
@@ -93,46 +108,44 @@ async function endSessionKeysOnInTx(tx: Tx, machine: Machine): Promise<void> {
   if (doomed.length > 0) await tx.delete(apikeys).where(inArray(apikeys.id, doomed))
 }
 
+/** `devices.remove` takes this first: two devices on one sign-in removed at
+ *  the same moment would each see the other and keep it. */
+export async function lockRemovals(tx: Tx, userId: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`device-removals:${userId}`}))`)
+}
+
+export const REMOVE_CLOUD_DEVICE_MESSAGE = `A cloud device is deleted, not removed`
+
 /**
- * `devices.remove`, in its transaction (`lockDeviceShares` held) and BEFORE
- * the row goes: ends the machine's sign-ins and revokes its keys and
- * installs. Answers whether the machine needs a new sign-in to come back.
+ * `devices.remove`, in its transaction (`lockRemovals` and
+ * `lockDeviceShares` held) and BEFORE the row goes: ends the machine's
+ * sign-ins and revokes its keys and installs.
  */
-export async function cutOffDeviceInTx(
-  tx: Tx,
-  machine: Machine & { rowId: string },
-  callerSignInId: string | null | undefined
-): Promise<{ signInRequired: boolean }> {
-  const mine = and(eq(deviceSignIns.userId, machine.userId), eq(deviceSignIns.deviceId, machine.deviceId))
-  const linked = (await tx.select({ id: deviceSignIns.signInId }).from(deviceSignIns).where(mine)).map((row) => row.id)
-  if (callerSignInId && linked.includes(callerSignInId)) return { signInRequired: false }
+export async function cutOffDeviceInTx(tx: Tx, machine: Machine & { rowId: string }): Promise<void> {
   const [cloud] = await tx
     .select({ id: cloudDevices.id })
     .from(cloudDevices)
     .where(and(eq(cloudDevices.deviceRowId, machine.rowId), ne(cloudDevices.state, `deleted`)))
     .limit(1)
-  if (cloud) return { signInRequired: false }
+  if (cloud) throw new TRPCError({ code: `BAD_REQUEST`, message: REMOVE_CLOUD_DEVICE_MESSAGE })
 
+  const mine = and(eq(deviceSignIns.userId, machine.userId), eq(deviceSignIns.deviceId, machine.deviceId))
+  const linked = (await tx.select({ id: deviceSignIns.signInId }).from(deviceSignIns).where(mine)).map((row) => row.id)
   const kept = await usedElsewhere(tx, machine, linked)
-  const ending = linked.filter((id) => !kept.has(id))
-  await endSignInsInTx(tx, machine.userId, ending)
+  await endSignInsInTx(tx, machine.userId, linked.filter((id) => !kept.has(id)))
   await endSessionKeysOnInTx(tx, machine)
-  await tx.delete(deviceSignIns).where(mine)
-  // Peers reach the computer through its install. A revoked one starts over
-  // with a new identity at the next sign-in; on a shared sign-in it may be
-  // the remaining device's app.
-  if (ending.length > 0 && kept.size === 0) {
-    const live = await tx
-      .select({ id: installs.id })
-      .from(installs)
-      .where(and(eq(installs.userId, machine.userId), eq(installs.deviceId, machine.rowId), isNull(installs.revokedAt)))
-    const ids = live.map((row) => row.id)
-    if (ids.length > 0) {
-      await tx.update(installs).set({ revokedAt: new Date() }).where(inArray(installs.id, ids))
-      await dropReaderKeysInTx(tx, { installIds: ids })
-    }
+  // On a shared sign-in the install may be the remaining device's app.
+  if (kept.size === 0) {
+    await revokeInstallsInTx(tx, and(eq(installs.userId, machine.userId), eq(installs.deviceId, machine.rowId)))
   }
-  return { signInRequired: true }
+  await tx.delete(deviceSignIns).where(mine)
+}
+
+/** `devices.merge` went through: the caller, the desktop app, belongs to both
+ *  devices of its computer. */
+export async function noteMergedSignInInTx(tx: Tx, userId: string, deviceIds: readonly string[], signInId: string | null | undefined): Promise<void> {
+  if (!signInId) return
+  for (const deviceId of deviceIds) await noteInTx(tx, { userId, deviceId }, signInId)
 }
 
 /** When the sign-in was made; null = it no longer stands. */

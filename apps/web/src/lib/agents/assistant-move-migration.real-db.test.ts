@@ -35,7 +35,6 @@ import {
 } from "@exp/domain-contract/sealed-content"
 import {
   agents,
-  installs,
   mcpServers,
   messages,
   sessionKeys,
@@ -179,10 +178,11 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
       const install = async (userId: string) => {
         const secret = crypto.getRandomValues(new Uint8Array(32))
         const x25519Public = b64urlEncode(pushPublicKey(secret))
-        const [row] = await db
-          .insert(installs)
-          .values({ userId, kind: `phone`, endpointId: `ep-${id8()}${id8()}`, x25519Public } as never)
-          .returning({ id: installs.id })
+        // Raw: that schema has no installs column a later migration adds (#EXP-2934).
+        const { rows: [row] } = await pool.query<{ id: string }>(
+          `INSERT INTO installs (user_id, kind, endpoint_id, x25519_public) VALUES ($1, 'phone', $2, $3) RETURNING id`,
+          [userId, `ep-${id8()}${id8()}`, x25519Public]
+        )
         return { id: row!.id, secret, x25519Public }
       }
       // Raw, like the teams row: that schema has no agents column a later one adds.

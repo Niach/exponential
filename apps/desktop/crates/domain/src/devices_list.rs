@@ -12,7 +12,7 @@ pub const CARD_PANEL_GAP: f32 = 12.;
 /// #EXP-2519 `dangerZone`: the device settings page's Danger zone band.
 pub const DANGER_ZONE_BAND: &str = "Danger zone";
 /// `dangerZone.text`: its row's muted sentence.
-pub const DANGER_ZONE_TEXT: &str = "Remove this device until Exponential starts on it again.";
+pub const DANGER_ZONE_TEXT: &str = "Remove this device until someone signs in on it again.";
 /// `dangerZone.button`: the row's destructive button.
 pub const DANGER_ZONE_BUTTON: &str = "Remove device";
 
