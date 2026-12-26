@@ -195,10 +195,12 @@ plain offer (also while the scan code is showing), and both screens show the
 compare code = the pairing code of `SHA-256("device-registry/compare/v1" ‖
 device_pk ‖ user_pk)` (vector: `pairing.json` `compare_code`). It names both
 ends. The phone grants once its person confirms; the computer holds the grant
-until its own person confirms too. A no there forgets that peer; it isn't sent,
-so a phone that already said yes keeps the computer on its list and can't reach
-it. A no on the phone sends `decline`, and the computer shows a new code. Only
-the peer whose offer the computer took may grant or decline.
+until its own person confirms too. A no there forgets that peer, and its plain
+offers are ignored until pairing is started again there (a scan by the app's
+scanner is still taken). The no isn't sent, so a phone that already said yes
+keeps the computer on its list and can't reach it. A no on the phone sends
+`decline`, and the computer shows a new code. Only the peer whose offer the
+computer took may grant or decline.
 
 Vectors: `fixtures/registry/scan.json`.
 
