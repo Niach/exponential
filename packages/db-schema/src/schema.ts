@@ -4382,6 +4382,10 @@ export const ciJobs = pgTable(
     startedAt: timestamp(`started_at`, { withTimezone: true }),
     completedAt: timestamp(`completed_at`, { withTimezone: true }),
     // Server-only from here.
+    // #ERR-40: the `ci-jobs` shape's window: false once the job completed over
+    // 24 h ago (`sweepRecentCiJobs`, every minute). A column, so the shape's
+    // filter never changes and Electric keeps ONE shape per set of teams.
+    recent: boolean().notNull().default(true),
     spec: jsonb().$type<CiJobSpec>().notNull(),
     jobTokenHash: text(`job_token_hash`),
     secretsFetchedAt: timestamp(`secrets_fetched_at`, { withTimezone: true }),
@@ -4417,6 +4421,9 @@ export const ciJobs = pgTable(
       .on(table.status)
       .where(sql`status <> 'completed'`),
     index(`idx_ci_jobs_external`).on(table.runId, table.externalId),
+    index(`idx_ci_jobs_recent`)
+      .on(table.completedAt)
+      .where(sql`recent`),
     index(`idx_ci_jobs_runner`).on(table.runnerDeviceId),
   ]
 )

@@ -1217,8 +1217,9 @@ describe(`subset params (on-demand shapes)`, () => {
 })
 
 // #EXP-2722: the whole `ci_jobs` table (98k rows on prod) ran Android 0.14.174
-// out of heap on every start. The shape keeps open jobs + the last 24–30 h,
-// with a cutoff that only moves in 6 h steps (stable shape identity).
+// out of heap on every start. The shape keeps open jobs + the last 24 h.
+// #ERR-40: by the `recent` column, so the filter never changes: each new one
+// is a new shape Electric keeps writing to.
 describe(`ci-jobs shape bound`, () => {
   const whereAt = async (iso: string) => {
     vi.useFakeTimers({ toFake: [`Date`] })
@@ -1240,14 +1241,11 @@ describe(`ci-jobs shape bound`, () => {
     }
   }
 
-  it(`keeps only the caller's teams' open jobs and those completed in the last 24–30 h`, async () => {
-    expect(await whereAt(`2026-12-11T20:49:00Z`)).toBe(
-      `("team_id" IN ('w-1')) AND (("completed_at" IS NULL) OR ("completed_at" >= '2026-12-10T18:00:00.000Z'::timestamptz))`
-    )
+  it(`keeps only the caller's teams' open jobs and the recent ones`, async () => {
+    expect(await whereAt(`2026-12-11T20:49:00Z`)).toBe(`("team_id" IN ('w-1')) AND (("completed_at" IS NULL) OR ("recent" = true))`)
   })
 
-  it(`moves the cutoff only every 6 h, so one step keeps one shape`, async () => {
-    expect(await whereAt(`2026-12-11T18:00:00Z`)).toBe(await whereAt(`2026-12-11T23:59:59Z`))
-    expect(await whereAt(`2026-12-11T17:59:59Z`)).not.toBe(await whereAt(`2026-12-11T18:00:00Z`))
+  it(`never moves with the clock, so the caller keeps one shape`, async () => {
+    expect(await whereAt(`2026-12-11T20:49:00Z`)).toBe(await whereAt(`2027-06-01T03:00:00Z`))
   })
 })
