@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use arc_proto::noise::HandshakePayload;
 use arc_proto::relay::Channel;
-use device_registry::{Caps, RegistryNode};
+use device_registry::{Caps, DeviceKind, Registry, RegistryNode};
 use enet_core::{CallId, EndpointId, Event, Node};
 use tokio::sync::Mutex;
 
@@ -34,10 +34,14 @@ impl Trust for RegistryTrust {
             .map(drop)
             .map_err(|e| e.to_string())
     }
+
+    fn is_phone(&self, endpoint: &str) -> bool {
+        self.0.with(|r| is_phone(r, endpoint))
+    }
 }
 
 /// A registry held in memory, for tests and the doctor.
-pub struct StaticTrust(pub device_registry::Registry);
+pub struct StaticTrust(pub Registry);
 
 impl Trust for StaticTrust {
     fn check(&self, peer: &HandshakePayload) -> Result<(), String> {
@@ -46,6 +50,17 @@ impl Trust for StaticTrust {
             .map(drop)
             .map_err(|e| e.to_string())
     }
+
+    fn is_phone(&self, endpoint: &str) -> bool {
+        is_phone(&self.0, endpoint)
+    }
+}
+
+/// A current, unrevoked device of the user's, certified as a phone.
+fn is_phone(registry: &Registry, endpoint: &str) -> bool {
+    let Ok(id) = EndpointId::from_str(endpoint) else { return false };
+    let cert = registry.check(id.as_bytes(), Caps::NONE, device_registry::net::now_secs());
+    cert.is_ok_and(|cert| cert.kind == DeviceKind::Phone)
 }
 
 #[derive(Default)]

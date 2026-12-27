@@ -60,6 +60,13 @@ impl std::fmt::Debug for Me {
 /// `remote`). `Err` = why not, for the log.
 pub trait Trust: Send + Sync {
     fn check(&self, peer: &HandshakePayload) -> Result<(), String>;
+
+    /// Whether `endpoint` (an eNet id) is one of the user's phones now. Only
+    /// a phone app may steer this computer (`agent.*`, `apps.*`, `listen.*`,
+    /// `voice.*`): the user's other computers and ARCs reach it too.
+    fn is_phone(&self, _endpoint: &str) -> bool {
+        false
+    }
 }
 
 /// What an envelope from the relay did.

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use arc_display::Display;
+use arc_proto::noise::HandshakePayload;
 use arc_proto::sealed::{Command, Event, Sealed};
 use arc_proto::voice_wire;
 use backend_arc::agent::Agent;
@@ -14,9 +15,10 @@ use backend_arc::hub::listen::{LISTEN_SILENCE, LOAD_WAIT};
 use backend_arc::hub::{Hub, Input, Output, FINAL_WAIT, SETTLE};
 use backend_arc::modules::Modules;
 use backend_arc::net::StaticTrust;
-use backend_arc::session::Me;
+use backend_arc::session::{Me, Trust};
 use backend_arc::speech::{SpeakAs, Speech, SpeechEvent};
-use device_registry::{Registry, UserId};
+use device_registry::net::now_secs;
+use device_registry::{Approver, Caps, CertRequest, DeviceKind, Registry, Seed};
 
 const PHONE: &str = "phone";
 const OTHER: &str = "other-phone";
@@ -65,6 +67,18 @@ impl Agent for NoAgent {
     fn interrupt(&mut self) {}
 }
 
+/// Whoever writes is the user's phone.
+struct APhone;
+
+impl Trust for APhone {
+    fn check(&self, _: &HandshakePayload) -> Result<(), String> {
+        Err("no ARC here".into())
+    }
+    fn is_phone(&self, _: &str) -> bool {
+        true
+    }
+}
+
 struct Rig {
     hub: Hub,
     log: Arc<Log>,
@@ -73,10 +87,14 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
+        Self::trusting(Arc::new(APhone))
+    }
+
+    fn trusting(trust: Arc<dyn Trust>) -> Self {
         let log: Arc<Log> = Arc::default();
         let hub = Hub::new(
             Me::new([7; 32], None),
-            Arc::new(StaticTrust(Registry::new(UserId([1; 32])))),
+            trust,
             Box::new(Recognizer(log.clone())),
             Box::new(NoAgent),
             Display::new(None),
@@ -305,4 +323,36 @@ fn a_computer_without_speech_says_so() {
     };
     assert_eq!(r.phone(start), to_phone(failed(1, "unavailable")));
     assert_eq!(r.said(), Vec::<String>::new());
+}
+
+/// Only a phone that is one of the user's devices now steers this computer
+/// (#ARC-87): not another computer, an ARC, a removed phone or a stranger.
+#[test]
+fn only_a_current_phone_is_heard() {
+    let approver = Approver::new(Seed::from_bytes([5; 32]).user_key());
+    let id = |seed: u8| enet_core::Identity::from_bytes([seed; 32]).endpoint_id();
+    let mut registry = Registry::new(approver.user());
+    let devices = [
+        (1, DeviceKind::Phone, true),
+        (2, DeviceKind::Runner, false),
+        (3, DeviceKind::Remote, false),
+        (4, DeviceKind::Desktop, false),
+        // Removed below.
+        (5, DeviceKind::Phone, false),
+    ];
+    for (seed, kind, _) in devices {
+        let request = CertRequest { device: *id(seed).as_bytes(), kind, caps: Caps::NONE, name: "x".into() };
+        registry.add_cert(approver.certify(&request, now_secs(), None).unwrap()).unwrap();
+    }
+    registry.add_revocation(approver.revoke(id(5).as_bytes(), now_secs())).unwrap();
+    let mut rig = Rig::trusting(Arc::new(StaticTrust(registry)));
+    let stranger = (6, DeviceKind::Phone, false);
+    for (seed, kind, heard) in devices.into_iter().chain([stranger]) {
+        for command in [Command::VoicesGet, Command::ListenStart { listen: 1, lang: "de".into() }] {
+            let answers = rig.from(&id(seed).to_string(), command.clone());
+            assert_eq!(!answers.is_empty(), heard, "{seed} {kind:?} {command:?}");
+        }
+        assert_eq!(!rig.said().is_empty(), heard, "{seed} {kind:?}");
+    }
+    assert!(rig.from("no endpoint", Command::VoicesGet).is_empty());
 }

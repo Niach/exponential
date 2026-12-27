@@ -611,6 +611,9 @@ impl Hub {
             return;
         }
         if arc_proto::voice_wire::is_voice(bytes) {
+            if !self.trust.is_phone(&from) {
+                return log::warn!("arc: a command from {from}, which is no phone of this user: ignored");
+            }
             return self.on_phone_voice(from, bytes, now);
         }
         let env = match Envelope::decode(bytes) {
