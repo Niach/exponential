@@ -16,7 +16,7 @@
 //! caller names and drops the root connection (#EDE-22: grants by default).
 //! A process handed a grant in `EDE_TOKEN` (a space's agent) keeps that one.
 //!
-//! #EDE-172: in a real Exponential Desktop session the root token is
+//! #EDE-172: in a real arcOS session the root token is
 //! honoured by who presents it, not by who read the file: the compositor's
 //! own children hold channels (below) and present none; the released app
 //! and CLI (`exp-desktop`, `exponential`) pass when their file is a
@@ -204,7 +204,7 @@ pub enum Request {
     PickRegion { mode: PickMode },
     /// Drive the person's seat. Protected surfaces and the lock refuse it.
     /// `bindings` = the key goes through the compositor's bindings and
-    /// hotkeys as a person's would (the root grant only: exponential-ctl in a test
+    /// hotkeys as a person's would (the root grant only: arcos-ctl in a test
     /// harness; an agent's keys never reach Alt+Tab or Super).
     /// `person` = the person themselves, from elsewhere (the RemoteDesktop
     /// portal, #EDE-69): while an agent holds their input it is held out
@@ -229,7 +229,7 @@ pub enum Request {
     ReleaseInput,
     ReloadConfig,
     Lock,
-    /// End the session cleanly (the compositor exits 0; exponential-session logs out).
+    /// End the session cleanly (the compositor exits 0; arcos-session logs out).
     Logout,
     /// The sealed lock client (#EDE-17) authenticated: open the session.
     /// Only the grant the compositor minted for that client is accepted.
@@ -325,7 +325,7 @@ pub enum Request {
     /// before they draw; the lock started with its grant on stdin, on the
     /// connection holding that grant from the lock client's own process.
     HelperHello,
-    /// #EDE-316: the compositor starts `exponential-sealed secret` as a
+    /// #EDE-316: the compositor starts `arcos-sealed secret` as a
     /// sealed prompt of `kind` and answers with the asker's end of the
     /// prompt's socket pair, a descriptor (`SCM_RIGHTS`) that comes with
     /// the reply frame (`null`); the frames on it: [`secret`]. Only on the
@@ -336,10 +336,10 @@ pub enum Request {
     /// #EDE-316: the prompt's end of that socket pair, a descriptor that
     /// comes with the reply frame (`{"kind": …}`). Only on the channel the
     /// compositor started that prompt with, once; on any other connection
-    /// [`ErrorCode::Forbidden`]: `exponential-sealed secret` started by
+    /// [`ErrorCode::Forbidden`]: `arcos-sealed secret` started by
     /// anything else shows nothing.
     TakeSecretRequest,
-    /// #EDE-322: the compositor starts `exponential-sealed consent` or
+    /// #EDE-322: the compositor starts `arcos-sealed consent` or
     /// `share` as a sealed prompt and answers with the asker's end of the
     /// prompt's socket pair (as [`Request::OpenSecretPrompt`]); the frames:
     /// [`prompt`]. Consent only for a root principal holding the shell's
@@ -349,7 +349,7 @@ pub enum Request {
     /// #EDE-322: the prompt's end of that socket pair, a descriptor that
     /// comes with the reply frame (`{"prompt": …}`). Only on the channel
     /// the compositor started that prompt with, once; on any other
-    /// connection [`ErrorCode::Forbidden`]: `exponential-sealed consent`
+    /// connection [`ErrorCode::Forbidden`]: `arcos-sealed consent`
     /// or `share` started by anything else shows nothing.
     TakeSealedRequest,
     /// #EDE-322 (PR C): the shell's menu launch of the desktop entry at
@@ -809,10 +809,10 @@ pub struct ScreenPermission {
 
 impl ScreenPermission {
     /// Where the compositor keeps it, one file per login:
-    /// `$XDG_STATE_HOME/exponential-desktop/screen.json`.
+    /// `$XDG_STATE_HOME/arcos/screen.json`.
     pub fn path() -> Option<std::path::PathBuf> {
         let state = std::env::var_os("XDG_STATE_HOME").map(std::path::PathBuf::from).filter(|p| p.is_absolute()).or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from).filter(|p| p.is_absolute()).map(|h| h.join(".local/state")))?;
-        Some(state.join("exponential-desktop/screen.json"))
+        Some(state.join("arcos/screen.json"))
     }
 
     /// The kept answer; missing or unreadable = never asked.
@@ -1886,7 +1886,7 @@ impl Client {
     }
 
     /// #EDE-172: [`Client::connect_env`] whose hello waits up to
-    /// `hello_within` for its reply: with Exponential Desktop's gate on, the
+    /// `hello_within` for its reply: with arcOS's gate on, the
     /// compositor holds it while it checks the executable (its hash, a
     /// signed release list). Later calls wait [`CALL_TIMEOUT`].
     pub fn connect_env_waiting(hello_within: std::time::Duration) -> Result<Self, Error> {

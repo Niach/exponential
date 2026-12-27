@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-27-arcos`,
+    date: `2026-12-27`,
+    title: `Exponential Desktop is arcOS`,
+    summary: `The Linux desktop is called arcOS now: the package is arcos and the login screen says arcOS, and your settings come along.`,
+    body: `- **arcOS**: the package is \`arcos\`, the programs are \`arcos-*\` and the login screen entry is arcOS. An installed Exponential Desktop moves onto it with its next update.
+- **Your settings**: your folders move to \`~/.config/arcos\` (and the state, data and cache folders beside it) at your first login.
+- **One manual step**: if the Updates button holds the update back, or the page says Up to date although you haven't got arcOS yet, run \`sudo apt update && sudo apt full-upgrade\` once.`,
+  },
+  {
     id: `2026-12-27-android-0-14-189`,
     date: `2026-12-27`,
     title: `Android 0.14.189`,

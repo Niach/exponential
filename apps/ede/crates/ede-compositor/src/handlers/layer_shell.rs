@@ -1,5 +1,5 @@
 //! wlr-layer-shell: the panel, wallpaper, OSD and notifications of the
-//! future `exponential-shell` are layer surfaces; exclusive zones shrink the work
+//! future `arcos-shell` are layer surfaces; exclusive zones shrink the work
 //! area windows place and tile into.
 
 use smithay::{
@@ -50,7 +50,7 @@ fn shows_exclusive(layer: &LayerSurface) -> bool {
 }
 
 /// A sealed prompt (#EDE-107): a top or overlay layer of
-/// `exponential-sealed` (polkit, consent, share) that drew and takes the
+/// `arcos-sealed` (polkit, consent, share) that drew and takes the
 /// keyboard, at once (Exclusive) or on a click (OnDemand: #EDE-143, a
 /// polkit request from outside the person's session). It is the one layer
 /// a fullscreen window does not hide: drawn above it, and the press on it

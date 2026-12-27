@@ -20,7 +20,7 @@
 # deletes the file unviewed and exits 3; only a matching picture lands at <out>.
 #
 # Headless Wayland compositors (eDE's headless backend) are NOT captured here:
-# use the compositor's own capture (`exponential-ctl capture`). If you must use
+# use the compositor's own capture (`arcos-ctl capture`). If you must use
 # grim, the matching rule is: name the socket explicitly, never `wayland-0`,
 # never the inherited one, and check it is your compositor's socket first:
 #   [ "$sock" != wayland-0 ] && [ "$sock" != "${WAYLAND_DISPLAY:-}" ] \

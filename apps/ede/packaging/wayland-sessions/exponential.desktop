@@ -1,7 +1,11 @@
 [Desktop Entry]
-Name=Exponential
-Comment=Exponential Desktop
-Exec=exponential-session
-TryExec=exponential-session
+# #AOS-2: the 0.2 entry's name, kept one release so a login screen that
+# remembers "exponential" still starts the session (the package's postinst
+# moves AccountsService and LightDM to arcos). Not listed: arcOS is.
+Name=arcOS
+Comment=arcOS
+Exec=arcos-session
+TryExec=arcos-session
 Type=Application
 DesktopNames=Exponential
+NoDisplay=true

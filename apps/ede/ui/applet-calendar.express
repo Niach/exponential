@@ -1,4 +1,4 @@
-# Exponential Desktop's factory calendar applet (#EDE-43): the taskbar's clock opens it as a popup
+# arcOS's factory calendar applet (#EDE-43): the taskbar's clock opens it as a popup
 # surface. Cinnamon's layout in the IDE's language: the agenda pane on the left (no calendar source
 # yet, so it says No events), the big weekday and date (/dateText) over the inline month grid (/date
 # is today and the selected day) on the right, and the Date & time settings button. #EDE-305: the date

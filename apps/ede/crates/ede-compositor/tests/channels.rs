@@ -259,7 +259,7 @@ fn a_test_compositor_writes_its_token_where_asked_and_serves_its_control_fd() {
     let token_file = dir.path().join("token");
     let (ours, theirs) = UnixStream::pair().unwrap();
     let fd = theirs.as_raw_fd();
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_exponential-compositor"));
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_arcos-compositor"));
     command
         .args(["--headless", "320x200", "--no-xwayland", "--safe-mode", "--control-fd", "3", "--test-token-file"])
         .arg(&token_file)

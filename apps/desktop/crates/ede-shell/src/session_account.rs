@@ -1,6 +1,6 @@
 //! #EDE-226: the eDE login's ONE Exponential account. The shell signs in
 //! (Connect) and out (Settings → Account); the holder, the app started by
-//! `exponential-device.service`, keeps the install and its keys
+//! `arcos-device.service`, keeps the install and its keys
 //! (`api::holder`: what they say to each other).
 //!
 //! - Sign out goes to the holder: it ends the account's runs, revokes the

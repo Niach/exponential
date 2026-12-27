@@ -28,11 +28,11 @@ use std::{
 use smithay::reexports::rustix;
 
 /// eDE's binaries whose processes the compositor tells apart.
-pub const SEALED: &str = "exponential-sealed";
-pub const SHELL: &str = "exponential-shell";
-/// #EDE-172 (P5'): the portal backend and `exponential-ctl`.
+pub const SEALED: &str = "arcos-sealed";
+pub const SHELL: &str = "arcos-shell";
+/// #EDE-172 (P5'): the portal backend and `arcos-ctl`.
 pub const PORTAL: &str = "xdg-desktop-portal-exponential";
-pub const CTL: &str = "exponential-ctl";
+pub const CTL: &str = "arcos-ctl";
 
 /// The file a process executed.
 #[derive(Debug, Clone, PartialEq, Eq)]

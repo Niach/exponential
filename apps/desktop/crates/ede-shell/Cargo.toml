@@ -1,7 +1,7 @@
 [package]
 autobins = false
 name = "ede-shell"
-description = "Exponential Desktop's shell: genUI documents on disk drawn in wlr-layer-shell surfaces (gpui + eui-gpui), its own process next to ede-compositor"
+description = "arcOS's shell: genUI documents on disk drawn in wlr-layer-shell surfaces (gpui + eui-gpui), its own process next to ede-compositor"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -51,7 +51,7 @@ uicore-docs = { path = "../uicore-docs" }
 # The services data source (#EDE-13): /services/<domain> in every document.
 ede-services = { path = "../../../ede/crates/ede-services" }
 gpui.workspace = true
-# Wayland only (#EDE-51): the shell is a layer-shell client of exponential-compositor; the
+# Wayland only (#EDE-51): the shell is a layer-shell client of arcos-compositor; the
 # IDE's workspace line adds `x11`, which this crate never needs (`-p ede-shell` resolves
 # its own features; a `--workspace` build unifies them, which is fine).
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["font-kit", "wayland", "runtime_shaders"] }
@@ -109,11 +109,11 @@ data-encoding = "2"
 # #EDE-141: the Engine's boot and shutdown in a headless gpui app (the leak's counter test).
 gpui = { workspace = true, features = ["test-support"] }
 
-# The installed names (Exponential Desktop); the crate keeps its ede- name.
+# The installed names (arcOS); the crate keeps its ede- name.
 [[bin]]
-name = "exponential-shell"
+name = "arcos-shell"
 path = "src/main.rs"
 
 [[bin]]
-name = "exponential-sealed"
+name = "arcos-sealed"
 path = "src/bin/ede-sealed/main.rs"

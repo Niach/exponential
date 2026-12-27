@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-/// The guard's socket (`exponential-space-guard.socket`).
+/// The guard's socket (`arcos-space-guard.socket`).
 pub const SOCKET: &str = "/run/exponential-space-guard.sock";
 /// The longest line either side sends.
 pub const MAX_LINE: usize = 512;

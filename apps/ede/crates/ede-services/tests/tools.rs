@@ -1,4 +1,4 @@
-//! The MCP face's tool list (`exponential-services tools`): every domain's
+//! The MCP face's tool list (`arcos-services tools`): every domain's
 //! actions, each with the capability its description names. A new action
 //! is added here on purpose, so the list the agents see never drifts.
 

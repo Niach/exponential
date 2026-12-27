@@ -92,14 +92,14 @@ case "$mode" in idle|stressed) ;; *) echo "lag-gpu: --mode idle|stressed" >&2; e
 [ -n "$out" ] || { echo "lag-gpu: --out DIR" >&2; exit 2; }
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 [ -n "$label" ] || label="$app/$mode"
-comp="${EDE_BENCH_COMPOSITOR:?EDE_BENCH_COMPOSITOR = an exponential-compositor built from the commit under test (cd apps/ede && cargo build --release -p ede-compositor --features ede-compositor/udev); the installed one needs LAG_INSTALLED_COMPOSITOR=1}"
+comp="${EDE_BENCH_COMPOSITOR:?EDE_BENCH_COMPOSITOR = an arcos-compositor built from the commit under test (cd apps/ede && cargo build --release -p ede-compositor --features ede-compositor/udev); the installed one needs LAG_INSTALLED_COMPOSITOR=1}"
 # #EXP-2555: the installed compositor is whatever eDE release mint has (0.2.46
 # on 2026-12-10, before #4199/#4232/#54), not the code under test.
-if [ "$(readlink -f "$comp")" = /usr/bin/exponential-compositor ]; then
-  [ "${LAG_INSTALLED_COMPOSITOR:-}" = 1 ] || { echo "lag-gpu: refusing the installed /usr/bin/exponential-compositor (an old release, not the code under test); build one from the same commit, or set LAG_INSTALLED_COMPOSITOR=1" >&2; exit 2; }
-  echo "lag-gpu: WARNING: the INSTALLED compositor ($(dpkg-query -W -f='${Version}' exponential-desktop 2>/dev/null || echo '?')), not one built from the commit under test" >&2
+if [ "$(readlink -f "$comp")" = /usr/bin/arcos-compositor ]; then
+  [ "${LAG_INSTALLED_COMPOSITOR:-}" = 1 ] || { echo "lag-gpu: refusing the installed /usr/bin/arcos-compositor (an old release, not the code under test); build one from the same commit, or set LAG_INSTALLED_COMPOSITOR=1" >&2; exit 2; }
+  echo "lag-gpu: WARNING: the INSTALLED compositor ($(dpkg-query -W -f='${Version}' arcos 2>/dev/null || echo '?')), not one built from the commit under test" >&2
 fi
-ctl="${EDE_BENCH_CTL:-/usr/bin/exponential-ctl}"
+ctl="${EDE_BENCH_CTL:-/usr/bin/arcos-ctl}"
 bench="${EDE_BENCH_BIN:?EDE_BENCH_BIN = ede-latency-bench (cd apps/ede && cargo build --release -p ede-bench)}"
 CHROME="${CHROME:-$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)}"
 ncpu=$(taskset -c "$cpus" nproc)

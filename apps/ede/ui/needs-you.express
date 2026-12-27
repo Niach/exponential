@@ -1,4 +1,4 @@
-# Exponential Desktop's Needs you (#EDE-362): THE Needs you page (needs-you.json, the app's page) as a
+# arcOS's Needs you (#EDE-362): THE Needs you page (needs-you.json, the app's page) as a
 # window of the shell (app id at.exponential.page, grouped with the shell's other Exponential windows; eDE's frame, × closes it, one instance). The
 # taskbar's Needs you button and the session area's applet menu open it; no app window. The holder (the
 # Exponential app, the one store) builds it from the catalogue (ui::ede_needs_you, the page `needs-you`

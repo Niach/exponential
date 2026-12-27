@@ -9,7 +9,7 @@
 //!   (any grant opens a child channel named anything), not by an
 //!   executable: by the connection the compositor made. A channel opened
 //!   on that channel is another connection, and refused.
-//! - **The prompt is the compositor's child.** It starts `exponential-sealed
+//! - **The prompt is the compositor's child.** It starts `arcos-sealed
 //!   secret` itself, from an absolute path only (next to the compositor or
 //!   `/usr/bin`, never `PATH`: [`crate::sealed::sealed_binary`]), in an
 //!   allow-listed environment ([`crate::helpers::sealed_env`]), with a channel of
@@ -20,7 +20,7 @@
 //! - **The request and the answer never pass the compositor.** It makes a
 //!   socket pair: the asker's end goes back with the `open_secret_prompt`
 //!   reply, the prompt's end is handed out once, to `take_secret_request`
-//!   on the prompt's own channel. `exponential-sealed secret` shows nothing
+//!   on the prompt's own channel. `arcos-sealed secret` shows nothing
 //!   without it: a copy started by anything else (with no channel, or a
 //!   channel of its starter's) gets `forbidden` there and exits.
 //! - What a fill types into is named by the compositor, not the asker:
@@ -76,7 +76,7 @@ impl Drop for SecretPrompt {
 #[derive(Debug, Default)]
 pub struct SecretPrompts {
     pub open: Option<SecretPrompt>,
-    /// A test's prompt command instead of `exponential-sealed secret`;
+    /// A test's prompt command instead of `arcos-sealed secret`;
     /// only code inside this process sets it.
     pub argv: Option<Vec<String>>,
 }

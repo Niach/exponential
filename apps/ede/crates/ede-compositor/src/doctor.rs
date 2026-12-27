@@ -1,4 +1,4 @@
-//! `exponential-compositor doctor`: what this machine needs for eDE, and what is
+//! `arcos-compositor doctor`: what this machine needs for eDE, and what is
 //! missing: the render nodes, the KMS driver and its connected displays,
 //! what the kernel's KMS offers on the GPU that drives them (atomic, a
 //! cursor plane, modifiers, explicit sync), the seat (logind or seatd),
@@ -43,7 +43,7 @@ pub fn parse_xwayland_version(output: &str) -> Option<(u32, u32, u32)> {
 }
 
 /// Where the .deb puts its own Xwayland (#NEW-120): Ubuntu noble ships 23.2.
-pub const BUNDLED_XWAYLAND_DIR: &str = "/usr/lib/exponential-desktop/bin";
+pub const BUNDLED_XWAYLAND_DIR: &str = "/usr/lib/arcos/bin";
 
 /// The `PATH` Xwayland is spawned with: the bundled directory first when it
 /// holds an Xwayland, so it wins over the distro's.
@@ -141,13 +141,13 @@ pub const GUARD_LEAVES_SIGNALS: &str = "programs in an agent space can end your 
 pub const GUARD_CLOSES_X: &str = "your X display: a space's programs are not given it and are refused it from inside the space, for spaces started from now on (close any space open during the update; a space uses its own)";
 /// #EDE-341: where the running guard is one from before, the person's X
 /// display is left open to a space.
-pub const GUARD_LEAVES_X: &str = "programs in an agent space can reach your X display (the running guard is an older one: update Exponential Desktop, then sign in again)";
+pub const GUARD_LEAVES_X: &str = "programs in an agent space can reach your X display (the running guard is an older one: update arcOS, then sign in again)";
 /// #EDE-145: the person's Wayland socket where the guard that answered is
 /// one from before.
-pub const GUARD_LEAVES_WAYLAND: &str = "programs in an agent space can open their windows on your desk (the running guard is an older one: update Exponential Desktop, then sign in again)";
+pub const GUARD_LEAVES_WAYLAND: &str = "programs in an agent space can open their windows on your desk (the running guard is an older one: update arcOS, then sign in again)";
 
 /// #EDE-146..148: what the RUNNING compositor decided about the space
-/// guard: `state` = its state file's text (`None` = no Exponential Desktop
+/// guard: `state` = its state file's text (`None` = no arcOS
 /// session runs here). #EDE-340 (packages/ede fixtures/space-doctor.json):
 /// what the guard leaves open is a warning row of its own, and the guard's
 /// row reads ok only while there is none.
@@ -155,12 +155,12 @@ pub fn check_space_guard(state: Option<&str>) -> Vec<Check> {
     let name = "Space guard";
     let warn = |detail: String| Check { name, level: Level::Warn, detail };
     let Some(state) = state else {
-        return vec![warn("no Exponential Desktop session runs here: the guard is the session's to ask".into())];
+        return vec![warn("no arcOS session runs here: the guard is the session's to ask".into())];
     };
     let field = |key: &str| state.lines().find_map(|line| line.strip_prefix(key).map(str::trim)).unwrap_or_default().to_string();
     let (guard, probe, units, polkit) = (field("guard "), field("probe "), field("user-manager "), field("polkit "));
     if guard != "required" {
-        return vec![warn("not installed (exponential-space-guard.socket): programs in an agent space can use your microphone, camera, radio switches and input devices, end your apps, open their windows on your desk and reach your X display".into())];
+        return vec![warn("not installed (arcos-space-guard.socket): programs in an agent space can use your microphone, camera, radio switches and input devices, end your apps, open their windows on your desk and reach your X display".into())];
     }
     if units != "yes" {
         return vec![warn("no systemd user manager: nothing starts in an agent space".into())];
@@ -419,7 +419,7 @@ pub fn check_nvidia(nv: Option<&Nvidia>) -> Option<Check> {
             return Some(Check {
                 name,
                 level: Level::Fail,
-                detail: format!("{driver} is too old: Exponential Desktop needs {NVIDIA_MIN} or newer (GBM with modifiers, EGL render nodes), {NVIDIA_EXPLICIT_SYNC}+ for explicit sync"),
+                detail: format!("{driver} is too old: arcOS needs {NVIDIA_MIN} or newer (GBM with modifiers, EGL render nodes), {NVIDIA_EXPLICIT_SYNC}+ for explicit sync"),
             });
         }
     }
@@ -429,7 +429,7 @@ pub fn check_nvidia(nv: Option<&Nvidia>) -> Option<Check> {
         Some(Flag { on: false, source }) => Some(Check {
             name,
             level: Level::Fail,
-            detail: format!("{driver}; nvidia-drm.modeset is off ({source}): no atomic KMS, Exponential Desktop can't drive the displays (write `options nvidia_drm modeset=1` to /etc/modprobe.d/nvidia-graphics-drivers-kms.conf, run update-initramfs -u, reboot)"),
+            detail: format!("{driver}; nvidia-drm.modeset is off ({source}): no atomic KMS, arcOS can't drive the displays (write `options nvidia_drm modeset=1` to /etc/modprobe.d/nvidia-graphics-drivers-kms.conf, run update-initramfs -u, reboot)"),
         }),
         None => Some(Check { name, level: Level::Warn, detail: format!("{driver}; can't tell whether nvidia-drm.modeset is on (the parameter is root-only: run doctor as root, or check /etc/modprobe.d)") }),
         Some(Flag { on: true, source }) => {
@@ -625,11 +625,11 @@ pub fn software_rendering(driver: &str, safe_mode: bool) -> Result<String, Strin
         return Ok(format!("software EGL device (llvmpipe) on {driver}: expected on a virtual GPU or a firmware framebuffer"));
     }
     if safe_mode {
-        return Ok(format!("safe mode: rendering in software on {driver} (its OpenGL stack doesn't work; run `exponential-compositor doctor`)"));
+        return Ok(format!("safe mode: rendering in software on {driver} (its OpenGL stack doesn't work; run `arcos-compositor doctor`)"));
     }
     let hint = if driver.contains("nvidia") { " (the driver's GBM backend nvidia-drm_gbm.so or its EGL GBM platform is missing)" } else { "" };
     Err(format!(
-        "{driver} renders in software only (Mesa's llvmpipe): the GPU's OpenGL/EGL stack is broken or missing{hint}; Exponential Desktop refuses to run a real GPU in software. Run `exponential-compositor doctor`; the safe-mode session runs in software anyway"
+        "{driver} renders in software only (Mesa's llvmpipe): the GPU's OpenGL/EGL stack is broken or missing{hint}; arcOS refuses to run a real GPU in software. Run `arcos-compositor doctor`; the safe-mode session runs in software anyway"
     ))
 }
 
@@ -639,7 +639,7 @@ pub fn software_rendering(driver: &str, safe_mode: bool) -> Result<String, Strin
 pub fn check_drm(cards: &[DrmCard]) -> Check {
     let name = "DRM";
     if cards.is_empty() {
-        return Check { name, level: Level::Fail, detail: "no /dev/dri/card*: no KMS driver loaded, Exponential Desktop can't drive a display".into() };
+        return Check { name, level: Level::Fail, detail: "no /dev/dri/card*: no KMS driver loaded, arcOS can't drive a display".into() };
     }
     let primary = primary_card(cards).map(|c| c.name.clone());
     let mut level = Level::Ok;
@@ -987,7 +987,7 @@ pub fn read_vulkan_icds(root: &Path) -> Vec<String> {
     icds
 }
 
-/// The GPU the shell draws on: `exponential-shell` is gpui on Vulkan
+/// The GPU the shell draws on: `arcos-shell` is gpui on Vulkan
 /// (blade), which takes the loader's first device. `summary` =
 /// `vulkaninfo --summary` (None = not installed), `icds` = the manifests
 /// found, `compositor` = the PCI id of the card the compositor renders on
@@ -1042,7 +1042,7 @@ pub fn check_keyboard(system: Option<&crate::config::Keyboard>) -> Check {
         None => Check {
             name,
             level: Level::Warn,
-            detail: format!("no layout in {}: Exponential Desktop starts with `us` unless ~/.config/exponential-desktop/compositor.toml sets [keyboard] layout", crate::config::SYSTEM_KEYBOARD),
+            detail: format!("no layout in {}: arcOS starts with `us` unless ~/.config/arcos/compositor.toml sets [keyboard] layout", crate::config::SYSTEM_KEYBOARD),
         },
     }
 }
@@ -1285,8 +1285,8 @@ mod tests {
 
     #[test]
     fn doctor_names_the_xwayland_it_checked() {
-        let check = check_xwayland(Some(Path::new("/usr/lib/exponential-desktop/bin/Xwayland")), Some("Xwayland Version 24.1.14"));
-        assert_eq!(check.detail, "/usr/lib/exponential-desktop/bin/Xwayland 24.1.14, explicit sync");
+        let check = check_xwayland(Some(Path::new("/usr/lib/arcos/bin/Xwayland")), Some("Xwayland Version 24.1.14"));
+        assert_eq!(check.detail, "/usr/lib/arcos/bin/Xwayland 24.1.14, explicit sync");
     }
 
     #[test]

@@ -1,16 +1,16 @@
 ---
-title: Exponential Desktop reference
-description: "For agents: the shell document format, the surface header, the data the shell feeds, the host functions, the services MCP tools, exponential-ctl, exponential-ui and the file locations of Exponential Desktop."
+title: arcOS reference
+description: "For agents: the shell document format, the surface header, the data the shell feeds, the host functions, the services MCP tools, arcos-ctl, exponential-ui and the file locations of arcOS."
 ---
 
 ## Files
 
 | Path | What |
 |---|---|
-| `~/.config/exponential-desktop/ui/<name>.json` | A shell document; yours wins over the factory copy. A git repository. |
-| `~/.config/exponential-desktop/ui/theme.json` | The look, in the [genUI theme format](/docs/sdk/genui/guides/themes/); `extends` may name a built-in theme. |
-| `/usr/share/exponential-desktop/ui/` | The factory documents. |
-| `~/.config/exponential-desktop/compositor.toml` | Compositor settings: keyboard, windows, lock, idle, protected apps, outputs, theme bridge. A broken file is logged and ignored. |
+| `~/.config/arcos/ui/<name>.json` | A shell document; yours wins over the factory copy. A git repository. |
+| `~/.config/arcos/ui/theme.json` | The look, in the [genUI theme format](/docs/sdk/genui/guides/themes/); `extends` may name a built-in theme. |
+| `/usr/share/arcos/ui/` | The factory documents. |
+| `~/.config/arcos/compositor.toml` | Compositor settings: keyboard, windows, lock, idle, protected apps, outputs, theme bridge. A broken file is logged and ignored. |
 | `/etc/exponential-desktop/control.toml` | Programs that may use the desktop's control token without asking (`[[allow]]` with `path` and `principal = "root"` or `"computer-use"`). The only file that can switch the token check off (`[control] consent = false`) or give the shell and the other session programs back to their systemd units (`[session] helpers = "units"`); `compositor.toml` cannot. Root-owned and writable by root only, or it is ignored. |
 
 A document name is lowercase letters, digits, `-` and `_`.
@@ -105,13 +105,13 @@ One issue refuses the whole document; the last good version stays.
 
 ## Services MCP
 
-`exponential-services` runs in the session and feeds the panel and the settings pages. `get` and `call` run in the command's own process.
+`arcos-services` runs in the session and feeds the panel and the settings pages. `get` and `call` run in the command's own process.
 
 ```sh
-exponential-services list                                # the domains
-exponential-services get sound                           # a snapshot
-exponential-services call sound set_volume '{"percent": 40}'
-exponential-services tools                               # the MCP tool list
+arcos-services list                                # the domains
+arcos-services get sound                           # a snapshot
+arcos-services call sound set_volume '{"percent": 40}'
+arcos-services tools                               # the MCP tool list
 ```
 
 `tools` lists each domain's MCP tools (`<domain>_get`, `<domain>_<action>`), each gated by the capability in the table; agents do not reach them yet. A domain whose daemon is missing answers `{available: false, reason}`.
@@ -128,21 +128,21 @@ exponential-services tools                               # the MCP tool list
 | `printers` | CUPS | | |
 | `about` | the system | | |
 
-## exponential-ctl
+## arcos-ctl
 
 Drives the running compositor.
 
 ```sh
-exponential-ctl windows                                        # open windows, JSON lines
-exponential-ctl outputs                                        # outputs, JSON lines
-exponential-ctl capture [--output NAME | --window ID] --png FILE [--expect-drawn]
-exponential-ctl key CODE [--pressed | --released] [--bindings] # an evdev key code
-exponential-ctl pointer X Y [--click] [--bindings]             # move, optionally left click
+arcos-ctl windows                                        # open windows, JSON lines
+arcos-ctl outputs                                        # outputs, JSON lines
+arcos-ctl capture [--output NAME | --window ID] --png FILE [--expect-drawn]
+arcos-ctl key CODE [--pressed | --released] [--bindings] # an evdev key code
+arcos-ctl pointer X Y [--click] [--bindings]             # move, optionally left click
 ```
 
 `--bindings` sends the input as the person's, so it reaches the desktop's own keys (Alt+Tab, Super, the media keys). Protected windows are black in captures and refuse input.
 
-In a real Exponential Desktop session `exponential-ctl` is refused unless root's `/etc/exponential-desktop/control.toml` turns the gate off (`[control] consent = false`, for a VM, a CI machine or a dev build) or lists `/usr/bin/exponential-ctl` with `principal = "root"`; `--bindings` needs that. `exponential-ctl session` runs commands from stdin, one per line, on one connection.
+In a real arcOS session `arcos-ctl` is refused unless root's `/etc/exponential-desktop/control.toml` turns the gate off (`[control] consent = false`, for a VM, a CI machine or a dev build) or lists `/usr/bin/arcos-ctl` with `principal = "root"`; `--bindings` needs that. `arcos-ctl session` runs commands from stdin, one per line, on one connection.
 
 The Exponential app and CLI are recognised by their file (an install only root can change, or a file in Exponential's signed release list) and are never asked. Any other program that presents the control token is refused.
 
@@ -164,15 +164,15 @@ exponential-ui dir                   # the ui directory
 
 `--dir DIR` and `--factory DIR` go before the command.
 
-## exponential-sealed
+## arcos-sealed
 
 The Tier B surfaces, compiled in.
 
 ```sh
-exponential-sealed lock
-exponential-sealed polkit
-exponential-sealed consent --title … --body … [--allow …] [--deny …]   # prints allow or deny, exits 0 or 1
-exponential-sealed share
+arcos-sealed lock
+arcos-sealed polkit
+arcos-sealed consent --title … --body … [--allow …] [--deny …]   # prints allow or deny, exits 0 or 1
+arcos-sealed share
 ```
 
 ## Keys

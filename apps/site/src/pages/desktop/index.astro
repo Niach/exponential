@@ -1,5 +1,5 @@
 ---
-/* Exponential Desktop's product page (apps/ede). The docs: /docs/desktop/. */
+/* arcOS's product page (apps/ede). The docs: /docs/desktop/. */
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro"
 import { Code } from "@astrojs/starlight/components"
 import Feature from "../../components/landing/Feature.astro"
@@ -21,7 +21,7 @@ disks_get          disks_mount          updates_upgrade`
 
 <StarlightPage
   frontmatter={{
-    title: `Exponential Desktop`,
+    title: `arcOS`,
     description: `A Linux desktop made of genUI documents: agents read it, change it and undo it. Wayland, Xwayland, on Ubuntu, Mint, Debian, Fedora and Arch.`,
     template: `splash`,
     hero: {
@@ -34,7 +34,7 @@ disks_get          disks_mount          updates_upgrade`
   }}
 >
   <div class="exp-landing">
-    <div class="exp-hero-visual not-content"><Framed id="ede-panel-menu" title="Exponential Desktop" {...shot(`ede-panel-menu`, `ede`, `The panel and its menu: search, apps and the power row`)} /></div>
+    <div class="exp-hero-visual not-content"><Framed id="ede-panel-menu" title="arcOS" {...shot(`ede-panel-menu`, `ede`, `The panel and its menu: search, apps and the power row`)} /></div>
 
     <div class="exp-band not-content">
 
@@ -63,7 +63,7 @@ disks_get          disks_mount          updates_upgrade`
 
     <Feature title="On the machine you have" link={{ href: `/docs/desktop/install/`, label: `Install` }}>
       Ubuntu 26.04 after the update, Alt+Tab over three GNOME apps.
-      <Framed slot="visual" id="vm-switcher" title="Ubuntu 26.04" src="/desktop/vm-switcher.webp" width={1600} height={900} alt="Exponential Desktop on Ubuntu 26.04: the Alt+Tab switcher over Files, Calculator and Text Editor" />
+      <Framed slot="visual" id="vm-switcher" title="Ubuntu 26.04" src="/desktop/vm-switcher.webp" width={1600} height={900} alt="arcOS on Ubuntu 26.04: the Alt+Tab switcher over Files, Calculator and Text Editor" />
     </Feature>
 
     </div>

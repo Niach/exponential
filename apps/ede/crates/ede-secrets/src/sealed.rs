@@ -1,4 +1,4 @@
-//! What the sealed prompt (`exponential-sealed secret`, #EDE-316) reads,
+//! What the sealed prompt (`arcos-sealed secret`, #EDE-316) reads,
 //! checks, shows and answers: the one definition the broker writes and the
 //! prompt reads (review S4).
 //!

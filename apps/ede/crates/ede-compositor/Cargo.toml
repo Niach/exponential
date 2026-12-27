@@ -1,7 +1,7 @@
 [package]
 autobins = false
 name = "ede-compositor"
-description = "Exponential Desktop's Wayland compositor (smithay): floating windows with edge snapping, layer-shell, winit for development"
+description = "arcOS's Wayland compositor (smithay): floating windows with edge snapping, layer-shell, winit for development"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -81,7 +81,7 @@ zbus = { version = "5", default-features = false, features = ["async-io", "block
 # First-party screen consent: a throwaway key signs the tests' binaries lists.
 minisign = "0.10"
 
-# The installed name (Exponential Desktop); the crate keeps its ede- name.
+# The installed name (arcOS); the crate keeps its ede- name.
 [[bin]]
-name = "exponential-compositor"
+name = "arcos-compositor"
 path = "src/main.rs"

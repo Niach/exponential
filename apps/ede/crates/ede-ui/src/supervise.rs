@@ -125,7 +125,7 @@ pub struct Supervisor {
     drawn: HashMap<String, String>,
     /// Per document: the digest of the content the machine last took in
     /// (an edit, its own revert or factory write). A change to other bytes is
-    /// an edit, whoever committed it (#EDE-110: `exponential-ui set` commits in
+    /// an edit, whoever committed it (#EDE-110: `arcos-ui set` commits in
     /// its own process and reaches this side as `commit: None`).
     known: HashMap<String, String>,
     command: Vec<String>,
@@ -249,7 +249,7 @@ impl Supervisor {
         let wayland = match control.open_wayland() {
             Ok(fd) => Some(fd),
             Err(e) => {
-                eprintln!("exponential-ui supervise: no Wayland connection from the compositor for the shell ({e}); it connects to WAYLAND_DISPLAY");
+                eprintln!("arcos-ui supervise: no Wayland connection from the compositor for the shell ({e}); it connects to WAYLAND_DISPLAY");
                 None
             }
         };
@@ -291,7 +291,7 @@ impl Supervisor {
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             };
             if let Err(e) = carried {
-                eprintln!("exponential-ui supervise: {e} (the supervisor goes on)");
+                eprintln!("arcos-ui supervise: {e} (the supervisor goes on)");
             }
             // #EDE-150: the apps the shell launched inherit its stdout, so a
             // shell that died never closed the pipe while one of them ran:
@@ -305,7 +305,7 @@ impl Supervisor {
             if let Some(status) = ended {
                 (self.on_report)(Report::Crashed { status });
                 if let Err(e) = self.step(Event::Crash { at: now_ms() }) {
-                    eprintln!("exponential-ui supervise: {e} (the supervisor goes on)");
+                    eprintln!("arcos-ui supervise: {e} (the supervisor goes on)");
                 }
                 quick_exits = if started.elapsed().unwrap_or_default() < QUICK_EXIT { quick_exits + 1 } else { 0 };
                 if quick_exits >= MAX_QUICK_EXITS {
@@ -334,7 +334,7 @@ impl Supervisor {
         for change in changes {
             match change {
                 // `commit: None` = already in history: another process committed it
-                // (`exponential-ui set`), or nothing changed since the machine last saw it.
+                // (`arcos-ui set`), or nothing changed since the machine last saw it.
                 Change::Applied { name, commit } => {
                     let at = now_ms();
                     // #EDE-161: the commit and what IT holds, never the file as it
@@ -419,7 +419,7 @@ impl Supervisor {
                         Some(git_from) => {
                             // #EDE-116: the newest commit no longer holds what `from` put in
                             // (another process undid or replaced it before the watcher brought
-                            // that: `exponential-ui undo` while it waited for its frame, another
+                            // that: `arcos-ui undo` while it waited for its frame, another
                             // `set`, a hand edit this moment). Nothing to roll back: what it
                             // holds now is taken in, an edit like any other, and what was shown
                             // stays what it was. Git objects on both sides, so line-ending
@@ -497,7 +497,7 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
-    /// A JSON document as the Express file `exponential-ui set` writes.
+    /// A JSON document as the Express file `arcos-ui set` writes.
     fn express_of(document: &Value) -> Result<Vec<u8>, Vec<crate::Issue>> {
         express_named("panel", document)
     }
@@ -513,7 +513,7 @@ mod tests {
         })
     }
 
-    /// What `exponential-ui set` or `undo` does in another process. The
+    /// What `arcos-ui set` or `undo` does in another process. The
     /// supervisor's runtime is held meanwhile, so its watcher reloads only
     /// once that process committed.
     fn elsewhere<R>(s: &Supervisor, factory: &std::path::Path, f: impl FnOnce(&mut Runtime) -> R) -> R {
@@ -622,11 +622,11 @@ mod tests {
         let (factory, panel_file) = (&fx.factory, fx.dir.join("panel.express"));
         let taken = || std::mem::take(&mut *fx.reports.lock().unwrap());
 
-        // `exponential-ui set`, brought by the watcher: it waits for its frame.
+        // `arcos-ui set`, brought by the watcher: it waits for its frame.
         elsewhere(&s, factory, |ui| ui.write("panel", &panel("silent"), "Edit panel.express").unwrap());
         s.on_changes(applied()).unwrap();
         assert!(s.state().documents["panel"].pending.is_some());
-        // `exponential-ui undo` before any frame; the wait runs out before
+        // `arcos-ui undo` before any frame; the wait runs out before
         // the watcher brings it. The rollback takes the undo in: an edit,
         // drawn already. The watcher's late change is then nothing new.
         elsewhere(&s, factory, |ui| ui.undo().unwrap().expect("an undo"));
@@ -698,7 +698,7 @@ mod tests {
         let (mut s, fx) = supervised();
         let commit_of = |changes: Vec<Change>| changes.into_iter().find_map(|c| if let Change::Applied { commit, .. } = c { commit } else { None }).expect("a commit");
         // The watcher's reload committed `first`; before its change reached
-        // the supervisor, `exponential-ui set` wrote and committed `second`.
+        // the supervisor, `arcos-ui set` wrote and committed `second`.
         let first = commit_of(elsewhere(&s, &fx.factory, |ui| ui.write("panel", &panel("first"), "Edit panel.express").unwrap()));
         let second = commit_of(elsewhere(&s, &fx.factory, |ui| ui.write("panel", &panel("second"), "Edit panel.express").unwrap()));
         s.on_changes(vec![Change::Applied { name: "panel".into(), commit: Some(first.clone()) }]).unwrap();

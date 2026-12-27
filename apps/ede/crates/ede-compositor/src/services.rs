@@ -1,4 +1,4 @@
-//! #EDE-172 (P13): the services daemon (`exponential-services serve`) as a
+//! #EDE-172 (P13): the services daemon (`arcos-services serve`) as a
 //! helper of the compositor ([`crate::helpers`], `[session] helpers =
 //! "compositor"`, a real session's default since eDE's flip, P14). It
 //! binds no `services.sock`:
@@ -15,7 +15,7 @@
 //! every capability to any process of the person.
 //!
 //! #EDE-316: with `[secrets] enabled = true` the compositor also starts
-//! `exponential-secrets` as its helper ([`SECRETS`]: its control channel
+//! `arcos-secrets` as its helper ([`SECRETS`]: its control channel
 //! at fd 3 is a bound child grant of its own, the one channel the sealed
 //! prompt will answer). It and the services daemon each get a **link
 //! intake** at fd [`LINK_FD`] ([`LINK_FD_ENV`]): whenever either starts,

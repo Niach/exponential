@@ -23,7 +23,7 @@ use crate::state::Ede;
 
 pub fn init(event_loop: &mut EventLoop<'static, Ede>, state: &mut Ede) -> Result<(), Box<dyn std::error::Error>> {
     let (mut backend, winit) = winit::init::<GlesRenderer>()?;
-    backend.window().set_title("Exponential Desktop");
+    backend.window().set_title("arcOS");
 
     let mode = Mode { size: backend.window_size(), refresh: 60_000 };
     let output = Output::new(

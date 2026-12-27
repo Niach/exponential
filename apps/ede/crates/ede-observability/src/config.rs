@@ -239,14 +239,14 @@ fn data_dirs() -> Vec<PathBuf> {
     vec![base.join("exponential"), base.join("exponential-staging")]
 }
 
-/// `$XDG_CONFIG_HOME/exponential-desktop/compositor.toml`.
+/// `$XDG_CONFIG_HOME/arcos/compositor.toml`.
 pub fn compositor_toml() -> PathBuf {
-    xdg("XDG_CONFIG_HOME", ".config").join("exponential-desktop").join("compositor.toml")
+    xdg("XDG_CONFIG_HOME", ".config").join("arcos").join("compositor.toml")
 }
 
-/// `$XDG_CACHE_HOME/exponential-desktop/monitoring.json`.
+/// `$XDG_CACHE_HOME/arcos/monitoring.json`.
 pub fn cache_path() -> PathBuf {
-    xdg("XDG_CACHE_HOME", ".cache").join("exponential-desktop").join("monitoring.json")
+    xdg("XDG_CACHE_HOME", ".cache").join("arcos").join("monitoring.json")
 }
 
 #[cfg(test)]

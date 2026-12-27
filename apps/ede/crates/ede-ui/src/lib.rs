@@ -1,6 +1,6 @@
-//! `exponential-ui`: eDE's eUI-on-disk runtime (#NEW-107).
+//! `arcos-ui`: eDE's eUI-on-disk runtime (#NEW-107).
 //!
-//! The shell (#NEW-108) draws documents from `$XDG_CONFIG_HOME/exponential-desktop/ui`:
+//! The shell (#NEW-108) draws documents from `$XDG_CONFIG_HOME/arcos/ui`:
 //! one eUI surface per `<name>.express` (Express, #EDE-216), the look in
 //! `theme.json`. Agents
 //! (ede-tools, #NEW-115) and people edit those files; this crate makes
@@ -59,8 +59,8 @@ pub mod events {
     pub const THEME_REJECTED: &str = "theme.rejected";
 }
 
-/// The factory documents (#EDE-9): `$EDE_FACTORY_DIR`, else `/usr/share/exponential-desktop/ui`.
-pub const FACTORY_DIR: &str = "/usr/share/exponential-desktop/ui";
+/// The factory documents (#EDE-9): `$EDE_FACTORY_DIR`, else `/usr/share/arcos/ui`.
+pub const FACTORY_DIR: &str = "/usr/share/arcos/ui";
 
 pub fn default_factory_dir() -> PathBuf {
     std::env::var_os("EDE_FACTORY_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(FACTORY_DIR))
@@ -78,7 +78,7 @@ pub fn digest(bytes: &[u8]) -> String {
 }
 
 /// `$EDE_UI_DIR` (the supervisor hands it to the shell), else
-/// `$XDG_CONFIG_HOME/exponential-desktop/ui`, else `~/.config/exponential-desktop/ui`.
+/// `$XDG_CONFIG_HOME/arcos/ui`, else `~/.config/arcos/ui`.
 pub fn default_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("EDE_UI_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(dir);
@@ -87,7 +87,7 @@ pub fn default_dir() -> PathBuf {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
-    config.join("exponential-desktop").join("ui")
+    config.join("arcos").join("ui")
 }
 
 /// A document name is the file stem: lowercase letters, digits, `-` and
@@ -238,7 +238,7 @@ impl ResetNotice {
     pub fn toast(&self) -> (String, String) {
         (
             format!("Your {} was reset", self.backup.split(".refused-").next().filter(|f| !f.is_empty()).map(str::to_string).unwrap_or_else(|| file_of(&self.name))),
-            format!("This version of Exponential Desktop refuses it. Your copy is kept as {}.", self.backup),
+            format!("This version of arcOS refuses it. Your copy is kept as {}.", self.backup),
         )
     }
 }

@@ -1,9 +1,9 @@
 ---
 title: Agent spaces
-description: "On Exponential Desktop a session with Computer use works in an agent space: a desktop of its own beside yours, which you can watch and close."
+description: "On arcOS a session with Computer use works in an agent space: a desktop of its own beside yours, which you can watch and close."
 ---
 
-With **Computer use** on, a session on Exponential Desktop works in an **agent space**: a desktop of its own, with its own screen, keyboard, pointer and clipboard. It keeps the agent's windows, input and well-behaved programs out of your way, and you keep your keyboard and pointer while the agent works. It is not a security barrier against a program that deliberately works around it.
+With **Computer use** on, a session on arcOS works in an **agent space**: a desktop of its own, with its own screen, keyboard, pointer and clipboard. It keeps the agent's windows, input and well-behaved programs out of your way, and you keep your keyboard and pointer while the agent works. It is not a security barrier against a program that deliberately works around it.
 
 ## Where agents work
 
@@ -21,13 +21,13 @@ A change of the pick applies from a session's next start.
 
 Agent spaces need no question. Your own screen does, once:
 
-- **Asked once.** The first time a chat wants your screen, Exponential Desktop asks "Allow Exponential to use your screen?", for the Exponential app and CLI together. The answer is kept across restarts, logins and updates of Exponential and Exponential Desktop.
+- **Asked once.** The first time a chat wants your screen, arcOS asks "Allow Exponential to use your screen?", for the Exponential app and CLI together. The answer is kept across restarts, logins and updates of Exponential and arcOS.
 - **One switch.** **Settings › Privacy › Computer Use › Exponential** shows the answer. Switching it off takes your screen back from every chat at once.
 - **Stop per chat.** While chats use your screen, the computer-use icon in the taskbar lists them, each with **Stop**. Stop takes your screen from that chat until you log out; the other chats go on.
 - **Banner and Esc.** While an agent works on your screen the banner shows, and **Esc** takes your keyboard and pointer back and stops it until its next turn.
 - **Agent space only** is a hard no: nothing is asked and no chat works on your screen.
 
-Exponential is recognised by its file: an install only root can change, or a file named in Exponential's signed release list. Any other program with that name is refused. The kept answer is a file of yours (`~/.local/state/exponential-desktop/screen.json`); a program running as you could change it, just as it could drive the app.
+Exponential is recognised by its file: an install only root can change, or a file named in Exponential's signed release list. Any other program with that name is refused. The kept answer is a file of yours (`~/.local/state/arcos/screen.json`); a program running as you could change it, just as it could drive the app.
 
 Screen memory and voice follow the device's **Computer use** switch in Exponential, not this row.
 
@@ -38,7 +38,7 @@ Screen memory and voice follow the device's **Computer use** switch in Exponenti
 - **Its apps.** An agent can start your system's apps and the Flatpaks installed for all users. A Flatpak installed for you alone (`flatpak install --user`) is not there. A browser as a snap or Flatpak that agent spaces do not know yet does not start in a space, so it never opens your profile.
 - **You can watch it.** While a space is open, the taskbar shows the **Agent spaces** button. Its list has one row per space with the session's title (`Agent space n` when this desktop cannot read it): press a row to pin a live view of it, or close the space from its row. The person at this computer can watch every space on it, a teammate's session's too. The view is only a view: nothing you do on it reaches the space.
 - **Closing a space** ends what runs in it, not its session: the agent's next step starts in a new, empty space.
-- **Its limits.** All spaces together get half of the cores and half of the memory, one space at most 30 % of the memory, and there is one space per GiB of that memory at most (32 on any machine). When the desktop is full, the space unused longest closes for a new one; a space that is in use or whose session is working never does. A space over its memory limit loses its biggest program at once, inside the space, and no space swaps. `[spaces]` in `~/.config/exponential-desktop/compositor.toml` sets the limits:
+- **Its limits.** All spaces together get half of the cores and half of the memory, one space at most 30 % of the memory, and there is one space per GiB of that memory at most (32 on any machine). When the desktop is full, the space unused longest closes for a new one; a space that is in use or whose session is working never does. A space over its memory limit loses its biggest program at once, inside the space, and no space swaps. `[spaces]` in `~/.config/arcos/compositor.toml` sets the limits:
 
 ```toml
 [spaces]
@@ -57,14 +57,14 @@ Device settings show the row **Agent space** under **Computer use**:
 | The row | Why |
 |---|---|
 | **Ready · not a security barrier** | This desktop gives a session an agent space. |
-| **Needs Exponential Desktop** | An X11 desktop that is not Exponential Desktop. |
-| **Update Exponential Desktop** | An Exponential Desktop from before agent spaces. |
+| **Needs arcOS** | An X11 desktop that is not arcOS. |
+| **Update arcOS** | An arcOS from before agent spaces. |
 | **Not available here** | No systemd user manager, the space guard or polkit's rule missing, or a space whose session did not start. `exponential doctor` names the cause. |
-| **Not responding** | Exponential Desktop did not answer for three checks in a row. |
+| **Not responding** | arcOS did not answer for three checks in a row. |
 
 While a space is offered, a second row **Space guard** says *Agents can end your apps* where the space guard cannot refuse their signals.
 
-With **Agent space · separate desktop, not a barrier** picked and no space offered, the Computer use row itself says why (for example *Agent space · Update Exponential Desktop*).
+With **Agent space · separate desktop, not a barrier** picked and no space offered, the Computer use row itself says why (for example *Agent space · Update arcOS*).
 
 ## A space is not a sandbox
 
@@ -76,4 +76,4 @@ For ordinary programs, the space guard refuses your microphone, camera, radio sw
 - **GPU time and disk** are shared with your apps; a busy space can slow them.
 - **Signals**: where the kernel runs no BPF LSM programs (Ubuntu 24.04, for example), a program in a space can end your apps. `exponential doctor` says so. Elsewhere the space guard refuses an ordinary program's signals to your apps.
 - **Sound**: a snap in a space can play sound on your speakers.
-- **An edited taskbar**: if you or an agent changed `~/.config/exponential-desktop/ui/taskbar.json`, your copy stays and the **Agent spaces** button is not in it. Take the button from the factory copy, `/usr/share/exponential-desktop/ui/taskbar.json`.
+- **An edited taskbar**: if you or an agent changed `~/.config/arcos/ui/taskbar.json`, your copy stays and the **Agent spaces** button is not in it. Take the button from the factory copy, `/usr/share/arcos/ui/taskbar.json`.

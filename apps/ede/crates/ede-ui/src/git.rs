@@ -54,14 +54,14 @@ impl Repo {
             .arg(&self.dir)
             // Commits work without a global identity, and a person's
             // signing or hooks setup never blocks a shell edit.
-            .args(["-c", "user.name=Exponential Desktop", "-c", "user.email=exponential-desktop@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+            .args(["-c", "user.name=arcOS", "-c", "user.email=exponential-desktop@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_INDEX_FILE");
         // Another process's git holds the index or a ref for a moment
-        // (`exponential-ui set` or `undo` against the supervisor's reload):
+        // (`arcos-ui set` or `undo` against the supervisor's reload):
         // wait for it. Its path names the lock in any language git speaks.
         // A reload whose commit still fails is tried again (#EDE-153).
         let mut tries = 0;
@@ -156,7 +156,7 @@ impl Repo {
         let out = self.git(&commit)?;
         if !out.status.success() {
             // #EDE-153: another process committed the same change between the
-            // diff and the commit (the supervisor's reload and `exponential-ui
+            // diff and the commit (the supervisor's reload and `arcos-ui
             // set` on one file): nothing is left to commit, which is no error.
             if self.git(&diff)?.status.success() {
                 return Ok(None);

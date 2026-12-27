@@ -21,7 +21,7 @@
 //!    counted against the agents' spaces, never on the give-way list
 //!    ([`super::full`]) and never making an agent's space give way.
 //! 3. **Profile.** Its `XDG_CONFIG/DATA/STATE/CACHE_HOME` and its `HOME` are
-//!    in `$XDG_DATA_HOME/exponential-desktop/wrapper-homes/<sha256(key)>`
+//!    in `$XDG_DATA_HOME/arcos/wrapper-homes/<sha256(key)>`
 //!    (0700), kept across its spaces and the compositor's restarts:
 //!    [`super::close`] never touches it. Every directory of it is opened without following a link and must be
 //!    the user's with mode 0700 ([`open_profile`]); the data directory
@@ -110,12 +110,12 @@ pub const HOME: &str = "home";
 pub const STUCK_AFTER: u32 = ede_protocol::STOP_STUCK_MS / 1_000;
 
 /// Where wrapper profiles live, from the compositor's environment `var`:
-/// `$XDG_DATA_HOME/exponential-desktop/wrapper-homes` (an absolute
+/// `$XDG_DATA_HOME/arcos/wrapper-homes` (an absolute
 /// `XDG_DATA_HOME`, else `$HOME/.local/share`). `None` = no home at all:
 /// no service space can be made.
 pub fn wrapper_homes_root(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let data = var("XDG_DATA_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute()).or_else(|| var("HOME").map(PathBuf::from).filter(|home| home.is_absolute()).map(|home| home.join(".local/share")))?;
-    Some(data.join("exponential-desktop").join("wrapper-homes"))
+    Some(data.join("arcos").join("wrapper-homes"))
 }
 
 /// A profile's directory name: the key's sha256, hex. A key is never a path.
@@ -501,7 +501,7 @@ impl ServiceApp {
 /// What [`super::Spaces`] holds for service spaces.
 #[derive(Default)]
 pub struct Services {
-    /// `$XDG_DATA_HOME/exponential-desktop/wrapper-homes`; `None` = no
+    /// `$XDG_DATA_HOME/arcos/wrapper-homes`; `None` = no
     /// service space can be made.
     pub homes: Option<PathBuf>,
     pub apps: Vec<ServiceApp>,
@@ -878,9 +878,9 @@ mod tests {
     #[test]
     fn the_profiles_root_derives_from_the_environment() {
         let env = |pairs: &'static [(&'static str, &'static str)]| move |name: &str| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| OsString::from(v));
-        assert_eq!(wrapper_homes_root(env(&[("XDG_DATA_HOME", "/tmp/t-data"), ("HOME", "/home/x")])), Some(PathBuf::from("/tmp/t-data/exponential-desktop/wrapper-homes")));
-        assert_eq!(wrapper_homes_root(env(&[("HOME", "/home/x")])), Some(PathBuf::from("/home/x/.local/share/exponential-desktop/wrapper-homes")));
-        assert_eq!(wrapper_homes_root(env(&[("XDG_DATA_HOME", "relative"), ("HOME", "/home/x")])), Some(PathBuf::from("/home/x/.local/share/exponential-desktop/wrapper-homes")), "a relative XDG_DATA_HOME is ignored (the spec)");
+        assert_eq!(wrapper_homes_root(env(&[("XDG_DATA_HOME", "/tmp/t-data"), ("HOME", "/home/x")])), Some(PathBuf::from("/tmp/t-data/arcos/wrapper-homes")));
+        assert_eq!(wrapper_homes_root(env(&[("HOME", "/home/x")])), Some(PathBuf::from("/home/x/.local/share/arcos/wrapper-homes")));
+        assert_eq!(wrapper_homes_root(env(&[("XDG_DATA_HOME", "relative"), ("HOME", "/home/x")])), Some(PathBuf::from("/home/x/.local/share/arcos/wrapper-homes")), "a relative XDG_DATA_HOME is ignored (the spec)");
         assert_eq!(wrapper_homes_root(env(&[])), None);
         assert_eq!(profile_name("wrapper:p@h/0").len(), 64);
         assert_ne!(profile_name("a"), profile_name("b"));
@@ -889,7 +889,7 @@ mod tests {
     #[test]
     fn a_profile_is_made_0700_and_refused_as_a_link_or_open_to_others() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("share/exponential-desktop/wrapper-homes");
+        let root = dir.path().join("share/arcos/wrapper-homes");
         let path = open_profile(&root, "k1").unwrap();
         assert_eq!(path, root.join(profile_name("k1")));
         for sub in ["", "config", "cache", "data", "state", "home"] {
@@ -1035,7 +1035,7 @@ mod tests {
     #[test]
     fn the_data_directory_above_the_profiles_must_be_the_users_and_closed_to_others() {
         let dir = tempfile::tempdir().unwrap();
-        let data = dir.path().join("exponential-desktop");
+        let data = dir.path().join("arcos");
         std::fs::create_dir(&data).unwrap();
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o757)).unwrap();
         let e = open_profile(&data.join("wrapper-homes"), "k").unwrap_err();

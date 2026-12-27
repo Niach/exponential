@@ -106,7 +106,7 @@ fn grant_is_refused() {
 }
 
 fn cli(runtime: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_exponential-services"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_arcos-services"));
     command.env("XDG_RUNTIME_DIR", runtime).env("EXP_DIAGNOSTICS", "0").env_remove(ede_protocol::CONTROL_FD_ENV).env_remove(ede_protocol::process::HELPERS_ENV).stdin(Stdio::null());
     command
 }
@@ -141,7 +141,7 @@ fn the_command_line_gets_and_calls_with_no_daemon() {
     assert!(status.success());
 
     let grant = cli(runtime.path()).args(["grant", "run-1"]).output().unwrap();
-    assert_eq!(grant.status.code(), Some(2), "exponential-services grant is gone");
+    assert_eq!(grant.status.code(), Some(2), "arcos-services grant is gone");
 }
 
 /// In a session whose compositor runs the daemon (`EDE_HELPERS_SPAWNED`),

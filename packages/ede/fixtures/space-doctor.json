@@ -1,5 +1,5 @@
 {
-  "$comment": "#EDE-340: what Exponential Desktop's doctor (`exponential-compositor doctor`, and `--json` for Settings › About) says about agent spaces. An agent space is a separate desktop for agents, never a security barrier: the `Agent spaces` row says so in every state, and no text calls a space isolated, protected, contained or sandboxed. The `Space guard` row reads ok only while nothing it can refuse is left open; each open part is a warning row of its own (`Space guard: windows`, `Space guard: X display`, `Space guard: signals`). `guardCases`: `state` = the lines of the running session's guard state file (null = no session), `rows` = the doctor's rows in order; {always}, {wayland}, {signals} in a detail stand for `refuses`. Replayed by ede-compositor src/doctor.rs.",
+  "$comment": "#EDE-340: what arcOS's doctor (`exponential-compositor doctor`, and `--json` for Settings › About) says about agent spaces. An agent space is a separate desktop for agents, never a security barrier: the `Agent spaces` row says so in every state, and no text calls a space isolated, protected, contained or sandboxed. The `Space guard` row reads ok only while nothing it can refuse is left open; each open part is a warning row of its own (`Space guard: windows`, `Space guard: X display`, `Space guard: signals`). `guardCases`: `state` = the lines of the running session's guard state file (null = no session), `rows` = the doctor's rows in order; {always}, {wayland}, {signals} in a detail stand for `refuses`. Replayed by ede-compositor src/doctor.rs.",
   "refuses": {
     "always": "sound and camera devices, /dev/input, /dev/uinput, HID raw and USB traffic, writes to rfkill, I2C and raw USB; the system bus, your session bus, user manager and eDE's sockets, PID 1 and logind for root, wpa_supplicant, VPN daemons, docker, libvirt and lxd; your sound servers",
     "wayland": "your Wayland socket (also through a snap's link to it)",
@@ -102,12 +102,12 @@
         {
           "name": "Space guard: windows",
           "level": "warn",
-          "detail": "programs in an agent space can open their windows on your desk (the running guard is an older one: update Exponential Desktop, then sign in again)"
+          "detail": "programs in an agent space can open their windows on your desk (the running guard is an older one: update arcOS, then sign in again)"
         },
         {
           "name": "Space guard: X display",
           "level": "warn",
-          "detail": "programs in an agent space can reach your X display (the running guard is an older one: update Exponential Desktop, then sign in again)"
+          "detail": "programs in an agent space can reach your X display (the running guard is an older one: update arcOS, then sign in again)"
         },
         {
           "name": "Space guard: signals",
@@ -133,12 +133,12 @@
         {
           "name": "Space guard: windows",
           "level": "warn",
-          "detail": "programs in an agent space can open their windows on your desk (the running guard is an older one: update Exponential Desktop, then sign in again)"
+          "detail": "programs in an agent space can open their windows on your desk (the running guard is an older one: update arcOS, then sign in again)"
         },
         {
           "name": "Space guard: X display",
           "level": "warn",
-          "detail": "programs in an agent space can reach your X display (the running guard is an older one: update Exponential Desktop, then sign in again)"
+          "detail": "programs in an agent space can reach your X display (the running guard is an older one: update arcOS, then sign in again)"
         },
         {
           "name": "Space guard: signals",
@@ -251,7 +251,7 @@
         {
           "name": "Space guard",
           "level": "warn",
-          "detail": "not installed (exponential-space-guard.socket): programs in an agent space can use your microphone, camera, radio switches and input devices, end your apps, open their windows on your desk and reach your X display"
+          "detail": "not installed (arcos-space-guard.socket): programs in an agent space can use your microphone, camera, radio switches and input devices, end your apps, open their windows on your desk and reach your X display"
         }
       ]
     },
@@ -262,7 +262,7 @@
         {
           "name": "Space guard",
           "level": "warn",
-          "detail": "no Exponential Desktop session runs here: the guard is the session's to ask"
+          "detail": "no arcOS session runs here: the guard is the session's to ask"
         }
       ]
     }

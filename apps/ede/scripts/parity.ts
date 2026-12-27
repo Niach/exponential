@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // #EDE-45: the parity contact sheet. Every region of the IDE's shell next to
-// Exponential Desktop's, cropped from the committed shots (the IDE's
+// arcOS's, cropped from the committed shots (the IDE's
 // `desktop.webp` at its 1.25× store scale, eDE's `ede.webp` at 1×), scaled to
 // one height, one row per region with its name and the status
 // `packages/uicore/parity.md` gives it. Danny signs the sheet off by eye; the
@@ -80,7 +80,7 @@ async function main() {
     const ide = await tile(join(root, `shots`, region.ide.view, `desktop.webp`), region.ide.crop)
     const ede = await tile(join(root, `shots`, region.ede.view, `ede.webp`), region.ede.crop)
     const status = statusOf(region.name, parity)
-    composites.push({ input: label(`${region.name}${status ? `  ·  ${status}` : ``}   (left: the IDE, right: Exponential Desktop)`, SHEET_W), left: 0, top: y })
+    composites.push({ input: label(`${region.name}${status ? `  ·  ${status}` : ``}   (left: the IDE, right: arcOS)`, SHEET_W), left: 0, top: y })
     y += LABEL_H
     const ideMeta = await sharp(ide).metadata()
     composites.push({ input: ide, left: 0, top: y })

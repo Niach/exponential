@@ -38,7 +38,7 @@ pub const PICKER: &str = "widget-picker";
 /// The strip's widget buttons: `widget_button.<id>` in the taskbar.
 pub const BUTTON: &str = "widget_button";
 /// Where the place list is installed (packaging/stage.sh).
-const PLACES_FILE: &str = "/usr/share/exponential-desktop/data/geonames-cities15000.tsv";
+const PLACES_FILE: &str = "/usr/share/arcos/data/geonames-cities15000.tsv";
 /// Results under the city field.
 const PLACE_RESULTS: usize = 8;
 

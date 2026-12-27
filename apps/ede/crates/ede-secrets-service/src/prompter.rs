@@ -1,6 +1,6 @@
 //! The sealed prompt's seam (#EDE-316): the database password a merge
 //! needs and the person's answer to a policy change come ONLY from the
-//! sealed prompt (`exponential-sealed`, built in another slice), never from
+//! sealed prompt (`arcos-sealed`, built in another slice), never from
 //! the channel, argv or the environment. Until it is wired the process runs
 //! with [`NoPrompter`]: those actions answer "prompt not available".
 

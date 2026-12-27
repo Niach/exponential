@@ -9,7 +9,7 @@
 //! inherit it.
 //!
 //! #EXP-2919: the session can also CHANGE under a unit that runs on (sign
-//! out of Exponential Desktop, into Cinnamon), and a unit file can pin the
+//! out of arcOS, into Cinnamon), and a unit file can pin the
 //! variables of a session that is gone. The service's own processes follow
 //! the manager then: the screen it names now replaces the one they had.
 
@@ -203,7 +203,7 @@ mod tests {
                 ("XDG_SESSION_TYPE", "x11"),
             ]
         );
-        // And back into Exponential Desktop: its display, no X11 cookie.
+        // And back into arcOS: its display, no X11 cookie.
         let on_x11 = [
             ("INVOCATION_ID", "0f3a"),
             ("DISPLAY", ":0"),
