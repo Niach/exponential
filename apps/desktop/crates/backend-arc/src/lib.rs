@@ -34,6 +34,7 @@ pub mod hub;
 pub mod kind;
 pub mod modules;
 pub mod net;
+pub mod outbox;
 pub mod pair;
 pub mod publisher;
 pub mod session;

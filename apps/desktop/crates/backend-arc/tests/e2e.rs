@@ -257,6 +257,7 @@ impl PhoneRelay {
 /// The device list, changed while the hub runs.
 struct TestTrust {
     registry: Mutex<Registry>,
+    phones_removed: Mutex<Vec<String>>,
 }
 
 impl Trust for TestTrust {
@@ -265,6 +266,11 @@ impl Trust for TestTrust {
         device_registry::noise::check(&self.registry.lock().unwrap(), peer, Caps::REMOTE, now)
             .map(drop)
             .map_err(|e| e.to_string())
+    }
+
+    fn phone(&self, id: &str) -> Result<(), String> {
+        let removed = self.phones_removed.lock().unwrap().iter().any(|p| p == id);
+        (!removed).then_some(()).ok_or_else(|| "removed".into())
     }
 }
 
@@ -414,6 +420,7 @@ fn rig_with(
     }
     let trust = Arc::new(TestTrust {
         registry: Mutex::new(registry),
+        phones_removed: Mutex::default(),
     });
     let ep = &chain["endpoint"];
     let mut me = Me::new(key32(&ep["ed25519_seed"]), Some(unhex(&ep["cert"])));
@@ -1714,6 +1721,91 @@ fn a_screen_shown_meanwhile_comes_with_the_phone() {
     });
     assert!(got.local.is_empty());
     assert_eq!(ping(&mut r).local, vec![Local::DisplayClear]);
+}
+
+/// The removal itself ends the session: with the phone here or away, and
+/// whoever of the two was removed.
+#[test]
+fn a_removal_ends_the_session_at_once() {
+    for away in [false, true] {
+        for phone in [false, true] {
+            let (chain, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+            talk(&mut r, 5, 60);
+            if away {
+                gone(&mut r);
+            }
+            assert_eq!(r.hub.sealed_arcs().len(), usize::from(!away));
+            // Another device joined: nothing changes for this one.
+            assert!(r.run(Input::DevicesChanged).events.is_empty());
+            assert!(r.hub.busy());
+            if phone {
+                r.trust.phones_removed.lock().unwrap().push(PHONE.into());
+            } else {
+                revoke_arc(&r, &chain);
+            }
+            assert!(r.run(Input::DevicesChanged).events.is_empty());
+            assert!(r.hub.sealed_arcs().is_empty() && !r.hub.busy(), "its turn is over too");
+            assert!(r.run(answer(5)).events.is_empty());
+            // Even if the removal were taken back, the keys are gone.
+            r.trust.phones_removed.lock().unwrap().clear();
+            assert!(ping(&mut r).events.is_empty());
+            assert_eq!(prompts.lock().unwrap().len(), 1);
+        }
+    }
+}
+
+#[test]
+fn a_phone_removed_while_away_does_not_come_back() {
+    let (_, mut r, _) = sealed_rig(json!({}));
+    gone(&mut r);
+    r.trust.phones_removed.lock().unwrap().push(PHONE.into());
+    assert!(ping(&mut r).events.is_empty());
+    r.trust.phones_removed.lock().unwrap().clear();
+    assert!(ping(&mut r).events.is_empty());
+}
+
+/// The phone slept, but arcd did not know yet: what it sent got lost.
+#[test]
+fn an_answer_sent_into_the_void_is_given_again() {
+    let (_, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    let outs = r.hub.handle(answer(5), r.now);
+    // The spoken answer ends before the connection does.
+    for _ in 0..40 {
+        r.now += Duration::from_millis(100);
+        while let Some(next) = { r.q.lock().unwrap().pop_front() } {
+            r.hub.handle(next, r.now);
+        }
+        r.hub.handle(Input::Tick, r.now);
+    }
+    assert!(!r.hub.busy());
+    gone(&mut r);
+    for Output::Send { to, bytes, channel } in outs {
+        if channel == arc_proto::relay::Channel::Chat {
+            r.run(Input::Undelivered { to, bytes });
+        }
+    }
+    let got = ping(&mut r);
+    assert_eq!(got.events.iter().filter(|e| **e == reply(5)).count(), 1, "{:?}", got.events);
+    assert!(!hear_out(&mut r, got).audio.is_empty(), "nobody heard it");
+}
+
+/// Without its device list the phone may have a removal to tell: the ARC
+/// starts over, and the answer is still there.
+#[test]
+fn a_return_that_cannot_be_checked_needs_a_handshake() {
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    let unchecked = || Input::Unchecked { from: PHONE.into() };
+    // A session that wasn't left goes on.
+    r.run(unchecked());
+    assert!(ping(&mut r).events.contains(&Event::Pong));
+    talk(&mut r, 5, 60);
+    gone(&mut r);
+    r.run(answer(5));
+    r.run(unchecked());
+    assert!(ping(&mut r).events.is_empty());
+    let got = reconnect(&mut r, &chain);
+    assert!(got.events.contains(&reply(5)), "{:?}", got.events);
 }
 
 /// The ARC pings while it thinks: a pong each time, and the turn goes on.

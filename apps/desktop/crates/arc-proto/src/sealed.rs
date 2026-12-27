@@ -394,12 +394,14 @@ pub enum Event {
     /// for 10 s) | `error`.
     ListenError { listen: u32, reason: String },
     /// Amendments 21 (#ARC-63), endpoint → phone only: `agent.info {who,
-    /// voice, progress?, options[], account?, model?, key}`. `who` answers now (empty = nobody
+    /// voice, progress?, options[], account?, model?, key, keeps?}`. `who` answers now (empty = nobody
     /// chosen); `voice` = `ready` | `loading` | `unavailable`; `progress` =
     /// the percent of its download, only while `loading`. At most [`MAX_AGENT_OPTIONS`].
     /// Sent again when something changes. Amendments 24 (#ARC-44): `account`
     /// and `model` = what is picked for `who`; `key` = the public half of the
     /// computer's local device key, `None` only from a computer before 24.
+    /// Amendments 27 (#ARC-94): `keeps` = it keeps the ARC's session while
+    /// the phone is away; missing = `false`. Information only.
     AgentInfo {
         who: String,
         voice: String,
@@ -408,6 +410,7 @@ pub enum Event {
         account: Option<String>,
         model: Option<String>,
         key: Option<[u8; 32]>,
+        keeps: bool,
     },
     /// Amendments 23 (#ARC-67), endpoint → phone only: `apps.info
     /// {signedIn, apps[]}`, at once for `apps.*` and again when something
@@ -861,6 +864,7 @@ impl Event {
                 account,
                 model,
                 key,
+                keeps,
             } => {
                 if options.len() > MAX_AGENT_OPTIONS {
                     return Err(Error::TooLarge(options.len()));
@@ -889,6 +893,9 @@ impl Event {
                 }
                 if let Some(key) = key {
                     m.push(entry("key", Value::Bytes(key.to_vec())));
+                }
+                if *keeps {
+                    m.push(entry("keeps", Value::Bool(true)));
                 }
             }
             Event::AppsInfo { signed_in, apps } => {
@@ -1097,6 +1104,7 @@ impl Event {
                         None | Some(Value::Null) => None,
                         Some(v) => Some(cbor::key32(v, W)?),
                     },
+                    keeps: cbor::opt_bool(m, "keeps", W)?,
                 }
             }
             "apps.info" => {

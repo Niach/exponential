@@ -12,9 +12,10 @@ use enet_core::{NetConfig, Node};
 
 use crate::agent::{AgentConfig, EagentAgent, ToolsEndpoint};
 use crate::answers::Chosen;
-use crate::hub::{Hub, Input, Output};
+use crate::hub::{Hub, Input};
 use crate::modules::Modules;
 use crate::net::{Net, RegistryTrust};
+use crate::outbox::Outbox;
 use crate::session::Me;
 use crate::speech::{EtalkSpeech, NoSpeech, Speech};
 use crate::store::Store;
@@ -82,14 +83,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
         node.endpoint_id()
     );
 
-    // Ordered sends: chat messages must not overtake each other.
-    let (out_tx, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<Output>();
-    let sender = net.clone();
-    rt.spawn(async move {
-        while let Some(out) = out_rx.recv().await {
-            sender.send(out).await;
-        }
-    });
+    let mut outbox = Outbox::new(rt.handle().clone(), Arc::new(net.clone()), hub_tx.clone());
 
     // #ARC-19: the user's voices, in step with their other computers.
     let voice_sync = Arc::new(crate::voices::VoiceSync::new(
@@ -213,6 +207,9 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                         Err(flume::RecvTimeoutError::Disconnected) => break,
                     };
                     let now = Instant::now();
+                    if let Some(Input::PeerGone { from }) = &input {
+                        outbox.gone(from);
+                    }
                     let mut outs = input.map(|i| hub.handle(i, now)).unwrap_or_default();
                     if now.duration_since(last_tick) >= TICK {
                         last_tick = now;
@@ -225,7 +222,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                         here.save(&here_dir);
                     }
                     for o in outs {
-                        let _ = out_tx.send(o);
+                        outbox.send(o);
                     }
                 }
             })

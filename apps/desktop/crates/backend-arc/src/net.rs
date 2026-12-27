@@ -4,13 +4,14 @@
 //! hub's messages out (`chat` for everything but SEALED_AUDIO, which rides
 //! the `call` channel's datagrams).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use arc_proto::noise::HandshakePayload;
 use arc_proto::relay::Channel;
-use device_registry::{Caps, RegistryNode};
+use device_registry::{Caps, Change, RegistryNode};
 use enet_core::{CallId, EndpointId, Event, Node};
 use tokio::sync::Mutex;
 
@@ -32,6 +33,14 @@ impl Trust for RegistryTrust {
         self.0
             .with(|r| device_registry::noise::check(r, peer, Caps::REMOTE, now))
             .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    fn phone(&self, id: &str) -> Result<(), String> {
+        let id = EndpointId::from_str(id).map_err(|e| e.to_string())?;
+        let now = device_registry::net::now_secs();
+        self.0
+            .with(|r| r.check(id.as_bytes(), Caps::NONE, now).map(drop))
             .map_err(|e| e.to_string())
     }
 }
@@ -56,11 +65,26 @@ struct CallSlot {
     pending: VecDeque<Vec<u8>>,
 }
 
+/// How long a phone that comes back may take to hand over its device list:
+/// the ARC waits 3 s for its `pong`.
+const LIST_WAIT: Duration = Duration::from_secs(2);
+
+/// The phones that were away. A removal made meanwhile must count before
+/// anything they send (amendments 27), so their device list comes first.
+#[derive(Default)]
+struct Returning {
+    away: HashSet<EndpointId>,
+    /// What a phone sent while its list is fetched, and that fetch's number.
+    held: HashMap<EndpointId, (u64, Vec<Vec<u8>>)>,
+    fetches: u64,
+}
+
 /// The node, its registry space and one call per phone.
 pub struct Net {
     node: Arc<Node>,
     registry: Arc<RegistryNode>,
     calls: Mutex<HashMap<EndpointId, CallSlot>>,
+    returning: std::sync::Mutex<Returning>,
 }
 
 impl Net {
@@ -95,6 +119,7 @@ impl Net {
             node,
             registry: rn,
             calls: Mutex::new(HashMap::new()),
+            returning: Default::default(),
         });
         let pump = net.clone();
         tokio::spawn(async move {
@@ -115,17 +140,19 @@ impl Net {
 
     async fn on_event(self: &Arc<Self>, e: Event, hub: &flume::Sender<Input>) {
         if let Event::Record { .. } = e {
-            if let Some(Err(err)) = self.registry.handle(&e).await {
-                log::debug!("arc: registry record: {err}");
+            match self.registry.handle(&e).await {
+                // A phone or an ARC may be removed now.
+                Some(Ok(Change::Added(_) | Change::Updated(_) | Change::Revoked(_))) => {
+                    let _ = hub.send(Input::DevicesChanged);
+                }
+                Some(Err(err)) => log::debug!("arc: registry record: {err}"),
+                _ => {}
             }
             return;
         }
         match e {
             Event::Chat { from, message } => {
-                let _ = hub.send(Input::Relay {
-                    from: from.to_string(),
-                    bytes: message.body,
-                });
+                self.relay(from, message.body, hub);
             }
             Event::CallIncoming { call, from } => {
                 // Only the user's devices get here (the access list); a
@@ -153,20 +180,67 @@ impl Net {
             }
             Event::CallFrame { call, data, .. } => {
                 if let Some(from) = self.node.call_peer(call) {
-                    let _ = hub.send(Input::Relay {
-                        from: from.to_string(),
-                        bytes: data,
-                    });
+                    self.relay(from, data, hub);
                 }
             }
             Event::CallEnded { call, .. } => {
                 self.calls.lock().await.retain(|_, s| s.id != Some(call));
             }
             Event::PeerDisconnected { peer } => {
+                {
+                    let mut r = self.returning.lock().expect("returning lock");
+                    r.held.remove(&peer);
+                    r.away.insert(peer);
+                }
                 let _ = hub.send(Input::PeerGone { from: peer.to_string() });
             }
             _ => {}
         }
+    }
+
+    /// `from`'s message to the hub; the first ones after an absence wait
+    /// for its device list.
+    fn relay(self: &Arc<Self>, from: EndpointId, bytes: Vec<u8>, hub: &flume::Sender<Input>) {
+        let fetch = {
+            let mut r = self.returning.lock().expect("returning lock");
+            if let Some((_, held)) = r.held.get_mut(&from) {
+                return held.push(bytes);
+            }
+            if !r.away.remove(&from) {
+                let from = from.to_string();
+                let _ = hub.send(Input::Relay { from, bytes });
+                return;
+            }
+            r.fetches += 1;
+            let fetch = r.fetches;
+            r.held.insert(from, (fetch, vec![bytes]));
+            fetch
+        };
+        let (net, hub) = (self.clone(), hub.clone());
+        tokio::spawn(async move {
+            let sync = net.node.sync_space(net.registry.space(), from);
+            let first = match tokio::time::timeout(LIST_WAIT, sync).await {
+                Ok(Ok(_)) => {
+                    net.registry.ingest().await;
+                    Input::DevicesChanged
+                }
+                failed => {
+                    log::info!("arc: no device list from a phone that came back: {failed:?}");
+                    Input::Unchecked { from: from.to_string() }
+                }
+            };
+            // Under the lock: nothing newer overtakes what was held.
+            let mut r = net.returning.lock().expect("returning lock");
+            if r.held.get(&from).is_none_or(|(f, _)| *f != fetch) {
+                return; // it left again
+            }
+            let (_, held) = r.held.remove(&from).expect("just seen");
+            let _ = hub.send(first);
+            for bytes in held {
+                let from = from.to_string();
+                let _ = hub.send(Input::Relay { from, bytes });
+            }
+        });
     }
 
     async fn flush(&self, slot: &mut CallSlot) {
@@ -178,16 +252,25 @@ impl Net {
         }
     }
 
-    /// One hub output.
-    pub async fn send(&self, out: Output) {
+    /// `phone` is gone: a call that still rang there is over.
+    pub async fn forget(&self, phone: &str) {
+        if let Ok(peer) = EndpointId::from_str(phone) {
+            self.calls.lock().await.remove(&peer);
+        }
+    }
+
+    /// One hub output; `false` = a chat message the phone did not get.
+    pub async fn send(&self, out: Output) -> bool {
         let Output::Send { to, channel, bytes } = out;
         let Ok(peer) = EndpointId::from_str(&to) else {
-            return log::warn!("arc: bad peer id {to}");
+            log::warn!("arc: bad peer id {to}");
+            return true;
         };
         match channel {
             Channel::Chat => {
                 if let Err(e) = self.node.send_chat(peer, bytes).await {
                     log::debug!("arc: chat to {to}: {e}");
+                    return false;
                 }
             }
             Channel::Call => {
@@ -195,7 +278,7 @@ impl Net {
                 let slot = calls.entry(peer).or_default();
                 if let (Some(id), true) = (slot.id, slot.accepted) {
                     if self.node.send_frame(id, &bytes).await.is_ok() {
-                        return;
+                        return true;
                     }
                     *slot = CallSlot::default();
                 }
@@ -215,5 +298,6 @@ impl Net {
                 }
             }
         }
+        true
     }
 }
