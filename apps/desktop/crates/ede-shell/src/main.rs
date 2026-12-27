@@ -1416,7 +1416,7 @@ impl HostPlugin for Host {
                         } else {
                             close(&shell, "start-menu", cx);
                             close(&shell, "settings", cx);
-                            open_on_demand(&shell, "connect", cx);
+                            connect_show(&shell, cx);
                             refresh(&shell, cx);
                         }
                         return;
