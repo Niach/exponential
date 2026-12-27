@@ -277,7 +277,7 @@ pub fn settings(computer: &Computer, info: Option<&Info>) -> Value {
         Some(Voice::Unavailable) => "Off".to_string(),
         None => "—".to_string(),
     };
-    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some(), "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired})
+    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some(), "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired, "unpaired": !computer.paired})
 }
 
 /// #EXP-2939: this computer's CI and voice agent, beside [`Computer`].

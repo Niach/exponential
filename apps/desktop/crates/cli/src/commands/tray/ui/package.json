@@ -231,8 +231,11 @@
       {"id": "n15", "component": "Row", "title": "Remove this computer", "surface": "flat", "pressable": true, "on": {"press": {"event": {"name": "remove"}}}, "visible": {"@path": "/paired"}},
       {"id": "n16", "component": "Row", "title": "Quit", "surface": "flat", "pressable": true, "on": {"press": {"event": {"name": "quit"}}}},
       {"id": "n17", "component": "Section", "children": ["n19", "n15", "n16"]},
-      {"id": "n18", "component": "Card", "padded": false, "children": ["n17"]},
-      {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n23", "n9", "n14", "n18"]}
+      {"id": "n18", "component": "Card", "padded": false, "visible": {"@path": "/paired"}, "children": ["n17"]},
+      {"id": "n24", "component": "Row", "title": "Quit", "surface": "flat", "pressable": true, "on": {"press": {"event": {"name": "quit"}}}},
+      {"id": "n25", "component": "Section", "children": ["n24"]},
+      {"id": "n26", "component": "Card", "padded": false, "visible": {"@path": "/unpaired"}, "children": ["n25"]},
+      {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n23", "n9", "n14", "n18", "n26"]}
     ]},
     "home": {"components": [
       {"id": "n1", "component": "Text", "text": {"@path": "/name"}, "variant": "label", "style": {"fontSize": 15, "fontWeight": 600, "flexShrink": 1, "minWidth": 0}, "truncate": "end"},
