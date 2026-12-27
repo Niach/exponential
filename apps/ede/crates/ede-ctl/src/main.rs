@@ -1,32 +1,32 @@
-//! `exponential-ctl`: drive a running `exponential-compositor` over ede-protocol (#EDE-7).
+//! `arcos-ctl`: drive a running `arcos-compositor` over ede-protocol (#EDE-7).
 //! `$WAYLAND_DISPLAY` names the socket and the root token file (or
 //! `$EDE_TOKEN`) grants every capability, once the person allowed this
 //! process (below).
 //!
 //! ```text
-//! exponential-ctl windows                          the open windows as JSON lines
-//! exponential-ctl outputs                          the outputs
-//! exponential-ctl output NAME [--scale S] [--mode WxH@R] [--position X,Y] [--transform normal|90|180|270|flipped…] [--primary]  change one (as the Display page does)
-//! exponential-ctl capture [--output NAME | --window ID] --png FILE   a capture as a PNG
-//! exponential-ctl capture --png FILE --expect-drawn                  …and fail unless something is drawn
-//! exponential-ctl key <keycode> [--pressed|--released] [--bindings]  a key by evdev code (both edges by default; --bindings = as the person's, through Alt+Tab, Super, the media keys)
-//! exponential-ctl pointer <x> <y> [--click|--press|--release] [--right|--middle] [--wheel N] [--bindings]  pointer motion, optionally a left click (--right: the right button, a context menu; --middle the middle one; --wheel N wheel clicks, positive down), or one edge of it for a drag (--bindings = as the person's)
-//! exponential-ctl minimize <id> | restore <id>                         into the taskbar and back (#EDE-48)
-//! exponential-ctl clipboard set [--mime M] [--hint] (--file F | TEXT)   a copy (#EDE-315; --hint = marked secret)
-//! exponential-ctl space create [WxH] [--session NAME]    an agent space (#EDE-126): mints a space grant, makes its space, prints it with the grant's token
-//! exponential-ctl space list | space destroy <id>        the spaces (all of them with the root token); close one
-//! exponential-ctl launch [--cwd DIR] [--env K=V]… -- ARGV…   start a program in the space of the token in $EDE_TOKEN
-//! exponential-ctl capture --space ID --png FILE          a space's screen (the root token, or the space's own; with
+//! arcos-ctl windows                          the open windows as JSON lines
+//! arcos-ctl outputs                          the outputs
+//! arcos-ctl output NAME [--scale S] [--mode WxH@R] [--position X,Y] [--transform normal|90|180|270|flipped…] [--primary]  change one (as the Display page does)
+//! arcos-ctl capture [--output NAME | --window ID] --png FILE   a capture as a PNG
+//! arcos-ctl capture --png FILE --expect-drawn                  …and fail unless something is drawn
+//! arcos-ctl key <keycode> [--pressed|--released] [--bindings]  a key by evdev code (both edges by default; --bindings = as the person's, through Alt+Tab, Super, the media keys)
+//! arcos-ctl pointer <x> <y> [--click|--press|--release] [--right|--middle] [--wheel N] [--bindings]  pointer motion, optionally a left click (--right: the right button, a context menu; --middle the middle one; --wheel N wheel clicks, positive down), or one edge of it for a drag (--bindings = as the person's)
+//! arcos-ctl minimize <id> | restore <id>                         into the taskbar and back (#EDE-48)
+//! arcos-ctl clipboard set [--mime M] [--hint] (--file F | TEXT)   a copy (#EDE-315; --hint = marked secret)
+//! arcos-ctl space create [WxH] [--session NAME]    an agent space (#EDE-126): mints a space grant, makes its space, prints it with the grant's token
+//! arcos-ctl space list | space destroy <id>        the spaces (all of them with the root token); close one
+//! arcos-ctl launch [--cwd DIR] [--env K=V]… -- ARGV…   start a program in the space of the token in $EDE_TOKEN
+//! arcos-ctl capture --space ID --png FILE          a space's screen (the root token, or the space's own; with
 //!                                                       the space's own, a notice for its agent comes along)
-//! exponential-ctl session                                the commands above from stdin, one per line, on ONE
+//! arcos-ctl session                                the commands above from stdin, one per line, on ONE
 //!                                                       connection (#EDE-172 P7)
 //! ```
 //!
-//! #EDE-172: in a real Exponential Desktop session (the gate is on unless
+//! #EDE-172: in a real arcOS session (the gate is on unless
 //! root's `/etc/exponential-desktop/control.toml` says `[control] consent =
-//! false`), `exponential-ctl` is refused, nobody asked (#EXP-2898). A VM, a
+//! false`), `arcos-ctl` is refused, nobody asked (#EXP-2898). A VM, a
 //! CI machine or a dev build turns the gate off there, or names
-//! `/usr/bin/exponential-ctl` in it (`principal = "root"`).
+//! `/usr/bin/arcos-ctl` in it (`principal = "root"`).
 //!
 //! With a space's token in `$EDE_TOKEN` the other commands act in that
 //! space: `windows`, `outputs`, `capture`, `key`, `pointer`.
@@ -44,7 +44,7 @@ use std::{
 
 use ede_protocol::{Capability, CaptureTarget, Client, ErrorCode, InputEvent, SessionId, SpaceId, WindowId};
 
-const USAGE: &str = "usage: exponential-ctl windows | outputs | output NAME [--scale S] [--mode WxH@R] [--position X,Y] [--transform normal|90|180|270|flipped…] [--primary] | capture [--output NAME | --window ID | --space ID] --png FILE [--expect-drawn] | space create [WxH] [--session NAME] | space list | space destroy ID | launch [--cwd DIR] [--env K=V] -- ARGV | key CODE [--pressed|--released] [--bindings] | pointer X Y [--click|--press|--release] [--right|--middle] [--wheel N] [--bindings] | minimize ID | restore ID | clipboard set [--mime M] [--hint] (--file F | TEXT) | session (those commands from stdin, one per line)";
+const USAGE: &str = "usage: arcos-ctl windows | outputs | output NAME [--scale S] [--mode WxH@R] [--position X,Y] [--transform normal|90|180|270|flipped…] [--primary] | capture [--output NAME | --window ID | --space ID] --png FILE [--expect-drawn] | space create [WxH] [--session NAME] | space list | space destroy ID | launch [--cwd DIR] [--env K=V] -- ARGV | key CODE [--pressed|--released] [--bindings] | pointer X Y [--click|--press|--release] [--right|--middle] [--wheel N] [--bindings] | minimize ID | restore ID | clipboard set [--mime M] [--hint] (--file F | TEXT) | session (those commands from stdin, one per line)";
 
 /// A command that does not parse.
 #[derive(Debug)]
@@ -144,9 +144,9 @@ fn main() -> ExitCode {
     let mut ede = match Client::connect_env_waiting(HELLO_WITHIN) {
         Ok(ede) => ede,
         Err(e) => {
-            eprintln!("exponential-ctl: {e}");
+            eprintln!("arcos-ctl: {e}");
             if refused(&e) {
-                eprintln!("exponential-ctl: Exponential Desktop did not let exponential-ctl in. A test machine or a dev build says `[control] consent = false` in /etc/exponential-desktop/control.toml, or names /usr/bin/exponential-ctl there.");
+                eprintln!("arcos-ctl: arcOS did not let arcos-ctl in. A test machine or a dev build says `[control] consent = false` in /etc/exponential-desktop/control.toml, or names /usr/bin/arcos-ctl there.");
             }
             return ExitCode::FAILURE;
         }
@@ -161,7 +161,7 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
         Err(e) => {
-            eprintln!("exponential-ctl: {e}");
+            eprintln!("arcos-ctl: {e}");
             ExitCode::FAILURE
         }
     }
@@ -172,7 +172,7 @@ fn refused(e: &ede_protocol::Error) -> bool {
     matches!(e, ede_protocol::Error::Failed(f) if f.code == ErrorCode::Unauthorized)
 }
 
-/// `exponential-ctl session` (#EDE-172 P7): every line of stdin is a
+/// `arcos-ctl session` (#EDE-172 P7): every line of stdin is a
 /// command, run on this process's one connection. A line that fails says so on stderr (`line N:`)
 /// and the next one runs; the exit status is 1 if any failed. Empty lines
 /// and `#` comments are skipped.
@@ -186,7 +186,7 @@ fn session(ede: &mut Client) -> ExitCode {
         }
         let outcome = words(trimmed).map_err(|e| -> Box<dyn std::error::Error> { e.into() }).and_then(|args| if args.first().map(String::as_str) == Some("session") { Err(Usage.into()) } else { run(ede, args.into_iter()) });
         if let Err(e) = outcome {
-            eprintln!("exponential-ctl: line {}: {e}", n + 1);
+            eprintln!("arcos-ctl: line {}: {e}", n + 1);
             failed = true;
         }
         use std::io::Write;

@@ -11,7 +11,7 @@
 #   libraries, waits: the desktop never upgrades mid-session). Waits up to
 #   5 minutes for the dpkg lock (unattended-upgrades, a person's apt), keeps
 #   every changed config file.
-# - dnf: the Exponential repository alone, exponential-desktop excluded (the
+# - dnf: the Exponential repository alone, arcos (exponential-desktop) excluded (the
 #   same rule: an upgrade that needs it fails and waits).
 # - pacman: Arch has no partial upgrades; the app comes with `pacman -Syu`.
 # The app sees the new binary and restarts onto it at a quiet moment.
@@ -41,7 +41,7 @@ if command -v apt-get >/dev/null 2>&1 && [ -f "$sources" ]; then
   say "upgraded $from -> $(version)"
 elif command -v dnf >/dev/null 2>&1 && [ -f /etc/yum.repos.d/exponential.repo ]; then
   from="$(version)"
-  if dnf -y -q --refresh --repo=exponential --exclude=exponential-desktop --setopt=install_weak_deps=False upgrade exponential-app; then
+  if dnf -y -q --refresh --repo=exponential --exclude=exponential-desktop --exclude=arcos --setopt=install_weak_deps=False upgrade exponential-app; then
     say "$from -> $(version)"
   else
     say "waiting: dnf cannot upgrade exponential-app alone ($from)"

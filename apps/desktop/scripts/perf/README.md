@@ -41,7 +41,7 @@ You can also run the headless bench alone: `EXP_LAG_STRESS=<threads|all> cargo t
 
 ## GPU real window: `lag-gpu.sh` (#EXP-2611)
 
-On Xvfb every IDE frame is a ~45 ms software redraw of the whole window, so `lag-window.sh` can't tell one frame from two. `lag-gpu.sh` runs one arm per call: one app, idle or stressed. It needs the bench client `ede-latency-bench` (`apps/ede`, `cargo build --release -p ede-bench`) and an `exponential-compositor` built from the same commit as the IDE under test (`EDE_BENCH_COMPOSITOR`, required).
+On Xvfb every IDE frame is a ~45 ms software redraw of the whole window, so `lag-window.sh` can't tell one frame from two. `lag-gpu.sh` runs one arm per call: one app, idle or stressed. It needs the bench client `ede-latency-bench` (`apps/ede`, `cargo build --release -p ede-bench`) and an `arcos-compositor` built from the same commit as the IDE under test (`EDE_BENCH_COMPOSITOR`, required).
 
 - **Compositor:** a PRIVATE headless one at 1920x1200 with `EDE_HEADLESS_GLES=/dev/dri/renderD128`, so the Intel iGPU draws it. It has its own `XDG_RUNTIME_DIR`, HOME and session bus, and no `DISPLAY`.
 - **Apps:** the IDE runs on Vulkan (`intel_icd.json`), on a fresh copy of a `lag_seed_db` data dir (`--seed`), offline. Chromium runs with `--ozone-platform=wayland` and its GPU process on the same render node. Each arm records the render node per process (`<tag>.gpu.txt`) and a picture (`<tag>.png`).
@@ -49,13 +49,13 @@ On Xvfb every IDE frame is a ~45 ms software redraw of the whole window, so `lag
 - **Scenarios:** the same points as `lag-window.sh`, relative to the window. Hover and click alternate Board 0 and Board 1 of Team 0. Wheel ticks ±30 on the rail. Type alternates `a` and backspace in the Home composer, because the Assistant widget doesn't open on Wayland. Each sample waits 150 ms + a random 0..1 refresh first.
 - **Isolation:** each arm is ONE `systemd-run --user --wait` unit (app.slice, MemoryMax 6G, no swap, CPUQuota 100 % per CPU) pinned to `--cpus` (default 8-15). Stressed adds one same-weight busy loop per CPU. The unit ends with the arm, and processes are killed by their recorded group only. The script refuses to start while a game runs.
 
-**Compositor = the commit under test (from 2026-12-10, #EXP-2555).** The script refuses the installed `/usr/bin/exponential-compositor` unless `LAG_INSTALLED_COMPOSITOR=1`, and warns loudly when it is allowed; each arm writes the compositor it ran into `<tag>.compositor.txt`. On mint the installed one is eDE 0.2.46, older than #4199 (an idle output renders as soon as damage arrives), #4232 (the compositor's own nice −10) and #54 (wp_presentation). **Every stressed table of this rig before 2026-12-10 ran on 0.2.46**, including the tables below and the IDE ~43 / ~33 / ~64 ms (hover / type / click). On a compositor built from master 483a50fc the IDE's frame is on screen ~3 ms after its commit (fence ~2 ms + render ~1.2 ms, rendered at once); see the #EXP-2555 sub-issue for the tables.
+**Compositor = the commit under test (from 2026-12-10, #EXP-2555).** The script refuses the installed `/usr/bin/arcos-compositor` unless `LAG_INSTALLED_COMPOSITOR=1`, and warns loudly when it is allowed; each arm writes the compositor it ran into `<tag>.compositor.txt`. On mint the installed one is eDE 0.2.46, older than #4199 (an idle output renders as soon as damage arrives), #4232 (the compositor's own nice −10) and #54 (wp_presentation). **Every stressed table of this rig before 2026-12-10 ran on 0.2.46**, including the tables below and the IDE ~43 / ~33 / ~64 ms (hover / type / click). On a compositor built from master 483a50fc the IDE's frame is on screen ~3 ms after its commit (fence ~2 ms + render ~1.2 ms, rendered at once); see the #EXP-2555 sub-issue for the tables.
 
 ```sh
 cd apps/ede && CARGO_TARGET_DIR=~/.cache/exp-<session>/target-ede \
   ../../scripts/lanes/lane.sh heavy <owner> -- cargo build --release -p ede-bench -p ede-compositor --features ede-compositor/udev
 export EDE_BENCH_BIN=~/.cache/exp-<session>/target-ede/release/ede-latency-bench
-export EDE_BENCH_COMPOSITOR=~/.cache/exp-<session>/target-ede/release/exponential-compositor
+export EDE_BENCH_COMPOSITOR=~/.cache/exp-<session>/target-ede/release/arcos-compositor
 P=apps/desktop/scripts/perf/lag-gpu.sh
 ../../scripts/lanes/lane.sh heavy <owner> -- $P --app ide --bin target/release/exp-desktop --seed <data dir> --mode idle|stressed --out runs --label master/idle/r1
 ../../scripts/lanes/lane.sh heavy <owner> -- $P --app chrome --mode idle|stressed --out runs --label chrome/idle/r1

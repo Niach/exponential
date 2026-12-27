@@ -3,16 +3,16 @@
 //! eDE's flip, P14):
 //!
 //! - **The list** ([`session_specs`]): the shell under its supervisor
-//!   (`exponential-ui supervise -- exponential-shell`), the polkit agent
-//!   (`exponential-sealed polkit`), the portal and the services daemon
-//!   (`exponential-services serve`, its intake at fd 3: [`crate::services`]),
+//!   (`arcos-ui supervise -- arcos-shell`), the polkit agent
+//!   (`arcos-sealed polkit`), the portal and the services daemon
+//!   (`arcos-services serve`, its intake at fd 3: [`crate::services`]),
 //!   and the app as the session's component (`exponential-app`, #EDE-227).
 //! - **Each in a scope of its own** (`systemd-run --user --scope
 //!   --slice=session.slice`, part of the session's targets as the units
 //!   were) where the person's user manager answers, else in the
 //!   compositor's cgroup. Their systemd units stay installed, conditioned
 //!   off by `EDE_HELPERS_SPAWNED`, which every process the compositor
-//!   starts gets and `exponential-session --ready` exports.
+//!   starts gets and `arcos-session --ready` exports.
 //! - **Their way in is inherited, never read**: fd 3 is a channel the
 //!   compositor made (`EDE_CONTROL_FD=3`, [`ede_protocol::Client::inherited`]),
 //!   fd 4 a Wayland connection it made (`WAYLAND_SOCKET=4`), so it knows
@@ -55,7 +55,7 @@ pub enum Kind {
     /// The shell: its pinned space view and its Agent spaces list are black
     /// in captures of the person's output.
     Shell,
-    /// `exponential-sealed` (the polkit agent, the lock): its surfaces are
+    /// `arcos-sealed` (the polkit agent, the lock): its surfaces are
     /// protected.
     Sealed,
     /// #EDE-322 (PR C): a root-owned desktop entry the person started from
@@ -214,14 +214,14 @@ pub const SECRETS_CONFIG_ENV: &str = "EDE_SECRETS_CONFIG";
 
 /// The secrets helper's whole environment: [`SECRETS_ENV`] from `base`
 /// (absolute paths only), its state folder
-/// (`$XDG_STATE_HOME/exponential-desktop/secrets`, else under
+/// (`$XDG_STATE_HOME/arcos/secrets`, else under
 /// `$HOME/.local/state`) and `config`.
 pub fn secrets_env(base: &[(OsString, OsString)], config: Option<&Path>) -> Vec<(OsString, OsString)> {
     let get = |k: &str| base.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).filter(|v| !v.is_empty());
     let mut env: Vec<(OsString, OsString)> = SECRETS_ENV.iter().filter_map(|k| Some((OsString::from(k), get(k)?))).filter(|(k, v)| k == "DBUS_SESSION_BUS_ADDRESS" || Path::new(v).is_absolute()).collect();
     let state_home = get("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| get("HOME").map(PathBuf::from).filter(|p| p.is_absolute()).map(|h| h.join(".local/state")));
     if let Some(state_home) = state_home {
-        env.push((SECRETS_STATE_ENV.into(), state_home.join("exponential-desktop").join("secrets").into_os_string()));
+        env.push((SECRETS_STATE_ENV.into(), state_home.join("arcos").join("secrets").into_os_string()));
     }
     if let Some(config) = config {
         env.push((SECRETS_CONFIG_ENV.into(), config.as_os_str().to_owned()));
@@ -252,14 +252,14 @@ pub fn session_specs(secrets: bool) -> Vec<Spec> {
     let mut specs = vec![
         Spec {
             name: SHELL.into(),
-            argv: vec![installed("exponential-ui", false), "supervise".into(), "--".into(), installed("exponential-shell", false)],
+            argv: vec![installed("arcos-ui", false), "supervise".into(), "--".into(), installed("arcos-shell", false)],
             channel: Some(Channel::Root),
             wayland: Some(Wayland::Asked(Kind::Shell)),
             env: vec![("RUST_LOG".into(), "info,wgpu_core=warn,wgpu_hal=warn".into())],
         },
         Spec {
             name: "exponential-polkit-agent".into(),
-            argv: vec![installed("exponential-sealed", false), "polkit".into()],
+            argv: vec![installed("arcos-sealed", false), "polkit".into()],
             channel: Some(Channel::Child { session: "exponential-polkit-agent".into(), capabilities: vec![] }),
             wayland: Some(Wayland::AtStart(Kind::Sealed)),
             env: vec![],
@@ -280,7 +280,7 @@ pub fn session_specs(secrets: bool) -> Vec<Spec> {
     if secrets {
         specs.push(Spec {
             name: crate::services::SECRETS.into(),
-            argv: vec![installed(crate::services::SECRETS, false), "serve".into()],
+            argv: vec![installed("arcos-secrets", false), "serve".into()],
             channel: Some(Channel::Child { session: crate::services::SECRETS.into(), capabilities: vec![] }),
             wayland: None,
             env: vec![],
@@ -288,7 +288,7 @@ pub fn session_specs(secrets: bool) -> Vec<Spec> {
     }
     specs.extend([
         // #EDE-172 (P13): no services.sock; connections come over its intake.
-        Spec { name: crate::services::SERVICES.into(), argv: vec![installed("exponential-services", false), "serve".into()], channel: Some(Channel::Intake), wayland: None, env: vec![("RUST_LOG".into(), "info".into())] },
+        Spec { name: crate::services::SERVICES.into(), argv: vec![installed("arcos-services", false), "serve".into()], channel: Some(Channel::Intake), wayland: None, env: vec![("RUST_LOG".into(), "info".into())] },
     ]);
     // #EDE-227: the app as the session's component, the login's holder
     // (its account, install, keys, device and coding sessions). Started
@@ -605,7 +605,7 @@ impl Ede {
                 let mut cmd = Command::new(&units.systemd_run);
                 cmd.args(["--user", "--scope", "--collect", "--quiet", "--slice=session.slice", &format!("--unit={unit}")]);
                 // Part of the session as the units were: it ends with it.
-                cmd.args(["-p", "PartOf=graphical-session.target", "-p", "PartOf=exponential-session.target"]);
+                cmd.args(["-p", "PartOf=graphical-session.target", "-p", "PartOf=arcos-session.target"]);
                 // #EXP-2555: the panel and the polkit prompt outweigh their siblings.
                 if let Some(weight) = crate::priority::helper_cpu_weight(name) {
                     cmd.args(["-p", &format!("CPUWeight={weight}")]);

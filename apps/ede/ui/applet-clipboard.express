@@ -1,4 +1,4 @@
-# Exponential Desktop's factory clipboard manager (#EDE-315, Diodon's replacement; design #EDE-301): the
+# arcOS's factory clipboard manager (#EDE-315, Diodon's replacement; design #EDE-301): the
 # taskbar's clipboard button or Super+V opens it above the taskbar, 500×600 at most and held inside the work
 # area like every popup. The history the shell keeps (ede-clipboard's feed, /clipboard): every space's
 # copies (#EDE-126), pinned then recent, each with its space and kind (text, picture, files, colour, a

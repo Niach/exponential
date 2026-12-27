@@ -267,7 +267,7 @@ impl Service {
         })
     }
 
-    /// One of the `secrets` domain's actions (`exponential-services`' list).
+    /// One of the `secrets` domain's actions (`arcos-services`' list).
     pub fn call(&self, action: &str, args: &Value) -> Result<Value, String> {
         let mut inner = lock(&self.inner);
         // Read under the lock: a tick behind the last one is a clock jump.

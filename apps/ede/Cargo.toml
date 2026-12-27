@@ -1,4 +1,4 @@
-# eDE, the Exponential Desktop Environment (#NEW-10): a Wayland compositor plus
+# eDE, the arcOS Environment (#NEW-10): a Wayland compositor plus
 # a shell drawn in eUI. Its own Cargo workspace, apart from apps/desktop: the
 # compositor never links gpui, and eDE depends on the shared libraries, never
 # the other way round (plan v5, chat 196b5162). The shell (`ede-shell`) and

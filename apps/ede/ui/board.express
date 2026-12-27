@@ -1,4 +1,4 @@
-# Exponential Desktop's board window (#EDE-363): a board as the shell's own window, one per board
+# arcOS's board window (#EDE-363): a board as the shell's own window, one per board
 # (`board:<id>`: the start menu's tree, a link; an open one comes to the front, a minimized one is
 # restored). The holder (the Exponential app, the one store) builds the board from the catalogue over
 # its reads (ui::ede_board, the page `board:<id>` of the bus's `doc`; presses = `doc-event`): the pill

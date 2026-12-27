@@ -33,7 +33,7 @@ export const MENUS: NavMenu[] = [
     items: [
       { label: `Apps`, href: `/sdk/apps/`, icon: AppWindow },
       { label: `Agents`, href: `/sdk/agents/`, icon: Bot },
-      { label: `Exponential Desktop`, href: `/desktop/`, icon: Monitor },
+      { label: `arcOS`, href: `/desktop/`, icon: Monitor },
       { label: `Download`, href: `/download/`, icon: Download },
       { label: `Self-host`, href: `/docs/get-started/self-host/`, icon: Server },
     ],

@@ -59,7 +59,8 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 - **Remove a computer**: removing a computer from your devices also ends its sign-in.
 - **Answers from the phone**: an answer the server can't take yet is kept on the phone and sent by itself, and "You're offline" only shows when the phone really has no connection.
 - **Text in cards**: selecting text in a question or plan card on the desktop no longer scrolls it.
-- **iPhone**: text you typed is still there after the app crashed or was closed."##,
+- **iPhone**: text you typed is still there after the app crashed or was closed.
+- **arcOS**: the Linux desktop, Exponential Desktop, is called arcOS now and moves over with its next update."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

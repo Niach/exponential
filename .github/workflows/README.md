@@ -61,8 +61,8 @@ route to it and the Hetzner firewall stays unchanged. Ways in:
   it rebuilds the tag, uploads only the binaries whose build-id matches the
   published asset (the job fails naming the others), and publishes nothing.
   Linux desktop releases up to 0.14.183 were built on the Mint (another
-  checkout path in the debug info), so they cannot be backfilled any more. eDE's `exponential-shell` and
-  `exponential-sealed` do not rebuild reproducibly, so for them only the
+  checkout path in the debug info), so they cannot be backfilled any more. eDE's `arcos-shell` and
+  `arcos-sealed` do not rebuild reproducibly, so for them only the
   release's own upload counts.
 - Event ingest never crosses Cloudflare: clients post to our backend's
   `/api/monitoring` tunnel, and the web app forwards to `http://glitchtip-web:8000`

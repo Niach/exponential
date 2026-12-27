@@ -1,4 +1,4 @@
-// Exponential Desktop (#EDE-293): the active local session may start the
+// arcOS (#EDE-293): the active local session may start the
 // Exponential app's upgrade unit, and only that unit, without a password
 // (the app starts it when it sees a newer release). The unit takes no
 // arguments: it upgrades exponential-app from the Exponential repository

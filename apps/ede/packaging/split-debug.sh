@@ -12,7 +12,7 @@ set -euo pipefail
 stage="$1"
 out="$2"
 mkdir -p "$out"
-for bin in "$stage"/usr/bin/* "$stage"/usr/libexec/xdg-desktop-portal-exponential "$stage"/usr/libexec/exponential-space-guard; do
+for bin in "$stage"/usr/bin/* "$stage"/usr/libexec/xdg-desktop-portal-exponential "$stage"/usr/libexec/arcos-space-guard; do
   [ -f "$bin" ] || continue
   file -b "$bin" | grep -q '^ELF' || continue
   name="$(basename "$bin")"

@@ -1,23 +1,23 @@
-//! #EDE-126: `exponential-ctl space`, `launch` and `capture --space`
+//! #EDE-126: `arcos-ctl space`, `launch` and `capture --space`
 //! against a headless compositor on a runtime directory of its own.
 
 use std::{path::Path, process::Command};
 
 use ede_compositor::{backend::headless::Harness, Config};
 
-/// Runs `exponential-ctl ARGS` there; `token` = a space's, in `EDE_TOKEN`.
+/// Runs `arcos-ctl ARGS` there; `token` = a space's, in `EDE_TOKEN`.
 fn ctl(runtime: &Path, token: Option<&str>, args: &[&str]) -> (bool, String, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_exponential-ctl"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_arcos-ctl"));
     cmd.args(args).env("XDG_RUNTIME_DIR", runtime).env("WAYLAND_DISPLAY", "wayland-test").env_remove("EDE_TOKEN");
     if let Some(token) = token {
         cmd.env("EDE_TOKEN", token);
     }
-    let out = cmd.output().expect("exponential-ctl runs");
+    let out = cmd.output().expect("arcos-ctl runs");
     (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
 fn ok(run: (bool, String, String)) -> String {
-    assert!(run.0, "exponential-ctl failed: {}", run.2);
+    assert!(run.0, "arcos-ctl failed: {}", run.2);
     run.1
 }
 

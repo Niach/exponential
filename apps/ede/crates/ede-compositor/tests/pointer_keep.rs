@@ -239,8 +239,8 @@ fn game_origin(h: &Harness) -> (f64, f64) {
     })
 }
 
-/// A sealed prompt (`exponential-sealed`'s Exclusive or OnDemand overlay)
-/// on output `output`; this process stands in for `exponential-sealed`.
+/// A sealed prompt (`arcos-sealed`'s Exclusive or OnDemand overlay)
+/// on output `output`; this process stands in for `arcos-sealed`.
 fn sealed_prompt(h: &Harness, s: &mut Session, output: usize, keyboard: KeyboardInteractivity) -> common::Layer {
     let pid = std::process::id();
     h.with(move |ede| ede.sealed_stand_in = Some(pid));

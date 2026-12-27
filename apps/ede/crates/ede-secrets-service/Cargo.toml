@@ -1,7 +1,7 @@
 [package]
 autobins = false
 name = "ede-secrets-service"
-description = "Exponential Desktop's secret manager as a process (#EDE-316): `exponential-secrets` holds ede-secrets' policy, log, stores and sync keeper behind one lock and answers the `secrets` domain of exponential-services over the one channel that daemon hands it. Off unless turned on; no agent-facing surface"
+description = "arcOS's secret manager as a process (#EDE-316): `arcos-secrets` holds ede-secrets' policy, log, stores and sync keeper behind one lock and answers the `secrets` domain of arcos-services over the one channel that daemon hands it. Off unless turned on; no agent-facing surface"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 ede-secrets = { path = "../ede-secrets" }
-# The channel's framing and fd hand-over (as exponential-services speaks it).
+# The channel's framing and fd hand-over (as arcos-services speaks it).
 ede-protocol = { path = "../../../desktop/crates/ede-protocol" }
 serde.workspace = true
 serde_json = "1"
@@ -28,7 +28,7 @@ tempfile = "3"
 ede-secrets = { path = "../ede-secrets", features = ["test-seam"] }
 ede-services = { path = "../ede-services" }
 
-# The installed name (Exponential Desktop); the crate keeps its ede- name.
+# The installed name (arcOS); the crate keeps its ede- name.
 [[bin]]
-name = "exponential-secrets"
+name = "arcos-secrets"
 path = "src/main.rs"

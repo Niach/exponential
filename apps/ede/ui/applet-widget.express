@@ -1,4 +1,4 @@
-# Exponential Desktop's factory widget details (#EDE-314): a press on a taskbar widget opens it above that
+# arcOS's factory widget details (#EDE-314): a press on a taskbar widget opens it above that
 # widget: its readings as rows, each with its value in tabular figures and a history line (ede-widgets'
 # detail, /widgets/detail): Processor = all cores, then one row per core; Memory = used, available, swap;
 # Temperature = one row per sensor; Graphics = load, VRAM and temperature per adapter. A reading the machine

@@ -1,4 +1,4 @@
-# Exponential Desktop's factory Voice tray (#EDE-267, part of #EDE-240): the popup of the taskbar's
+# arcOS's factory Voice tray (#EDE-267, part of #EDE-240): the popup of the taskbar's
 # Voice status icon (taskbar.express `voice_tray`, Cinnamon's applet left click), above it at its right
 # end. Voice and calls live in the login's holder; it feeds /voice (packages/etalk voice.json `edeTray`
 # over the session bus' voice board). The voice agent is the global Assistant. No call: the agent's

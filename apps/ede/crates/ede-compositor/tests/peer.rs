@@ -2,7 +2,7 @@
 //! when it runs that root-owned file in the compositor's user namespace: a
 //! copy, a rename, or the genuine file run from a child user namespace is
 //! not; a connection's peer is the process that connected; a copied
-//! `exponential-sealed` draws an ordinary surface, visible in captures.
+//! `arcos-sealed` draws an ordinary surface, visible in captures.
 
 mod common;
 
@@ -73,7 +73,7 @@ fn a_real_binary_a_copy_and_a_user_namespace_child() {
     let (_real, peer) = running(Command::new(&sleep).arg("30"), "sleep");
     let peer = peer.expect("the genuine sleep");
     assert!(peer.same_userns && installed.is(&peer, "sleep"), "{peer:?}");
-    assert!(!installed.is(&peer, "exponential-sealed"), "one name, one file");
+    assert!(!installed.is(&peer, "arcos-sealed"), "one name, one file");
     assert!(peer.pidfd.is_some(), "a pidfd for the very process");
 
     let dir = tempfile::tempdir().unwrap();
@@ -139,7 +139,7 @@ fn role_connect() {
     let _ = std::io::stdin().read_line(&mut line);
 }
 
-/// The layer a copy of `exponential-sealed` maps (this test binary under
+/// The layer a copy of `arcos-sealed` maps (this test binary under
 /// that name, in a directory the person owns) is an ordinary one: drawn in
 /// a capture, not black. The same surface from the sealed stand-in (a
 /// test's own word, by pid) is black.
@@ -148,7 +148,7 @@ fn a_copied_exponential_sealed_gets_no_protected_surface() {
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
     let h = Harness::start(Config::default(), &[(800, 600)]);
     let dir = tempfile::tempdir().unwrap();
-    let copy = dir.path().join("exponential-sealed");
+    let copy = dir.path().join("arcos-sealed");
     common::exec::copy_exec(&std::env::current_exe().unwrap(), &copy, b"");
     let path = dir.path().join("wayland-test");
     let listener = UnixListener::bind(&path).unwrap();
@@ -175,7 +175,7 @@ fn a_copied_exponential_sealed_gets_no_protected_surface() {
         until("the layer outlived its process", || !h.with(|ede| ede.desk.space.outputs().any(|o| smithay::desktop::layer_map_for_output(o).layers().next().is_some())));
         (red, sealed)
     };
-    assert_eq!(draw(false), (true, false), "a copy named exponential-sealed is no sealed surface");
+    assert_eq!(draw(false), (true, false), "a copy named arcos-sealed is no sealed surface");
     assert_eq!(draw(true), (false, true), "the stand-in's is: black in the capture");
 }
 

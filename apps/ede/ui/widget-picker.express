@@ -1,4 +1,4 @@
-# Exponential Desktop's factory Add widget picker (#EDE-314, design #EDE-301): the panel's right-click Add
+# arcOS's factory Add widget picker (#EDE-314, design #EDE-301): the panel's right-click Add
 # widget opens it over the panel's right end, 500×600 with the keyboard. Search (/widgets/picker/query) over
 # the widgets that ship with eDE (ede-widgets' picker: Processor, Memory, Temperature, Graphics, Colour
 # picker, Weather), each with a live sample in tabular figures; Add puts one in the chosen panel area (the

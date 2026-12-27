@@ -1,4 +1,4 @@
-# Exponential Desktop's factory computer-use tray (#EDE-266, part of #EDE-240): the popup of the
+# arcOS's factory computer-use tray (#EDE-266, part of #EDE-240): the popup of the
 # taskbar's computer-use status icon (taskbar.express `cu_tray`, Cinnamon's applet left click), above it
 # at its right end. It replaces the Agent spaces list (#EXP-2024) and folds the same /spaces rows
 # (uicore spaces.json `tray` over the holder's `sessions` feed, /cuTray): the header with the space

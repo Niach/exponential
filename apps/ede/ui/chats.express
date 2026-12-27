@@ -1,4 +1,4 @@
-# Exponential Desktop's Chats list (#EDE-362): THE Chats page (chats.json, the app's Chats page) as a
+# arcOS's Chats list (#EDE-362): THE Chats page (chats.json, the app's Chats page) as a
 # window of the shell (app id at.exponential.page, grouped with the shell's other Exponential windows; eDE's frame, × closes it, one instance). The session
 # area's All chats (its panel's header and its applet menu) opens it; no app window. The holder (the
 # Exponential app, the one store) builds the list from the catalogue over every member team's chats

@@ -80,7 +80,7 @@ pub struct Spaces {
     /// is a tmpfs the person's session shares.
     pub dir: Option<PathBuf>,
     /// Where this compositor's spaces keep their homes, on disk
-    /// (`$XDG_CACHE_HOME/exponential-desktop/spaces/p<pid>`, [`Spaces::open_homes`]);
+    /// (`$XDG_CACHE_HOME/arcos/spaces/p<pid>`, [`Spaces::open_homes`]);
     /// `None` = in each space's directory.
     pub homes: Option<PathBuf>,
     /// The seats of closed spaces, until they can go ([`close`]).

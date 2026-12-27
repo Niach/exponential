@@ -22,7 +22,7 @@ use ede_protocol::{
     Capability, SessionId,
 };
 
-const COMPOSITOR: &str = env!("CARGO_BIN_EXE_exponential-compositor");
+const COMPOSITOR: &str = env!("CARGO_BIN_EXE_arcos-compositor");
 
 fn until(what: &str, mut ok: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);

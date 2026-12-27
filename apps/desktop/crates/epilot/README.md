@@ -4,7 +4,7 @@ Computer use as a library: an agent drives this machine's **real** pointer and
 keyboard through the OS input APIs (XTest on X11, eDE's `ede-protocol` on eDE,
 CGEvent on macOS, SendInput on Windows) and sees the screen as screenshots fitted to the model's frame. While it
 works the person's own input is locked; **Esc** aborts. On the person's
-screen that is foreground only, with no second pointer; on Exponential Desktop a
+screen that is foreground only, with no second pointer; on arcOS a
 run can work in an agent space of its own instead (`grant_space`), beside the
 person. No accessibility tree, pixels only.
 
@@ -76,7 +76,7 @@ display picture.
 | `readiness()` / `permissions()` | the state now, never prompting (a doctor line) |
 | `prepare()` / `prepare_in_background()` | ask for the permissions and prove the backend opens |
 | `grant(session_id, label) -> Grant` | start the endpoint once, mint the run's token (an earlier one of the same run dies) |
-| `space_offer() -> SpaceOffer`, `grant_space(session_id, label)` | Exponential Desktop's agent spaces: whether one is offered now (`Offered`, `No(SpaceBlock)`, `Unknown`; from a cache, never waiting), and a run admitted into one (its first call asks the desktop again and makes no space unless it says ready) |
+| `space_offer() -> SpaceOffer`, `grant_space(session_id, label)` | arcOS's agent spaces: whether one is offered now (`Offered`, `No(SpaceBlock)`, `Unknown`; from a cache, never waiting), and a run admitted into one (its first call asks the desktop again and makes no space unless it says ready) |
 | `set_switch(on)`, `state()` | the device's Computer use switch, set where the host sees it move; `Off`, `Idle` or `Acting` (#EXP-2898: every rule is in `core`) |
 | `revoke`, `turn_started`, `stop`, `on_abort`, `shutdown` | the run's lifecycle |
 | `set_presence_observer(Fn(Option<Banner>))` | the host's banner hook; called at once with the current state. `Some` from a run's first screen call, looking included, until 30 s after its last (`holds` = the person's input is held). Every call waits up to 5 s for `Banner::visible(true)`, else it answers `bannerNotShown` and does nothing. Without an observer (a headless daemon) a system notification says the same words; a notification the desktop took counts as visible, and where there is none (Windows) screen calls are refused |

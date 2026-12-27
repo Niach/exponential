@@ -97,7 +97,7 @@ impl KeyringStore {
 
     fn save_in(&self, session: &OwnedObjectPath, backend: &BackendId, association: &Association) -> Result<(), StoreError> {
         let attrs: HashMap<String, String> = HashMap::from([("application".into(), APPLICATION.into()), ("backend".into(), backend.0.clone()), ("id".into(), association.id.clone()), ("hash".into(), association.hash.clone())]);
-        let props: HashMap<&str, Value> = HashMap::from([("org.freedesktop.Secret.Item.Label", Value::from(format!("Exponential Desktop: KeePassXC connection ({})", backend.0))), ("org.freedesktop.Secret.Item.Attributes", Value::from(attrs))]);
+        let props: HashMap<&str, Value> = HashMap::from([("org.freedesktop.Secret.Item.Label", Value::from(format!("arcOS: KeePassXC connection ({})", backend.0))), ("org.freedesktop.Secret.Item.Attributes", Value::from(attrs))]);
         let session_path: ObjectPath = session.as_ref();
         let secret = Secret::new(association.key.expose().to_vec());
         let body = (props, (session_path, Vec::<u8>::new(), secret.expose(), "text/plain"), true);

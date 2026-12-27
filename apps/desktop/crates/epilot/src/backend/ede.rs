@@ -320,11 +320,11 @@ fn remember(socket: &Path, said: Said) {
 pub(crate) fn no_space(offer: &SpaceOffer) -> String {
     let why = match offer {
         SpaceOffer::Offered => return "This desktop offers an agent space.".to_string(),
-        SpaceOffer::No(SpaceBlock::NotDesktop) => "it is not Exponential Desktop".to_string(),
-        SpaceOffer::No(SpaceBlock::OlderDesktop) => "its Exponential Desktop is too old for agent spaces (the person can update it)".to_string(),
+        SpaceOffer::No(SpaceBlock::NotDesktop) => "it is not arcOS".to_string(),
+        SpaceOffer::No(SpaceBlock::OlderDesktop) => "its arcOS is too old for agent spaces (the person can update it)".to_string(),
         SpaceOffer::No(SpaceBlock::Unavailable(cause)) => format!("agent spaces are not available here ({cause})"),
         SpaceOffer::No(SpaceBlock::Driver) => "apps do not start in an agent space on this graphics driver yet".to_string(),
-        SpaceOffer::Unknown => "Exponential Desktop did not answer; try again in a moment".to_string(),
+        SpaceOffer::Unknown => "arcOS did not answer; try again in a moment".to_string(),
     };
     format!("This desktop offers no agent space: {why}. Nothing was done.")
 }
@@ -449,7 +449,7 @@ pub(crate) fn label(run: &str, label: &str) {
 
 /// #EXP-2804 (review S4): a person run where this process cannot mint
 /// (no `system` on its root, a handed `EDE_TOKEN`).
-const NO_RUN_GRANT: &str = "Exponential Desktop gave this app no way to make this run its own grant on the person's screen; nothing was done.";
+const NO_RUN_GRANT: &str = "arcOS gave this app no way to make this run its own grant on the person's screen; nothing was done.";
 
 /// #EXP-1925: the person run `run` ended: the grants minted for it end.
 /// Touches nothing when none was.

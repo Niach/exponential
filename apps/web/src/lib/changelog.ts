@@ -34,7 +34,17 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Remove a computer**: removing a computer from your devices also ends its sign-in.
 - **Answers from the phone**: an answer the server can't take yet is kept on the phone and sent by itself, and "You're offline" only shows when the phone really has no connection.
 - **Text in cards**: selecting text in a question or plan card on the desktop no longer scrolls it.
-- **iPhone**: text you typed is still there after the app crashed or was closed.`,
+- **iPhone**: text you typed is still there after the app crashed or was closed.
+- **arcOS**: the Linux desktop, Exponential Desktop, is called arcOS now and moves over with its next update.`,
+  },
+  {
+    id: `2026-12-27-arcos`,
+    date: `2026-12-27`,
+    title: `Exponential Desktop is arcOS`,
+    summary: `The Linux desktop is called arcOS now: the package is arcos and the login screen says arcOS, and your settings come along.`,
+    body: `- **arcOS**: the package is \`arcos\`, the programs are \`arcos-*\` and the login screen entry is arcOS. An installed Exponential Desktop moves onto it with its next update.
+- **Your settings**: your folders move to \`~/.config/arcos\` (and the state, data and cache folders beside it) at your first login.
+- **One manual step**: if the Updates button holds the update back, or the page says Up to date although you haven't got arcOS yet, run \`sudo apt update && sudo apt full-upgrade\` once.`,
   },
   {
     id: `2026-12-27-android-0-14-189`,

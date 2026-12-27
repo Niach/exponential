@@ -744,7 +744,7 @@ mod tests {
     #[test]
     fn the_profile_is_the_spaces_and_inside_a_sandboxed_apps_own_data() {
         let home = Path::new("/home/a");
-        let space_home = Path::new("/home/a/.cache/exponential-desktop/spaces/p9/space-1");
+        let space_home = Path::new("/home/a/.cache/arcos/spaces/p9/space-1");
         let browser = |kind, packaging| Browser { kind, name: "chromium", packaging, at: 0 };
         assert_eq!(profile_dir(&browser(Kind::Chromium, Packaging::System), home, space_home, 9, "space-1").unwrap(), space_home.join("browsers/chromium"));
         assert_eq!(profile_dir(&browser(Kind::Firefox, Packaging::Snap("firefox")), home, space_home, 9, "space-1").unwrap(), Path::new("/home/a/snap/firefox/common/exponential-space/p9-space-1"));

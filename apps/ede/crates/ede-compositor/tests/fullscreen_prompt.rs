@@ -1,5 +1,5 @@
 //! #EDE-107 headless: a sealed prompt (polkit, consent, share: an Exclusive
-//! layer of `exponential-sealed`) that opens while a window is fullscreen is
+//! layer of `arcos-sealed`) that opens while a window is fullscreen is
 //! the one layer drawn above that window, and it takes the keyboard and the
 //! click. #EDE-225: so are the shell's switcher, Expo, Scale and OSD. Every
 //! other layer stays hidden under fullscreen (#EDE-103).
@@ -97,8 +97,8 @@ fn layer_on(s: &mut Session, namespace: &str, on: Layer, output: Option<usize>, 
     common::Layer { index, surface, layer }
 }
 
-/// What `exponential-sealed polkit` maps: an Exclusive overlay. The test's
-/// own process plays `exponential-sealed` while the surface maps (a layer's
+/// What `arcos-sealed polkit` maps: an Exclusive overlay. The test's
+/// own process plays `arcos-sealed` while the surface maps (a layer's
 /// origin is decided once, then).
 fn sealed_prompt(h: &Harness, s: &mut Session, output: Option<usize>) -> common::Layer {
     sealed_prompt_taking(h, s, output, KeyboardInteractivity::Exclusive)
@@ -273,7 +273,7 @@ fn ordinary_layers_stay_hidden_and_unclickable_under_fullscreen_while_a_sealed_p
     assert_eq!(sealed.state.press_serial, None);
 }
 
-/// Only `exponential-sealed` is drawn above a fullscreen window: any other
+/// Only `arcos-sealed` is drawn above a fullscreen window: any other
 /// client's Exclusive overlay stays hidden like every layer.
 #[test]
 fn an_exclusive_overlay_of_another_client_stays_hidden_under_fullscreen() {

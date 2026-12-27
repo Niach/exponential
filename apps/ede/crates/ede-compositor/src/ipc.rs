@@ -518,14 +518,14 @@ impl Ede {
     }
 
     /// #EDE-316: connection `id` is the shell the compositor started
-    /// itself: the channel of its `exponential-shell` helper (the
+    /// itself: the channel of its `arcos-shell` helper (the
     /// supervisor), or one opened on that channel's own grant (the shell
     /// the supervisor runs). Known by connection, never by a session name:
     /// a `control.toml` binary holds the
     /// root grant too, and is not the person's shell. (A headless test's
     /// connection made while its `shell_stand_in` is set counts too.)
     pub(crate) fn ipc_is_shell(&self, id: u64) -> bool {
-        self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::peer::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
+        self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::helpers::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
     }
 
     /// Tests: the newest connection speaks as the computer-use principal
