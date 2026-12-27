@@ -280,6 +280,74 @@ pub fn settings(computer: &Computer, info: Option<&Info>) -> Value {
     json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some(), "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired})
 }
 
+/// #EXP-2939: this computer's CI and voice agent, beside [`Computer`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Exponential {
+    /// `None` = this computer can't run CI.
+    pub ci: Option<runner::ci_switch::Ci>,
+    /// What the app says of the voice agent; `Null` = not set up, `None` =
+    /// no app here to have one.
+    pub voice: Option<Value>,
+}
+
+const NOT_SET_UP: &str = "Not set up";
+
+fn jobs(count: usize) -> String {
+    if count == 1 { "1 job".into() } else { format!("{count} jobs") }
+}
+
+/// The tray's first page on a computer with Exponential: a row each for CI,
+/// the voice agent and the ARC.
+pub fn home(computer: &Computer, info: Option<&Info>, exponential: &Exponential) -> Value {
+    // `on`: `None` = no switch, the row leads somewhere.
+    let row = |id: &str, icon: &str, title: &str, state: String, on: Option<bool>| {
+        json!({"id": id, "icon": icon, "title": title, "state": state, "hasSwitch": on.is_some(), "on": on.unwrap_or(false), "leads": on.is_none()})
+    };
+    let mut rows = Vec::new();
+    let mut works = false;
+    if let Some(ci) = exponential.ci {
+        let state = match (ci.on, ci.off, ci.jobs) {
+            (true, _, _) if !ci.running => "Not running".into(),
+            (true, _, 0) => "Ready".into(),
+            (true, _, count) => format!("Running {}", jobs(count)),
+            (false, true, 0) => "Off".into(),
+            (false, true, count) => format!("Off · Finishing {}", jobs(count)),
+            (false, false, _) => NOT_SET_UP.into(),
+        };
+        works |= (ci.on || ci.jobs > 0) && ci.running;
+        rows.push(row("ci", "nav-ci", "CI runner", state, (ci.on || ci.off).then_some(ci.on)));
+    }
+    if let Some(voice) = &exponential.voice {
+        let on = voice["on"].as_bool();
+        works |= on == Some(true);
+        rows.push(row("voice", "mic", "Voice agent", voice["line"].as_str().unwrap_or(NOT_SET_UP).into(), on));
+    }
+    let need = need(computer, info);
+    let answers = computer.paired && need.is_none() && info.is_some_and(ready);
+    let arc = match (&need, computer.arcs.as_slice()) {
+        _ if !computer.paired => NOT_SET_UP.into(),
+        (Some(need), _) => need.title.clone(),
+        _ if !answers => "Getting ready".into(),
+        (None, []) => "Ready".into(),
+        (None, [(name, _)]) => format!("Answering {name}"),
+        (None, arcs) => format!("Answering {} ARCs", arcs.len()),
+    };
+    works |= answers;
+    rows.push(row("arc", "ui-circle", "ARC", arc, None));
+    json!({"name": computer.name, "status": if works { "Running" } else { "Nothing running" }, "rows": rows})
+}
+
+/// The voice agent's page: its other switches, then what else it does.
+pub fn voice_agent(voice: &Value) -> Value {
+    let rows = voice["rows"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let of = |switches: bool| -> Vec<Value> {
+        let row = |row: &&Value| json!({"id": row["id"], "label": row["label"], "on": row["checked"] == true, "off": row["enabled"] != true});
+        rows.iter().filter(|row| row["checked"].is_boolean() == switches).map(|value| row(&value)).collect()
+    };
+    let (switches, actions) = (of(true), of(false));
+    json!({"hasSwitches": !switches.is_empty(), "switches": switches, "hasActions": !actions.is_empty(), "actions": actions})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,5 +424,43 @@ mod tests {
         assert_eq!((shown["noArc"].as_bool(), shown["hasAccounts"].as_bool()), (Some(true), Some(true)));
         let paired = tray(&Computer { paired: true, ..alone }, None);
         assert_eq!(paired["hasAccounts"], false);
+    }
+
+    #[test]
+    fn home_says_what_runs_and_what_is_not_set_up() {
+        use runner::ci_switch::Ci;
+        let arc = |arcs: &[&str]| Computer { paired: true, running: true, arcs: arcs.iter().map(|name| (name.to_string(), None)).collect(), ..Default::default() };
+        let answers = info(Some(Who::Claude), [State::SignIn, State::Ready, State::SignIn]);
+        let says = |computer: &Computer, info: Option<&Info>, ci: Option<Ci>, voice: Option<Value>| {
+            let shown = home(computer, info, &Exponential { ci, voice });
+            let rows: Vec<String> = shown["rows"].as_array().unwrap().iter().map(|row| format!("{} {} {}", row["id"].as_str().unwrap(), row["state"].as_str().unwrap(), if row["hasSwitch"] == true { row["on"].to_string() } else { "leads".into() })).collect();
+            (shown["status"].as_str().unwrap().to_string(), rows)
+        };
+        let ci = |on, off, jobs| Some(Ci { on, off, jobs, running: true });
+        let voice = |on: bool, line: &str| Some(json!({"on": on, "line": line}));
+        assert_eq!(
+            says(&arc(&["ARC-7F3A"]), Some(&answers), ci(true, false, 2), voice(true, "Ready · Hey Assistant")),
+            ("Running".into(), vec!["ci Running 2 jobs true".into(), "voice Ready · Hey Assistant true".into(), "arc Answering ARC-7F3A leads".into()])
+        );
+        let none = Computer::default();
+        assert_eq!(
+            says(&none, None, ci(false, false, 0), Some(Value::Null)),
+            ("Nothing running".into(), vec!["ci Not set up leads".into(), "voice Not set up leads".into(), "arc Not set up leads".into()])
+        );
+        assert_eq!(says(&none, None, ci(false, true, 1), voice(false, "Off")), ("Running".into(), vec!["ci Off · Finishing 1 job false".into(), "voice Off false".into(), "arc Not set up leads".into()]));
+        // No CI and no app here: their rows are left out.
+        let claude_out = info(Some(Who::Claude), [State::Ready, State::SignIn, State::Ready]);
+        assert_eq!(says(&arc(&["a", "b"]), Some(&claude_out), None, None), ("Nothing running".into(), vec!["arc Claude is signed out leads".into()]));
+        assert_eq!(says(&arc(&["a", "b"]), Some(&answers), None, None).1, ["arc Answering 2 ARCs leads"]);
+        let stopped = Some(Ci { on: true, off: false, jobs: 0, running: false });
+        assert_eq!(says(&none, None, stopped, None), ("Nothing running".into(), vec!["ci Not running true".into(), "arc Not set up leads".into()]));
+    }
+
+    #[test]
+    fn the_voice_page_parts_switches_from_the_rest() {
+        let page = voice_agent(&json!({"rows": [{"id": "call", "label": "Call Max", "checked": null, "enabled": true}, {"id": "wakeWord", "label": "Wake word", "checked": true, "enabled": false}]}));
+        assert_eq!((page["switches"][0]["id"].as_str(), page["switches"][0]["on"].as_bool(), page["switches"][0]["off"].as_bool()), (Some("wakeWord"), Some(true), Some(true)));
+        assert_eq!((page["actions"][0]["id"].as_str(), page["hasActions"].as_bool()), (Some("call"), Some(true)));
+        assert_eq!(voice_agent(&Value::Null)["hasSwitches"], false);
     }
 }

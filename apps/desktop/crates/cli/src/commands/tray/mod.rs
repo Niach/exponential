@@ -4,9 +4,14 @@
 //! the ARC, signs in, starts the service. Other lines on stdout (the
 //! commands it uses print for a terminal) the app skips.
 //!
+//! #EXP-2939: where Exponential is on the computer it is THE tray: its first
+//! page has a row each for CI ([`runner::ci_switch`]), the voice agent (in
+//! the app, [`app`]) and the ARC. With an ARC alone it opens on the ARC's.
+//!
 //! It ends when its stdin closes, or when an update replaced this binary:
 //! the app then starts the new one.
 
+mod app;
 mod ui;
 mod view;
 
@@ -25,12 +30,14 @@ use backend_arc::here::{unix_now, Here};
 use backend_arc::kind::{self, AddArgs, Settings};
 use backend_arc::pair::Progress;
 use eagent::agent::CodingAgent;
-use runner::{background, prefs};
+use etalk::voice::TrayIcon;
+use runner::{background, ci_switch, prefs};
 use runner_core::backends::{AgentPolicy, Entry, Registry};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
-use self::view::{Browser, Computer, Offered, Setup};
+use self::app::{Act, App};
+use self::view::{Browser, Computer, Exponential, Offered, Setup};
 use super::{backends, CommandResult};
 use crate::context;
 
@@ -49,12 +56,25 @@ const START_GRACE: Duration = Duration::from_secs(20);
 /// How often the switch is read again (the IDE turns it too).
 const BACKGROUND_READ: Duration = Duration::from_secs(10);
 
+/// How long the CI switch stays where the person put it before the service
+/// has to have followed.
+const WISH: Duration = Duration::from_secs(15);
+/// How long the app may take over a press, until the page shows again what
+/// really is.
+const TRUTH: Duration = Duration::from_secs(2);
+/// How long an app that starts with the computer itself has for it.
+const APP_STARTS: Duration = Duration::from_secs(10);
+
+const LOGO: &str = include_str!("../../../../../assets/icons/logo-white.svg");
+
 const LOCK: &str = "tray.lock";
 /// A second start asks the first one to the front with this file.
 const FRONT: &str = "tray.front";
 
 enum Event {
     Press(Value),
+    /// The Exponential app: what it says now, `None` = it is closed.
+    App(Option<Value>),
     Closed,
     Pairing { run: u64, progress: Progress },
     Paired { run: u64, result: Result<Offered, String> },
@@ -68,8 +88,18 @@ enum Event {
     Failed(Setup),
 }
 
+/// The popup's pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    First,
+    Arc,
+    Voice,
+    Settings,
+}
+
 /// `--hidden`: nobody opened the app just now. `--opened` beside it: the
-/// person did before (this binary was updated since).
+/// person did before (this binary was updated since). `--pages`: its window shows the page
+/// named here, in the look and with the icon sent along.
 ///
 /// #EXP-2931: with "Run in the background" off, a tray the person opened is
 /// an open app like the IDE: the service runs with it. One the system
@@ -77,6 +107,7 @@ enum Event {
 pub fn run(args: &[String]) -> CommandResult {
     let hidden = args.iter().any(|arg| arg == "--hidden");
     let opened = !hidden || args.iter().any(|arg| arg == "--opened");
+    let pages = args.iter().any(|arg| arg == "--pages");
     let data_dir = context::data_dir();
     std::fs::create_dir_all(&data_dir).with_context(|| format!("create {}", data_dir.display()))?;
     let lock = std::fs::File::create(data_dir.join(LOCK)).context("open the tray's lock")?;
@@ -103,12 +134,18 @@ pub fn run(args: &[String]) -> CommandResult {
             let _ = tx.send(Event::Closed);
         });
     }
-    let mut tray = Tray::new(data_dir, tx);
+    {
+        let tx = tx.clone();
+        app::follow(&data_dir, move |says| tx.send(Event::App(says)).is_ok());
+    }
+    let mut tray = Tray::new(data_dir, tx, pages);
     // Nothing connected yet: the app's first start is the setup.
-    if !hidden && tray.entry().is_none() {
+    if !hidden && tray.entry().is_none() && !tray.exponential_here() {
         tray.pair();
     }
-    print_line(&json!({"package": ui::package()}));
+    // "Run in the background": the voice agent starts with the computer too.
+    let mut start_app = (!opened).then(Instant::now);
+    let mut look = None;
     let binary = runner::self_update::BinaryStamp::now();
     let mut printed = Value::Null;
     loop {
@@ -116,6 +153,22 @@ pub fn run(args: &[String]) -> CommandResult {
             // What a second start says: the app quits on it.
             print_line(&json!({"already": true}));
             break;
+        }
+        if start_app.is_some_and(|since| since.elapsed() >= APP_STARTS) {
+            start_app = None;
+            if tray.background == Some(true) {
+                tray.app.start_for_voice();
+            }
+        }
+        let exponential = pages && tray.exponential_here();
+        if look != Some(exponential) {
+            look = Some(exponential);
+            print_line(&json!({"package": if exponential { ui::exponential_package() } else { ui::package() }, "dark": !exponential}));
+            printed = Value::Null;
+        }
+        if tray.truth.is_some_and(|at| at.elapsed() >= TRUTH) {
+            tray.truth = None;
+            printed = Value::Null;
         }
         let mut state = tray.state();
         if state != printed {
@@ -175,10 +228,18 @@ struct Tray {
     /// "Run in the background", and when it was read (Windows: a process).
     background: Option<bool>,
     background_read: Instant,
+    /// #EXP-2939: the window follows [`Tray::page`].
+    pages: bool,
+    page: Page,
+    app: App,
+    /// The CI switch as the person put it, and when.
+    wish: Option<(bool, Instant)>,
+    /// A switch of the app's was pressed then: it may have refused.
+    truth: Option<Instant>,
 }
 
 impl Tray {
-    fn new(data_dir: PathBuf, tx: flume::Sender<Event>) -> Self {
+    fn new(data_dir: PathBuf, tx: flume::Sender<Event>, pages: bool) -> Self {
         let (ask, asks) = flume::unbounded::<bool>();
         let (dir, told) = (data_dir.clone(), tx.clone());
         std::thread::spawn(move || {
@@ -193,6 +254,11 @@ impl Tray {
         });
         let _ = ask.send(true);
         Tray {
+            app: App::new(&data_dir),
+            pages,
+            page: Page::First,
+            wish: None,
+            truth: None,
             data_dir,
             name: computer_name(),
             tx,
@@ -244,6 +310,64 @@ impl Tray {
         arc_entry(&self.data_dir)
     }
 
+    /// This computer has Exponential, not just an ARC.
+    fn exponential_here(&self) -> bool {
+        self.app.installed() || self.account().is_some()
+    }
+
+    fn account(&self) -> Option<api::accounts::Account> {
+        AuthStore::load(self.data_dir.clone()).signed_in_accounts().into_iter().find(|account| !account.is_local())
+    }
+
+    fn exponential(&mut self) -> Exponential {
+        // The Mac and Windows apps can't run CI; a computer without the app,
+        // or with CI on already, can.
+        let can = |ci: &ci_switch::Ci| cfg!(target_os = "linux") || ci.on || ci.off || !self.app.installed();
+        let mut ci = ci_switch::ci(&self.data_dir).filter(can);
+        if let (Some(ci), Some((on, since))) = (&mut ci, self.wish) {
+            if ci.on != on && since.elapsed() < WISH {
+                (ci.on, ci.off) = (on, !on);
+            } else {
+                self.wish = None;
+            }
+        }
+        Exponential { ci, voice: self.app.voice() }
+    }
+
+    /// What the window needs beside the pages an ARC alone has.
+    fn paged(&mut self, state: &mut Value, computer: &Computer) {
+        if !self.exponential_here() {
+            state["page"] = if self.page == Page::Settings { "settings" } else { "tray" }.into();
+            return;
+        }
+        let exponential = self.exponential();
+        let voice = exponential.voice.clone().unwrap_or_default();
+        // It moved to another computer, or the ARC was removed.
+        if (self.page == Page::Voice && voice.is_null()) || (self.page == Page::Arc && !computer.paired) {
+            self.page = Page::First;
+        }
+        let (home, voice_page) = (view::home(computer, self.info.as_ref(), &exponential), view::voice_agent(&voice));
+        state["height"]["home"] = ui::home_height(&home).into();
+        state["height"]["arc"] = ui::arc_height(&state["tray"]).into();
+        state["height"]["voice_agent"] = ui::voice_height(&voice_page).into();
+        state["arc"] = state["tray"].clone();
+        state["home"] = home;
+        state["voice_agent"] = voice_page;
+        state["page"] = match self.page {
+            Page::First => "home",
+            Page::Arc => "arc",
+            Page::Voice => "voice_agent",
+            Page::Settings => "settings",
+        }
+        .into();
+        let icon = match voice["dot"].as_str() {
+            Some("listening") => TrayIcon::Listening,
+            Some("recording") => TrayIcon::Recording,
+            _ => TrayIcon::App,
+        };
+        state["icon"] = json!({"title": "Exponential", "svg": etalk::tray_svg::icon_svg(LOGO, icon), "tint": etalk::tray_svg::templated(icon)});
+    }
+
     fn state(&mut self) -> Value {
         let computer = self.computer();
         let front = std::fs::remove_file(self.data_dir.join(FRONT)).is_ok();
@@ -256,6 +380,9 @@ impl Tray {
             "settings": settings,
             "front": front.then_some(true),
         });
+        if self.pages {
+            self.paged(&mut state, &computer);
+        }
         ui::fill(&mut state);
         state
     }
@@ -297,8 +424,7 @@ impl Tray {
                 }
             }
         }
-        let auth = AuthStore::load(self.data_dir.clone());
-        if let Some(account) = auth.signed_in_accounts().into_iter().find(|account| !account.is_local()) {
+        if let Some(account) = self.account() {
             computer.emails.insert(Who::Exponential.id().into(), account.email);
         }
         computer
@@ -306,6 +432,7 @@ impl Tray {
 
     /// What changes without anybody pressing: files, time.
     fn look(&mut self) {
+        self.app.look();
         let waiting = matches!(self.setup, Some(Setup::Steps { .. }));
         if self.asked.elapsed() >= if waiting { ASK_SOON } else { ASK_IDLE } {
             self.ask_now();
@@ -338,6 +465,7 @@ impl Tray {
     fn on(&mut self, event: Event) {
         match event {
             Event::Press(press) => self.press(&press),
+            Event::App(says) => self.app.told(says),
             Event::Pairing { run, progress } if run == self.run => {
                 self.setup = Some(match progress {
                     Progress::Waiting(waiting) => Setup::Scan { link: waiting.link, ticket: waiting.ticket, replaces: self.entry().is_some() },
@@ -404,6 +532,25 @@ impl Tray {
         let who = || press["who"].as_str().or(press["id"].as_str()).and_then(Who::parse);
         match press["do"].as_str().unwrap_or_default() {
             "connect" => self.pair(),
+            "back" | "closed" => self.page = Page::First,
+            "settings" => self.page = Page::Settings,
+            "open" => self.open(None),
+            "feature" => match press["id"].as_str().unwrap_or_default() {
+                "arc" if self.entry().is_none() => self.pair(),
+                "arc" => self.page = Page::Arc,
+                "voice" if self.app.voice().is_some_and(|voice| voice.is_object()) => self.page = Page::Voice,
+                "voice" => self.open(Some("voice")),
+                _ => self.open(Some("device")),
+            },
+            "switch" => {
+                if let (Some(id), Some(on)) = (press["id"].as_str(), press["value"].as_bool()) {
+                    self.switch(id, on);
+                }
+            }
+            "voice" => {
+                self.app.act(Act("menu", press["id"].as_str().map(str::to_string)));
+                self.truth = Some(Instant::now());
+            }
             "code_same" | "code_differs" => {
                 if let Some(same) = self.same.take() {
                     let matches = press["do"] == "code_same";
@@ -459,6 +606,32 @@ impl Tray {
                 let _ = open::that_detached(coding::logging::logs_dir(&self.data_dir));
             }
             other => log::warn!("tray: unknown press `{other}`"),
+        }
+    }
+
+    fn switch(&mut self, id: &str, on: bool) {
+        if id == "voice" {
+            self.app.act(Act("voice", Some(if on { "on" } else { "off" }.into())));
+            self.truth = Some(Instant::now());
+            return;
+        }
+        match ci_switch::set(&self.data_dir, on) {
+            Ok(()) => self.wish = Some((on, Instant::now())),
+            Err(err) => {
+                log::error!("tray: the CI switch: {err}");
+                self.truth = Some(Instant::now());
+            }
+        }
+    }
+
+    /// The app, on one of its pages; without the app, its website.
+    fn open(&mut self, page: Option<&str>) {
+        if self.app.act(Act("open", page.map(str::to_string))) {
+            return;
+        }
+        if let Some(account) = self.account() {
+            let path = if page.is_some() { "/devices" } else { "" };
+            let _ = open::that_detached(format!("{}{path}", account.instance_url.trim_end_matches('/')));
         }
     }
 

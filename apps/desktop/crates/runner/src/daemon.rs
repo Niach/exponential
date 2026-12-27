@@ -391,6 +391,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let mut layout = worker.map(|worker| crate::machine::LayoutWatch::new(worker.data_dir.clone(), worker.kinds.clone(), worker));
     let machine_dir = worker.map_or_else(|| ctx.data_dir.clone(), |worker| worker.data_dir.clone());
     let mut working = worker.map(|worker| crate::background::Working::new(&worker.data_dir, &worker.entry.id));
+    // #EXP-2939: what this computer's tray shows of CI, and its switch.
+    let mut ci_switch = worker.map(|worker| crate::ci_switch::CiSwitch::new(&worker.data_dir, &worker.entry.id));
     let mut restart = false;
     install_signal_handler();
     // #EXP-2750: this host's stop (a signal, or its backend refusing it).
@@ -990,6 +992,10 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             // #EXP-2931: a session on its way up works too.
             if let Some(working) = &mut working {
                 working.set(busy.max(usize::from(pickup.starting())));
+            }
+            if let Some(ci_switch) = &mut ci_switch {
+                let ready = synced.ready(&["devices", "teams"]);
+                ci_switch.look(&ctx.trpc, &ctx.device_id(), ci_runner::running(), || ready.then(|| served_teams(&pickup, &ctx.device_id())).flatten());
             }
         }
         // #EXP-1514 (row 15): the adoption's second step, once the rows are
@@ -3032,6 +3038,21 @@ fn synced_team_ids(pickup: &DaemonPickup) -> Vec<String> {
         .collect();
     ids.sort();
     ids
+}
+
+/// #EXP-2939: the teams whose CI this device runs, and every team its
+/// person is in; `None` = its row isn't synced yet.
+fn served_teams(pickup: &DaemonPickup, device_id: &str) -> Option<crate::ci_switch::Teams> {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        #[serde(default)]
+        device_id: Option<String>,
+        #[serde(default)]
+        runner_team_ids: Option<Vec<String>>,
+    }
+    let rows = read_shape_rows::<Row>(&pickup.store()?, "devices");
+    let own = rows.into_iter().find(|row| row.device_id.as_deref() == Some(device_id))?;
+    Some(crate::ci_switch::Teams { served: own.runner_team_ids.unwrap_or_default(), member: synced_team_ids(pickup) })
 }
 
 /// S-4: the shapes the worktree sweep reads before it may run.

@@ -217,7 +217,7 @@
       {"id": "n6", "component": "Switch", "label": "", "name": "autoUpdate", "checked": {"@path": "/autoUpdate"}, "on": {"change": {"event": {"name": "set", "context": {"key": "autoUpdate", "value": {"@path": "/autoUpdate"}}}}}},
       {"id": "n7", "component": "SettingsRow", "label": "Update automatically", "stackBelow": "never", "children": ["n6"]},
       {"id": "n20", "component": "Switch", "label": "", "name": "background", "checked": {"@path": "/background"}, "on": {"change": {"event": {"name": "set", "context": {"key": "background", "value": {"@path": "/background"}}}}}},
-      {"id": "n21", "component": "SettingsRow", "label": "Run in the background", "description": "Sessions, CI and ARC keep working when the app is closed.", "stackBelow": "never", "children": ["n20"]},
+      {"id": "n21", "component": "SettingsRow", "label": "Run in the background", "description": "Starts with the computer. Sessions, CI, voice and ARC keep working when the app is closed.", "stackBelow": "never", "children": ["n20"]},
       {"id": "n22", "component": "Section", "children": ["n21"]},
       {"id": "n23", "component": "Card", "padded": false, "visible": {"@path": "/hasBackground"}, "children": ["n22"]},
       {"id": "n8", "component": "Section", "children": ["n7"]},
@@ -233,6 +233,35 @@
       {"id": "n17", "component": "Section", "children": ["n19", "n15", "n16"]},
       {"id": "n18", "component": "Card", "padded": false, "children": ["n17"]},
       {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n23", "n9", "n14", "n18"]}
+    ]},
+    "home": {"components": [
+      {"id": "n1", "component": "Text", "text": {"@path": "/name"}, "variant": "label", "style": {"fontSize": 15, "fontWeight": 600, "flexShrink": 1, "minWidth": 0}, "truncate": "end"},
+      {"id": "n2", "component": "Badge", "text": {"@path": "/status"}, "variant": "secondary", "style": {"flexShrink": 0, "alignSelf": "center"}},
+      {"id": "n3", "component": "Stack", "direction": "horizontal", "gap": "md", "align": "center", "justify": "between", "style": {"paddingLeft": 4}, "children": ["n1", "n2"]},
+      {"id": "row_icon", "component": "Icon", "name": {"@path": "icon"}, "size": "default"},
+      {"id": "row_switch", "component": "Switch", "label": "", "name": "on", "checked": {"@path": "on"}, "on": {"change": {"event": {"name": "switch", "context": {"id": {"@path": "id"}, "value": {"@path": "on"}}}}}, "visible": {"@path": "hasSwitch"}},
+      {"id": "row_chevron", "component": "Icon", "name": "ui-chevron-right", "size": "sm", "style": {"color": "$color.mutedForeground"}, "visible": {"@path": "leads"}},
+      {"id": "row_end", "component": "Stack", "direction": "horizontal", "align": "center", "children": ["row_switch", "row_chevron"]},
+      {"id": "row", "component": "Row", "title": {"@path": "title"}, "subtitle": {"@path": "state"}, "surface": "flat", "slots": {"leading": "row_icon", "trailing": "row_end"}, "pressable": true, "on": {"press": {"event": {"name": "feature", "context": {"id": {"@path": "id"}}}}}},
+      {"id": "n4", "component": "Section", "children": {"componentId": "row", "path": "/rows", "key": "id"}},
+      {"id": "n5", "component": "Card", "padded": false, "children": ["n4"]},
+      {"id": "n6", "component": "Button", "label": "Open Exponential", "variant": "link", "size": "sm", "on": {"press": {"event": {"name": "open"}}}},
+      {"id": "n7", "component": "Button", "label": "Settings", "variant": "link", "size": "sm", "on": {"press": {"event": {"name": "settings"}}}},
+      {"id": "n8", "component": "Stack", "direction": "horizontal", "justify": "between", "children": ["n6", "n7"]},
+      {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n5", "n8"]}
+    ]},
+    "voice_agent": {"components": [
+      {"id": "n1", "component": "Button", "icon": "ui-chevron-left", "variant": "ghost", "size": "icon", "on": {"press": {"event": {"name": "back"}}}},
+      {"id": "n2", "component": "Text", "text": "Voice agent", "variant": "label", "style": {"fontSize": 15, "fontWeight": 600}},
+      {"id": "n3", "component": "Stack", "direction": "horizontal", "gap": "sm", "align": "center", "children": ["n1", "n2"]},
+      {"id": "toggle_switch", "component": "Switch", "label": "", "name": "on", "checked": {"@path": "on"}, "disabled": {"@path": "off"}, "on": {"change": {"event": {"name": "voice", "context": {"id": {"@path": "id"}, "value": {"@path": "on"}}}}}},
+      {"id": "toggle", "component": "SettingsRow", "label": {"@path": "label"}, "stackBelow": "never", "children": ["toggle_switch"]},
+      {"id": "n4", "component": "Section", "children": {"componentId": "toggle", "path": "/switches", "key": "id"}},
+      {"id": "n5", "component": "Card", "padded": false, "visible": {"@path": "/hasSwitches"}, "children": ["n4"]},
+      {"id": "action", "component": "Row", "title": {"@path": "label"}, "surface": "flat", "pressable": true, "disabled": {"@path": "off"}, "on": {"press": {"event": {"name": "voice", "context": {"id": {"@path": "id"}}}}}},
+      {"id": "n6", "component": "Section", "children": {"componentId": "action", "path": "/actions", "key": "id"}},
+      {"id": "n7", "component": "Card", "padded": false, "visible": {"@path": "/hasActions"}, "children": ["n6"]},
+      {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n5", "n7"]}
     ]}
   }
 }

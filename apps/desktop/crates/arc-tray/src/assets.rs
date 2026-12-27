@@ -47,7 +47,12 @@ pub fn tray_icon(size: u32) -> Option<Vec<u8>> {
     } else {
         svg.to_string()
     };
-    let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).ok()?;
+    rasterize(&svg, size)
+}
+
+/// A square SVG as straight RGBA, `size` px square.
+pub fn rasterize(svg: &str, size: u32) -> Option<Vec<u8>> {
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
     let scale = size as f32 / tree.size().width();
     resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());

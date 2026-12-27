@@ -343,6 +343,15 @@ pub fn run(mode: Mode) {
         // (NEW-55), meeting mode's host (NEW-57) and the voice tray (NEW-68),
         // in that order, with Exponential as their host.
         ui::talk_host::install(cx);
+        // #EXP-2939: this computer's tray shows the voice agent. Without the
+        // lock another app of this data directory serves it.
+        #[cfg(target_os = "linux")]
+        let serves_tray = single_instance::holds_lock();
+        #[cfg(not(target_os = "linux"))]
+        let serves_tray = true;
+        if serves_tray {
+            ui::tray_host::install(cx);
+        }
 
         // Session bootstrap: the EXP_DEV_SERVER/EXP_DEV_TOKEN dev override
         // (headless verification, dev-only) or a warm-start resume of the
@@ -394,6 +403,9 @@ pub fn run(mode: Mode) {
 
         if session_device {
             ui::set_resident_device(cx);
+        } else if ui::tray_host::started_by_tray() {
+            // #EXP-2939: the voice agent alone.
+            ui::tray_host::leave_without_voice(cx);
         } else {
             cx.activate(true);
             windows::open_shell_window(cx);
