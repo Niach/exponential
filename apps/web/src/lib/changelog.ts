@@ -25,6 +25,14 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-27-android-0-14-189`,
+    date: `2026-12-27`,
+    title: `Android 0.14.189`,
+    summary: `Android no longer closes the app in the background while it tidies up older chats, and app widgets are easier to tap.`,
+    body: `- **Fewer closes in the background**: the app is no longer closed in the background while it tidies up older chats.
+- **App widgets**: the buttons of an app's home screen widget have larger tap areas.`,
+  },
+  {
     id: `2026-12-23-android-0-14-188`,
     date: `2026-12-23`,
     title: `Android 0.14.188`,
