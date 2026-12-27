@@ -20,6 +20,8 @@
 //! ARC-88: a send whose link dies before the ack goes out once more, with
 //! the same id. The receiver may have had it the first time, so it keeps the
 //! last ids per peer: a repeat is acked and not handed on again.
+//! Only this repeat inside [`send`] is covered: an app that sends again after
+//! an error sends a new message, with a new id.
 
 use std::{
     collections::{HashMap, VecDeque},
