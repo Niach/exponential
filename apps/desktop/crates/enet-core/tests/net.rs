@@ -486,3 +486,48 @@ async fn an_unused_second_dial_closes_no_link() {
     a.shutdown().await.unwrap();
     b.shutdown().await.unwrap();
 }
+
+/// ARC-88: a link that dies before the ack makes the sender send again, on a
+/// new link with the same id. The receiver acks the repeat and does not hand
+/// it on a second time; the same words sent anew still arrive.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_again_is_handed_on_once() {
+    let (a, _ea) = node().await;
+    let (b, mut eb) = node().await;
+    pair(&a, &b);
+    let ib = b.endpoint_id();
+    let mut frame = vec![7u8; 16];
+    frame.extend_from_slice(&1u64.to_be_bytes());
+    frame.extend_from_slice(b"stop");
+    for _ in 0..2 {
+        let conn = a.endpoint().connect(ib, enet_core::CHAT_ALPN).await.unwrap();
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        send.write_all(&(frame.len() as u32).to_be_bytes()).await.unwrap();
+        send.write_all(&frame).await.unwrap();
+        let mut ack = [0u8; 16];
+        tokio::time::timeout(WAIT, recv.read_exact(&mut ack)).await.expect("ack in time").unwrap();
+        assert_eq!(ack, [7u8; 16], "a repeat is acked too");
+    }
+    for _ in 0..2 {
+        a.send_chat(ib, b"stop".to_vec()).await.unwrap();
+    }
+    let mut ids = Vec::new();
+    while ids.len() < 3 {
+        ids.push(
+            next_matching(&mut eb, |e| match e {
+                Event::Chat { message, .. } => Some(message.id),
+                _ => None,
+            })
+            .await,
+        );
+    }
+    let extra = tokio::time::timeout(Duration::from_millis(300), async {
+        next_matching(&mut eb, |e| matches!(e, Event::Chat { .. }).then_some(())).await
+    })
+    .await;
+    assert!(extra.is_err(), "the repeat was handed on");
+    assert_eq!(ids[0], [7u8; 16]);
+    assert!(ids[1] != ids[2] && !ids[1..].contains(&ids[0]), "{ids:?}");
+    a.shutdown().await.unwrap();
+    b.shutdown().await.unwrap();
+}

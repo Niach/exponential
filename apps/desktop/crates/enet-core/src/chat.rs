@@ -16,9 +16,13 @@
 //! message our way, and steer talks both ways on two links. Closing our link
 //! on every first dial made alternating directions reconnect on each turn
 //! (a ping-pong that also re-sent messages caught mid-ack).
+//!
+//! ARC-88: a send whose link dies before the ack goes out once more, with
+//! the same id. The receiver may have had it the first time, so it keeps the
+//! last ids per peer: a repeat is acked and not handed on again.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
 };
 
@@ -84,7 +88,13 @@ pub(crate) struct ChatState {
     dialed: Mutex<HashMap<EndpointId, WeakConnectionHandle>>,
     /// The connections each peer dialed us on (its own outbound links).
     accepted: Mutex<HashMap<EndpointId, Vec<WeakConnectionHandle>>>,
+    /// The ids of the last messages each peer sent us.
+    received: Mutex<HashMap<EndpointId, VecDeque<[u8; 16]>>>,
 }
+
+/// How many ids are kept per peer. A peer's sends run one after the other,
+/// so a repeat is never far behind.
+const RECEIVED_KEPT: usize = 32;
 
 /// The close code of a link dropped because the peer dialed us afresh.
 const PEER_REDIALED_CODE: u32 = 0;
@@ -111,6 +121,21 @@ impl ChatState {
         list.clear();
         list.push(conn.weak_handle());
         stale
+    }
+
+    /// Runs `hand_on` unless `id` already came from `peer`. Under the lock, so
+    /// a repeat is acked (and the peer's next message comes) only after it.
+    fn once(&self, peer: EndpointId, id: [u8; 16], hand_on: impl FnOnce()) {
+        let mut received = self.received.lock().expect("chat lock");
+        let ids = received.entry(peer).or_default();
+        if ids.contains(&id) {
+            return;
+        }
+        if ids.len() == RECEIVED_KEPT {
+            ids.pop_front();
+        }
+        ids.push_back(id);
+        hand_on();
     }
 
     /// The peer dialed us again: close our link to it, a send waiting on it
@@ -231,7 +256,7 @@ impl ProtocolHandler for ChatProtocol {
                     let Ok(message) = ChatMessage::decode(&frame) else { break };
                     let id = message.id;
                     let Some(shared) = shared.upgrade() else { break };
-                    shared.emit(Event::Chat { from, message });
+                    shared.chat.once(from, id, || shared.emit(Event::Chat { from, message }));
                     drop(shared);
                     if send.write_all(&id).await.is_err() {
                         break;
