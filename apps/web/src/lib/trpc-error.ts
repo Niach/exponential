@@ -1,12 +1,16 @@
+import { TRANSPORT_COPY, transportKind } from "@exp/domain-contract/transport-errors"
 import { TRPCClientError } from "@trpc/client"
 
 /**
- * EXP-533: the ONE sentence a transport failure reads as, byte-identical on
- * web, iOS, Android and desktop. Chrome's "Failed to fetch", Safari's "Load
- * failed" and Android's "Unable to resolve host" are all the same fact, and
- * none of them is something a user can act on.
+ * #EXP-2937 (transport-errors.json, ×4): what a request without an answer
+ * says: offline only while the browser has no network. Chrome's "Failed to
+ * fetch" and Safari's "Load failed" never show; they do not tell a slow server
+ * from a missing one, so both read as unreachable.
  */
-export const OFFLINE_ERROR_MESSAGE = `You're offline. Check your connection and try again.`
+export function transportErrorMessage(): string {
+  const online = typeof navigator === `undefined` || navigator.onLine !== false
+  return TRANSPORT_COPY[transportKind(`dropped`, online)]
+}
 
 /**
  * A tRPC call that never reached the server. The httpBatchLink wraps a failed
@@ -36,7 +40,7 @@ export function isTransportError(error: unknown): boolean {
  * message inline, where the full text is what the user needs.
  */
 export function trpcErrorMessage(error: unknown, fallback: string): string {
-  if (isTransportError(error)) return OFFLINE_ERROR_MESSAGE
+  if (isTransportError(error)) return transportErrorMessage()
   if (error instanceof TRPCClientError) {
     const message = error.message?.trim()
     if (message && !message.startsWith(`[`) && !message.startsWith(`{`)) {

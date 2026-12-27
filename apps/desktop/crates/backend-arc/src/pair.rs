@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use device_registry::scan::{SCAN_TTL_SECS, SECRET_LEN};
-use device_registry::{Answer, Candidate, CandidateStep, Caps, DeviceKind, ScanLink, ScanWindow};
+use device_registry::{Answer, Candidate, CandidateStep, Caps, DeviceKey, DeviceKind, PairMessage, ScanLink, ScanWindow};
 use enet_core::{EndpointId, Event, Node, Ticket};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -60,6 +60,8 @@ pub enum PairError {
     Declined,
     #[error("no phone paired within {0:?}")]
     Timeout(Duration),
+    #[error("stopped")]
+    Stopped,
     #[error("{0}")]
     Failed(String),
 }
@@ -106,6 +108,9 @@ pub struct Pairing {
     pub paired: Paired,
     /// Who should answer, when the phone that scanned said so.
     pub answer: Answer,
+    /// The phone that proved it scanned the code on this screen; `None` =
+    /// two people compared codes instead.
+    pub scanned: Option<DeviceKey>,
 }
 
 /// What ends the wait for the next message.
@@ -124,6 +129,19 @@ pub async fn pair(
     seed: [u8; 32],
     name: &str,
     timeout: Duration,
+    on_progress: impl FnMut(Progress),
+) -> Result<Pairing, PairError> {
+    pair_until(node, seed, name, timeout, std::future::pending(), on_progress).await
+}
+
+/// [`pair`], ended early by `stop` ([`PairError::Stopped`]). A phone that is
+/// being compared then hears a no: dropping the future tells it nothing.
+pub async fn pair_until(
+    node: Arc<Node>,
+    seed: [u8; 32],
+    name: &str,
+    timeout: Duration,
+    stop: impl std::future::Future<Output = ()>,
     mut on_progress: impl FnMut(Progress),
 ) -> Result<Pairing, PairError> {
     let mut events = node
@@ -149,7 +167,9 @@ pub async fn pair(
     let mut renew_at = Instant::now() + Duration::from_secs(SCAN_TTL_SECS);
     let mut compared: Option<oneshot::Receiver<bool>> = None;
     let mut answered = None;
-    let result = tokio::time::timeout(timeout, async {
+    // The phone last told no, and when.
+    let mut told_no: Option<(EndpointId, Instant)> = None;
+    let talk = tokio::time::timeout(timeout, async {
         loop {
             let wake = tokio::select! {
                 event = events.recv() => Wake::Event(event),
@@ -197,7 +217,11 @@ pub async fn pair(
                             None => continue,
                         }
                     } else {
+                        // Heard no more, so its grant is refused. Told as well: a
+                        // phone that said yes already takes its certificate back.
                         candidate.reject();
+                        reply(&node, peer, PairMessage::Decline.encode());
+                        told_no = peer.map(|peer| (peer, Instant::now()));
                         (None, CandidateStep::Withdrawn)
                     }
                 }
@@ -217,8 +241,12 @@ pub async fn pair(
                 }
                 CandidateStep::Paired { cert, registry } => {
                     answered = from;
-                    let answer = candidate.scanned().map_or(Answer::Unset, |scan| scan.answer);
-                    return Ok(Pairing { paired: Paired { seed, cert, registry }, answer });
+                    let scan = candidate.scanned();
+                    return Ok(Pairing {
+                        paired: Paired { seed, cert, registry },
+                        answer: scan.map_or(Answer::Unset, |scan| scan.answer),
+                        scanned: scan.map(|scan| scan.approver),
+                    });
                 }
                 CandidateStep::Declined => {
                     answered = from;
@@ -232,9 +260,19 @@ pub async fn pair(
                 on_progress(waiting(secret));
             }
         }
-    })
-    .await
-    .unwrap_or(Err(PairError::Timeout(timeout)));
+    });
+    let result = tokio::select! {
+        talked = talk => talked.unwrap_or(Err(PairError::Timeout(timeout))),
+        () = stop => Err(PairError::Stopped),
+    };
+    if compared.is_some() {
+        // Nobody here answered: as good as a no. The phone may have said yes.
+        answered = candidate.peer().and_then(|peer| EndpointId::from_bytes(&peer).ok());
+        reply(&node, answered, PairMessage::Decline.encode());
+    } else if answered.is_none() {
+        // Its no is still on the way.
+        answered = told_no.filter(|(_, at)| at.elapsed() < ANSWERED_GRACE).map(|(phone, _)| phone);
+    }
     let access = node.access();
     let answered = answered.filter(|p| !access.allowed_peers().contains(p));
     if let Some(phone) = answered {

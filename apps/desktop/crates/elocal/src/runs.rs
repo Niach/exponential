@@ -301,7 +301,7 @@ fn mirror_columns(session: &eagent_hub_core::HubSession) -> Map<String, Value> {
 }
 
 /// Tools the HOST adds to every run's hub next to the noun subset
-/// (#VAPP-273: Exponential Desktop's shell serves `shell_edit`, its
+/// (#VAPP-273: arcOS's shell serves `shell_edit`, its
 /// host-only `shell.edit`), with the line the brief tells the agent.
 pub struct HostTools {
     pub provider: Arc<dyn ToolProvider>,
@@ -748,7 +748,7 @@ impl LocalRuns {
         let endpoint = format!("{}", self.server.url());
         let identity = self.desktop.executor.identity();
         let grant = HubGrant::new(endpoint, token).server("exponential", HubLevel::Write).acting_for(Some(self.desktop.executor.team_id().to_string()), Some(identity.user_id));
-        let mut system = String::from("You work on a Local desktop of Exponential Desktop: there is no server; the exponential tools reach this desktop's own store.");
+        let mut system = String::from("You work on a Local desktop of arcOS: there is no server; the exponential tools reach this desktop's own store.");
         if let Some(note) = &self.host_note {
             system.push(' ');
             system.push_str(note);

@@ -100,7 +100,7 @@ fn the_voice_tray_mute_toggle_presses_and_calls_the_holder() {
 }
 
 /// #EDE-297: every icon-only control in every factory document has a
-/// tooltip: `exponential-ui validate`'s warning (`ede_ui::doc::lint`) is
+/// tooltip: `arcos-ui validate`'s warning (`ede_ui::doc::lint`) is
 /// silent on all of them, and it does warn on a bare icon Button.
 #[test]
 fn factory_icon_buttons_have_tooltips() {

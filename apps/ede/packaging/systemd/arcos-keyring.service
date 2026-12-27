@@ -1,8 +1,8 @@
 # Joins the gnome-keyring daemon PAM unlocked at login (secrets + pkcs11),
 # so apps find their passwords without a second prompt.
 [Unit]
-Description=Exponential Desktop keyring (gnome-keyring secrets)
-PartOf=graphical-session.target exponential-session.target
+Description=arcOS keyring (gnome-keyring secrets)
+PartOf=graphical-session.target arcos-session.target
 After=graphical-session.target
 ConditionPathExists=/usr/bin/gnome-keyring-daemon
 

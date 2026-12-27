@@ -5,7 +5,7 @@
 # helpers = "units"` in root's /etc/exponential-desktop/control.toml starts
 # this unit again (the person's compositor.toml cannot).
 [Unit]
-Description=Portal service (Exponential Desktop implementation)
+Description=Portal service (arcOS implementation)
 PartOf=graphical-session.target
 After=graphical-session.target
 ConditionEnvironment=!EDE_HELPERS_SPAWNED

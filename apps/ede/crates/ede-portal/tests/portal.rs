@@ -1,5 +1,5 @@
 //! #NEW-105 end to end, headless: a private dbus-daemon, a private
-//! PipeWire, a headless exponential-compositor on a real ede-protocol socket, and
+//! PipeWire, a headless arcos-compositor on a real ede-protocol socket, and
 //! the portal served on that bus. Calls go straight to the impl
 //! interfaces, as the xdg-desktop-portal frontend makes them.
 
@@ -134,7 +134,7 @@ fn world_with(portal_toml: &str, on_channel: bool) -> World {
     let socket = h.with(move |ede| ede.ipc_listen(&runtime, "wayland-test")).unwrap();
     let token = ede_protocol::Token::new(std::fs::read_to_string(dir.path().join("exponential-desktop/wayland-test.token")).unwrap()).unwrap();
     let config = dir.path().join("portal.toml");
-    // Hermetic: an `exponential-sealed` installed on this machine (the
+    // Hermetic: an `arcos-sealed` installed on this machine (the
     // package) must not become the chooser; the tests pick the focused
     // output or window as CI, which has none installed, does.
     let portal_toml = if portal_toml.contains("chooser") {

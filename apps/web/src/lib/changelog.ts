@@ -25,6 +25,36 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-27-release-0-14-217`,
+    date: `2026-12-27`,
+    title: `Exponential 0.14.217 for Mac, Windows and Linux, iPhone 0.14.164 and Android 0.14.190`,
+    summary: `A computer shows up as one device, you choose whether it keeps working when the app is closed, and answers from the phone no longer get lost.`,
+    body: `- **One computer, one device**: a computer that runs both the app and the background service is one entry in your devices, with its sessions and agents.
+- **Run in the background**: a switch in the computer's settings decides whether sessions, CI and ARC keep working when you close the app. If it is off and sessions are still working, closing asks first.
+- **Remove a computer**: removing a computer from your devices also ends its sign-in.
+- **Answers from the phone**: an answer the server can't take yet is kept on the phone and sent by itself, and "You're offline" only shows when the phone really has no connection.
+- **Text in cards**: selecting text in a question or plan card on the desktop no longer scrolls it.
+- **iPhone**: text you typed is still there after the app crashed or was closed.
+- **arcOS**: the Linux desktop, Exponential Desktop, is called arcOS now and moves over with its next update.`,
+  },
+  {
+    id: `2026-12-27-arcos`,
+    date: `2026-12-27`,
+    title: `Exponential Desktop is arcOS`,
+    summary: `The Linux desktop is called arcOS now: the package is arcos and the login screen says arcOS, and your settings come along.`,
+    body: `- **arcOS**: the package is \`arcos\`, the programs are \`arcos-*\` and the login screen entry is arcOS. An installed Exponential Desktop moves onto it with its next update.
+- **Your settings**: your folders move to \`~/.config/arcos\` (and the state, data and cache folders beside it) at your first login.
+- **One manual step**: if the Updates button holds the update back, or the page says Up to date although you haven't got arcOS yet, run \`sudo apt update && sudo apt full-upgrade\` once.`,
+  },
+  {
+    id: `2026-12-27-android-0-14-189`,
+    date: `2026-12-27`,
+    title: `Android 0.14.189`,
+    summary: `Android no longer closes the app in the background while it tidies up older chats, and app widgets are easier to tap.`,
+    body: `- **Fewer closes in the background**: the app is no longer closed in the background while it tidies up older chats.
+- **App widgets**: the buttons of an app's home screen widget have larger tap areas.`,
+  },
+  {
     id: `2026-12-23-android-0-14-188`,
     date: `2026-12-23`,
     title: `Android 0.14.188`,

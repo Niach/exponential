@@ -38,7 +38,7 @@ public struct SealedOnlyError: LocalizedError, Equatable, Sendable {
 }
 
 /// A plan card's decision (`sessions.answer({decision})`).
-public enum PlanDecision: String, Encodable, Sendable {
+public enum PlanDecision: String, Codable, Sendable {
     case approved, rejected
 }
 
@@ -48,7 +48,7 @@ public enum PlanDecision: String, Encodable, Sendable {
 /// Nil fields are omitted. EXP-1280 (plan-card.json): `answers` = a plan's
 /// picked labels by question id, or a question's picked labels;
 /// `surfaceData` = the inline surface's data model at answer time.
-struct AnswerMessageInput: Encodable {
+struct AnswerMessageInput: Codable, Equatable, Sendable {
     let messageId: String
     let answer: String?
     let decision: PlanDecision?
@@ -73,7 +73,7 @@ struct DismissCardInput: Encodable {
 
 /// `sessions.answer`'s `answers`: a plan's labels by question id, or a
 /// question card's picked labels.
-public enum CardAnswers: Encodable, Sendable, Equatable {
+public enum CardAnswers: Codable, Sendable, Equatable {
     case plan([String: [String]])
     case question([String])
 
@@ -82,6 +82,15 @@ public enum CardAnswers: Encodable, Sendable, Equatable {
         switch self {
         case let .plan(answers): try container.encode(answers)
         case let .question(labels): try container.encode(labels)
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let labels = try? container.decode([String].self) {
+            self = .question(labels)
+        } else {
+            self = .plan(try container.decode([String: [String]].self))
         }
     }
 }
@@ -378,20 +387,26 @@ public final class SessionsApi: Sendable {
         annotations: [Annotation] = [],
         sealedOnly: Bool = false
     ) async throws {
-        let input = AnswerMessageInput(
-            messageId: messageId, answer: answer, decision: decision,
-            fresh: decision == .approved && fresh ? true : nil, feedback: feedback,
-            answers: answers, surfaceData: surfaceData,
-            attachmentIds: attachmentIds?.isEmpty == false ? attachmentIds : nil,
-            annotations: annotations.isEmpty ? nil : annotations.compactMap { CardJSON(any: $0.jsonObject) }
-        )
+        try await self.answer(accountId: accountId, CardAnswer(
+            messageId: messageId, answer: answer, decision: decision, fresh: fresh, feedback: feedback,
+            answers: answers, surfaceData: surfaceData, attachmentIds: attachmentIds, annotations: annotations,
+            sealedOnly: sealedOnly
+        ))
+    }
+
+    /// #EXP-2937: one answer, decision or dismiss as `AnswerOutbox` holds it.
+    public func answer(accountId: String, _ card: CardAnswer) async throws {
+        guard let input = card.input else {
+            try await dismissCard(accountId: accountId, messageId: card.messageId)
+            return
+        }
         // EXP-1459: a sealed card is answered by re-sealing it whole.
         if let sealed = try await sealer?.sealAnswer(accountId: accountId, input) {
             try await trpc.mutationVoid(accountId: accountId, path: "sessions.answer", input: sealed)
             return
         }
         // #EXP-1641: a sealed card's answer never leaves in clear.
-        if sealedOnly { throw SealedOnlyError() }
+        if card.sealedOnly { throw SealedOnlyError() }
         try await trpc.mutationVoid(accountId: accountId, path: "sessions.answer", input: input)
     }
 

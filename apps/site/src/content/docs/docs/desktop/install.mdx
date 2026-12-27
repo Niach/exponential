@@ -1,6 +1,6 @@
 ---
-title: Install Exponential Desktop
-description: "Install Exponential Desktop from its package repository on Ubuntu, Linux Mint, Debian, Fedora and Arch, then pick Exponential on the login screen."
+title: Install arcOS
+description: "Install arcOS from its package repository on Ubuntu, Linux Mint, Debian, Fedora and Arch, then pick arcOS on the login screen."
 ---
 
 import { Aside, Code, Steps, Tabs, TabItem } from "@astrojs/starlight/components"
@@ -9,15 +9,15 @@ import { DESKTOP_REPO, SIGNING_KEY, debSources, setupScriptUrl } from "../../../
 export const setup = `curl -fsSL ${setupScriptUrl(import.meta.env.SITE)} | sudo sh`
 export const debKey = `sudo install -d -m 0755 /etc/apt/keyrings
 curl -fsSL ${SIGNING_KEY.url} | sudo tee /etc/apt/keyrings/exponential.asc > /dev/null`
-export const debInstall = `sudo apt update && sudo apt install exponential-desktop exponential-repo`
+export const debInstall = `sudo apt update && sudo apt install arcos exponential-repo`
 export const fedora = `sudo dnf config-manager addrepo --from-repofile=${DESKTOP_REPO.fedora.repofile}
-sudo dnf install exponential-desktop exponential-repo`
+sudo dnf install arcos exponential-repo`
 export const archMirror = `echo 'Server = ${DESKTOP_REPO.arch.server}' | sudo tee ${DESKTOP_REPO.arch.mirrorlist}`
 export const archConf = `[exponential]
 Include = ${DESKTOP_REPO.arch.mirrorlist}`
 export const archKey = `curl -fsSL ${SIGNING_KEY.url} | sudo pacman-key --add -
 sudo pacman-key --lsign-key ${SIGNING_KEY.id}`
-export const archInstall = `sudo pacman -Sy exponential-desktop exponential-repo`
+export const archInstall = `sudo pacman -Sy arcos exponential-repo`
 
 
 ## Supported systems
@@ -77,9 +77,9 @@ Every repository is signed with one key, <a href={SIGNING_KEY.url}><code>exponen
 
 ## First login
 
-Log out and pick **Exponential** in the login screen's session menu.
+Log out and pick **arcOS** in the login screen's session menu.
 
-![Exponential Desktop on Ubuntu 26.04: the menu under the panel](/desktop/vm-menu.webp)
+![arcOS on Ubuntu 26.04: the menu under the panel](/desktop/vm-menu.webp)
  **Exponential (safe mode)** starts with the factory settings and leaves your configuration untouched.
 
 Updates arrive through your package manager. A running session keeps running; the new version starts at the next login. `exponential-repo` keeps the repository entry and key current.
@@ -87,7 +87,7 @@ Updates arrive through your package manager. A running session keeps running; th
 ## Check the machine
 
 ```sh
-exponential-compositor doctor
+arcos-compositor doctor
 ```
 
 Settings shows the same checks under **About**:

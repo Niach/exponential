@@ -58,13 +58,13 @@ pub(crate) fn request_shell_window(cx: &mut App) -> bool {
 }
 
 /// #EDE-64: the IDE runs as the eDE session's device
-/// (`exponential-device.service` sets `EXPONENTIAL_SESSION_DEVICE`): it
+/// (`arcos-device.service` sets `EXPONENTIAL_SESSION_DEVICE`): it
 /// starts with no window and closing the last window keeps it running, so
 /// the device stays online and its coding sessions live on. A launch from
 /// the panel (a second launch, forwarded) brings a window up.
 struct ResidentDevice;
 
-/// #EDE-64: what eDE's `exponential-device.service` starts the app with.
+/// #EDE-64: what eDE's `arcos-device.service` starts the app with.
 const SESSION_DEVICE_ENV: &str = "EXPONENTIAL_SESSION_DEVICE";
 
 /// #EDE-230: the same for the app's own relaunch (an update): the variable is
@@ -113,10 +113,17 @@ pub fn resident_device(cx: &App) -> bool {
 /// tray's and [`init`]'s observer.
 pub const QUIT_MODE: gpui::QuitMode = gpui::QuitMode::Explicit;
 
+/// The app stays without a window: the voice tray is up (not with "Run in
+/// the background" off, #EXP-2931: closing the app ends it) or it is the
+/// session's resident device.
+pub(crate) fn stays_without_window(cx: &App) -> bool {
+    resident_device(cx) || (etalk_gpui::voice_tray::keeps_running(cx) && !crate::background::off())
+}
+
 /// Nothing keeps the app running: no window, no tray, not the resident
 /// device.
 fn nothing_keeps_running(cx: &App) -> bool {
-    cx.windows().is_empty() && !etalk_gpui::voice_tray::keeps_running(cx) && !resident_device(cx)
+    cx.windows().is_empty() && !stays_without_window(cx)
 }
 
 /// #EXP-1938: the windows that are no shell (the push-to-talk capsule, the
@@ -127,7 +134,7 @@ pub(crate) fn init(cx: &mut App) {
     #[cfg(not(target_os = "macos"))]
     cx.on_window_closed(|cx, _| {
         if nothing_keeps_running(cx) {
-            crate::quit_reason::quit("the last window closed", cx);
+            crate::background::leave("the last window closed", cx);
         }
     })
     .detach();
@@ -204,7 +211,7 @@ mod tests {
     #[test]
     fn the_session_device_is_the_unit_s_launch_or_its_relaunch() {
         let device = |env: Option<&str>, args: &[&str]| is_session_device(env.map(std::ffi::OsStr::new), args.iter().map(|a| a.into()));
-        assert!(device(Some("1"), &[]), "exponential-device.service");
+        assert!(device(Some("1"), &[]), "arcos-device.service");
         assert!(device(None, &[SESSION_DEVICE_ARG]), "its relaunch");
         assert!(!device(None, &[]) && !device(Some("0"), &["exponential://new-issue"]), "a person's launch");
     }

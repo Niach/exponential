@@ -21,6 +21,7 @@ struct ExponentialApp: App {
         // held here so an intent launched in the background reaches it).
         // #EDE-114: the chat store's background window, before launch ends.
         ChatCatchUpBackground.register()
+        AnswerOutboxBackground.register()
         let dependencies = AppDependencies()
         _dependencies = State(initialValue: dependencies)
         // #EXP-2746: the phone runner's background window, before launch ends.
@@ -92,6 +93,7 @@ struct ExponentialApp: App {
                         // (network + power) carries it on.
                         ChatStoreHub.shared.setForeground(active: false)
                         ChatCatchUpBackground.schedule()
+                        AnswerOutboxBackground.schedule()
                         PhoneRunnerBackground.schedule(host: dependencies.phoneRunner)
                     case .active:
                         dependencies.syncManager.sceneDidBecomeActive()
@@ -108,6 +110,7 @@ struct ExponentialApp: App {
                         dependencies.installNode?.networkChange()
                         dependencies.steerSessions.reconnectAll(reason: "foreground")
                         ChatStoreHub.shared.setForeground(active: true)
+                        AnswerOutbox.shared.kick()
                     default: break
                     }
                 }

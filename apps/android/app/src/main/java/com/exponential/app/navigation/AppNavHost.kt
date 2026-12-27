@@ -497,6 +497,8 @@ fun AppNavHost() {
 
     val cloudDevices = applicationCloudDeviceSource()
     LaunchedEffect(cloudDevices) { cloudDevices.run() }
+    val answerOutbox = com.exponential.app.data.outbox.applicationAnswerOutbox()
+    val answeringCards by answerOutbox.locked.collectAsStateWithLifecycle()
 
     AppBackground {
         // Every screen floats on AppBackground (a Box, not a Material Surface), so
@@ -510,9 +512,12 @@ fun AppNavHost() {
             LocalOverlayToaster provides toaster,
             // #EXP-2369: the cloud device seam (synced rows + `cloud.*`).
             com.exponential.app.ui.components.LocalCloudDeviceSource provides cloudDevices,
+            com.exponential.app.data.outbox.LocalAnsweringCards provides answeringCards,
         ) {
         // VAPP-235: a later outbox replay's refusal, toasted wherever the member is.
         com.exponential.app.ui.apps.AppOutboxRefusals()
+        // #EXP-2937: an answer kept on the phone, or refused on a later try.
+        com.exponential.app.data.outbox.AnswerOutboxNotices(answerOutbox)
         val updateRequired = state.updateRequired
         if (updateRequired != null) {
             // Highest priority: the ACTIVE account's server has 426'd this

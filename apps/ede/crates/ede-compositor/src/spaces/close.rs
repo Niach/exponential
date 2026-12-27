@@ -217,7 +217,7 @@ impl Spaces {
     }
 
     /// Sets where this compositor's spaces keep their homes: `p<pid>` in
-    /// `root` (`$XDG_CACHE_HOME/exponential-desktop/spaces`), first removing
+    /// `root` (`$XDG_CACHE_HOME/arcos/spaces`), first removing
     /// what a compositor that is gone left there: a `p<pid>` whose process
     /// is no running compositor, and an earlier one with this process id.
     pub fn open_homes(&mut self, root: std::path::PathBuf) {

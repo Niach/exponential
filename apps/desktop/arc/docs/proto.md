@@ -564,6 +564,110 @@ same device rule:
   amendments 24 sends no `key` and ignores `account` and `model`: it switches
   to `who` only, and its `agent.info` names neither.
 
+### The scan signs the computer in too (amendments 26, #ARC-44)
+
+Right after pairing, the phone that scanned the computer's code can also sign
+that computer in to Exponential. It is Exponential's normal device sign-in
+(RFC 8628): the computer asks its server for a code and polls, the phone
+approves the code with its own account. Only the code travels here. The same
+`AV1` messages on eNet `chat`:
+
+- Phone → endpoint, COMMAND: `agent.link {}`; `agent.link.cancel {}`.
+- Endpoint → phone, EVENT: `agent.link.info {state, server?, code?}`:
+  - `confirm`: approve `code` on `server` (its address, `https://…`); both
+    come only with this state. A second `agent.link` gets the same one again;
+  - `done`: the computer is signed in;
+  - `already`: somebody is signed in there; nothing changes, whoever asked.
+    Any current device of the user may hear it, as `agent.info` says it too;
+  - `local`: this phone may not (any more): the person signs in at the
+    computer;
+  - `failed`: this attempt is over (cancelled, declined, expired, too long,
+    no server). The computer stays signed out and usable, and the phone may
+    ask again within its 10 minutes.
+- A `state` the phone doesn't know counts as `failed`.
+- The phone asks again every few seconds until the first answer: the program
+  that paired and the endpoint have one address, and what still reaches the
+  first is lost.
+
+Who may, checked by the computer:
+
+- Only a phone whose scan was proven in the pairing (`Scanned`, see
+  device-registry). A pairing where people compared codes gets `local`.
+- For 10 minutes from that pairing, on a clock that no one can set and that
+  counts sleep. They belong to that phone's key and that pairing, and end
+  early after one success, as soon as anybody is signed in there (also when
+  they sign out again), when the phone is removed from the user's devices, or
+  when the endpoint restarts.
+- The pairing may run in another program than the endpoint, so it leaves the
+  scan in a file: only the user can read or write it, it is written in one
+  step, and it holds the phone's public key, the time since the computer
+  started and when that was. On Windows the user's profile folder protects
+  it. The endpoint deletes it when it starts, before it handles any message. A file that is broken, from the future, from before a reboot,
+  older than 10 minutes or of a phone that isn't in the pairing counts as
+  none; one that can't be deleted too.
+- One attempt at a time per ARC on the computer (each ARC has its own
+  endpoint), at most 2 minutes and never past the 10. It also ends when the
+  phone is removed, cancels, or stays away for 15 s. The next one starts at
+  the earliest 5 s later; asking meanwhile is fine and gets its `confirm`
+  then.
+- An account that signed in meanwhile stays; the computer never switches,
+  however many sign-ins run on it. When it can't tell whether somebody is
+  signed in, somebody is.
+
+What the computer signs in with: a session with a device's normal rights,
+under the computer's one device key (`key` in `agent.info`), and an API key
+the computer's agents use. It appears in the account's device list. The
+computer shows on its own screen which phone connected and which account it
+is, on every setup screen after the scan and later in its settings, with
+"Disconnect" beside the phone and "Sign out" beside the account. Pairing in a
+terminal prints both there, never in a log. **"Sign out" at the computer ends the access**: it revokes the
+keys and ends the session on the server. Without a server in reach it only
+forgets them, and says so. Removing the computer from the account's device
+list ends its sign-in too, with the keys that sign-in made and its installs;
+it comes back only after a new sign-in there. A sign-in it shares with
+another device that is still in use stays.
+
+**"Disconnect" at the computer ends the whole pairing**, also with several
+phones: its endpoint stops within about a second, with it the 10 minutes and
+an attempt that runs (an approval that comes too late is signed out again),
+and the computer deletes its identity, certificate and device list. It can't
+send one phone away alone, because every approving phone holds the user key
+and could certify itself again under another device key. It doesn't sign the
+computer out by itself: it says that the account stays signed in, and offers
+"Disconnect and sign out" beside "Disconnect only", first when that phone's
+scan had signed the account in. A phone's name is untrusted text there too: cleaned and
+shortened.
+
+What the phone must do, because **it can't prove where a code came from**: a
+dishonest computer can start a sign-in somewhere else and pass that code on,
+and the phone would sign that one in. The person's tap on "Connect" is the
+protection, so:
+
+- it asks only a computer it has just scanned with the app's own scanner. A
+  link opened from outside the app never leads straight to Connect: there,
+  codes are compared first;
+- before the tap, it says in plain words that the computer can then work in
+  the person's Exponential account, and names the account and the server. The
+  computer's name is untrusted text: cleaned and shortened;
+- it approves only when `server` is the server of the account it showed;
+  otherwise it sends `agent.link.cancel` and the person signs in at the
+  computer.
+
+Never in a message or a log: a token, the code the computer polls with, an
+email address. `code` goes to that one phone and into no log.
+
+The server takes 5 codes in 10 minutes from one internet address
+(`/api/auth/device`, HTTP 429): the phone shows that as "didn't work" and
+sends `agent.link.cancel`.
+
+Known limit: a computer signs in to the cloud, or to the server in its
+`EXP_INSTANCE`. The phone of someone with a server of their own sees another
+`server` and falls back to signing in at the computer.
+
+An endpoint before amendments 26 ignores `agent.link*`; the phone tells by a
+`voices.get` right behind `agent.link`, as for `listen.check`. A phone before
+amendments 26 never asks, and the computer offers its own sign-in as before.
+
 ### The user's apps on a computer (amendments 23, #ARC-67)
 
 The phone asks one of the user's computers which of the user's Exponential

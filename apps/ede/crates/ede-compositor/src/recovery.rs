@@ -66,7 +66,7 @@ impl Ede {
         }
     }
 
-    /// A sealed prompt (`exponential-sealed`: polkit, consent, share, a
+    /// A sealed prompt (`arcos-sealed`: polkit, consent, share, a
     /// secret prompt) has a surface mapped on some output.
     pub fn sealed_prompt_mapped(&self) -> bool {
         self.desk.space.outputs().any(|o| smithay::desktop::layer_map_for_output(o).layers().any(|l| crate::sealed::layer_origin(l).sealed))

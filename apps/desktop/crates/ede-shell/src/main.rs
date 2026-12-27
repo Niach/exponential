@@ -1,5 +1,5 @@
-//! `exponential-shell`: eDE's shell, drawn from genUI documents on disk (#EDE-10).
-//! Its own process next to `exponential-compositor`: a wlr-layer-shell client
+//! `arcos-shell`: eDE's shell, drawn from genUI documents on disk (#EDE-10).
+//! Its own process next to `arcos-compositor`: a wlr-layer-shell client
 //! (gpui's `WindowKind::LayerShell`) painting eui-gpui surfaces, so a shell
 //! crash never takes the session down and the compositor never links gpui.
 //!
@@ -13,9 +13,9 @@
 //! connection, the session's notification server and tray host ([`dbus`]),
 //! the services socket, the hotkeys, the `ede_*` host functions.
 //!
-//! The documents come from `exponential-ui` (`$EDE_UI_DIR`, else
-//! `~/.config/exponential-desktop/ui`; the supervisor `exponential-ui supervise --
-//! exponential-shell` hands the directory over and owns the history): every
+//! The documents come from `arcos-ui` (`$EDE_UI_DIR`, else
+//! `~/.config/arcos/ui`; the supervisor `arcos-ui supervise --
+//! arcos-shell` hands the directory over and owns the history): every
 //! document with a layer `surface` header is a layer surface, every popup
 //! document opens from its anchor component in its parent as an `xdg_popup`
 //! of that surface. A change on disk redraws the surface; after each draw the
@@ -60,7 +60,7 @@
 //! account or team switcher: `/shell/local` {open, name, desktops} is the Local desktop
 //! the person opened (none = the login, every team), `ede_connect {action:
 //! begin|start|code|open|cancel, instance?}` (Connect Exponential: `/connecting`,
-//! `/accounts`; `exponential-shell connect <url>` is the scheme handler's
+//! `/accounts`; `arcos-shell connect <url>` is the scheme handler's
 //! command, forwarding the browser's callback to the running shell);
 //! #EDE-57: `ede_share {action: start|run|cancel, name?, account?}` (Share a
 //! Local desktop as a team: `/sharing`);
@@ -85,7 +85,7 @@
 //! {action, id?, kind?, zone?, value?}` (add, zone, move_left, move_right,
 //! remove, undo, place_search, place, refresh, pick, copy_hex, copy_rgb).
 //!
-//! `exponential-shell [--windowed] [--popup] [--open <document>] [--exit-after <ms>]`
+//! `arcos-shell [--windowed] [--popup] [--open <document>] [--exit-after <ms>]`
 //!   --windowed    normal windows instead of layer surfaces (macOS, any desktop)
 //!   --popup NAME  open a popup document right away (the goldens; `all` = every one)
 //!   --open NAME   open an on-demand layer document right away (the goldens)
@@ -189,7 +189,7 @@ fn parse_args() -> Options {
             // #EDE-56: the exponential:// handler's command: hand the URL to the running shell.
             "connect" => {
                 let Some(url) = args.next() else {
-                    eprintln!("usage: exponential-shell connect <url>");
+                    eprintln!("usage: arcos-shell connect <url>");
                     std::process::exit(2);
                 };
                 std::process::exit(if connect::forward_url(&url) { 0 } else { 1 });
@@ -200,7 +200,7 @@ fn parse_args() -> Options {
             "--open-app" => o.open_app.extend(args.next()),
             "--exit-after" => o.exit_after = args.next().and_then(|v| v.parse().ok()),
             "-h" | "--help" => {
-                println!("usage: exponential-shell [--windowed] [--popup <document>] [--open <document>] [--open-app <app id>] [--exit-after <ms>] | connect <url>");
+                println!("usage: arcos-shell [--windowed] [--popup <document>] [--open <document>] [--open-app <app id>] [--exit-after <ms>] | connect <url>");
                 std::process::exit(0);
             }
             other => {
@@ -507,7 +507,8 @@ struct Shell {
     /// #EDE-226: the account being signed out (Settings' button waits).
     signing_out: Option<String>,
     /// #EDE-226: a sign-out the shell did itself (the account's id).
-    signed_out_tx: mpsc::Sender<String>,
+    /// The account the shell signed out, and whether its keys are revoked.
+    signed_out_tx: mpsc::Sender<(String, bool)>,
     /// #EDE-57: Share as a team's state.
     share: share::Share,
     /// The Local desktop opened for a share (its store, blobs, identity).
@@ -526,8 +527,9 @@ struct Shell {
     focus_next: system::FocusNext,
     /// The installed packages (the factory and the person's directories).
     engine_apps: Vec<engine::EngineApp>,
-    /// The launcher's entries, for the `launch` capability.
-    launchable: Arc<Vec<apps::App>>,
+    /// The login's team apps the Engine does not run: they open in the
+    /// Exponential app ([`engine::EngineApp::served`], or refused here).
+    holder_apps: Vec<engine::EngineApp>,
     /// #VAPP-273: the login's synced store and its teams' own, while the
     /// Engine runs the login's apps (#EXP-2782: every team's).
     engine_login: Option<engine::synced::Login>,
@@ -601,7 +603,7 @@ struct Host {
 type PageDocs = Rc<RefCell<HashMap<String, holder_docs::Shared>>>;
 
 /// Does `document`'s header list `function`? (Tier C: a document grants no
-/// privileges; `exponential-ui` refuses such a document already, this is the
+/// privileges; `arcos-ui` refuses such a document already, this is the
 /// shell's own check.)
 fn allowed(shell: &Shell, document: &str, function: &str) -> bool {
     let ui = shell.ui.lock().unwrap_or_else(|p| p.into_inner());
@@ -886,17 +888,7 @@ impl HostPlugin for Host {
                 } else if let Some(command) = args.get("command").and_then(Value::as_str) {
                     person_launch(&self.shell, command);
                 } else if let Some(app) = args.get("app").and_then(Value::as_str) {
-                    let engine_app = self.shell.borrow().engine.as_ref().is_some_and(|e| e.borrow().has(app));
-                    if engine_app {
-                        // #VAPP-273: an app on the Engine: its window, in this process.
-                        let (s, app) = (self.shell.clone(), app.to_string());
-                        cx.defer(move |cx| {
-                            let engine = s.borrow().engine.clone();
-                            if let Some(engine) = engine {
-                                engine::open_app(&engine, &app, cx);
-                            }
-                        });
-                    } else if app.trim_end_matches(".desktop") == system_settings::APP_ID {
+                    if app.trim_end_matches(".desktop") == system_settings::APP_ID {
                         // #EDE-273: System Settings is the shell's own window.
                         let s = self.shell.clone();
                         cx.defer(move |cx| settings_show(&s, cx));
@@ -930,8 +922,8 @@ impl HostPlugin for Host {
             }
             "ede_history" => {
                 match args.get("action").and_then(Value::as_str) {
-                    Some("undo") => system::launch("exponential-ui undo"),
-                    Some("reset") => system::launch("exponential-ui reset"),
+                    Some("undo") => system::launch("arcos-ui undo"),
+                    Some("reset") => system::launch("arcos-ui reset"),
                     other => tracing::warn!(action = ?other, "unknown history action"),
                 }
             }
@@ -1239,7 +1231,7 @@ impl HostPlugin for Host {
                         with_ede(&self.shell, |ede| ede.call(ede_protocol::Request::ReloadConfig));
                         if args.get("theme").is_some() {
                             // #EDE-19: apply or remove, as the switch says.
-                            system::launch("exponential-theme sync");
+                            system::launch("arcos-theme sync");
                         }
                     }
                     Err(e) => {
@@ -1908,18 +1900,18 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
         return;
     }
     // The login's team apps leave the start menu with it.
-    team_apps_set(shell, &[], cx);
+    team_apps_set(shell, &TeamApps::default(), cx);
     if target.is_none() {
         return;
     }
-    let apps = shell.borrow().engine_apps.clone();
+    let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.served()).cloned().collect();
     if apps.is_empty() {
         return;
     }
     // #EDE-65 J5b: the Local desktop's own records, files and vaults.
     let Some(desktop) = local_desktop(shell) else { return };
     let current = shell.borrow().workspaces.desktops.current().map(str::to_string);
-    let stores = match engine::Stores::open(engine::local_data_dir(&desktop.dir, &desktop.entry.id, current.as_deref(), &engine::data_dir()), engine_capabilities(shell)) {
+    let stores = match engine::Stores::open(engine::local_data_dir(&desktop.dir, &desktop.entry.id, current.as_deref(), &engine::data_dir())) {
         Ok(stores) => stores,
         Err(e) => {
             tracing::warn!("apps: {e}");
@@ -1929,11 +1921,6 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
     let eng = engine::boot(apps, &stores, cx);
     engine_seat(shell, &eng, cx);
     shell.borrow_mut().engine = Some(eng);
-}
-
-fn engine_capabilities(shell: &SharedShell) -> Vec<Arc<dyn eengine::Capability>> {
-    let connect: Arc<dyn engine::capabilities::Connect> = Arc::new(engine::capabilities::Minted::default());
-    engine::capabilities::ede_capabilities(connect, shell.borrow().launchable.clone())
 }
 
 /// The running set moved: the agent's seats, the window's room, the widgets' column.
@@ -1951,18 +1938,38 @@ fn engine_seat(shell: &SharedShell, eng: &engine::SharedEngine, cx: &mut App) {
 /// login, each over its own team's records, files, grants and role. Nothing
 /// while the holder has no store yet (its first delta comes back here).
 fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
+    // The team apps in a window, and whether it is the active one.
+    let open: Vec<(engine::EngineApp, bool)> = {
+        let engine = shell.borrow().engine.clone();
+        engine.map(|e| e.borrow().running.iter().filter_map(|r| Some((r.app.clone(), r.window?))).collect::<Vec<_>>()).unwrap_or_default()
+    }
+    .into_iter()
+    .map(|(app, window)| (app, window.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)))
+    .collect();
     let apps = engine_login_run(shell, cx);
     team_apps_set(shell, &apps, cx);
+    // A new package the shell doesn't run closed its window: as a press on
+    // the app; behind another window, a toast alone.
+    for (app, active) in open {
+        let Some(now) = apps.in_holder.iter().find(|a| a.app.key() == app.key()).map(|a| &a.app) else { continue };
+        if active || now.outdated() {
+            launch_or_own(shell, app.key(), cx);
+        } else {
+            failed_action(shell, "reopen", &now.name, "Its new version opens in the Exponential app.", cx);
+        }
+    }
 }
 
 /// #EXP-2782: the start menu lists the login's published team apps (one
 /// entry per team; none on a Local desktop) beside the installed ones; an
 /// installed package a team publishes is reached through the team's entry.
-fn team_apps_set(shell: &SharedShell, team: &[engine::synced::TeamApp], cx: &mut App) {
+fn team_apps_set(shell: &SharedShell, team: &TeamApps, cx: &mut App) {
     {
         let mut s = shell.borrow_mut();
-        let mut all: Vec<apps::App> = s.installed.iter().filter(|a| !team.iter().any(|t| t.app.id == a.id)).cloned().collect();
-        all.extend(engine::team_entries(team));
+        s.holder_apps = team.in_holder.iter().map(|t| t.app.clone()).collect();
+        let team = [team.running.as_slice(), &team.in_holder].concat();
+        let mut all: Vec<apps::App> = s.installed.iter().filter(|a| !team.iter().any(|t| t.app.is(&a.id))).cloned().collect();
+        all.extend(engine::team_entries(&team));
         all.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         if all.iter().map(|a| (&a.id, &a.name)).eq(s.apps.iter().map(|a| (&a.id, &a.name))) {
             return;
@@ -1973,19 +1980,28 @@ fn team_apps_set(shell: &SharedShell, team: &[engine::synced::TeamApp], cx: &mut
     model_changed(shell, cx);
 }
 
+/// The login's published team apps: the Engine's, and those that open in
+/// the Exponential app.
+#[derive(Default)]
+struct TeamApps {
+    running: Vec<engine::synced::TeamApp>,
+    in_holder: Vec<engine::synced::TeamApp>,
+}
+
 /// The login's published team apps (none while the holder has no store yet).
-fn engine_login_run(shell: &SharedShell, cx: &mut App) -> Vec<engine::synced::TeamApp> {
+fn engine_login_run(shell: &SharedShell, cx: &mut App) -> TeamApps {
     let (account, store, teams) = {
         let s = shell.borrow();
-        let Some(account) = s.workspaces.session_account() else { return Vec::new() };
+        let Some(account) = s.workspaces.session_account() else { return TeamApps::default() };
         let Some(store) = s.workspaces.store(&account.id) else {
             tracing::info!("no synced store for the login yet");
-            return Vec::new();
+            return TeamApps::default();
         };
         (account, store, s.workspaces.login_teams())
     };
     let rows = |shape: &str| sync::shapes::shape_by_name(shape).and_then(|spec| store.read_all(spec).ok()).unwrap_or_default();
-    let apps = engine::synced::login_apps(&rows("apps"), &teams);
+    // The ones the shell serves run on its Engine; the others only show in the start menu.
+    let (apps, mut in_holder): (Vec<_>, Vec<_>) = engine::synced::login_apps(&rows("apps"), &teams).into_iter().partition(|a| a.app.served());
     // Out of the shell while apps boot: they may borrow it.
     let (login, eng) = {
         let mut s = shell.borrow_mut();
@@ -1994,14 +2010,15 @@ fn engine_login_run(shell: &SharedShell, cx: &mut App) -> Vec<engine::synced::Te
     let opened = login.is_none();
     let mut login = match login {
         Some(login) => login,
-        None if apps.is_empty() => return apps,
+        None if apps.is_empty() => return TeamApps { running: Vec::new(), in_holder },
         None => {
             let synced = engine::synced::LoginStores::open(&shell.borrow().workspaces, &account);
             match synced {
-                Ok(synced) => engine::synced::Login::new(synced, &account.user_id, engine::data_dir().join("teams"), engine_capabilities(shell)),
+                Ok(synced) => engine::synced::Login::new(synced, &account.user_id, engine::data_dir().join("teams")),
                 Err(e) => {
                     tracing::warn!("the login's records: {e}");
-                    return Vec::new();
+                    in_holder.extend(apps);
+                    return TeamApps { running: Vec::new(), in_holder };
                 }
             }
         }
@@ -2009,17 +2026,19 @@ fn engine_login_run(shell: &SharedShell, cx: &mut App) -> Vec<engine::synced::Te
     let eng = eng.unwrap_or_else(|| engine::empty(cx));
     login.synced.set_apps(&apps);
     login.synced.feed(&store);
-    if login.follow(&eng, &apps, &rows("team_members"), cx) {
+    let people = engine::synced::LoginRows { members: rows("team_members"), teams: rows("teams"), names: Arc::new(engine::synced::user_names(&rows("users"))) };
+    if login.follow(&eng, &apps, &people, cx) {
         engine_seat(shell, &eng, cx);
     }
     if opened {
         login.synced.flush();
     }
-    let running: Vec<_> = apps.into_iter().filter(|a| eng.borrow().has(a.app.key())).collect();
+    let (running, refused): (Vec<_>, Vec<_>) = apps.into_iter().partition(|a| eng.borrow().has(a.app.key()));
+    in_holder.extend(refused);
     let mut s = shell.borrow_mut();
     s.engine = Some(eng);
     s.engine_login = Some(login);
-    running
+    TeamApps { running, in_holder }
 }
 
 /// The open Local desktop, else the index's current, opened once
@@ -2371,8 +2390,8 @@ fn account_sign_out(shell: &SharedShell, cx: &mut App) {
     let asked = accounts::holder_command(api::holder::Command::SignOut { account: account.id.clone() });
     let (auth, done) = (shell.borrow().workspaces.auth.clone(), shell.borrow().signed_out_tx.clone());
     let spawned = std::thread::Builder::new().name("ede-shell-sign-out".into()).spawn(move || {
-        if session_account::sign_out(&auth, &api::default_data_dir(), &account, asked) {
-            let _ = done.send(account.id);
+        if let Some(revoked) = session_account::sign_out(&auth, &api::default_data_dir(), &account, asked) {
+            let _ = done.send((account.id, revoked));
         }
     });
     if let Err(e) = spawned {
@@ -2576,7 +2595,7 @@ fn ide_open(shell: &SharedShell, link: &str, cx: &mut App) {
 
 /// #EDE-227: eDE's component runs as the session's helper: the package
 /// ships `exponential-app` beside this shell (the compositor, else
-/// exponential-device.service, starts it).
+/// arcos-device.service, starts it).
 fn component_runs() -> bool {
     std::env::current_exe().ok().and_then(|me| me.parent().map(|dir| dir.join("exponential-app"))).is_some_and(|app| app.is_file())
 }
@@ -2596,12 +2615,26 @@ const EXPONENTIAL_APPS: [&str; 2] = ["at.exponential", "at.exponential.staging"]
 /// opens its window, any other app launches.
 fn launch_or_own(shell: &SharedShell, app: &str, cx: &mut App) {
     let wanted = app.trim_end_matches(".desktop");
+    let running = shell.borrow().engine.clone().filter(|e| e.borrow().has(wanted));
+    if let Some(engine) = running {
+        // #VAPP-273: an app on the Engine: its window, in this process, over
+        // the focused one (it is the person's press).
+        let opened = engine::open_app(&engine, wanted, cx);
+        bring_forward(shell, &opened.iter().map(String::as_str).collect::<Vec<_>>());
+        return;
+    }
+    let in_holder = shell.borrow().holder_apps.iter().find(|a| a.is(wanted)).cloned();
     if wanted == system_settings::APP_ID {
         settings_show(shell, cx);
+    } else if let Some(app) = in_holder.as_ref().filter(|a| a.outdated()) {
+        failed_action(shell, "open", &app.name, OUTDATED_APP, cx);
+    } else if let Some(app) = in_holder {
+        let key = engine::EngineApp::holder_key(app.key());
+        route_open(shell, &key, link_router::Route::Holder(key.clone()), cx);
     } else if EXPONENTIAL_APPS.contains(&wanted) {
         exponential_open(shell, cx);
     } else {
-        launch_app(shell, app);
+        launch_app(shell, app, cx);
     }
 }
 
@@ -2615,14 +2648,25 @@ fn exponential_open(shell: &SharedShell, cx: &mut App) {
     page_show(shell, "chats", cx);
 }
 
+/// Why an app that exists in an older format alone does not open.
+const OUTDATED_APP: &str = "It has to be published again before it opens.";
+
 /// #EDE-64: the sidebar hands off to the Exponential app (Inbox, New issue,
 /// Needs you, Chats): its window comes forward when one is up, a burst of
 /// clicks launches anything once.
-fn launch_app(shell: &SharedShell, app: &str) {
+fn launch_app(shell: &SharedShell, app: &str, cx: &mut App) {
     let wanted = app.trim_end_matches(".desktop");
+    // An installed app the Engine does not run now.
+    let idle = shell.borrow().engine_apps.iter().find(|a| a.is(wanted)).map(|a| (a.name.clone(), a.outdated()));
+    if let Some((name, outdated)) = idle {
+        let why = if outdated { OUTDATED_APP } else if on_local(shell) { "This version of arcOS can't run it." } else { "It opens on a Local desktop only." };
+        failed_action(shell, "open", &name, why, cx);
+        return;
+    }
     let exec = shell.borrow().apps.iter().find(|a| a.id.trim_end_matches(".desktop") == wanted).map(|a| a.exec.clone());
     let Some(exec) = exec else {
-        tracing::warn!(app, "no desktop entry to launch");
+        // A pin of a team app while signed out, or of an app that is gone.
+        failed_action(shell, "open", "this app", "It is not installed, or you are signed out of Exponential.", cx);
         return;
     };
     if shell.borrow_mut().launches.admit(wanted, Instant::now()) {
@@ -4101,18 +4145,27 @@ fn route_open(shell: &SharedShell, link: &str, route: link_router::Route, cx: &m
         Route::Board(id) => {
             let token = start_menu_token(shell);
             holder_back_from_local(shell, cx);
-            holder_feeds::open_page(link_router::board_key(&id), token);
+            holder_page_open(shell, link_router::board_key(&id), token, cx);
         }
         // #EDE-362: the Chats list and Needs you are the shell's own windows.
         Route::Holder(key) if !local && pages::base_document(&key).is_some() => page_show(shell, &key, cx),
+        // A team app's page in the menu is that app: the shell's window of
+        // one it runs, the reason one can't open.
+        Route::Holder(key) if app_is_the_shells(shell, &key) => launch_or_own(shell, key.trim_start_matches("app:"), cx),
         Route::Holder(key) => {
             let token = start_menu_token(shell);
             // #EDE-258: a Local desktop's holder goes back to the account first.
             holder_back_from_local(shell, cx);
-            holder_feeds::open_page(key, token);
+            holder_page_open(shell, key, token, cx);
         }
         Route::App(url) => hand_off(shell, &url, cx),
     }
+}
+
+/// Is the holder's page `key` an app that [`launch_or_own`] doesn't open there?
+fn app_is_the_shells(shell: &SharedShell, key: &str) -> bool {
+    let s = shell.borrow();
+    key.strip_prefix("app:").is_some_and(|app| s.engine.as_ref().is_some_and(|e| e.borrow().has(app)) || s.holder_apps.iter().any(|a| a.is(app) && a.outdated()))
 }
 
 /// #EDE-363: the page window `key` (`issue:<identifier>`, `board:<id>`) on
@@ -4242,6 +4295,19 @@ fn hand_off(shell: &SharedShell, url: &str, cx: &mut App) {
 fn holder_down(shell: &SharedShell, link: &str, cx: &mut App) {
     tracing::warn!(link, "no Exponential holder to hand off to");
     failed_action(shell, "open", "it in Exponential", "Exponential is not running.", cx);
+}
+
+/// A page of the holder's in its own window; none opening is the failed
+/// action's toast, never a silent press.
+fn holder_page_open(shell: &SharedShell, key: String, token: Option<String>, cx: &mut App) {
+    let opened = holder_feeds::open_page(key, token);
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        if let Ok(Err(why)) = opened.recv_async().await {
+            let _ = cx.update(|cx| failed_action(&shell, "open", "it in Exponential", &why, cx));
+        }
+    })
+    .detach();
 }
 
 /// #EDE-227: `link` (none: a window) opens in the login's holder over the
@@ -4526,7 +4592,7 @@ fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
         // #AOS-53: no board: `local_open` told the holder already; its
         // windows come forward, nothing is launched.
         match text("board") {
-            Some(board) => holder_feeds::open_page(format!("board:{board}"), start_menu_token(shell)),
+            Some(board) => holder_page_open(shell, format!("board:{board}"), start_menu_token(shell), cx),
             None => {
                 bring_forward(shell, &EXPONENTIAL_APPS);
             }
@@ -5918,7 +5984,7 @@ fn demo_windows() -> Vec<ede_protocol::WindowInfo> {
 /// diagnostics are on), flushed before the exit skips the guard's drop.
 /// `detail` (a path under the person's home) stays on stderr.
 fn fail_start(what: &'static str, detail: String) -> ! {
-    eprintln!("exponential-shell: {detail}");
+    eprintln!("arcos-shell: {detail}");
     tracing::error!("{what}");
     ede_observability::flush();
     std::process::exit(2);
@@ -6286,7 +6352,7 @@ fn main() {
     // #EDE-172 (P4): the channel the compositor's session started this
     // shell with, before any thread or the crash monitor starts.
     if let Err(e) = control::take() {
-        eprintln!("exponential-shell: {e}");
+        eprintln!("arcos-shell: {e}");
         std::process::exit(2);
     }
     // #ERR-29: the compositor's diagnostics (panics, errors, native
@@ -6406,7 +6472,6 @@ fn main() {
     installed.extend(engine_apps.iter().map(engine::launcher_entry));
     installed.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     tracing::info!(apps = installed.len(), engine_apps = engine_apps.len(), demo, "desktop entries");
-    let launchable: Arc<Vec<apps::App>> = Arc::new(installed.clone());
     // #EXP-2024: THE capture loop (the windows' thumbnails, the agent spaces,
     // their list) on its own thread and connection, for the shell's life.
     let captures_shared = Arc::new(captures::Shared::default());
@@ -6486,7 +6551,7 @@ fn main() {
     let (connect_tx, connect_rx) = mpsc::channel::<connect::Event>();
     let (urls_tx, urls_rx) = mpsc::channel::<String>();
     let (connect_open_tx, connect_open_rx) = mpsc::channel::<()>();
-    let (signed_out_tx, signed_out_rx) = mpsc::channel::<String>();
+    let (signed_out_tx, signed_out_rx) = mpsc::channel::<(String, bool)>();
     if !demo {
         connect::listen_urls(urls_tx);
         connect::listen_open(connect_open_tx);
@@ -6735,7 +6800,7 @@ fn main() {
             launches: system::LaunchGuard::default(),
             focus_next: system::FocusNext::default(),
             engine_apps: Vec::new(),
-            launchable: Arc::new(Vec::new()),
+            holder_apps: Vec::new(),
             engine_login: None,
             issue_index: Arc::new(Vec::new()),
             issue_hits: Vec::new(),
@@ -6868,18 +6933,14 @@ fn main() {
             toast(&shell, &title, &body, cx);
         }
         if shell.borrow().surfaces.open_names().next().is_none() {
-            tracing::warn!(dir = %dir.display(), "no layer document to draw (is the factory directory installed? exponential-ui --factory apps/ede/ui check)");
+            tracing::warn!(dir = %dir.display(), "no layer document to draw (is the factory directory installed? arcos-ui --factory apps/ede/ui check)");
         }
         // #VAPP-273: the apps on the Engine: booted, their widgets on the ground.
         shell.borrow_mut().engine_apps = engine_apps;
-        shell.borrow_mut().launchable = launchable.clone();
         engine_boot(&shell, cx);
         let open_apps = shell.borrow().options.open_app.clone();
-        let eng = shell.borrow().engine.clone();
-        if let Some(eng) = eng {
-            for app in open_apps {
-                engine::open_app(&eng, &app, cx);
-            }
+        for app in open_apps {
+            launch_or_own(&shell, &app, cx);
         }
 
         // The main loop's inputs: file changes, window lists, hotkeys,
@@ -7055,7 +7116,11 @@ fn main() {
                     cx.update(|cx| connect_show(&s, cx));
                     dirty = true;
                 }
-                while let Ok(account_id) = signed_out_rx.try_recv() {
+                while let Ok((account_id, revoked)) = signed_out_rx.try_recv() {
+                    if !revoked {
+                        let (title, what_to_do) = api::users::KEY_LEFT;
+                        cx.update(|cx| toast(&s, title, what_to_do, cx));
+                    }
                     cx.update(|cx| account_changed(&s, api::AuthEvent::SignedOut { account_id }, cx));
                     teams_changed = true;
                     dirty = true;
@@ -7534,14 +7599,14 @@ mod diagnostics {
 
     #[test]
     fn the_shell_and_the_sealed_surfaces_start_diagnostics() {
-        starts_diagnostics("exponential-shell", include_str!("main.rs"), &["ede_observability::run_crash_monitor_if_requested();"], &["shell"]);
+        starts_diagnostics("arcos-shell", include_str!("main.rs"), &["ede_observability::run_crash_monitor_if_requested();"], &["shell"]);
         // #EDE-316 (S8), #EDE-322: the dispatch first, as in the shell (it
         // runs only when its own argument comes first, never for a secret
         // prompt's `secret`), and the password prompts (secret, lock,
         // polkit) never start the reporting diagnostics.
         let sealed = include_str!("bin/ede-sealed/main.rs");
         starts_diagnostics(
-            "exponential-sealed",
+            "arcos-sealed",
             sealed,
             &["ede_observability::run_crash_monitor_if_requested();"],
             &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],

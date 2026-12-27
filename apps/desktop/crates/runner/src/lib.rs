@@ -20,6 +20,8 @@
 
 pub mod actions_runner;
 pub mod agent_login_host;
+pub mod background;
+pub mod ci_switch;
 pub mod caps;
 pub mod cloud_guest;
 pub mod computer;

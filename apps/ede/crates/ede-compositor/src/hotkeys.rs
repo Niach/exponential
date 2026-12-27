@@ -305,11 +305,11 @@ impl Ede {
     }
 
     /// Super+Shift+R (#EDE-16): the stock shell documents back as a commit
-    /// (`exponential-ui reset`), then the shell's unit restarted. Works with a dead
+    /// (`arcos-ui reset`), then the shell's unit restarted. Works with a dead
     /// shell: nothing here needs it. `EDE_RESTORE_COMMAND` replaces the
     /// command (the dev harness, a test).
     pub fn restore_shell(&self) {
-        let command = std::env::var("EDE_RESTORE_COMMAND").ok().filter(|c| !c.is_empty()).unwrap_or_else(|| "exponential-ui reset; systemctl --user restart exponential-shell.service".into());
+        let command = std::env::var("EDE_RESTORE_COMMAND").ok().filter(|c| !c.is_empty()).unwrap_or_else(|| "arcos-ui reset; systemctl --user restart arcos-shell.service".into());
         tracing::warn!(%command, "restoring the shell");
         self.spawn(&["sh".to_string(), "-c".to_string(), command]);
     }

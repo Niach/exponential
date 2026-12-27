@@ -54,7 +54,7 @@ extension AgentSessionView {
             model: decision,
             sessionName: askSessionNames[row.id],
             canAnswer: model.mayPost && !model.sessionEnded,
-            busy: toolAnsweringId == row.id,
+            busy: toolAnsweringId == row.id || AnswerOutbox.shared.locked.contains(row.id),
             markdownContext: markdownContext,
             maxBodyHeight: max(160, faceHeight * CGFloat(DecisionCard.Layout.maxBodyFraction)),
             onFold: fold,

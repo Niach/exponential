@@ -9,7 +9,7 @@
 //! ([`stream`]).
 //!
 //! What to share is picked by the chooser (`[screencast] chooser`, by
-//! default `exponential-sealed share`, a sealed dialog, #EDE-17; without one the
+//! default `arcos-sealed share`, a sealed dialog, #EDE-17; without one the
 //! focused output/window). Remote control is never granted silently: it
 //! needs the chooser's `allow` or an app on `[remote_desktop] allow`.
 //! Every connection holds a grant minted for the portal, never the root
@@ -269,7 +269,7 @@ impl Ctx {
         let (summary, body) = (summary.to_string(), body.to_string());
         std::thread::spawn(move || {
             let hints: HashMap<&str, Value> = HashMap::new();
-            let args = ("Exponential Desktop", 0u32, "", summary.as_str(), body.as_str(), Vec::<&str>::new(), hints, 5000i32);
+            let args = ("arcOS", 0u32, "", summary.as_str(), body.as_str(), Vec::<&str>::new(), hints, 5000i32);
             let call = conn.call_method(
                 Some("org.freedesktop.Notifications"),
                 "/org/freedesktop/Notifications",

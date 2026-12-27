@@ -20,7 +20,7 @@
 //!   is a root-owned install ([`crate::screen_gate::installed_by_root`]) or
 //!   a signed release file ([`crate::signed`]): the `computer-use`
 //!   principal ([`Principal`]).
-//! - Anything else, `exponential-ctl` and any other copy of those names
+//! - Anything else, `arcos-ctl` and any other copy of those names
 //!   included: refused.
 //!
 //! The one question left is Exponential's screen question
@@ -102,7 +102,7 @@ fn asking_named(peer: &Peer) -> bool {
 }
 
 /// `peer` runs eDE's installed shell or portal ([`Installed::is`]).
-/// #EDE-322: never `exponential-sealed`: its prompts hold the channel the
+/// #EDE-322: never `arcos-sealed`: its prompts hold the channel the
 /// compositor started them with, and its file gives nothing.
 fn edes_own(peer: &Peer, installed: &Installed) -> bool {
     [crate::peer::SHELL, crate::peer::PORTAL].iter().any(|name| installed.is(peer, name))
@@ -222,7 +222,10 @@ impl Policy {
     }
 
     pub fn parse(text: &str) -> Result<Policy, String> {
-        let policy: Policy = toml::from_str(text).map_err(|e| e.to_string())?;
+        let mut policy: Policy = toml::from_str(text).map_err(|e| e.to_string())?;
+        for entry in &mut policy.allow {
+            entry.path = renamed(&entry.path);
+        }
         for entry in &policy.allow {
             if !matches!(entry.principal.as_str(), "root" | "computer-use") {
                 return Err(format!("{}: principal must be root or computer-use", entry.path.display()));
@@ -249,6 +252,16 @@ impl Policy {
         let Some(exe) = peer.exe_path() else { return false };
         self.allow.iter().any(|e| e.path == exe && e.sha256.is_some())
     }
+}
+
+/// #AOS-2, one release: an entry naming an installed program by its name
+/// before arcOS (`/usr/bin/exponential-ctl`) names the program it is now
+/// (`/usr/bin/arcos-ctl`; the package links the old name to it), as
+/// `/proc/<pid>/exe` reads it. An entry's hash still has to match.
+fn renamed(path: &Path) -> PathBuf {
+    const OLD: &[&str] = &["compositor", "session", "ui", "services", "secrets", "theme", "ctl", "shell", "sealed"];
+    let renamed = path.to_str().and_then(|p| p.strip_prefix("/usr/bin/exponential-")).filter(|name| OLD.contains(name));
+    renamed.map_or_else(|| path.to_path_buf(), |name| PathBuf::from(format!("/usr/bin/arcos-{name}")))
 }
 
 pub(crate) fn hex32(text: &str) -> Option<[u8; 32]> {
@@ -463,9 +476,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_entry_of_a_program_before_arcos_names_it_now() {
+        let policy = Policy::parse("[[allow]]\npath = \"/usr/bin/exponential-ctl\"\nprincipal = \"root\"\n[[allow]]\npath = \"/usr/bin/exponential\"\nprincipal = \"computer-use\"\n").unwrap();
+        assert_eq!(policy.allow[0].path, PathBuf::from("/usr/bin/arcos-ctl"));
+        assert_eq!(policy.allow[1].path, PathBuf::from("/usr/bin/exponential"), "the CLI keeps its name");
+    }
+
+    #[test]
     fn the_policy_parses_and_refuses_what_it_does_not_know() {
         assert!(Policy::parse("[[allow]]\npath = \"/x\"\n").is_err(), "the principal is said");
-        let ok = Policy::parse(&format!("[[allow]]\npath = \"/usr/bin/exponential-ctl\"\nprincipal = \"root\"\n[[allow]]\npath = \"/home/u/.local/bin/exponential\"\nsha256 = \"{}\"\nprincipal = \"computer-use\"\n", "ab".repeat(32))).unwrap();
+        let ok = Policy::parse(&format!("[[allow]]\npath = \"/usr/bin/arcos-ctl\"\nprincipal = \"root\"\n[[allow]]\npath = \"/home/u/.local/bin/exponential\"\nsha256 = \"{}\"\nprincipal = \"computer-use\"\n", "ab".repeat(32))).unwrap();
         assert_eq!(ok.allow.len(), 2);
         assert_eq!(ok.allow[1].sha256.as_deref().and_then(hex32), Some([0xab; 32]));
         assert!(Policy::parse("[[allow]]\npath = \"/x\"\nprincipal = \"god\"\n").is_err());

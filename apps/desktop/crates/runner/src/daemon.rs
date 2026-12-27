@@ -390,6 +390,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // A space (no worker) has no layout to watch.
     let mut layout = worker.map(|worker| crate::machine::LayoutWatch::new(worker.data_dir.clone(), worker.kinds.clone(), worker));
     let machine_dir = worker.map_or_else(|| ctx.data_dir.clone(), |worker| worker.data_dir.clone());
+    let mut working = worker.map(|worker| crate::background::Working::new(&worker.data_dir, &worker.entry.id));
+    // #EXP-2939: what this computer's tray shows of CI, and its switch.
+    let mut ci_switch = worker.map(|worker| crate::ci_switch::CiSwitch::new(&worker.data_dir, &worker.entry.id));
     let mut restart = false;
     install_signal_handler();
     // #EXP-2750: this host's stop (a signal, or its backend refusing it).
@@ -422,7 +425,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         .unwrap_or_else(api::users::hostname);
     log::info!(
         "daemon starting: {} as `{device_label}` ({device_id}) on {}",
-        ctx.account.email,
+        ctx.account.id,
         ctx.account.instance_url
     );
     // #EXP-2161: this IS a member's space: what belongs to the host (runners,
@@ -977,12 +980,22 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         // FEED-36: keep each run's idle stretch (the update gate reads it).
         {
             let now = Instant::now();
+            let mut busy = 0;
             for live in lock_sessions(&sessions).iter_mut() {
                 live.idle_since = match (live.session.at_rest(), live.idle_since) {
                     (true, Some(since)) => Some(since),
                     (true, None) => Some(now),
                     (false, _) => None,
                 };
+                busy += usize::from(live.idle_since.is_none() && !live.session.is_done());
+            }
+            // #EXP-2931: a session on its way up works too.
+            if let Some(working) = &mut working {
+                working.set(busy.max(usize::from(pickup.starting())));
+            }
+            if let Some(ci_switch) = &mut ci_switch {
+                let ready = synced.ready(&["devices", "teams"]);
+                ci_switch.look(&ctx.trpc, &ctx.device_id(), ci_runner::running(), || ready.then(|| served_teams(&pickup, &ctx.device_id())).flatten());
             }
         }
         // #EXP-1514 (row 15): the adoption's second step, once the rows are
@@ -1353,7 +1366,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         while let Ok(event) = account_changes.try_recv() {
             match account_follow(&mut signed_out, &ctx.account.id, &event) {
                 AccountFollow::Nothing => {}
-                AccountFollow::SignedOut => log::warn!("{} was signed out on this machine; waiting for the next sign-in", ctx.account.email),
+                AccountFollow::SignedOut => log::warn!("signed out on this machine; waiting for the next sign-in"),
                 AccountFollow::Restart => {
                     log::info!("signed in again; restarting the daemon");
                     ci_runner_for(&ctx).stop_all(CI_STOP_WAIT);
@@ -3027,6 +3040,18 @@ fn synced_team_ids(pickup: &DaemonPickup) -> Vec<String> {
     ids
 }
 
+/// #EXP-2939: the teams whose CI this device runs, and every team its
+/// person is in; `None` = its row isn't synced yet.
+fn served_teams(pickup: &DaemonPickup, device_id: &str) -> Option<crate::ci_switch::Teams> {
+    Some(crate::ci_switch::Teams { served: runner_teams(&*pickup.store()?, device_id)?, member: synced_team_ids(pickup) })
+}
+
+/// `runner_team_ids` of the synced row of `device_id`; `None` = no such row.
+fn runner_teams(store: &sync::store::ShapeStore, device_id: &str) -> Option<Vec<String>> {
+    let rows = read_shape_rows::<domain::rows::DeviceRow>(store, "devices");
+    rows.into_iter().find(|row| row.device_id.as_deref() == Some(device_id)).map(|row| row.runner_team_ids)
+}
+
 /// S-4: the shapes the worktree sweep reads before it may run.
 const SWEEP_SHAPES: &[&str] = &["sessions", "pull_requests"];
 
@@ -3846,6 +3871,24 @@ mod memory_probe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2939: the synced row carries the teams as Postgres' array text.
+    #[test]
+    fn the_ci_switch_reads_the_teams_of_the_synced_device_row() {
+        use sync::protocol::{RowKey, ShapeMessage};
+        let dir = std::env::temp_dir().join(format!("exp-runner-teams-{}", std::process::id()));
+        let store = sync::store::ShapeStore::open(&dir.join("sync-cli.sqlite")).unwrap();
+        let rows = [("row-1", "dev-1", "{t1,t2}"), ("row-2", "dev-2", "{}")].map(|(id, device, teams)| ShapeMessage::Insert {
+            key: RowKey::Single(id.to_string()),
+            value: serde_json::json!({"id": id, "device_id": device, "runner_team_ids": teams}).as_object().unwrap().clone(),
+        });
+        store.apply_batch(sync::shapes::shape_by_name("devices").unwrap(), &rows, None).unwrap();
+        assert_eq!(runner_teams(&store, "dev-1"), Some(vec!["t1".to_string(), "t2".to_string()]));
+        assert_eq!(runner_teams(&store, "dev-2"), Some(vec![]));
+        assert_eq!(runner_teams(&store, "dev-3"), None, "not synced yet");
+        drop(store);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// Pidfile and viewer socket key on the data dir: two dirs never see
     /// each other's daemon.

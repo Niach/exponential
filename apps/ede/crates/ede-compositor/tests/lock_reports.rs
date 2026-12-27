@@ -85,7 +85,7 @@ fn a_lock_client_that_dies_while_locked_is_an_error() {
 fn a_lock_client_that_cannot_start_is_logged_once_not_every_second() {
     let records = capture();
     let dir = tempfile::tempdir().unwrap();
-    let client = dir.path().join("exponential-sealed");
+    let client = dir.path().join("arcos-sealed");
     // Its first start works: it removes its own binary and ends.
     common::exec::write_exec(&client, "#!/bin/sh\nrm -f -- \"$0\"\nexit 1\n");
     let h = Harness::start(Config::default(), &[(800, 600)]);

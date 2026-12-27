@@ -7,6 +7,7 @@ import { db } from "@/db/connection"
 import { ciJobs, ciRuns, teams, type CiJob } from "@/db/schema"
 import type { CheckInput } from "@/lib/integrations/pr-checks"
 import { ciRunUrl, OWN_CI } from "@/lib/ci/runs"
+import { WAITING_JOB_KEY } from "@/lib/ci/waiting-job"
 
 export async function ownPullRequestChecks(pullRequestId: string, sha: string): Promise<CheckInput[]> {
   const rows = await db
@@ -18,7 +19,9 @@ export async function ownPullRequestChecks(pullRequestId: string, sha: string): 
     .orderBy(desc(ciRuns.number))
   const seen = new Map<string, CheckInput>()
   for (const { job, runId, slug } of rows) {
-    if (seen.has(job.check)) continue
+    // #EXP-2942: an older run that was never planned says nothing once a
+    // newer one is there.
+    if (seen.has(job.check) || (job.key === WAITING_JOB_KEY && runId !== rows[0]!.runId)) continue
     seen.set(job.check, {
       name: job.check,
       status: job.status,

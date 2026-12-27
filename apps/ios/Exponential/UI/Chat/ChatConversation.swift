@@ -193,6 +193,11 @@ struct ChatAskCard: View {
     var headerTrailing: AnyView?
     var onSubmit: (ChatCardAnswer) -> Void = { _ in }
 
+    /// On its way, or kept on the device (#EXP-2937).
+    private func isAnswering(_ id: String) -> Bool {
+        answeringId == id || AnswerOutbox.shared.locked.contains(id)
+    }
+
     @Environment(AppDependencies.self) private var deps
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.accountId) private var accountId
@@ -245,7 +250,7 @@ struct ChatAskCard: View {
     /// #EXP-1561: a WAITING card's ONE × for a reader who may answer it; a
     /// press dismisses at once.
     private func dismissAction(_ messageId: String, waiting: Bool) -> (() -> Void)? {
-        guard waiting, canAnswer, answeringId != messageId else { return nil }
+        guard waiting, canAnswer, !isAnswering(messageId) else { return nil }
         return { onSubmit(ChatCardAnswer(messageId: messageId, dismissed: true)) }
     }
 
@@ -287,8 +292,8 @@ struct ChatAskCard: View {
             question: question,
             active: !card.answered,
             canAnswer: canAnswer,
-            locked: answeringId == card.id,
-            pending: answeringId == card.id,
+            locked: isAnswering(card.id),
+            pending: isAnswering(card.id),
             failed: false,
             onAnswer: { _, _ in },
             markdownContext: markdownContext,
@@ -327,7 +332,7 @@ struct ChatAskCard: View {
         let draft = questionDraft(card)
         let editable = canAnswer && !card.answered
         let picked = card.answered ? card.picked : draft.answer("")
-        let busy = answeringId == card.id
+        let busy = isAnswering(card.id)
         let attachments = DecisionDrafts.shared.attachments(card.id, sessionId: card.sessionId)
         return AnyView(VStack(alignment: .leading, spacing: Self.answerGap) {
             if let surface = card.surface {
@@ -401,8 +406,8 @@ struct ChatAskCard: View {
             question: question,
             active: !card.answered,
             canAnswer: canAnswer,
-            locked: answeringId == card.id,
-            pending: answeringId == card.id,
+            locked: isAnswering(card.id),
+            pending: isAnswering(card.id),
             failed: false,
             onAnswer: { _, _ in },
             markdownContext: markdownContext,
@@ -418,7 +423,7 @@ struct ChatAskCard: View {
 
     private func elicitationForm(_ card: ChatQuestionRow, elicitation: ElicitationCard.Sidecar) -> AnyView {
         let editable = canAnswer && !card.answered
-        let busy = answeringId == card.id
+        let busy = isAnswering(card.id)
         let missing = elicitation.mode == .form
             ? ElicitationCard.missing(required: elicitation.required, surfaceData: elicitationData ?? card.surface?.data)
             : []

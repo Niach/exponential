@@ -161,6 +161,17 @@
     {
       "number": 7,
       "names": [
+        "pipeline"
+      ],
+      "held": {
+        "runner": null,
+        "reason": "offline"
+      },
+      "expected": "CI on #7: pipeline queued for 30+ minutes; waiting for a CI runner. None is online or switched on right now. That is expected: it starts by itself when one is back, no need to escalate."
+    },
+    {
+      "number": 7,
+      "names": [
         "android-emulator"
       ],
       "expected": "CI on #7: android-emulator queued for 30+ minutes; no runner picked it up. Tell a person if it stays queued."
@@ -338,6 +349,7 @@
     "held": {
       "runner": "Waiting for {runner}'s runner ({why})",
       "anyRunner": "Waiting for a paused runner ({why})",
+      "offline": "Waiting for a CI runner",
       "why": {
         "game": "paused: game",
         "fullscreen": "paused: full screen",
@@ -941,6 +953,20 @@
   "ciHeldText": [
     {
       "held": {
+        "runner": null,
+        "reason": "offline"
+      },
+      "expected": "Waiting for a CI runner"
+    },
+    {
+      "held": {
+        "runner": "mint",
+        "reason": "offline"
+      },
+      "expected": "Waiting for a CI runner"
+    },
+    {
+      "held": {
         "runner": "mint",
         "reason": "game"
       },
@@ -983,6 +1009,35 @@
     }
   ],
   "prHeld": [
+    {
+      "name": "#EXP-2942 no runner online: the waiting pipeline job",
+      "input": {
+        "state": "checks",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": "offline"
+        }
+      ],
+      "expected": {
+        "runner": null,
+        "reason": "offline"
+      }
+    },
     {
       "name": "checks: the first held queued job of its pending run",
       "input": {

@@ -20,8 +20,38 @@ const PICTURES: &[(&str, &str)] = &[
 pub fn package() -> Value {
     let mut package: Value = serde_json::from_str(include_str!("ui/package.json")).expect("ui/package.json");
     package["theme"] = serde_json::from_str(include_str!("ui/theme.json")).expect("ui/theme.json");
+    package["templates"]["arc"] = arc_page(&package["templates"]);
     fill(&mut package);
     package
+}
+
+/// #EXP-2939: [`package`] in Exponential's own look, for a computer that has
+/// Exponential.
+pub fn exponential_package() -> Value {
+    let mut package = package();
+    package.as_object_mut().expect("a package").remove("theme");
+    package
+}
+
+/// The ARC's page behind the home page's row: the `tray` screen under the
+/// header the other pages have, its settings being the home page's.
+fn arc_page(templates: &Value) -> Value {
+    let mut page = templates["tray"].clone();
+    let header = ["n1", "n2", "n3"];
+    let components = page["components"].as_array_mut().expect("components");
+    components.retain(|component| !["n1", "n2", "n3", "n4", "n5", "n17", "n18"].contains(&component["id"].as_str().unwrap_or_default()));
+    let back = templates["settings"]["components"].as_array().into_iter().flatten().filter(|component| header.contains(&component["id"].as_str().unwrap_or_default()));
+    components.extend(back.cloned().map(|mut component| {
+        if component["component"] == "Text" {
+            component["text"] = "ARC".into();
+        }
+        component
+    }));
+    let root = components.iter_mut().find(|component| component["id"] == "root").expect("a root");
+    let children = root["children"].as_array_mut().expect("children");
+    children.retain(|child| child != "n5" && child != "n18");
+    children.insert(0, "n3".into());
+    page
 }
 
 /// `asset:pip-happy` → that picture as a data URL, all through `value`.
@@ -76,9 +106,34 @@ pub fn popup_height(data: &Value) -> f64 {
     height
 }
 
+/// The home page's height.
+pub fn home_height(data: &Value) -> f64 {
+    113.0 + 55.0 * data["rows"].as_array().map_or(0, Vec::len) as f64
+}
+
+/// The ARC page's: [`popup_height`] with the smaller frame.
+pub fn arc_height(data: &Value) -> f64 {
+    popup_height(data) - 34.0
+}
+
+/// The voice agent's page.
+pub fn voice_height(data: &Value) -> f64 {
+    let card = |rows: &str, row: f64| match data[rows].as_array().map_or(0, Vec::len) {
+        0 => 0.0,
+        count => 15.0 + row * count as f64,
+    };
+    68.0 + card("switches", 57.0) + card("actions", 45.0)
+}
+
 /// The settings page's height.
 pub fn settings_height(data: &Value) -> f64 {
-    if data["paired"] == true { 450.0 } else { 358.0 }
+    let background = if data["hasBackground"] == true { 129.0 } else { 0.0 };
+    let base = background + if data["paired"] == true { 450.0 } else { 358.0 };
+    // Who is connected: a row each, and the gap.
+    match data["connected"].as_array().map_or(0, Vec::len) {
+        0 => base,
+        rows => base + 14.0 + 58.0 * rows as f64,
+    }
 }
 
 #[cfg(test)]
@@ -96,11 +151,28 @@ mod tests {
         assert_eq!(shown, templates);
     }
 
+    /// #ARC-87: who is connected, on every screen a phone may be connected at.
+    #[test]
+    fn every_screen_has_the_rows() {
+        for (name, template) in package()["templates"].as_object().unwrap() {
+            // The code, before any phone; the question about it; the popup's
+            // pages, which lead to Settings.
+            if ["scan", "compare", "disconnect", "tray", "home", "arc", "voice_agent"].contains(&name.as_str()) {
+                continue;
+            }
+            let nodes = template["components"].as_array().unwrap();
+            let root = nodes.iter().find(|node| node["id"] == "root").unwrap();
+            assert!(root["children"].as_array().unwrap().contains(&"connected".into()), "{name}");
+        }
+    }
+
     /// What the app does with it first: one wrong value and nothing shows.
     #[test]
     fn the_package_installs() {
-        let issues = eui_core::host::package::validate_package(&package(), &eui_core::host::package::supported_catalog_ids::<&str>(&[]));
-        assert!(issues.is_empty(), "{issues:?}");
+        for package in [package(), exponential_package()] {
+            let issues = eui_core::host::package::validate_package(&package, &eui_core::host::package::supported_catalog_ids::<&str>(&[]));
+            assert!(issues.is_empty(), "{issues:?}");
+        }
     }
 
     #[test]
@@ -136,9 +208,15 @@ mod tests {
             let height = match sample["template"].as_str().unwrap() {
                 "tray" => popup_height(&sample["data"]),
                 "settings" => settings_height(&sample["data"]),
+                "home" => home_height(&sample["data"]),
+                "arc" => arc_height(&sample["data"]),
+                "voice_agent" => voice_height(&sample["data"]),
                 _ => 600.0,
             };
-            *sample = serde_json::json!({"schema": 1, "package": package(), "templateId": sample["template"], "data": sample["data"], "width": sample["width"], "height": height});
+            // On a computer with Exponential: its look, light or dark.
+            let own = if sample["mode"].is_null() { package() } else { exponential_package() };
+            let mode = sample["mode"].as_str().unwrap_or("dark").to_string();
+            *sample = serde_json::json!({"schema": 1, "mode": mode, "package": own, "templateId": sample["template"], "data": sample["data"], "width": sample["width"], "height": height});
         }
         std::fs::write(file, samples.to_string()).unwrap();
     }

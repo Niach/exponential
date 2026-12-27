@@ -22,7 +22,7 @@ use common::space::start_with_spaces;
 use ede_compositor::backend::headless::Harness;
 use ede_protocol::{process::spaces_slice, Client, ServiceGrant, ServiceOwner, ServicePin, SessionId, StopOutcome};
 
-const COMPOSITOR: &str = env!("CARGO_BIN_EXE_exponential-compositor");
+const COMPOSITOR: &str = env!("CARGO_BIN_EXE_arcos-compositor");
 const KEY: &str = "wrapper:real-scope@0/0";
 
 fn until(what: &str, within: Duration, mut ok: impl FnMut() -> bool) {

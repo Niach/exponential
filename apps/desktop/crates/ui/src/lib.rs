@@ -21,6 +21,7 @@
 //! stays reachable behind `EXP_DEV_BOARD=1`.
 
 mod account_switch;
+pub mod background;
 pub mod quit_reason;
 mod ci_runner_host;
 mod call_view;
@@ -308,6 +309,8 @@ pub(crate) mod ede_docs;
 pub(crate) mod ede_voice;
 #[cfg(target_os = "linux")]
 pub mod session_bus;
+/// #EXP-2939: the app's side of the computer's one tray.
+pub mod tray_host;
 mod session_extras;
 mod session_bar;
 mod session_data;

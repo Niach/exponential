@@ -58,6 +58,8 @@ fn openers() -> Vec<(String, Opener)> {
                 crate::meeting_mode::consent_alert(&who, "Ops", |_, _| true)
             }),
         ),
+        // #EXP-2931: closing the app while sessions work.
+        ("close-app".into(), alert(|| crate::background::question(2).secondary(crate::background::KEEP, |_, _| true))),
         // #EXP-2161 (member-space.json `copy.optIn*`, `copy.pick*`).
         ("member-space-opt-in".into(), alert(|| crate::member_spaces::opt_in_alert(|_| {}))),
         ("member-space-pick".into(), alert(|| crate::member_spaces::pick_alert("unraid", "Mira Jensen", |_| {}))),

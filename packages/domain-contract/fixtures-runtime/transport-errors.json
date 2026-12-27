@@ -1,0 +1,27 @@
+{
+  "copy": {
+    "offline": "You're offline. Check your connection and try again.",
+    "timeout": "The server took too long to answer. Try again.",
+    "unreachable": "Couldn't reach the server. Try again."
+  },
+  "outbox": {
+    "retrySeconds": [
+      5,
+      10,
+      20,
+      40,
+      60
+    ],
+    "keepStatuses": [
+      502,
+      503,
+      504
+    ],
+    "keptTitle": "Answer saved, not sent yet",
+    "kept": {
+      "offline": "You're offline. It goes out by itself when you're back online.",
+      "timeout": "The server took too long to answer. It goes out by itself.",
+      "unreachable": "The server can't be reached right now. It goes out by itself."
+    }
+  }
+}

@@ -103,7 +103,7 @@ impl Hub {
         self.arcs.get(arc).is_some_and(Connected::here)
     }
 
-    fn arcs_via(&self, phone: &str) -> Vec<[u8; 32]> {
+    pub(super) fn arcs_via(&self, phone: &str) -> Vec<[u8; 32]> {
         let via = self.arcs.iter().filter(|(_, c)| c.via == phone);
         via.map(|(arc, _)| *arc).collect()
     }

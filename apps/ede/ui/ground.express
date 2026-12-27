@@ -1,4 +1,4 @@
-# Exponential Desktop's factory ground (#EDE-42, #EDE-44): the IDE look's frame. A background layer
+# arcOS's factory ground (#EDE-42, #EDE-44): the IDE look's frame. A background layer
 # surface over the whole output: the IDE's ground (flat here: a gradient would seam against the
 # sidebar's and the taskbar's flat fill), and the grey rounded panel the focused window sits on
 # (radius 12, a hairline border, the IDE's panel fill), inset by the taskbar (48) plus the 10 px panel

@@ -30,7 +30,7 @@ use std::{
 
 use ede_space_guard::{sys, Request};
 
-const GUARD: &str = env!("CARGO_BIN_EXE_exponential-space-guard");
+const GUARD: &str = env!("CARGO_BIN_EXE_arcos-space-guard");
 /// The test's device nodes: (file, major, minor).
 const NODES: [(&str, u32, u32); 5] = [("snd", 116, 0), ("video", 81, 0), ("uinput", 10, 223), ("rfkill", 10, 242), ("null", 1, 3)];
 

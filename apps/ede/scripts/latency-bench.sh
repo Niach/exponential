@@ -8,8 +8,8 @@
 #     [--samples 300] [--seconds 10] [--modes "pace motion scroll key"]
 #     [--shell] [--label TEXT] [--settle MS]
 #
-# Binaries: EDE_BENCH_COMPOSITOR (default /usr/bin/exponential-compositor,
-# the installed one; or apps/ede/target/release/exponential-compositor),
+# Binaries: EDE_BENCH_COMPOSITOR (default /usr/bin/arcos-compositor,
+# the installed one; or apps/ede/target/release/arcos-compositor),
 # EDE_BENCH_BIN (default the release ede-latency-bench of this checkout's
 # target), EDE_BENCH_SHELL / EDE_BENCH_UI (the installed shell + supervisor).
 #
@@ -33,7 +33,7 @@
 #   compositor and runs the probe modes against it instead (`--modes`
 #   default "probe-motion probe-key"; hover points via EDE_BENCH_HOVER="x1,y1 x2,y2",
 #   keys via EDE_BENCH_KEYS="30 14" (evdev, cycled), and EDE_BENCH_PRE="key 125
-#   --pressed --bindings; key 125 --released --bindings" = exponential-ctl
+#   --pressed --bindings; key 125 --released --bindings" = arcos-ctl
 #   commands run before each probe mode (e.g. the launcher open for typing).
 # - `--app "COMMAND"` starts COMMAND (sh -c, $SCRATCH = the rig's scratch
 #   dir) on the compositor instead, probe modes as with --shell;
@@ -49,12 +49,12 @@ set -euo pipefail
 # Job control: every background job is a process group of its own ($! = its id).
 set -m
 here="$(cd "$(dirname "$0")/.." && pwd)"
-comp="${EDE_BENCH_COMPOSITOR:-/usr/bin/exponential-compositor}"
+comp="${EDE_BENCH_COMPOSITOR:-/usr/bin/arcos-compositor}"
 bench="${EDE_BENCH_BIN:-${CARGO_TARGET_DIR:-$here/target}/release/ede-latency-bench}"
-shell_bin="${EDE_BENCH_SHELL:-/usr/bin/exponential-shell}"
-ui_bin="${EDE_BENCH_UI:-/usr/bin/exponential-ui}"
-ctl="${EDE_BENCH_CTL:-/usr/bin/exponential-ctl}"
-factory="${EDE_BENCH_FACTORY:-/usr/share/exponential-desktop/ui}"
+shell_bin="${EDE_BENCH_SHELL:-/usr/bin/arcos-shell}"
+ui_bin="${EDE_BENCH_UI:-/usr/bin/arcos-ui}"
+ctl="${EDE_BENCH_CTL:-/usr/bin/arcos-ctl}"
+factory="${EDE_BENCH_FACTORY:-/usr/share/arcos/ui}"
 backend=pixman; stress=none; cpus=8-15; hogs=16; samples=300; seconds=10; out=""; settle=0; shell=0; modes=""; label=""; size=1920x1080; app=""; xwayland=0; xvfb=0
 while [ $# -gt 0 ]; do
   case "$1" in

@@ -1,5 +1,5 @@
 //! #EDE-172 (P13): the services daemon's intake. With `[session] helpers =
-//! "compositor"` the compositor starts `exponential-services serve` with
+//! "compositor"` the compositor starts `arcos-services serve` with
 //! one end of a `SOCK_SEQPACKET` pair at fd 3 ([`crate::CONTROL_FD_ENV`])
 //! and binds no `services.sock`. For each [`crate::Request::OpenServices`]
 //! it sends one message over it: a [`Handed`] (JSON) with the daemon's end

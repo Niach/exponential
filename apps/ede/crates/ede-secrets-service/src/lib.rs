@@ -1,12 +1,12 @@
-//! `exponential-secrets` (#EDE-316): the process that runs ede-secrets. It
+//! `arcos-secrets` (#EDE-316): the process that runs ede-secrets. It
 //! holds the [`ede_secrets::policy::Policy`] with its stores and log, the
 //! adapter [`ede_secrets::adapter::Registry`] and the sync keeper's
 //! settings behind ONE lock ([`service::Service`]), and answers the
-//! `secrets` domain of `exponential-services` (the shell's Keys window).
+//! `secrets` domain of `arcos-services` (the shell's Keys window).
 //!
 //! **Who may talk to it, the whole chain** ([`channel`]):
 //!
-//! 1. The compositor starts `exponential-services serve` as its helper
+//! 1. The compositor starts `arcos-services serve` as its helper
 //!    (`[session] helpers = "compositor"`) and hands it each connection
 //!    with the principal that asked, marked as the person's only when the
 //!    shell helper it started asked (by connection: a `control.toml`
@@ -53,7 +53,7 @@
 //! [`paths::enabled`] ends it at once and it touches no file); the sync keeper is off ([`store::Sync::enabled`]) until
 //! the person turns it on, and looks after no file until one is added.
 //!
-//! **The state folder** (`$XDG_STATE_HOME/exponential-desktop/secrets/`,
+//! **The state folder** (`$XDG_STATE_HOME/arcos/secrets/`,
 //! 0700, files 0600): the stores, `keeper.json`, the log in `log/` (this
 //! process is its one writer and holds a lock on it; the shell reads its
 //! lines through the snapshot) and the log's head in `head/`, outside

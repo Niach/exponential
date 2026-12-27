@@ -1,6 +1,6 @@
-//! #EDE-172 (P7): `exponential-ctl session` runs a batch of commands from
+//! #EDE-172 (P7): `arcos-ctl session` runs a batch of commands from
 //! stdin on ONE connection (the person is asked once per process), and an
-//! `exponential-ctl` the compositor refuses writes nothing.
+//! `arcos-ctl` the compositor refuses writes nothing.
 
 use std::{
     io::{BufRead, BufReader, Write},
@@ -20,12 +20,12 @@ fn listening(runtime: &Path) -> Harness {
 }
 
 fn ctl(runtime: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_exponential-ctl"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_arcos-ctl"));
     cmd.env("XDG_RUNTIME_DIR", runtime).env("WAYLAND_DISPLAY", "wayland-test").env_remove("EDE_TOKEN");
     cmd
 }
 
-/// The connections exponential-ctl process `pid` holds on the control socket.
+/// The connections arcos-ctl process `pid` holds on the control socket.
 fn connections_of(h: &Harness, pid: u32) -> usize {
     h.with(move |state| state.ipc_peers().into_iter().filter(|(p, _)| *p == pid).count())
 }
@@ -73,7 +73,7 @@ fn a_refused_exponential_ctl_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let h = listening(dir.path());
     // The gate on, no policy file, nobody to ask: this build of
-    // exponential-ctl is not the root-owned installed one, so it is refused.
+    // arcos-ctl is not the root-owned installed one, so it is refused.
     let policy = dir.path().join("no-policy.toml");
     h.with(move |state| {
         state.ipc.consent.on = true;
@@ -83,7 +83,7 @@ fn a_refused_exponential_ctl_writes_nothing() {
     let output = ctl(dir.path()).args(["capture", "--png"]).arg(&shot).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "a refused capture fails");
-    assert!(stderr.contains("did not let exponential-ctl in"), "{stderr}");
+    assert!(stderr.contains("did not let arcos-ctl in"), "{stderr}");
     assert!(!shot.exists(), "a refused capture wrote a file");
     let mut session = ctl(dir.path()).arg("session").stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     writeln!(session.stdin.take().unwrap(), "capture --png {}", shot.display()).unwrap();

@@ -1,7 +1,9 @@
 [Desktop Entry]
-Name=Exponential (safe mode)
-Comment=Exponential Desktop with the stock settings, ignoring your configuration
-Exec=exponential-session --safe-mode
-TryExec=exponential-session
+# #AOS-2: the 0.2 entry's name, kept one release (see exponential.desktop).
+Name=arcOS (safe mode)
+Comment=arcOS with the stock settings, ignoring your configuration
+Exec=arcos-session --safe-mode
+TryExec=arcos-session
 Type=Application
 DesktopNames=Exponential
+NoDisplay=true

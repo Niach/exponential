@@ -1,4 +1,4 @@
-//! #EDE-322: a stand-in for `exponential-sealed consent|share` that speaks
+//! #EDE-322: a stand-in for `arcos-sealed consent|share` that speaks
 //! the sealed prompts' wire as the real one does (no gpui): the compositor
 //! starts it through [`script`], it takes its request on the channel at
 //! fd 3, draws a layer on the Wayland connection at fd 4 and answers what
@@ -18,7 +18,7 @@ pub const ROLE: &str = "EDE322_PROMPT_ROLE";
 pub const OUT: &str = "EDE322_PROMPT_OUT";
 pub const RED: u32 = 0xffff_0000;
 
-/// A script in `dir` the compositor starts as `exponential-sealed`
+/// A script in `dir` the compositor starts as `arcos-sealed`
 /// (`<script> consent|share`): this test binary's `role_prompt` with
 /// `role` (`allow`, `deny` (exit 1), `picks`, `hold`: answer nothing until
 /// the asker goes),

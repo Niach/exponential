@@ -66,6 +66,14 @@ pub enum Layout {
 /// a kind adopts first ([`runner_core::backends::Kind::adopt`]; only the
 /// host calls this, so only the host writes).
 pub fn layout(data_dir: &Path, kinds: &Kinds) -> Result<Layout, String> {
+    // Whoever signed this computer in did not get to it.
+    if api::accounts::new_sign_in(data_dir) {
+        match adopt_sign_in(data_dir, kinds) {
+            Ok(Some(root)) => log::info!("backend `{}`: the new sign-in runs from now on", root.id),
+            Ok(None) => {}
+            Err(err) => log::warn!("backends: the new sign-in isn't run yet: {err}"),
+        }
+    }
     let mut registry = match Registry::load(data_dir)? {
         // An empty registry (its last backend removed) adopts too.
         Some(registry) if !registry.backends.is_empty() => registry,
@@ -109,6 +117,53 @@ pub fn adopt_root(data_dir: &Path, kinds: &Kinds, taken: &[&str]) -> Option<Entr
     Some(root)
 }
 
+/// Signs `account_id` out of Exponential on this computer (`exponential
+/// logout`, in its own process: what it closes belongs to other backends'
+/// workers). Everything else stays: the ARC, the CLIs' logins, the daemon.
+/// `false` = signed out, but its key stays valid ([`api::users::KEY_LEFT`]).
+pub fn sign_out(dir: &Path, account_id: &str) -> Result<bool, String> {
+    let exe = runner_core::host::running_exe().map_err(|err| err.to_string())?;
+    let done = terminal::process::background_command(exe)
+        .arg("logout")
+        .env("EXP_DATA_DIR", dir)
+        .env("EXP_ACCOUNT", account_id)
+        .env_remove(MACHINE_DATA_DIR_VAR)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|err| err.to_string())?;
+    // Its words name the account: not for a log.
+    let revoked = !String::from_utf8_lossy(&done.stderr).contains(api::users::KEY_LEFT.0);
+    done.status.success().then_some(revoked).ok_or_else(|| "The sign-out didn't finish.".to_string())
+}
+
+/// Whether `registry` holds a backend whose data may be the machine's
+/// ([`backends::Kind::may_be_root`]: an Exponential account).
+pub fn has_account(kinds: &Kinds, registry: &Registry) -> bool {
+    registry.backends.iter().any(|entry| kinds.get(&entry.kind).is_some_and(|kind| kind.may_be_root()))
+}
+
+/// A sign-in on a machine whose registry holds only other kinds (an ARC),
+/// which [`layout`] doesn't adopt by itself: registered as the root beside
+/// them, for the running host to pick up. `None` = nothing to do (an empty
+/// registry adopts on its own, an adopted root follows).
+pub fn adopt_sign_in(data_dir: &Path, kinds: &Kinds) -> Result<Option<Entry>, String> {
+    // After the sign-in itself, and never two at once.
+    let _lock = api::accounts::sign_in_lock(data_dir).map_err(|err| err.to_string())?;
+    let adopted = adopt_beside(data_dir, kinds)?;
+    api::accounts::new_sign_in_taken(data_dir);
+    Ok(adopted)
+}
+
+fn adopt_beside(data_dir: &Path, kinds: &Kinds) -> Result<Option<Entry>, String> {
+    let Some(mut registry) = Registry::load(data_dir)?.filter(|registry| !registry.backends.is_empty() && !has_account(kinds, registry)) else {
+        return Ok(None);
+    };
+    let Some(root) = adopt_root(data_dir, kinds, &registry.ids()) else { return Ok(None) };
+    registry.add(root.clone())?;
+    registry.save(data_dir)?;
+    Ok(Some(root))
+}
+
 /// #AOS-1: an adopted root follows the sign-in ([`backends::Kind::follow`]):
 /// its account signed out and another signed in, it serves that one (saved;
 /// a failed save is logged and tried again on the next check).
@@ -146,6 +201,8 @@ pub fn host(kinds: &Kinds, label: Option<String>) -> anyhow::Result<ExitCode> {
     if api::device_identity::cli_device_key(&data_dir).is_none() {
         log::warn!("this machine has no readable machine key: its backends register without one");
     }
+    // #EXP-2931: with "Run in the background" off it ends with the app.
+    crate::background::watch(&data_dir);
     match layout(&data_dir, kinds).map_err(|err| anyhow!(err))? {
         Layout::Sole(entry) => run_here(kinds, entry, WorkerMode::Sole, data_dir, label),
         Layout::Supervised(_) => supervise(kinds, &data_dir, label),
@@ -690,6 +747,31 @@ mod tests {
         assert!(matches!(layout(&hand, &kinds), Ok(Layout::Supervised(_))));
         assert_eq!(root(&hand), added, "never moved to Z");
         let _ = std::fs::remove_dir_all(&hand);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #ARC-44: the phone signed this computer in beside an ARC, and the
+    /// worker ended before the account was registered: the host does it, once.
+    #[test]
+    fn a_new_sign_in_nobody_registered_is_picked_up_by_the_host() {
+        let dir = temp_dir("left");
+        let signed_in = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let kinds = kinds(&signed_in);
+        let mut registry = Registry::default();
+        registry.add(Entry { kind: "guest".to_string(), ..entry("arc", false) }).unwrap();
+        registry.save(&dir).unwrap();
+        let ids = || Registry::load(&dir).unwrap().unwrap().ids().into_iter().map(str::to_string).collect::<Vec<_>>();
+        layout(&dir, &kinds).ok().unwrap();
+        assert_eq!(ids(), ["arc"], "a sign-in from before is nobody's to register");
+        let user: api::login::AuthUser = serde_json::from_value(serde_json::json!({"id": "u1", "email": "me@x.at"})).unwrap();
+        let first = api::accounts::AuthStore::sign_in_first(&dir, "https://one.example", "token", &user, &|| false);
+        assert!(matches!(first, Ok(api::accounts::First::SignedIn(..))));
+        layout(&dir, &kinds).ok().unwrap();
+        assert_eq!(ids(), ["arc", "home"]);
+        // Removed by hand: it stays removed.
+        registry.save(&dir).unwrap();
+        layout(&dir, &kinds).ok().unwrap();
+        assert_eq!(ids(), ["arc"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

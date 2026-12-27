@@ -228,6 +228,8 @@ let shareExtensionSources: SourceFilesList = [
     "ExpCore/Sources/API/TrpcClient.swift",
     // The neutral plan-cap copy the compose form renders (EXP-216).
     "ExpCore/Sources/API/TrpcErrorInfo.swift",
+    // #EXP-2937: its words for a request that got no answer (Foundation-only).
+    "ExpCore/Sources/Domain/TransportErrors.swift",
     "ExpCore/Sources/API/IssuesApi.swift",
     // #EXP-2265: IssuesApi's movePreview answer (+ the rows' status labels).
     "ExpCore/Sources/Domain/IssueMove.swift",
@@ -303,8 +305,8 @@ let shareExtensionConditions = "$(inherited) SHARE_EXTENSION" + (hasEnetPush ? "
 
 // Single source of truth for app + extension version; keep these in lockstep so
 // the extension's CFBundleVersion never drifts from the parent app.
-let appMarketingVersion = "0.14.163"
-let appBuildVersion = "380"
+let appMarketingVersion = "0.14.164"
+let appBuildVersion = "381"
 // Staging always runs one build AHEAD of prod (EXP-405): the staging apps have
 // their own store namespaces, so an equal number silently uploads and then
 // masquerades as prod's build in ASC. Derived, so one bump covers all targets.
@@ -425,11 +427,13 @@ let sharedInfoPlist: [String: Plist.Value] = [
     // BACKGROUND, ios-info-plist.test.ts).
     // #EDE-114: `processing` = the chat store's catch-up window
     // (`BGProcessingTask`, network + external power only); #EXP-2746: and
-    // the phone runner's (phone-runner.json `backgroundTaskId`).
+    // the phone runner's (phone-runner.json `backgroundTaskId`); #EXP-2937:
+    // and a kept answer's (network only).
     "UIBackgroundModes": .array([.string("remote-notification"), .string("processing")]),
     "BGTaskSchedulerPermittedIdentifiers": .array([
         .string("at.exponential.chat-store.catch-up"),
         .string("at.exponential.phone-runner"),
+        .string("at.exponential.answer-outbox"),
     ]),
     // #EXP-1639: a running session on the Lock Screen (push-to-start).
     "NSSupportsLiveActivities": .boolean(true),

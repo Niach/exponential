@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context as _};
 
+use runner::background;
+
 use super::{reject_unknown_flags, take_flag, take_value, CommandResult};
 use crate::{context, registry};
 
@@ -91,7 +93,26 @@ fn install(args: &[String]) -> CommandResult {
     let mut args = args.to_vec();
     // `--label` bakes the machine name into the service invocation.
     let label = take_value(&mut args, "--label").filter(|value| !value.is_empty());
+    // #EXP-2931: eDE's login makes sure of the service, it never turns "Run
+    // in the background" back on: an installed one that is off only starts,
+    // and one that was removed comes back off.
+    let unless_off = take_flag(&mut args, "--unless-off");
     reject_unknown_flags(&args)?;
+    if unless_off && background::is_on() == Some(false) {
+        background::start()?;
+        return report_started(&context::data_dir(), None);
+    }
+    // Only the installed service writes this log.
+    let removed = unless_off && !service_installed() && service_log_path(&context::data_dir()).exists();
+    let installed = install_service(label)?;
+    if removed {
+        background::set(false)?;
+    }
+    Ok(installed)
+}
+
+/// `daemon install`: "Run in the background" is on afterwards.
+fn install_service(label: Option<String>) -> CommandResult {
     // #AOS-1: no sign-in needed: the local backend runs this computer's
     // agents without one.
     super::backends::prepare_install(&context::data_dir())?;
@@ -112,6 +133,7 @@ fn install(args: &[String]) -> CommandResult {
     if let Some(parent) = service_log.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    coding::logging::make(&service_log);
     if cfg!(windows) {
         windows::install(&exe, &service_log, label.as_deref(), keep_running)?;
         if keep_running {
@@ -156,6 +178,7 @@ fn install(args: &[String]) -> CommandResult {
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>ExitTimeOut</key><integer>100</integer>
   <key>StandardOutPath</key><string>{log}</string>
   <key>StandardErrorPath</key><string>{log}</string>
 </dict>
@@ -380,13 +403,7 @@ pub fn restart_service() -> anyhow::Result<bool> {
     }
 }
 
-/// The launchd domain of the signed-in user.
-pub fn launchd_domain() -> String {
-    #[cfg(unix)]
-    return format!("gui/{}", unsafe { libc::getuid() });
-    #[cfg(not(unix))]
-    String::new()
-}
+pub use runner::background::launchd_domain;
 
 /// The manual restart command for this platform's service (printed when
 /// [`restart_service`] cannot do it).
@@ -486,6 +503,7 @@ mod windows {
         if !added.status.success() {
             bail!("start at sign-in: {}", String::from_utf8_lossy(&added.stderr).trim());
         }
+        runner::background::approve(true)?;
         if keep_running {
             return Ok(());
         }
@@ -511,14 +529,13 @@ mod windows {
     }
 
     pub fn restart() -> anyhow::Result<bool> {
-        let Some(line) = installed() else { return Ok(false) };
-        let mut parts = line.split('"').skip(1).step_by(2).map(str::to_string);
-        let (Some(launcher), Some(log)) = (parts.next(), parts.next()) else {
-            bail!("the start entry is damaged: run `exponential daemon install`");
-        };
+        if installed().is_none() {
+            return Ok(false);
+        }
+        let (launcher, log, args) =
+            runner::computer::run_command().context("the start entry is damaged: run `exponential daemon install`")?;
         stop()?;
-        win::start_service(Path::new(&launcher), Path::new(&log), &parts.collect::<Vec<_>>())
-            .with_context(|| format!("start {launcher}"))?;
+        win::start_service(&launcher, &log, &args).with_context(|| format!("start {}", launcher.display()))?;
         Ok(true)
     }
 

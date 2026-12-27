@@ -22,6 +22,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import io.ktor.client.HttpClient
 
@@ -37,6 +38,7 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var composerDrafts: com.exponential.app.data.composer.ComposerDrafts
     @Inject lateinit var appRecordOutbox: com.exponential.app.ui.apps.AppRecordOutbox
     @Inject lateinit var sessionOutbox: com.exponential.app.data.outbox.SessionOutbox
+    @Inject lateinit var answerOutbox: com.exponential.app.data.outbox.AnswerOutbox
     @Inject lateinit var pushTokenManager: PushTokenManager
     @Inject lateinit var enetNodeManager: EnetNodeManager
     @Inject lateinit var timezoneClaimer: TimezoneClaimer
@@ -64,6 +66,8 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
         // #EXP-2427: genUI on a phone always draws the phone density (rows 44, body 16),
         // whatever a surface's own width; a tablet: derived from the width.
         if (resources.configuration.smallestScreenWidthDp < 600) at.exponential.ui.model.SurfaceSettings.defaultFormFactor = "phone"
+        // #EXP-2937: a failed request says offline only without a network.
+        com.exponential.app.data.net.NetworkStatus.install(this)
         createIssueNotificationChannel()
         // Self-heal a device that already carries a duplicate server row, before
         // anything opens its DB or starts its pipelines.
@@ -96,6 +100,12 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
         appRecordOutbox.start()
         // #FEED-237: resend the session messages the server never answered.
         sessionOutbox.start()
+        // #EXP-2937: the answers the server never took, at launch and on every
+        // sync kick (foreground, network back).
+        answerOutbox.start()
+        ProcessLifecycleOwner.get().lifecycleScope.launch {
+            syncManager.lastKickAt.drop(1).collect { answerOutbox.kick() }
+        }
         pushTokenManager.start()
         // EXP-1457: one eNet node per signed-in account, started lazily on
         // Dispatchers.IO (JNA + the .so never load on the main thread).

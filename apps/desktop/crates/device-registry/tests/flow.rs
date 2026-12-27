@@ -204,3 +204,25 @@ async fn pair_approve_handshake_revoke() {
     phone.shutdown().await.unwrap();
     runner.shutdown().await.unwrap();
 }
+
+/// Removed and paired again: the newer certificate counts for eNet's access
+/// list too, also after the next change of the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_paired_again_is_let_in_again() {
+    let approver = Approver::new(Seed::from_bytes([0x5b; 32]).user_key());
+    let (node, _events) = node([0x11; 32]).await;
+    let device = Identity::from_bytes([0x12; 32]).endpoint_id();
+    let request = |device: [u8; 32]| CertRequest { device, kind: DeviceKind::Runner, caps: Caps::RUNNER, name: "Mac".into() };
+    let at = now_secs();
+    let rn = RegistryNode::join(node.clone(), Registry::new(approver.user()), vec![]).await.unwrap();
+    let allowed = || node.access().allowed_peers().contains(&device);
+    rn.publish_cert(approver.certify(&request(*device.as_bytes()), at, None).unwrap()).await.unwrap();
+    assert!(allowed());
+    rn.publish_revocation(approver.revoke(device.as_bytes(), at)).await.unwrap();
+    assert!(!allowed());
+    rn.publish_cert(approver.certify(&request(*device.as_bytes()), at + 1, None).unwrap()).await.unwrap();
+    assert!(allowed());
+    let other = *Identity::from_bytes([0x13; 32]).endpoint_id().as_bytes();
+    rn.publish_cert(approver.certify(&request(other), at, None).unwrap()).await.unwrap();
+    assert!(allowed());
+}

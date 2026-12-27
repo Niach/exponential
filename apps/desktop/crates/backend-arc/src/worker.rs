@@ -30,6 +30,19 @@ const ANNOUNCE_EVERY: Duration = Duration::from_secs(60);
 /// How often an idle worker looks for a new build of its binary.
 const RENEW_EVERY: Duration = Duration::from_secs(10);
 
+/// How often a worker looks whether its pairing is still there.
+const LOOK: Duration = Duration::from_secs(1);
+
+/// Whether the person disconnected this pairing ([`crate::kind::disconnected`]).
+#[derive(Clone)]
+pub struct Disconnected(pub Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl std::fmt::Debug for Disconnected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Disconnected(..)")
+    }
+}
+
 /// What a worker runs with.
 #[derive(Clone, Debug)]
 pub struct WorkerConfig {
@@ -47,12 +60,16 @@ pub struct WorkerConfig {
     pub net: NetConfig,
     /// #ARC-27: `generate_ui` among the ARC's tools (`None` = off).
     pub genui: Option<Arc<crate::genui::Genui>>,
+    /// Exponential's sign-in, for the phone that just scanned (#ARC-44).
+    pub sign_in: Arc<dyn crate::link::SignIn>,
+    /// Once true, nothing it was asked for goes on.
+    pub disconnected: Disconnected,
 }
 
 /// How a worker ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
-    /// `stop()` turned true.
+    /// `stop()` turned true, or its pairing is gone.
     Stopped,
     /// A new build is installed: start again on it.
     Renew,
@@ -124,6 +141,24 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
     };
 
     let stopping = Arc::new(AtomicBool::new(false));
+    // #ARC-44: the scan that paired this computer, taken away before any
+    // phone is heard.
+    let link = {
+        let registry = net.registry().clone();
+        let (stopping, disconnected) = (stopping.clone(), cfg.disconnected.clone());
+        let here = move |phone: &device_registry::DeviceKey| {
+            !stopping.load(Ordering::SeqCst) && !(disconnected.0)() && registry.with(|r| r.current(device_registry::net::now_secs()).contains(phone))
+        };
+        let window = crate::link::Window::take(&cfg.store, &here);
+        let tx = hub_tx.clone();
+        crate::link::watch(window, cfg.sign_in.clone(), here, move |phone, event| {
+            if let Ok(to) = enet_core::EndpointId::from_bytes(phone) {
+                let _ = tx.send(Input::LinkInfo { to: to.to_string(), event });
+            }
+        })
+    };
+    let linking = link.busy();
+
     let busy = Arc::new(AtomicBool::new(false));
     let hub_thread = {
         let (stopping, hub_tx, store) = (stopping.clone(), hub_tx.clone(), cfg.store.clone());
@@ -196,7 +231,8 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                     default_lang: setting,
                 })
                 .with_answers(answers)
-                .with_apps(apps);
+                .with_apps(apps)
+                .with_link(link);
                 let mut here = hub.here();
                 here.save(&here_dir);
                 let mut last_tick = Instant::now();
@@ -231,11 +267,19 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
 
     let mut last_announce: Option<Instant> = None;
     let mut last_renew = Instant::now();
+    let mut last_look = Instant::now();
     let mut ended = Ended::Stopped;
     while !stop() {
+        if last_look.elapsed() >= LOOK {
+            last_look = Instant::now();
+            if (cfg.disconnected.0)() {
+                log::info!("arc: disconnected here");
+                break;
+            }
+        }
         if last_renew.elapsed() >= RENEW_EVERY {
             last_renew = Instant::now();
-            if !busy.load(Ordering::SeqCst) && renew() {
+            if !busy.load(Ordering::SeqCst) && !linking.load(Ordering::SeqCst) && renew() {
                 log::info!("arc: a new build is installed: starting again on it");
                 ended = Ended::Renew;
                 break;

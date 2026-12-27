@@ -1,4 +1,4 @@
-# Exponential Desktop's factory window menu (#EDE-253, Cinnamon's windowMenu.js): Alt+Space (at the
+# arcOS's factory window menu (#EDE-253, Cinnamon's windowMenu.js): Alt+Space (at the
 # focused window's corner), Alt+middle-click and a right click on the title bar (at the pointer) make the
 # compositor say `window.menu`; the shell places this one-pixel overlay at that point and feeds
 # /windowMenu: open and the entries in Cinnamon's order (Minimize; Maximize or Unmaximize; Move;

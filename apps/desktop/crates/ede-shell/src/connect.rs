@@ -2,7 +2,7 @@
 //! browser flow (PKCE: `mobile-oauth-start` → the browser → the
 //! `exponential://oauth-return?code=…` callback) when THIS shell is the
 //! registered handler of the scheme (it registers itself only when nobody
-//! else, the IDE above all, claims it: `exponential-shell connect <url>` is
+//! else, the IDE above all, claims it: `arcos-shell connect <url>` is
 //! the handler's command, forwarding the URL over a socket to the running
 //! shell), else the device-code flow (RFC 8628: a code and a page; the
 //! shell polls). Either way the account lands in the shared `accounts.json`
@@ -237,14 +237,14 @@ fn socket_path() -> Option<PathBuf> {
     std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(|dir| PathBuf::from(dir).join(SOCKET_NAME))
 }
 
-/// `exponential-shell connect <url>`: hands the URL to the running shell.
+/// `arcos-shell connect <url>`: hands the URL to the running shell.
 pub fn forward_url(url: &str) -> bool {
     let Some(path) = socket_path() else { return false };
     let Ok(sock) = UnixDatagram::unbound() else { return false };
     match sock.send_to(url.as_bytes(), &path) {
         Ok(_) => true,
         Err(e) => {
-            eprintln!("exponential-shell: no running shell to hand {url} to: {e}");
+            eprintln!("arcos-shell: no running shell to hand {url} to: {e}");
             false
         }
     }
@@ -349,7 +349,7 @@ pub fn ensure_handler() -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     let dir = applications_dirs().into_iter().next().unwrap_or_default();
     let contents = format!(
-        "[Desktop Entry]\nType=Application\nName=Exponential Desktop\nComment=Connect Exponential (the sign-in's return)\nExec={} connect %u\nNoDisplay=true\nTerminal=false\nMimeType=x-scheme-handler/{OAUTH_CALLBACK_SCHEME};\n",
+        "[Desktop Entry]\nType=Application\nName=arcOS\nComment=Connect Exponential (the sign-in's return)\nExec={} connect %u\nNoDisplay=true\nTerminal=false\nMimeType=x-scheme-handler/{OAUTH_CALLBACK_SCHEME};\n",
         exe.display()
     );
     let path = dir.join(HANDLER_DESKTOP);

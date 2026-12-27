@@ -22,7 +22,7 @@ import {
   beatJob,
   cancelRun,
   claimJob,
-  dispatchQueued,
+  runnerBack,
   finishJob,
   jobForToken,
   releaseJob,
@@ -375,24 +375,26 @@ export const ciRouter = router({
       }
       const updated = await ctx.db
         .update(devices)
-        .set({ runner, runnerTeamIds: [...new Set(teams)].sort() })
+        .set({ runner, runnerTeamIds: [...new Set(teams)].sort(), ...(teams.length > 0 || input.enabled === false ? { runnerPausedTeamIds: [] } : {}) })
         .where(mine)
         .returning({ id: devices.id })
       if (updated.length === 0) throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
-      if (runner.enabled) void dispatchQueued().catch((err) => console.error(`[ci] dispatch failed`, err))
+      if (runner.enabled) void runnerBack().catch((err) => console.error(`[ci] dispatch failed`, err))
       return { runner }
     }),
 
   /** #EXP-2305 (device-sharing.json `ci`): the teams whose CI and hosted
    *  repository jobs the owner's device runs (the whole set; empty = none).
-   *  Adding a team needs the owner in it; an unsupported platform takes none. */
+   *  Adding a team needs the owner in it; an unsupported platform takes none.
+   *  #EXP-2942 `paused` with an empty set = switched off, not taken away: the
+   *  teams it served keep a runner that is set up, their runs wait for it. */
   setRunnerTeams: authedProcedure
-    .input(z.object({ deviceId: z.string().min(1).max(128), teamIds: z.array(z.string().uuid()).max(256) }))
+    .input(z.object({ deviceId: z.string().min(1).max(128), teamIds: z.array(z.string().uuid()).max(256), paused: z.boolean().optional() }))
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id
       const mine = and(eq(devices.userId, userId), eq(devices.deviceId, input.deviceId), isNull(devices.spaceHostId))
       const [device] = await ctx.db
-        .select({ kind: devices.kind, platform: devices.platform, runner: devices.runner, runnerTeamIds: devices.runnerTeamIds })
+        .select({ kind: devices.kind, platform: devices.platform, runner: devices.runner, runnerTeamIds: devices.runnerTeamIds, pausedTeamIds: devices.runnerPausedTeamIds })
         .from(devices)
         .where(mine)
         .limit(1)
@@ -406,8 +408,10 @@ export const ciRouter = router({
       for (const teamId of added) await assertTeamMember(userId, teamId)
       const base: DeviceRunnerSettings = device.runner ?? { ...RUNNER_DEFAULTS, labels: [...RUNNER_DEFAULTS.labels] }
       const runner: DeviceRunnerSettings = { ...base, enabled: next.length > 0 }
-      await ctx.db.update(devices).set({ runner, runnerTeamIds: next }).where(mine)
-      if (added.length > 0) void dispatchQueued().catch((err) => console.error(`[ci] dispatch failed`, err))
+      // Off pressed twice keeps what the first press remembered.
+      const paused = input.paused && next.length === 0 ? (current.length > 0 ? current : device.pausedTeamIds) : []
+      await ctx.db.update(devices).set({ runner, runnerTeamIds: next, runnerPausedTeamIds: paused }).where(mine)
+      if (added.length > 0) void runnerBack().catch((err) => console.error(`[ci] dispatch failed`, err))
       return { runnerTeamIds: next, runner }
     }),
 })

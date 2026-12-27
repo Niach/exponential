@@ -1,5 +1,5 @@
 //! #EDE-316: the secret manager's sealed prompts, the compositor's part of
-//! their wire: who may ask (the `exponential-secrets` service, a helper the
+//! their wire: who may ask (the `arcos-secrets` service, a helper the
 //! compositor starts) and which prompt ([`crate::Request::OpenSecretPrompt`]).
 //!
 //! Nothing of a request travels through argv, the environment, stdout or a

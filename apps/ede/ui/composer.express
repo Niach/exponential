@@ -1,4 +1,4 @@
-# Exponential Desktop's New composer (#EDE-361): THE New composer (new-composer.json), one for issues
+# arcOS's New composer (#EDE-361): THE New composer (new-composer.json), one for issues
 # and chats, as a dialog window of the shell (eDE's frame, Escape and × close it, it hugs its content).
 # The panel's + (#EDE-355) opens it on the default tab, the start menu's New issue and
 # exponential://new-issue on the Issue tab; no app window. The holder (the Exponential app, the one

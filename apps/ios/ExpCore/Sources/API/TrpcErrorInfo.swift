@@ -17,13 +17,6 @@ public let planLimitMessagePrefix = "Your plan allows"
 /// cap). Byte-identical with Android. The server's message may still carry upgrade wording.
 public let planLimitNeutralMessage = "You've reached the limit."
 
-/// The ONE sentence every client shows when a request never reached the
-/// server (EXP-533). Byte-identical on web, iOS, Android and desktop: a
-/// transport failure must read as "you are offline", never as Apple's
-/// `URLError` text ("A server with the specified hostname could not be
-/// found."), Chrome's "Failed to fetch" or reqwest's URL dump.
-public let offlineErrorMessage = "You're offline. Check your connection and try again."
-
 struct TrpcErrorBody {
     let message: String
     let code: String?
@@ -82,34 +75,31 @@ struct TrpcErrorBody {
 }
 
 public extension Error {
-    /// True when the request never reached the server: DNS, connect, TLS-less
-    /// connectivity and roaming/data failures from `URLSession`, which
-    /// `HTTPClient.perform` rethrows unwrapped. A `TrpcError` is NEVER offline
-    /// — it means the server answered.
-    var isOfflineError: Bool {
-        guard let urlError = self as? URLError else { return false }
+    /// Why the request got no answer (#EXP-2937, transport-errors.json):
+    /// `URLSession`'s failures, which `HTTPClient.perform` rethrows unwrapped.
+    /// `offline` only while the device has no network. nil = not a transport
+    /// failure; a `TrpcError` never is one, it means the server answered.
+    var transportKind: TransportErrors.Kind? {
+        guard let urlError = self as? URLError else { return nil }
+        let failure: TransportErrors.Failure
         switch urlError.code {
-        case .notConnectedToInternet,
-             .dnsLookupFailed,
-             .cannotFindHost,
-             .cannotConnectToHost,
-             .networkConnectionLost,
-             .timedOut,
-             .internationalRoamingOff,
-             .dataNotAllowed:
-            return true
-        default:
-            return false
+        case .notConnectedToInternet, .internationalRoamingOff, .dataNotAllowed: return .offline
+        case .timedOut: failure = .timeout
+        case .dnsLookupFailed, .cannotFindHost: failure = .dns
+        case .cannotConnectToHost, .secureConnectionFailed: failure = .refused
+        case .networkConnectionLost: failure = .dropped
+        default: return nil
         }
+        return TransportErrors.kind(failure, online: NetworkReachability.isOnline)
     }
 
-    /// A clean, user-facing message (EXP-533). A transport failure reads as the
-    /// shared offline sentence; for `TrpcError.httpError` the tRPC error
+    /// A clean, user-facing message (EXP-533). A transport failure reads as its
+    /// own sentence; for `TrpcError.httpError` the tRPC error
     /// `message` is extracted from the JSON body; otherwise the localized
     /// description. Limit refusals are replaced with native copy ("Team
     /// storage is full." for storage).
     var userFacingMessage: String {
-        if isOfflineError { return offlineErrorMessage }
+        if let transportKind { return transportKind.copy }
         guard let trpcError = self as? TrpcError,
               case let .httpError(_, body) = trpcError,
               let parsed = TrpcErrorBody.parse(body),

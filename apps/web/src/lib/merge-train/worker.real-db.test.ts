@@ -204,6 +204,7 @@ class FakeForge {
         return { ok: true, runRef: null }
       },
       readFile: async (_repo, path) => (path === `.exponential/merge-train.json` ? this.trainConfig : null),
+      listFiles: async () => null,
       cancelRunsAt: async (_repo, sha) => {
         this.cancelled.push(sha)
         return 1
@@ -333,6 +334,125 @@ const pass = async (repoId: string, n = 1) => {
 }
 
 describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
+  // ── #EXP-2942: no CI runner online ──
+  const runner = (w: Awaited<ReturnType<typeof world>>, lastSeenAt: Date) =>
+    db.update(devices).set({ caps: [`ci-runner`, `ecode-jobs`], runnerTeamIds: [w.teamId], lastSeenAt }).where(and(eq(devices.userId, w.owner), eq(devices.deviceId, w.deviceId)))
+  /** The PR's own CI run at its head: one gating job with this conclusion. */
+  const ownRun = async (w: Awaited<ReturnType<typeof world>>, pullRequestId: string, number: number, conclusion: `success` | `skipped`) => {
+    const [run] = await db
+      .insert(ciRuns)
+      .values({ teamId: w.teamId, repositoryId: w.repoId, number, name: `ci`, sha: `head-${number}`, trigger: `pull_request`, pullRequestId, state: `success` })
+      .returning({ id: ciRuns.id })
+    await db.insert(ciJobs).values({ teamId: w.teamId, runId: run!.id, key: `build`, check: `ecode build`, position: 0, status: `completed`, conclusion, spec: { env: {}, secrets: [], steps: [] } })
+  }
+
+  it(`#EXP-2942: a train that only waits for a CI runner is given up; its PR waits aside and the one that needs none lands`, async () => {
+    const w = await world()
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`ecode build`] } }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date())
+    const [a, b] = [await w.pr(901), await w.pr(902)]
+    for (const [id, number] of [[a, 901], [b, 902]] as const) {
+      await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: id, headSha: `head-${number}`, name: `ecode build`, status: `completed`, conclusion: number === 901 ? `success` : `skipped`, required: true })
+    }
+    await ownRun(w, a, 901, `success`)
+    await ownRun(w, b, 902, `skipped`)
+    await w.idle()
+    const gate: TrainCheck = { name: `gate`, status: `completed`, conclusion: `success` }
+    fake.judge = (prs) => ({ checks: [gate, { name: `ecode build`, status: prs.includes(901) ? `queued` : `completed`, conclusion: prs.includes(901) ? null : `skipped` }] })
+    await pass(w.repoId)
+    expect(fake.dispatches.at(-1)!.units.map((u) => u.prs[0]!.number)).toEqual([901, 902])
+    const trainId = (await prRow(a)).mergeTrainId!
+    const [run] = await db
+      .insert(ciRuns)
+      .values({ teamId: w.teamId, repositoryId: w.repoId, number: 1, name: `ci`, sha: `train-${trainId.slice(0, 8)}`, trigger: `merge_train`, mergeTrainId: trainId })
+      .returning({ id: ciRuns.id })
+    await db.insert(ciJobs).values({ teamId: w.teamId, runId: run!.id, key: `build`, check: `ecode build`, position: 0, spec: { env: {}, secrets: [], steps: [] } })
+
+    // Online, or gone for a moment (a restart): the train goes on waiting.
+    await pass(w.repoId)
+    await runner(w, new Date(Date.now() - 5 * 60_000))
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeState).toBe(`testing`)
+
+    await runner(w, new Date(Date.now() - 11 * 60_000))
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `runner`, mergeAttempts: 0 })
+    expect(fake.dispatches.at(-1)!.units.map((u) => u.prs[0]!.number)).toEqual([902])
+    await pass(w.repoId)
+    expect((await prRow(b)).mergeState).toBe(`merged`)
+    const dispatched = fake.dispatches.length
+    await pass(w.repoId, 2)
+    expect(fake.dispatches.length).toBe(dispatched)
+
+    // A Merge now whose tested train was given up waits like it: no train
+    // after train while the runner is away.
+    await db.update(pullRequests).set({ mergeNow: true }).where(eq(pullRequests.id, a))
+    await pass(w.repoId, 3)
+    expect(fake.dispatches.length).toBe(dispatched)
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `runner` })
+    await db.update(pullRequests).set({ mergeNow: false }).where(eq(pullRequests.id, a))
+
+    // Days later it still waits, never held for its 24 h.
+    await db.update(pullRequests).set({ mergeQueuedSince: new Date(Date.now() - 30 * 3_600_000) }).where(eq(pullRequests.id, a))
+    await pass(w.repoId, 2)
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `runner` })
+
+    await runner(w, new Date())
+    fake.judge = () => ({ checks: [gate, { name: `ecode build`, status: `completed`, conclusion: `success` }] })
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeWait: null })
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeState).toBe(`merged`)
+  })
+
+  it(`#EXP-2942: no required names, and our CI never ran on a train: its checks hold no pull request back`, async () => {
+    const w = await world()
+    fake.required = []
+    await db.update(repositories).set({ ciConfig: { enabled: true } }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date(Date.now() - 3 * 3_600_000))
+    const a = await w.pr(921)
+    await ownRun(w, a, 921, `success`)
+    await w.idle()
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeWait: null })
+  })
+
+  it(`#EXP-2942: a hosted train whose waiting run had nothing to run is composed again, never landed`, async () => {
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date())
+    fake.judge = () => ({ checks: [] })
+    const a = await w.pr(931)
+    await w.idle()
+    await pass(w.repoId)
+    const first = (await prRow(a)).mergeTrainId
+    const [run] = await db
+      .insert(ciRuns)
+      .values({ teamId: w.teamId, repositoryId: w.repoId, number: 1, name: `ci`, sha: `train-${first!.slice(0, 8)}`, trigger: `merge_train`, mergeTrainId: first })
+      .returning({ id: ciRuns.id })
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeTrainId).toBe(first)
+    await db.delete(ciRuns).where(eq(ciRuns.id, run!.id))
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ state: `open`, mergeAttempts: 0 })
+    expect((await prRow(a)).mergeTrainId).not.toBe(first)
+  })
+
+  it(`#EXP-2942: a hosted repository composes no train while its runner is switched off, and goes on by itself`, async () => {
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date())
+    await db.update(devices).set({ runnerTeamIds: [], runnerPausedTeamIds: [w.teamId] }).where(eq(devices.userId, w.owner))
+    const a = await w.pr(911)
+    await w.idle()
+    await pass(w.repoId, 2)
+    expect(fake.dispatches).toEqual([])
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `runner`, mergePosition: 1 })
+    await db.update(devices).set({ runnerTeamIds: [w.teamId], runnerPausedTeamIds: [], lastSeenAt: new Date() }).where(eq(devices.userId, w.owner))
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeWait: null })
+  })
+
   it(`a conflict the train never tested (a pre-train row) is tried by the train (#EXP-1711)`, async () => {
     const w = await world()
     const a = await w.pr(241)

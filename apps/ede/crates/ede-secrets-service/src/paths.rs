@@ -1,6 +1,6 @@
 //! Where the process reads and writes: its config switch in
 //! `compositor.toml` (where eDE's other services read theirs), its state
-//! under `$XDG_STATE_HOME/exponential-desktop/secrets/` (0700, files 0600),
+//! under `$XDG_STATE_HOME/arcos/secrets/` (0700, files 0600),
 //! the default backup folder inside it, and KeePassXC's browser socket.
 
 use std::path::{Path, PathBuf};
@@ -38,9 +38,9 @@ impl Paths {
         Self { config_home: var("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config")), state_home: var("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state")), runtime: var("XDG_RUNTIME_DIR"), state_dir: var(STATE_ENV), config_file: var(CONFIG_ENV), home }
     }
 
-    /// `$XDG_CONFIG_HOME/exponential-desktop/compositor.toml`.
+    /// `$XDG_CONFIG_HOME/arcos/compositor.toml`.
     pub fn compositor_toml(&self) -> PathBuf {
-        self.config_file.clone().unwrap_or_else(|| self.config_home.join("exponential-desktop").join("compositor.toml"))
+        self.config_file.clone().unwrap_or_else(|| self.config_home.join("arcos").join("compositor.toml"))
     }
 
     /// `[secrets] enabled` of [`Paths::compositor_toml`] (read, never written).
@@ -48,10 +48,10 @@ impl Paths {
         enabled(std::fs::read_to_string(self.compositor_toml()).ok().as_deref())
     }
 
-    /// `$XDG_STATE_HOME/exponential-desktop/secrets`: the log, the stores,
+    /// `$XDG_STATE_HOME/arcos/secrets`: the log, the stores,
     /// `keeper.json`.
     pub fn state(&self) -> PathBuf {
-        self.state_dir.clone().unwrap_or_else(|| self.state_home.join("exponential-desktop").join("secrets"))
+        self.state_dir.clone().unwrap_or_else(|| self.state_home.join("arcos").join("secrets"))
     }
 
     /// The backup folder unless the person chose another.

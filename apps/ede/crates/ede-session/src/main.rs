@@ -1,6 +1,6 @@
-//! `exponential-session [--safe-mode]`: the session the login manager starts.
-//! `exponential-session --ready`: run by the compositor once it is up.
-//! `exponential-session --device`: exponential-device.service's command; it
+//! `arcos-session [--safe-mode]`: the session the login manager starts.
+//! `arcos-session --ready`: run by the compositor once it is up.
+//! `arcos-session --device`: arcos-device.service's command; it
 //! becomes eDE's component (`exponential-app`, #EDE-227) where the package
 //! ships it, else the Exponential app (its launcher entry) so this machine is
 //! an online device for the whole session, unless the CLI daemon's own unit
@@ -27,9 +27,16 @@ extern "C" fn on_terminate(_: libc::c_int) {
 fn main() -> ExitCode {
     // #ERR-12: the crash monitor (this binary) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let session = matches!(args.first().map(String::as_str), None | Some("--safe-mode"));
+    // #AOS-2: the old directories move before anything reads them or makes
+    // the new ones (the log's init and the crash watch make the cache's).
+    let moved = if session { migrate_legacy_dirs(&xdg_homes()) } else { Vec::new() };
     // #LOGS-2: the log as before (stdout), plus Sentry when diagnostics are on.
     let _observability = ede_observability::init("session", "info", ede_observability::Output::Stdout);
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    for dir in moved {
+        tracing::info!("moved the old directory to {}", dir.display());
+    }
     match args.first().map(String::as_str) {
         Some("--ready") => ready(),
         Some("--device") => device(),
@@ -38,7 +45,7 @@ fn main() -> ExitCode {
             run(!args.is_empty())
         }
         Some(other) => {
-            eprintln!("unknown argument {other:?}; usage: exponential-session [--safe-mode|--ready|--device]");
+            eprintln!("unknown argument {other:?}; usage: arcos-session [--safe-mode|--ready|--device]");
             ExitCode::FAILURE
         }
     }
@@ -56,16 +63,16 @@ fn ready() -> ExitCode {
     // A frontend still running from another desktop's login routes by that
     // desktop's portals.conf: only running ones restart (`try-restart`).
     let _ = Command::new("systemctl").args(["--user", "try-restart"]).args(PORTAL_UNITS).status();
-    match Command::new("systemctl").args(["--user", "start", "--no-block", "exponential-session.target"]).status() {
+    match Command::new("systemctl").args(["--user", "start", "--no-block", "arcos-session.target"]).status() {
         Ok(s) if s.success() => ExitCode::SUCCESS,
         other => {
-            tracing::error!("exponential-session.target did not start: {other:?}");
+            tracing::error!("arcos-session.target did not start: {other:?}");
             ExitCode::FAILURE
         }
     }
 }
 
-/// exponential-device.service: the package's component (`exponential-app`,
+/// arcos-device.service: the package's component (`exponential-app`,
 /// headless: account, device, sessions) when it is installed (the unit
 /// restarts it when it crashes); else nothing: the CLI daemon's own unit
 /// (`exponential daemon install`) starts at login by itself.
@@ -94,10 +101,6 @@ fn run(mut safe_mode: bool) -> ExitCode {
             libc::signal(signal, on_terminate as extern "C" fn(libc::c_int) as libc::sighandler_t);
         }
     }
-    // The upgrade from 0.1.x (`ede`): its directories move before anything reads them.
-    for dir in migrate_legacy_dirs(&xdg_homes()) {
-        tracing::info!("moved the ede directory to {}", dir.display());
-    }
     for (k, v) in SESSION_ENV {
         std::env::set_var(k, v);
     }
@@ -106,14 +109,14 @@ fn run(mut safe_mode: bool) -> ExitCode {
     for (k, v) in ede_theme::session_environment(&ede_theme::Paths::from_env()) {
         std::env::set_var(k, v);
     }
-    let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "exponential-session".into());
-    // exponential-compositor next to us (the .deb puts both in /usr/bin), else PATH.
+    let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "arcos-session".into());
+    // arcos-compositor next to us (the .deb puts both in /usr/bin), else PATH.
     let compositor = std::env::current_exe()
         .ok()
-        .and_then(|p| Some(p.parent()?.join("exponential-compositor")))
+        .and_then(|p| Some(p.parent()?.join("arcos-compositor")))
         .filter(|p| p.exists())
         .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "exponential-compositor".into());
+        .unwrap_or_else(|| "arcos-compositor".into());
 
     let crashes_path = state_file();
     let carried = crashes_path.as_deref().map(load_crashes).unwrap_or(0);
@@ -165,8 +168,8 @@ fn run(mut safe_mode: bool) -> ExitCode {
         let (exit, detail) = match status {
             Ok(s) if s.success() => (Exit::Clean, String::new()),
             Ok(s) if s.code() == Some(FATAL_EXIT) => {
-                let reason = failure.as_deref().and_then(take_failure).unwrap_or_else(|| "exponential-compositor could not drive the display".into());
-                tracing::error!("exponential-compositor stopped: {reason}");
+                let reason = failure.as_deref().and_then(take_failure).unwrap_or_else(|| "arcos-compositor could not drive the display".into());
+                tracing::error!("arcos-compositor stopped: {reason}");
                 (Exit::Fatal { ran }, reason)
             }
             Ok(s) if s.code() == Some(NOT_ACTIVE_EXIT) => {
@@ -174,8 +177,8 @@ fn run(mut safe_mode: bool) -> ExitCode {
                 (Exit::NotActive, reason)
             }
             Ok(s) => {
-                tracing::error!("exponential-compositor ended: {s}");
-                (Exit::Crashed { ran }, format!("exponential-compositor ended: {s}"))
+                tracing::error!("arcos-compositor ended: {s}");
+                (Exit::Crashed { ran }, format!("arcos-compositor ended: {s}"))
             }
             Err(e) => {
                 tracing::error!("{compositor}: {e}");
@@ -191,7 +194,7 @@ fn run(mut safe_mode: bool) -> ExitCode {
                 tracing::info!("this login never became the active one ({detail}); ending it");
                 return ExitCode::SUCCESS;
             }
-            tracing::info!("this login is not the active one ({detail}); exponential-compositor starts again and waits for the displays");
+            tracing::info!("this login is not the active one ({detail}); arcos-compositor starts again and waits for the displays");
             continue;
         }
         if let Some(path) = &crashes_path {
@@ -213,13 +216,13 @@ fn run(mut safe_mode: bool) -> ExitCode {
                 return if exit == Exit::Clean { ExitCode::SUCCESS } else { ExitCode::FAILURE };
             }
             Next::Restart { safe_mode } => {
-                tracing::warn!("restarting exponential-compositor{}", if safe_mode { " in safe mode" } else { "" });
+                tracing::warn!("restarting arcos-compositor{}", if safe_mode { " in safe mode" } else { "" });
             }
         }
     }
 }
 
-/// #EDE-138: `exponential-compositor space-end <pid>` for the compositor
+/// #EDE-138: `arcos-compositor space-end <pid>` for the compositor
 /// that just ended. It was told to end with SIGTERM (or it crashed), so it
 /// stopped nothing itself; the systemd user manager may linger after the
 /// person's logout, and what a space's launch left in the slice of that
@@ -262,10 +265,10 @@ fn wait_or_terminate(mut child: Child, mut tick: impl FnMut()) -> std::io::Resul
 }
 
 /// The compositor is gone: its apps and services go with it. Both targets
-/// stop: the units are `PartOf` them, and `exponential-session --ready` starts them
+/// stop: the units are `PartOf` them, and `arcos-session --ready` starts them
 /// again on a restart.
 fn stop_session_units() {
-    let _ = Command::new("systemctl").args(["--user", "stop", "exponential-session.target", "graphical-session.target"]).status();
+    let _ = Command::new("systemctl").args(["--user", "stop", "arcos-session.target", "graphical-session.target"]).status();
     let _ = Command::new("systemctl").args(["--user", "stop"]).args(PORTAL_UNITS).status();
     let _ = Command::new("systemctl").args(["--user", "unset-environment"]).args(["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "EDE_SAFE_MODE", "EDE_HELPERS_SPAWNED"]).status();
 }

@@ -99,7 +99,7 @@ struct RelayAskCard: View {
                 DecisionCardView(
                     model: decision,
                     canAnswer: canAnswer,
-                    busy: answeringId == row.id,
+                    busy: answeringId == row.id || AnswerOutbox.shared.locked.contains(row.id),
                     markdownContext: markdownContext,
                     maxBodyHeight: maxBodyHeight,
                     onOpenFull: onOpenFull,

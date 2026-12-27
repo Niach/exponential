@@ -9,7 +9,7 @@
 //! password manager's hint: a secret's bytes never leave its source.
 //! [`ede_clipboard::admit`] refuses it again before the history sees it.
 //!
-//! On disk (`$XDG_DATA_HOME/exponential-desktop`, 0600 files in a 0700
+//! On disk (`$XDG_DATA_HOME/arcos`, 0600 files in a 0700
 //! directory): `clipboard.json` (the history) and `clipboard/<digest>` (a
 //! picture's bytes, deleted with its last entry and by Clear all).
 
@@ -58,7 +58,7 @@ pub fn demo() -> bool {
     std::env::var_os("EDE_SHELL_DEMO").is_some_and(|v| !v.is_empty() && v != "0")
 }
 
-/// `$XDG_DATA_HOME/exponential-desktop`; the goldens' own beside their
+/// `$XDG_DATA_HOME/arcos`; the goldens' own beside their
 /// runtime directory.
 pub fn data_dir() -> PathBuf {
     if demo() {
@@ -68,7 +68,7 @@ pub fn data_dir() -> PathBuf {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local").join("share"))
-        .join("exponential-desktop")
+        .join("arcos")
 }
 
 fn now_ms() -> u64 {
@@ -296,7 +296,7 @@ mod tests {
     fn the_history_is_private_on_disk_and_a_secret_never_reaches_it() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().join("exponential-desktop");
+        let base = dir.path().join("arcos");
         let mut m = Manager::open(base.clone(), Retention::default());
         assert!(m.ingest(Read { space: PERSON.into(), snapshot: snap(1, &[("text/plain", b"hello")]) }));
         assert!(m.ingest(Read { space: "space-1".into(), snapshot: snap(1, &[("text/plain", b"from the agent")]) }));
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn a_picture_is_stored_once_and_goes_with_its_entry() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().join("exponential-desktop");
+        let base = dir.path().join("arcos");
         let mut m = Manager::open(base.clone(), Retention::default());
         let mut png = Vec::new();
         let pixels = image::RgbaImage::from_pixel(4, 3, image::Rgba([200, 10, 10, 255]));

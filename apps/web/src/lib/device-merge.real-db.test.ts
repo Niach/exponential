@@ -3,9 +3,9 @@
 // `devices.merge` moves, what it leaves, who it refuses.
 import { generateKeyPairSync, sign, type KeyObject } from "node:crypto"
 import { afterAll, describe, expect, it, vi } from "vitest"
-import { eq, sql } from "drizzle-orm"
+import { eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { agents, deviceKeys, devices, installApprovals, installs, mcpServers, sessions, teamMembers, teams, userVoiceSettings } from "@/db/schema"
+import { agents, deviceKeys, devices, installApprovals, installs, mcpServers, notifications, sessions, teamMembers, teams, userVoiceSettings } from "@/db/schema"
 import { agentDefaultsWrite } from "@/lib/agents/runner"
 import { ensureAssistant } from "@/lib/agents/assistant"
 import { conversationInTx } from "@/lib/agents/conversation"
@@ -205,6 +205,43 @@ describe.skipIf(!ready.ok)(`one computer, two installs (#EXP-2919)`, () => {
     const into = await row(pc.intoRow.id)
     expect([into.sharedTeamIds, into.runnerTeamIds]).toEqual([[both], []])
     expect((await row(pc.fromRow.id)).sharedTeamIds).toEqual([shared, both])
+  })
+
+  it(`tells the owner once per team whose CI stayed on the app's device (#EXP-2945)`, async () => {
+    const owner = await user()
+    const mate = await user()
+    const left = await team(owner, [mate])
+    const other = await team(owner)
+    const served = await team(owner)
+    await db.update(teams).set({ name: `Acme` }).where(eq(teams.id, left))
+    await db.update(teams).set({ name: `Beta` }).where(eq(teams.id, other))
+    const pc = await computer(owner, {
+      from: { runnerTeamIds: [left, other, served] },
+      into: { runnerTeamIds: [served] },
+    })
+    const told = () =>
+      db.select({ userId: notifications.userId, teamId: notifications.teamId, title: notifications.title, body: notifications.body })
+        .from(notifications).where(inArray(notifications.teamId, [left, other, served]))
+    await pc.call({ dryRun: true })
+    await new Promise((done) => setTimeout(done, 300))
+    expect(await told()).toEqual([])
+
+    expect(await pc.call()).toMatchObject({ status: `merged`, leftOut: { runnerTeamIds: [left, other] } })
+    await vi.waitFor(async () => expect(await told()).toHaveLength(2), { timeout: 5000 })
+    const rows = await told()
+    expect(new Set(rows.map((row) => row.teamId))).toEqual(new Set([left, other]))
+    for (const row of rows) {
+      expect(row).toMatchObject({ userId: owner, title: `CI is off on niach-mint` })
+      expect(row.body).toContain(`pick ${row.teamId === left ? `Acme` : `Beta`} under Teams > CI`)
+    }
+    // Nothing was switched on for the service.
+    expect((await row(pc.intoRow.id)).runnerTeamIds).toEqual([served])
+
+    // Asked again much later (past the 30 s dedupe): still told once.
+    await db.update(notifications).set({ createdAt: new Date(Date.now() - HOUR) }).where(inArray(notifications.teamId, [left, other]))
+    await pc.call()
+    await new Promise((done) => setTimeout(done, 500))
+    expect(await told()).toHaveLength(2)
   })
 
   it(`leaves a team's agent alone when the caller only registered the id`, async () => {

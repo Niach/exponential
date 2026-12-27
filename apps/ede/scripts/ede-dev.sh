@@ -2,21 +2,21 @@
 # eDE in a VM or on a dev box (#EDE-7): the compositor nested in the running
 # desktop (or headless), the supervisor and the shell from this checkout's
 # factory documents, with a scratch ui directory. Prints the socket an agent
-# points `exponential-ctl` at (captures, input) and keeps running until Ctrl-C.
+# points `arcos-ctl` at (captures, input) and keeps running until Ctrl-C.
 #
 #   apps/ede/scripts/ede-dev.sh                 # nested: a window on the desktop around it
 #   apps/ede/scripts/ede-dev.sh --headless 1280x720
-#   apps/ede/scripts/ede-dev.sh --dir ~/.config/exponential-desktop/ui   # your own documents, not a scratch dir
-#   WAYLAND_DISPLAY=<the socket it prints> target/debug/exponential-ctl capture --png /tmp/panel.png
+#   apps/ede/scripts/ede-dev.sh --dir ~/.config/arcos/ui   # your own documents, not a scratch dir
+#   WAYLAND_DISPLAY=<the socket it prints> target/debug/arcos-ctl capture --png /tmp/panel.png
 #
-# Never point exponential-ctl at a person's live desktop: on a dev box the
+# Never point arcos-ctl at a person's live desktop: on a dev box the
 # socket you inherited (often wayland-1 too) is THEIR compositor, and every
 # ctl process asks them. Agents drive a person's desktop through the daemon
-# they already allowed (Computer Use), never through exponential-ctl.
+# they already allowed (Computer Use), never through arcos-ctl.
 #
 # QEMU/KVM (the `ede vm` of the plan) is not what runs here: inside the
 # VirtualBox VM there is no /dev/kvm, so the harness is this nested or
-# headless compositor plus exponential-ctl; on a host with KVM, the same script runs
+# headless compositor plus arcos-ctl; on a host with KVM, the same script runs
 # inside the guest.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,5 +44,5 @@ args=(--no-xwayland)
 [ -n "$headless" ] && args=(--headless "$headless" --no-xwayland)
 export EDE_FACTORY_DIR="$here/ui"
 export RUST_LOG="${RUST_LOG:-info,smithay=warn,wgpu_core=warn,wgpu_hal=warn}"
-echo "exponential-ctl: WAYLAND_DISPLAY=<the socket logged below> $target/debug/exponential-ctl capture --png /tmp/panel.png"
-exec "$target/debug/exponential-compositor" "${args[@]}" -- "$target/debug/exponential-ui" --dir "$dir" --factory "$here/ui" supervise -- "$shell_target/debug/exponential-shell"
+echo "arcos-ctl: WAYLAND_DISPLAY=<the socket logged below> $target/debug/arcos-ctl capture --png /tmp/panel.png"
+exec "$target/debug/arcos-compositor" "${args[@]}" -- "$target/debug/arcos-ui" --dir "$dir" --factory "$here/ui" supervise -- "$shell_target/debug/arcos-shell"

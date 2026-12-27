@@ -24,11 +24,44 @@ const QUIT: i32 = 2;
 type Pixmap = (i32, i32, Vec<u8>);
 type Press = std::sync::Arc<dyn Fn(Event) + Send + Sync>;
 
+/// How the item looks now.
+struct Look {
+    title: String,
+    icon: Vec<Pixmap>,
+}
+
+type Shown = std::sync::Arc<std::sync::Mutex<Look>>;
+
+fn locked(shown: &Shown) -> std::sync::MutexGuard<'_, Look> {
+    shown.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The icon lives as long as the process.
-pub fn start(on: impl Fn(Event) + Send + Sync + 'static) {
+pub struct Icon {
+    shown: Shown,
+    /// Tells the panel to look again.
+    changed: flume::Sender<()>,
+}
+
+impl Icon {
+    /// Draws `svg` (`None`: the ARC's) under `title`; panels tint nothing.
+    pub fn draw(&self, title: Option<&str>, svg: Option<&str>, _tint: bool) {
+        *locked(&self.shown) = Look { title: title.unwrap_or(TITLE).to_string(), icon: pixmaps(svg) };
+        let _ = self.changed.send(());
+    }
+}
+
+pub fn start(on: impl Fn(Event) + Send + Sync + 'static) -> Icon {
+    let shown = Shown::new(std::sync::Mutex::new(Look { title: TITLE.into(), icon: pixmaps(None) }));
+    let (changed, changes) = flume::unbounded();
+    serve(on, shown.clone(), changes);
+    Icon { shown, changed }
+}
+
+fn serve(on: impl Fn(Event) + Send + Sync + 'static, shown: Shown, changes: flume::Receiver<()>) {
     let on: Press = std::sync::Arc::new(on);
     let spawned = std::thread::Builder::new().name("tray".into()).spawn(move || {
-        if let Err(err) = run(on) {
+        if let Err(err) = run(on, &shown, &changes) {
             log::error!("the tray icon: {err}");
         }
     });
@@ -37,11 +70,11 @@ pub fn start(on: impl Fn(Event) + Send + Sync + 'static) {
     }
 }
 
-fn run(on: Press) -> zbus::Result<()> {
+fn run(on: Press, shown: &Shown, changes: &flume::Receiver<()>) -> zbus::Result<()> {
     let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
     let connection = zbus::blocking::connection::Builder::session()?
         .name(name.as_str())?
-        .serve_at(ITEM, Item { icon: pixmaps(), on: on.clone() })?
+        .serve_at(ITEM, Item { shown: shown.clone(), on: on.clone() })?
         .serve_at(MENU, Menu { on })?
         .build()?;
     // Register with every panel that takes over the watcher's name.
@@ -53,7 +86,13 @@ fn run(on: Press) -> zbus::Result<()> {
                 && connection.call_method(Some(WATCHER), "/StatusNotifierWatcher", Some(WATCHER), "RegisterStatusNotifierItem", &(name.as_str(),)).is_ok();
             registered = owner.filter(|_| done);
         }
-        std::thread::sleep(LOOK);
+        if changes.recv_timeout(LOOK).is_ok() {
+            // One look for all of a burst.
+            while changes.try_recv().is_ok() {}
+            for signal in ["NewIcon", "NewTitle", "NewToolTip"] {
+                connection.emit_signal(None::<&str>, ITEM, "org.kde.StatusNotifierItem", signal, &())?;
+            }
+        }
     }
 }
 
@@ -63,18 +102,18 @@ fn owner(connection: &Connection) -> Option<String> {
 }
 
 /// The panel sizes at 1x and 2x, so no panel scales it.
-fn pixmaps() -> Vec<Pixmap> {
+fn pixmaps(svg: Option<&str>) -> Vec<Pixmap> {
     [16u32, 22, 24, 32, 48, 64]
         .into_iter()
         .filter_map(|size| {
-            let rgba = arc_tray::assets::tray_icon(size)?;
+            let rgba = svg.map_or_else(|| arc_tray::assets::tray_icon(size), |svg| arc_tray::assets::rasterize(svg, size))?;
             Some((size as i32, size as i32, rgba.chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect()))
         })
         .collect()
 }
 
 struct Item {
-    icon: Vec<Pixmap>,
+    shown: Shown,
     on: Press,
 }
 
@@ -103,8 +142,8 @@ impl Item {
     }
 
     #[zbus(property)]
-    fn title(&self) -> &str {
-        TITLE
+    fn title(&self) -> String {
+        locked(&self.shown).title.clone()
     }
 
     #[zbus(property)]
@@ -124,12 +163,12 @@ impl Item {
 
     #[zbus(property)]
     fn icon_pixmap(&self) -> Vec<Pixmap> {
-        self.icon.clone()
+        locked(&self.shown).icon.clone()
     }
 
     #[zbus(property)]
     fn tool_tip(&self) -> (String, Vec<Pixmap>, String, String) {
-        (String::new(), Vec::new(), TITLE.to_string(), String::new())
+        (String::new(), Vec::new(), locked(&self.shown).title.clone(), String::new())
     }
 
     #[zbus(property)]

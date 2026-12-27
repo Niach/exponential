@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=arcOS (safe mode)
+Comment=arcOS with the stock settings, ignoring your configuration
+Exec=arcos-session --safe-mode
+TryExec=arcos-session
+Type=Application
+DesktopNames=Exponential

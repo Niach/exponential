@@ -1,6 +1,6 @@
 [package]
 name = "ede-portal"
-description = "Exponential Desktop's xdg-desktop-portal backend: ScreenCast, Screenshot, RemoteDesktop, GlobalShortcuts and Settings over ede-protocol"
+description = "arcOS's xdg-desktop-portal backend: ScreenCast, Screenshot, RemoteDesktop, GlobalShortcuts and Settings over ede-protocol"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
