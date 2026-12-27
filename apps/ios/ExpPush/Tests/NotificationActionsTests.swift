@@ -27,6 +27,7 @@ final class NotificationActionsTests: XCTestCase {
         XCTAssertEqual(copy["send"], NotificationActions.Copy.send)
         XCTAssertEqual(copy["open"], NotificationActions.Copy.open)
         XCTAssertEqual(copy["failed"], NotificationActions.Copy.failed)
+        XCTAssertEqual(copy["kept"], NotificationActions.Copy.kept)
         let keys = try XCTUnwrap(f["dataKeys"] as? [String: String])
         XCTAssertEqual(keys["messageId"], NotificationActions.DataKeys.messageId)
         XCTAssertEqual(keys["cardKind"], NotificationActions.DataKeys.cardKind)

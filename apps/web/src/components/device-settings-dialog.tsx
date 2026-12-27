@@ -1163,29 +1163,32 @@ export function DeviceSettingsBody({
 
             {/* ── Danger zone (#EXP-2519, devices-list.json `dangerZone`):
                 the danger band over ONE row, the muted sentence + THE small
-                destructive button trailing (team General's Delete team) ── */}
-            <div>
-              <GlassSectionHeader
-                label={DEVICE_DANGER_ZONE.band}
-                className="[&>span]:text-destructive"
-              />
-              <GlassRow className="justify-between gap-3">
-                <span className="min-w-0 text-sm text-muted-foreground">
-                  {DEVICE_DANGER_ZONE.text}
-                </span>
-                <Button
-                  variant="destructive"
-                  size="xs"
-                  className="shrink-0"
-                  disabled={deviceBusy}
-                  onClick={() => setRemoveOpen(true)}
-                  data-testid="device-remove"
-                >
-                  <RemoveIcon />
-                  {DEVICE_DANGER_ZONE.button}
-                </Button>
-              </GlassRow>
-            </div>
+                destructive button trailing (team General's Delete team); none on a
+                cloud device, which is deleted (#EXP-2934) ── */}
+            {!cloud && (
+              <div>
+                <GlassSectionHeader
+                  label={DEVICE_DANGER_ZONE.band}
+                  className="[&>span]:text-destructive"
+                />
+                <GlassRow className="justify-between gap-3">
+                  <span className="min-w-0 text-sm text-muted-foreground">
+                    {DEVICE_DANGER_ZONE.text}
+                  </span>
+                  <Button
+                    variant="destructive"
+                    size="xs"
+                    className="shrink-0"
+                    disabled={deviceBusy}
+                    onClick={() => setRemoveOpen(true)}
+                    data-testid="device-remove"
+                  >
+                    <RemoveIcon />
+                    {DEVICE_DANGER_ZONE.button}
+                  </Button>
+                </GlassRow>
+              </div>
+            )}
           </div>
         </SubShellHost>
 

@@ -84,7 +84,7 @@ pub(crate) fn voice_choices(cx: &App) -> (Vec<VoiceOption>, Vec<VoiceOption>) {
             Some(VoiceDevice {
                 device_id: row.device_id.clone()?,
                 name: row.label.clone().filter(|label| !label.trim().is_empty()).or_else(|| row.device_id.clone())?,
-                kind: row.kind.clone().unwrap_or_default(),
+                kind: if row.has_desktop_app() { "desktop".to_string() } else { row.kind.clone().unwrap_or_default() },
             })
         })
         .collect();

@@ -78,3 +78,7 @@
 - A password reset by email signs you out everywhere
 - Plan and question cards draw previews in their session's design system
 - Claude Opus 5.6 is the default; the model pickers list Fable, Opus and Haiku
+- An app can send you a notification itself; a tap opens the app's screen
+- Done, a number or a short text in an app's notification is saved right away
+- An app can show a value on your home screen, with one-tap logging
+- New issue and sending a message no longer freeze the app while it syncs

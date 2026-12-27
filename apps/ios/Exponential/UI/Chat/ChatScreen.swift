@@ -759,7 +759,7 @@ struct ChatScreen: View {
                             rows.messages.first { $0.id == plan.id }?.card
                         )?.pictures ?? [],
                         canAnswer: canEdit,
-                        busy: answeringId == plan.id,
+                        busy: answeringId == plan.id || AnswerOutbox.shared.locked.contains(plan.id),
                         onSubmit: submitAnswer
                     )
                     .id(plan.id)
@@ -952,7 +952,6 @@ struct ChatScreen: View {
     private func submitAnswer(_ card: ChatCardAnswer) {
         guard answeringId == nil else { return }
         answeringId = card.messageId
-        let api = deps.sessionsApi
         let attachmentsApi = deps.attachmentsApi
         let accountId = accountId
         // plan-page.json (#FEED-191): a decision taken ON the plan page returns
@@ -962,8 +961,8 @@ struct ChatScreen: View {
         Task {
             do {
                 // #EXP-2324: a decision uploads its card's strip first.
-                try await card.send(accountId: accountId, sessionsApi: api, attachmentsApi: attachmentsApi)
-                if returnsToConversation, case .plan = opened { opened = nil }
+                let sent = try await card.send(accountId: accountId, attachmentsApi: attachmentsApi)
+                if sent, returnsToConversation, case .plan = opened { opened = nil }
             } catch {
                 toaster.error(
                     card.dismissed

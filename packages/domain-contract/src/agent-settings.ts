@@ -206,7 +206,9 @@ export function assistantModelValue(input: { model?: string | null; cli?: string
 
 /** NEW-99 (`runsOnCases`): the Runs on device picker's devices. An
  *  Assistant's device is the member's voice device, so it lists desktops
- *  only (a bound non-desktop stays, naming itself); a team agent keeps all. */
+ *  only (a bound non-desktop stays, naming itself); a team agent keeps all.
+ *  #EXP-2919: callers pass a service beside the desktop app as a desktop
+ *  (`asDesktop`). */
 export function runsOnDeviceIds(
   devices: readonly { deviceId: string; kind?: string | null }[],
   boundId: string | null,

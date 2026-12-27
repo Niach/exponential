@@ -79,15 +79,17 @@ struct Tray {
     popup_at: Cell<Option<(f32, f32)>>,
     copied: Cell<Option<Instant>>,
     quitting: Cell<bool>,
+    /// The system started the app ([`HIDDEN`]).
+    hidden: bool,
 }
 
 /// Started by the system at sign-in: nothing opens by itself.
 const HIDDEN: &str = "--hidden";
 
 impl Tray {
-    fn start_runner(&self, hidden: bool) {
+    fn start_runner(&self, start: runner::Start) {
         let tx = self.tx.clone();
-        let started = runner::start(hidden, move |state| {
+        let started = runner::start(start, move |state| {
             let _ = tx.send(Inbound::Runner(state));
         });
         match started {
@@ -323,10 +325,17 @@ impl Tray {
                 if state["package"].is_object() {
                     return self.install(&state["package"], cx);
                 }
-                // Set up: from now on it opens at sign-in.
+                // Set up: from now on it opens at sign-in, unless "Run in
+                // the background" is off (#EXP-2931).
                 #[cfg(target_os = "macos")]
-                if state["settings"]["paired"] == true {
-                    login::open_at_login();
+                {
+                    let settings = &state["settings"];
+                    let off = settings["hasBackground"] == true && settings["background"] == false;
+                    if off {
+                        login::keep_closed_at_login();
+                    } else if settings["paired"] == true {
+                        login::open_at_login();
+                    }
                 }
                 *self.state.borrow_mut() = state;
                 self.show(cx);
@@ -337,7 +346,8 @@ impl Tray {
                 let tray = self.clone();
                 cx.spawn(async move |cx| {
                     cx.background_executor().timer(RESTART).await;
-                    tray.start_runner(true);
+                    let start = if tray.hidden { runner::Start::Hidden } else { runner::Start::Again };
+                    tray.start_runner(start);
                 })
                 .detach();
             }
@@ -531,8 +541,9 @@ fn main() {
             popup_at: Cell::new(None),
             copied: Cell::new(None),
             quitting: Cell::new(false),
+            hidden: std::env::args().any(|arg| arg == HIDDEN),
         });
-        tray.start_runner(std::env::args().any(|arg| arg == HIDDEN));
+        tray.start_runner(if tray.hidden { runner::Start::Hidden } else { runner::Start::Opened });
         cx.spawn(async move |cx| {
             let _icon = icon;
             while let Ok(event) = rx.recv_async().await {

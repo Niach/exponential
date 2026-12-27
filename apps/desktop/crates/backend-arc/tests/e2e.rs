@@ -1333,8 +1333,7 @@ fn a_moved_login_is_said_with_the_next_answer() {
     let (mut r, init, msg1) = rig(&chain, Arc::default(), &quick_script(json!({})), false);
     handshake(&mut r, &chain, init, &msg1);
     r.run(Input::Agent(AgentEvent::Moved(Moved {
-        from: "a@x.at".into(),
-        to: "b@x.at".into(),
+        agent: eagent::agent::CodingAgent::Claude,
         why: Why::OutOfQuota(None),
     })));
     let reply = |got: &Got| {
@@ -1344,7 +1343,7 @@ fn a_moved_login_is_said_with_the_next_answer() {
         })
     };
     let said = reply(&talk(&mut r, 1, 60)).expect("a reply");
-    let note = "a@x.at is out of quota, so I'm using b@x.at. ";
+    let note = "Your Claude account has reached its limit, so I'm using another one. ";
     assert!(said.starts_with(note) && said.len() > note.len(), "{said}");
     r.tick(Duration::from_secs(30));
     let again = reply(&talk(&mut r, 2, 60)).expect("a reply");

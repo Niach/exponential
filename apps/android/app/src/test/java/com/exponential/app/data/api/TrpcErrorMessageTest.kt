@@ -1,5 +1,7 @@
 package com.exponential.app.data.api
 
+import com.exponential.app.data.net.NetworkStatus
+import com.exponential.app.domain.TransportErrors
 import io.ktor.http.HttpStatusCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,54 +54,59 @@ class TrpcErrorMessageTest {
         assertEquals("fallback", trpcErrorMessage(RuntimeException("boom"), "fallback"))
     }
 
-    // EXP-533: the issue this suite's offline half exists for — the New Issue
-    // screen rendered okhttp's `Unable to resolve host "app.exponential.at":
-    // No address associated with hostname`. A request that never reached a
-    // server has nothing server-shaped to say; it says the user is offline.
+    // EXP-533: the New Issue screen rendered okhttp's `Unable to resolve host
+    // "app.exponential.at": No address associated with hostname`. #EXP-2937:
+    // and a slow server read as "You're offline" on a phone with Wi-Fi.
     @Test
-    fun transportFailuresReadAsOffline() {
-        val hostname = java.net.UnknownHostException(
-            """Unable to resolve host "app.exponential.at": No address associated with hostname"""
+    fun aRequestWithoutAnAnswerSaysWhatFailed() {
+        val timeouts = listOf(
+            java.net.SocketTimeoutException("timeout"),
+            io.ktor.client.plugins.HttpRequestTimeoutException("https://x.test", 30_000),
         )
-        assertTrue(isOfflineError(hostname))
-        assertEquals(OFFLINE_MESSAGE, trpcErrorMessage(hostname, "Failed to create issue"))
-
-        for (t in listOf(
+        val unreachable = listOf(
+            java.net.UnknownHostException("Unable to resolve host"),
             java.nio.channels.UnresolvedAddressException(),
             java.net.ConnectException("Failed to connect to /10.0.2.2:3000"),
             java.net.NoRouteToHostException(),
             java.net.PortUnreachableException(),
-            java.net.SocketTimeoutException("timeout"),
             io.ktor.client.network.sockets.ConnectTimeoutException("Connect timeout has expired"),
             java.io.IOException("unexpected end of stream"),
-        )) {
-            assertTrue(t.javaClass.simpleName, isOfflineError(t))
-            assertEquals(OFFLINE_MESSAGE, trpcErrorMessage(t, "fallback"))
+            // ktor wraps engine exceptions: the cause chain decides.
+            RuntimeException("request failed", java.net.UnknownHostException("no dns")),
+        )
+        for ((errors, kind) in listOf(timeouts to TransportErrors.Kind.Timeout, unreachable to TransportErrors.Kind.Unreachable)) {
+            for (error in errors) {
+                assertTrue(error.javaClass.simpleName, isTransportError(error))
+                assertEquals(error.javaClass.simpleName, kind.copy, trpcErrorMessage(error, "fallback"))
+                withoutNetwork {
+                    assertEquals(TransportErrors.Kind.Offline.copy, trpcErrorMessage(error, "fallback"))
+                }
+            }
         }
     }
 
-    // ktor wraps engine exceptions, so the classification has to walk the
-    // chain — the top-level throwable is often a generic wrapper.
-    @Test
-    fun wrappedTransportCauseIsStillOffline() {
-        val wrapped = RuntimeException("request failed", java.net.UnknownHostException("no dns"))
-        assertTrue(isOfflineError(wrapped))
-        assertEquals(OFFLINE_MESSAGE, trpcErrorMessage(wrapped, "fallback"))
+    private fun withoutNetwork(block: () -> Unit) {
+        NetworkStatus.probe = { false }
+        try {
+            block()
+        } finally {
+            NetworkStatus.probe = { true }
+        }
     }
 
     // A tRPC failure came back FROM the server, which proves it was reachable
     // — even a 5xx, and even when some IOException sits in its cause chain.
     @Test
-    fun trpcExceptionIsNeverOffline() {
+    fun trpcExceptionIsNeverATransportFailure() {
         val error = TrpcException("Something went wrong", HttpStatusCode.InternalServerError)
-        assertFalse(isOfflineError(error))
-        assertEquals("Something went wrong", trpcErrorMessage(error, "fallback"))
+        assertFalse(isTransportError(error))
+        withoutNetwork { assertEquals("Something went wrong", trpcErrorMessage(error, "fallback")) }
     }
 
     @Test
-    fun nonTransportThrowableIsNotOffline() {
-        assertFalse(isOfflineError(IllegalStateException("No active account")))
-        assertFalse(isOfflineError(null))
+    fun nonTransportThrowableIsNotOne() {
+        assertFalse(isTransportError(IllegalStateException("No active account")))
+        assertFalse(isTransportError(null))
         assertEquals("fallback", trpcErrorMessage(IllegalStateException("x"), "fallback"))
     }
 

@@ -47,7 +47,7 @@ impl Who {
         Who::ALL.into_iter().find(|w| w.id() == s)
     }
 
-    fn cli(self) -> Option<CodingAgent> {
+    pub(crate) fn cli(self) -> Option<CodingAgent> {
         match self {
             Who::Exponential => None,
             Who::Claude => Some(CodingAgent::Claude),
@@ -55,7 +55,7 @@ impl Who {
         }
     }
 
-    fn of(agent: CodingAgent) -> Who {
+    pub(crate) fn of(agent: CodingAgent) -> Who {
         match agent {
             CodingAgent::Codex => Who::Codex,
             _ => Who::Claude,
@@ -144,10 +144,14 @@ pub struct Info {
     pub who: Option<Who>,
     pub voice: Voice,
     pub options: Vec<(Who, State)>,
+    /// The login and model picked for `who`, when that is a CLI.
+    pub picked: Option<Choice>,
+    /// The public half of this computer's local device key.
+    pub key: Option<[u8; 32]>,
 }
 
 impl Info {
-    /// `agent.info` (amendments 21).
+    /// `agent.info` (amendments 21 and 24).
     pub fn event(&self) -> Event {
         let (voice, progress) = match self.voice {
             Voice::Ready => ("ready", None),
@@ -173,6 +177,9 @@ impl Info {
             voice: voice.into(),
             progress,
             options: self.options.iter().map(option).collect(),
+            account: self.picked.as_ref().and_then(|c| c.account.clone()),
+            model: self.picked.as_ref().and_then(|c| c.model.clone()),
+            key: self.key,
         }
     }
 }
@@ -186,17 +193,7 @@ pub fn info(entry: &Entry, machine_dir: &Path) -> Result<Info, String> {
 
 fn cli_state(store: &Store, who: Who, accounts: Option<&AccountStore>) -> State {
     let Some(agent) = who.cli() else { return State::SignIn };
-    let picked = Choice::load(&store.file(accounts::FILE), agent);
-    let choice = if picked.agent == agent {
-        picked
-    } else {
-        Choice {
-            agent,
-            account: None,
-            model: None,
-        }
-    };
-    match agent::ready(&choice, accounts).0 {
+    match agent::ready(&Choice::of(store, agent), accounts).0 {
         Some(true) => State::Ready,
         _ => State::SignIn,
     }
@@ -212,6 +209,20 @@ fn exponential_state(standing: Standing, cli: &[State]) -> State {
     }
 }
 
+/// The public half of this computer's local device key, made if there is
+/// none yet: the one its (first) Exponential backend proves on
+/// `devices.register`. That is the machine's key (#AOS-1), or an older one in
+/// the backend's own dir.
+fn computer_key(machine_dir: &Path) -> Option<[u8; 32]> {
+    use runner_core::backends::Registry;
+    let registry = Registry::load(machine_dir).ok().flatten();
+    let exponential = registry.as_ref().and_then(|r| r.backends.iter().find(|e| e.kind == "exponential"));
+    let dir = exponential.map_or(machine_dir.to_path_buf(), |e| Registry::data_dir_of(e, machine_dir));
+    let key = api::device_identity::machine_public_key(&dir, machine_dir)
+        .or_else(|| Some(api::device_identity::cli_device_key(machine_dir)?.public_key_hex()))?;
+    Some(crate::kind::unhex32(&key))
+}
+
 /// Reads a backend's state again and again.
 struct Looker {
     store: Store,
@@ -219,6 +230,8 @@ struct Looker {
     /// The CLI of the pairing.
     agent: CodingAgent,
     speech: bool,
+    accounts: Option<AccountStore>,
+    key: Option<[u8; 32]>,
     /// Claude's and Codex's state, and when it was asked.
     clis: Option<(Instant, [State; 2])>,
 }
@@ -230,6 +243,8 @@ impl Looker {
             machine_dir,
             agent,
             speech,
+            accounts: accounts::machine_store(),
+            key: None,
             clis: None,
         }
     }
@@ -239,16 +254,19 @@ impl Looker {
         let clis = match &self.clis {
             Some((at, clis)) if at.elapsed() < max_age => clis.clone(),
             _ => {
-                let accounts = accounts::machine_store();
-                let clis = [Who::Claude, Who::Codex].map(|who| cli_state(&self.store, who, accounts.as_ref()));
+                self.key = computer_key(&self.machine_dir).or(self.key);
+                let clis = [Who::Claude, Who::Codex].map(|who| cli_state(&self.store, who, self.accounts.as_ref()));
                 self.clis = Some((Instant::now(), clis.clone()));
                 clis
             }
         };
         let exponential = exponential_state(exponential::standing(&self.machine_dir), &clis);
         let [claude, codex] = clis;
+        let who = chosen(&self.store, self.agent);
         Info {
-            who: chosen(&self.store, self.agent),
+            who,
+            picked: who.and_then(Who::cli).map(|agent| Choice::of(&self.store, agent)),
+            key: self.key,
             voice: if self.speech {
                 crate::doctor::voice(&self.machine_dir, self.store.dir(), unix_now())
             } else {
@@ -259,6 +277,23 @@ impl Looker {
                 (Who::Claude, claude),
                 (Who::Codex, codex),
             ],
+        }
+    }
+
+    /// `agent.use`: all of it or, when a part is unknown here, nothing.
+    fn choose(&mut self, who: &str, account: Option<&str>, model: Option<&str>) {
+        let Some(who) = Who::parse(who) else { return };
+        let done = match who.cli() {
+            Some(agent) if account.is_some() || model.is_some() => {
+                // The next answer is about the login picked now.
+                self.clis = None;
+                accounts::use_login(&self.store, self.accounts.as_ref(), agent, account, model)
+            }
+            _ => choose(&self.store, Some(who)).map_err(|e| format!("save who answers: {e}")),
+        };
+        match done {
+            Ok(()) => log::info!("arc: {} answers from now on, chosen on the phone", who.id()),
+            Err(e) => log::warn!("arc: the phone's choice is not taken: {e}"),
         }
     }
 }
@@ -274,8 +309,13 @@ fn unix_now() -> u64 {
 pub enum Ask {
     /// `agent.get`.
     Get { phone: String },
-    /// `agent.use`; an unknown name changes nothing.
-    Use { phone: String, who: String },
+    /// `agent.use`; an unknown name, login or model changes nothing.
+    Use {
+        phone: String,
+        who: String,
+        account: Option<String>,
+        model: Option<String>,
+    },
     /// Its connection closed.
     Gone { phone: String },
 }
@@ -296,9 +336,12 @@ pub fn watch(
     speech: bool,
     tell: impl Fn(Vec<String>, Event) + Send + 'static,
 ) -> flume::Sender<Ask> {
+    watch_with(Looker::new(store, machine_dir, agent, speech), tell)
+}
+
+fn watch_with(mut looker: Looker, tell: impl Fn(Vec<String>, Event) + Send + 'static) -> flume::Sender<Ask> {
     let (tx, rx) = flume::unbounded::<Ask>();
     let run = move || {
-        let mut looker = Looker::new(store, machine_dir, agent, speech);
         let mut phones: Vec<(String, Instant)> = vec![];
         let mut told: Option<Info> = None;
         loop {
@@ -319,13 +362,13 @@ pub fn watch(
                     phones.retain(|(p, _)| *p != phone);
                     continue;
                 }
-                Some(Ask::Use { phone, who }) => {
-                    if let Some(who) = Who::parse(&who) {
-                        log::info!("arc: {} answers from now on, chosen on the phone", who.id());
-                        if let Err(e) = choose(&looker.store, Some(who)) {
-                            log::warn!("arc: save who answers: {e}");
-                        }
-                    }
+                Some(Ask::Use {
+                    phone,
+                    who,
+                    account,
+                    model,
+                }) => {
+                    looker.choose(&who, account.as_deref(), model.as_deref());
                     Some(phone)
                 }
                 Some(Ask::Get { phone }) => Some(phone),
@@ -430,6 +473,8 @@ pub(crate) fn describe(info: &Info) -> (Option<bool>, String) {
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
+
+    use serde_json::json;
 
     use super::*;
 
@@ -544,19 +589,106 @@ mod tests {
             (to, who)
         };
         let (a, b) = (|| "a".to_string(), || "b".to_string());
+        // As an old phone asks: only who.
+        let use_ = |phone, who: &str| Ask::Use {
+            phone,
+            who: who.into(),
+            account: None,
+            model: None,
+        };
         asks.send(Ask::Get { phone: a() }).unwrap();
         assert_eq!(until(1), (vec![a()], String::new()));
         // An unknown name changes nothing and is answered.
-        let who = "somebody".to_string();
-        asks.send(Ask::Use { phone: b(), who }).unwrap();
+        asks.send(use_(b(), "somebody")).unwrap();
         assert_eq!(until(2), (vec![b()], String::new()));
-        let who = "exponential".to_string();
-        asks.send(Ask::Use { phone: b(), who }).unwrap();
+        asks.send(use_(b(), "exponential")).unwrap();
         assert_eq!(until(3), (vec![a(), b()], "exponential".into()));
         // Chosen on the computer; `a` is gone.
         asks.send(Ask::Gone { phone: a() }).unwrap();
         choose(&s, Some(Who::Claude)).unwrap();
         assert_eq!(until(4), (vec![b()], "claude".into()));
         s.remove().unwrap();
+    }
+
+    /// `agent.info`'s key is the one the daemon proves, wherever it is kept.
+    #[test]
+    fn the_computers_key_is_the_one_exponential_knows() {
+        use runner_core::backends::Registry;
+        let dir = store("key").dir().to_path_buf();
+        let key = || crate::session::hex(&computer_key(&dir).unwrap());
+        let proven = |of: &Path| {
+            let key = api::device_identity::machine_key(of, &dir).unwrap();
+            key.proof("u1", "d1", "2026-12-22T00:00:00.000Z").public_key
+        };
+        let machine = key();
+        assert_eq!(machine, proven(&dir), "made here, before any sign-in");
+        let backend = |id: &str, kind: &str, root: bool| json!({"id": id, "kind": kind, "root": root});
+        let save = |backends: serde_json::Value| {
+            let registry: Registry = serde_json::from_value(json!({ "backends": backends })).unwrap();
+            registry.save(&dir).unwrap();
+            registry.backends.iter().map(|e| Registry::data_dir_of(e, &dir)).collect::<Vec<_>>()
+        };
+        // A backend beside the ARC's, without a key of its own.
+        let dirs = save(json!([backend("ring", "arc", false), backend("work", "exponential", false)]));
+        assert_eq!((key(), proven(&dirs[1])), (machine.clone(), machine.clone()));
+        // With an older one: the server has that one.
+        std::fs::create_dir_all(&dirs[1]).unwrap();
+        api::device_identity::cli_device_key(&dirs[1]).unwrap();
+        assert_ne!(key(), machine);
+        assert_eq!(key(), proven(&dirs[1]));
+        // The machine's own Exponential comes first.
+        save(json!([backend("home", "exponential", true), backend("work", "exponential", false)]));
+        assert_eq!(key(), machine);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Amendments 24: the phone picks the login and the model, `agent.info`
+    /// names them by id, and the computer's key is the one Exponential knows.
+    #[test]
+    fn a_phone_picks_the_login_and_the_model() {
+        let rows = [("0000000a", "a@x.at", true, 0), ("0000000b", "b@x.at", true, 0)];
+        let (dir, logins) = crate::accounts::tests::logins("phone", &rows);
+        let s = Store::new(dir.join("arc"));
+        let mut looker = Looker::new(s.clone(), dir.clone(), CodingAgent::Claude, false);
+        looker.accounts = Some(logins);
+        let (tell, told) = flume::unbounded();
+        let asks = watch_with(looker, move |_, e| {
+            let _ = tell.send(e);
+        });
+        let registered = api::device_identity::machine_key(&dir, &dir).unwrap();
+        let registered = registered.proof("u1", "d1", "2026-12-22T00:00:00.000Z").public_key;
+        let ask = |who: &str, account: Option<&str>, model: Option<&str>| {
+            asks.send(Ask::Use {
+                phone: "p".into(),
+                who: who.into(),
+                account: account.map(str::to_string),
+                model: model.map(str::to_string),
+            })
+            .unwrap();
+            let e = told.recv_timeout(Duration::from_secs(30)).unwrap();
+            let bytes = arc_proto::voice_wire::encode(&arc_proto::sealed::Sealed::Event(e.clone())).unwrap();
+            assert!(!String::from_utf8_lossy(&bytes).contains("@x.at"), "no address on the wire");
+            let Event::AgentInfo { who, account, model, key, .. } = e else {
+                panic!()
+            };
+            assert_eq!(domain::device_computers::device_key(&key.unwrap()), registered);
+            (who, account.unwrap_or_default(), model.unwrap_or_default())
+        };
+        let is = |who: &str, account: &str, model: &str| (who.to_string(), account.to_string(), model.to_string());
+        assert_eq!(ask("claude", None, None), is("claude", "", ""), "an old phone");
+        assert_eq!(ask("claude", Some("0000000b"), Some("opus")), is("claude", "0000000b", "opus"));
+        assert_eq!(
+            Choice::load(&s.file(accounts::FILE), CodingAgent::Codex).account.as_deref(),
+            Some("0000000b"),
+            "where `arcd agent use` keeps it"
+        );
+        let kept = is("claude", "0000000b", "opus");
+        assert_eq!(ask("claude", Some("b@x.at"), None), kept, "an address is no id");
+        assert_eq!(ask("claude", Some("0000000a"), Some("nope")), kept);
+        assert_eq!(ask("codex", None, Some("opus")), kept, "Claude's model");
+        assert_eq!(ask("claude", None, None), kept, "an old phone changes no pick");
+        assert_eq!(ask("exponential", Some("0000000a"), Some("opus")), is("exponential", "", ""));
+        assert_eq!(ask("claude", None, None), kept, "and it is still there after");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

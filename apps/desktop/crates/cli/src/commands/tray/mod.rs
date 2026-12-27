@@ -25,7 +25,7 @@ use backend_arc::here::{unix_now, Here};
 use backend_arc::kind::{self, AddArgs, Settings};
 use backend_arc::pair::Progress;
 use eagent::agent::CodingAgent;
-use runner::prefs;
+use runner::{background, prefs};
 use runner_core::backends::{AgentPolicy, Entry, Registry};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -46,6 +46,8 @@ const SIGN_IN: Duration = Duration::from_secs(15 * 60);
 /// How long "Remove" and a fresh start may take until the popup may say that
 /// the service isn't running.
 const START_GRACE: Duration = Duration::from_secs(20);
+/// How often the switch is read again (the IDE turns it too).
+const BACKGROUND_READ: Duration = Duration::from_secs(10);
 
 const LOCK: &str = "tray.lock";
 /// A second start asks the first one to the front with this file.
@@ -66,9 +68,15 @@ enum Event {
     Failed(Setup),
 }
 
-/// `--hidden`: the system started the app, not the person.
+/// `--hidden`: nobody opened the app just now. `--opened` beside it: the
+/// person did before (this binary was updated since).
+///
+/// #EXP-2931: with "Run in the background" off, a tray the person opened is
+/// an open app like the IDE: the service runs with it. One the system
+/// started leaves with the last open app, or at once when there is none.
 pub fn run(args: &[String]) -> CommandResult {
     let hidden = args.iter().any(|arg| arg == "--hidden");
+    let opened = !hidden || args.iter().any(|arg| arg == "--opened");
     let data_dir = context::data_dir();
     std::fs::create_dir_all(&data_dir).with_context(|| format!("create {}", data_dir.display()))?;
     let lock = std::fs::File::create(data_dir.join(LOCK)).context("open the tray's lock")?;
@@ -78,6 +86,9 @@ pub fn run(args: &[String]) -> CommandResult {
         }
         print_line(&json!({"already": true}));
         return Ok(ExitCode::SUCCESS);
+    }
+    if opened {
+        background::open(&data_dir);
     }
     let (tx, rx) = flume::unbounded();
     {
@@ -101,6 +112,11 @@ pub fn run(args: &[String]) -> CommandResult {
     let binary = runner::self_update::BinaryStamp::now();
     let mut printed = Value::Null;
     loop {
+        if tray.left_alone() {
+            // What a second start says: the app quits on it.
+            print_line(&json!({"already": true}));
+            break;
+        }
         let mut state = tray.state();
         if state != printed {
             print_line(&state);
@@ -110,7 +126,12 @@ pub fn run(args: &[String]) -> CommandResult {
         }
         match rx.recv_timeout(LOOK) {
             Ok(Event::Closed) | Err(flume::RecvTimeoutError::Disconnected) => break,
-            Ok(Event::Press(press)) if press["do"] == "quit" => break,
+            Ok(Event::Press(press)) if press["do"] == "quit" => {
+                // Sessions at work finish first.
+                let stop = background::working(&tray.data_dir) == 0;
+                background::close(&tray.data_dir, stop);
+                break;
+            }
             Ok(event) => tray.on(event),
             // Never in the middle of a setup.
             Err(flume::RecvTimeoutError::Timeout) if tray.setup.is_none() && binary.replaced() => break,
@@ -151,6 +172,9 @@ struct Tray {
     first: bool,
     /// Since when the service may still be coming up.
     starting: Option<Instant>,
+    /// "Run in the background", and when it was read (Windows: a process).
+    background: Option<bool>,
+    background_read: Instant,
 }
 
 impl Tray {
@@ -183,7 +207,37 @@ impl Tray {
             page: Arc::default(),
             first: false,
             starting: None,
+            background: background::is_on(),
+            background_read: Instant::now(),
         }
+    }
+
+    /// The system started this tray, "Run in the background" is off and no
+    /// app is open (any more); never in the middle of a setup.
+    fn left_alone(&mut self) -> bool {
+        if self.background_read.elapsed() >= BACKGROUND_READ {
+            self.read_background();
+        }
+        // An app that restarts onto an update leaves the service running.
+        self.background == Some(false)
+            && self.setup.is_none()
+            && !background::is_open()
+            && !background::any_open(&self.data_dir)
+            && runner_core::host::daemon_pid(&self.data_dir).is_none()
+    }
+
+    fn read_background(&mut self) {
+        self.background = background::is_on();
+        self.background_read = Instant::now();
+    }
+
+    fn set_background(&mut self, on: bool) {
+        // The person is at this tray: it is an open app from here on.
+        background::open(&self.data_dir);
+        if let Err(err) = background::set(on) {
+            log::error!("tray: run in the background: {err:#}");
+        }
+        self.read_background();
     }
 
     fn entry(&self) -> Option<Entry> {
@@ -218,6 +272,7 @@ impl Tray {
             paired: entry.is_some(),
             running: up || self.starting.is_some_and(|since| since.elapsed() < START_GRACE),
             auto_update: prefs::auto_update(&self.data_dir).unwrap_or(false),
+            background: self.background,
             ..Default::default()
         };
         if let Some(settings) = entry.and_then(|entry| Settings::of(&entry, &self.data_dir).ok()) {
@@ -395,6 +450,11 @@ impl Tray {
                     prefs::set_auto_update(&self.data_dir, on);
                 }
             }
+            "set" if press["key"] == "background" => {
+                if let Some(on) = press["value"].as_bool() {
+                    self.set_background(on);
+                }
+            }
             "logs" => {
                 let _ = open::that_detached(coding::logging::logs_dir(&self.data_dir));
             }
@@ -507,8 +567,9 @@ impl Tray {
             return;
         }
         let tx = self.tx.clone();
+        let off = self.background == Some(false);
         std::thread::spawn(move || {
-            let started = super::daemon::run(&["install".to_string()]);
+            let started = if off { background::start() } else { super::daemon::run(&["install".to_string()]).map(drop) };
             if let Err(err) = started {
                 log::error!("tray: start the service: {err:#}");
                 let _ = tx.send(Event::Failed(Setup::Trouble { title: "ARC couldn’t start".into(), line: TRY_LATER, connect: false }));
@@ -634,6 +695,7 @@ fn pair(data_dir: &Path, stopped: oneshot::Receiver<()>, on_progress: impl FnMut
         }
         format!("{err:#}")
     })?;
+    background::turn_on_if_off();
     Ok(if answer == device_registry::Answer::Computer { Offered::Clis } else { Offered::All })
 }
 

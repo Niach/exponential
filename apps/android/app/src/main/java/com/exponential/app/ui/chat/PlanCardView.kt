@@ -203,7 +203,7 @@ internal fun ColumnScope.PlanAskCard(
     var state by remember(row.id) { mutableStateOf<AnswerState?>(null) }
     val settle: (Boolean) -> Unit = { ok -> state = if (ok) AnswerState.Acked else null }
     val answered = plan?.decision != null || question?.answered == true
-    val locked = state.locksCard()
+    val locked = state.locksCard() || row.id in com.exponential.app.data.outbox.LocalAnsweringCards.current
     val live = !answered && !locked
 
     val blocks: List<ChoiceBlock> = remember(row) {

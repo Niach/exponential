@@ -2,8 +2,7 @@ package com.exponential.app.ui.onboarding
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.exponential.app.data.api.isOfflineError
-import com.exponential.app.data.api.OFFLINE_MESSAGE
+import com.exponential.app.data.api.isTransportError
 import com.exponential.app.ui.components.FailedAction
 import com.exponential.app.data.api.GithubPickerRepo
 import com.exponential.app.data.api.GithubReposResult
@@ -215,8 +214,8 @@ class GithubRepoPickerViewModel @Inject constructor(
             } catch (e: Exception) {
                 // The server's reason is about the typed name: the field's
                 // own line. Offline is a failed action, a toast.
-                if (isOfflineError(e)) {
-                    _failure.value = FailedAction("look up", "the repository", OFFLINE_MESSAGE) {
+                if (isTransportError(e)) {
+                    _failure.value = FailedAction("look up", "the repository", trpcErrorMessage(e, "")) {
                         lookup(fullName, onFound)
                     }
                 } else {

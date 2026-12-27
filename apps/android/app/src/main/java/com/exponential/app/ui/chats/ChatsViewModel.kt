@@ -81,6 +81,7 @@ class ChatsViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: DatabaseHolder,
     private val sessionsApi: SessionsApi,
+    private val answerOutbox: com.exponential.app.data.outbox.AnswerOutbox,
     private val sender: SessionSender,
     private val agentsApi: com.exponential.app.data.api.AgentsApi,
     screenHandle: androidx.lifecycle.SavedStateHandle,
@@ -324,12 +325,16 @@ class ChatsViewModel @Inject constructor(
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, null)
 
     /** THE answer path of a listed card (an answer, a decision, a dismiss). */
-    override fun answerCard(input: AnswerInput, thing: String, settled: (Boolean) -> Unit) = call(
-        if (input.dismissed == true) "dismiss" else "answer",
-        onDone = { settled(true) },
-        onFailed = { settled(false) },
-        thing = "the $thing",
-    ) { sessionsApi.answer(it, input) }
+    override fun answerCard(input: AnswerInput, thing: String, settled: (Boolean) -> Unit) {
+        // #EXP-2937: a kept answer settles false: the outbox locks the card.
+        var sent = false
+        call(
+            if (input.dismissed == true) "dismiss" else "answer",
+            onDone = { settled(sent) },
+            onFailed = { settled(false) },
+            thing = "the $thing",
+        ) { sent = answerOutbox.answer(it, input, "the $thing") is com.exponential.app.data.outbox.AnswerOutbox.Result.Sent }
+    }
 
     private val teamIds: Flow<List<String>> =
         dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() }.map { rows -> rows.map { it.id } }.distinctUntilChanged()

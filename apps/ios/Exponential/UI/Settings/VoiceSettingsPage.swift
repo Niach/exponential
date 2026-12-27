@@ -89,7 +89,7 @@ final class VoiceSettingsModel {
     /// The member's OWN devices; `voiceDeviceOptions` keeps the desktops.
     var deviceOptions: [Voice.Option] {
         Voice.voiceDeviceOptions(devices.filter { $0.userId == userId }.map {
-            Voice.DeviceLike(deviceId: $0.deviceId, name: $0.label, kind: $0.kind ?? "")
+            Voice.DeviceLike(deviceId: $0.deviceId, name: $0.label, kind: DesktopApp.pickerKind($0.kind, capsJSON: $0.caps) ?? "")
         })
     }
 

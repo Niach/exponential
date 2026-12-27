@@ -256,7 +256,7 @@ describe(`sessions allowlist`, () => {
 
 describe(`ci_jobs allowlist`, () => {
   it(`keeps the spec, the job token and the dispatch stamps server-only`, () => {
-    for (const hidden of [`spec`, `job_token_hash`, `secrets_fetched_at`, `dispatched_device_id`, `dispatched_at`, `last_beat_at`, `queued_flagged_at`, `log_chunks`]) {
+    for (const hidden of [`spec`, `job_token_hash`, `secrets_fetched_at`, `dispatched_device_id`, `dispatched_at`, `last_beat_at`, `queued_flagged_at`, `log_chunks`, `recent`]) {
       expect(CI_JOB_COLUMNS).not.toContain(hidden)
     }
   })

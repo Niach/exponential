@@ -216,8 +216,8 @@ struct Runner {
     emit: Emit<AgentEvent>,
     run: Option<Live>,
     current: Arc<Mutex<Turn>>,
-    /// The last [`Moved`] told, so a move is said once.
-    told: Option<(String, String)>,
+    /// The last [`Moved`] told (the picked login and the one in use), so a move is said once.
+    told: Option<(Option<String>, Option<String>)>,
 }
 
 impl Runner {
@@ -275,7 +275,7 @@ impl Runner {
 
     fn start(&mut self, epoch: u64, choice: Choice, first: &str) -> Result<(), (Trouble, String)> {
         let unreachable = |error: String| (Trouble::Unreachable, error);
-        let name = agent_name(choice.agent);
+        let name = spoken(choice.agent);
         let local = accounts::local(
             choice.agent,
             self.config.program.as_deref(),
@@ -319,7 +319,7 @@ impl Runner {
         );
         match login.moved {
             Some(moved) => {
-                let hop = (moved.from.clone(), moved.to.clone());
+                let hop = (choice.account.clone(), login.account.clone());
                 if self.told.as_ref() != Some(&hop) {
                     self.told = Some(hop);
                     (self.emit)(AgentEvent::Moved(moved));
@@ -401,7 +401,7 @@ impl Runner {
     }
 }
 
-fn agent_name(agent: CodingAgent) -> &'static str {
+pub(crate) fn spoken(agent: CodingAgent) -> &'static str {
     match agent {
         CodingAgent::Codex => "Codex",
         _ => "Claude",
@@ -784,7 +784,7 @@ mod tests {
         choose("0000000b", "haiku");
         let (moves, started) = prompt();
         let [moved] = moves.as_slice() else { panic!("{moves:?}") };
-        assert_eq!((moved.from.as_str(), moved.to.as_str()), ("b@x.at", "a@x.at"));
+        assert_eq!(moved.agent, CodingAgent::Claude);
         assert!(matches!(moved.why, crate::accounts::Why::OutOfQuota(Some(_))));
         assert!(started.starts_with(&on_a) && started.contains("haiku"), "{started}");
         assert_eq!(prompt().0, vec![], "said once");

@@ -812,9 +812,15 @@ pub fn args(request: &Json) -> Result<Json, Bad> {
         Json::String(s) if is_uuid(s) && ids.contains(&ref_of(s)) => Json::String(ref_of(s)),
         _ => v.clone(),
     };
+    // #VAPP-360: `_cleared: List<Text>?` (the converter declares it) = the
+    // optional params passed as "": an emptied field, not one left out.
+    let mut emptied: Vec<Json> = Vec::new();
     for p in params.into_iter().flatten() {
         let (Some(name), Some(ty)) = (p.get("name").and_then(Json::as_str), p.get("type").and_then(Json::as_str)) else { continue };
         if let Some(v) = args.get(name) {
+            if ty.ends_with('?') && v.as_str() == Some("") {
+                emptied.push(Json::String(name.to_owned()));
+            }
             // A Text param holding a stored record's id (a format 6 screen
             // passes the row's uuid; a Table's select a list of them): the
             // engine's ids are 32 hex, so `id == (param)` matches. Any other
@@ -829,6 +835,10 @@ pub fn args(request: &Json) -> Result<Json, Bad> {
             };
             args.insert(name.to_owned(), converted);
         }
+    }
+    let names_cleared = params.into_iter().flatten().any(|p| p.get("name").and_then(Json::as_str) == Some("_cleared") && p.get("type").and_then(Json::as_str) == Some("List<Text>?"));
+    if names_cleared && !emptied.is_empty() && !args.contains_key("_cleared") {
+        args.insert("_cleared".to_owned(), Json::Array(emptied));
     }
     // #VAPP-328: the action INPUTS (`inputs: {now, today, me}`): the param
     // `_<input>`, else `<input>`, declared with exactly the input's type and

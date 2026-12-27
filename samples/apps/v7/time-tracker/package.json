@@ -159,6 +159,10 @@
           {
             "name": "entry",
             "type": "Ref<Entry>?"
+          },
+          {
+            "name": "_cleared",
+            "type": "List<Text>?"
           }
         ],
         "uses": [
@@ -190,8 +194,8 @@
                 "fields": {
                   "date": "date",
                   "hours": "hours",
-                  "note": "note",
-                  "project": "project"
+                  "note": "\"note\" in orElse(_cleared, []) ? note : orElse(note, entry.note)",
+                  "project": "\"project\" in orElse(_cleared, []) ? project : orElse(project, entry.project)"
                 }
               }
             ],
@@ -248,6 +252,10 @@
           {
             "name": "entry",
             "type": "Ref<Entry>"
+          },
+          {
+            "name": "_cleared",
+            "type": "List<Text>?"
           }
         ],
         "uses": [
@@ -275,8 +283,8 @@
             "fields": {
               "date": "date",
               "hours": "hours",
-              "note": "note",
-              "project": "project"
+              "note": "\"note\" in orElse(_cleared, []) ? note : orElse(note, entry.note)",
+              "project": "\"project\" in orElse(_cleared, []) ? project : orElse(project, entry.project)"
             }
           },
           {
@@ -2332,10 +2340,10 @@
       }
     ]
   },
-  "hash": "blake3:0f9bb772b20663950775304326d02e1ae216771d669649c6a611416d5d4ecb8e",
+  "hash": "blake3:875b90795ed8ab65fca438d4fb67f43d677de4060bebc535556069f7d6670859",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "wS_pJCCCb1pVB5qwwvBLYgBs3ZNW1pksivKpU6D9I6oqxjavzhyI2koihGyXrUphEILkIiwmA5tlQQUTGeT6BA"
+    "sig": "wz70KRypdJtBLbXbOZWyMDve_i_gPybJDDKQblO5MRGEkxHpHUWnR6irmJ24WOS3C8oUnq8WhPz5V8uFemYxDg"
   }
 }

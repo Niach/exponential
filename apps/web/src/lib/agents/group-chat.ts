@@ -68,13 +68,13 @@ export async function restampTreesInTx(tx: Tx, rootIds: string[], shared: boolea
  * THE MOVE of one pass (`groupChatMoveOf`, `groupChat.moveCases`): every
  * conversation root of a team agent that is not its agent's group chat
  * (never an Assistant's, never an app's editor root; `agentId` = only that
- * agent's) ENDS with its tree, is detached from the agent and turns
+ * agent's, or those agents') ENDS with its tree, is detached from the agent and turns
  * private, so it stays readable only by the member who had it. Returns the
  * roots it took.
  */
 export async function endPrivateConversationsInTx(
   tx: Tx,
-  agentId?: string,
+  agentId?: string | string[],
   /** #EXP-2335: collects the session ids this ended (their kills, after commit). */
   endedOut?: string[],
   /** #FEED-365: a repository change ends EVERY conversation of the agent,
@@ -91,7 +91,7 @@ export async function endPrivateConversationsInTx(
         isNull(sessions.appId),
         ne(agents.role, `assistant`),
         repositoryChange ? undefined : or(isNull(agents.groupChatId), ne(agents.groupChatId, sessions.id)),
-        agentId ? eq(agents.id, agentId) : undefined
+        agentId ? inArray(agents.id, [agentId].flat()) : undefined
       )
     )
     .orderBy(sessions.id)
@@ -121,7 +121,7 @@ export async function endPrivateConversationsInTx(
   // ended chat (titled after the agent, as every conversation is).
   await tx.update(sessions).set({ agentId: null }).where(inArray(sessions.rootId, rootIds))
   if (repositoryChange) {
-    await tx.update(agents).set({ groupChatId: null }).where(eq(agents.id, agentId!))
+    await tx.update(agents).set({ groupChatId: null }).where(inArray(agents.id, [agentId!].flat()))
     return rootIds
   }
   // #EXP-2119: due for a rotation (its member may write on): a holder rotates

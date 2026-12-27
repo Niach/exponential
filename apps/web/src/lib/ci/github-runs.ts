@@ -289,6 +289,8 @@ export async function ingestWorkflowJob(args: {
         runsOn: (job.labels ?? []).slice(0, 16).map((label) => label.slice(0, 64)),
         startedAt: parseDate(job.started_at),
         completedAt: status === `completed` ? parseDate(job.completed_at) : null,
+        // #ERR-40: a re-run job is back in the shape's window.
+        recent: true,
         externalId,
         externalUrl: job.html_url ?? null,
       }

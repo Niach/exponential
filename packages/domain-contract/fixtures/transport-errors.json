@@ -1,0 +1,40 @@
+{
+  "$comment": "#EXP-2937: WHAT A REQUEST WITHOUT AN ANSWER SAYS, and THE ANSWER OUTBOX of the phones. transportKind(failure, online): a request that got no response is `offline` ONLY while the device itself has no network (`online` false: Android's default network, iOS's path monitor, `navigator.onLine`); with a network it is `timeout` (nothing came back in time) or `unreachable` (name lookup, refused, dropped, TLS). Each has its one sentence in `copy`; the platform's own text never shows. A response, a 5xx too, is never a transport failure. `kindCases`. THE ANSWER OUTBOX (iOS + Android): an answer, decision or dismiss of a waiting card (`sessions.answer`) is written to the device BEFORE it is sent and leaves it only when the server took or refused it, so a closed screen, a dead process or an unreachable server loses nothing. answerOutcome(result): `sent` (a 2xx) = done; no response, or a status of `outbox.keepStatuses` (the server's front says it is away) = `keep`; a CONFLICT on a RETRY = done (an earlier try whose response got lost landed, or somebody answered meanwhile: the synced card shows which); everything else = `refuse` (dropped; the caller's failed-action toast, the card unlocks with its picks). `outcomeCases`. A kept answer goes again after `outbox.retrySeconds` (the last one repeats), at once when the network comes back and when the app starts; the OS wakes the app for it where it can. One entry per card and account: a newer answer of the card takes the place of a kept one. Entries of a signed-out account are dropped. While an answer is kept, and after it was sent until the card's row syncs, the card is locked (`Answering…`) wherever it is drawn. The first time an answer is kept ONE info toast says so: `outbox.keptTitle` over `outbox.kept[kind]`. An answer whose files are not uploaded yet is not kept: the upload's failure is the toast, the card keeps its draft. Mirrors: TS src/transport-errors.ts, Swift ExpCore `TransportErrors`, Kotlin domain `TransportErrors`.",
+  "copy": {
+    "offline": "You're offline. Check your connection and try again.",
+    "timeout": "The server took too long to answer. Try again.",
+    "unreachable": "Couldn't reach the server. Try again."
+  },
+  "outbox": {
+    "retrySeconds": [5, 10, 20, 40, 60],
+    "keepStatuses": [502, 503, 504],
+    "keptTitle": "Answer saved, not sent yet",
+    "kept": {
+      "offline": "You're offline. It goes out by itself when you're back online.",
+      "timeout": "The server took too long to answer. It goes out by itself.",
+      "unreachable": "The server can't be reached right now. It goes out by itself."
+    }
+  },
+  "kindCases": [
+    { "failure": "timeout", "online": true, "kind": "timeout" },
+    { "failure": "dns", "online": true, "kind": "unreachable" },
+    { "failure": "refused", "online": true, "kind": "unreachable" },
+    { "failure": "dropped", "online": true, "kind": "unreachable" },
+    { "failure": "timeout", "online": false, "kind": "offline" },
+    { "failure": "dns", "online": false, "kind": "offline" },
+    { "failure": "refused", "online": false, "kind": "offline" },
+    { "failure": "dropped", "online": false, "kind": "offline" }
+  ],
+  "outcomeCases": [
+    { "name": "taken", "status": 200, "code": null, "retry": false, "outcome": "done" },
+    { "name": "no response", "status": null, "code": null, "retry": false, "outcome": "keep" },
+    { "name": "no response again", "status": null, "code": null, "retry": true, "outcome": "keep" },
+    { "name": "the front has no server", "status": 502, "code": null, "retry": false, "outcome": "keep" },
+    { "name": "the server restarts", "status": 503, "code": null, "retry": true, "outcome": "keep" },
+    { "name": "the front gave up waiting", "status": 504, "code": null, "retry": false, "outcome": "keep" },
+    { "name": "answered before this press", "status": 409, "code": "CONFLICT", "retry": false, "outcome": "refuse" },
+    { "name": "the lost try had landed", "status": 409, "code": "CONFLICT", "retry": true, "outcome": "done" },
+    { "name": "no access", "status": 403, "code": "FORBIDDEN", "retry": true, "outcome": "refuse" },
+    { "name": "a bug on the server", "status": 500, "code": "INTERNAL_SERVER_ERROR", "retry": false, "outcome": "refuse" }
+  ]
+}

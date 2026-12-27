@@ -1,8 +1,7 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { TRPCClientError } from "@trpc/client"
 import {
   isTransportError,
-  OFFLINE_ERROR_MESSAGE,
   trpcErrorCode,
   trpcErrorMessage,
 } from "@/lib/trpc-error"
@@ -51,14 +50,16 @@ describe(`isTransportError`, () => {
 })
 
 describe(`trpcErrorMessage`, () => {
-  it(`answers the shared offline sentence for a transport failure`, () => {
+  it(`says why a request got no answer, offline only without a network`, () => {
     // EXP-533: never Chrome's "Failed to fetch" or Safari's "Load failed".
+    // #EXP-2937: nor "You're offline" while the browser is online.
+    vi.stubGlobal(`navigator`, { onLine: true })
+    expect(trpcErrorMessage(transportError(), `fallback`)).toBe(`Couldn't reach the server. Try again.`)
+    vi.stubGlobal(`navigator`, { onLine: false })
     expect(trpcErrorMessage(transportError(), `fallback`)).toBe(
-      OFFLINE_ERROR_MESSAGE
-    )
-    expect(OFFLINE_ERROR_MESSAGE).toBe(
       `You're offline. Check your connection and try again.`
     )
+    vi.unstubAllGlobals()
   })
 
   it(`surfaces the server's own sentence`, () => {

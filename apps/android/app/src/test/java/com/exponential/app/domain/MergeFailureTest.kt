@@ -1,6 +1,5 @@
 package com.exponential.app.domain
 
-import com.exponential.app.data.api.OFFLINE_MESSAGE
 import com.exponential.app.data.api.TrpcException
 import io.ktor.http.HttpStatusCode
 import org.junit.Assert.assertEquals
@@ -39,9 +38,9 @@ class MergeFailureTest {
     }
 
     @Test
-    fun offlineMergeReadsAsOffline() {
+    fun anUnansweredMergeSaysSo() {
         val failure = MergeFailure.from(java.net.UnknownHostException("no dns"), fallback)
-        assertEquals(OFFLINE_MESSAGE, failure.message)
+        assertEquals(TransportErrors.Kind.Unreachable.copy, failure.message)
     }
 
     @Test

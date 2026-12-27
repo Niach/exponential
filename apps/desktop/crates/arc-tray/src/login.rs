@@ -14,8 +14,9 @@ unsafe extern "C" {}
 
 /// Asked once: turned off under Login Items, it stays off.
 const ASKED: &str = "OpensAtLogin";
-/// `SMAppServiceStatusNotRegistered`.
+/// `SMAppServiceStatusNotRegistered`, `SMAppServiceStatusEnabled`.
 const NOT_REGISTERED: isize = 0;
+const ENABLED: isize = 1;
 
 static DONE: AtomicBool = AtomicBool::new(false);
 
@@ -49,4 +50,31 @@ pub fn open_at_login() {
         }
     }
     defaults.setBool_forKey(true, &asked);
+}
+
+/// #EXP-2931: "Run in the background" is off: ARC no longer opens at
+/// sign-in, until the switch is on again. One the person turned off
+/// themselves stays theirs.
+pub fn keep_closed_at_login() {
+    if NSBundle::mainBundle().bundleIdentifier().is_none() {
+        return;
+    }
+    let Some(class) = AnyClass::get(c"SMAppService") else { return };
+    // SAFETY: SMAppService's documented methods, on the main thread.
+    unsafe {
+        let service: Option<Retained<AnyObject>> = msg_send![class, mainAppService];
+        let Some(service) = service else { return };
+        let status: isize = msg_send![&*service, status];
+        if status != ENABLED {
+            return;
+        }
+        let mut error: *mut AnyObject = std::ptr::null_mut();
+        let removed: Bool = msg_send![&*service, unregisterAndReturnError: &mut error];
+        if !removed.as_bool() {
+            let error: Option<Retained<NSString>> = error.as_ref().and_then(|error| msg_send![error, localizedDescription]);
+            return log::error!("stay closed at login: {}", error.map(|error| error.to_string()).unwrap_or_default());
+        }
+    }
+    NSUserDefaults::standardUserDefaults().setBool_forKey(false, &NSString::from_str(ASKED));
+    DONE.store(false, Ordering::Relaxed);
 }

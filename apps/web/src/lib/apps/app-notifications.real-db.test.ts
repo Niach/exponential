@@ -20,11 +20,13 @@ if (!ready.ok) console.info(`[app-notifications.real-db] skipped: ${ready.reason
 const { APP_NOTIFICATION_LIMITS, sendAppNotification } = await import(`@/lib/apps/app-notifications`)
 const { runNotificationAction } = await import(`@/lib/apps/member-action`)
 const { ensureAppAgentInTx } = await import(`@/lib/apps/app-agent`)
-const { fireScheduledTriggers } = await import(`@/lib/agents/triggers`)
+const { fireScheduledTriggers: tick } = await import(`@/lib/agents/triggers`)
 const { envelopeHash } = await import(`@exponential_app/eui/host/package7`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
 const made = { teams: [] as string[], users: [] as string[] }
+// Only this suite's agents: the database is shared (#EXP-2925).
+const fireScheduledTriggers = (now: Date) => tick(now, made.users)
 
 async function user(): Promise<string> {
   const id = `app-push-${id8()}`

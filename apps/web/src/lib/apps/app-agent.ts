@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { agents, apps, devices, sessions, teamMembers, type App } from "@/db/schema"
 import { agentDefaultsWrite } from "@/lib/agents/runner"
 import { db } from "@/db/connection"
@@ -84,12 +84,13 @@ export async function ensureAppAgentInTx(tx: Tx, appId: string): Promise<{ agent
   return { agentId: await createAppAgentInTx(tx, app, owner), created: true }
 }
 
-/** #FEED-364: the boot backfill: every live app without an agent gets one. */
-export async function backfillAppAgents(): Promise<number> {
+/** #FEED-364: the boot backfill: every live app without an agent gets one.
+ *  `teamIds` = only theirs (a real-DB suite's own, #EXP-2922). */
+export async function backfillAppAgents(teamIds?: string[]): Promise<number> {
   const rows = await db
     .select({ id: apps.id })
     .from(apps)
-    .where(and(isNull(apps.agentId), isNull(apps.deletedAt)))
+    .where(and(isNull(apps.agentId), isNull(apps.deletedAt), teamIds ? inArray(apps.teamId, teamIds) : undefined))
   let created = 0
   for (const { id } of rows) {
     try {

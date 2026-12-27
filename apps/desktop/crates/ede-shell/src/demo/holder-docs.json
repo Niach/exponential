@@ -14677,7 +14677,7 @@
                       "id": "danger_text",
                       "component": "Text",
                       "props": {
-                        "text": "Remove this device until Exponential starts on it again."
+                        "text": "Remove this device until someone signs in on it again."
                       },
                       "style": {
                         "fontSize": 14.0,

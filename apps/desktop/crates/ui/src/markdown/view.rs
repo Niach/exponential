@@ -1039,7 +1039,10 @@ impl gpui::RenderOnce for MarkdownView {
                 surfaces.slots.remove(&stale);
             }
         }
-        div().w_full().min_w_0().child(view)
+        // #EXP-2936: the leaf clips itself, so without a viewport every press on
+        // its text is at an edge and scrolls whatever is around it.
+        let (enter, leave) = eui_gpui::paint::markdown_selection::host_viewport_markers();
+        div().relative().w_full().min_w_0().child(enter).child(view).child(leave)
     }
 }
 
