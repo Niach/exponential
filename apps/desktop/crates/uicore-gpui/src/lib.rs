@@ -136,10 +136,12 @@ impl Render for SurfaceRoot {
                 // A dialog holds the keyboard: with nothing focused in it (none
                 // was yet, or it went with its page) its Escape reached nobody.
                 // Any window holds it while a menu of it is open: the menu's
-                // item that has the focus is drawn in the popup, not here.
+                // item that has the focus is drawn in the popup, not here
+                // (once it is drawn: until then the view follows this window's focus).
                 let is_window = self.fill || self.escape.is_some();
                 let keys = self.view.read(cx).surface_focus_handle();
-                let menu_open = is_window && !open_menus(self.view.read(cx)).is_empty();
+                let view = self.view.read(cx);
+                let menu_open = is_window && open_menus(view).iter().any(|owner| view.hosted_popup_shown(owner).is_some());
                 if self.escape.is_some() && window.focused(cx).is_none() || menu_open && !keys.is_focused(window) {
                     keys.focus(window, cx);
                 }
