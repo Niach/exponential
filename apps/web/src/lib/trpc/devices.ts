@@ -111,7 +111,7 @@ import { firstSharerTeams, lockDeviceShares, otherShareRows } from "@/lib/sessio
 import { COMPUTER_USE_SWITCH_CAP, dropComputerUseOnDevice } from "@/lib/sessions/computer-use"
 import { checkDeviceKeyProof, deviceKeyRejectionLog, pinDeviceKeyInTx, shareKeyRefusal, type SquatRow } from "@/lib/device-keys"
 import { hostedIds, withdrawShareInTx, type HostedByTeam } from "@/lib/device-shares"
-import { notifyAgentSignOuts, notifyDeviceShareRemoved } from "@/lib/integrations/notifications"
+import { notifyAgentSignOuts, notifyDeviceShareRemoved, notifyRunnerTeamsLeft } from "@/lib/integrations/notifications"
 import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
@@ -2840,8 +2840,16 @@ export const devicesRouter = router({
       await syncVoiceMirror(ctx.db, userId)
       const { moved, leftOut } = result
       console.info(
-        `[devices.merge] ${input.from} -> ${input.into}: ${moved.sessions.length} sessions, ${moved.agents.length} agents, ${moved.mcpServers.length} MCP servers; left out ${leftOut.sessions.length} sessions, ${leftOut.agents.length} agents, ${leftOut.sharedTeamIds.length} shares`
+        `[devices.merge] ${input.from} -> ${input.into}: ${moved.sessions.length} sessions, ${moved.agents.length} agents, ${moved.mcpServers.length} MCP servers; left out ${leftOut.sessions.length} sessions, ${leftOut.agents.length} agents, ${leftOut.sharedTeamIds.length} shares, ${leftOut.runnerTeamIds.length} CI teams`
       )
+      if (leftOut.runnerTeamIds.length > 0) {
+        const [kept] = await ctx.db
+          .select({ label: devices.label })
+          .from(devices)
+          .where(and(eq(devices.userId, userId), eq(devices.deviceId, input.into)))
+          .limit(1)
+        if (kept) void notifyRunnerTeamsLeft({ ownerId: userId, deviceLabel: kept.label, teamIds: leftOut.runnerTeamIds })
+      }
       nudgeDevice(userId, input.into)
       return result
     }),
