@@ -390,6 +390,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // A space (no worker) has no layout to watch.
     let mut layout = worker.map(|worker| crate::machine::LayoutWatch::new(worker.data_dir.clone(), worker.kinds.clone(), worker));
     let machine_dir = worker.map_or_else(|| ctx.data_dir.clone(), |worker| worker.data_dir.clone());
+    let mut working = worker.map(|worker| crate::background::Working::new(&worker.data_dir, &worker.entry.id));
     let mut restart = false;
     install_signal_handler();
     // #EXP-2750: this host's stop (a signal, or its backend refusing it).
@@ -977,12 +978,18 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         // FEED-36: keep each run's idle stretch (the update gate reads it).
         {
             let now = Instant::now();
+            let mut busy = 0;
             for live in lock_sessions(&sessions).iter_mut() {
                 live.idle_since = match (live.session.at_rest(), live.idle_since) {
                     (true, Some(since)) => Some(since),
                     (true, None) => Some(now),
                     (false, _) => None,
                 };
+                busy += usize::from(live.idle_since.is_none() && !live.session.is_done());
+            }
+            // #EXP-2931: a session on its way up works too.
+            if let Some(working) = &mut working {
+                working.set(busy.max(usize::from(pickup.starting())));
             }
         }
         // #EXP-1514 (row 15): the adoption's second step, once the rows are

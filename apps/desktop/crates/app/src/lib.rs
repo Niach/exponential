@@ -298,6 +298,8 @@ pub fn run(mode: Mode) {
         // hard 401 deletes the dead token BEFORE the store's delta drain
         // routes the UI to login.
         let data_dir = api::default_data_dir();
+        // #EXP-2931: this computer's service runs with the app.
+        ui::background::start(&data_dir);
         let auth = api::AuthStore::load(data_dir.clone());
         // EXP-104: the sync manager also gets a 426 hook — a stale build stops
         // polling and the shell renders the blocking "Update required" view.

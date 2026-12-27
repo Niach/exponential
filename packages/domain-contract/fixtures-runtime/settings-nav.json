@@ -953,6 +953,10 @@
             "label": "Default device"
           },
           {
+            "label": "Run in the background",
+            "description": "Sessions, CI and ARC keep working when the app is closed."
+          },
+          {
             "label": "Share with team",
             "description": "Teammates of a shared team can start sessions on this device."
           },

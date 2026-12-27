@@ -826,6 +826,10 @@ impl TalkHost for ExponentialHost {
         }
     }
 
+    fn quit(&self, cx: &mut App) {
+        crate::background::leave("the voice tray", cx);
+    }
+
     fn open(&self, surface: Surface, cx: &mut App) {
         match surface {
             Surface::Window => {

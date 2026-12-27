@@ -820,7 +820,7 @@ impl VoiceTray {
         #[cfg(not(target_os = "macos"))]
         if hidden && cx.windows().is_empty() {
             log::info!("[ui] quit requested: the voice tray hid with no window open");
-            cx.quit();
+            cx.defer(host::quit);
         }
         #[cfg(target_os = "macos")]
         let _ = hidden;
@@ -875,7 +875,7 @@ impl VoiceTray {
             TrayItemId::Settings | TrayItemId::PushToTalk => host::open(Surface::VoiceSettings, cx),
             TrayItemId::Quit => {
                 log::info!("[ui] quit requested: the tray's Quit");
-                cx.quit();
+                cx.defer(host::quit);
             }
             // NEW-55: call the voice agent (deferred: the call stops this
             // tray's speaker and redraws it).

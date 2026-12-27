@@ -177,6 +177,8 @@ pub struct Computer {
     /// The signed-in addresses, by [`Who::id`].
     pub emails: std::collections::BTreeMap<String, String>,
     pub auto_update: bool,
+    /// "Run in the background"; `None` = no service here yet.
+    pub background: Option<bool>,
 }
 
 /// What stands between the person and an answer.
@@ -275,7 +277,7 @@ pub fn settings(computer: &Computer, info: Option<&Info>) -> Value {
         Some(Voice::Unavailable) => "Off".to_string(),
         None => "—".to_string(),
     };
-    json!({"autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired})
+    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some(), "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired})
 }
 
 #[cfg(test)]
