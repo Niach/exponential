@@ -31,6 +31,7 @@ eengine = { path = "../eengine", features = ["listener"] }
 eengine-core = { path = "../eengine-core" }
 # #VAPP-324: the format 7 host boundary + the engine as JSON (synced apps).
 eengine-express = { path = "../eengine-express" }
+eengine-plan = { path = "../eengine-plan" }
 erechner-sample = { path = "../erechner-sample", optional = true }
 # Ed25519 for the format 7 envelope check (the curve is the host's).
 ring = "0.17"

@@ -1097,7 +1097,7 @@ fn mcp_outcome(name: String, args: Value, call: Task<Result<Value, String>>, cx:
 
 /// VAPP-201: the host's zone = the team's `time_zone` when the tz database
 /// knows it (read when the host is built), else the machine's.
-fn host_zone(team_id: Option<&str>, cx: &App) -> Arc<dyn Fn(f64) -> i32 + Send + Sync> {
+pub(crate) fn host_zone(team_id: Option<&str>, cx: &App) -> Arc<dyn Fn(f64) -> i32 + Send + Sync> {
     let named = team_id.and_then(|team_id| {
         let store = sync::Store::try_global(cx)?;
         let teams = store.collections().teams.read(cx);

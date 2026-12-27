@@ -631,6 +631,7 @@ impl Engine {
             capabilities,
             consent: providers.consent.map(|c| Arc::new(Consent(c)) as Arc<dyn eengine::ConsentUi>),
             audit: providers.audit.map(|a| Arc::new(Audit(a)) as Arc<dyn eengine::CallAudit>),
+            extensions: Vec::new(),
         };
         Ok(Arc::new(Engine {
             config,

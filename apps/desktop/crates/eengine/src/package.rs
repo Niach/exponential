@@ -123,9 +123,10 @@ pub fn package_of(file: &Value) -> &Value {
     file.get("package").filter(|p| p.is_object()).unwrap_or(file)
 }
 
-/// A package's issues against the core catalogs (genUI's `validatePackage`).
-pub fn validate(pkg: &Value) -> Vec<Issue> {
-    eui_core::host::validate_package(pkg, &eui_core::host::supported_catalog_ids::<&str>(&[])).into_iter().map(Issue::from).collect()
+/// A package's issues against the core catalogs and the host's `extensions`
+/// (genUI's `validatePackage`).
+pub fn validate(pkg: &Value, extensions: &[String]) -> Vec<Issue> {
+    eui_core::host::validate_package(pkg, &eui_core::host::supported_catalog_ids(extensions)).into_iter().map(Issue::from).collect()
 }
 
 /// The signer of a verified file (its author key), what grants are kept for.

@@ -66,7 +66,7 @@ impl AppInstance {
             return Err(LoadError::Signature(issues.clone()));
         }
         let pkg = package_of(file).clone();
-        let issues = validate(&pkg);
+        let issues = validate(&pkg, &config.extensions);
         if !issues.is_empty() {
             return Err(LoadError::Invalid(issues));
         }
@@ -192,11 +192,12 @@ impl AppInstance {
         let now = self.config.clock.now();
         let me = self.me();
         let viewer = engine_viewer(&self.config.identity.identity());
-        let names = HashMap::new();
+        let names = self.config.identity.names();
+        let today = self.config.zone.as_ref().and_then(|z| z.today(&now));
         let ctx = eui_core::host::RecordsContext {
             me: Some(&me),
             now: &now,
-            today: None,
+            today: today.as_deref(),
             names: &names,
             computed: computed.as_ref(),
             refs: refs.as_ref(),

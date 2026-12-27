@@ -87,7 +87,7 @@ pub fn prepare(file_bytes: &[u8], bundle_toml: &Value, allow_unsigned: bool) -> 
         }
         scopes.push(id.to_string());
     }
-    let issues = validate(&package);
+    let issues = validate(&package, &[]);
     if !issues.is_empty() {
         return Err(refuse("invalid", issues.iter().map(|i| format!("{} {}", i.path, i.message)).collect::<Vec<_>>().join("; ")));
     }

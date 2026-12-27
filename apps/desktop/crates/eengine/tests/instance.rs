@@ -76,6 +76,7 @@ fn config(store: Arc<dyn RecordStore>, vault: Arc<dyn Vault>, windows: Arc<Windo
         capabilities: vec![Arc::new(Photos)],
         consent: None,
         audit: Some(Arc::new(Audit::default())),
+        extensions: Vec::new(),
     }
 }
 

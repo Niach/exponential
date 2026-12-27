@@ -16,7 +16,7 @@ use eengine::{FormFactor, RunnerFailure};
 use eengine_runner::bundle::{find_bundle, read_bundle, Platform};
 use eengine_runner::events;
 use eengine_runner::paint::{self, Ctx, Icons, Inbound, RunnerView};
-use eengine_runner::runner::{self, Providers, Runner};
+use eengine_runner::runner::{self, local_zone, Providers, Runner};
 use eengine_runner::{assets, storage, vault::RunnerVault};
 use eui_gpui::runtime::ExponentialHost;
 use gpui::{prelude::*, px, size, App, Bounds, TitlebarOptions, WindowBounds, WindowOptions};
@@ -110,6 +110,8 @@ fn main() {
                             capabilities: eengine_desktop::desktop_capabilities(desktop),
                             identity: None,
                             synced: None,
+                            extensions: Vec::new(),
+                            zone: local_zone(),
                         };
                         let name = b.config.name.clone();
                         Runner::boot(b.config, &b.file, providers, FormFactor::Wide).map_err(|kind| (kind, name))

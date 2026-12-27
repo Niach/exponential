@@ -8,9 +8,7 @@ description = "Runs one of the user's Exponential apps for a small screen (#ARC-
 
 [dependencies]
 eui-core = { path = "../eui-core", default-features = false, features = ["express"] }
-eengine = { path = "../eengine" }
-eengine-core = { path = "../eengine-core" }
-eengine-express = { path = "../eengine-express" }
+eengine-plan = { path = "../eengine-plan" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 chrono = { version = "0.4.38", default-features = false, features = ["std", "clock"] }
