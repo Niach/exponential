@@ -654,11 +654,13 @@ impl RemoteStateActor {
 
                 // Exponential patch (ARC-88): nothing came on this direct path, while the relay
                 // path is still there.
+                let mut silent = None;
                 if matches!(reason, PathAbandonReason::TimedOut)
                     && network_path.is_ip()
                     && conn_state.paths.values().any(|p| p.is_relay())
                 {
                     self.state.paths.went_silent(&network_path.remote());
+                    silent = Some(network_path.remote());
                 }
 
                 // We track all known remote addresses for the peer in `State::paths`. The
@@ -682,6 +684,12 @@ impl RemoteStateActor {
                     %network_path,
                     ?reason
                 );
+
+                // Exponential patch (ARC-88): the other connections don't wait for their own
+                // time-out: until the last of them is off the path, it stays selected.
+                if let Some(addr) = silent {
+                    self.close_silent_path(&addr);
+                }
 
                 // If the remote closed our selected path, select a new one.
                 self.select_path();
@@ -794,6 +802,26 @@ impl RemoteStateActor {
 
             // Record the new selected path in the path watcher.
             conn_state.path_state.record_selected(&selected);
+        }
+    }
+
+    /// Exponential patch (ARC-88): closes the paths to `addr` of every connection that has its
+    /// relay path to fall back to.
+    fn close_silent_path(&self, addr: &transports::Addr) {
+        for conn_state in self.connections.values() {
+            let Some(conn) = conn_state.handle.upgrade() else {
+                continue;
+            };
+            if !conn_state.paths.values().any(|p| p.is_relay()) {
+                continue;
+            }
+            for (path_id, _) in conn_state.paths.iter().filter(|(_, p)| p.remote() == *addr) {
+                if let Some(path) = conn.path(*path_id)
+                    && let Err(err) = path.close()
+                {
+                    debug!(%path_id, %err, "could not close the silent path");
+                }
+            }
         }
     }
 

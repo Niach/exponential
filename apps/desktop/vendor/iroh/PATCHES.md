@@ -20,7 +20,8 @@ patch and this directory once an iroh release carries the fix.
 - ARC-88, a direct path that loses one direction:
   - `remote_state.rs`, `remote_state/path_state.rs`: a direct path that times
     out while the connection still has its relay path marks its address silent
-    for 5 minutes, and one the remote opens again meanwhile is closed. A
+    for 5 minutes, and is closed on the other connections and when the remote
+    opens it again meanwhile. A
     major network change forgets it. A dial leaves silent addresses out at
     first, uses the relay alone from 2 s on and everything from 5 s on: the
     remote answers a handshake only on the path whose copy came first, so one
