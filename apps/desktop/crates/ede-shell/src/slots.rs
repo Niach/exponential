@@ -39,6 +39,9 @@ pub struct Slots {
     slots: BTreeMap<String, Vec<Placed>>,
     /// The [`TARGETS`] whose desktop widgets are still to be written.
     carry: Vec<String>,
+    /// A new setup whose person has not placed anything yet: the wizard
+    /// offers the recommended set, and the file has no `slots`.
+    untouched: bool,
 }
 
 impl Slots {
@@ -51,19 +54,42 @@ impl Slots {
             let read = |v: &Value| Placed::deserialize(v).map_err(|e| tracing::warn!("a placed widget does not read: {e}")).ok();
             let slots = slots.as_object().into_iter().flatten().map(|(slot, placed)| (slot.clone(), placed.as_array().into_iter().flatten().filter_map(read).collect())).collect();
             let carry = saved["slotsCarry"].as_array().into_iter().flatten().filter_map(|t| Some(t.as_str()?.to_string())).collect();
-            return Slots { slots, carry };
+            return Slots { slots, carry, untouched: false };
         }
-        if !existing {
-            return Slots::default();
+        if !existing || saved.get("slotsCarry").is_some() {
+            return Slots { untouched: true, ..Slots::default() };
         }
         let zones = saved["widgets"]["zones"].as_array().map(Vec::as_slice).unwrap_or_default();
         let taskbar: Vec<Placed> = ["left", "center", "right"].iter().flat_map(|id| zones.iter().filter(move |z| z["id"] == *id)).flat_map(|z| z["widgets"].as_array().into_iter().flatten()).filter_map(carried).collect();
         let slots = if taskbar.is_empty() { BTreeMap::new() } else { BTreeMap::from([(DOCK_RIGHT.to_string(), taskbar)]) };
-        Slots { slots, carry: TARGETS.map(String::from).to_vec() }
+        Slots { slots, carry: TARGETS.map(String::from).to_vec(), untouched: false }
+    }
+
+    /// The set the wizard offers a new setup.
+    pub fn recommended() -> Slots {
+        let mut slots = Slots::default();
+        for w in CONTRACT["recommended"].as_array().into_iter().flatten() {
+            let text = |key: &str| w[key].as_str().unwrap_or_default();
+            slots.place(text("slot"), text("app"), text("screen"));
+        }
+        slots
+    }
+
+    pub fn untouched(&self) -> bool {
+        self.untouched
+    }
+
+    /// The same widgets in the same places, whatever their ids.
+    pub fn same_as(&self, other: &Slots) -> bool {
+        let widgets = |s: &Slots| -> Vec<(String, String, String, Map<String, Value>)> { s.slots.iter().flat_map(|(slot, placed)| placed.iter().map(move |p| (slot.clone(), p.app.clone(), p.screen.clone(), p.params.clone()))).collect() };
+        widgets(self) == widgets(other)
     }
 
     /// The keys of `shell.json` this writes.
     pub fn saved(&self) -> Value {
+        if self.untouched {
+            return json!({"slotsCarry": self.carry});
+        }
         json!({"slots": self.slots, "slotsCarry": self.carry})
     }
 
@@ -79,7 +105,24 @@ impl Slots {
     pub fn place(&mut self, slot: &str, app: &str, screen: &str) -> String {
         let id = (1..).map(|n| format!("{screen}-{n}")).find(|id| self.get(id).is_none()).unwrap_or_default();
         self.slots.entry(slot.to_string()).or_default().push(Placed { id: id.clone(), app: app.to_string(), screen: screen.to_string(), params: Map::new() });
+        self.untouched = false;
         id
+    }
+
+    /// A person's pick of a place: a new widget, or `id`, one that moves
+    /// there with its params (into the slot it is in already: it stays).
+    pub fn put(&mut self, id: Option<&str>, slot: &str, app: &str, screen: &str) {
+        let moved = id.and_then(|id| self.get(id)).map(|(from, p)| (from.to_string(), p.clone()));
+        if moved.as_ref().is_some_and(|(from, _)| from == slot) {
+            return;
+        }
+        if let Some((_, old)) = &moved {
+            self.remove(&old.id);
+        }
+        let id = self.place(slot, app, screen);
+        if let Some((_, old)) = moved {
+            self.set_params(&id, &old.params);
+        }
     }
 
     pub fn remove(&mut self, id: &str) -> bool {
@@ -148,7 +191,29 @@ mod tests {
             assert_eq!(json!({"slots": saved["slots"], "carry": saved["slotsCarry"]}), case["expect"], "{}", case["id"]);
             assert_eq!(Slots::open(&saved, true), slots, "{}: read back", case["id"]);
         }
-        assert_eq!(Slots::open(&json!({}), false), Slots::default(), "a new setup starts empty");
+    }
+
+    /// A new setup is offered the recommended set until its person placed
+    /// something, over any number of logins; an emptied one never is.
+    #[test]
+    fn a_new_setup_stays_one_until_a_person_places() {
+        let mut slots = Slots::open(&json!({}), false);
+        assert!(slots.untouched() && slots.same_as(&Slots::default()));
+        assert_eq!(slots.saved(), json!({"slotsCarry": []}));
+        slots = Slots::open(&slots.saved(), true);
+        assert!(slots.untouched(), "the next login");
+        let id = slots.place(DOCK_LEFT, "a", "b");
+        slots.remove(&id);
+        assert_eq!(slots.saved(), json!({"slots": {"dock-left": []}, "slotsCarry": []}));
+        assert!(!Slots::open(&slots.saved(), true).untouched(), "emptied");
+        assert!(!Slots::open(&json!({}), true).untouched(), "a setup from before the slots");
+    }
+
+    #[test]
+    fn the_recommended_set_is_placed_once_each() {
+        let set = Slots::recommended();
+        assert_eq!([START_MENU, DOCK_LEFT, DOCK_RIGHT, DESKTOP].map(|slot| set.of(slot).len()), [1, 1, 0, 1]);
+        assert!(set.same_as(&Slots::open(&set.saved(), true)) && !set.same_as(&Slots::default()));
     }
 
     #[test]
@@ -173,6 +238,13 @@ mod tests {
         assert_eq!(s.of(DOCK_RIGHT).iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["cpu-2", "cpu-1"]);
         let place = Map::from_iter([("place".to_string(), json!("x"))]);
         assert!(s.set_params(&a, &place) && !s.set_params(&a, &place) && !s.set_params("gone", &place));
+        s.put(Some(&a), DESKTOP, "sys", "tile");
+        let moved = s.of(DESKTOP)[0].clone();
+        assert_eq!((moved.screen.as_str(), &moved.params, s.of(DOCK_RIGHT).len()), ("tile", &place, 1), "moved with its place");
+        s.put(Some(&moved.id), DESKTOP, "sys", "tile");
+        assert_eq!(s.of(DESKTOP), [moved], "where it is already");
+        s.put(None, DOCK_RIGHT, "sys", "cpu");
+        let a = s.of(DOCK_RIGHT)[1].id.clone();
         assert!(s.remove(&b) && !s.remove(&b));
         assert_eq!(s.get(&a).unwrap().0, DOCK_RIGHT);
     }

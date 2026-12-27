@@ -10777,28 +10777,6 @@
       }
     },
     {
-      "id": "ede-widget-picker",
-      "group": "ede",
-      "title": "Exponential Desktop · Add widget",
-      "blurb": "The factory Add widget picker (apps/ede/ui/widget-picker.express, #EDE-314): the panel's right-click Add widget opens it over the panel's right end: search, every dock widget of the running apps (#AOS-3) with Add / Added, the count added and Done.",
-      "order": 34,
-      "ede": {
-        "env": {"EDE_SHELL_DEMO_WIDGETS": "1"},
-        "size": "1280x720",
-        "popup": [
-          "widget-picker"
-        ],
-        "settleMs": 2500
-      },
-      "notes": {
-        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
-        "web-mobile": "Exponential Desktop only.",
-        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
-        "ios": "Exponential Desktop only.",
-        "android": "Exponential Desktop only."
-      }
-    },
-    {
       "id": "ede-applet-widget",
       "group": "ede",
       "title": "Exponential Desktop · widget details",
@@ -10929,6 +10907,83 @@
         ],
         "env": {
           "EDE_SHELL_FIRST_RUN_STEP": "computer-use"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-first-run-desktop",
+      "group": "ede",
+      "title": "Exponential Desktop · First run · Desktop",
+      "blurb": "The first-run wizard's Desktop step (#AOS-3, apps/ede/ui/designer.express in first-run.express): the desktop's picture with the recommended widgets a new setup is offered (Ask Claude in the start menu and at the dock's left, Devices on the desktop), Add widget, and Continue, which places them.",
+      "order": 62,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "first-run"
+        ],
+        "env": {
+          "EDE_SHELL_DEMO_WIDGETS": "new",
+          "EDE_SHELL_FIRST_RUN_STEP": "desktop"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-desktop-add",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings · Desktop, Add widget",
+      "blurb": "System Settings › Desktop (#AOS-3, apps/ede/ui/designer.express in settings.express), also the panel's Add widget: every widget of the running apps with a search, a check on the placed ones.",
+      "order": 63,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_DEMO_WIDGETS": "1",
+          "EDE_SHELL_DESIGNER": "add",
+          "EDE_SHELL_SETTINGS_PAGE": "desktop"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-desktop-place",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings · Desktop, where a widget goes",
+      "blurb": "System Settings › Desktop (#AOS-3, apps/ede/ui/designer.express in settings.express): a picked widget's places as presses on the desktop's picture, each only where the widget fits.",
+      "order": 64,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_DEMO_WIDGETS": "1",
+          "EDE_SHELL_DESIGNER": "place",
+          "EDE_SHELL_SETTINGS_PAGE": "desktop"
         },
         "settleMs": 2500
       },

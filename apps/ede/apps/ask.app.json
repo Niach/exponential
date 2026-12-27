@@ -1,0 +1,63 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "at-exponential-ask",
+  "packageVersion": "1.0.0",
+  "engine": 1,
+  "name": "Agent",
+  "description": "Ask your agent from the dock or the start menu.",
+  "body": {
+    "ports": { "computer": {"kind": "system", "ops": ["agent", "ask"]} },
+    "screens": [
+      { "template": "ask", "title": "Ask", "icon": "action-chat", "widget": {"size": "s", "slots": ["dock-left", "dock-right"]} },
+      { "template": "row", "title": "Ask", "icon": "action-chat", "nav": false, "widget": {"size": "s", "slots": ["start-menu"]} }
+    ],
+    "templates": {
+      "ask": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
+        "bindings": [{"path": "/reading", "source": "system:agent"}],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "pressable": true,
+            "style": { "display": "flex", "flexDirection": "row", "alignItems": "center", "height": "100%", "gap": 6, "paddingLeft": 8, "paddingRight": 8 },
+            "children": ["icon", "label"],
+            "on": { "press": {"functionCall": {"@call": "system_ask", "args": {}}} }
+          },
+          { "id": "icon", "component": "Icon", "name": {"@path": "/reading/icon"}, "size": "sm" },
+          { "id": "label", "component": "Text", "text": {"@path": "/reading/title"}, "variant": "label", "truncate": "end", "style": {"minWidth": 0} }
+        ]
+      },
+      "row": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
+        "bindings": [{"path": "/reading", "source": "system:agent"}],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "pressable": true,
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "height": "100%",
+              "gap": "$spacing.sm",
+              "paddingLeft": "$spacing.md",
+              "paddingRight": "$spacing.md",
+              "borderRadius": "$radius.md",
+              "backgroundColor": "$color.accent"
+            },
+            "children": ["icon", "label"],
+            "on": { "press": {"functionCall": {"@call": "system_ask", "args": {}}} }
+          },
+          { "id": "icon", "component": "Icon", "name": {"@path": "/reading/icon"}, "size": "sm" },
+          { "id": "label", "component": "Text", "text": {"@path": "/reading/title"}, "variant": "label", "truncate": "end", "style": {"minWidth": 0} }
+        ]
+      }
+    },
+    "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+    "sources": ["system:*"]
+  }
+}

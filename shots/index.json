@@ -2875,15 +2875,6 @@
         "sha256": "ca0712996f0a3bf51f695fb3914aea1f7bcb708851a92af36ca499d72f8f86b9"
       }
     },
-    "ede-widget-picker": {
-      "ede": {
-        "file": "shots/ede-widget-picker/ede.webp",
-        "width": 1280,
-        "height": 720,
-        "bytes": 13624,
-        "sha256": "5965c396e3ffc666115ebcbe873a5300b20dbac679cbfa8d5317c56790d7c200"
-      }
-    },
     "ede-window-menu": {
       "ede": {
         "file": "shots/ede-window-menu/ede.webp",

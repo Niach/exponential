@@ -81,9 +81,9 @@
 //! and `ede_clipboard {action, id?, value?}` (activate, pin, delete, qr,
 //! qr_close, clear, clear_confirm, clear_cancel, scope); Super+V and the
 //! taskbar's clipboard button open it. #EDE-314, #AOS-3: `/widgets` (the
-//! placed widgets by slot, the open details, the Add widget picker;
-//! `widgets.rs`) and `ede_widgets {action, id?, app?, screen?}` (add,
-//! move_left, move_right, remove).
+//! placed widgets by slot, the open details;
+//! `widgets.rs`) and `ede_widgets {action, id}` (move_left, move_right,
+//! remove); `/designer` and `ede_designer` (`designer.rs`).
 //!
 //! `arcos-shell [--windowed] [--popup] [--open <document>] [--exit-after <ms>]`
 //!   --windowed    normal windows instead of layer surfaces (macOS, any desktop)
@@ -151,6 +151,8 @@ mod tray_icon;
 mod window_icons;
 mod window_menu;
 mod slots;
+mod computer;
+mod designer;
 mod widgets;
 
 use std::{
@@ -670,7 +672,17 @@ fn document(shell: &Shell, name: &str) -> Option<Document> {
     }
     let mut doc = shell.ui.lock().unwrap_or_else(|p| p.into_inner()).document(name).cloned()?;
     drawn(&mut doc);
+    designed(shell, &mut doc);
     Some(doc)
+}
+
+/// #AOS-3: the windows with the designer in them.
+fn designed(shell: &Shell, doc: &mut Document) {
+    if [first_run::DOCUMENT, system_settings::DOCUMENT].contains(&doc.name.as_str()) {
+        if let Some(tree) = shell.ui.lock().unwrap_or_else(|p| p.into_inner()).document(designer::DOCUMENT) {
+            designer::graft(doc, tree);
+        }
+    }
 }
 
 /// #EDE-363: a page window: its base document under the page's key, titled
@@ -1565,7 +1577,11 @@ impl HostPlugin for Host {
                 let args = args.clone();
                 cx.defer(move |cx| clipboard_press(&shell, &args, cx));
             }
-            // #AOS-3: a dock widget's menu, the details' Remove, Add widget.
+            "ede_designer" => {
+                let args = args.clone();
+                cx.defer(move |cx| designer::press(&shell, &args, cx));
+            }
+            // #AOS-3: a dock widget's menu, the details' Remove.
             "ede_widgets" => {
                 let args = args.clone();
                 cx.defer(move |cx| widgets::press(&shell, &args, cx));
@@ -1599,10 +1615,7 @@ impl HostPlugin for Host {
                 }
                 clipboard_changed(&shell, cx);
             }),
-            Some("/widgets/picker/query") => cx.defer(move |cx| {
-                shell.borrow().widgets.borrow_mut().picker_query = query;
-                widgets::follow(&shell, cx);
-            }),
+            Some("/designer/query") => cx.defer(move |cx| designer::search(&shell, query, cx)),
             // #EDE-302: the Assistant's draft rides every `/shell` rebuild.
             Some("/shell/startMenu/ask") => shell.borrow_mut().start_menu_ask = query,
             _ => {}
@@ -1747,6 +1760,9 @@ fn settings_reap(shell: &SharedShell) {
     if closed.iter().any(|n| n == assistant_chat::DOCUMENT) {
         let _ = shell.borrow().chat_watch.send(None);
     }
+    if closed.iter().any(|n| n == first_run::DOCUMENT) {
+        designer::discard(&mut shell.borrow().widgets.borrow_mut());
+    }
     if closed.iter().any(|n| n == system_settings::DOCUMENT) {
         shell.borrow_mut().settings_nav.reset();
         // #EDE-359: a closed window follows no holder page.
@@ -1844,6 +1860,9 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
     // #EDE-359: a module (or its tab, or a page inside it) opens at its
     // top, never at the grid's or the last page's scroll.
     if shell.borrow().settings_nav.place() != was && !shell.borrow().settings_nav.state.module.is_empty() {
+        if designer::shown(shell) {
+            designer::open(shell, false, cx);
+        }
         shell.borrow().surfaces.reveal_top(system_settings::DOCUMENT, "body_scroll", cx);
     }
     // #EDE-301: the jump list scrolls the grid to the picked category's
@@ -1939,9 +1958,10 @@ fn engine_empty(shell: &SharedShell, cx: &mut App) -> engine::SharedEngine {
     eng
 }
 
-/// The goldens with widgets (`EDE_SHELL_DEMO_WIDGETS=1`).
+/// The goldens with widgets (`EDE_SHELL_DEMO_WIDGETS=1`; `new`: a new
+/// setup's, none placed yet).
 fn demo_widgets() -> bool {
-    demo() && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1")
+    demo() && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1" || v == "new")
 }
 
 /// #AOS-3: the installed apps that read this computer (the shipped widgets)
@@ -2265,13 +2285,22 @@ fn first_run_show(shell: &SharedShell, cx: &mut App) {
             shell.borrow_mut().first_run.start(Vec::new());
             first_run_scan(shell, cx);
         }
+        designer::discard(&mut shell.borrow().widgets.borrow_mut());
     }
     shell.borrow_mut().feed.set("/config", settings::config_json());
     // Its Computer Use step reads the screen permission as it is now.
     shell.borrow_mut().feed.set("/pages", settings_pages::pages_json());
     first_run_feed(shell);
     dialog_show(shell, first_run::DOCUMENT, first_run::APP_ID, cx);
+    first_run_designer(shell, cx);
     refresh(shell, cx);
+}
+
+/// #AOS-3: the wizard came to its Desktop step.
+fn first_run_designer(shell: &SharedShell, cx: &mut App) {
+    if shell.borrow().first_run.step == first_run::Step::Desktop {
+        designer::open(shell, true, cx);
+    }
 }
 
 /// `/firstRun` from the wizard.
@@ -2334,11 +2363,16 @@ fn first_run_press(shell: &SharedShell, action: &str, item: &str, checked: bool,
     match action {
         "open" => return first_run_show(shell, cx),
         "next" => {
+            if shell.borrow().first_run.step == first_run::Step::Desktop {
+                designer::commit(shell, cx);
+            }
             let take = shell.borrow_mut().first_run.next();
             if !take.is_empty() && !shell.borrow().demo {
                 first_run_take(shell, take, cx);
             }
         }
+        // Inside the designer first.
+        "back" if shell.borrow().first_run.step == first_run::Step::Desktop && designer::back(shell, cx) => return,
         "back" => shell.borrow_mut().first_run.back(),
         "toggle" => shell.borrow_mut().first_run.toggle(item, checked),
         "finish" => {
@@ -2348,6 +2382,7 @@ fn first_run_press(shell: &SharedShell, action: &str, item: &str, checked: bool,
         }
         other => tracing::warn!(other, "unknown first-run action"),
     }
+    first_run_designer(shell, cx);
     first_run_feed(shell);
     refresh(shell, cx);
 }
@@ -3298,7 +3333,9 @@ fn as_drawn(doc: &Document, header: SurfaceHeader) -> Document {
 
 /// [`as_drawn`] on the output of now.
 fn drawn_now(shell: &Shell, doc: &Document) -> Document {
-    as_drawn(doc, header_for(shell, doc))
+    let mut drawn = as_drawn(doc, header_for(shell, doc));
+    designed(shell, &mut drawn);
+    drawn
 }
 
 /// #EDE-238: documents eDE never draws: the left rail (the start menu's
@@ -5866,7 +5903,7 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
         "settings" => settings_show(shell, cx),
         "datetime" => settings_open_page(shell, "date-and-time", cx),
         // #EDE-314: the panel's right click.
-        "add-widget" => widgets::picker_open(shell, cx),
+        "add-widget" => designer::add_widget(shell, cx),
         "panel-settings" => settings_open_page(shell, "panel", cx),
         "history" => {
             history_refresh(shell);
@@ -6576,7 +6613,7 @@ fn main() {
         let placed = {
             // The goldens': CPU, RAM, temperature and GPU, placed before the slots.
             let old = json!({"widgets": {"zones": [{"id": "right", "widgets": [{"id": "cpu-1", "kind": "cpu"}, {"id": "ram-1", "kind": "ram"}, {"id": "temp-1", "kind": "temp"}, {"id": "gpu-1", "kind": "gpu"}]}]}});
-            let demo_widgets = demo_widgets();
+            let demo_widgets = demo_widgets() && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1");
             let slots = slots::Slots::open(if demo_widgets { &old } else { &saved }, demo_widgets || (!demo && first_run::ran_before(&config_dir)));
             if !demo && saved.get("slots").is_none() {
                 settings::persist_shell(slots.saved());
@@ -6816,6 +6853,7 @@ fn main() {
         }
         // #VAPP-273: the apps on the Engine: booted, the placed widgets with them.
         shell.borrow_mut().engine_apps = engine_apps;
+        widgets::computer_follow(&shell, true, cx);
         system_boot(&shell, cx);
         engine_boot(&shell, cx);
         let open_apps = shell.borrow().options.open_app.clone();
@@ -7011,6 +7049,8 @@ fn main() {
                     if device_follow(&s) {
                         dirty = true;
                     }
+                    let designing = designer::shown(&s);
+                    cx.update(|cx| widgets::computer_follow(&s, designing, cx));
                 }
                 // #EDE-303: a new install's first login opens the first-run
                 // wizard (its Connect step is the sign-in), once.
@@ -7154,6 +7194,9 @@ fn main() {
                 open_on_demand(&shell, &name, cx);
             }
         }
+        if demo {
+            designer::demo(&shell, cx);
+        }
         let wanted_popups = shell.borrow().options.popup.clone();
         if !wanted_popups.is_empty() {
             let s = shell.clone();
@@ -7165,8 +7208,6 @@ fn main() {
                     for name in names {
                         if name == "start-menu" || name == "menu" {
                             start_menu_toggle(&s, cx);
-                        } else if name == widgets::PICKER {
-                            widgets::picker_open(&s, cx);
                         } else if name == widgets::DETAIL {
                             // The first dock widget's details, at its button.
                             widgets::details_first(&s, cx);

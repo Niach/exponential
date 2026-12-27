@@ -1,0 +1,79 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "at-exponential-devices",
+  "packageVersion": "1.0.0",
+  "engine": 1,
+  "name": "Devices",
+  "description": "This computer, your ARC and your other devices.",
+  "body": {
+    "ports": { "computer": {"kind": "system", "ops": ["devices"]} },
+    "screens": [{"template": "devices", "title": "Devices", "icon": "nav-devices", "widget": {"size": "m", "slots": ["desktop"]}}],
+    "templates": {
+      "devices": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
+        "bindings": [{"path": "/reading", "source": "system:devices"}],
+        "components": [
+          {
+            "id": "root",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "gap": "$spacing.sm",
+              "padding": "$spacing.lg",
+              "height": "100%",
+              "backgroundColor": "$color.popover",
+              "borderWidth": 1,
+              "borderColor": "$color.border",
+              "borderRadius": "$radius.lg"
+            },
+            "children": ["head", "scroll"]
+          },
+          { "id": "head", "component": "Stack", "direction": "horizontal", "gap": "sm", "align": "center", "children": ["head_icon", "head_title"] },
+          { "id": "head_icon", "component": "Icon", "name": "nav-devices", "size": "sm" },
+          { "id": "head_title", "component": "Text", "text": "Devices", "variant": "label" },
+          { "id": "scroll", "component": "ScrollArea", "style": {"flexGrow": 1, "minHeight": 0}, "children": ["rows"] },
+          { "id": "rows", "component": "List", "gap": "none", "children": {"componentId": "row", "path": "/reading/rows", "key": "id"} },
+          {
+            "id": "row",
+            "component": "Box",
+            "style": { "display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.sm", "height": 28 },
+            "children": ["on", "off", "name", "fill", "state"]
+          },
+          {
+            "id": "on",
+            "component": "Box",
+            "style": { "width": 8, "height": 8, "flexShrink": 0, "borderRadius": "$radius.full", "backgroundColor": "$color.success" },
+            "visible": { "@call": "not", "args": {"value": {"@call": "eq", "args": {"a": {"@path": "meta"}, "b": "Offline"}}} }
+          },
+          {
+            "id": "off",
+            "component": "Box",
+            "style": { "width": 8, "height": 8, "flexShrink": 0, "borderRadius": "$radius.full", "backgroundColor": "$color.mutedForeground" },
+            "visible": { "@call": "eq", "args": {"a": {"@path": "meta"}, "b": "Offline"} }
+          },
+          {
+            "id": "name",
+            "component": "Text",
+            "text": { "@path": "title" },
+            "variant": "label",
+            "truncate": "end",
+            "style": { "flexShrink": 1, "minWidth": 0 }
+          },
+          { "id": "fill", "component": "Box", "style": {"flexGrow": 1} },
+          {
+            "id": "state",
+            "component": "Text",
+            "text": { "@path": "meta" },
+            "variant": "caption",
+            "style": { "color": "$color.mutedForeground", "flexShrink": 0 }
+          }
+        ]
+      }
+    },
+    "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+    "sources": ["system:*"]
+  }
+}

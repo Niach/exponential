@@ -71,7 +71,7 @@
 # slots): each an app's screen the shell paints in widget_leaf, as wide as it is; a press that opens
 # another screen shows it above (applet-widget.express anchored here), a right click Move left / Move
 # right / Remove (ede_widgets); a right click on the panel itself
-# (Cinnamon's panel menu, #EDE-296) offers Add widget (widget-picker.express) and Panel settings
+# (Cinnamon's panel menu, #EDE-296) offers Add widget (Settings' Desktop, designer.express) and Panel settings
 # (ede_panel_menu). #EDE-315: the clipboard button
 # (applet_clipboard, shown while the clipboard manager runs) opens applet-clipboard.express.
 # #EDE-297: every icon button wears a Tooltip (the panel's open off its edge, as its popups do): the

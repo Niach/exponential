@@ -434,6 +434,7 @@ impl Hub {
         crate::here::Here {
             arcs: sealed.map(|(arc, c)| (crate::session::hex(arc), c.via.clone())).collect(),
             answered: self.answered,
+            ..Default::default()
         }
     }
 

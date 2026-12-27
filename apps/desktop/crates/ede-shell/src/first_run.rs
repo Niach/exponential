@@ -2,7 +2,8 @@
 //! (`apps/ede/ui/first-run.express`): Welcome, Import (only when another
 //! desktop is installed and has something eDE can take), Appearance (the
 //! Themes rows Settings has), Agent (#AOS-2: the daemon's Agent page,
-//! Settings' own; it replaced Connect Exponential), Computer Use and Done. It
+//! Settings' own; it replaced Connect Exponential), Computer Use, Desktop
+//! (#AOS-3: the designer) and Done. It
 //! opens at the first login of a new install, in place of the Connect
 //! dialog, and again from Settings › General.
 //!
@@ -491,6 +492,8 @@ pub enum Step {
     /// Exponential's one screen permission (#EXP-2898), Settings › Computer
     /// Use's switch.
     ComputerUse,
+    /// #AOS-3: the designer (`crate::designer`).
+    Desktop,
     Done,
 }
 
@@ -502,12 +505,13 @@ impl Step {
             Step::Appearance => "appearance",
             Step::Agent => "agent",
             Step::ComputerUse => "computer-use",
+            Step::Desktop => "desktop",
             Step::Done => "done",
         }
     }
 
     pub fn parse(id: &str) -> Option<Step> {
-        [Step::Welcome, Step::Import, Step::Appearance, Step::Agent, Step::ComputerUse, Step::Done].into_iter().find(|s| s.id() == id)
+        [Step::Welcome, Step::Import, Step::Appearance, Step::Agent, Step::ComputerUse, Step::Desktop, Step::Done].into_iter().find(|s| s.id() == id)
     }
 }
 
@@ -554,7 +558,7 @@ impl Wizard {
         if !self.desktops.is_empty() {
             steps.push(Step::Import);
         }
-        steps.extend([Step::Appearance, Step::Agent, Step::ComputerUse, Step::Done]);
+        steps.extend([Step::Appearance, Step::Agent, Step::ComputerUse, Step::Desktop, Step::Done]);
         steps
     }
 
@@ -824,7 +828,9 @@ mod tests {
         assert_eq!((w.step, w.feed()["step"].as_str()), (Step::ComputerUse, Some("computer-use")));
         assert_eq!(Step::parse("computer-use"), Some(Step::ComputerUse));
         w.next();
-        assert_eq!((w.step, w.feed()["index"].as_u64()), (Step::Done, Some(5)));
+        assert_eq!((w.step, Step::parse("desktop")), (Step::Desktop, Some(Step::Desktop)));
+        w.next();
+        assert_eq!((w.step, w.feed()["index"].as_u64()), (Step::Done, Some(6)));
         w.next();
         assert_eq!(w.step, Step::Done, "Done is the last");
     }

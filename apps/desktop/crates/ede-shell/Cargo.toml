@@ -39,6 +39,8 @@ emcp = { path = "../emcp" }
 api = { path = "../api" }
 # #VAPP-273: a connected team's rows (apps, app_records, team_members) as the IDE types them.
 domain = { path = "../domain" }
+# #AOS-3: which agents have a login here (the Ask widget's name).
+eagent = { path = "../eagent" }
 elocal = { path = "../elocal" }
 sync = { path = "../sync", default-features = false }
 # #EDE-65 lane I: a team chat's text sealed to its tree's public key (the IDE's envelope).

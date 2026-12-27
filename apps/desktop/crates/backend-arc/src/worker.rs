@@ -134,6 +134,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
     let hub_thread = {
         let (stopping, hub_tx, store) = (stopping.clone(), hub_tx.clone(), cfg.store.clone());
         let registry = net.registry().clone();
+        let devices = registry.clone();
         let me = Me::new(paired.seed, Some(paired.cert.encode()));
         let agent_cfg = AgentConfig {
             agent: cfg.agent,
@@ -203,7 +204,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                 })
                 .with_answers(answers)
                 .with_apps(apps);
-                let mut here = hub.here();
+                let mut here = devices.with(|r| hub.here().named(r));
                 here.save(&here_dir);
                 let mut last_tick = Instant::now();
                 while !stopping.load(Ordering::SeqCst) {
@@ -220,8 +221,8 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                     }
                     busy.store(hub.busy(), Ordering::SeqCst);
                     let now_here = hub.here();
-                    if now_here != here {
-                        here = now_here;
+                    if !now_here.same(&here) {
+                        here = devices.with(|r| now_here.named(r));
                         here.save(&here_dir);
                     }
                     for o in outs {

@@ -25,8 +25,9 @@
 # ede_doc {action: dialog, ok, seq}). Computer Use is a holder module too (the app's Computer use section); the
 # desktop's own section comes FIRST, then a Separator: Exponential's one screen permission (#EXP-2898), the same
 # switch, binding and ede_settings {page: privacy, key: screen} as Privacy › Computer Use. A setting
-# the machine cannot apply yet is a read-only value row, never a dead control.
-surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_doc", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share", "ede_lock", "ede_first_run"]}})
+# the machine cannot apply yet is a read-only value row, never a dead control. Desktop is the designer (#AOS-3,
+# designer.express in the Box `designer`).
+surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_doc", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share", "ede_lock", "ede_first_run", "ede_designer"]}})
 $/accounts = []
 $/account/signingOut = false
 $/updating = ""
@@ -37,6 +38,7 @@ $/config/keyboard/layout = "us"
 $/config/keyboard/repeat_delay = 400
 $/config/keyboard/repeat_rate = 30
 $/config/theme = {bridge: true, summary: "", gtk: "", icons: "", cursor: "", font: "", monospace: "", font_size: 10, fontSizeText: "10", options: {gtk: [], icons: [], cursor: [], font: [], monospace: [], fontSize: []}}
+$/designer/view = "preview"
 $/display/confirm = {open: false, name: "", seconds: 0, caption: ""}
 $/installs/code = ""
 $/installs/waiting = false
@@ -207,7 +209,13 @@ tile_administration_m = Text(text=$match, variant="caption", truncate="end", sty
 tile_administration_e = Icon(name="ui-external-link", size="sm", label="Opens its own tool", style={color: "$color.mutedForeground"}, visible=eq(a=$kind, b="launch"))
 no_results = EmptyState(icon="search-x", title="No results", size="list", visible=$/settings/empty)
 modules = Box(style={display: "flex", flexDirection: "row", justifyContent: "center", padding: "$spacing.xl"}, children=[module_column], visible=$/settings/inModule)
-module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xl", width: 640}, children=[mod_themes, mod_font_selection, mod_backgrounds, mod_date_and_time, mod_general, mod_hot_corners, mod_panel, mod_privacy, mod_screensaver, mod_notifications, mod_preferred_applications, mod_startup_applications, mod_window_tiling, mod_windows, mod_workspaces, mod_bluetooth, mod_display, mod_keyboard, mod_mouse_and_touchpad, mod_network, mod_power_management, mod_sound, mod_system_info, mod_account, mod_share_desktop, mod_cu_permissions, mod_holder, mod_holder_loading, holder_dialog, mod_connect, mod_no_device, mod_unavailable, mod_later, mod_missing, mod_users])
+module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xl", width: 640}, children=[mod_themes, mod_font_selection, mod_backgrounds, mod_date_and_time, mod_desktop, mod_general, mod_hot_corners, mod_panel, mod_privacy, mod_screensaver, mod_notifications, mod_preferred_applications, mod_startup_applications, mod_window_tiling, mod_windows, mod_workspaces, mod_bluetooth, mod_display, mod_keyboard, mod_mouse_and_touchpad, mod_network, mod_power_management, mod_sound, mod_system_info, mod_account, mod_share_desktop, mod_cu_permissions, mod_holder, mod_holder_loading, holder_dialog, mod_connect, mod_no_device, mod_unavailable, mod_later, mod_missing, mod_users])
+mod_desktop = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md"}, children=[designer, desktop_foot], visible=eq(a=$/settings/module, b="desktop"))
+designer = Box(style={width: "100%"}, children=[])
+desktop_foot = Box(style={display: "flex", flexDirection: "row", justifyContent: "space-between"}, children=[desktop_back, desktop_cancel, desktop_done], visible=not(value=eq(a=$/designer/view, b="preview")))
+desktop_back = Button(label="Back", variant="ghost", icon="ui-chevron-left", on={press: ede_designer(action="back")})
+desktop_cancel = Button(label="Cancel", variant="ghost", visible=eq(a=$/designer/view, b="place"), on={press: ede_designer(action="preview")})
+desktop_done = Button(label="Done", variant="default", visible=eq(a=$/designer/view, b="add"), on={press: ede_designer(action="preview")})
 themes_preview = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden", alignItems: "center", padding: "$spacing.lg"}, children=[th_sample])
 th_sample = Box(style={display: "flex", flexDirection: "column", width: 320, height: 200, borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.md", backgroundColor: "$color.background", overflow: "hidden"}, children=[th_sample_ground, th_sample_panel])
 th_sample_ground = Box(style={display: "flex", flexGrow: 1, alignItems: "center", justifyContent: "center"}, children=[th_sample_window])
