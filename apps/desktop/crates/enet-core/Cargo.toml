@@ -77,5 +77,9 @@ name = "one_way_path"
 required-features = ["node"]
 
 [[test]]
+name = "short_break"
+required-features = ["node"]
+
+[[test]]
 name = "xfer"
 required-features = ["xfer"]

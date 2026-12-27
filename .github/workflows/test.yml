@@ -373,6 +373,16 @@ jobs:
         # EXP-519: --locked is load-bearing (Cargo.lock is the one pin of the
         # floating zed git deps).
         run: cargo check --workspace --locked
+      # #ARC-88: the switch that loses packets is for enet-core's tests only.
+      - name: No fault injection in what ships
+        working-directory: apps/desktop
+        run: |
+          tree=$(cargo tree --workspace --locked --target all -e features,no-dev)
+          grep -q 'iroh v' <<<"$tree"
+          if grep 'fault-injection' <<<"$tree"; then
+            echo "::error::iroh's fault-injection feature is on outside the tests"
+            exit 1
+          fi
       - uses: taiki-e/install-action@nextest
       # #EXP-1504: eCore's size/dependency gate and its fixture replay (seconds);
       # #EXP-1613: eCode's pure core (ecode-core) replaying packages/ecode's fixtures;

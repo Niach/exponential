@@ -109,8 +109,9 @@ struct AccessHook {
     events: mpsc::UnboundedSender<Event>,
 }
 
-/// ARC-88: iroh keeps to the relay from 2 s to 5 s into a dial.
-const SECOND_DIAL: std::time::Duration = std::time::Duration::from_millis(2500);
+/// ARC-88: iroh keeps to the relay from 2 s to 5 s into a dial, then every
+/// other 3 s: one of two dials this far apart begins there.
+const SECOND_DIAL: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// EXP-1531: how often an idle connection proves it is alive (iroh's default
 /// is 5 s)...

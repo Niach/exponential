@@ -457,3 +457,32 @@ async fn alternating_directions_keep_both_links() {
     a.shutdown().await.unwrap();
     b.shutdown().await.unwrap();
 }
+
+/// ARC-88: a dial that takes long is started a second time, and the peer may
+/// see both. The one that is dropped unused must not close the link in use.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unused_second_dial_closes_no_link() {
+    let (a, _ea) = node().await;
+    let (b, mut eb) = node().await;
+    pair(&a, &b);
+    let ib = b.endpoint_id();
+    a.send_chat(ib, b"1".to_vec()).await.unwrap();
+    let link = a.chat_link_id(&ib).expect("a's link");
+    let unused = a.endpoint().connect(ib, enet_core::CHAT_ALPN).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    a.send_chat(ib, b"2".to_vec()).await.unwrap();
+    assert_eq!(a.chat_link_id(&ib), Some(link), "the link in use was closed");
+    drop(unused);
+    a.send_chat(ib, b"3".to_vec()).await.unwrap();
+    assert_eq!(a.chat_link_id(&ib), Some(link));
+    for n in [b"1", b"2", b"3"] {
+        let got = next_matching(&mut eb, |e| match e {
+            Event::Chat { message, .. } => Some(message.body),
+            _ => None,
+        })
+        .await;
+        assert_eq!(got, n);
+    }
+    a.shutdown().await.unwrap();
+    b.shutdown().await.unwrap();
+}

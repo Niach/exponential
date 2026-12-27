@@ -209,17 +209,22 @@ pub(crate) struct ChatProtocol {
 impl ProtocolHandler for ChatProtocol {
     async fn accept(&self, conn: Connection) -> Result<(), AcceptError> {
         let from = conn.remote_id();
-        if let Some(shared) = self.shared.upgrade() {
-            let stale = shared.chat.accepted(&conn);
-            if !stale.is_empty() {
-                shared.chat.peer_redialed(&from, stale);
-            }
-        }
+        let mut first = true;
         loop {
             let (mut send, mut recv) = match conn.accept_bi().await {
                 Ok(s) => s,
                 Err(_) => return Ok(()), // connection closed
             };
+            // Only a connection that is used replaces the others: of two dials
+            // (ARC-88) the peer drops one, and that may be the later one here.
+            if std::mem::take(&mut first) {
+                if let Some(shared) = self.shared.upgrade() {
+                    let stale = shared.chat.accepted(&conn);
+                    if !stale.is_empty() {
+                        shared.chat.peer_redialed(&from, stale);
+                    }
+                }
+            }
             let shared = self.shared.clone();
             n0_future::task::spawn(async move {
                 while let Ok(Some(frame)) = read_frame(&mut recv, MAX_CHAT_MESSAGE + 24).await {

@@ -173,3 +173,38 @@ async fn a_silent_direct_path_is_dialled_again_when_the_relay_is_gone() {
     println!("without a relay: answered after {:?}", started.elapsed());
     assert!(answered.is_some(), "never dialled directly again");
 }
+
+/// The phone just woke up: the direct path is one-way, and its relay is there
+/// only a while later. Asking again and again gets through then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dial_gets_through_once_the_relay_is_back() {
+    let free = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let at = free.local_addr().unwrap();
+    drop(free);
+    let url = format!("http://{at}");
+    let (computer, at_computer) = node(&url, Identity::generate().to_bytes()).await;
+    let (phone, mut at_phone) = node(&url, Identity::generate().to_bytes()).await;
+    lose_direct(&direct_ports(&computer), true);
+    meet(&phone, &computer);
+    // The relay, which the ticket doesn't name before it was reached.
+    let mut ticket = computer.ticket();
+    ticket.relays = vec![url.parse().unwrap()];
+    phone.add_ticket(&ticket);
+    answers(computer.clone(), at_computer);
+    let late = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        let mut config = ServerConfig::default();
+        config.relay = Some(RelayConfig::new(at));
+        Server::spawn(config).await.expect("relay starts")
+    });
+    let started = Instant::now();
+    let mut answered = None;
+    let mut asked = 0;
+    while answered.is_none() && started.elapsed() < Duration::from_secs(60) {
+        asked += 1;
+        answered = ask(&phone, &mut at_phone, &computer, &format!("there? {asked}")).await;
+    }
+    println!("relay after 8 s: answered after {:?}, question {asked}", started.elapsed());
+    assert!(answered.is_some(), "never got through");
+    drop(late);
+}

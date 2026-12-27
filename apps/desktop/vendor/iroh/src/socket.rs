@@ -595,7 +595,9 @@ impl Socket {
             let recv_info = &recv_infos[i];
             let remote_addr = recv_info.remote();
             #[cfg(feature = "fault-injection")]
-            if matches!(remote_addr, transports::Addr::Ip(from) if crate::fault::is_lost(from)) {
+            if crate::fault::all_lost()
+                || matches!(remote_addr, transports::Addr::Ip(from) if crate::fault::is_lost(from))
+            {
                 noq_meta.len = 0;
                 noq_meta.stride = 0;
             }
