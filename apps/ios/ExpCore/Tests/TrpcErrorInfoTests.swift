@@ -124,7 +124,7 @@ final class TrpcErrorInfoTests: XCTestCase {
     // hostname could not be found."). The sentence is byte-identical on web,
     // Android and desktop.
 
-    private static let offlineCodes: [URLError.Code] = [
+    private static let transportCodes: [URLError.Code] = [
         .notConnectedToInternet,
         .dnsLookupFailed,
         .cannotFindHost,
@@ -135,31 +135,32 @@ final class TrpcErrorInfoTests: XCTestCase {
         .dataNotAllowed,
     ]
 
-    func testTransportFailuresReadAsTheOfflineSentence() {
-        for code in Self.offlineCodes {
+    func testATransportFailureSaysWhatFailed() {
+        defer { NetworkReachability.isOnline = true }
+        let always: Set<URLError.Code> = [.notConnectedToInternet, .internationalRoamingOff, .dataNotAllowed]
+        for code in Self.transportCodes {
             let error = URLError(code)
-            XCTAssertTrue(error.isOfflineError, "\(code) should count as offline")
-            XCTAssertEqual(error.userFacingMessage, offlineErrorMessage)
-            // The 38 legacy call sites go through the alias and get it too.
-            XCTAssertEqual(error.trpcUserMessage, offlineErrorMessage)
+            NetworkReachability.isOnline = true
+            // #EXP-2937: a phone on Wi-Fi is not offline because a server is slow.
+            let kind: TransportErrors.Kind = always.contains(code) ? .offline : code == .timedOut ? .timeout : .unreachable
+            XCTAssertEqual(error.transportKind, kind, "\(code)")
+            XCTAssertEqual(error.userFacingMessage, kind.copy)
+            XCTAssertEqual(error.trpcUserMessage, kind.copy)
+            NetworkReachability.isOnline = false
+            XCTAssertEqual(error.transportKind, .offline, "\(code)")
         }
-    }
-
-    func testOfflineSentenceIsTheLockedCopy() {
-        XCTAssertEqual(offlineErrorMessage, "You're offline. Check your connection and try again.")
     }
 
     func testNonTransportUrlErrorKeepsItsDescription() {
         let error = URLError(.badServerResponse)
-        XCTAssertFalse(error.isOfflineError)
+        XCTAssertNil(error.transportKind)
         XCTAssertEqual(error.userFacingMessage, error.localizedDescription)
-        XCTAssertNotEqual(error.userFacingMessage, offlineErrorMessage)
     }
 
     func testTrpcFailureIsNeverOffline() {
         // The server answered — that proves it was reachable.
         let error = TrpcError.httpError(500, envelope(message: "Internal server error", code: "INTERNAL_SERVER_ERROR"))
-        XCTAssertFalse(error.isOfflineError)
+        XCTAssertNil(error.transportKind)
         XCTAssertEqual(error.userFacingMessage, "Internal server error")
     }
 

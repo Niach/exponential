@@ -21,6 +21,7 @@
 //! stays reachable behind `EXP_DEV_BOARD=1`.
 
 mod account_switch;
+pub mod background;
 pub mod quit_reason;
 mod ci_runner_host;
 mod call_view;
@@ -30,6 +31,7 @@ mod action_error;
 mod annotator;
 mod answer_attachments;
 // EXP-1252: moving a live session to another device (the session composer's Device pin).
+mod device_merge;
 mod device_move;
 mod agent_login;
 mod agent_login_outcome;

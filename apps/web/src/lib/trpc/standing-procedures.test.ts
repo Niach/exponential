@@ -39,7 +39,7 @@ describe(`procedures that give lasting access`, () => {
     `app-access.rotateHook`, `app-access.setShareLink`,
     `repositories.installationToken`, `repositories.credentials`,
     `ci.setSecret`, `ci.actionsRunnerToken`, `ci.setRunner`, `ci.jobSecrets`,
-    `devices.register`, `devices.setShared`, `team-invites.accept`, `widgets.create`,
+    `devices.register`, `devices.setShared`, `devices.merge`, `team-invites.accept`, `widgets.create`,
     `app-access.set`, `app-access.setDefault`, `agents.create`, `team-imports.create`,
     `mcp-servers.setShared`, `teams.create`,
   ])(`%s`, (name) => {

@@ -163,6 +163,16 @@ pub(crate) fn own_agent_status(
     if let Some(demo) = dev_agent_status() {
         return (demo.accounts, demo.usage);
     }
+    // #EXP-2919: beside the computer's service only that one collects the
+    // logins and their usage; its synced row has them.
+    if !crate::ede_component::Role::current().is_device() {
+        if let Some(row) = crate::device_page::this_device_row_id(cx) {
+            let (accounts, usage) = crate::chat_screen::device_agent_status(&row, cx);
+            if !accounts.is_empty() {
+                return (accounts, usage);
+            }
+        }
+    }
     let hub = CodingHub::global(cx);
     let hub = hub.read(cx);
     let status = hub.agent_status.clone().unwrap_or_default();
@@ -499,6 +509,9 @@ pub struct DeviceSettingsView {
     removed: bool,
     /// #EXP-2549: what of the page this view draws.
     part: DevicePart,
+    /// #EXP-2931: "Run in the background" of this computer (`None` = another
+    /// device, or no service here).
+    background: Option<bool>,
     /// #EDE-359: the page's ONE document, drawn by the IDE's view (`None`:
     /// headless, eDE's This Device module draws it), and the window it
     /// asks in.
@@ -673,6 +686,7 @@ impl DeviceSettingsView {
             members,
             removed: false,
             part,
+            background: crate::background::shown(own),
             view: None,
             window: None,
             root: serde_json::Value::Null,
@@ -1140,6 +1154,24 @@ impl DeviceSettingsView {
             move |trpc| api::devices::set_default(trpc, &device_id, is_default),
             cx,
         );
+    }
+
+    /// #EXP-2931: the switch is this computer's own, no server knows it.
+    fn save_background(&mut self, on: bool, cx: &mut gpui::Context<Self>) {
+        self.background = Some(on);
+        let set = cx.background_executor().spawn(async move { runner::background::set(on) });
+        cx.spawn(async move |this, cx| {
+            let result = set.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(err) = result {
+                    log::warn!("[ui] run in the background: {err:#}");
+                    this.background = Some(!on);
+                    this.set_error("background", Some(format!("{err:#}").into()), cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// EXP-694: the defaults AUTOSAVE — every select and switch writes
@@ -1670,6 +1702,11 @@ impl DeviceSettingsView {
                     self.save_default(on, cx);
                 }
             }
+            device_doc::BACKGROUND => {
+                if let Some(on) = checked {
+                    self.save_background(on, cx);
+                }
+            }
             device_doc::TEAMS => {
                 // A multiple Select's `value`: a comma list or a list.
                 let picked = payload.get("value").cloned().unwrap_or(serde_json::Value::Null);
@@ -1888,6 +1925,7 @@ impl DeviceSettingsView {
             let icon = if cloud { crate::cloud_device::kind_glyph_name().to_string() } else { self.icon_name(row.as_ref()).to_string() };
             input.identity = Some((icon, mine && !cloud));
             input.default = Some(row.as_ref().and_then(|row| row.is_default).unwrap_or(false));
+            input.background = self.background;
             input.saving = ["name", "icon", "default"].iter().any(|section| self.busy_section == Some(*section));
             // #EXP-2305 (device-sharing.json `sectionCases`): the Teams
             // section on every own device kind, right under Default device.
@@ -1975,7 +2013,8 @@ impl DeviceSettingsView {
             if server {
                 input.update = Some(self.update_doc(row.as_ref(), online, cx));
             }
-            input.danger = row.is_some().then_some(self.remove_busy);
+            // #EXP-2934: a cloud device is deleted (its page's gear), never removed.
+            input.danger = (row.is_some() && !cloud).then_some(self.remove_busy);
             input.defaults = Some(defaults);
             let root = device_doc::document(&input, self.on_removed.is_some(), cx);
             self.show(root, data, cx);
@@ -2057,6 +2096,7 @@ fn section_failure(key: &str) -> (&'static str, String) {
         "name" => ("rename", "the device".into()),
         "icon" => ("save", "the icon".into()),
         "default" => ("update", "the device".into()),
+        "background" => ("update", "Run in the background".into()),
         "defaults" => ("save", "the agent defaults".into()),
         "update" => ("queue", "the update".into()),
         "remove" => ("remove", "the device".into()),

@@ -21,6 +21,7 @@ public enum NotificationActions {
         public static let send = "Send"
         public static let open = "Open"
         public static let failed = "Couldn't send. Open Exponential to retry."
+        public static let kept = "Answer saved, not sent yet. It goes out by itself."
     }
 
     /// Fixture `dataKeys`.

@@ -12,6 +12,14 @@ import type { ElicitRequest, ElicitResult, FormSchema } from "./elicitation"
 export const TASKS_EXTENSION: string = fixture.extension
 export const TASK_TTL_MS: number = fixture.ttlMs
 export const TASK_POLL_INTERVAL_MS: number = fixture.pollIntervalMs
+
+/** #ERR-40: how often a host asks about a task that last moved `quietMs` ago. */
+export function pollIntervalOf(quietMs: number): number {
+  let interval = TASK_POLL_INTERVAL_MS
+  for (const step of fixture.pollSteps) if (quietMs >= step.quietMs) interval = step.intervalMs
+  return interval
+}
+
 export const TASK_WATCHER_KIND: string = fixture.watcherKind
 
 export type TaskStatus = `working` | `input_required` | `completed` | `cancelled` | `failed`
@@ -259,7 +267,7 @@ export function cardAnswer(messageId: string, card: Card, result: unknown): Reco
 const iso = (ms: number) => new Date(ms).toISOString()
 
 /** The Task object (a CreateTaskResult adds resultType "task", tasks/get "complete"). */
-export function taskWire(task: TaskState): Record<string, unknown> {
+export function taskWire(task: TaskState, now: number = task.lastUpdatedAt): Record<string, unknown> {
   const out: Record<string, unknown> = {
     taskId: task.taskId,
     status: task.status,
@@ -267,7 +275,7 @@ export function taskWire(task: TaskState): Record<string, unknown> {
     createdAt: iso(task.createdAt),
     lastUpdatedAt: iso(task.lastUpdatedAt),
     ttlMs: TASK_TTL_MS,
-    pollIntervalMs: TASK_POLL_INTERVAL_MS,
+    pollIntervalMs: pollIntervalOf(now - task.lastUpdatedAt),
   }
   if (task.status === `input_required`) {
     const requests: Record<string, ElicitRequest> = {}
@@ -315,7 +323,7 @@ export function taskHandle(req: TaskRequest, lookup: (taskId: string) => TaskSta
   const task = lookup(taskId)
   if (!task || task.principal !== req.principal) return fail(`notFound`)
   if (req.now >= task.createdAt + TASK_TTL_MS) return fail(`expired`)
-  if (req.method === `tasks/get`) return { ok: true, result: { ...taskWire(task), resultType: `complete` }, task, effects: [] }
+  if (req.method === `tasks/get`) return { ok: true, result: { ...taskWire(task, req.now), resultType: `complete` }, task, effects: [] }
   if (req.method === `tasks/cancel`) {
     if (isTerminal(task.status)) return { ok: true, result: { resultType: `complete` }, task, effects: [] }
     const transfer = task.watch === `transfer` && task.transferId ? task.transferId : null

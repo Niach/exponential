@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { useLiveQuery } from "@tanstack/react-db"
 import { DevicePicker, Prompt, type DevicePickerDevice } from "@exp/ui"
 import { runsOnRows } from "@exp/domain-contract/agent-settings"
+import { asDesktop } from "@exp/domain-contract/desktop-app"
 import { DEVICES_LIST_COPY } from "@exp/domain-contract/devices-list"
 import { MEMBER_SPACE_COPY, spaceSections } from "@exp/domain-contract/member-space"
 import type { Device, User } from "@/db/schema"
@@ -244,7 +245,7 @@ export function runsOnPickerRows(
   const presence = (device: SteerDevice) => presenceOf?.(device.deviceId, deviceIsOnline(device)) ?? null
   const badge = (device: SteerDevice) => presence(device)?.badge ?? null
   return runsOnRows(
-    all.map((device) => ({ deviceId: device.deviceId, kind: device.kind, online: presence(device)?.pickable ?? deviceIsOnline(device) })),
+    all.map((device) => ({ deviceId: device.deviceId, kind: asDesktop(device).kind, online: presence(device)?.pickable ?? deviceIsOnline(device) })),
     boundId,
     assistant
   ).map((row) => {

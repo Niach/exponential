@@ -16,7 +16,9 @@
     <dimen name="home_widget_text_xs">12sp</dimen>
     <dimen name="home_widget_value_text">32sp</dimen>
     <dimen name="home_widget_button_height">32dp</dimen>
-    <dimen name="home_widget_button_gap">8dp</dimen>
+    <!-- Half of `look.buttonGap` above and below each face: the gap is all tap area. -->
+    <dimen name="home_widget_button_tap">4dp</dimen>
+    <dimen name="home_widget_button_tap_out">-4dp</dimen>
     <dimen name="home_widget_button_radius">8dp</dimen>
     <dimen name="home_widget_button_column">140dp</dimen>
     <string name="home_widget_board_label">Board</string>

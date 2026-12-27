@@ -146,6 +146,8 @@ pub fn host(kinds: &Kinds, label: Option<String>) -> anyhow::Result<ExitCode> {
     if api::device_identity::cli_device_key(&data_dir).is_none() {
         log::warn!("this machine has no readable machine key: its backends register without one");
     }
+    // #EXP-2931: with "Run in the background" off it ends with the app.
+    crate::background::watch(&data_dir);
     match layout(&data_dir, kinds).map_err(|err| anyhow!(err))? {
         Layout::Sole(entry) => run_here(kinds, entry, WorkerMode::Sole, data_dir, label),
         Layout::Supervised(_) => supervise(kinds, &data_dir, label),

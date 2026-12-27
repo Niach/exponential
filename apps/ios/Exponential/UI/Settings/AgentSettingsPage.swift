@@ -241,7 +241,7 @@ final class AgentSettingsDraft {
     /// non-desktop stays, naming itself), a team agent's every team device.
     static func runsOnDevices(_ all: [SteerDevice], boundId: String?, assistant: Bool) -> [SteerDevice] {
         let ids = Set(AgentSettings.runsOnDeviceIds(
-            all.map { (deviceId: $0.deviceId, kind: $0.kind) },
+            all.map { (deviceId: $0.deviceId, kind: DesktopApp.pickerKind($0.kind, caps: $0.caps)) },
             boundId: boundId,
             assistant: assistant
         ))

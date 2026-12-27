@@ -48,7 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.R
 import com.exponential.app.data.api.AuthWebUrls
 import com.exponential.app.domain.EmailCodeSignUpCopy
-import com.exponential.app.data.api.OFFLINE_MESSAGE
+import com.exponential.app.data.api.isTransportMessage
 import com.exponential.app.ui.components.FailedActionToast
 import com.exponential.app.ui.components.FieldError
 import com.exponential.app.ui.components.GlassOAuthButton
@@ -534,4 +534,4 @@ internal fun Context.findActivity(): Activity? {
 
 /** [com.exponential.app.data.api.AuthApi]'s answer when a call never reached the server. */
 private fun isTransportFailure(message: String): Boolean =
-    message == OFFLINE_MESSAGE || message == "Network error"
+    isTransportMessage(message) || message == "Network error"

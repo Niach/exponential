@@ -181,7 +181,8 @@ fn agent_device(row: &domain::rows::DeviceRow, me: Option<&str>, team_id: Option
         label: row.label.clone().unwrap_or_else(|| device_id.clone()),
         icon: row.icon.clone(),
         server: row.is_server(),
-        kind: row.kind.clone(),
+        // #EXP-2919: a service beside the desktop app counts as one.
+        kind: if row.has_desktop_app() { Some("desktop".to_string()) } else { row.kind.clone() },
         online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
         cloud_badge: None,
         pickable: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),

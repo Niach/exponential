@@ -355,6 +355,11 @@ pub struct InstallSpec {
     /// `NetConfig::default()` in the apps: https://relay.exponential.at,
     /// n0 relays off. `NetConfig::local_only()` in the tests.
     pub net: NetConfig,
+    /// #EXP-2919: [`Self::device_id`] is a device this install no longer is
+    /// (its computer's service took over), named until that one's rows moved
+    /// (`devices.merge` reads it as the proof). Its row being gone is no
+    /// reason to wait: the install registers without one.
+    pub leftover_device: bool,
 }
 
 /// Brings `node`'s access allowlist to exactly the endpoint ids in
@@ -663,10 +668,18 @@ enum Registered {
 }
 
 async fn register(inner: &Arc<Inner>, identity: &Identity) -> Registered {
+    let named = inner.spec.device_id.as_deref();
+    match register_as(inner, identity, named).await {
+        Registered::UnknownDevice if inner.spec.leftover_device => register_as(inner, identity, None).await,
+        registered => registered,
+    }
+}
+
+async fn register_as(inner: &Arc<Inner>, identity: &Identity, device_id: Option<&str>) -> Registered {
     let input = Registration {
         kind: inner.spec.kind,
         user_id: &inner.spec.user_id,
-        device_id: inner.spec.device_id.as_deref(),
+        device_id,
         label: inner.spec.label.as_deref(),
         platform: Some(std::env::consts::OS),
     }

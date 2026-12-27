@@ -527,7 +527,7 @@ export function chatStoreSafeAccount(account: string): boolean {
 }
 
 /** The desktop store's own file names (beside the account's sync store). */
-const DESKTOP_STORE_FILES = new Set([`chat-store.sqlite`, `chat-store.sqlite-wal`, `chat-store.sqlite-shm`, `chat-store.sqlite-journal`])
+const DESKTOP_STORE_FILES = new Set([`chat-store.sqlite`, `chat-store.sqlite-wal`, `chat-store.sqlite-shm`, `chat-store.sqlite-journal`, `chat-store.sqlite-compact`, `chat-store.sqlite-compact-journal`])
 
 /** Whether `path` (relative to the data dir or the OPFS root) is one of
  *  `account`'s chat store files. */

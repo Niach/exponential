@@ -216,24 +216,28 @@ enum DecisionAttachmentsError: Error {
 }
 
 extension ChatCardAnswer {
-    /// THE answer path (`sessions.answer`): a decision first uploads its
-    /// card's strip and carries the ids; a dismiss carries none. A failure
-    /// throws (the caller's failure toast) and the strip stays.
+    /// THE answer path (`sessions.answer`, through THE answer outbox): a
+    /// decision first uploads its card's strip and carries the ids; a dismiss
+    /// carries none. A failure throws (the caller's failure toast) and the
+    /// strip stays. #EXP-2937: false = kept on the device (the outbox locks
+    /// the card and says so).
     @MainActor
-    func send(accountId: String, sessionsApi: SessionsApi, attachmentsApi: AttachmentsApi) async throws {
+    @discardableResult
+    func send(accountId: String, attachmentsApi: AttachmentsApi) async throws -> Bool {
         if dismissed {
-            try await sessionsApi.dismissCard(accountId: accountId, messageId: messageId)
-            return
+            return try await AnswerOutbox.shared.answer(accountId: accountId, .dismiss(messageId: messageId)) == .sent
         }
         let staged = DecisionDrafts.shared.stagedAttachments(messageId)
         let attachmentIds = try await staged?.uploadAll(accountId: accountId, api: attachmentsApi) ?? []
-        try await sessionsApi.answer(
-            accountId: accountId, messageId: messageId, answer: answer, decision: decision,
+        let result = try await AnswerOutbox.shared.answer(accountId: accountId, CardAnswer(
+            messageId: messageId, answer: answer, decision: decision,
             fresh: fresh, feedback: feedback, answers: answers, surfaceData: surfaceData,
             attachmentIds: attachmentIds,
             annotations: staged?.uploadedAnnotations ?? []
-        )
+        ))
+        guard result == .sent else { return false }
         staged?.clear()
+        return true
     }
 }
 

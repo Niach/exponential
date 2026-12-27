@@ -85,6 +85,16 @@ async function user(prefix = `host-test-`): Promise<string> {
 const ctx = (userId: string) =>
   ({ session: { user: { id: userId } }, db, request: new Request(`http://x.test`) }) as never
 const devicesAs = (userId: string) => devicesRouter.createCaller(ctx(userId))
+/** #EXP-2934: a launch after Remove needs a new sign-in on the box. */
+async function signedInAgainAs(userId: string) {
+  const id = crypto.randomUUID()
+  await db.execute(sql`
+    INSERT INTO auth_sessions (id, token, user_id, expires_at, created_at, updated_at)
+    VALUES (${id}, ${id}, ${userId}, now() + interval '1 day', now() + interval '1 second', now())
+  `)
+  return devicesRouter.createCaller({ session: { user: { id: userId }, session: { id } }, db, request: new Request(`http://x.test`) } as never)
+}
+const boxAs = async (userId: string, launch?: boolean) => (launch ? signedInAgainAs(userId) : devicesAs(userId))
 const adminAs = (userId: string) => adminRouter.createCaller(ctx(userId))
 
 /** FEED-154: a machine's ed25519 key, as the CLI daemon keeps it. */
@@ -325,7 +335,7 @@ describe.skipIf(!ready.ok)(`FEED-149: squats, the owner's drop, the holder's nam
     userId: string,
     deviceId: string,
     extra: { launch?: boolean; key?: ReturnType<ReturnType<typeof machineKey>[`prove`]> } = {}
-  ) => devicesAs(userId).register({ deviceId, label: `box`, kind: `server`, doctor, ...extra })
+  ) => boxAs(userId, extra.launch).then((box) => box.register({ deviceId, label: `box`, kind: `server`, doctor, ...extra }))
 
   it(`a teammate's OLDER row (the box owner removed and re-registered the box) cannot take the box over`, async () => {
     const w = await world()
@@ -546,7 +556,7 @@ describe.skipIf(!ready.ok)(`FEED-155: Remove acts like an unshare`, () => {
       sendSession({ userId: w.mate, input: { teamId: w.teamId, deviceId: w.deviceId, text: `orphan` } })
     ).rejects.toMatchObject({ code: `NOT_FOUND` })
     // The owner's daemon launches again and re-shares: it hosts again.
-    await devicesAs(w.boxOwner).register({
+    await (await signedInAgainAs(w.boxOwner)).register({
       deviceId: w.deviceId,
       label: `box`,
       kind: `server`,
@@ -578,7 +588,7 @@ describe.skipIf(!ready.ok)(`FEED-155: Remove acts like an unshare`, () => {
 // EXP-1417: a removed row came back on the running build's next heartbeat
 // miss or re-dial; a removal now stands until that build's next launch.
 describe.skipIf(!ready.ok)(`EXP-1417: Remove sticks`, () => {
-  it(`a removed machine stays removed until its build launches again`, async () => {
+  it(`a removed machine stays removed until somebody signs in on it again`, async () => {
     const w = await world()
     await devicesAs(w.boxOwner).remove({ deviceId: w.deviceId })
     const beat = await devicesAs(w.boxOwner).heartbeat({ deviceId: w.deviceId, activeSessions: 0, defaultsSyncedAt: null })
@@ -588,7 +598,7 @@ describe.skipIf(!ready.ok)(`EXP-1417: Remove sticks`, () => {
     expect(await shareOfRow(w.boxOwner, w.deviceId)).toBeUndefined()
     // Removing it again is NOT_FOUND, never a silent success.
     await expect(devicesAs(w.boxOwner).remove({ deviceId: w.deviceId })).rejects.toMatchObject({ code: `NOT_FOUND` })
-    const launched = await devicesAs(w.boxOwner).register({
+    const launched = await (await signedInAgainAs(w.boxOwner)).register({
       deviceId: w.deviceId,
       label: `box`,
       kind: `server`,
@@ -710,7 +720,7 @@ describe.skipIf(!ready.ok)(`FEED-154: the machine key`, () => {
 // not: the owner's Remove + relaunch made the squat's row the eldest.
 describe.skipIf(!ready.ok)(`FEED-159: the first-seen account pins`, () => {
   const register = (userId: string, deviceId: string, extra: { launch?: boolean; key?: ReturnType<ReturnType<typeof machineKey>[`prove`]> } = {}) =>
-    devicesAs(userId).register({ deviceId, label: `box`, kind: `server`, doctor, ...extra })
+    boxAs(userId, extra.launch).then((box) => box.register({ deviceId, label: `box`, kind: `server`, doctor, ...extra }))
   const pinOf = async (deviceId: string) =>
     (await db.select({ userId: deviceKeys.userId, publicKey: deviceKeys.publicKey }).from(deviceKeys).where(eq(deviceKeys.deviceId, deviceId)))[0]
   /** The box owner on an old client (no key), then a teammate squats the id. */
@@ -801,7 +811,7 @@ describe.skipIf(!ready.ok)(`FEED-159: the first-seen account pins`, () => {
 // transaction, writes back only this id's result, then plays the upgrade.
 describe.skipIf(!ready.ok)(`FEED-165: 0213 makes the earliest evidence first-seen`, () => {
   const register = (userId: string, deviceId: string, extra: { launch?: boolean; key?: ReturnType<ReturnType<typeof machineKey>[`prove`]> } = {}) =>
-    devicesAs(userId).register({ deviceId, label: `box`, kind: `server`, doctor, ...extra })
+    boxAs(userId, extra.launch).then((box) => box.register({ deviceId, label: `box`, kind: `server`, doctor, ...extra }))
   const pinOf = async (deviceId: string) =>
     (await db.select({ userId: deviceKeys.userId, publicKey: deviceKeys.publicKey }).from(deviceKeys).where(eq(deviceKeys.deviceId, deviceId)))[0]
   const migration = (file: string) =>

@@ -16,6 +16,9 @@ import GRDB
 final class SessionOutbox {
     static let shared = SessionOutbox()
 
+    /// #ERR-59: the drafts a send holds until its entry is stored.
+    weak var drafts: ComposerDrafts?
+
     /// The accounts whose `sending` entries were resent this launch.
     private var resumed = Set<String>()
     /// The entries with a send out right now (a resend never doubles one).
@@ -27,18 +30,26 @@ final class SessionOutbox {
         return formatter
     }()
 
-    /// Put a fresh entry at the bottom and send it.
+    /// Put a fresh entry at the bottom and send it. `stored` answers whether
+    /// the entry is in the table (#ERR-59: false = nothing holds the text but
+    /// the composer, and it is not sent).
     func send(
         accountId: String, sessionId: String, text: String, attachmentIds: [String],
-        scope: TeamsScope?, db: DatabaseManager, api: SessionsApi
+        scope: TeamsScope?, db: DatabaseManager, api: SessionsApi,
+        stored: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         let entry = MessageOutboxEntity(
             clientId: UUID().uuidString.lowercased(), sessionId: sessionId, text: text,
             createdAt: Self.iso.string(from: Date()), attachmentIds: attachmentIds
         )
-        guard let pool = try? db.pool(forAccountId: accountId) else { return }
-        pool.enqueueWrite { db in try entry.insert(db) }
-        deliver(entry, accountId: accountId, scope: scope, db: db, api: api)
+        guard let pool = try? db.pool(forAccountId: accountId) else { return stored(false) }
+        pool.asyncWrite({ db in try entry.insert(db) }) { _, result in
+            Task { @MainActor in
+                guard case .success = result else { return stored(false) }
+                stored(true)
+                self.deliver(entry, accountId: accountId, scope: scope, db: db, api: api)
+            }
+        }
     }
 
     /// A failed bubble's Retry: the SAME clientId, back to `sending`.

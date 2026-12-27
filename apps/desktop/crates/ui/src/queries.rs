@@ -1309,19 +1309,22 @@ pub(crate) fn remote_launch_devices<'a>(
     devices
 }
 
-struct OwnDeviceIdGlobal(String);
+/// The id, and whether the app was the device when it was read.
+struct OwnDeviceIdGlobal(String, bool);
 impl gpui::Global for OwnDeviceIdGlobal {}
 
-/// EXP-696: this install's steer device id, resolved ONCE per process.
+/// EXP-696: this install's steer device id, resolved ONCE per role.
 /// `steer::persistent_device_id` READS (and on a first run writes)
 /// settings.json, so it must never sit on a render pass — the machines list
 /// asks for it every frame.
 pub(crate) fn own_device_id(cx: &mut App) -> String {
-    if let Some(global) = cx.try_global::<OwnDeviceIdGlobal>() {
+    // #EXP-2919: signing in can make the computer's service the device.
+    let device = crate::ede_component::Role::current().is_device();
+    if let Some(global) = cx.try_global::<OwnDeviceIdGlobal>().filter(|global| global.1 == device) {
         return global.0.clone();
     }
     let id = crate::ede_component::device_id(&AuthContext::global(cx).data_dir);
-    cx.set_global(OwnDeviceIdGlobal(id.clone()));
+    cx.set_global(OwnDeviceIdGlobal(id.clone(), device));
     id
 }
 
@@ -1335,7 +1338,8 @@ pub(crate) fn device_computer_use_offered(device_id: &str, cx: &App) -> bool {
     }
     // The id is resolved once per process (the launch cluster asked first).
     let own = cx.try_global::<OwnDeviceIdGlobal>().map(|global| global.0.as_str());
-    if own == Some(device_id) {
+    // #EXP-2919: the computer's service answers off its row like any other.
+    if own == Some(device_id) && crate::ede_component::Role::current().is_device() {
         return crate::coding_flow::CodingHub::global_ref(cx).is_some_and(|hub| {
             let hub = hub.read(cx);
             crate::launch_options::computer_use_offered(true, hub.doctor.device.as_ref(), hub.settings.computer_use)
@@ -1358,7 +1362,7 @@ pub(crate) fn device_computer_use_offered(device_id: &str, cx: &App) -> bool {
 /// a signed-in app has not set.
 #[cfg(test)]
 pub(crate) fn set_own_device_id_for_test(id: &str, cx: &mut App) {
-    cx.set_global(OwnDeviceIdGlobal(id.to_string()));
+    cx.set_global(OwnDeviceIdGlobal(id.to_string(), true));
 }
 
 /// How long a FAILED `steer.config` fetch stays un-rearmed. The error path
@@ -1603,11 +1607,13 @@ pub(crate) fn launch_devices_with_phones(team_id: Option<&str>, cx: &mut App) ->
             .and_then(|row| row.is_default)
             .unwrap_or(false),
         // This build takes the pick (coding::doctor::RUN_CAPS).
-        computer_use_offered: crate::launch_options::computer_use_offered(
-            true,
-            own_doctor.as_ref(),
-            settings.computer_use,
-        ),
+        // #EXP-2919: beside the computer's service, off its row.
+        computer_use_offered: match crate::ede_component::Role::current() {
+            crate::ede_component::Role::Viewer => device_computer_use_offered(&own_device_id, cx),
+            crate::ede_component::Role::Device => {
+                crate::launch_options::computer_use_offered(true, own_doctor.as_ref(), settings.computer_use)
+            }
+        },
         defaults: settings,
         device_id: own_device_id.clone(),
     };

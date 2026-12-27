@@ -111,7 +111,7 @@ struct AssistantDeviceRow: View {
         // disabled), its line the state badge's label, never `Offline`.
         let presence = Dictionary(devices.map { ($0.deviceId, cloudSource.presence($0)) }, uniquingKeysWith: { a, _ in a })
         return AgentSettings.runsOnRows(
-            devices.map { (deviceId: $0.deviceId, kind: $0.kind, online: presence[$0.deviceId]?.pickable ?? $0.isOnline) },
+            devices.map { (deviceId: $0.deviceId, kind: DesktopApp.pickerKind($0.kind, caps: $0.caps), online: presence[$0.deviceId]?.pickable ?? $0.isOnline) },
             boundId: bound == nil ? draft.deviceId : nil,
             assistant: true
         ).map { row in

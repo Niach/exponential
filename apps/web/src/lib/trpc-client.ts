@@ -7,7 +7,7 @@ import {
   reportTransportFailure,
   reportTransportSuccess,
 } from "@/lib/connectivity"
-import { isTransportError, OFFLINE_ERROR_MESSAGE } from "@/lib/trpc-error"
+import { isTransportError, transportErrorMessage } from "@/lib/trpc-error"
 import type { AppRouter } from "@/routes/api/trpc/$"
 
 // Short human nouns per router, used to build "Couldn't update the issue"-style
@@ -49,9 +49,9 @@ function mutationErrorTitle(path: string): string {
 // authz layer writes human messages such as "Not a member of this team").
 // Zod validation errors serialize as a JSON array — skip those.
 function serverErrorDetail(error: unknown): string | undefined {
-  // EXP-533: a request that never reached the server reads as "you're
-  // offline", not as Chrome's "Failed to fetch".
-  if (isTransportError(error)) return OFFLINE_ERROR_MESSAGE
+  // EXP-533: a request that never reached the server says why
+  // (transport-errors.json), not Chrome's "Failed to fetch".
+  if (isTransportError(error)) return transportErrorMessage()
   if (!(error instanceof TRPCClientError)) return undefined
   const message = error.message?.trim()
   if (!message || message.length > 120) return undefined

@@ -953,6 +953,10 @@
             "label": "Default device"
           },
           {
+            "label": "Run in the background",
+            "description": "Sessions, CI and ARC keep working when the app is closed."
+          },
+          {
             "label": "Share with team",
             "description": "Teammates of a shared team can start sessions on this device."
           },
@@ -996,7 +1000,7 @@
           },
           {
             "label": "Remove device",
-            "description": "Remove this device until Exponential starts on it again."
+            "description": "Remove this device until someone signs in on it again."
           }
         ]
       },

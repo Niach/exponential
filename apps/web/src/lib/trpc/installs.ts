@@ -18,6 +18,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { router, authedProcedure, standingProcedure } from "@/lib/trpc"
 import { devices, installs, sessionKeys, sessions, teamMembers, teams } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
+import { holdSignInInTx } from "@/lib/auth/device-sign-ins"
 import { isUniqueViolation } from "@/lib/trpc/db-errors"
 import { loadSessionForUser, sessionDeviceOwner } from "@/lib/sessions/access"
 import { dropReaderKeysInTx, ownInstall } from "@/lib/sessions/tree-keys"
@@ -220,6 +221,8 @@ export const installsRouter = router({
         platform: input.platform || null,
         appVersion: client && (input.kind === `desktop` || input.kind === `daemon` || space) ? client.version.slice(0, 32) : null,
         deviceId: deviceRowId,
+        // #EXP-2934: a space's install ends with its space.
+        signInId: space ? null : (ctx.session.session?.id ?? null),
         x25519Public: input.x25519Public,
         // #EXP-1950: kept, so a client re-checks the binding (`installMessage`).
         registrationSignature: input.signature,
@@ -228,6 +231,10 @@ export const installsRouter = router({
 
       try {
         const registered = await ctx.db.transaction(async (tx) => {
+          // #EXP-2934: nothing registers on a sign-in that has just ended.
+          if (fields.signInId && !(await holdSignInInTx(tx, userId, fields.signInId))) {
+            throw new TRPCError({ code: `UNAUTHORIZED` })
+          }
           // Serializes one user's registrations, so the cap holds under races.
           await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`installs:${userId}`}))`)
           const [existing] = await tx

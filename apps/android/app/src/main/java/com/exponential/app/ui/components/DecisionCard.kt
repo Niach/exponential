@@ -992,7 +992,10 @@ internal class DecisionDecider(
     internal var onDecided: () -> Unit = {}
     var state by mutableStateOf<AnswerState?>(null)
 
-    val locked: Boolean get() = state.locksCard()
+    /** #EXP-2937: an answer of this card waits on this phone, or was just sent. */
+    internal var kept by mutableStateOf(false)
+
+    val locked: Boolean get() = state.locksCard() || kept
     val live: Boolean get() = !model.answered && !locked
 
     private val settle: (Boolean) -> Unit = { ok ->
@@ -1126,6 +1129,7 @@ internal fun rememberDecisionDecider(
     decider.actions = actions
     decider.surfaceHandle = surfaceHandle
     decider.toaster = toaster
+    decider.kept = model.row.id in com.exponential.app.data.outbox.LocalAnsweringCards.current
     decider.onDecided = onDecided
     return decider
 }

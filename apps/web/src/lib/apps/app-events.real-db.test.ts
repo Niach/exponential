@@ -28,6 +28,11 @@ const { upsertRecord } = await import(`@/lib/apps/records-service`)
 const { emitEventInTx } = await import(`@/lib/events`)
 const { dispatchEvent, listeningApps, forgetListeningApps, catchUpAppEvents } = await import(`@/lib/apps/app-events`)
 const { ensureAppAgentInTx } = await import(`@/lib/apps/app-agent`)
+// What a handler's run loads lazily, loaded before the first test: cold, on a
+// busy machine, it took longer than `until` waits (#VAPP-361).
+await import(`@/lib/apps/automations`)
+await import(`@/lib/emcp/apps-broker`)
+await (await import(`@/lib/apps/express-migrate/engine-check`)).serverEngine()
 const { envelopeHash } = await import(`@exponential_app/eui/host/package7`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)

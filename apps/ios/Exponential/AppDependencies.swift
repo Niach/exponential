@@ -366,6 +366,8 @@ final class AppDependencies: @unchecked Sendable {
             Task { @MainActor in steerSessions.reconnectAll(reason: reason) }
             // VAPP-235: the queued app record writes replay on the same edge.
             Task { @MainActor in recordOutbox.flushAll() }
+            // #EXP-2937: and the kept answers.
+            Task { @MainActor in AnswerOutbox.shared.kick() }
         }
         // #EDE-114: the chat store's foreground walk runs only on an
         // unmetered network.
@@ -387,6 +389,12 @@ final class AppDependencies: @unchecked Sendable {
         if let installNode { ChatStoreHub.shared.attach(node: installNode) }
         ChatStoreHub.shared.sync(accounts: Self.chatStoreAccounts(auth))
         treeKeys.start()
+        // #EXP-2937: THE answer path of every waiting card; what an earlier
+        // run could not send goes again.
+        let sessionsApi = self.sessionsApi
+        MainActor.assumeIsolated {
+            AnswerOutbox.shared.configure(AnswerOutboxHost.make(auth: auth, db: db, sessionsApi: sessionsApi))
+        }
         // VAPP-235: what the app hosts queued last time replays at launch.
         Task { @MainActor in recordOutbox.flushAll() }
         // Claim-once loop: stamps the device timezone on accounts that never
@@ -418,5 +426,8 @@ extension AppDependencies {
     /// go. A session expiry never comes here (its store stays).
     func signOutChatStore(accountId: String) {
         ChatStoreHub.shared.signOut(accountId: accountId)
+        // #ERR-59: the unsent composer drafts on this device, too.
+        let composerDrafts = composerDrafts
+        Task { @MainActor in composerDrafts.signOut(accountId: accountId) }
     }
 }

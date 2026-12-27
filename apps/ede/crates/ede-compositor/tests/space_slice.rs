@@ -570,7 +570,7 @@ fn the_homes_of_a_gone_compositor_go() {
     let compositor = dir.path().join("arcos-compositor");
     common::exec::write_exec(&compositor, "#!/bin/sh\nsleep 60\n:\n");
     let mut running = std::process::Command::new(&compositor).spawn().unwrap();
-    until("the stand-in compositor never started", || std::fs::read_to_string(format!("/proc/{}/comm", running.id())).is_ok_and(|comm| comm.trim() == "exponential-com"));
+    until("the stand-in compositor never started", || std::fs::read_to_string(format!("/proc/{}/comm", running.id())).is_ok_and(|comm| comm.trim() == "arcos-composito"));
     let mut other_program = std::process::Command::new("sleep").arg("60").spawn().unwrap();
     for pid in [me, running.id(), other_program.id(), 4_194_999] {
         std::fs::create_dir_all(root.join(format!("p{pid}/space-1/config"))).unwrap();
@@ -606,7 +606,7 @@ fn the_slices_of_a_gone_compositor_are_found() {
     let compositor = dir.path().join("arcos-compositor");
     common::exec::write_exec(&compositor, "#!/bin/sh\nsleep 60\n:\n");
     let mut running = std::process::Command::new(&compositor).spawn().unwrap();
-    until("the stand-in compositor never started", || std::fs::read_to_string(format!("/proc/{}/comm", running.id())).is_ok_and(|comm| comm.trim() == "exponential-com"));
+    until("the stand-in compositor never started", || std::fs::read_to_string(format!("/proc/{}/comm", running.id())).is_ok_and(|comm| comm.trim() == "arcos-composito"));
     let mut other_program = std::process::Command::new("sleep").arg("60").spawn().unwrap();
     std::fs::write(
         tools.dir.join("units"),

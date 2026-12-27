@@ -93,6 +93,7 @@ struct DeviceSettingsSheet: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.cloudDeviceSource) private var cloudSource
 
     /// Typing/tapping settles before a save goes out — the issue-detail
     /// autosave window.
@@ -283,7 +284,11 @@ struct DeviceSettingsSheet: View {
                     if device.isServer {
                         updateSection(device)
                     }
-                    removeSection(device)
+                    // #EXP-2934: a cloud device is deleted (its menu), never
+                    // removed.
+                    if device.rowId.flatMap(cloudSource.view) == nil {
+                        removeSection(device)
+                    }
                 }
                 // EXP-603: the sheet's own background shows through the
                 // grouped list; rows carry the glass fill.

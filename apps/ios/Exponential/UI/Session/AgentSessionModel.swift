@@ -1989,10 +1989,22 @@ final class AgentSessionModel {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachmentIds.isEmpty, sendsThroughOutbox(trimmed) else { return false }
         sendError = nil
+        // #ERR-59: the draft on disk goes only once the message is stored.
+        let key = ComposerDraft.Target.session(sessionId).key
+        let drafts = SessionOutbox.shared.drafts?.writer(accountId: accountId)
+        drafts?.holdForSend(key)
         SessionOutbox.shared.send(
             accountId: accountId, sessionId: sessionId, text: trimmed, attachmentIds: attachmentIds,
             scope: sendScope, db: db, api: sessionsApi
-        )
+        ) { [weak self] stored in
+            if !stored, let self {
+                // Nothing holds the message: its text is back in the field.
+                let typed = self.trimmedDraft
+                self.draftText = typed.isEmpty ? trimmed : "\(trimmed)\n\n\(typed)"
+                drafts?.write(key: key, teamId: self.session?.teamId ?? "", text: self.draftText)
+            }
+            drafts?.sendSettled(key)
+        }
         return true
     }
 

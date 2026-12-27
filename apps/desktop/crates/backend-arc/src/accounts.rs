@@ -50,6 +50,20 @@ impl Choice {
             none
         })
     }
+
+    /// What is picked for `agent` in the backend's `store`: nothing while
+    /// the other CLI is the picked one.
+    pub fn of(store: &Store, agent: CodingAgent) -> Choice {
+        let picked = Choice::load(&store.file(FILE), agent);
+        if picked.agent == agent {
+            return picked;
+        }
+        Choice {
+            agent,
+            account: None,
+            model: None,
+        }
+    }
 }
 
 /// This computer's account store. A worker's own data dir is its backend's,
@@ -82,11 +96,12 @@ pub struct Login {
     pub moved: Option<Moved>,
 }
 
-/// A run on another login than the chosen one.
+/// A run on another login than the chosen one. It is said on the ARC and in
+/// the feed, so it names neither login: an address never goes there
+/// (amendments 24).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Moved {
-    pub from: String,
-    pub to: String,
+    pub agent: CodingAgent,
     pub why: Why,
 }
 
@@ -99,18 +114,24 @@ pub enum Why {
 
 impl Moved {
     pub fn say(&self, lang: Lang) -> String {
-        let now = chrono::Local::now();
-        let Moved { from, to, .. } = self;
+        self.say_at(lang, &chrono::Local::now())
+    }
+
+    /// [`Self::say`] at `now`, in its time zone.
+    fn say_at<Tz: chrono::TimeZone>(&self, lang: Lang, now: &chrono::DateTime<Tz>) -> String {
+        let name = crate::agent::spoken(self.agent);
         let german = lang == Lang::De;
         match (self.why, german) {
-            (Why::SignedOut, false) => format!("{from} is signed out, so I'm using {to}."),
-            (Why::SignedOut, true) => format!("{from} ist abgemeldet, ich nutze {to}."),
-            (Why::OutOfQuota(resets_at), german) => match (until(resets_at, &now, german), german) {
-                (Some(t), false) => format!("{from} is out of quota until {t}, so I'm using {to}."),
-                (None, false) => format!("{from} is out of quota, so I'm using {to}."),
-                (Some(t), true) => format!("Das Kontingent von {from} ist bis {t} aufgebraucht, ich nutze {to}."),
-                (None, true) => format!("Das Kontingent von {from} ist aufgebraucht, ich nutze {to}."),
-            },
+            (Why::SignedOut, false) => format!("Your {name} account is signed out, so I'm using another one."),
+            (Why::SignedOut, true) => format!("Dein {name}-Konto ist abgemeldet, ich nutze ein anderes."),
+            (Why::OutOfQuota(resets_at), false) => {
+                let until = until(resets_at, now, german).map_or(String::new(), |t| format!(" until {t}"));
+                format!("Your {name} account has reached its limit{until}, so I'm using another one.")
+            }
+            (Why::OutOfQuota(resets_at), true) => {
+                let until = until(resets_at, now, german).map_or(String::new(), |t| format!(" bis {t}"));
+                format!("Dein {name}-Konto hat sein Limit{until} erreicht, ich nutze ein anderes.")
+            }
         }
     }
 }
@@ -128,8 +149,8 @@ pub fn pick(local: &LocalAgent, choice: &Choice) -> Option<Login> {
     let pick = local.pick_account(choice.account.as_deref(), model);
     let account = pick.account?;
     let moved = pick.moved.map(|m| {
-        log::info!("arc: the agent's login is used up; another one takes over");
-        log::debug!("arc: {}", m.message);
+        // By their ids: `m.message` names them by their addresses.
+        log::info!("arc: the {} login {} can't be used now; {} takes over", choice.agent, m.from, m.to);
         let now = Utc::now().timestamp_millis();
         let from = store
             .usage(choice.agent)
@@ -142,8 +163,7 @@ pub fn pick(local: &LocalAgent, choice: &Choice) -> Option<Login> {
                 }
                 _ => Why::SignedOut,
             },
-            from: from.map_or(m.from, |f| f.name),
-            to: m.to_name,
+            agent: choice.agent,
         }
     });
     Some(Login {
@@ -183,6 +203,41 @@ fn subdirs(dir: &Path) -> impl Iterator<Item = PathBuf> {
     entries(dir).filter(|p| p.is_dir())
 }
 
+/// `agent` answers from the next turn on, on the login `account` (its id)
+/// and `model`: what `arcd agent use` and the phone's `agent.use` (amendments
+/// 24) both store. One left out stays as it was picked for `agent`. An `Err`
+/// for an unknown login or model comes before anything is changed.
+pub fn use_login(
+    store: &Store,
+    accounts: Option<&AccountStore>,
+    agent: CodingAgent,
+    account: Option<&str>,
+    model: Option<&str>,
+) -> Result<(), String> {
+    if let Some(id) = account {
+        if accounts.and_then(|s| profiles::get(s.dir(), agent, id)).is_none() {
+            return Err(format!("no {agent} login with this id on this computer"));
+        }
+    }
+    if let Some(model) = model {
+        let known = agent.model_values().contains(&model)
+            || (agent == CodingAgent::Claude && claude_model_pick(model).is_some());
+        if !known {
+            return Err(format!("model `{model}`: {}", agent.model_values().join(", ")));
+        }
+    }
+    let kept = Choice::of(store, agent);
+    let choice = Choice {
+        agent,
+        account: account.map(|id| id.trim().to_string()).or(kept.account),
+        model: model.map(str::to_string).or(kept.model),
+    };
+    store
+        .save_choice(&choice)
+        .map_err(|e| format!("save the agent's account: {e}"))?;
+    choose(store, Some(Who::of(agent))).map_err(|e| format!("save who answers: {e}"))
+}
+
 // --- `arcd agent` ------------------------------------------------------------
 
 pub const USAGE: &str = "  arcd agent [list]                 the logins your ARC's agent can run on, with their usage
@@ -220,24 +275,7 @@ fn run(store: &Store, agent: CodingAgent, accounts: &AccountStore, args: &[Strin
             let logins = accounts.usage(agent);
             let login = find(&logins, agent, account)?;
             let model = model.trim();
-            let known = agent.model_values().contains(&model)
-                || (agent == CodingAgent::Claude && claude_model_pick(model).is_some());
-            if !known {
-                return Err(format!("model `{model}`: {}", agent.model_values().join(", ")));
-            }
-            let choice = Choice {
-                agent,
-                account: Some(login.profile_id.clone()),
-                model: Some(model.into()),
-            };
-            store
-                .save_choice(&choice)
-                .map_err(|e| format!("save the agent's account: {e}"))?;
-            let who = match agent {
-                CodingAgent::Codex => Who::Codex,
-                _ => Who::Claude,
-            };
-            choose(store, Some(who)).map_err(|e| format!("save who answers: {e}"))?;
+            use_login(store, Some(accounts), agent, Some(&login.profile_id), Some(model))?;
             Ok(format!(
                 "Your ARC talks to {agent} as {} on {model}, from its next turn.",
                 login.name
@@ -430,6 +468,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn what_is_left_out_stays_picked() {
+        let rows = [("0000000a", "a@x.at", true, 0), ("0000000b", "b@x.at", true, 0)];
+        let (dir, accounts) = logins("use-login", &rows);
+        let store = Store::new(dir.join("arc"));
+        let pick = |agent, account, model| use_login(&store, Some(&accounts), agent, account, model);
+        let stored = || {
+            let c = Choice::load(&store.file(FILE), CodingAgent::Claude);
+            (c.agent, c.account, c.model)
+        };
+        let of = |agent, account: Option<&str>, model: Option<&str>| {
+            (agent, account.map(str::to_string), model.map(str::to_string))
+        };
+        use CodingAgent::{Claude, Codex};
+        pick(Claude, Some("0000000a"), Some("opus")).unwrap();
+        pick(Claude, Some("0000000b"), None).unwrap();
+        assert_eq!(stored(), of(Claude, Some("0000000b"), Some("opus")));
+        pick(Claude, None, Some("sonnet")).unwrap();
+        assert_eq!(stored(), of(Claude, Some("0000000b"), Some("sonnet")));
+        // Unknown: nothing changes, not even the half that is known.
+        choose(&store, Some(Who::Exponential)).unwrap();
+        assert!(pick(Claude, Some("0000000c"), Some("opus")).is_err());
+        assert!(pick(Claude, Some("0000000a"), Some("gpt-6-sol")).is_err());
+        assert!(pick(Codex, Some("0000000a"), None).is_err(), "a Claude login");
+        assert!(use_login(&store, None, Claude, Some("0000000a"), None).is_err());
+        assert_eq!(stored(), of(Claude, Some("0000000b"), Some("sonnet")));
+        assert_eq!(chosen(&store, Claude), Some(Who::Exponential));
+        // The other CLI starts with nothing of the first one's.
+        pick(Codex, None, Some("gpt-6-sol")).unwrap();
+        assert_eq!(stored(), of(Codex, None, Some("gpt-6-sol")));
+        assert_eq!(chosen(&store, Claude), Some(Who::Codex));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_conversation_goes_on_only_where_its_login_keeps_it() {
         let (dir, accounts) = logins("resume", &[("0000000a", "a@x.at", true, 0)]);
         std::fs::create_dir_all(dir.join("agents/claude/0000000a/projects/-home")).unwrap();
@@ -456,18 +528,69 @@ pub(crate) mod tests {
 
     #[test]
     fn a_move_in_plain_words() {
-        let moved = |why| Moved {
-            from: "a@x.at".into(),
-            to: "b@x.at".into(),
-            why,
+        use chrono::{FixedOffset, TimeZone};
+        let now = FixedOffset::east_opt(3600).unwrap().with_ymd_and_hms(2026, 12, 22, 16, 40, 0).unwrap();
+        let at_20 = Some(now.timestamp_millis() + 200 * 60_000);
+        let say = |agent, why, lang| Moved { agent, why }.say_at(lang, &now);
+        use CodingAgent::{Claude, Codex};
+        for (agent, why, en, de) in [
+            (
+                Claude,
+                Why::SignedOut,
+                "Your Claude account is signed out, so I'm using another one.",
+                "Dein Claude-Konto ist abgemeldet, ich nutze ein anderes.",
+            ),
+            (
+                Claude,
+                Why::OutOfQuota(at_20),
+                "Your Claude account has reached its limit until 20:00, so I'm using another one.",
+                "Dein Claude-Konto hat sein Limit bis 20:00 Uhr erreicht, ich nutze ein anderes.",
+            ),
+            (
+                Codex,
+                Why::OutOfQuota(None),
+                "Your Codex account has reached its limit, so I'm using another one.",
+                "Dein Codex-Konto hat sein Limit erreicht, ich nutze ein anderes.",
+            ),
+        ] {
+            assert_eq!(say(agent, why, Lang::En), en);
+            assert_eq!(say(agent, why, Lang::De), de);
+        }
+    }
+
+    /// A real move between two logins with addresses says none of them.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_says_no_address() {
+        use std::os::unix::fs::PermissionsExt;
+        let rows = [
+            ("0000000a", "a@x.at", true, 0),
+            ("0000000b", "b@x.at", true, 100),
+            ("0000000c", "c@x.at", false, 0),
+        ];
+        let (dir, store) = logins("no-address", &rows);
+        let program = dir.join("claude");
+        std::fs::write(&program, "#!/bin/sh\necho '{\"loggedIn\":true}'\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let local = local(CodingAgent::Claude, program.to_str(), Some(&store));
+        let moved = |account: &str| {
+            let choice = Choice {
+                agent: CodingAgent::Claude,
+                account: Some(account.into()),
+                model: None,
+            };
+            let login = pick(&local, &choice).unwrap();
+            assert_eq!(login.account.as_deref(), Some("0000000a"));
+            login.moved.unwrap()
         };
-        assert_eq!(
-            moved(Why::SignedOut).say(Lang::En),
-            "a@x.at is signed out, so I'm using b@x.at."
-        );
-        assert_eq!(
-            moved(Why::OutOfQuota(None)).say(Lang::De),
-            "Das Kontingent von a@x.at ist aufgebraucht, ich nutze b@x.at."
-        );
+        let (spent, out) = (moved("0000000b"), moved("0000000c"));
+        assert!(matches!(spent.why, Why::OutOfQuota(Some(_))));
+        assert_eq!(out.why, Why::SignedOut);
+        for moved in [spent, out] {
+            for said in [moved.say(Lang::En), moved.say(Lang::De), format!("{moved:?}")] {
+                assert!(!said.contains('@') && !said.contains("x.at"), "{said}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
