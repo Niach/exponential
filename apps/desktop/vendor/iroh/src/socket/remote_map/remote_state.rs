@@ -511,6 +511,7 @@ impl RemoteStateActor {
             for conn in self.connections.values_mut() {
                 conn.unheard_since = None;
             }
+            self.state.scheduled_open_path = Some(Instant::now());
             self.trigger_holepunching();
         }
     }
@@ -847,8 +848,10 @@ impl RemoteStateActor {
         let both = |c: &ConnectionState| {
             c.paths.values().any(|p| p.is_relay()) && c.paths.values().any(|p| p.is_ip())
         };
+        let unheard = |c: &ConnectionState| c.unheard_since.is_some();
         if !self.connections.is_empty()
-            && (self.state.direct_lost || self.connections.values().any(both))
+            && (self.state.direct_lost
+                || self.connections.values().any(|c| both(c) || unheard(c)))
         {
             Some(self.state.listening.map_or_else(Instant::now, |(last, _)| last + LISTEN_INTERVAL))
         } else {
