@@ -62,8 +62,8 @@ pub trait Trust: Send + Sync {
     fn check(&self, peer: &HandshakePayload) -> Result<(), String>;
 
     /// Whether `endpoint` (an eNet id) is one of the user's phones now. Only
-    /// a phone app may steer this computer (`agent.*`, `apps.*`, `listen.*`,
-    /// `voice.*`): the user's other computers and ARCs reach it too.
+    /// a phone app is heard (its commands, the live feed, the ARC it relays):
+    /// the user's other computers and ARCs reach this one too.
     fn is_phone(&self, _endpoint: &str) -> bool {
         false
     }

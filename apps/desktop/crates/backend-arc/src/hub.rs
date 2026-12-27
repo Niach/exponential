@@ -598,6 +598,11 @@ impl Hub {
     }
 
     fn on_relay(&mut self, from: String, bytes: &[u8], now: Instant) {
+        // The live feed, commands and what an ARC sends all come through a
+        // phone app: nobody else is heard, whatever it says (#ARC-87).
+        if !self.trust.is_phone(&from) {
+            return log::warn!("arc: a message from {from}, which is no phone of this user: ignored");
+        }
         if publisher::is_feed(bytes) {
             if let Some(req) = publisher::decode_request(bytes) {
                 for b in self.publisher.request(&from, req) {
@@ -611,9 +616,6 @@ impl Hub {
             return;
         }
         if arc_proto::voice_wire::is_voice(bytes) {
-            if !self.trust.is_phone(&from) {
-                return log::warn!("arc: a command from {from}, which is no phone of this user: ignored");
-            }
             return self.on_phone_voice(from, bytes, now);
         }
         let env = match Envelope::decode(bytes) {

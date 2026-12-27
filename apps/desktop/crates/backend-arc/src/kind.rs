@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use device_registry::Answer;
 
-use crate::pair::{pair, qr, Progress};
+use crate::pair::{pair_until, qr, Progress};
 use crate::session::hex;
 use crate::store::Store;
 use crate::worker::{self, WorkerConfig};
@@ -214,10 +214,7 @@ pub fn pair_new(data_dir: &Path, a: &AddArgs, stop: impl std::future::Future<Out
         if !a.local {
             let _ = node.online(Duration::from_secs(10)).await;
         }
-        let paired = tokio::select! {
-            paired = pair(node.clone(), seed, &a.name, a.timeout, on_progress) => paired.map_err(|e| e.to_string()),
-            () = stop => Err("stopped".into()),
-        };
+        let paired = pair_until(node.clone(), seed, &a.name, a.timeout, stop, on_progress).await.map_err(|e| e.to_string());
         let _ = node.shutdown().await;
         paired
     });

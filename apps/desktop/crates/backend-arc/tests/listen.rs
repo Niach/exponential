@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use arc_display::Display;
-use arc_proto::noise::HandshakePayload;
+use arc_proto::frame::Kind;
+use arc_proto::noise::{HandshakePayload, Initiator};
+use arc_proto::relay::Envelope;
 use arc_proto::sealed::{Command, Event, Sealed};
 use arc_proto::voice_wire;
 use backend_arc::agent::Agent;
@@ -15,6 +17,7 @@ use backend_arc::hub::listen::{LISTEN_SILENCE, LOAD_WAIT};
 use backend_arc::hub::{Hub, Input, Output, FINAL_WAIT, SETTLE};
 use backend_arc::modules::Modules;
 use backend_arc::net::StaticTrust;
+use backend_arc::publisher;
 use backend_arc::session::{Me, Trust};
 use backend_arc::speech::{SpeakAs, Speech, SpeechEvent};
 use device_registry::net::now_secs;
@@ -346,6 +349,8 @@ fn only_a_current_phone_is_heard() {
     }
     registry.add_revocation(approver.revoke(id(5).as_bytes(), now_secs())).unwrap();
     let mut rig = Rig::trusting(Arc::new(StaticTrust(registry)));
+    // Something the live feed keeps for those who come later.
+    rig.hub.handle(Input::Speech(SpeechEvent::Unavailable { reason: "x".into(), deaf: false }), rig.now);
     let stranger = (6, DeviceKind::Phone, false);
     for (seed, kind, heard) in devices.into_iter().chain([stranger]) {
         for command in [Command::VoicesGet, Command::ListenStart { listen: 1, lang: "de".into() }] {
@@ -353,6 +358,14 @@ fn only_a_current_phone_is_heard() {
             assert_eq!(!answers.is_empty(), heard, "{seed} {kind:?} {command:?}");
         }
         assert_eq!(!rig.said().is_empty(), heard, "{seed} {kind:?}");
+        // The live feed (what is said and shown here), and an ARC's handshake.
+        let subscribe = [publisher::MAGIC, br#"{"t":"subscribe","since":0}"#].concat();
+        let (_, hello) = Initiator::start(&[8; 32], None).unwrap();
+        let handshake = Envelope { arc_pk: [8; 32], kind: Kind::Handshake, bytes: hello }.encode().unwrap();
+        for bytes in [subscribe, handshake] {
+            let sent = rig.hub.handle(Input::Relay { from: id(seed).to_string(), bytes }, rig.now);
+            assert_eq!(!sent.is_empty(), heard, "{seed} {kind:?}");
+        }
     }
     assert!(rig.from("no endpoint", Command::VoicesGet).is_empty());
 }
