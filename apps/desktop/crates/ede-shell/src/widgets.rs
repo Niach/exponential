@@ -529,9 +529,9 @@ fn details_close(shell: &SharedShell, cx: &mut App) {
     closed(shell, DETAIL, cx);
 }
 
-/// The details of the first dock widget (the goldens).
+/// What a press on the first dock widget opens (the goldens: the processor's).
 pub fn details_first(shell: &SharedShell, cx: &mut App) {
-    let first = shell.borrow().widgets.borrow().slots.of(DOCK_RIGHT).first().map(|p| Details { id: p.id.clone(), screen: p.screen.clone(), params: Map::new() });
+    let first = shell.borrow().widgets.borrow().slots.of(DOCK_RIGHT).first().map(|p| Details { id: p.id.clone(), screen: "details".into(), params: Map::from_iter([("reading".to_string(), json!(p.screen))]) });
     if let Some(first) = first {
         details_show(shell, first, cx);
     }
