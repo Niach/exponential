@@ -155,6 +155,8 @@ export function checksQueuedText(prNumber: number, names: readonly string[], hel
   const head = `CI on #${prNumber}: ${list(names)} queued for ${COPY.queuedFlagMinutes}+ minutes`
   if (held) {
     const why = ciHeldText(held)
+    const expected = held.reason === `offline` ? ` None is online or switched on right now. That is expected: it starts by itself when one is back, no need to escalate.` : null
+    if (expected) return `${head}; ${why.charAt(0).toLowerCase()}${why.slice(1)}.${expected}`
     return `${head}; ${why.charAt(0).toLowerCase()}${why.slice(1)}. That is expected: it starts when the runner frees up, no need to escalate.`
   }
   return `${head}; no runner picked ${names.length === 1 ? `it` : `them`} up. Tell a person if it stays queued.`
@@ -162,7 +164,8 @@ export function checksQueuedText(prNumber: number, names: readonly string[], hel
 
 // ── #EXP-2512 HELD: a queued job a runner declined (pr-checks.json `held*`) ──
 
-export type CiHeldReason = `game` | `fullscreen` | `update` | `other`
+/** `offline` (#EXP-2942): the server's, no runner declined: none is online. */
+export type CiHeldReason = `game` | `fullscreen` | `update` | `offline` | `other`
 
 /** Why a queued job waits: the declining runner's label (null = unknown)
  *  and the reason kind. */
@@ -191,6 +194,7 @@ export function ciHeldReason(ok: boolean, message: string | null | undefined): C
 /** `Waiting for mint's runner (paused: game)`. */
 export function ciHeldText(held: CiHeld): string {
   const copy = uiFixture.copy.held
+  if (held.reason === `offline`) return copy.offline
   const why = copy.why[held.reason] ?? copy.why.other
   const runner = held.runner?.trim()
   return (runner ? copy.runner.replace(`{runner}`, runner) : copy.anyRunner).replace(`{why}`, why)
@@ -211,7 +215,7 @@ export interface HeldJobLike {
   heldReason?: string | null
 }
 
-const HELD_REASONS = new Set<string>([`game`, `fullscreen`, `update`, `other`])
+const HELD_REASONS = new Set<string>([`game`, `fullscreen`, `update`, `offline`, `other`])
 
 /** The PR's held wait (`prHeld` cases): merge state `testing` = the jobs
  *  of its train run's CI runs (`merge_train_id`); `checks` = the jobs of

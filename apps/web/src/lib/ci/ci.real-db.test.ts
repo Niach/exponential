@@ -847,9 +847,9 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const macCheck = async () =>
       (await db.select().from(commitChecks).where(and(eq(commitChecks.repositoryId, f.repositoryId), eq(commitChecks.name, `mac`))))[0]!
     expect((await macCheck()).status).toBe(`queued`)
-    await runs.ciTick(new Date(Date.now() + (24 * 60 - 1) * 60_000))
+    await runs.ciTick(new Date(Date.now() + (7 * 24 * 60 - 1) * 60_000))
     expect((await db.select().from(ciJobs).where(eq(ciJobs.id, mac.id)))[0]!.status).toBe(`queued`)
-    await runs.ciTick(new Date(Date.now() + (24 * 60 + 1) * 60_000))
+    await runs.ciTick(new Date(Date.now() + (7 * 24 * 60 + 1) * 60_000))
     const [done] = await db.select().from(ciJobs).where(eq(ciJobs.id, mac.id))
     expect([done.status, done.conclusion, done.reason]).toEqual([`completed`, `timed_out`, `unclaimed`])
     const check = await macCheck()

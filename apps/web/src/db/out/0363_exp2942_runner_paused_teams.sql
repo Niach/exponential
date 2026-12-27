@@ -1,0 +1,1 @@
+ALTER TABLE "devices" ADD COLUMN "runner_paused_team_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL;

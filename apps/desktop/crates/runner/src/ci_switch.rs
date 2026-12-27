@@ -3,9 +3,10 @@
 //! tray needs no login of its own.
 //!
 //! The switch is the device's CI teams (`ci.setRunnerTeams`): Off serves
-//! none, so no new job comes and a running one finishes; the teams are kept
-//! here for On. CI that was turned off in the settings, or never on, has
-//! none kept: that is "Not set up".
+//! none, so no new job comes and a running one finishes (the server lets the
+//! teams' runs wait, `paused`); the teams are kept here for On. CI that was
+//! turned off in the settings, or never on, has none kept: that is "Not set
+//! up".
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -88,9 +89,13 @@ impl CiSwitch {
             let _ = std::fs::remove_file(&self.want);
             if let Some(next) = self.switch(want.trim() == "on", &teams) {
                 let (trpc, device_id) = (trpc.clone(), device_id.to_string());
-                let written = std::thread::Builder::new().name("ci-switch".into()).spawn(move || match api::ci::set_runner_teams(&trpc, &device_id, &next) {
-                    Ok(()) => log::info!("the tray's CI switch: this computer runs CI for {} teams", next.len()),
-                    Err(err) => log::warn!("the tray's CI switch: {err}"),
+                let written = std::thread::Builder::new().name("ci-switch".into()).spawn(move || {
+                    // Off = paused (#EXP-2942): the teams' runs wait for On.
+                    let sent = if next.is_empty() { api::ci::pause_runner_teams(&trpc, &device_id) } else { api::ci::set_runner_teams(&trpc, &device_id, &next) };
+                    match sent {
+                        Ok(()) => log::info!("the tray's CI switch: this computer runs CI for {} teams", next.len()),
+                        Err(err) => log::warn!("the tray's CI switch: {err}"),
+                    }
                 });
                 if let Err(err) = written {
                     log::warn!("the tray's CI switch: {err}");

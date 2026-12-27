@@ -310,7 +310,7 @@ pub fn home(computer: &Computer, info: Option<&Info>, exponential: &Exponential)
             (true, _, _) if !ci.running => "Not running".into(),
             (true, _, 0) => "Ready".into(),
             (true, _, count) => format!("Running {}", jobs(count)),
-            (false, true, 0) => "Off".into(),
+            (false, true, 0) => "Off · Checks no new pushes".into(),
             (false, true, count) => format!("Off · Finishing {}", jobs(count)),
             (false, false, _) => NOT_SET_UP.into(),
         };
@@ -449,6 +449,7 @@ mod tests {
             ("Nothing running".into(), vec!["ci Not set up leads".into(), "voice Not set up leads".into(), "arc Not set up leads".into()])
         );
         assert_eq!(says(&none, None, ci(false, true, 1), voice(false, "Off")), ("Running".into(), vec!["ci Off · Finishing 1 job false".into(), "voice Off false".into(), "arc Not set up leads".into()]));
+        assert_eq!(says(&none, None, ci(false, true, 0), None).1[0], "ci Off · Checks no new pushes false");
         // No CI and no app here: their rows are left out.
         let claude_out = info(Some(Who::Claude), [State::Ready, State::SignIn, State::Ready]);
         assert_eq!(says(&arc(&["a", "b"]), Some(&claude_out), None, None), ("Nothing running".into(), vec!["arc Claude is signed out leads".into()]));

@@ -212,13 +212,24 @@ pub struct RunnerTeamsInput<'a> {
     /// The steer device id (`devices.device_id`), not the row's id.
     pub device_id: &'a str,
     pub team_ids: &'a [String],
+    /// #EXP-2942: switched off for now, not taken away: the teams' runs wait
+    /// for this device. Older servers drop the key.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
 }
 
 /// #EXP-2305 (device-sharing.json `ci`): `ci.setRunnerTeams {deviceId,
 /// teamIds}`, the teams whose CI and hosted repository jobs the owner's
 /// device runs; the server refuses adding one on an unsupported platform.
 pub fn set_runner_teams(trpc: &TrpcClient, device_id: &str, team_ids: &[String]) -> Result<(), ApiError> {
-    let _: Value = trpc.mutation("ci.setRunnerTeams", &RunnerTeamsInput { device_id, team_ids })?;
+    let _: Value = trpc.mutation("ci.setRunnerTeams", &RunnerTeamsInput { device_id, team_ids, paused: false })?;
+    Ok(())
+}
+
+/// #EXP-2942: the tray's Off. The device serves no team, and the server
+/// remembers which ones it did.
+pub fn pause_runner_teams(trpc: &TrpcClient, device_id: &str) -> Result<(), ApiError> {
+    let _: Value = trpc.mutation("ci.setRunnerTeams", &RunnerTeamsInput { device_id, team_ids: &[], paused: true })?;
     Ok(())
 }
 
@@ -256,10 +267,11 @@ mod people_tests {
     fn set_runner_teams_sends_the_whole_set() {
         let teams = vec!["t1".to_string(), "t3".to_string()];
         assert_eq!(
-            serde_json::to_value(RunnerTeamsInput { device_id: "dev-1", team_ids: &teams }).unwrap(),
+            serde_json::to_value(RunnerTeamsInput { device_id: "dev-1", team_ids: &teams, paused: false }).unwrap(),
             serde_json::json!({"deviceId": "dev-1", "teamIds": ["t1", "t3"]})
         );
-        assert_eq!(serde_json::to_value(RunnerTeamsInput { device_id: "dev-1", team_ids: &[] }).unwrap(), serde_json::json!({"deviceId": "dev-1", "teamIds": []}));
+        assert_eq!(serde_json::to_value(RunnerTeamsInput { device_id: "dev-1", team_ids: &[], paused: false }).unwrap(), serde_json::json!({"deviceId": "dev-1", "teamIds": []}));
+        assert_eq!(serde_json::to_value(RunnerTeamsInput { device_id: "dev-1", team_ids: &[], paused: true }).unwrap(), serde_json::json!({"deviceId": "dev-1", "teamIds": [], "paused": true}));
     }
 }
 

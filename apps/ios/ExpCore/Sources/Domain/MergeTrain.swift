@@ -153,6 +153,8 @@ public enum MergeTrain {
         case DomainContract.prMergeStateQueued:
             // #FEED-314: the forge refused its landing; the worker retries.
             if wait == "forge" { return status(Copy.Pill.forgeError, .ciQueued, .red) }
+            // #EXP-2942: it needs a CI runner and none is online.
+            if wait == "runner" { return status(PrChecks.HeldCopy.offline, .ciQueued) }
             if let position, position > 0 {
                 return status(Copy.Pill.queuedAt.replacingOccurrences(of: "{position}", with: ordinal(position)), .ciQueued)
             }
@@ -265,6 +267,9 @@ public enum MergeTrain {
         PillInput(state: "checks", wait: "approval", checks: 0),
         PillInput(state: "checks", wait: "approval", stack: true),
         PillInput(state: "queued", wait: "forge", position: 1),
+        // #EXP-2942: no CI runner online.
+        PillInput(state: "queued", wait: "runner", position: 1),
+        PillInput(state: "testing", batchSize: 2, held: PrChecks.Held(runner: nil, reason: "offline")),
         // #EXP-2512: a runner's hold.
         PillInput(state: "checks", wait: "checks", checks: 10, held: PrChecks.Held(runner: "mint", reason: "game")),
         PillInput(state: "testing", batchSize: 3, checks: 10, held: PrChecks.Held(runner: "mint", reason: "fullscreen")),

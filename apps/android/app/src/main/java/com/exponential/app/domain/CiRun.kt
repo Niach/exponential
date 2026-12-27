@@ -86,7 +86,7 @@ object CiRun {
         val NONE = ciRunCopy("none")
         val STATUS: Map<RunStatus, String> = RunStatus.entries.associateWith { ciRunCopy("status.${it.wire}") }
         val REASONS: Map<String, String> =
-            listOf("fork", "paths", "needs", "runner_lost", "reused").associateWith { ciRunCopy("reasons.$it") }
+            listOf("fork", "paths", "needs", "runner_lost", "reused", "unclaimed").associateWith { ciRunCopy("reasons.$it") }
 
         fun title(number: Int): String = ciRunTitle(number.toLong())
     }

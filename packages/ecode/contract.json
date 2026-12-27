@@ -236,10 +236,10 @@
     "matrixEnvPrefix": "MATRIX_"
   },
   "runner": {
-    "$comment": "Runner scheduling. A runner is lost after runnerLostMs without a beat (the daemon beats every 30 s); a job still queued after queuedFlagMinutes is flagged once (the same 30 min as domain-contract prChecks.queuedFlagMinutes); a ready job no runner claimed within queuedLimitMinutes ends timed_out (`unclaimed`): 24 h like GitHub's queue (#EXP-2377), so a job waits while its only runner, a desktop app, is closed or paused for a game, instead of failing after an hour. Labels: lowercase, `labelMax` at most; `os` and `arch` are the reserved ones a runner always reports.",
+    "$comment": "Runner scheduling. A runner is lost after runnerLostMs without a beat (the daemon beats every 30 s); a job still queued after queuedFlagMinutes is flagged once (the same 30 min as domain-contract prChecks.queuedFlagMinutes); a ready job no runner claimed within queuedLimitMinutes ends timed_out (`unclaimed`): 7 days (#EXP-2942; 24 h before), so a job waits while its only runner is switched off or away over the holidays, and starts when it is back. Labels: lowercase, `labelMax` at most; `os` and `arch` are the reserved ones a runner always reports.",
     "runnerLostMs": 120000,
     "queuedFlagMinutes": 30,
-    "queuedLimitMinutes": 1440,
+    "queuedLimitMinutes": 10080,
     "labelMax": 32,
     "os": [
       "linux",
