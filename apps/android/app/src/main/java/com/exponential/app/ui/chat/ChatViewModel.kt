@@ -36,6 +36,7 @@ import com.exponential.app.data.scope.ScopeSurface
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
+import com.exponential.app.data.outbox.AnswerOutbox
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.IssueStatusEntity
 import com.exponential.app.data.db.PullRequestEntity
@@ -130,6 +131,7 @@ class ChatViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: DatabaseHolder,
     private val sessionsApi: SessionsApi,
+    private val answerOutbox: AnswerOutbox,
     private val sender: SessionSender,
     private val issuesApi: IssuesApi,
     private val imagesApi: IssueImagesApi,
@@ -599,26 +601,32 @@ class ChatViewModel @Inject constructor(
         messageId: String,
         answer: com.exponential.app.ui.chat.AskAnswer,
         settled: (Boolean) -> Unit = {},
-    ) = run("answer", "the question", settled = settled) { accountId ->
-        sessionsApi.answer(
-            accountId,
-            AnswerInput(
-                messageId = messageId,
-                answer = answer.answer,
-                answers = answer.answers?.let(AnswerInput::questionAnswers),
-                surfaceData = answer.surfaceData,
-                attachmentIds = answer.attachmentIds,
-                annotations = answer.annotations,
-            ),
-        )
-    }
+    ) = answerCard(
+        "the question",
+        AnswerInput(
+            messageId = messageId,
+            answer = answer.answer,
+            answers = answer.answers?.let(AnswerInput::questionAnswers),
+            surfaceData = answer.surfaceData,
+            attachmentIds = answer.attachmentIds,
+            annotations = answer.annotations,
+        ),
+        settled,
+    )
 
     /** #EXP-1561 (waiting-cards.json DISMISS): dismiss a waiting question or
      *  plan card through THE answer path (`dismissed: true` alone). */
     fun dismissCard(messageId: String, settled: (Boolean) -> Unit = {}) =
-        run("dismiss", "the card", settled = settled) { accountId ->
-            sessionsApi.answer(accountId, AnswerInput.dismiss(messageId))
+        answerCard("the card", AnswerInput.dismiss(messageId), settled, verb = "dismiss")
+
+    /** #EXP-2937: a KEPT answer settles false (the card keeps its picks); the
+     *  outbox locks the card and says so. */
+    private fun answerCard(thing: String, input: AnswerInput, settled: (Boolean) -> Unit, verb: String = "answer") {
+        var sent = false
+        run(verb, thing, settled = { ok -> settled(ok && sent) }) { accountId ->
+            sent = answerOutbox.answer(accountId, input, thing) is AnswerOutbox.Result.Sent
         }
+    }
 
     // ── EXP-1323: read marks, suggested tasks, the live tail ────────────────
 
@@ -874,23 +882,22 @@ class ChatViewModel @Inject constructor(
         /** #EXP-2740: the annotated pictures among them. */
         annotations: kotlinx.serialization.json.JsonArray? = null,
     ) =
-        run("answer", "the plan", settled = settled) { accountId ->
-            sessionsApi.answer(
-                accountId,
-                AnswerInput(
-                    messageId = messageId,
-                    decision = if (approved) "approved" else "rejected",
-                    // ask-dock.json: only an approval starts fresh.
-                    fresh = if (approved && fresh) true else null,
-                    feedback = feedback?.takeIf { it.isNotBlank() },
-                    // EXP-1280: the questions' picks (empty ones left out).
-                    answers = answers?.filterValues { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let(AnswerInput::planAnswers),
-                    surfaceData = surfaceData,
-                    attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },
-                    annotations = annotations?.takeIf { it.isNotEmpty() },
-                ),
-            )
-        }
+        answerCard(
+            "the plan",
+            AnswerInput(
+                messageId = messageId,
+                decision = if (approved) "approved" else "rejected",
+                // ask-dock.json: only an approval starts fresh.
+                fresh = if (approved && fresh) true else null,
+                feedback = feedback?.takeIf { it.isNotBlank() },
+                // EXP-1280: the questions' picks (empty ones left out).
+                answers = answers?.filterValues { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let(AnswerInput::planAnswers),
+                surfaceData = surfaceData,
+                attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },
+                annotations = annotations?.takeIf { it.isNotEmpty() },
+            ),
+            settled,
+        )
 
     // ── session 58cb32df: the chat's menu (chats.json MENUS) ─────────────────
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { TRPCClientError } from "@trpc/client"
 import { mergeFailure } from "@/lib/merge-failure"
-import { OFFLINE_ERROR_MESSAGE } from "@/lib/trpc-error"
+import { transportErrorMessage } from "@/lib/trpc-error"
 
 function serverError(code: string, message: string): TRPCClientError<never> {
   const error = new TRPCClientError(message)
@@ -22,8 +22,8 @@ describe(`mergeFailure`, () => {
     })
   })
 
-  it(`keeps the offline message`, () => {
+  it(`keeps the transport message`, () => {
     const failure = mergeFailure(new TypeError(`Failed to fetch`), `fallback`)
-    expect([OFFLINE_ERROR_MESSAGE, `fallback`, `Failed to fetch`]).toContain(failure.message)
+    expect([transportErrorMessage(), `fallback`, `Failed to fetch`]).toContain(failure.message)
   })
 })

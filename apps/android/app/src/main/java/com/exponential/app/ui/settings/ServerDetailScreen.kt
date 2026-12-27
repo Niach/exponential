@@ -72,7 +72,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.exponential.app.data.api.AuthWire
 import com.exponential.app.data.api.SignInMethodsDto
 import com.exponential.app.data.api.UsersApi
-import com.exponential.app.data.api.OFFLINE_MESSAGE
+import com.exponential.app.data.api.isTransportMessage
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.auth.ServerAccount
@@ -634,7 +634,7 @@ class ServerDetailViewModel @Inject constructor(
 
     /** [AuthApi]'s email-change calls answer a transport failure with these. */
     private fun isTransportFailure(message: String?): Boolean =
-        message == OFFLINE_MESSAGE || message == "Network error"
+        isTransportMessage(message) || message == "Network error"
 
     /** "Use a different email": back to the address step. */
     fun backToEmailAddress() {

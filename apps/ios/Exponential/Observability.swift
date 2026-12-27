@@ -73,6 +73,17 @@ enum Observability {
         }
     }
 
+    /// #EXP-2937: what really stopped an answer while the phone had a network.
+    nonisolated static func answerKept(_ kind: TransportErrors.Kind, _ error: any Error) {
+        guard SentrySDK.isEnabled else { return }
+        let cause = (error as? URLError).map { "URLError \($0.code.rawValue)" } ?? "no server"
+        SentrySDK.capture(message: "answer kept: \(kind.rawValue)") { scope in
+            scope.setLevel(.warning)
+            scope.setFingerprint(["answer-kept", kind.rawValue])
+            scope.setTags(["answer_kind": kind.rawValue, "answer_cause": cause])
+        }
+    }
+
     private static func apply(_ cached: Monitoring.Cached?) {
         let wanted = cached.flatMap { $0.config.isActive && Monitoring.sendDiagnostics() ? $0 : nil }
         guard wanted != running else { return }

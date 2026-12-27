@@ -17,6 +17,8 @@ import com.exponential.app.data.api.NotificationsApi
 import com.exponential.app.data.api.SessionsApi
 import com.exponential.app.data.api.SessionsSendInput
 import com.exponential.app.data.db.DatabaseHolder
+import com.exponential.app.data.outbox.AnswerOutbox
+import com.exponential.app.data.outbox.AnswerOutboxWorker
 import com.exponential.app.data.electric.MessageSnapshot
 import com.exponential.app.data.sealed.SealedKeys
 import com.exponential.app.data.sealed.TreeKeyStore
@@ -58,6 +60,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         fun databaseHolder(): DatabaseHolder
         fun treeKeyStore(): TreeKeyStore
         fun messageSnapshot(): MessageSnapshot
+        fun answerOutbox(): AnswerOutbox
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -75,27 +78,27 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val deps = EntryPointAccessors.fromApplication(app, Deps::class.java)
         val pending = goAsync()
         scope.launch {
-            val ok = try {
+            val outcome = try {
                 withTimeoutOrNull(TIMEOUT_MS) {
                     val appAction = NotificationActions.appActionIndex(actionId)
                     when {
-                        appAction != null -> rowId != null && runAppAction(deps, accountId, rowId, appAction, intent.getBooleanExtra(EXTRA_TYPED, false), text)
-                        sessionId != null -> perform(deps, intent, actionId, accountId, sessionId, text)
-                        else -> false
+                        appAction != null -> if (rowId != null && runAppAction(deps, accountId, rowId, appAction, intent.getBooleanExtra(EXTRA_TYPED, false), text)) Outcome.Done else Outcome.Failed
+                        sessionId != null -> perform(app, deps, intent, actionId, accountId, sessionId, text)
+                        else -> Outcome.Failed
                     }
-                } ?: false
+                } ?: Outcome.Failed
             } catch (err: CancellationException) {
                 throw err
             } catch (err: Throwable) {
                 // Offline, CONFLICT (answered elsewhere), a locked sealed card.
                 Log.w(TAG, "notification action failed: ${err.javaClass.simpleName}")
-                false
+                Outcome.Failed
             }
             try {
-                if (ok) {
-                    PushNotifier.finish(app, notificationTag, notificationId, typed = text != null)
-                } else {
-                    showFailed(app, notificationTag, notificationId, openUri)
+                when (outcome) {
+                    Outcome.Done -> PushNotifier.finish(app, notificationTag, notificationId, typed = text != null)
+                    Outcome.Kept -> showResult(app, R.string.notification_action_kept, notificationTag, notificationId, openUri)
+                    Outcome.Failed -> showResult(app, R.string.notification_action_failed, notificationTag, notificationId, openUri)
                 }
             } finally {
                 pending.finish()
@@ -110,15 +113,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
         return true
     }
 
-    /** True = the server took it; false = refused here (nothing was sent). */
+    /** What became of the press; `Failed` = refused here (nothing was sent). */
+    private enum class Outcome { Done, Kept, Failed }
+
     private suspend fun perform(
+        context: Context,
         deps: Deps,
         intent: Intent,
         actionId: String,
         accountId: String,
         sessionId: String,
         text: String?,
-    ): Boolean {
+    ): Outcome {
         val sealed = intent.getBooleanExtra(EXTRA_SEALED, false)
         // A cold process: this account's cached tree keys, as the UI's cold start.
         SealedKeys.preload(deps.treeKeyStore().vault, listOf(accountId))
@@ -128,35 +134,35 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val cardLocal = messageId != null && db.messageDao().getById(messageId)?.card != null
         val route = NotificationActions.route(actionId, sealed, intent.getStringExtra(EXTRA_ROOT), cardLocal)
         when (route) {
-            NotificationActions.Route.Refuse -> return false
+            NotificationActions.Route.Refuse -> return Outcome.Failed
             NotificationActions.Route.Send, is NotificationActions.Route.SendSealed -> {
-                if (text.isNullOrEmpty()) return false
+                if (text.isNullOrEmpty()) return Outcome.Failed
                 val input = SessionsSendInput.message(sessionId, text)
                 if (route is NotificationActions.Route.SendSealed) {
                     api.sendSealed(accountId, input, route.rootId)
                 } else {
                     api.send(accountId, input)
                 }
-                return true
+                return Outcome.Done
             }
             // The card off the shape on demand; still none = nothing to re-seal.
             NotificationActions.Route.FetchThenAnswer ->
-                if (messageId == null || deps.messageSnapshot().fetch(accountId, messageId)?.card == null) return false
+                if (messageId == null || deps.messageSnapshot().fetch(accountId, messageId)?.card == null) return Outcome.Failed
             NotificationActions.Route.Answer -> Unit
         }
-        messageId ?: return false
+        messageId ?: return Outcome.Failed
         val input = when {
             actionId == NotificationActions.APPROVE -> AnswerInput(messageId = messageId, decision = DECISION_APPROVED)
             actionId == NotificationActions.REQUEST_CHANGES -> {
-                if (text.isNullOrEmpty()) return false
+                if (text.isNullOrEmpty()) return Outcome.Failed
                 AnswerInput(messageId = messageId, decision = DECISION_REJECTED, feedback = text)
             }
             actionId == NotificationActions.ANSWER -> {
-                if (text.isNullOrEmpty()) return false
+                if (text.isNullOrEmpty()) return Outcome.Failed
                 AnswerInput(messageId = messageId, answer = text)
             }
             actionId.startsWith(NotificationActions.OPTION_PREFIX) -> {
-                val label = intent.getStringExtra(EXTRA_LABEL) ?: return false
+                val label = intent.getStringExtra(EXTRA_LABEL) ?: return Outcome.Failed
                 val questionId = intent.getStringExtra(EXTRA_QUESTION)
                 if (questionId.isNullOrEmpty()) {
                     AnswerInput(messageId = messageId, answer = label, answers = AnswerInput.questionAnswers(listOf(label)))
@@ -169,23 +175,26 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     )
                 }
             }
-            else -> return false
+            else -> return Outcome.Failed
         }
-        api.answer(accountId, input)
-        return true
+        // #EXP-2937: stored first; the outbox goes on when this receiver's time is up.
+        val outbox = deps.answerOutbox()
+        val thing = if (input.decision != null) "the plan" else "the question"
+        val result = withTimeoutOrNull(ANSWER_WAIT_MS) { outbox.answer(accountId, input, thing) }
+        if (result == null) AnswerOutboxWorker.schedule(context)
+        return if (result is AnswerOutbox.Result.Sent) Outcome.Done else Outcome.Kept
     }
 
-    private fun showFailed(context: Context, notificationTag: String?, notificationId: Int, openUri: String) {
+    private fun showResult(context: Context, title: Int, notificationTag: String?, notificationId: Int, openUri: String) {
         val open = PendingIntent.getActivity(
             context,
             notificationId,
             openIntent(context, openUri),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val failed = context.getString(R.string.notification_action_failed)
         val notification = NotificationCompat.Builder(context, ExponentialApp.ISSUE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notification)
-            .setContentTitle(failed)
+            .setContentTitle(context.getString(title))
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
@@ -218,6 +227,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         // A notification action's broadcast must finish well inside the
         // receiver's ANR window; a slower call counts as failed.
         private const val TIMEOUT_MS = 9_000L
+        private const val ANSWER_WAIT_MS = 7_000L
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

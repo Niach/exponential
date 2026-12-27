@@ -186,6 +186,8 @@ class AgentSessionViewModel @AssistedInject constructor(
     composerDrafts: ComposerDrafts,
     // #FEED-237: the persisted session outbox (message-delivery.json).
     private val outbox: com.exponential.app.data.outbox.SessionOutbox,
+    // #EXP-2937: THE answer path of the waiting cards.
+    private val answerOutbox: com.exponential.app.data.outbox.AnswerOutbox,
     // #EDE-130: find in chat's older hits off the account's chat store.
     private val chatStores: com.exponential.app.data.chatstore.ChatStoreManager,
     // #EXP-2744: a child's row (a link, a push) and its tree load on open.
@@ -1666,6 +1668,15 @@ class AgentSessionViewModel @AssistedInject constructor(
 
     /** A failed [stopSession] call's message — FEED-79: raised as the error
      *  toast once, then [clearKillError]ed. */
+    private val _answerFailure = MutableStateFlow<com.exponential.app.ui.components.FailedAction?>(null)
+
+    /** #EXP-2937: a refused answer of a waiting card. */
+    val answerFailure: StateFlow<com.exponential.app.ui.components.FailedAction?> = _answerFailure
+
+    fun clearAnswerFailure() {
+        _answerFailure.value = null
+    }
+
     private val _killError = MutableStateFlow<String?>(null)
     val killError: StateFlow<String?> = _killError
 
@@ -2212,15 +2223,20 @@ class AgentSessionViewModel @AssistedInject constructor(
      *  (a failure toasts `Couldn't answer the <thing>`). */
     fun answerCard(input: AnswerInput, thing: String, settled: (Boolean) -> Unit) {
         viewModelScope.launch {
-            _killError.value = null
+            _answerFailure.value = null
             try {
                 val accountId = screenAccountId.value
                     ?: throw IllegalStateException("No active account")
-                sessionsApi.answer(accountId, input)
-                settled(true)
+                // A kept answer settles false: the outbox locks the card.
+                settled(answerOutbox.answer(accountId, input, "the $thing") is com.exponential.app.data.outbox.AnswerOutbox.Result.Sent)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
-                _killError.value = trpcErrorMessage(t, "Couldn't answer the $thing")
+                // Its own toast: a stop's (`killError`) offers a Retry that stops the turn.
+                _answerFailure.value = com.exponential.app.ui.components.FailedAction(
+                    if (input.dismissed == true) "dismiss" else "answer",
+                    "the $thing",
+                    trpcErrorMessage(t, ""),
+                )
                 settled(false)
             }
         }

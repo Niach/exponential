@@ -133,12 +133,12 @@ struct NeedsYouPage: View {
     /// answerable meanwhile); the entry leaves once its message says so.
     private func submit(_ answer: ChatCardAnswer, accountId: String) {
         guard pending.insert(answer.messageId).inserted else { return }
-        let api = deps.sessionsApi
         let attachmentsApi = deps.attachmentsApi
         let toaster = toaster
         Task {
             do {
-                try await answer.send(accountId: accountId, sessionsApi: api, attachmentsApi: attachmentsApi)
+                // A kept answer's lock is the outbox's.
+                if try await !answer.send(accountId: accountId, attachmentsApi: attachmentsApi) { pending.remove(answer.messageId) }
             } catch {
                 pending.remove(answer.messageId)
                 toaster.error(
@@ -235,7 +235,7 @@ struct NeedsYouPageContent<Band: View>: View {
     private func card(_ entry: NeedsYou.Entry) -> some View {
         let row = entry.row
         let list = DecisionListEntry(age: row.age, team: teamOf(row), onOpenChat: { onOpen(row) })
-        let busy = pending.contains(row.messageId)
+        let busy = pending.contains(row.messageId) || AnswerOutbox.shared.locked.contains(row.messageId)
         if let card = entry.card, let model = DecisionModel(card) {
             DecisionCardView(
                 model: model,
