@@ -1,0 +1,2 @@
+- An answer the server can't take yet is kept on the phone and sent by itself
+- "You're offline" only shows when the phone really has no connection
