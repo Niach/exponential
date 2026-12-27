@@ -1,0 +1,2 @@
+- The app is no longer closed in the background while it tidies up older chats
+- App widgets on the home screen are easier to tap

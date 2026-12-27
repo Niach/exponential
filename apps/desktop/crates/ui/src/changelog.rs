@@ -50,12 +50,12 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-23-android-0-14-188",
-    date: "2026-12-23",
-    title: "Android 0.14.188",
-    summary: "Android no longer closes again and again after an update, and text you typed is still there after the app was closed.",
-    body: r##"- **No more crash loop after an update**: tidying up the local data of an account with a lot of data no longer needs memory the size of all that data, which could close the app again and again.
-- **Your text stays**: what you typed in a chat is still there after the app crashed or Android closed it."##,
+    id: "2026-12-27-android-0-14-189",
+    date: "2026-12-27",
+    title: "Android 0.14.189",
+    summary: "Android no longer closes the app in the background while it tidies up older chats, and app widgets are easier to tap.",
+    body: r##"- **Fewer closes in the background**: the app is no longer closed in the background while it tidies up older chats.
+- **App widgets**: the buttons of an app's home screen widget have larger tap areas."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
