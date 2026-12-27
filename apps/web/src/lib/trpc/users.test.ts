@@ -50,6 +50,7 @@ import { createFakeDb, type FakeDb } from "@/lib/emcp/upstream/test-db"
 
 // The callers here have no sign-in row.
 vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+vi.mock(`@/lib/auth/device-sign-ins`, async (original) => ({ ...(await original<object>()), tieKeyToSignIn: async () => true }))
 
 let db: FakeDb
 

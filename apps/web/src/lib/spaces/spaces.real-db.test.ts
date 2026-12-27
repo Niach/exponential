@@ -62,6 +62,10 @@ async function user(): Promise<string> {
     INSERT INTO users (id, name, email, email_verified, is_admin, created_at, updated_at)
     VALUES (${id}, ${`User ${id}`}, ${`${id}@space.test`}, true, false, now(), now())`)
   made.users.push(id)
+  // The browser they are signed in with (`as`).
+  await db.execute(sql`
+    INSERT INTO auth_sessions (id, token, user_id, expires_at, created_at, updated_at)
+    VALUES (${`web-${id}`}, ${`web-${id}`}, ${id}, now() + interval '1 day', now(), now())`)
   return id
 }
 
@@ -86,7 +90,7 @@ async function device(userId: string, sharedTeamIds: string[], over: Record<stri
 }
 
 const as = (userId: string, extra: Record<string, unknown> = {}) =>
-  appRouter.createCaller({ db, request: new Request(`http://x.test`), session: { user: { id: userId, name: userId }, session: { id: `web` } }, ...extra } as never)
+  appRouter.createCaller({ db, request: new Request(`http://x.test`), session: { user: { id: userId, name: userId }, session: { id: `web-${userId}` } }, ...extra } as never)
 const bearer = (key: string, headers: Record<string, string> = {}) => new Request(`http://x.test`, { headers: { authorization: `Bearer ${key}`, ...headers } })
 
 /** What the tRPC route builds for a key: the caller, or null (401). */
