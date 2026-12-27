@@ -156,6 +156,13 @@ After Split, `k1` carries ARC → endpoint and `k2` carries endpoint → ARC.
   meanwhile are a gap, which both sides accept. A new handshake replaces the
   session at any time. Removing the phone or the ARC ends it at once; both are
   checked again when the phone comes back and with every message of the ARC.
+  The phone's device list comes first then; without one (none within 2 s, or an
+  empty one) the kept session is dropped and the ARC makes a new handshake.
+  A question of which nothing arrives for 10 s and whose `talk.end` never came
+  is thrown away, never asked.
+  Limit, as for a handshake: a removal another device made while the computer
+  was offline counts once a device that knows of it tells the computer; the
+  returning phone may not know it yet.
 
 `transport::{Transport, Sender, Receiver, ReplayWindow}`. Vector:
 `transport.json` has messages in both directions and a `receive` sequence

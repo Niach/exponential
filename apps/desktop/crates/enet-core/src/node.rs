@@ -406,8 +406,8 @@ impl Node {
         }
         Ok(n)
     }
-    /// Pulls a space's state from one peer now; returns how many records won.
-    pub async fn sync_space(&self, space: SpaceId, peer: EndpointId) -> Result<usize> {
+    /// Pulls a space's state from one peer now; `received: 0` = it holds none.
+    pub async fn sync_space(&self, space: SpaceId, peer: EndpointId) -> Result<records::Synced> {
         records::sync_from(&self.shared, space, peer).await
     }
 

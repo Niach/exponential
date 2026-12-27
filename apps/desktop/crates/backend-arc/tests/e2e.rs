@@ -31,7 +31,8 @@ use arc_proto::transport::Transport;
 use backend_arc::accounts::{Moved, Why};
 use backend_arc::agent::{Agent, AgentEvent};
 use backend_arc::hub::{
-    Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, THINKING_BEAT,
+    Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
+    THINKING_BEAT,
 };
 use backend_arc::modules::Modules;
 use backend_arc::session::{Me, Trust};
@@ -268,9 +269,8 @@ impl Trust for TestTrust {
             .map_err(|e| e.to_string())
     }
 
-    fn phone(&self, id: &str) -> Result<(), String> {
-        let removed = self.phones_removed.lock().unwrap().iter().any(|p| p == id);
-        (!removed).then_some(()).ok_or_else(|| "removed".into())
+    fn is_phone(&self, endpoint: &str) -> bool {
+        !self.phones_removed.lock().unwrap().iter().any(|p| p == endpoint)
     }
 }
 
@@ -1028,17 +1028,22 @@ fn local_messages_other_than_refresh_are_ignored() {
 /// A talk turn of `script` up to talk.end (the key comes up): the ARC's view of talk.end.
 fn talk(r: &mut Rig, turn: u32, frames: usize) -> Got {
     r.seal(&Sealed::Command(Command::TalkStart { turn }));
+    speak_into(r, 0, frames);
+    r.seal(&Sealed::Command(Command::TalkEnd { turn }))
+}
+
+/// The microphone's next `frames`, counted from `first`.
+fn speak_into(r: &mut Rig, first: usize, frames: usize) {
     let mut enc = etalk_codec::Encoder::new(16_000, 24_000, None).unwrap();
     for (seq, c) in tone(320 * frames).chunks(320).enumerate() {
         let mut p = [0u8; 400];
         let n = enc.encode(c, &mut p).unwrap();
         r.seal(&Sealed::Audio {
             stream: 0,
-            seq: seq as u16,
+            seq: (first + seq) as u16,
             opus: p[..n].to_vec(),
         });
     }
-    r.seal(&Sealed::Command(Command::TalkEnd { turn }))
 }
 
 fn quick_script(extra: Value) -> Value {
@@ -1821,4 +1826,63 @@ fn a_ping_does_not_touch_the_turn() {
     assert!(got.events.contains(&reply(5)));
     assert!(!hear_out(&mut r, got).audio.is_empty());
     assert_eq!(prompts.lock().unwrap().len(), 1);
+}
+
+/// Whatever another of the user's devices sends as a handshake: what can't
+/// be read as one ends no session.
+#[test]
+fn a_garbled_handshake_ends_no_session() {
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    let garbled = Envelope {
+        arc_pk: key32(&chain["arc"]["ed25519_pk"]),
+        kind: Kind::Handshake,
+        bytes: vec![7; 5],
+    };
+    for from in [PHONE, "another-device"] {
+        let (from, bytes) = (from.to_string(), garbled.encode().unwrap());
+        r.run(Input::Relay { from, bytes });
+        assert_eq!(ping(&mut r).events, vec![Event::Pong]);
+    }
+}
+
+/// The phone was gone so shortly that arcd never noticed, and dropped the rest
+/// of the question with its `talk.end`: half a question is never asked.
+#[test]
+fn a_question_without_its_end_is_never_asked() {
+    let (_, mut r, prompts) = sealed_rig(json!({}));
+    r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+    speak_into(&mut r, 0, 60);
+    r.tick(TALK_STALL - Duration::from_secs(1));
+    // Still speaking: a long question goes on.
+    speak_into(&mut r, 60, 1);
+    r.tick(TALK_STALL - Duration::from_millis(1));
+    assert!(r.hub.busy());
+    let got = r.tick(Duration::from_millis(1));
+    assert!(got.events.contains(&Event::State { s: State::Idle }), "{:?}", got.events);
+    assert!(!r.hub.busy());
+    // Not even if its end comes after all.
+    r.seal(&Sealed::Command(Command::TalkEnd { turn: 5 }));
+    r.tick(FINAL_WAIT);
+    assert!(prompts.lock().unwrap().is_empty());
+    // The next one is asked, and only that.
+    talk(&mut r, 6, 60);
+    r.tick(FINAL_WAIT);
+    assert_eq!(prompts.lock().unwrap().len(), 1);
+}
+
+/// A setting changed while the computer was away: the phone tells it again
+/// when it is back, before the ARC says anything, and no handshake is needed.
+#[test]
+fn settings_count_before_the_arc_is_heard_again() {
+    let (_, mut r, _) = sealed_rig(json!({}));
+    gone(&mut r);
+    settings(
+        &mut r,
+        arc_proto::local::Settings {
+            lang: Some("de".into()),
+            ..Default::default()
+        },
+    );
+    talk(&mut r, 5, 60);
+    assert_eq!(r.speech_log.lock().unwrap()[0], "begin de");
 }

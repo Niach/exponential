@@ -62,9 +62,10 @@ impl std::fmt::Debug for Me {
 pub trait Trust: Send + Sync {
     fn check(&self, peer: &HandshakePayload) -> Result<(), String>;
 
-    /// Whether the phone with this eNet id is (still) one of the user's.
-    fn phone(&self, _id: &str) -> Result<(), String> {
-        Ok(())
+    /// Whether `endpoint` (an eNet id) is one of the user's phones now. Only
+    /// a phone app relays an ARC, and only a phone may go on with a session.
+    fn is_phone(&self, _endpoint: &str) -> bool {
+        false
     }
 }
 
@@ -148,6 +149,10 @@ impl ArcSession {
     }
 
     fn on_handshake(&mut self, me: &Me, trust: &dyn Trust, body: &[u8]) -> Result<Step, SessionError> {
+        // A sealed session stays until a msg1 could be read.
+        if self.is_sealed() {
+            return self.on_msg1(me, body);
+        }
         match std::mem::replace(&mut self.hs, Hs::Idle) {
             // msg3 for the msg2 we sent.
             Hs::Responding(r) => {

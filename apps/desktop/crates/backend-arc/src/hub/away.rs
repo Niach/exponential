@@ -91,7 +91,9 @@ impl Connected {
     }
 
     fn may_stay(&self, trust: &dyn Trust) -> Result<(), String> {
-        trust.phone(&self.via).map_err(|e| format!("the phone: {e}"))?;
+        if !trust.is_phone(&self.via) {
+            return Err("its phone is no phone of this user".into());
+        }
         self.session.trusted(trust).map_err(|e| format!("the ARC: {e}"))
     }
 }
@@ -355,6 +357,7 @@ impl Hub {
             lang,
             phase: Phase::Thinking,
             mic,
+            fed: None,
             heard: vec![],
             open: false,
             listening: false,

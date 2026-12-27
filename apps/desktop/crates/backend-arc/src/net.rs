@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use arc_proto::noise::HandshakePayload;
 use arc_proto::relay::Channel;
-use device_registry::{Caps, Change, RegistryNode};
+use device_registry::{Caps, Change, DeviceKind, Registry, RegistryNode};
 use enet_core::{CallId, EndpointId, Event, Node};
 use tokio::sync::Mutex;
 
@@ -36,17 +36,13 @@ impl Trust for RegistryTrust {
             .map_err(|e| e.to_string())
     }
 
-    fn phone(&self, id: &str) -> Result<(), String> {
-        let id = EndpointId::from_str(id).map_err(|e| e.to_string())?;
-        let now = device_registry::net::now_secs();
-        self.0
-            .with(|r| r.check(id.as_bytes(), Caps::NONE, now).map(drop))
-            .map_err(|e| e.to_string())
+    fn is_phone(&self, endpoint: &str) -> bool {
+        self.0.with(|r| is_phone(r, endpoint))
     }
 }
 
 /// A registry held in memory, for tests and the doctor.
-pub struct StaticTrust(pub device_registry::Registry);
+pub struct StaticTrust(pub Registry);
 
 impl Trust for StaticTrust {
     fn check(&self, peer: &HandshakePayload) -> Result<(), String> {
@@ -55,6 +51,17 @@ impl Trust for StaticTrust {
             .map(drop)
             .map_err(|e| e.to_string())
     }
+
+    fn is_phone(&self, endpoint: &str) -> bool {
+        is_phone(&self.0, endpoint)
+    }
+}
+
+/// A current, unrevoked device of the user's, certified as a phone.
+fn is_phone(registry: &Registry, endpoint: &str) -> bool {
+    let Ok(id) = EndpointId::from_str(endpoint) else { return false };
+    let cert = registry.check(id.as_bytes(), Caps::NONE, device_registry::net::now_secs());
+    cert.is_ok_and(|cert| cert.kind == DeviceKind::Phone)
 }
 
 #[derive(Default)]
@@ -92,7 +99,7 @@ impl Net {
     /// into `hub` (the registry's records into the registry).
     pub async fn start(
         node: Arc<Node>,
-        registry: device_registry::Registry,
+        registry: Registry,
         hub: flume::Sender<Input>,
     ) -> Result<Arc<Net>, String> {
         let mut events = node.events().ok_or("the node's events are taken")?;
@@ -220,7 +227,8 @@ impl Net {
         tokio::spawn(async move {
             let sync = net.node.sync_space(net.registry.space(), from);
             let first = match tokio::time::timeout(LIST_WAIT, sync).await {
-                Ok(Ok(_)) => {
+                // None at all: the phone holds no list (it did not join).
+                Ok(Ok(synced)) if synced.received > 0 => {
                     net.registry.ingest().await;
                     Input::DevicesChanged
                 }

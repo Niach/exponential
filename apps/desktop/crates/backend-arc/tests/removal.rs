@@ -61,19 +61,21 @@ async fn a_removal_reaches_the_hub() {
     };
     let (this, that) = (phone.endpoint_id().to_string(), other.endpoint_id().to_string());
     trust.check(&arc).unwrap();
-    trust.phone(&this).unwrap();
-    trust.phone(&that).unwrap();
-    assert!(trust.phone("nobody").is_err());
+    assert!(trust.is_phone(&this));
+    assert!(trust.is_phone(&that));
+    assert!(!trust.is_phone("nobody"));
+    let itself = runner.endpoint_id().to_string();
+    assert!(!trust.is_phone(&itself), "a computer is no phone");
 
     on_phone.publish_revocation(approver.revoke(&arc_pk, now_secs())).await.unwrap();
     tokio::task::block_in_place(|| changed(&hub));
     assert!(trust.check(&arc).is_err());
-    trust.phone(&this).unwrap();
+    assert!(trust.is_phone(&this));
 
     on_phone.publish_revocation(approver.revoke(&key(&other), now_secs())).await.unwrap();
     tokio::task::block_in_place(|| changed(&hub));
-    assert!(trust.phone(&that).is_err());
-    trust.phone(&this).unwrap();
+    assert!(!trust.is_phone(&that));
+    assert!(trust.is_phone(&this));
 }
 
 /// The phone removed the ARC while arcd could not hear it. When the phone is
@@ -133,4 +135,47 @@ async fn the_device_list_comes_before_the_first_message() {
         }
     }
     assert_eq!(seen, [b"2".to_vec(), b"3".to_vec()]);
+}
+
+/// A phone that comes back without its device list (it did not join the
+/// user's space) answers with an empty one: that is no check.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_empty_device_list_is_no_check() {
+    let approver = Approver::new(Seed::from_bytes([0x5c; 32]).user_key());
+    let (phone, runner) = (node([21; 32]).await, node([23; 32]).await);
+    let mut list = Registry::new(approver.user());
+    for (n, kind, caps) in [
+        (&phone, DeviceKind::Phone, Caps::NONE),
+        (&runner, DeviceKind::Runner, Caps::RUNNER),
+    ] {
+        let (device, name) = (*n.endpoint_id().as_bytes(), "x".into());
+        let req = CertRequest { device, kind, caps, name };
+        list.add_cert(approver.certify(&req, now_secs(), None).unwrap()).unwrap();
+    }
+    let (tx, hub) = flume::unbounded();
+    let _net = Net::start(runner.clone(), list, tx).await.unwrap();
+    let next = || {
+        tokio::task::block_in_place(|| hub.recv_timeout(Duration::from_secs(20)).expect("an input"))
+    };
+    let meet = |phone: &Node| {
+        phone.add_ticket(&runner.ticket());
+        runner.add_ticket(&phone.ticket());
+        // It lets the runner in, so its answer is an empty list, no refusal.
+        phone.access().allow(runner.endpoint_id());
+    };
+    meet(&phone);
+    phone.send_chat(runner.endpoint_id(), b"1".to_vec()).await.unwrap();
+    assert!(matches!(next(), Input::Relay { bytes, .. } if bytes == b"1"));
+    phone.shutdown().await.unwrap();
+    assert!(matches!(next(), Input::PeerGone { .. }));
+
+    let phone = node([21; 32]).await;
+    meet(&phone);
+    phone.send_chat(runner.endpoint_id(), b"2".to_vec()).await.unwrap();
+    assert!(matches!(next(), Input::Unchecked { from } if from == phone.endpoint_id().to_string()));
+    assert!(matches!(next(), Input::Relay { bytes, .. } if bytes == b"2"));
+    // It was an empty list, no refusal.
+    let space = device_registry::net::space_id(&approver.user());
+    let synced = runner.sync_space(space, phone.endpoint_id()).await.expect("it answers");
+    assert_eq!(synced.received, 0);
 }

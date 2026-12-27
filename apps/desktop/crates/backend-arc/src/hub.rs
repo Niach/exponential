@@ -69,6 +69,10 @@ pub const SILENCE: Duration = Duration::from_secs(300);
 /// Speech that gives no sound this long is not waited for: the ARC has the
 /// reply's text already.
 pub const SPEECH_STALL: Duration = Duration::from_secs(60);
+/// A question of which nothing comes this long is over, unasked. The ARC sends
+/// a frame every 20 ms while its key is down, and its phone drops a turn whose
+/// frames waited longer than 8 s: that turn's `talk.end` never comes.
+pub const TALK_STALL: Duration = Duration::from_secs(10);
 /// What the ARC shows when speech could not listen yet (its models still
 /// download or load): plain words, nothing technical.
 pub const NOT_READY: &str = "Getting ready. Try again in a moment.";
@@ -155,6 +159,8 @@ struct Turn {
     lang: Lang,
     phase: Phase,
     mic: MicIn,
+    /// A spoken turn's `talk.start`, then its last frame.
+    fed: Option<Instant>,
     heard: Vec<String>,
     /// An utterance is open: speech started (or a partial came) since the
     /// last one was said.
@@ -636,16 +642,20 @@ impl Hub {
             away: None,
             missed: Missed::default(),
         });
-        // The ARC may reach us through another phone after a reconnect.
-        if env.kind == Kind::Handshake {
-            c.via = from.clone();
-        } else if c.via != from {
-            return log::debug!("arc: {} sealed from another phone, dropped", &hex(&arc)[..8]);
-        } else if let Err(why) = c.may_go_on(self.trust.as_ref(), now) {
+        if env.kind != Kind::Handshake {
+            if c.via != from {
+                return log::debug!("arc: {} sealed from another phone, dropped", &hex(&arc)[..8]);
+            }
             // Before the frame is used, also when the phone comes back.
-            return self.end_session(arc, &why);
+            if let Err(why) = c.may_go_on(self.trust.as_ref(), now) {
+                return self.end_session(arc, &why);
+            }
         }
         let step = c.session.on_envelope(&self.me, self.trust.as_ref(), &env);
+        // The ARC may reach us through another phone after a reconnect.
+        if matches!(step, Ok(Step::Reply(_) | Step::Established { .. })) {
+            c.via = from.clone();
+        }
         if !c.session.is_sealed() {
             self.display.away(&arc);
         }
@@ -1079,6 +1089,7 @@ impl Hub {
             lang,
             phase: Phase::Thinking,
             mic,
+            fed: None,
             heard: vec![],
             open: false,
             listening: false,
@@ -1142,6 +1153,7 @@ impl Hub {
                     lang: hint,
                     phase: Phase::Listening,
                     mic,
+                    fed: Some(now),
                     heard: vec![],
                     open: false,
                     listening: false,
@@ -1179,6 +1191,7 @@ impl Hub {
                 if !matches!(t.phase, Phase::Listening | Phase::Finishing { .. }) {
                     return;
                 }
+                t.fed = Some(now);
                 let pcm = t.mic.push(seq, &frame);
                 let turn = t.turn;
                 if !pcm.is_empty() {
@@ -1805,6 +1818,14 @@ impl Hub {
             self.voice_error(&Asker::Phone(s.phone), "preview", &s.voice, "unavailable");
         }
         self.listen_tick(now);
+        if let Some(t) = self.turn.as_ref().filter(|t| t.phase == Phase::Listening) {
+            if t.fed.is_some_and(|fed| now.saturating_duration_since(fed) >= TALK_STALL) {
+                log::warn!("arc: turn {}: its end never came; nothing was asked", t.turn);
+                let arc = t.arc;
+                self.drop_turn(false);
+                self.state(arc, State::Idle);
+            }
+        }
         if let Some(Phase::Finishing { deadline, .. }) = self.turn.as_ref().map(|t| t.phase) {
             if now >= deadline {
                 self.finalize(now);
