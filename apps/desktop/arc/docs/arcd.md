@@ -29,7 +29,8 @@ arcd doctor               # pairing, devices, agent login, speech
 Everything is in Exponential's data dir (`$EXP_DATA_DIR`, else
 `~/.local/share/exponential`, or `~/Library/Application Support/at.exponential`
 on macOS): the registry `backends.json`, each pairing in `arc/<device>/`
-(`identity`, the seed, 0600; `cert`, `registry`, `surface.json`,
+(`identity`, the seed, 0600; `scanned.json`, 0600, only between a scan and
+the start of the service, see proto.md; `cert`, `registry`, `surface.json`,
 `modules.json`, `agent-session`, `agent.json`, `voices/`), the speech models
 in `talk/` and the logins, both shared with Exponential. One service runs it:
 `exponential-daemon` (systemd) or `at.exponential.cli` (launchd).

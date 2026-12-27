@@ -21,12 +21,29 @@ pub enum Setup {
     /// Nothing went through: what. `connect`: trying again starts over.
     Trouble { title: String, line: &'static str, connect: bool },
     Remove,
+    /// "Disconnect" beside a phone, asked once more. `others` = more phones
+    /// use this computer; `back` = where Cancel leads.
+    Disconnect { phone: String, others: bool, failed: bool, back: Option<Box<Setup>> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Offered {
     All,
     Clis,
+}
+
+/// The phone that scanned signs this computer in to Exponential (#ARC-44).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Phone {
+    /// It doesn't: the person signs in here.
+    #[default]
+    None,
+    /// It scanned a moment ago and may be about to.
+    Soon,
+    /// The person confirms it there.
+    Confirm,
+    /// It didn't work.
+    Failed,
 }
 
 /// A sign-in that runs in the browser.
@@ -83,8 +100,45 @@ fn connecting(title: &str) -> Value {
     screen("connecting", json!({"title": title}))
 }
 
-/// The setup window; `None` from [`Info`] = not known yet.
-pub fn setup(setup: &Setup, info: Option<&Info>) -> Value {
+/// How many phones the setup window has room for; Settings lists them all.
+const ROOM: usize = 2;
+
+/// Who may use this computer, each with its way out: the phones, then the
+/// Exponential account that is signed in here.
+fn connected(computer: &Computer) -> Vec<Value> {
+    let phone = |phone: &Connected| json!({"id": phone.id, "what": "phone", "title": phone.name, "detail": "Phone", "icon": "smartphone", "button": "Disconnect"});
+    let mut rows: Vec<Value> = computer.phones.iter().map(phone).collect();
+    if let Some(email) = computer.emails.get(Who::Exponential.id()).filter(|email| !email.is_empty()) {
+        rows.push(json!({"id": "exponential", "what": "account", "title": "Exponential", "detail": email, "icon": "brand-exponential", "button": "Sign out"}));
+    }
+    rows
+}
+
+/// `data` with [`connected`], for as many phones as there is room.
+fn with_connected(mut data: Value, computer: &Computer, room: usize) -> Value {
+    let computer = Computer { phones: computer.phones.iter().take(room).cloned().collect(), ..computer.clone() };
+    let rows = connected(&computer);
+    data["hasConnected"] = json!(!rows.is_empty());
+    data["connected"] = json!(rows);
+    data
+}
+
+/// The setup window; `None` from [`Info`] = not known yet. Once a phone is
+/// connected, every screen says which, and which account is signed in.
+pub fn setup(setup: &Setup, info: Option<&Info>, phone: Phone, computer: &Computer) -> Value {
+    let mut shown = shown(setup, info, phone, computer);
+    // No `_` here: a new screen has to say.
+    let room = match setup {
+        // No phone is connected yet, or this is about sending it away.
+        Setup::Scan { .. } | Setup::Compare { .. } | Setup::Connecting { .. } | Setup::Remove | Setup::Disconnect { .. } => return shown,
+        Setup::Steps { .. } | Setup::Hello { .. } | Setup::Works => ROOM,
+        Setup::Trouble { .. } => 1,
+    };
+    shown["data"] = with_connected(shown["data"].take(), computer, room);
+    shown
+}
+
+fn shown(setup: &Setup, info: Option<&Info>, phone: Phone, computer: &Computer) -> Value {
     match setup {
         Setup::Scan { link, ticket, replaces } => screen(
             "scan",
@@ -93,7 +147,7 @@ pub fn setup(setup: &Setup, info: Option<&Info>) -> Value {
         Setup::Compare { code } => screen("compare", json!({"code": code})),
         Setup::Connecting { title } => connecting(title),
         Setup::Steps { offered, browser } => match info {
-            Some(info) => step(info, *offered, *browser),
+            Some(info) => step(info, *offered, *browser, phone),
             None => connecting("One moment…"),
         },
         Setup::Hello { .. } => screen("hello", json!({})),
@@ -102,14 +156,35 @@ pub fn setup(setup: &Setup, info: Option<&Info>) -> Value {
             "trouble",
             json!({"title": title, "line": line, "button": "Try again", "later": "Later"}),
         ),
-        Setup::Remove => screen(
-            "trouble",
-            json!({"title": "Remove this computer?", "line": "Your ARC no longer gets answers from it.", "button": "Remove", "later": "Cancel"}),
-        ),
+        Setup::Remove => question(computer, "Remove this computer?".into(), "Your ARC no longer gets answers from it.", "Remove"),
+        Setup::Disconnect { phone, failed: true, .. } => question(computer, format!("Couldn’t disconnect {phone}"), "It can still use this computer.", "Disconnect"),
+        Setup::Disconnect { phone, others, .. } => {
+            let line = if *others { "Your other phones and your ARC lose this computer too." } else { "Your ARC no longer gets answers from this computer." };
+            question(computer, format!("Disconnect {phone}?"), line, "Disconnect")
+        }
     }
 }
 
-fn step(info: &Info, offered: Offered, browser: Option<Browser>) -> Value {
+/// Asks before a pairing ends. The account that is signed in here doesn't go
+/// with it, so the question says so and offers both; "and sign out" comes
+/// first when the phone's scan had signed it in.
+fn question(computer: &Computer, title: String, line: &str, does: &str) -> Value {
+    let email = computer.emails.get(Who::Exponential.id()).filter(|email| !email.is_empty());
+    let (both, only) = ((format!("{does} and sign out"), true), (format!("{does} only"), false));
+    let (first, second) = match email {
+        None => ((does.to_string(), false), None),
+        Some(_) if computer.scan_account => (both, Some(only)),
+        Some(_) => (only, Some(both)),
+    };
+    let account = email.map(|email| format!("Exponential stays signed in as {email}.")).unwrap_or_default();
+    let (has_second, second) = (second.is_some(), second.unwrap_or_default());
+    screen(
+        "disconnect",
+        json!({"title": title, "line": line, "account": account, "hasAccount": email.is_some(), "first": first.0, "firstOut": first.1, "hasSecond": has_second, "second": second.0, "secondOut": second.1}),
+    )
+}
+
+fn step(info: &Info, offered: Offered, browser: Option<Browser>, phone: Phone) -> Value {
     let Some(who) = info.who else {
         return match offered {
             Offered::Clis if Who::ALL[1..].iter().all(|who| state(info, *who) != &State::Ready) => agents(browser),
@@ -122,8 +197,15 @@ fn step(info: &Info, offered: Offered, browser: Option<Browser>) -> Value {
         State::Approve(code) => screen("approve", json!({"code": code})),
         State::SignIn if who == Who::Exponential => {
             let running = browser == Some(Browser::Exponential);
-            let line = if running { "Finish in your browser, then come back here." } else { "Your browser opens. Come back here when you’re done." };
-            screen("exponential", json!({"line": line, "button": if running { "Open again" } else { "Sign in" }}))
+            let (title, line, button) = match phone {
+                _ if running => (SIGN_IN, "Finish in your browser, then come back here.", "Open again"),
+                Phone::Soon => return connecting("One moment…"),
+                Phone::Confirm => ("Confirm on your phone", "This computer then signs in by itself.", "Sign in here instead"),
+                Phone::Failed => (SIGN_IN, "That didn’t work on your phone. You can sign in here instead.", "Sign in"),
+                Phone::None => (SIGN_IN, "Your browser opens. Come back here when you’re done.", "Sign in"),
+            };
+            let waits = !running && phone == Phone::Confirm;
+            screen("exponential", json!({"title": title, "line": line, "waits": waits, "button": button, "asks": !waits}))
         }
         State::SignIn | State::AgentSignIn => agents(browser),
         State::Ready => voice(info.voice),
@@ -134,6 +216,8 @@ fn step(info: &Info, offered: Offered, browser: Option<Browser>) -> Value {
 pub fn ready(info: &Info) -> bool {
     info.who.is_some_and(|who| state(info, who) == &State::Ready) && !matches!(info.voice, Voice::Loading(_))
 }
+
+const SIGN_IN: &str = "Sign in to Exponential";
 
 fn voice(voice: Voice) -> Value {
     let percent = if let Voice::Loading(percent) = voice { percent } else { None };
@@ -161,6 +245,16 @@ fn choose(info: &Info, offered: &[Who]) -> Value {
     screen("choose", json!({"options": options}))
 }
 
+/// A phone that may use this computer.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Connected {
+    pub id: String,
+    /// Its own words, made plain (`device_registry::shown_name`).
+    pub name: String,
+    /// It was here a moment ago.
+    pub online: bool,
+}
+
 /// What the popup says besides [`Info`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Computer {
@@ -172,10 +266,11 @@ pub struct Computer {
     pub running: bool,
     /// Name, and the phone it comes through while it is connected.
     pub arcs: Vec<(String, Option<String>)>,
-    /// Name, and whether it was here a moment ago.
-    pub phones: Vec<(String, bool)>,
+    pub phones: Vec<Connected>,
     /// The signed-in addresses, by [`Who::id`].
     pub emails: std::collections::BTreeMap<String, String>,
+    /// The account came from the scan of the phone that is connected.
+    pub scan_account: bool,
     pub auto_update: bool,
     /// "Run in the background"; `None` = no service here yet.
     pub background: Option<bool>,
@@ -234,7 +329,7 @@ pub fn tray(computer: &Computer, info: Option<&Info>) -> Value {
     let phones: Vec<Value> = computer
         .phones
         .iter()
-        .map(|(name, here)| json!({"id": name, "title": name, "detail": "", "value": if *here { "Online" } else { "Offline" }, "icon": "smartphone"}))
+        .map(|phone| json!({"id": phone.id, "title": phone.name, "detail": "", "value": if phone.online { "Online" } else { "Offline" }, "icon": "smartphone"}))
         .collect();
     let exponential = email(Who::Exponential.id());
     let accounts = !computer.paired && !exponential.is_empty();
@@ -277,7 +372,8 @@ pub fn settings(computer: &Computer, info: Option<&Info>) -> Value {
         Some(Voice::Unavailable) => "Off".to_string(),
         None => "—".to_string(),
     };
-    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some(), "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired, "unpaired": !computer.paired})
+    let connected = connected(computer);
+    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some(), "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired, "unpaired": !computer.paired, "hasConnected": !connected.is_empty(), "connected": connected})
 }
 
 /// #EXP-2939: this computer's CI and voice agent, beside [`Computer`].
@@ -353,12 +449,16 @@ pub fn voice_agent(voice: &Value) -> Value {
 mod tests {
     use super::*;
 
+    fn setup(setup: &Setup, info: Option<&Info>, phone: Phone) -> Value {
+        super::setup(setup, info, phone, &Computer::default())
+    }
+
     fn info(who: Option<Who>, states: [State; 3]) -> Info {
         Info { who, voice: Voice::Ready, options: Who::ALL.into_iter().zip(states).collect(), picked: None, key: None }
     }
 
     fn shown(info: &Info, offered: Offered) -> String {
-        setup(&Setup::Steps { offered, browser: None }, Some(info))["screen"].as_str().unwrap().to_string()
+        setup(&Setup::Steps { offered, browser: None }, Some(info), Phone::None)["screen"].as_str().unwrap().to_string()
     }
 
     #[test]
@@ -375,8 +475,27 @@ mod tests {
     }
 
     #[test]
+    fn the_phone_signs_in_or_the_browser_does() {
+        use State::*;
+        let shown = |state, browser, phone| {
+            let info = info(Some(Who::Exponential), [state, SignIn, Ready]);
+            let shown = setup(&Setup::Steps { offered: Offered::All, browser }, Some(&info), phone);
+            (shown["screen"].as_str().unwrap().to_string(), shown["data"]["title"].as_str().unwrap_or_default().to_string(), shown["data"]["button"].as_str().unwrap_or_default().to_string())
+        };
+        let is = |screen: &str, title: &str, button: &str| (screen.to_string(), title.to_string(), button.to_string());
+        assert_eq!(shown(SignIn, None, Phone::Soon), is("connecting", "One moment…", ""));
+        assert_eq!(shown(SignIn, None, Phone::Confirm), is("exponential", "Confirm on your phone", "Sign in here instead"));
+        // An app too old never asks; one that fails leaves today's way.
+        for phone in [Phone::None, Phone::Failed] {
+            assert_eq!(shown(SignIn, None, phone), is("exponential", SIGN_IN, "Sign in"));
+        }
+        assert_eq!(shown(SignIn, Some(Browser::Exponential), Phone::Confirm), is("exponential", SIGN_IN, "Open again"));
+        assert_eq!(shown(Ready, None, Phone::Confirm).0, "voice");
+    }
+
+    #[test]
     fn a_new_phone_is_told_what_it_replaces() {
-        let scan = |replaces| setup(&Setup::Scan { link: "l".into(), ticket: "t".into(), replaces }, None)["data"]["replaces"].clone();
+        let scan = |replaces| setup(&Setup::Scan { link: "l".into(), ticket: "t".into(), replaces }, None, Phone::None)["data"]["replaces"].clone();
         assert_eq!((scan(true), scan(false)), (json!(true), json!(false)));
     }
 
@@ -386,7 +505,7 @@ mod tests {
         let none = info(None, [SignIn, SignIn, SignIn]);
         // "This computer" on the phone, nobody signed in here: sign in first.
         assert_eq!(shown(&none, Offered::Clis), "agent");
-        let options = |info: &Info, offered| setup(&Setup::Steps { offered, browser: None }, Some(info))["data"]["options"].as_array().unwrap().len();
+        let options = |info: &Info, offered| setup(&Setup::Steps { offered, browser: None }, Some(info), Phone::None)["data"]["options"].as_array().unwrap().len();
         assert_eq!(options(&none, Offered::All), 3);
         assert_eq!(options(&info(None, [SignIn, Ready, Ready]), Offered::Clis), 2);
     }
@@ -398,7 +517,7 @@ mod tests {
         assert!(ready(&there));
         there.voice = Voice::Loading(Some(42));
         assert!(!ready(&there));
-        assert_eq!(setup(&Setup::Steps { offered: Offered::All, browser: None }, Some(&there))["data"]["text"], "Getting voice ready… 42%");
+        assert_eq!(setup(&Setup::Steps { offered: Offered::All, browser: None }, Some(&there), Phone::None)["data"]["text"], "Getting voice ready… 42%");
         there.voice = Voice::Unavailable;
         assert!(ready(&there), "the ARC shows the answer as text");
     }
@@ -415,6 +534,93 @@ mod tests {
         assert_eq!(codex["need"]["button"], "Sign in to ChatGPT");
         let stopped = tray(&Computer { running: false, ..computer.clone() }, None);
         assert_eq!(stopped["need"]["button"], "Start");
+    }
+
+    #[test]
+    fn what_connected_shows_with_its_way_out() {
+        let phone = |n: usize| Connected { id: format!("p{n}"), name: format!("Phone {n}"), online: false };
+        let computer = |phones: usize, email: &str| Computer {
+            paired: true,
+            phones: (1..=phones).map(phone).collect(),
+            emails: [("exponential".to_string(), email.to_string())].into(),
+            ..Default::default()
+        };
+        let rows = |shown: &Value| -> Vec<String> {
+            assert_eq!(shown["hasConnected"], !shown["connected"].as_array().unwrap().is_empty());
+            shown["connected"].as_array().unwrap().iter().map(|row| format!("{}: {}", row["button"].as_str().unwrap(), if row["what"] == "phone" { &row["title"] } else { &row["detail"] }.as_str().unwrap())).collect()
+        };
+        // Every screen after the pairing, in every state there is.
+        let mut screens = Vec::new();
+        let mut look = |setup: &Setup, info: Option<&Info>, phone: Phone| {
+            let shown = |computer: &Computer| super::setup(setup, info, phone, computer)["data"].clone();
+            let name = super::setup(setup, info, phone, &Computer::default())["screen"].as_str().unwrap().to_string();
+            assert_eq!(rows(&shown(&computer(1, "anna@example.com"))), ["Disconnect: Phone 1", "Sign out: anna@example.com"], "{name}");
+            assert_eq!(rows(&shown(&computer(1, ""))), ["Disconnect: Phone 1"], "{name}: nobody signed in");
+            let many = rows(&shown(&computer(5, "anna@example.com")));
+            assert!(many.len() <= 3 && many.last().unwrap().starts_with("Sign out"), "{name}: as many as fit, the account always");
+            screens.push(name);
+        };
+        let states = [State::Ready, State::Starting, State::SignIn, State::AgentSignIn, State::Approve("AB".into())];
+        let browsers = [None, Some(Browser::Exponential), Some(Browser::Agent { who: Who::Claude, installing: true })];
+        for offered in [Offered::All, Offered::Clis] {
+            for browser in browsers {
+                let steps = Setup::Steps { offered, browser };
+                look(&steps, None, Phone::None);
+                for who in [None, Some(Who::Exponential), Some(Who::Claude), Some(Who::Codex)] {
+                    for state in &states {
+                        for phone in [Phone::None, Phone::Soon, Phone::Confirm, Phone::Failed] {
+                            look(&steps, Some(&info(who, [state.clone(), state.clone(), state.clone()])), phone);
+                        }
+                    }
+                }
+            }
+        }
+        look(&Setup::Hello { since: 0 }, None, Phone::None);
+        look(&Setup::Works, None, Phone::None);
+        look(&trouble(), None, Phone::None);
+        screens.sort();
+        screens.dedup();
+        assert_eq!(screens, ["agent", "approve", "choose", "connecting", "exponential", "hello", "trouble", "voice", "works"]);
+        assert_eq!(rows(&settings(&computer(5, "anna@example.com"), None)).len(), 6, "Settings has them all");
+        assert!(rows(&settings(&Computer::default(), None)).is_empty());
+    }
+
+    fn trouble() -> Setup {
+        Setup::Trouble { title: "Couldn’t sign in".into(), line: "", connect: false }
+    }
+
+    #[test]
+    fn disconnect_tells_the_truth_about_the_account() {
+        let shown = |setup: &Setup, email: &str, scan_account| {
+            let computer = Computer { emails: [("exponential".to_string(), email.to_string())].into(), scan_account, ..Default::default() };
+            super::setup(setup, None, Phone::None, &computer)["data"].clone()
+        };
+        let choices = |data: &Value| {
+            let mut choices = vec![(data["first"].as_str().unwrap().to_string(), data["firstOut"] == true)];
+            if data["hasSecond"] == true {
+                choices.push((data["second"].as_str().unwrap().to_string(), data["secondOut"] == true));
+            }
+            choices
+        };
+        let is = |choices: &[(&str, bool)]| choices.iter().map(|(words, out)| (words.to_string(), *out)).collect::<Vec<_>>();
+        let disconnect = Setup::Disconnect { phone: "iPhone".into(), others: false, failed: false, back: None };
+        for (setup, does) in [(&disconnect, "Disconnect"), (&Setup::Remove, "Remove")] {
+            let (both, only) = (format!("{does} and sign out"), format!("{does} only"));
+            let nobody = shown(setup, "", true);
+            assert_eq!((choices(&nobody), nobody["hasAccount"].as_bool()), (is(&[(does, false)]), Some(false)));
+            let scan = shown(setup, "anna@example.com", true);
+            assert_eq!(choices(&scan), is(&[(&both, true), (&only, false)]));
+            assert_eq!(scan["account"], "Exponential stays signed in as anna@example.com.");
+            assert_eq!(choices(&shown(setup, "anna@example.com", false)), is(&[(&only, false), (&both, true)]));
+        }
+    }
+
+    #[test]
+    fn disconnect_asks_and_says_what_goes_too() {
+        let shown = |others, failed| setup(&Setup::Disconnect { phone: "iPhone".into(), others, failed, back: None }, None, Phone::None)["data"].clone();
+        assert_eq!(shown(false, false)["title"], "Disconnect iPhone?");
+        assert!(shown(true, false)["line"].as_str().unwrap().contains("other phones"));
+        assert_eq!(shown(false, true)["title"], "Couldn’t disconnect iPhone");
     }
 
     #[test]

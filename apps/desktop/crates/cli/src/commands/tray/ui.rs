@@ -128,7 +128,12 @@ pub fn voice_height(data: &Value) -> f64 {
 /// The settings page's height.
 pub fn settings_height(data: &Value) -> f64 {
     let background = if data["hasBackground"] == true { 129.0 } else { 0.0 };
-    background + if data["paired"] == true { 450.0 } else { 358.0 }
+    let base = background + if data["paired"] == true { 450.0 } else { 358.0 };
+    // Who is connected: a row each, and the gap.
+    match data["connected"].as_array().map_or(0, Vec::len) {
+        0 => base,
+        rows => base + 14.0 + 58.0 * rows as f64,
+    }
 }
 
 #[cfg(test)]
@@ -144,6 +149,21 @@ mod tests {
         let shown: BTreeSet<String> = samples.as_object().unwrap().values().map(|sample| sample["template"].as_str().unwrap().to_string()).collect();
         let templates: BTreeSet<String> = package()["templates"].as_object().unwrap().keys().cloned().collect();
         assert_eq!(shown, templates);
+    }
+
+    /// #ARC-87: who is connected, on every screen a phone may be connected at.
+    #[test]
+    fn every_screen_has_the_rows() {
+        for (name, template) in package()["templates"].as_object().unwrap() {
+            // The code, before any phone; the question about it; the popup's
+            // pages, which lead to Settings.
+            if ["scan", "compare", "disconnect", "tray", "home", "arc", "voice_agent"].contains(&name.as_str()) {
+                continue;
+            }
+            let nodes = template["components"].as_array().unwrap();
+            let root = nodes.iter().find(|node| node["id"] == "root").unwrap();
+            assert!(root["children"].as_array().unwrap().contains(&"connected".into()), "{name}");
+        }
     }
 
     /// What the app does with it first: one wrong value and nothing shows.

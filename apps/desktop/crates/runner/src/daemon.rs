@@ -425,7 +425,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         .unwrap_or_else(api::users::hostname);
     log::info!(
         "daemon starting: {} as `{device_label}` ({device_id}) on {}",
-        ctx.account.email,
+        ctx.account.id,
         ctx.account.instance_url
     );
     // #EXP-2161: this IS a member's space: what belongs to the host (runners,
@@ -1366,7 +1366,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         while let Ok(event) = account_changes.try_recv() {
             match account_follow(&mut signed_out, &ctx.account.id, &event) {
                 AccountFollow::Nothing => {}
-                AccountFollow::SignedOut => log::warn!("{} was signed out on this machine; waiting for the next sign-in", ctx.account.email),
+                AccountFollow::SignedOut => log::warn!("signed out on this machine; waiting for the next sign-in"),
                 AccountFollow::Restart => {
                     log::info!("signed in again; restarting the daemon");
                     ci_runner_for(&ctx).stop_all(CI_STOP_WAIT);

@@ -264,21 +264,24 @@ fn claim_timezone(account: &api::Account, cx: &mut App) {
 /// just leave their registry entries for the next sign-in's reconcile.
 /// (Local claude children survive sign-out unchanged — pre-existing
 /// behavior; only the synced rows are closed out here.)
-pub fn sign_out_active(cx: &mut App) {
+///
+/// The answer's channel closes once the server round trips are over.
+pub fn sign_out_active(cx: &mut App) -> flume::Receiver<()> {
     // #EDE-226: on Exponential Desktop the app holds the login's account, so
     // its sign-out is the login's: the keys and the stores go too.
-    sign_out_with(crate::session_holder::holds_login(), cx);
+    sign_out_with(crate::session_holder::holds_login(), cx)
 }
 
-pub(crate) fn sign_out_with(forget: bool, cx: &mut App) {
+pub(crate) fn sign_out_with(forget: bool, cx: &mut App) -> flume::Receiver<()> {
+    let (running, over) = flume::bounded(1);
     let store = Store::global(cx).clone();
     let Some(account_id) = store.session(cx).account_id().map(String::from) else {
-        return;
+        return over;
     };
     // #EXP-1727: leaving a Local desktop signs nobody out.
     if crate::local_desktops::account(&account_id, cx).is_some() {
         crate::local_desktops::leave(cx);
-        return;
+        return over;
     }
     // #EXP-1514 (row 14): every agent space this app keeps for the
     // account's sessions closes (off the foreground: the compositor).
@@ -318,11 +321,18 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) {
         let data_dir = auth.data_dir.clone();
         let client = Arc::clone(&auth.client);
         // EXP-1275: the BLOCKING wait covers every window until the server
-        // round trips settle (offline included: they are best-effort, so
-        // no error toast).
+        // round trips settle (offline included: they are best-effort; only
+        // a key that stays valid is told).
         crate::feedback::Blocking::begin(crate::feedback::BLOCKING_SIGN_OUT, cx);
         let forgetting = forget.then(|| Arc::clone(&auth.auth));
         let ends = cx.background_executor().spawn(async move {
+            let _running = running;
+            // First: what else is slow must not keep the keys alive.
+            let trpc = api::TrpcClient::new(&account.instance_url, Arc::new(api::StaticToken(token.clone())));
+            let keys = api::users::revoke_computer_keys(&trpc, &data_dir, &account.id);
+            if let Err(err) = &keys {
+                eprintln!("[exp-desktop] session: revoking this computer's keys failed: {err}");
+            }
             if forgetting.is_some() {
                 // The CLI daemon's install of this login too.
                 let trpc = api::TrpcClient::new(&account.instance_url, Arc::new(api::StaticToken(token.clone())));
@@ -358,16 +368,24 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) {
             if let Some(store) = forgetting {
                 store.forget_account(&account.id, &data_dir);
             }
+            keys.is_ok()
         });
         cx.spawn(async move |cx| {
-            ends.await;
-            let _ = cx.update(|cx| crate::feedback::Blocking::end(cx));
+            let revoked = ends.await;
+            let _ = cx.update(|cx| {
+                crate::feedback::Blocking::end(cx);
+                if !revoked {
+                    let (title, what_to_do) = api::users::KEY_LEFT;
+                    crate::toast::show_in_active_window(crate::toast::Toast::error(title).description(what_to_do), cx);
+                }
+            });
         })
         .detach();
     }
 
     auth.auth.sign_out(&account_id);
     store.sign_out(&account_id, cx);
+    over
 }
 
 /// #EDE-226: another process signed `account_id` out (the CLI, the shell):
@@ -404,6 +422,9 @@ pub(crate) fn signed_out_elsewhere(account_id: &str, cx: &mut App) {
 /// best-effort: a straggling handle (Windows file locks, a detached sqlite
 /// reader) logs and moves on — the restart lands on whatever is left, which
 /// a fresh boot recreates or re-deletes.
+///
+/// The sign-outs come first, for at most [`RESET_WAITS`]: without a server
+/// the reset goes on.
 pub fn reset_ide_data(cx: &mut App) {
     let auth = AuthContext::global(cx).clone();
     let store = Store::global(cx).clone();
@@ -413,7 +434,7 @@ pub fn reset_ide_data(cx: &mut App) {
     // grace); other signed-in accounts get their sockets stopped and their
     // sessions revoked best-effort.
     let active = store.session(cx).account_id().map(String::from);
-    sign_out_active(cx);
+    let mut running = vec![sign_out_active(cx)];
     for account in auth.auth.signed_in_accounts() {
         if Some(&account.id) == active.as_ref() {
             continue;
@@ -423,8 +444,16 @@ pub fn reset_ide_data(cx: &mut App) {
         if let Some(token) = auth.auth.token(&account.id) {
             let client = Arc::clone(&auth.client);
             let instance = account.instance_url.clone();
+            let (data_dir, account_id) = (auth.data_dir.clone(), account.id.clone());
+            let (work, over) = flume::bounded::<()>(1);
+            running.push(over);
             cx.background_executor()
                 .spawn(async move {
+                    let _work = work;
+                    let trpc = api::TrpcClient::new(&instance, Arc::new(api::StaticToken(token.clone())));
+                    if let Err(err) = api::users::revoke_computer_keys(&trpc, &data_dir, &account_id) {
+                        log::warn!("[exp-desktop] reset: revoking this computer's keys failed: {err}");
+                    }
                     if let Err(err) = client.sign_out(&instance, &token) {
                         log::warn!("[exp-desktop] reset: server-side sign-out failed: {err}");
                     }
@@ -454,6 +483,8 @@ pub fn reset_ide_data(cx: &mut App) {
     cx.spawn(async move |cx| {
         cx.background_executor()
             .spawn(async move {
+                // The keys' ids are in there: revoked first, then deleted.
+                over_within(&running, RESET_WAITS);
                 for root in roots {
                     match std::fs::remove_dir_all(&root) {
                         Ok(()) => {}
@@ -471,6 +502,16 @@ pub fn reset_ide_data(cx: &mut App) {
         let _ = cx.update(|cx| crate::update::relaunch(None, cx));
     })
     .detach();
+}
+
+/// How long [`reset_ide_data`] waits for the server.
+const RESET_WAITS: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Blocks until every channel of `running` is closed, `within` at most in
+/// all. `false` = something still runs.
+fn over_within(running: &[flume::Receiver<()>], within: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + within;
+    running.iter().all(|over| matches!(over.recv_deadline(deadline), Err(flume::RecvTimeoutError::Disconnected)))
 }
 
 /// Whether [`reset_ide_data`] may recursively delete `repos_root`. The path is
@@ -582,6 +623,25 @@ fn dev_inject_session(server: String, token: String, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #ARC-44: the reset deletes the keys' ids only once they are used, or
+    /// when a server takes too long.
+    #[test]
+    fn a_reset_waits_for_the_sign_outs_but_not_forever() {
+        use std::time::{Duration, Instant};
+        let (first, first_over) = flume::bounded::<()>(1);
+        let (second, second_over) = flume::bounded::<()>(1);
+        let running = [first_over, second_over];
+        let from = Instant::now();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(first);
+        });
+        assert!(!over_within(&running, Duration::from_millis(400)), "one never answers");
+        assert!(from.elapsed() >= Duration::from_millis(400));
+        drop(second);
+        assert!(over_within(&running, Duration::from_secs(60)));
+    }
 
     /// #EDE-231: a login that starts on a saved Local pick keeps its
     /// signed-in account's device online beside it; a Local desktop's own

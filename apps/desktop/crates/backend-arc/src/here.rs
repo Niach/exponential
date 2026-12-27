@@ -14,8 +14,20 @@ pub const FILE: &str = "here.json";
 pub struct Here {
     /// Each connected ARC (device key, hex) and the phone it comes through.
     pub arcs: BTreeMap<String, String>,
+    /// The phone signs this computer in (#ARC-44): `None` = it doesn't, or
+    /// it did.
+    pub link: Option<Link>,
     /// When the agent last answered (unix s).
     pub answered: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Link {
+    /// It has the code and approves it.
+    Confirm,
+    /// It didn't work: the person signs in here.
+    Failed,
 }
 
 impl Here {
