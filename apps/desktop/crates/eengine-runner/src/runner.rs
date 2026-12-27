@@ -278,9 +278,9 @@ fn envelope_view(envelope: &Value, id: &str) -> Result<Value, RunnerFailure> {
     let mut view = eengine_plan::project(envelope).map_err(|_| RunnerFailure::Invalid)?.view;
     view["id"] = json!(id);
     // #AOS-3: the one call of the `system` port a screen makes itself.
-    let picks = |p: &Value| p["kind"] == "system" && p["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == "pick_color"));
+    let picks = |p: &Value| p["kind"] == "system" && p["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == "pickColor"));
     if envelope["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(picks)) {
-        view["functions"].as_array_mut().map(|f| f.push(json!("system_pick_color")));
+        view["functions"].as_array_mut().map(|f| f.push(json!("system_pickColor")));
     }
     Ok(view)
 }

@@ -358,7 +358,7 @@ pub trait Desk {
     /// The app follows a `system:` source; the subscription's id.
     fn bind(&self, app: &str, source: &ParsedSource, emit: Emit) -> Option<u64>;
     fn unbind(&self, id: u64);
-    /// `system.pick_color` for the widget `placement`.
+    /// `system.pickColor` for the widget `placement`.
     fn pick_color(&self, app: &str, placement: &str, cx: &mut App) -> Result<(), String>;
 }
 
@@ -655,7 +655,7 @@ fn serve(options: &mut eui_gpui::runtime::HostOptions, app: &EngineApp, desk: Rc
         let (id, _) = placement(&call.surface_id).ok_or("only a widget picks a colour")?;
         desk.pick_color(&key, &id, cx).map(|()| Value::Null)
     });
-    options.functions.insert("system_pick_color".into(), pick);
+    options.functions.insert("system_pickColor".into(), pick);
 }
 
 /// An engine no app runs on yet.

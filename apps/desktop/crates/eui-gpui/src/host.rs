@@ -215,6 +215,13 @@ pub trait HostPlugin: 'static {
         None
     }
 
+    /// #AOS-3: the claimed leaf's own width, for one as wide as what it shows
+    /// (a dock's widget); `None` = the width its place gives it. It moves with
+    /// `SurfaceView::host_leaf_resized`, like the height.
+    fn host_leaf_width(&self, _component_id: &str) -> Option<f32> {
+        None
+    }
+
     /// The claimed Embed's element filling its frame (asked only for an id
     /// [`Self::host_leaf_height`] claimed).
     fn host_leaf(&self, _component_id: &str, _window: &mut gpui::Window, _cx: &mut gpui::App) -> Option<gpui::AnyElement> {

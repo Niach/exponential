@@ -70,7 +70,7 @@ pub struct Widgets {
     /// The desktop's widgets as they stand (surface, app instance, size) and their windows.
     desktop: Vec<(String, usize, String)>,
     windows: Vec<AnyWindowHandle>,
-    /// The dock widgets' own widths, by placement.
+    /// The dock widgets' own widths, by painted leaf.
     widths: HashMap<String, f32>,
     details: Option<Details>,
     /// The details of a widget outside the taskbar.
@@ -230,11 +230,7 @@ pub fn follow(shell: &SharedShell, cx: &mut App) {
         if slot == DESKTOP {
             desktop = shown.iter().map(|(w, _)| (w.surface.clone(), Rc::as_ptr(&w.ctx) as usize, w.size.clone())).collect();
         } else {
-            let widths = &widgets.borrow().widths;
-            let entry = |(w, label): &(Wanted, String)| {
-                let id = w.params["placement"].as_str().unwrap_or_default();
-                json!({"id": id, "label": label, "width": widths.get(id).copied().unwrap_or(DOCK_HEIGHT)})
-            };
+            let entry = |(w, label): &(Wanted, String)| json!({"id": w.params["placement"], "label": label});
             feed.insert(key.into(), shown.iter().map(entry).collect());
         }
         wants.extend(shown.into_iter().map(|(w, _)| w));
@@ -393,6 +389,12 @@ pub fn leaf_height(widgets: &Shared, document: &str, component_id: &str, width: 
     Some(if size.as_deref() == Some("m") { 96.0 } else { 40.0 })
 }
 
+/// A dock's widget is as wide as what it shows (square until it is laid out).
+pub fn leaf_width(widgets: &Shared, document: &str, component_id: &str) -> Option<f32> {
+    let dock = document == "taskbar" && component_id != DETAILS_LEAF && is_leaf(component_id);
+    dock.then(|| widgets.borrow().widths.get(component_id).copied().unwrap_or(DOCK_HEIGHT))
+}
+
 pub fn leaf(shell: &SharedShell, widgets: &Shared, document: &str, component_id: &str, cx: &mut App) -> Option<AnyElement> {
     let (view, pressed) = {
         let w = widgets.borrow();
@@ -403,23 +405,21 @@ pub fn leaf(shell: &SharedShell, widgets: &Shared, document: &str, component_id:
     }
     // Once laid out, the slot follows: a dock widget's width, the details' height.
     let (shell, widgets, laid_out) = (shell.clone(), widgets.clone(), view.clone());
-    let id = component_id.strip_prefix(LEAF).map(|rest| crate::instance_key(rest.trim_start_matches('.')));
+    let (region, id) = (if component_id == DETAILS_LEAF { DETAIL } else { "taskbar" }, component_id.to_string());
     let followed = canvas(
-        move |_, _, cx| match &id {
-            Some(id) => {
-                let Some(width) = own_width(laid_out.read(cx)).filter(|w| widgets.borrow().widths.get(id) != Some(w)) else { return };
-                widgets.borrow_mut().widths.insert(id.clone(), width);
-                cx.defer(move |cx| follow(&shell, cx));
-            }
-            None => {
-                if (laid_out.read(cx).surface_height() - widgets.borrow().details_height.get()).abs() > 0.5 {
-                    cx.defer(move |cx| {
-                        let view = shell.borrow().surfaces.region(DETAIL).map(|r| r.view.clone());
-                        if let Some(view) = view {
-                            uicore_gpui::inline::host_leaf_resized(&view, DETAILS_LEAF, cx);
-                        }
-                    });
-                }
+        move |_, _, cx| {
+            let moved = if region == DETAIL {
+                (laid_out.read(cx).surface_height() - widgets.borrow().details_height.get()).abs() > 0.5
+            } else {
+                own_width(laid_out.read(cx)).is_some_and(|width| widgets.borrow_mut().widths.insert(id.clone(), width) != Some(width))
+            };
+            if moved {
+                cx.defer(move |cx| {
+                    let view = shell.borrow().surfaces.region(region).map(|r| r.view.clone());
+                    if let Some(view) = view {
+                        uicore_gpui::inline::host_leaf_resized(&view, &id, cx);
+                    }
+                });
             }
         },
         |_, _, _, _| {},

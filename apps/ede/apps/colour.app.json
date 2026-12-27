@@ -8,7 +8,7 @@
   "name": "Colour picker",
   "description": "Pick a colour anywhere on the screen.",
   "body": {
-    "ports": { "computer": {"kind": "system", "ops": ["color", "pick_color"]} },
+    "ports": { "computer": {"kind": "system", "ops": ["color", "pickColor"]} },
     "screens": [
       {
         "template": "colour",
@@ -71,7 +71,7 @@
             "component": "Button",
             "label": "Pick colour",
             "variant": "outline",
-            "on": { "press": {"functionCall": {"@call": "system_pick_color", "args": {}}} }
+            "on": { "press": {"functionCall": {"@call": "system_pickColor", "args": {}}} }
           }
         ]
       }

@@ -757,6 +757,10 @@ impl HostPlugin for Host {
         holder_docs::leaf_height(&self.holder_doc, width, window, cx)
     }
 
+    fn host_leaf_width(&self, component_id: &str) -> Option<f32> {
+        widgets::leaf_width(&self.widgets, &self.document, component_id)
+    }
+
     fn host_leaf(&self, component_id: &str, window: &mut gpui::Window, cx: &mut App) -> Option<gpui::AnyElement> {
         if self.document == assistant_chat::DOCUMENT && component_id == CHAT_PAGE_ROW {
             use gpui::{prelude::*, px};

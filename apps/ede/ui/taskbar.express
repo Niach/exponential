@@ -159,7 +159,7 @@ dock_left = Stack(direction="horizontal", gap="xs", align="center", children=_te
 dock_right = Stack(direction="horizontal", gap="xs", align="center", children=_template($/widgets/right, widget_menu, key="id"))
 widget_menu = Menu(items=[{label: "Move left", value: "move_left"}, {label: "Move right", value: "move_right"}, {label: "Remove", value: "remove"}], openOn="contextmenu", side="top", align="start", children=[widget_tip], on={select: Event("ede_widgets", {id: $id})})
 widget_tip = Tooltip(content=$label, side="top", children=[widget_button])
-widget_button = Box(style={display: "flex", alignItems: "center", width: $width, height: 32, borderRadius: "$radius.sm", overflow: "hidden", ":hover": {backgroundColor: "$color.accent"}}, children=[widget_leaf])
+widget_button = Box(style={display: "flex", alignItems: "center", height: 32, borderRadius: "$radius.sm", overflow: "hidden", ":hover": {backgroundColor: "$color.accent"}}, children=[widget_leaf])
 widget_leaf = Embed(surface={root: {id: "widget", component: "Box"}})
 tray = Stack(direction="horizontal", gap="none", align="center", children=_template($/tray, tray_entry, key="service"))
 tray_entry = Box(style={display: "flex", alignItems: "center"}, children=[tray_item_tip, tray_menu_tip])
