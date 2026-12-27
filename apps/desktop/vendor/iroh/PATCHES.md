@@ -17,6 +17,20 @@ patch and this directory once an iroh release carries the fix.
   `select_path()`. Upstream keeps the dead path selected, so the next
   handshake to a peer that restarted on a new address and redialed goes to the
   dead socket until the handshake times out.
+- ARC-88, a direct path that loses one direction:
+  - `remote_state.rs`, `remote_state/path_state.rs`: a direct path that times
+    out while the connection still has its relay path marks its address silent
+    for 5 minutes, and one the remote opens again meanwhile is closed. A
+    major network change forgets it. A dial leaves silent addresses out at
+    first, uses the relay alone from 2 s on and everything from 5 s on: the
+    remote answers a handshake only on the path whose copy came first, so one
+    begun over the relay alone (enet-core starts a second one after 2.5 s) gets
+    through when the first is answered on a direct path we hear nothing on.
+    The direct addresses that did not answer then count as silent for 30 s.
+  - `remote_state.rs`: once a connection has a relay path, the others we dialled
+    before the relay was known get one too: they had nothing to fall back to.
+  - `src/fault.rs`, `src/socket.rs`: feature `fault-injection` (tests only)
+    loses what arrives directly from a port.
 - Packaging only: dropped `examples/`, `tests/`, `Cargo.lock`,
   `Cargo.toml.orig`, `.cargo_vcs_info.json` and the matching `[[example]]` /
   `[[test]]` targets from `Cargo.toml`. No other source is modified.

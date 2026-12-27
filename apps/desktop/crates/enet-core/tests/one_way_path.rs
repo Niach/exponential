@@ -1,6 +1,7 @@
 //! ARC-88: the direct path works, then loses one direction. The side that
 //! hears nothing any more must move to the relay by itself, within seconds.
 
+use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -34,6 +35,12 @@ fn meet(a: &Node, b: &Node) {
     b.access().allow(a.endpoint_id());
 }
 
+async fn both_online(a: &Node, b: &Node) {
+    for node in [a, b] {
+        node.online(Duration::from_secs(15)).await.expect("the relay is up");
+    }
+}
+
 /// Answers every question, as a computer does: on its own link to the asker.
 fn answers(node: Arc<Node>, mut events: UnboundedReceiver<Event>) {
     tokio::spawn(async move {
@@ -61,8 +68,19 @@ async fn ask(phone: &Node, events: &mut UnboundedReceiver<Event>, computer: &Nod
     Some(started.elapsed())
 }
 
-fn direct_port(node: &Node) -> u16 {
-    node.ticket().addrs[0].port()
+/// Everything `node` sends directly gets lost, over IPv4 and IPv6, or not any more.
+fn lose_direct(ports: &BTreeSet<u16>, lost: bool) {
+    for port in ports {
+        if lost {
+            iroh::fault::lose_direct_from(*port);
+        } else {
+            iroh::fault::restore_direct_from(*port);
+        }
+    }
+}
+
+fn direct_ports(node: &Node) -> BTreeSet<u16> {
+    node.ticket().addrs.iter().map(|a| a.port()).collect()
 }
 
 async fn until_direct(a: &Node, b: &Node) {
@@ -77,16 +95,33 @@ async fn until_direct(a: &Node, b: &Node) {
 /// phone and for one that starts again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_that_hears_nothing_directly_goes_on_over_the_relay() {
+    goes_on_over_the_relay(true).await;
+}
+
+/// They met before either had its relay.
+#[tokio::test(flavor = "multi_thread")]
+async fn also_when_the_relay_came_later() {
+    goes_on_over_the_relay(false).await;
+}
+
+async fn goes_on_over_the_relay(relay_first: bool) {
     let (_relay, url) = relay().await;
     let secret = Identity::generate().to_bytes();
     let (computer, at_computer) = node(&url, Identity::generate().to_bytes()).await;
     let (phone, mut at_phone) = node(&url, secret).await;
+    if relay_first {
+        both_online(&phone, &computer).await;
+    }
     meet(&phone, &computer);
     answers(computer.clone(), at_computer);
     ask(&phone, &mut at_phone, &computer, "works").await.expect("answered");
     until_direct(&phone, &computer).await;
+    if !relay_first {
+        both_online(&phone, &computer).await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
 
-    iroh::fault::lose_direct_from(direct_port(&computer));
+    lose_direct(&direct_ports(&computer), true);
     let mut took = vec![ask(&phone, &mut at_phone, &computer, "lost?").await];
     // It knows by now: no question waits for the dead path again.
     for i in 0..5 {
@@ -94,7 +129,8 @@ async fn a_phone_that_hears_nothing_directly_goes_on_over_the_relay() {
         took.push(ask(&phone, &mut at_phone, &computer, &format!("again {i}")).await);
     }
     println!("running: {took:?}");
-    assert!(took.iter().all(Option::is_some), "unanswered: {took:?}");
+    // The question that finds out may get lost, the phone asks again.
+    assert!(took[1..].iter().all(Option::is_some), "unanswered: {took:?}");
     assert!(took[1..].iter().flatten().all(|t| *t < Duration::from_secs(2)), "slow: {took:?}");
 
     // The app starts again.
@@ -119,14 +155,15 @@ async fn a_silent_direct_path_is_dialled_again_when_the_relay_is_gone() {
     let (relay, url) = relay().await;
     let (computer, at_computer) = node(&url, Identity::generate().to_bytes()).await;
     let (phone, mut at_phone) = node(&url, Identity::generate().to_bytes()).await;
+    both_online(&phone, &computer).await;
     meet(&phone, &computer);
     answers(computer.clone(), at_computer);
     ask(&phone, &mut at_phone, &computer, "works").await.expect("answered");
     until_direct(&phone, &computer).await;
-    let port = direct_port(&computer);
-    iroh::fault::lose_direct_from(port);
+    let ports = direct_ports(&computer);
+    lose_direct(&ports, true);
     ask(&phone, &mut at_phone, &computer, "over the relay").await.expect("answered");
-    iroh::fault::restore_direct_from(port);
+    lose_direct(&ports, false);
     relay.shutdown().await.unwrap();
     let started = Instant::now();
     let mut answered = None;

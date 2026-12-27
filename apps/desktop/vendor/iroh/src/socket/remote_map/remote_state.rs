@@ -17,14 +17,16 @@ use n0_future::{
 };
 use n0_watcher::Watcher;
 use noq::{Closed, PathStats, PathStatus, WeakConnectionHandle};
-use noq_proto::{PathError, PathEvent as NoqPathEvent, PathId, n0_nat_traversal};
+use noq_proto::{
+    PathAbandonReason, PathError, PathEvent as NoqPathEvent, PathId, n0_nat_traversal,
+};
 use rustc_hash::FxHashMap;
 use smallvec::{SmallVec, smallvec};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, Level, Span, debug, error, event, info_span, instrument, trace, warn};
 
-use self::path_state::RemotePathState;
+use self::path_state::{DialStage, RemotePathState};
 pub(crate) use self::path_watcher::PathStateReceiver;
 pub use self::{
     path_watcher::{Path, PathEvent, PathEventStream, PathList, PathListIter, PathListStream},
@@ -446,6 +448,14 @@ impl RemoteStateActor {
                 }
             }
         }
+        if conn.side().is_client() {
+            let over_relay = conn
+                .path(PathId::ZERO)
+                .and_then(|path| path.network_path().ok())
+                .and_then(|path| self.state.mapped_addrs.to_transport_tuple(&path))
+                .is_some_and(|path| path.is_relay());
+            self.state.paths.dial_succeeded(over_relay);
+        }
         self.trigger_holepunching();
         self.select_path();
         tx.send(path_state_receiver).ok();
@@ -468,6 +478,8 @@ impl RemoteStateActor {
         }
 
         if is_major {
+            // Exponential patch (ARC-88): another network, another chance.
+            self.state.paths.forget_silent();
             self.trigger_holepunching();
         }
     }
@@ -607,8 +619,30 @@ impl RemoteStateActor {
                     return;
                 };
 
-                self.state
+                // Exponential patch (ARC-88): the remote opened the direct path again on which
+                // we just heard nothing. Close it: selected, it would swallow what the remote
+                // sends until it times out once more.
+                if conn_state.paths.values().any(|p| p.is_relay())
+                    && let Ok(network_path) = path.network_path()
+                    && let Some(network_path) = self.state.mapped_addrs.to_transport_tuple(&network_path)
+                    && self.state.paths.is_silent(&network_path.remote())
+                {
+                    debug!(%path_id, %network_path, "closing a direct path that went silent before");
+                    if let Err(err) = path.close() {
+                        debug!(%path_id, %err, "could not close the silent path");
+                    } else {
+                        return;
+                    }
+                }
+
+                let opened = self
+                    .state
                     .register_and_configure_path(conn_id, conn_state, &path);
+                // Exponential patch (ARC-88): a connection made before we knew the remote's
+                // relay has no path to fall back to.
+                if let Some(relay) = opened.filter(|path| path.is_relay()) {
+                    self.open_path_on_all_conns(&relay);
+                }
                 self.select_path();
             }
             NoqPathEvent::Abandoned { id, reason, .. } => {
@@ -617,6 +651,15 @@ impl RemoteStateActor {
                     debug!(%id, "path not in path_id_map");
                     return;
                 };
+
+                // Exponential patch (ARC-88): nothing came on this direct path, while the relay
+                // path is still there.
+                if matches!(reason, PathAbandonReason::TimedOut)
+                    && network_path.is_ip()
+                    && conn_state.paths.values().any(|p| p.is_relay())
+                {
+                    self.state.paths.went_silent(&network_path.remote());
+                }
 
                 // We track all known remote addresses for the peer in `State::paths`. The
                 // paths are tracked by remote address only (we ignore the local
@@ -832,8 +875,20 @@ impl State {
                 warn!("Cannot send datagrams: No paths to remote endpoint known");
             }
 
+            // Exponential patch (ARC-88): the remote answers a handshake on the path whose
+            // copy came first; on a silent one we would never hear it.
+            let stage = self.paths.dial_stage();
             let mut targets = SmallVec::new();
             for addr in self.paths.addrs() {
+                let skip = match stage {
+                    DialStage::NotSilent => self.paths.is_silent(addr),
+                    DialStage::RelayAlone => !addr.is_relay(),
+                    DialStage::Everything => false,
+                };
+                if skip {
+                    trace!(?addr, ?stage, "not sending datagram to this path");
+                    continue;
+                }
                 // We never want to send to our local addresses.
                 // The local address set is updated in the main loop so we can use `peek` here.
                 if let transports::Addr::Ip(sockaddr) = addr

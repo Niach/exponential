@@ -92,7 +92,7 @@ pub use identity::{verify_endpoint_signature, Identity};
 #[cfg(feature = "node")]
 pub use links::PathKind;
 #[cfg(feature = "node")]
-pub use node::{Node, IDLE_TIMEOUT, KEEP_ALIVE};
+pub use node::{Node, IDLE_TIMEOUT, KEEP_ALIVE, PATH_IDLE_TIMEOUT};
 pub use push::{push_open, push_seal, PushKeypair};
 #[cfg(feature = "node")]
 pub use records::{Clock, Record, SpaceId, GOSSIP_ALPN, MAX_RECORD_KEY, MAX_RECORD_VALUE, RECORDS_SYNC_ALPN};
