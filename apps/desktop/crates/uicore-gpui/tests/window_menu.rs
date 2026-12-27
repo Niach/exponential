@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use eui_core::surface::Layer;
 use eui_gpui::host::{ActionEvent, HostPlugin};
-use gpui::{point, App, px, Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{point, App, px, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 use uicore_data::Feed;
 use uicore_gpui::{Surfaces, WindowedHost};
@@ -27,7 +27,6 @@ impl HostPlugin for Plugin {
 
 struct Rig {
     surfaces: Surfaces,
-    view: Entity<eui_gpui::view::SurfaceView>,
     plugin: Plugin,
 }
 
@@ -69,10 +68,11 @@ fn opened(cx: &mut TestAppContext) -> (Rig, VisualTestContext) {
     let mut vcx = VisualTestContext::from_window(region.handle.into(), cx);
     vcx.update(|window, _| window.activate_window());
     draw(&mut vcx);
-    let mut rig = Rig { surfaces, view: region.view, plugin };
+    let mut rig = Rig { surfaces, plugin };
     press(&mut rig, 20.0, 20.0, &mut vcx);
     assert!(rig.is_open(), "a press opens the menu");
-    assert!(rig.view.read_with(&vcx, |v, _| v.layers().iter().any(|l| l.hosted)));
+    let popup = rig.surfaces.hosted_window("settings", "menu").expect("its popup window");
+    draw(&mut VisualTestContext::from_window(popup, cx));
     draw(&mut vcx);
     (rig, vcx)
 }
