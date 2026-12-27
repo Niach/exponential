@@ -135,10 +135,13 @@ impl Render for SurfaceRoot {
                 let root = div().size_full().child(self.view.clone());
                 // A dialog holds the keyboard: with nothing focused in it (none
                 // was yet, or it went with its page) its Escape reached nobody.
-                // Any window holds it while a menu of it is open.
+                // Any window holds it while a menu of it is open: the menu's
+                // item that has the focus is drawn in the popup, not here.
                 let is_window = self.fill || self.escape.is_some();
-                if window.focused(cx).is_none() && (self.escape.is_some() || is_window && !open_menus(self.view.read(cx)).is_empty()) {
-                    self.view.read(cx).surface_focus_handle().focus(window, cx);
+                let keys = self.view.read(cx).surface_focus_handle();
+                let menu_open = is_window && !open_menus(self.view.read(cx)).is_empty();
+                if self.escape.is_some() && window.focused(cx).is_none() || menu_open && !keys.is_focused(window) {
+                    keys.focus(window, cx);
                 }
                 let view = self.view.clone();
                 let root = match is_window {

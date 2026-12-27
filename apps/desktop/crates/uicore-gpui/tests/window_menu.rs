@@ -7,15 +7,19 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use eui_core::surface::Layer;
-use eui_gpui::host::HostPlugin;
-use gpui::{point, px, Entity, Modifiers, TestAppContext, VisualTestContext};
+use eui_gpui::host::{ActionEvent, HostPlugin};
+use gpui::{point, App, px, Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 use uicore_data::Feed;
 use uicore_gpui::{Surfaces, WindowedHost};
 
 #[derive(Clone, Default)]
-struct Plugin(Rc<RefCell<Vec<Layer>>>);
+struct Plugin(Rc<RefCell<Vec<Layer>>>, Rc<RefCell<Vec<String>>>);
 impl HostPlugin for Plugin {
+    fn on_action(&self, event: &ActionEvent, _cx: &mut App) {
+        self.1.borrow_mut().push(event.name.clone());
+    }
+
     fn on_hosted_popups(&self, layers: &[Layer]) {
         *self.0.borrow_mut() = layers.to_vec();
     }
@@ -51,7 +55,7 @@ fn opened(cx: &mut TestAppContext) -> (Rig, VisualTestContext) {
     let source = json!({
         "surface": {"window": {"title": "Settings", "appId": "test", "size": {"width": 400, "height": 300}}},
         "root": {"id": "root", "component": "Box", "style": {"width": 400, "height": 300}, "children": [
-            {"id": "menu", "component": "Menu", "props": {"items": [{"label": "Move", "value": "move"}, {"label": "Remove", "value": "remove"}]}, "children": [
+            {"id": "menu", "component": "Menu", "props": {"items": [{"label": "Move", "value": "move"}, {"label": "Remove", "value": "remove"}]}, "on": {"select": {"event": {"name": "picked"}}}, "children": [
                 {"id": "tile", "component": "Box", "props": {"pressable": true}, "style": {"width": 100, "height": 40}, "children": [{"id": "t", "component": "Text", "props": {"text": "Weather"}}]}
             ]}
         ]}
@@ -80,6 +84,17 @@ fn escape_closes_it(cx: &mut TestAppContext) {
     draw(&mut vcx);
     assert!(!rig.is_open());
     assert!(rig.surfaces.is_open("settings"), "the window stays");
+}
+
+#[gpui::test]
+fn its_keys_pick_an_item(cx: &mut TestAppContext) {
+    let (rig, mut vcx) = opened(cx);
+    vcx.simulate_keystrokes("down");
+    draw(&mut vcx);
+    vcx.simulate_keystrokes("enter");
+    draw(&mut vcx);
+    assert!(!rig.is_open());
+    assert_eq!(*rig.plugin.1.borrow(), ["picked"]);
 }
 
 #[gpui::test]
