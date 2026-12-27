@@ -92,7 +92,7 @@
   },
   "dangerZone": {
     "band": "Danger zone",
-    "text": "Remove this device until Exponential starts on it again.",
+    "text": "Remove this device until someone signs in on it again.",
     "button": "Remove device"
   },
   "saturated": {

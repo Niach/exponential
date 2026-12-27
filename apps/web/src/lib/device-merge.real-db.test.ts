@@ -8,6 +8,7 @@ import { db } from "@/db/connection"
 import { agents, deviceKeys, devices, installApprovals, installs, mcpServers, sessions, teamMembers, teams, userVoiceSettings } from "@/db/schema"
 import { agentDefaultsWrite } from "@/lib/agents/runner"
 import { ensureAssistant } from "@/lib/agents/assistant"
+import { conversationInTx } from "@/lib/agents/conversation"
 import { deviceMergeMessage, type DeviceMergeResult } from "@/lib/device-merge"
 import { probeRealDb } from "@/test/real-db"
 
@@ -125,6 +126,9 @@ describe.skipIf(!ready.ok)(`one computer, two installs (#EXP-2919)`, () => {
     const elsewhere = await session(owner, teamId, `other-device`)
     const teamAgent = await agent(owner, teamId, pc.from)
     const assistant = await ensureAssistant(owner, null, db, pc.from)
+    // Its conversation, opened here: a schedule tick of another suite on this
+    // database opens it too, at any moment (#EXP-2925).
+    const talk = (await db.transaction((tx) => conversationInTx(tx, assistant!, owner))).session.id
     await db.insert(userVoiceSettings).values({ userId: owner, agentId: assistant!.id, voiceDeviceId: pc.from, wakeWord: true })
       .onConflictDoUpdate({ target: userVoiceSettings.userId, set: { voiceDeviceId: pc.from, wakeWord: true } })
     const [server] = await db.insert(mcpServers).values({ teamId, name: `local-${id8()}`, transport: `stdio`, command: `x`, deviceId: pc.fromRow.id } as never).returning({ id: mcpServers.id })
@@ -133,7 +137,7 @@ describe.skipIf(!ready.ok)(`one computer, two installs (#EXP-2919)`, () => {
     const plan = await pc.call({ dryRun: true })
     expect(plan.status).toBe(`planned`)
     if (plan.status !== `planned`) return
-    expect(new Set(plan.moved.sessions)).toEqual(new Set([live, ended]))
+    expect(new Set(plan.moved.sessions)).toEqual(new Set([live, ended, talk]))
     expect(new Set(plan.moved.agents)).toEqual(new Set([teamAgent, assistant!.id]))
     expect(plan.moved).toMatchObject({ mcpServers: [server!.id], isDefault: true })
     expect(await deviceOf(live)).toBe(pc.from)
@@ -141,7 +145,7 @@ describe.skipIf(!ready.ok)(`one computer, two installs (#EXP-2919)`, () => {
 
     const merged = await pc.call()
     expect(merged).toMatchObject({ status: `merged`, moved: { isDefault: true } })
-    for (const id of [live, ended]) expect(await deviceOf(id)).toBe(pc.into)
+    for (const id of [live, ended, talk]) expect(await deviceOf(id)).toBe(pc.into)
     expect(await deviceOf(elsewhere)).toBe(`other-device`)
     // The login the agent runs on is the computer's: it stays.
     expect(await defaultsOf(teamAgent)).toMatchObject({ deviceId: pc.into, account: `4aa18f80` })

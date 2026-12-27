@@ -1000,7 +1000,7 @@
           },
           {
             "label": "Remove device",
-            "description": "Remove this device until Exponential starts on it again."
+            "description": "Remove this device until someone signs in on it again."
           }
         ]
       },

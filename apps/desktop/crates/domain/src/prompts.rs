@@ -308,7 +308,7 @@ pub const REMOVE_DEVICE: Spec = Spec {
     id: "remove-device",
     copy: &[
         ("title", "Remove \"{name}\"?"),
-        ("body", "It comes back the next time Exponential starts on it. Sessions teammates started on it end."),
+        ("body", "It comes back only after a new sign-in there. Sessions teammates started on it end."),
     ],
     params: &["name"],
     actions: confirm!(destructive "remove", "Remove"),

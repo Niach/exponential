@@ -613,7 +613,14 @@ pub fn ensure_personal_key(
             PERSONAL_KEY_READ_TIMEOUT,
         );
         if purpose.as_deref() == Some(AGENT_KEY_PURPOSE) {
-            return Ok(key);
+            // #EXP-2934: removing this computer revoked its key; the next
+            // sign-in here makes a new one.
+            let stored_id = store.get_bounded(account_id, SecretKind::PersonalApiKeyId, PERSONAL_KEY_READ_TIMEOUT);
+            if !stored_key_revoked(stored_id.as_deref(), || list_personal_api_keys(trpc)) {
+                return Ok(key);
+            }
+            log::warn!("[personal-key] the stored agent key was revoked on the server; minting a new one");
+            return regenerate_personal_key(trpc, store, account_id, None).map(|minted| minted.key);
         }
         // EXP-1140: a key minted before the agent tag passes the server's
         // kind gate like a person's — retag it ONCE by regenerating
@@ -669,7 +676,7 @@ pub fn ensure_agent_team_key(
             SecretKind::AgentTeamKeyId(team_id.to_string()),
             PERSONAL_KEY_READ_TIMEOUT,
         );
-        if !stored_team_key_revoked(stored_id.as_deref(), || list_personal_api_keys(trpc)) {
+        if !stored_key_revoked(stored_id.as_deref(), || list_personal_api_keys(trpc)) {
             return Ok(key);
         }
         // #FEED-347: the row is gone on the server (revoked in Settings →
@@ -684,11 +691,11 @@ pub fn ensure_agent_team_key(
     Ok(minted.key)
 }
 
-/// #FEED-347: whether the stored agent team key (row `stored_id`) is no
+/// #FEED-347: whether a stored agent key (row `stored_id`) is no
 /// longer the account's: the key list answered and does not name it. A key
 /// without a remembered id, or a list that failed (offline, a server
 /// blip), keeps the stored key: only a positive answer replaces it.
-fn stored_team_key_revoked(
+fn stored_key_revoked(
     stored_id: Option<&str>,
     list: impl FnOnce() -> Result<Vec<PersonalKeyMeta>, ApiError>,
 ) -> bool {
@@ -959,12 +966,12 @@ mod tests {
             last_request: None,
             scope: None,
         };
-        assert!(stored_team_key_revoked(Some("key-t1"), || Ok(vec![meta("key-other")])));
-        assert!(stored_team_key_revoked(Some("key-t1"), || Ok(Vec::new())));
-        assert!(!stored_team_key_revoked(Some("key-t1"), || Ok(vec![meta("key-other"), meta("key-t1")])));
-        assert!(!stored_team_key_revoked(Some("key-t1"), || Err(ApiError::Unauthorized)));
-        assert!(!stored_team_key_revoked(None, || panic!("no id = no list")));
-        assert!(!stored_team_key_revoked(Some(" "), || panic!("no id = no list")));
+        assert!(stored_key_revoked(Some("key-t1"), || Ok(vec![meta("key-other")])));
+        assert!(stored_key_revoked(Some("key-t1"), || Ok(Vec::new())));
+        assert!(!stored_key_revoked(Some("key-t1"), || Ok(vec![meta("key-other"), meta("key-t1")])));
+        assert!(!stored_key_revoked(Some("key-t1"), || Err(ApiError::Unauthorized)));
+        assert!(!stored_key_revoked(None, || panic!("no id = no list")));
+        assert!(!stored_key_revoked(Some(" "), || panic!("no id = no list")));
     }
 
     /// #FEED-347: end to end against a canned list that no longer names
@@ -1100,6 +1107,21 @@ mod tests {
         // The silent mint names the key after the device (§7.2).
         assert!(request.contains(r#"{"name":"Device: "#));
         assert!(request.contains(r#""purpose":"agent"}"#), "{request}");
+    }
+
+    /// #EXP-2934: a stored key the server no longer lists (this computer was
+    /// removed) is not handed out again.
+    #[test]
+    fn ensure_personal_key_does_not_hand_out_a_revoked_key() {
+        let dir = TempDir::new("ensure-revoked");
+        let store = TokenStore::file_only(dir.0.clone());
+        store.set("acct", SecretKind::PersonalApiKey, "expu_dead").unwrap();
+        store.set("acct", SecretKind::PersonalApiKeyId, "key-dead").unwrap();
+        store.set("acct", SecretKind::PersonalApiKeyPurpose, AGENT_KEY_PURPOSE).unwrap();
+        // Out of reach: the stored key stays.
+        assert_eq!(ensure_personal_key(&client("http://127.0.0.1:1"), &store, "acct").unwrap(), "expu_dead");
+        let (base, _captured) = one_shot_server(200, r#"{"result":{"data":{"keys":[]}}}"#);
+        assert!(ensure_personal_key(&client(&base), &store, "acct").is_err(), "the list answers once, then a mint is tried");
     }
 
     /// EXP-1140: a key minted before the agent tag would pass the server's

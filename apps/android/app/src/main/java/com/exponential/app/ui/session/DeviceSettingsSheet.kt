@@ -777,15 +777,18 @@ private fun DeviceSettingsSheetBody(
                 // Danger zone (team General's Delete team): the danger band
                 // over ONE row, the muted sentence + THE small destructive
                 // button trailing. Never a full-width red row.
-                Spacer(Modifier.height(8.dp))
-                DangerZoneSection(
-                    description = DevicesList.DangerZone.TEXT,
-                    label = DevicesList.DangerZone.BUTTON,
-                    onClick = { confirmRemove = true },
-                    enabled = !deviceMutating,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    buttonModifier = Modifier.testTag("remove-device-button"),
-                )
+                // #EXP-2934: a cloud device is deleted (its menu), never removed.
+                if (cloudView == null) {
+                    Spacer(Modifier.height(8.dp))
+                    DangerZoneSection(
+                        description = DevicesList.DangerZone.TEXT,
+                        label = DevicesList.DangerZone.BUTTON,
+                        onClick = { confirmRemove = true },
+                        enabled = !deviceMutating,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        buttonModifier = Modifier.testTag("remove-device-button"),
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
             }
         }

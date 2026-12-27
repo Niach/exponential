@@ -7,8 +7,8 @@
 // `exponential`; `portUnserved at /ports/<name>/kind`: the action would roll
 // back on every host), then the checker over its `engineBody` with the port
 // kinds a host passes (the built-ins + `exponential`), then each of its
-// `tests` (outcome + rollback code, as eengine-core's packtest compares
-// them). Any finding holds the app.
+// `tests` (outcome, rollback code and, #VAPP-360, the committed records, as
+// eengine-core's packtest compares them). Any finding holds the app.
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -198,6 +198,45 @@ export function unservedScreenCalls(body: Json): string[] {
     .map((c) => `screenCallUnserved ${c.name}`)
 }
 
+/** #VAPP-360: the fields an action writes from a bare optional param (one
+ *  entry per write), so a call that leaves it out writes null over the
+ *  stored value (what the converter wrote before it kept them; in a
+ *  hand-written app it may be meant). */
+export function leftOutFields(body: Json): string[] {
+  const fields = (steps: unknown, optional: ReadonlySet<string>): string[] =>
+    (Array.isArray(steps) ? steps : []).filter(isObject).flatMap((s) => {
+      const writes = s.op === `update` && isObject(s.fields) ? Object.entries(s.fields) : s.op === `set` && typeof s.field === `string` ? [[s.field, s.expr] as const] : []
+      const own = writes.filter(([, e]) => typeof e === `string` && optional.has(e.trim())).map(([f]) => f)
+      return [...own, ...fields(s.steps, optional), ...fields(s.then, optional), ...fields(s.else, optional)]
+    })
+  return Object.values(isObject(body.actions) ? body.actions : {})
+    .filter(isObject)
+    .flatMap((a) => {
+      const params = (Array.isArray(a.params) ? a.params : []).filter(isObject)
+      return fields(a.steps, new Set(params.filter((p) => String(p.type).endsWith(`?`)).map((p) => String(p.name))))
+    })
+}
+
+/** packtest's `partial_eq`: the wanted fields only, an absent one = null. */
+function partialEqual(want: unknown, got: unknown): boolean {
+  if (isObject(want) && isObject(got)) return Object.entries(want).every(([k, v]) => (Object.prototype.hasOwnProperty.call(got, k) ? partialEqual(v, got[k]) : v === null))
+  if (Array.isArray(want) && Array.isArray(got)) return want.length === got.length && want.every((v, i) => partialEqual(v, got[i]))
+  return want === got
+}
+
+/** packtest's `records` rule: as many rows as wanted, each wanted one a distinct row. */
+function sameRows(want: readonly unknown[], rows: readonly unknown[]): boolean {
+  const left = [...rows]
+  return (
+    want.length === rows.length &&
+    want.every((w) => {
+      const i = left.findIndex((r) => partialEqual(w, r))
+      if (i >= 0) left.splice(i, 1)
+      return i >= 0
+    })
+  )
+}
+
 /** What keeps a converted envelope from running: checker findings
  *  (`code at path`) and failing tests (`test "name": why`). Empty = it runs. */
 export async function engineFindings(envelope: Json): Promise<string[]> {
@@ -265,6 +304,8 @@ export async function engineFindings(envelope: Json): Promise<string[]> {
       const want = typeof expect.outcome === `string` ? expect.outcome : `committed`
       if (outcome.outcome !== want) out.push(`test "${name}": ${outcome.outcome}${`code` in outcome ? ` (${outcome.code}${outcome.path ? ` at ${outcome.path}` : ``})` : ``}, expected ${want}`)
       else if (`code` in outcome && typeof expect.code === `string` && outcome.code !== expect.code) out.push(`test "${name}": code ${outcome.code}, expected ${expect.code}`)
+      else if (outcome.outcome === `committed` && isObject(expect.records))
+        for (const [kind, rows] of Object.entries(expect.records)) if (!sameRows(Array.isArray(rows) ? rows : [], outcome.state[kind] ?? [])) out.push(`test "${name}": records.${kind} differ`)
     } catch (err) {
       out.push(`test "${name}": ${err instanceof Error ? err.message : String(err)}`)
     }

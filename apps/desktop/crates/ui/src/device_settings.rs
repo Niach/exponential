@@ -2013,7 +2013,8 @@ impl DeviceSettingsView {
             if server {
                 input.update = Some(self.update_doc(row.as_ref(), online, cx));
             }
-            input.danger = row.is_some().then_some(self.remove_busy);
+            // #EXP-2934: a cloud device is deleted (its page's gear), never removed.
+            input.danger = (row.is_some() && !cloud).then_some(self.remove_busy);
             input.defaults = Some(defaults);
             let root = device_doc::document(&input, self.on_removed.is_some(), cx);
             self.show(root, data, cx);

@@ -167,7 +167,7 @@ export interface ActionTool {
 }
 
 /** The action inputs a host fills (express-host `hostArgs`): never asked of a caller. */
-const HOST_INPUTS: Record<string, string> = { now: `DateTime`, today: `Date`, me: `Text`, _now: `DateTime`, _today: `Date`, _me: `Text` }
+const HOST_INPUTS: Record<string, string> = { now: `DateTime`, today: `Date`, me: `Text`, _now: `DateTime`, _today: `Date`, _me: `Text`, _cleared: `List<Text>?` }
 /** A binding name (exposes.json `limits.namePattern`, at most `nameMax`). */
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,39}$/
 

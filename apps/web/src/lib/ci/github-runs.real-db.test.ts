@@ -14,6 +14,9 @@ if (!ready.ok) console.info(`[github-runs.real-db] skipped: ${ready.reason}`)
 
 const gh = await import(`@/lib/ci/github-runs`)
 const runs = await import(`@/lib/ci/runs`)
+// What the first dispatch loads lazily, loaded before the first test: cold, on
+// a busy machine, it alone took longer than a test may (#EXP-2927).
+await import(`@/lib/trpc/devices`)
 
 const madeTeams: string[] = []
 const madeUsers: string[] = []

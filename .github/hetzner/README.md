@@ -24,6 +24,23 @@ storage update`), restart the service. Coolify's storages API answered 200 but
 kept the old `content` on 2026-11-25: check the host file's sha256 after every
 GlitchTip redeploy.
 
+Debug files live in the Hetzner bucket `exponential-glitchtip-c2c2e7` since
+2026-12-27 13:13Z, not on the host disk. Service env `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_STORAGE_BUCKET_NAME` (a key for this bucket
+only); `web` and `worker` run with `DJANGO_SETTINGS_MODULE=glitchtip_s3`
+(bind `./ops/glitchtip_s3.py`: GlitchTip's own settings plus region, path
+style and `AWS_S3_MAX_MEMORY_SIZE`, whose default 0 keeps every download in
+RAM). To go back to local files, delete the three `AWS_*` variables as well:
+the service's `.env` reaches every container and GlitchTip uses S3 as soon as
+it sees them. Files uploaded after the switch exist only in the bucket.
+
+The worker takes one event at a time (#EXP-2867): `VTASKS_INGEST_CONCURRENCY=1`,
+`VTASKS_INGEST_BATCH_COUNT=1` (else up to 25 events share one task, and a kill
+loses them all) and `MALLOC_ARENA_MAX=1`, `MALLOC_TRIM_THRESHOLD_=131072`,
+`MALLOC_MMAP_THRESHOLD_=131072` (else the fourth or fifth macOS crash in a row
+still kills it at 2 GB). A macOS crash takes 40-60 s on prod and everything
+behind it waits.
+
 GlitchTip's `web` has `mem_limit: 2048m` (#ERR-24): the Android upload
 (`sentry-cli upload-proguard`, the legacy `POST files/dsyms/`) parses the
 whole R8 mapping inside the web process, ~920 MB RSS for the 190 MB 0.14.161

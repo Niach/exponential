@@ -36,13 +36,15 @@ if (!ready.ok) console.info(`[automations.real-db] skipped: ${ready.reason}`)
 const { upsertRecord } = await import(`@/lib/apps/records-service`)
 const { emitEventInTx } = await import(`@/lib/events`)
 const { automationRows, runsLastMinute } = await import(`@/lib/apps/automations`)
-const { fireScheduledTriggers } = await import(`@/lib/agents/triggers`)
+const { fireScheduledTriggers: tick } = await import(`@/lib/agents/triggers`)
 const { migrateAppAutomations } = await import(`@/lib/apps/automations-migrate`)
 const { triggerAutomationName } = await import(`@/lib/agents/app-triggers`)
 const { agentsRouter } = await import(`@/lib/trpc/agents`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
 const made = { teams: [] as string[], users: [] as string[] }
+// Only this suite's agents: the database is shared (#EXP-2925).
+const fireScheduledTriggers = (now: Date) => tick(now, made.users)
 
 async function user(): Promise<string> {
   const id = `automations-${id8()}`

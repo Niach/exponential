@@ -118,6 +118,17 @@ describe.skipIf(!ready.ok)(`cloud devices on the real database (#EXP-2363)`, () 
     expect((await cloud(w.owner).status()).entitlement).toBeNull()
   })
 
+  it(`a grant counts at once, also when the app's clock is behind the database's (#EXP-2732)`, async () => {
+    const w = await world()
+    vi.useFakeTimers({ toFake: [`Date`], now: Date.now() - 60_000 })
+    try {
+      await adminRouter.createCaller(ctx(w.admin)).grantCloudEntitlement({ userId: w.owner, tier: `s` })
+      expect((await cloud(w.owner).create()).device).toMatchObject({ userId: w.owner, state: `creating` })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it(`a fresh host with room: the create is not queued`, async () => {
     const w = await world()
     await db.insert(cloudEntitlements).values({ userId: w.owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })

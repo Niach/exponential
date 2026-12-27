@@ -107,25 +107,12 @@ export function buildSessionVisibleWhere(
   )
 }
 
-/** #EXP-2722: how far back the `ci-jobs` shape keeps completed jobs. */
-export const CI_JOBS_WINDOW_HOURS = 24
-/** The cutoff moves in steps of this many hours: each step is a new shape
- *  (one must-refetch per client), so it moves 4× a day, not every request. */
-export const CI_JOBS_STEP_HOURS = 6
-
 /**
  * #EXP-2722: the `ci-jobs` shape holds open jobs plus those completed in the
- * last 24–30 h. The whole table (98k rows on prod, 2026-12-11) ran Android's
- * heap out on every start. The cutoff is floored to a 6 h step, so it is
- * byte-identical for every request inside a step (stable shape identity). Electric
- * accepts the `::timestamptz` literal; a text compare on the `status` enum
- * is refused, so open = `completed_at IS NULL`.
+ * last 24 h (`CI_JOBS_WINDOW_HOURS`, lib/ci/recent.ts). The whole table (98k
+ * rows on prod, 2026-12-11) ran Android's heap out on every start.
+ * #ERR-40: the window is the `recent` COLUMN, never a date in the filter: a
+ * moving cutoff made a new shape every 6 h, and Electric kept writing every
+ * job's updates to all the old ones (50 shapes, 4.4 GB on prod in 8 days).
  */
-export function buildCiJobsRecentClause(now: Date = new Date()): string {
-  const step = CI_JOBS_STEP_HOURS * 3_600_000
-  const cutoff = new Date(Math.floor(now.getTime() / step) * step - CI_JOBS_WINDOW_HOURS * 3_600_000)
-  return orClauses(
-    `"completed_at" IS NULL`,
-    `"completed_at" >= ${sqlStringLiteral(cutoff.toISOString())}::timestamptz`
-  )
-}
+export const CI_JOBS_RECENT_CLAUSE = orClauses(`"completed_at" IS NULL`, `"recent" = true`)

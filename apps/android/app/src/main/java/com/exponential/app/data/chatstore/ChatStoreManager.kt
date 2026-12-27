@@ -28,10 +28,12 @@ import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.TailEvent
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -127,7 +129,11 @@ data class ChatStoreTimings(
  *   `history_page` from another install is answered off this store under
  *   the join's access rule.
  * * RETENTION at store open and after each pass, with the storage setting
- *   ([ChatStoreSettings], applied at once).
+ *   ([ChatStoreSettings], applied at once). #ERR-59: it and the store's
+ *   maintenance run only while the app is in the foreground or inside the
+ *   background window: Android ends a hidden app for the CPU time it takes
+ *   ("excessive resource usage"). Hiding cuts a running one short; it goes
+ *   on when the app is back or in the next window ([maintenanceLoop]).
  * * SIGN-OUT: a deliberate one ([signOut]) stops the walk and the writer,
  *   closes the store and deletes its files; an expiry (the token gone without
  *   one) or an account switch only closes it.
@@ -180,6 +186,10 @@ class ChatStoreManager internal constructor(
     /** One account's open store and everything feeding it. */
     private class Opened(val accountId: String, val store: ChatStore, val job: Job) {
         @Volatile var catchUp: CatchUp? = null
+
+        /** RETENTION passes asked for and done, counted: behind = one is due. */
+        val asked = MutableStateFlow(1L)
+        val done = MutableStateFlow(0L)
     }
 
     private class FeedWrite(val accountId: String, val sessionId: String, val events: List<TailEvent>)
@@ -189,6 +199,10 @@ class ChatStoreManager internal constructor(
     private val suppressed = MutableStateFlow<Set<String>>(emptySet())
     private val feeds = Channel<FeedWrite>(Channel.UNLIMITED)
     private val foreground = MutableStateFlow(false)
+
+    /** Inside [backgroundPass]: Android gave the app this time. */
+    private val window = MutableStateFlow(false)
+    private val mayMaintain = combine(foreground, window) { front, granted -> front || granted }.distinctUntilChanged()
     private val kicks = Channel<Unit>(Channel.CONFLATED)
     private val passing = Mutex()
 
@@ -244,8 +258,8 @@ class ChatStoreManager internal constructor(
         val opened = Opened(accountId, store, job)
         open.value = opened
         val within = CoroutineScope(scope.coroutineContext + job)
-        // RETENTION at store open.
-        retention(opened)
+        // RETENTION at store open (due from the start, see [Opened.asked]).
+        within.launch { maintenanceLoop(opened) }
         within.launch { writer(opened) }
         within.launch { catchUpMessages(opened, slow = true) }
         within.launch {
@@ -459,8 +473,32 @@ class ChatStoreManager internal constructor(
     }
 
     private fun retention(opened: Opened) {
-        runCatching { opened.store.applyRetention(nowMs(), settings.days.value?.toUInt()) }
-            .onFailure { Log.w(TAG, "retention failed: ${it.javaClass.simpleName}") }
+        opened.asked.update { it + 1 }
+    }
+
+    /** Runs what [retention] asked for while [mayMaintain]; one cut short stays due. */
+    private suspend fun maintenanceLoop(opened: Opened) {
+        while (true) {
+            combine(opened.asked, opened.done, mayMaintain) { asked, done, may -> may && asked > done }.first { it }
+            val asked = opened.asked.value
+            val cutShort = AtomicBoolean(false)
+            coroutineScope {
+                opened.store.pauseMaintenance(false)
+                val hidden = launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        mayMaintain.first { !it }
+                        cutShort.set(true)
+                    } finally {
+                        // Hidden or the store closing: the blocking call below returns.
+                        opened.store.pauseMaintenance(true)
+                    }
+                }
+                runCatching { opened.store.applyRetention(nowMs(), settings.days.value?.toUInt()) }
+                    .onFailure { Log.w(TAG, "retention failed: ${it.javaClass.simpleName}") }
+                hidden.cancel()
+            }
+            if (!cutShort.get()) opened.done.value = asked
+        }
     }
 
     // ── THE PHONE WALK ───────────────────────────────────────────────────
@@ -491,12 +529,21 @@ class ChatStoreManager internal constructor(
 
     /**
      * #EDE-114 background window ([ChatStoreCatchUpWorker]): one pass once the
-     * store is open and the node is up; false = it could not run.
+     * store is open and the node is up; false = it could not run. #ERR-59:
+     * the window is also the hidden app's time for the store's maintenance
+     * (with or without a node), and lasts until that is through.
      */
     suspend fun backgroundPass(): Boolean {
         val opened = withTimeoutOrNull(timings.readyWaitMs) { open.filterNotNull().first() } ?: return false
-        withTimeoutOrNull(timings.readyWaitMs) { net.ready.first { opened.accountId in it } } ?: return false
-        return runPass(opened) != null
+        window.value = true
+        try {
+            val up = withTimeoutOrNull(timings.readyWaitMs) { net.ready.first { opened.accountId in it } } != null
+            val ran = up && runPass(opened) != null
+            combine(open, opened.asked, opened.done) { now, asked, done -> now !== opened || done >= asked }.first { it }
+            return ran
+        } finally {
+            window.value = false
+        }
     }
 
     /** One pass (one at a time), then RETENTION; returns the pass interval, null = it could not run. */

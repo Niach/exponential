@@ -132,6 +132,8 @@ const COMPACT_BEGAN: &str = "maintenance.compact.began";
 const COMPACT_AGAIN_MS: i64 = 24 * 60 * 60 * 1000;
 /// Pages one incremental-vacuum step hands back (4 MB at 4 KB pages).
 const VACUUM_STEP_PAGES: i64 = 1024;
+/// Pages one step of the compaction's way back takes (16 MB at 4 KB pages).
+const BACKUP_STEP_PAGES: i32 = 4096;
 /// Room left on the disk beyond what a compaction needs.
 const DISK_MARGIN_BYTES: u64 = 256 * 1024 * 1024;
 /// The cap drops tool steps down to this share of it (no drop per write).
@@ -576,11 +578,23 @@ impl SqliteStore {
     /// Applies RETENTION (`window_days` `None` = keep everything); returns
     /// how many events went.
     pub fn apply_retention(&self, now_ms: i64, window_days: Option<u32>) -> Result<usize, Error> {
-        let Some(days) = window_days else { return Ok(0) };
+        Ok(self.apply_window(now_ms, window_days, &|| false)?.unwrap_or(0))
+    }
+
+    /// The window in one transaction; `None` = `stop` said so halfway, nothing went.
+    fn apply_window(&self, now_ms: i64, window_days: Option<u32>, stop: &dyn Fn() -> bool) -> Result<Option<usize>, Error> {
+        let Some(days) = window_days else { return Ok(Some(0)) };
         let cutoff = now_ms - i64::from(days) * 86_400_000;
         let _gate = self.gate();
-        let reindex = self.reindexing();
         let mut conn = self.conn();
+        let stopping = Stopping::on(&conn, stop);
+        let gone = unless_stopped(self.drop_window(&mut conn, cutoff));
+        drop(stopping);
+        gone
+    }
+
+    fn drop_window(&self, conn: &mut Connection, cutoff: i64) -> Result<usize, Error> {
+        let reindex = self.reindexing();
         let tx = conn.transaction()?;
         // Prose always stays; any other event goes once its time is past.
         delete_docs(
@@ -608,7 +622,8 @@ impl SqliteStore {
     /// cap, compacts an older store once it has room and hands free pages
     /// back to the disk. Every step is short transactions ([`Pace`]),
     /// so a kill loses at most one batch and the next pass goes on; `stop`
-    /// is asked between them.
+    /// is asked between them, and all through the two long ones (the window,
+    /// the compaction): cut short, those leave the store as it was.
     pub fn maintain(&self, plan: &Maintenance, stop: &dyn Fn() -> bool) -> Result<Maintained, Error> {
         let mut done = Maintained::default();
         self.holds.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
@@ -629,7 +644,7 @@ impl SqliteStore {
         time("folded", started);
         if plan.window_days.is_some() && !stop() {
             let started = Instant::now();
-            done.steps_dropped += self.apply_retention(plan.now_ms, plan.window_days)?;
+            done.steps_dropped += self.apply_window(plan.now_ms, plan.window_days, stop)?.unwrap_or(0);
             self.held("window", started);
             time("window", started);
         }
@@ -664,7 +679,7 @@ impl SqliteStore {
         }
         if !incremental && self.reindexing().is_none() && !self.has_table("docs_fts_old")? && !stop() {
             let started = Instant::now();
-            self.compact(plan.now_ms, &mut done)?;
+            self.compact(plan.now_ms, &mut done, stop)?;
             time("compact", started);
             // Compacted, the live bytes are exact: the cap once more.
             if let Some(cap) = plan.cap_bytes.filter(|_| done.compacted && !stop()) {
@@ -1051,8 +1066,9 @@ impl SqliteStore {
     ///
     /// A compaction that never came to its end (the app was killed, or it
     /// failed) is tried again only after [`COMPACT_AGAIN_MS`], so no start
-    /// can run into the same end as the one before.
-    fn compact(&self, now_ms: i64, done: &mut Maintained) -> Result<(), Error> {
+    /// can run into the same end as the one before. One that `stop` ended is
+    /// no such end: the next pass tries again.
+    fn compact(&self, now_ms: i64, done: &mut Maintained, stop: &dyn Fn() -> bool) -> Result<(), Error> {
         let live = self.live_bytes()?;
         let Some(path) = self.path.clone() else {
             let _gate = self.gate();
@@ -1076,10 +1092,11 @@ impl SqliteStore {
             return Ok(());
         }
         let started = Instant::now();
-        let compacted = compact_through(&path, &copy, &format!("{now_ms}.{}", std::process::id()), &|| ());
+        let compacted = compact_through(&path, &copy, &format!("{now_ms}.{}", std::process::id()), &|| (), stop);
         remove_copy(&copy);
         drop(gate);
         match compacted {
+            Err(err) if interrupted(&err) => {}
             Ok(true) => done.compacted = true,
             Ok(false) => done.waiting_for_room = true,
             Err(rusqlite::Error::SqliteFailure(err, _)) if matches!(err.code, rusqlite::ErrorCode::DiskFull | rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
@@ -1327,6 +1344,50 @@ fn compact_copy(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// While it lives, `stop` is asked every few thousand steps of whatever runs
+/// on the connection; true ends the statement with `SQLITE_INTERRUPT`.
+struct Stopping<'s> {
+    db: *mut rusqlite::ffi::sqlite3,
+    _stop: Box<&'s dyn Fn() -> bool>,
+}
+
+impl<'s> Stopping<'s> {
+    fn on(conn: &Connection, stop: &'s dyn Fn() -> bool) -> Self {
+        unsafe extern "C" fn ask(stop: *mut std::ffi::c_void) -> std::ffi::c_int {
+            // SAFETY: the box `Stopping` keeps until the handler is gone.
+            let stop = unsafe { &*stop.cast::<&dyn Fn() -> bool>() };
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(stop)).unwrap_or(true).into()
+        }
+        let stop = Box::new(stop);
+        let arg = std::ptr::from_ref(&*stop).cast_mut().cast();
+        // SAFETY: the connection's own handle; its callers hold the connection
+        // for as long as this lives, and `drop` takes the handler off.
+        let db = unsafe { conn.handle() };
+        unsafe { rusqlite::ffi::sqlite3_progress_handler(db, 10_000, Some(ask), arg) };
+        Self { db, _stop: stop }
+    }
+}
+
+impl Drop for Stopping<'_> {
+    fn drop(&mut self) {
+        // SAFETY: see `on`.
+        unsafe { rusqlite::ffi::sqlite3_progress_handler(self.db, 0, None, std::ptr::null_mut()) };
+    }
+}
+
+fn interrupted(err: &Error) -> bool {
+    matches!(err, Error::SqliteFailure(err, _) if err.code == rusqlite::ErrorCode::OperationInterrupted)
+}
+
+/// `None` = ended by [`Stopping`].
+fn unless_stopped<T>(done: Result<T, Error>) -> Result<Option<T>, Error> {
+    match done {
+        Ok(done) => Ok(Some(done)),
+        Err(err) if interrupted(&err) => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
 /// Removes the copy (also one a killed compaction left) and its journal.
 fn remove_copy(copy: &Path) {
     let _ = std::fs::remove_file(copy);
@@ -1342,8 +1403,9 @@ fn remove_copy(copy: &Path) {
 /// wrote to the store meanwhile (its write is not in the copy) or holds it:
 /// nothing changed, a later pass tries again. `copied` runs once the copy is
 /// written (the tests write to the store there). `mark` is noted in the store
-/// as [`COMPACT_BEGAN`]; the caller clears it at a clean end.
-fn compact_through(path: &Path, copy: &Path, mark: &str, copied: &dyn Fn()) -> Result<bool, Error> {
+/// as [`COMPACT_BEGAN`]; the caller clears it at a clean end. `stop` ends it
+/// at any point with `SQLITE_INTERRUPT`.
+fn compact_through(path: &Path, copy: &Path, mark: &str, copied: &dyn Fn(), stop: &dyn Fn() -> bool) -> Result<bool, Error> {
     let mut store = connect(path)?;
     store.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![COMPACT_BEGAN, mark])?;
     // `data_version` moves when ANOTHER connection commits.
@@ -1363,7 +1425,9 @@ fn compact_through(path: &Path, copy: &Path, mark: &str, copied: &dyn Fn()) -> R
         create.open(copy).map_err(|_| cannot_open(copy))?;
     }
     let target = copy.to_str().ok_or_else(|| cannot_open(copy))?;
+    let stopping = Stopping::on(&store, stop);
     store.execute("VACUUM INTO ?1", params![target])?;
+    drop(stopping);
     copied();
     {
         // Only ever the copy made here: complete, and with this mark in it (another
@@ -1380,8 +1444,16 @@ fn compact_through(path: &Path, copy: &Path, mark: &str, copied: &dyn Fn()) -> R
         if !matches!(back.step(1)?, StepResult::More | StepResult::Done) || version()? != before {
             return Ok(false);
         }
-        if !matches!(back.step(-1)?, StepResult::Done) {
-            return Ok(false);
+        // Dropped before its last step, the backup rolls the store back.
+        loop {
+            if stop() {
+                return Err(Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_INTERRUPT), None));
+            }
+            match back.step(BACKUP_STEP_PAGES)? {
+                StepResult::Done => break,
+                StepResult::More => {}
+                _ => return Ok(false),
+            }
         }
     }
     drop(watch);
@@ -2121,6 +2193,60 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// #ERR-59: the app went to the background: `stop` ends the window and the
+    /// compaction at any point, the store stays whole, and the next pass
+    /// finishes at once (no day's wait, unlike after a kill).
+    #[test]
+    fn a_pass_stopped_anywhere_loses_nothing_and_goes_on_next_time() {
+        let (dir, path) = store_to_compact("compact-stop", 40);
+        let old = std::fs::read(&path).unwrap();
+        let want = rows(&SqliteStore::open(&path).unwrap());
+        let mut cut = 0;
+        for after in 0.. {
+            for suffix in ["-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+            }
+            std::fs::write(&path, &old).unwrap();
+            let store = SqliteStore::open(&path).unwrap();
+            // Counted from the compaction's start: every place it asks.
+            let asked = std::cell::Cell::new(0);
+            let stop = || {
+                if !compact_copy(&path).exists() {
+                    return false;
+                }
+                asked.set(asked.get() + 1);
+                asked.get() > after * 7
+            };
+            let done = store.maintain(&day(0), &stop).unwrap();
+            integrity(&store);
+            assert_eq!(rows(&store), want, "stopped after {after}");
+            assert!(!compact_copy(&path).exists());
+            assert!(store.meta(COMPACT_BEGAN).unwrap().is_none());
+            if done.compacted {
+                break;
+            }
+            assert_ne!(store.auto_vacuum().unwrap(), 2);
+            cut += 1;
+            assert!(store.maintain(&day(0), &|| false).unwrap().compacted, "the next pass finishes");
+            assert_eq!(store.auto_vacuum().unwrap(), 2);
+            assert_eq!(rows(&store), want);
+        }
+        assert!(cut >= 3, "stopped only {cut} times");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stopped_window_drops_nothing() {
+        let (dir, path) = store_to_compact("window-stop", 10);
+        let store = SqliteStore::open(&path).unwrap();
+        let want = rows(&store);
+        let far = 400 * 86_400_000 + i64::from(u32::MAX);
+        assert_eq!(store.apply_window(far, Some(1), &|| true).unwrap(), None);
+        assert_eq!(rows(&store), want);
+        assert!(store.apply_window(far, Some(1), &|| false).unwrap().unwrap() > 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// #ERR-59: the disk full halfway (here: a file size limit) leaves the
     /// store as it was and no copy.
     #[cfg(unix)]
@@ -2145,23 +2271,23 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         let (dir, path) = store_to_compact("compact-write", 4);
         let copy = compact_copy(&path);
         let other = SqliteStore::open(&path).unwrap();
-        assert!(!compact_through(&path, &copy, "10000.1", &|| other.set_meta("other", "kept").unwrap()).unwrap());
+        assert!(!compact_through(&path, &copy, "10000.1", &|| other.set_meta("other", "kept").unwrap(), &|| false).unwrap());
         remove_copy(&copy);
         assert_eq!((other.meta("other").unwrap().as_deref(), other.auto_vacuum().unwrap()), (Some("kept"), 0));
         let want = rows(&other);
         // The copy gone, or somebody else's (a second process compacting):
         // never taken for the store.
-        assert!(compact_through(&path, &copy, "10000.1", &|| remove_copy(&copy)).is_err());
+        assert!(compact_through(&path, &copy, "10000.1", &|| remove_copy(&copy), &|| false).is_err());
         let foreign = || {
             remove_copy(&copy);
             SqliteStore::open(&copy).unwrap().set_meta(COMPACT_BEGAN, "10000.2").unwrap();
         };
-        assert!(!compact_through(&path, &copy, "10000.1", &foreign).unwrap());
+        assert!(!compact_through(&path, &copy, "10000.1", &foreign, &|| false).unwrap());
         remove_copy(&copy);
         integrity(&other);
         assert_eq!((rows(&other), other.auto_vacuum().unwrap()), (want.clone(), 0));
         // Another connection reading on does not stop it.
-        assert!(compact_through(&path, &copy, "10000.1", &|| drop(rows(&other))).unwrap());
+        assert!(compact_through(&path, &copy, "10000.1", &|| drop(rows(&other)), &|| false).unwrap());
         remove_copy(&copy);
         integrity(&other);
         assert_eq!((other.meta("other").unwrap().as_deref(), other.auto_vacuum().unwrap()), (Some("kept"), 2));

@@ -13,7 +13,10 @@ use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui::{point, AnyElement, App, Bounds, ElementId, Hsla, IntoElement, Pixels, SharedString, Subscription, TextLayout, Window};
+use gpui::{
+    point, AnyElement, App, Bounds, ElementId, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollWheelEvent, SharedString,
+    Subscription, TextLayout, Window,
+};
 use gpui_base::{TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
 
 /// The unit's element, its shaped text, its chips' byte ranges with their
@@ -64,6 +67,33 @@ thread_local! {
     /// The scroll viewports around the element being prepainted, innermost
     /// last ([`viewport_markers`]).
     static VIEWPORTS: RefCell<Vec<Bounds<Pixels>>> = const { RefCell::new(Vec::new()) };
+    /// Where the button went down on a unit, while it is held.
+    static PRESS: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+}
+
+/// #EXP-2936: a drag scrolls only once it has left the line it began on. The
+/// layer's own edge zone counts every move of a held button, so a double click
+/// on the last visible line (a hand trembles by a pixel) scrolled it away.
+const DRAG_SCROLL_DISTANCE: Pixels = gpui::px(8.);
+
+/// Stops the layer's synthetic wheel until then.
+fn guard_press(bounds: Bounds<Pixels>, window: &mut Window) {
+    let bounds = bounds.intersect(&window.content_mask().bounds);
+    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, _| {
+        if phase.capture() && event.button == MouseButton::Left && bounds.contains(&event.position) {
+            PRESS.set(Some(event.position));
+        }
+    });
+    window.on_mouse_event(|event: &MouseUpEvent, phase, _, _| {
+        if phase.capture() && event.button == MouseButton::Left {
+            PRESS.set(None);
+        }
+    });
+    window.on_mouse_event(|event: &ScrollWheelEvent, phase, _, cx| {
+        if phase.capture() && PRESS.get().is_some_and(|press| (event.position.y - press.y).abs() <= DRAG_SCROLL_DISTANCE) {
+            cx.stop_propagation();
+        }
+    });
 }
 
 /// The innermost scroll viewport around the element being prepainted.
@@ -84,13 +114,42 @@ pub fn scroll_viewport() -> Option<Bounds<Pixels>> {
 /// (the mask is read by the auto-scroll alone), so only a drag that reaches
 /// the transcript's own edge scrolls.
 pub fn viewport_markers() -> (AnyElement, AnyElement) {
+    markers(|bounds, mask| Some(bounds.intersect(&mask)))
+}
+
+/// #EXP-2936: [`viewport_markers`] around content in a HOST's own scroller
+/// (which publishes nothing): what is visible here, outside the content's own
+/// clip, is the viewport, unless a container around it published one.
+pub fn host_viewport_markers() -> (AnyElement, AnyElement) {
+    markers(|_, mask| scroll_viewport().is_none().then_some(mask))
+}
+
+/// #EXP-2936: [`viewport_markers`] INSIDE a host's scroller that is only as
+/// tall as its content until a cap (its content's first and last child): the
+/// scroller is the viewport while content is cut off, else the one around it
+/// (a one-line region is all edge zone, and nothing in it can scroll).
+pub fn overflow_viewport_markers() -> (AnyElement, AnyElement) {
+    markers(|bounds, mask| {
+        let cut = bounds.bottom() > mask.bottom() + gpui::px(0.5) || bounds.top() < mask.top() - gpui::px(0.5);
+        let by_outer = scroll_viewport().is_some_and(|outer| {
+            // Cut by what is around the scroller, not by the scroller.
+            (bounds.bottom() <= mask.bottom() + gpui::px(0.5) || mask.bottom() >= outer.bottom() - gpui::px(0.5))
+                && (bounds.top() >= mask.top() - gpui::px(0.5) || mask.top() <= outer.top() + gpui::px(0.5))
+        });
+        (cut && !by_outer).then_some(mask)
+    })
+}
+
+/// `viewport(the content's box, the content mask there)` = what to publish;
+/// `None` leaves the one around it.
+fn markers(viewport: impl Fn(Bounds<Pixels>, Bounds<Pixels>) -> Option<Bounds<Pixels>> + 'static) -> (AnyElement, AnyElement) {
     use gpui::Styled as _;
     let depth = Rc::new(Cell::new(None::<usize>));
     let enter = {
         let depth = depth.clone();
         gpui::canvas(
             move |bounds, window, _| {
-                let visible = bounds.intersect(&window.content_mask().bounds);
+                let Some(visible) = viewport(bounds, window.content_mask().bounds) else { return };
                 VIEWPORTS.with(|v| {
                     let mut v = v.borrow_mut();
                     depth.set(Some(v.len()));
@@ -240,6 +299,7 @@ impl gpui::Element for SelectableUnit {
                 window.paint_quad(gpui::fill(segment, self.highlight));
             }
         }
+        guard_press(bounds, window);
         *painted.borrow_mut() = Painted { text: self.text.clone(), chips: std::mem::take(&mut self.chips), range };
         self.child.paint(window, cx);
     }
