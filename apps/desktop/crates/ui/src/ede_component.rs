@@ -13,9 +13,13 @@
 //!   the binary and the app restarts onto it (#EDE-293, `package_update`).
 //!
 //! The standalone app (Cinnamon, macOS, Windows, an AppImage on eDE) is
-//! untouched: none of this is set there.
+//! untouched: none of this is set there. Its [`Role`] follows whether the
+//! computer has the service (#EXP-2919).
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 static COMPONENT: AtomicBool = AtomicBool::new(false);
 
@@ -30,13 +34,62 @@ pub fn is_component() -> bool {
     COMPONENT.load(Ordering::Relaxed)
 }
 
-/// #AOS-1: what this install is to the server. The app is the computer's
-/// device everywhere but on eDE, where the computer's daemon is the ONE
-/// device (`cli-device-id`; the eDE package installs it as the standard
-/// `exponential daemon install` service) and the component is a VIEWER
-/// install, like the phone apps: its eNet node and its install
-/// registration (`installs.register`, its own identity, no device row), and
-/// none of the device side.
+/// #EXP-2919: per login, the data dir of the computer's service where that
+/// serves it ([`runner::computer::service_dir`]). Asked ONCE per login and
+/// process: a service installed (or removed) while the app runs counts from
+/// the app's next start, so a running device never changes hands.
+#[derive(Default)]
+struct Logins {
+    settled: BTreeMap<String, Option<PathBuf>>,
+    current: Option<String>,
+}
+
+static LOGINS: Mutex<Logins> = Mutex::new(Logins { settled: BTreeMap::new(), current: None });
+
+fn logins() -> MutexGuard<'static, Logins> {
+    LOGINS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The login the app runs on: its role from here on ([`Role::current`]).
+/// Before anything of the device side starts for it.
+pub fn settle(account: &api::Account, data_dir: &Path) -> Role {
+    if is_component() || account.is_local() {
+        return Role::current();
+    }
+    let mut logins = logins();
+    let service = logins
+        .settled
+        .entry(account.id.clone())
+        .or_insert_with(|| runner::computer::service_dir(data_dir, &account.id))
+        .clone();
+    logins.current = Some(account.id.clone());
+    drop(logins);
+    let role = Role::of(service.is_some());
+    // The service says whether the app is here; one started by hand serves
+    // the machine's own dir and must not keep an old marker.
+    runner::computer::note_desktop_app(service.as_deref().unwrap_or(data_dir), role == Role::Viewer);
+    if role.is_device() {
+        crate::device_merge::reopen(account, data_dir);
+    }
+    log::info!("this computer's Exponential device: {}", if role.is_device() { "the app" } else { "its service" });
+    role
+}
+
+/// The data dir of the service that is this computer's device for the
+/// login; `None` = the app is the device itself (or eDE's component).
+pub fn service_dir() -> Option<PathBuf> {
+    let logins = logins();
+    logins.settled.get(logins.current.as_ref()?)?.clone()
+}
+
+/// #AOS-1: what this install is to the server. One computer is one device:
+/// where its background service serves the login (#EXP-2919), and always on
+/// eDE, the computer's daemon is the device (`cli-device-id`; the eDE
+/// package installs it as the standard `exponential daemon install`
+/// service) and the app is a VIEWER install, like the phone apps: its eNet
+/// node and its install registration (`installs.register`, its own identity,
+/// no device row), and none of the device side. Everywhere else the app is
+/// the device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Device,
@@ -46,11 +99,12 @@ pub enum Role {
 impl Role {
     /// The role of this process.
     pub fn current() -> Self {
-        Self::of(is_component())
+        Self::of(is_component() || service_dir().is_some())
     }
 
-    pub fn of(component: bool) -> Self {
-        if component { Role::Viewer } else { Role::Device }
+    /// `daemon` = the computer's daemon is its device.
+    pub fn of(daemon: bool) -> Self {
+        if daemon { Role::Viewer } else { Role::Device }
     }
 
     /// `devices.register`, device presence (the steer control channel), the
@@ -79,7 +133,7 @@ impl Role {
     pub fn device_id(self, data_dir: &std::path::Path) -> String {
         match self {
             Role::Device => api::device_identity::device_id(data_dir),
-            Role::Viewer => api::device_identity::cli_device_id(data_dir),
+            Role::Viewer => api::device_identity::cli_device_id(service_dir().as_deref().unwrap_or(data_dir)),
         }
     }
 }

@@ -42,6 +42,14 @@ export async function expressIssue(pkg: unknown, options: { cap?: boolean } = {}
   // #VAPP-347: its `events` and `on` (express-events.json `declareCases`).
   const decls = eventDecls((pkg as { body: Record<string, unknown> }).body)
   if (`errors` in decls) return `package is refused: ${decls.errors.map((e) => `${e.code} at ${e.path}`).join(`; `)} (docs/spec/apps.md §7.0)`
+  // #VAPP-358: the home-screen widgets it offers (§7.6).
+  const body = (pkg as { body: Record<string, unknown> }).body
+  if (body.widgets !== undefined) {
+    // Lazy: the widgets read apps and records, which import this file.
+    const { widgetsError } = await import(`@/lib/apps/app-widgets`)
+    const error = widgetsError(body, view.view)
+    if (error) return `package is refused: ${error} (docs/spec/apps.md §7.6)`
+  }
   const verified = await verifyEnvelope(pkg, { allowUnsigned: true })
   if (verified.status === `invalid`) return `package is refused: ${verified.code}${verified.detail ? ` (${verified.detail})` : ``}: send it without hash and signature, or with the correct ones`
   return null

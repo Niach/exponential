@@ -186,7 +186,7 @@ fn whole_percent(received: u64, total: u64) -> u64 {
 }
 
 fn runtime_quant(build: Build) -> &'static str {
-    match (build, platform::GPU_BACKEND) {
+    match (build, platform::gpu_backend()) {
         (Build::Cpu, _) => "CPU",
         (_, "cuda") => "CUDA",
         (_, "vulkan") => "Vulkan",
@@ -196,7 +196,7 @@ fn runtime_quant(build: Build) -> &'static str {
 }
 
 fn runtime_version() -> Option<String> {
-    platform::RUNTIME_DIR.strip_prefix("crispasr-").map(str::to_string)
+    Some(platform::VERSION.to_string())
 }
 
 /// The runtime shipped inside the app bundle (macOS): its libraries' size.
@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(state(&report, "voice.stt").needs, Some(Needs { vram_mb: Some(1638), ram_mb: None }));
         assert_eq!(state(&report, "voice.stt").active, Some(false));
         assert_eq!(state(&report, "runtime.speech").active, None);
-        assert_eq!(state(&report, "runtime.speech").version.as_deref(), Some("0.8.45"));
+        assert_eq!(state(&report, "runtime.speech").version.as_deref(), Some("0.8.55"));
         assert!(report.dir.ends_with("talk"));
         assert_eq!(report.hardware, Some(Hardware { gpu: None, vram_mb: None, ram_mb: Some(65536) }));
         let _ = std::fs::remove_dir_all(&data);

@@ -381,7 +381,7 @@
         {
           "id": "activity",
           "label": "Activity",
-          "count": 4
+          "count": 5
         }
       ]
     },
@@ -457,10 +457,11 @@
         {
           "id": "activity",
           "label": "Activity",
-          "count": 2,
+          "count": 3,
           "rows": [
             "exponential_notifications_list",
-            "exponential_notifications_mark_read"
+            "exponential_notifications_mark_read",
+            "exponential_notifications_push"
           ]
         }
       ]

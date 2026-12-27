@@ -340,6 +340,8 @@ export const selectCiJobSchema = row(ciJobsColumns, {
   lastBeatAt: true,
   queuedFlaggedAt: true,
   logChunks: true,
+  // #EXP-2928: only the shape's filter reads it.
+  recent: true,
   // #EXP-2512: the device stays server-only (its label rides `heldBy`).
   heldDeviceId: true,
 })

@@ -61,7 +61,7 @@ import { appBaseUrl } from "@/lib/notification-email-policy"
 import { requestViaApp } from "@/lib/emcp/via-app"
 import { fillQueryTemplates } from "@exponential_app/eui/host/query"
 import { handOff } from "@/lib/apps/agent-handoff"
-import { commitRecordBatch, getAppRecord, listRecords, queryIssuesText, readAppRecordRows, readRefLookups, serverRecordsValue, teamMemberNames, teamToday, upsertRecord } from "@/lib/apps/records-service"
+import { commitRecordBatch, getAppRecord, listRecords, queryIssuesText, readAppRecordRows, readRefLookups, serverRecordsValue, teamMemberNames, runToday, teamToday, upsertRecord } from "@/lib/apps/records-service"
 import { actionTools, engineRunnable, publishedReader, readerExposes, readerPackage, readerUpstreams, type ActionTool } from "@/lib/apps/app-reader"
 import { hostArgs, type StoredRow } from "@exp/eengine/express-host"
 import type { Invocation } from "@exp/eengine/express"
@@ -504,6 +504,8 @@ export interface ServerActionRun {
   action: string
   args: Record<string, unknown>
   origin: Invocation[`origin`]
+  /** The commit's idempotency key (#VAPP-357); absent = a fresh one. */
+  writeId?: string
   /** The in-process MCP context its `exponential` calls run in. */
   ctx: BrokerContext
 }
@@ -518,7 +520,7 @@ export async function runServerAction(run: ServerActionRun): Promise<ExpressRunR
   const { serverEngine } = await import(`@/lib/apps/express-migrate/engine-check`)
   const listed = await listRecords(run.userId, { id: run.app.id }, { limit: RUN_ROWS_MAX, offset: 0 })
   const rows = listed.records as unknown as StoredRow[]
-  const today = await teamToday(run.app.teamId)
+  const today = await runToday(run.app.teamId, run.userId)
   let message: string | undefined
   const result = await runExpressAction(engineRunnable(run.express), run.app.id, run.action, run.args, {
     engine: await serverEngine(),
@@ -529,6 +531,7 @@ export async function runServerAction(run: ServerActionRun): Promise<ExpressRunR
       await commitRecordBatch(run.userId, { id: run.app.id }, writes, db, writeId, `action`, run.app.id)
     },
     ui: () => {},
+    ...(run.writeId ? { writeId: () => run.writeId! } : {}),
     failed: (words) => {
       message = words
     },
@@ -546,7 +549,7 @@ export async function runServerAction(run: ServerActionRun): Promise<ExpressRunR
         return text ?? null
       }
     },
-    inputs: () => ({ ...(today ? { today } : {}), me: run.userId }),
+    inputs: () => ({ today, me: run.userId }),
   }).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }) as ExpressRunResult)
   return `ok` in result ? result : { ...result, message: message ?? result.error }
 }

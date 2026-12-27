@@ -50,6 +50,8 @@ final class NetworkPathWatcher: @unchecked Sendable {
             guard let self else { return }
             self.onUnmetered?(path.status == .satisfied && !path.isExpensive && !path.isConstrained)
             let satisfied = path.status == .satisfied
+            // #EXP-2937: a failed request says offline only without a network.
+            NetworkReachability.isOnline = satisfied
             let interfaces = path.availableInterfaces.map(\.name).sorted().joined(separator: ",")
             let previous = self.wasSatisfied
             let previousInterfaces = self.lastInterfaces

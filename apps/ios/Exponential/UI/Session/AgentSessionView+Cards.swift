@@ -25,13 +25,12 @@ extension AgentSessionView {
     func submitToolAnswer(_ card: ChatCardAnswer) {
         guard toolAnsweringId == nil else { return }
         toolAnsweringId = card.messageId
-        let api = deps.sessionsApi
         let attachmentsApi = deps.attachmentsApi
         let accountId = accountId
         Task {
             do {
                 // #EXP-2324: a decision uploads its card's strip first.
-                try await card.send(accountId: accountId, sessionsApi: api, attachmentsApi: attachmentsApi)
+                try await card.send(accountId: accountId, attachmentsApi: attachmentsApi)
             } catch {
                 toaster.error(
                     card.dismissed

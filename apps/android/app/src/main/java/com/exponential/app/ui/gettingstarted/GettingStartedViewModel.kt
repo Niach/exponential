@@ -166,7 +166,7 @@ class GettingStartedViewModel @Inject constructor(
             hasRepository = hasRepository,
             hasRunner = hasRunner,
             hasGreenRun = green,
-            hasDesktopDevice = devices.any { it.kind == "desktop" },
+            hasDesktopDevice = devices.any { com.exponential.app.domain.DesktopApp.isOnRow(it.kind, it.caps) },
             hasServerDevice = devices.any { it.kind == "server" },
             hasCodingSession = sessions.isNotEmpty(),
             hasInvitedTeam = invitedTeam,

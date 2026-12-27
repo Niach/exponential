@@ -72,6 +72,7 @@ The Exponential hosts register these first-party kinds:
 | `webhook` | none: an inbound path that only triggers (`on hook`) | `path`, `hmac` |
 | `kv` | `get(key)` read, `set(key, value)` and `delete(key)` reserve | |
 | `vault` | `read(name)` read | `keys` |
+| `exponential` | every Exponential operation as `<noun>.<op>`, e.g. `issues.create(…)`, `comments.create(…)`; `notifications.push(title, body?, screen?, params?, to?)` sends the app's own notification, whose tap opens `screen` | what a team owner granted the app |
 
 Domain kinds (invoices, PDF, archives, mail, storage) are **not** built in: the app that needs them registers them through the [port SDK](/docs/sdk/apps/express/host-ports/). The reserved kind names are `app`, `bind`, `consent`, `engine`, `records`, `seq` and `ui`.
 

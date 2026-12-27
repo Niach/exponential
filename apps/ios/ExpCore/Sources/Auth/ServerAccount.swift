@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Security
 
 public struct ServerAccount: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var id: String
@@ -79,5 +80,25 @@ public struct ServerAccount: Codable, Identifiable, Equatable, Hashable, Sendabl
         if instanceUrl == AppConstants.publicCloudUrl { return "Exponential Cloud" }
         if instanceUrl == AppConstants.stagingCloudUrl { return "Staging Cloud" }
         return displayHost
+    }
+}
+
+extension ServerAccount {
+    /// The keychain item every account lives in (`AccountStore` writes it).
+    static let storageKey = "accounts"
+
+    /// The stored accounts. Throws when the keychain is unreadable: state
+    /// unknown, never empty. Also read by the widget extension (#VAPP-358).
+    static func stored(in keychain: any KeychainStoring) throws -> [ServerAccount] {
+        guard let json = try keychain.get(storageKey) else { return [] }
+        guard
+            let data = json.data(using: .utf8),
+            let accounts = try? JSONDecoder().decode([ServerAccount].self, from: data)
+        else {
+            // A blob exists but doesn't decode: treat as unreadable, not empty —
+            // overwriting it would destroy data a fixed build might still parse.
+            throw KeychainReadError(status: errSecDecode)
+        }
+        return accounts
     }
 }

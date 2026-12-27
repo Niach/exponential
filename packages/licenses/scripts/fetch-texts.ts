@@ -165,8 +165,8 @@ writeFileSync(
 // binary. Its licence and third-party notices, pinned to the release tag the
 // worker pins (apps/desktop/crates/etalk-crispasr/src/platform.rs).
 const CRISPASR = [
-  { file: `LICENSE.txt`, repo: `CrispStrobe/CrispASR`, rev: `v0.8.45`, path: `LICENSE` },
-  { file: `THIRD_PARTY_NOTICES.txt`, repo: `CrispStrobe/CrispASR`, rev: `v0.8.45`, path: `THIRD_PARTY_NOTICES.txt` },
+  { file: `LICENSE.txt`, repo: `CrispStrobe/CrispASR`, rev: `v0.8.55`, path: `LICENSE` },
+  { file: `THIRD_PARTY_NOTICES.txt`, repo: `CrispStrobe/CrispASR`, rev: `v0.8.55`, path: `THIRD_PARTY_NOTICES.txt` },
 ]
 const crispasrDir = join(pkgRoot, `texts/crispasr`)
 mkdirSync(crispasrDir, { recursive: true })

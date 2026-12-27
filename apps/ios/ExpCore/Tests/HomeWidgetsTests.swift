@@ -34,10 +34,14 @@ final class HomeWidgetsTests: XCTestCase {
             "boardGalleryDescription": C.boardGalleryDescription,
             "myIssuesGalleryDescription": C.myIssuesGalleryDescription,
             "needsYouGalleryDescription": C.needsYouGalleryDescription,
+            "pickApp": C.pickApp, "appGallery": C.appGallery, "appGalleryDescription": C.appGalleryDescription,
+            "emptyApps": C.emptyApps, "noValue": C.noValue, "logged": C.logged, "gone": C.gone,
+            "cancel": C.cancel, "failed": C.failed,
         ])
         typealias I = HomeWidgets.Icons
         XCTAssertEqual(json["icons"] as? [String: String], [
             "myIssues": I.myIssues, "needsYou": I.needsYou, "plan": I.plan, "question": I.question,
+            "logged": I.logged,
         ])
         XCTAssertEqual(HomeWidgets.Links.card, NeedsYou.deepLink)
         XCTAssertEqual(json["openCategories"] as? [String], HomeWidgets.openCategories)
@@ -49,7 +53,16 @@ final class HomeWidgetsTests: XCTestCase {
         XCTAssertEqual(json["look"] as? [String: Double], [
             "padding": HomeWidgets.Look.padding, "headerGap": HomeWidgets.Look.headerGap,
             "rowHeight": HomeWidgets.Look.rowHeight, "glyph": HomeWidgets.Look.glyph,
+            "valueText": HomeWidgets.Look.valueText, "buttonHeight": HomeWidgets.Look.buttonHeight,
+            "buttonGap": HomeWidgets.Look.buttonGap, "buttonRadius": HomeWidgets.Look.buttonRadius,
+            "buttonColumn": HomeWidgets.Look.buttonColumn,
         ])
+        XCTAssertEqual(json["appButtons"] as? [String: Int], [
+            "small": HomeWidgets.AppButtons.small, "medium": HomeWidgets.AppButtons.medium,
+        ])
+        typealias L = HomeWidgets.Links
+        XCTAssertEqual(L.appScreen, InboxRoute.PushAppKeys.screen)
+        XCTAssertEqual(L.appParams, InboxRoute.PushAppKeys.params)
         XCTAssertEqual(HomeWidgets.priorityOrder, IssuePriority.displayOrder.map(\.rawValue))
     }
 
@@ -154,6 +167,34 @@ final class HomeWidgetsTests: XCTestCase {
             XCTAssertEqual(
                 list, HomeWidgets.List(count: try XCTUnwrap(expected["count"] as? Int), rows: expectedRows), name
             )
+        }
+    }
+
+    func testReplaysEveryAppCase() throws {
+        for testCase in try cases("appCases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let input = try XCTUnwrap(testCase["input"] as? [String: Any])
+            let card = try JSONDecoder().decode(
+                HomeWidgets.AppCard.self, from: JSONSerialization.data(withJSONObject: try XCTUnwrap(input["card"]))
+            )
+            let layout = HomeWidgets.appWidget(
+                card, small: input["size"] as? String == "small", failed: try XCTUnwrap(input["failed"] as? Bool)
+            )
+            let expected = try XCTUnwrap(testCase["expected"] as? [String: Any])
+            XCTAssertEqual(layout, HomeWidgets.AppLayout(
+                title: try XCTUnwrap(expected["title"] as? String),
+                icon: expected["icon"] as? String,
+                color: expected["color"] as? String,
+                value: try XCTUnwrap(expected["value"] as? String),
+                label: expected["label"] as? String,
+                buttons: try XCTUnwrap(expected["buttons"] as? [[String: Any]]).map {
+                    HomeWidgets.AppButton(
+                        index: try XCTUnwrap($0["index"] as? Int), title: try XCTUnwrap($0["title"] as? String),
+                        typed: try XCTUnwrap($0["typed"] as? Bool), primary: try XCTUnwrap($0["primary"] as? Bool)
+                    )
+                },
+                logged: expected["logged"] as? String
+            ), name)
         }
     }
 

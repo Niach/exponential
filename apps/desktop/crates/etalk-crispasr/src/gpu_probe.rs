@@ -32,6 +32,11 @@ impl Vendor {
         }
     }
 
+    /// #EXP-2311: Linux runs this vendor's GPUs on the Vulkan build.
+    pub fn runs_vulkan(self) -> bool {
+        matches!(self, Vendor::Amd | Vendor::Intel)
+    }
+
     fn label(self) -> &'static str {
         match self {
             Vendor::Nvidia => "NVIDIA",
@@ -89,17 +94,28 @@ pub fn nvidia_model(information: &str) -> Option<String> {
         .filter(|model| !model.is_empty())
 }
 
-/// What the doctor says when the platform's GPU driver is missing, from
-/// what the machine has (pure: [`no_driver_reason`] reads the machine).
-pub fn linux_no_cuda_reason(found: &[FoundGpu]) -> String {
+/// What the doctor says when no GPU build's driver is there (Linux: CUDA
+/// for NVIDIA; #EXP-2311: Vulkan for AMD and Intel), from what the machine
+/// has and whether the Vulkan loader loads (pure: [`no_driver_reason`]
+/// reads the machine).
+///
+/// [`no_driver_reason`]: crate::platform::no_driver_reason
+pub fn linux_no_driver_reason(found: &[FoundGpu], vulkan_loads: bool) -> String {
     if let Some(nvidia) = found.iter().find(|gpu| gpu.vendor == Vendor::Nvidia) {
         return format!("{} found, but its driver (libcuda.so.1) does not load", nvidia.name);
     }
     if found.is_empty() {
         return "no GPU found".to_string();
     }
+    if let Some(gpu) = found.iter().find(|gpu| gpu.vendor.runs_vulkan()) {
+        return if vulkan_loads {
+            format!("{} found, but no voice runtime for it", gpu.name)
+        } else {
+            format!("{} found, but its Vulkan driver (libvulkan.so.1) does not load", gpu.name)
+        };
+    }
     let names: Vec<&str> = found.iter().map(|gpu| gpu.name.as_str()).collect();
-    format!("{} found: the voice runs on NVIDIA GPUs only on Linux", names.join(", "))
+    format!("{} found: the voice runs on NVIDIA, AMD and Intel GPUs only on Linux", names.join(", "))
 }
 
 /// Every display controller (PCI class 0x03), once each.
@@ -181,18 +197,30 @@ mod tests {
     #[test]
     fn reasons_name_what_was_found() {
         let gpu = |vendor, name: &str| FoundGpu { vendor, name: name.into() };
-        assert_eq!(linux_no_cuda_reason(&[]), "no GPU found");
+        assert_eq!(linux_no_driver_reason(&[], true), "no GPU found");
         assert_eq!(
-            linux_no_cuda_reason(&[gpu(Vendor::Intel, "Intel UHD Graphics")]),
-            "Intel UHD Graphics found: the voice runs on NVIDIA GPUs only on Linux"
+            linux_no_driver_reason(&[gpu(Vendor::Intel, "Intel UHD Graphics")], false),
+            "Intel UHD Graphics found, but its Vulkan driver (libvulkan.so.1) does not load"
         );
         assert_eq!(
-            linux_no_cuda_reason(&[gpu(Vendor::Intel, "Intel UHD Graphics 770"), gpu(Vendor::Nvidia, "NVIDIA GeForce RTX 4090")]),
+            linux_no_driver_reason(&[gpu(Vendor::Intel, "Intel UHD Graphics 770"), gpu(Vendor::Nvidia, "NVIDIA GeForce RTX 4090")], false),
             "NVIDIA GeForce RTX 4090 found, but its driver (libcuda.so.1) does not load"
         );
         assert_eq!(
-            linux_no_cuda_reason(&[gpu(Vendor::Amd, "AMD Radeon RX 7900 XT")]),
-            "AMD Radeon RX 7900 XT found: the voice runs on NVIDIA GPUs only on Linux"
+            linux_no_driver_reason(&[gpu(Vendor::Amd, "AMD Radeon RX 7900 XT")], false),
+            "AMD Radeon RX 7900 XT found, but its Vulkan driver (libvulkan.so.1) does not load"
         );
+        assert_eq!(
+            linux_no_driver_reason(&[gpu(Vendor::Other, "GPU 1af4:1050")], true),
+            "GPU 1af4:1050 found: the voice runs on NVIDIA, AMD and Intel GPUs only on Linux"
+        );
+    }
+
+    #[test]
+    fn amd_and_intel_run_vulkan() {
+        assert!(Vendor::Amd.runs_vulkan());
+        assert!(Vendor::Intel.runs_vulkan());
+        assert!(!Vendor::Nvidia.runs_vulkan());
+        assert!(!Vendor::Other.runs_vulkan());
     }
 }

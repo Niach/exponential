@@ -1,5 +1,7 @@
 package com.exponential.app.domain
 
+import kotlinx.serialization.Serializable
+
 /**
  * #EXP-1830: the home screen widgets' folds, the Android mirror of
  * `packages/domain-contract/src/home-widgets.ts` (iOS ExpCore
@@ -14,11 +16,19 @@ object HomeWidgets {
     const val SIGNED_OUT = "Sign in to Exponential"
     const val SEALED_ROW = "Encrypted chat"
     const val BOARD_GALLERY = "Board"
+    const val EMPTY_APPS = "No app widgets"
+    const val APP_GALLERY = "App"
+    const val NO_VALUE = "–"
+    const val LOGGED = "Logged"
+    const val FAILED = "Not saved, tap again"
+    const val GONE = "Not available"
+    const val CANCEL = "Cancel"
 
     const val ICON_MY_ISSUES = "nav-my-issues"
     const val ICON_NEEDS_YOU = "nav-needs-you"
     const val ICON_PLAN = "coding-plan"
     const val ICON_QUESTION = "ui-help"
+    const val ICON_LOGGED = "ui-check"
 
     val OPEN_CATEGORIES: List<String> = listOf("started", "unstarted", "backlog")
     val CATEGORY_ORDER: List<String> = listOf("started", "unstarted", "backlog")
@@ -33,6 +43,14 @@ object HomeWidgets {
     const val LOOK_HEADER_GAP = 8
     const val LOOK_ROW_HEIGHT = 28
     const val LOOK_GLYPH = 16
+    const val LOOK_VALUE_TEXT = 32
+    const val LOOK_BUTTON_HEIGHT = 32
+    const val LOOK_BUTTON_GAP = 8
+    const val LOOK_BUTTON_RADIUS = 8
+    const val LOOK_BUTTON_COLUMN = 140
+
+    const val APP_BUTTONS_SMALL = 1
+    const val APP_BUTTONS_MEDIUM = 3
 
     data class Status(val id: String, val category: String, val color: String, val sortOrder: Double)
 
@@ -147,6 +165,56 @@ object HomeWidgets {
                     age = row.age,
                 )
             },
+        )
+    }
+
+    // ---- #VAPP-358: an app's widget (home-widgets.json APP) ----
+
+    /** What the server answers for one of an app's widgets (`apps.widgets.read`). */
+    @Serializable
+    data class AppCard(
+        val title: String,
+        val icon: String? = null,
+        val color: String? = null,
+        /** The formatted value, null = none yet. */
+        val value: String? = null,
+        val unit: String? = null,
+        val label: String? = null,
+        /** The app says today is logged. */
+        val done: Boolean = false,
+        val actions: List<AppCardAction> = emptyList(),
+    )
+
+    @Serializable
+    data class AppCardAction(val title: String, val input: AppCardInput? = null)
+
+    /** `kind`: `number` | `text`. */
+    @Serializable
+    data class AppCardInput(val kind: String, val placeholder: String? = null)
+
+    data class AppButton(val index: Int, val title: String, val typed: Boolean, val primary: Boolean)
+
+    data class AppLayout(
+        val title: String,
+        val icon: String?,
+        val color: String?,
+        val value: String,
+        val label: String?,
+        val buttons: List<AppButton>,
+        val logged: String?,
+    )
+
+    /** An app's widget at one size; [failed] = the last tap was not saved. */
+    fun appWidget(card: AppCard, small: Boolean, failed: Boolean = false): AppLayout {
+        val offered = if (card.done) emptyList() else card.actions.take(if (small) APP_BUTTONS_SMALL else APP_BUTTONS_MEDIUM)
+        return AppLayout(
+            title = card.title,
+            icon = card.icon,
+            color = card.color,
+            value = if (card.value == null) NO_VALUE else if (card.unit.isNullOrEmpty()) card.value else "${card.value} ${card.unit}",
+            label = if (failed) FAILED else card.label,
+            buttons = offered.mapIndexed { index, action -> AppButton(index, action.title, action.input != null, index == offered.lastIndex) },
+            logged = LOGGED.takeIf { card.done && card.actions.isNotEmpty() },
         )
     }
 }

@@ -155,7 +155,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
-             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams"]
+             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
+             "v134_notification_app"]
         )
     }
 
@@ -232,7 +233,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
-             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams"]
+             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
+             "v134_notification_app"]
         )
     }
 
@@ -781,7 +783,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
-             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams"]
+             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
+             "v134_notification_app"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -906,7 +909,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
              "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
              "v129_drop_unsynced_columns", "v130_ci_run_conclusion",
-             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams"]
+             "v131_composer_draft_state", "v132_board_previous_names", "v133_device_runner_teams",
+             "v134_notification_app"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -4032,6 +4036,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "title":"Claude Code account a@b.dev is signed out on mint","body":null,
              "device_id":"d-mint","created_at":"x","updated_at":"x"}
             """.utf8)
+        // The entity carries every later column too.
+        XCTAssertNoThrow(try migrator.migrate(pool))
         let row = try JSONDecoder().decode(NotificationEntity.self, from: wire)
         try pool.write { db in try row.save(db) }
         let read = try pool.read { db in try NotificationEntity.fetchOne(db, key: "n-1") }
@@ -4463,6 +4469,48 @@ final class DatabaseMigrationTests: XCTestCase {
         try pool.write { db in try wire.insert(db) }
         let stored = try XCTUnwrap(try pool.read { db in try DeviceEntity.fetchOne(db, key: "r") })
         XCTAssertEqual(stored.runnerTeamIds, ["t1", "t2"])
+    }
+
+    // #VAPP-356: v134 adds `notifications.app_id` / `app_screen` /
+    // `app_params`, resetting ONLY the notifications cursor; a wire row (the
+    // jsonb as an object or as text) round-trips and opens its app's screen.
+    func testNotificationAppColumnsAdded() throws {
+        let pool = try makePool("vapp356-notification-app")
+        let migrator = DatabaseManager.makeMigrator()
+        try migrator.migrate(pool, upTo: "v133_device_runner_teams")
+        try pool.write { db in
+            for shape in ["devices", "notifications"] {
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO "electric_offsets" ("shape", "handle", "offset", "needs_refetch", "is_live")
+                    VALUES (?, 'h', '5_0', 0, 1)
+                    """, arguments: [shape])
+            }
+        }
+        XCTAssertFalse(try columnNames(pool, "notifications").contains("app_id"))
+        XCTAssertNoThrow(try migrator.migrate(pool, upTo: "v134_notification_app"))
+        XCTAssertTrue(try columnNames(pool, "notifications").isSuperset(of: ["app_id", "app_screen", "app_params"]))
+        try pool.read { db in
+            let reset = try String.fetchAll(
+                db,
+                sql: "SELECT \"shape\" FROM \"electric_offsets\" WHERE \"offset\" = '-1' ORDER BY \"shape\""
+            )
+            XCTAssertEqual(reset, ["notifications"])
+        }
+        for (id, params) in [("n-object", #"{"habit":"walk"}"#), ("n-text", #""{\"habit\":\"walk\"}""#)] {
+            let wire = try JSONDecoder().decode(NotificationEntity.self, from: Data(#"""
+                {"id":"\#(id)","user_id":"u","team_id":"t","app_id":"app-1","app_screen":"today","app_params":\#(params),
+                 "type":"agent_message","title":"Habits: Walk","created_at":"x","updated_at":"x"}
+                """#.utf8))
+            try pool.write { db in try wire.insert(db) }
+            let stored = try XCTUnwrap(try pool.read { db in try NotificationEntity.fetchOne(db, key: id) })
+            XCTAssertEqual(
+                InboxRoute.inboxRowTarget(
+                    type: stored.type, issueId: stored.issueId, sessionId: stored.sessionId, deviceId: stored.deviceId,
+                    appId: stored.appId, appScreen: stored.appScreen, appParams: stored.appParams
+                ),
+                .app(.init(appId: "app-1", screen: "today", params: ["habit": "walk"])), id
+            )
+        }
     }
 
     // #VAPP-324: v122 adds `apps.express` / `express_draft` / `express_hash`,

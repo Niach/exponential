@@ -5,6 +5,14 @@ private struct NotificationIdInput: Encodable {
     let id: String
 }
 
+/// #VAPP-357: one action of an app's own notification; `value` = what the
+/// member typed (a text action only).
+struct NotificationRunActionInput: Encodable, Equatable {
+    let id: String
+    let action: Int
+    let value: String?
+}
+
 private struct NotificationIssueInput: Encodable {
     let issueId: String
 }
@@ -25,6 +33,17 @@ public final class NotificationsApi: Sendable {
             accountId: accountId,
             path: "notifications.markRead",
             input: NotificationIdInput(id: id)
+        )
+    }
+
+    /// #VAPP-357 (notification-actions.json APP ACTIONS): the server runs the
+    /// app's action at `action` as this account's member, once, and marks the
+    /// row read.
+    public func runAction(accountId: String, id: String, action: Int, value: String?) async throws {
+        let _: EmptyResult = try await trpc.mutation(
+            accountId: accountId,
+            path: "notifications.runAction",
+            input: NotificationRunActionInput(id: id, action: action, value: value)
         )
     }
 

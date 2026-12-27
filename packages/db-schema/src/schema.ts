@@ -1803,6 +1803,9 @@ export const installs = pgTable(
     // desktop app and a daemon on one machine may differ). NULL = a build
     // that never said, or a phone / the web. Server-only.
     appVersion: varchar(`app_version`, { length: 32 }),
+    // #EXP-2934: the sign-in it last registered on (`auth_sessions.id` or an
+    // API key's id): revoked with it when its computer is removed. No FK.
+    signInId: text(`sign_in_id`),
     endpointId: varchar(`endpoint_id`, { length: 64 }).notNull().unique(),
     x25519Public: varchar(`x25519_public`, { length: 43 }).notNull(),
     createdAt: timestamp(`created_at`, { withTimezone: true })
@@ -1823,7 +1826,7 @@ export const installs = pgTable(
     // (`installs.requestApproval`). Null = never asked (an older build).
     approvalRequestedAt: timestamp(`approval_requested_at`, { withTimezone: true }),
   },
-  (table) => [index(`idx_installs_user`).on(table.userId)]
+  (table) => [index(`idx_installs_user`).on(table.userId), index(`idx_installs_sign_in`).on(table.signInId)]
 )
 
 // #EXP-1950 (fixtures/install-trust.json): the signed approvals between
@@ -1901,8 +1904,32 @@ export const deviceRemovals = pgTable(
       .references(() => users.id, { onDelete: `cascade` }),
     deviceId: varchar(`device_id`, { length: 128 }).notNull(),
     removedAt: timestamp(`removed_at`, { withTimezone: true }).notNull().defaultNow(),
+    // #EXP-2934: the machine comes back only with a sign-in newer than the
+    // removal. False = a removal from before that rule: its next launch
+    // brings it back.
+    signInRequired: boolean(`sign_in_required`).notNull().default(false),
+    // The machine's `devices.last_seen_at` when it was removed: which other
+    // device still used its sign-in (lib/auth/device-sign-ins.ts).
+    lastSeenAt: timestamp(`last_seen_at`, { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.userId, table.deviceId] })]
+)
+
+// #EXP-2934: the sign-ins (`auth_sessions.id`, or the API key's id) each
+// machine registered with, so Remove ends them and the keys they made
+// (lib/auth/device-sign-ins.ts). A history without FKs on purpose: a key
+// outlives the expired sign-in that made it. Server-only.
+export const deviceSignIns = pgTable(
+  `device_sign_ins`,
+  {
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    deviceId: varchar(`device_id`, { length: 128 }).notNull(),
+    signInId: text(`sign_in_id`).notNull(),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.deviceId, table.signInId] })]
 )
 
 // EXP-481: per-device worktree inventory, reported by the device
@@ -2348,6 +2375,16 @@ export const cloudHostCommands = pgTable(
   ]
 )
 
+/** #VAPP-357 (notification-actions.json APP ACTIONS): one action an app's
+ *  notification offers: `action` of the app with fixed `args`; `input` = the
+ *  member types one param right on the notification. */
+export interface AppNotificationAction {
+  title: string
+  action: string
+  args?: Record<string, unknown>
+  input?: { param: string; kind: `number` | `text`; placeholder?: string }
+}
+
 export const notifications = pgTable(
   `notifications`,
   {
@@ -2397,6 +2434,18 @@ export const notifications = pgTable(
     // the push off every phone. Server-only (not in the shape allowlist), no
     // FK: the card's message may be pruned while the row stays.
     messageId: uuid(`message_id`),
+    // #VAPP-356 (inbox-route.json): an app's own notification: the app, the
+    // screen a tap opens (NULL = its home) and that screen's params. Synced.
+    appId: uuid(`app_id`).references((): AnyPgColumn => apps.id, {
+      onDelete: `cascade`,
+    }),
+    appScreen: text(`app_screen`),
+    appParams: jsonb(`app_params`).$type<Record<string, string>>(),
+    // #VAPP-357 (notification-actions.json APP ACTIONS): the app's actions the
+    // notification offers (synced), and when one ran (server-only: a second
+    // tap on another device answers CONFLICT).
+    appActions: jsonb(`app_actions`).$type<AppNotificationAction[]>(),
+    appActedAt: timestamp(`app_acted_at`, { withTimezone: true }),
     type: notificationTypeEnum().notNull(),
     title: varchar({ length: 500 }).notNull(),
     body: text(),
@@ -2416,6 +2465,7 @@ export const notifications = pgTable(
     // its issue_id FK cascade fires per deleted issue — without this every
     // issue delete (and issues.move's board_id rewrite) seq-scans the table.
     index(`idx_notifications_issue`).on(table.issueId),
+    index(`idx_notifications_app`).on(table.appId, table.createdAt),
     // Bounds the deliver()/deliverToTeam 30s dedupe NOT EXISTS (recipient +
     // recency) — without it the team-wide fan-out walks each recipient's
     // full notification history per event.
@@ -4359,6 +4409,10 @@ export const ciJobs = pgTable(
     startedAt: timestamp(`started_at`, { withTimezone: true }),
     completedAt: timestamp(`completed_at`, { withTimezone: true }),
     // Server-only from here.
+    // #ERR-40: the `ci-jobs` shape's window: false once the job completed over
+    // 24 h ago (`sweepRecentCiJobs`, every minute). A column, so the shape's
+    // filter never changes and Electric keeps ONE shape per set of teams.
+    recent: boolean().notNull().default(true),
     spec: jsonb().$type<CiJobSpec>().notNull(),
     jobTokenHash: text(`job_token_hash`),
     secretsFetchedAt: timestamp(`secrets_fetched_at`, { withTimezone: true }),
@@ -4394,6 +4448,9 @@ export const ciJobs = pgTable(
       .on(table.status)
       .where(sql`status <> 'completed'`),
     index(`idx_ci_jobs_external`).on(table.runId, table.externalId),
+    index(`idx_ci_jobs_recent`)
+      .on(table.completedAt)
+      .where(sql`recent`),
     index(`idx_ci_jobs_runner`).on(table.runnerDeviceId),
   ]
 )

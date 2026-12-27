@@ -38,8 +38,10 @@ pub fn device_id(data_dir: &Path) -> String {
 /// [`device_id`] — the relay keys presence by (user, deviceId) and evicts a
 /// same-id reconnect with CLOSE_REPLACED, so a desktop app and a CLI daemon
 /// sharing one machine (and one data dir) would evict each other in a loop
-/// if they shared an id. Two ids ⇒ two registry rows ⇒ two independently
-/// startable machines, which is also what the UI should show.
+/// if both dialed under one id. #EXP-2919: so only ONE of them is a device.
+/// Where the daemon is installed as the service this id is the computer's,
+/// for the app too (`ui::ede_component::Role`), and the app dials nothing;
+/// [`device_id`] is the computer's only where no service runs.
 pub fn cli_device_id(data_dir: &Path) -> String {
     stable_id(data_dir, "cli-device-id", "cliDeviceId")
 }
@@ -72,6 +74,12 @@ impl DeviceKey {
     pub fn public_key_hex(&self) -> String {
         use ring::signature::KeyPair as _;
         hex(self.pair.public_key().as_ref())
+    }
+
+    /// The hex signature over `message` (`devices.merge`,
+    /// [`crate::devices::merge_message`]).
+    pub fn sign_hex(&self, message: &str) -> String {
+        hex(self.pair.sign(message.as_bytes()).as_ref())
     }
 
     /// The register proof: a signature of the server's

@@ -63,7 +63,7 @@ Danny's calls (2026-12-02): all ten in v1; unsafe components first-party and rev
 - **Kinds:** `app` (records, fns, invariants, ports, actions, screens, tests), `catalog` (macro-only components over core and other installed catalogues + an optional theme; #VAPP-316), `component` (signed native/WASM, reserved; every v1 host refuses it), `provider` (EXP-2784: IMPLEMENTS a port kind with a sandboxed Rhai script; body = `express-provider.json`: `interface` (a port kind in A7's shape, ops `read` or `effect`, results labelled `untrusted:<id>` by default), `feeds`, `runtime: "rhai"` + `entry`, `ports` the script uses with a `why` and a permission group, `tests`; the pure engine and every SDK reader refuse it `kindNotLoadable`, the desktop runtime `apps/desktop/crates/eengine-provider` loads it; docs/spec/app-wrappers.md 3.2). No `pack` kind: country packs are erechner's own ports.
 - **Catalogs in an app (#VAPP-316):** an app pins each catalog it renders in `uses` (`{kind: "catalog", id, major, hash}`) and delivers the envelopes in `body.catalogs`; the host view (`hostView`, `resolveCatalogUses`) refuses a pin no delivered catalog answers by id, hash and major, and hands the renderers the macros under `@catalogId` `https://ui.exponential.at/catalogs/packages/<id>/v<major>`. Install refuses a catalog that is not macro-only or not pure (no data reads, host or write functions, own actions, colour literals or URLs; declared events only; at most 200 parts per macro, 4 nested): packages/exponential-ui/docs/package-format.md "Catalogs".
 - #VAPP-315 owns the byte-level signing cases (`express-sign.json`) and the format 6 → 7 converter (`express-convert.json`); this part owns the shape and the refusals in `envelopeCases`. The SDK reads 7 with `readEnvelope` (TS `host/envelope.ts`, Rust `host::package7`); `samples/apps/v7/<id>/` holds every template converted and signed by the pinned template key (assets beside `package.json`). Hosts keep serving format 6 until the flag day (#VAPP-197), which also rewrites `app_records.kind` to the PascalCase kind names.
-- **The converter is mechanical** (`convertPackage6`, TS + Rust twins): records → typed fields (+ min/max invariants), actions → steps, capabilities / tools / upstreams / `exponential_*` → ports (#VAPP-313 `capabilityPorts`), exposes → actions with `expose`, the app agent's `run` triggers → actions with `on`, `${…}` → `fill()`, `harness_*` → `app_*`, `records:<kind>` → `records:<Kind>`. Surface `set` steps, toasts and navigation become the builtin `ui` port (effects applied after commit), `data.<p>.rows` of a plain `records:<kind>` binding becomes a query, `now()`/`today()`/`me` become action inputs the host passes, upserts and deletes by an id expression become by-id queries, read exposes stay format 6 `exposes`. Reviewable rewrites are coded warnings; what still has no format 7 form (other surface reads, expression tests, migrations) is a coded issue; nothing is guessed. The appBody also carries the format 6 UI keys screens need (`catalogId`, `theme`, `sources`, `queries`, `share`) and a record's `title`, `description`, `policy`, unchanged.
+- **The converter is mechanical** (`convertPackage6`, TS + Rust twins): records → typed fields (+ min/max invariants), actions → steps, capabilities / tools / upstreams / `exponential_*` → ports (#VAPP-313 `capabilityPorts`), exposes → actions with `expose`, the app agent's `run` triggers → actions with `on`, `${…}` → `fill()`, `harness_*` → `app_*`, `records:<kind>` → `records:<Kind>`. Surface `set` steps, toasts and navigation become the builtin `ui` port (effects applied after commit), `data.<p>.rows` of a plain `records:<kind>` binding becomes a query, `now()`/`today()`/`me` become action inputs the host passes, upserts and deletes by an id expression become by-id queries, read exposes stay format 6 `exposes`. A list index in an action (`rows[0].n`) is guarded: format 6 read past the end as null, the format 7 engine refuses it (`index`), so it becomes `(size(rows) > 0 ? rows[0].n : null)` with an `indexGuard` warning (#VAPP-360). A patch keeps what its caller left out (format 6's rule, #VAPP-360): a field whose value can be null becomes `orElse(e, target.field)`, and an optional param an app's form emptied ("") clears it, told apart by the param `_cleared: List<Text>?` the host fills. An app WRITTEN in format 7 says this itself: `update r with {b: b}` with a left-out `b: Dec?` stores null. Reviewable rewrites are coded warnings; what still has no format 7 form (other surface reads, expression tests, migrations) is a coded issue; nothing is guessed. The appBody also carries the format 6 UI keys screens need (`catalogId`, `theme`, `sources`, `queries`, `share`) and a record's `title`, `description`, `policy`, unchanged.
 
 ## A4. The IR of an app (`express-package.json` `schema`, `express-grammar.json`)
 
@@ -80,6 +80,7 @@ Danny's calls (2026-12-02): all ten in v1; unsafe components first-party and rev
 | `tests` | `[{name, given, run, expect}]`, the same shape as `express-actions.json` cases |
 | `events` | `[{name, payloadSchema?}]`: what the app emits on the team event log (§7.0; hosts and the server read it, the engine never does) |
 | `on` | `[{event, args?, run?}]`: what the app listens to on the team event log (§7.0) |
+| `widgets` | `[{name, title, query, value, icon?, color?, unit?, label?, screen?, params?, actions?, done?}]`: the home-screen widgets the app offers (§7.6; the server reads it, the engine never does) |
 
 **Types** are strings in one small grammar: `Int`, `Dec`, `Money`, `Text`, `Bool`, `Date`, `DateTime`, `File`, `enum(a, b, …)`, `Ref<Kind>`, `List<T>`, `T?`, a record kind name (an embedded value), and in port signatures a port-kind shape name. `Money` is `Dec` with a display hint (typing treats them as one type).
 
@@ -856,6 +857,47 @@ The contract is `packages/emcp/fixtures/automations.json` (TS `@exp/emcp/automat
 - **The brief (data is never instructions, §12.1):** the prompt with each `${…}` filled as inline data (backticks, quotes stripped of backticks and newlines, at most 200 characters each), then `From the app <name> (<automation|tool|handoff> <name>).`, for a record trigger `Record: <kind> <id> of the app <slug>.` (the ref back to the record), and the whole input as a fenced JSON block marked as data (at most 8000 characters).
 - **Caps:** at most 10 hand-offs per app per rolling minute (over it: `rateLimited`, audited), beside the automations' 30 runs. **Loop guard:** a record write or an event caused from inside an agent's session tree (the MCP gate tags each call with the caller's own session) never fires an automation that hands off to that same agent; every other automation still runs.
 - **Audit:** an automation's row reads `tool = agent:<slug>`; an exposed tool's row is the broker's as before.
+
+### 7.5 Notifications (✅ #VAPP-356)
+
+An app reaches a member's phone, desktop and inbox itself: no agent wakes, no session starts, no tokens. An action calls `notifications.push` on its `exponential` port. The contract is `packages/domain-contract/fixtures/inbox-route.json` (`app` rows, `pushAppCases`) and `notification-delivery.json` (thread, channel); the server half is `apps/web/src/lib/apps/app-notifications.ts`.
+
+```
+action remind() on schedule("0 8 * * *") uses [exponential] {
+  exponential.notifications.push(title: "Time for a walk", screen: "today", params: {"habit": "walk"},
+    actions: [{title: "Done", action: "log", args: {habit: "walk"}}])
+}
+```
+
+- **When it runs:** `on schedule(…)` declares the timer, the app agent's trigger starts it: `{kind: "schedule", cron, tz?, run: {action}}` with the same cron (UTC unless `tz` names a zone).
+- **Mixed buttons:** a list literal holds one type, so `actions` that mix buttons with and without `input` wrap each one in a helper: `fn button(b: Any): Any = b`, then `actions: [button({title: "Done", action: "log"}), button({title: "Other…", action: "log", input: {param: "n", kind: "number"}})]`.
+- **Args:** `title` (≤ 120), `body?` (≤ 500), `screen?` (a screen of the app), `params?` (its params, needs `screen`; numbers and booleans become text), `to?` (≤ 50 member ids of the app's team; absent = the member the run acts as: the presser, else the app agent's owner). It answers `{sent, skipped: [{userId, reason}]}` with `notMember`, `declined` (the member blocks messages from others), `rateLimited` or `duplicate` (the same text again within the inbox's dedupe window).
+- **Actions (✅ #VAPP-357):** `actions?` (≤ 3) are buttons on the notification itself: `{title (≤ 24), action, args?, input?: {param, kind: "number" | "text", placeholder?}}`. `action` is an action of the app, `args` its fixed args, `input` the one param the member types first (a number reads "72.5" and "72,5"). They are checked against the app when it is sent. A tap runs the action on the server's engine as that member (origin `gesture`, `me` and `today` as on a screen: the team's day, else the member's, else UTC's), its writes "via <app>" under the member's own access: no agent, no session, no tokens. Each notification runs one action once (`CONFLICT` after that) and is then read, so it leaves every device; a failed run writes nothing and can be tried again. An `exponential` call in the action needs the owner's grant (there is no consent card outside the app). iOS and Android offer all three kinds behind the device unlock; the desktop's OS notification offers the buttons without a typed value. Contract: `notification-actions.json` APP ACTIONS; server: `lib/apps/member-action.ts`, `notifications.runAction`.
+- **Only an app sends one:** the app is the calling run's, never an argument; an agent or a personal key is refused. A run on the server (a schedule, an event, a record) needs the owner's grant like every `exponential` call (`notGranted`); a press asks with the consent card.
+- **The row** is an `agent_message` titled `<app>: <title>` with `app_id`, `app_screen` and `app_params`. A tap opens the app's run view on that screen ×4, else on its home; it stacks under `app:<appId>`, and Android gives each app its own channel in the group Apps. While that app is on screen its own rows raise no toast. Never in the email digest.
+- **Cap:** 12 notifications per app and member in a rolling hour.
+- **Older clients** show the row and the push as before; their tap opens the inbox.
+
+### 7.6 Home-screen widgets (✅ #VAPP-358)
+
+An app puts one value and its quick log on the phone's home screen (Android and iOS; web and desktop have none). The body's `widgets` (≤ 12) say what each shows; the member picks one when adding Exponential's **App** widget. Only the published version's widgets are offered.
+
+```json
+"widgets": [{
+  "name": "walk", "title": "Walk", "icon": "heart", "color": "#10B981",
+  "query": {"from": "Log", "mine": true, "where": [["habit", "eq", "walk"]], "aggregate": {"streak": ["streak", "date"]}},
+  "value": "streak", "label": "day streak", "screen": "today", "params": {"habit": "walk"},
+  "actions": [{"title": "Done", "action": "log", "args": {"habit": "walk"}}],
+  "done": {"from": "Log", "mine": true, "where": [["habit", "eq", "walk"], ["date", "eq", "${today}"]]}
+}]
+```
+
+- **The value:** `query` is a structured query (§4.1) or the name of one of the app's `queries`; `value` is one of its aggregates or `count`. `${today}`, `${me}` and the widget's own `params` fill its templates. The server computes it over the records the member may read; a number shows at most two decimals, `unit` (≤ 8) follows it, `label` (≤ 40) sits under it. No match = "–".
+- **Buttons:** `actions` (≤ 3) have the shape of a notification's (§7.5) and run on the same path: the app's action as the member, no agent, no session, no tokens. A small widget offers the first, a medium one all three. An action with `input` asks for the value first.
+- **Once a day, or every tap:** with `done` (a query) the buttons give way to "Logged" while it matches a row, and a tap from an old card writes nothing. Without it every tap adds a record.
+- **A tap elsewhere** opens `screen` with `params`, else the app's home.
+- **It refreshes** after a tap, when the app's records sync, on the system's periodic update and after midnight.
+- **Client floor:** none. `widgets` is not an engine key; older clients ignore it. Contract: `home-widgets.json` APP; server: `lib/apps/app-widgets.ts`, `apps.widgets.{list, read, run}`.
 
 ---
 

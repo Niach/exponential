@@ -48,6 +48,19 @@ final class DeepLinkBus: @unchecked Sendable {
     // settings sheet for once its list holds it; set by the navigator as it
     // lands there, cleared by the page.
     var pendingDeviceSettingsRowId: String?
+    // #VAPP-356 (inbox-route.json `app`): an app's own notification (inbox
+    // row or push tap): the app opens on its screen, under the account it
+    // belongs to (like a device: the row knows it, a push only the
+    // recipient's server user id).
+    var pendingApp: InboxRoute.AppTarget?
+    var pendingAppUserId: String?
+    var pendingAppAccountId: String?
+    // #VAPP-356: the app already running on top goes to this screen in
+    // place; set by the navigator, cleared by the run view (`AppRunScreen`).
+    var pendingAppScreen: AppScreenLanding?
+    // #VAPP-358 (home-widgets.json APP): an app widget's typed button, the
+    // small input over whatever shows (`AppWidgetInput`).
+    var pendingAppWidgetInput: AppWidgetInputTarget?
     // A web URL the app cannot render (another origin, a web-only page).
     // MainNavigator presents it in an in-app Safari sheet —
     // NEVER hand it back to UIApplication.open: the app is entitled for the
@@ -108,6 +121,24 @@ final class DeepLinkBus: @unchecked Sendable {
         pendingDeviceUserId = nil
         pendingDeviceAccountId = nil
         return id
+    }
+
+    func navigateToApp(_ target: InboxRoute.AppTarget, userId: String? = nil, accountId: String? = nil) {
+        pendingAppUserId = userId
+        pendingAppAccountId = accountId
+        pendingApp = target
+    }
+
+    func consumeApp() -> InboxRoute.AppTarget? {
+        let target = pendingApp
+        pendingApp = nil
+        pendingAppUserId = nil
+        pendingAppAccountId = nil
+        return target
+    }
+
+    func askAppWidgetInput(pick: String, action: Int) {
+        pendingAppWidgetInput = AppWidgets.Pick(id: pick).map { AppWidgetInputTarget(pick: $0, action: action) }
     }
 
     func navigateToLink(_ landing: LinkLanding) {
@@ -172,6 +203,13 @@ final class DeepLinkBus: @unchecked Sendable {
         pendingInboxUserId = nil
         return result
     }
+}
+
+/// #VAPP-356: the screen a running app is sent to (nil = its home).
+struct AppScreenLanding: Equatable {
+    let accountId: String
+    let appId: String
+    let screen: Apps.ScreenRequest?
 }
 
 /// #EXP-1830 (app-shortcuts.json OPENING, home-widgets.json TAPS): what a

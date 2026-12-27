@@ -119,6 +119,7 @@ impl Kind for LocalKind {
         crate::daemon::install_signal_handler();
         let mut host = LocalHost::start(&worker.data_dir, Arc::clone(&self.runners), self.chores.clone());
         let mut layout = crate::machine::LayoutWatch::new(worker.data_dir.clone(), worker.kinds.clone(), &worker);
+        let mut working = crate::background::Working::new(&worker.data_dir, &worker.entry.id);
         let binary = crate::self_update::BinaryStamp::now();
         let mut updating: Option<std::thread::JoinHandle<()>> = None;
         let mut last_binary = Instant::now();
@@ -132,6 +133,7 @@ impl Kind for LocalKind {
                 break;
             }
             host.tick();
+            working.set(host.runs().values().filter(|runs| runs.any_turn()).count());
             // The sole backend owns the machine: it keeps the runner up to
             // date, as the supervisor does for several.
             if worker.mode == WorkerMode::Sole && last_binary.elapsed() >= Duration::from_secs(10) {

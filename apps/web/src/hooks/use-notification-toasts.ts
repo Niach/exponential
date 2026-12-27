@@ -10,6 +10,7 @@ import {
   notificationThread,
 } from "@exp/domain-contract/notification-delivery"
 import {
+  appCollection,
   boardCollection,
   issueCollection,
   notificationCollection,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/collections"
 import type { Notification } from "@/db/schema"
 import { chatTeamSlug } from "@/lib/chat-teams"
+import { appTargetLink } from "@/lib/app-target-link"
 
 // #EXP-1815 (notification-delivery.json PRESENTATION): web has no system
 // channel; a NEW unread inbox row raises THE toast (kind info, the row's
@@ -38,6 +40,11 @@ export function viewingThread(pathname: string): string | null {
   if (section === `sessions` && a) {
     const session = sessionCollection.get(a)
     return `session:${session?.rootId ?? a}`
+  }
+  if (section === `apps` && a) {
+    const team = teamCollection.toArray.find((row) => row.slug === decodeURIComponent(parts[1]!))
+    const app = appCollection.toArray.find((row) => row.slug === a && row.teamId === team?.id)
+    return app ? `app:${app.id}` : null
   }
   const identifier = section === `issues` ? a : section === `boards` && b === `issues` ? c : null
   if (identifier) {
@@ -60,6 +67,7 @@ export function rowThread(row: Notification): string {
     issueId: row.issueId ?? null,
     sessionRootId: row.sessionId ? (session?.rootId ?? row.sessionId) : null,
     deviceId: row.deviceId ?? null,
+    appId: row.appId ?? null,
   })
 }
 
@@ -119,7 +127,17 @@ export function useNotificationToasts(userId: string | null | undefined): void {
         issueId: row.issueId ?? null,
         sessionId: row.sessionId ?? null,
         deviceId: row.deviceId ?? null,
+        appId: row.appId ?? null,
+        appScreen: row.appScreen ?? null,
+        appParams: row.appParams ?? null,
       })
+      if (target.kind === `app`) {
+        const link = appTargetLink(target)
+        if (link) {
+          void navigate(link)
+          return
+        }
+      }
       if (target.kind === `issue` && teamSlug) {
         const identifier = issueCollection.get(target.issueId)?.identifier
         if (identifier) {

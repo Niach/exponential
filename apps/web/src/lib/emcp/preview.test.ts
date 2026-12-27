@@ -190,6 +190,7 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_people_list: [`list`, `member`],
   exponential_notifications_list: [`list`, `notification`],
   exponential_notifications_mark_read: [],
+  exponential_notifications_push: [],
   exponential_session_self_report_bug: [`issue`],
   exponential_repositories_create: [`repository`],
   exponential_repositories_configure_ci: [],

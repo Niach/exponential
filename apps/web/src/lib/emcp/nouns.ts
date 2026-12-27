@@ -452,8 +452,8 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `notifications`,
     label: `notifications`,
     group: `activity`,
-    blurb: `Your notifications: list, mark_read (one or all).`,
-    ops: { list: `notifications_list`, mark_read: `notifications_mark_read` },
+    blurb: `Your notifications: list, mark_read (one or all); push = an app's own push.`,
+    ops: { list: `notifications_list`, mark_read: `notifications_mark_read`, push: `notifications_push` },
   },
 ]
 

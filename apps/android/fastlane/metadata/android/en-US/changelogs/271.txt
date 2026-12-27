@@ -1,0 +1,2 @@
+- After an update, the app no longer closes again and again on accounts with a lot of data
+- Text you typed in a chat is still there after the app crashed or was closed

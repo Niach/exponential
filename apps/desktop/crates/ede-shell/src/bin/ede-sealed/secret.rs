@@ -481,7 +481,7 @@ pub fn init_log() {
     // the toolkit's 4 s (the read blocks the prompt).
     gpui_linux::set_clipboard_read_timeout(CLIPBOARD_READ);
     use tracing_subscriber::{filter::Targets, layer::SubscriberExt, util::SubscriberInitExt, Layer};
-    let filter = Targets::new().with_default(tracing::Level::WARN).with_target("exponential_sealed", tracing::Level::INFO);
+    let filter = Targets::new().with_default(tracing::Level::WARN).with_target(env!("CARGO_CRATE_NAME"), tracing::Level::INFO);
     let fmt = tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_ansi(false).with_filter(filter);
     let _ = tracing_subscriber::registry().with(fmt).try_init();
 }

@@ -90,6 +90,7 @@ import com.exponential.app.domain.label
 import com.exponential.app.domain.localAnswerSummary
 import com.exponential.app.ui.components.DEFAULT_AGENT
 import com.exponential.app.ui.components.LocalToaster
+import com.exponential.app.ui.components.failedAction
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.PillMode
 import com.exponential.app.ui.components.PillSize
@@ -574,6 +575,12 @@ private fun RunFaceContent(
     // FEED-79 (EXP-1259 D10): a failed kill call (EXP-268) is the error toast
     // with Retry — success needs nothing: the synced row flips to ended.
     val toaster = LocalToaster.current
+    val answerFailure by viewModel.answerFailure.collectAsStateWithLifecycle()
+    LaunchedEffect(answerFailure) {
+        val failure = answerFailure ?: return@LaunchedEffect
+        toaster.failedAction(failure.verb, failure.thing, failure.message)
+        viewModel.clearAnswerFailure()
+    }
     LaunchedEffect(killError) {
         val failure = killError ?: return@LaunchedEffect
         // S-3: chats.json `copy.stopTurn` (the composer's stop-turn).

@@ -1735,6 +1735,8 @@ mod tests {
     #[test]
     fn crispasr_switches_are_stripped_case_insensitively_on_windows() {
         assert!(strips_env("CRISPASR_PARAKEET_DEBUG", false));
+        // #EXP-2311: v0.8.55 writes synthesized text to this dir when set.
+        assert!(strips_env("CRISPASR_QWEN3_TTS_CAPTURE_DIR", false));
         assert!(!strips_env("crispasr_parakeet_debug", false), "unix names are case-sensitive");
         assert!(strips_env("crispasr_parakeet_debug", true));
         assert!(strips_env("CrispAsr_X", true));
@@ -1765,11 +1767,11 @@ mod tests {
         let data = std::env::temp_dir().join(format!("talk-data-{}", std::process::id()));
         let talk = voice_data_dir(&data);
         std::fs::create_dir_all(talk.join("models")).unwrap();
-        std::fs::create_dir_all(talk.join("crispasr-0.8.45")).unwrap();
+        std::fs::create_dir_all(talk.join("crispasr-0.8.55")).unwrap();
         std::fs::write(talk.join("models").join("qwen3-tts.gguf"), "model").unwrap();
         std::fs::write(talk.join("models").join("qwen3-tts.part"), "half").unwrap();
-        std::fs::write(talk.join("crispasr-0.8.45").join("lib.part"), "half").unwrap();
-        std::fs::write(talk.join("crispasr-0.8.45").join("x.tmp"), "half").unwrap();
+        std::fs::write(talk.join("crispasr-0.8.55").join("lib.part"), "half").unwrap();
+        std::fs::write(talk.join("crispasr-0.8.55").join("x.tmp"), "half").unwrap();
         std::fs::write(talk.join("no-gpu.txt"), "").unwrap();
         // Outside the speech data: never touched.
         std::fs::write(data.join("other.part"), "mine").unwrap();

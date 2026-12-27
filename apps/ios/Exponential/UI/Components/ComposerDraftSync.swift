@@ -42,7 +42,7 @@ final class ComposerDrafts {
                     try ComposerDraftEntity.filter(Column("key") == key).deleteAll(db)
                 }
             }
-        ))
+        ), journal: ComposerDraftJournal(accountId: accountId))
         writers[accountId] = writer
         return writer
     }
@@ -52,6 +52,18 @@ final class ComposerDrafts {
     func settle(_ target: ComposerDraft.Target, teamId: String?, accountId: String, text: String) {
         guard let teamId else { return }
         writer(accountId: accountId).write(key: target.key, teamId: teamId, text: text, now: true)
+    }
+
+    /// The app is in front: every account's drafts left on this device are
+    /// back and go out (a writer restores them when it is made).
+    func resume(accountIds: [String]) {
+        for id in accountIds { writer(accountId: id).flushAll() }
+    }
+
+    /// A deliberate sign-out (never an expiry): the unsent drafts go.
+    func signOut(accountId: String) {
+        writer(accountId: accountId).forget()
+        writers[accountId] = nil
     }
 
     /// The app is backgrounding: every pending draft goes out now.
@@ -99,8 +111,8 @@ extension View {
     /// Back one composer field with the synced draft of `target`. `revision`
     /// changes on every edit of the field (its text, or a counter when
     /// reading the text is costly); `read` returns the field's text and
-    /// `apply` replaces it. `target` or `teamId` nil = a plain field (an
-    /// edit composer, no team yet).
+    /// `apply` replaces it. `target` nil = a plain field (an edit composer);
+    /// `teamId` nil (not known yet) = kept on this device until it is.
     func composerDraft<Revision: Equatable>(
         _ target: ComposerDraft.Target?,
         teamId: String?,
@@ -109,7 +121,7 @@ extension View {
         apply: @escaping (String) -> Void
     ) -> some View {
         modifier(ComposerDraftModifier(
-            key: teamId == nil ? nil : target?.key,
+            key: target?.key,
             teamId: teamId,
             revision: revision,
             read: read,
@@ -150,6 +162,10 @@ private struct ComposerDraftModifier<Revision: Equatable>: ViewModifier {
                 guard old.key == new.key else { return }
                 fieldChanged()
             }
+            .onChange(of: teamId) { _, team in
+                guard let key, let team else { return }
+                deps.composerDrafts.writer(accountId: accountId).team(key, teamId: team)
+            }
             .onDisappear {
                 guard let key else { return }
                 let writer = deps.composerDrafts.writer(accountId: accountId)
@@ -169,7 +185,9 @@ private struct ComposerDraftModifier<Revision: Equatable>: ViewModifier {
         // A switch to another target empties the field it leaves; a fresh
         // mount never wipes what a host seeded.
         shown = switched ? read() : nil
-        if let local = writer.local(key), switched || read().isEmpty { show(local) }
+        await writer.restored()
+        guard !Task.isCancelled else { return }
+        if !edited, let local = writer.local(key), switched || read().isEmpty { show(local) }
         guard let values = deps.composerDrafts.synced(accountId: accountId, key: key) else { return }
         do {
             for try await synced in values {
@@ -192,7 +210,7 @@ private struct ComposerDraftModifier<Revision: Equatable>: ViewModifier {
     }
 
     private func fieldChanged() {
-        guard let key, let teamId else { return }
+        guard let key else { return }
         let text = read()
         if !edited, text == shown { return }
         edited = true
@@ -200,6 +218,6 @@ private struct ComposerDraftModifier<Revision: Equatable>: ViewModifier {
         // An emptied field (a send that cleared it, a discard) deletes at once.
         let now = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         deps.composerDrafts.writer(accountId: accountId)
-            .write(key: key, teamId: teamId, text: text, now: now)
+            .write(key: key, teamId: teamId ?? "", text: text, now: now)
     }
 }

@@ -63,7 +63,7 @@ public enum DevicesList {
     /// zone, ×4: the band, the row's muted sentence, its destructive button.
     public enum DangerZone {
         public static let band = "Danger zone"
-        public static let text = "Remove this device until Exponential starts on it again."
+        public static let text = "Remove this device until someone signs in on it again."
         public static let button = "Remove device"
     }
 

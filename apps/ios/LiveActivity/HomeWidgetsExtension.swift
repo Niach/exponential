@@ -172,7 +172,7 @@ struct NeedsYouWidgetProvider: TimelineProvider {
 // MARK: - The widgets
 
 /// The platform's widget container filled with the `card` token.
-private struct HomeWidgetEntryView: View {
+struct HomeWidgetEntryView: View {
     let entry: HomeWidgetEntry
 
     var body: some View {

@@ -8,7 +8,7 @@ on one disk. On 2026-11-12 GlitchTip's debug-file uploads filled it to 100%
 | --- | --- | --- |
 | Upload only what symbolication reads: an ELF with DWARF goes up as its zlib-compressed debug sections (`objcopy --only-keep-debug --compress-debug-sections=zlib`, same build-id, identical lookups in GlitchTip's `symbolic`) | `.github/scripts/glitchtip-debug-files.sh` | every upload |
 | Delete upload chunks an hour after the upload (GlitchTip waits 24 h) | Coolify service `glitchtip` → scheduled task `glitchtip-chunks`: `python /ops/glitchtip_maintenance.py chunks` in `worker` | hourly, :07 |
-| Keep, per platform (desktop, CLI, iOS, Android, eDE, each on its own), the debug files of the last 3 releases + the floor release (the oldest release at or above `CLIENT_MIN_VERSION_*` from `/api/version`; eDE: the oldest `ede-v*` whose desktop component meets the desktop floor), and nothing below the floor release, even one of the last 3: every floor raise prunes what falls below it (#ERR-40). Unknown files stay; a missing floor refuses the run, and a refused or failed run mails GlitchTip's superusers (#EXP-2147, the rules are the script's docstring) | scheduled task `glitchtip-dif-retention`: `GLITCHTIP_DIF_KEEP=3 python /ops/glitchtip_maintenance.py retention --apply`; also `scripts/release/advert.sh` after every client advert (`glitchtip-retention.sh`) and disk-keeper's first aid | daily, 03:40 UTC; each advert; at 90% |
+| Keep, per platform (desktop, CLI, iOS, Android, eDE, each on its own), the debug files of the last 2 releases + the version `/api/version` advertises + the floor release (the oldest release at or above `CLIENT_MIN_VERSION_*` from `/api/version`; eDE: the oldest `ede-v*` whose desktop component meets the desktop floor), and nothing below the floor release, even one of the last 2: every floor raise prunes what falls below it (#ERR-40). Unknown files stay; a missing floor refuses the run, and a refused or failed run mails GlitchTip's superusers (#EXP-2147, the rules are the script's docstring) | scheduled task `glitchtip-dif-retention`: `GLITCHTIP_DIF_KEEP=2 python /ops/glitchtip_maintenance.py retention --apply`; also `scripts/release/advert.sh` after every client advert (`glitchtip-retention.sh`) and disk-keeper's first aid | daily, 03:40 UTC; each advert; at 90% |
 | Proguard mappings keep a `kind` (#ERR-24: GlitchTip 6.2.6 stores proguard rows without one, and its resolver's `exclude(data__kind__in=…)` then drops every mapping) | scheduled task `glitchtip-proguard-kind` in `postgres`: `UPDATE difs_debuginformationfile SET data = data \|\| '{"kind":"mapping"}' WHERE data->>'symbol_type'='proguard' AND NOT (data ? 'kind')` | every 5 min |
 | Alert at 80% used, to a person | prod web's memory watch (`MEMORY_WATCH=on`): `host-disk` at `MEMORY_WATCH_DISK_USED_PERCENT` (80) used, mailed to every instance admin (verified email) + `MEMORY_ALERT_EMAIL`, and to GlitchTip; Coolify → server `hetzner-1`: disk-usage notification threshold 80, mailed to the Coolify team's email notification recipients | every minute (3 in a row), at most one mail a day |
 | Build cache ≤ 1 GB, dangling images, the GlitchTip worker's `/tmp/tmp????????` files older than the container's last start (#EXP-2867: a killed worker leaves ~210 MB per try, 7.3 GB by 2026-12-17); at 80% (once an hour) debug-file retention + chunks now; first aid at 90% (debug-file retention + chunks now, unused images > 1 day, journal to 100 MB) | `disk-keeper.sh`, root systemd timer `exp-disk-keeper` (`install-disk-keeper.sh`) | every 15 min |
@@ -23,6 +23,23 @@ storage's content in Coolify (Service → worker → Storages, or `coolify servi
 storage update`), restart the service. Coolify's storages API answered 200 but
 kept the old `content` on 2026-11-25: check the host file's sha256 after every
 GlitchTip redeploy.
+
+Debug files live in the Hetzner bucket `exponential-glitchtip-c2c2e7` since
+2026-12-27 13:13Z, not on the host disk. Service env `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_STORAGE_BUCKET_NAME` (a key for this bucket
+only); `web` and `worker` run with `DJANGO_SETTINGS_MODULE=glitchtip_s3`
+(bind `./ops/glitchtip_s3.py`: GlitchTip's own settings plus region, path
+style and `AWS_S3_MAX_MEMORY_SIZE`, whose default 0 keeps every download in
+RAM). To go back to local files, delete the three `AWS_*` variables as well:
+the service's `.env` reaches every container and GlitchTip uses S3 as soon as
+it sees them. Files uploaded after the switch exist only in the bucket.
+
+The worker takes one event at a time (#EXP-2867): `VTASKS_INGEST_CONCURRENCY=1`,
+`VTASKS_INGEST_BATCH_COUNT=1` (else up to 25 events share one task, and a kill
+loses them all) and `MALLOC_ARENA_MAX=1`, `MALLOC_TRIM_THRESHOLD_=131072`,
+`MALLOC_MMAP_THRESHOLD_=131072` (else the fourth or fifth macOS crash in a row
+still kills it at 2 GB). A macOS crash takes 40-60 s on prod and everything
+behind it waits.
 
 GlitchTip's `web` has `mem_limit: 2048m` (#ERR-24): the Android upload
 (`sentry-cli upload-proguard`, the legacy `POST files/dsyms/`) parses the
@@ -44,8 +61,8 @@ DRY_RUN=1 scripts/release/glitchtip-retention.sh  # prints the host command only
 
 or on the host: `docker exec worker-<glitchtip> python /ops/glitchtip_maintenance.py retention`.
 
-`GLITCHTIP_DIF_KEEP` (default 3) is how many releases stay besides the floor
-release. The worker has NO such env var: it is set inline in the scheduled
+`GLITCHTIP_DIF_KEEP` (default 2, 3 until 2026-12-22, #EXP-2920) is how many releases stay besides
+the advertised one and the floor release. The worker has NO such env var: it is set inline in the scheduled
 task's command (#ERR-21), so change it there. Release dates come from
 GitHub's release list and the iOS tags' commits, cached for good in
 GlitchTip's Django cache (Valkey): a run asks GitHub ~3 times, not ~24. On
@@ -58,9 +75,9 @@ or failed run exits 1 (the Coolify task shows failed) and mails GlitchTip's
 active superusers through GlitchTip's own mail settings (`EMAIL_URL`).
 
 A build below the floor gets HTTP 426, so its crashes lose only their
-symbols; a build between the floor release and the last 3 loses them too.
-Steady state per platform: at most 4 releases' debug files, fewer when the
-floor sits among the last 3 (#ERR-40). Tests:
+symbols; a build between the floor release and the last 2 loses them too.
+Steady state per platform: at most 4 releases' debug files (last 2, advertised, floor), fewer when the
+floor sits among the last 2 (#ERR-40). Tests:
 `python3 .github/hetzner/test_glitchtip_maintenance.py`.
 
 The memory watch (`MEMORY_WATCH=on` on prod web) mails the disk alert at 80%

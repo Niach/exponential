@@ -3789,6 +3789,28 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v134 (#VAPP-356, inbox-route.json `app`): `notifications.app_id`,
+        // `app_screen` and `app_params` (jsonb stored as JSON text), the app
+        // screen an app's own notification opens; the notifications cursor
+        // resets only when a column was added, so synced rows re-arrive
+        // carrying them.
+        migrator.registerMigration("v134_notification_app") { db in
+            guard try db.tableExists("notifications") else { return }
+            let existing = Set(try db.columns(in: "notifications").map(\.name))
+            let missing = ["app_id", "app_screen", "app_params"].filter { !existing.contains($0) }
+            guard !missing.isEmpty else { return }
+            try db.alter(table: "notifications") { t in
+                for column in missing { t.add(column: column, .text) }
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'notifications'
+                    """)
+            }
+        }
+
         return migrator
     }
 

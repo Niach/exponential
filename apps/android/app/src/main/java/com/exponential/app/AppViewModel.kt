@@ -75,6 +75,7 @@ class AppViewModel @Inject constructor(
     private val authApi: AuthApi,
     private val steerConnectionStore: SteerConnectionStore,
     private val syncHealthTracker: SyncHealthTracker,
+    private val composerDrafts: com.exponential.app.data.composer.ComposerDrafts,
     private val chatStores: com.exponential.app.data.chatstore.ChatStoreManager
 ) : ViewModel() {
 
@@ -289,7 +290,7 @@ class AppViewModel @Inject constructor(
             steerConnectionStore.closeAll()
             // #EDE-114 (chat-store.json SIGN-OUT): a deliberate sign-out deletes
             // the account's chat store (and its old steer tails).
-            accountId?.let { chatStores.signOut(it) }
+            accountId?.let { chatStores.signOut(it); composerDrafts.signOut(it) }
             auth.clearInstanceUrl()
         }
     }
@@ -309,7 +310,7 @@ class AppViewModel @Inject constructor(
                 steerConnectionStore.closeAll()
                 // #EDE-114 (chat-store.json SIGN-OUT): a deliberate sign-out deletes
                 // the account's chat store (and its old steer tails).
-                accountId?.let { chatStores.signOut(it) }
+                accountId?.let { chatStores.signOut(it); composerDrafts.signOut(it) }
                 auth.clearToken()
             }
         }
@@ -372,6 +373,7 @@ class AppViewModel @Inject constructor(
         revokeSession(account)
         steerConnectionStore.closeAll()
         chatStores.signOut(id)
+        composerDrafts.signOut(id)
         auth.removeAccount(id)
         databaseHolder.deleteFiles(id)
     }

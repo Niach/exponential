@@ -65,7 +65,8 @@ async function mirrors(tx: RealDbTx, w: Awaited<ReturnType<typeof world>>) {
 }
 
 async function eventNames(tx: RealDbTx, teamId: string) {
-  const rows = await tx.select({ name: events.name, payload: events.payload, emittedBy: events.emittedBy }).from(events).where(eq(events.teamId, teamId)).orderBy(events.createdAt)
+  // By seq: one transaction's rows share created_at (#EXP-2926).
+  const rows = await tx.select({ name: events.name, payload: events.payload, emittedBy: events.emittedBy }).from(events).where(eq(events.teamId, teamId)).orderBy(events.seq)
   return rows.filter((row) => row.name.startsWith(`issue.`) && row.name !== `issue.created`)
 }
 

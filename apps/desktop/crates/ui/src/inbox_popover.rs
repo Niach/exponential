@@ -256,6 +256,7 @@ impl InboxPopoverBody {
         let unread = entry.unread() > 0;
         let unread_ids: Vec<String> = if unread { vec![entry.item.id.clone()] } else { Vec::new() };
         let session_id = entry.session_id();
+        let target = queries::row_target(&entry.item);
         compact_row(
             RowParts {
                 id: SharedString::from(format!("inbox-message-{}", entry.item.id)),
@@ -271,6 +272,10 @@ impl InboxPopoverBody {
         .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
             mark_read(&unread_ids, cx);
             set_open(false, window, cx);
+            if let domain::inbox_route::InboxRowTarget::App { app_id, screen, params } = target.clone() {
+                crate::app_screen::open_target(window, cx, app_id, screen, params);
+                return;
+            }
             if let Some(id) = &session_id {
                 let screen = crate::plan_page::screen_for_session(id, cx);
                 crate::plan_page::prime_session(id, cx);

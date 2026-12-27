@@ -1,6 +1,6 @@
 import { actionErrorTitle, toastActionError } from "@exp/ui"
 import { TRPCClientError } from "@trpc/client"
-import { isTransportError, OFFLINE_ERROR_MESSAGE } from "@/lib/trpc-error"
+import { isTransportError, transportErrorMessage } from "@/lib/trpc-error"
 
 // FEED-79 (EXP-1259 D10): the web's ONE failed-action surface. Every site
 // that used to print a rose sentence after a failed save/delete/start/
@@ -12,11 +12,11 @@ import { isTransportError, OFFLINE_ERROR_MESSAGE } from "@/lib/trpc-error"
 export const SKIP_ERROR_TOAST = { context: { skipErrorToast: true } } as const
 
 /** The server's message when it reads like a sentence (a tRPC message, a
- *  Better Auth `{ message }`, a thrown Error); offline reads as offline. */
+ *  Better Auth `{ message }`, a thrown Error); a request without an answer says why. */
 export function actionErrorDescription(error: unknown): string | undefined {
   if (error === null || error === undefined) return undefined
   if (typeof error === `string`) return error.trim() || undefined
-  if (isTransportError(error)) return OFFLINE_ERROR_MESSAGE
+  if (isTransportError(error)) return transportErrorMessage()
   const message =
     error instanceof TRPCClientError || error instanceof Error
       ? error.message

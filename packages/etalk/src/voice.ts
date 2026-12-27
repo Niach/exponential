@@ -324,7 +324,8 @@ export function agentOptions(agents: VoiceAgentLike[]): VoiceOption[] {
 export interface VoiceDeviceLike {
   deviceId: string
   name: string
-  /** Contract `deviceKind`; only `desktop` can be a voice device. */
+  /** Contract `deviceKind`; only `desktop` can be a voice device (#EXP-2919:
+   *  callers pass a service beside the desktop app as one, `asDesktop`). */
   kind: string
 }
 

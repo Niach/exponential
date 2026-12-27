@@ -7,7 +7,8 @@ import Foundation
 /// Until a write has landed, its text stays here as the key's LOCAL copy (the
 /// fixture's `local`), so a composer remounting in between never shows an
 /// older synced row. A failed write is silent: the copy stays and the next
-/// write retries.
+/// write retries. #ERR-59: that copy is also on disk (`ComposerDraftJournal`)
+/// until the write lands, and is back after a crash or a kill (`restored`).
 @MainActor
 public final class ComposerDraftWriter {
     public struct Transport: Sendable {
@@ -46,6 +47,9 @@ public final class ComposerDraftWriter {
         /// A write is in flight; `dirty` = another one is due after it.
         var writing = false
         var dirty = false
+        /// Send was pressed and its message is not in the outbox yet: the
+        /// disk and the server keep the sent text.
+        var held = false
 
         init(teamId: String, text: String) {
             self.teamId = teamId
@@ -55,11 +59,101 @@ public final class ComposerDraftWriter {
 
     private let transport: Transport
     private let debounce: Duration
+    private let journal: ComposerDraftJournal?
     private var entries: [String: Entry] = [:]
+    private var restoring: Task<Void, Never>?
 
-    public init(transport: Transport, debounce: Duration = .milliseconds(ComposerDraft.debounceMs)) {
+    public init(
+        transport: Transport, debounce: Duration = .milliseconds(ComposerDraft.debounceMs),
+        journal: ComposerDraftJournal? = nil
+    ) {
         self.transport = transport
         self.debounce = debounce
+        self.journal = journal
+        guard let journal else { return }
+        restoring = Task { [weak self] in
+            let records = await journal.load()
+            self?.restore(records)
+        }
+    }
+
+    /// Returns once the drafts of a former process are local copies again.
+    public func restored() async { await restoring?.value }
+
+    /// They go out now, too. A key typed into since the start wins.
+    private func restore(_ records: [ComposerDraftJournal.Record]) {
+        for record in records where entries[record.key] == nil {
+            let entry = Entry(teamId: record.teamId, text: record.text)
+            entry.state = record.state
+            entry.hasContent = record.hasContent
+            entry.dirty = true
+            entries[record.key] = entry
+            Task { await flush(record.key) }
+        }
+    }
+
+    /// The key's team became known: text typed before that can go out now.
+    public func team(_ key: String, teamId: String) {
+        guard let entry = entries[key], !teamId.isEmpty, entry.teamId != teamId else { return }
+        entry.teamId = teamId
+        entry.dirty = true
+        record(key, entry)
+        entry.timer?.cancel()
+        schedule(key, entry)
+    }
+
+    /// Send was pressed: what the field does next (it empties) reaches neither
+    /// the disk nor the server until `sendSettled`.
+    public func holdForSend(_ key: String) {
+        let entry = entries[key] ?? Entry(teamId: "", text: "")
+        // A key with nothing pending: the text is the synced row's, safe there.
+        guard entries[key] != nil else {
+            entry.held = true
+            entries[key] = entry
+            return
+        }
+        entry.held = true
+        entry.timer?.cancel()
+        entry.timer = nil
+    }
+
+    /// The message is in the outbox, or its text is back in the field: the
+    /// draft is what the field holds now.
+    public func sendSettled(_ key: String) {
+        guard let entry = entries[key], entry.held else { return }
+        entry.held = false
+        guard entry.dirty else {
+            if !entry.writing {
+                entries[key] = nil
+                journal?.remove(key)
+            }
+            return
+        }
+        record(key, entry)
+        Task { await flush(key) }
+    }
+
+    /// A deliberate sign-out: the account's unsent drafts go, on disk too.
+    public func forget() {
+        for entry in entries.values { entry.timer?.cancel() }
+        entries.removeAll()
+        journal?.deleteAll()
+    }
+
+    private func record(_ key: String, _ entry: Entry) {
+        guard !entry.held else { return }
+        journal?.put(.init(
+            key: key, teamId: entry.teamId, text: entry.text, state: entry.state, hasContent: entry.hasContent
+        ))
+    }
+
+    private func schedule(_ key: String, _ entry: Entry) {
+        let debounce = debounce
+        entry.timer = Task { [weak self] in
+            try? await Task.sleep(for: debounce)
+            guard !Task.isCancelled else { return }
+            await self?.flush(key)
+        }
     }
 
     /// The key's own write not yet landed (nil = nothing pending).
@@ -85,18 +179,14 @@ public final class ComposerDraftWriter {
         entry.state = state
         entry.hasContent = hasContent
         entry.dirty = true
+        record(key, entry)
         entry.timer?.cancel()
         entry.timer = nil
         if now {
             Task { await flush(key) }
             return
         }
-        let debounce = debounce
-        entry.timer = Task { [weak self] in
-            try? await Task.sleep(for: debounce)
-            guard !Task.isCancelled else { return }
-            await self?.flush(key)
-        }
+        schedule(key, entry)
     }
 
     /// Write the key's pending text now (no-op when nothing is due).
@@ -104,7 +194,8 @@ public final class ComposerDraftWriter {
         guard let entry = entries[key] else { return }
         entry.timer?.cancel()
         entry.timer = nil
-        guard !entry.writing, entry.dirty else { return }
+        // No team yet: the server would refuse it; `team` sends it later.
+        guard !entry.writing, entry.dirty, !entry.held, !entry.teamId.isEmpty else { return }
         let text = entry.text
         let state = entry.state
         entry.dirty = false
@@ -126,11 +217,15 @@ public final class ComposerDraftWriter {
             if entry.timer == nil { await flush(key) }
             return
         }
-        if !entry.dirty, entry.timer == nil { entries[key] = nil }
+        if !entry.dirty, entry.timer == nil, !entry.held {
+            entries[key] = nil
+            journal?.remove(key)
+        }
     }
 
     /// Write every pending draft now (the app is backgrounding).
     public func flushAll() {
+        if let journal { Task { await journal.flush() } }
         for key in entries.keys {
             Task { await flush(key) }
         }

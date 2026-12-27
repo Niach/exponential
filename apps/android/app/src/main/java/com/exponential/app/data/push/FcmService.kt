@@ -12,6 +12,7 @@ import com.exponential.app.data.sealed.SealedFfi
 import com.exponential.app.data.sealed.SealedKeys
 import com.exponential.app.data.sealed.TreeKeyStore
 import com.google.firebase.messaging.FirebaseMessagingService
+import com.exponential.app.domain.InboxRoute
 import com.exponential.app.domain.NotificationDelivery
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.runBlocking
@@ -128,6 +129,7 @@ class FcmService : FirebaseMessagingService() {
                 data[NotificationActions.KEY_CARD_KIND],
                 data[QuestionPush.ROOT_ID_KEY],
             ),
+            app = InboxRoute.pushAppTarget(data),
         )
 
         // The push carries its recipient's server user id. A push for a

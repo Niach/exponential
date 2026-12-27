@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import at.exponential.ui.primitives.MeterTrack
 import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.data.api.TrpcException
-import com.exponential.app.data.api.isOfflineError
+import com.exponential.app.data.api.isTransportError
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.domain.CloudDevice
 import com.exponential.app.domain.WeeklyUsage
@@ -157,7 +157,7 @@ private fun rememberCloudCreate(): (action: String, tier: String?, teamId: Strin
             // `Couldn't <verb> cloud device` (the toast's words are
             // FeedbackStates'), a refusal's fixture copy as its description.
             source.act(action, tier, teamId).onFailure { error ->
-                val message = if (error is TrpcException || isOfflineError(error)) trpcErrorMessage(error, "") else null
+                val message = if (error is TrpcException || isTransportError(error)) trpcErrorMessage(error, "") else null
                 toaster.failedAction(action, CloudDevice.Copy.TITLE.lowercase(), message)
             }
         }

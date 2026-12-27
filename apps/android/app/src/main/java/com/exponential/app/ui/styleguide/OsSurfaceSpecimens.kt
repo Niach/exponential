@@ -260,6 +260,15 @@ private val pushes = listOf(
             "questionId" to "store", "options" to "[\"Postgres\",\"SQLite\"]",
         ),
     ),
+    // #VAPP-357: an app's own notification: its actions, one typed.
+    Push(
+        "Habits: Time for a walk",
+        "Day 4 in a row",
+        mapOf(
+            "type" to "agent_message", "appId" to "a", "notificationId" to "n",
+            "appActions" to "[{\"title\":\"Done\"},{\"title\":\"Weight\",\"text\":true,\"placeholder\":\"kg\"}]",
+        ),
+    ),
 )
 
 @Composable
@@ -319,5 +328,7 @@ fun OsNotificationActionsSpecimenScreen() {
         Notification(pushes[2])
         Caption("Reply")
         Notification(pushes[2], reply = NotificationActions.REPLY_PLACEHOLDER)
+        Caption("App")
+        Notification(pushes[4])
     }
 }

@@ -140,3 +140,50 @@ export function needsYouWidget(input: {
     })),
   }
 }
+
+/** #VAPP-358: what the server answers for one of an app's widgets. */
+export interface AppWidgetCard {
+  title: string
+  icon: string | null
+  color: string | null
+  /** The formatted value, null = none yet. */
+  value: string | null
+  unit: string | null
+  label: string | null
+  /** The app says today is logged. */
+  done: boolean
+  actions: { title: string; input: { kind: string; placeholder: string | null } | null }[]
+}
+
+export interface AppWidgetButton {
+  index: number
+  title: string
+  typed: boolean
+  primary: boolean
+}
+
+export interface AppWidgetLayout {
+  title: string
+  icon: string | null
+  color: string | null
+  value: string
+  label: string | null
+  buttons: AppWidgetButton[]
+  logged: string | null
+}
+
+/** An app's widget at one size; `failed` = the last tap was not saved. */
+export function appWidget(input: { card: AppWidgetCard; size: string; failed: boolean }): AppWidgetLayout {
+  const { card } = input
+  const max = input.size === `small` ? fixture.appButtons.small : fixture.appButtons.medium
+  const offered = card.done ? [] : card.actions.slice(0, max)
+  return {
+    title: card.title,
+    icon: card.icon,
+    color: card.color,
+    value: card.value === null ? fixture.copy.noValue : card.unit ? `${card.value} ${card.unit}` : card.value,
+    label: input.failed ? fixture.copy.failed : card.label,
+    buttons: offered.map((action, index) => ({ index, title: action.title, typed: action.input !== null, primary: index === offered.length - 1 })),
+    logged: card.done && card.actions.length > 0 ? fixture.copy.logged : null,
+  }
+}

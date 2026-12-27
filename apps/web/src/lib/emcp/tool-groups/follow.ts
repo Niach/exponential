@@ -6,10 +6,12 @@ import { and, desc, eq, isNull } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { boards, issues, notifications } from "@/db/schema"
 import { getIssueTeamContext } from "@/lib/team-membership"
+import { APP_NOTIFICATION_LIMITS, sendAppNotification } from "@/lib/apps/app-notifications"
 import { err, ok } from "../helpers"
 import { assertBoardGranted, assertFullAccess, GRANT_MATCHES_NOTHING, grantScopeFilter } from "../scope"
 import { caller, getCommentIssueContext, notificationWireColumns, READ_ONLY, resolveIssueId, strictInput, uuidString } from "./shared"
 import type { ToolScope } from "./scope"
+import { viaAppOf } from "../via-app"
 
 export function registerFollowTools(scope: ToolScope) {
   const { server, user, request, access, appMeta } = scope
@@ -173,6 +175,40 @@ export function registerFollowTools(scope: ToolScope) {
           .limit(limit)
           .offset(offset)
         return ok(rows.map((r) => r.notification))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_notifications_push`,
+    {
+      description: `An APP's own notification: only an app's action sends one (its exponential port, notifications.push), never an agent. Inbox row + push to the member the run acts as, or \`to\` (member ids of the app's team); a tap opens the app's \`screen\` with \`params\`. \`actions\` run right on the notification: each names an action of the app with fixed \`args\`; \`input\` types one param. At most ${APP_NOTIFICATION_LIMITS.perHour} an hour per member. Answers {sent, skipped}.`,
+      inputSchema: strictInput({
+        title: z.string().trim().min(1).max(APP_NOTIFICATION_LIMITS.title),
+        body: z.string().max(APP_NOTIFICATION_LIMITS.body).optional(),
+        screen: z.string().max(64).optional(),
+        params: z.record(z.string().max(64), z.unknown()).optional(),
+        actions: z
+          .array(
+            strictInput({
+              title: z.string().trim().min(1).max(APP_NOTIFICATION_LIMITS.actionTitle),
+              action: z.string().min(1).max(64),
+              args: z.record(z.string().max(64), z.unknown()).optional(),
+              input: strictInput({ param: z.string().min(1).max(64), kind: z.enum([`number`, `text`]), placeholder: z.string().max(40).optional() }).optional(),
+            })
+          )
+          .max(APP_NOTIFICATION_LIMITS.actions)
+          .optional(),
+        to: z.array(z.string().min(1)).max(APP_NOTIFICATION_LIMITS.to).optional(),
+      }),
+    },
+    async (input) => {
+      try {
+        const appId = viaAppOf(request)
+        if (!appId) throw new Error(`Only an app's action sends a notification (its exponential port, notifications.push).`)
+        return ok(await sendAppNotification(appId, user.id, input))
       } catch (e) {
         return err(e)
       }

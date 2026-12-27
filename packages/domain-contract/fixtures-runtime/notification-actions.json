@@ -9,7 +9,8 @@
     "replyPlaceholder": "Reply",
     "send": "Send",
     "open": "Open",
-    "failed": "Couldn't send. Open Exponential to retry."
+    "failed": "Couldn't send. Open Exponential to retry.",
+    "kept": "Answer saved, not sent yet. It goes out by itself."
   },
   "dataKeys": {
     "messageId": "messageId",
@@ -18,7 +19,11 @@
     "custom": "custom",
     "planQuestions": "planQuestions",
     "sealed": "sealed",
-    "questionId": "questionId"
+    "questionId": "questionId",
+    "appId": "appId",
+    "notificationId": "notificationId",
+    "appActions": "appActions"
   },
-  "maxOptionButtons": 3
+  "maxOptionButtons": 3,
+  "maxAppActions": 3
 }

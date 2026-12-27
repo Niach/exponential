@@ -82,6 +82,7 @@
     "exponential_mcp_servers_list",
     "exponential_notifications_list",
     "exponential_notifications_mark_read",
+    "exponential_notifications_push",
     "exponential_people_add",
     "exponential_people_invites_create",
     "exponential_people_invites_list",
@@ -460,6 +461,10 @@
     "exponential_notifications_mark_read": {
       "tool": "exponential_notifications",
       "op": "mark_read"
+    },
+    "exponential_notifications_push": {
+      "tool": "exponential_notifications",
+      "op": "push"
     }
   },
   "aliases": {
@@ -901,6 +906,7 @@
         "exponential_mcp_servers_list",
         "exponential_notifications_list",
         "exponential_notifications_mark_read",
+        "exponential_notifications_push",
         "exponential_people_add",
         "exponential_people_invites_create",
         "exponential_people_invites_list",

@@ -287,6 +287,15 @@ impl Workspaces {
         });
     }
 
+    /// #VAPP-357: `notifications.runAction` on the account's instance:
+    /// BLOCKING, the returned call runs off the main loop (None = no such
+    /// account here).
+    pub fn run_action(&self, account_id: &str, id: String, action: u32) -> Option<impl FnOnce() -> Result<(), String> + Send + 'static> {
+        let account = (!self.demo).then(|| self.account(account_id)).flatten()?;
+        let trpc = self.trpc(&account);
+        Some(move || api::notifications::notifications_run_action(&trpc, &id, action).map(|_| ()).map_err(|e| e.to_string()))
+    }
+
     /// #EDE-65: what the start menu's issue search reads: every signed-in
     /// account's store and every active Local desktop's (None = the demo's).
     pub fn issue_sources(&self) -> Option<Vec<crate::issues::Source>> {

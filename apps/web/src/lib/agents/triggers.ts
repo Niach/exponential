@@ -1,7 +1,7 @@
 import { deviceRestrictedUser, SPACE_KEY_MESSAGE } from "@/lib/spaces/context"
 import { TRPCError } from "@trpc/server"
 import { assistantWithoutDevice } from "@/lib/spaces/no-device"
-import { and, desc, eq, gt, ne, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm"
 import { memberChatsChanged } from "@/lib/agents/assistant-chat"
 import type { AgentTrigger, AgentTriggerState } from "@exp/db-schema/domain"
 import { contract } from "@exp/domain-contract"
@@ -274,8 +274,10 @@ async function treesChanged(tx: Tx, agent: Agent, since: Date): Promise<boolean>
  *  conversation, edited in place while it is unread (or the newest thing no
  *  person message answered: then it is re-armed), and a tick is skipped
  *  when nothing moved in the agent's watched trees since its last firing.
- *  Never stacks: an unread tick only takes the newer text. */
-export async function fireScheduledTriggers(now: Date = new Date()): Promise<number> {
+ *  Never stacks: an unread tick only takes the newer text. `ownerIds` = only
+ *  their agents: a real-DB suite ticks its own, never a parallel suite's
+ *  (#EXP-2925). */
+export async function fireScheduledTriggers(now: Date = new Date(), ownerIds?: string[]): Promise<number> {
   const catchUpSince = new Date(now.getTime() - contract.agentTrigger.catchUpHours * HOUR)
   const hosts: Array<{ ownerId: string; deviceId: string } | null> = []
   const runs: Array<{ agentId: string; triggerId: string; at: Date }> = []
@@ -284,7 +286,7 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
     const rows = await tx
       .select()
       .from(agents)
-      .where(sql`${agents.triggers} @> '[{"kind": "schedule", "enabled": true}]'::jsonb`)
+      .where(and(sql`${agents.triggers} @> '[{"kind": "schedule", "enabled": true}]'::jsonb`, ownerIds ? inArray(agents.ownerId, ownerIds) : undefined))
       // No key changes: a conversation's foreign key check passes meanwhile.
       .for(`no key update`, { skipLocked: true })
     let count = 0

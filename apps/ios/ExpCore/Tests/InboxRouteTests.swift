@@ -28,9 +28,19 @@ final class InboxRouteTests: XCTestCase {
             )
         case "session": return .session(id: try XCTUnwrap(object["sessionId"] as? String))
         case "device": return .device(id: try XCTUnwrap(object["deviceId"] as? String))
+        case "app": return .app(try appTarget(object))
         case "none": return .none
         case let other: throw NSError(domain: "unknown kind \(other)", code: 1)
         }
+    }
+
+    /// #VAPP-356: a fixture's `{appId, screen, params}`.
+    private func appTarget(_ object: [String: Any]) throws -> InboxRoute.AppTarget {
+        .init(
+            appId: try XCTUnwrap(object["appId"] as? String),
+            screen: object["screen"] as? String,
+            params: try XCTUnwrap(object["params"] as? [String: String])
+        )
     }
 
     private func sessionTarget(_ raw: Any?) throws -> InboxRoute.SessionTarget {
@@ -79,11 +89,37 @@ final class InboxRouteTests: XCTestCase {
                     type: try XCTUnwrap(row["type"] as? String),
                     issueId: row["issueId"] as? String,
                     sessionId: row["sessionId"] as? String,
-                    deviceId: row["deviceId"] as? String
+                    deviceId: row["deviceId"] as? String,
+                    appId: row["appId"] as? String,
+                    appScreen: row["appScreen"] as? String,
+                    // The store holds the jsonb as text.
+                    appParams: try (row["appParams"] as? [String: Any]).map {
+                        String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self)
+                    }
                 ),
                 try rowTarget(testCase["expected"]),
                 name
             )
+        }
+    }
+
+    // #VAPP-356: the app screen a tapped push opens (`pushAppCases`), and the
+    // push's route through `NotificationRouting`.
+    func testReplaysEveryPushAppCase() throws {
+        let fixture = try fixture()
+        let keys = try XCTUnwrap(fixture["pushAppKeys"] as? [String: String])
+        XCTAssertEqual(keys, [
+            "appId": InboxRoute.PushAppKeys.appId, "screen": InboxRoute.PushAppKeys.screen,
+            "params": InboxRoute.PushAppKeys.params,
+        ])
+        let cases = try XCTUnwrap(fixture["pushAppCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = testCase["name"] as? String ?? ""
+            let data = try XCTUnwrap(testCase["data"] as? [String: String], name)
+            let expected = try (testCase["expected"] as? [String: Any]).map(appTarget)
+            XCTAssertEqual(InboxRoute.pushAppTarget(data), expected, name)
+            if let expected { XCTAssertEqual(NotificationRouting.pushTarget(data), .app(expected), name) }
         }
     }
 

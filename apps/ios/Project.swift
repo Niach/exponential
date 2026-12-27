@@ -16,6 +16,8 @@ let sharedSources: SourceFilesList = [
     // capture specimen).
     "LiveActivity/SessionActivityAttributes.swift",
     "LiveActivity/SessionActivityViews.swift",
+    // #VAPP-358: an app widget's typed button opens the app, which performs it.
+    "LiveActivity/AppWidgetInputIntent.swift",
 ]
 // VAPP-110: the app host's app-extension catalog, bundled straight from
 // packages/ui/exponential-ui (the bytes the web and desktop hosts install;
@@ -226,6 +228,8 @@ let shareExtensionSources: SourceFilesList = [
     "ExpCore/Sources/API/TrpcClient.swift",
     // The neutral plan-cap copy the compose form renders (EXP-216).
     "ExpCore/Sources/API/TrpcErrorInfo.swift",
+    // #EXP-2937: its words for a request that got no answer (Foundation-only).
+    "ExpCore/Sources/Domain/TransportErrors.swift",
     "ExpCore/Sources/API/IssuesApi.swift",
     // #EXP-2265: IssuesApi's movePreview answer (+ the rows' status labels).
     "ExpCore/Sources/Domain/IssueMove.swift",
@@ -301,8 +305,8 @@ let shareExtensionConditions = "$(inherited) SHARE_EXTENSION" + (hasEnetPush ? "
 
 // Single source of truth for app + extension version; keep these in lockstep so
 // the extension's CFBundleVersion never drifts from the parent app.
-let appMarketingVersion = "0.14.162"
-let appBuildVersion = "378"
+let appMarketingVersion = "0.14.163"
+let appBuildVersion = "380"
 // Staging always runs one build AHEAD of prod (EXP-405): the staging apps have
 // their own store namespaces, so an equal number silently uploads and then
 // masquerades as prod's build in ASC. Derived, so one bump covers all targets.
@@ -348,17 +352,29 @@ let notificationServiceInfoPlist: [String: Plist.Value] = [
 // #EXP-1830 (home-widgets.json): it also hosts the home screen widgets,
 // which read the app's snapshot through ExpCore's Foundation-only
 // `HomeWidgets.swift` + `SharedAppGroup.swift` and draw the registry glyphs.
+// #VAPP-358: an app's widget calls the member's server itself
+// (`AppWidgets.Client`), with the token in the shared keychain group.
 let liveActivityInfoPlist: [String: Plist.Value] = [
     "CFBundleShortVersionString": .string(appMarketingVersion),
     "CFBundleVersion": .string(appBuildVersion),
     "NSExtension": .dictionary([
         "NSExtensionPointIdentifier": .string("com.apple.widgetkit-extension"),
     ]),
+    // The app's own rule: a self-hosted server on the local network.
+    "NSAppTransportSecurity": .dictionary([
+        "NSAllowsLocalNetworking": .boolean(true),
+    ]),
 ]
 let liveActivitySources: SourceFilesList = [
     "LiveActivity/**",
     "ExpCore/Sources/Domain/HomeWidgets.swift",
+    // #VAPP-358: an app's widget reads and writes as the signed-in account.
+    "ExpCore/Sources/Domain/AppWidgets.swift",
+    "ExpCore/Sources/Auth/KeychainStore.swift",
+    "ExpCore/Sources/Auth/ServerAccount.swift",
+    "ExpCore/Sources/AppConstants.swift",
     "ExpCore/Sources/Shared/SharedAppGroup.swift",
+    "ExpUI/Sources/AppIcons.generated.swift",
     "ExpUI/Sources/ColorHex.swift",
     "ExpUI/Sources/DesignTokens.generated.swift",
     "ExpUI/Sources/GlassTokens.swift",
@@ -411,11 +427,13 @@ let sharedInfoPlist: [String: Plist.Value] = [
     // BACKGROUND, ios-info-plist.test.ts).
     // #EDE-114: `processing` = the chat store's catch-up window
     // (`BGProcessingTask`, network + external power only); #EXP-2746: and
-    // the phone runner's (phone-runner.json `backgroundTaskId`).
+    // the phone runner's (phone-runner.json `backgroundTaskId`); #EXP-2937:
+    // and a kept answer's (network only).
     "UIBackgroundModes": .array([.string("remote-notification"), .string("processing")]),
     "BGTaskSchedulerPermittedIdentifiers": .array([
         .string("at.exponential.chat-store.catch-up"),
         .string("at.exponential.phone-runner"),
+        .string("at.exponential.answer-outbox"),
     ]),
     // #EXP-1639: a running session on the Lock Screen (push-to-start).
     "NSSupportsLiveActivities": .boolean(true),

@@ -65,17 +65,18 @@
 //! sets via `App::set_app_identity` at startup (gpui registers it for the
 //! unpackaged exe, no Start-menu shortcut required); Linux works as is.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, FixedOffset};
+use domain::notification_actions::{action_index, row_actions, RowAction};
 use domain::notification_delivery::{
     self as delivery, DeliveryPlatform, Presentation,
 };
 use domain::rows::Notification;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, Global, SharedString,
-    SystemNotification, WeakEntity, Window,
+    SystemNotification, SystemNotificationAction, WeakEntity, Window,
 };
 use sync::{Collection, Store};
 
@@ -199,6 +200,12 @@ enum Route {
     /// #EXP-1534: an `agent_signed_out` row — the Devices page with this
     /// devices row's settings open.
     Device { device_id: String },
+    /// #VAPP-356: an app's own notification: the app on its screen.
+    App {
+        app_id: String,
+        screen: Option<String>,
+        params: BTreeMap<String, String>,
+    },
 }
 
 fn route_for(row: &Notification) -> Route {
@@ -213,6 +220,7 @@ fn route_for(row: &Notification) -> Route {
         InboxRowTarget::Issue { issue_id, .. } => Route::Issue { issue_id },
         InboxRowTarget::Session { session_id } => Route::Session { session_id },
         InboxRowTarget::Device { device_id } => Route::Device { device_id },
+        InboxRowTarget::App { app_id, screen, params } => Route::App { app_id, screen, params },
         InboxRowTarget::None => Route::Inbox,
     }
 }
@@ -223,6 +231,20 @@ struct Toast {
     title: String,
     body: String,
     route: Route,
+    /// #VAPP-357: the OS notification's buttons (one app row's own actions).
+    actions: Option<RowActions>,
+}
+
+/// #VAPP-357: the row an OS notification's buttons act on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RowActions {
+    notification_id: String,
+    actions: Vec<RowAction>,
+}
+
+fn actions_for(row: &Notification) -> Option<RowActions> {
+    let actions = row_actions(row.app_actions.as_ref());
+    (row.app_id.is_some() && !actions.is_empty()).then(|| RowActions { notification_id: row.id.clone(), actions })
 }
 
 /// #EDE-362: whether eDE's shell inbox renders `row` (ede-shell
@@ -259,6 +281,7 @@ fn compose(rows: &[Notification]) -> Option<Toast> {
                 .unwrap_or_else(|| UNTITLED.to_string()),
             body: row.body.clone().unwrap_or_default(),
             route: route_for(row),
+            actions: actions_for(row),
         }),
         many => {
             let titles: Vec<&str> = many
@@ -289,6 +312,7 @@ fn compose(rows: &[Notification]) -> Option<Toast> {
                 title: format!("{} new notifications", many.len()),
                 body,
                 route,
+                actions: None,
             })
         }
     }
@@ -318,6 +342,7 @@ fn row_thread(row: &Notification, root_of: &dyn Fn(&str) -> Option<String>) -> S
         row.issue_id.as_deref(),
         root.as_deref(),
         row.device_id.as_deref(),
+        row.app_id.as_deref(),
     )
 }
 
@@ -351,6 +376,7 @@ fn screen_thread(
     screen: &Screen,
     root_of: &dyn Fn(&str) -> Option<String>,
     agent_root: &dyn Fn(&str) -> Option<String>,
+    app_id: &dyn Fn(&str) -> Option<String>,
 ) -> Option<String> {
     match screen {
         Screen::IssueDetail { issue_id } => Some(format!("issue:{issue_id}")),
@@ -359,6 +385,8 @@ fn screen_thread(
             root_of(session_id).unwrap_or_else(|| session_id.clone())
         )),
         Screen::Agent { agent_id } => agent_root(agent_id).map(|root| format!("session:{root}")),
+        // #VAPP-356: the running app (the screen holds its id or its slug).
+        Screen::AppRun { app } => app_id(app).map(|id| format!("app:{id}")),
         _ => None,
     }
 }
@@ -391,6 +419,9 @@ pub struct OsNotifier {
     flush_scheduled: bool,
     routes: HashMap<SharedString, Route>,
     route_order: VecDeque<SharedString>,
+    /// #VAPP-357: the notification a tag's buttons act on, kept as long as
+    /// its route.
+    action_rows: HashMap<SharedString, String>,
     seq: u64,
     prefs: Option<TypePrefsCache>,
     /// #EXP-1815: what each raised row put up (notification id → the OS
@@ -428,6 +459,7 @@ pub fn install(cx: &mut App) {
             flush_scheduled: false,
             routes: HashMap::new(),
             route_order: VecDeque::new(),
+            action_rows: HashMap::new(),
             seq: 0,
             prefs: None,
             raised: HashMap::new(),
@@ -441,6 +473,13 @@ pub fn install(cx: &mut App) {
     // safe to call directly.
     cx.on_system_notification_response(move |response, cx| {
         let route = notifier.read(cx).routes.get(&response.tag).cloned();
+        if let Some(action) = response.action_id.as_deref().and_then(action_index) {
+            let row = notifier.read(cx).action_rows.get(&response.tag).cloned();
+            if let (Some(row), Some(route)) = (row, route) {
+                run_action(&notifier, row, action, route, cx);
+            }
+            return;
+        }
         match route {
             Some(route) => route_to(route, cx),
             None => log::info!(
@@ -614,6 +653,9 @@ impl OsNotifier {
         };
         let tag = entity.update(cx, |this, _| {
             let tag = this.register_route(toast.route);
+            if let Some(actions) = &toast.actions {
+                this.action_rows.insert(tag.clone(), actions.notification_id.clone());
+            }
             this.remember(&system_rows, Raised::Os(tag.clone()));
             tag
         });
@@ -625,7 +667,13 @@ impl OsNotifier {
             tag,
             title: toast.title.into(),
             body: toast.body.into(),
-            actions: Vec::new(),
+            actions: toast
+                .actions
+                .map(|row| row.actions)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|action| SystemNotificationAction { id: action.id.into(), label: action.title.into() })
+                .collect(),
         });
     }
 
@@ -699,6 +747,7 @@ impl OsNotifier {
         while self.route_order.len() > ROUTE_MEMORY {
             if let Some(old) = self.route_order.pop_front() {
                 self.routes.remove(&old);
+                self.action_rows.remove(&old);
             }
         }
         tag
@@ -757,6 +806,15 @@ fn agent_conversation(agent_id: &str, cx: &App) -> Option<String> {
     crate::session_data::my_conversation(agent_id, cx).map(|session| session.id)
 }
 
+/// A run view's app row by its id, else its slug.
+fn app_id_of(app: &str, cx: &App) -> Option<String> {
+    let apps = Store::global(cx).collections().apps.read(cx);
+    if apps.get(app).is_some() {
+        return Some(app.to_string());
+    }
+    apps.iter().find(|row| row.slug == app).map(|row| row.id.clone())
+}
+
 /// What the app shows: focused or not, and the focused shell window's
 /// thread (dialogs and undocked terminals show none).
 fn focused_surface(cx: &mut App) -> FocusedSurface {
@@ -777,7 +835,7 @@ fn focused_surface(cx: &mut App) -> FocusedSurface {
     }
     let root_of = session_roots(cx);
     let viewing = navigation::resolved_screen(&nav, cx).and_then(|screen| {
-        screen_thread(&screen, &root_of, &|agent_id| agent_conversation(agent_id, cx))
+        screen_thread(&screen, &root_of, &|agent_id| agent_conversation(agent_id, cx), &|app| app_id_of(app, cx))
     });
     FocusedSurface { active, viewing }
 }
@@ -792,6 +850,38 @@ pub(crate) fn shell_window(cx: &App) -> Option<AnyWindowHandle> {
         return Some(window);
     }
     cx.windows().into_iter().find(is_shell)
+}
+
+/// #VAPP-357 (notification-actions.json APP ACTIONS): an app notification's
+/// button: the server runs the app's action as the member and marks the row
+/// read (whose echo takes the notification back). No window comes up. A
+/// failure raises a notification that opens the app's screen.
+fn run_action(notifier: &Entity<OsNotifier>, notification_id: String, action: u32, route: Route, cx: &mut App) {
+    let trpc = queries::trpc_client(cx);
+    let notifier = notifier.downgrade();
+    cx.spawn(async move |cx| {
+        let done = match trpc {
+            Some(trpc) => cx
+                .background_executor()
+                .spawn(async move { api::notifications::notifications_run_action(&trpc, &notification_id, action) })
+                .await
+                .map_err(|err| err.to_string()),
+            None => Err("signed out".to_string()),
+        };
+        let Err(err) = done else { return };
+        log::warn!("[ui] os-notifications: the notification's action failed: {err}");
+        cx.update(|cx| {
+            let Some(notifier) = notifier.upgrade() else { return };
+            let tag = notifier.update(cx, |this, _| this.register_route(route));
+            cx.show_system_notification(SystemNotification {
+                tag,
+                title: domain::notification_actions::FAILED.into(),
+                body: SharedString::default(),
+                actions: Vec::new(),
+            });
+        });
+    })
+    .detach();
 }
 
 fn route_to(route: Route, cx: &mut App) {
@@ -859,6 +949,7 @@ fn land_now(route: Route, window: &mut Window, cx: &mut App) {
             navigation::navigate(window, cx, Screen::Device { device_id: String::new() });
             crate::device_settings::open(window, cx, device_id);
         }
+        Route::App { app_id, screen, params } => crate::app_screen::open_target(window, cx, app_id, screen, params),
         // #EXP-1662: a session waiting on its own plan = its chat's plan tab.
         Route::Session { session_id } => {
             let screen = crate::plan_page::screen_for_session(&session_id, cx);
@@ -959,6 +1050,10 @@ mod tests {
             team_id: None,
             session_id: None,
             device_id: None,
+            app_id: None,
+            app_screen: None,
+            app_params: None,
+            app_actions: None,
             kind: Some("issue_comment".to_string()),
             title: Some(format!("Title {id}")),
             body: Some(format!("Body {id}")),
@@ -967,6 +1062,23 @@ mod tests {
             created_at: Some(created_at.to_string()),
             updated_at: None,
         }
+    }
+
+    #[test]
+    fn an_apps_own_notification_offers_its_buttons_alone() {
+        let app = |id: &str| Notification {
+            issue_id: None,
+            app_id: Some("app-1".to_string()),
+            app_actions: Some(serde_json::json!([{"title": "Done", "action": "log"}, {"title": "Weight", "action": "log", "input": {"param": "value", "kind": "number"}}])),
+            kind: Some(NOTIFICATION_TYPE_AGENT_MESSAGE.to_string()),
+            ..row(id, "2026-12-21T10:00:00+00:00")
+        };
+        let one = compose(&[app("a")]).unwrap().actions.unwrap();
+        assert_eq!(one.notification_id, "a");
+        assert_eq!(one.actions.iter().map(|a| (a.id.as_str(), a.title.as_str())).collect::<Vec<_>>(), [("app:0", "Done")]);
+        // A bundle of several, and any other row, offers none.
+        assert_eq!(compose(&[app("a"), app("b")]).unwrap().actions, None);
+        assert_eq!(compose(&[row("c", "2026-12-21T10:00:00+00:00")]).unwrap().actions, None);
     }
 
     /// SLOP-4: a widget reporter's reply — issue-scoped like a comment.
@@ -998,6 +1110,29 @@ mod tests {
             body: None,
             ..row(id, "2026-11-01T10:00:00+00:00")
         }
+    }
+
+    /// #VAPP-356 (inbox-route.json): an app's own notification opens the app
+    /// on its screen and stacks under the app.
+    #[test]
+    fn an_apps_notification_routes_to_its_screen() {
+        let sent = Notification {
+            issue_id: None,
+            app_id: Some("app-1".to_string()),
+            app_screen: Some("today".to_string()),
+            app_params: Some(serde_json::json!({"habit": "walk"})),
+            kind: Some(domain::contract::NOTIFICATION_TYPE_AGENT_MESSAGE.to_string()),
+            ..row("a", "2026-12-21T10:00:00+00:00")
+        };
+        assert_eq!(row_thread(&sent, &|_| None), "app:app-1");
+        assert_eq!(
+            compose(&[sent]).unwrap().route,
+            Route::App {
+                app_id: "app-1".to_string(),
+                screen: Some("today".to_string()),
+                params: [("habit".to_string(), "walk".to_string())].into(),
+            }
+        );
     }
 
     /// #EXP-1534 (inbox-route.json): a signed-out agent login toasts its
@@ -1133,6 +1268,7 @@ mod tests {
                 route: Route::Issue {
                     issue_id: "issue-a".to_string()
                 },
+                actions: None,
             }
         );
         // SLOP-4: a reporter's reply opens its issue, like a comment.
@@ -1244,12 +1380,13 @@ mod tests {
     fn a_screens_thread() {
         let roots = |id: &str| (id == "child").then(|| "root".to_string());
         let agent = |id: &str| (id == "ag").then(|| "conv".to_string());
-        let thread = |screen: Screen| screen_thread(&screen, &roots, &agent);
+        let thread = |screen: Screen| screen_thread(&screen, &roots, &agent, &|app| (app == "habits").then(|| "app-1".to_string()));
         assert_eq!(thread(Screen::IssueDetail { issue_id: "i".into() }).as_deref(), Some("issue:i"));
         assert_eq!(thread(Screen::Chat { session_id: "root".into() }).as_deref(), Some("session:root"));
         assert_eq!(thread(Screen::Session { session_id: "child".into() }).as_deref(), Some("session:root"));
         assert_eq!(thread(Screen::Agent { agent_id: "ag".into() }).as_deref(), Some("session:conv"));
         assert_eq!(thread(Screen::Agent { agent_id: "other".into() }), None);
+        assert_eq!(thread(Screen::AppRun { app: "habits".into() }).as_deref(), Some("app:app-1"));
         assert_eq!(thread(Screen::Settings), None);
     }
 
@@ -1260,6 +1397,7 @@ mod tests {
             flush_scheduled: false,
             routes: HashMap::new(),
             route_order: VecDeque::new(),
+            action_rows: HashMap::new(),
             seq: 0,
             prefs: None,
             raised: HashMap::new(),

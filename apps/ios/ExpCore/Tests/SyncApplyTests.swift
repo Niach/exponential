@@ -1092,6 +1092,7 @@ final class SyncApplyTests: XCTestCase {
         // NULL issue_id and the team_id into the v2 column.
         let notification = NotificationEntity(
             id: "n1", userId: "u1", issueId: nil, teamId: "ws1",
+            appId: nil, appScreen: nil, appParams: nil,
             type: "agent_message", title: "Ada's agent: Build finished",
             body: "All green", readAt: nil, pushedAt: nil,
             createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z"

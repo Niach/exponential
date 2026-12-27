@@ -105,6 +105,14 @@
                 <data android:scheme="exponential" android:host="device" />
             </intent-filter>
 
+            <!-- An app's own push taps (#VAPP-356): the app on its screen. -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="exponential" android:host="app" />
+            </intent-filter>
+
             <!-- App Links (EXP-92): verified https links open the app instead of
                  the mobile web. Host is per-flavor (production app.exponential.at,
                  staging next.exponential.at); verification needs the host to serve
@@ -175,7 +183,7 @@
         </activity>
 
         <!-- #EXP-1830 (home-widgets.json): the home screen widgets (board,
-             my-issues, needs-you) and the two picks made when one is added. -->
+             my-issues, needs-you, app) and the picks made when one is added. -->
         <receiver
             android:name=".widget.BoardWidgetProvider"
             android:exported="true"
@@ -209,6 +217,37 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/home_widget_needs_you" />
         </receiver>
+        <receiver
+            android:name=".widget.AppWidgetProviderApp"
+            android:exported="true"
+            android:label="@string/home_widget_app_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/home_widget_app" />
+        </receiver>
+        <!-- #VAPP-358: an app widget's buttons: the tap, and a typed value's input. -->
+        <receiver
+            android:name=".widget.AppWidgetActionReceiver"
+            android:exported="false" />
+        <activity
+            android:name=".widget.AppWidgetInputActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Exponential.Overlay" />
+        <activity
+            android:name=".widget.AppWidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Exponential">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".widget.BoardWidgetConfigActivity"
             android:exported="true"

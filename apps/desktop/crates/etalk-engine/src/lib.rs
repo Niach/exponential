@@ -1051,7 +1051,7 @@ fn bring_up(data_dir: &Path) -> Result<Loaded, NotUp> {
     }
     let models_dir = data_dir.join("talk").join(models::MODELS_DIR);
     // NEW-78: no runtime bytes to fetch when the transcriber loaded it.
-    let runtime: &[artifact::Artifact] = if runtime::loaded().is_some() { &[] } else { etalk_crispasr::platform::ARTIFACTS };
+    let runtime: &[artifact::Artifact] = if runtime::loaded().is_some() { &[] } else { Build::Gpu.artifacts() };
     let model_files = [models::QWEN3_TTS_0_6B_BASE, models::QWEN3_TTS_CODEC];
     let total: u64 = runtime.iter().chain(model_files.iter()).map(|artifact| artifact.size).sum();
     let runtime_total: u64 = runtime.iter().map(|artifact| artifact.size).sum();
@@ -1075,7 +1075,7 @@ fn bring_up(data_dir: &Path) -> Result<Loaded, NotUp> {
         }
         let seen: Vec<String> = gpus.iter().map(|gpu| format!("{} ({} MB)", gpu.description, gpu.total_bytes / 1_000_000)).collect();
         eprintln!("ggml found {}", if seen.is_empty() { "none".to_string() } else { seen.join(", ") });
-        return Err(NotUp::NoGpu(too_small_reason(&gpus, etalk_crispasr::platform::GPU_BACKEND)));
+        return Err(NotUp::NoGpu(too_small_reason(&gpus, etalk_crispasr::platform::gpu_backend())));
     };
     eprintln!("voice GPU: {} ({} MB, {} MB free)", gpu.description, gpu.total_bytes / 1_000_000, gpu.free_bytes / 1_000_000);
     // #EXP-2248: the Models section's hardware line.
@@ -1219,7 +1219,7 @@ const NO_GPU_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 fn gpu_fingerprint(gpu: &etalk_crispasr::Gpu, driver: Option<&str>) -> String {
     format!(
         "{} | {} | {} MB | {} | slower than real time",
-        etalk_crispasr::platform::RUNTIME_DIR,
+        etalk_crispasr::platform::gpu_build().map_or(etalk_crispasr::platform::RUNTIME_DIR, |build| build.dir),
         gpu.description,
         gpu.total_bytes / 1_000_000,
         driver.unwrap_or("driver unknown")

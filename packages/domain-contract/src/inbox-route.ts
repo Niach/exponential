@@ -2,7 +2,8 @@
 // its issue; an issue-less row naming a session opens that session (an
 // agent's question or plan, a mention, a wall); #EXP-1534: an `agent_signed_out`
 // row opens its device's settings; `sessionTarget` is the
-// session entity ref's rule. fixtures/inbox-route.json; mirrors: desktop
+// session entity ref's rule; #VAPP-356: an app's own notification opens the
+// app on its screen. fixtures/inbox-route.json; mirrors: desktop
 // `domain::inbox_route`, iOS `InboxRoute.swift`, Android `domain/InboxRoute.kt`.
 
 export interface InboxRouteRow {
@@ -11,12 +12,25 @@ export interface InboxRouteRow {
   sessionId: string | null
   /** #EXP-1534: the devices row an `agent_signed_out` row is about. */
   deviceId?: string | null
+  /** #VAPP-356: the app an app's own notification is from, its screen
+   *  (null = the app's home) and that screen's params. */
+  appId?: string | null
+  appScreen?: string | null
+  appParams?: Readonly<Record<string, string>> | null
+}
+
+/** #VAPP-356: an app on one of its screens (null = its home). */
+export interface AppTarget {
+  appId: string
+  screen: string | null
+  params: Record<string, string>
 }
 
 export type InboxRowTarget =
   | { kind: `issue`; issueId: string; face: `results` | null }
   | { kind: `session`; sessionId: string }
   | { kind: `device`; deviceId: string }
+  | ({ kind: `app` } & AppTarget)
   | { kind: `none` }
 
 /** The issue-less types an inbox lists. */
@@ -36,7 +50,35 @@ export function inboxRowTarget(row: InboxRouteRow): InboxRowTarget {
   if (row.type === `agent_signed_out` && row.deviceId) {
     return { kind: `device`, deviceId: row.deviceId }
   }
+  if (row.type === `agent_message` && row.appId) {
+    return { kind: `app`, appId: row.appId, screen: row.appScreen || null, params: { ...row.appParams } }
+  }
   return { kind: `none` }
+}
+
+const PUSH_APP_KEYS = { appId: `appId`, screen: `appScreen`, params: `appParams` } as const
+
+/** #VAPP-356: what an app's push carries in its data. */
+export function appPushData(target: AppTarget): Record<string, string> {
+  return {
+    [PUSH_APP_KEYS.appId]: target.appId,
+    ...(target.screen ? { [PUSH_APP_KEYS.screen]: target.screen } : {}),
+    ...(Object.keys(target.params).length ? { [PUSH_APP_KEYS.params]: JSON.stringify(target.params) } : {}),
+  }
+}
+
+/** #VAPP-356: the app screen a tapped push opens; null = no app's push. */
+export function pushAppTarget(data: Readonly<Record<string, string>>): AppTarget | null {
+  const appId = data[PUSH_APP_KEYS.appId]
+  if (!appId || data.issueId || data.sessionId) return null
+  const params: Record<string, string> = {}
+  try {
+    const parsed: unknown = JSON.parse(data[PUSH_APP_KEYS.params] ?? `{}`)
+    if (parsed && typeof parsed === `object` && !Array.isArray(parsed)) for (const [name, value] of Object.entries(parsed)) if (typeof value === `string`) params[name] = value
+  } catch {
+    // Malformed = no params: the screen still opens.
+  }
+  return { appId, screen: data[PUSH_APP_KEYS.screen] || null, params }
 }
 
 /** #EXP-1987: whether team `teamId`'s inbox (null = every team) lists a row,

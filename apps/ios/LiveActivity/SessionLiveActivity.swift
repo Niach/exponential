@@ -17,6 +17,8 @@ struct SessionLiveActivityBundle: WidgetBundle {
         BoardHomeWidget()
         MyIssuesHomeWidget()
         NeedsYouHomeWidget()
+        // #VAPP-358: a widget of one of the member's apps.
+        AppHomeWidget()
     }
 }
 

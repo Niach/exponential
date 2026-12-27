@@ -1,6 +1,5 @@
 import Foundation
 
-private let keyAccounts = "accounts"
 private let keyActiveAccountId = "active_account_id"
 
 public final class AccountStore: @unchecked Sendable {
@@ -12,7 +11,7 @@ public final class AccountStore: @unchecked Sendable {
     public init(keychain: any KeychainStoring) {
         self.store = keychain
         do {
-            self.cached = try AccountStore.loadAccounts(from: keychain)
+            self.cached = try ServerAccount.stored(in: keychain)
             self.cachedActiveId = try keychain.get(keyActiveAccountId)
             // Loading never writes: the old unconditional persist rewrote the
             // blob on every process launch (app AND share extension), and after
@@ -283,21 +282,8 @@ public final class AccountStore: @unchecked Sendable {
 
     private func persistLocked() {
         if let data = try? JSONEncoder().encode(cached), let json = String(data: data, encoding: .utf8) {
-            store.set(keyAccounts, value: json)
+            store.set(ServerAccount.storageKey, value: json)
         }
         store.set(keyActiveAccountId, value: cachedActiveId)
-    }
-
-    private static func loadAccounts(from keychain: any KeychainStoring) throws -> [ServerAccount] {
-        guard let json = try keychain.get(keyAccounts) else { return [] }
-        guard
-            let data = json.data(using: .utf8),
-            let accounts = try? JSONDecoder().decode([ServerAccount].self, from: data)
-        else {
-            // A blob exists but doesn't decode: treat as unreadable, not empty —
-            // overwriting it would destroy data a fixed build might still parse.
-            throw KeychainReadError(status: errSecDecode)
-        }
-        return accounts
     }
 }

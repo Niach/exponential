@@ -1426,7 +1426,8 @@
         },
         "anchorDelayMs": 600,
         "env": {
-          "EXP_DEV_SCREEN": "devices"
+          "EXP_DEV_SCREEN": "devices",
+          "EXP_DEV_BACKGROUND": "on"
         }
       },
       "webMobile": {

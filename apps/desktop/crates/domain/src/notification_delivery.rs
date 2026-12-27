@@ -45,9 +45,13 @@ pub mod channels {
     pub const AGENTS_GROUP_ID: &str = "team-agents";
     pub const AGENTS_GROUP_NAME: &str = "Team agents";
     pub const FALLBACK: &str = "issues_default";
+    pub const APP_PREFIX: &str = "source-app-";
+    pub const APPS_GROUP_ID: &str = "apps";
+    pub const APPS_GROUP_NAME: &str = "Apps";
 }
 
 const AGENT_PREFIX: &str = "agent:";
+const APP_PREFIX: &str = "app:";
 
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.filter(|v| !v.is_empty())
@@ -65,6 +69,7 @@ pub fn notification_thread(
     issue_id: Option<&str>,
     session_root_id: Option<&str>,
     device_id: Option<&str>,
+    app_id: Option<&str>,
 ) -> String {
     if let Some(issue_id) = non_empty(issue_id) {
         return format!("issue:{issue_id}");
@@ -76,6 +81,10 @@ pub fn notification_thread(
         if let Some(device_id) = non_empty(device_id) {
             return format!("device:{device_id}");
         }
+    }
+    // #VAPP-356: an app's own notification.
+    if let Some(app_id) = non_empty(app_id) {
+        return format!("app:{app_id}");
     }
     INBOX_THREAD.to_string()
 }
@@ -356,6 +365,11 @@ pub fn android_channel(source: Option<&str>, source_name: Option<&str>) -> Andro
             name: Some(non_empty(source_name).unwrap_or(channels::AGENTS_GROUP_NAME).to_string()),
             group: Some(channels::AGENTS_GROUP_ID.to_string()),
         },
+        Some(source) if source.starts_with(APP_PREFIX) => AndroidChannel {
+            id: format!("{}{}", channels::APP_PREFIX, &source[APP_PREFIX.len()..]),
+            name: Some(non_empty(source_name).unwrap_or(channels::APPS_GROUP_NAME).to_string()),
+            group: Some(channels::APPS_GROUP_ID.to_string()),
+        },
         _ => AndroidChannel { id: channels::FALLBACK.to_string(), name: None, group: None },
     }
 }
@@ -440,13 +454,15 @@ mod tests {
         assert_eq!(ch["agentPrefix"], json!(channels::AGENT_PREFIX));
         assert_eq!(ch["agentsGroup"], json!({"id": channels::AGENTS_GROUP_ID, "name": channels::AGENTS_GROUP_NAME}));
         assert_eq!(ch["fallback"], json!(channels::FALLBACK));
+        assert_eq!(ch["appPrefix"], json!(channels::APP_PREFIX));
+        assert_eq!(ch["appsGroup"], json!({"id": channels::APPS_GROUP_ID, "name": channels::APPS_GROUP_NAME}));
     }
 
     #[test]
     fn thread_cases() {
         for case in cases("threadCases") {
             let i = &case["input"];
-            let got = notification_thread(opt(&i["type"]), opt(&i["issueId"]), opt(&i["sessionRootId"]), opt(&i["deviceId"]));
+            let got = notification_thread(opt(&i["type"]), opt(&i["issueId"]), opt(&i["sessionRootId"]), opt(&i["deviceId"]), opt(&i["appId"]));
             assert_eq!(got, case["expected"].as_str().unwrap(), "{}", case["name"]);
         }
     }

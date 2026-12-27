@@ -511,7 +511,9 @@ fn schedule(cx: &mut App) {
     let Some(host) = cx.try_global::<PickupHost>() else {
         return;
     };
-    if host.scheduled {
+    // #EXP-2919: installed while signed out, then a login whose sessions
+    // this computer's service picks up.
+    if host.scheduled || !crate::ede_component::Role::current().is_device() {
         return;
     }
     cx.global_mut::<PickupHost>().scheduled = true;

@@ -6,7 +6,7 @@ import GRDB
 /// #EXP-1815 (notification-delivery.json THREAD, `viewing`): the current
 /// screen's thread, the key `willPresent` compares a foreground push with.
 /// An issue's page = `issue:<id>`, a chat or session page = `session:<rootId>`,
-/// a device's settings = `device:<rowId>`, the Inbox = `inbox`; any other
+/// a device's settings = `device:<rowId>`, an app running = `app:<id>`, the Inbox = `inbox`; any other
 /// screen = nil. The navigator publishes its top route's, the Devices page
 /// its open settings sheet's.
 @MainActor
@@ -46,6 +46,7 @@ final class ViewingThread {
         switch route {
         case let .issue(_, id), let .issueComment(_, id, _): "issue:\(id)"
         case let .chat(_, chatId, _): "session:\(chatId)"
+        case let .appRun(_, appId, _): NotificationDelivery.appThread(appId)
         case .myWork: NotificationDelivery.inboxThread
         default: nil
         }

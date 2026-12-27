@@ -548,8 +548,11 @@ mod tests {
             let request = Request { cookie: "c".into(), message: String::new(), action_id: String::new(), users: vec!["alice".into()], asker: None };
             let asked = std::thread::spawn(move || authenticate_with(&to_ui, request, |_, _, password| if password == "right" { Ok(()) } else { Err("wrong password".into()) }));
             let Ok(UiEvent::Begin(_, answer)) = ui.recv_timeout(Duration::from_secs(5)) else { panic!("no prompt") };
-            for password in passwords {
-                answer.send(Answer::Password(password.to_string())).unwrap();
+            for (i, password) in passwords.iter().enumerate() {
+                let sent = answer.send(Answer::Password(password.to_string()));
+                // #AOS-61: after the last attempt the request may have ended
+                // already; one more password then reaches nobody.
+                assert!(sent.is_ok() || i >= ATTEMPTS as usize, "password {i} reached nobody");
             }
             // Every answer is in; the prompt then closes.
             drop(answer);

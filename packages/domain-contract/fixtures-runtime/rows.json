@@ -1875,6 +1875,22 @@
           "type": "uuid",
           "nullable": true
         },
+        "app_id": {
+          "type": "uuid",
+          "nullable": true
+        },
+        "app_screen": {
+          "type": "text",
+          "nullable": true
+        },
+        "app_params": {
+          "type": "jsonb",
+          "nullable": true
+        },
+        "app_actions": {
+          "type": "jsonb",
+          "nullable": true
+        },
         "type": {
           "type": "notification_type",
           "nullable": false,

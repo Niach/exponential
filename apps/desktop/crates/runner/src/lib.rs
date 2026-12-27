@@ -20,8 +20,10 @@
 
 pub mod actions_runner;
 pub mod agent_login_host;
+pub mod background;
 pub mod caps;
 pub mod cloud_guest;
+pub mod computer;
 pub mod context;
 pub mod daemon;
 pub mod device_commands;

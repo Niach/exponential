@@ -427,6 +427,8 @@ struct AppNavigator: View {
             ChatStoreHub.shared.sync(accounts: AppDependencies.chatStoreAccounts(deps.auth))
             systemSearch?.refresh()
         }
+        // #VAPP-358: an app widget's typed button.
+        .modifier(AppWidgetInput())
         .task {
             HomeWidgetsPublisher.shared.refresh(auth: deps.auth, db: deps.db)
             // Capture runs index nothing (the store is the seed's).
@@ -596,6 +598,17 @@ struct AppNavigator: View {
         // session/<rootId>?opens=…&message=… — lands by THE back stack rule.
         if let launch = LaunchTarget(url: url) {
             deps.deepLinkBus.navigateToLaunch(launch)
+            return
+        }
+        // #VAPP-358: exponential://app/<appId>[?appScreen=&appParams=&userId=]
+        // (an app widget's tap): the route of an app's own notification.
+        if url.host == HomeWidgets.Links.appHost, let appId = url.pathComponents.dropFirst().first {
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            var data: [AnyHashable: Any] = [InboxRoute.PushAppKeys.appId: String(appId)]
+            for item in items { data[item.name] = item.value }
+            if let target = InboxRoute.pushAppTarget(data) {
+                deps.deepLinkBus.navigateToApp(target, userId: data[HomeWidgets.Links.userId] as? String)
+            }
             return
         }
         // exponential://session/<sessionId>[?userId=<id>]: Android's session
@@ -896,6 +909,13 @@ struct MainNavigator: View {
                 navigate({ openDeviceFromLink() }, dropped: { _ = deps.deepLinkBus.consumeDevice() })
             }
         }
+        // #VAPP-356: an app's own notification (inbox row or push) opens the
+        // app on its screen.
+        .onChange(of: deps.deepLinkBus.pendingApp) { _, target in
+            if target != nil {
+                navigate({ openAppFromNotification() }, dropped: { _ = deps.deepLinkBus.consumeApp() })
+            }
+        }
         // #EXP-1674: a link that resolved to a screen (`LinkOpener`).
         .onChange(of: deps.deepLinkBus.pendingLinkLanding) { _, landing in
             if landing != nil {
@@ -946,6 +966,7 @@ struct MainNavigator: View {
             }
             if deps.deepLinkBus.pendingInbox { openInboxFromPush() }
             if deps.deepLinkBus.pendingDeviceRowId != nil { openDeviceFromLink() }
+            if deps.deepLinkBus.pendingApp != nil { openAppFromNotification() }
             if deps.deepLinkBus.pendingLinkLanding != nil { openLinkLanding() }
             if deps.deepLinkBus.pendingLaunch != nil { openLaunch() }
         }
@@ -1103,6 +1124,7 @@ struct MainNavigator: View {
         switch sidebar {
         case let .chat(rootId): return .chat(accountId: accountId, chatId: rootId)
         case let .agentChannel(agentId): return .agentChannel(accountId: accountId, agentId: agentId)
+        case let .app(appId): return .appRun(accountId: accountId, appId: appId)
         default: return nil
         }
     }
@@ -1972,6 +1994,25 @@ extension MainNavigator {
         if tab == .devices, path.isEmpty { return }
         if case .devices? = path.last { return }
         landOnRoot(of: .devices)
+    }
+
+    /// #VAPP-356 (inbox-route.json `app`): exactly an app screen link's
+    /// landing (THE run view over the Teams tab), under the account the
+    /// notification belongs to. The app already running on top goes to the
+    /// screen in place, never a second copy over it.
+    private func openAppFromNotification() {
+        let bus = deps.deepLinkBus
+        let accountId = bus.pendingAppAccountId ?? issueAccountId(forUserId: bus.pendingAppUserId)
+        guard let target = bus.consumeApp() else { return }
+        let screen = target.screen.map { Apps.ScreenRequest(screen: $0, params: target.params) }
+        if case .appRun(accountId, target.appId, _)? = viewingRoute {
+            bus.pendingAppScreen = AppScreenLanding(accountId: accountId, appId: target.appId, screen: screen)
+            return
+        }
+        bus.navigateToLink(LinkLanding(accountId: accountId, destination: .push(
+            .appRun(accountId: accountId, appId: target.appId, screen: screen), over: .teams
+        )))
+        openLinkLanding()
     }
 
     /// #EXP-1638 / #EXP-1830 (app-shortcuts.json OPENING): open what an

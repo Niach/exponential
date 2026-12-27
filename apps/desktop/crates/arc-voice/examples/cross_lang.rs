@@ -19,7 +19,7 @@
 //! cargo run -p arc-voice --features engine --release --example cross_lang -- \
 //!   --talk ~/.local/share/exponential/talk --out /tmp/cross-lang
 //! ```
-//! `--talk` = a dir with `crispasr-0.8.45/`, `models/` and `voices/`
+//! `--talk` = a dir with `crispasr-0.8.55/` (`-vulkan` on AMD/Intel Linux), `models/` and `voices/`
 //! (`builtin-de.wav`, `builtin-en.wav`), i.e. etalk's own data dir.
 
 use std::path::{Path, PathBuf};
@@ -154,7 +154,7 @@ fn run(talk: &Path, out: &Path) -> serde_json::Value {
     ];
 
     let t = Instant::now();
-    let runtime = Runtime::load(&talk.join(etalk_crispasr::platform::RUNTIME_DIR)).expect("runtime");
+    let runtime = Runtime::load(&talk.join(etalk_crispasr::platform::gpu_build().expect("a GPU driver").dir)).expect("runtime");
     let load_runtime_ms = t.elapsed().as_millis();
     let m = talk.join(models::MODELS_DIR);
     let t = Instant::now();

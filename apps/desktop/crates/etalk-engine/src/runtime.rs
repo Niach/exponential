@@ -41,6 +41,8 @@ pub fn get(data_dir: &Path, build: Build, progress: impl FnMut(u64, u64)) -> Res
     let dir = etalk_crispasr::runtime_dir_of(data_dir, build);
     {
         let _fetching = FETCHING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        // #EXP-2311: an earlier pin's files move over or go first.
+        etalk_crispasr::retire_old_runtimes(data_dir, build);
         artifact::ensure_all(&dir, build.artifacts(), progress).map_err(|err| err.to_string())?;
     }
     // Loading stays under the lock: a process loads ONE runtime.

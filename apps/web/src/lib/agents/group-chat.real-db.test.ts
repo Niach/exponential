@@ -383,7 +383,8 @@ describe.skipIf(!ready.ok)(`team agents as group chats (#EXP-1990)`, () => {
         ]
       )
       expect(pick).toEqual([mine, theirs, withCoordinator].sort())
-      const moved = (await endPrivateConversationsInTx(tx)).filter((id) => pick.includes(id) || ([withAssistant, editor] as string[]).includes(id))
+      const ours = [a, coordinator, assistant, appAgent].map((row) => row.id)
+      const moved = (await endPrivateConversationsInTx(tx, ours)).filter((id) => pick.includes(id) || ([withAssistant, editor] as string[]).includes(id))
       expect(moved.sort()).toEqual(pick)
 
       // Ended, detached, private: readable only by the member who had it.
@@ -412,7 +413,7 @@ describe.skipIf(!ready.ok)(`team agents as group chats (#EXP-1990)`, () => {
       // A second pass finds nobody; a group chat started since stays.
       const groupId = await root({ agentId: a.id, userId: owner })
       await tx.update(agents).set({ groupChatId: groupId }).where(eq(agents.id, a.id))
-      const again = await endPrivateConversationsInTx(tx)
+      const again = await endPrivateConversationsInTx(tx, ours)
       expect(again.filter((id) => ([mine, theirs, withCoordinator, groupId, withAssistant, editor] as string[]).includes(id))).toEqual([])
       expect(await after(groupId)).toMatchObject({ status: `running`, agentId: a.id, shared: true })
     })
@@ -519,7 +520,7 @@ describe.skipIf(!ready.ok)(`team agents as group chats (#EXP-1990)`, () => {
           if (row.groupChatId) await tx.update(agents).set({ groupChatId: uuid(row.groupChatId) }).where(eq(agents.id, uuid(row.id)))
         }
         const mine = new Set(c.roots.map((row) => uuid(row.id)))
-        const ended = (await endPrivateConversationsInTx(tx)).filter((id) => mine.has(id))
+        const ended = (await endPrivateConversationsInTx(tx, c.agents.map((row) => uuid(row.id)))).filter((id) => mine.has(id))
         expect(ended.sort(), c.name).toEqual(c.expected.map(uuid).sort())
       })
     }

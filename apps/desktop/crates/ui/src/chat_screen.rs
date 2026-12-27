@@ -197,7 +197,8 @@ pub(crate) fn device_agent_status(
 /// IDE: the local doctor and hub). #EXP-1729: an app editor's composer seeds
 /// its Account and Model the same way.
 pub(crate) fn remote_defaults(device: &queries::LaunchDevice, cx: &App) -> Option<launch_options::RemoteDefaults> {
-    if device.is_own {
+    // #EXP-2919: beside the computer's service "this computer" is its row.
+    if device.is_own && (device.row_id.is_empty() || crate::ede_component::Role::current().is_device()) {
         return None;
     }
     let (accounts, usage) = device_agent_status(&device.row_id, cx);

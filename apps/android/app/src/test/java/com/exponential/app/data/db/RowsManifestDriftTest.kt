@@ -83,6 +83,7 @@ class RowsManifestDriftTest {
         Diff("attachments", "session_id", "#EXP-1730 a result's session; no Android code reads it"),
         Diff("messages", "issue_brief", "#EXP-1584 the forwarded issues' section only the device hands the agent"),
         Diff("messages", "via", "#ARC-66 where a message was spoken (arc); only the device reads it, to hand the agent the ARC skill"),
+        Diff("notifications", "app_actions", "#VAPP-357 an app notification's actions; the phones draw them from the push (notification-actions.json)"),
         Diff("sessions", "seal_rotate_epoch", "#FEED-177 a private turn's rotation flag; phones learn due roots from sessionKeys.due, never the row (sealed-content.json rotation, #EXP-2411)"),
         Diff("sessions", "subagent_key", "#EXP-1731 a CLI subagent row the device writes; it lists like any child and the server redirects a send to its parent (subagents.json), no phone reader (#EXP-2411)"),
         Diff("sessions", "subagent_model", "EXP-1583 the daemon reads it at launch"),

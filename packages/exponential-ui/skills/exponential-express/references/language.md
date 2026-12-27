@@ -17,6 +17,7 @@
 | `tests` | `[{name, given, run, expect}]`, the same shape as `express-actions.json` cases |
 | `events` | `[{name, payloadSchema?}]`: what the app emits on the team event log (§7.0; hosts and the server read it, the engine never does) |
 | `on` | `[{event, args?, run?}]`: what the app listens to on the team event log (§7.0) |
+| `widgets` | `[{name, title, query, value, icon?, color?, unit?, label?, screen?, params?, actions?, done?}]`: the home-screen widgets the app offers (§7.6; the server reads it, the engine never does) |
 
 **Types** are strings in one small grammar: `Int`, `Dec`, `Money`, `Text`, `Bool`, `Date`, `DateTime`, `File`, `enum(a, b, …)`, `Ref<Kind>`, `List<T>`, `T?`, a record kind name (an embedded value), and in port signatures a port-kind shape name. `Money` is `Dec` with a display hint (typing treats them as one type).
 

@@ -200,6 +200,8 @@ pub mod device_sandbox;
 // #EXP-2305: a device's Teams section (device-sharing.json).
 pub mod device_sharing;
 pub mod agent_accounts;
+// #ARC-44: those rows from the `devices` shape, for the ARC phone app.
+pub mod device_computers;
 pub mod devices_list;
 pub mod diff;
 pub mod diff_tree;
@@ -218,6 +220,7 @@ pub mod image_message;
 // #EXP-1456: where an inbox row (and its toast) opens, fixture-locked ×4.
 pub mod inbox_route;
 // #EXP-1815: where a notification shows, when it clears, who mutes it, fixture-locked ×4.
+pub mod notification_actions;
 pub mod notification_delivery;
 pub mod issue_draft;
 pub mod issue_estimate;

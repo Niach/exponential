@@ -34,7 +34,12 @@
       "id": "team-agents",
       "name": "Team agents"
     },
-    "fallback": "issues_default"
+    "fallback": "issues_default",
+    "appPrefix": "source-app-",
+    "appsGroup": {
+      "id": "apps",
+      "name": "Apps"
+    }
   },
   "rowsOfRule": "A dismiss case may give `rowsOf` {count, threads? | threadCount?} instead of `rows`: row i (0-based) = {id: `n<i>`, thread: threads[i mod threads.length], or `t<i mod threadCount>`}."
 }
