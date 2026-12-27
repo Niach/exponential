@@ -76,6 +76,18 @@ fn surface_of(m: &Value) -> Option<&str> {
 }
 
 #[test]
+fn a_widget_has_its_screens_without_the_windows_navigation() {
+    let mut package = package();
+    let shell = runner(&package).shell_package();
+    assert!(shell["templates"].get(bare_template("albums")).is_none(), "no widget, nothing more to install");
+    package["screens"][0]["widget"] = json!({"size": "s"});
+    let shell = runner(&package).shell_package();
+    assert_eq!(shell["templates"][bare_template("albums")], package["templates"]["albums"]);
+    assert_eq!(shell["templates"][bare_template("page")], package["templates"]["page"]);
+    assert!(shell["templates"]["albums"]["components"].as_array().unwrap().iter().any(|c| c["component"] == "Sidebar"));
+}
+
+#[test]
 fn a_launch_installs_the_shell_and_opens_the_first_screen() {
     let mut r = runner(&package());
     let paints = r.launch(Vec::new());

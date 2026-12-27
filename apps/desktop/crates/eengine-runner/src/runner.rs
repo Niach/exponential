@@ -115,6 +115,12 @@ pub fn open_message(package_id: &str, screen: &str, params: &Map<String, Value>)
     json!({"version": VERSION, "applyTemplate": {"surfaceId": APP, "templateId": screen, "packageId": package_id, "data": {"params": params}}})
 }
 
+/// The installed template that shows `template` without the window's
+/// navigation and page box: what a widget paints (#AOS-3).
+pub fn bare_template(template: &str) -> String {
+    format!("bare:{template}")
+}
+
 /// What the runner paints in place of the app when its bundle cannot load.
 pub fn failure_paints(kind: RunnerFailure) -> Vec<Paint> {
     surface_messages(APP, &runner_failure(kind), None).into_iter().map(Paint::Message).collect()
@@ -407,9 +413,17 @@ impl Runner {
         self.pending.as_ref()
     }
 
-    /// The package the painter installs for the current form factor.
+    /// The package the painter installs for the current form factor; one with
+    /// widgets also has its templates as they are ([`bare_template`]).
     pub fn shell_package(&self) -> Value {
-        runner_package(self.instance.package(), self.form)
+        let package = self.instance.package();
+        let mut shell = runner_package(package, self.form);
+        if !eui_core::host::package_widgets(package).is_empty() {
+            if let (Some(templates), Some(out)) = (package["templates"].as_object(), shell["templates"].as_object_mut()) {
+                out.extend(templates.iter().map(|(id, t)| (bare_template(id), t.clone())));
+            }
+        }
+        shell
     }
 
     fn opened(&self) -> Vec<Paint> {

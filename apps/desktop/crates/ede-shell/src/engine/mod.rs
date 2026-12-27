@@ -406,11 +406,12 @@ impl Running {
     }
 }
 
-/// Paints `template` on `surface` of a running app, live from now on.
+/// Paints `template`, without the window's navigation, on `surface` of a
+/// running app, live from now on.
 pub fn paint(ctx: &Ctx, surface: &str, template: &str, params: &serde_json::Map<String, Value>, cx: &mut App) {
     let Some(app_id) = ctx.runner.borrow().as_ref().map(|r| r.app_id().to_string()) else { return };
     ctx.always_live.set(true);
-    ctx.receive(&json!({"version": eui_core::catalog::A2UI_VERSION, "applyTemplate": {"surfaceId": surface, "templateId": template, "packageId": app_id, "data": {"params": params}}}), cx);
+    ctx.receive(&json!({"version": eui_core::catalog::A2UI_VERSION, "applyTemplate": {"surfaceId": surface, "templateId": eengine_runner::runner::bare_template(template), "packageId": app_id, "data": {"params": params}}}), cx);
 }
 
 #[derive(Default)]

@@ -385,8 +385,13 @@ pub fn leaf_height(widgets: &Shared, document: &str, component_id: &str, width: 
     if document == "taskbar" {
         return Some(DOCK_HEIGHT);
     }
-    let size = surface.and_then(|surface| Some(w.painted.get(&surface)?.size.clone()));
-    Some(if size.as_deref() == Some("m") { 96.0 } else { 40.0 })
+    Some(menu_height(&w, component_id))
+}
+
+/// The start menu's room for a widget, by its size class.
+fn menu_height(widgets: &Widgets, component_id: &str) -> f32 {
+    let size = leaf_surface(widgets, component_id).and_then(|surface| Some(widgets.painted.get(&surface)?.size.as_str()));
+    if size == Some("m") { 96.0 } else { 40.0 }
 }
 
 /// A dock's widget is as wide as what it shows (square until it is laid out).
@@ -400,6 +405,14 @@ pub fn leaf(shell: &SharedShell, widgets: &Shared, document: &str, component_id:
         let w = widgets.borrow();
         (w.view(&leaf_surface(&w, component_id)?, cx)?, w.pressed.clone())
     };
+    if component_id != DETAILS_LEAF {
+        // The screen is as high as its slot, so it centres itself.
+        let height = if document == "taskbar" { DOCK_HEIGHT } else { menu_height(&widgets.borrow(), component_id) };
+        view.update(cx, |v, cx| {
+            v.set_viewport_height(height, cx);
+            v.set_fill_height(true, cx);
+        });
+    }
     if component_id != DETAILS_LEAF && document != "taskbar" {
         return Some(pressable(view, pressed).into_any_element());
     }
