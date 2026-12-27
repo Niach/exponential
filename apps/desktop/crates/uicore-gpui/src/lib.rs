@@ -65,8 +65,13 @@ pub struct SurfaceRoot {
     pub fill: bool,
     /// #EDE-305: a dialog window: Escape closes it as its frame's × does
     /// (its name joins the closed list [`Surfaces::reap_closed`] reads).
-    pub escape: Option<(String, Rc<RefCell<Vec<String>>>)>,
+    /// The host's own Escape comes first ([`Surfaces::set_escape`]).
+    pub escape: Option<(String, Rc<RefCell<Vec<String>>>, Option<Escape>)>,
 }
+
+/// A dialog's Escape as the host takes it (`true` = taken, it stays open).
+/// The dialog's window is busy meanwhile: what changes it is deferred.
+pub type Escape = Rc<dyn Fn(&str, &mut App) -> bool>;
 
 /// The input region a window was last given.
 pub type InputRegion = Rc<RefCell<Option<Vec<Bounds<Pixels>>>>>;
@@ -115,8 +120,11 @@ impl Render for SurfaceRoot {
                 let root = div().size_full().child(self.view.clone());
                 // #EDE-305: Escape that nothing inside took (an open Select, a menu) closes a dialog.
                 let root = match self.escape.clone() {
-                    Some((name, closed)) => root.on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
+                    Some((name, closed, host)) => root.on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
                         if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() {
+                            if host.as_ref().is_some_and(|host| host(&name, cx)) {
+                                return cx.stop_propagation();
+                            }
                             closed.borrow_mut().push(name.clone());
                             window.remove_window();
                             cx.stop_propagation();
@@ -575,6 +583,8 @@ pub struct Surfaces {
     closed: Rc<RefCell<Vec<String>>>,
     /// #EDE-305: the window documents that are dialogs ([`Surfaces::set_dialogs`]).
     dialogs: std::collections::HashSet<String>,
+    /// [`Surfaces::set_escape`].
+    escape: Option<Escape>,
     /// #EDE-316: feed roots only the documents a rule allows see
     /// ([`Surfaces::withhold`]).
     withheld: Vec<(String, Sees)>,
@@ -593,8 +603,14 @@ impl Surfaces {
         self.dialogs = names.iter().map(|n| n.to_string()).collect();
     }
 
+    /// #AOS-3: asked at a dialog's Escape before it closes (a step back
+    /// inside it).
+    pub fn set_escape(&mut self, escape: Escape) {
+        self.escape = Some(escape);
+    }
+
     pub fn new(host: Box<dyn ShellHost>, theme: std::sync::Arc<ResolvedTheme>, plugin_for: PluginFor, on_frame: OnFrame, app_id: &str) -> Self {
-        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default(), dialogs: Default::default(), withheld: Vec::new(), hosted_room: None }
+        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default(), dialogs: Default::default(), escape: None, withheld: Vec::new(), hosted_room: None }
     }
 
     /// #EDE-316: the feed's `root` (`/personOnly`) reaches only the
@@ -731,7 +747,7 @@ impl Surfaces {
         };
         let fill = is_window && !dialog;
         let closed = is_window.then(|| self.closed.clone());
-        let escape = dialog.then(|| (doc.name.clone(), self.closed.clone()));
+        let escape = dialog.then(|| (doc.name.clone(), self.closed.clone(), self.escape.clone()));
         let opened = cx.open_window(
             options,
             move |window, cx| {

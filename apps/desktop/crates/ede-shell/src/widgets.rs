@@ -568,6 +568,18 @@ fn popup_open(shell: &SharedShell, id: &str, cx: &mut App) {
     crate::wake_loop();
 }
 
+/// The open details go when their widget is no longer placed.
+pub fn details_check(shell: &SharedShell, cx: &mut App) {
+    let gone = {
+        let s = shell.borrow();
+        let w = s.widgets.borrow();
+        w.details.as_ref().is_some_and(|d| w.slots.get(&d.id).is_none())
+    };
+    if gone {
+        details_close(shell, cx);
+    }
+}
+
 fn details_close(shell: &SharedShell, cx: &mut App) {
     if shell.borrow().surfaces.is_open(DETAIL) {
         // Its `closed` follows.
@@ -602,14 +614,13 @@ pub fn closed(shell: &SharedShell, name: &str, cx: &mut App) {
         let mut w = s.widgets.borrow_mut();
         match name {
             DETAIL => w.details.take().is_some(),
-            crate::first_run::DOCUMENT => {
-                designer::discard(&mut w);
-                false
-            }
             "start-menu" => std::mem::take(&mut w.menu_open) && !w.slots.of(START_MENU).is_empty(),
             _ => false,
         }
     };
+    if name == crate::first_run::DOCUMENT {
+        designer::expire(shell, cx);
+    }
     if changed {
         let shell = shell.clone();
         cx.defer(move |cx| follow(&shell, cx));
@@ -633,9 +644,7 @@ pub fn press(shell: &SharedShell, args: &Value, cx: &mut App) {
             if !widgets.borrow_mut().slots.remove(id) {
                 return;
             }
-            if widgets.borrow().details.as_ref().is_some_and(|d| d.id == id) {
-                details_close(shell, cx);
-            }
+            details_check(shell, cx);
             if let Some(title) = title {
                 crate::toast(shell, &format!("{title} removed"), "", cx);
             }

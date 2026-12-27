@@ -6,7 +6,7 @@
 //! `shell.json` `slots` and nothing else.
 //!
 //! On a new setup the wizard shows the recommended set as a draft; only its
-//! Continue places it ([`commit`]).
+//! Continue places it ([`commit`]), or an edit in Settings beside it.
 
 use ede_ui::{Body, Document};
 use eui_core::host::package_widgets;
@@ -41,6 +41,15 @@ impl View {
             View::Preview => "preview",
             View::Add => "add",
             View::Place { .. } => "place",
+        }
+    }
+
+    /// One step back; `None` = on the picture.
+    fn back(&self) -> Option<View> {
+        match self {
+            View::Preview => None,
+            View::Place { id: None, .. } => Some(View::Add),
+            View::Add | View::Place { .. } => Some(View::Preview),
         }
     }
 }
@@ -99,10 +108,39 @@ impl Widgets {
     fn design(&self) -> &Slots {
         self.designer.draft.as_ref().unwrap_or(&self.slots)
     }
+
+    /// The wizard's step offers a new setup the recommended set.
+    fn offer(&mut self) {
+        if self.slots.untouched() && self.designer.draft.is_none() {
+            self.designer.draft = Some(Slots::recommended());
+        }
+    }
+
+    /// The draft becomes what is placed (`true`: to be saved); a widget
+    /// placed elsewhere meanwhile (the panel's menu) wins.
+    fn take_draft(&mut self) -> bool {
+        let Some(draft) = self.designer.draft.take().filter(|_| self.slots.untouched()) else { return false };
+        self.slots = draft;
+        true
+    }
+
+    /// A change: in the wizard of its draft; in Settings of what is placed,
+    /// the draft it showed with it. `true` = to be saved.
+    fn change(&mut self, in_wizard: bool, change: impl FnOnce(&mut Slots) -> bool) -> bool {
+        if let Some(draft) = self.designer.draft.as_mut().filter(|_| in_wizard) {
+            change(draft);
+            return false;
+        }
+        let taken = self.take_draft();
+        change(&mut self.slots) || taken
+    }
 }
 
 /// `/designer`.
 pub fn feed(shell: &SharedShell) {
+    if !shell.borrow().surfaces.is_open(first_run::DOCUMENT) {
+        shell.borrow().widgets.borrow_mut().designer.draft = None;
+    }
     let feed = {
         let widgets = shell.borrow().widgets.clone();
         let w = widgets.borrow();
@@ -147,8 +185,8 @@ pub fn open(shell: &SharedShell, draft: bool, cx: &mut App) {
         let mut w = widgets.borrow_mut();
         w.designer.view = View::Preview;
         w.designer.query.clear();
-        if draft && w.slots.untouched() && w.designer.draft.is_none() {
-            w.designer.draft = Some(Slots::recommended());
+        if draft {
+            w.offer();
         }
     }
     show(shell, cx);
@@ -157,19 +195,25 @@ pub fn open(shell: &SharedShell, draft: bool, cx: &mut App) {
 /// The wizard's Continue: what its step shows is placed.
 pub fn commit(shell: &SharedShell, cx: &mut App) {
     let widgets = shell.borrow().widgets.clone();
-    let draft = widgets.borrow_mut().designer.draft.take();
-    // A widget placed elsewhere meanwhile (the panel's menu) wins.
-    if let Some(draft) = draft.filter(|_| widgets.borrow().slots.untouched()) {
-        let mut w = widgets.borrow_mut();
-        w.slots = draft;
+    let mut w = widgets.borrow_mut();
+    if w.take_draft() {
         w.save();
     }
+    drop(w);
     widgets::follow(shell, cx);
 }
 
-/// The wizard closed (or starts over): its draft goes.
-pub fn discard(widgets: &mut Widgets) {
-    widgets.designer.draft = None;
+/// The wizard closed (its Done, its frame's ×, Escape): its draft goes, and
+/// Settings shows what is placed.
+pub fn expire(shell: &SharedShell, cx: &mut App) {
+    let (open, draft) = {
+        let s = shell.borrow();
+        let draft = s.widgets.borrow().designer.draft.is_some();
+        (s.surfaces.is_open(first_run::DOCUMENT), draft)
+    };
+    if draft && !open {
+        show(shell, cx);
+    }
 }
 
 fn show(shell: &SharedShell, cx: &mut App) {
@@ -181,8 +225,8 @@ fn show(shell: &SharedShell, cx: &mut App) {
 /// The panel's Add widget: Settings' Desktop on the list.
 pub fn add_widget(shell: &SharedShell, cx: &mut App) {
     crate::settings_open_page(shell, MODULE, cx);
-    press(shell, &json!({"action": "add"}), cx);
-    shell.borrow().surfaces.focus_component(system_settings::DOCUMENT, "dg_find", cx);
+    press(shell, system_settings::DOCUMENT, &json!({"action": "add"}), cx);
+    crate::settings_focus(shell, "dg_find", cx);
 }
 
 pub fn search(shell: &SharedShell, query: String, cx: &mut App) {
@@ -195,18 +239,32 @@ pub fn back(shell: &SharedShell, cx: &mut App) -> bool {
     {
         let widgets = shell.borrow().widgets.clone();
         let mut w = widgets.borrow_mut();
-        w.designer.view = match &w.designer.view {
-            View::Preview => return false,
-            View::Place { id: None, .. } => View::Add,
-            View::Add | View::Place { .. } => View::Preview,
-        };
+        let Some(view) = w.designer.view.back() else { return false };
+        w.designer.view = view;
     }
     show(shell, cx);
     true
 }
 
-/// `ede_designer {action, …}` (a Menu's pick names its action in `value`).
-pub fn press(shell: &SharedShell, args: &Value, cx: &mut App) {
+/// The wizard's Escape: Back inside its designer first.
+pub fn escape(shell: &SharedShell, document: &str, cx: &mut App) -> bool {
+    let inside = {
+        let s = shell.borrow();
+        let inside = s.widgets.borrow().designer.view.back().is_some();
+        document == first_run::DOCUMENT && s.first_run.step == first_run::Step::Desktop && inside
+    };
+    if inside {
+        let shell = shell.clone();
+        cx.defer(move |cx| {
+            back(&shell, cx);
+        });
+    }
+    inside
+}
+
+/// `ede_designer {action, …}` in the window `document` (a Menu's pick names
+/// its action in `value`).
+pub fn press(shell: &SharedShell, document: &str, args: &Value, cx: &mut App) {
     let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
     let widgets = shell.borrow().widgets.clone();
     let action = args.get("action").and_then(Value::as_str).unwrap_or(text("value"));
@@ -224,7 +282,7 @@ pub fn press(shell: &SharedShell, args: &Value, cx: &mut App) {
             View::Place { key, id: Some(text("id").to_string()) }
         }
         "remove" => {
-            edit(shell, cx, |slots| slots.remove(text("id")));
+            edit(shell, document, cx, |slots| slots.remove(text("id")));
             return;
         }
         "place" => {
@@ -233,7 +291,7 @@ pub fn press(shell: &SharedShell, args: &Value, cx: &mut App) {
             let Some(entry) = entries(shell).into_iter().find(|e| e.key == key) else { return };
             let Some(screen) = entry.screen_for(slot) else { return };
             widgets.borrow_mut().designer.view = View::Preview;
-            edit(shell, cx, |slots| {
+            edit(shell, document, cx, |slots| {
                 slots.put(id.as_deref(), slot, &entry.app, screen);
                 true
             });
@@ -251,18 +309,16 @@ pub fn press(shell: &SharedShell, args: &Value, cx: &mut App) {
     show(shell, cx);
 }
 
-/// A change of the draft, or of what is placed.
-fn edit(shell: &SharedShell, cx: &mut App, change: impl FnOnce(&mut Slots) -> bool) {
+/// A change of the draft, or of what is placed: the open details of a widget
+/// that went (moved: it has a new id) go with it.
+fn edit(shell: &SharedShell, document: &str, cx: &mut App, change: impl FnOnce(&mut Slots) -> bool) {
     let widgets = shell.borrow().widgets.clone();
-    {
-        let mut w = widgets.borrow_mut();
-        if let Some(draft) = &mut w.designer.draft {
-            change(draft);
-        } else if change(&mut w.slots) {
-            w.save();
-        }
+    let mut w = widgets.borrow_mut();
+    if w.change(document == first_run::DOCUMENT, change) {
+        w.save();
     }
-    // The open details of a removed widget go with it.
+    drop(w);
+    widgets::details_check(shell, cx);
     widgets::follow(shell, cx);
 }
 
@@ -285,8 +341,8 @@ pub fn graft(doc: &mut Document, designer: &Document) {
 /// The goldens: `EDE_SHELL_DESIGNER=add|place`.
 pub fn demo(shell: &SharedShell, cx: &mut App) {
     match std::env::var("EDE_SHELL_DESIGNER").as_deref() {
-        Ok("add") => press(shell, &json!({"action": "add"}), cx),
-        Ok("place") => press(shell, &json!({"action": "pick", "key": "at-exponential-weather/weather"}), cx),
+        Ok("add") => press(shell, system_settings::DOCUMENT, &json!({"action": "add"}), cx),
+        Ok("place") => press(shell, system_settings::DOCUMENT, &json!({"action": "pick", "key": "at-exponential-weather/weather"}), cx),
         _ => {}
     }
 }
@@ -294,6 +350,71 @@ pub fn demo(shell: &SharedShell, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn placed(slots: &Slots) -> usize {
+        PLACES.iter().map(|(_, slot)| slots.of(slot).len()).sum()
+    }
+
+    fn remove_devices(slots: &mut Slots) -> bool {
+        let id = slots.of(DESKTOP)[0].id.clone();
+        slots.remove(&id)
+    }
+
+    /// A new setup's wizard: its set is only offered; its own changes stay
+    /// in the draft, Continue places them, once.
+    #[test]
+    fn the_wizards_draft_is_placed_by_continue_only() {
+        let widgets = Widgets::new(Slots::open(&json!({}), false));
+        let mut w = widgets.borrow_mut();
+        w.offer();
+        assert!(w.design().same_as(&Slots::recommended()));
+        assert!(!w.change(true, remove_devices), "nothing to save yet");
+        assert_eq!((placed(&w.slots), placed(w.design()), w.slots.untouched()), (0, 2, true));
+        w.offer();
+        assert_eq!(placed(w.design()), 2, "back on the step: the draft as it was");
+        assert!(w.take_draft());
+        assert_eq!((placed(&w.slots), w.slots.untouched()), (2, false));
+        assert!(!w.take_draft());
+        w.offer();
+        assert!(w.designer.draft.is_none(), "a chosen setup is offered nothing");
+        assert!(w.change(true, |s| { s.put(None, DESKTOP, "a", "b"); true }), "and its changes are saved at once");
+    }
+
+    /// Closed before Continue, nothing of the draft stays.
+    #[test]
+    fn a_closed_wizards_draft_leaves_a_new_setup_as_it_was() {
+        let widgets = Widgets::new(Slots::open(&json!({}), false));
+        let mut w = widgets.borrow_mut();
+        w.offer();
+        w.designer.draft = None;
+        assert_eq!((placed(w.design()), w.slots.untouched()), (0, true));
+        assert!(w.slots.saved().get("slots").is_none());
+    }
+
+    /// Settings beside the open wizard shows its draft: a change there makes
+    /// it real, and the wizard goes on from what is placed.
+    #[test]
+    fn a_change_in_settings_beside_the_wizard_is_real() {
+        let widgets = Widgets::new(Slots::open(&json!({}), false));
+        let mut w = widgets.borrow_mut();
+        w.offer();
+        assert!(w.change(false, remove_devices), "to be saved");
+        assert_eq!((placed(&w.slots), w.slots.untouched()), (2, false));
+        assert!(w.designer.draft.is_none());
+        assert!(!w.take_draft(), "Continue has nothing left to place");
+        assert_eq!(placed(&w.slots), 2);
+    }
+
+    /// Escape and Back: from the places to the list to the picture; a move
+    /// goes straight back to it.
+    #[test]
+    fn back_goes_to_the_picture() {
+        let pick = View::Place { key: "k".into(), id: None };
+        assert_eq!(pick.back(), Some(View::Add));
+        assert_eq!(View::Add.back(), Some(View::Preview));
+        assert_eq!(View::Place { key: "k".into(), id: Some("w".into()) }.back(), Some(View::Preview));
+        assert_eq!(View::Preview.back(), None);
+    }
 
     /// Both windows have the leaf, and no id twice once the tree is in.
     #[test]

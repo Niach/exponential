@@ -220,9 +220,9 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                         outs.extend(hub.handle(Input::Tick, now));
                     }
                     busy.store(hub.busy(), Ordering::SeqCst);
-                    let now_here = hub.here();
-                    if !now_here.same(&here) {
-                        here = devices.with(|r| now_here.named(r));
+                    let now_here = devices.with(|r| hub.here().named(r));
+                    if now_here != here {
+                        here = now_here;
                         here.save(&here_dir);
                     }
                     for o in outs {

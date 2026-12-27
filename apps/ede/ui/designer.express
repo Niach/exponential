@@ -84,7 +84,7 @@ dg_item = Box(style={display: "flex", flexDirection: "row", alignItems: "center"
 dg_item_icon = Icon(name=$icon, size="default")
 dg_item_text = Box(style={display: "flex", flexDirection: "column", flexGrow: 1, minWidth: 0}, children=[dg_item_title, dg_item_app])
 dg_item_title = Text(text=$title, variant="label", truncate="end")
-dg_item_app = Text(text=$app, variant="caption", truncate="end", style={color: "$color.mutedForeground"})
+dg_item_app = Text(text=$app, variant="caption", truncate="end", style={color: "$color.mutedForeground"}, visible=not(value=eq(a=$app, b=$title)))
 dg_item_added = Icon(name="ui-check", size="sm", label="Placed", style={color: "$color.success"}, visible=$added)
 dg_item_add = Icon(name="ui-add", size="sm", label="Add", visible=not(value=$added))
 dg_none = EmptyState(icon="ui-empty-search", title="No widgets match", size="list", visible=$/designer/empty)

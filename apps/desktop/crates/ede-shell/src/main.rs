@@ -1578,8 +1578,8 @@ impl HostPlugin for Host {
                 cx.defer(move |cx| clipboard_press(&shell, &args, cx));
             }
             "ede_designer" => {
-                let args = args.clone();
-                cx.defer(move |cx| designer::press(&shell, &args, cx));
+                let (args, document) = (args.clone(), self.document.clone());
+                cx.defer(move |cx| designer::press(&shell, &document, &args, cx));
             }
             // #AOS-3: a dock widget's menu, the details' Remove.
             "ede_widgets" => {
@@ -1744,11 +1744,15 @@ fn settings_focus_search(shell: &SharedShell, cx: &mut App) {
     if !shell.borrow().settings_nav.state.module.is_empty() {
         return;
     }
-    // The search shows from the next layout on: focus it once that frame is drawn.
+    settings_focus(shell, "search", cx);
+}
+
+/// A field that shows from the next layout on: focused once that frame is drawn.
+fn settings_focus(shell: &SharedShell, id: &'static str, cx: &mut App) {
     let shell = shell.clone();
     cx.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_millis(120)).await;
-        let _ = cx.update(|cx| shell.borrow().surfaces.focus_component(system_settings::DOCUMENT, "search", cx));
+        let _ = cx.update(|cx| shell.borrow().surfaces.focus_component(system_settings::DOCUMENT, id, cx));
     })
     .detach();
 }
@@ -1761,7 +1765,7 @@ fn settings_reap(shell: &SharedShell) {
         let _ = shell.borrow().chat_watch.send(None);
     }
     if closed.iter().any(|n| n == first_run::DOCUMENT) {
-        designer::discard(&mut shell.borrow().widgets.borrow_mut());
+        designer::feed(shell);
     }
     if closed.iter().any(|n| n == system_settings::DOCUMENT) {
         shell.borrow_mut().settings_nav.reset();
@@ -2273,6 +2277,8 @@ fn dialog_show(shell: &SharedShell, document: &str, app_id: &str, cx: &mut App) 
 /// main thread (the goldens: the sample, at `EDE_SHELL_FIRST_RUN_STEP`).
 fn first_run_show(shell: &SharedShell, cx: &mut App) {
     if !shell.borrow().surfaces.is_open(first_run::DOCUMENT) {
+        // A closed one's draft goes.
+        designer::feed(shell);
         if shell.borrow().demo {
             let mut s = shell.borrow_mut();
             s.first_run.start(first_run::demo_desktops());
@@ -2285,7 +2291,6 @@ fn first_run_show(shell: &SharedShell, cx: &mut App) {
             shell.borrow_mut().first_run.start(Vec::new());
             first_run_scan(shell, cx);
         }
-        designer::discard(&mut shell.borrow().widgets.borrow_mut());
     }
     shell.borrow_mut().feed.set("/config", settings::config_json());
     // Its Computer Use step reads the screen permission as it is now.
@@ -3563,6 +3568,7 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
     composer_window(shell, cx);
     pages_reap(shell);
     agent_spaces_window(shell, cx);
+    designer::expire(shell, cx);
     // A window closed or renamed under the switcher: its tiles follow, and
     // the last one gone closes it.
     if shell.borrow().surfaces.is_open("switcher") {
@@ -6798,6 +6804,8 @@ fn main() {
             .detach();
         }
         *shell_cell.borrow_mut() = Some(shell.clone());
+        let for_escape = shell.clone();
+        shell.borrow_mut().surfaces.set_escape(Rc::new(move |document, cx| designer::escape(&for_escape, document, cx)));
         clipboard_feed(&shell);
         history_refresh(&shell);
         overlays_refresh(&shell);

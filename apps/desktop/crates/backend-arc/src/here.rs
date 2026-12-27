@@ -21,13 +21,11 @@ pub struct Here {
 }
 
 impl Here {
-    /// The same ARCs and the same answer: nothing to write.
-    pub fn same(&self, other: &Here) -> bool {
-        self.arcs == other.arcs && self.answered == other.answered
-    }
-
     /// With each connected ARC's name from `registry`.
     pub fn named(mut self, registry: &device_registry::Registry) -> Here {
+        if self.arcs.is_empty() {
+            return self;
+        }
         let named = registry.certs().map(|cert| (crate::session::hex(&cert.device), cert.name.clone()));
         self.names = named.filter(|(device, _)| self.arcs.contains_key(device)).collect();
         self
