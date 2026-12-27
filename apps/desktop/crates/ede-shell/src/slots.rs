@@ -46,9 +46,12 @@ impl Slots {
     /// keeps its widgets: the taskbar's are carried over here, the desktop's
     /// when their apps run ([`Self::carry_desktop`]).
     pub fn open(saved: &Value, existing: bool) -> Slots {
-        let of = |key: &str| saved.get(key).cloned().and_then(|v| serde_json::from_value(v).ok());
-        if saved.get("slots").is_some() {
-            return Slots { slots: of("slots").unwrap_or_default(), carry: saved.get("slotsCarry").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default() };
+        if let Some(slots) = saved.get("slots") {
+            // Entry by entry: one that does not read takes no other with it.
+            let read = |v: &Value| Placed::deserialize(v).map_err(|e| tracing::warn!("a placed widget does not read: {e}")).ok();
+            let slots = slots.as_object().into_iter().flatten().map(|(slot, placed)| (slot.clone(), placed.as_array().into_iter().flatten().filter_map(read).collect())).collect();
+            let carry = saved["slotsCarry"].as_array().into_iter().flatten().filter_map(|t| Some(t.as_str()?.to_string())).collect();
+            return Slots { slots, carry };
         }
         if !existing {
             return Slots::default();
@@ -146,6 +149,13 @@ mod tests {
             assert_eq!(Slots::open(&saved, true), slots, "{}: read back", case["id"]);
         }
         assert_eq!(Slots::open(&json!({}), false), Slots::default(), "a new setup starts empty");
+    }
+
+    #[test]
+    fn one_bad_entry_takes_no_other_with_it() {
+        let good = json!({"id": "cpu-1", "app": "sys", "screen": "cpu"});
+        let slots = Slots::open(&json!({"slots": {"dock-right": [{"id": 1}, good, "x"], "desktop": 5}, "slotsCarry": [7, "login"]}), true);
+        assert_eq!(slots.saved(), json!({"slots": {"dock-right": [good], "desktop": []}, "slotsCarry": ["login"]}));
     }
 
     #[test]

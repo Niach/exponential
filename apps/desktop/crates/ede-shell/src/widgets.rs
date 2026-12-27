@@ -152,8 +152,7 @@ impl engine::Desk for ShellDesk {
     }
 
     fn pick_color(&self, app: &str, placement: &str, cx: &mut App) -> Result<(), String> {
-        let pressed = self.shell.borrow().widgets.borrow().pressed.take();
-        if !pressed.is_some_and(|at| at.elapsed() < PRESS) {
+        if !just_pressed(&self.shell.borrow().widgets.borrow().pressed) {
             return Err("a colour is picked by a press".into());
         }
         let (shell, app, placement) = (self.shell.clone(), app.to_string(), placement.to_string());
@@ -170,14 +169,21 @@ impl engine::Desk for ShellDesk {
     }
 }
 
+/// Did a person just press a widget? Each press counts once.
+fn just_pressed(pressed: &Cell<Option<Instant>>) -> bool {
+    pressed.take().is_some_and(|at| at.elapsed() < PRESS)
+}
+
 /// The engines with widgets: the shipped ones', the desktop's.
 fn engines(shell: &SharedShell) -> Vec<SharedEngine> {
     let s = shell.borrow();
     s.system_engine.iter().chain(&s.engine).cloned().collect()
 }
 
+/// The app a placement names by its key: a team's app and the same one
+/// installed here are two.
 fn with_running<R>(shell: &SharedShell, app: &str, f: impl FnOnce(&Running) -> R) -> Option<R> {
-    engines(shell).iter().find_map(|e| e.borrow().running.iter().position(|r| r.app.is(app)).map(|i| (e.clone(), i))).map(|(e, i)| f(&e.borrow().running[i]))
+    engines(shell).iter().find_map(|e| e.borrow().running.iter().position(|r| r.app.key() == app).map(|i| (e.clone(), i))).map(|(e, i)| f(&e.borrow().running[i]))
 }
 
 /// A widget of the running apps that is to be on screen.
@@ -672,5 +678,21 @@ pub fn tick(shell: &SharedShell) {
         std::thread::spawn(move || {
             let _ = tx.send((key, readings::fetch(&place, cached.as_ref(), now)));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_colour_is_picked_by_one_fresh_press() {
+        let pressed = Cell::new(None);
+        assert!(!just_pressed(&pressed), "no press, no picker");
+        pressed.set(Some(Instant::now()));
+        assert!(just_pressed(&pressed));
+        assert!(!just_pressed(&pressed), "a press counts once");
+        pressed.set(Instant::now().checked_sub(PRESS));
+        assert!(!just_pressed(&pressed), "an old press does not count");
     }
 }

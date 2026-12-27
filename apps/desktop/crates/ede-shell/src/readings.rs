@@ -80,8 +80,10 @@ struct Forecast {
     cached: Option<Cached>,
     /// `Expires`, a 429's `Retry-After`, the wait after a failure (ms).
     not_before: u64,
-    /// Fetches in a row without an answer.
+    /// Fetches in a row without an answer, since the network was last back.
     misses: u32,
+    /// The last one had none: it waits for the network.
+    offline: bool,
     fetching: bool,
 }
 
@@ -158,12 +160,20 @@ impl System {
 
     pub fn sampled(&mut self, snap: Snapshot) {
         self.snap = snap;
+        self.snap.keep(&self.shown());
         self.emit();
+    }
+
+    /// The sources a widget shows.
+    fn shown(&self) -> BTreeSet<Source> {
+        self.bound.iter().filter_map(|b| if let Ask::Reading { source, .. } = b.ask { Some(source) } else { None }).collect()
     }
 
     /// Tells the sampler when what is asked for changed.
     pub fn follow(&mut self, locked: bool) {
-        let asked = if locked { BTreeSet::new() } else { self.bound.iter().filter_map(|b| if let Ask::Reading { source, .. } = b.ask { Some(source) } else { None }).collect() };
+        let shown = self.shown();
+        self.snap.keep(&shown);
+        let asked = if locked { BTreeSet::new() } else { shown };
         if asked != self.asked {
             let _ = self.sampler.send(asked.clone());
             self.asked = asked;
@@ -188,7 +198,8 @@ impl System {
     pub fn weather_done(&mut self, (key, result): Fetched, now: u64) {
         let forecast = self.forecasts.entry(key).or_default();
         forecast.fetching = false;
-        forecast.misses = if result.is_ok() { 0 } else { forecast.misses + 1 };
+        forecast.offline = matches!(result, Err(WeatherError::Offline(_)));
+        forecast.misses = if forecast.offline { forecast.misses + 1 } else { 0 };
         match result {
             Ok(cached) => {
                 if cached.deprecated {
@@ -212,18 +223,15 @@ impl System {
                     WeatherError::Offline(_) => now + weather::retry_ms(forecast.misses),
                     _ => now + weather::MIN_REFETCH_MS,
                 };
-                // Only a fetch without an answer waits for the network.
-                if !matches!(e, WeatherError::Offline(_)) {
-                    forecast.misses = 0;
-                }
             }
         }
     }
 
     /// The network is back: a fetch that got no answer is due.
     pub fn network_back(&mut self) {
-        for forecast in self.forecasts.values_mut().filter(|f| f.misses > 0) {
+        for forecast in self.forecasts.values_mut().filter(|f| f.offline) {
             forecast.not_before = 0;
+            forecast.misses = 0;
         }
     }
 
@@ -261,7 +269,7 @@ pub fn fetch(place: &Place, cached: Option<&Cached>, now: u64) -> Result<Cached,
     let answer = call.send().map_err(|e| WeatherError::Offline(e.to_string()))?;
     let status = answer.status().as_u16();
     let headers = answer.headers().iter().map(|(n, v)| (n.as_str().to_string(), v.to_str().unwrap_or_default().to_string())).collect();
-    let body = answer.text().unwrap_or_default();
+    let body = answer.text().map_err(|e| WeatherError::Offline(e.to_string()))?;
     met.read(place, &weather::Response { status, headers, body }, cached, now)
 }
 
@@ -288,8 +296,6 @@ fn hwmon() -> Vec<temp::HwmonInput> {
     out
 }
 
-/// The DRM cards' readings (amdgpu, i915/xe) and NVIDIA's through
-/// `nvidia-smi` when it is installed.
 /// How NVIDIA cards are read: the driver's library, else `nvidia-smi`.
 enum Nvidia {
     /// Not looked for yet (no NVIDIA card seen, or nothing asked for a GPU).
@@ -322,6 +328,7 @@ impl Nvidia {
     }
 }
 
+/// The DRM cards' readings (amdgpu, i915/xe) and NVIDIA's ([`Nvidia`]).
 fn gpus(nvidia_reader: &mut Nvidia) -> Vec<gpu::GpuReading> {
     let mut out = Vec::new();
     let mut nvidia = false;
@@ -388,6 +395,10 @@ pub fn sample(asked: mpsc::Receiver<BTreeSet<Source>>, tx: mpsc::Sender<Snapshot
                 };
                 let Ok(next) = next else { return };
                 if let Some(needed) = next {
+                    snap.keep(&needed);
+                    if !needed.contains(&Source::Cpu) {
+                        prev_stat = None;
+                    }
                     sampler.needed = needed;
                 }
                 // One read of every source due within the slack, stamped
@@ -413,21 +424,6 @@ pub fn sample(asked: mpsc::Receiver<BTreeSet<Source>>, tx: mpsc::Sender<Snapshot
                         Source::Gpu => snap.gpus = gpus(&mut nvidia),
                     }
                     sampler.mark_sampled(*source, tick);
-                }
-                // What nobody shows any more is not drawn from stale readings.
-                let needed = &sampler.needed;
-                if !needed.contains(&Source::Cpu) {
-                    snap.cpu = None;
-                    prev_stat = None;
-                }
-                if !needed.contains(&Source::Mem) {
-                    snap.mem = None;
-                }
-                if !needed.contains(&Source::Temp) {
-                    snap.temps.clear();
-                }
-                if !needed.contains(&Source::Gpu) {
-                    snap.gpus.clear();
                 }
                 snap.record(&due);
                 if tx.send(snap.clone()).is_err() {
@@ -517,6 +513,16 @@ mod tests {
         snap.mem.as_mut().unwrap().used += 1;
         s.sampled(snap);
         assert_eq!(got.lock().unwrap().iter().map(|v| v["value"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["–", "4.0 GB"]);
+        // Shown again later, it starts without the old reading.
+        let (again, _) = bind(&mut s, "sys", "system:memory");
+        s.unbind(chip);
+        s.unbind(again);
+        s.follow(false);
+        assert_eq!(rx.try_recv().unwrap(), BTreeSet::from([Source::Cpu]));
+        let (chip, got) = bind(&mut s, "sys", "system:memory");
+        assert_eq!(got.lock().unwrap()[0]["value"], "–");
+        s.follow(false);
+        assert_eq!(rx.try_recv().unwrap(), BTreeSet::from([Source::Cpu, Source::Mem]));
         s.unbind(rows);
         s.follow(false);
         assert_eq!(rx.try_recv().unwrap(), BTreeSet::from([Source::Mem]));
@@ -541,6 +547,19 @@ mod tests {
         assert!(s.weather_due(1_000 + weather::retry_ms(1) - 1).is_empty());
         s.network_back();
         assert_eq!(s.weather_due(2_000).len(), 1, "the network is back");
+        // Long offline, then back: a first fetch that fails waits 15 s, not
+        // ten minutes, and the network may come back once more.
+        for _ in 0..9 {
+            s.weather_done((VIENNA.into(), Err(WeatherError::Offline("no route".into()))), 1_000);
+        }
+        s.network_back();
+        s.network_back();
+        assert_eq!(s.weather_due(1_000).len(), 1);
+        s.weather_done((VIENNA.into(), Err(WeatherError::Offline("no name".into()))), 1_000);
+        assert_eq!(s.weather_due(1_000 + weather::retry_ms(1)).len(), 1);
+        s.weather_done((VIENNA.into(), Err(WeatherError::Offline("no name".into()))), 1_000);
+        s.network_back();
+        assert_eq!(s.weather_due(1_000).len(), 1, "back a second time");
         s.weather_done((VIENNA.into(), Err(WeatherError::RateLimited { retry_at: 9_000 })), 2_000);
         s.network_back();
         assert!(s.weather_due(8_999).is_empty(), "the service's word holds");

@@ -9,7 +9,7 @@ use crate::sampler::{History, Source};
 use crate::temp::{self, Temperature};
 use crate::weather::Weather;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The value of a reading that is unavailable.
 pub const UNAVAILABLE: &str = "–";
@@ -67,6 +67,23 @@ impl Snapshot {
             if let Some(load) = g.load {
                 push(series::gpu_load(&g.id), load);
             }
+        }
+    }
+
+    /// Drops the readings of the sources nobody shows (`needed` = the others):
+    /// shown again, a widget waits for a new one instead of starting with an old one.
+    pub fn keep(&mut self, needed: &BTreeSet<Source>) {
+        if !needed.contains(&Source::Cpu) {
+            self.cpu = None;
+        }
+        if !needed.contains(&Source::Mem) {
+            self.mem = None;
+        }
+        if !needed.contains(&Source::Temp) {
+            self.temps.clear();
+        }
+        if !needed.contains(&Source::Gpu) {
+            self.gpus.clear();
         }
     }
 
