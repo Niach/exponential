@@ -118,6 +118,11 @@ impl Render for SurfaceRoot {
                     });
                 }
                 let root = div().size_full().child(self.view.clone());
+                // A dialog holds the keyboard: with nothing focused in it (none
+                // was yet, or it went with its page) its Escape reached nobody.
+                if self.escape.is_some() && window.focused(cx).is_none() {
+                    self.view.read(cx).surface_focus_handle().focus(window, cx);
+                }
                 // #EDE-305: Escape that nothing inside took (an open Select, a menu) closes a dialog.
                 let root = match self.escape.clone() {
                     Some((name, closed, host)) => root.on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
