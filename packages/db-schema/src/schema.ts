@@ -1400,6 +1400,9 @@ export interface CiJobSpec {
     continueOnError: boolean
     workingDirectory: string | null
   }>
+  /** #EXP-2942: on the one job of a run whose pipeline file waits to be read
+   *  (no runner online): what planning needs that the run does not hold. */
+  plan?: { base: string | null; fork: boolean }
 }
 
 // #EXP-2248: the device's local models (`devices.models`), domain-contract
@@ -1648,6 +1651,14 @@ export const devices = pgTable(
     // A deleted team or one the owner leaves drops out (trigger #16, the
     // leave path). Synced.
     runnerTeamIds: uuid(`runner_team_ids`)
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    // #EXP-2942: the teams it ran CI for when its CI was SWITCHED OFF (the
+    // tray's switch, `ci.setRunnerTeams {paused: true}`): the runner is still
+    // set up, so those teams' runs wait for it instead of not starting. Any
+    // other change of the set empties it. Server-only.
+    runnerPausedTeamIds: uuid(`runner_paused_team_ids`)
       .array()
       .notNull()
       .default(sql`'{}'::uuid[]`),
@@ -4424,7 +4435,8 @@ export const ciJobs = pgTable(
     // next loss fails it `runner_lost`).
     requeuedAt: timestamp(`requeued_at`, { withTimezone: true }),
     // #EXP-2512: why a queued job waits — a runner declined it (pr-checks.json
-    // HELD): `held_reason` game | fullscreen | update | other, `held_by` =
+    // HELD): `held_reason` game | fullscreen | update | other, or (#EXP-2942)
+    // `offline` = no runner is online or switched on (the server's own), `held_by` =
     // that device's label when it declined (synced: a viewer may not see
     // the device row), `held_device_id` the device (server-only). Cleared
     // when a runner claims the job.

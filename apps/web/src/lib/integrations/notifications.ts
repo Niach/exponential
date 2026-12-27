@@ -1424,6 +1424,41 @@ export async function notifyTriggerPaused(args: { teamId: string; ownerId: strin
   }
 }
 
+/** #EXP-2945: a computer became one device (`devices.merge`) and CI of these
+ *  teams stayed on the app's former one: ONE `agent_message` per team to the
+ *  owner, ever (the merge may be asked again). Best-effort, never throws. */
+export async function notifyRunnerTeamsLeft(args: { ownerId: string; deviceLabel: string; teamIds: string[] }): Promise<void> {
+  if (args.teamIds.length === 0) return
+  const title = `CI is off on ${args.deviceLabel}`.slice(0, 500)
+  try {
+    const left = await db.select({ id: teams.id, name: teams.name, slug: teams.slug }).from(teams).where(inArray(teams.id, args.teamIds))
+    const told = await db
+      .select({ teamId: notifications.teamId })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.userId, args.ownerId),
+          inArray(notifications.teamId, args.teamIds),
+          eq(notifications.type, `agent_message`),
+          eq(notifications.title, title)
+        )
+      )
+    for (const team of left) {
+      if (told.some((row) => row.teamId === team.id)) continue
+      await deliverToTeam({
+        teamId: team.id,
+        recipientIds: [args.ownerId],
+        type: `agent_message`,
+        title,
+        body: `The desktop app ran CI for ${team.name}. This computer's background service took over as its device, and CI jobs there can read your files. To run them there, open Devices, choose ${args.deviceLabel} and pick ${team.name} under Teams > CI.`,
+        pushData: { teamId: team.id, teamSlug: team.slug },
+      })
+    }
+  } catch (err) {
+    console.error(`[notify] runner teams left failed:`, err)
+  }
+}
+
 /**
  * #EXP-1534: logins one of the owner's devices held healthy now read
  * signed_out / needs_relogin (`detectAgentSignOuts` decided: once per login

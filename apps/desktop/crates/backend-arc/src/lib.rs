@@ -17,6 +17,8 @@
 //!   loop and the ARC's MCP tools.
 //! - [`genui`] (#ARC-27): `generate_ui` among those tools: the machine's
 //!   private genUI model (genui-local), the hosted claude as the fallback.
+//! - [`link`] (#ARC-44): the phone that scanned this computer's code signs
+//!   it in to Exponential.
 //! - [`voices`] (#ARC-19): the user's voices (arc-voice's store, under
 //!   [`store::Store::voices`]) copied between the user's own computers.
 
@@ -32,6 +34,7 @@ pub mod genui;
 pub mod here;
 pub mod hub;
 pub mod kind;
+pub mod link;
 pub mod modules;
 pub mod net;
 pub mod pair;

@@ -4,6 +4,35 @@
 //! read them without the host loop).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How long this computer has been on, sleep included: a clock nobody can
+/// set, the same in every process. Starts again with a reboot.
+pub fn since_boot() -> Duration {
+    #[cfg(unix)]
+    {
+        // Linux' CLOCK_MONOTONIC stands still during sleep, macOS' doesn't.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+        #[cfg(target_os = "macos")]
+        const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC_RAW;
+        #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+        const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
+        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: a valid clock and our own struct.
+        unsafe { libc::clock_gettime(CLOCK, &mut now) };
+        Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetTickCount64() -> u64;
+        }
+        // SAFETY: no arguments, never fails.
+        Duration::from_millis(unsafe { GetTickCount64() })
+    }
+}
 
 /// The daemon's pidfile.
 pub fn pidfile(data_dir: &Path) -> PathBuf {

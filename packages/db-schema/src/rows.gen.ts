@@ -373,6 +373,7 @@ export const devicesColumns = {
   lastSeenAt: z.date(),
   sharedTeamIds: z.array(z.string().uuid()),
   runnerTeamIds: z.array(z.string().uuid()),
+  runnerPausedTeamIds: z.array(z.string().uuid()),
   assistantTeamIds: z.array(z.string().uuid()),
   sandbox: z.boolean(),
   sandboxDecidedAt: z.date().nullable(),

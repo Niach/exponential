@@ -60,6 +60,7 @@ final class PrChecksTests: XCTestCase {
         let held = try XCTUnwrap(copy["held"] as? [String: Any])
         XCTAssertEqual(held["runner"] as? String, PrChecks.HeldCopy.runner)
         XCTAssertEqual(held["anyRunner"] as? String, PrChecks.HeldCopy.anyRunner)
+        XCTAssertEqual(held["offline"] as? String, PrChecks.HeldCopy.offline)
         XCTAssertEqual(held["why"] as? [String: String], PrChecks.HeldCopy.why)
     }
 

@@ -288,15 +288,16 @@ mod tests {
         rx.recv().unwrap()
     }
 
-    /// `tid` once it waits in `call`.
+    /// `tid` once it sleeps in one of `calls`: a thread that has entered the
+    /// call still runs (`R`) for a moment before it sleeps (`S`).
     fn waiting_in(tid: u32, calls: &[&str]) -> Blocked {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let now = Blocked::of(tid).expect("the thread is there");
-            if calls.contains(&now.call.as_str()) {
+            if now.state == 'S' && calls.contains(&now.call.as_str()) {
                 return now;
             }
-            assert!(Instant::now() < deadline, "never waited in {calls:?}: {now:?}");
+            assert!(Instant::now() < deadline, "never slept in {calls:?}: {now:?}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }

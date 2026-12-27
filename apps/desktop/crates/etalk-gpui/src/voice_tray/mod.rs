@@ -42,6 +42,10 @@
 //! shell's voice popup, whose rows click through [`click`]. The tray state,
 //! Mute and [`keeps_running`] stay as they are.
 //!
+//! #EXP-2939: while the computer's one tray (`exponential __tray`) runs, it
+//! shows the voice agent ([`status`], [`menu`]) and this tray has no icon
+//! of its own ([`set_elsewhere`]); it comes back when that tray goes.
+//!
 //! The icon and the title are the host's ([`crate::Brand`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,6 +53,9 @@ use std::sync::OnceLock;
 
 use gpui::{App, AppContext as _, Context, Entity, Global};
 
+use etalk::tray_svg::icon_svg;
+#[cfg(any(target_os = "macos", test))]
+use etalk::tray_svg::templated;
 use etalk::voice::{
     rail_voice, tray_icon, tray_menu, MeetingTrayState, RailVoice, ScreenMemoryState, TrayContext, TrayIcon, TrayItem, TrayItemId,
     VoiceSettings,
@@ -100,78 +107,8 @@ struct IconFrame {
     rgba: Vec<u8>,
 }
 
-/// The icon as the platform draws it. Windows: the white disc gains a dark
-/// ring, so it reads on a light taskbar as well as on the default dark one
-/// (macOS tints its template image itself; Linux panels are dark by default,
-/// like the hicolor icon `desktop_integration` installs). #NEW-56: `Listening`
-/// adds the always-on microphone dot. #FEED-163: `Recording` adds the red
-/// record dot in the same corner; macOS draws it NOT templated (a template
-/// is monochrome), so there the disc carries the dark ring too and reads on
-/// a light menu bar.
-fn icon_svg(icon: TrayIcon) -> std::borrow::Cow<'static, [u8]> {
-    let ring = cfg!(target_os = "windows") || (cfg!(target_os = "macos") && icon == TrayIcon::Recording);
-    let svg = if ring { std::borrow::Cow::Owned(ringed(icon_svg_bytes())) } else { std::borrow::Cow::Borrowed(icon_svg_bytes()) };
-    match icon {
-        TrayIcon::App => svg,
-        TrayIcon::Listening => std::borrow::Cow::Owned(dotted(&svg)),
-        TrayIcon::Recording => std::borrow::Cow::Owned(recording(&svg)),
-    }
-}
-
-/// #FEED-163: whether the OS may tint `icon` as a template image (macOS):
-/// everything but the red record dot.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn templated(icon: TrayIcon) -> bool {
-    icon != TrayIcon::Recording
-}
-
-/// The dark that cuts the dots (and the Windows ring) out of the disc.
-const CUT: &str = "#27272a";
-
-/// eUI's dark `destructive` red (the default theme), as `#rrggbb`.
-fn destructive() -> String {
-    eui_core::themes::default_theme().modes.dark.color.get("destructive").cloned().expect("the default theme has a destructive colour")
-}
-
-/// The icon with the microphone dot in its lower right corner: the
-/// design tokens' `destructive` red, cut out of the disc by a dark ring.
-fn dotted(svg: &[u8]) -> Vec<u8> {
-    let red = destructive();
-    String::from_utf8_lossy(svg)
-        .replace(
-            "</svg>",
-            &format!("  <circle cx=\"86\" cy=\"86\" r=\"21\" fill=\"{red}\" stroke=\"{CUT}\" stroke-width=\"7\"></circle>\n</svg>"),
-        )
-        .into_bytes()
-}
-
-/// #FEED-163: the icon with the record dot in the same corner, distinct
-/// from the microphone dot: a red ring around a red core (⏺), on a larger
-/// dark cut-out.
-fn recording(svg: &[u8]) -> Vec<u8> {
-    let red = destructive();
-    String::from_utf8_lossy(svg)
-        .replace(
-            "</svg>",
-            &format!(
-                "  <circle cx=\"84\" cy=\"84\" r=\"28\" fill=\"{CUT}\"></circle>\n  <circle cx=\"84\" cy=\"84\" r=\"21\" fill=\"none\" stroke=\"{red}\" stroke-width=\"6\"></circle>\n  <circle cx=\"84\" cy=\"84\" r=\"12\" fill=\"{red}\"></circle>\n</svg>"
-            ),
-        )
-        .into_bytes()
-}
-
-/// The icon with a dark ring around its disc.
-fn ringed(svg: &[u8]) -> Vec<u8> {
-    String::from_utf8_lossy(svg)
-        .replace(
-            "</svg>",
-            "  <circle cx=\"50\" cy=\"50\" r=\"48\" fill=\"none\" stroke=\"#27272a\" stroke-width=\"5\"></circle>\n</svg>",
-        )
-        .into_bytes()
-}
-
 fn icon_frames(icon: TrayIcon, sizes: &[u32]) -> Vec<IconFrame> {
-    let Ok(tree) = resvg::usvg::Tree::from_data(&icon_svg(icon), &resvg::usvg::Options::default()) else {
+    let Ok(tree) = resvg::usvg::Tree::from_str(&icon_svg(&String::from_utf8_lossy(icon_svg_bytes()), icon), &resvg::usvg::Options::default()) else {
         return Vec::new();
     };
     sizes
@@ -436,6 +373,44 @@ pub struct VoiceTray {
     rail: Option<RailVoice>,
     /// #EDE-267: None = the shell shows the tray ([`host_in_shell`]).
     backend: Option<backend::Backend>,
+    /// #EXP-2939: the computer's one tray shows it ([`set_elsewhere`]).
+    elsewhere: bool,
+    /// #EXP-2939: what that tray says about the voice agent.
+    status: Option<Status>,
+}
+
+/// #EXP-2939: the voice agent on this computer in one line, and whether it
+/// may use the microphone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub on: bool,
+    pub line: String,
+}
+
+impl Status {
+    /// `None` = this computer has no voice agent.
+    fn of(settings: &VoiceSettings, context: &TrayContext<'_>, listens: bool) -> Option<Status> {
+        if !context.device_is_voice_device || settings.agent_id.is_none() {
+            return None;
+        }
+        let ready = |by: Option<String>| by.map_or_else(|| "Ready".to_string(), |by| format!("Ready · {by}"));
+        let line = if context.in_call {
+            "In a call".into()
+        } else if let Some(meeting) = context.meeting.filter(|meeting| meeting.on) {
+            format!("{} · {}", etalk::meeting::MEETING.copy.meeting, meeting.who)
+        } else if context.muted {
+            "Off".into()
+        } else if listens && !context.mic_available {
+            "Getting ready".into()
+        } else if settings.wake_word {
+            ready(etalk::voice::wake_phrase(settings, context.agent))
+        } else if settings.push_to_talk() && !context.shortcut_unavailable {
+            ready(Some(context.shortcut_label.map_or_else(|| etalk::voice::shortcut_label(&settings.ptt_shortcut), str::to_string)))
+        } else {
+            ready(None)
+        };
+        Some(Status { on: !context.muted, line })
+    }
 }
 
 struct VoiceTrayGlobal(Entity<VoiceTray>);
@@ -518,7 +493,7 @@ pub(crate) fn install(cx: &mut App) {
         let shell = in_shell();
         let backend = (!shell).then(|| backend::Backend::new(tx));
         let hosted = shell.then_some(true);
-        VoiceTray { muted, screen, screen_ops, data_dir, pending: None, generation: 0, device_id, menu: None, icon: None, hosted, rail: None, backend }
+        VoiceTray { muted, screen, screen_ops, data_dir, pending: None, generation: 0, device_id, menu: None, icon: None, hosted, rail: None, backend, elsewhere: false, status: None }
     });
     cx.set_global(VoiceTrayGlobal(entity.clone()));
     let weak = entity.downgrade();
@@ -595,6 +570,19 @@ pub fn icon(cx: &App) -> Option<TrayIcon> {
     global(cx).and_then(|entity| entity.read(cx).icon)
 }
 
+/// #EXP-2939: the voice agent's line (None = none on this computer).
+pub fn status(cx: &App) -> Option<Status> {
+    global(cx).and_then(|entity| entity.read(cx).status.clone())
+}
+
+/// #EXP-2939: the computer's one tray shows the voice agent now, or no
+/// longer: then the icon here is back.
+pub fn set_elsewhere(elsewhere: bool, cx: &mut App) {
+    if let Some(entity) = global(cx) {
+        entity.update(cx, |this, cx| this.set_elsewhere(elsewhere, cx));
+    }
+}
+
 /// Mute microphone: push to talk never opens the microphone while it is on.
 pub fn muted(cx: &App) -> bool {
     global(cx).is_some_and(|entity| entity.read(cx).muted)
@@ -637,7 +625,23 @@ pub fn agent_label(settings: &VoiceSettings, cx: &App) -> Option<String> {
 impl VoiceTray {
     /// A host shows the tray (#EDE-267: the shell always does).
     fn registered(&self) -> bool {
-        self.backend.as_ref().is_none_or(|backend| backend.registered())
+        self.elsewhere || self.backend.as_ref().is_none_or(|backend| backend.registered())
+    }
+
+    fn set_elsewhere(&mut self, elsewhere: bool, cx: &mut Context<Self>) {
+        // #EDE-267: eDE's shell shows it either way.
+        let Some(backend) = self.backend.as_mut().filter(|_| elsewhere != self.elsewhere) else { return };
+        self.elsewhere = elsewhere;
+        backend.set(if elsewhere { None } else { self.menu.clone() });
+        self.hosted = if elsewhere {
+            Some(true)
+        } else if cfg!(target_os = "linux") {
+            // Its host answers.
+            None
+        } else {
+            self.menu.is_some().then(|| self.registered())
+        };
+        self.sync(cx);
     }
 
     fn settings(&self, cx: &App) -> VoiceSettings {
@@ -720,7 +724,7 @@ impl VoiceTray {
 
     /// #NEW-97: a host's answer (Linux), or the native tray's existence.
     fn set_hosted(&mut self, hosted: Option<bool>, cx: &mut Context<Self>) {
-        if hosted != self.hosted {
+        if hosted != self.hosted && !self.elsewhere {
             self.hosted = hosted;
             self.sync(cx);
         }
@@ -777,6 +781,12 @@ impl VoiceTray {
             wake_phrases: &wake_phrases,
         };
         let menu = tray_menu(&settings, &context);
+        let listens = crate::push_to_talk::listens_here(&settings, &self.device_id);
+        let status = Status::of(&settings, &context, listens);
+        if status != self.status {
+            self.status = status;
+            cx.notify();
+        }
         // #NEW-97: no answer yet = no button.
         let rail = self.hosted.and_then(|hosted| rail_voice(&settings, &context, wake_listening, meeting_listening, hosted));
         if rail != self.rail {
@@ -798,7 +808,7 @@ impl VoiceTray {
         }
         let hidden = self.menu.is_some() && menu.is_none();
         self.menu = menu.clone();
-        if let Some(backend) = self.backend.as_mut() {
+        if let Some(backend) = self.backend.as_mut().filter(|_| !self.elsewhere) {
             backend.set(menu);
         }
         cx.notify();
@@ -810,7 +820,7 @@ impl VoiceTray {
         // #NEW-97: a hidden tray answers again once it is wanted (Linux), the
         // native tray exists or not right away.
         #[cfg(target_os = "linux")]
-        if hidden {
+        if hidden && !self.elsewhere {
             self.hosted = None;
         }
         #[cfg(not(target_os = "linux"))]
@@ -859,7 +869,7 @@ impl VoiceTray {
                     })
                     .detach();
                 } else {
-                    if let Some(backend) = self.backend.as_mut() {
+                    if let Some(backend) = self.backend.as_mut().filter(|_| !self.elsewhere) {
                         backend.set(self.menu.clone());
                     }
                     cx.defer(|cx| host::open(Surface::MeetingConsent, cx));
@@ -1168,8 +1178,8 @@ mod tests {
 
     #[test]
     fn the_windows_icon_carries_a_dark_ring() {
-        let svg = ringed(ICON_SVG);
-        let tree = resvg::usvg::Tree::from_data(&svg, &resvg::usvg::Options::default()).unwrap();
+        let svg = etalk::tray_svg::ringed(&String::from_utf8_lossy(ICON_SVG));
+        let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).unwrap();
         let mut pixmap = resvg::tiny_skia::Pixmap::new(64, 64).unwrap();
         let scale = 64.0 / tree.size().width();
         resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
@@ -1247,7 +1257,8 @@ mod tests {
             let i = ((px * frame.width + px) * 4) as usize;
             [frame.rgba[i], frame.rgba[i + 1], frame.rgba[i + 2]]
         };
-        let red = destructive();
+        let red = eui_core::themes::default_theme().modes.dark.color["destructive"].clone();
+        assert_eq!(red, etalk::tray_svg::RED);
         let byte = |ix: usize| u8::from_str_radix(&red[ix..ix + 2], 16).unwrap();
         assert_eq!(at(&recording, 84.0), [byte(1), byte(3), byte(5)], "the core");
         // 15 units out along the diagonal: between the core (12) and the ring (18..24).
@@ -1377,6 +1388,8 @@ mod tests {
                 hosted: None,
                 rail: None,
                 backend: Some(backend::Backend::new(tx)),
+                elsewhere: false,
+                status: None,
             })
         });
         tray.update(cx, |tray, cx| tray.set_screen_memory(true, cx));
@@ -1409,6 +1422,8 @@ mod tests {
                 hosted: Some(true),
                 rail: None,
                 backend: None,
+                elsewhere: false,
+                status: None,
             })
         });
         tray.update(cx, |tray, _| {
@@ -1443,6 +1458,8 @@ mod tests {
                 hosted: None,
                 rail: None,
                 backend: Some(backend::Backend::new(tx)),
+                elsewhere: false,
+                status: None,
             })
         });
         tray.update(cx, |tray, cx| tray.screen_started(0, Err("stale".into()), cx));
@@ -1462,5 +1479,34 @@ mod tests {
         assert!(activation_counts(&mut last, start));
         assert!(!activation_counts(&mut last, start + std::time::Duration::from_millis(250)), "the double-click");
         assert!(activation_counts(&mut last, start + ACTIVATE_DEBOUNCE), "a later click");
+    }
+
+    /// #EXP-2939: what the one tray says about the voice agent.
+    #[test]
+    fn the_status_says_what_the_voice_agent_does() {
+        let settings = VoiceSettings { voice_device_id: Some("this".into()), agent_id: Some("a".into()), wake_word: true, ..Default::default() };
+        let context = TrayContext {
+            agent: Some("Assistant"),
+            muted: false,
+            call_available: false,
+            mic_available: true,
+            device_is_voice_device: true,
+            shortcut_unavailable: false,
+            shortcut_label: None,
+            screen_memory: None,
+            meeting: None,
+            pause: None,
+            in_call: false,
+            wake_phrases: &[],
+        };
+        let says = |context: &TrayContext<'_>, settings: &VoiceSettings| Status::of(settings, context, true).map(|status| (status.on, status.line));
+        assert_eq!(says(&context, &settings), Some((true, "Ready · Hey Assistant".into())));
+        assert_eq!(says(&TrayContext { mic_available: false, ..context }, &settings), Some((true, "Getting ready".into())));
+        assert_eq!(says(&TrayContext { muted: true, mic_available: false, ..context }, &settings), Some((false, "Off".into())));
+        assert_eq!(says(&TrayContext { in_call: true, muted: true, ..context }, &settings), Some((false, "In a call".into())));
+        assert_eq!(says(&TrayContext { device_is_voice_device: false, ..context }, &settings), None);
+        assert_eq!(says(&context, &VoiceSettings { agent_id: None, ..settings.clone() }), None);
+        let quiet = VoiceSettings { wake_word: false, ptt_shortcut: String::new(), ..settings };
+        assert_eq!(Status::of(&quiet, &context, false).unwrap().line, "Ready");
     }
 }

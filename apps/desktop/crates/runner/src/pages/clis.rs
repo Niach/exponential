@@ -20,9 +20,10 @@ use std::{
 use api::bus::DocEvent;
 use coding::{choices, CodingAgent};
 use domain::agent_accounts::{self as accounts, Health};
+use runner_core::backends::Kinds;
 use serde_json::{json, Value};
 
-use super::{edit_settings, options, picked, ArcStep, Page, Shared};
+use super::{edit_settings, options, picked, ArcStep, Page, PhoneSignIn, Shared};
 
 pub const KEY: &str = "settings:coding-clis";
 pub const SURFACE: &str = "settings-agents";
@@ -52,6 +53,11 @@ pub struct Clis {
     typed_code: String,
     /// How an ARC pairs here (none: no ARC row).
     pairing: Option<Arc<dyn super::ArcPairing>>,
+    kinds: Kinds,
+    signing_out: Arc<AtomicBool>,
+    /// The phone "Disconnect" was pressed beside, asked once more.
+    disconnect: Option<usize>,
+    disconnecting: Arc<AtomicBool>,
 }
 
 /// What the document shows.
@@ -103,9 +109,6 @@ enum ArcState {
     Compare { code: String, answer: Option<Box<dyn FnOnce(bool) + Send>> },
 }
 
-/// The Exponential instance a sign-in starts with.
-pub const DEFAULT_INSTANCE: &str = "https://app.exponential.at";
-
 /// How long a sign-in may wait for the browser.
 const SIGN_IN_FOR: Duration = Duration::from_secs(15 * 60);
 
@@ -120,7 +123,7 @@ struct Installed {
 
 impl Clis {
     pub fn new(dir: &Path) -> Clis {
-        let instance = std::env::var("EXP_INSTANCE").ok().filter(|i| !i.trim().is_empty()).unwrap_or_else(|| DEFAULT_INSTANCE.to_string());
+        let instance = api::login::default_instance();
         Clis {
             dir: dir.to_path_buf(),
             installed: Arc::default(),
@@ -136,7 +139,17 @@ impl Clis {
             instance,
             typed_code: String::new(),
             pairing: super::arc_pairing(),
+            kinds: Kinds::default(),
+            signing_out: Arc::default(),
+            disconnect: None,
+            disconnecting: Arc::default(),
         }
+    }
+
+    /// The host's backend kinds: a sign-in registers its backend.
+    pub fn with_kinds(mut self, kinds: Kinds) -> Clis {
+        self.kinds = kinds;
+        self
     }
 
     /// Its ARC pairing given (a demo, a test).
@@ -215,6 +228,11 @@ impl Page for Clis {
     }
 
     fn build(&mut self, _shared: &Shared) -> (Value, Value) {
+        // The phone signed this computer in while a browser did, too: the
+        // first one counts.
+        if !matches!(*self.exp.lock().expect("exp"), Exp::Idle) && self.account().is_some() {
+            self.stop_exponential();
+        }
         // A finished Exponential sign-in asks the join question.
         if self.view == View::Exponential && matches!(*self.exp.lock().expect("exp"), Exp::Found { .. }) {
             self.view = View::Join;
@@ -299,6 +317,7 @@ impl Page for Clis {
             }
             "back" => {
                 self.stop_sign_ins();
+                self.disconnect = None;
                 self.view = View::List;
                 Ok(())
             }
@@ -316,12 +335,34 @@ impl Page for Clis {
                 }
                 Ok(())
             }
+            "signInHere" => {
+                self.view = View::Exponential;
+                self.start_exponential();
+                Ok(())
+            }
             "connect" => {
                 self.start_exponential();
                 Ok(())
             }
             "keepLocal" => {
-                self.keep_local();
+                self.end_found();
+                self.view = View::List;
+                Ok(())
+            }
+            "signOut" => {
+                self.sign_out();
+                Ok(())
+            }
+            "disconnect" => {
+                self.disconnect = context.get("phone").and_then(Value::as_u64).map(|phone| phone as usize);
+                Ok(())
+            }
+            "keepPhone" => {
+                self.disconnect = None;
+                Ok(())
+            }
+            "disconnectPhone" => {
+                self.disconnect_phone(context.get("signOut").and_then(Value::as_bool).unwrap_or(false));
                 Ok(())
             }
             "import" => self.import(),
@@ -374,14 +415,114 @@ impl Clis {
         if let Some(cli) = self.cli.take() {
             cli.stop.store(true, Ordering::SeqCst);
         }
+        self.stop_browser();
+        self.stop_arc();
+    }
+
+    /// The browser sign-in running ends (one that found someone stays).
+    fn stop_browser(&mut self) {
+        let mut exp = self.exp.lock().expect("exp");
         self.exp_stop.store(true, Ordering::SeqCst);
-        {
-            let mut exp = self.exp.lock().expect("exp");
-            if matches!(*exp, Exp::Starting | Exp::Waiting { .. }) {
-                *exp = Exp::Idle;
+        if matches!(*exp, Exp::Starting | Exp::Waiting { .. }) {
+            *exp = Exp::Idle;
+        }
+    }
+
+    /// Somebody is signed in here: no browser sign-in goes on.
+    fn stop_exponential(&mut self) {
+        self.stop_browser();
+        self.end_found();
+        if self.view == View::Join {
+            self.view = View::Exponential;
+        }
+    }
+
+    /// Signs this computer out of Exponential, off the host loop.
+    fn sign_out(&mut self) {
+        let Some(account) = self.account() else { return };
+        if self.signing_out.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let (dir, failure, running) = (self.dir.clone(), Arc::clone(&self.failure), Arc::clone(&self.signing_out));
+        let spawned = std::thread::Builder::new().name("pages-exp-sign-out".into()).spawn(move || {
+            let failed = sign_out(&dir, &account.id);
+            if failed.is_some() {
+                *failure.lock().expect("failure") = failed;
+            }
+            running.store(false, Ordering::SeqCst);
+        });
+        if spawned.is_err() {
+            self.signing_out.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// Ends the pairing, off the host loop; `leave` = the account goes too.
+    fn disconnect_phone(&mut self, leave: bool) {
+        let Some(pairing) = self.pairing.clone().filter(|_| self.disconnect.take().is_some()) else { return };
+        if self.disconnecting.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let account = self.account().filter(|_| leave);
+        let (dir, failure, running) = (self.dir.clone(), Arc::clone(&self.failure), Arc::clone(&self.disconnecting));
+        let spawned = std::thread::Builder::new().name("pages-arc-disconnect".into()).spawn(move || {
+            let mut failed = pairing.disconnect(&dir).err().map(|err| ("Couldn't disconnect the phone".to_string(), err));
+            // After the pairing: no phone can sign it in again. Also when that
+            // failed: it was asked for.
+            if let Some(account) = account {
+                failed = failed.or(sign_out(&dir, &account.id));
+            }
+            if failed.is_some() {
+                *failure.lock().expect("failure") = failed;
+            }
+            running.store(false, Ordering::SeqCst);
+        });
+        if spawned.is_err() {
+            self.disconnecting.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// Who may use this computer, each with its way out: the phones, then
+    /// the Exponential account that is signed in here.
+    fn connected(&self) -> Vec<Value> {
+        let phones = self.pairing.as_ref().map(|pairing| pairing.phones(&self.dir)).unwrap_or_default();
+        let leaving = self.disconnecting.load(Ordering::SeqCst);
+        let account = self.account();
+        let mut rows = Vec::new();
+        for (n, name) in phones.iter().enumerate() {
+            rows.push(way_out(&format!("arc_phone_{n}"), name, "Phone", "smartphone", "Disconnect", leaving, json!({"event": {"name": "disconnect", "context": {"phone": n}}})));
+            if self.disconnect == Some(n) {
+                let line = if phones.len() > 1 { "Your other phones and your ARC lose this computer too." } else { "Your ARC no longer gets answers from this computer." };
+                let mut ask = vec![text("arc_disconnect_title", &format!("Disconnect {name}?"), "label"), text("arc_disconnect_line", line, "muted")];
+                // The account doesn't go with the phone: said, and offered.
+                let mut choices = vec![("arc_disconnect_yes", "Disconnect", false)];
+                if let Some(account) = &account {
+                    ask.push(text("arc_disconnect_account", &format!("Exponential stays signed in as {}.", account.email), "muted"));
+                    choices = vec![("arc_disconnect_out", "Disconnect and sign out", true), ("arc_disconnect_yes", "Disconnect only", false)];
+                    if !self.pairing.as_ref().is_some_and(|pairing| pairing.scan_account(&self.dir, &account.id)) {
+                        choices.reverse();
+                    }
+                }
+                let mut buttons: Vec<Value> = choices
+                    .into_iter()
+                    .enumerate()
+                    .map(|(at, (id, label, leave))| button(id, label, if at == 0 { "default" } else { "secondary" }, json!({"event": {"name": "disconnectPhone", "context": {"signOut": leave}}})))
+                    .collect();
+                buttons.push(button("arc_disconnect_no", "Cancel", "ghost", json!({"event": {"name": "keepPhone"}})));
+                ask.push(json!({"id": "arc_disconnect_choice", "component": "Box", "style": {"display": "flex", "flexWrap": "wrap", "gap": 8}, "children": buttons}));
+                rows.push(json!({"id": "arc_disconnect", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": ask}));
             }
         }
-        self.stop_arc();
+        // Also once no phone is connected any more.
+        if let Some(account) = account {
+            let leaving = self.signing_out.load(Ordering::SeqCst);
+            rows.push(way_out("arc_account", "Exponential", &account.email, "brand-exponential", "Sign out", leaving, json!({"event": {"name": "signOut"}})));
+        }
+        rows
+    }
+
+    /// Whether to show "Confirm on your phone".
+    fn on_the_phone(&self) -> bool {
+        self.account().is_none() && self.pairing.as_ref().is_some_and(|pairing| pairing.phone_sign_in(&self.dir) == PhoneSignIn::Confirm)
     }
 
     /// The pairing running ends (its writes after this are dropped).
@@ -413,7 +554,10 @@ impl Clis {
         // #AOS-6 connects Dots; Duet has no bridge yet.
         rows.push(list_row("dots", "Dots", DOTS, "Coming soon", false));
         rows.push(list_row("duet", "Duet", DUET, "Coming soon", false));
-        let exponential = self.account().map(|account| account.email).unwrap_or_else(|| "Sign in".to_string());
+        let exponential = self.account().map(|account| account.email).unwrap_or_else(|| match self.on_the_phone() {
+            true => "Confirm on your phone".to_string(),
+            false => "Sign in".to_string(),
+        });
         rows.push(list_row("exponential", "Exponential", Lead::Icon("brand-exponential"), &exponential, true));
         let mut children = vec![json!({"id": "agents_list", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": rows})];
         if let Some(pairing) = &self.pairing {
@@ -468,6 +612,16 @@ impl Clis {
         let mut children = vec![back(), json!({"id": "exp_title", "component": "Text", "props": {"text": "Exponential", "variant": "title"}})];
         if let Some(account) = self.account() {
             children.push(json!({"id": "exp_account", "component": "Row", "props": {"title": account.email, "meta": account.instance_url, "icon": "brand-exponential", "surface": "card"}}));
+            let leaving = self.signing_out.load(Ordering::SeqCst);
+            children.push(json!({"id": "exp_sign_out_box", "component": "Box", "children": [
+                {"id": "exp_sign_out", "component": "Button", "props": {"label": "Sign out", "variant": "secondary", "disabled": leaving, "loading": leaving},
+                    "on": {"press": {"event": {"name": "signOut"}}}},
+            ]}));
+            return children;
+        }
+        let idle = matches!(*self.exp.lock().expect("exp"), Exp::Idle);
+        if idle && self.on_the_phone() {
+            children.extend(confirm_on_phone(json!({"event": {"name": "connect"}})));
             return children;
         }
         match &*self.exp.lock().expect("exp") {
@@ -486,14 +640,21 @@ impl Clis {
     }
 
     fn arc_view(&self) -> Vec<Value> {
-        let mut children = vec![back(), json!({"id": "arc_title", "component": "Text", "props": {"text": "Pair an ARC", "variant": "title"}})];
-        let paired = self.pairing.as_ref().and_then(|pairing| pairing.paired(&self.dir));
-        match &*self.arc.lock().expect("arc") {
+        let paired = self.pairing.as_ref().is_some_and(|pairing| pairing.paired(&self.dir).is_some());
+        let title = if paired { "ARC" } else { "Pair an ARC" };
+        let mut children = vec![back(), json!({"id": "arc_title", "component": "Text", "props": {"text": title, "variant": "title"}})];
+        let state = self.arc.lock().expect("arc");
+        let connected = if matches!(*state, ArcState::Idle) { self.connected() } else { Vec::new() };
+        if !connected.is_empty() {
+            children.push(json!({"id": "arc_connected", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": connected}));
+        }
+        match &*state {
+            ArcState::Idle if self.on_the_phone() => {
+                // The browser sign-in is on Exponential's view.
+                children.extend(confirm_on_phone(json!({"event": {"name": "signInHere"}})));
+            }
             ArcState::Idle => {
-                if let Some(name) = &paired {
-                    children.push(json!({"id": "arc_paired", "component": "Row", "props": {"title": name, "meta": "Paired", "icon": "smartphone", "surface": "card"}}));
-                }
-                let label = if paired.is_some() { "Pair another" } else { "Pair" };
+                let label = if paired { "Pair another" } else { "Pair" };
                 children.push(button("arc_pair", label, "default", json!({"event": {"name": "pair"}})));
             }
             ArcState::Starting => children.push(text("arc_wait", "Starting…", "muted")),
@@ -584,7 +745,7 @@ impl Clis {
         let stop = Arc::new(AtomicBool::new(false));
         self.exp_stop = Arc::clone(&stop);
         *self.exp.lock().expect("exp") = Exp::Starting;
-        let instance = api::login::normalize_instance_url(if self.instance.is_empty() { DEFAULT_INSTANCE } else { &self.instance });
+        let instance = api::login::normalize_instance_url(if self.instance.is_empty() { api::login::DEFAULT_INSTANCE } else { &self.instance });
         let (exp, failure) = (Arc::clone(&self.exp), Arc::clone(&self.failure));
         let _ = std::thread::Builder::new().name("pages-exp-sign-in".into()).spawn(move || {
             let found = sign_in_exponential(&instance, &exp, &stop).map(|(token, user)| {
@@ -614,14 +775,13 @@ impl Clis {
         });
     }
 
-    /// Keep local: nothing joins; the browser's session ends.
-    fn keep_local(&mut self) {
+    /// Whoever the browser found doesn't join: that session ends.
+    fn end_found(&mut self) {
         if let Exp::Found { instance, token, .. } = std::mem::take(&mut *self.exp.lock().expect("exp")) {
             let _ = std::thread::Builder::new().name("pages-exp-sign-out".into()).spawn(move || {
                 let _ = api::login::AuthClient::new().sign_out(&instance, &token);
             });
         }
-        self.view = View::List;
     }
 
     /// Import: this computer signs in to the account; the daemon then adopts
@@ -632,16 +792,24 @@ impl Clis {
     fn import(&mut self) -> Result<(), String> {
         let Exp::Found { instance, token, user, .. } = std::mem::take(&mut *self.exp.lock().expect("exp")) else { return Ok(()) };
         self.view = View::List;
-        let (dir, failure) = (self.dir.clone(), Arc::clone(&self.failure));
+        let (dir, failure, kinds) = (self.dir.clone(), Arc::clone(&self.failure), self.kinds.clone());
         std::thread::Builder::new()
             .name("pages-exp-import".into())
             .spawn(move || {
-                let auth = api::accounts::AuthStore::load(dir);
-                match auth.sign_in(&instance, &token, &user) {
-                    Ok(account) => {
+                use api::accounts::{AuthStore, First};
+                match AuthStore::sign_in_first(&dir, &instance, &token, &user, &|| false) {
+                    // The phone was first: its account stays.
+                    Ok(First::Taken | First::Stopped) => {
+                        let _ = api::login::AuthClient::new().sign_out(&instance, &token);
+                    }
+                    Ok(First::SignedIn(auth, account)) => {
                         let trpc = api::trpc::TrpcClient::new(&instance, auth.token_provider(&account.id));
                         if let Err(err) = api::users::ensure_personal_key(&trpc, auth.token_store(), &account.id) {
                             log::warn!("pages: the personal key waits: {err}");
+                        }
+                        // Beside an ARC the host doesn't look for it itself.
+                        if let Err(err) = crate::machine::adopt_sign_in(&dir, &kinds) {
+                            *failure.lock().expect("failure") = Some(("Couldn't import this computer".into(), err));
                         }
                     }
                     Err(err) => {
@@ -754,6 +922,17 @@ fn sign_in_cli(dir: &Path, agent: CodingAgent, state: &Mutex<CliState>, stop: &A
     }
 }
 
+/// The phone signs this computer in; `here` = the browser sign-in instead.
+fn confirm_on_phone(here: Value) -> Vec<Value> {
+    vec![
+        json!({"id": "phone_confirm", "component": "Box", "style": {"display": "flex", "alignItems": "center", "gap": 8}, "children": [
+            {"id": "phone_wait", "component": "Spinner", "props": {"size": "sm"}},
+            text("phone_title", "Confirm on your phone", "body"),
+        ]}),
+        json!({"id": "phone_here_box", "component": "Box", "children": [button("phone_here", "Sign in here instead", "secondary", here)]}),
+    ]
+}
+
 /// Exponential's sign-in in the browser (the device code flow): the token
 /// and who it is, written nowhere.
 fn sign_in_exponential(instance: &str, exp: &Mutex<Exp>, stop: &AtomicBool) -> Result<(String, api::login::AuthUser), String> {
@@ -767,27 +946,14 @@ fn sign_in_exponential(instance: &str, exp: &Mutex<Exp>, stop: &AtomicBool) -> R
         }
         *shown = Exp::Waiting { url, code: grant.user_code.clone() };
     }
-    let deadline = Instant::now() + Duration::from_secs(grant.expires_in);
-    let mut interval = Duration::from_secs(grant.interval.max(1));
-    loop {
-        if Instant::now() >= deadline {
-            return Err("The sign-in page expired.".into());
-        }
-        std::thread::sleep(interval);
-        if stop.load(Ordering::SeqCst) {
-            return Err("stopped".into());
-        }
-        match client.poll_device_token(instance, &grant.device_code).map_err(|err| err.to_string())? {
-            api::login::DevicePoll::Authorized { token } => {
-                let user = client.fetch_session(instance, &token).map_err(|err| err.to_string())?.ok_or("The sign-in did not resolve to an account.")?;
-                return Ok((token, user));
-            }
-            api::login::DevicePoll::Pending => {}
-            api::login::DevicePoll::SlowDown => interval += Duration::from_secs(5),
-            api::login::DevicePoll::Expired => return Err("The sign-in page expired.".into()),
-            api::login::DevicePoll::Denied => return Err("Declined in the browser.".into()),
-        }
-    }
+    use api::login::DeviceSignInError as Why;
+    let token = client.wait_for_device(instance, &grant, &|| stop.load(Ordering::SeqCst)).map_err(|why| match why {
+        Why::Expired => "The sign-in page expired.",
+        Why::Denied => "Declined in the browser.",
+        _ => "The server refused the sign-in.",
+    })?;
+    let user = client.fetch_session(instance, &token).map_err(|err| err.to_string())?.ok_or("The sign-in did not resolve to an account.")?;
+    Ok((token, user))
 }
 
 /// Whether a computer's `agentAccounts` knows `email` for `agent`.
@@ -865,6 +1031,21 @@ fn group(id: &str, title: &str, rows: Vec<Value>) -> Value {
     let mut children = vec![json!({"id": format!("{id}_title"), "component": "Text", "props": {"text": title, "variant": "label"}})];
     children.extend(rows);
     json!({"id": id, "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": children})
+}
+
+/// Signs `account` out; the toast when something of it stays.
+fn sign_out(dir: &Path, account: &str) -> Option<(String, String)> {
+    match crate::machine::sign_out(dir, account) {
+        Ok(true) => None,
+        Ok(false) => Some((api::users::KEY_LEFT.0.into(), api::users::KEY_LEFT.1.into())),
+        Err(err) => Some(("Couldn't sign out".into(), err)),
+    }
+}
+
+/// A row for whoever may use this computer, with the button that ends it.
+fn way_out(id: &str, title: &str, detail: &str, icon: &str, label: &str, leaving: bool, press: Value) -> Value {
+    json!({"id": id, "component": "Row", "props": {"title": title, "subtitle": detail, "icon": icon, "surface": "card"}, "slots": {"trailing":
+        {"id": format!("{id}_out"), "component": "Button", "props": {"label": label, "variant": "secondary", "size": "sm", "disabled": leaving, "loading": leaving}, "on": {"press": press}}}})
 }
 
 fn back() -> Value {
@@ -1002,6 +1183,178 @@ mod tests {
         assert_eq!(page.view, View::List);
         assert!(api::accounts::AuthStore::load(dir.clone()).signed_in_accounts().is_empty());
         assert!(!dir.join("cli-device-key").exists(), "no key minted");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The phone signs this computer in while the flag says so.
+    struct Phone(Arc<AtomicBool>);
+
+    impl crate::pages::ArcPairing for Phone {
+        fn paired(&self, _dir: &Path) -> Option<String> {
+            Some("ARC".into())
+        }
+
+        fn pair(&self, _dir: &Path, _stop: mpsc::Receiver<()>, _on_step: &mut dyn FnMut(ArcStep)) -> Result<String, String> {
+            Err("paired".into())
+        }
+
+        fn phone_sign_in(&self, _dir: &Path) -> PhoneSignIn {
+            if self.0.load(Ordering::SeqCst) { PhoneSignIn::Confirm } else { PhoneSignIn::None }
+        }
+    }
+
+    fn shown(page: &mut Clis) -> String {
+        page.build(&Shared::default()).0.to_string()
+    }
+
+    /// While the phone signs this computer in, every view says so and offers
+    /// the browser; when it ends, the page is back at its choices by itself.
+    #[test]
+    fn the_phone_confirms_or_the_browser_does() {
+        let dir = temp();
+        let asks = Arc::new(AtomicBool::new(true));
+        let mut page = Clis::new(&dir).with_installed(vec![true, true]).with_pairing(Arc::new(Phone(Arc::clone(&asks))));
+        assert!(shown(&mut page).contains("Confirm on your phone"));
+        for (view, choice) in [("arc", "arc_pair"), ("exponential", "exp_connect")] {
+            press(&mut page, "open", json!({"view": view}));
+            let text = shown(&mut page);
+            assert!(text.contains("Confirm on your phone") && text.contains("Sign in here instead") && !text.contains(choice), "{view}: {text}");
+            asks.store(false, Ordering::SeqCst);
+            let text = shown(&mut page);
+            assert!(!text.contains("Confirm on your phone") && text.contains(choice), "{view}: {text}");
+            asks.store(true, Ordering::SeqCst);
+        }
+        // Here instead, at any time (nobody answers on that port).
+        page.instance = "http://127.0.0.1:9".into();
+        press(&mut page, "open", json!({"view": "arc"}));
+        press(&mut page, "signInHere", json!({}));
+        assert_eq!(page.view, View::Exponential);
+        // The phone was first: its account shows, with a way out, and the
+        // browser's is dropped.
+        let user: api::login::AuthUser = serde_json::from_value(json!({"id": "u1", "email": "me@x.at"})).unwrap();
+        api::accounts::AuthStore::load(dir.clone()).sign_in("http://127.0.0.1:9", "t", &user).unwrap();
+        *page.exp.lock().unwrap() = Exp::Found { instance: "http://127.0.0.1:9".into(), token: "u".into(), user, mine: Ok(Vec::new()) };
+        let text = shown(&mut page);
+        assert!(text.contains("me@x.at") && text.contains("Sign out") && !text.contains("Import"), "{text}");
+        assert!(matches!(*page.exp.lock().unwrap(), Exp::Idle));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two phones until somebody disconnects, which fails the first time.
+    #[derive(Default)]
+    struct Phones(Mutex<(usize, bool)>);
+
+    impl crate::pages::ArcPairing for Phones {
+        fn paired(&self, _dir: &Path) -> Option<String> {
+            (!self.0.lock().unwrap().1).then(|| "desk".into())
+        }
+
+        fn pair(&self, _dir: &Path, _stop: mpsc::Receiver<()>, _on_step: &mut dyn FnMut(ArcStep)) -> Result<String, String> {
+            Err("paired".into())
+        }
+
+        fn phones(&self, _dir: &Path) -> Vec<String> {
+            if self.0.lock().unwrap().1 { Vec::new() } else { vec!["Anna's iPhone".into(), "{\"@path\": \"/x\"}".into()] }
+        }
+
+        fn scan_account(&self, _dir: &Path, _account: &str) -> bool {
+            self.0.lock().unwrap().0 == 0
+        }
+
+        fn disconnect(&self, _dir: &Path) -> Result<(), String> {
+            let mut state = self.0.lock().unwrap();
+            state.0 += 1;
+            state.1 = state.0 > 1;
+            if state.1 { Ok(()) } else { Err("the list can't be written".into()) }
+        }
+    }
+
+    /// The phones and the account that is signed in, each with its way out.
+    #[test]
+    fn who_is_connected_can_be_sent_away() {
+        let dir = temp();
+        let phones = Arc::new(Phones::default());
+        let mut page = Clis::new(&dir).with_installed(vec![true, true]).with_pairing(phones.clone());
+        press(&mut page, "open", json!({"view": "arc"}));
+        let text = shown(&mut page);
+        assert!(text.contains("Anna's iPhone") && text.contains("Disconnect") && !text.contains("Sign out"), "{text}");
+        let user: api::login::AuthUser = serde_json::from_value(json!({"id": "u1", "email": "me@x.at"})).unwrap();
+        api::accounts::AuthStore::load(dir.clone()).sign_in("http://127.0.0.1:9", "t", &user).unwrap();
+        let root = page.build(&Shared::default()).0;
+        let rows = root["children"].as_array().unwrap().iter().find(|node| node["id"] == "arc_connected").unwrap()["children"].clone();
+        let row = |n: usize| (rows[n]["props"]["title"].as_str().unwrap(), rows[n]["props"]["subtitle"].as_str().unwrap(), rows[n]["slots"]["trailing"]["props"]["label"].as_str().unwrap());
+        assert_eq!(row(0), ("Anna's iPhone", "Phone", "Disconnect"));
+        assert_eq!(row(1).0, "{\"@path\": \"/x\"}", "a name stays text");
+        assert_eq!(row(2), ("Exponential", "me@x.at", "Sign out"));
+
+        // Nothing goes before the second press.
+        press(&mut page, "disconnectPhone", json!({}));
+        press(&mut page, "disconnect", json!({"phone": 0}));
+        let text = shown(&mut page);
+        assert!(text.contains("Disconnect Anna's iPhone?") && text.contains("Exponential stays signed in as me@x.at."), "{text}");
+        let order = |text: &str| text.find("Disconnect and sign out").unwrap() < text.find("Disconnect only").unwrap();
+        assert!(order(&text), "the phone's scan signed it in");
+        press(&mut page, "keepPhone", json!({}));
+        assert!(!shown(&mut page).contains("Disconnect Anna's iPhone?"));
+        assert_eq!(phones.0.lock().unwrap().0, 0);
+
+        let away = |page: &mut Clis| {
+            press(page, "disconnect", json!({"phone": 0}));
+            // The fake says so after the first try.
+            assert_eq!(order(&shown(page)), phones.0.lock().unwrap().0 == 0);
+            press(page, "disconnectPhone", json!({"signOut": false}));
+            while page.disconnecting.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            shown(page)
+        };
+        assert!(away(&mut page).contains("Anna's iPhone"));
+        assert_eq!(page.toast().unwrap().0, "Couldn't disconnect the phone");
+        let text = away(&mut page);
+        assert!(!text.contains("Anna's iPhone") && text.contains("Pair an ARC"), "{text}");
+        assert!(text.contains("me@x.at") && text.contains("Sign out"), "still signed in, and a way out: {text}");
+        assert!(page.toast().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An ARC is paired and runs; Import on that computer: the running host
+    /// finds Exponential on its next look, and the ARC's entry (its worker)
+    /// stays as it was.
+    #[test]
+    fn an_import_beside_an_arc_is_picked_up_by_the_running_host() {
+        use crate::machine::{layout, Layout};
+        use runner_core::backends::{Entry, Kind, Registry, Worker};
+        struct ArcKind;
+        impl Kind for ArcKind {
+            fn name(&self) -> &'static str { "arc" }
+            fn usage(&self) -> &'static str { "" }
+            fn configure(&self, _: &Path, _: &[String]) -> Result<Value, String> { Ok(json!({})) }
+            fn suggest_id(&self, _: &Value) -> String { "arc".into() }
+            fn describe(&self, _: &Entry) -> String { String::new() }
+            fn run(&self, _: Worker) -> Result<u8, String> { Ok(0) }
+        }
+        let dir = temp();
+        let kinds = Kinds::new(vec![Arc::new(crate::exponential_kind::ExponentialKind), Arc::new(ArcKind), Arc::new(crate::local_kind::LocalKind::default())]);
+        let registry: Registry = serde_json::from_value(json!({"backends": [{"id": "arc", "kind": "arc", "config": {"device": "d1"}}]})).unwrap();
+        registry.save(&dir).unwrap();
+        let hosted = || match layout(&dir, &kinds) {
+            Ok(Layout::Supervised(hosted)) => hosted,
+            other => panic!("{other:?}"),
+        };
+        let before = hosted();
+        assert_eq!(before.ids(), ["arc", "local"]);
+        let mut page = Clis::new(&dir).with_installed(vec![true, true]).with_kinds(kinds.clone());
+        let user: api::login::AuthUser = serde_json::from_value(json!({"id": "u1", "email": "me@x.at"})).unwrap();
+        *page.exp.lock().unwrap() = Exp::Found { instance: "http://127.0.0.1:9".into(), token: "t".into(), user, mine: Ok(Vec::new()) };
+        press(&mut page, "import", json!({}));
+        let at = Instant::now();
+        while hosted().ids().len() < 3 && at.elapsed() < Duration::from_secs(60) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let after = hosted();
+        assert_eq!(after.ids(), ["arc", "exponential", "local"], "Exponential runs beside the ARC");
+        assert_eq!(after.get("arc"), before.get("arc"), "the ARC's worker stays");
+        assert!(page.toast().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

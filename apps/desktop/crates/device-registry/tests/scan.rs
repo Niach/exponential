@@ -179,3 +179,16 @@ fn a_scanned_computer_becomes_a_runner_and_nothing_else() {
     let other = PairRequest::new(&[4; 32], DeviceKind::Runner, Caps::RUNNER, "MacBook");
     assert_eq!(me.approve_scanned(&link, &device, &other, 1).unwrap_err(), Error::NotAsked);
 }
+
+#[test]
+fn a_name_is_plain_text_on_one_short_line() {
+    let shown = |name: &str| device_registry::shown_name(name, "Phone");
+    assert_eq!(shown("Anna's iPhone"), "Anna's iPhone");
+    assert_eq!(shown("  Anna\n\u{1b}[2J\u{202e}\t iPhone "), "Anna [2J iPhone");
+    assert_eq!(shown("📱 \u{e0041}Pixel\u{200b}"), "📱 Pixel");
+    for nothing in ["", " \n ", "\u{200b}\u{3164}\u{2800}", "\u{200d}\u{fe0f}", "\u{202e}\u{2066}"] {
+        assert_eq!(shown(nothing), "Phone", "{nothing:?}");
+    }
+    let long = shown(&"ä".repeat(500));
+    assert_eq!(long, "ä".repeat(16), "32 bytes, no half letter");
+}

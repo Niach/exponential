@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use arc_display::Display;
 use arc_proto::frame::{fragment, Fragmenter, Kind, Reassembler};
 use arc_proto::local::{Local, Screen};
-use arc_proto::noise::Initiator;
+use arc_proto::noise::{HandshakePayload, Initiator};
 use arc_proto::relay::{forwards, Direction, Envelope};
 use arc_proto::sealed::{Command, Event, Priority, Sealed, State};
 use arc_proto::transport::Transport;
@@ -35,13 +35,25 @@ use backend_arc::hub::{
 };
 use backend_arc::modules::Modules;
 use backend_arc::net::StaticTrust;
-use backend_arc::session::Me;
+use backend_arc::session::{Me, Trust};
 use backend_arc::speech::{Speech, SpeechEvent};
 use backend_arc::trouble::Trouble;
 use device_registry::{DeviceCert, Registry, UserId};
 use serde_json::{json, Value};
 
 const PHONE: &str = "phone-endpoint-id";
+
+/// The user's devices as in the registry, and [`PHONE`] is their phone.
+struct ThroughPhone(StaticTrust);
+
+impl Trust for ThroughPhone {
+    fn check(&self, peer: &HandshakePayload) -> Result<(), String> {
+        self.0.check(peer)
+    }
+    fn is_phone(&self, endpoint: &str) -> bool {
+        endpoint == PHONE
+    }
+}
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../arc")
@@ -428,7 +440,7 @@ fn rig_with(
         .unwrap();
     let hub = Hub::new(
         me,
-        Arc::new(StaticTrust(registry)),
+        Arc::new(ThroughPhone(StaticTrust(registry))),
         Box::new(speech),
         Box::new(agent),
         Display::new(None),

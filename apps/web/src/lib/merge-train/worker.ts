@@ -89,6 +89,9 @@ import {
 } from "@/lib/merge-train/messages"
 import { missingPrPictures, postedMissingPictures, postPicturesWait } from "@/lib/merge-train/pictures"
 import { buildUnits, decideRun, passClock, queuePositions, subtreeIdle, subtreeWorking, type PlanRun } from "@/lib/merge-train/plan"
+import { ciEnabled } from "@/lib/ci/enabled"
+import { runnerStanding } from "@/lib/ci/standing"
+import { WAITING_JOB_KEY } from "@/lib/ci/waiting-job"
 import { isRepoDefaultBranch, LIVE_PR_STATES, loadRepoDefaultBranches } from "@/lib/pr-merge-guard"
 import type { Tx } from "@/lib/sessions/tx"
 import { generateTxId } from "@/lib/trpc"
@@ -108,6 +111,10 @@ export const RUN_TIMEOUT_MS = 6 * 60 * 60_000
 export const PIPELINE_ERROR_BACKOFF_MS = 10 * 60_000
 /** The forge refused a fast-forward (the App off the bypass list): wait. */
 export const REFUSED_BACKOFF_MS = 30 * 60_000
+
+/** #EXP-2942: a live run that only waits for a CI runner is given up once the
+ *  runners have been away this long (a restarted one is back sooner). */
+export const RUNNER_AWAY_MS = 10 * 60_000
 
 const LIVE_RUN_STATES = [`dispatching`, `testing`] as const
 const PASSING = new Set([`success`, `neutral`, `skipped`])
@@ -164,7 +171,7 @@ export interface StepContext {
   /** #EXP-2214: the commit a landing put on the base (the Landed history). */
   landedSha?: string | null
   /** Extra columns written with the step (merge_wait, the run id, …). */
-  extra?: Partial<Pick<PrRow, `mergeWait` | `mergeTrainId` | `mergeHeadSha` | `mergePosition` | `mergeNowBy` | `mergeNowRed`>>
+  extra?: Partial<Pick<PrRow, `mergeWait` | `mergeTrainId` | `mergeHeadSha` | `mergePosition` | `mergeNowBy` | `mergeNowRed` | `mergeQueuedSince`>>
   /** The holder's words (`pr update {hold: true, note}`) for the held line. */
   holdNote?: string | null
 }
@@ -582,11 +589,60 @@ async function stillDraft(repo: RepoRow, pr: PrRow, forge: Forge, now: Date): Pr
   return false
 }
 
+/** #EXP-2942 (merge-train.json NO RUNNER ONLINE): which of `prs` can go on only
+ *  with one of the team's CI runners: every PR of a hosted repository (a
+ *  runner composes its train), else one whose own CI run at its newest head
+ *  holds a gating job that its paths did not skip. With no required names
+ *  that job gates a train only where our CI also runs on trains: a
+ *  repository whose CI never did says so with its first one (`pollRun`). */
+async function needRunner(repo: RepoRow, prs: readonly PrRow[], requiredOf: (base: string) => readonly string[]): Promise<Set<string>> {
+  if (repo.provider === `ecode`) return new Set(prs.map((pr) => pr.id))
+  if (prs.length === 0 || !ciEnabled({ provider: repo.provider, ciConfig: repo.ciConfig ?? null })) return new Set()
+  const jobs = await db
+    .select({ pullRequestId: ciRuns.pullRequestId, sha: ciRuns.sha, check: ciJobs.check, conclusion: ciJobs.conclusion })
+    .from(ciJobs)
+    .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+    .where(and(inArray(ciRuns.pullRequestId, prs.map((pr) => pr.id)), eq(ciRuns.provider, `exponential`), eq(ciRuns.trigger, `pull_request`)))
+    .orderBy(desc(ciRuns.number))
+  const [onTrains] = await db
+    .select({ id: ciRuns.id })
+    .from(ciRuns)
+    .where(and(eq(ciRuns.repositoryId, repo.id), eq(ciRuns.provider, `exponential`), eq(ciRuns.trigger, `merge_train`)))
+    .limit(1)
+  const needs = new Set<string>()
+  for (const pr of prs) {
+    const mine = jobs.filter((job) => job.pullRequestId === pr.id)
+    const names = requiredOf(pr.base)
+    if (mine.some((job) => job.sha === mine[0]!.sha && job.conclusion !== `skipped` && (names.length === 0 ? onTrains !== undefined : names.includes(job.check)))) needs.add(pr.id)
+  }
+  return needs
+}
+
+/** The PRs that wait for a CI runner now; empty while one is online or the
+ *  team never set one up. A Merge now off a hosted repository is untested. */
+async function runnerWaits(repo: RepoRow, prs: readonly PrRow[], inputs: ReadinessInputs, now: Date): Promise<Set<string>> {
+  if (prs.length === 0 || (await runnerStanding(repo.teamId, now)).state !== `away`) return new Set()
+  const waits = await needRunner(repo, prs, (base) => inputs.required.get(base) ?? [])
+  for (const pr of prs) {
+    if (pr.mergeNow && repo.provider !== `ecode`) waits.delete(pr.id)
+    // A train it rode was given up for want of a runner (a Merge now that is
+    // tested too: the press itself cleared the wait).
+    if (pr.mergeState === `queued` && pr.mergeWait === `runner`) waits.add(pr.id)
+  }
+  return waits
+}
+
+/** Its 24 h clock stands still while it waits for a runner; written twice a
+ *  day at most (#ERR-40: every write is a synced update). */
+const heldClock = (pr: PrRow, now: Date) =>
+  pr.mergeQueuedSince && now.getTime() - pr.mergeQueuedSince.getTime() > (MERGE_TRAIN_LIMITS.hours / 2) * 3_600_000 ? { mergeQueuedSince: now } : {}
+
 async function readiness(repo: RepoRow, prs: PrRow[], forge: Forge, now: Date): Promise<void> {
   for (const pr of prs) {
     if (pr.state === `draft` && !(await stillDraft(repo, pr, forge, now))) pr.state = `open`
   }
   const inputs = await readinessInputs(prs, repo, forge)
+  const away = await runnerWaits(repo, prs, inputs, now)
   const at = now.toISOString()
   for (const pr of prs) {
     const base = pr.base
@@ -637,9 +693,12 @@ async function readiness(repo: RepoRow, prs: PrRow[], forge: Forge, now: Date): 
       const ready = (pr.mergeState === `queued` && wait === `session`) || (pr.mergeNow && wait !== `draft`) ? null : wait
       // #FEED-314: a queued PR the forge refused keeps saying so until a
       // run composes it again (`train_start` clears it).
-      const shown = ready === null && pr.mergeState === `queued` && pr.mergeWait === `forge` ? `forge` : ready
-      await stepPullRequest(pr.id, { type: `readiness`, wait, at }, { base, now, extra: { mergeWait: shown } })
+      // #EXP-2942: one that needs a CI runner says so while none is online.
+      const shown = ready === null && away.has(pr.id) ? `runner` : ready === null && pr.mergeState === `queued` && pr.mergeWait === `forge` ? `forge` : ready
+      const stands = shown === `runner` || (shown === `checks` && away.has(pr.id))
+      await stepPullRequest(pr.id, { type: `readiness`, wait, at }, { base, now, extra: { mergeWait: shown, ...(stands ? heldClock(pr, now) : {}) } })
       if (wait === `pictures`) await db.transaction((tx) => postPicturesWait(tx, pr, missing))
+      if (stands) continue
     }
     await stepPullRequest(pr.id, { type: `tick`, now: at }, { base, now })
   }
@@ -684,7 +743,7 @@ async function releaseFinished(repo: RepoRow, forge: Forge): Promise<void> {
   }
 }
 
-async function requeue(ids: string[], base: string, now: Date, wait?: `forge`): Promise<void> {
+async function requeue(ids: string[], base: string, now: Date, wait?: `forge` | `runner`): Promise<void> {
   for (const id of ids) await stepPullRequest(id, { type: `train_requeued` }, { base, now, ...(wait ? { extra: { mergeWait: wait } } : {}) })
 }
 
@@ -888,6 +947,32 @@ async function bridgeOf(repo: RepoRow, run: RunRow, target: string, runIds: read
   return { target: fr, forge, required, only }
 }
 
+/** #EXP-2942: whether what still holds run at `head` is only the wait for a CI
+ *  runner, and the team's have been away for `RUNNER_AWAY_MS`: every open
+ *  gating check is one of our own jobs that nobody can take. */
+async function waitsForRunner(repo: RepoRow, head: string, checks: TrainCheck[], required: readonly string[], now: Date): Promise<boolean> {
+  const standing = await runnerStanding(repo.teamId, now)
+  if (standing.state !== `away` || (standing.since && now.getTime() - standing.since.getTime() < RUNNER_AWAY_MS)) return false
+  const queued = await db
+    .select({ key: ciJobs.key, check: ciJobs.check })
+    .from(ciJobs)
+    .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+    .where(and(eq(ciRuns.repositoryId, repo.id), eq(ciRuns.sha, head), eq(ciRuns.trigger, `merge_train`), eq(ciRuns.provider, `exponential`), eq(ciJobs.status, `queued`)))
+  if (queued.length === 0) return false
+  // A run that could not be planned yet: its checks have no names.
+  const unplanned = queued.some((job) => job.key === WAITING_JOB_KEY)
+  const ours = new Set(queued.map((job) => job.check))
+  const open = checks.filter((check) => check.status !== `completed` && (required.length === 0 || required.includes(check.name))).map((check) => check.name)
+  const missing = required.filter((name) => !checks.some((check) => check.name === name))
+  if (missing.length > 0 && !unplanned) return false
+  return open.length + missing.length > 0 && open.every((name) => ours.has(name))
+}
+
+async function trainHasRun(trainId: string): Promise<boolean> {
+  const [row] = await db.select({ id: ciRuns.id }).from(ciRuns).where(eq(ciRuns.mergeTrainId, trainId)).limit(1)
+  return row !== undefined
+}
+
 async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Promise<boolean> {
   const fr = forgeRepo(repo)
   const units = run.units
@@ -964,6 +1049,23 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   if (verdict.state === `green` && dispatched && required.length === 0 && settles.forge.checksSettled) {
     const settled = await settles.forge.checksSettled(settles.target, outcome.head!, bridged?.only).catch(() => null)
     if (settled !== true) verdict.state = `pending`
+  }
+  if (verdict.state === `pending` && dispatched && (await waitsForRunner(repo, outcome.head!, checks, required, now))) {
+    // #EXP-2942: it would hold the queue until its timeout. Its PRs that need
+    // a runner wait outside the batches; the others go on without them.
+    const ids = [...units.flat(), ...pendingIds]
+    const needs = await needRunner(repo, ids.flatMap((id) => prs.get(id) ?? []), () => required)
+    for (const id of ids) await requeue([id], run.base, now, needs.size === 0 || needs.has(id) ? `runner` : undefined)
+    await finishRun(run, `cancelled`, { error: `no CI runner of the team is online or switched on` })
+    return false
+  }
+  if (verdict.state === `pending` && dispatched && !bridged && repo.provider === `ecode` && checks.length === 0 && !(await trainHasRun(run.id))) {
+    // #EXP-2942: its run waited for a runner and then had nothing to run (the
+    // file fires on no train, or CI was switched off): composed again, the
+    // train says so itself.
+    await requeue([...units.flat(), ...pendingIds], run.base, now)
+    await finishRun(run, `cancelled`, { error: `the train's CI run had nothing to run` })
+    return false
   }
   if (verdict.state === `pending`) {
     if (now.getTime() - run.createdAt.getTime() <= RUN_TIMEOUT_MS) return true
@@ -1745,14 +1847,18 @@ export async function advanceRepository(repositoryId: string, now: Date = new Da
       const prs = await livePrs(repo.id)
       const stranded = await repairStranded(repo, prs)
       const all = unitsOf(prs)
-      const rides = all.units.map((unit) => !stranded.has(unit[0]!.id))
+      // #EXP-2942: a unit that needs a CI runner while none is online never
+      // holds up the ones behind it.
+      const waiting = new Set(prs.flatMap((pr) => (pr.mergeState === `queued` && pr.mergeWait === `runner` ? [pr.id] : [])))
+      const rides = all.units.map((unit) => !stranded.has(unit[0]!.id) && !unit.some((pr) => waiting.has(pr.id)))
       const units = all.units.filter((_, i) => rides[i])
       const train = all.train.filter((_, i) => rides[i])
       const queue = trainQueue(train)
       const first = queue[0]
       // #EXP-2377: a follow-up that yielded to a Merge now continues once
       // none waits (its units are queued again; one that left is skipped).
-      const resume = yieldedPlan(repo.id, first?.mergeNow === true, now)
+      const paused = yielded.get(repo.id)?.plan.units.flat().some((id) => waiting.has(id)) === true
+      const resume = paused ? null : yieldedPlan(repo.id, first?.mergeNow === true, now)
       if (resume) {
         await startRun(repo, forge, resume.plan, { base: resume.base, bisectOf: resume.bisectOf, now })
         busy = true

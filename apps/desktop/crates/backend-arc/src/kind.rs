@@ -9,12 +9,12 @@ use std::time::Duration;
 
 use eagent::agent::CodingAgent;
 use enet_core::{NetConfig, Node, RelayChoice};
-use runner_core::backends::{Entry, Kind, Worker, EXIT_OK, EXIT_RESTART};
+use runner_core::backends::{Entry, Kind, Registry, Worker, EXIT_OK, EXIT_RESTART};
 use serde_json::{json, Value};
 
 use device_registry::Answer;
 
-use crate::pair::{pair, qr, Progress};
+use crate::pair::{pair_until, qr, Progress};
 use crate::session::hex;
 use crate::store::Store;
 use crate::worker::{self, WorkerConfig};
@@ -32,6 +32,8 @@ pub struct ArcKind {
     /// Whether another build of this binary is installed now: an idle worker
     /// then ends with `EXIT_RESTART`.
     pub renew: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// What the host does once the phone signed this computer in (#ARC-44).
+    pub signed_in: Option<crate::link::SignedIn>,
 }
 
 impl std::fmt::Debug for ArcKind {
@@ -147,6 +149,19 @@ pub struct Settings {
     pub language: String,
     pub speech: bool,
     pub local: bool,
+    /// The phone that scanned this computer's code.
+    pub scanned: Option<String>,
+}
+
+/// A phone that may use this computer, for its screens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Connected {
+    /// Its device key; empty = not known.
+    pub id: String,
+    /// [`device_registry::shown_name`].
+    pub name: String,
+    /// When it last said it is there (unix s).
+    pub seen: u64,
 }
 
 impl Settings {
@@ -165,8 +180,37 @@ impl Settings {
                 .to_string(),
             speech: entry.config.get("speech").and_then(Value::as_bool).unwrap_or(true),
             local: entry.config.get("local").and_then(Value::as_bool).unwrap_or(false),
+            scanned: entry.config_str("phone").map(str::to_string),
         })
     }
+
+    /// The phones that may use this computer, the one that scanned its code
+    /// first. Never empty: a pairing whose list says nothing shows, too.
+    pub fn phones(&self) -> Vec<Connected> {
+        let devices = self.store.load().map(|paired| paired.registry.devices(crate::here::unix_now())).unwrap_or_default();
+        let mut phones: Vec<Connected> = devices
+            .into_iter()
+            .filter(|device| device.status == device_registry::Status::Current && device.cert.kind == device_registry::DeviceKind::Phone)
+            .map(|device| Connected {
+                id: hex(&device.cert.device),
+                name: device_registry::shown_name(&device.cert.name, "Phone"),
+                seen: device.presence.map_or(0, |presence| presence.seen_ms / 1000),
+            })
+            .collect();
+        phones.sort_by_key(|phone| self.scanned.as_ref() != Some(&phone.id));
+        if phones.is_empty() {
+            phones.push(Connected { id: String::new(), name: "Phone".into(), seen: 0 });
+        }
+        phones
+    }
+}
+
+/// Whether the pairing of `device` is gone from this computer's backends
+/// ("Disconnect"): its worker ends by itself, before the host looks. A list
+/// that isn't there or can't be read says nothing.
+pub fn disconnected(data_dir: &Path, device: &str) -> bool {
+    let here = |entry: &Entry| entry.kind == "arc" && entry.config_str("device") == Some(device);
+    matches!(Registry::load(data_dir), Ok(Some(registry)) if !registry.backends.iter().any(here))
 }
 
 /// Pairs a new runner identity under `data_dir`; prints the QR code and the
@@ -212,26 +256,29 @@ pub fn pair_new(data_dir: &Path, a: &AddArgs, stop: impl std::future::Future<Out
         if !a.local {
             let _ = node.online(Duration::from_secs(10)).await;
         }
-        let paired = tokio::select! {
-            paired = pair(node.clone(), seed, &a.name, a.timeout, on_progress) => paired.map_err(|e| e.to_string()),
-            () = stop => Err("stopped".into()),
-        };
+        let paired = pair_until(node.clone(), seed, &a.name, a.timeout, stop, on_progress).await.map_err(|e| e.to_string());
         let _ = node.shutdown().await;
         paired
     });
     let saved = result.and_then(|p| {
         store.save_paired(&p.paired).map_err(|e| format!("save the pairing: {e}"))?;
         crate::answers::from_pairing(&store, p.answer.byte()).map_err(|e| format!("save who answers: {e}"))?;
-        Ok((p.paired, p.answer))
+        if let Some(phone) = &p.scanned {
+            // Without it the person signs in at the computer.
+            if let Err(e) = crate::link::remember(&store, phone) {
+                log::warn!("arc: the phone can't sign this computer in: {e}");
+            }
+        }
+        Ok((p.paired, p.answer, p.scanned))
     });
-    let (paired, answer) = match saved {
+    let (paired, answer, scanned) = match saved {
         Ok(p) => p,
         Err(e) => {
             let _ = store.remove();
             return Err(e);
         }
     };
-    let config = json!({
+    let mut config = json!({
         "device": device,
         "user": hex(&paired.cert.user.0),
         "name": paired.cert.name,
@@ -241,6 +288,9 @@ pub fn pair_new(data_dir: &Path, a: &AddArgs, stop: impl std::future::Future<Out
         "speech": a.speech,
         "local": a.local,
     });
+    if let Some(phone) = &scanned {
+        config["phone"] = json!(hex(phone));
+    }
     Ok((config, answer))
 }
 
@@ -305,6 +355,7 @@ impl Kind for ArcKind {
         }
         let _ = std::fs::write(&pidfile, std::process::id().to_string());
         let choice = s.store.file(crate::accounts::FILE);
+        let store = s.store.clone();
         let cfg = WorkerConfig {
             store: s.store,
             machine_dir: worker.data_dir.clone(),
@@ -314,6 +365,16 @@ impl Kind for ArcKind {
             speech_exe: if s.speech { self.speech_exe.clone() } else { None },
             net: net_config(s.local),
             genui: crate::genui::Genui::start(&worker.data_dir, choice),
+            sign_in: Arc::new(crate::link::ComputerSignIn {
+                machine_dir: worker.data_dir.clone(),
+                instance: api::login::default_instance(),
+                signed_in: self.signed_in.clone(),
+                store: store.clone(),
+            }),
+            disconnected: {
+                let (data_dir, device) = (worker.data_dir.clone(), s.device);
+                worker::Disconnected(Arc::new(move || disconnected(&data_dir, &device)))
+            },
         };
         let extra = self.stop.clone();
         let renew = self.renew.clone();

@@ -25,7 +25,7 @@ pub fn init(cx: &mut App) {
     // state machine (pipeline stop + token delete + route to login).
     // (Account DELETION is deliberately web/mobile-only — EXP-69 removed the
     // desktop flow.)
-    cx.on_action(|_: &ui::SignOut, cx| ui::sign_out_active(cx));
+    cx.on_action(|_: &ui::SignOut, cx| drop(ui::sign_out_active(cx)));
 
     #[cfg(target_os = "macos")]
     cx.bind_keys([

@@ -65,7 +65,12 @@ pub fn install(role: Role, cx: &mut App) {
     let (tx, rx) = flume::unbounded::<Event>();
     let path = api::bus::socket_path(&api::default_data_dir());
     let served = api::bus::serve(&path, move |peer: &Peer, request| {
+        // #EXP-2939: this computer's one tray.
+        if let Some(reply) = crate::tray_host::answer(&request) {
+            return reply;
+        }
         let event = match request {
+            Request::Tray { .. } | Request::TrayAct { .. } => return Reply::Unsupported,
             Request::Hello => return Reply::Hello { version: api::bus::VERSION, pid: std::process::id(), role },
             Request::Open { link, activation_token } => Event::Open { link, activation_token },
             // #EDE-293: the tray's Reconnect runs off the foreground (its

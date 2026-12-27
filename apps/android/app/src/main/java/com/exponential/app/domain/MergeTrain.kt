@@ -122,6 +122,9 @@ object MergeTrain {
         StatusPillInput(state = "checks", wait = "approval", position = null, batchSize = null, holdReason = null, stack = false, checks = 0),
         StatusPillInput(state = "checks", wait = "approval", position = null, batchSize = null, holdReason = null, stack = true, checks = 3),
         StatusPillInput(state = "queued", wait = "forge", position = 1, batchSize = null, holdReason = null, stack = false, checks = 3),
+        // #EXP-2942: no CI runner online.
+        StatusPillInput(state = "queued", wait = "runner", position = 1, batchSize = null, holdReason = null, stack = false, checks = 3),
+        StatusPillInput(state = "testing", wait = null, batchSize = 2, stack = false, checks = 3, held = PrChecks.Held(null, "offline")),
         // #EXP-2512: a runner's hold.
         StatusPillInput(state = "checks", wait = "checks", stack = false, checks = 10, held = PrChecks.Held("mint", "game")),
         StatusPillInput(state = "testing", wait = null, batchSize = 3, stack = false, checks = 10, held = PrChecks.Held("mint", "fullscreen")),
@@ -153,10 +156,15 @@ object MergeTrain {
         return when (input.state) {
             "draft" -> status(copy.DRAFT, "pr-draft")
             // #FEED-314: the forge refused its landing; the worker retries.
-            "queued" -> if (input.wait == "forge") status(copy.FORGE_ERROR, "ci-queued", "red") else status(
-                input.position?.takeIf { it > 0 }?.let { copy.QUEUED_AT.replace("{position}", ordinal(it)) } ?: copy.QUEUED,
-                "ci-queued",
-            )
+            "queued" -> when (input.wait) {
+                "forge" -> status(copy.FORGE_ERROR, "ci-queued", "red")
+                // #EXP-2942: it needs a CI runner and none is online.
+                "runner" -> status(PrChecks.HeldCopy.OFFLINE, "ci-queued")
+                else -> status(
+                    input.position?.takeIf { it > 0 }?.let { copy.QUEUED_AT.replace("{position}", ordinal(it)) } ?: copy.QUEUED,
+                    "ci-queued",
+                )
+            }
             "testing" -> input.held?.let { status(PrChecks.heldText(it), "ci-queued") } ?: run {
                 val others = (input.batchSize ?: 1) - 1
                 status(if (others > 0) copy.TESTING_WITH.replace("{count}", others.toString()) else copy.TESTING, "spinner")

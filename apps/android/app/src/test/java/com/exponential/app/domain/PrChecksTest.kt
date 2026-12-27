@@ -58,6 +58,7 @@ class PrChecksTest {
         val held = copy.getValue("held").jsonObject
         assertEquals(held.str("runner"), PrChecks.HeldCopy.RUNNER)
         assertEquals(held.str("anyRunner"), PrChecks.HeldCopy.ANY_RUNNER)
+        assertEquals(held.str("offline"), PrChecks.HeldCopy.OFFLINE)
         assertEquals(held.getValue("why").jsonObject.mapValues { it.value.jsonPrimitive.content }, PrChecks.HeldCopy.WHY)
     }
 
