@@ -1744,15 +1744,15 @@ fn settings_focus_search(shell: &SharedShell, cx: &mut App) {
     if !shell.borrow().settings_nav.state.module.is_empty() {
         return;
     }
-    settings_focus(shell, "search", cx);
+    field_focus(shell, system_settings::DOCUMENT, "search", cx);
 }
 
 /// A field that shows from the next layout on: focused once that frame is drawn.
-fn settings_focus(shell: &SharedShell, id: &'static str, cx: &mut App) {
+fn field_focus(shell: &SharedShell, document: &'static str, id: &'static str, cx: &mut App) {
     let shell = shell.clone();
     cx.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_millis(120)).await;
-        let _ = cx.update(|cx| shell.borrow().surfaces.focus_component(system_settings::DOCUMENT, id, cx));
+        let _ = cx.update(|cx| shell.borrow().surfaces.focus_component(document, id, cx));
     })
     .detach();
 }
@@ -2245,7 +2245,12 @@ fn connect_reset(shell: &SharedShell) {
 /// asked again it comes to the front; a new one takes the keyboard as it
 /// maps (the compositor gives a shell window without a launch token none).
 fn connect_show(shell: &SharedShell, cx: &mut App) {
+    settings_reap(shell);
+    let opens = !shell.borrow().surfaces.is_open(connect::DOCUMENT);
     dialog_show(shell, connect::DOCUMENT, connect::APP_ID, cx);
+    if opens {
+        field_focus(shell, connect::DOCUMENT, "connect_instance", cx);
+    }
 }
 
 /// A dialog window of the shell (`Surfaces::set_dialogs`) on screen: the

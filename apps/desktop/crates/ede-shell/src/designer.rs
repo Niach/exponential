@@ -226,7 +226,7 @@ fn show(shell: &SharedShell, cx: &mut App) {
 pub fn add_widget(shell: &SharedShell, cx: &mut App) {
     crate::settings_open_page(shell, MODULE, cx);
     press(shell, system_settings::DOCUMENT, &json!({"action": "add"}), cx);
-    crate::settings_focus(shell, "dg_find", cx);
+    crate::field_focus(shell, system_settings::DOCUMENT, "dg_find", cx);
 }
 
 pub fn search(shell: &SharedShell, query: String, cx: &mut App) {
