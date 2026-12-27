@@ -3050,7 +3050,8 @@ fn served_teams(pickup: &DaemonPickup, device_id: &str) -> Option<crate::ci_swit
         #[serde(default)]
         runner_team_ids: Option<Vec<String>>,
     }
-    let rows = read_shape_rows::<Row>(&pickup.store()?, "devices");
+    let store = pickup.store()?;
+    let rows = read_shape_rows::<Row>(&store, "devices");
     let own = rows.into_iter().find(|row| row.device_id.as_deref() == Some(device_id))?;
     Some(crate::ci_switch::Teams { served: own.runner_team_ids.unwrap_or_default(), member: synced_team_ids(pickup) })
 }

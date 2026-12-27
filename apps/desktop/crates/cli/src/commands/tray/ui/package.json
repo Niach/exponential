@@ -254,11 +254,11 @@
       {"id": "n1", "component": "Button", "icon": "ui-chevron-left", "variant": "ghost", "size": "icon", "on": {"press": {"event": {"name": "back"}}}},
       {"id": "n2", "component": "Text", "text": "Voice agent", "variant": "label", "style": {"fontSize": 15, "fontWeight": 600}},
       {"id": "n3", "component": "Stack", "direction": "horizontal", "gap": "sm", "align": "center", "children": ["n1", "n2"]},
-      {"id": "toggle_switch", "component": "Switch", "label": "", "name": "on", "checked": {"@path": "on"}, "disabled": {"@path": "off"}, "on": {"change": {"event": {"name": "voice", "context": {"id": {"@path": "id"}, "value": {"@path": "on"}}}}}},
+      {"id": "toggle_switch", "component": "Switch", "label": "", "name": "on", "checked": {"@path": "on"}, "on": {"change": {"event": {"name": "voice", "context": {"id": {"@path": "id"}, "value": {"@path": "on"}}}}}},
       {"id": "toggle", "component": "SettingsRow", "label": {"@path": "label"}, "stackBelow": "never", "children": ["toggle_switch"]},
       {"id": "n4", "component": "Section", "children": {"componentId": "toggle", "path": "/switches", "key": "id"}},
       {"id": "n5", "component": "Card", "padded": false, "visible": {"@path": "/hasSwitches"}, "children": ["n4"]},
-      {"id": "action", "component": "Row", "title": {"@path": "label"}, "surface": "flat", "pressable": true, "disabled": {"@path": "off"}, "on": {"press": {"event": {"name": "voice", "context": {"id": {"@path": "id"}}}}}},
+      {"id": "action", "component": "Row", "title": {"@path": "label"}, "surface": "flat", "pressable": true, "on": {"press": {"event": {"name": "voice", "context": {"id": {"@path": "id"}}}}}},
       {"id": "n6", "component": "Section", "children": {"componentId": "action", "path": "/actions", "key": "id"}},
       {"id": "n7", "component": "Card", "padded": false, "visible": {"@path": "/hasActions"}, "children": ["n6"]},
       {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n5", "n7"]}

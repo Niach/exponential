@@ -11,9 +11,12 @@ mod tray;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use arc_tray::{assets, runner, POPUP_WIDTH, SETUP};
+use eui_core::theme::{Mode, ResolvedTheme};
+use eui_core::themes::default_theme;
 use eui_gpui::host::HostPlugin;
 use eui_gpui::runtime::{resolve_surface_theme, ExponentialHost, HostOptions};
 use eui_gpui::view::SurfaceView;
@@ -44,8 +47,6 @@ const REOPEN: Duration = Duration::from_millis(300);
 /// The runner ended by itself: start it again after this long.
 const RESTART: Duration = Duration::from_secs(2);
 
-use eui_core::theme::Mode;
-
 struct Icons;
 
 impl HostPlugin for Icons {
@@ -65,6 +66,8 @@ struct Pane {
 struct Tray {
     host: Entity<ExponentialHost>,
     background: Cell<Hsla>,
+    /// The screens' look.
+    theme: RefCell<Arc<ResolvedTheme>>,
     /// The screens.
     package: RefCell<Value>,
     runner: RefCell<Option<runner::Runner>>,
@@ -120,8 +123,8 @@ impl Tray {
     /// The system went dark or light, or the screens' look is another.
     fn follow_mode(&self, cx: &mut App) {
         let mode = self.mode(cx);
-        let theme = self.host.read(cx).theme.clone();
-        self.background.set(eui_gpui::paint::parts::theme_color(theme.as_deref(), mode, "background").unwrap_or_else(gpui::black));
+        let theme = self.theme.borrow().clone();
+        self.background.set(eui_gpui::paint::parts::theme_color(Some(&theme), mode, "background").unwrap_or_else(gpui::black));
         self.host.update(cx, |host, cx| host.set_mode(mode, cx));
     }
 
@@ -129,13 +132,14 @@ impl Tray {
     /// theme they are Exponential's.
     fn install(&self, package: &Value, dark: bool, cx: &mut App) {
         let theme = match package.get("theme").map(resolve_surface_theme).transpose() {
-            Ok(theme) => theme,
+            Ok(theme) => theme.unwrap_or_else(default_theme),
             Err(issues) => return log::error!("the screens' theme: {issues:?}"),
         };
         let issues = self.host.update(cx, |host, cx| {
-            host.set_theme(theme, cx);
+            host.set_theme(Some(theme.clone()), cx);
             host.install_package(package)
         });
+        self.theme.replace(theme);
         self.dark.set(dark);
         self.follow_mode(cx);
         if !issues.is_empty() {
@@ -566,6 +570,7 @@ fn main() {
         let tray = Rc::new(Tray {
             host,
             background: Cell::new(gpui::black()),
+            theme: RefCell::new(default_theme()),
             package: RefCell::new(Value::Null),
             runner: RefCell::new(None),
             tx,

@@ -108,7 +108,7 @@ pub fn popup_height(data: &Value) -> f64 {
 
 /// The home page's height.
 pub fn home_height(data: &Value) -> f64 {
-    122.0 + 56.0 * data["rows"].as_array().map_or(0, Vec::len) as f64
+    113.0 + 55.0 * data["rows"].as_array().map_or(0, Vec::len) as f64
 }
 
 /// The ARC page's: [`popup_height`] with the smaller frame.
@@ -118,11 +118,11 @@ pub fn arc_height(data: &Value) -> f64 {
 
 /// The voice agent's page.
 pub fn voice_height(data: &Value) -> f64 {
-    let card = |rows: &str| match data[rows].as_array().map_or(0, Vec::len) {
+    let card = |rows: &str, row: f64| match data[rows].as_array().map_or(0, Vec::len) {
         0 => 0.0,
-        count => 14.0 + 48.0 * count as f64,
+        count => 15.0 + row * count as f64,
     };
-    64.0 + card("switches") + card("actions")
+    68.0 + card("switches", 57.0) + card("actions", 45.0)
 }
 
 /// The settings page's height.

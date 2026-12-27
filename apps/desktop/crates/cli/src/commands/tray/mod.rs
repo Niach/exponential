@@ -219,7 +219,7 @@ struct Tray {
     /// The person's answer to "Does this code match?".
     same: Option<oneshot::Sender<bool>>,
     /// The sign-in page to open again.
-    page: Arc<std::sync::Mutex<Option<String>>>,
+    sign_in_page: Arc<std::sync::Mutex<Option<String>>>,
     /// The setup window came up by itself after a pairing: it ends with
     /// hello. Otherwise it closes once nothing is missing.
     first: bool,
@@ -270,7 +270,7 @@ impl Tray {
             stop: Arc::default(),
             stop_pairing: None,
             same: None,
-            page: Arc::default(),
+            sign_in_page: Arc::default(),
             first: false,
             starting: None,
             background: background::is_on(),
@@ -457,7 +457,7 @@ impl Tray {
         self.stop = Arc::default();
         self.stop_pairing = None;
         self.same = None;
-        *self.page.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        *self.sign_in_page.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         self.run += 1;
         self.run
     }
@@ -679,14 +679,14 @@ impl Tray {
     }
 
     fn sign_in_exponential(&mut self) {
-        let page = self.page.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let page = self.sign_in_page.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
         if let Some(page) = page {
             let _ = open::that_detached(page);
             return;
         }
         let run = self.stop_running();
         self.browser(Browser::Exponential);
-        let (tx, stop, page) = (self.tx.clone(), self.stop.clone(), self.page.clone());
+        let (tx, stop, page) = (self.tx.clone(), self.stop.clone(), self.sign_in_page.clone());
         let data_dir = self.data_dir.clone();
         std::thread::spawn(move || {
             let result = sign_in_exponential(&data_dir, &stop, &page).map_err(|err| format!("{err:#}"));

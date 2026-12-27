@@ -337,12 +337,13 @@ pub fn home(computer: &Computer, info: Option<&Info>, exponential: &Exponential)
     json!({"name": computer.name, "status": if works { "Running" } else { "Nothing running" }, "rows": rows})
 }
 
-/// The voice agent's page: its other switches, then what else it does.
+/// The voice agent's page: its other switches, then what else it does; what
+/// can't be used now is left out.
 pub fn voice_agent(voice: &Value) -> Value {
     let rows = voice["rows"].as_array().map(Vec::as_slice).unwrap_or_default();
     let of = |switches: bool| -> Vec<Value> {
-        let row = |row: &&Value| json!({"id": row["id"], "label": row["label"], "on": row["checked"] == true, "off": row["enabled"] != true});
-        rows.iter().filter(|row| row["checked"].is_boolean() == switches).map(|value| row(&value)).collect()
+        let row = |row: &&Value| json!({"id": row["id"], "label": row["label"], "on": row["checked"] == true});
+        rows.iter().filter(|row| row["enabled"] == true && row["checked"].is_boolean() == switches).map(|value| row(&value)).collect()
     };
     let (switches, actions) = (of(true), of(false));
     json!({"hasSwitches": !switches.is_empty(), "switches": switches, "hasActions": !actions.is_empty(), "actions": actions})
@@ -458,8 +459,9 @@ mod tests {
 
     #[test]
     fn the_voice_page_parts_switches_from_the_rest() {
-        let page = voice_agent(&json!({"rows": [{"id": "call", "label": "Call Max", "checked": null, "enabled": true}, {"id": "wakeWord", "label": "Wake word", "checked": true, "enabled": false}]}));
-        assert_eq!((page["switches"][0]["id"].as_str(), page["switches"][0]["on"].as_bool(), page["switches"][0]["off"].as_bool()), (Some("wakeWord"), Some(true), Some(true)));
+        let row = |id: &str, checked: Value, enabled: bool| json!({"id": id, "label": id, "checked": checked, "enabled": enabled});
+        let page = voice_agent(&json!({"rows": [row("call", Value::Null, true), row("wakeWord", json!(true), true), row("meeting", json!(false), false)]}));
+        assert_eq!(page["switches"], json!([{"id": "wakeWord", "label": "wakeWord", "on": true}]), "what can't be used is left out");
         assert_eq!((page["actions"][0]["id"].as_str(), page["hasActions"].as_bool()), (Some("call"), Some(true)));
         assert_eq!(voice_agent(&Value::Null)["hasSwitches"], false);
     }

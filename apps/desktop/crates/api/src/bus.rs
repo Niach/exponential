@@ -530,8 +530,8 @@ fn peer(stream: &link::Stream) -> io::Result<Peer> {
     Ok(Peer { pid: cred.pid as u32, uid: cred.uid })
 }
 
-/// `stream`'s peer (`getpeereid`; no pid here).
-#[cfg(all(unix, not(target_os = "linux")))]
+/// `stream`'s peer (`getpeereid`, `LOCAL_PEERPID`).
+#[cfg(target_os = "macos")]
 fn peer(stream: &link::Stream) -> io::Result<Peer> {
     use std::os::fd::AsRawFd as _;
     let (mut uid, mut gid) = (0, 0);
@@ -539,7 +539,13 @@ fn peer(stream: &link::Stream) -> io::Result<Peer> {
     if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(Peer { pid: 0, uid })
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // Safety: a valid socket and an out buffer of the size we pass.
+    if unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&mut pid as *mut libc::pid_t).cast(), &mut len) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Peer { pid: pid as u32, uid })
 }
 
 /// Windows: whoever knows the secret is this user ([`link`]).
@@ -833,7 +839,8 @@ mod tests {
     }
 
     fn dir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("exp-bus-{}", uuid::Uuid::new_v4()));
+        // Short: a socket's path has 104 bytes on macOS.
+        let dir = std::env::temp_dir().join(format!("exp-bus-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
