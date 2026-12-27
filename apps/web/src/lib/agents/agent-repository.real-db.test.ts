@@ -179,7 +179,7 @@ describe.skipIf(!ready.ok)(`every app has its agent (#FEED-364)`, () => {
   it(`the boot backfill gives every agentless app one; an unshared default device leaves the slot empty`, async () => {
     const w = await world()
     const [app] = await db.insert(apps).values({ teamId: w.teamId, slug: `old-${id8()}`, name: `Old`, createdBy: w.owner }).returning()
-    await backfillAppAgents()
+    await backfillAppAgents([w.teamId])
     const [after] = await db.select().from(apps).where(eq(apps.id, app!.id))
     expect(after!.agentId).not.toBeNull()
     expect(agentRunner(await agentRow(after!.agentId!)).deviceId).toBe(``)

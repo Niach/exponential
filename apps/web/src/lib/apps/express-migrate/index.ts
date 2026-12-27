@@ -27,13 +27,13 @@
 // `current`, and superseded rows keep their first mark. A dry run is one
 // read-only transaction.
 
-import { and, asc, eq, isNull, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { convertPackage6, envelopeHash, kindName7, type ConvertIssue } from "@exponential_app/eui/host/package7"
 import type { db as appDb } from "@/db/connection"
 import { agents, appRecords, appVersions, apps, dataMigrations } from "@/db/schema"
 import { expressIssue, packageBytes } from "@/lib/apps/express"
 import { APP_PACKAGE_MAX_BYTES } from "@exp/domain-contract/apps"
-import { engineFindings, portLines, portsLine, screenCallsLine, sealedWritesLine } from "./engine-check"
+import { engineFindings, leftOutFields, portLines, portsLine, screenCallsLine, sealedWritesLine } from "./engine-check"
 import { rendererFindings } from "./renderer-check"
 
 export type MigrationDb = Pick<typeof appDb, `execute` | `transaction` | `select` | `delete`>
@@ -74,6 +74,14 @@ export interface AppReport {
   screenCalls?: string
   /** #VAPP-342: the app's writes into a session (`name sealed | UNSEALED`), absent when none. */
   sealedWrites?: string
+  /** #VAPP-360: `update` fields of the format 7 package it serves NOW that a left-out optional param overwrites with null, absent when none. */
+  leftOutWrites?: number
+  /** Stored values of those fields that an update has set to null since the app serves format 7 (a form that emptied one counts too: at most this many were lost). */
+  overwritten?: number
+  /** Edited since the conversion: this script leaves it alone. */
+  edited?: boolean
+  /** That later version was itself converted from a format 6 package on its write (`app_versions.package6`), not written in format 7. */
+  fromFormat6?: boolean
   records: Record<string, number>
   supersededVersions: number
 }
@@ -160,19 +168,31 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
       .from(appVersions)
       .where(and(eq(appVersions.appId, appId), eq(appVersions.format, 6)))
     base.supersededVersions = versions6.length
+    const served = isObject(app.express) ? app.express : app.expressDraft
+    const leftOut = isObject(served) && isObject(served.body) ? leftOutFields(served.body) : []
+    if (leftOut.length) {
+      base.leftOutWrites = leftOut.length
+      const counted = await tx.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM app_record_events e CROSS JOIN LATERAL jsonb_each(e.patch) p
+        WHERE e.app_id = ${appId} AND e.op = 'update' AND e.via <> 'migration' AND jsonb_typeof(e.patch) = 'object'
+          AND p.key IN (${sql.join([...new Set(leftOut)].map((f) => sql`${f}`), sql`, `)})
+          AND p.value = 'null'::jsonb AND coalesce(e.before -> p.key, 'null'::jsonb) <> 'null'::jsonb
+          AND e.created_at >= (SELECT min(v.created_at) FROM app_versions v WHERE v.app_id = ${appId} AND v.format = 7)`)
+      base.overwritten = counted.rows[0]?.n ?? 0
+    }
     // #VAPP-339: a published (or head) version that is a format 7 write this
     // script did not make (a person's or an agent's, e.g. a held app's
     // rework) is newer than anything `apps.package` holds: converting the
     // frozen format 6 package again would replace it (a held one would even
     // unpublish it). Such an app is left as it is.
     const own7 = await tx
-      .select({ number: appVersions.number, note: appVersions.note, createdBy: appVersions.createdBy, sessionId: appVersions.sessionId })
+      .select({ number: appVersions.number, note: appVersions.note, converted: sql<boolean>`${appVersions.package6} IS NOT NULL`, createdBy: appVersions.createdBy, sessionId: appVersions.sessionId })
       .from(appVersions)
       .where(and(eq(appVersions.appId, appId), eq(appVersions.format, 7)))
     const editorVersion = own7.find((v) => (v.number === app.publishedVersion || v.number === app.headVersion) && !isMigrationVersion(v))
     if (editorVersion)
       return {
-        report: { ...base, status: `current`, reason: `v${editorVersion.number} (the ${editorVersion.number === app.publishedVersion ? `published` : `head`} version) is a format 7 write, not this migration's: left as it is` },
+        report: { ...base, edited: true, ...(editorVersion.converted ? { fromFormat6: true } : {}), status: `current`, reason: `v${editorVersion.number} (the ${editorVersion.number === app.publishedVersion ? `published` : `head`} version) is a format 7 write, not this migration's: left as it is` },
         written: 0,
       }
     const headAhead = app.headVersion > app.publishedVersion && app.draftPackage !== null
@@ -224,6 +244,10 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
       if (findings.length) lost.push(`the engine refuses or fails it: ${findings.slice(0, 8).join(`; `)}${findings.length > 8 ? `; and ${findings.length - 8} more` : ``}`)
       report.reason = `its actions lose something in the conversion (${lost.join(`; `)}): a draft only, for a person`
     }
+
+    // #VAPP-360: converted AGAIN (a later converter or a stricter check) and
+    // held now: what the app serves stays, it is never unpublished.
+    if (held && isObject(app.express)) return { report: { ...report, published: undefined, head: undefined, reason: `${report.reason}; it keeps serving its earlier conversion` }, written: 0 }
 
     const wantExpress = published ? (pub as { envelope: Record<string, unknown> }).envelope : null
     const wantDraft = headVersion ? (draftSource as { envelope: Record<string, unknown> }).envelope : null
@@ -308,17 +332,21 @@ export async function runExpress7Migration(client: MigrationDb, options: Express
 
 /** The name of this migration's `data_migrations` row (self-hosted boot). */
 export const EXPRESS7_MIGRATION = `express7`
+/** #VAPP-360: the second run, for the instances the first one converted before
+ *  the converter kept left-out values and guarded list indexes. It converts
+ *  only what nobody edited since (`editorVersion`), as new versions. */
+export const EXPRESS7_AGAIN = `express7-left-out-values`
 
-/** Boot of a self-hosted instance: one run (replicas take turns on an
+/** Boot of a self-hosted instance: one run per marker (replicas take turns on an
  *  advisory lock; the marker is written when a run finishes). */
 export async function migrateExpress7Once(client: MigrationDb): Promise<Express7Report | null> {
   return client.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`data_migration:${EXPRESS7_MIGRATION}`}))`)
-    const [done] = await tx.select({ name: dataMigrations.name }).from(dataMigrations).where(eq(dataMigrations.name, EXPRESS7_MIGRATION)).limit(1)
+    const [done] = await tx.select({ name: dataMigrations.name }).from(dataMigrations).where(eq(dataMigrations.name, EXPRESS7_AGAIN)).limit(1)
     if (done) return null
     const report = await runExpress7Migration(client, { apply: true })
     console[report.ok ? `log` : `error`](`[express7-migrate]\n${formatExpress7Report(report)}`)
-    await tx.insert(dataMigrations).values({ name: EXPRESS7_MIGRATION, report }).onConflictDoNothing()
+    await tx.insert(dataMigrations).values([{ name: EXPRESS7_MIGRATION, report }, { name: EXPRESS7_AGAIN, report }]).onConflictDoNothing()
     return report
   })
 }
@@ -340,6 +368,14 @@ export function formatExpress7Report(report: Express7Report): string {
   const unsealed = report.apps.filter((a) => a.sealedWrites?.includes(`UNSEALED`))
   lines.push(`sealed writes: ${unsealed.length ? `${unsealed.length} app(s) write into a session unsealed (held): ${unsealed.map((a) => `${a.slug} (${a.sealedWrites})`).join(`; `)}` : `every write into a session is sealed`}`)
   lines.push(`screen calls: ${calls.length ? `${calls.length} app(s) call a host function no format 7 view runs (held): ${calls.map((a) => `${a.slug} (${a.screenCalls})`).join(`; `)}` : `every screen call is served`}`)
+  // #VAPP-360: the served packages a left-out value can overwrite. This script converts its own again; an edited one is a person's to look at.
+  const leftOut = report.apps.filter((a) => a.leftOutWrites)
+  lines.push(`left-out values: ${leftOut.length ? `${leftOut.length} app(s) overwrite a stored value with null when a call leaves it out: ${leftOut.map((a) => `${a.slug} (${a.leftOutWrites}, ${a.status})`).join(`; `)}` : `every app keeps them`}`)
+  // Per team, numbers only (its id): what a coordinator passes on.
+  for (const team of [...new Set(leftOut.map((a) => a.teamId))].sort()) {
+    const own = leftOut.filter((a) => a.teamId === team)
+    lines.push(`left-out values, team ${team}: apps ${own.length} (a later version ${own.filter((a) => a.edited).length}, of those converted from format 6 on write ${own.filter((a) => a.fromFormat6).length}), stored values set to null since: at most ${own.reduce((n, a) => n + (a.overwritten ?? 0), 0)}`)
+  }
   lines.push(`port kinds: ${unserved.length ? `${unserved.length} app(s) declare a port no format 7 host serves (held): ${unserved.map((a) => `${a.slug} (${a.ports})`).join(`; `)}` : `every port is served`}`)
   lines.push(`apps ${t.apps}: migrate ${t.migrate}, current ${t.current}, held ${t.held}, skip ${t.skip}, failed ${t.failed}; format 7 versions written ${t.versionsWritten}; format 6 versions kept as superseded ${t.versionsSuperseded}; records (unchanged) ${t.records}`)
   return lines.join(`\n`)
@@ -407,7 +443,7 @@ export async function rollbackExpress7(client: MigrationDb, options: { apply: bo
     )
     if (report) out.push(report)
   }
-  if (options.apply && !options.teamId && !options.only?.length) await client.delete(dataMigrations).where(eq(dataMigrations.name, EXPRESS7_MIGRATION))
+  if (options.apply && !options.teamId && !options.only?.length) await client.delete(dataMigrations).where(inArray(dataMigrations.name, [EXPRESS7_MIGRATION, EXPRESS7_AGAIN]))
   return { mode: options.apply ? `apply` : `dry-run`, startedAt, finishedAt: new Date().toISOString(), apps: out }
 }
 

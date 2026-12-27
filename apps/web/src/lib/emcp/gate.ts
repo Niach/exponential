@@ -21,6 +21,7 @@ import { and, eq, or } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { users } from "@/db/auth-schema"
 import { sessions } from "@/db/schema"
+import { learnKeySignIn } from "@/lib/auth/device-sign-ins"
 import { getPersonalTeamId, getUserTeamIds } from "@/lib/auth/membership"
 import { resolveMcpCredential, SessionResolveError } from "@/lib/auth/resolve-bearer"
 import { jsonResponse } from "@/lib/emcp/helpers"
@@ -325,6 +326,10 @@ export async function authenticateMcpRequest(
     void touchSessionActivity(
       and(eq(sessions.id, sessionId), or(eq(sessions.userId, user.id), hostedByCondition(user.id)))!
     ).catch(() => {})
+    // #EXP-2934: whose computer a key from before the links belongs to.
+    if (resolved.key?.id && resolved.key.kind === `agent` && !space) {
+      void learnKeySignIn(db, user.id, resolved.key.id, sessionId).catch(() => {})
+    }
   }
   // EXP-660: which conditional tool families this caller gets to see.
   // #EXP-2341: + whether the device gateway reports a history index.

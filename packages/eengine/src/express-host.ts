@@ -233,6 +233,12 @@ export function hostArgs(request: { body: unknown; action: string; args: Record<
     const t = bare(p.type)
     out[p.name] = t === `Text` ? rowRef(v) : t === `List<Text>` && Array.isArray(v) ? v.map(rowRef) : toEngine(p.type, v)
   }
+  // #VAPP-360: `_cleared: List<Text>?` (the converter declares it) = the
+  // optional params passed as "": an emptied field, not one left out.
+  if (params.some((p) => p.name === `_cleared` && p.type === `List<Text>?`) && !own(out, `_cleared`)) {
+    const emptied = params.filter((p) => typeof p.name === `string` && typeof p.type === `string` && p.type.endsWith(`?`) && request.args[p.name] === ``).map((p) => p.name)
+    if (emptied.length) out._cleared = emptied
+  }
   // #VAPP-328: the action INPUTS the converter declares (`now: DateTime`,
   // `today: Date`, `me: Text`, named `_<input>` when a param has the name):
   // the host's, unless the press passed one.
