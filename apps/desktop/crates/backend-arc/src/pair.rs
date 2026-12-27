@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use device_registry::scan::{SCAN_TTL_SECS, SECRET_LEN};
-use device_registry::{Answer, Candidate, CandidateStep, Caps, DeviceKey, DeviceKind, ScanLink, ScanWindow};
+use device_registry::{Answer, Candidate, CandidateStep, Caps, DeviceKey, DeviceKind, PairMessage, ScanLink, ScanWindow};
 use enet_core::{EndpointId, Event, Node, Ticket};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -200,7 +200,10 @@ pub async fn pair(
                             None => continue,
                         }
                     } else {
+                        // Heard no more, so its grant is refused. Told as well: a
+                        // phone that said yes already takes its certificate back.
                         candidate.reject();
+                        reply(&node, peer, PairMessage::Decline.encode());
                         (None, CandidateStep::Withdrawn)
                     }
                 }

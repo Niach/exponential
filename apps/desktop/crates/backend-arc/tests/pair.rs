@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use backend_arc::pair::{pair, Pairing, Progress};
+use backend_arc::pair::{pair, PairError, Pairing, Progress};
 use device_registry::net::now_secs;
 use device_registry::{Answer, Approver, Caps, PairMessage, Registry, ScanLink, ScanRefusal, ScannedOffer, Seed};
 use enet_core::{Event, Identity, NetConfig, Node};
@@ -125,6 +125,40 @@ async fn a_wrong_secret_falls_back_to_comparing() {
     assert_eq!(pairing.answer, Answer::Unset);
     assert_eq!(seen, [phone_code.await.unwrap()]);
     assert_eq!(pairing.scanned, None, "a compared code signs nobody in");
+}
+
+/// #ARC-3 amendments 26: the person here says no. The phone hears it, and its
+/// grant, sent before or after, pairs nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_no_tells_the_phone_and_refuses_its_grant() {
+    let (show, shown) = tokio::sync::oneshot::channel();
+    let (asked, ask) = tokio::sync::oneshot::channel();
+    let (mut show, mut asked) = (Some(show), Some(asked));
+    let computer = node(COMPUTER).await;
+    let pairing = pair(computer, COMPUTER, "MacBook Pro", Duration::from_secs(5), |progress| match progress {
+        Progress::Waiting(waiting) => {
+            if let Some(show) = show.take() {
+                let _ = show.send(waiting.link);
+            }
+        }
+        Progress::Scanned { .. } => panic!("nothing was scanned"),
+        Progress::Compare { same, .. } => {
+            let _ = asked.take().expect("asked once").send(same);
+        }
+    });
+    let phone = async {
+        let mut phone = Phone::scan(&shown.await.unwrap()).await;
+        let user = phone.approver.user();
+        phone.send(PairMessage::Offer { user }).await;
+        phone.grant().await;
+        ask.await.unwrap().send(false).unwrap();
+        assert_eq!(phone.heard().await, PairMessage::Decline);
+        // It tries again: no question, no pairing.
+        phone.send(PairMessage::Offer { user }).await;
+        phone
+    };
+    let (pairing, _phone) = tokio::time::timeout(WAIT, async { tokio::join!(pairing, phone) }).await.expect("in time");
+    assert!(matches!(pairing, Err(PairError::Timeout(_))));
 }
 
 /// A stand-in phone for trying the tray app by hand: reads what it scans (a
