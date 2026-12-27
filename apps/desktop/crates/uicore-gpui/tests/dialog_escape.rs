@@ -19,7 +19,7 @@ fn dialog(inside: Rc<Cell<u32>>, cx: &mut TestAppContext) -> (Surfaces, VisualTe
     cx.update(gpui_component::init);
     let source = json!({
         "surface": {"window": {"title": "Welcome", "appId": "test", "size": {"width": 400, "height": 300}}},
-        "root": {"id": "root", "component": "Box", "style": {"width": 400, "height": 300}, "children": [{"id": "t", "component": "Text", "props": {"text": "Welcome"}}]}
+        "root": {"id": "root", "component": "Box", "style": {"width": 400, "height": 300}, "children": [{"id": "next", "component": "Button", "props": {"label": "Next"}}]}
     });
     let doc = ede_ui::validate_document("first-run", &source).expect("the document validates");
     let mut surfaces = Surfaces::new(Box::new(WindowedHost), eui_core::themes::builtin_theme("exponential").expect("the theme"), Rc::new(|_| Rc::new(Plugin) as Rc<dyn HostPlugin>), Rc::new(|_, _| {}), "test");
@@ -37,7 +37,10 @@ fn dialog(inside: Rc<Cell<u32>>, cx: &mut TestAppContext) -> (Surfaces, VisualTe
         window.activate_window();
         window.draw(cx).clear(cx);
     });
+    // The keyboard is in the dialog.
+    vcx.update(|_, cx| surfaces.focus_component("first-run", "next", cx));
     vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
     (surfaces, vcx)
 }
 
