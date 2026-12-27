@@ -106,6 +106,21 @@ pub fn children_region(view: &SurfaceView) -> Vec<Bounds<Pixels>> {
         .collect()
 }
 
+/// A window document's open hosted Menus close. The compositor tells a press
+/// outside only for a panel's popups (`popups.dismiss`), and a window's popup
+/// never takes the keyboard: its window closes them itself.
+fn close_menus(view: &Entity<SurfaceView>, window: &mut Window, cx: &mut App) {
+    view.update(cx, |v, cx| {
+        for owner in open_menus(v) {
+            v.dismiss_hosted_popup(&owner, window, cx);
+        }
+    });
+}
+
+fn open_menus(view: &SurfaceView) -> Vec<String> {
+    view.layers().iter().filter(|l| l.hosted && hosted_grabs(l)).map(|l| l.owner.clone()).collect()
+}
+
 impl Render for SurfaceRoot {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         match self.hosted.clone() {
@@ -120,9 +135,20 @@ impl Render for SurfaceRoot {
                 let root = div().size_full().child(self.view.clone());
                 // A dialog holds the keyboard: with nothing focused in it (none
                 // was yet, or it went with its page) its Escape reached nobody.
-                if self.escape.is_some() && window.focused(cx).is_none() {
+                // Any window holds it while a menu of it is open.
+                let is_window = self.fill || self.escape.is_some();
+                if window.focused(cx).is_none() && (self.escape.is_some() || is_window && !open_menus(self.view.read(cx)).is_empty()) {
                     self.view.read(cx).surface_focus_handle().focus(window, cx);
                 }
+                let view = self.view.clone();
+                let root = match is_window {
+                    // Deferred: a press on the menu's own trigger is the toggle, known once the view had it.
+                    true => root.capture_any_mouse_down(move |_, window, cx| {
+                        let view = view.clone();
+                        window.defer(cx, move |window, cx| close_menus(&view, window, cx));
+                    }),
+                    false => root,
+                };
                 // #EDE-305: Escape that nothing inside took (an open Select, a menu) closes a dialog.
                 let root = match self.escape.clone() {
                     Some((name, closed, host)) => root.on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
@@ -780,7 +806,18 @@ impl Surfaces {
                     // one starts; the eDE goldens wait for this line, not for time.
                     window.on_next_frame(move |_, _| tracing::info!(document = %n, "drawn"));
                 });
-                cx.new(|_| SurfaceRoot { view, hosted: None, input: window_input, keys: None, fill, escape })
+                cx.new(|cx| {
+                    if is_window {
+                        // A press on another window or the desktop.
+                        cx.observe_window_activation(window, |this: &mut SurfaceRoot, window, cx| {
+                            if !window.is_window_active() {
+                                close_menus(&this.view, window, cx);
+                            }
+                        })
+                        .detach();
+                    }
+                    SurfaceRoot { view, hosted: None, input: window_input, keys: None, fill, escape }
+                })
             },
         );
         match opened {
