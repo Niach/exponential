@@ -82,3 +82,6 @@
 - Done, a number or a short text in an app's notification is saved right away
 - An app can show a value on your home screen, with one-tap logging
 - New issue and sending a message no longer freeze the app while it syncs
+- An answer the server can't take yet is kept on the phone and sent by itself
+- "You're offline" only shows when the phone really has no connection
+- Text you typed is still there after the app crashed or was closed

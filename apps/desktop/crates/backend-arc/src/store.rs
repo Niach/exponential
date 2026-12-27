@@ -13,6 +13,7 @@
 //! | `agent-session` | the agent conversation to resume |
 //! | `agent.json` | the agent's CLI, login and model (`arcd agent use`) |
 //! | `answers.json` | who answers: Exponential, Claude or Codex (#ARC-63) |
+//! | `scanned.json` | the phone that just scanned, for the worker ([`crate::link`]), 0600 |
 //! | `voices/` | the user's voices (#ARC-19, `arc_voice::Store`) |
 
 use std::path::{Path, PathBuf};
@@ -124,6 +125,22 @@ impl Store {
             &serde_json::to_vec_pretty(&serde_json::json!({ "who": who }))?,
             false,
         )
+    }
+
+    /// The account the phone's scan signed in ([`crate::link`]).
+    pub(crate) fn save_scan_account(&self, account: &str) -> std::io::Result<()> {
+        self.write(crate::link::ACCOUNT_FILE, &serde_json::to_vec(account)?, true)
+    }
+
+    /// Whether `account` came from the scan of this pairing's phone.
+    pub fn came_from_scan(&self, account: &str) -> bool {
+        let kept = std::fs::read(self.file(crate::link::ACCOUNT_FILE)).ok();
+        kept.and_then(|raw| serde_json::from_slice::<String>(&raw).ok()).is_some_and(|kept| kept == account)
+    }
+
+    /// The proven scan the worker takes away ([`crate::link`]).
+    pub(crate) fn save_scanned(&self, scanned: &[u8]) -> std::io::Result<()> {
+        self.write(crate::link::FILE, scanned, true)
     }
 
     /// The paired identity; `Err` says what is missing or broken.

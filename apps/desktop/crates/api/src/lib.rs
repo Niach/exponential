@@ -91,8 +91,8 @@ pub mod prompts;
 pub mod pull_requests;
 pub mod relations;
 pub mod boards;
-/// #EDE-227: the session bus between eDE's shell and the login's holder.
-#[cfg(unix)]
+/// #EDE-227: the session bus between eDE's shell and the login's holder;
+/// #EXP-2939: the computer's tray and the app on every system.
 pub mod bus;
 pub mod ci;
 pub mod cloud;

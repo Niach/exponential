@@ -9,8 +9,11 @@
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail};
+use backend_arc::here::{Here, Link};
+use backend_arc::kind::Settings;
 use backend_arc::{accounts, doctor, genui, voice_cli, ArcKind};
 use runner_core::backends::Registry;
 
@@ -54,6 +57,58 @@ pub fn kind() -> ArcKind {
         speech_exe: runner_core::host::running_exe().ok(),
         stop: Some(Arc::new(runner::daemon::shutdown_requested)),
         renew: Some(Arc::new(move || binary.replaced())),
+        signed_in: Some(Arc::new(|machine_dir| {
+            if let Err(err) = super::backends::prepare_install(machine_dir) {
+                log::warn!("arc: the new sign-in isn't run yet: {err:#}");
+            }
+        })),
+    }
+}
+
+/// How long the phone that scanned may take to start signing this computer
+/// in, and then to finish.
+const PHONE_ASKS: Duration = Duration::from_secs(20);
+const PHONE_SIGNS: Duration = Duration::from_secs(150);
+
+/// #EXP-2931: pairing an ARC turns "Run in the background" on, before the
+/// phone comes back: only a running service answers it.
+pub fn turn_on(data_dir: &Path) {
+    if runner::background::is_on() != Some(false) {
+        return;
+    }
+    runner::background::turn_on_if_off();
+    let from = Instant::now();
+    while runner_core::host::daemon_pid(data_dir).is_none() && from.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// After a pairing in the terminal: which phone is connected as backend `id`
+/// and which Exponential account is signed in, each with its way out. For
+/// the person at the screen only: the address is in no log.
+pub fn say_connected(data_dir: &Path, id: &str) {
+    let registry = Registry::load(data_dir).ok().flatten().unwrap_or_default();
+    let Some(settings) = registry.get(id).and_then(|entry| Settings::of(entry, data_dir).ok()) else { return };
+    for phone in settings.phones() {
+        println!("Connected: {}. `exponential backends remove {id}` disconnects it.", phone.name);
+    }
+    let account = || {
+        let accounts = api::accounts::AuthStore::load(data_dir.to_path_buf()).signed_in_accounts();
+        accounts.into_iter().find(|account| !account.is_local()).map(|account| account.email)
+    };
+    let link = || Here::load(settings.store.dir()).link;
+    if settings.scanned.is_some() && runner_core::host::daemon_pid(data_dir).is_some() {
+        let (from, mut asked) = (Instant::now(), false);
+        while account().is_none() && link() != Some(Link::Failed) && from.elapsed() < if asked { PHONE_SIGNS } else { PHONE_ASKS } {
+            if !asked && link() == Some(Link::Confirm) {
+                asked = true;
+                println!("Your phone signs this computer in to Exponential…");
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    }
+    if let Some(email) = account() {
+        println!("Signed in to Exponential as {email}. `exponential logout` signs out.");
     }
 }
 
@@ -99,11 +154,7 @@ pub fn run(args: &[String]) -> CommandResult {
             }
             let mut add = vec!["add".to_string(), "arc".to_string()];
             add.extend(rest.iter().cloned());
-            let paired = super::backends::run(&add);
-            if matches!(paired, Ok(code) if code == ExitCode::SUCCESS) {
-                runner::background::turn_on_if_off();
-            }
-            return paired;
+            return super::backends::run(&add);
         }
         Some("install") => return install(&data, rest),
         Some("migrate") => return arc_migrate::run(rest),

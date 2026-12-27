@@ -22,7 +22,7 @@
 
 pub mod listen;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -59,6 +59,8 @@ pub const THINKING_BEAT: Duration = Duration::from_secs(3);
 pub const FIRST_SIGN: Duration = Duration::from_secs(45);
 /// The same once it has shown one: a long command says nothing meanwhile.
 pub const SILENCE: Duration = Duration::from_secs(300);
+/// How many strangers are named in the log.
+const MAX_IGNORED: usize = 64;
 /// Speech that gives no sound this long is not waited for: the ARC has the
 /// reply's text already.
 pub const SPEECH_STALL: Duration = Duration::from_secs(60);
@@ -94,6 +96,11 @@ pub enum Input {
     /// `agent.info` for these phones ([`crate::answers::watch`]).
     AgentInfo {
         to: Vec<String>,
+        event: Event,
+    },
+    /// `agent.link.info` for this phone ([`crate::link::watch`]).
+    LinkInfo {
+        to: String,
         event: Event,
     },
     /// The voices here changed (a copy arrived, one was deleted or renamed
@@ -259,6 +266,8 @@ pub struct Hub {
     display: Display,
     modules: Arc<Mutex<Modules>>,
     publisher: Publisher,
+    /// Not the user's phones, but they wrote: in the log already.
+    ignored: HashSet<String>,
     turn: Option<Turn>,
     out: Vec<Output>,
     voice: Option<VoiceSetup>,
@@ -281,6 +290,10 @@ pub struct Hub {
     moved: Option<Moved>,
     /// Who answers the phones' `agent.*` (amendments 21).
     answers: Option<flume::Sender<crate::answers::Ask>>,
+    /// Who signs this computer in for the phones' `agent.link*` (amendments
+    /// 26), and how that stands, for [`crate::here`].
+    link: Option<crate::link::Link>,
+    link_shown: Option<crate::here::Link>,
     /// When the agent last answered a turn (unix s), for [`crate::here`].
     answered: Option<u64>,
     /// Who runs the phones' `apps.*` and the shown app (amendments 23).
@@ -307,6 +320,7 @@ impl Hub {
             display,
             modules,
             publisher: Publisher::default(),
+            ignored: HashSet::new(),
             turn: None,
             out: Vec::new(),
             voice: None,
@@ -321,6 +335,8 @@ impl Hub {
             answered: None,
             moved: None,
             answers: None,
+            link: None,
+            link_shown: None,
             apps: None,
             app_on: Default::default(),
         }
@@ -331,6 +347,20 @@ impl Hub {
     pub fn with_answers(mut self, answers: flume::Sender<crate::answers::Ask>) -> Self {
         self.answers = Some(answers);
         self
+    }
+
+    /// The phones' `agent.link*` (#ARC-44) go to `link`; it answers with
+    /// [`Input::LinkInfo`].
+    pub fn with_link(mut self, link: crate::link::Link) -> Self {
+        self.link = Some(link);
+        self
+    }
+
+    fn ask_link(&self, phone: &str, ask: impl FnOnce(device_registry::DeviceKey) -> crate::link::Ask) {
+        // `phone` is the key eNet authenticated.
+        if let (Some(link), Ok(id)) = (&self.link, phone.parse::<enet_core::EndpointId>()) {
+            link.ask(ask(*id.as_bytes()));
+        }
     }
 
     /// The phones' `apps.*` and the shown app (#ARC-67) go to `apps`; it
@@ -433,6 +463,7 @@ impl Hub {
         let sealed = self.arcs.iter().filter(|(_, c)| c.session.is_sealed());
         crate::here::Here {
             arcs: sealed.map(|(arc, c)| (crate::session::hex(arc), c.via.clone())).collect(),
+            link: self.link_shown,
             answered: self.answered,
             ..Default::default()
         }
@@ -456,6 +487,7 @@ impl Hub {
                 self.listen_peer_gone(&from);
                 self.ask_answers(crate::answers::Ask::Gone { phone: from.clone() });
                 self.ask_apps(crate::apps::Ask::Gone { phone: from.clone() });
+                self.ask_link(&from, |phone| crate::link::Ask::Gone { phone });
                 let me = Asker::Phone(from.clone());
                 if self.wizard.take_if(|w| w.owner == me).is_some() {
                     log::info!("arc: the phone running the voice wizard left; its takes are gone");
@@ -491,6 +523,17 @@ impl Hub {
                 for phone in to {
                     self.voice_event(&Asker::Phone(phone), event.clone());
                 }
+            }
+            Input::LinkInfo { to, event } => {
+                if let Event::AgentLinkInfo { state, .. } = &event {
+                    match state.as_str() {
+                        "confirm" => self.link_shown = Some(crate::here::Link::Confirm),
+                        "failed" => self.link_shown = Some(crate::here::Link::Failed),
+                        "done" | "already" => self.link_shown = None,
+                        _ => {}
+                    }
+                }
+                self.voice_event(&Asker::Phone(to), event);
             }
             Input::VoicesChanged => self.voices_changed(),
             Input::Apps(told) => self.on_apps(told),
@@ -561,6 +604,15 @@ impl Hub {
     }
 
     fn on_relay(&mut self, from: String, bytes: &[u8], now: Instant) {
+        // The live feed, commands and what an ARC sends all come through a
+        // phone app: nobody else is heard, whatever it says (#ARC-87).
+        if !self.trust.is_phone(&from) {
+            // Once each: nobody fills the log.
+            if self.ignored.len() < MAX_IGNORED && self.ignored.insert(from.clone()) {
+                log::warn!("arc: messages from {from}, which is no phone of this user: ignored");
+            }
+            return;
+        }
         if publisher::is_feed(bytes) {
             if let Some(req) = publisher::decode_request(bytes) {
                 for b in self.publisher.request(&from, req) {
@@ -754,6 +806,8 @@ impl Hub {
                 }
             }
             Sealed::Command(Command::AgentGet) => self.ask_answers(crate::answers::Ask::Get { phone: from }),
+            Sealed::Command(Command::AgentLink) => self.ask_link(&from, |phone| crate::link::Ask::Link { phone }),
+            Sealed::Command(Command::AgentLinkCancel) => self.ask_link(&from, |phone| crate::link::Ask::Cancel { phone }),
             Sealed::Command(Command::AppsGet) => self.ask_apps(crate::apps::Ask::Get { phone: from }),
             Sealed::Command(Command::AppsShow { id, arc }) => self.ask_apps(crate::apps::Ask::Show { phone: from, id, arc }),
             Sealed::Command(Command::AppsHide { id, arc }) => self.ask_apps(crate::apps::Ask::Hide { phone: from, id, arc }),

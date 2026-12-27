@@ -19,8 +19,11 @@
 import { linkedTrainId } from "@/lib/merge-train/commit-checks"
 import { createHash, randomBytes } from "node:crypto"
 import { TRPCError } from "@trpc/server"
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm"
+import { ciEnabled } from "@/lib/ci/enabled"
+import { WAITING_JOB_KEY } from "@/lib/ci/waiting-job"
 import { servesTeam } from "@/lib/ci/serves-team"
+import { CI_RUNNER_CAP, runnerStanding } from "@/lib/ci/standing"
 import {
   PIPELINE_FILE,
   RUNNER_LOST_MS,
@@ -54,7 +57,7 @@ import {
   type DeviceRunnerSettings,
   type RepositoryCiConfig,
 } from "@/db/schema"
-import { forgeFor, type ForgeFile, type ForgeRepo } from "@/lib/ecode/forge"
+import { ForgeError, forgeFor, type ForgeFile, type ForgeRepo } from "@/lib/ecode/forge"
 import { repoGithubId, repoInstallationId } from "@/lib/ecode/provider-config"
 import { writePullRequestChecks, type CheckInput } from "@/lib/integrations/pr-checks"
 import { writeCommitCheck } from "@/lib/merge-train/commit-checks"
@@ -66,8 +69,7 @@ import { prefixWorkflowChecks } from "@/lib/ci/check-names"
 import { capStoredSteps } from "@/lib/ci/sync-cap"
 import { changedFilesEnv, changedPaths, readWithin } from "@/lib/ci/changed-files"
 
-/** The device cap of a build that runs `ci_job` commands. */
-export const CI_RUNNER_CAP = `ci-runner`
+export { CI_RUNNER_CAP, ciEnabled }
 /** The device command kind that hands a runner one job. */
 export const CI_JOB_COMMAND = `ci_job`
 /** A dispatched job its runner has not claimed by then goes to another. */
@@ -152,22 +154,8 @@ export type StartRunResult =
   | { started: true; runId: string }
   | { started: false; reason: `no_pipeline` | `not_triggered` | `exists` | `disabled` | `no_runner` }
 
-/** Our CI is opt-in on a GitHub repo (Actions is its CI) and on by default
- *  for an ecode repo: `ci_config.enabled`, unset = the provider's default. */
-export function ciEnabled(repo: { provider: string; ciConfig: RepositoryCiConfig | null }): boolean {
-  return repo.ciConfig?.enabled ?? repo.provider === `ecode`
-}
-
-/** Whether any member of the team has a device that runs our CI. No runner =
- *  no run is planned: queued rows nobody can take only hold pending checks. */
-async function teamHasRunner(teamId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: devices.id })
-    .from(devices)
-    .where(and(servesTeam(teamId), sql`${devices.caps} ? ${CI_RUNNER_CAP}`))
-    .limit(1)
-  return Boolean(row)
-}
+/** `ci_jobs.held_reason` while no runner of the team is online. */
+const OFFLINE = `offline`
 
 /** The planned job's spec as a runner gets it; `extraEnv` = the run's own
  *  (the changed paths), under the job's: a pipeline's env wins. */
@@ -223,8 +211,9 @@ function parseJson(text: string): unknown {
  *  Actions runs the same workflows there) their checks are named
  *  `ecode <job>`, so a GitHub check of the same job never hides ours. A read that
  *  fails (the forge, no device for the job) is a source that FAILS (#EXP-1807):
- *  a push never plans silently. [] = no pipeline at all. */
-async function pipelineSources(repo: RepoRow, sha: string): Promise<PipelineSource[]> {
+ *  a push never plans silently. [] = no pipeline at all. null (#EXP-2942) = a
+ *  runner has to read it and none answers now: the run waits. */
+async function pipelineSources(repo: RepoRow, sha: string): Promise<PipelineSource[] | null> {
   try {
     const forge = await forgeFor(forgeRepo(repo))
     const text = await forge.readFile(forgeRepo(repo), PIPELINE_FILE, sha)
@@ -247,6 +236,7 @@ async function pipelineSources(repo: RepoRow, sha: string): Promise<PipelineSour
     }
     return sources
   } catch (err) {
+    if (err instanceof ForgeError && err.reason === `runner`) return null
     return [{ fallbackName: `ci`, failure: [`Could not read the pipeline: ${err instanceof Error ? err.message : String(err)}`] }]
   }
 }
@@ -258,15 +248,139 @@ export async function startRun(input: StartRunInput): Promise<StartRunResult> {
   const repo = await loadRepo(input.repositoryId)
   if (!repo) return { started: false, reason: `no_pipeline` }
   if (!ciEnabled(repo)) return { started: false, reason: `disabled` }
-  if (!(await teamHasRunner(repo.teamId))) return { started: false, reason: `no_runner` }
-  const sources: PipelineSource[] = input.file !== undefined ? [{ fallbackName: `ci`, file: input.file }] : await pipelineSources(repo, input.sha)
+  // No runner set up = no run is planned: queued rows nobody can take only
+  // hold pending checks. One that is away or switched off is waited for.
+  if ((await runnerStanding(repo.teamId)).state === `none`) return { started: false, reason: `no_runner` }
+  if (runsOnce(input) && ((await waitingRunAt(db, repo.id, input)) || (await gaveWay(repo, input)))) return { started: false, reason: `exists` }
+  const sources = input.file !== undefined ? [{ fallbackName: `ci`, file: input.file }] : await pipelineSources(repo, input.sha)
+  // The read may take a minute: a commit pushed meanwhile waits instead.
+  if (sources === null) return runsOnce(input) && (await movedOn(repo, input)) ? { started: false, reason: `exists` } : startWaitingRun(repo, input)
   if (sources.length === 0) return { started: false, reason: `no_pipeline` }
   const results: StartRunResult[] = []
   for (const source of sources) results.push(await startOneRun(repo, input, source))
   return results.find((r) => r.started) ?? results.find((r) => !r.started && r.reason === `exists`) ?? results[0]!
 }
 
-async function startOneRun(repo: RepoRow, input: StartRunInput, source: PipelineSource): Promise<StartRunResult> {
+/** One run per (commit, trigger, PR, pipeline) unless a re-run or a manual one. */
+const runsOnce = (input: StartRunInput) => !input.rerunOf && input.trigger !== `manual`
+
+/** A run that never ran anything: it waits or waited unplanned, or was
+ *  cancelled before a job started. It never stands for its commit's run. */
+const neverRan = sql`(EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.key} = ${WAITING_JOB_KEY})
+  OR (${ciRuns.conclusion} IS NOT DISTINCT FROM 'cancelled' AND NOT EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.startedAt} IS NOT NULL)))`
+
+const isWaitingRun = sql`EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.key} = ${WAITING_JOB_KEY} AND ${ciJobs.status} = 'queued')`
+
+/** The run that already waits to be planned for this commit and trigger. */
+async function waitingRunAt(tx: Tx | typeof db, repositoryId: string, input: StartRunInput): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: ciRuns.id })
+    .from(ciRuns)
+    .where(
+      and(
+        eq(ciRuns.repositoryId, repositoryId),
+        eq(ciRuns.sha, input.sha),
+        eq(ciRuns.trigger, input.trigger),
+        input.pullRequestId ? eq(ciRuns.pullRequestId, input.pullRequestId) : isNull(ciRuns.pullRequestId),
+        input.ref ? eq(ciRuns.ref, input.ref) : undefined,
+        isWaitingRun
+      )
+    )
+    .limit(1)
+  return row !== undefined
+}
+
+/** Whether this commit's run gave way to a newer commit's that is still the
+ *  head: a delivery that comes late starts nothing. A branch set back to the
+ *  commit runs it again. */
+async function gaveWay(repo: RepoRow, input: StartRunInput): Promise<boolean> {
+  if (input.trigger !== `push` && input.trigger !== `pull_request`) return false
+  const [cancelled] = await db
+    .select({ id: ciRuns.id })
+    .from(ciRuns)
+    .where(
+      and(
+        eq(ciRuns.repositoryId, repo.id),
+        eq(ciRuns.sha, input.sha),
+        eq(ciRuns.trigger, input.trigger),
+        eq(ciRuns.conclusion, `cancelled`),
+        input.pullRequestId ? eq(ciRuns.pullRequestId, input.pullRequestId) : and(isNull(ciRuns.pullRequestId), input.ref ? eq(ciRuns.ref, input.ref) : undefined),
+        neverRan
+      )
+    )
+    .limit(1)
+  return cancelled !== undefined && (await movedOn(repo, input))
+}
+
+/** Whether the pull request or branch points at another commit by now;
+ *  unknown = no. */
+async function movedOn(repo: RepoRow, input: StartRunInput): Promise<boolean> {
+  if (input.trigger !== `push` && input.trigger !== `pull_request`) return false
+  const forge = await forgeFor(forgeRepo(repo)).catch(() => null)
+  const [pr] = input.pullRequestId ? await db.select({ number: pullRequests.number }).from(pullRequests).where(eq(pullRequests.id, input.pullRequestId)).limit(1) : []
+  const head = pr
+    ? (await forge?.readPullRequest(forgeRepo(repo), pr.number).catch(() => null))?.headSha
+    : input.ref
+      ? await forge?.readBranch(forgeRepo(repo), input.ref).catch(() => null)
+      : null
+  return !!head && head !== input.sha
+}
+
+/** #EXP-2942: the run of a commit whose pipeline file no runner can read now:
+ *  pending on its one `pipeline` job, so its commit and PR are never green. */
+async function startWaitingRun(repo: RepoRow, input: StartRunInput): Promise<StartRunResult> {
+  const title = await titleOf(input)
+  const mergeTrainId = await linkedTrainId(repo.id, input.ref)
+  const runId = await db.transaction(async (tx) => {
+    const number = await nextRunNumber(tx, repo.id)
+    if (runsOnce(input) && (await waitingRunAt(tx, repo.id, input))) return null
+    const [run] = await tx
+      .insert(ciRuns)
+      .values({
+        teamId: repo.teamId,
+        repositoryId: repo.id,
+        number,
+        name: `ci`,
+        sha: input.sha,
+        ref: input.ref ?? null,
+        trigger: input.trigger,
+        pullRequestId: input.pullRequestId ?? null,
+        mergeTrainId,
+        rerunOf: input.rerunOf ?? null,
+        createdByUserId: input.createdByUserId ?? null,
+        title,
+      })
+      .returning({ id: ciRuns.id })
+    await tx.insert(ciJobs).values({
+      teamId: repo.teamId,
+      runId: run!.id,
+      key: WAITING_JOB_KEY,
+      check: PIPELINE_CHECK,
+      position: 0,
+      heldReason: OFFLINE,
+      spec: { env: {}, secrets: [], steps: [], plan: { base: input.base ?? null, fork: input.fork === true } },
+    })
+    return run!.id
+  })
+  if (runId === null) return { started: false, reason: `exists` }
+  await supersedeWaitingRuns(runId)
+  await reportRun(runId, { all: true })
+  return { started: true, runId }
+}
+
+/** A pull request run takes its PR's title, else the commit's first line. */
+async function titleOf(input: StartRunInput): Promise<string | null> {
+  const prTitle = input.pullRequestId
+    ? ((await db.select({ title: pullRequests.title }).from(pullRequests).where(eq(pullRequests.id, input.pullRequestId)).limit(1))[0]?.title ?? null)
+    : null
+  return runTitle(prTitle) ?? runTitle(input.title)
+}
+
+/** `waited` (#EXP-2942) = a commit whose run waited is planned: `into` = that
+ *  run, filled instead of a new one; its `pipeline` row stays pending until
+ *  every pipeline of the commit is written (`planWaitingRun` drops it). */
+async function startOneRun(repo: RepoRow, input: StartRunInput, source: PipelineSource, waited?: { into?: string }): Promise<StartRunResult> {
+  const into = waited?.into
   const file = source.file
   const named = file && typeof file === `object` && typeof (file as { name?: unknown }).name === `string` ? (file as { name: string }).name : null
   const runName = (named ?? source.fallbackName).slice(0, 64)
@@ -274,7 +388,7 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   // one. Asked again under the number lock below: opening a PR and the push
   // before it start the same run seconds apart, and the changed paths are
   // read in between (#EXP-2377: both were queued, so every job ran twice).
-  const once = !input.rerunOf && input.trigger !== `manual`
+  const once = runsOnce(input)
   const existingRun = async (tx: Tx | typeof db) => {
     const [row] = await tx
       .select({ id: ciRuns.id })
@@ -285,6 +399,9 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
           eq(ciRuns.sha, input.sha),
           eq(ciRuns.trigger, input.trigger),
           eq(ciRuns.name, runName),
+          into ? ne(ciRuns.id, into) : undefined,
+          // A train's commit runs once, whatever became of it.
+          input.trigger === `merge_train` ? undefined : sql`NOT ${neverRan}`,
           input.pullRequestId ? eq(ciRuns.pullRequestId, input.pullRequestId) : isNull(ciRuns.pullRequestId)
         )
       )
@@ -322,34 +439,35 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   const runEnv = plan && plan.jobs.some((job) => !job.skip) ? changedFilesEnv(changed) : {}
 
   const now = new Date()
-  const prTitle = input.pullRequestId
-    ? ((await db.select({ title: pullRequests.title }).from(pullRequests).where(eq(pullRequests.id, input.pullRequestId)).limit(1))[0]?.title ?? null)
-    : null
-  const title = runTitle(prTitle) ?? runTitle(input.title)
+  const title = await titleOf(input)
   // #EXP-2214: a merge queue run names the train it tests.
   const mergeTrainId = await linkedTrainId(repo.id, input.ref)
   const runId = await db.transaction(async (tx) => {
     const number = await nextRunNumber(tx, repo.id)
     if (once && (await existingRun(tx))) return null
-    const [run] = await tx
+    const planned = {
+      name: (plan?.name ?? runName).slice(0, 64),
+      state: errors.length > 0 ? `failure` : `pending`,
+      conclusion: errors.length > 0 ? `failure` : null,
+      error: errors.length > 0 ? errors.join(`\n`).slice(0, 4000) : null,
+      completedAt: errors.length > 0 ? now : null,
+      title,
+    }
+    if (into && !(await takeWaitingJob(tx, into))) return null
+    const [run] = into ? await tx.update(ciRuns).set(planned).where(eq(ciRuns.id, into)).returning({ id: ciRuns.id }) : await tx
       .insert(ciRuns)
       .values({
+        ...planned,
         teamId: repo.teamId,
         repositoryId: repo.id,
         number,
-        name: (plan?.name ?? runName).slice(0, 64),
         sha: input.sha,
         ref: input.ref ?? null,
         trigger: input.trigger,
         pullRequestId: input.pullRequestId ?? null,
         mergeTrainId,
-        state: errors.length > 0 ? `failure` : `pending`,
-        conclusion: errors.length > 0 ? `failure` : null,
-        error: errors.length > 0 ? errors.join(`\n`).slice(0, 4000) : null,
         rerunOf: input.rerunOf ?? null,
         createdByUserId: input.createdByUserId ?? null,
-        completedAt: errors.length > 0 ? now : null,
-        title,
       })
       .returning({ id: ciRuns.id })
     if (!plan) return run.id
@@ -412,9 +530,193 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   if (input.trigger === `pull_request` && input.pullRequestId && !input.rerunOf) {
     await supersedeOlderRuns({ repositoryId: repo.id, pullRequestId: input.pullRequestId, name: runName, sha: input.sha, keep: runId })
   }
-  await reportRun(runId, { all: true })
+  await markWaiting(repo.teamId)
+  await supersedeWaitingRuns(runId)
+  await reportRun(runId, { all: true, keepPipeline: waited !== undefined })
   await dispatchQueued({ teamId: repo.teamId })
   return { started: true, runId }
+}
+
+/** Takes the waiting job off run `runId`; false = it no longer waits
+ *  (cancelled, ended, or another instance planned it). */
+async function takeWaitingJob(tx: Tx, runId: string): Promise<boolean> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ci_run:` + runId}))`)
+  const taken = await tx
+    .delete(ciJobs)
+    .where(and(eq(ciJobs.runId, runId), eq(ciJobs.key, WAITING_JOB_KEY), eq(ciJobs.status, `queued`)))
+    .returning({ id: ciJobs.id })
+  return taken.length > 0
+}
+
+/** #EXP-2942: only the newest commit of a branch or pull request waits for a
+ *  runner: the older runs of `runId`'s that wait (nothing of them runs) are
+ *  cancelled and their check rows go, so nothing floods it when it is back. */
+async function supersedeWaitingRuns(runId: string): Promise<void> {
+  const [run] = await db.select().from(ciRuns).where(eq(ciRuns.id, runId)).limit(1)
+  if (!run || (!run.pullRequestId && !run.ref)) return
+  const older = await db
+    .select({ id: ciRuns.id, sha: ciRuns.sha })
+    .from(ciRuns)
+    .where(
+      and(
+        eq(ciRuns.repositoryId, run.repositoryId),
+        eq(ciRuns.provider, OWN_CI),
+        eq(ciRuns.trigger, run.trigger),
+        run.pullRequestId ? eq(ciRuns.pullRequestId, run.pullRequestId) : and(isNull(ciRuns.pullRequestId), eq(ciRuns.ref, run.ref!)),
+        lt(ciRuns.number, run.number),
+        // The same commit's other pipelines stay; its waiting run does not.
+        // A re-run may be of an older commit: it replaces only its own.
+        run.rerunOf ? and(eq(ciRuns.sha, run.sha), isWaitingRun) : or(ne(ciRuns.sha, run.sha), isWaitingRun),
+        sql`EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.status} = 'queued' AND ${ciJobs.heldReason} = ${OFFLINE})`,
+        sql`NOT EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.status} = 'in_progress')`
+      )
+    )
+  for (const old of older) {
+    const { changed } = await applyToRun(old.id, `cancel`, {}, new Date())
+    if (changed.length === 0) continue
+    const checks = (await db.select({ check: ciJobs.check }).from(ciJobs).where(eq(ciJobs.runId, old.id))).map((job) => job.check)
+    await dropCheckRows(run.repositoryId, run.pullRequestId, old.sha, checks)
+  }
+}
+
+/** #EXP-2942 (pr-checks.json HELD `offline`): the team's queued jobs say
+ *  whether they wait because none of its runners is online or switched on. */
+async function markWaiting(teamId: string, now: Date = new Date()): Promise<void> {
+  const queued = and(eq(ciJobs.teamId, teamId), eq(ciJobs.provider, OWN_CI), eq(ciJobs.status, `queued`))
+  if ((await runnerStanding(teamId, now)).state === `away`) {
+    await db
+      .update(ciJobs)
+      .set({ heldReason: OFFLINE, heldBy: null, heldDeviceId: null })
+      .where(and(queued, sql`${ciJobs.heldReason} IS DISTINCT FROM ${OFFLINE}`))
+    return
+  }
+  // A run still to be planned keeps it until it is.
+  await db.update(ciJobs).set({ heldReason: null }).where(and(queued, eq(ciJobs.heldReason, OFFLINE), ne(ciJobs.key, WAITING_JOB_KEY)))
+}
+
+const TRIGGER_RANK: Record<string, number> = { merge_train: 0, pull_request: 1 }
+
+/** #EXP-2942: plans the runs that wait for their pipeline file, in place, for
+ *  every team with a runner online: a merge train's first, then pull
+ *  requests', oldest first. A read that finds no runner ends the team's turn
+ *  (the next tick asks again). → the runs planned. */
+export async function planWaitingRuns(scope: { teamId?: string } = {}): Promise<number> {
+  const { pickJobDevice } = await import(`@/lib/ecode/jobs`)
+  const waits = and(eq(ciJobs.key, WAITING_JOB_KEY), eq(ciJobs.status, `queued`))
+  const teamIds = scope.teamId ? [scope.teamId] : (await db.selectDistinct({ id: ciJobs.teamId }).from(ciJobs).where(waits)).map((team) => team.id)
+  let planned = 0
+  await Promise.all(
+    teamIds.map(async (teamId) => {
+      if (!(await pickJobDevice(teamId))) return
+      const waiting = await db
+        .select({ run: ciRuns, plan: ciJobs.spec })
+        .from(ciJobs)
+        .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+        .where(and(waits, eq(ciJobs.teamId, teamId)))
+        .orderBy(asc(ciRuns.createdAt))
+        .limit(500)
+      waiting.sort((a, b) => (TRIGGER_RANK[a.run.trigger] ?? 2) - (TRIGGER_RANK[b.run.trigger] ?? 2))
+      for (const { run, plan } of waiting) {
+        const outcome = await planWaitingRun(run, plan).catch((err: unknown) => {
+          console.error(`[ci] planning the waiting run ${run.id} failed`, err)
+          return `failed` as const
+        })
+        if (outcome === `away`) return
+        if (outcome === `planned`) planned++
+      }
+    })
+  )
+  return planned
+}
+
+async function planWaitingRun(run: CiRun, spec: CiJobSpec): Promise<`planned` | `dropped` | `away`> {
+  const repo = await loadRepo(run.repositoryId)
+  if (!repo) return `dropped`
+  const sources = ciEnabled(repo) ? await pipelineSources(repo, run.sha) : []
+  if (sources === null) return `away`
+  const [pr] = run.pullRequestId
+    ? await db.select({ base: pullRequests.base }).from(pullRequests).where(eq(pullRequests.id, run.pullRequestId)).limit(1)
+    : []
+  const input: StartRunInput = {
+    repositoryId: run.repositoryId,
+    sha: run.sha,
+    trigger: run.trigger as Trigger,
+    ref: run.ref,
+    base: pr?.base ?? spec.plan?.base ?? null,
+    pullRequestId: run.pullRequestId,
+    fork: spec.plan?.fork === true,
+    createdByUserId: run.createdByUserId,
+    rerunOf: run.rerunOf,
+    title: run.title,
+  }
+  const started: string[] = []
+  for (const source of sources) {
+    const result = await startOneRun(repo, input, source, started.length === 0 ? { into: run.id } : {})
+    if (result.started) started.push(result.runId)
+  }
+  if (started.length > 0) {
+    await endWaitingRow(run, started)
+    return `planned`
+  }
+  // Nothing of this commit runs on that trigger: no run, as if a runner had
+  // been there at the push.
+  const gone = await db.transaction(async (tx) => {
+    if (!(await takeWaitingJob(tx, run.id))) return false
+    await tx.delete(ciRuns).where(eq(ciRuns.id, run.id))
+    return true
+  })
+  if (gone) await endWaitingRow(run, [])
+  return `dropped`
+}
+
+/** The waiting run's `pipeline` row goes once the runs planned for its commit
+ *  (`started`) have written theirs: never before, or a few finished rows
+ *  would read as a green commit. One that is a planned run's own (a broken
+ *  file, a job of that name) stays. */
+async function endWaitingRow(run: CiRun, started: string[]): Promise<void> {
+  const planned = started.length > 0 ? await db.select({ name: ciRuns.name, error: ciRuns.error }).from(ciRuns).where(inArray(ciRuns.id, started)) : []
+  const jobs = started.length > 0 ? await db.select({ check: ciJobs.check }).from(ciJobs).where(inArray(ciJobs.runId, started)) : []
+  const own = planned.some((row) => row.error && pipelineCheckName(row.name) === PIPELINE_CHECK) || jobs.some((job) => job.check === PIPELINE_CHECK)
+  if (own) return
+  await dropCheckRows(run.repositoryId, run.pullRequestId, run.sha, [PIPELINE_CHECK])
+  if (run.pullRequestId) {
+    const repo = await loadRepo(run.repositoryId)
+    const [pr] = await db.select({ base: pullRequests.base }).from(pullRequests).where(eq(pullRequests.id, run.pullRequestId)).limit(1)
+    const required = repo && pr ? await requiredOn(repo, pr.base) : undefined
+    await writePullRequestChecks({ pullRequestId: run.pullRequestId, headSha: run.sha, checks: [], ...(required ? { required } : {}) })
+  }
+  const { mergeTrainEdge } = await import(`@/lib/merge-train/worker`)
+  mergeTrainEdge({ repositoryId: run.repositoryId })
+}
+
+let planning: Promise<unknown> | null = null
+
+/** Plans what waits, in the background, one pass at a time: a read asks a
+ *  device and may take a minute, which the clock never waits for. */
+function planWaiting(): void {
+  planning ??= planWaitingRuns()
+    .catch((err: unknown) => console.error(`[ci] planning waiting runs failed`, err))
+    .finally(() => (planning = null))
+}
+
+/** A runner was switched on: its teams' waiting work starts now. */
+export async function runnerBack(): Promise<void> {
+  try {
+    await markAllWaiting(new Date())
+    await dispatchQueued()
+  } catch (err) {
+    console.error(`[ci] dispatch failed`, err)
+  }
+  planWaiting()
+}
+
+async function markAllWaiting(now: Date): Promise<void> {
+  for (const teamId of await teamsWithQueuedJobs()) await markWaiting(teamId, now)
+}
+
+async function teamsWithQueuedJobs(): Promise<string[]> {
+  const rows = await db.selectDistinct({ id: ciJobs.teamId }).from(ciJobs).where(and(eq(ciJobs.status, `queued`), eq(ciJobs.provider, OWN_CI)))
+  return rows.map((row) => row.id)
 }
 
 /** #EXP-2787: what a `pull_request` run (the PR against its base, at the
@@ -549,7 +851,8 @@ export async function cancelStaleJobs(now: Date = new Date(), scope: { teamId?: 
     .from(sql`${ciRuns} AS newer`)
     .where(
       sql`newer.pull_request_id = ${ciRuns.pullRequestId} AND newer.name = ${ciRuns.name} AND newer.provider = ${ciRuns.provider}
-        AND newer.trigger = 'pull_request' AND newer.sha <> ${ciRuns.sha} AND newer.created_at > ${ciRuns.createdAt}`
+        AND newer.trigger = 'pull_request' AND newer.sha <> ${ciRuns.sha} AND newer.created_at > ${ciRuns.createdAt}
+        AND newer.rerun_of IS NULL` // A re-run may be of an older head.
     )
   const prRuns = await db
     .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, sha: ciRuns.sha, pullRequestId: ciRuns.pullRequestId, ciConfig: repositories.ciConfig })
@@ -630,9 +933,16 @@ async function clearPipelineCheck(run: Pick<CiRun, `repositoryId` | `sha` | `nam
   return commit.length + pr.length > 0
 }
 
+/** The names a pull request into `base` needs; undefined = unreadable. */
+async function requiredOn(repo: RepoRow, base: string): Promise<Set<string> | undefined> {
+  const forge = await forgeFor(forgeRepo(repo)).catch(() => null)
+  const names = forge ? await forge.requiredChecks(forgeRepo(repo), base).catch(() => null) : null
+  return names ? new Set(withRepoRequired(repo.ciConfig, names)) : undefined
+}
+
 /** Write the run's jobs (`jobIds`, or every one) as check rows: per commit,
  *  on its PR, and as GitHub statuses when the repo asked for that. */
-export async function reportRun(runId: string, which: { all: true } | { jobIds: readonly string[] }): Promise<void> {
+export async function reportRun(runId: string, which: { all: true; keepPipeline?: boolean } | { jobIds: readonly string[] }): Promise<void> {
   const [run] = await db.select().from(ciRuns).where(eq(ciRuns.id, runId)).limit(1)
   if (!run) return
   const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, run.teamId)).limit(1)
@@ -656,7 +966,8 @@ export async function reportRun(runId: string, which: { all: true } | { jobIds: 
   // A run that planned proves the pipeline reads at this commit: an earlier
   // run's `pipeline` failure there (a read that timed out, no runner online)
   // no longer stands, or a green re-run would leave its PR failing.
-  const cleared = `all` in which && !run.error && (await clearPipelineCheck(run))
+  const waits = jobs.some((job) => job.key === WAITING_JOB_KEY)
+  const cleared = `all` in which && !run.error && !waits && !which.keepPipeline && (await clearPipelineCheck(run))
   if (inputs.length === 0 && !cleared) return
 
   for (const check of inputs) {
@@ -671,9 +982,7 @@ export async function reportRun(runId: string, which: { all: true } | { jobIds: 
       .where(eq(pullRequests.id, run.pullRequestId))
       .limit(1)
     if (pr) {
-      const forge = await forgeFor(forgeRepo(repo)).catch(() => null)
-      const forgeRequired = forge ? await forge.requiredChecks(forgeRepo(repo), pr.base).catch(() => null) : null
-      const required = forgeRequired ? new Set(withRepoRequired(repo.ciConfig, forgeRequired)) : undefined
+      const required = await requiredOn(repo, pr.base)
       // #EXP-2857: the mirror's checks may have finished before the PR was opened.
       const mirrored = `all` in which && repo.provider === `ecode` ? await mirrorChecksAt(repo.id, run.sha) : []
       await writePullRequestChecks({
@@ -881,6 +1190,13 @@ async function expectedDurations(teamId: string, repositoryIds: readonly string[
  *  the scheduler's `claimOrder`; ties = the older run), so a 5-second job
  *  never waits behind a 30-minute typecheck on a one-slot runner. */
 export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date = new Date()): Promise<number> {
+  if (!scope.teamId) {
+    // Team by team: the old jobs of one whose runner is away never fill the
+    // list and keep another's waiting.
+    let dispatched = 0
+    for (const teamId of await teamsWithQueuedJobs()) dispatched += await dispatchQueued({ teamId }, now)
+    return dispatched
+  }
   const staleBefore = new Date(now.getTime() - CI_DISPATCH_STALE_MS)
   const queued = await db
     .select({ id: ciJobs.id, runId: ciJobs.runId, teamId: ciJobs.teamId })
@@ -889,7 +1205,8 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
       and(
         eq(ciJobs.status, `queued`),
         eq(ciJobs.provider, OWN_CI),
-        scope.teamId ? eq(ciJobs.teamId, scope.teamId) : undefined,
+        ne(ciJobs.key, WAITING_JOB_KEY),
+        eq(ciJobs.teamId, scope.teamId),
         or(isNull(ciJobs.dispatchedAt), lt(ciJobs.dispatchedAt, staleBefore))
       )
     )
@@ -1259,7 +1576,7 @@ export async function claimJob(args: { userId: string; deviceId: string; jobId: 
     throw new TRPCError({ code: `FORBIDDEN`, message: `This device is not a CI runner` })
   }
   const [job] = await db.select().from(ciJobs).where(eq(ciJobs.id, args.jobId)).limit(1)
-  if (!job) return null
+  if (!job || job.key === WAITING_JOB_KEY) return null
   // #EXP-2305 (device-sharing.json `dispatchCases`): only a team the runner
   // serves (its owner's pick).
   if (!(device.runnerTeamIds ?? []).includes(job.teamId)) return null
@@ -1500,8 +1817,10 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
     }
     return next.id
   })
-  // A run that never planned (a broken file) is planned again from the file.
-  if (old.length === 0 && run.error) {
+  // A run that never planned (a broken file, or #EXP-2942 one that waited for
+  // a runner to read it) is planned again from the file.
+  const waited = old.find((job) => job.key === WAITING_JOB_KEY)
+  if (waited || (old.length === 0 && run.error)) {
     await db.delete(ciRuns).where(eq(ciRuns.id, runId))
     const result = await startRun({
       repositoryId: run.repositoryId,
@@ -1509,6 +1828,7 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
       trigger: run.trigger as Trigger,
       ref: run.ref,
       pullRequestId: run.pullRequestId,
+      ...(waited?.spec.plan ?? {}),
       createdByUserId: args.userId,
       rerunOf: run.id,
       title: run.title,
@@ -1527,10 +1847,14 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
  *  the queued-too-long flag; then dispatch whatever is ready or stale. */
 export async function ciTick(now: Date = new Date()): Promise<number> {
   await cancelStaleJobs(now)
+  await markAllWaiting(now)
+  // What runs first (a lost runner), then the oldest (its queue limit).
   const open = await db
-    .selectDistinct({ runId: ciJobs.runId })
+    .select({ runId: ciJobs.runId })
     .from(ciJobs)
     .where(and(sql`${ciJobs.status} <> 'completed'`, eq(ciJobs.provider, OWN_CI)))
+    .groupBy(ciJobs.runId)
+    .orderBy(sql`bool_or(${ciJobs.status} = 'in_progress') DESC`, sql`min(${ciJobs.queuedAt}) ASC`)
     .limit(500)
   let moved = 0
   for (const { runId } of open) {
@@ -1539,6 +1863,7 @@ export async function ciTick(now: Date = new Date()): Promise<number> {
     if (changed.length > 0) await reportRun(runId, { jobIds: changed })
   }
   await dispatchQueued({}, now)
+  planWaiting()
   return moved
 }
 

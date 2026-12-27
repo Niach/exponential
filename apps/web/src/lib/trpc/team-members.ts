@@ -394,6 +394,11 @@ export const teamMembersRouter = router({
             updatedAt: new Date(),
           })
           .where(and(eq(devices.userId, target.userId), arrayContains(devices.runnerTeamIds, [target.teamId])))
+        // #EXP-2942: nor do its runs wait for a switched-off runner of theirs.
+        await tx
+          .update(devices)
+          .set({ runnerPausedTeamIds: sql`array_remove(${devices.runnerPausedTeamIds}, ${target.teamId}::uuid)` })
+          .where(and(eq(devices.userId, target.userId), arrayContains(devices.runnerPausedTeamIds, [target.teamId])))
         // Membership end = reading end (#EXP-1951, sealed-content.json
         // `rotation`): the ex-member's installs (their devices' too) lose
         // their wraps of this team's trees, which are due for rotation.

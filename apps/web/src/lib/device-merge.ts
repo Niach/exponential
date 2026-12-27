@@ -25,6 +25,10 @@ import { deviceRowIsOnline } from "@/lib/steer-devices"
 //   stays where it is: a shared session (its team may steer it), a team's
 //   agent with its conversations, an MCP server of a team the caller does
 //   not own. All of it is named in `leftOut`.
+//   A runner team stays out although its owner could set it on `into`: the
+//   app's runner hides the owner's home and sign-ins from a job, the
+//   service's does not (`ci_runner::Runner::desktop`), so that is the
+//   owner's to choose; `notifyRunnerTeamsLeft` tells them (#EXP-2945).
 // - NOTHING is deleted: `from` stays as an empty device, its owner removes
 //   it. A second call finds nothing to move.
 // - UNDO: the answer lists every id that moved (the app saves the dry run's

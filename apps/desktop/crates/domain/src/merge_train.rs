@@ -270,6 +270,8 @@ pub fn status_pill(input: StatusPillInput<'_>) -> StatusPillView {
         contract::PR_MERGE_STATE_DRAFT => status(copy.draft.clone(), G::PrDraft, Muted),
         // #FEED-314: the forge refused its landing; the worker retries.
         contract::PR_MERGE_STATE_QUEUED if input.wait == Some("forge") => status(copy.forge_error.clone(), G::CiQueued, Red),
+        // #EXP-2942: it needs a CI runner and none is online.
+        contract::PR_MERGE_STATE_QUEUED if input.wait == Some("runner") => status(crate::pr_checks::HELD_OFFLINE.to_string(), G::CiQueued, Muted),
         contract::PR_MERGE_STATE_QUEUED => {
             let label = match input.position.filter(|p| *p > 0) {
                 Some(position) => copy.queued_at.replace("{position}", &ordinal(position)),

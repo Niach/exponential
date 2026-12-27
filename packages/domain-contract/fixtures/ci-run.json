@@ -30,7 +30,8 @@
       "paths": "Skipped: no changed path matches",
       "needs": "Skipped: a job it needs did not pass",
       "runner_lost": "The runner stopped answering",
-      "reused": "Kept from the run it re-runs"
+      "reused": "Kept from the run it re-runs",
+      "unclaimed": "No CI runner picked it up for 7 days"
     },
     "more": "More actions",
     "jobsCaption": {
@@ -44,7 +45,7 @@
       "failed": "Failed after {duration}",
       "running": "Running for {duration}",
       "passed": "Passed in {duration}",
-      "queued": "Waiting for a runner",
+      "queued": "Waiting for a CI runner",
       "skipped": "Skipped",
       "on": " on {runner}"
     },
@@ -876,7 +877,7 @@
         "conclusion": null
       },
       "now": "2026-11-13T10:10:00.000Z",
-      "expected": "Waiting for a runner"
+      "expected": "Waiting for a CI runner"
     },
     {
       "name": "skipped with a reason",

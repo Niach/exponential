@@ -7192,6 +7192,48 @@
       }
     },
     {
+      "name": "queued, no CI runner online (#EXP-2942)",
+      "input": {
+        "state": "queued",
+        "wait": "runner",
+        "position": 1,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Waiting for a CI runner",
+        "glyph": "ci-queued",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "the train's test, no CI runner online (#EXP-2942)",
+      "input": {
+        "state": "testing",
+        "wait": null,
+        "position": null,
+        "batchSize": 2,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3,
+        "held": {
+          "runner": null,
+          "reason": "offline"
+        }
+      },
+      "expected": {
+        "label": "Waiting for a CI runner",
+        "glyph": "ci-queued",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
       "name": "checks held by a paused runner (#EXP-2512)",
       "input": {
         "state": "checks",

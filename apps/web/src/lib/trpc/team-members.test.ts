@@ -229,6 +229,8 @@ describe(`teamMembers.remove — offboarding cleanup (REV-8)`, () => {
         table: devices,
         values: { runnerTeamIds: expect.anything(), runner: expect.anything(), updatedAt: expect.any(Date) },
       },
+      // #EXP-2942: nor does a switched-off runner of theirs keep its runs waiting.
+      { table: devices, values: { runnerPausedTeamIds: expect.anything() } },
     ])
     // No machine shared into the team: nothing locked, nothing to end.
     expect(lockDeviceShares).not.toHaveBeenCalled()
@@ -280,6 +282,8 @@ describe(`teamMembers.remove — offboarding cleanup (REV-8)`, () => {
         table: devices,
         values: { runnerTeamIds: expect.anything(), runner: expect.anything(), updatedAt: expect.any(Date) },
       },
+      // #EXP-2942: nor does a switched-off runner of theirs keep its runs waiting.
+      { table: devices, values: { runnerPausedTeamIds: expect.anything() } },
     ])
   })
 
