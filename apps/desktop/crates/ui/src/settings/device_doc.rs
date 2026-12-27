@@ -116,7 +116,7 @@ fn default_row(ink: &Ink, checked: bool) -> Value {
 
 /// #EXP-2931: the own computer's switch ([`runner::background`]).
 fn background_row(ink: &Ink, checked: bool) -> Value {
-    let hint = "Sessions, CI and ARC keep working when the app is closed.";
+    let hint = "Starts with the computer. Sessions, CI, voice and ARC keep working when the app is closed.";
     ink.group("background_group", vec![switch_row(ink, "device_background", "Run in the background", Some(hint), checked, false, json!({"name": BACKGROUND}))])
 }
 

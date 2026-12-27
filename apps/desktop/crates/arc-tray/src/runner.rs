@@ -2,9 +2,11 @@
 //! prints what to show as JSON lines and reads what was pressed.
 //!
 //! Out: first `{"package"}`, the genUI package with every screen, then the
-//! whole state on each line: `{"setup": {"screen", "data"} | null, "tray":
-//! {…}, "settings": {…}, "height": {…}, "front": true?}` (`front`: the app
-//! was started a second time). In: `{"do": "<event>", …its context}`.
+//! whole state on each line: `{"setup": {"screen", "data"} | null, "page":
+//! "home", "home": {…}, "settings": {…}, …, "height": {…}, "icon": {"title",
+//! "svg", "tint"}?, "front": true?}` (`page`: the popup's, its template and
+//! its data; `front`: the app was started a second time). In: `{"do":
+//! "<event>", …its context}`.
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
@@ -107,9 +109,9 @@ pub enum Start {
 impl Start {
     fn args(self) -> &'static [&'static str] {
         match self {
-            Start::Opened => &[],
-            Start::Hidden => &["--hidden"],
-            Start::Again => &["--hidden", "--opened"],
+            Start::Opened => &["--pages"],
+            Start::Hidden => &["--pages", "--hidden"],
+            Start::Again => &["--pages", "--hidden", "--opened"],
         }
     }
 }

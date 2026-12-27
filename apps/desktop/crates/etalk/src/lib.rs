@@ -67,6 +67,8 @@ pub mod device_models;
 /// Meeting mode (`fixtures/meeting.json`): settings rows, channels, flush, message.
 pub mod meeting;
 pub mod microphone;
+/// The tray icon and its dots, for every tray that draws them.
+pub mod tray_svg;
 /// Voice settings, push to talk, wake word, tray and spoken-reply rules (`fixtures/voice.json`).
 pub mod voice;
 

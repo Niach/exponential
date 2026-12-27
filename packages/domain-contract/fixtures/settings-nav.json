@@ -1353,7 +1353,7 @@
           },
           {
             "label": "Run in the background",
-            "description": "Sessions, CI and ARC keep working when the app is closed."
+            "description": "Starts with the computer. Sessions, CI, voice and ARC keep working when the app is closed."
           },
           {
             "label": "Share with team",
