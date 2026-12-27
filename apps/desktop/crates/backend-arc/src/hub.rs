@@ -22,7 +22,7 @@
 
 pub mod listen;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -59,6 +59,8 @@ pub const THINKING_BEAT: Duration = Duration::from_secs(3);
 pub const FIRST_SIGN: Duration = Duration::from_secs(45);
 /// The same once it has shown one: a long command says nothing meanwhile.
 pub const SILENCE: Duration = Duration::from_secs(300);
+/// How many strangers are named in the log.
+const MAX_IGNORED: usize = 64;
 /// Speech that gives no sound this long is not waited for: the ARC has the
 /// reply's text already.
 pub const SPEECH_STALL: Duration = Duration::from_secs(60);
@@ -264,6 +266,8 @@ pub struct Hub {
     display: Display,
     modules: Arc<Mutex<Modules>>,
     publisher: Publisher,
+    /// Not the user's phones, but they wrote: in the log already.
+    ignored: HashSet<String>,
     turn: Option<Turn>,
     out: Vec<Output>,
     voice: Option<VoiceSetup>,
@@ -316,6 +320,7 @@ impl Hub {
             display,
             modules,
             publisher: Publisher::default(),
+            ignored: HashSet::new(),
             turn: None,
             out: Vec::new(),
             voice: None,
@@ -601,7 +606,11 @@ impl Hub {
         // The live feed, commands and what an ARC sends all come through a
         // phone app: nobody else is heard, whatever it says (#ARC-87).
         if !self.trust.is_phone(&from) {
-            return log::warn!("arc: a message from {from}, which is no phone of this user: ignored");
+            // Once each: nobody fills the log.
+            if self.ignored.len() < MAX_IGNORED && self.ignored.insert(from.clone()) {
+                log::warn!("arc: messages from {from}, which is no phone of this user: ignored");
+            }
+            return;
         }
         if publisher::is_feed(bytes) {
             if let Some(req) = publisher::decode_request(bytes) {
