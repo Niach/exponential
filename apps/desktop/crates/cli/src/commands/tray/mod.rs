@@ -438,8 +438,8 @@ impl Tray {
         }
         let exponential = self.exponential();
         let voice = exponential.voice.clone().unwrap_or_default();
-        // It moved to another computer, or the ARC was removed.
-        if (self.page == Page::Voice && voice.is_null()) || (self.page == Page::Arc && !computer.paired) {
+        // It moved to another computer, its app closed, or the ARC was removed.
+        if (self.page == Page::Voice && !view::has_voice_page(&voice)) || (self.page == Page::Arc && !computer.paired) {
             self.page = Page::First;
         }
         let (home, voice_page) = (view::home(computer, self.info.as_ref(), &exponential), view::voice_agent(&voice));
@@ -679,7 +679,7 @@ impl Tray {
             "feature" => match press["id"].as_str().unwrap_or_default() {
                 "arc" if self.entry().is_none() => self.connect(),
                 "arc" => self.page = Page::Arc,
-                "voice" if self.app.voice().is_some_and(|voice| voice.is_object()) => self.page = Page::Voice,
+                "voice" if self.app.voice().is_some_and(|voice| view::has_voice_page(&voice)) => self.page = Page::Voice,
                 "voice" => self.open(Some("voice")),
                 _ => self.open(Some("device")),
             },

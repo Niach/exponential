@@ -494,6 +494,13 @@ pub fn voice_agent(voice: &Value) -> Value {
     json!({"hasSwitches": !switches.is_empty(), "switches": switches, "hasActions": !actions.is_empty(), "actions": actions})
 }
 
+/// Whether that page has anything: not without a voice agent, nor while the
+/// app it lives in is closed.
+pub fn has_voice_page(voice: &Value) -> bool {
+    let page = voice_agent(voice);
+    page["hasSwitches"] == true || page["hasActions"] == true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -765,5 +772,8 @@ mod tests {
         assert_eq!(page["switches"], json!([{"id": "wakeWord", "label": "wakeWord", "on": true}]), "what can't be used is left out");
         assert_eq!((page["actions"][0]["id"].as_str(), page["hasActions"].as_bool()), (Some("call"), Some(true)));
         assert_eq!(voice_agent(&Value::Null)["hasSwitches"], false);
+        assert!(has_voice_page(&json!({"rows": [row("call", Value::Null, true)]})));
+        // Set up, with the app closed, and not set up: no empty page.
+        assert!(!has_voice_page(&json!({"on": false, "line": "Off", "dot": "", "rows": []})) && !has_voice_page(&Value::Null));
     }
 }
