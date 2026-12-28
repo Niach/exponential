@@ -496,7 +496,7 @@ mod devices {
                 e["body"]["ports"]["ui"]["ops"] = json!(["toast", "navigate"]);
                 let natives = [("files", "saved"), ("share", "shared"), ("print", "printed")].map(|(n, f)| (n, answered_with(json!({f: n != name || done}))));
                 let (r, calls) = boot_with(&e, natives.to_vec());
-                let file = r.blobs.put(r.app_id(), "page.pdf", "application/pdf", &b64(eengine::contract::DEVICE_PORTS["v1"]["blobs"]["pdf1"].as_str().unwrap())).unwrap();
+                let file = r.blobs.put(r.app_id(), "page.pdf", "application/pdf", b"%PDF-1.4\n").unwrap();
                 let planned = r.action("finish", &json!({"file": file})).unwrap().run().unwrap();
                 assert_eq!(planned.writes.len(), 1, "{field}: the page is committed");
                 let shown = crate::paint::follow(r.devices(), &planned.calls, planned.toasts, planned.navigate);
