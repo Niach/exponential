@@ -1,0 +1,395 @@
+//! The phone goes away and comes back (amendments 27, #ARC-94). iOS puts the
+//! app to sleep seconds after the screen locks, and the ARC doesn't notice:
+//! it goes on with the session it has.
+
+use std::time::{Duration, Instant, SystemTime};
+
+use arc_proto::frame::Kind;
+use arc_proto::relay::Envelope;
+use arc_proto::sealed::{Command, Event, Sealed, State};
+use arc_voice::Lang;
+
+use super::{Asker, Connected, Hub, Phase, Turn, MAX_TEXT, PREVIEW_TURN};
+use crate::audio::MicIn;
+use crate::session::{hex, Trust};
+
+/// How long an ARC's session is kept while its phone is away.
+pub const KEEP_SESSION: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long an answer waits for the phone.
+pub const KEEP_ANSWER: Duration = Duration::from_secs(10 * 60);
+/// An answer older than this is only shown, not spoken.
+pub const SPEAK_WITHIN: Duration = Duration::from_secs(60);
+/// The most answers and questions kept.
+const MAX_KEPT: usize = 8;
+
+/// A moment, by both clocks: `Instant` stands still while the computer
+/// sleeps, the wall clock may be set back. The longer time counts.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Stamp {
+    at: Instant,
+    wall: SystemTime,
+}
+
+impl Stamp {
+    pub(super) fn new(now: Instant) -> Self {
+        Stamp {
+            at: now,
+            wall: SystemTime::now(),
+        }
+    }
+
+    pub(super) fn age(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.at)
+            .max(self.wall.elapsed().unwrap_or_default())
+    }
+}
+
+/// What an ARC did not get, besides answers and questions.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Missed {
+    /// Glances or the voice list.
+    pub modules: bool,
+    /// A sent DISPLAY message or `display.clear`.
+    pub screen: bool,
+}
+
+/// An answer, until it is too old to give again.
+pub(super) struct Answer {
+    pub arc: [u8; 32],
+    pub turn: u32,
+    pub text: String,
+    /// The language to speak it in; `None` = it is only shown.
+    pub lang: Option<Lang>,
+    pub at: Stamp,
+    /// The message it went out as; `None` = it waits for the phone.
+    pub sent: Option<Vec<u8>>,
+}
+
+/// An open question of the agent, never answered by itself.
+pub(super) struct Question {
+    pub arc: [u8; 32],
+    pub ask: String,
+    pub text: String,
+    pub options: Vec<String>,
+    /// As [`Answer::sent`].
+    pub sent: Option<Vec<u8>>,
+}
+
+impl Connected {
+    /// Sealed, and its phone is here.
+    pub(super) fn here(&self) -> bool {
+        self.session.is_sealed() && self.away.is_none()
+    }
+
+    /// Whether the session may be used (again): the phone and the ARC are
+    /// still the user's, and the phone wasn't away for too long.
+    pub(super) fn may_go_on(&self, trust: &dyn Trust, now: Instant) -> Result<(), String> {
+        if self.away.is_some_and(|since| since.age(now) >= KEEP_SESSION) {
+            return Err("the phone was away for too long".into());
+        }
+        self.may_stay(trust)
+    }
+
+    fn may_stay(&self, trust: &dyn Trust) -> Result<(), String> {
+        if !trust.is_phone(&self.via) {
+            return Err("its phone is no phone of this user".into());
+        }
+        self.session.trusted(trust).map_err(|e| format!("the ARC: {e}"))
+    }
+}
+
+impl Hub {
+    pub(super) fn is_here(&self, arc: &[u8; 32]) -> bool {
+        self.arcs.get(arc).is_some_and(Connected::here)
+    }
+
+    pub(super) fn arcs_via(&self, phone: &str) -> Vec<[u8; 32]> {
+        let via = self.arcs.iter().filter(|(_, c)| c.via == phone);
+        via.map(|(arc, _)| *arc).collect()
+    }
+
+    /// `phone`'s connection closed: its ARCs' sessions are kept.
+    pub(super) fn phone_away(&mut self, phone: &str, now: Instant) {
+        for arc in self.arcs_via(phone) {
+            let c = self.arcs.get_mut(&arc).expect("just listed");
+            if c.session.is_sealed() {
+                c.away.get_or_insert(Stamp::new(now));
+                self.display.pause(&arc);
+                log::info!("arc: the phone of ARC {} is away, its session is kept", &hex(&arc)[..8]);
+            } else {
+                self.arcs.remove(&arc);
+                self.display.away(&arc);
+            }
+            self.leave_turn(arc);
+        }
+    }
+
+    /// The running turn of an ARC whose phone just left.
+    fn leave_turn(&mut self, arc: [u8; 32]) {
+        let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc) else {
+            return;
+        };
+        match t.phase {
+            // The person was still speaking.
+            Phase::Listening => self.drop_turn(false),
+            _ if t.turn == PREVIEW_TURN => self.drop_turn(false),
+            // Everything was said: it works on.
+            Phase::Finishing { .. } => t.left = true,
+            Phase::Thinking if t.work.is_some() => t.left = true,
+            // Cut off in the middle of the answer: all of it again.
+            Phase::Thinking | Phase::Speaking => {
+                let (turn, lang) = (t.turn, t.lang);
+                if let Some(a) = self.answers_of.iter_mut().find(|a| a.arc == arc && a.turn == turn) {
+                    (a.sent, a.lang) = (None, Some(lang));
+                }
+                self.drop_turn(false);
+            }
+        }
+    }
+
+    /// Ends `arc`'s session and all that runs for it. Dropping the session
+    /// wipes its keys.
+    pub(super) fn end_session(&mut self, arc: [u8; 32], why: &str) {
+        log::warn!("arc: the session of ARC {} is over: {why}", &hex(&arc)[..8]);
+        self.arcs.remove(&arc);
+        self.display.away(&arc);
+        self.answers_of.retain(|a| a.arc != arc);
+        self.questions.retain(|q| q.arc != arc);
+        self.taps.retain(|t| t.arc != arc);
+        self.wizard.take_if(|w| w.owner == Asker::Arc(arc));
+        if self.turn.as_ref().is_some_and(|t| t.arc == arc) {
+            self.drop_turn(true);
+        }
+        if self.tap_running == Some(arc) {
+            self.agent.interrupt();
+            self.tap_running = None;
+        }
+    }
+
+    /// The device list changed: whoever was removed is out at once, also
+    /// while away.
+    pub(super) fn check_devices(&mut self) {
+        let out: Vec<([u8; 32], String)> = self
+            .arcs
+            .iter()
+            .filter_map(|(arc, c)| Some((*arc, c.may_stay(self.trust.as_ref()).err()?)))
+            .collect();
+        for (arc, why) in out {
+            self.end_session(arc, &why);
+        }
+    }
+
+    /// No kept session goes on without a fresh device list: the ARC makes a
+    /// new handshake, and gets its turn and answer there.
+    pub(super) fn drop_kept(&mut self, phone: &str) {
+        for arc in self.arcs_via(phone) {
+            if self.arcs[&arc].away.is_some() {
+                log::info!("arc: the kept session of ARC {} is not used", &hex(&arc)[..8]);
+                self.arcs.remove(&arc);
+                self.display.away(&arc);
+            }
+        }
+    }
+
+    /// Ends what was kept for too long.
+    pub(super) fn forget_old(&mut self, now: Instant) {
+        self.answers_of.retain(|a| a.at.age(now) <= KEEP_ANSWER);
+        let old = |c: &Connected| c.away.is_some_and(|since| since.age(now) >= KEEP_SESSION);
+        let old: Vec<[u8; 32]> = self.arcs.iter().filter(|(_, c)| old(c)).map(|(arc, _)| *arc).collect();
+        for arc in old {
+            self.end_session(arc, "the phone was away for too long");
+        }
+    }
+
+    /// A chat message did not get to `phone`.
+    pub(super) fn undelivered(&mut self, phone: &str, bytes: &[u8]) {
+        let Ok(env) = Envelope::decode(bytes) else { return };
+        let Some(c) = self.arcs.get_mut(&env.arc_pk).filter(|c| c.via == phone) else {
+            return;
+        };
+        match env.kind {
+            Kind::Display | Kind::Local => c.missed.screen = true,
+            _ => {
+                let same = |sent: &mut Option<Vec<u8>>| {
+                    if sent.as_deref() == Some(bytes) {
+                        *sent = None;
+                    }
+                };
+                self.answers_of.iter_mut().for_each(|a| same(&mut a.sent));
+                self.questions.iter_mut().for_each(|q| same(&mut q.sent));
+                c.missed.modules = true;
+            }
+        }
+    }
+
+    /// The answer to `turn`: to the ARC, or kept until its phone is back.
+    pub(super) fn answer(&mut self, arc: [u8; 32], turn: u32, text: String, lang: Option<Lang>, now: Instant) {
+        debug_assert!(text.len() <= MAX_TEXT);
+        let sent = self.event_sent(
+            arc,
+            Event::Reply {
+                turn,
+                text: text.clone(),
+            },
+        );
+        if self.answers_of.len() == MAX_KEPT {
+            self.answers_of.remove(0);
+        }
+        self.answers_of.push(Answer {
+            arc,
+            turn,
+            text,
+            lang,
+            at: Stamp::new(now),
+            sent,
+        });
+    }
+
+    /// The agent's question, as [`Self::answer`].
+    pub(super) fn ask(&mut self, mut q: Question) {
+        q.sent = self.event_sent(
+            q.arc,
+            Event::Ask {
+                ask: q.ask.clone(),
+                text: q.text.clone(),
+                options: q.options.clone(),
+            },
+        );
+        self.questions.retain(|old| (old.arc, &old.ask) != (q.arc, &q.ask));
+        if self.questions.len() == MAX_KEPT {
+            self.questions.remove(0);
+        }
+        self.questions.push(q);
+    }
+
+    /// Sends `e`; the message it went out as, `None` when the ARC isn't here.
+    fn event_sent(&mut self, arc: [u8; 32], e: Event) -> Option<Vec<u8>> {
+        let before = self.out.len();
+        self.event(arc, e);
+        self.out.get(before).map(|super::Output::Send { bytes, .. }| bytes.clone())
+    }
+
+    /// A genuine new message of `arc`: its phone is here (again), and the ARC
+    /// still has the session. What it missed goes out before the message is
+    /// handled.
+    pub(super) fn heard_from(&mut self, arc: [u8; 32], msg: &Sealed, now: Instant) {
+        let Some(c) = self.arcs.get_mut(&arc) else { return };
+        let back = c.away.take();
+        let missed = std::mem::take(&mut c.missed);
+        let waits = self.answers_of.iter().any(|a| a.arc == arc && a.sent.is_none())
+            || self.questions.iter().any(|q| q.arc == arc && q.sent.is_none());
+        if let Some(since) = back {
+            log::info!("arc: ARC {} goes on after {} s", &hex(&arc)[..8], since.age(now).as_secs());
+        }
+        if back.is_some() || waits {
+            // A new turn begins: nothing of the old one gets in its way.
+            let quiet = matches!(msg, Sealed::Command(Command::TalkStart { .. }));
+            self.catch_up(arc, now, quiet);
+        }
+        if missed.modules {
+            self.send_glance(arc, "tasks");
+            self.send_glance(arc, "ci");
+            self.send_voices(arc);
+        }
+        if back.is_some() || missed.screen {
+            match self.display.resume(arc, missed.screen) {
+                Some(messages) => self.send_display(arc, messages),
+                None => self.send_clear(arc),
+            }
+        }
+    }
+
+    /// The answers and questions that waited for `arc`, and where its turn
+    /// stands. `quiet` = only the texts.
+    pub(super) fn catch_up(&mut self, arc: [u8; 32], now: Instant, quiet: bool) {
+        let (waiting, rest) = std::mem::take(&mut self.answers_of)
+            .into_iter()
+            .partition::<Vec<_>, _>(|a| a.arc == arc && a.sent.is_none());
+        self.answers_of = rest;
+        let mut say = None;
+        for mut a in waiting {
+            let age = a.at.age(now);
+            if age > KEEP_ANSWER {
+                continue;
+            }
+            say = a.lang.filter(|_| !quiet && age <= SPEAK_WITHIN).map(|lang| (a.turn, a.text.clone(), lang));
+            let (turn, text) = (a.turn, a.text.clone());
+            a.sent = self.event_sent(arc, Event::Reply { turn, text });
+            self.answers_of.push(a);
+        }
+        let speaks = say.is_some_and(|(turn, text, lang)| self.say_late(arc, turn, text, lang));
+        let mut thinks = false;
+        if let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc) {
+            t.left = false;
+            thinks = t.phase == Phase::Thinking && t.work.is_some();
+        }
+        if thinks && !quiet {
+            self.state(arc, State::Thinking);
+        } else if !speaks && !quiet && self.turn.as_ref().is_none_or(|t| t.arc != arc) {
+            self.state(arc, State::Idle);
+        }
+        let (open, rest) = std::mem::take(&mut self.questions)
+            .into_iter()
+            .partition::<Vec<_>, _>(|q| q.arc == arc && q.sent.is_none());
+        self.questions = rest;
+        for q in open {
+            self.ask(q);
+        }
+    }
+
+    /// Speaks an answer whose turn is over. `false` = not now.
+    fn say_late(&mut self, arc: [u8; 32], turn: u32, text: String, lang: Lang) -> bool {
+        if self.turn.is_some() || self.sample.is_some() || self.listen.is_busy() {
+            return false;
+        }
+        let mic = match MicIn::new() {
+            Ok(mic) => mic,
+            Err(e) => {
+                log::warn!("arc: opus decoder: {e}");
+                return false;
+            }
+        };
+        self.stop_warming();
+        self.speech.begin(turn, lang);
+        self.turn = Some(Turn {
+            arc,
+            turn,
+            lang,
+            phase: Phase::Thinking,
+            mic,
+            fed: None,
+            heard: vec![],
+            open: false,
+            listening: false,
+            tts: None,
+            speaking_sent: false,
+            spoken: false,
+            voiced: None,
+            work: None,
+            preview: Some((text, None)),
+            left: false,
+        });
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_time_the_computer_slept_counts() {
+        let now = Instant::now();
+        let slept = Stamp {
+            at: now,
+            wall: SystemTime::now() - KEEP_SESSION,
+        };
+        assert!(slept.age(now) >= KEEP_SESSION);
+        // A clock set back takes nothing off.
+        let set_back = Stamp {
+            at: now,
+            wall: SystemTime::now() + KEEP_SESSION,
+        };
+        assert_eq!(set_back.age(now + SPEAK_WITHIN), SPEAK_WITHIN);
+    }
+}

@@ -17,6 +17,8 @@ path = "src/main.rs"
 ede-protocol = { path = "../../../desktop/crates/ede-protocol" }
 # #ERR-29: reports like the compositor (panics, errors, native crashes).
 ede-observability = { path = "../ede-observability" }
+# #AOS-62: `arcos` is the person's directory before anything here opens it.
+ede-dirs = { path = "../ede-dirs" }
 pipewire = { version = "0.9", features = ["v0_3_34"] }
 blocking = "1"
 png = "0.18"

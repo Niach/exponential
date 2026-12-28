@@ -67,6 +67,7 @@ fn main() {
     }
     // #ERR-12: the crash monitor (this binary) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
+    ede_dirs::link_at_start();
     if let Err(e) = run() {
         eprintln!("arcos-compositor: {e}");
         std::process::exit(1);

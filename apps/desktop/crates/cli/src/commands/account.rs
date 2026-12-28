@@ -15,11 +15,11 @@ pub fn logout(args: &[String]) -> CommandResult {
     // Settings → Security.
     if let Some(token) = ctx.auth.token(&ctx.account.id) {
         // The computer's keys first: the session revokes them.
-        if let Err(err) = api::users::revoke_computer_keys(&ctx.trpc, &ctx.data_dir, &ctx.account.id) {
+        let keys = api::users::revoke_computer_keys(&ctx.trpc, &ctx.data_dir, &ctx.account.id);
+        if let Err(err) = &keys {
             log::warn!("revoking this computer's keys failed (continuing locally): {err}");
-            let (title, what_to_do) = api::users::KEY_LEFT;
-            eprintln!("{title}. {what_to_do}");
         }
+        let mut session = Ok(());
         if token.starts_with("expu_") {
             log::debug!("credential is an API key — skipping server-side sign-out");
         } else {
@@ -30,9 +30,14 @@ pub fn logout(args: &[String]) -> CommandResult {
                 &steer::enet::identity_path(&ctx.data_dir, &ctx.account.id, steer::enet::InstallKind::Daemon),
             );
             let client = api::login::AuthClient::new();
-            if let Err(err) = client.sign_out(&ctx.account.instance_url, &token) {
+            session = client.sign_out(&ctx.account.instance_url, &token);
+            if let Err(err) = &session {
                 log::warn!("server-side sign-out failed (continuing locally): {err}");
             }
+        }
+        // `runner::machine::sign_out` reads this line.
+        if let Some((title, what_to_do)) = api::users::left(&keys, &session) {
+            eprintln!("{title}. {what_to_do}");
         }
     }
     // #EXP-2161: the members' Assistants this account hosts end here.

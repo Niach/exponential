@@ -34,6 +34,11 @@ host, `gh` and `git`; nothing here holds a secret or a host.
 | `deploy.sh <uuid> <url>` · `verify.sh` | building blocks: deploy.sh fails unless Coolify ends `finished`; verify.sh = `require_rev` (the running container's revision label), `require_healthy` |
 | `play.py <pkg> show / promote / to` | Play tracks (`to` never targets production) |
 
+**Offering a desktop release:** `advert.sh`, then `gh workflow run build-ede.yml --ref desktop-v<version>
+-f publish=true`: the tag only built `exponential-app`, this puts it into the package repositories (arcOS).
+**Holding one back:** an app that can't reach `/api/version` takes the newest published release, so make the
+GitHub release a draft too (first mark the previous `desktop-v*` as latest; the download links use it).
+
 **Pins:** `tagkeep.sh` records each web app's image tag before a deploy and settles it after:
 an app that was on `latest` goes back to `latest`; a **pinned** app (`sha-*`, e.g. prod during
 a migration soak) stays pinned, on the image now running. Nothing here sets `latest` on a

@@ -327,7 +327,7 @@ fn transport(hs: &Handshake) -> Value {
             .encode()
             .unwrap(),
             2 => Sealed::AudioEnd { stream: 0, frames: 1 }.encode().unwrap(),
-            3 => Sealed::Command(Command::TalkEnd { turn: 1 }).encode().unwrap(),
+            3 => Sealed::Command(Command::TalkEnd { turn: 1, frames: None }).encode().unwrap(),
             n => vec![n as u8],
         }
     };
@@ -432,7 +432,16 @@ fn cbor() -> Value {
         sealed(
             "talk.end",
             json!({"t": "talk.end", "turn": 1}),
-            Sealed::Command(Command::TalkEnd { turn: 1 }),
+            Sealed::Command(Command::TalkEnd { turn: 1, frames: None }),
+        ),
+        // Amendments 28 (#ARC-94).
+        sealed(
+            "talk.end_frames",
+            json!({"t": "talk.end", "turn": 1, "frames": 170}),
+            Sealed::Command(Command::TalkEnd {
+                turn: 1,
+                frames: Some(170),
+            }),
         ),
         sealed(
             "talk.cancel",
@@ -1395,8 +1404,9 @@ fn voice_wire() -> Value {
             agent_info("the service starts", "exponential", "ready", None, &[("exponential", "starting", None)]),
             agent_info("the voice downloads", "exponential", "loading", Some(42), &[("exponential", "ready", None)]),
             agent_info("ready", "exponential", "ready", None, &[("exponential", "ready", None), ("claude", "ready", None), ("codex", "sign_in", None)]),
-            agent_info_24("Exponential answers", "exponential", None, None),
-            agent_info_24("a login and a model are picked", "claude", Some("0a1b2c3d"), Some("opus")),
+            agent_info_24("Exponential answers", "exponential", None, None, false),
+            agent_info_24("a login and a model are picked", "claude", Some("0a1b2c3d"), Some("opus"), false),
+            agent_info_24("it keeps the ARC's session while the phone is away", "exponential", None, None, true),
             agent_link_info("confirm", Some(("https://app.exponential.at", "ABCD2345"))),
             agent_link_info("done", None),
             agent_link_info("already", None),
@@ -1490,6 +1500,7 @@ fn agent_info(
         account: None,
         model: None,
         key: None,
+        keeps: false,
     });
     voice_vector(&format!("agent.info: {name}"), fields, message)
 }
@@ -1497,8 +1508,8 @@ fn agent_info(
 /// A computer's local device key in the `agent.info` vectors.
 const COMPUTER_KEY: [u8; 32] = [0xc4; 32];
 
-/// An `agent.info` of amendments 24.
-fn agent_info_24(name: &str, who: &str, account: Option<&str>, model: Option<&str>) -> serde_json::Value {
+/// An `agent.info` of amendments 24; `keeps` = 27.
+fn agent_info_24(name: &str, who: &str, account: Option<&str>, model: Option<&str>, keeps: bool) -> serde_json::Value {
     let mut fields = json!({"t": "agent.info", "who": who, "voice": "ready", "key": hex::encode(COMPUTER_KEY)});
     fields["options"] = json!([{"who": who, "state": "ready"}]);
     if let Some(account) = account {
@@ -1506,6 +1517,9 @@ fn agent_info_24(name: &str, who: &str, account: Option<&str>, model: Option<&st
     }
     if let Some(model) = model {
         fields["model"] = json!(model);
+    }
+    if keeps {
+        fields["keeps"] = json!(true);
     }
     let message = Sealed::Event(Event::AgentInfo {
         who: who.into(),
@@ -1519,6 +1533,7 @@ fn agent_info_24(name: &str, who: &str, account: Option<&str>, model: Option<&st
         account: account.map(str::to_string),
         model: model.map(str::to_string),
         key: Some(COMPUTER_KEY),
+        keeps,
     });
     voice_vector(&format!("agent.info: {name}"), fields, message)
 }

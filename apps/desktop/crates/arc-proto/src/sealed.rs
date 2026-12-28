@@ -125,7 +125,8 @@ pub enum Command {
     /// `talk.start {turn}`: push-to-talk pressed; mic audio follows.
     TalkStart { turn: u32 },
     /// `talk.end {turn}`: released; the turn's audio is complete.
-    TalkEnd { turn: u32 },
+    /// `frames` (amendments 28) = how many mic packets it has.
+    TalkEnd { turn: u32, frames: Option<u16> },
     /// `talk.cancel {turn}`.
     TalkCancel { turn: u32 },
     /// `ask.answer {ask, option, turn?}`: `option` indexes the ask's `options`.
@@ -213,6 +214,8 @@ pub enum Command {
 
 /// The mic stream of the voice wizard's takes (talk turns use 0x00).
 pub const VOICE_STREAM: u8 = 0x01;
+/// The mic stream of a talk turn.
+pub const TALK_STREAM: u8 = 0x00;
 /// The most packets in one `listen.audio` (1 s), and a packet's size.
 pub const MAX_LISTEN_PACKETS: usize = 50;
 pub const MAX_LISTEN_PACKET: usize = 400;
@@ -399,12 +402,14 @@ pub enum Event {
     /// for 10 s) | `error`.
     ListenError { listen: u32, reason: String },
     /// Amendments 21 (#ARC-63), endpoint → phone only: `agent.info {who,
-    /// voice, progress?, options[], account?, model?, key}`. `who` answers now (empty = nobody
+    /// voice, progress?, options[], account?, model?, key, keeps?}`. `who` answers now (empty = nobody
     /// chosen); `voice` = `ready` | `loading` | `unavailable`; `progress` =
     /// the percent of its download, only while `loading`. At most [`MAX_AGENT_OPTIONS`].
     /// Sent again when something changes. Amendments 24 (#ARC-44): `account`
     /// and `model` = what is picked for `who`; `key` = the public half of the
     /// computer's local device key, `None` only from a computer before 24.
+    /// Amendments 27 (#ARC-94): `keeps` = it keeps the ARC's session while
+    /// the phone is away; missing = `false`. Information only.
     AgentInfo {
         who: String,
         voice: String,
@@ -413,6 +418,7 @@ pub enum Event {
         account: Option<String>,
         model: Option<String>,
         key: Option<[u8; 32]>,
+        keeps: bool,
     },
     /// Amendments 26 (#ARC-44), endpoint → phone only: `agent.link.info
     /// {state, server?, code?}`, at once and again on every change. `state` =
@@ -527,8 +533,14 @@ impl Command {
     pub fn to_value(&self) -> Result<Value> {
         let mut m = vec![entry("t", text(self.t()))];
         match self {
-            Command::TalkStart { turn } | Command::TalkEnd { turn } | Command::TalkCancel { turn } => {
+            Command::TalkStart { turn } | Command::TalkCancel { turn } => {
                 m.push(entry("turn", uint(*turn as u64)));
+            }
+            Command::TalkEnd { turn, frames } => {
+                m.push(entry("turn", uint(*turn as u64)));
+                if let Some(frames) = frames {
+                    m.push(entry("frames", uint(*frames as u64)));
+                }
             }
             Command::AskAnswer { ask, option, turn } => {
                 m.push(entry("ask", checked(ask)?));
@@ -609,6 +621,11 @@ impl Command {
             },
             "talk.end" => Command::TalkEnd {
                 turn: u32_field(m, "turn", W)?,
+                // A number that is none must not cost the turn its end.
+                frames: cbor::opt_uint(m, "frames", W)
+                    .ok()
+                    .flatten()
+                    .and_then(|n| u16::try_from(n).ok()),
             },
             "talk.cancel" => Command::TalkCancel {
                 turn: u32_field(m, "turn", W)?,
@@ -885,6 +902,7 @@ impl Event {
                 account,
                 model,
                 key,
+                keeps,
             } => {
                 if options.len() > MAX_AGENT_OPTIONS {
                     return Err(Error::TooLarge(options.len()));
@@ -913,6 +931,9 @@ impl Event {
                 }
                 if let Some(key) = key {
                     m.push(entry("key", Value::Bytes(key.to_vec())));
+                }
+                if *keeps {
+                    m.push(entry("keeps", Value::Bool(true)));
                 }
             }
             Event::AgentLinkInfo { state, server, code } => {
@@ -1130,6 +1151,7 @@ impl Event {
                         None | Some(Value::Null) => None,
                         Some(v) => Some(cbor::key32(v, W)?),
                     },
+                    keeps: cbor::opt_bool(m, "keeps", W)?,
                 }
             }
             "agent.link.info" => Event::AgentLinkInfo {
@@ -1275,7 +1297,11 @@ mod tests {
             entry("zz", Value::Null),
             entry("t", text("talk.end")),
         ]);
-        assert_eq!(Command::from_value(&v).unwrap(), Command::TalkEnd { turn: 7 });
+        assert_eq!(Command::from_value(&v).unwrap(), Command::TalkEnd { turn: 7, frames: None });
+        for (frames, read) in [(uint(170), Some(170)), (uint(70_000), None), (text("170"), None)] {
+            let v = Value::Map(vec![entry("t", text("talk.end")), entry("turn", uint(7)), entry("frames", frames)]);
+            assert_eq!(Command::from_value(&v).unwrap(), Command::TalkEnd { turn: 7, frames: read });
+        }
     }
 
     #[test]

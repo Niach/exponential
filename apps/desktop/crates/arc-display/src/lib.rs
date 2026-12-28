@@ -110,6 +110,11 @@ pub struct Display {
     kept: BTreeMap<String, Kept>,
     /// The ARCs that said in their current session that they take input.
     input: HashSet<[u8; 32]>,
+    /// The ARCs whose phone is away ([`Self::pause`]): the show it was then
+    /// ([`Self::shows`]), and whether they showed it.
+    paused: HashMap<[u8; 32], (u64, bool)>,
+    /// Counts shows and clears.
+    shows: u64,
     /// The last surface id given out.
     last_id: u32,
     started: std::time::Instant,
@@ -134,6 +139,8 @@ impl Display {
             screens: HashMap::new(),
             kept,
             input: HashSet::new(),
+            paused: HashMap::new(),
+            shows: 0,
             // Random: never an id an ARC still remembers from before a restart.
             last_id: random_u32(),
             started: std::time::Instant::now(),
@@ -214,6 +221,7 @@ impl Display {
 
     /// The latest show is over on every ARC.
     fn over(&mut self) {
+        self.shows += 1;
         self.screens.clear();
         self.kept
             .retain(|_, k| k.asks || k.screen.is_some() || k.icons.is_some());
@@ -389,10 +397,41 @@ impl Display {
     /// `arc`'s session is gone: nothing goes out until the next one. The
     /// surface's state stays.
     pub fn away(&mut self, arc: &[u8; 32]) {
+        self.paused.remove(arc);
         self.input.remove(arc);
         if let Some(s) = self.screens.get_mut(arc) {
             s.shown = false;
         }
+    }
+
+    /// `arc`'s phone is away but its session is kept (amendments 27):
+    /// nothing goes out until [`Self::resume`].
+    pub fn pause(&mut self, arc: &[u8; 32]) {
+        if self.paused.contains_key(arc) {
+            return;
+        }
+        let shown = self
+            .screens
+            .get_mut(arc)
+            .is_some_and(|s| std::mem::replace(&mut s.shown, false));
+        self.paused.insert(*arc, (self.shows, shown));
+    }
+
+    /// The phone is back: what changed on `arc`'s screen meanwhile. `missed`
+    /// = something sent before did not arrive. `None` = `display.clear`.
+    pub fn resume(&mut self, arc: [u8; 32], missed: bool) -> Option<Vec<Vec<u8>>> {
+        let (shows, shown) = self.paused.remove(&arc).unwrap_or((self.shows, true));
+        if shows != self.shows || missed {
+            return Some(self.keyframe(arc)).filter(|k| !k.is_empty());
+        }
+        let t = self.t_ms();
+        Some(match self.screens.get_mut(&arc).filter(|_| shown) {
+            Some(s) => {
+                s.shown = true;
+                s.paint(t)
+            }
+            None => Vec::new(),
+        })
     }
 
     /// `surface` again where only its data may differ from the latest show

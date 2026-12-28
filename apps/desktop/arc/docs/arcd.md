@@ -92,6 +92,14 @@ registry has a live cert with the `remote` cap for its key
 (`device_registry::noise::check`). Per sealed ARC arcd keeps one session; a
 new msg1 restarts it.
 
+When the phone's connection goes, arcd keeps the session (amendments 27, up to
+24 hours, in memory only) and sends nothing until that phone relays the ARC's
+next message; the phone's and the ARC's place in the registry is checked first,
+as with every message. A removal ends the session at once. A running turn works
+on. Its answer is kept as text for 10 minutes: at most 60 s old it is spoken
+when the phone is back, otherwise only shown. An open question waits too; words
+the person was still saying are dropped.
+
 On a session arcd sends EVENT `state` (`idle`, `listening`, `thinking`,
 `speaking`), `glance` (`tasks`, `ci`) and, unless the ARC is known to ask for it
 (`display.refresh {input: 1}`), the display keyframe. It answers

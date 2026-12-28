@@ -6,15 +6,17 @@
 //! `arcd` is another name of this binary (a link to it): [`as_arcd`] turns
 //! `arcd <command>` into the command here.
 
+use std::io::IsTerminal as _;
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail};
 use backend_arc::here::{Here, Link};
 use backend_arc::kind::Settings;
 use backend_arc::{accounts, doctor, genui, voice_cli, ArcKind};
+use runner::background::Working;
 use runner_core::backends::Registry;
 
 use super::{arc_migrate, reject_unknown_flags, CommandResult};
@@ -53,10 +55,15 @@ pub fn as_arcd(args: Vec<String>) -> Vec<String> {
 /// The ARC kind of this binary.
 pub fn kind() -> ArcKind {
     let binary = runner::self_update::BinaryStamp::now();
+    let told = Mutex::new(None::<Working>);
     ArcKind {
         speech_exe: runner_core::host::running_exe().ok(),
         stop: Some(Arc::new(runner::daemon::shutdown_requested)),
         renew: Some(Arc::new(move || binary.replaced())),
+        working: Some(Arc::new(move |machine_dir, id, works| {
+            let mut told = told.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            told.get_or_insert_with(|| Working::new(machine_dir, id)).set(usize::from(works));
+        })),
         signed_in: Some(Arc::new(|machine_dir| {
             if let Err(err) = super::backends::prepare_install(machine_dir) {
                 log::warn!("arc: the new sign-in isn't run yet: {err:#}");
@@ -65,8 +72,14 @@ pub fn kind() -> ArcKind {
     }
 }
 
-/// How long the phone that scanned may take to start signing this computer
-/// in, and then to finish.
+/// Whether an answer for an ARC runs in this computer's service.
+pub fn answers(data_dir: &Path) -> bool {
+    let registry = Registry::load(data_dir).ok().flatten().unwrap_or_default();
+    registry.backends.iter().any(|entry| entry.kind == "arc" && runner::background::works(data_dir, &entry.id))
+}
+
+/// How long a pairing without a person at the terminal waits for the phone to
+/// start signing this computer in, and any for it to finish then.
 const PHONE_ASKS: Duration = Duration::from_secs(20);
 const PHONE_SIGNS: Duration = Duration::from_secs(150);
 
@@ -97,11 +110,21 @@ pub fn say_connected(data_dir: &Path, id: &str) {
         accounts.into_iter().find(|account| !account.is_local()).map(|account| account.email)
     };
     let link = || Here::load(settings.store.dir()).link;
-    if settings.scanned.is_some() && runner_core::host::daemon_pid(data_dir).is_some() {
-        let (from, mut asked) = (Instant::now(), false);
-        while account().is_none() && link() != Some(Link::Failed) && from.elapsed() < if asked { PHONE_SIGNS } else { PHONE_ASKS } {
+    let signs = settings.scanned.is_some() && account().is_none();
+    if signs && runner_core::host::daemon_pid(data_dir).is_some() {
+        // As long as the phone may; a script isn't kept that long.
+        let person = std::io::stdout().is_terminal();
+        let mut ends = Instant::now() + if person { backend_arc::link::WINDOW } else { PHONE_ASKS };
+        if person {
+            println!("Waiting for your phone to sign this computer in to Exponential, up to 10 minutes. Don't need that? Press Ctrl+C: your phone stays connected.");
+        }
+        let mut asked = false;
+        let gone = || backend_arc::kind::disconnected(data_dir, &settings.device);
+        while account().is_none() && link() != Some(Link::Failed) && Instant::now() < ends && !gone() {
             if !asked && link() == Some(Link::Confirm) {
                 asked = true;
+                // It asked in time: it may finish.
+                ends = ends.max(Instant::now() + PHONE_SIGNS);
                 println!("Your phone signs this computer in to Exponential…");
             }
             std::thread::sleep(Duration::from_millis(300));
@@ -109,6 +132,8 @@ pub fn say_connected(data_dir: &Path, id: &str) {
     }
     if let Some(email) = account() {
         println!("Signed in to Exponential as {email}. `exponential logout` signs out.");
+    } else if signs && link() == Some(Link::Failed) {
+        println!("That didn't work on your phone. `exponential login` signs in here.");
     }
 }
 
@@ -230,6 +255,23 @@ mod tests {
 
     fn arcd(line: &str) -> String {
         as_arcd(line.split_whitespace().map(str::to_string).collect()).join(" ")
+    }
+
+    /// What closing the app and `exponential update` wait for. Only a
+    /// process named `exponential` counts, so this looks at the file.
+    #[test]
+    fn an_answer_shows_while_it_runs() {
+        let dir = std::env::temp_dir().join(format!("exp-arc-answers-{}", std::process::id()));
+        let kind = kind();
+        let tell = kind.working.as_ref().unwrap();
+        let file = dir.join("working/arc");
+        tell(&dir, "arc", false);
+        assert!(!file.exists());
+        tell(&dir, "arc", true);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{} 1", std::process::id()));
+        tell(&dir, "arc", false);
+        assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

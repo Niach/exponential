@@ -72,6 +72,8 @@ tracing = "0.1"
 # #ERR-29: both binaries report like the compositor (panics, errors and
 # native crashes through the signed-in server); it owns the subscriber.
 ede-observability = { path = "../../../ede/crates/ede-observability" }
+# #AOS-62: `arcos` is the person's directory before anything here opens it.
+ede-dirs = { path = "../../../ede/crates/ede-dirs" }
 # The IDE's fonts and Lucide icons (apps/desktop/assets), embedded like crates/app/src/assets.rs does.
 rust-embed = "8"
 # localtime_r for the clock.

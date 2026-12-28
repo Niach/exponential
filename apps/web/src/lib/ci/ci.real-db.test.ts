@@ -847,9 +847,14 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const macCheck = async () =>
       (await db.select().from(commitChecks).where(and(eq(commitChecks.repositoryId, f.repositoryId), eq(commitChecks.name, `mac`))))[0]!
     expect((await macCheck()).status).toBe(`queued`)
-    await runs.ciTick(new Date(Date.now() + (7 * 24 * 60 - 1) * 60_000))
+    // Its own row ages, never the tick's clock: that one ends every other
+    // file's queued jobs in the shared database too.
+    const queued = (minutes: number) => db.update(ciJobs).set({ queuedAt: new Date(Date.now() - minutes * 60_000) }).where(eq(ciJobs.id, mac.id))
+    await queued(7 * 24 * 60 - 120)
+    await runs.ciTick()
     expect((await db.select().from(ciJobs).where(eq(ciJobs.id, mac.id)))[0]!.status).toBe(`queued`)
-    await runs.ciTick(new Date(Date.now() + (7 * 24 * 60 + 1) * 60_000))
+    await queued(7 * 24 * 60 + 1)
+    await runs.ciTick()
     const [done] = await db.select().from(ciJobs).where(eq(ciJobs.id, mac.id))
     expect([done.status, done.conclusion, done.reason]).toEqual([`completed`, `timed_out`, `unclaimed`])
     const check = await macCheck()

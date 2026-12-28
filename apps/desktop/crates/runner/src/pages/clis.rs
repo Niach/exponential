@@ -1036,8 +1036,7 @@ fn group(id: &str, title: &str, rows: Vec<Value>) -> Value {
 /// Signs `account` out; the toast when something of it stays.
 fn sign_out(dir: &Path, account: &str) -> Option<(String, String)> {
     match crate::machine::sign_out(dir, account) {
-        Ok(true) => None,
-        Ok(false) => Some((api::users::KEY_LEFT.0.into(), api::users::KEY_LEFT.1.into())),
+        Ok(left) => left.map(|(title, line)| (title.into(), line.into())),
         Err(err) => Some(("Couldn't sign out".into(), err)),
     }
 }

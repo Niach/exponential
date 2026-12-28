@@ -32,6 +32,9 @@ pub struct ArcKind {
     /// Whether another build of this binary is installed now: an idle worker
     /// then ends with `EXIT_RESTART`.
     pub renew: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// Told whether an answer runs: the machine data dir, the backend's id
+    /// and yes or no, again and again.
+    pub working: Option<Arc<dyn Fn(&Path, &str, bool) + Send + Sync>>,
     /// What the host does once the phone signed this computer in (#ARC-44).
     pub signed_in: Option<crate::link::SignedIn>,
 }
@@ -119,10 +122,9 @@ impl AddArgs {
     }
 }
 
+/// `HOME` on Linux and macOS; Windows has none and says it itself.
 fn dirs_home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// The eNet config of a backend (`local` = tests).
@@ -173,7 +175,9 @@ impl Settings {
             user: entry.config_str("user").unwrap_or_default().to_string(),
             name: entry.config_str("name").unwrap_or_default().to_string(),
             agent: parse_agent(entry.config_str("agent").unwrap_or("claude"))?,
-            cwd: entry.config_str("cwd").map(PathBuf::from).unwrap_or_else(dirs_home),
+            // `.` was written where no home folder was found: it is wherever
+            // the service started, so no folder.
+            cwd: entry.config_str("cwd").filter(|cwd| *cwd != ".").map(PathBuf::from).unwrap_or_else(dirs_home),
             language: entry
                 .config_str("language")
                 .unwrap_or(arc_voice::Setting::Auto.code())
@@ -350,6 +354,10 @@ impl Kind for ArcKind {
     fn run(&self, worker: Worker) -> Result<u8, String> {
         let s = Settings::of(&worker.entry, &worker.data_dir)?;
         let pidfile = worker.pidfile();
+        // Two with the same key would take the ARC from each other.
+        if let Some(pid) = runner_core::host::live_pid(&pidfile).filter(|pid| *pid != std::process::id()) {
+            return Err(format!("A worker for this ARC is already running (pid {pid})."));
+        }
         if let Some(parent) = pidfile.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -378,11 +386,18 @@ impl Kind for ArcKind {
         };
         let extra = self.stop.clone();
         let renew = self.renew.clone();
+        let working = |works| {
+            if let Some(told) = &self.working {
+                told(&worker.data_dir, &worker.entry.id, works);
+            }
+        };
         let result = worker::run(
             cfg,
             &|| worker.stop_requested() || extra.as_ref().is_some_and(|f| f()),
             &|| renew.as_ref().is_some_and(|f| f()),
+            &working,
         );
+        working(false);
         let _ = std::fs::remove_file(&pidfile);
         result.map(|ended| match ended {
             worker::Ended::Stopped => EXIT_OK,
@@ -459,6 +474,23 @@ pub(crate) fn unhex32(s: &str) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ARC's sessions work there: never wherever the service started.
+    #[test]
+    fn without_a_folder_it_is_the_persons_home() {
+        let cwd = AddArgs::parse(&[]).unwrap().cwd;
+        assert!(cwd.is_absolute() && cwd.is_dir(), "{}", cwd.display());
+        let read = |config: Value| {
+            let entry: Entry = serde_json::from_value(json!({"id": "arc", "kind": "arc", "config": config})).unwrap();
+            Settings::of(&entry, Path::new("/nowhere")).unwrap().cwd
+        };
+        assert_eq!(read(json!({"device": "00"})), cwd);
+        // An older pairing's.
+        assert_eq!(read(json!({"device": "00", "cwd": "."})), cwd);
+        for kept in ["..", "./here", "/srv"] {
+            assert_eq!(read(json!({"device": "00", "cwd": kept})), Path::new(kept));
+        }
+    }
 
     #[test]
     fn add_args() {

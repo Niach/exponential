@@ -999,6 +999,8 @@ fn main() {
         secret::init_log();
         None
     } else {
+        // The password prompts above open nothing of the person's.
+        ede_dirs::link_at_start();
         let guard = ede_observability::init_with(component, "info", ede_observability::Output::Stderr, ede_observability::Trail::Places);
         ede_observability::watch_native_crashes(component);
         Some(guard)

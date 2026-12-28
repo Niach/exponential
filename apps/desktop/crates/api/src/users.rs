@@ -347,9 +347,39 @@ pub fn revoke_personal_api_key(trpc: &TrpcClient, id: &str) -> Result<(), ApiErr
     Ok(())
 }
 
-/// What a person reads when [`revoke_computer_keys`] failed: the title, and
-/// what to do.
-pub const KEY_LEFT: (&str, &str) = ("Couldn't revoke this computer's key", "Delete it under Settings → Security.");
+/// What a sign-out left on the server, for the person: the title, and what
+/// to do.
+pub type Left = (&'static str, &'static str);
+
+/// [`revoke_computer_keys`] failed.
+pub const KEY_LEFT: Left = ("Couldn't revoke this computer's key", "Delete it under Settings → Security.");
+
+/// The sign-out never reached the server. Removing the computer there ends
+/// its sign-ins and keys too (#EXP-2934).
+pub const COMPUTER_LEFT: Left = ("Your account may still list this computer", "Remove it under Settings → Devices.");
+
+/// What stays after a sign-out: `keys` = [`revoke_computer_keys`]' answer,
+/// `session` = the server-side sign-out's. A session the server refuses is
+/// one that is over.
+pub fn left(keys: &Result<(), ApiError>, session: &Result<(), ApiError>) -> Option<Left> {
+    match (keys, session) {
+        (_, Err(err)) if !matches!(err, ApiError::Unauthorized) => Some(COMPUTER_LEFT),
+        (Err(_), _) => Some(KEY_LEFT),
+        (Ok(()), _) => None,
+    }
+}
+
+/// How long [`key_is_dead`] waits for the server.
+const KEY_ASK_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Whether the server refuses `key` itself: it was revoked. The MCP endpoint
+/// is the one that takes every kind of key a computer holds; tRPC answers
+/// 401 to a valid team key too. Anything but a plain 401 proves nothing.
+fn key_is_dead(trpc: &TrpcClient, key: String) -> bool {
+    let own = TrpcClient::new(trpc.base_url(), std::sync::Arc::new(crate::StaticToken(key)));
+    let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+    matches!(own.post_json("/api/mcp", ping, "application/json, text/event-stream", KEY_ASK_TIMEOUT), Err(ApiError::Unauthorized))
+}
 
 /// THE end of this computer's `expu_` keys on an explicit sign-out: revokes
 /// the personal key and every per-team agent key the account has under
@@ -362,7 +392,9 @@ pub const KEY_LEFT: (&str, &str) = ("Couldn't revoke this computer's key", "Dele
 /// is still signed in here loses a key.
 ///
 /// The files go either way. An error = a key may still be valid on the
-/// server.
+/// server. A refused session alone doesn't say so: whoever removed this
+/// computer from the account ended its keys with it, but keys outlive a
+/// session that expired. Then the keys themselves are tried.
 pub fn revoke_computer_keys(trpc: &TrpcClient, data_dir: &std::path::Path, account_id: &str) -> Result<(), ApiError> {
     let backends = std::fs::read_dir(data_dir.join("backends"));
     let dirs = std::iter::once(data_dir.to_path_buf()).chain(backends.into_iter().flatten().flatten().map(|dir| dir.path()));
@@ -370,14 +402,14 @@ pub fn revoke_computer_keys(trpc: &TrpcClient, data_dir: &std::path::Path, accou
     let mut failed = None;
     // Again: a session that starts right now may have made a new one.
     for _ in 0..3 {
-        let ids: Vec<Option<String>> = stores.iter().flat_map(|store| store.key_ids(account_id)).collect();
+        let keys: Vec<(Option<String>, Option<String>)> = stores.iter().flat_map(|store| store.keys(account_id)).collect();
         for store in &stores {
             store.delete_keys(account_id);
         }
-        if ids.is_empty() {
+        if keys.is_empty() {
             break;
         }
-        for id in ids {
+        for (key, id) in keys {
             // Out of reach: the others would only wait as long again.
             if matches!(failed, Some(ApiError::Transport { .. })) {
                 break;
@@ -386,8 +418,10 @@ pub fn revoke_computer_keys(trpc: &TrpcClient, data_dir: &std::path::Path, accou
                 Some(id) => revoke_personal_api_key(trpc, &id),
                 None => Err(ApiError::TokenStore("a key without its id".into())),
             };
-            if let Err(err) = revoked {
-                failed = Some(err);
+            match revoked {
+                Err(ApiError::Unauthorized) if key.is_some_and(|key| key_is_dead(trpc, key)) => {}
+                Err(err) => failed = Some(err),
+                Ok(()) => {}
             }
         }
     }
@@ -666,6 +700,9 @@ pub fn ensure_personal_key(
             if !stored_key_revoked(stored_id.as_deref(), || list_personal_api_keys(trpc)) {
                 return Ok(key);
             }
+            if let Some(key) = replaced_meanwhile(store, account_id, stored_id.as_deref(), SecretKind::PersonalApiKeyId, SecretKind::PersonalApiKey)? {
+                return Ok(key);
+            }
             log::warn!("[personal-key] the stored agent key was revoked on the server; minting a new one");
             return regenerate_personal_key(trpc, store, account_id, None).map(|minted| minted.key);
         }
@@ -729,6 +766,10 @@ pub fn ensure_agent_team_key(
         // #FEED-347: the row is gone on the server (revoked in Settings →
         // API keys, where it is listed): every agent-tree session on this
         // device would answer 401 for life. Mint its successor instead.
+        let (id_kind, key_kind) = (SecretKind::AgentTeamKeyId(team_id.to_string()), SecretKind::AgentTeamKey(team_id.to_string()));
+        if let Some(key) = replaced_meanwhile(store, account_id, stored_id.as_deref(), id_kind, key_kind)? {
+            return Ok(key);
+        }
         log::warn!("[personal-key] the stored agent key of team {team_id} was revoked on the server; minting a new one");
     }
     let name = format!("{} (agent)", device_key_name());
@@ -736,6 +777,26 @@ pub fn ensure_agent_team_key(
     store.set(account_id, SecretKind::AgentTeamKey(team_id.to_string()), &minted.key)?;
     let _ = store.set(account_id, SecretKind::AgentTeamKeyId(team_id.to_string()), &minted.id);
     Ok(minted.key)
+}
+
+/// The stored key was revoked: is it still the stored one? Gone = a sign-out
+/// on this computer revoked it just now ([`revoke_computer_keys`] deletes
+/// before it revokes), and a new key would outlive that: an error. Another
+/// one = somebody here made its successor already: that. `None` = still it.
+fn replaced_meanwhile(
+    store: &TokenStore,
+    account_id: &str,
+    revoked_id: Option<&str>,
+    id_kind: SecretKind,
+    key_kind: SecretKind,
+) -> Result<Option<String>, ApiError> {
+    let read = |kind| store.get_bounded(account_id, kind, PERSONAL_KEY_READ_TIMEOUT);
+    let signing_out = || ApiError::TokenStore("this computer is being signed out".into());
+    let id = read(id_kind).ok_or_else(signing_out)?;
+    if revoked_id.map(str::trim) == Some(id.trim()) {
+        return Ok(None);
+    }
+    read(key_kind).ok_or_else(signing_out).map(Some)
 }
 
 /// #FEED-347: whether a stored agent key (row `stored_id`) is no
@@ -890,6 +951,14 @@ mod tests {
         // Nothing stored: nothing asked.
         revoke_computer_keys(&client(&base), &dir.0, "acct").unwrap();
         assert!(revoked.is_empty());
+        // A key that can't be read is revoked by its id.
+        fill(true);
+        for store in &stores {
+            store.set("acct", SecretKind::PersonalApiKey, "").unwrap();
+            store.set("acct", SecretKind::AgentTeamKey("team-1".into()), "").unwrap();
+        }
+        revoke_computer_keys(&client(&base), &dir.0, "acct").unwrap();
+        assert_eq!((revoked.try_iter().count(), gone()), (4, true));
         // A key without its id can't be revoked: said, and deleted here.
         stores.iter().for_each(|store| store.delete_keys("acct"));
         fill(false);
@@ -897,6 +966,85 @@ mod tests {
         // No server.
         fill(true);
         assert!(revoke_computer_keys(&client("http://127.0.0.1:9"), &dir.0, "acct").is_err() && gone());
+    }
+
+    /// A server that refuses the session: `/api/mcp` answers 401 to a key
+    /// with "dead" in it and `alive` to every other.
+    fn refusing_server(alive: u16) -> String {
+        use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut reader = BufReader::new(stream.unwrap());
+                let (mut head, mut length) = (String::new(), 0);
+                while !head.ends_with("\r\n\r\n") {
+                    let from = head.len();
+                    if reader.read_line(&mut head).unwrap_or(0) == 0 {
+                        break;
+                    }
+                    if let Some(n) = head[from..].to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
+                    }
+                }
+                reader.read_exact(&mut vec![0; length]).unwrap();
+                let status = if head.starts_with("POST /api/mcp ") && !head.contains("dead") { alive } else { 401 };
+                let _ = write!(reader.get_mut(), "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}");
+            }
+        });
+        base
+    }
+
+    /// The session is refused: only keys the server refuses too are gone.
+    #[test]
+    fn a_refused_session_says_nothing_about_the_keys() {
+        let dir = TempDir::new("sign-out-refused");
+        let store = TokenStore::new(dir.0.clone());
+        let revoke = |alive: u16, personal: &str, team: &str| {
+            store.set("acct", SecretKind::PersonalApiKey, personal).unwrap();
+            store.set("acct", SecretKind::PersonalApiKeyId, "key-1").unwrap();
+            store.set("acct", SecretKind::AgentTeamKey("t-1".into()), team).unwrap();
+            store.set("acct", SecretKind::AgentTeamKeyId("t-1".into()), "key-t1").unwrap();
+            let result = revoke_computer_keys(&client(&refusing_server(alive)), &dir.0, "acct");
+            assert!(store.key_ids("acct").is_empty());
+            result.is_ok()
+        };
+        assert!(revoke(200, "expu_dead", "expu_dead_team"), "the computer was removed");
+        assert!(!revoke(200, "expu_dead", "expu_team"), "one key still works");
+        assert!(!revoke(200, "expu_mine", "expu_dead_team"), "one key still works");
+        // A key that can't be read: nobody can try it.
+        assert!(!revoke(200, "expu_dead", ""));
+        assert!(!revoke(200, "", "expu_dead_team"));
+        // The server can't say.
+        for status in [403, 429, 500, 503] {
+            assert!(!revoke(status, "expu_mine", "expu_team"), "{status}");
+        }
+    }
+
+    #[test]
+    fn what_a_sign_out_left() {
+        let gone = || Err(ApiError::Unauthorized);
+        let offline = || Err(ApiError::Transport { message: "x".into(), offline: true });
+        assert_eq!(left(&Ok(()), &Ok(())), None);
+        assert_eq!(left(&Ok(()), &gone()), None, "the session was over");
+        assert_eq!(left(&gone(), &gone()), Some(KEY_LEFT));
+        assert_eq!(left(&offline(), &Ok(())), Some(KEY_LEFT));
+        assert_eq!(left(&offline(), &offline()), Some(COMPUTER_LEFT));
+        assert_eq!(left(&Ok(()), &offline()), Some(COMPUTER_LEFT));
+        assert_eq!(left(&Ok(()), &Err(ApiError::Http { status: 500, message: "x".into() })), Some(COMPUTER_LEFT));
+    }
+
+    /// A key that was revoked while its sign-out runs gets no successor.
+    #[test]
+    fn a_sign_out_gets_no_new_key() {
+        let dir = TempDir::new("sign-out-mint");
+        let store = TokenStore::file_only(dir.0.clone());
+        let successor = |revoked: Option<&str>| replaced_meanwhile(&store, "acct", revoked, SecretKind::PersonalApiKeyId, SecretKind::PersonalApiKey);
+        assert!(successor(Some("key-1")).is_err(), "deleted: signing out");
+        store.set("acct", SecretKind::PersonalApiKey, "expu_one").unwrap();
+        store.set("acct", SecretKind::PersonalApiKeyId, "key-1").unwrap();
+        assert_eq!(successor(Some("key-1")).unwrap(), None, "still the revoked one");
+        assert_eq!(successor(Some("key-0")).unwrap().as_deref(), Some("expu_one"), "somebody made a new one");
     }
 
     const MINT_BODY: &str = r#"{"result":{"data":{

@@ -66,7 +66,7 @@ default; `--features fs-store` + `NetConfig::blob_dir` persists (native only).
 
 **records** (our own, NOT iroh-docs): `join_space(space, bootstrap)`,
 `put_record(space, key, value)`, `get_record`, `records(space)`,
-`apply_records(snapshot)`, `sync_space(space, peer)`, `leave_space`. A record =
+`apply_records(snapshot)`, `sync_space(space, peer)` → `Synced {received, applied}`, `leave_space`. A record =
 `{space[32], key (UTF-8 ≤ 1 KiB), value (≤ 48 KiB), author, clock, signature}`,
 signed by the author's node key and verified by every receiver (a bad
 signature is never applied). Per key the last writer wins: the larger
