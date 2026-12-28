@@ -30,8 +30,10 @@ for crate in eengine-ffi exponential-ui-ffi; do
 done
 
 echo "== android: the template (assembleRelease)"
+# Every library drawable compiles into merged_res (Gradle links them from its own cache by default);
+# the merge reruns, as an earlier build without the flag counts as up to date.
 # shellcheck disable=SC2086
-"$root/packages/exponential-ui-compose/gradlew" -p "$runner" :app:assembleRelease --no-daemon ${RUNNER_KIT_GRADLE_ARGS:-}
+"$root/packages/exponential-ui-compose/gradlew" -p "$runner" :app:mergeReleaseResources --rerun :app:assembleRelease --no-daemon -Pandroid.precompileDependenciesResources=false ${RUNNER_KIT_GRADLE_ARGS:-}
 
 build="$runner/app/build"
 apk="$(ls "$build"/outputs/apk/release/*.apk | head -1)"
