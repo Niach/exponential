@@ -70,7 +70,6 @@ export async function prepareNpm(version: string, outDir: string): Promise<strin
       compilerOptions: {
         rootDir: packages,
         outDir: types,
-        baseUrl: dir,
         paths: Object.fromEntries(Object.entries(PRIVATE).map(([spec, file]) => [spec, [join(packages, file)]])),
       },
     })
