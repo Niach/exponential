@@ -3388,6 +3388,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ede-dirs"
+version = "0.2.66"
+
+[[package]]
 name = "ede-observability"
 version = "0.2.66"
 dependencies = [
@@ -3434,6 +3438,7 @@ dependencies = [
 name = "ede-services"
 version = "0.2.66"
 dependencies = [
+ "ede-dirs",
  "ede-observability",
  "ede-protocol",
  "emcp",
@@ -3456,6 +3461,7 @@ dependencies = [
  "data-encoding",
  "domain",
  "ede-clipboard",
+ "ede-dirs",
  "ede-observability",
  "ede-protocol",
  "ede-secrets",
@@ -3507,6 +3513,7 @@ dependencies = [
 name = "ede-theme"
 version = "0.2.66"
 dependencies = [
+ "ede-dirs",
  "serde_json",
  "toml 0.8.23",
 ]
@@ -3515,6 +3522,7 @@ dependencies = [
 name = "ede-ui"
 version = "0.2.66"
 dependencies = [
+ "ede-dirs",
  "ede-protocol",
  "eui-core",
  "libc",

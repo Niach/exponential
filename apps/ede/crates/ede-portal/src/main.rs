@@ -6,6 +6,7 @@ use std::{process::ExitCode, sync::Arc};
 fn main() -> ExitCode {
     // A crash-monitor process (ede-observability) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
+    ede_dirs::link_at_start();
     // #EDE-172 (P7): the channel the compositor started the portal with,
     // before the crash monitor or any thread starts.
     let channel = ede_portal::take_channel();
