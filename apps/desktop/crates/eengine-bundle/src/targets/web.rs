@@ -223,8 +223,8 @@ mod tests {
     fn candidates_cover_the_package_and_the_shell() {
         let names = icon_candidates(&json!({"templates": {"home": {"root": {"component": "Button", "icon": "camera"}}}}));
         assert!(names.contains("camera"));
-        // runner.json's shell draws these (the permissions entry, the failure screen).
-        assert!(names.contains("ui-permission") && names.contains("ui-error"));
+        // runner.json's shell draws this (the failure screen).
+        assert!(names.contains("ui-error"));
     }
 
     #[test]
