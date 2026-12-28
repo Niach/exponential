@@ -759,6 +759,22 @@ mod tests {
         helper.join().unwrap();
     }
 
+    /// A socket file at `path` nobody listens on. A child another test thread
+    /// is starting holds a copy of the listener until its exec, and a
+    /// connection in that window is accepted, then reset (#AOS-19): waits
+    /// (2 s at most) until one is refused.
+    fn dead_socket(path: &Path) {
+        drop(std::os::unix::net::UnixListener::bind(path).unwrap());
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            match UnixStream::connect(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => return,
+                other => assert!(std::time::Instant::now() < deadline, "{} still has a listener: {other:?}", path.display()),
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn the_setuid_helper_without_the_socket() {
         let dir = tempfile::tempdir().unwrap();
@@ -767,7 +783,7 @@ mod tests {
         assert_eq!(run_helper_with(&absent, &setuid, "alice", "cookie-1", "right"), Ok(()));
         assert_eq!(run_helper_with(&absent, &setuid, "alice", "cookie-1", "wrong"), Err("wrong password".into()));
         // A socket file nobody listens on: the setuid helper, as polkit's library does.
-        drop(std::os::unix::net::UnixListener::bind(&absent).unwrap());
+        dead_socket(&absent);
         assert!(absent.exists());
         assert_eq!(run_helper_with(&absent, &setuid, "alice", "cookie-1", "right"), Ok(()));
     }
