@@ -13,7 +13,8 @@ test-vectors = []
 
 [dependencies]
 snow = { version = "0.10.3", default-features = false, features = ["std", "use-curve25519", "use-chacha20poly1305", "use-blake2", "use-getrandom", "risky-raw-split"] }
-chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
+# zeroize: a dropped cipher wipes its key.
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
 ed25519-dalek = "3"
 curve25519-dalek = { version = "5", default-features = false }
 sha2 = { version = "0.11", default-features = false }

@@ -38,6 +38,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 flume = "0.11"
 log = "0.4"
 getrandom = "0.4"
+dirs = { workspace = true }
 thiserror = "2"
 # The reset time of a used-up quota, in this machine's time zone (#ARC-40).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

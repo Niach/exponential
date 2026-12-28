@@ -37,6 +37,7 @@ pub mod kind;
 pub mod link;
 pub mod modules;
 pub mod net;
+pub mod outbox;
 pub mod pair;
 pub mod publisher;
 pub mod session;

@@ -302,6 +302,8 @@ fn main() -> ExitCode {
     // A crash-monitor process (ede-observability) runs and exits here.
     #[cfg(feature = "diagnostics")]
     ede_observability::run_crash_monitor_if_requested();
+    #[cfg(target_os = "linux")]
+    ede_dirs::link_at_start();
     // #EDE-172 (P4): before the crash monitor or anything else starts.
     let control = match take_control() {
         Ok(control) => control,

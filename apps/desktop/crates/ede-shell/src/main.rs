@@ -511,8 +511,8 @@ struct Shell {
     /// #EDE-226: the account being signed out (Settings' button waits).
     signing_out: Option<String>,
     /// #EDE-226: a sign-out the shell did itself (the account's id).
-    /// The account the shell signed out, and whether its keys are revoked.
-    signed_out_tx: mpsc::Sender<(String, bool)>,
+    /// With it, what stayed on the server.
+    signed_out_tx: mpsc::Sender<(String, Option<api::users::Left>)>,
     /// #EDE-57: Share as a team's state.
     share: share::Share,
     /// The Local desktop opened for a share (its store, blobs, identity).
@@ -2474,8 +2474,8 @@ fn account_sign_out(shell: &SharedShell, cx: &mut App) {
     let asked = accounts::holder_command(api::holder::Command::SignOut { account: account.id.clone() });
     let (auth, done) = (shell.borrow().workspaces.auth.clone(), shell.borrow().signed_out_tx.clone());
     let spawned = std::thread::Builder::new().name("ede-shell-sign-out".into()).spawn(move || {
-        if let Some(revoked) = session_account::sign_out(&auth, &api::default_data_dir(), &account, asked) {
-            let _ = done.send((account.id, revoked));
+        if let Some(left) = session_account::sign_out(&auth, &api::default_data_dir(), &account, asked) {
+            let _ = done.send((account.id, left));
         }
     });
     if let Err(e) = spawned {
@@ -6262,6 +6262,7 @@ fn clipboard_text(shell: &SharedShell, text: &str) {
 fn main() {
     // A crash-monitor process (ede-observability) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
+    ede_dirs::link_at_start();
     // `connect`, `--help` and bad arguments end here, before diagnostics.
     let options = parse_args();
     // #EDE-172 (P4): the channel the compositor's session started this
@@ -6471,7 +6472,7 @@ fn main() {
     let (connect_tx, connect_rx) = mpsc::channel::<connect::Event>();
     let (urls_tx, urls_rx) = mpsc::channel::<String>();
     let (connect_open_tx, connect_open_rx) = mpsc::channel::<()>();
-    let (signed_out_tx, signed_out_rx) = mpsc::channel::<(String, bool)>();
+    let (signed_out_tx, signed_out_rx) = mpsc::channel::<(String, Option<api::users::Left>)>();
     if !demo {
         connect::listen_urls(urls_tx);
         connect::listen_open(connect_open_tx);
@@ -7051,9 +7052,8 @@ fn main() {
                     cx.update(|cx| connect_show(&s, cx));
                     dirty = true;
                 }
-                while let Ok((account_id, revoked)) = signed_out_rx.try_recv() {
-                    if !revoked {
-                        let (title, what_to_do) = api::users::KEY_LEFT;
+                while let Ok((account_id, left)) = signed_out_rx.try_recv() {
+                    if let Some((title, what_to_do)) = left {
                         cx.update(|cx| toast(&s, title, what_to_do, cx));
                     }
                     cx.update(|cx| account_changed(&s, api::AuthEvent::SignedOut { account_id }, cx));
@@ -7524,6 +7524,8 @@ mod diagnostics {
         assert_eq!(first, lead, "{bin}: the crash monitor's dispatch comes first");
         assert_eq!(main.matches("run_crash_monitor_if_requested").count(), 1, "{bin}: one dispatch");
         assert!(main.contains("ede_observability::init_with(") && main.contains("ede_observability::watch_native_crashes("), "{bin} starts diagnostics");
+        // #AOS-62: before the diagnostics make the cache's directory.
+        assert!(main.find("ede_dirs::link_at_start();").is_some_and(|link| link < main.find("ede_observability::init_with(").unwrap()), "{bin} links the person's directories first");
         assert!(main.contains("ede_observability::Output::Stderr, ede_observability::Trail::Places)"), "{bin}: stdout is a protocol, and no line's text leaves the machine");
         assert!(!source.contains(&["tracing_subscriber", "::fmt()"].concat()), "{bin}: a second subscriber panics");
         for component in components {

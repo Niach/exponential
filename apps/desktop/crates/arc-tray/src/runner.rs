@@ -1,8 +1,8 @@
 //! The runner's side of the app: `exponential __tray`, a child process that
 //! prints what to show as JSON lines and reads what was pressed.
 //!
-//! Out: first `{"package"}`, the genUI package with every screen, then the
-//! whole state on each line: `{"setup": {"screen", "data"} | null, "page":
+//! Out: first `{"package", "dark", "setupPackage"}`, the genUI package with
+//! every screen, the popup's and the setup window's, then the whole state on each line: `{"setup": {"screen", "data"} | null, "page":
 //! "home", "home": {…}, "settings": {…}, …, "height": {…}, "icon": {"title",
 //! "svg", "tint"}?, "front": true?}` (`page`: the popup's, its template and
 //! its data; `front`: the app was started a second time). In: `{"do":

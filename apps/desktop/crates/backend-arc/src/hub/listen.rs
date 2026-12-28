@@ -263,6 +263,11 @@ impl Hub {
         if text.is_empty() && !r.listening {
             return self.listen_fail("loading");
         }
+        // Its end is all here: `listen.end` waits for the last sound's ack.
+        if r.mic.is_torn() {
+            log::warn!("arc: too much of a turn the phone let us hear is missing");
+            return self.listen_fail("error");
+        }
         if let Some((phone, listen)) = self.listen_drop() {
             self.listen_event(
                 &phone,

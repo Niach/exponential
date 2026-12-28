@@ -247,6 +247,32 @@ fn nothing_heard_is_an_empty_text() {
     assert_eq!(r.tick(FINAL_WAIT), to_phone(text(1, "", true)));
 }
 
+/// #ARC-94: words with a piece missing are nobody's question.
+#[test]
+fn a_turn_with_a_piece_missing_is_not_heard() {
+    // The numbers of the first packet of each message of 50, and the end.
+    for (seqs, whole) in [
+        (vec![0, 50], true),
+        (vec![0, 75], true),
+        (vec![0, 76], false),
+        (vec![25, 75], true),
+        (vec![26, 76], false),
+        (vec![0, 70, 140, 210], false),
+    ] {
+        let mut r = Rig::new();
+        r.start(1);
+        r.speech(|turn| SpeechEvent::Listening { turn });
+        for seq in &seqs {
+            let opus = packets(50);
+            r.phone(Command::ListenAudio { listen: 1, seq: *seq, opus });
+        }
+        r.speech(heard("merge"));
+        r.phone(Command::ListenEnd { listen: 1 });
+        let ends = if whole { text(1, "merge", true) } else { failed(1, "error") };
+        assert_eq!(r.tick(FINAL_WAIT), to_phone(ends), "{seqs:?}");
+    }
+}
+
 #[test]
 fn cancel_and_a_lost_phone_drop_the_turn() {
     let mut r = Rig::new();

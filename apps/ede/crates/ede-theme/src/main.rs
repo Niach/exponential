@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use ede_theme::{apply, remove, Choice, Installed, Options, Overrides, Palette, Paths, Plan};
 
 fn main() -> ExitCode {
+    ede_dirs::link_at_start();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let options = Options { files_only: args.iter().any(|a| a == "--files-only") };
     let command = args.iter().find(|a| !a.starts_with("--")).map(String::as_str).unwrap_or("print");

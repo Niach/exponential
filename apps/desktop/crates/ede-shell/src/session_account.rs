@@ -33,8 +33,8 @@ const HOLDER_TAKES: Duration = Duration::from_secs(6);
 /// Waits for the holder to sign `account` out, else does it here: revokes
 /// the install(s) of this machine, the session, then everything of the
 /// account's. BLOCKING. `None` = the holder did it; else done here, and
-/// whether this computer's keys are revoked.
-pub fn sign_out(auth: &Arc<AuthStore>, data_dir: &Path, account: &Account, asked: bool) -> Option<bool> {
+/// what stayed on the server.
+pub fn sign_out(auth: &Arc<AuthStore>, data_dir: &Path, account: &Account, asked: bool) -> Option<Option<api::users::Left>> {
     let deadline = std::time::Instant::now() + HOLDER_TAKES;
     while asked && std::time::Instant::now() < deadline {
         if auth.token(&account.id).is_none() {
@@ -53,12 +53,13 @@ pub fn sign_out(auth: &Arc<AuthStore>, data_dir: &Path, account: &Account, asked
     if let Err(e) = &keys {
         tracing::warn!("revoking this computer's keys failed (continuing here): {e}");
     }
-    if let Err(e) = api::AuthClient::new().sign_out(&account.instance_url, &token) {
+    let session = api::AuthClient::new().sign_out(&account.instance_url, &token);
+    if let Err(e) = &session {
         tracing::warn!("the server-side sign-out failed (continuing here): {e}");
     }
     auth.sign_out(&account.id);
     auth.forget_account(&account.id, data_dir);
-    Some(keys.is_ok())
+    Some(api::users::left(&keys, &session))
 }
 
 /// The shell's own sync store of a signed-out account goes once its entry
@@ -191,7 +192,7 @@ mod tests {
         let own = api::account_db_path(&shell_data, &account.id);
         std::fs::create_dir_all(own.parent().unwrap()).unwrap();
         std::fs::write(&own, "db").unwrap();
-        assert_eq!(sign_out(&auth, &data, &account, false), Some(true), "no key was stored");
+        assert_eq!(sign_out(&auth, &data, &account, false), Some(Some(api::users::COMPUTER_LEFT)), "no server there");
         assert!(auth.accounts().is_empty() && auth.signed_in_accounts().is_empty());
         assert!(!home.exists());
         wipe_when_forgotten(auth.clone(), shell_data, account.id.clone());
