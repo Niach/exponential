@@ -45,7 +45,7 @@ fn the_photobook_s_own_tests_pass() {
     let mut kinds = eengine_core::ir::builtin_kinds();
     kinds.extend(eengine_core::ir::parse_port_kinds(&eengine::contract::DEVICE_PORTS["portKinds"]).expect("the device kinds"));
     let results = eengine_core::packtest::run_tests("photobook", &engine_body, &body, &kinds);
-    assert_eq!(results.len(), 5);
+    assert_eq!(results.len(), 8);
     for r in results {
         assert_eq!(r.failure, None, "{}", r.name);
     }
