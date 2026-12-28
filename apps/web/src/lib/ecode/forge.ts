@@ -300,8 +300,9 @@ export interface Forge {
   /** #FEED-212: `branch` points at or contains `sha` (read now, after a
    *  push); null = unreadable. A landing is confirmed only through this. */
   branchContains(repo: ForgeRepo, branch: string, sha: string): Promise<boolean | null>
-  /** Move `branch` from `from` to `to`, fast-forward only. */
-  fastForward(repo: ForgeRepo, args: { branch: string; from: string; to: string }): Promise<FastForwardResult>
+  /** Move `branch` from `from` to `to`, fast-forward only. `composedAt`
+   *  (#EXP-2866, hosted): older than the rule in force = `moved`. */
+  fastForward(repo: ForgeRepo, args: { branch: string; from: string; to: string; composedAt?: Date }): Promise<FastForwardResult>
   /** Close a PR whose commits landed through the train, with a comment
    *  naming the commit (the forge shows Closed; Exponential shows Merged). */
   closeAsLanded(repo: ForgeRepo, args: { number: number; sha: string; base: string }): Promise<void>

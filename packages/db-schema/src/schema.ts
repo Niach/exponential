@@ -1372,6 +1372,9 @@ export interface RepositoryCiConfig {
   /** #EXP-2860: hosted repos: the default branch changes only through a pull
    *  request (unset = off). Written only by `setDefaultBranchProtection`. */
   protectedDefaultBranch?: boolean
+  /** #EXP-2866: when it was last switched on (ISO): a merge train from before
+   *  is composed again. */
+  protectedSince?: string
   /** #EXP-2377: at most this many of the repository's jobs run at once over
    *  every runner (unset = no cap), so one repo never takes every slot. */
   maxRunning?: number
@@ -4053,7 +4056,8 @@ export const pullRequests = pgTable(
     // (contract prMergeState), written only by the train worker
     // (`lib/merge-train`). `merge_wait` = what a `checks` PR still waits for
     // (draft | failing | checks | session | approval | stack, null = ready): the
-    // status pill reads it (`Session working`, `Needs approval`).
+    // status pill reads it (`Session working`, `Needs approval`); a queued
+    // one's `runner` | `owner` = no CI runner that may test it is online.
     // `merge_attempts` = train bounces; `merge_hold` = the hold reason
     // (person | bounces | timeout | no_checks | conflict, null = none); `merge_queued_since` = the
     // 24 h clock (first entry to queued); `merge_ready_at` = the latest
@@ -4439,7 +4443,8 @@ export const ciJobs = pgTable(
     requeuedAt: timestamp(`requeued_at`, { withTimezone: true }),
     // #EXP-2512: why a queued job waits — a runner declined it (pr-checks.json
     // HELD): `held_reason` game | fullscreen | update | other, or (#EXP-2942)
-    // `offline` = no runner is online or switched on (the server's own), `held_by` =
+    // `offline` = no runner is online or switched on (the server's own), `owner`
+    // (#EXP-2866) = only a team owner's may take it and none is; `held_by` =
     // that device's label when it declined (synced: a viewer may not see
     // the device row), `held_device_id` the device (server-only). Cleared
     // when a runner claims the job.

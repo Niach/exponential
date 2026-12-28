@@ -125,6 +125,8 @@ object MergeTrain {
         // #EXP-2942: no CI runner online.
         StatusPillInput(state = "queued", wait = "runner", position = 1, batchSize = null, holdReason = null, stack = false, checks = 3),
         StatusPillInput(state = "testing", wait = null, batchSize = 2, stack = false, checks = 3, held = PrChecks.Held(null, "offline")),
+        StatusPillInput(state = "queued", wait = "owner", position = 1, batchSize = null, holdReason = null, stack = false, checks = 3),
+        StatusPillInput(state = "testing", wait = null, batchSize = 2, stack = false, checks = 3, held = PrChecks.Held(null, "owner")),
         // #EXP-2512: a runner's hold.
         StatusPillInput(state = "checks", wait = "checks", stack = false, checks = 10, held = PrChecks.Held("mint", "game")),
         StatusPillInput(state = "testing", wait = null, batchSize = 3, stack = false, checks = 10, held = PrChecks.Held("mint", "fullscreen")),
@@ -160,6 +162,7 @@ object MergeTrain {
                 "forge" -> status(copy.FORGE_ERROR, "ci-queued", "red")
                 // #EXP-2942: it needs a CI runner and none is online.
                 "runner" -> status(PrChecks.HeldCopy.OFFLINE, "ci-queued")
+                "owner" -> status(PrChecks.HeldCopy.OWNER, "ci-queued")
                 else -> status(
                     input.position?.takeIf { it > 0 }?.let { copy.QUEUED_AT.replace("{position}", ordinal(it)) } ?: copy.QUEUED,
                     "ci-queued",

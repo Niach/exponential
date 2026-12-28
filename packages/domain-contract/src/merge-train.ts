@@ -29,7 +29,7 @@ const HOUR = 3_600_000
 
 /** `forge` (#FEED-314): never readiness's; the worker's, on a queued PR the
  *  forge refused to land. */
-export type MergeWait = `draft` | `failing` | `checks` | `session` | `pictures` | `approval` | `stack` | `forge` | `runner`
+export type MergeWait = `draft` | `failing` | `checks` | `session` | `pictures` | `approval` | `stack` | `forge` | `runner` | `owner`
 
 export interface ReadinessInput {
   draft: boolean
@@ -1260,6 +1260,8 @@ export function statusPill(input: StatusPillInput): StatusPillView {
       if (input.wait === `forge`) return status(copy.forgeError, `ci-queued`, `red`)
       // #EXP-2942: it needs a CI runner and none is online.
       if (input.wait === `runner`) return status(ciHeldText({ runner: null, reason: `offline` }), `ci-queued`)
+      // #EXP-2866: a team owner's.
+      if (input.wait === `owner`) return status(ciHeldText({ runner: null, reason: `owner` }), `ci-queued`)
       return status(
         input.position ? copy.queuedAt.replace(`{position}`, ordinal(input.position)) : copy.queued,
         `ci-queued`

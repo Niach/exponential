@@ -116,6 +116,8 @@ class FakeForge {
   history = new Set<string>([`base0`])
   /** #FEED-222: reads after a fast-forward that still see the old base
    *  (GitHub's compare lagging its ref write); each landing check eats one. */
+  /** #EXP-2866: `composedAt` of each fast-forward. */
+  composedAt: Array<Date | undefined> = []
   staleReads = 0
   private beforeFastForward = new Map<string, string>()
   /** Decides each run: which PR numbers conflict, whether CI is red, and
@@ -225,7 +227,8 @@ class FakeForge {
         this.checksReads++
         return this.checks.get(sha) ?? []
       },
-      fastForward: async (_repo, { branch, from, to }) => {
+      fastForward: async (_repo, { branch, from, to, composedAt }) => {
+        this.composedAt.push(composedAt)
         if (this.refuseFastForward) return { ok: false, reason: `refused`, message: `ruleset` }
         if (this.branch.get(branch) !== from) return { ok: false, reason: `moved`, current: this.branch.get(branch) ?? null }
         this.beforeFastForward.set(branch, from)
@@ -512,7 +515,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await w.idle()
     await pass(w.repoId, 2)
     expect(fake.dispatches).toEqual([])
-    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `runner` })
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `owner` })
     await db.update(teamMembers).set({ role: `owner` }).where(and(eq(teamMembers.teamId, w.teamId), eq(teamMembers.userId, w.owner)))
     await pass(w.repoId)
     expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeWait: null })
@@ -544,7 +547,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect((await prRow(a)).mergeState).toBe(`testing`)
     await db.update(ciJobs).set({ spec: { env: {}, secrets: [`KEY`], steps: [] } }).where(eq(ciJobs.id, job!.id))
     await pass(w.repoId)
-    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `runner`, mergeAttempts: 0 })
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `owner`, mergeAttempts: 0 })
   })
 
   it(`#EXP-2866: a train from before the repository's first secret is composed again`, async () => {
@@ -566,6 +569,74 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
       // A second secret cancels nothing.
       expect(trains.filter((train) => train.state === `cancelled`).length).toBe(1)
     }
+  })
+
+  it(`#EXP-2866: protection switched on while a pass is under way counts in that pass, and a landing says when it was composed`, async () => {
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date())
+    const a = await w.pr(917)
+    fake.hold = true
+    await w.idle()
+    await pass(w.repoId)
+    const first = (await prRow(a)).mergeTrainId!
+    fake.hold = false
+    let switched = false
+    setForgeForTests(() => {
+      const forge = fake.forge()
+      return {
+        ...forge,
+        requiredChecks: async (repo, base) => {
+          if (!switched) await db.update(repositories).set({ ciConfig: { protectedDefaultBranch: true, protectedSince: new Date().toISOString() } }).where(eq(repositories.id, w.repoId))
+          switched = true
+          return forge.requiredChecks(repo, base)
+        },
+      }
+    })
+    await pass(w.repoId)
+    expect(switched).toBe(true)
+    const row = async (id: string) => (await db.select().from(mergeTrains).where(eq(mergeTrains.id, id)))[0]!
+    expect((await row(first)).state).toBe(`cancelled`)
+    expect(fake.composedAt).toEqual([])
+    await pass(w.repoId, 3)
+    const landed = (await db.select().from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))).find((train) => train.state !== `cancelled`)!
+    expect((await prRow(a)).state).toBe(`merged`)
+    expect(fake.composedAt).toEqual([landed.createdAt])
+  })
+
+  it(`#EXP-2866: a protected hosted repository trains on an owner's runner only, and a train from before is composed again`, async () => {
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date())
+    const a = await w.pr(915)
+    fake.judge = () => ({ checks: [{ name: `build`, status: `in_progress`, conclusion: null }] })
+    await w.idle()
+    await pass(w.repoId)
+    const first = (await prRow(a)).mergeTrainId!
+    const protect = (since: Date) => db.update(repositories).set({ ciConfig: { protectedDefaultBranch: true, protectedSince: since.toISOString() } }).where(eq(repositories.id, w.repoId))
+    const trains = () => db.select({ id: mergeTrains.id, state: mergeTrains.state }).from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+    // One from after it was switched on goes on.
+    await protect(new Date(Date.now() - 3_600_000))
+    await pass(w.repoId, 2)
+    expect((await prRow(a)).mergeTrainId).toBe(first)
+    await protect(new Date())
+    await pass(w.repoId, 2)
+    expect((await prRow(a)).mergeState).toBe(`testing`)
+    expect((await trains()).find((train) => train.id === first)!.state).toBe(`cancelled`)
+    expect((await trains()).filter((train) => train.state === `cancelled`).length).toBe(1)
+
+    await db.update(teamMembers).set({ role: `member` }).where(and(eq(teamMembers.teamId, w.teamId), eq(teamMembers.userId, w.owner)))
+    const b = await w.pr(916)
+    await w.idle()
+    const before = fake.dispatches.length
+    await db.update(pullRequests).set({ state: `closed`, mergeState: `checks`, mergeTrainId: null }).where(eq(pullRequests.id, a))
+    await pass(w.repoId, 2)
+    expect(fake.dispatches.length).toBe(before)
+    expect(await prRow(b)).toMatchObject({ mergeState: `queued`, mergeWait: `owner` })
+    // Its 24 hours stand still meanwhile.
+    await db.update(pullRequests).set({ mergeQueuedSince: new Date(Date.now() - 48 * 3_600_000) }).where(eq(pullRequests.id, b))
+    await pass(w.repoId, 2)
+    expect(await prRow(b)).toMatchObject({ mergeState: `queued`, mergeWait: `owner` })
   })
 
   it(`a conflict the train never tested (a pre-train row) is tried by the train (#EXP-1711)`, async () => {

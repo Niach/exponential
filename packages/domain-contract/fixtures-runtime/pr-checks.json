@@ -172,6 +172,17 @@
     {
       "number": 7,
       "names": [
+        "pipeline"
+      ],
+      "held": {
+        "runner": null,
+        "reason": "owner"
+      },
+      "expected": "CI on #7: pipeline queued for 30+ minutes; waiting for an owner's computer. This repository's jobs run only on a team owner's CI runner, and none is online or switched on right now. That is expected: it starts by itself when one is back, no need to escalate."
+    },
+    {
+      "number": 7,
+      "names": [
         "android-emulator"
       ],
       "expected": "CI on #7: android-emulator queued for 30+ minutes; no runner picked it up. Tell a person if it stays queued."
@@ -350,6 +361,7 @@
       "runner": "Waiting for {runner}'s runner ({why})",
       "anyRunner": "Waiting for a paused runner ({why})",
       "offline": "Waiting for a CI runner",
+      "owner": "Waiting for an owner's computer",
       "why": {
         "game": "paused: game",
         "fullscreen": "paused: full screen",
@@ -960,6 +972,13 @@
     },
     {
       "held": {
+        "runner": null,
+        "reason": "owner"
+      },
+      "expected": "Waiting for an owner's computer"
+    },
+    {
+      "held": {
         "runner": "mint",
         "reason": "offline"
       },
@@ -1036,6 +1055,35 @@
       "expected": {
         "runner": null,
         "reason": "offline"
+      }
+    },
+    {
+      "name": "#EXP-2866 only an owner's runner may take it",
+      "input": {
+        "state": "checks",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": "owner"
+        }
+      ],
+      "expected": {
+        "runner": null,
+        "reason": "owner"
       }
     },
     {

@@ -10,12 +10,12 @@ import { db } from "@/db/connection"
 import { pullRequests, repositories, teams } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { HEADS, collectRepoStorageKeys, listBundles, listRefs, repositoryByRemote } from "@/lib/ecode/git-store"
-import { queueMaintenance } from "@/lib/ecode/jobs"
+import { noDeviceText, queueMaintenance } from "@/lib/ecode/jobs"
 import { SYNC_NEEDS_TOKEN_MESSAGE, SYNC_NOT_CONNECTED_MESSAGE, mirrorNeedsDeployToken, setRepositorySync, syncNotConnected, syncView, validSyncUrl } from "@/lib/ecode/sync"
 import { mintRepoToken } from "@/lib/ecode/repo-token"
 import { formerNamesOf, nextFormerNames, repositorySlugFor } from "@/lib/ecode/repo-names"
 import { emitEventInTx } from "@/lib/events"
-import { defaultBranchProtected } from "@/lib/ecode/protected-branch"
+import { defaultBranchProtected } from "@/lib/ecode/protection"
 
 export const REPOSITORY_RENAMED_EVENT = `repository.renamed`
 
@@ -273,11 +273,11 @@ export async function restoreEcodeBackup(userId: string, input: { repositoryId: 
     fail(`PRECONDITION_FAILED`, `Restoring this backup would change ${changes.length} ref${changes.length === 1 ? `` : `s`}: ${names.slice(0, 10).join(`, `)}${names.length > 10 ? `, …` : ``}. Pass force to restore anyway.`)
   }
   const backupId = await queueMaintenance(repo, { op: `backup` })
-  if (!backupId) fail(`PRECONDITION_FAILED`, `No CI runner of the team is online to restore ${repo.fullName}`)
+  if (!backupId) fail(`PRECONDITION_FAILED`, `${await noDeviceText(repo)} to restore ${repo.fullName}`)
   const { awaitDeviceCommand } = await import(`@/lib/trpc/devices`)
   const fresh = await awaitDeviceCommand(db, backupId, FRESH_BACKUP_WAIT_MS)
   if (!fresh || fresh.status !== `done`) fail(`PRECONDITION_FAILED`, `The fresh backup before the restore did not finish, so nothing was restored`)
   const commandId = await queueMaintenance(repo, { op: `restore`, bundle: backup.key })
-  if (!commandId) fail(`PRECONDITION_FAILED`, `No CI runner of the team is online to restore ${repo.fullName}`)
+  if (!commandId) fail(`PRECONDITION_FAILED`, `${await noDeviceText(repo)} to restore ${repo.fullName}`)
   return { commandId, changes }
 }

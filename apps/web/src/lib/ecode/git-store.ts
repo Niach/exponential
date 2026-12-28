@@ -7,8 +7,9 @@
 import { and, arrayContains, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { repoPacks, repoRefs, repositories, teams } from "@/db/schema"
+import { ownersOnlySince } from "@/lib/ci/owner-devices"
 import type { TokenJob } from "@/lib/ecode/jobs"
-import { defaultBranchProtected } from "@/lib/ecode/protected-branch"
+import { defaultBranchProtected } from "@/lib/ecode/protection"
 import type { StorageRepoUsage } from "@/lib/storage-usage"
 
 type Db = typeof db
@@ -86,10 +87,16 @@ async function casInTx(tx: Tx, repositoryId: string, updates: RefUpdate[]): Prom
   }
 }
 
-/** All or nothing: true = every ref moved; false = one had moved meanwhile. */
-export async function compareAndSwapRefs(repositoryId: string, updates: RefUpdate[]): Promise<boolean> {
+/** All or nothing: true = every ref moved; false = one had moved meanwhile,
+ *  or (#EXP-2866) a device's work from `madeAt` is older than the rule for
+ *  the repository's jobs, read under its row's lock. */
+export async function compareAndSwapRefs(repositoryId: string, updates: RefUpdate[], madeAt?: Date): Promise<boolean> {
   try {
-    await db.transaction((tx) => casInTx(tx, repositoryId, updates))
+    await db.transaction(async (tx) => {
+      const since = madeAt ? await ownersOnlySince(repositoryId, tx) : null
+      if (since && madeAt! < since) throw new CasFailed(updates[0]?.ref ?? ``)
+      await casInTx(tx, repositoryId, updates)
+    })
     return true
   } catch (err) {
     if (err instanceof CasFailed) return false

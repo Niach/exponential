@@ -16,9 +16,10 @@
 // checks gate the merge train), or the team's merge mode, owners or existence.
 import { TRPCError } from "@trpc/server"
 import { and, eq, sql } from "drizzle-orm"
-import { repositories, type RepositoryCiConfig } from "@/db/schema"
+import { repositories } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { isApiKeySession } from "@/lib/auth/api-key-kind"
+import { defaultBranchProtected } from "@/lib/ecode/protection"
 import { emitEventInTx } from "@/lib/events"
 import type { Context } from "@/lib/trpc"
 
@@ -32,11 +33,6 @@ export const REQUIRED_CHECKS_EVENT = `repository.required_checks`
 export const PROTECTION_EVENTS: readonly string[] = [DEFAULT_BRANCH_PROTECTION_EVENT, REQUIRED_CHECKS_EVENT]
 
 type AuthedContext = { db: Context[`db`]; session: NonNullable<Context[`session`]>; request: Request; viaMcp?: true; viaAppId?: string }
-
-/** THE condition: the repository's own setting. */
-export function defaultBranchProtected(repo: { ciConfig?: RepositoryCiConfig | null }): boolean {
-  return repo.ciConfig?.protectedDefaultBranch === true
-}
 
 /** The request came from a browser signed in to the web app: its cookie, no
  *  other credential beside it, and a session that is no key's. */
@@ -104,9 +100,11 @@ export async function setDefaultBranchProtection(ctx: AuthedContext, input: { re
   const { member } = await resolveTeamAccess(userId, repo.teamId)
   if (member?.role !== `owner` || !(await fromWeb(ctx))) throw new TRPCError({ code: `FORBIDDEN`, message: PROTECTED_SETTINGS_MESSAGE })
   const withdrawn = await ctx.db.transaction(async (tx) => {
+    // Locked first: `protectedSince` is after whatever held the row.
+    await tx.select({ id: repositories.id }).from(repositories).where(eq(repositories.id, input.repositoryId)).for(`no key update`)
     const changed = await tx
       .update(repositories)
-      .set({ ciConfig: sql`jsonb_set(coalesce(${repositories.ciConfig}, '{}'::jsonb), '{protectedDefaultBranch}', ${JSON.stringify(input.protected)}::jsonb)` })
+      .set({ ciConfig: sql`coalesce(${repositories.ciConfig}, '{}'::jsonb) || ${JSON.stringify({ protectedDefaultBranch: input.protected, ...(input.protected ? { protectedSince: new Date().toISOString() } : {}) })}::jsonb` })
       .where(
         and(
           eq(repositories.id, input.repositoryId),
@@ -135,7 +133,10 @@ export async function setDefaultBranchProtection(ctx: AuthedContext, input: { re
     // Under the row's lock: a push or restore of theirs already past the
     // door reads its job again behind it (git-store.ts `requireJobInTx`).
     const { withdrawRefJobsInTx } = await import(`@/lib/ecode/sync`)
-    return withdrawRefJobsInTx(tx, input.repositoryId)
+    const refJobs = await withdrawRefJobsInTx(tx, input.repositoryId)
+    // #EXP-2866: its repository jobs are an owner's device's from here on.
+    const { withdrawOthersJobsIn } = await import(`@/lib/ecode/jobs`)
+    return [await withdrawOthersJobsIn(tx, { id: input.repositoryId, teamId: repo.teamId }), refJobs]
   })
-  await withdrawn?.()
+  for (const record of withdrawn ?? []) await record()
 }

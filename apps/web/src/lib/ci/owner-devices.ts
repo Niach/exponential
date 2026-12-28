@@ -1,9 +1,10 @@
-// #EXP-2866: a repository that keeps CI secrets has its repository jobs (the
-// pipeline file's read included) and its jobs with secrets run on a team
-// owner's own devices only.
+// #EXP-2866: a hosted repository whose default branch is protected, or any that
+// keeps CI secrets, has its repository jobs (the pipeline file's read included)
+// and its jobs with secrets run on a team owner's own devices only.
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { ciSecrets, devices } from "@/db/schema"
+import { ciSecrets, devices, repositories } from "@/db/schema"
+import { defaultBranchProtected } from "@/lib/ecode/protection"
 
 /** `devices` rows whose person is an owner of the team now. The names are
  *  written out: in a select's fields drizzle drops a column's table. */
@@ -26,7 +27,36 @@ export async function reposWithSecrets(repositoryIds: readonly string[], from: P
 
 export const keepsSecrets = async (repositoryId: string): Promise<boolean> => (await reposWithSecrets([repositoryId])).has(repositoryId)
 
+type Reads = Pick<typeof db, `select`>
+/** Read under the row's share lock: a switch of the setting in flight
+ *  (protected-branch.ts holds the row) is waited for. A transaction that
+ *  changed the row passes itself as `from`, or this waits for it forever. */
+async function lockedRepo(repositoryId: string, from: Reads) {
+  const [repo] = await from
+    .select({ provider: repositories.provider, ciConfig: repositories.ciConfig })
+    .from(repositories)
+    .where(eq(repositories.id, repositoryId))
+    .for(`share`)
+    .limit(1)
+  return repo?.provider === `ecode` && defaultBranchProtected(repo) ? repo : null
+}
+
+/** Whether the repository's own jobs run on owners' devices only. */
+export async function ownersOnly(repositoryId: string): Promise<boolean> {
+  return (await lockedRepo(repositoryId, db)) !== null || (await keepsSecrets(repositoryId))
+}
+
+/** Since when; null = they do not, or it was never written down. A train, a
+ *  merge and a file list count only under the rule in force: older = made again. */
+export async function ownersOnlySince(repositoryId: string, from: Reads = db): Promise<Date | null> {
+  const since = (await lockedRepo(repositoryId, from))?.ciConfig?.protectedSince
+  const on = since ? new Date(since) : null
+  const [secret] = await secretsOf(repositoryId, from)
+  if (!on || !secret) return on ?? secret?.createdAt ?? null
+  return on < secret.createdAt ? on : secret.createdAt
+}
+
 /** The repository's secrets, oldest first. */
-export async function secretsOf(repositoryId: string): Promise<Array<{ id: string; createdAt: Date }>> {
-  return db.select({ id: ciSecrets.id, createdAt: ciSecrets.createdAt }).from(ciSecrets).where(eq(ciSecrets.repositoryId, repositoryId)).orderBy(asc(ciSecrets.createdAt))
+export async function secretsOf(repositoryId: string, from: Reads = db): Promise<Array<{ id: string; createdAt: Date }>> {
+  return from.select({ id: ciSecrets.id, createdAt: ciSecrets.createdAt }).from(ciSecrets).where(eq(ciSecrets.repositoryId, repositoryId)).orderBy(asc(ciSecrets.createdAt))
 }

@@ -155,7 +155,7 @@ export function checksQueuedText(prNumber: number, names: readonly string[], hel
   const head = `CI on #${prNumber}: ${list(names)} queued for ${COPY.queuedFlagMinutes}+ minutes`
   if (held) {
     const why = ciHeldText(held)
-    const expected = held.reason === `offline` ? ` None is online or switched on right now. That is expected: it starts by itself when one is back, no need to escalate.` : null
+    const expected = held.reason === `offline` ? ` None is online or switched on right now. That is expected: it starts by itself when one is back, no need to escalate.` : held.reason === `owner` ? ` This repository's jobs run only on a team owner's CI runner, and none is online or switched on right now. That is expected: it starts by itself when one is back, no need to escalate.` : null
     if (expected) return `${head}; ${why.charAt(0).toLowerCase()}${why.slice(1)}.${expected}`
     return `${head}; ${why.charAt(0).toLowerCase()}${why.slice(1)}. That is expected: it starts when the runner frees up, no need to escalate.`
   }
@@ -164,8 +164,9 @@ export function checksQueuedText(prNumber: number, names: readonly string[], hel
 
 // ── #EXP-2512 HELD: a queued job a runner declined (pr-checks.json `held*`) ──
 
-/** `offline` (#EXP-2942): the server's, no runner declined: none is online. */
-export type CiHeldReason = `game` | `fullscreen` | `update` | `offline` | `other`
+/** `offline` (#EXP-2942): the server's, no runner declined: none is online.
+ *  `owner` (#EXP-2866): the server's too: one is, but none of a team owner's. */
+export type CiHeldReason = `game` | `fullscreen` | `update` | `offline` | `owner` | `other`
 
 /** Why a queued job waits: the declining runner's label (null = unknown)
  *  and the reason kind. */
@@ -195,6 +196,7 @@ export function ciHeldReason(ok: boolean, message: string | null | undefined): C
 export function ciHeldText(held: CiHeld): string {
   const copy = uiFixture.copy.held
   if (held.reason === `offline`) return copy.offline
+  if (held.reason === `owner`) return copy.owner
   const why = copy.why[held.reason] ?? copy.why.other
   const runner = held.runner?.trim()
   return (runner ? copy.runner.replace(`{runner}`, runner) : copy.anyRunner).replace(`{why}`, why)
@@ -215,7 +217,7 @@ export interface HeldJobLike {
   heldReason?: string | null
 }
 
-const HELD_REASONS = new Set<string>([`game`, `fullscreen`, `update`, `offline`, `other`])
+const HELD_REASONS = new Set<string>([`game`, `fullscreen`, `update`, `offline`, `owner`, `other`])
 
 /** The PR's held wait (`prHeld` cases): merge state `testing` = the jobs
  *  of its train run's CI runs (`merge_train_id`); `checks` = the jobs of

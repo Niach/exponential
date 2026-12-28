@@ -173,6 +173,8 @@ object PrChecks {
         const val ANY_RUNNER = "Waiting for a paused runner ({why})"
         /** #EXP-2942: no runner is online or switched on (reason `offline`). */
         const val OFFLINE = "Waiting for a CI runner"
+        /** #EXP-2866: only a team owner's runner may take it (reason `owner`). */
+        const val OWNER = "Waiting for an owner's computer"
         val WHY: Map<String, String> = mapOf(
             "game" to "paused: game",
             "fullscreen" to "paused: full screen",
@@ -184,6 +186,7 @@ object PrChecks {
     /** `Waiting for mint's runner (paused: game)`. */
     fun heldText(held: Held): String {
         if (held.reason == "offline") return HeldCopy.OFFLINE
+        if (held.reason == "owner") return HeldCopy.OWNER
         val why = HeldCopy.WHY[held.reason] ?: HeldCopy.WHY.getValue("other")
         val runner = held.runner?.trim().orEmpty()
         val template = if (runner.isEmpty()) HeldCopy.ANY_RUNNER else HeldCopy.RUNNER.replace("{runner}", runner)
@@ -210,7 +213,7 @@ object PrChecks {
                 .filter { it.runId == run.id && it.status == "queued" && !it.heldReason.isNullOrEmpty() }
                 .minByOrNull { it.position } ?: continue
             val reason = held.heldReason!!
-            return Held(held.heldBy, if (reason in setOf("game", "fullscreen", "update", "offline")) reason else "other")
+            return Held(held.heldBy, if (reason in setOf("game", "fullscreen", "update", "offline", "owner")) reason else "other")
         }
         return null
     }

@@ -24,7 +24,7 @@ import { ciEnabled } from "@/lib/ci/enabled"
 import { WAITING_JOB_KEY } from "@/lib/ci/waiting-job"
 import { isOwnersDevice, keepsSecrets, ownersDevice, secretsOf } from "@/lib/ci/owner-devices"
 import { servesTeam } from "@/lib/ci/serves-team"
-import { CI_RUNNER_CAP, OFFLINE, runnerStanding } from "@/lib/ci/standing"
+import { CI_RUNNER_CAP, OFFLINE, OWNER, repositoryStanding, runnerStanding } from "@/lib/ci/standing"
 import {
   PIPELINE_FILE,
   RUNNER_LOST_MS,
@@ -346,6 +346,8 @@ async function movedOn(repo: RepoRow, input: StartRunInput): Promise<boolean> {
 async function startWaitingRun(repo: RepoRow, input: StartRunInput): Promise<StartRunResult> {
   const title = await titleOf(input)
   const mergeTrainId = await linkedTrainId(repo.id, input.ref)
+  const standing = await repositoryStanding(repo)
+  const heldReason = standing.state === `away` && standing.owner ? OWNER : OFFLINE
   const runId = await db.transaction(async (tx) => {
     const number = await nextRunNumber(tx, repo.id)
     if (runsOnce(input) && (await waitingRunAt(tx, repo.id, input))) return null
@@ -372,7 +374,7 @@ async function startWaitingRun(repo: RepoRow, input: StartRunInput): Promise<Sta
       key: WAITING_JOB_KEY,
       check: PIPELINE_CHECK,
       position: 0,
-      heldReason: OFFLINE,
+      heldReason,
       spec: { env: {}, secrets: [], steps: [], plan: { base: input.base ?? null, fork: input.fork === true, ...(input.only !== undefined ? { only: input.only } : {}) } },
     })
     return run!.id
@@ -590,7 +592,7 @@ async function supersedeWaitingRuns(runId: string): Promise<void> {
         // The same commit's other pipelines stay; its waiting run does not.
         // A re-run may be of an older commit: it replaces only its own.
         run.rerunOf ? and(eq(ciRuns.sha, run.sha), isWaitingRun) : or(ne(ciRuns.sha, run.sha), isWaitingRun),
-        sql`EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.status} = 'queued' AND ${ciJobs.heldReason} = ${OFFLINE})`,
+        sql`EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.status} = 'queued' AND ${ciJobs.heldReason} IN (${OFFLINE}, ${OWNER}))`,
         sql`NOT EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.status} = 'in_progress')`
       )
     )
@@ -615,17 +617,26 @@ async function markWaiting(teamId: string, now: Date = new Date()): Promise<void
   }
   // #EXP-2866: a job with secrets waits for an owner's device.
   const forOwners = (await runnerStanding(teamId, now, true)).state === `online` ? [] : await jobsWithSecrets(teamId)
+  // A run still to be planned says why until it is; none = its turn comes.
+  const unplanned = await db
+    .select({ id: ciJobs.id, repositoryId: ciRuns.repositoryId })
+    .from(ciJobs)
+    .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+    .where(and(queued, eq(ciJobs.key, WAITING_JOB_KEY)))
+  for (const repositoryId of new Set(unplanned.map((job) => job.repositoryId))) {
+    const standing = await repositoryStanding({ id: repositoryId, teamId }, now)
+    if (standing.state === `away` && standing.owner) forOwners.push(...unplanned.flatMap((job) => (job.repositoryId === repositoryId ? [job.id] : [])))
+  }
   if (forOwners.length > 0) {
     await db
       .update(ciJobs)
-      .set({ heldReason: OFFLINE, heldBy: null, heldDeviceId: null })
-      .where(and(queued, inArray(ciJobs.id, forOwners), sql`${ciJobs.heldReason} IS DISTINCT FROM ${OFFLINE}`))
+      .set({ heldReason: OWNER, heldBy: null, heldDeviceId: null })
+      .where(and(queued, inArray(ciJobs.id, forOwners), sql`${ciJobs.heldReason} IS DISTINCT FROM ${OWNER}`))
   }
-  // A run still to be planned keeps it until it is.
   await db
     .update(ciJobs)
     .set({ heldReason: null })
-    .where(and(queued, eq(ciJobs.heldReason, OFFLINE), ne(ciJobs.key, WAITING_JOB_KEY), forOwners.length > 0 ? notInArray(ciJobs.id, forOwners) : undefined))
+    .where(and(queued, inArray(ciJobs.heldReason, [OFFLINE, OWNER]), ne(ciJobs.key, WAITING_JOB_KEY), forOwners.length > 0 ? notInArray(ciJobs.id, forOwners) : undefined))
 }
 
 /** The team's queued jobs that get secrets now (#EXP-2866). */

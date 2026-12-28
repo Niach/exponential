@@ -411,6 +411,37 @@ describe(`ecodeForge conforms to forge.json (#EXP-1616)`, () => {
     expect(await forge.branchContains(REPO, `main`, `c1`)).toBe(true)
   })
 
+  it(`#EXP-2866: a merge and a landing say since when a device worked on them, and files are asked again under a new rule`, async () => {
+    const host = new MemoryHost(
+      hydrate({
+        commits: { c1: { changes: { "a.txt": `1` } }, c2: { parent: `c1`, changes: { "b.txt": `x` } }, c3: { parent: `c1`, changes: { "c.txt": `y` } } },
+        branches: { main: `c1`, topic: `c2`, other: `c3` },
+      })
+    )
+    let since: Date | null = null
+    const made: Array<Date | undefined> = []
+    const move = host.moveBranches.bind(host)
+    const guarded: EcodeHost = Object.assign(host, {
+      ownersSince: async () => since,
+      moveBranches: async (repo: ForgeRepo, moves: Parameters<EcodeHost[`moveBranches`]>[1], madeAt?: Date) => {
+        made.push(madeAt)
+        return since && madeAt && madeAt < since ? false : move(repo, moves)
+      },
+    })
+    const forge = createEcodeForge(guarded)
+    await forge.openPullRequest(REPO, { head: `topic`, base: `main`, title: `T` })
+    await forge.files(REPO, 1)
+    since = new Date(Date.now() + 60_000)
+    await forge.files(REPO, 1)
+    await forge.files(REPO, 1)
+    expect(host.jobs.filter((op) => op === `files`)).toHaveLength(2)
+    const before = Date.now()
+    expect(await forge.mergeDirect(REPO, { number: 1, title: `T`, expectedHead: `c2` })).toMatchObject({ ok: false, reason: `head_moved` })
+    expect(made[0]!.getTime()).toBeGreaterThanOrEqual(before)
+    expect(await forge.fastForward(REPO, { branch: `main`, from: `c1`, to: `c3`, composedAt: new Date(before) })).toMatchObject({ ok: false, reason: `moved` })
+    expect(host.state.branches.main).toBe(`c1`)
+  })
+
   it(`a PR's files cost ONE device job per head and base, however often the merge train asks`, async () => {
     const host = new MemoryHost(
       hydrate({

@@ -11,6 +11,7 @@ import { db } from "@/db/connection"
 import { commitChecks, pullRequests, repositories, type RepositorySync } from "@/db/schema"
 import type { ForgeCredentials, ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeEvent, EcodeHost, EcodePr } from "@/lib/ecode/forge-ecode"
+import { ownersOnlySince } from "@/lib/ci/owner-devices"
 import { HEADS, compareAndSwapRefs, listRefs } from "@/lib/ecode/git-store"
 import { queueMaintenance, queuedCompose, runJob } from "@/lib/ecode/jobs"
 import { noteRefChangeLater } from "@/lib/ecode/sync"
@@ -66,17 +67,20 @@ export const pgEcodeHost: EcodeHost = {
     return out
   },
 
-  async moveBranches(repo, moves) {
+  async moveBranches(repo, moves, madeAt) {
     const refs = moves.map((m) => `${HEADS}${m.branch}`)
     const moved = await compareAndSwapRefs(
       repo.id,
-      moves.map((m, i) => ({ ref: refs[i]!, old: m.expected, new: m.sha }))
+      moves.map((m, i) => ({ ref: refs[i]!, old: m.expected, new: m.sha })),
+      madeAt
     )
     // #EXP-2176: every ref change reaches the mirror (a landing, a deleted
     // or rebased branch; the train's `exp-train/*` never).
     if (moved) noteRefChangeLater(repo.id, refs)
     return moved
   },
+
+  ownersSince: (repo) => ownersOnlySince(repo.id),
 
   async nextNumber(repo) {
     // Never below a number a row already holds (rows imported from a mirror).
