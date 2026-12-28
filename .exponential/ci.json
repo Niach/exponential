@@ -119,6 +119,7 @@
         "apps/desktop/crates/domain/**",
         "apps/desktop/crates/eengine/**",
         "apps/desktop/crates/eengine-express/**",
+        "apps/desktop/crates/eengine-plan/**",
         "apps/desktop/crates/phone-runner/**",
         "apps/desktop/crates/runner-core/**",
         "apps/desktop/Cargo.lock",

@@ -24,6 +24,8 @@ pub struct Prepared {
     /// The capability scopes the app declares (a device port's ops, by the
     /// scope that has them), sorted, de-duplicated.
     pub scopes: Vec<String>,
+    /// The functions its screens and actions may call (`package.functions`).
+    pub functions: Vec<String>,
     /// Each scope's `why` (the purpose strings).
     pub whys: BTreeMap<String, String>,
     /// bundle.toml's `[signing]` table (the author's keys), never written into the bundle.
@@ -78,8 +80,9 @@ pub fn prepare(file_bytes: &[u8], bundle_toml: &Value, allow_unsigned: bool) -> 
     let mut scopes = app.scopes;
     scopes.sort();
     scopes.dedup();
+    let functions = app.package["functions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
     let (config, signing) = read_config(bundle_toml)?;
-    Ok(Prepared { file_bytes: file_bytes.to_vec(), package: app.package, config, scopes, whys: app.whys, signing, author: app.author })
+    Ok(Prepared { file_bytes: file_bytes.to_vec(), package: app.package, config, scopes, functions, whys: app.whys, signing, author: app.author })
 }
 
 /// What a package file of either format declares, before genUI's check.

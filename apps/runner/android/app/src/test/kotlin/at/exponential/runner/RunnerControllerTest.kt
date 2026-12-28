@@ -2,8 +2,10 @@ package at.exponential.runner
 
 import at.exponential.engine.ffi.RunnerFormFactor
 import at.exponential.engine.ffi.runnerPackage
+import at.exponential.engine.ffi.runnerSay
 import at.exponential.engine.ffi.runnerToast
 import at.exponential.ui.json.JsonValue
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -223,6 +225,44 @@ class RunnerControllerTest {
         assertEquals(JsonValue.parse(runnerToast("Name the album first")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
         assertEquals(1, rows["Album"]!!.size)
         assertFalse(h.painter.surfaces.containsKey(RunnerSurfaces.CONSENT))
+    }
+
+    @Test
+    fun anActionsDeviceCallsToastsAndScreenFollowItsRecords() = runBlocking {
+        val h = Harness()
+        assertTrue(h.start(Fixtures.photobookThatFinishes()))
+        h.controller.setFormFactor(RunnerFormFactor.COMPACT)
+        h.controller.lifecycle("""{"type":"launch"}""")
+        var albums = emptyList<JsonValue>()
+        h.controller.bindSource("records:Album") { albums = it!!["rows"]!!.array!! }
+        suspend fun finish() {
+            h.painter.ops.clear()
+            h.press("finish")
+            // What follows a press runs in the controller's scope.
+            h.scope.coroutineContext[Job]!!.children.forEach { it.join() }
+        }
+
+        finish()
+        assertEquals(1 to 1, albums.size to h.files.calls)
+        assertEquals(JsonValue.parse(runnerSay("Saved", "success")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
+        assertEquals(listOf("paint toast", "open albums {}"), h.painter.ops)
+        // The dialog the person closed: the record stays, nothing more is said.
+        h.files.answer = """{"saved":false}"""
+        finish()
+        assertEquals(2 to emptyList<String>(), albums.size to h.painter.ops)
+        // The device's failure: one toast, no screen, the record stays.
+        h.files.answer = null
+        finish()
+        assertEquals(3 to listOf("paint toast"), albums.size to h.painter.ops)
+        assertEquals(JsonValue.parse(runnerToast("The disk is full")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
+
+        // Anything that is no EngineException (a Rust panic) is the plain toast, and the app goes on.
+        val landed = h.controller.action("finish", emptyMap()).getOrThrow()
+        h.controller.app!!.destroy()
+        landed.after!!.invoke()
+        h.scope.coroutineContext[Job]!!.children.forEach { it.join() }
+        assertEquals(JsonValue.parse(runnerToast("failed")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
+        assertTrue(h.controller.action("finish", emptyMap()).isFailure)
     }
 
     @Test

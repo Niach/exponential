@@ -15,6 +15,7 @@ import at.exponential.engine.ffi.runnerPackage
 import at.exponential.engine.ffi.runnerToast
 import at.exponential.ui.host.ExpressActionPlan
 import at.exponential.ui.json.JsonValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -218,7 +219,7 @@ class RunnerController(
         val app = instance ?: return Result.failure(IllegalStateException("no action $name"))
         val landed = try {
             withContext(worker) { app.action(name, JsonValue.Obj(args).json, LocalDate.now().toString()).also { refreshSources() } }
-        } catch (e: EngineException) {
+        } catch (e: Exception) {
             return Result.failure(refused(e))
         }
         return Result.success(
@@ -226,7 +227,7 @@ class RunnerController(
                 scope.launch {
                     val end = try {
                         withContext(worker) { app.finishAction(landed.afterJson) }
-                    } catch (e: EngineException) {
+                    } catch (e: Exception) {
                         refused(e)
                         return@launch
                     }
@@ -237,9 +238,14 @@ class RunnerController(
         )
     }
 
-    /** The toast of a failed action. */
-    private fun refused(e: EngineException): Exception {
-        val reason = (e as? EngineException.Failure)?.reason ?: e.message.orEmpty()
+    /** The toast of a failed action: the Engine's reason, or its plain words for anything else (a Rust panic). */
+    private fun refused(e: Exception): Exception {
+        if (e is CancellationException) throw e
+        val reason = when (e) {
+            is EngineException.Failure -> e.reason
+            is EngineException -> e.message.orEmpty()
+            else -> "failed"
+        }
         toast(reason)
         return IllegalStateException(reason)
     }

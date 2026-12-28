@@ -20,7 +20,8 @@ pub fn is_envelope(file: &Value) -> bool {
 /// address and signature are checked when it carries them.
 pub fn view(envelope: &Value, id: &str, devices: &[String]) -> Result<Value, RunnerFailure> {
     let ed25519 = |key: &[u8], msg: &[u8], sig: &[u8]| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(msg, sig).is_ok();
-    if let Verification::Invalid { .. } = verify_envelope(envelope, None, true, &ed25519) {
+    if let Verification::Invalid { code, .. } = verify_envelope(envelope, None, true, &ed25519) {
+        log::warn!("the app's envelope: {code}");
         return Err(RunnerFailure::Signature);
     }
     let mut view = project(envelope, devices).map_err(|_| RunnerFailure::Invalid)?.view;

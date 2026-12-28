@@ -24,6 +24,29 @@ object Fixtures {
         val file = JsonValue.parse(File(System.getProperty("eengine.fixtures"), "../../../samples/apps/v7/photobook/package.json").readText())
         return JsonValue.Obj(file.obj!! - "hash" - "signature").json
     }
+
+    /** The Photobook with a last action over the devices: a record, then a save, a toast and a screen. */
+    fun photobookThatFinishes(): String {
+        val file = JsonValue.parse(photobook()).obj!!
+        val body = file["body"]!!.obj!!
+        val port = { port: String, call: String, args: Map<String, String> -> mapOf("op" to "port", "port" to port, "call" to call, "args" to args) }
+        val finish = JsonValue.of(
+            mapOf(
+                "params" to emptyList<String>(),
+                "uses" to listOf("files", "ui"),
+                "steps" to listOf(
+                    mapOf("op" to "insert", "kind" to "Album", "fields" to mapOf("title" to "\"Autumn\"")),
+                    port("files", "save", mapOf("name" to "\"page.txt\"", "text" to "\"one page\"")),
+                    port("ui", "toast", mapOf("message" to "\"Saved\"", "tone" to "\"success\"")),
+                    port("ui", "navigate", mapOf("screen" to "\"albums\"")),
+                ),
+            ),
+        )
+        val ui = JsonValue.Obj(body["ports"]!!["ui"]!!.obj!! + ("ops" to JsonValue.of(listOf("setSurface", "toast", "navigate"))))
+        val ports = JsonValue.Obj(body["ports"]!!.obj!! + ("ui" to ui))
+        val actions = JsonValue.Obj(body["actions"]!!.obj!! + ("finish" to finish))
+        return JsonValue.Obj(file + ("body" to JsonValue.Obj(body + mapOf("ports" to ports, "actions" to actions)))).json
+    }
     fun photo(): String = read("device-ports.json")["pdfCases"]!!.array!!.firstNotNullOf { it["blobs"]?.get("jpg1")?.string }
 }
 

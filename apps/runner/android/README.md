@@ -63,7 +63,7 @@ either; the ones a library merges in (media3's `ACCESS_NETWORK_STATE` and
 
 | capability | `<uses-permission>` |
 |---|---|
-| `photos` | `android.permission.READ_MEDIA_IMAGES` (API 33+), `android.permission.READ_MEDIA_VISUAL_USER_SELECTED` (API 34+), `android.permission.READ_EXTERNAL_STORAGE` with `android:maxSdkVersion="32"`. `pick` alone needs none (the Photo Picker). |
+| `photos` | `android.permission.READ_MEDIA_IMAGES` (API 33+), `android.permission.READ_MEDIA_VISUAL_USER_SELECTED` (API 34+), `android.permission.READ_EXTERNAL_STORAGE` with `android:maxSdkVersion="32"`. Only for an app that calls `list` or `get`: `pick` alone needs none (the Photo Picker). |
 | `files`, `share`, `print` | none |
 | `notifications` | `android.permission.POST_NOTIFICATIONS` (API 33+, asked on the first post), `android.permission.RECEIVE_BOOT_COMPLETED` (re-arms scheduled ones after a reboot) |
 | `runner.json` `network` ≠ `off` | `android.permission.INTERNET` |
