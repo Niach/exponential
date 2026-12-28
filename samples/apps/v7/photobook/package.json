@@ -99,6 +99,11 @@
             "else": "\"Name the album first\""
           },
           {
+            "op": "require",
+            "expr": "size(trim(title ?? '')) <= 80",
+            "else": "\"An album name can have at most 80 characters\""
+          },
+          {
             "op": "insert",
             "kind": "Album",
             "fields": {
@@ -132,6 +137,11 @@
           "ui"
         ],
         "steps": [
+          {
+            "op": "require",
+            "expr": "size(caption ?? '') <= 500",
+            "else": "\"A caption can have at most 500 characters\""
+          },
           {
             "op": "port",
             "port": "photos",
@@ -170,6 +180,15 @@
               "path": "\"/caption\"",
               "value": "''"
             }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/pdf\"",
+              "value": "null"
+            }
           }
         ]
       },
@@ -181,7 +200,8 @@
           }
         ],
         "uses": [
-          "photos"
+          "photos",
+          "ui"
         ],
         "steps": [
           {
@@ -208,6 +228,15 @@
             "target": "page",
             "fields": {
               "photos": "page.photos + picked.photos.map(p, p.fileId)"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/pdf\"",
+              "value": "null"
             }
           }
         ]
@@ -777,6 +806,53 @@
     ],
     "tests": [
       {
+        "name": "an album name of 80 characters, its spaces trimmed",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "newAlbum",
+          "args": {
+            "title": " aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Album": [
+              {
+                "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "a longer album name is refused",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "newAlbum",
+          "args": {
+            "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require",
+          "message": "An album name can have at most 80 characters"
+        }
+      },
+      {
         "name": "a page from picked photos sets the cover",
         "given": {
           "state": {
@@ -845,7 +921,25 @@
                 "caption": "At the lake"
               }
             ]
-          }
+          },
+          "outbox": [
+            {
+              "port": "ui",
+              "op": "setSurface",
+              "args": {
+                "path": "/caption",
+                "value": ""
+              }
+            },
+            {
+              "port": "ui",
+              "op": "setSurface",
+              "args": {
+                "path": "/pdf",
+                "value": null
+              }
+            }
+          ]
         }
       },
       {
@@ -949,7 +1043,17 @@
                 ]
               }
             ]
-          }
+          },
+          "outbox": [
+            {
+              "port": "ui",
+              "op": "setSurface",
+              "args": {
+                "path": "/pdf",
+                "value": null
+              }
+            }
+          ]
         }
       },
       {
@@ -1039,6 +1143,35 @@
           "outcome": "rolledBack",
           "code": "require",
           "message": "Add a page first"
+        }
+      },
+      {
+        "name": "a long caption is refused before the photos are asked for",
+        "given": {
+          "state": {
+            "Album": [
+              {
+                "id": "2e2f039c8a8311f73474bd61e2c044bb",
+                "title": "Summer"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "addPage",
+          "args": {
+            "album": "2e2f039c8a8311f73474bd61e2c044bb",
+            "caption": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require",
+          "message": "A caption can have at most 500 characters"
         }
       }
     ]
