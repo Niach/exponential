@@ -2820,10 +2820,6 @@ fn value_positions(ed: &mut Edits, env: &TypeEnv, want: &str, a: usize, b: usize
         ed.name(a, &v);
     } else if want == "Text" && toks[a].t == TokKind::Id && (is_textual(ty.as_deref()) || is_scalar(ty.as_deref())) {
         ed.wrap(a, b - 1, "text");
-    } else if want == "Text" && a == b - 1 && env.vars.get(&toks[a].text).and_then(Value::as_str).is_some_and(|t| t.starts_with("Ref<") && t.ends_with('>')) {
-        // A record id kept in a Text field: the Ref's own.
-        ed.post[a] = format!(".id{}", ed.post[a]);
-        ed.notes.push(format!("{0} → {0}.id", toks[a].text));
     }
 }
 

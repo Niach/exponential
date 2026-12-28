@@ -89,7 +89,7 @@ describe(`express-convert.json`, () => {
   })
   test(`the committed format 7 samples are the converter's output`, () => {
     const root = join(import.meta.dir, `..`, `..`, `..`, `samples`, `apps`)
-    for (const id of [`crm`, `leave-planner`, `standup`, `time-tracker`]) {
+    for (const id of [`crm`, `leave-planner`, `photobook`, `standup`, `time-tracker`]) {
       const converted = convertPackage6({ file: JSON.parse(readFileSync(join(root, `${id}.app.json`), `utf8`)) })
       const committed = JSON.parse(readFileSync(join(root, `v7`, id, `package.json`), `utf8`))
       const { hash: _h, signature: _s, ...unsigned } = committed

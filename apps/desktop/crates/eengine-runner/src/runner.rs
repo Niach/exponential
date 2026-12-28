@@ -16,7 +16,7 @@ use eengine::outbox::{OutboxEntry, OutboxWrite};
 use eengine::synced::{record_call, SyncedRecordStore};
 use eui_gpui::runtime::ZoneFn;
 use eengine::{
-    runner_failure, runner_package, runner_toast, AppInstance, BlobStore, CallResult, Capability, Effect, FormFactor, HostConfig, HostInfo, HostZone, LifecycleEvent, LoadError, Presentation, RecordStore, RunnerConfig, RunnerFailure, Vault, WindowHost,
+    express_ports, runner_failure, runner_package, runner_toast, AppInstance, BlobStore, CallResult, Capability, Effect, FormFactor, HostConfig, HostInfo, HostZone, LifecycleEvent, LoadError, Presentation, RecordStore, RunnerConfig, RunnerFailure, Vault, WindowHost,
 };
 use serde_json::{json, Map, Value};
 
@@ -328,7 +328,9 @@ pub enum Dispatch {
 pub struct ActionRun {
     envelope: Value,
     app: String,
-    rows: Vec<Value>,
+    storage: Arc<dyn RecordStore>,
+    /// The store's name of the app.
+    stored: String,
     action: String,
     args: Value,
     now_ms: i64,
@@ -340,19 +342,54 @@ pub struct ActionRun {
 }
 
 impl ActionRun {
-    /// What it lands, its device reads answered by `read`; or why it lands
-    /// nothing. This host has no way into Exponential: an action that calls
-    /// there is refused whole.
-    fn plan(&self, read: impl Fn(&str, &Value) -> Result<Value, String>) -> Result<eengine_plan::Planned, String> {
+    /// The app's records as they are now.
+    fn rows(&self) -> Result<Vec<Value>, String> {
+        let rows = self.storage.rows(&self.stored).map_err(|e| e.message)?;
+        Ok(rows.into_iter().map(|r| json!({"id": r.id, "kind": r.kind, "data": r.data, "createdBy": r.created_by, "authorId": r.author_id})).collect())
+    }
+
+    /// One engine run over `rows` with the reads answered so far.
+    fn step(&self, rows: &[Value], answers: &[Result<Value, String>]) -> Result<eengine_plan::Step, String> {
         let inputs = eengine_plan::RunInputs { now_ms: self.now_ms, rand_hex: &self.rand_hex, device: &self.device, today: self.today.as_deref(), me: Some(&self.me), devices: self.devices.kinds() };
-        let mut answers = Vec::new();
-        let planned = loop {
-            match eengine_plan::plan(&self.app, &self.envelope, &self.rows, &self.action, &self.args, &inputs, &answers)? {
+        Ok(eengine_plan::plan(&self.app, &self.envelope, rows, &self.action, &self.args, &inputs, answers)?)
+    }
+
+    /// What it lands, its device reads answered by `read`; or why it lands
+    /// nothing. A read the person cancelled lands nothing and says nothing.
+    /// This host has no way into Exponential: an action that calls there is
+    /// refused whole.
+    fn plan(&self, read: impl Fn(&str, &Value) -> Result<Value, String>) -> Result<eengine_plan::Planned, String> {
+        let rows = self.rows()?;
+        let (mut asked, mut answers) = (Vec::new(), Vec::new());
+        let mut planned = loop {
+            match self.step(&rows, &answers)? {
                 eengine_plan::Step::Done(p) => break p,
                 eengine_plan::Step::Read(_) if answers.len() >= eengine_plan::MAX_PORT_READS => return Err("failed".into()),
-                eengine_plan::Step::Read(call) => answers.push(Ok(read(call["function"].as_str().unwrap_or_default(), &call["args"])?)),
+                eengine_plan::Step::Read(call) => {
+                    let function = call["function"].as_str().unwrap_or_default();
+                    let answer = read(function, &call["args"])?;
+                    if express_ports::cancelled(function, &answer) {
+                        return Ok(eengine_plan::Planned::default());
+                    }
+                    answers.push(Ok(answer));
+                    asked.push(call);
+                }
             }
         };
+        // The dialogs took their time: what lands is planned over the records
+        // as they are now, if the run still asks for the same.
+        let now = if answers.is_empty() { rows.clone() } else { self.rows()? };
+        if now != rows {
+            for (i, call) in asked.into_iter().enumerate() {
+                if self.step(&now, &answers[..i])? != eengine_plan::Step::Read(call) {
+                    return Err("failed".into());
+                }
+            }
+            planned = match self.step(&now, &answers)? {
+                eengine_plan::Step::Done(p) => p,
+                eengine_plan::Step::Read(_) => return Err("failed".into()),
+            };
+        }
         let mut called = planned.calls.iter().filter_map(|c| c["function"].as_str());
         match called.find(|f| !self.devices.functions().iter().any(|d| d == f)) {
             Some(f) => Err(format!("{f} was not allowed")),
@@ -581,12 +618,12 @@ impl Runner {
     /// `action` of a format 7 app over its rows, ready to run.
     pub fn action(&self, action: &str, args: &Value) -> Result<ActionRun, String> {
         let envelope = self.envelope.clone().ok_or_else(|| format!("no action {action}"))?;
-        let rows = self.storage.rows(self.instance.app_id()).map_err(|e| e.message)?;
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
         Ok(ActionRun {
             envelope,
             app: self.synced.as_ref().map_or(self.instance.app_id(), |s| s.app.as_str()).to_string(),
-            rows: rows.into_iter().map(|r| json!({"id": r.id, "kind": r.kind, "data": r.data, "createdBy": r.created_by, "authorId": r.author_id})).collect(),
+            storage: self.storage.clone(),
+            stored: self.instance.app_id().to_string(),
             action: action.to_string(),
             args: args.clone(),
             now_ms,

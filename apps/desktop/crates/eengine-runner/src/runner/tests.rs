@@ -365,6 +365,7 @@ fn the_photobook_sample_picks_photos_and_exports_a_pdf() {
 // #AOS-3: a format 7 app's device ports.
 mod devices {
     use super::*;
+    use crate::paint::Inbound;
     use std::sync::Mutex;
 
     /// A capability that answers `answer` and keeps what it was called with.
@@ -448,9 +449,132 @@ mod devices {
         let reason = r.action("addPage", &json!({})).unwrap().run().unwrap_err();
         assert_eq!(reason, "failed: permission denied");
         assert_eq!(runner_toast(&reason)[0]["title"], "You didn't allow that.");
-        // Cancelling the picker is the app's own answer.
-        let (r, _) = boot(json!({"content": [{"type": "text", "text": "{}"}], "structuredContent": {"photos": []}}));
-        assert_eq!(r.action("addPage", &json!({})).unwrap().run().unwrap_err(), "No photos picked");
+    }
+
+    fn answered_with(content: Value) -> Value {
+        json!({"content": [{"type": "text", "text": "{}"}], "structuredContent": content})
+    }
+
+    /// The album's envelope with one more action over `ports`.
+    fn with_action(ports: Value, name: &str, action: Value) -> Value {
+        let mut e = envelope();
+        e["body"]["ports"].as_object_mut().unwrap().extend(ports.as_object().unwrap().clone());
+        e["body"]["actions"][name] = action;
+        e
+    }
+
+    fn boot_with(envelope: &Value, answers: Vec<(&'static str, Value)>) -> (Runner, Calls) {
+        let calls = Calls::default();
+        let capabilities = answers.into_iter().map(|(name, answer)| Arc::new(Native { name, answer, calls: calls.clone() }) as Arc<dyn Capability>).collect();
+        (Runner::boot(config(), envelope, Providers { capabilities, ..providers() }, FormFactor::Wide).expect("boots"), calls)
+    }
+
+    #[test]
+    fn a_cancelled_picker_lands_nothing_and_says_nothing() {
+        let (r, calls) = boot(answered_with(json!({"photos": []})));
+        assert_eq!(r.action("addPage", &json!({})).unwrap().run().unwrap(), eengine_plan::Planned::default());
+        assert_eq!(calls.lock().unwrap().len(), 1);
+    }
+
+    /// The person closes the first dialog: the second never opens, no toast,
+    /// no navigation; what was committed stays.
+    #[test]
+    fn a_cancelled_save_share_or_print_ends_the_action_quietly() {
+        let step = |port: &str, call: &str, args: Value| json!({"op": "port", "port": port, "call": call, "args": args});
+        let save = step("files", "save", json!({"name": "\"page.txt\"", "text": "\"one page\""}));
+        let share = step("share", "send", json!({"text": "\"one page\""}));
+        let print = step("print", "print", json!({"fileId": "file"}));
+        for (first, second, name, field) in [(&save, &share, "files", "saved"), (&share, &save, "share", "shared"), (&print, &share, "print", "printed")] {
+            for done in [false, true] {
+                let action = json!({"params": [{"name": "file", "type": "Text"}], "uses": ["files", "share", "print", "ui"], "steps": [
+                    {"op": "insert", "kind": "Page", "fields": {"photos": "[file]"}},
+                    first, second,
+                    step("ui", "toast", json!({"message": "\"Done\""})),
+                    step("ui", "navigate", json!({"screen": "\"pages\""})),
+                ]});
+                let mut e = with_action(json!({"print": {"kind": "device.print", "ops": ["print"]}}), "finish", action);
+                e["body"]["ports"]["ui"]["ops"] = json!(["toast", "navigate"]);
+                let natives = [("files", "saved"), ("share", "shared"), ("print", "printed")].map(|(n, f)| (n, answered_with(json!({f: n != name || done}))));
+                let (r, calls) = boot_with(&e, natives.to_vec());
+                let file = r.blobs.put(r.app_id(), "page.pdf", "application/pdf", &b64(eengine::contract::DEVICE_PORTS["v1"]["blobs"]["pdf1"].as_str().unwrap())).unwrap();
+                let planned = r.action("finish", &json!({"file": file})).unwrap().run().unwrap();
+                assert_eq!(planned.writes.len(), 1, "{field}: the page is committed");
+                let shown = crate::paint::follow(r.devices(), &planned.calls, planned.toasts, planned.navigate);
+                assert_eq!((shown.len(), calls.lock().unwrap().len()), if done { (2, 2) } else { (0, 1) }, "{field} {done}");
+            }
+        }
+        // The system's refusal still says so.
+        let (r, _) = boot_with(&envelope(), vec![("photos", picked()), ("files", json!({"content": [{"type": "text", "text": "failed: permission denied"}], "isError": true}))]);
+        let planned = r.action("addPage", &json!({})).unwrap().run().unwrap();
+        let shown = crate::paint::follow(r.devices(), &planned.calls, planned.toasts, planned.navigate);
+        assert!(matches!(&shown[..], [Inbound::Toast(reason)] if reason == "failed: permission denied"));
+    }
+
+    /// An action writes a document's blocks and a notification's params as maps.
+    #[test]
+    fn an_action_lays_out_a_pdf_and_posts_a_notification_with_params() {
+        let e = with_action(json!({"print": {"kind": "device.print", "ops": ["pdf"]}, "notifications": {"kind": "device.notifications", "ops": ["post"]}}), "export", json!({
+            "params": [], "uses": ["print", "notifications"], "steps": [
+                {"op": "port", "port": "print", "call": "pdf", "args": {"title": "\"Summer\"", "blocks": "[{'heading': 'Summer'}]"}, "let": "made"},
+                {"op": "port", "port": "notifications", "call": "post", "args": {"id": "\"n1\"", "title": "\"Album ready\"", "screen": "\"pages\"", "params": "{'file': made.file.fileId}"}}
+            ]}));
+        let (r, calls) = boot_with(&e, vec![("print", answered_with(json!({"printed": true}))), ("notifications", answered_with(json!({})))]);
+        let planned = r.action("export", &json!({})).unwrap().run().unwrap();
+        assert_eq!(r.devices().run(&planned.calls), Ok(true));
+        let calls = calls.lock().unwrap();
+        let file = calls[0].1["tap"]["params"]["file"].as_str().expect("the PDF's file");
+        assert!(r.app_files().read(file).unwrap().starts_with(b"%PDF"));
+    }
+
+    #[test]
+    fn an_action_of_an_optional_port_this_host_lacks_says_so() {
+        let e = with_action(json!({"web": {"kind": "net", "ops": ["https.get"], "scope": {"origins": ["https://example.com"]}, "optional": true}}), "load", json!({
+            "params": [], "uses": ["web"], "steps": [{"op": "port", "port": "web", "call": "https.get", "args": {"url": "\"https://example.com\""}, "let": "page"}]}));
+        let (r, _) = boot_with(&e, vec![("photos", picked()), ("files", answered_with(json!({"saved": true})))]);
+        let reason = r.action("load", &json!({})).unwrap().run().unwrap_err();
+        assert_eq!(runner_toast(&reason)[0]["title"], "That isn't available on this device.");
+        assert_eq!(r.action("addPage", &json!({})).unwrap().run().unwrap().writes.len(), 1);
+    }
+
+    /// Records change while a dialog is open: the action lands over them as
+    /// they are, and the person is asked once.
+    #[test]
+    fn an_action_plans_over_the_records_as_they_are_after_the_dialog() {
+        let step = |call: &str, args: &str| json!({"op": "port", "port": "photos", "call": call, "args": serde_json::from_str::<Value>(args).unwrap(), "let": "got"});
+        let e = with_action(json!({"photos": {"kind": "device.photos", "ops": ["pick", "get"]}}), "add", json!({
+            "params": [{"name": "page", "type": "Ref<Page>"}], "uses": ["photos"], "steps": [
+                step("pick", r#"{"limit": "1"}"#),
+                {"op": "update", "target": "page", "fields": {"photos": "page.photos + got.photos.map(p, p.fileId)"}}]}));
+        let mut e2 = e.clone();
+        e2["body"]["actions"]["again"] = json!({"params": [{"name": "page", "type": "Ref<Page>"}], "uses": ["photos"], "steps": [
+            step("get", r#"{"id": "page.photos[0]"}"#), {"op": "update", "target": "page", "fields": {"photos": "[got.photo.fileId]"}}]});
+        let id = "0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0";
+        let (mut r, calls) = boot_with(&e2, vec![("photos", picked())]);
+        let write = |r: &mut Runner, photos: Value| {
+            let Dispatch::Done(CallResult::Value(_)) = r.dispatch("records_batch", &json!({"writes": [{"op": "upsert", "kind": "Page", "newId": id, "data": {"photos": photos}}]})) else { panic!("written") };
+        };
+        write(&mut r, json!(["a"]));
+        let run = r.action("add", &json!({"page": id})).unwrap();
+        let again = r.action("again", &json!({"page": id})).unwrap();
+        let cell = std::cell::RefCell::new(r);
+        let change = |photos: Value| {
+            let Dispatch::Done(CallResult::Value(_)) = cell.borrow_mut().dispatch("records_batch", &json!({"writes": [{"op": "upsert", "kind": "Page", "id": id, "data": {"photos": photos}}]})) else { panic!("changed") };
+        };
+        let devices = cell.borrow().devices().clone();
+        let planned = run.plan(|f, args| {
+            change(json!(["a", "b"]));
+            devices.call(f, args)
+        });
+        let photos = planned.unwrap().writes[0]["data"]["photos"].clone();
+        assert_eq!((photos.as_array().unwrap().len(), &photos[0], &photos[1]), (3, &json!("a"), &json!("b")));
+        assert_eq!(calls.lock().unwrap().len(), 1, "the person is asked once");
+        // It would now read another photo: the answer is not that one's.
+        let photo = json!({"photo": {"id": "a", "name": "a.jpg", "mimeType": "image/jpeg", "takenAt": null, "size": 1, "fileId": "f1"}});
+        let planned = again.plan(|_, _| {
+            change(json!(["z"]));
+            Ok(photo.clone())
+        });
+        assert_eq!(planned.unwrap_err(), "failed");
     }
 
     #[test]

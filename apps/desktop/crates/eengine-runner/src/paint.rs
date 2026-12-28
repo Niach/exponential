@@ -376,20 +376,14 @@ pub fn host_options(theme: Arc<ResolvedTheme>, plugin: Rc<dyn HostPlugin>, boote
 }
 
 /// What a run lands: after the commit its device calls in order, then its
-/// toasts and the navigation; a failed call (the toast) stops there.
+/// toasts and the navigation; a failed call (the toast) or one the person
+/// cancelled (nothing) stops there.
 fn landed(planned: eengine_plan::Planned, devices: Devices, tx: flume::Sender<Inbound>) -> ExpressActionPlan {
     let eengine_plan::Planned { writes, sets, toasts, navigate, calls } = planned;
     let calls_device = !calls.is_empty();
     let after = move || {
-        if let Err(reason) = devices.run(&calls) {
-            let _ = tx.send(Inbound::Toast(reason));
-            return;
-        }
-        for (message, tone) in toasts {
-            let _ = tx.send(Inbound::Say(message, tone));
-        }
-        if let Some((screen, params)) = navigate {
-            let _ = tx.send(Inbound::Navigate { screen, params });
+        for inbound in follow(&devices, &calls, toasts, navigate) {
+            let _ = tx.send(inbound);
         }
     };
     ExpressActionPlan {
@@ -402,6 +396,15 @@ fn landed(planned: eengine_plan::Planned, devices: Devices, tx: flume::Sender<In
                 after();
             }
         })),
+    }
+}
+
+/// The device calls of a committed run, then what is left to show.
+pub(crate) fn follow(devices: &Devices, calls: &[Value], toasts: Vec<(String, String)>, navigate: Option<(String, Map<String, Value>)>) -> Vec<Inbound> {
+    match devices.run(calls) {
+        Ok(true) => toasts.into_iter().map(|(message, tone)| Inbound::Say(message, tone)).chain(navigate.map(|(screen, params)| Inbound::Navigate { screen, params })).collect(),
+        Ok(false) => Vec::new(),
+        Err(reason) => vec![Inbound::Toast(reason)],
     }
 }
 

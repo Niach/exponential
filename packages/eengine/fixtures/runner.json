@@ -79,6 +79,7 @@
       "notDeclared": "This app didn't ask for that.",
       "originNotDeclared": "This app didn't ask to reach that address.",
       "unavailable": "That isn't available on this device.",
+      "portKindUnknown": "That isn't available on this device.",
       "offline": "This app is offline.",
       "network": "This app can't reach the network.",
       "failed: permission denied": "You didn't allow that.",
