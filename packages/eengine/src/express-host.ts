@@ -375,6 +375,8 @@ export type PortKinds = Record<string, { ops: Record<string, { class: string; pa
  *  Android): a package declaring any other kind cannot run there (the
  *  flag-day guard holds it: express-host.json `servedKinds`). */
 export const HOST_SERVED_KINDS: readonly string[] = [`exponential`, `ui`]
+/** The words of an action that draws a `seq` number (express-host.json `seqRefused`). */
+export const SEQ_REFUSED = `This app can't give out numbers yet.`
 
 const EXP_PREFIX = `exponential_`
 /** `exponential_issues_update_status` → `issues.update_status` (the converter's op name). */

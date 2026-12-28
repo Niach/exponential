@@ -12,11 +12,12 @@
 // and the device kinds it serves (#AOS-3, device-ports.json): each call is one
 // host function behind the host's `gate`: a `read` op during the run (the run
 // replays with the answers it has, `replayPorts`), an effect gated before the
-// commit and run after it, before the `ui` effects. Any other port, and `seq`
-// (no host stores its numbers yet), answers `portUnavailable`.
+// commit and run after it, before the `ui` effects. Any other port
+// answers `portUnavailable`, and an action that draws a `seq` number is refused
+// (`SEQ_REFUSED`: no host stores the numbers yet).
 //
 // Pure apart from the injected deps (engine, rows, commit, ui).
-import { HOST_PORT_KINDS, hostArgs, hostFunctions, hostChanges, hostPortCall, hostState, hostView, replayPorts, type HostCall, type HostChange, type PortKinds, type StoredRow } from "./express-host"
+import { HOST_PORT_KINDS, SEQ_REFUSED, hostArgs, hostFunctions, hostChanges, hostPortCall, hostState, hostView, replayPorts, type HostCall, type HostChange, type PortKinds, type StoredRow } from "./express-host"
 import type { ExpressEngine, Invocation, PortAnswer, RunOutcome } from "./express"
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
@@ -129,7 +130,6 @@ export interface ExpressRunDeps {
 
 export type ExpressRunResult = { ok: true; writes: CommitWrite[]; calls: HostCall[] } | { error: string }
 
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
 
 /** Run one press of `action` (origin `gesture`, or `deps.origin`) to the end: engine, commit, ui. */
 export async function runExpressAction(app: ExpressApp, appId: string, action: string, args: Record<string, unknown>, deps: ExpressRunDeps): Promise<ExpressRunResult> {
@@ -175,7 +175,7 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
   if (outcome.outcome !== `committed`) return fail(outcome.message ?? outcome.code)
   // `seq` lives in the engine state (`$seq`), which no host stores
   // yet: a number drawn here would be drawn again next time.
-  if (!sameJson(state[`$seq`], outcome.state[`$seq`])) return fail(`portUnavailable`)
+  if (Array.isArray(outcome.state[`$seq`]) && outcome.state[`$seq`].length) return fail(SEQ_REFUSED)
   // The outbox (express-host.json `outboxCases`): `ui` effects in the
   // screens' JSON forms (#VAPP-337 `screenArgs`), the served ports' calls
   // (`hostPortCall`), anything else `portUnavailable` (a check's stub
