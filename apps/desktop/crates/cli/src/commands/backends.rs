@@ -256,6 +256,20 @@ pub fn prepare_install(data_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Whether a running daemon serves `account_id`, or does within seconds: it
+/// adopts and follows a sign-in as [`runner::machine::layout`] does.
+pub fn serves(data_dir: &Path, account_id: &str) -> bool {
+    let kinds = kinds();
+    let mut entries = Registry::load(data_dir).ok().flatten().unwrap_or_default().backends;
+    if entries.is_empty() {
+        entries.extend(runner::machine::adopt_root(data_dir, &kinds, &[]));
+    }
+    entries.into_iter().any(|entry| {
+        let entry = kinds.get(&entry.kind).and_then(|kind| kind.follow(&entry, data_dir)).unwrap_or(entry);
+        entry.config_str(runner::exponential_kind::ACCOUNT_ID) == Some(account_id)
+    })
+}
+
 /// Takes a backend out of the registry, waits for its worker to end and
 /// forgets what its kind keeps.
 pub fn unregister(data_dir: &Path, id: &str) -> anyhow::Result<Entry> {

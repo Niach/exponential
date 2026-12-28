@@ -188,12 +188,18 @@ fn finish(auth_client: &AuthClient, instance: &str, token: String) -> CommandRes
     println!("Signed in as {} on {}", account.email, account.instance_url);
     // Beside an ARC a running daemon doesn't look for a sign-in itself.
     if let Err(err) = super::backends::prepare_install(&crate::context::data_dir()) {
-        eprintln!("The daemon doesn't run this account yet: {err:#}. Run `exponential daemon install`.");
+        eprintln!("The account couldn't be registered with the daemon: {err:#}");
     }
     // EXP-1110: signing in does NOT make this machine a device — only a
     // running daemon registers it (and keeps it online).
     match super::daemon::daemon_pid(&crate::context::data_dir()) {
-        Some(_) => println!("The daemon is running: this machine is registered as a device."),
+        Some(_) if super::backends::serves(&crate::context::data_dir(), &account.id) => {
+            println!("The daemon is running: this machine is registered as a device.");
+        }
+        Some(_) => println!(
+            "The daemon is running, but not for this account. Add it with `exponential backends add exponential --account {}`.",
+            account.email
+        ),
         None => {
             println!("{}", super::account::NOT_REGISTERED_HINT);
             println!("Next: `exponential daemon install`.");

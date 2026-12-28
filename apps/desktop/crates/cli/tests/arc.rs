@@ -460,21 +460,36 @@ fn a_login_beside_an_arc_only_daemon_is_served() {
     let first = machine.worker("arc").unwrap();
     assert_eq!(machine.ids(), ["arc"]);
 
-    let login = machine
-        .command(&machine.bin().join("exponential"))
-        .args(["login", "--instance", &session_server()])
-        .env("EXP_TOKEN", "token")
-        .output()
-        .unwrap();
-    assert!(login.status.success(), "{}", text(&login));
+    let instance = session_server();
+    let login = |who: &str| {
+        let done = machine
+            .command(&machine.bin().join("exponential"))
+            .args(["login", "--instance", &instance])
+            .env("EXP_TOKEN", who)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{}", text(&done));
+        done
+    };
+    let is_device = "registered as a device.";
+    let first_login = login("a");
+    assert!(text(&first_login).contains(is_device), "{}", text(&first_login));
     let ids = machine.ids();
-    assert_eq!(ids.len(), 2, "{ids:?} {}", text(&login));
+    assert_eq!(ids.len(), 2, "{ids:?} {}", text(&first_login));
     let account = ids.iter().find(|id| *id != "arc").unwrap();
     wait(&format!("the account's worker{}", machine.logs()), || machine.worker(account).is_some());
     assert_eq!(machine.worker("arc"), Some(first), "the ARC goes on{}", machine.logs());
+
+    // A second account is the person's to add, and login says so.
+    let second = login("b");
+    assert_eq!(machine.ids(), ids);
+    assert!(!text(&second).contains(is_device), "{}", text(&second));
+    let add = "exponential backends add exponential --account b@example.test";
+    assert!(text(&second).contains(add), "{}", text(&second));
 }
 
-/// An instance that knows whose session a token is and nothing else.
+/// An instance where the token `a` is the session of a@example.test, and
+/// nothing else.
 fn session_server() -> String {
     use std::io::{BufRead as _, BufReader, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -484,11 +499,12 @@ fn session_server() -> String {
             std::thread::spawn(move || {
                 let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
                 let asked = lines.next().unwrap_or_default();
-                lines.take_while(|line| !line.is_empty()).for_each(drop);
+                let head: Vec<String> = lines.take_while(|line| !line.is_empty()).collect();
+                let who = head.iter().find_map(|line| line.split_once("Bearer ")).map_or("", |(_, token)| token.trim());
                 let (status, body) = if asked.starts_with("GET /api/auth/get-session") {
-                    ("200 OK", r#"{"user":{"id":"user-a","email":"a@example.test"}}"#)
+                    ("200 OK", json!({"user": {"id": format!("user-{who}"), "email": format!("{who}@example.test")}}).to_string())
                 } else {
-                    ("404 Not Found", "{}")
+                    ("404 Not Found", "{}".to_string())
                 };
                 let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             });
