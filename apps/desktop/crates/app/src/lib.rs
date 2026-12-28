@@ -11,6 +11,8 @@
 //! panel registry, keymap/menubar, the global `Store`, then the first window
 //! inside a foreground `cx.spawn`.
 
+use std::process::ExitCode;
+
 mod actions;
 mod allocator;
 mod assets;
@@ -48,7 +50,7 @@ pub enum Mode {
     Component,
 }
 
-pub fn run(mode: Mode) {
+pub fn run(mode: Mode) -> ExitCode {
     // #EXP-2820: first: the PTY trampoline execs here and never returns.
     coding::run_env::install();
     // #EXP-2353: before any thread, so every thread's allocations share a
@@ -65,6 +67,12 @@ pub fn run(mode: Mode) {
     // and never returns.
     if let Some(code) = ci_runner::ecode_job_main() {
         std::process::exit(code);
+    }
+    // #EXP-2939: this program is the computer's service too, by its app's
+    // version. The staging app never is: the service is one per user.
+    if mode == Mode::Standalone && !cfg!(feature = "staging") {
+        runner::inside_app::enter(domain::client_version::current_version());
+        ui::ede_component::set_bring_service(exp_cli::commands::daemon::bring);
     }
     // #EDE-227: before any thread, the loader's variables the compositor
     // kept from its helper come back for what the component starts
@@ -106,7 +114,7 @@ pub fn run(mode: Mode) {
     // clients, forwarding to the key holder of the running app.
     if std::env::args().nth(1).is_some_and(|arg| arg == "mcp") {
         coding::client_mcp::run_stdio(api::default_data_dir());
-        return;
+        return ExitCode::SUCCESS;
     }
     // NEW-53: exponentialTalk's speech worker (`__speech-worker`, one child
     // per app): the voice model and the audio device, killable by the host.
@@ -117,6 +125,27 @@ pub fn run(mode: Mode) {
             observability::watch_helper_crashes(observability::Product::Desktop, domain::client_version::current_version(), &data_dir, "speech-worker");
         }
         etalk_engine::run_and_exit();
+    }
+    // #EXP-2939: the service (`daemon …`) and what it runs of this program,
+    // and on Windows its launcher.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    if let [first, log, rest @ ..] = args.as_slice() {
+        if first == runner_service::SERVICE_ARG && runner::inside_app::version().is_some() {
+            let Ok(exe) = std::env::current_exe() else { std::process::exit(1) };
+            let rest: Vec<std::ffi::OsString> = rest.iter().map(Into::into).collect();
+            runner_service::win::keep(&exe, log.as_ref(), &rest);
+            return ExitCode::SUCCESS;
+        }
+    }
+    if let [command, rest @ ..] = args.as_slice() {
+        if exp_cli::app_command(command) && runner::inside_app::version().is_some() {
+            return exp_cli::app_main(command, rest);
+        }
+    }
+    // A hidden mode this app doesn't have never opens a window.
+    if args.first().is_some_and(|arg| arg.starts_with("__")) {
+        return ExitCode::from(2);
     }
     // EXP-1099: THE logger, first — `{data_dir}/logs/exponential.log`
     // (rotated at 5 MB, 3 kept; level from `EXP_LOG`, default info). Before
@@ -185,7 +214,7 @@ pub fn run(mode: Mode) {
     // reach it at all (AppImage/dev builds register nothing otherwise).
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     match single_instance::acquire(url_tx.clone(), mode == Mode::Component) {
-        single_instance::Instance::Forwarded => return,
+        single_instance::Instance::Forwarded => return ExitCode::SUCCESS,
         // #EDE-227: the component has no launcher entry or scheme of its
         // own (the desktop's package and its shell are both).
         single_instance::Instance::Primary if mode == Mode::Component => {}
@@ -200,7 +229,7 @@ pub fn run(mode: Mode) {
     windows_integration::await_relaunch();
     #[cfg(target_os = "windows")]
     match windows_integration::acquire(url_tx.clone()) {
-        windows_integration::Instance::Forwarded => return,
+        windows_integration::Instance::Forwarded => return ExitCode::SUCCESS,
         windows_integration::Instance::Primary => {
             windows_integration::ensure_scheme_registered()
         }
@@ -435,6 +464,7 @@ pub fn run(mode: Mode) {
             }
         }
     });
+    ExitCode::SUCCESS
 }
 
 /// #EDE-227: what eDE's compositor saved of the person's environment for

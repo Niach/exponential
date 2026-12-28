@@ -205,7 +205,7 @@ fn plist_on(text: &str) -> bool {
 
 /// The launchd agent with the switch at `on`. `KeepAlive` implies a start at
 /// sign-in, so both follow it.
-fn plist_with(text: &str, on: bool) -> Option<String> {
+pub fn plist_with(text: &str, on: bool) -> Option<String> {
     let mut text = text.to_string();
     for key in ["RunAtLoad", "KeepAlive"] {
         let (_, at) = plist_bool(&text, key)?;

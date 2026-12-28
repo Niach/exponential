@@ -73,8 +73,11 @@ fn pid_alive(pid: u32) -> bool {
 }
 
 /// The names the runner's binary is started under: `arcd` is a link to
-/// `exponential` (#EXP-2807), and Linux names a process after the link.
-const RUNNER_NAMES: [&str; 2] = ["exponential", "arcd"];
+/// `exponential` (#EXP-2807), and Linux names a process after the link;
+/// `exp-desktop` is the desktop app's, which brings the service with it
+/// (#EXP-2939).
+const RUNNER_NAMES: [&str; 3] = ["exponential", "arcd", APP_NAME];
+const APP_NAME: &str = "exp-desktop";
 
 fn is_runner_name(name: &str) -> bool {
     RUNNER_NAMES.contains(&name)
@@ -90,6 +93,10 @@ fn pid_is_runner(pid: u32) -> bool {
         // /proc/<pid>/comm is the executable name truncated to 15 bytes:
         // both names fit whole.
         match std::fs::read_to_string(format!("/proc/{pid}/comm")) {
+            // The app's window is no runner.
+            Ok(comm) if comm.trim() == APP_NAME => {
+                std::fs::read(format!("/proc/{pid}/cmdline")).map_or(true, |line| line.split(|byte| *byte == 0).nth(1) == Some(b"daemon"))
+            }
             Ok(comm) => is_runner_name(comm.trim()),
             Err(_) => true,
         }
@@ -130,7 +137,29 @@ fn pid_is_runner(pid: u32) -> bool {
 #[cfg(any(windows, test))]
 fn is_windows_runner(file_name: &str) -> bool {
     let name = file_name.to_ascii_lowercase();
-    name.trim_start_matches('.').split('.').next().is_some_and(is_runner_name)
+    let name = name.trim_start_matches('.').split('.').next().unwrap_or_default();
+    // The desktop app keeps its download's name.
+    is_runner_name(name) || name.starts_with("exponential-production")
+}
+
+/// #EXP-2939: this process is the desktop app's program (`runner::inside_app`).
+static IN_APP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn enter_app() {
+    IN_APP.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn in_app() -> bool {
+    IN_APP.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// What to start instead of this process's own binary ([`set_program`]).
+static PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// This process runs from `program`, an AppImage: its own binary is in a
+/// mount that ends with it.
+pub fn set_program(program: PathBuf) {
+    let _ = PROGRAM.set(program);
 }
 
 /// The path this binary lives at, healed of Linux's post-replace artifact
@@ -142,6 +171,9 @@ fn is_windows_runner(file_name: &str) -> bool {
 /// the real binary. Strip the suffix whenever the raw path is gone and the
 /// stripped sibling exists.
 pub fn running_exe() -> std::io::Result<std::path::PathBuf> {
+    if let Some(program) = PROGRAM.get() {
+        return Ok(program.clone());
+    }
     Ok(heal_deleted_suffix(std::env::current_exe()?))
 }
 

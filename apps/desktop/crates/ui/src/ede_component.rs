@@ -50,6 +50,28 @@ fn logins() -> MutexGuard<'static, Logins> {
     LOGINS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// #EXP-2939: has this computer's service serve the account, installing the
+/// app's own where there is none ([`set_bring_service`]).
+type BringService = fn(&Path, &api::Account) -> bool;
+static BRING: std::sync::OnceLock<BringService> = std::sync::OnceLock::new();
+
+/// Called once from `app`, before `app.run`; a build that never does stays
+/// the computer's device where no service is installed.
+pub fn set_bring_service(bring: BringService) {
+    let _ = BRING.set(bring);
+}
+
+/// The data dir of the service that serves `account`, brought along if need
+/// be.
+fn service_of(account: &api::Account, data_dir: &Path) -> Option<PathBuf> {
+    runner::computer::service_dir(data_dir, &account.id)
+        // Not where the app was moved: the service has to follow.
+        .filter(|_| !runner::inside_app::program().is_some_and(|program| runner::inside_app::moved(data_dir, &program)))
+        .or_else(|| {
+            BRING.get()?(data_dir, account).then(|| runner::computer::service_dir(data_dir, &account.id)).flatten()
+        })
+}
+
 /// The login the app runs on: its role from here on ([`Role::current`]).
 /// Before anything of the device side starts for it.
 pub fn settle(account: &api::Account, data_dir: &Path) -> Role {
@@ -60,7 +82,7 @@ pub fn settle(account: &api::Account, data_dir: &Path) -> Role {
     let service = logins
         .settled
         .entry(account.id.clone())
-        .or_insert_with(|| runner::computer::service_dir(data_dir, &account.id))
+        .or_insert_with(|| service_of(account, data_dir))
         .clone();
     logins.current = Some(account.id.clone());
     drop(logins);

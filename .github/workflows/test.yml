@@ -165,7 +165,7 @@ jobs:
           # exponential.at and the ARC docs: the sites, their shared kit, what
           # they render (eUI, Motion's WASM, the shot store) and the repo
           # markdown their reference pages read.
-          site='^(apps/site/|apps/arc-docs/|packages/docs-kit/|apps/desktop/crates/arc-core/skill/|shots/|docs/|INSTALL\.md$|packages/exponential-ui(-react)?/|apps/web/src/lib/(changelog\.ts|emcp/)|apps/desktop/crates/cli/src/main\.rs$|\.github/workflows/test\.yml$)'
+          site='^(apps/site/|apps/arc-docs/|packages/docs-kit/|apps/desktop/crates/arc-core/skill/|shots/|docs/|INSTALL\.md$|packages/exponential-ui(-react)?/|apps/web/src/lib/(changelog\.ts|emcp/)|apps/desktop/crates/cli/src/lib\.rs$|\.github/workflows/test\.yml$)'
           echo "site=$(grep -qE "$site" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EXP-1677: every package, not the web app's closure: a new package
           # then builds here by default, and a stray run costs ~2 min in parallel.

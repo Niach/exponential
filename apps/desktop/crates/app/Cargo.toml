@@ -44,6 +44,9 @@ ede-component = []
 
 [dependencies]
 ui = { path = "../ui" }
+# #EXP-2939: this computer's service, which the app brings (`exp-desktop daemon`).
+exp-cli = { path = "../cli" }
+runner = { path = "../runner" }
 # #EXP-2555: the main thread above same-weight work (rtkit on Linux).
 thread-priority = { path = "../thread-priority", features = ["rtkit"] }
 # #PERF-34: launch's main-thread steps as named spans (the hang watchdog's).
@@ -93,6 +96,10 @@ core-foundation = "0.9"
 # gpui_linux's X11 backend, resvg as gpui's SVG renderer), so this adds no new
 # weight; resvg mirrors gpui's version and needs no features (the logo is pure
 # paths — feature unification with gpui's set picks the rest up anyway).
+# #EXP-2939: the service's launcher (`__service`).
+[target.'cfg(windows)'.dependencies]
+runner-service = { path = "../runner-service" }
+
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 x11rb = "0.13"
 resvg = { version = "0.45", default-features = false }

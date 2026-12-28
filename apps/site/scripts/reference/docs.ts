@@ -96,7 +96,7 @@ const CLI = `apps/desktop/crates/cli/src`
 
 function cliCommands(usage: string): string {
   const block = usage.split(/\n\n/).find((b) => b.startsWith(`Commands:`))
-  if (!block) throw new Error(`main.rs USAGE lost its Commands: block`)
+  if (!block) throw new Error(`lib.rs USAGE lost its Commands: block`)
   const rows: { cmd: string; desc: string }[] = []
   for (const line of block.split(`\n`).slice(1)) {
     const m = line.match(/^ {2}(\S.*?)(?:\s{2,}(\S.*))?$/)
@@ -108,7 +108,7 @@ function cliCommands(usage: string): string {
 }
 
 function cli(): string {
-  const main = rustUsage(`${CLI}/main.rs`)
+  const main = rustUsage(`${CLI}/lib.rs`)
   return `${CLI_GUIDE}
 ## Commands
 
@@ -330,7 +330,7 @@ export const REFERENCE: ReferenceSource[] = [
   ),
   generated(
     {
-      source: `${CLI}/main.rs`,
+      source: `${CLI}/lib.rs`,
       slug: `docs/build/cli`,
       title: `CLI`,
       description: `Install the exponential CLI, sign in, run the daemon, and every command with its options.`,

@@ -58,8 +58,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("eui-gpui/src/audio.rs", 1, "Linux audio tools by absolute system path"),
     ("genui-local/src/server.rs", 1, "genui_local::spawn_policy"),
     ("member-space/src/lib.rs", 2, "Linux member spaces"),
-    ("runner-service/src/main.rs", 1, "Windows only: `exponential.exe` beside this program, in the per-user install folder only this person (and what runs as them) can write"),
-    ("runner-service/src/win.rs", 1, "Windows only: `exponential-service.exe` beside the CLI, the same per-user install folder"),
+    ("runner-service/src/win.rs", 2, "Windows only: the launcher and the daemon it keeps. The CLI's: `exponential-service.exe` and `exponential.exe` side by side in the per-user install folder. The app's: its own running program for both (one `.exe`, registered only below the person's own folder or Program Files: `runner::inside_app::stays`)"),
     ("runner/src/actions_runner.rs", 2, "`disclaim::prepare`d (config.sh, run.sh)"),
     ("runner/src/machine.rs", 1, "this binary as a backend's worker"),
     ("runner/src/self_update.rs", 2, "this binary re-execs itself after its own update (Unix exec, Windows spawn of its own path, in the per-user install folder)"),
@@ -169,8 +168,9 @@ fn every_plain_spawn_is_listed_with_its_reason() {
 fn every_host_installs_the_spawn_policy_first() {
     let root = crates_dir();
     for (file, entry, statement) in [
-        ("app/src/lib.rs", "pub fn run(mode: Mode) {", "coding::run_env::install();"),
-        ("cli/src/main.rs", "fn main() -> ExitCode {", "coding::run_env::install();"),
+        ("app/src/lib.rs", "pub fn run(mode: Mode) -> ExitCode {", "coding::run_env::install();"),
+        ("cli/src/lib.rs", "pub fn main() -> ExitCode {", "coding::run_env::install();"),
+        ("cli/src/main.rs", "fn main() -> std::process::ExitCode {", "exp_cli::main()"),
         // ARC.app starts only its runner: the trampoline is all it needs.
         ("arc-tray/src/main.rs", "fn main() {", "disclaim::run_trampoline_if_asked();"),
     ] {

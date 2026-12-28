@@ -12,6 +12,11 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+# #EXP-2939: the desktop app runs the service from here (`exp-desktop daemon`).
+[lib]
+name = "exp_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "exponential"
 path = "src/main.rs"
