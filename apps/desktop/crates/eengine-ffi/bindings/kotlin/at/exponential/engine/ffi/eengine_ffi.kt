@@ -1034,6 +1034,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_runner_package(
     ): Int
+    external fun uniffi_eengine_ffi_checksum_func_runner_say(
+    ): Int
     external fun uniffi_eengine_ffi_checksum_func_runner_toast(
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_validate_host_config(
@@ -1080,6 +1082,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_run(
     ): Int
+    external fun uniffi_eengine_ffi_checksum_method_appinstance_action(
+    ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_answer_consent(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_app_id(
@@ -1087,6 +1091,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_eengine_ffi_checksum_method_appinstance_call(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_event(
+    ): Int
+    external fun uniffi_eengine_ffi_checksum_method_appinstance_finish_action(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_appinstance_flush(
     ): Int
@@ -1129,6 +1135,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_eengine_ffi_checksum_method_consentui_ask(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_engine_load(
+    ): Int
+    external fun uniffi_eengine_ffi_checksum_method_engine_load_app(
     ): Int
     external fun uniffi_eengine_ffi_checksum_method_engineclock_now(
     ): Int
@@ -1222,6 +1230,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_eengine_ffi_fn_free_appinstance(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_eengine_ffi_fn_method_appinstance_action(`ptr`: Long,`action`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,`today`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_answer_consent(`ptr`: Long,`name`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,`verdictJson`: RustBuffer.ByValue,`answer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_app_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1229,6 +1239,8 @@ internal object UniffiLib {
     external fun uniffi_eengine_ffi_fn_method_appinstance_call(`ptr`: Long,`name`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,`newIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_event(`ptr`: Long,`eventJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_method_appinstance_finish_action(`ptr`: Long,`afterJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_method_appinstance_flush(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1301,6 +1313,8 @@ internal object UniffiLib {
     external fun uniffi_eengine_ffi_fn_constructor_engine_new(`host`: RustBuffer.ByValue,`identity`: RustBuffer.ByValue,`providers`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_eengine_ffi_fn_method_engine_load(`ptr`: Long,`fileJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_eengine_ffi_fn_method_engine_load_app(`ptr`: Long,`fileJson`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_eengine_ffi_fn_clone_engineclock(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
@@ -1421,6 +1435,8 @@ internal object UniffiLib {
     external fun uniffi_eengine_ffi_fn_func_runner_failure(`kind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_runner_package(`packageJson`: RustBuffer.ByValue,`formFactor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_func_runner_say(`message`: RustBuffer.ByValue,`tone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_runner_toast(`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2019,6 +2035,15 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 public interface AppInstanceInterface {
     
     /**
+     * #AOS-3: a press of `action` (a view marked `express: {actions}`) over
+     * the app's records, its device reads answered by the capabilities; its
+     * writes land as one batch. `today` = the day it is here (`YYYY-MM-DD`).
+     * Blocks on dialogs: off the main thread, on the one thread that writes.
+     * A failure's `reason` is the toast.
+     */
+    fun `action`(`action`: kotlin.String, `argsJson`: kotlin.String, `today`: kotlin.String?): LandedAction
+    
+    /**
      * The person answered the sheet of an `ask` for this call (the answer is the gesture).
      */
     fun `answerConsent`(`name`: kotlin.String, `argsJson`: kotlin.String, `verdictJson`: kotlin.String, `answer`: ConsentAnswer): CallResult
@@ -2041,6 +2066,12 @@ public interface AppInstanceInterface {
      * array: sources and automations are the host's).
      */
     fun `event`(`eventJson`: kotlin.String): kotlin.String
+    
+    /**
+     * The rest of a landed action (`LandedAction.after_json`): its device calls
+     * in order, then what is left to show. Blocks like `action`.
+     */
+    fun `finishAction`(`afterJson`: kotlin.String): ActionEnd
     
     /**
      * Flush the outbox now (FIFO; a transport failure stops it).
@@ -2213,6 +2244,30 @@ open class AppInstance: Disposable, AutoCloseable, AppInstanceInterface
 
     
     /**
+     * #AOS-3: a press of `action` (a view marked `express: {actions}`) over
+     * the app's records, its device reads answered by the capabilities; its
+     * writes land as one batch. `today` = the day it is here (`YYYY-MM-DD`).
+     * Blocks on dialogs: off the main thread, on the one thread that writes.
+     * A failure's `reason` is the toast.
+     */
+    @Throws(EngineException::class)override fun `action`(`action`: kotlin.String, `argsJson`: kotlin.String, `today`: kotlin.String?): LandedAction {
+            return FfiConverterTypeLandedAction.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_method_appinstance_action(
+        it,
+        
+        FfiConverterString.lower(`action`),
+        FfiConverterString.lower(`argsJson`),
+        FfiConverterOptionalString.lower(`today`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The person answered the sheet of an `ask` for this call (the answer is the gesture).
      */
     @Throws(EngineException::class)override fun `answerConsent`(`name`: kotlin.String, `argsJson`: kotlin.String, `verdictJson`: kotlin.String, `answer`: ConsentAnswer): CallResult {
@@ -2284,6 +2339,25 @@ open class AppInstance: Disposable, AutoCloseable, AppInstanceInterface
         it,
         
         FfiConverterString.lower(`eventJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The rest of a landed action (`LandedAction.after_json`): its device calls
+     * in order, then what is left to show. Blocks like `action`.
+     */
+    @Throws(EngineException::class)override fun `finishAction`(`afterJson`: kotlin.String): ActionEnd {
+            return FfiConverterTypeActionEnd.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_method_appinstance_finish_action(
+        it,
+        
+        FfiConverterString.lower(`afterJson`),_status)
 }
     }
     )
@@ -4073,6 +4147,13 @@ public interface EngineInterface {
      */
     fun `load`(`fileJson`: kotlin.String): AppInstance
     
+    /**
+     * #AOS-3: load an exported app: a format 7 envelope runs under `app_id`
+     * (the bundle's id) with the host's capabilities as its device ports; a
+     * format 6 file as `load` runs it.
+     */
+    fun `loadApp`(`fileJson`: kotlin.String, `appId`: kotlin.String): AppInstance
+    
     companion object
 }
 
@@ -4204,6 +4285,27 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
         it,
         
         FfiConverterString.lower(`fileJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * #AOS-3: load an exported app: a format 7 envelope runs under `app_id`
+     * (the bundle's id) with the host's capabilities as its device ports; a
+     * format 6 file as `load` runs it.
+     */
+    @Throws(EngineException::class)override fun `loadApp`(`fileJson`: kotlin.String, `appId`: kotlin.String): AppInstance {
+            return FfiConverterTypeAppInstance.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_method_engine_load_app(
+        it,
+        
+        FfiConverterString.lower(`fileJson`),
+        FfiConverterString.lower(`appId`),_status)
 }
     }
     )
@@ -7926,6 +8028,89 @@ public object FfiConverterTypeWindowHost: FfiConverter<WindowHost, Long> {
 
 
 /**
+ * What is left to show of an action: its toasts (each surface `toast`'s
+ * components) and the screen it opens. Nothing after a dialog the person closed.
+ */
+data class ActionEnd (
+    var `toasts`: List<kotlin.String>
+    , 
+    var `navigate`: ActionScreen?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeActionEnd: FfiConverterRustBuffer<ActionEnd> {
+    override fun read(buf: ByteBuffer): ActionEnd {
+        return ActionEnd(
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalTypeActionScreen.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ActionEnd) = (
+            FfiConverterSequenceString.allocationSize(value.`toasts`) +
+            FfiConverterOptionalTypeActionScreen.allocationSize(value.`navigate`)
+    )
+
+    override fun write(value: ActionEnd, buf: ByteBuffer) {
+            FfiConverterSequenceString.write(value.`toasts`, buf)
+            FfiConverterOptionalTypeActionScreen.write(value.`navigate`, buf)
+    }
+}
+
+
+
+/**
+ * A screen to open.
+ */
+data class ActionScreen (
+    var `screen`: kotlin.String
+    , 
+    var `paramsJson`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeActionScreen: FfiConverterRustBuffer<ActionScreen> {
+    override fun read(buf: ByteBuffer): ActionScreen {
+        return ActionScreen(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ActionScreen) = (
+            FfiConverterString.allocationSize(value.`screen`) +
+            FfiConverterString.allocationSize(value.`paramsJson`)
+    )
+
+    override fun write(value: ActionScreen, buf: ByteBuffer) {
+            FfiConverterString.write(value.`screen`, buf)
+            FfiConverterString.write(value.`paramsJson`, buf)
+    }
+}
+
+
+
+/**
  * One broker audit row (audit.json's shape).
  */
 data class CallAuditRow (
@@ -8218,6 +8403,89 @@ public object FfiConverterTypeEngineProviders: FfiConverterRustBuffer<EngineProv
             FfiConverterOptionalTypeConsentUi.write(value.`consent`, buf)
             FfiConverterOptionalTypeCallAudit.write(value.`audit`, buf)
             FfiConverterOptionalTypeEngineClock.write(value.`clock`, buf)
+    }
+}
+
+
+
+/**
+ * A pressed action of a format 7 app whose records are written: the sets
+ * are next, then `AppInstance.finishAction` with `after_json`.
+ */
+data class LandedAction (
+    var `sets`: List<SurfaceSet>
+    , 
+    var `afterJson`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLandedAction: FfiConverterRustBuffer<LandedAction> {
+    override fun read(buf: ByteBuffer): LandedAction {
+        return LandedAction(
+            FfiConverterSequenceTypeSurfaceSet.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LandedAction) = (
+            FfiConverterSequenceTypeSurfaceSet.allocationSize(value.`sets`) +
+            FfiConverterString.allocationSize(value.`afterJson`)
+    )
+
+    override fun write(value: LandedAction, buf: ByteBuffer) {
+            FfiConverterSequenceTypeSurfaceSet.write(value.`sets`, buf)
+            FfiConverterString.write(value.`afterJson`, buf)
+    }
+}
+
+
+
+/**
+ * A surface's data at `path` (`ui.setSurface`).
+ */
+data class SurfaceSet (
+    var `path`: kotlin.String
+    , 
+    var `valueJson`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSurfaceSet: FfiConverterRustBuffer<SurfaceSet> {
+    override fun read(buf: ByteBuffer): SurfaceSet {
+        return SurfaceSet(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SurfaceSet) = (
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterString.allocationSize(value.`valueJson`)
+    )
+
+    override fun write(value: SurfaceSet, buf: ByteBuffer) {
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterString.write(value.`valueJson`, buf)
     }
 }
 
@@ -9295,6 +9563,38 @@ public object FfiConverterOptionalTypeSyncedListener: FfiConverterRustBuffer<Syn
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeActionScreen: FfiConverterRustBuffer<ActionScreen?> {
+    override fun read(buf: ByteBuffer): ActionScreen? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeActionScreen.read(buf)
+    }
+
+    override fun allocationSize(value: ActionScreen?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeActionScreen.allocationSize(value)
+        }
+    }
+
+    override fun write(value: ActionScreen?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeActionScreen.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeGrantValue: FfiConverterRustBuffer<GrantValue?> {
     override fun read(buf: ByteBuffer): GrantValue? {
         if (buf.get().toInt() == 0) {
@@ -9376,6 +9676,34 @@ public object FfiConverterSequenceTypeCapability: FfiConverterRustBuffer<List<Ca
         }
     }
 }
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSurfaceSet: FfiConverterRustBuffer<List<SurfaceSet>> {
+    override fun read(buf: ByteBuffer): List<SurfaceSet> {
+        val len = buf.getInt()
+        return List<SurfaceSet>(len) {
+            FfiConverterTypeSurfaceSet.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SurfaceSet>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSurfaceSet.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SurfaceSet>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSurfaceSet.write(it, buf)
+        }
+    }
+}
         /**
          * The cargo features this binary was built with.
          */ fun `engineFeatures`(): List<kotlin.String> {
@@ -9445,6 +9773,21 @@ public object FfiConverterSequenceTypeCapability: FfiConverterRustBuffer<List<Ca
         
         FfiConverterString.lower(`packageJson`),
         FfiConverterTypeRunnerFormFactor.lower(`formFactor`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The app's own toast's components (`ui.toast`), its words as they are.
+         */ fun `runnerSay`(`message`: kotlin.String, `tone`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_func_runner_say(
+    
+        
+        FfiConverterString.lower(`message`),
+        FfiConverterString.lower(`tone`),_status)
 }
     )
     }

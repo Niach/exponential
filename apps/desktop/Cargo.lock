@@ -3629,6 +3629,7 @@ version = "0.1.1"
 dependencies = [
  "eengine",
  "eengine-express",
+ "eengine-plan",
  "emcp",
  "eui-core",
  "serde",
@@ -3654,7 +3655,10 @@ dependencies = [
  "eengine",
  "eengine-core",
  "eengine-express",
+ "eui-core",
+ "ring",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -3690,7 +3694,6 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "log",
- "ring",
  "rust-embed",
  "security-framework",
  "serde_json",
