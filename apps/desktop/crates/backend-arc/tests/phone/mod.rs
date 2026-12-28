@@ -12,6 +12,8 @@ use device_registry::net::now_secs;
 use device_registry::{Answer, Approver, Caps, CertRequest, DeviceKind, PairMessage, Registry, ScanLink, ScannedOffer, Seed};
 use enet_core::{EndpointId, Event, Identity, NetConfig, Node, Ticket};
 
+pub mod arc;
+
 pub const WAIT: Duration = Duration::from_secs(30);
 
 /// How long the phone waits before it asks again.
@@ -44,6 +46,7 @@ impl Phone {
             let request = CertRequest { device, kind: DeviceKind::Phone, caps: Caps::NONE, name: name.into() };
             registry.add_cert(self.approver.certify(&request, now_secs(), None).unwrap()).unwrap();
         }
+        registry.add_cert(arc::certificate(&self.approver)).unwrap();
         registry
     }
 

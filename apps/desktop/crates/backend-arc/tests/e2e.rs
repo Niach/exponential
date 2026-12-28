@@ -31,7 +31,7 @@ use arc_proto::transport::Transport;
 use backend_arc::accounts::{Moved, Why};
 use backend_arc::agent::{Agent, AgentEvent};
 use backend_arc::hub::{
-    Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
+    Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, IDLE_WAIT, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
     THINKING_BEAT,
 };
 use backend_arc::modules::Modules;
@@ -1407,6 +1407,37 @@ fn a_reply_without_sound_still_ends() {
     assert_eq!(r.tick(Duration::ZERO).events, vec![]);
     assert_eq!(r.tick(SPEECH_STALL - Duration::from_millis(1)).events, vec![]);
     assert_eq!(r.tick(Duration::from_millis(1)).events, vec![idle]);
+}
+
+/// The `idle` right behind a burst of speech waits, so that it can't overtake
+/// it; what the person needs at once doesn't.
+#[test]
+fn only_the_idle_after_a_burst_of_speech_waits() {
+    let st = |s| Event::State { s };
+    let spoken = |r: &mut Rig, turn| {
+        let got = talk(r, turn, 60);
+        assert!(got.audio.len() > 64);
+        assert_eq!(got.events.last(), Some(&st(State::Speaking)));
+    };
+    let (_, mut r, _) = sealed_rig(json!({"tts_ms": 1500}));
+    spoken(&mut r, 5);
+    assert_eq!(ping(&mut r).events, vec![Event::Pong]);
+    assert_eq!(r.tick(IDLE_WAIT - Duration::from_millis(1)).events, vec![]);
+    assert_eq!(r.tick(Duration::from_millis(1)).events, vec![st(State::Idle)]);
+
+    // A new question: a late idle would end it.
+    spoken(&mut r, 6);
+    let got = r.seal(&Sealed::Command(Command::TalkStart { turn: 7 }));
+    assert_eq!(got.events, vec![st(State::Listening)]);
+    assert_eq!(r.tick(IDLE_WAIT).events, vec![]);
+    r.seal(&Sealed::Command(Command::TalkCancel { turn: 7 }));
+
+    // A cancel while the ARC still plays the answer.
+    spoken(&mut r, 8);
+    let got = r.seal(&Sealed::Command(Command::TalkCancel { turn: 8 }));
+    assert_eq!(got.events, vec![st(State::Idle)]);
+    assert_eq!(r.tick(IDLE_WAIT).events, vec![]);
+    assert!(!r.hub.busy());
 }
 
 // ---- the phone goes away and comes back (amendments 27, #ARC-94) ----

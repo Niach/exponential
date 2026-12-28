@@ -63,6 +63,14 @@ export async function assertWebForProtected(ctx: AuthedContext, repositoryId: st
   }
 }
 
+/** #EXP-2861: what a team's owner decides alone and in the web app only
+ *  (letting pull request runs read a repository's CI secrets). */
+export const OWNER_WEB_MESSAGE = `Only an owner can turn this on, in the web app.`
+export async function assertOwnerInWeb(ctx: AuthedContext, teamId: string): Promise<void> {
+  if ((await fromWeb(ctx)) && (await resolveTeamAccess(ctx.session.user.id, teamId)).member?.role === `owner`) return
+  throw new TRPCError({ code: `FORBIDDEN`, message: OWNER_WEB_MESSAGE })
+}
+
 /** Refuses what a protected repository's team rests on (a new owner, the
  *  merge mode, the team's deletion) anywhere but in the web app; a team
  *  without one passes. */

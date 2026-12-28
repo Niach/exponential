@@ -240,6 +240,8 @@ struct Tray {
     asks: Option<Instant>,
     /// Held by every sign-out that runs: the tray stays for its end.
     signing_out: Arc<()>,
+    /// Somebody just signed out: Settings says so until it closes.
+    signed_out: bool,
     /// "Run in the background", and when it was read (Windows: a process).
     background: Option<bool>,
     background_read: Instant,
@@ -291,6 +293,7 @@ impl Tray {
             scanned: false,
             asks: None,
             signing_out: Arc::default(),
+            signed_out: false,
             background: background::is_on(),
             background_read: Instant::now(),
         }
@@ -473,6 +476,8 @@ impl Tray {
             computer.scan_account = self.entry().and_then(|entry| Settings::of(&entry, &self.data_dir).ok()).is_some_and(|settings| settings.store.came_from_scan(&account.id));
             computer.emails.insert(Who::Exponential.id().into(), account.email);
         }
+        self.signed_out &= computer.emails.is_empty();
+        computer.signed_out = self.signed_out;
         computer
     }
 
@@ -576,7 +581,7 @@ impl Tray {
                 }
             }
             Event::Removed { run, failed } if run == self.run => {
-                self.setup = failed;
+                self.setup = self.said(failed);
                 self.info = None;
                 self.ask_now();
             }
@@ -591,16 +596,30 @@ impl Tray {
                     self.ask_now();
                 }
             }
-            Event::Failed(setup) => self.setup = Some(setup),
+            Event::Failed(setup) => {
+                if let Some(setup) = self.said(Some(setup)) {
+                    self.setup = Some(setup);
+                }
+            }
             _ => {}
         }
+    }
+
+    /// What is left to show after a sign-out: a plain one is a line in
+    /// Settings, not a window.
+    fn said(&mut self, setup: Option<Setup>) -> Option<Setup> {
+        self.signed_out |= matches!(setup, Some(Setup::Left(api::users::SIGNED_OUT)));
+        setup.filter(|setup| !matches!(setup, Setup::Left(api::users::SIGNED_OUT)))
     }
 
     fn press(&mut self, press: &Value) {
         let who = || press["who"].as_str().or(press["id"].as_str()).and_then(Who::parse);
         match press["do"].as_str().unwrap_or_default() {
             "connect" => self.pair(),
-            "back" | "closed" => self.page = Page::First,
+            "back" | "closed" => {
+                self.page = Page::First;
+                self.signed_out = false;
+            }
             "settings" => self.page = Page::Settings,
             "open" => self.open(None),
             "feature" => match press["id"].as_str().unwrap_or_default() {

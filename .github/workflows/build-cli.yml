@@ -8,7 +8,9 @@
 # A TEST build: run it by hand on master with `test_version`. It publishes a
 # prerelease `cli-test-v<version>`, ARC installers included. Installed CLIs and
 # install.sh / install.ps1 take the newest `cli-v*` release, offered or not, so
-# a build for testers must never carry that prefix.
+# a build for testers must never carry that prefix. Create the tag first, on the
+# commit to build: only an admin may create `*-v*` tags, a workflow may not.
+#   gh api repos/Niach/exponential/git/refs -f ref=refs/tags/cli-test-v<version> -f sha=<master's sha>
 name: build-cli
 
 on:
@@ -28,13 +30,16 @@ jobs:
       arc: ${{ steps.arc.outputs.ship }}
     steps:
       - uses: actions/checkout@v4
-      - name: A test build is x.y.z, from master
+      - name: A test build is x.y.z, from master, its tag exists
         if: inputs.test_version
         env:
           VERSION: ${{ inputs.test_version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::a test build runs on master only"; exit 1; }
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::test_version is x.y.z"; exit 1; }
+          at="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2Fcli-test-v$VERSION" --jq .sha)" || at=none
+          [ "$at" = "$GITHUB_SHA" ] || { echo "::error::create the tag cli-test-v$VERSION on $GITHUB_SHA first (see the top of this file)"; exit 1; }
       # While .github/cli-release-without-arc exists, a cli-v* release ships
       # the CLI only: no ARC.dmg, ARC-Setup.exe or ARC .deb/.rpm. Deleting
       # the file brings back the signed ARC.dmg requirement below. A test

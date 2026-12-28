@@ -41,6 +41,12 @@ function dueRuns(cutoff: Date) {
     WHERE r.state <> 'pending'
       AND coalesce(r.completed_at, r.updated_at, r.created_at) < ${cutoff.toISOString()}::timestamptz
       AND NOT EXISTS (SELECT 1 FROM ci_jobs j WHERE j.run_id = r.id AND j.status <> 'completed')
+      -- A re-run with open jobs still reads what it re-runs (secretsReachRun).
+      AND r.id NOT IN (
+        SELECT a.rerun_of
+        FROM ci_jobs j JOIN ci_runs a ON a.id = j.run_id
+        WHERE j.status <> 'completed' AND a.rerun_of IS NOT NULL
+      )
       AND r.id NOT IN (
         -- One sort of the table, never a probe per candidate.
         SELECT DISTINCT ON (n.repository_id, n.provider, n.name, n.ref) n.id

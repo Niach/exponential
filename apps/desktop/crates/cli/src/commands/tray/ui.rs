@@ -128,7 +128,8 @@ pub fn voice_height(data: &Value) -> f64 {
 /// The settings page's height.
 pub fn settings_height(data: &Value) -> f64 {
     let background = if data["hasBackground"] == true { 129.0 } else { 0.0 };
-    let base = background + if data["paired"] == true { 450.0 } else { 358.0 };
+    let signed_out = if data["signedOut"] == true { 50.0 } else { 0.0 };
+    let base = background + signed_out + if data["paired"] == true { 450.0 } else { 358.0 };
     // Who is connected: a row each, and the gap.
     match data["connected"].as_array().map_or(0, Vec::len) {
         0 => base,

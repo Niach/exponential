@@ -58,6 +58,13 @@ pub const FINAL_WAIT: Duration = Duration::from_millis(2500);
 /// After `talk.end` with every utterance already said (none open): the grace
 /// for events still on their way before the transcript closes.
 pub const SETTLE: Duration = Duration::from_millis(300);
+/// Speech goes out up to 3 s ahead, 150 packets at once, on a connection of its
+/// own. The `state idle` after it can arrive first and moves the ARC's replay
+/// window (64 messages) past them: the answer's first words are dropped
+/// (#ARC-103). So after an answer of [`BURST`] packets or more it waits this
+/// long; nothing else does.
+pub const IDLE_WAIT: Duration = Duration::from_millis(300);
+const BURST: u16 = 60;
 /// While the agent works: `state thinking` this often, so the ARC knows the
 /// turn is alive (the phone's beat).
 pub const THINKING_BEAT: Duration = Duration::from_secs(3);
@@ -311,6 +318,8 @@ pub struct Hub {
     ignored: HashSet<String>,
     turn: Option<Turn>,
     out: Vec<Output>,
+    /// An answer's closing `state idle`, and when it goes out ([`IDLE_WAIT`]).
+    idle_waits: Option<([u8; 32], Instant)>,
     voice: Option<VoiceSetup>,
     speech_of: HashMap<[u8; 32], ArcSpeech>,
     wizard: Option<WizardRun>,
@@ -368,6 +377,7 @@ impl Hub {
             ignored: HashSet::new(),
             turn: None,
             out: Vec::new(),
+            idle_waits: None,
             voice: None,
             speech_of: HashMap::new(),
             wizard: None,
@@ -498,6 +508,7 @@ impl Hub {
     /// a voice wizard, a sample, or an answer the phone comes back for.
     pub fn busy(&self) -> bool {
         self.turn.is_some()
+            || self.idle_waits.is_some()
             || self.tap_running.is_some()
             || !self.taps.is_empty()
             || self.voice_waiting.is_some()
@@ -617,6 +628,8 @@ impl Hub {
     }
 
     fn state(&mut self, arc: [u8; 32], s: State) {
+        // An idle that still waits is out of date.
+        self.idle_waits.take_if(|(of, _)| *of == arc);
         let name = s.as_str().to_string();
         self.event(arc, Event::State { s });
         self.publish("state", json!({ "s": name }));
@@ -745,6 +758,7 @@ impl Hub {
         if let Some(c) = self.arcs.get_mut(&arc) {
             (c.away, c.missed) = (None, Missed::default());
         }
+        self.idle_waits.take_if(|(of, _)| *of == arc);
         if self.turn.as_ref().is_some_and(|t| t.arc == arc && !t.left) {
             // A reconnect mid-turn: the ARC lost the turn; so do we.
             self.drop_turn(true);
@@ -1293,6 +1307,8 @@ impl Hub {
                 if self.turn.as_ref().is_some_and(|t| t.arc == arc && t.turn == turn) {
                     self.drop_turn(true);
                     self.state(arc, State::Idle);
+                } else if self.idle_waits.is_some_and(|(of, _)| of == arc) {
+                    self.state(arc, State::Idle);
                 }
             }
             Sealed::Command(Command::AskAnswer { ask, option, .. }) => {
@@ -1641,6 +1657,7 @@ impl Hub {
             t.speaking_sent = true;
         }
         let finished = t.spoken && t.tts.as_ref().is_none_or(TtsOut::done);
+        let burst = t.tts.as_ref().is_some_and(|tts| tts.stats().packets >= BURST);
         if first {
             log::debug!("arc: turn {turn}: first speech audio out");
             self.state(arc, State::Speaking);
@@ -1652,7 +1669,11 @@ impl Hub {
             log::debug!("arc: turn {turn}: reply fully sent, idle");
             self.speech.end(turn);
             self.turn = None;
-            self.state(arc, State::Idle);
+            if burst {
+                self.idle_waits = Some((arc, now + IDLE_WAIT));
+            } else {
+                self.state(arc, State::Idle);
+            }
         }
     }
 
@@ -1906,6 +1927,9 @@ impl Hub {
 
     fn on_tick(&mut self, now: Instant) {
         self.forget_old(now);
+        if let Some((arc, _)) = self.idle_waits.take_if(|(_, at)| now >= *at) {
+            self.state(arc, State::Idle);
+        }
         if self
             .sample
             .as_ref()

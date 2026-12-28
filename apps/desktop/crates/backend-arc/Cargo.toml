@@ -50,3 +50,7 @@ arc-proto = { path = "../arc-proto", features = ["test-vectors"] }
 # The reference painter: the show test renders its frames (#EXP-2764).
 eui-micro = { path = "../eui-micro", features = ["raster"] }
 hex = "0.4.3"
+
+# The runs with the real `exponential` (tests/rig) stop it as its launcher does.
+[target.'cfg(windows)'.dev-dependencies]
+runner-service = { path = "../runner-service" }

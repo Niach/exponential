@@ -6,11 +6,15 @@
 //! `LINK_REAL_BIN=<exponential> LINK_REAL_SERVER=http://… LINK_REAL_DIR=<empty
 //! dir> LINK_REAL_ROUNDS=10 cargo test -p backend-arc --test link_real --
 //! --ignored --nocapture`. It prints counts and states, never a secret.
+//!
+//! `LINK_REAL_SERVER=stand-in` takes the small server in `rig` instead of a
+//! real one: `.github/workflows/smoke-arc-windows.yml` runs it so on Windows.
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
-use std::net::{SocketAddr, TcpStream};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command as Process, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -21,8 +25,11 @@ use enet_core::{EndpointId, NetConfig, RelayChoice};
 use serde_json::{json, Value};
 
 use phone::{Info, Phone};
+use rig::service_at;
 
 mod phone;
+mod rig;
+mod stops;
 
 /// One call to the server, as the phone's account and from an address of its
 /// own: the server takes 5 codes in 10 minutes from one.
@@ -198,6 +205,9 @@ impl Tray {
     }
 }
 
+/// How many of the ARC's workers outlived their service.
+static LEFT_OVER: AtomicUsize = AtomicUsize::new(0);
+
 impl Drop for Tray {
     fn drop(&mut self) {
         // The service is the tray's own child here, by its pidfile.
@@ -205,8 +215,9 @@ impl Drop for Tray {
         let _ = writeln!(self.stdin, "{}", json!({"do": "quit"}));
         let _ = self.child.wait();
         if let Some(pid) = service {
-            let _ = Process::new("kill").arg(pid.to_string()).status();
+            rig::stop(pid);
             until("the service ended", || runner_core::host::daemon_pid(&self.dir).is_none().then_some(()));
+            LEFT_OVER.fetch_add(usize::from(rig::left_over(&self.dir).is_some()), Ordering::SeqCst);
         }
     }
 }
@@ -253,23 +264,6 @@ async fn disconnects(tray: &mut Tray, phone: &Phone, computer: EndpointId) {
     println!("disconnected in {took:?}: the phone reaches nothing, {stores} pairings kept before, {left} after, the account stays");
 }
 
-/// Where the ARC's part of the service listens (Linux): the relay, which
-/// finds it otherwise, isn't on this network.
-fn service_at(dir: &Path) -> Option<Vec<SocketAddr>> {
-    let pid = std::fs::read_to_string(dir.join("backends/arc/worker.pid")).ok()?;
-    let sockets: Vec<String> = std::fs::read_dir(format!("/proc/{}/fd", pid.trim())).ok()?
-        .flatten()
-        .filter_map(|fd| std::fs::read_link(fd.path()).ok()?.to_str().map(str::to_string))
-        .collect();
-    let udp = std::fs::read_to_string("/proc/net/udp").ok()?;
-    let mine = udp.lines().skip(1).filter_map(|line| {
-        let of: Vec<&str> = line.split_whitespace().collect();
-        let port = u16::from_str_radix(of.get(1)?.split_once(':')?.1, 16).ok()?;
-        sockets.contains(&format!("socket:[{}]", of.get(9)?)).then(|| SocketAddr::from(([127, 0, 0, 1], port)))
-    });
-    Some(mine.collect()).filter(|ports: &Vec<SocketAddr>| !ports.is_empty())
-}
-
 fn code(info: &Info, server: &str) -> String {
     let (state, from, code) = info;
     assert_eq!((state.as_str(), from.as_deref()), ("confirm", Some(server)));
@@ -281,6 +275,14 @@ fn code(info: &Info, server: &str) -> String {
 async fn one_scan_against_a_real_server() {
     let set = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}"));
     let (bin, server, root) = (set("LINK_REAL_BIN"), set("LINK_REAL_SERVER"), PathBuf::from(set("LINK_REAL_DIR")));
+    let (server, stand_in) = match server.as_str() {
+        "stand-in" => {
+            let (base, stand_in) = rig::serve();
+            (base, Some(stand_in))
+        }
+        _ => (server, None),
+    };
+    println!("the server is {}", if stand_in.is_some() { "the stand-in" } else { "a real one" });
     let rounds: usize = set("LINK_REAL_ROUNDS").parse().unwrap();
     // Every address, no relay: this network has only the test's machines.
     let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
@@ -385,6 +387,68 @@ async fn one_scan_against_a_real_server() {
     drop(tray);
     let _ = service.wait();
     let (count, named) = logs(&root, &who);
+    assert!(count > 0 && named.is_empty(), "the address is in {named:?}");
+    println!("{count} logs, none names the account");
+    if let Some(stand_in) = stand_in {
+        println!("asked for and not there: {:?}", stand_in.lock().unwrap().unknown);
+    }
+    assert_eq!(LEFT_OVER.load(Ordering::SeqCst), 0, "all of the above passed, but workers ran on without their service");
+}
+
+/// "Disconnect and sign out": the phone reaches nothing, and the computer's
+/// session and key are gone from the server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore]
+async fn disconnect_and_sign_out() {
+    let set = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}"));
+    let (bin, server, root) = (set("LINK_REAL_BIN"), set("LINK_REAL_SERVER"), PathBuf::from(set("LINK_REAL_DIR")));
+    let server = if server == "stand-in" { rig::serve().0 } else { server };
+    let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
+    let mut seed = [0u8; 2];
+    getrandom::fill(&mut seed).unwrap();
+    let who = format!("berta-{}", hex::encode(seed));
+    let berta = Person::new(&server, &who);
+    let sessions = || {
+        let (status, said) = call(&server, Some(&berta.token), "GET", "/api/auth/list-sessions", None);
+        assert_eq!(status, 200, "list-sessions");
+        said.as_array().expect("sessions").len()
+    };
+    let (sessions_before, keys_before) = (sessions(), berta.keys().len());
+    let secrets = [berta.token.as_str(), "@example.test"];
+    let mut phone = Phone::new(seed[0], seed[1], net(), &secrets).await;
+    let other = Phone::new(seed[0].wrapping_add(1), seed[1], net(), &[]).await;
+    let mut tray = Tray::start(&bin, &server, &root.join("out"));
+    let computer = scan(&tray, &mut phone, &other).await;
+    berta.approve(&code(&phone.asks(computer).await, &server));
+    assert_eq!(phone.ends().await, "done");
+    tokio::task::block_in_place(|| berta.lists(&tray.dir));
+    let keys = kept_keys(&tray.dir);
+    let (sessions_in, keys_in) = (sessions(), berta.keys());
+    assert!(!keys.is_empty() && keys.iter().all(|key| keys_in.contains(key)));
+    println!("signed in: sessions {sessions_before} -> {sessions_in}, keys {keys_before} -> {}", keys_in.len());
+    tray.press(json!({"do": "later"}));
+    let id = tokio::task::block_in_place(|| {
+        tray.shows("the phone", |state| {
+            let row = state["settings"]["connected"].as_array()?.iter().find(|row| row["title"] == "Anna's iPhone")?.clone();
+            row["id"].as_str().map(str::to_string)
+        })
+    });
+    tray.press(json!({"do": "connected", "what": "phone", "id": id}));
+    tokio::task::block_in_place(|| tray.says("Disconnect and sign out"));
+    let from = Instant::now();
+    tray.press(json!({"do": "disconnect", "signOut": true}));
+    tokio::task::block_in_place(|| tray.shows("no ARC", |state| (state["tray"]["noArc"] == true && state["setup"].is_null()).then(String::new)));
+    let took = from.elapsed();
+    assert!(!phone.say(computer, Command::AgentLink).await, "nobody is there");
+    assert_eq!(tray.account(), None);
+    let (sessions_after, keys_after) = (sessions(), berta.keys());
+    println!("disconnected and signed out in {took:?}: sessions {sessions_after}, keys {}, kept here {}", keys_after.len(), kept_keys(&tray.dir).len());
+    assert!(keys.iter().all(|key| !keys_after.contains(key)) && kept_keys(&tray.dir).is_empty());
+    assert_eq!((sessions_after, keys_after.len()), (sessions_before, keys_before));
+    let connected = tray.state.lock().unwrap()["settings"]["connected"].clone();
+    println!("still in Settings: {connected}");
+    drop(tray);
+    let (count, named) = logs(&root.join("out"), &who);
     assert!(count > 0 && named.is_empty(), "the address is in {named:?}");
     println!("{count} logs, none names the account");
 }
