@@ -358,8 +358,9 @@ pub trait Desk {
     /// The app follows a `system:` source; the subscription's id.
     fn bind(&self, app: &str, source: &ParsedSource, emit: Emit) -> Option<u64>;
     fn unbind(&self, id: u64);
-    /// `system.pickColor` for the widget `placement`.
-    fn pick_color(&self, app: &str, placement: &str, cx: &mut App) -> Result<(), String>;
+    /// The `system` port's `call` (`eengine_runner::runner::SYSTEM_CALLS`)
+    /// from the widget `placement`.
+    fn call(&self, app: &str, placement: &str, call: &str, cx: &mut App) -> Result<(), String>;
 }
 
 /// The surfaces of a placed widget: its own and its details'.
@@ -652,11 +653,14 @@ fn serve(options: &mut eui_gpui::runtime::HostOptions, app: &EngineApp, desk: Rc
             }),
         );
     }
-    let pick = sync_function(move |_, call, cx| {
-        let (id, _) = placement(&call.surface_id).ok_or("only a widget picks a colour")?;
-        desk.pick_color(&key, &id, cx).map(|()| Value::Null)
-    });
-    options.functions.insert("system_pickColor".into(), pick);
+    for name in eengine_runner::runner::SYSTEM_CALLS {
+        let (desk, key, placement) = (desk.clone(), key.clone(), placement.clone());
+        let run = sync_function(move |_, call, cx| {
+            let (id, _) = placement(&call.surface_id).ok_or("only a widget calls this computer")?;
+            desk.call(&key, &id, name, cx).map(|()| Value::Null)
+        });
+        options.functions.insert(format!("system_{name}"), run);
+    }
 }
 
 /// An engine no app runs on yet.
@@ -1000,7 +1004,7 @@ mod tests {
         fn unbind(&self, id: u64) {
             self.bound.borrow_mut().retain(|b| b.0 != id);
         }
-        fn pick_color(&self, _: &str, _: &str, _: &mut App) -> Result<(), String> {
+        fn call(&self, _: &str, _: &str, _: &str, _: &mut App) -> Result<(), String> {
             Ok(())
         }
     }
@@ -1014,14 +1018,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ede/apps");
         let apps: Vec<EngineApp> = scan(&shipped).into_iter().filter(|a| a.reads_system()).collect();
-        assert_eq!(apps.len(), 3);
+        assert_eq!(apps.len(), 5);
         let mut stores = Stores::open(dir.path().join("data")).unwrap();
         stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
         let desk = Rc::new(Noted::default());
         let engine: SharedEngine = Rc::new(RefCell::new(Engine { desk: Some(desk.clone()), ..Default::default() }));
         cx.update(|cx| add(&engine, apps, &stores, cx));
         cx.run_until_parked();
-        assert_eq!(engine.borrow().running.len(), 3);
+        assert_eq!(engine.borrow().running.len(), 5);
         assert!(desk.bound.borrow().is_empty(), "nothing shown, nothing read");
         let kinds: Value = serde_json::from_str(include_str!("../../../../../../packages/eengine/fixtures/widget-slots.json")).unwrap();
         for (kind, reads) in [("cpu", "cpu"), ("ram", "memory"), ("temp", "temperature"), ("gpu", "gpu"), ("color", "color"), ("weather", "weather")] {

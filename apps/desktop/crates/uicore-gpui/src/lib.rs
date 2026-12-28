@@ -65,8 +65,13 @@ pub struct SurfaceRoot {
     pub fill: bool,
     /// #EDE-305: a dialog window: Escape closes it as its frame's × does
     /// (its name joins the closed list [`Surfaces::reap_closed`] reads).
-    pub escape: Option<(String, Rc<RefCell<Vec<String>>>)>,
+    /// The host's own Escape comes first ([`Surfaces::set_escape`]).
+    pub escape: Option<(String, Rc<RefCell<Vec<String>>>, Option<Escape>)>,
 }
+
+/// A dialog's Escape as the host takes it (`true` = taken, it stays open).
+/// The dialog's window is busy meanwhile: what changes it is deferred.
+pub type Escape = Rc<dyn Fn(&str, &mut App) -> bool>;
 
 /// The input region a window was last given.
 pub type InputRegion = Rc<RefCell<Option<Vec<Bounds<Pixels>>>>>;
@@ -101,6 +106,21 @@ pub fn children_region(view: &SurfaceView) -> Vec<Bounds<Pixels>> {
         .collect()
 }
 
+/// A window document's open hosted Menus close. The compositor tells a press
+/// outside only for a panel's popups (`popups.dismiss`), and a window's popup
+/// never takes the keyboard: its window closes them itself.
+fn close_menus(view: &Entity<SurfaceView>, window: &mut Window, cx: &mut App) {
+    view.update(cx, |v, cx| {
+        for owner in open_menus(v) {
+            v.dismiss_hosted_popup(&owner, window, cx);
+        }
+    });
+}
+
+fn open_menus(view: &SurfaceView) -> Vec<String> {
+    view.layers().iter().filter(|l| l.hosted && hosted_grabs(l)).map(|l| l.owner.clone()).collect()
+}
+
 impl Render for SurfaceRoot {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         match self.hosted.clone() {
@@ -113,10 +133,34 @@ impl Render for SurfaceRoot {
                     });
                 }
                 let root = div().size_full().child(self.view.clone());
+                // A dialog holds the keyboard: with nothing focused in it (none
+                // was yet, or it went with its page) its Escape reached nobody.
+                // Any window holds it while a menu of it is open: the menu's
+                // item that has the focus is drawn in the popup, not here
+                // (once it is drawn: until then the view follows this window's focus).
+                let is_window = self.fill || self.escape.is_some();
+                let keys = self.view.read(cx).surface_focus_handle();
+                let view = self.view.read(cx);
+                let menu_open = is_window && open_menus(view).iter().any(|owner| view.hosted_popup_shown(owner).is_some());
+                if self.escape.is_some() && window.focused(cx).is_none() || menu_open && !keys.is_focused(window) {
+                    keys.focus(window, cx);
+                }
+                let view = self.view.clone();
+                let root = match is_window {
+                    // Deferred: a press on the menu's own trigger is the toggle, known once the view had it.
+                    true => root.capture_any_mouse_down(move |_, window, cx| {
+                        let view = view.clone();
+                        window.defer(cx, move |window, cx| close_menus(&view, window, cx));
+                    }),
+                    false => root,
+                };
                 // #EDE-305: Escape that nothing inside took (an open Select, a menu) closes a dialog.
                 let root = match self.escape.clone() {
-                    Some((name, closed)) => root.on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
+                    Some((name, closed, host)) => root.on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
                         if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() {
+                            if host.as_ref().is_some_and(|host| host(&name, cx)) {
+                                return cx.stop_propagation();
+                            }
                             closed.borrow_mut().push(name.clone());
                             window.remove_window();
                             cx.stop_propagation();
@@ -575,6 +619,8 @@ pub struct Surfaces {
     closed: Rc<RefCell<Vec<String>>>,
     /// #EDE-305: the window documents that are dialogs ([`Surfaces::set_dialogs`]).
     dialogs: std::collections::HashSet<String>,
+    /// [`Surfaces::set_escape`].
+    escape: Option<Escape>,
     /// #EDE-316: feed roots only the documents a rule allows see
     /// ([`Surfaces::withhold`]).
     withheld: Vec<(String, Sees)>,
@@ -593,8 +639,14 @@ impl Surfaces {
         self.dialogs = names.iter().map(|n| n.to_string()).collect();
     }
 
+    /// #AOS-3: asked at a dialog's Escape before it closes (a step back
+    /// inside it).
+    pub fn set_escape(&mut self, escape: Escape) {
+        self.escape = Some(escape);
+    }
+
     pub fn new(host: Box<dyn ShellHost>, theme: std::sync::Arc<ResolvedTheme>, plugin_for: PluginFor, on_frame: OnFrame, app_id: &str) -> Self {
-        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default(), dialogs: Default::default(), withheld: Vec::new(), hosted_room: None }
+        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default(), dialogs: Default::default(), escape: None, withheld: Vec::new(), hosted_room: None }
     }
 
     /// #EDE-316: the feed's `root` (`/personOnly`) reaches only the
@@ -731,7 +783,7 @@ impl Surfaces {
         };
         let fill = is_window && !dialog;
         let closed = is_window.then(|| self.closed.clone());
-        let escape = dialog.then(|| (doc.name.clone(), self.closed.clone()));
+        let escape = dialog.then(|| (doc.name.clone(), self.closed.clone(), self.escape.clone()));
         let opened = cx.open_window(
             options,
             move |window, cx| {
@@ -759,7 +811,18 @@ impl Surfaces {
                     // one starts; the eDE goldens wait for this line, not for time.
                     window.on_next_frame(move |_, _| tracing::info!(document = %n, "drawn"));
                 });
-                cx.new(|_| SurfaceRoot { view, hosted: None, input: window_input, keys: None, fill, escape })
+                cx.new(|cx| {
+                    if is_window {
+                        // A press on another window or the desktop.
+                        cx.observe_window_activation(window, |this: &mut SurfaceRoot, window, cx| {
+                            if !window.is_window_active() {
+                                close_menus(&this.view, window, cx);
+                            }
+                        })
+                        .detach();
+                    }
+                    SurfaceRoot { view, hosted: None, input: window_input, keys: None, fill, escape }
+                })
             },
         );
         match opened {

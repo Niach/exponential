@@ -138,12 +138,12 @@ fn gpu_value(g: &GpuReading) -> Option<String> {
     g.load.map(format_percent).or_else(|| g.celsius.map(format_celsius))
 }
 
-fn row(id: impl Into<String>, title: impl Into<String>, meta: impl Into<String>, values: Vec<f64>) -> Value {
+pub fn row(id: impl Into<String>, title: impl Into<String>, meta: impl Into<String>, values: Vec<f64>) -> Value {
     json!({"id": id.into(), "title": title.into(), "meta": meta.into(), "values": values})
 }
 
 /// A `Reading`: its line in whole units, so a steady one feeds (and redraws) nothing.
-fn reading_of(title: &str, icon: &str, value: Option<String>, values: Vec<f64>, rows: Vec<Value>) -> Value {
+pub fn reading_of(title: &str, icon: &str, value: Option<String>, values: Vec<f64>, rows: Vec<Value>) -> Value {
     let values: Vec<f64> = values.into_iter().map(f64::round).collect();
     json!({"title": title, "icon": icon, "value": value.as_deref().unwrap_or(UNAVAILABLE), "values": values, "rows": rows, "empty": value.is_none() && rows.is_empty()})
 }

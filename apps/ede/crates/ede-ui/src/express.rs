@@ -48,6 +48,7 @@ pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_config", &["diagnostics", "display", "theme"]),
     ("ede_connect", &["action", "instance"]),
     ("ede_cu", &["action", "space", "session"]),
+    ("ede_designer", &["action", "id", "key", "slot", "value"]),
     ("ede_device", &["action"]),
     ("ede_display", &["action", "dx", "dy", "edge", "event", "name", "x", "y"]),
     ("ede_doc", &["action", "ok", "seq", "value"]),
@@ -92,7 +93,7 @@ pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_tray_menu", &["id", "service"]),
     ("ede_unpin", &["app"]),
     ("ede_voice", &["action", "item"]),
-    ("ede_widgets", &["action", "app", "id", "screen", "value"]),
+    ("ede_widgets", &["action", "id", "value"]),
     ("ede_window_menu", &["value"]),
     ("ede_workspace", &["index"]),
 ];

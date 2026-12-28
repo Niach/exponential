@@ -29,6 +29,7 @@ use ede_widgets::{
     weather::{self, Cached, ForecastProvider, MetNorway, WeatherError},
     Sampler, Snapshot, Source,
 };
+use crate::computer::Computer;
 use eui_core::host::ParsedSource;
 use eui_gpui::runtime::Emit;
 use serde_json::{json, Value};
@@ -47,6 +48,8 @@ enum Ask {
     Places(String),
     /// The colour picked in the app's widget of this placement.
     Color(String),
+    Agent,
+    Devices,
 }
 
 impl Ask {
@@ -61,6 +64,8 @@ impl Ask {
             "weather" => Some(Ask::Weather(param("place"))),
             "places" => Some(Ask::Places(param("query"))),
             "color" => Some(Ask::Color(param("placement"))),
+            "agent" => Some(Ask::Agent),
+            "devices" => Some(Ask::Devices),
             _ => None,
         }
     }
@@ -99,6 +104,7 @@ pub struct System {
     /// By app and placement: no other app sees one.
     colors: HashMap<(String, String), (u8, u8, u8)>,
     places: Option<Places>,
+    computer: Computer,
     sampler: mpsc::Sender<BTreeSet<Source>>,
     asked: BTreeSet<Source>,
 }
@@ -116,7 +122,7 @@ impl System {
     pub fn new(sampler: mpsc::Sender<BTreeSet<Source>>) -> System {
         let kept: HashMap<String, Cached> = std::fs::read_to_string(forecasts_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let forecasts = kept.into_iter().map(|(place, cached)| (place, Forecast { not_before: weather::not_before(&cached, 0), cached: Some(cached), ..Default::default() })).collect();
-        System { snap: Snapshot::default(), bound: Vec::new(), next: 0, forecasts, colors: HashMap::new(), places: None, sampler, asked: BTreeSet::new() }
+        System { snap: Snapshot::default(), bound: Vec::new(), next: 0, forecasts, colors: HashMap::new(), places: None, computer: Computer::default(), sampler, asked: BTreeSet::new() }
     }
 
     /// `app` follows `source`: its value now, then whenever it changes, until
@@ -143,7 +149,26 @@ impl System {
             Ask::Weather(place) => feed::weather(self.forecasts.get(place).and_then(|f| f.cached.as_ref()).map(|c| &c.weather)),
             Ask::Places(query) => self.places.iter().flat_map(|p| p.search(query, PLACE_RESULTS)).map(|p| json!({"id": p.key(), "label": p.label()})).collect(),
             Ask::Color(placement) => feed::color(self.colors.get(&(app.to_string(), placement.clone())).copied()),
+            Ask::Agent => self.computer.agent_reading(),
+            Ask::Devices => self.computer.devices_reading(),
         }
+    }
+
+    /// Does a widget on screen show the agent or the devices?
+    pub fn computer_shown(&self) -> bool {
+        self.bound.iter().any(|b| matches!(b.ask, Ask::Agent | Ask::Devices))
+    }
+
+    pub fn computer(&self) -> &Computer {
+        &self.computer
+    }
+
+    /// The agent and the devices as they are now; true = something moved.
+    pub fn computer_is(&mut self, now: Computer) -> bool {
+        let moved = self.computer != now;
+        self.computer = now;
+        self.emit();
+        moved
     }
 
     /// The sources whose value moved get it.

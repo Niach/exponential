@@ -3462,6 +3462,7 @@ dependencies = [
  "chrono",
  "data-encoding",
  "domain",
+ "eagent",
  "ede-clipboard",
  "ede-dirs",
  "ede-observability",

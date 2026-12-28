@@ -1483,10 +1483,14 @@ its `vault.json` without one).
   windows, stacked down the top right at `shell-layout.json` `widgets`: `s`
   = 160×160, `m` = 336×160, `l` = 336×336). Placements are `shell.json`'s
   `slots` (`packages/eengine/fixtures/widget-slots.json`, with the carry-over
-  of a setup from before them). A press that navigates opens the app's window
+  of a setup from before them). A person places them in the designer
+  (`designer.express`, `designer.rs`): the first-run wizard's Desktop step
+  and System Settings › Desktop are the same document, and it writes `slots`
+  only. A new setup has no `slots` until the wizard's Continue places the
+  recommended ones or the person changes something. A press that navigates opens the app's window
   on that screen.
 - **The widgets that read this computer:** `apps/ede/apps/{system,weather,
-  colour}.app.json` declare the `system` port. The shell answers its reads
+  colour,ask,devices}.app.json` declare the `system` port. The shell answers its reads
   as the screens' `system:` sources (`readings.rs`): held in memory, never
   written as records, read only while a surface shows them. Such an app has
   no window; its other screens open as details above the widget. It runs

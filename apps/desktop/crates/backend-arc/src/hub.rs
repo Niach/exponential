@@ -513,6 +513,7 @@ impl Hub {
             arcs: sealed.map(|(arc, c)| (crate::session::hex(arc), c.via.clone())).collect(),
             link: self.link_shown,
             answered: self.answered,
+            ..Default::default()
         }
     }
 

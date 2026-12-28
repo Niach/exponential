@@ -14,7 +14,7 @@ use std::{
 
 use ede_ui::{Document, SurfaceHeader};
 use eengine_runner::paint::Ctx;
-use eui_core::host::{package_widgets, PackageWidget, ParsedSource};
+use eui_core::host::{package_widgets, ParsedSource};
 use eui_gpui::runtime::Emit;
 use eui_gpui::view::SurfaceView;
 use gpui::{
@@ -25,13 +25,18 @@ use gpui::{
 use serde_json::{json, Map, Value};
 
 use crate::engine::{self, details_surface, widget_surface, Running, SharedEngine};
+use crate::computer::{self, Computer};
+use crate::designer::{self, Designer};
 use crate::slots::{Placed, Slots, DESKTOP, DOCK_LEFT, DOCK_RIGHT, START_MENU};
 use crate::readings::{self, System};
 use crate::SharedShell;
 
-/// The details popup (anchored at the pressed widget) and the picker.
+/// The details popup, anchored at the pressed widget.
 pub const DETAIL: &str = "applet-widget";
-pub const PICKER: &str = "widget-picker";
+/// The package whose widgets carry the agent's name.
+const ASK_APP: &str = "at-exponential-ask";
+/// How often the agent and the devices are looked at while a widget shows them.
+const COMPUTER_EVERY: Duration = Duration::from_secs(5);
 /// A dock widget's frame in the taskbar: `widget_button.<placement>`.
 const BUTTON: &str = "widget_button";
 /// A widget's leaf in the taskbar and the start menu, the details' in their popup.
@@ -78,9 +83,9 @@ pub struct Widgets {
     details_height: Rc<Cell<f32>>,
     /// The start menu is on screen (or about to be).
     menu_open: bool,
-    picker_open: bool,
-    pub picker_query: String,
-    added_now: usize,
+    pub designer: Designer,
+    /// The agent and the devices were last looked at then.
+    computer_at: Option<Instant>,
     /// The last press in a widget.
     pressed: Rc<Cell<Option<Instant>>>,
 }
@@ -97,14 +102,13 @@ impl Widgets {
             details_window: None,
             details_height: Rc::default(),
             menu_open: false,
-            picker_open: false,
-            picker_query: String::new(),
-            added_now: 0,
+            designer: Designer::default(),
+            computer_at: None,
             pressed: Rc::default(),
         }))
     }
 
-    fn save(&self) {
+    pub fn save(&self) {
         if !crate::clipboard::demo() {
             crate::settings::persist_shell(self.slots.saved());
         }
@@ -127,10 +131,15 @@ pub struct ShellDesk {
 impl engine::Desk for ShellDesk {
     fn navigate(&self, app: &str, placement: &str, details: bool, screen: &str, params: &Map<String, Value>, cx: &mut App) -> bool {
         let windowed = with_running(&self.shell, app, |r| !r.app.reads_system()).unwrap_or(true);
+        // The surface is mid-press: after it.
         if windowed {
+            let (shell, app) = (self.shell.clone(), app.to_string());
+            cx.defer(move |cx| {
+                menu_close(&shell, cx);
+                crate::bring_forward(&shell, &[&app]);
+            });
             return false;
         }
-        // The surface is mid-press: after it.
         let (shell, id, to) = (self.shell.clone(), placement.to_string(), Details { id: placement.to_string(), screen: screen.to_string(), params: params.clone() });
         cx.defer(move |cx| {
             let same = shell.borrow().widgets.borrow().details.as_ref().is_some_and(|d| d.id == id && d.screen == to.screen);
@@ -151,14 +160,23 @@ impl engine::Desk for ShellDesk {
         self.system.borrow_mut().unbind(id);
     }
 
-    fn pick_color(&self, app: &str, placement: &str, cx: &mut App) -> Result<(), String> {
+    fn call(&self, app: &str, placement: &str, call: &str, cx: &mut App) -> Result<(), String> {
         if !just_pressed(&self.shell.borrow().widgets.borrow().pressed) {
-            return Err("a colour is picked by a press".into());
+            return Err(format!("{call} runs from a press"));
         }
-        let (shell, app, placement) = (self.shell.clone(), app.to_string(), placement.to_string());
+        let shell = self.shell.clone();
+        if call == "ask" {
+            cx.defer(move |cx| {
+                menu_close(&shell, cx);
+                crate::assistant_open(&shell, cx);
+            });
+            return Ok(());
+        }
+        let (app, placement) = (app.to_string(), placement.to_string());
         cx.defer(move |cx| {
             // The crosshair is over everything: the details make way.
             details_close(&shell, cx);
+            menu_close(&shell, cx);
             let tx = shell.borrow().picked_tx.clone();
             std::thread::spawn(move || {
                 let picked = crate::control::connect().and_then(|mut ede| readings::pick_color(&mut ede)).map_err(|e| e.to_string());
@@ -169,13 +187,21 @@ impl engine::Desk for ShellDesk {
     }
 }
 
+/// A press in the start menu that opened something closes the menu.
+fn menu_close(shell: &SharedShell, cx: &mut App) {
+    if shell.borrow().surfaces.is_open("start-menu") {
+        crate::close(shell, "start-menu", cx);
+        crate::dispatch(shell, uicore_model::ShellEvent::StartMenuClose, cx);
+    }
+}
+
 /// Did a person just press a widget? Each press counts once.
 fn just_pressed(pressed: &Cell<Option<Instant>>) -> bool {
     pressed.take().is_some_and(|at| at.elapsed() < PRESS)
 }
 
 /// The engines with widgets: the shipped ones', the desktop's.
-fn engines(shell: &SharedShell) -> Vec<SharedEngine> {
+pub fn engines(shell: &SharedShell) -> Vec<SharedEngine> {
     let s = shell.borrow();
     s.system_engine.iter().chain(&s.engine).cloned().collect()
 }
@@ -201,8 +227,26 @@ fn wanted(shell: &SharedShell, placed: &Placed) -> Option<(Wanted, String)> {
         let widget = package_widgets(&r.package()).into_iter().find(|w| w.screen == placed.screen)?;
         let screen = r.screen(&placed.screen, &placed.params)?;
         let params = with_placement(screen.params, &placed.id);
-        Some((Wanted { surface: widget_surface(&placed.id), ctx: r.ctx.clone(), template: widget.template, params, size: widget.size }, screen.title))
+        let title = named(shell, &placed.app, screen.title, screen.icon).0;
+        Some((Wanted { surface: widget_surface(&placed.id), ctx: r.ctx.clone(), template: widget.template, params, size: widget.size }, title))
     })?
+}
+
+/// A widget's title and icon as a person reads them: the Ask widget is
+/// called after the agent that answers.
+pub fn named(shell: &SharedShell, app: &str, title: String, icon: Option<String>) -> (String, Option<String>) {
+    if app != ASK_APP {
+        return (title, icon);
+    }
+    let system = shell.borrow().system.clone();
+    let (title, icon) = system.borrow().computer().ask();
+    (title.into(), Some(icon.into()))
+}
+
+/// The placed widget's title and icon, while its app runs.
+pub fn label(shell: &SharedShell, placed: &Placed) -> Option<(String, Option<String>)> {
+    let screen = with_running(shell, &placed.app, |r| r.screen(&placed.screen, &placed.params))??;
+    Some(named(shell, &placed.app, screen.title, screen.icon))
 }
 
 fn with_placement(mut params: Map<String, Value>, id: &str) -> Map<String, Value> {
@@ -245,7 +289,6 @@ pub fn follow(shell: &SharedShell, cx: &mut App) {
     let details = details.and_then(|d| Some((d.id.clone(), wanted_details(shell, slots.get(&d.id)?.1, &d)?)));
     feed.insert("detail".into(), json!({"id": details.as_ref().map(|(id, _)| id)}));
     wants.extend(details.map(|(_, (w, _))| w));
-    feed.insert("picker".into(), picker_feed(shell, &widgets.borrow()));
 
     // No borrow is held while a surface goes or comes: its sources bind.
     let gone: Vec<(String, Painted)> = {
@@ -267,6 +310,7 @@ pub fn follow(shell: &SharedShell, cx: &mut App) {
     }
     desktop_follow(&widgets, desktop, cx);
     shell.borrow_mut().feed.set("/widgets", Value::Object(feed));
+    designer::feed(shell);
     crate::refresh(shell, cx);
     crate::wake_loop();
 }
@@ -486,6 +530,8 @@ fn details_show(shell: &SharedShell, mut to: Details, cx: &mut App) {
     if widgets.borrow().details_window.is_some() {
         return;
     }
+    menu_close(shell, cx);
+    crate::bring_forward(shell, &[&placed.app]);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(DETAILS_SIZE.0), px(DETAILS_SIZE.1)), cx))),
         titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
@@ -520,6 +566,18 @@ fn popup_open(shell: &SharedShell, id: &str, cx: &mut App) {
     shell.borrow_mut().popups_opened.insert(DETAIL.to_string(), crate::now_ms());
     shell.borrow_mut().surfaces.open_popup(&doc, &feed, cx);
     crate::wake_loop();
+}
+
+/// The open details go when their widget is no longer placed.
+pub fn details_check(shell: &SharedShell, cx: &mut App) {
+    let gone = {
+        let s = shell.borrow();
+        let w = s.widgets.borrow();
+        w.details.as_ref().is_some_and(|d| w.slots.get(&d.id).is_none())
+    };
+    if gone {
+        details_close(shell, cx);
+    }
 }
 
 fn details_close(shell: &SharedShell, cx: &mut App) {
@@ -557,59 +615,16 @@ pub fn closed(shell: &SharedShell, name: &str, cx: &mut App) {
         match name {
             DETAIL => w.details.take().is_some(),
             "start-menu" => std::mem::take(&mut w.menu_open) && !w.slots.of(START_MENU).is_empty(),
-            PICKER => {
-                w.picker_query.clear();
-                std::mem::take(&mut w.picker_open)
-            }
             _ => false,
         }
     };
+    if name == crate::first_run::DOCUMENT {
+        designer::expire(shell, cx);
+    }
     if changed {
         let shell = shell.clone();
         cx.defer(move |cx| follow(&shell, cx));
     }
-}
-
-/// The panel's Add widget.
-pub fn picker_open(shell: &SharedShell, cx: &mut App) {
-    {
-        let s = shell.borrow();
-        let mut w = s.widgets.borrow_mut();
-        w.picker_open = true;
-        w.added_now = 0;
-        w.picker_query.clear();
-    }
-    follow(shell, cx);
-    if !shell.borrow().surfaces.is_open(PICKER) {
-        crate::toggle_popup(shell, PICKER, cx);
-    }
-    shell.borrow().surfaces.focus_component(PICKER, "find_item", cx);
-}
-
-/// `/widgets/picker`: every dock widget of the running apps.
-fn picker_feed(shell: &SharedShell, widgets: &Widgets) -> Value {
-    if !widgets.picker_open {
-        return json!({"query": "", "items": [], "addedText": "", "empty": false});
-    }
-    let query = widgets.picker_query.trim().to_lowercase();
-    let mut items = Vec::new();
-    for engine in engines(shell) {
-        for r in &engine.borrow().running {
-            let package = r.package();
-            for PackageWidget { screen, .. } in package_widgets(&package).into_iter().filter(|w| w.slots.iter().any(|s| s == DOCK_RIGHT)) {
-                let Some(shown) = r.screen(&screen, &Map::new()).filter(|s| s.title.to_lowercase().contains(&query)) else { continue };
-                let app = r.app.key();
-                let added = [DOCK_LEFT, DOCK_RIGHT].iter().any(|slot| widgets.slots.of(slot).iter().any(|p| p.app == app && p.screen == screen));
-                items.push(json!({"key": format!("{app}/{screen}"), "app": app, "screen": screen, "title": shown.title, "icon": shown.icon, "added": added}));
-            }
-        }
-    }
-    let added = match widgets.added_now {
-        0 => String::new(),
-        1 => "1 widget added".into(),
-        n => format!("{n} widgets added"),
-    };
-    json!({"query": widgets.picker_query, "empty": items.is_empty(), "items": items, "addedText": added})
 }
 
 /// `ede_widgets {action, …}` (a Menu's pick names its action in `value`).
@@ -619,12 +634,6 @@ pub fn press(shell: &SharedShell, args: &Value, cx: &mut App) {
     let id = text("id");
     let widgets = shell.borrow().widgets.clone();
     match action {
-        "add" => {
-            let mut w = widgets.borrow_mut();
-            let id = w.slots.place(DOCK_RIGHT, text("app"), text("screen"));
-            w.added_now += 1;
-            tracing::info!(widget = %id, "widget added");
-        }
         "move_left" | "move_right" => {
             if !widgets.borrow_mut().slots.move_by(id, if action == "move_left" { -1 } else { 1 }) {
                 return;
@@ -635,9 +644,7 @@ pub fn press(shell: &SharedShell, args: &Value, cx: &mut App) {
             if !widgets.borrow_mut().slots.remove(id) {
                 return;
             }
-            if widgets.borrow().details.as_ref().is_some_and(|d| d.id == id) {
-                details_close(shell, cx);
-            }
+            details_check(shell, cx);
             if let Some(title) = title {
                 crate::toast(shell, &format!("{title} removed"), "", cx);
             }
@@ -659,6 +666,31 @@ pub fn picked(shell: &SharedShell, (app, placement, color): Picked, cx: &mut App
         Ok(None) => {}
         Err(e) => crate::failed_action(shell, "pick", "a colour", &e, cx),
     }
+}
+
+/// The agent and the devices, looked at every [`COMPUTER_EVERY`] while a
+/// widget or the designer (`shown`) names them, and once at the start.
+pub fn computer_follow(shell: &SharedShell, shown: bool, cx: &mut App) {
+    let (system, widgets) = (shell.borrow().system.clone(), shell.borrow().widgets.clone());
+    let at = widgets.borrow().computer_at;
+    let due = at.is_none_or(|at| at.elapsed() >= COMPUTER_EVERY && (shown || system.borrow().computer_shown()));
+    if !due {
+        return;
+    }
+    widgets.borrow_mut().computer_at = Some(Instant::now());
+    let now = if crate::demo() { Computer::demo() } else { computer_read(shell) };
+    let moved = system.borrow_mut().computer_is(now);
+    if moved && at.is_some() {
+        follow(shell, cx);
+    }
+}
+
+fn computer_read(shell: &SharedShell) -> Computer {
+    let s = shell.borrow();
+    let account = s.workspaces.session_account();
+    let rows = account.as_ref().and_then(|a| s.workspaces.store(&a.id)).and_then(|store| store.read_all(sync::shapes::shape_by_name("devices")?).ok()).unwrap_or_default();
+    let account = account.as_ref().zip(s.device_id.as_deref()).map(|(a, device)| computer::Account { rows: &rows, user: &a.user_id, device });
+    Computer::read(&api::default_data_dir(), account, crate::now_ms())
 }
 
 /// What is read follows what is on screen; a weather fetch starts when due.

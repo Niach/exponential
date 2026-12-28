@@ -48,6 +48,13 @@
       "space",
       "session"
     ],
+    "ede_designer": [
+      "action",
+      "id",
+      "key",
+      "slot",
+      "value"
+    ],
     "ede_device": [
       "action"
     ],
@@ -233,9 +240,7 @@
     ],
     "ede_widgets": [
       "action",
-      "app",
       "id",
-      "screen",
       "value"
     ],
     "ede_window_menu": [

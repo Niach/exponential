@@ -102,8 +102,8 @@
       "name": "Desktop",
       "category": "preferences",
       "icon": "monitor",
-      "keywords": "desktop, home, button, trash",
-      "kind": "later"
+      "keywords": "desktop, widget",
+      "kind": "module"
     },
     {
       "id": "extensions",
@@ -601,8 +601,8 @@
               "id": "desktop",
               "name": "Desktop",
               "icon": "monitor",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1358,8 +1358,8 @@
               "id": "desktop",
               "name": "Desktop",
               "icon": "monitor",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },

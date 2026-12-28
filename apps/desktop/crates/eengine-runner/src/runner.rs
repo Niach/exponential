@@ -272,6 +272,9 @@ pub fn is_envelope(file: &Value) -> bool {
     file.get("format").and_then(Value::as_str) == Some("exponential-app")
 }
 
+/// The `system` port's calls, each `system_<call>` in a screen.
+pub const SYSTEM_CALLS: [&str; 2] = ["pickColor", "ask"];
+
 /// The screens' package of a format 7 envelope under the host's app id; its
 /// address and signature are checked when it carries them.
 fn envelope_view(envelope: &Value, id: &str) -> Result<Value, RunnerFailure> {
@@ -283,10 +286,12 @@ fn envelope_view(envelope: &Value, id: &str) -> Result<Value, RunnerFailure> {
     }
     let mut view = eengine_plan::project(envelope).map_err(|_| RunnerFailure::Invalid)?.view;
     view["id"] = json!(id);
-    // #AOS-3: the one call of the `system` port a screen makes itself.
-    let picks = |p: &Value| p["kind"] == "system" && p["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == "pickColor"));
-    if envelope["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(picks)) {
-        view["functions"].as_array_mut().map(|f| f.push(json!("system_pickColor")));
+    // #AOS-3: the calls of the `system` port a screen makes itself.
+    for call in SYSTEM_CALLS {
+        let calls = |p: &Value| p["kind"] == "system" && p["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == call));
+        if envelope["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(calls)) {
+            view["functions"].as_array_mut().map(|f| f.push(json!(format!("system_{call}"))));
+        }
     }
     Ok(view)
 }
