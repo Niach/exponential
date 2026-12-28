@@ -166,6 +166,10 @@ pub fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str, args: 
         let code = answer["code"].as_str().unwrap_or("rolledBack");
         return Err(Refused::App(answer["message"].as_str().unwrap_or(code).to_string()));
     }
+    // No host stores `$seq` yet: a number drawn here would be drawn again.
+    if answer["state"]["$seq"].as_array().is_some_and(|s| !s.is_empty()) {
+        return Err(Refused::Host("portUnavailable".into()));
+    }
     let released = express_ports::outbox(body, inputs.devices, &answer["outbox"]);
     if let Some(error) = released["error"].as_str() {
         return Err(Refused::Host(error.to_string()));

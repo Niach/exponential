@@ -188,6 +188,21 @@ mod tests {
         assert!(plan(APP, &env, &[], "start", &json!({ "device": "d1" }), &inputs(), &[]).is_err());
     }
 
+    /// A number no host stores yet would be given out twice.
+    #[test]
+    fn a_seq_number_lands_nothing() {
+        let env = json!({ "format": "exponential-app", "version": 7, "kind": "app", "id": "acme-seq", "packageVersion": "1.0.0", "engine": 1, "name": "Seq", "body": {
+            "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+            "ports": { "seq": { "kind": "seq", "ops": ["next"], "scope": {} }, "ui": { "kind": "ui", "ops": ["toast"], "scope": {} } },
+            "actions": { "draw": { "params": [], "uses": ["seq", "ui"], "steps": [
+                { "op": "port", "port": "seq", "call": "next", "args": { "name": "\"invoice\"" }, "let": "no" },
+                { "op": "port", "port": "ui", "call": "toast", "args": { "message": "no" } }
+            ] } },
+            "templates": { "main": { "components": [{ "id": "root", "component": "Column", "children": [] }] } }
+        } });
+        assert_eq!(plan(APP, &env, &[], "draw", &json!({}), &inputs(), &[]), Err(Refused::Host("portUnavailable".into())));
+    }
+
     fn inputs() -> RunInputs<'static> {
         RunInputs { now_ms: 1_794_000_000_000, rand_hex: "ab".repeat(32).leak(), device: "d1", today: None, me: None, devices: &[] }
     }
