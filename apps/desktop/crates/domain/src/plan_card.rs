@@ -727,7 +727,7 @@ struct PlanPagesSpec {
 }
 
 #[derive(Deserialize)]
-struct PlanPagesFixture {
+pub(crate) struct PlanPagesFixture {
     pages: PlanPagesSpec,
 }
 
@@ -1080,7 +1080,7 @@ mod tests {
     use super::*;
 
     fn fixture() -> Value {
-        serde_json::from_str(PLAN_CARD_JSON).unwrap()
+        serde_json::from_str(&crate::whole_fixture("plan-card.json")).unwrap()
     }
 
     fn cases(name: &str) -> Vec<Value> {

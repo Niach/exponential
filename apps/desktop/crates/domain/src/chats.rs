@@ -1811,13 +1811,13 @@ mod tests {
     use super::*;
 
     fn fixture() -> Value {
-        serde_json::from_str(CHATS_JSON).unwrap()
+        serde_json::from_str(&crate::whole_fixture("chats.json")).unwrap()
     }
 
     /// EXP-1459: sealed-content.json `placeholder.previewCases`.
     #[test]
     fn locked_preview_cases_match_the_fixture() {
-        let sealed: Value = serde_json::from_str(crate::sealed::SEALED_CONTENT_JSON).unwrap();
+        let sealed: Value = serde_json::from_str(&crate::whole_fixture("sealed-content.json")).unwrap();
         for case in sealed["placeholder"]["previewCases"].as_array().unwrap() {
             let rows: Vec<MessageRow> = case["messages"]
                 .as_array()
