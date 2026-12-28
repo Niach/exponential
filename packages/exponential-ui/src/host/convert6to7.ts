@@ -1506,11 +1506,6 @@ export function typeFix(src: string, env: TypeEnv, expected: string | null, note
       const en = toks[a].t === `str` ? enumName(want, toks[a]) : null
       if (en !== null) name(a, en)
       else if (want === `Text` && toks[a].t === `id` && (isTextual(ty) || isScalar(ty))) wrap(a, b - 1, `text`)
-      else if (want === `Text` && a === b - 1 && own(env.vars, toks[a].text) && /^Ref<[^>]*>$/.test(env.vars[toks[a].text])) {
-        // A record id kept in a Text field: the Ref's own.
-        post[a] = `.id${post[a]}`
-        notes.push(`${toks[a].text} → ${toks[a].text}.id`)
-      }
     }
     value(0, toks.length)
   }

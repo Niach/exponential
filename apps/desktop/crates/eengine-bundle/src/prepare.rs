@@ -101,6 +101,31 @@ fn refuse_catalog(package: &Value) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// `body` without the ports `left_out`, the actions that use one and their
+/// tests: what is left must run here.
+fn without_ports(mut body: Value, left_out: &[&str]) -> Value {
+    if left_out.is_empty() {
+        return body;
+    }
+    if let Some(ports) = body["ports"].as_object_mut() {
+        ports.retain(|name, _| !left_out.contains(&name.as_str()));
+    }
+    let mut gone = Vec::new();
+    if let Some(actions) = body["actions"].as_object_mut() {
+        actions.retain(|name, a| {
+            let uses = a["uses"].as_array().is_some_and(|u| u.iter().any(|p| p.as_str().is_some_and(|p| left_out.contains(&p))));
+            if uses {
+                gone.push(name.clone());
+            }
+            !uses
+        });
+    }
+    if let Some(tests) = body.get_mut("tests").and_then(Value::as_array_mut) {
+        tests.retain(|t| !gone.iter().any(|name| t["run"]["action"] == name.as_str()));
+    }
+    body
+}
+
 /// A format 7 envelope: its address and signature, the ports an exported app
 /// has (bundle.json `ports.kinds` and device-ports.json `exported`), then the engine's own check.
 fn app7(envelope: &Value, allow_unsigned: bool) -> Result<Declared, Refusal> {
@@ -116,11 +141,12 @@ fn app7(envelope: &Value, allow_unsigned: bool) -> Result<Declared, Refusal> {
     let projected = eengine_plan::project(envelope, &devices).map_err(|why| refuse("invalid", why))?;
     refuse_catalog(&projected.view)?;
     let body = &envelope["body"];
-    let (mut scopes, mut whys) = (Vec::new(), BTreeMap::new());
-    for port in body["ports"].as_object().into_iter().flat_map(|p| p.values()) {
+    let (mut scopes, mut whys, mut left_out) = (Vec::new(), BTreeMap::new(), Vec::new());
+    for (name, port) in body["ports"].as_object().into_iter().flatten() {
         let kind = port["kind"].as_str().unwrap_or_default();
         if !kinds.iter().any(|k| k == kind) {
             if port["optional"] == true {
+                left_out.push(name.as_str());
                 continue;
             }
             return Err(refuse("port", kind));
@@ -136,7 +162,7 @@ fn app7(envelope: &Value, allow_unsigned: bool) -> Result<Declared, Refusal> {
             scopes.push(scope.to_string());
         }
     }
-    let request = json!({"body": projected.engine_body, "portKinds": express_ports::served_kinds(&devices)});
+    let request = json!({"body": without_ports(projected.engine_body, &left_out), "portKinds": express_ports::served_kinds(&devices)});
     let checked: Value = eengine_express::check(&request.to_string()).ok().and_then(|a| serde_json::from_str(&a).ok()).unwrap_or(Value::Null);
     if checked["ok"] != true {
         let found: Vec<String> = ["refused", "errors"].iter().flat_map(|k| checked[k].as_array().cloned().unwrap_or_default()).map(|d| format!("{} {}", d["code"].as_str().unwrap_or_default(), d["path"].as_str().unwrap_or_default())).collect();

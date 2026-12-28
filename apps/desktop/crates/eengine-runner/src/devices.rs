@@ -63,8 +63,15 @@ impl Devices {
     }
 
     /// The calls a committed action made, in order; the first that fails
-    /// stops the ones behind it.
-    pub fn run(&self, calls: &[Value]) -> Result<(), String> {
-        calls.iter().try_for_each(|c| self.call(c["function"].as_str().unwrap_or_default(), &c["args"]).map(drop))
+    /// stops the ones behind it, and so does one the person cancelled
+    /// (`Ok(false)`).
+    pub fn run(&self, calls: &[Value]) -> Result<bool, String> {
+        for c in calls {
+            let function = c["function"].as_str().unwrap_or_default();
+            if express_ports::cancelled(function, &self.call(function, &c["args"])?) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }

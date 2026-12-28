@@ -69,6 +69,17 @@ fn device_function(kind: &str, op: &str) -> Option<String> {
     Some(format!("{}_{op}", kind.strip_prefix("device.")?))
 }
 
+/// Did the person close the dialog of `function` (device-ports.json
+/// `cancelled`: its field answers false or empty)? Not a failure: the action
+/// ends there, quietly.
+pub fn cancelled(function: &str, answer: &Value) -> bool {
+    match DEVICE_PORTS["cancelled"][function].as_str().map(|field| &answer[field]) {
+        Some(Value::Bool(done)) => !done,
+        Some(Value::Array(picked)) => picked.is_empty(),
+        _ => false,
+    }
+}
+
 /// `v` without its nulls, at every depth (the tools' schemas want absent).
 fn without_nulls(v: &Value) -> Value {
     match v {

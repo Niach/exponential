@@ -6,7 +6,7 @@
 //! generated from the v1 tools' app-facing JSON Schemas
 //! ([`schema_type`]): string → Text, integer → Int, number → Dec,
 //! boolean → Bool, an array → `List<T>` with its `maxItems` as the bound,
-//! an object → a named type, a nullable type → `T?`. A call runs through the same bridge as a
+//! an object → a named type (`Any` in a param), a nullable type → `T?`. A call runs through the same bridge as a
 //! format 6 call ([`crate::tools::bridge_call`]): validated, mapped to the
 //! native arguments, its result checked. `http` is the builtin `net`;
 //! `shell` (host only) and the tools without a v1 definition stay
@@ -77,6 +77,20 @@ pub fn schema_type(schema: &Value, hint: &str, types: &mut Map<String, Value>) -
     }
 }
 
+/// A param's type: a record inside it is `Any`. An action writes one as a map
+/// (`[{'heading': title}]`), which is never of a kind's named type; the tool's
+/// own schema checks its shape at the call.
+fn param_type(ty: &str, types: &Map<String, Value>) -> String {
+    if let Some(inner) = ty.strip_suffix('?') {
+        return optional(param_type(inner, types));
+    }
+    match ty.strip_prefix("List<").and_then(|t| t.strip_suffix('>')) {
+        Some(item) => format!("List<{}>", param_type(item, types)),
+        None if types.contains_key(ty) => "Any".into(),
+        None => ty.into(),
+    }
+}
+
 /// The port spec of a capability (`None` = unmapped or not every tool has a v1 definition).
 pub fn capability_spec(capability: &str) -> Option<PortSpec> {
     let kind = capability_kind(capability).filter(|k| k.starts_with("device."))?;
@@ -91,6 +105,7 @@ pub fn capability_spec(capability: &str) -> Option<PortSpec> {
             let required = strings(&t.input_schema, "/required");
             for (key, prop) in t.input_schema["properties"].as_object().cloned().unwrap_or_default() {
                 let ty = schema_type(&prop, &format!("{tool}_{key}"), &mut types);
+                let ty = param_type(&ty, &types);
                 let mut param = json!({"name": key, "type": ty});
                 if let Some(default) = prop.get("default") {
                     param["default"] = default.clone();

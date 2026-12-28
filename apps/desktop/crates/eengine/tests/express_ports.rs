@@ -72,6 +72,13 @@ fn device_port_kinds_are_the_tools() {
 }
 
 #[test]
+fn device_cancel_cases() {
+    for c in device_fixture()["cancelCases"].as_array().unwrap() {
+        assert_eq!(json!(express_ports::cancelled(c["function"].as_str().unwrap(), &c["answer"])), c["expect"], "{c}");
+    }
+}
+
+#[test]
 fn device_call_cases() {
     let f = device_fixture();
     for c in f["callCases"].as_array().unwrap() {
