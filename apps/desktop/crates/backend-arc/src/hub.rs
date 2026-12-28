@@ -36,7 +36,7 @@ use arc_core::bridge::Surface;
 use arc_proto::frame::Kind;
 use arc_proto::local::{Local, Screen};
 use arc_proto::relay::{Channel, Envelope};
-use arc_proto::sealed::{Command, Event, Priority, Sealed, State, VoiceItem, VOICE_STREAM};
+use arc_proto::sealed::{Command, Event, Priority, Sealed, State, VoiceItem, TALK_STREAM, VOICE_STREAM};
 use eagent::wire::ActivityEvent;
 use eui_core::surface::OutEvent;
 use serde_json::json;
@@ -75,6 +75,14 @@ pub const SPEECH_STALL: Duration = Duration::from_secs(60);
 /// a frame every 20 ms while its key is down, and its phone drops a turn whose
 /// frames waited longer than 8 s: that turn's `talk.end` never comes.
 pub const TALK_STALL: Duration = Duration::from_secs(10);
+/// What the ARC shows for a question too much of which is missing (the phone's
+/// words for one it did not understand, `NOT_HEARD_TEXT`): it is never asked.
+fn not_heard(lang: Lang) -> &'static str {
+    match lang {
+        Lang::De => "Das habe ich nicht verstanden. Bitte frag noch einmal.",
+        _ => "Didn't catch that. Please ask again.",
+    }
+}
 /// What the ARC shows when speech could not listen yet (its models still
 /// download or load): plain words, nothing technical.
 pub const NOT_READY: &str = "Getting ready. Try again in a moment.";
@@ -1198,10 +1206,11 @@ impl Hub {
                 // This computer's own ARC goes first.
                 self.listen_fail("busy");
                 self.stop_warming();
-                let mic = match MicIn::new() {
+                let mut mic = match MicIn::new() {
                     Ok(mic) => mic,
                     Err(e) => return log::warn!("arc: opus decoder: {e}"),
                 };
+                mic.begin(now);
                 log::debug!("arc: turn {turn}: talk started");
                 let hint = self.hint(&arc);
                 self.speech.begin(turn, hint);
@@ -1250,7 +1259,7 @@ impl Hub {
                     return;
                 }
                 t.fed = Some(now);
-                let pcm = t.mic.push(seq, &frame);
+                let pcm = t.mic.push_at(seq, &frame, now);
                 let turn = t.turn;
                 if !pcm.is_empty() {
                     self.speech.audio(turn, &pcm);
@@ -1262,6 +1271,7 @@ impl Hub {
                 };
                 log::debug!("arc: turn {turn}: talk ended ({} piece(s) heard so far)", t.heard.len());
                 if t.phase == Phase::Listening {
+                    t.mic.over(now);
                     let wait = if t.open || t.heard.is_empty() {
                         FINAL_WAIT
                     } else {
@@ -1298,7 +1308,15 @@ impl Hub {
                     self.ask_apps(crate::apps::Ask::Back { arc });
                 }
             }
-            // AUDIO_END from the ARC: talk.end follows and closes the turn.
+            // talk.end follows, or came first, and closes the turn.
+            Sealed::AudioEnd {
+                stream: TALK_STREAM,
+                frames,
+            } => {
+                if let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc) {
+                    t.mic.end(frames);
+                }
+            }
             _ => {}
         }
     }
@@ -1406,6 +1424,25 @@ impl Hub {
         let Some(t) = self.turn.as_mut() else { return };
         let text = t.heard.join(" ").trim().to_string();
         let (arc, turn) = (t.arc, t.turn);
+        if t.mic.is_torn() && (t.listening || !text.is_empty()) {
+            log::warn!("arc: turn {turn}: too much of it is missing; nothing was asked");
+            self.drop_turn(false);
+            // What was heard so far goes off the ARC's screen.
+            self.event(
+                arc,
+                Event::Transcript {
+                    turn,
+                    text: String::new(),
+                    is_final: true,
+                },
+            );
+            self.publish("transcript", json!({ "turn": turn, "text": "", "final": true }));
+            let say = not_heard(self.hint(&arc)).to_string();
+            self.publish("reply", json!({ "turn": turn, "text": say }));
+            self.answer(arc, turn, say, None, now);
+            self.state(arc, State::Idle);
+            return;
+        }
         if text.is_empty() {
             let listening = t.listening;
             self.drop_turn(false);

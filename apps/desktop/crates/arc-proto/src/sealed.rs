@@ -213,6 +213,8 @@ pub enum Command {
 
 /// The mic stream of the voice wizard's takes (talk turns use 0x00).
 pub const VOICE_STREAM: u8 = 0x01;
+/// The mic stream of a talk turn.
+pub const TALK_STREAM: u8 = 0x00;
 /// The most packets in one `listen.audio` (1 s), and a packet's size.
 pub const MAX_LISTEN_PACKETS: usize = 50;
 pub const MAX_LISTEN_PACKET: usize = 400;

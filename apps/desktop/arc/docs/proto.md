@@ -159,7 +159,14 @@ After Split, `k1` carries ARC → endpoint and `k2` carries endpoint → ARC.
   The phone's device list comes first then; without one (none within 2 s, or an
   empty one) the kept session is dropped and the ARC makes a new handshake.
   A question of which nothing arrives for 10 s and whose `talk.end` never came
-  is thrown away, never asked.
+  is thrown away, never asked. Nor is one that lacks more than 500 ms in one
+  piece or 1 s in all: by `seq` from 0, and AUDIO_END's `frames` for its end
+  (without an AUDIO_END, by the time from the last AUDIO and from
+  `talk.start` to `talk.end`; if more
+  than 75 AUDIO came within the last second, held back on the way, the time
+  says nothing and the question isn't asked either). The ARC
+  gets an empty final `transcript`, a `reply` that says to ask again, and
+  `state idle`. Smaller holes are filled with silence.
   Limit, as for a handshake: a removal another device made while the computer
   was offline counts once a device that knows of it tells the computer; the
   returning phone may not know it yet.
@@ -501,6 +508,9 @@ The same `AV1` messages on eNet `chat`, ordered and whole:
   are answered with `listen.error unknown`, never with silence. A
   `listen.cancel` of one has nothing left to drop and stays unanswered. After
   its own `listen.cancel` the phone ignores what still comes for that id.
+- A turn with a piece missing, as [above](#transport) by `seq`, ends with
+  `listen.error error`. The phone numbers the packets itself, so what it did
+  not get from the ARC only the phone can tell.
 - A turn that gets no `listen.audio` for 10 s before its `listen.end` is
   dropped with `listen.error timeout`.
 - An endpoint hears one thing at a time: an ARC's own turn, a voice sample

@@ -23,39 +23,129 @@ pub const TTS_LEAD: Duration = Duration::from_secs(3);
 /// The first TTS stream id.
 pub const TTS_STREAM_BASE: u8 = 0x80;
 
+/// A turn that lacks more packets than this in one piece (500 ms), or more
+/// than [`MAX_MISSING`] in all (1 s), isn't used: "don't merge" could have
+/// become "merge" (#ARC-94).
+pub const MAX_HOLE: u16 = 25;
+pub const MAX_MISSING: u32 = 50;
+/// A packet up to this far behind is late, or here twice. Further behind, the
+/// count started over: what came first was left over from the last turn.
+const LATE: i16 = 50;
+/// More packets than this in the last second (which holds 50) were held back
+/// on the way and came in one go: how long it was quiet then tells nothing.
+const RUSH: usize = 75;
+
 /// The mic of one turn: Opus packets in, 16 kHz PCM out.
 pub struct MicIn {
     uplink: etalk_codec::Uplink,
-    /// The last `seq` seen, for gap concealment.
-    last: Option<u16>,
+    /// The packet that is due. All before it came, or are `missing`.
+    next: u16,
     pub frames: u32,
+    /// Packets that did not come: the longest run of them, and all.
+    hole: u16,
+    missing: u32,
+    /// How many there are, once AUDIO_END said so.
+    end: Option<u16>,
+    /// When `talk.start`, the last [`RUSH`] + 1 packets and `talk.end` came.
+    began: Option<Instant>,
+    came: VecDeque<Instant>,
+    over: Option<Instant>,
 }
 
 impl MicIn {
     pub fn new() -> Result<Self, String> {
         Ok(MicIn {
             uplink: etalk_codec::Uplink::new(RATE)?,
-            last: None,
+            next: 0,
             frames: 0,
+            hole: 0,
+            missing: 0,
+            end: None,
+            began: None,
+            came: VecDeque::new(),
+            over: None,
         })
     }
 
     /// One AUDIO packet; returns its PCM (with silence for a longer gap
-    /// than the codec conceals, so the recognizer keeps the timing).
+    /// than the codec conceals, so the recognizer keeps the timing). A late
+    /// one gives none: the silence in its place is out already.
     pub fn push(&mut self, seq: u16, packet: &[u8]) -> Vec<i16> {
-        let mut out = Vec::new();
-        if let Some(last) = self.last {
-            let gap = seq.wrapping_sub(last).wrapping_sub(1);
-            // One lost packet the codec conceals itself (`Uplink`); more
-            // are silence (capped: a wild seq is not 20 minutes of it).
-            if (2..=50).contains(&gap) {
-                out.resize(gap as usize * FRAME, 0);
+        let mut ahead = seq.wrapping_sub(self.next);
+        if (ahead as i16) < 0 {
+            if (ahead as i16) >= -LATE {
+                return Vec::new();
             }
+            (self.frames, self.hole, self.missing, self.end) = (0, 0, 0, None);
+            ahead = seq;
         }
-        self.last = Some(seq);
+        self.hole = self.hole.max(ahead);
+        self.missing += ahead as u32;
+        let mut out = Vec::new();
+        // One lost packet the codec conceals itself (`Uplink`); more are
+        // silence (capped: a wild seq is not 20 minutes of it).
+        if self.frames > 0 && (2..=50).contains(&ahead) {
+            out.resize(ahead as usize * FRAME, 0);
+        }
+        self.next = seq.wrapping_add(1);
         self.frames += 1;
         out.extend(self.uplink.push(seq, packet));
         out
+    }
+
+    /// `talk.start` came.
+    pub fn begin(&mut self, now: Instant) {
+        self.began = Some(now);
+    }
+
+    /// [`Self::push`] of a talk turn, whose packets come as datagrams.
+    pub fn push_at(&mut self, seq: u16, packet: &[u8], now: Instant) -> Vec<i16> {
+        if self.came.len() > RUSH {
+            self.came.pop_front();
+        }
+        self.came.push_back(now);
+        self.push(seq, packet)
+    }
+
+    /// AUDIO_END `{frames}`: how many packets there are. Before the first one
+    /// it is the last turn's.
+    pub fn end(&mut self, frames: u16) {
+        if self.frames > 0 || frames == 0 {
+            self.end = Some(frames);
+        }
+    }
+
+    /// `talk.end` came.
+    pub fn over(&mut self, now: Instant) {
+        self.over = Some(now);
+    }
+
+    /// Whether too much is missing to use the turn, now that it is over: at
+    /// its beginning, in it or at its end. AUDIO_END can be lost too; then
+    /// the time tells: from the last packet to `talk.end`, and from
+    /// `talk.start` to it, which the packets should fill.
+    pub fn is_torn(&self) -> bool {
+        // One of fewer packets than came is the last turn's.
+        let end = self.end.map(|end| end.wrapping_sub(self.next) as i16).filter(|tail| *tail >= 0);
+        let tail = match (end, self.over) {
+            (Some(tail), _) => tail as u16,
+            // `push`: nothing gets lost on that way.
+            (None, None) => 0,
+            (None, Some(over)) => {
+                let Some(last) = self.came.back() else { return true };
+                let rushed = self.came.len() > RUSH && self.came[0] + Duration::from_secs(1) > over;
+                if rushed {
+                    return true;
+                }
+                let packets = |since: Instant| {
+                    let ms = over.saturating_duration_since(since).as_millis();
+                    (ms / etalk_codec::FRAME_MS as u128).min(u16::MAX as u128) as u16
+                };
+                let all = self.began.map_or(0, packets);
+                packets(*last).max(all.saturating_sub(self.next))
+            }
+        };
+        self.hole.max(tail) > MAX_HOLE || self.missing + tail as u32 > MAX_MISSING
     }
 }
 
@@ -767,6 +857,128 @@ mod tests {
         assert_eq!(mic.push(0, &packet[..n]).len(), FRAME);
         // seq 1..=4 lost: 4 frames of silence, then the packet.
         assert_eq!(mic.push(5, &packet[..n]).len(), 5 * FRAME);
+    }
+
+    /// A turn of `n` packets without those in `lost`, AUDIO_END heard: its
+    /// length in packets, and whether it is torn.
+    fn torn(n: u16, lost: impl Fn(u16) -> bool) -> (usize, bool) {
+        let mut enc = etalk_codec::Encoder::new(RATE, 24_000, None).unwrap();
+        let mut mic = MicIn::new().unwrap();
+        let mut packet = [0u8; 400];
+        let mut len = 0;
+        for (seq, c) in tone(RATE, FRAME * n as usize).chunks(FRAME).enumerate() {
+            let size = enc.encode(c, &mut packet).unwrap();
+            if !lost(seq as u16) {
+                len += mic.push(seq as u16, &packet[..size]).len();
+            }
+        }
+        mic.end(n);
+        mic.over(Instant::now());
+        (len / FRAME, mic.is_torn())
+    }
+
+    #[test]
+    fn a_turn_with_a_piece_missing_is_torn() {
+        assert_eq!(torn(200, |_| false), (200, false));
+        // In the middle; the silence is as long as what is missing.
+        assert_eq!(torn(200, |s| (50..75).contains(&s)), (200, false));
+        assert_eq!(torn(200, |s| (50..76).contains(&s)), (200, true));
+        // The beginning.
+        assert_eq!(torn(200, |s| s < 25), (175, false));
+        assert_eq!(torn(200, |s| s < 26), (174, true));
+        // The end.
+        assert_eq!(torn(200, |s| s >= 175), (175, false));
+        assert_eq!(torn(200, |s| s >= 174), (174, true));
+        // Many tiny holes.
+        assert_eq!(torn(200, |s| s % 4 == 1 && s < 200), (200, false));
+        assert_eq!(torn(204, |s| s % 4 == 1), (204, true));
+        assert_eq!(torn(200, |s| s % 6 < 2 && (1..150).contains(&s)).1, false);
+        assert_eq!(torn(200, |s| s % 6 < 2 && (1..160).contains(&s)).1, true);
+        // All of it.
+        assert_eq!(torn(30, |_| true), (0, true));
+    }
+
+    /// A turn without its own AUDIO_END: `n` packets come `every` ms, then
+    /// `talk.end` after `quiet` ms. `left` = the last turn's AUDIO_END, and
+    /// after how many packets it came.
+    fn torn_unended(n: u16, every: u64, quiet: u64, left: Option<(u16, u16)>) -> bool {
+        let mut enc = etalk_codec::Encoder::new(RATE, 24_000, None).unwrap();
+        let mut packet = [0u8; 400];
+        let size = enc.encode(&tone(RATE, FRAME), &mut packet).unwrap();
+        let mut mic = MicIn::new().unwrap();
+        let mut now = Instant::now();
+        mic.begin(now);
+        for seq in 0..n {
+            if let Some((frames, _)) = left.filter(|(_, at)| *at == seq) {
+                mic.end(frames);
+            }
+            now += Duration::from_millis(every);
+            mic.push_at(seq, &packet[..size], now);
+        }
+        mic.over(now + Duration::from_millis(quiet));
+        mic.is_torn()
+    }
+
+    #[test]
+    fn without_audio_end_the_time_tells() {
+        assert!(!torn_unended(200, 20, 519, None));
+        assert!(torn_unended(200, 20, 520, None));
+        // Held back on the way, then all at once: the end may be missing.
+        assert!(torn_unended(150, 0, 0, None));
+        assert!(!torn_unended(200, 14, 0, None));
+        assert!(torn_unended(200, 12, 0, None));
+        // Held back shorter than that: the packets don't fill the turn.
+        let mut mic = MicIn::new().unwrap();
+        let (now, ms) = (Instant::now(), Duration::from_millis);
+        mic.begin(now);
+        for seq in 0..160u64 {
+            // The last 30 of 190 are lost.
+            mic.push_at(seq as u16, &[0xf8, 0xff, 0xfe], now + ms(if seq < 100 { seq * 20 } else { 3800 }));
+        }
+        mic.over(now + ms(3800));
+        assert!(mic.is_torn());
+        // Too short to tell, and whole.
+        assert!(!torn_unended(60, 0, 0, None));
+        // Nothing came at all.
+        assert!(torn_unended(0, 20, 0, None));
+    }
+
+    #[test]
+    fn the_last_turns_audio_end_counts_for_nothing() {
+        for left in [(60, 0), (60, 3), (120, 0)] {
+            assert!(torn_unended(100, 20, 2000, Some(left)), "{left:?}");
+            assert!(!torn_unended(100, 20, 20, Some(left)), "{left:?}");
+        }
+        // Nor for a count that started over.
+        let mut enc = etalk_codec::Encoder::new(RATE, 24_000, None).unwrap();
+        let mut packet = [0u8; 400];
+        let size = enc.encode(&tone(RATE, FRAME), &mut packet).unwrap();
+        let mut mic = MicIn::new().unwrap();
+        let now = Instant::now();
+        mic.push_at(400, &packet[..size], now);
+        mic.end(401);
+        for seq in 0..10 {
+            mic.push_at(seq, &packet[..size], now);
+        }
+        mic.over(now);
+        assert!(!mic.is_torn());
+    }
+
+    /// Datagrams overtake each other, and `talk.start` overtakes them.
+    #[test]
+    fn late_packets_are_no_holes_of_their_own() {
+        let mut enc = etalk_codec::Encoder::new(RATE, 24_000, None).unwrap();
+        let mut packet = [0u8; 400];
+        let n = enc.encode(&tone(RATE, FRAME), &mut packet).unwrap();
+        let mut mic = MicIn::new().unwrap();
+        let mut push = |seq| mic.push(seq, &packet[..n]).len() / FRAME;
+        // Left over from the last turn, then this one's.
+        assert_eq!(push(400), 1);
+        assert_eq!((0..10).map(&mut push).sum::<usize>(), 10);
+        assert_eq!([12, 10, 11, 12, 13].map(push), [3, 0, 0, 0, 1]);
+        mic.end(14);
+        assert!(!mic.is_torn());
+        assert_eq!((mic.hole, mic.missing, mic.frames), (2, 2, 12));
     }
 
     /// "Speech": 300 ms bursts of a tone at `amp`, 200 ms pauses.

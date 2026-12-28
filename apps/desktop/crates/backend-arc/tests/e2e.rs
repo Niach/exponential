@@ -1870,6 +1870,97 @@ fn a_question_without_its_end_is_never_asked() {
     assert_eq!(prompts.lock().unwrap().len(), 1);
 }
 
+/// The connection dropped and came back while the person spoke: "don't merge"
+/// could have become "merge". Such a question isn't asked.
+#[test]
+fn a_question_with_a_piece_missing_is_never_asked() {
+    let none: Vec<u16> = vec![];
+    let cases: [(&str, Vec<u16>, bool); 8] = [
+        ("nothing missing", none, true),
+        ("500 ms in the middle", (40..65).collect(), true),
+        ("more in the middle", (40..66).collect(), false),
+        ("the start", (0..26).collect(), false),
+        ("the end", (174..200).collect(), false),
+        ("500 ms of the end", (175..200).collect(), true),
+        ("1 s in tiny holes", (0..200).filter(|s| s % 4 == 1).collect(), true),
+        ("more in tiny holes", (0..200).filter(|s| s % 3 == 1).collect(), false),
+    ];
+    for (what, lost, asked) in cases {
+        // AUDIO_END says how much there was; without it, the time does.
+        for (audio_end, after) in [(true, false), (true, true), (false, false)] {
+            let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
+            r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+            let mut enc = etalk_codec::Encoder::new(16_000, 24_000, None).unwrap();
+            for (seq, c) in tone(320 * 200).chunks(320).enumerate() {
+                let mut p = [0u8; 400];
+                let n = enc.encode(c, &mut p).unwrap();
+                r.now += Duration::from_millis(20);
+                if !lost.contains(&(seq as u16)) {
+                    r.seal(&Sealed::Audio {
+                        stream: 0,
+                        seq: seq as u16,
+                        opus: p[..n].to_vec(),
+                    });
+                }
+            }
+            let end = Sealed::AudioEnd { stream: 0, frames: 200 };
+            if audio_end && !after {
+                r.seal(&end);
+            }
+            r.seal(&Sealed::Command(Command::TalkEnd { turn: 5 }));
+            if audio_end && after {
+                r.seal(&end);
+            }
+            let got = r.tick(SETTLE);
+            assert_eq!(prompts.lock().unwrap().len(), asked as usize, "{what}, {audio_end}, {after}");
+            if !asked {
+                let gone = Event::Transcript {
+                    turn: 5,
+                    text: String::new(),
+                    is_final: true,
+                };
+                let say = Event::Reply {
+                    turn: 5,
+                    text: "Didn't catch that. Please ask again.".into(),
+                };
+                assert_eq!(got.events, vec![gone, say, Event::State { s: State::Idle }], "{what}");
+                assert!(got.audio.is_empty() && !r.hub.busy());
+                // The next question is as good as any.
+                talk(&mut r, 6, 60);
+                r.tick(SETTLE);
+                assert_eq!(prompts.lock().unwrap().len(), 1, "{what}");
+            }
+        }
+    }
+}
+
+/// The question's end and its AUDIO_END are lost: what else comes doesn't
+/// hide it. The phone sends what it held back in one go, and the AUDIO_END of
+/// the last question may come after the new `talk.start`.
+#[test]
+fn a_lost_end_is_noticed_without_audio_end() {
+    let start = Sealed::Command(Command::TalkStart { turn: 5 });
+    let end = Sealed::Command(Command::TalkEnd { turn: 5 });
+    let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
+    r.seal(&start);
+    speak_into(&mut r, 0, 150);
+    r.seal(&end);
+    r.tick(SETTLE);
+    assert!(prompts.lock().unwrap().is_empty() && !r.hub.busy());
+
+    let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
+    r.seal(&start);
+    r.seal(&Sealed::AudioEnd { stream: 0, frames: 60 });
+    for from in [0, 50] {
+        speak_into(&mut r, from, 50);
+        r.now += Duration::from_secs(1);
+    }
+    r.now += Duration::from_secs(1);
+    r.seal(&end);
+    r.tick(SETTLE);
+    assert!(prompts.lock().unwrap().is_empty() && !r.hub.busy());
+}
+
 /// A setting changed while the computer was away: the phone tells it again
 /// when it is back, before the ARC says anything, and no handshake is needed.
 #[test]
