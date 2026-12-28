@@ -1424,12 +1424,18 @@ export async function notifyTriggerPaused(args: { teamId: string; ownerId: strin
   }
 }
 
-/** #EXP-2945: a computer became one device (`devices.merge`) and CI of these
- *  teams stayed on the app's former one: ONE `agent_message` per team to the
- *  owner, ever (the merge may be asked again). Best-effort, never throws. */
-export async function notifyRunnerTeamsLeft(args: { ownerId: string; deviceLabel: string; teamIds: string[] }): Promise<void> {
+/** #EXP-2945 / #EXP-2956: a computer became one device (`devices.merge`) and
+ *  CI of these teams (`ci`), or its share with them (`share`), stayed on the
+ *  app's former one: ONE `agent_message` per team to the owner, ever (the
+ *  merge may be asked again). Best-effort, never throws. */
+export async function notifyMergeLeftTeams(args: { what: `ci` | `share`; ownerId: string; deviceLabel: string; teamIds: string[] }): Promise<void> {
   if (args.teamIds.length === 0) return
-  const title = `CI is off on ${args.deviceLabel}`.slice(0, 500)
+  const device = args.deviceLabel
+  const title = (args.what === `ci` ? `CI is off on ${device}` : `${device} is no longer shared`).slice(0, 500)
+  const body = (team: string) =>
+    args.what === `ci`
+      ? `The desktop app ran CI for ${team}. This computer's background service took over as its device, and CI jobs there can read your files. To run them there, open Devices, choose ${device} and pick ${team} under Teams > CI.`
+      : `The desktop app shared this computer with ${team}. Its background service took over as its device and isn't shared with the team, so shared chats stayed behind. To bring them back, open Devices, choose ${device} and pick ${team} under Teams > Sessions.`
   try {
     const left = await db.select({ id: teams.id, name: teams.name, slug: teams.slug }).from(teams).where(inArray(teams.id, args.teamIds))
     const told = await db
@@ -1450,12 +1456,12 @@ export async function notifyRunnerTeamsLeft(args: { ownerId: string; deviceLabel
         recipientIds: [args.ownerId],
         type: `agent_message`,
         title,
-        body: `The desktop app ran CI for ${team.name}. This computer's background service took over as its device, and CI jobs there can read your files. To run them there, open Devices, choose ${args.deviceLabel} and pick ${team.name} under Teams > CI.`,
+        body: body(team.name),
         pushData: { teamId: team.id, teamSlug: team.slug },
       })
     }
   } catch (err) {
-    console.error(`[notify] runner teams left failed:`, err)
+    console.error(`[notify] teams left by a merge failed:`, err)
   }
 }
 

@@ -5,10 +5,12 @@ import { generateKeyPairSync, sign, type KeyObject } from "node:crypto"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { agents, deviceKeys, devices, installApprovals, installs, mcpServers, notifications, sessions, teamMembers, teams, userVoiceSettings } from "@/db/schema"
+import { apikeys, authSessions } from "@/db/auth-schema"
+import { agents, deviceKeys, devices, deviceSignIns, installApprovals, installs, mcpServers, notifications, sessions, teamMembers, teams, userVoiceSettings } from "@/db/schema"
 import { agentDefaultsWrite } from "@/lib/agents/runner"
 import { ensureAssistant } from "@/lib/agents/assistant"
 import { conversationInTx } from "@/lib/agents/conversation"
+import { deviceKeyMessage } from "@/lib/device-keys"
 import { deviceMergeMessage, type DeviceMergeResult } from "@/lib/device-merge"
 import { probeRealDb } from "@/test/real-db"
 
@@ -54,8 +56,12 @@ async function team(owner: string, mates: string[] = []): Promise<string> {
   ])
   return row!.id
 }
-const ctx = (userId: string) =>
-  ({ session: { user: { id: userId } }, db, request: new Request(`http://x.test`) }) as never
+const ctx = (userId: string, client?: string, signIn?: string) =>
+  ({
+    session: { user: { id: userId }, ...(signIn ? { session: { id: signIn } } : {}) },
+    db,
+    request: new Request(`http://x.test`, client ? { headers: { "x-client-version": client } } : undefined),
+  }) as never
 
 /** One computer: the app's device (offline since the app stopped being one)
  *  and the service's, each with its proven key. */
@@ -91,7 +97,16 @@ async function computer(owner: string, over: { from?: object; into?: object } = 
       dryRun: opts.dryRun,
     }) as Promise<DeviceMergeResult>
   }
-  return { from, into, fromRow: fromRow!, intoRow: intoRow!, call }
+  /** The service registers, as the program `client` names. */
+  const register = (client: string, signIn?: string, caps = [`desktop-app`]) => {
+    const signedAt = new Date().toISOString()
+    const signature = signHex(deviceKeyMessage(owner, into, machine.hex, signedAt), machine.privateKey)
+    return devicesRouter.createCaller(ctx(owner, client, signIn)).register({
+      deviceId: into, label: `niach-mint`, kind: `server`, platform: `linux`, caps, doctor: { checkedAt: signedAt, items: [] } as never,
+      key: { publicKey: machine.hex, signedAt, signature },
+    })
+  }
+  return { from, into, fromRow: fromRow!, intoRow: intoRow!, call, register }
 }
 async function session(userId: string, teamId: string, deviceId: string, status: `running` | `ended` = `running`, over: object = {}): Promise<string> {
   const id = crypto.randomUUID()
@@ -204,7 +219,8 @@ describe.skipIf(!ready.ok)(`one computer, two installs (#EXP-2919)`, () => {
     expect((await defaultsOf(agentOnly)).deviceId).toBe(pc.from)
     const into = await row(pc.intoRow.id)
     expect([into.sharedTeamIds, into.runnerTeamIds]).toEqual([[both], []])
-    expect((await row(pc.fromRow.id)).sharedTeamIds).toEqual([shared, both])
+    // One of the two is shared with a team.
+    expect((await row(pc.fromRow.id)).sharedTeamIds).toEqual([shared])
   })
 
   it(`tells the owner once per team whose CI stayed on the app's device (#EXP-2945)`, async () => {
@@ -242,6 +258,190 @@ describe.skipIf(!ready.ok)(`one computer, two installs (#EXP-2919)`, () => {
     await pc.call()
     await new Promise((done) => setTimeout(done, 500))
     expect(await told()).toHaveLength(2)
+  })
+
+  /** A team device: a boss's team with a mate, shared from the app's device,
+   *  with a shared chat, a mate's chat and the team's agent on it. */
+  async function shared(over: { from?: object; into?: object } = {}) {
+    const [owner, mate, boss] = [await user(), await user(), await user()]
+    const teamId = await team(boss, [owner, mate])
+    const pc = await computer(owner, { from: { sharedTeamIds: [teamId], sandbox: true, sandboxDecidedAt: new Date(Date.now() - 9 * HOUR), ...over.from }, into: { caps: [`desktop-app`, `app-service`], ...over.into } })
+    const chat = await session(owner, teamId, pc.from, `ended`, { shared: true })
+    const mates = await session(mate, teamId, pc.from)
+    const teamAgent = await agent(boss, teamId, pc.from)
+    return { owner, mate, boss, teamId, pc, chat, mates, teamAgent }
+  }
+  type Shared = Awaited<ReturnType<typeof shared>>
+  const expectAt = async (it: Shared, side: `from` | `into`) => {
+    expect(await deviceOf(it.chat)).toBe(it.pc[side])
+    expect(await deviceOf(it.mates)).toBe(it.pc[side])
+    expect((await defaultsOf(it.teamAgent)).deviceId).toBe(it.pc[side])
+    expect((await row(it.pc.intoRow.id)).sharedTeamIds ?? []).toEqual(side === `into` ? [it.teamId] : [])
+  }
+  const toldOf = (teamId: string) =>
+    db.select({ userId: notifications.userId, title: notifications.title, body: notifications.body }).from(notifications).where(eq(notifications.teamId, teamId))
+  const settle = () => new Promise((done) => setTimeout(done, 400))
+
+  it(`takes shares, shared chats and team agents along to a service the app brought (#EXP-2956)`, async () => {
+    const one = await shared({ from: { runnerTeamIds: [], sandboxHosts: [`nas.lan:22`] } })
+    await db.update(devices).set({ runnerTeamIds: [one.teamId] }).where(eq(devices.id, one.pc.fromRow.id))
+    const plan = await one.pc.call({ dryRun: true })
+    expect(plan).toMatchObject({ status: `planned`, moved: { sharedTeamIds: [one.teamId], agents: [one.teamAgent] }, leftOut: { sharedTeamIds: [], sessions: [], agents: [], runnerTeamIds: [one.teamId] } })
+    await expectAt(one, `from`)
+    expect((await row(one.pc.intoRow.id)).sandboxDecidedAt).toBeNull()
+    await settle()
+    expect(await toldOf(one.teamId)).toEqual([])
+
+    expect(await one.pc.call()).toMatchObject({ status: `merged`, moved: { sharedTeamIds: [one.teamId] } })
+    await expectAt(one, `into`)
+    const into = await row(one.pc.intoRow.id)
+    // The same sandbox; CI stays the owner's to choose, and only that is told.
+    expect(into).toMatchObject({ sandbox: true, sandboxHosts: [`nas.lan:22`], runnerTeamIds: [] })
+    expect(into.sandboxDecidedAt).not.toBeNull()
+    await vi.waitFor(async () => expect(await toldOf(one.teamId)).toHaveLength(1), { timeout: 5000 })
+    expect((await toldOf(one.teamId))[0]!.title).toBe(`CI is off on niach-mint`)
+
+    expect(await one.pc.call()).toMatchObject({ status: `merged`, moved: { sharedTeamIds: [], sessions: [], agents: [] } })
+    // Withdrawn by its owner: no repeat, no register and no app that is the
+    // device again brings it back.
+    expect((await row(one.pc.fromRow.id)).sharedTeamIds).toEqual([])
+    await devicesRouter.createCaller(ctx(one.owner)).setShared({ deviceId: one.pc.into, teamId: one.teamId, shared: false })
+    await signedIn(one)
+    expect(await one.pc.call()).toMatchObject({ moved: { sharedTeamIds: [] } })
+    await one.pc.register(`desktop/0.14.222`)
+    expect((await row(one.pc.intoRow.id)).sharedTeamIds).toEqual([])
+    // Without the service's row too.
+    await db.delete(devices).where(eq(devices.id, one.pc.intoRow.id))
+    await one.pc.register(`desktop/0.14.222`)
+    expect(await one.pc.call()).toMatchObject({ moved: { sharedTeamIds: [] } })
+    await settle()
+  })
+
+  it(`leaves the shares, and says so once, wherever the service may have stood there unshared`, async () => {
+    const old = new Date(Date.now() - 5 * HOUR)
+    // A service a person installed; one that stood beside the app's device;
+    // one whose sharing its owner decided.
+    const installed = await shared({ into: { caps: [`desktop-app`] } })
+    const beside = await shared({ into: { createdAt: old } })
+    const decided = await shared({ into: { sandboxDecidedAt: old } })
+    for (const one of [installed, beside, decided]) {
+      expect(await one.pc.call()).toMatchObject({ status: `merged`, moved: { sharedTeamIds: [], agents: [] }, leftOut: { sharedTeamIds: [one.teamId], agents: [one.teamAgent] } })
+      await expectAt(one, `from`)
+    }
+    await vi.waitFor(async () => expect(await toldOf(installed.teamId)).toHaveLength(1), { timeout: 5000 })
+    const [told] = await toldOf(installed.teamId)
+    expect(told).toMatchObject({ userId: installed.owner, title: `niach-mint is no longer shared` })
+    expect(told!.body).toContain(`under Teams > Sessions`)
+    await db.update(notifications).set({ createdAt: old }).where(eq(notifications.teamId, installed.teamId))
+    await installed.pc.call()
+    await settle()
+    expect(await toldOf(installed.teamId)).toHaveLength(1)
+  })
+
+  it(`carries no share of a team its owner left, nor one another account holds on that machine`, async () => {
+    const gone = await shared()
+    await db.delete(teamMembers).where(eq(teamMembers.userId, gone.owner))
+    expect(await gone.pc.call()).toMatchObject({ status: `merged`, moved: { sharedTeamIds: [] } })
+    expect((await row(gone.pc.intoRow.id)).sharedTeamIds ?? []).toEqual([])
+    const held = await shared()
+    await db.insert(devices).values({ userId: held.mate, deviceId: held.pc.into, label: `theirs`, kind: `server`, sharedTeamIds: [held.teamId] })
+    expect(await held.pc.call()).toMatchObject({ status: `merged`, moved: { sharedTeamIds: [] }, leftOut: { sharedTeamIds: [held.teamId] } })
+    await expectAt(held, `from`)
+    await settle()
+  })
+
+  it(`the server alone says whose service it is, from the id's first register on`, async () => {
+    const one = await shared()
+    const capsNow = async () => (await db.select({ caps: devices.caps }).from(devices).where(eq(devices.deviceId, one.pc.into)))[0]!.caps
+    const again = () => db.delete(devices).where(eq(devices.deviceId, one.pc.into))
+    // Never seen before, by the app's program: the app brought it.
+    await again()
+    await one.pc.register(`desktop/0.14.222`)
+    expect(await capsNow()).toEqual([`desktop-app`, `app-service`])
+    await one.pc.register(`desktop/0.14.223`)
+    expect(await capsNow()).toEqual([`desktop-app`, `app-service`])
+    // A CLI's service once: the app's program there does not make it new, nor
+    // does a claim, nor a Remove.
+    await one.pc.register(`cli/0.14.222`, undefined, [`desktop-app`, `app-service`])
+    expect(await capsNow()).toEqual([`desktop-app`])
+    await one.pc.register(`desktop/0.14.222`)
+    expect(await capsNow()).toEqual([`desktop-app`])
+    await again()
+    await one.pc.register(`desktop/0.14.222`)
+    expect(await capsNow()).toEqual([`desktop-app`])
+    expect(await one.pc.call()).toMatchObject({ status: `merged`, moved: { sharedTeamIds: [] }, leftOut: { sharedTeamIds: [one.teamId] } })
+    await settle()
+  })
+
+  /** Both devices used a sign-in (`a`, `b`), the service's install stands. */
+  async function signedIn(one: Shared, a = `s-${one.pc.into}`, b = a) {
+    const now = new Date()
+    await db.insert(installs).values({ userId: one.owner, kind: `daemon`, deviceId: one.pc.intoRow.id, endpointId: keys().hex, x25519Public: `A`.repeat(43) })
+    await db.insert(authSessions).values([...new Set([a, b])].map((id) => ({ id, token: id, userId: one.owner, expiresAt: new Date(Date.now() + HOUR), createdAt: now, updatedAt: now })))
+    await db.insert(deviceSignIns).values([{ userId: one.owner, deviceId: one.pc.from, signInId: a }, { userId: one.owner, deviceId: one.pc.into, signInId: b }])
+  }
+
+  /** Merged before the rule: the shares and what needs them stayed. */
+  async function leftBehind(signIns: (it: Shared) => [string, string] = (it) => [`s-${it.pc.into}`, `s-${it.pc.into}`]) {
+    const one = await shared({ into: { caps: [`desktop-app`] } })
+    expect((await one.pc.call()).status).toBe(`merged`)
+    await signedIn(one, ...signIns(one))
+    return one
+  }
+
+  const share = (one: Shared, teamId = one.teamId) =>
+    devicesRouter.createCaller(ctx(one.owner)).setShared({ deviceId: one.pc.into, teamId, shared: true })
+
+  it(`tells the owner of a computer that merged before what stayed, once, and moves nothing by itself`, async () => {
+    const one = await leftBehind()
+    await settle()
+    await db.delete(notifications).where(eq(notifications.teamId, one.teamId))
+    // Its app still is a device of its own, as far as anyone knows.
+    await one.pc.register(`desktop/0.14.222`)
+    expect(await toldOf(one.teamId)).toEqual([])
+    await db.update(installs).set({ deviceId: null }).where(eq(installs.deviceId, one.pc.fromRow.id))
+    await db.update(devices).set({ label: `Studio` }).where(eq(devices.id, one.pc.intoRow.id))
+    await one.pc.register(`desktop/0.14.222`)
+    await one.pc.register(`desktop/0.14.222`)
+    expect((await toldOf(one.teamId)).map((told) => told.title)).toEqual([`Studio is no longer shared`])
+    await expectAt(one, `from`)
+  })
+
+  it(`takes no other computer for the former device: another sign-in, an API key, a revoked install, a device in use`, async () => {
+    const other = await leftBehind((it) => [`a-${it.pc.into}`, `b-${it.pc.into}`])
+    const keyed = await leftBehind()
+    const now = new Date()
+    await db.delete(authSessions).where(eq(authSessions.id, `s-${keyed.pc.into}`))
+    await db.insert(apikeys).values({ id: `s-${keyed.pc.into}`, configId: `default`, referenceId: keyed.owner, key: id8(), createdAt: now, updatedAt: now })
+    const revoked = await leftBehind()
+    await db.update(installs).set({ revokedAt: new Date() }).where(eq(installs.deviceId, revoked.pc.intoRow.id))
+    // Two former devices on one sign-in: neither.
+    const two = await leftBehind()
+    await db.insert(devices).values({ userId: two.owner, deviceId: `second-${two.pc.from}`, label: `x`, kind: `desktop`, sharedTeamIds: [two.teamId], lastSeenAt: new Date(Date.now() - HOUR) })
+    await db.insert(deviceSignIns).values({ userId: two.owner, deviceId: `second-${two.pc.from}`, signInId: `s-${two.pc.into}` })
+    const busy = await leftBehind()
+    await db.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, busy.pc.fromRow.id))
+    // The app's own merge comes first: it writes the undo list.
+    const early = await leftBehind()
+    await session(early.owner, early.teamId, early.pc.from)
+    for (const one of [other, keyed, revoked, two, busy, early]) {
+      await share(one)
+      expect(await deviceOf(one.chat)).toBe(one.pc.from)
+      expect((await row(one.pc.fromRow.id)).sharedTeamIds).toEqual([one.teamId])
+    }
+    await settle()
+  })
+
+  it(`brings the chats left behind once the owner shares the service with that team`, async () => {
+    const one = await leftBehind()
+    const second = await team(one.boss, [one.owner])
+    await db.update(devices).set({ sharedTeamIds: [one.teamId, second] }).where(eq(devices.id, one.pc.fromRow.id))
+    const stays = await session(one.owner, second, one.pc.from, `ended`, { shared: true })
+    await share(one)
+    await expectAt(one, `into`)
+    expect((await row(one.pc.fromRow.id)).sharedTeamIds).toEqual([second])
+    expect(await deviceOf(stays)).toBe(one.pc.from)
+    await settle()
   })
 
   it(`leaves a team's agent alone when the caller only registered the id`, async () => {

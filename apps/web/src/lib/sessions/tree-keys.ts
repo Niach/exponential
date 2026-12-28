@@ -346,7 +346,7 @@ export async function createTreeKeyInTx(
 
 /** `lockTreeKeys` for many roots in ONE statement, in the order given (the
  *  callers sort, so two of them never wait on each other). */
-async function lockTreeKeysMany(tx: Tx, rootIds: readonly string[]): Promise<void> {
+export async function lockTreeKeysMany(tx: Tx, rootIds: readonly string[]): Promise<void> {
   if (rootIds.length === 0) return
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('session_keys:' || t.id)) FROM unnest(${sql.param([...rootIds])}::text[]) WITH ORDINALITY AS t(id, n) ORDER BY t.n`
