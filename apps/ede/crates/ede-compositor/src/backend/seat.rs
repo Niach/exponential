@@ -128,6 +128,21 @@ mod guard_tests {
         n != 0
     }
 
+    /// Whether every copy of the write end is gone, looking again for up to
+    /// 2 s: a child another test thread is starting holds a copy until its
+    /// exec, where `O_CLOEXEC` takes effect (#EXP-2944). A leaked descriptor
+    /// stays open.
+    pub(super) fn is_closed(reader: &OwnedFd) -> bool {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while is_open(reader) {
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        true
+    }
+
     /// #EDE-218 as it happened: libseat left errno 0 behind a failed
     /// ReleaseDevice, and smithay's libseat session handed it to rustix.
     fn rustix_takes_errno_zero(fd: OwnedFd) -> Result<(), String> {
@@ -143,14 +158,14 @@ mod guard_tests {
         // Before the fix this panic left through libinput's C frames and
         // aborted the compositor.
         assert!(!close_guarded(|| rustix_takes_errno_zero(fd)));
-        assert!(!is_open(&witness), "the descriptor outlived the panicking close");
+        assert!(is_closed(&witness), "the descriptor outlived the panicking close");
 
         let (fd, witness) = witnessed();
         assert!(!close_guarded(|| {
             drop(fd);
             Err("Device not taken")
         }));
-        assert!(!is_open(&witness));
+        assert!(is_closed(&witness));
         assert!(close_guarded(|| Ok::<(), String>(())));
     }
 
@@ -261,7 +276,7 @@ mod tests {
 
     #[test]
     fn a_close_the_seat_fails_or_panics_in_returns_and_the_descriptor_is_closed() {
-        use super::guard_tests::is_open;
+        use super::guard_tests::{is_closed, is_open};
         for close in [Close::Fails, Close::Panics] {
             let (session, closes) = Stall::new(close);
             let witness = session.witness.clone();
@@ -273,7 +288,7 @@ mod tests {
             // here and aborted the compositor.
             interface.close_restricted(fd);
             assert_eq!(closes.get(), 1);
-            assert!(!is_open(&witness), "the descriptor outlived the failed close");
+            assert!(is_closed(&witness), "the descriptor outlived the failed close");
         }
     }
 

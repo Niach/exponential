@@ -484,6 +484,20 @@ mod tests {
         dir
     }
 
+    /// Whether every app let go, looking again for up to 2 s: a child another
+    /// test thread is starting holds a copy of the lock file, and the lock
+    /// with it, until its exec (#EXP-2944). A leaked lock stays held.
+    fn all_let_go(dir: &Path) -> bool {
+        let until = Instant::now() + Duration::from_secs(2);
+        while any_open(dir) {
+            if Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        true
+    }
+
     #[test]
     fn the_launchd_agent_carries_the_switch() {
         let on = "<dict>\n  <key>RunAtLoad</key><true/>\n  <key>KeepAlive</key><true/>\n  <key>StandardOutPath</key><string>/l</string>\n</dict>";
@@ -515,7 +529,7 @@ mod tests {
         drop(app);
         assert!(any_open(&dir), "the other one is still open");
         drop(tray);
-        assert!(!any_open(&dir));
+        assert!(all_let_go(&dir), "nobody holds it any more");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
