@@ -50,13 +50,11 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-28-release-0-14-222",
-    date: "2026-12-28",
-    title: "Exponential 0.14.222 for Mac, Windows and Linux",
-    summary: "One icon in the tray shows what your computer is doing for you, and the app now brings everything along to keep working in the background.",
-    body: r##"- **One icon for your computer**: a single icon in the menu bar or tray opens a small window for CI and the voice agent, where you can turn each of them off.
-- **Run in the background**: the desktop app now brings along everything it needs for this, without installing the command line tool. The switch is in the computer's settings.
-- **Mac with the background service from the command line tool**: macOS asks for access to your local network one last time after this update. Later updates don't ask again."##,
+    id: "2026-12-29-android-0-14-191",
+    date: "2026-12-29",
+    title: "Android 0.14.191",
+    summary: "The chats list on Android loads again when a chat is waiting with a question or a plan.",
+    body: r"- **Chats list**: the list loads again when a chat is waiting with a question or a plan.",
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

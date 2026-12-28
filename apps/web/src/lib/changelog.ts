@@ -25,6 +25,13 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-29-android-0-14-191`,
+    date: `2026-12-29`,
+    title: `Android 0.14.191`,
+    summary: `The chats list on Android loads again when a chat is waiting with a question or a plan.`,
+    body: `- **Chats list**: the list loads again when a chat is waiting with a question or a plan.`,
+  },
+  {
     id: `2026-12-28-release-0-14-222`,
     date: `2026-12-28`,
     title: `Exponential 0.14.222 for Mac, Windows and Linux`,
