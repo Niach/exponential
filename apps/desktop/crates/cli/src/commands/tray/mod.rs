@@ -537,7 +537,7 @@ impl Tray {
     /// What changes without anybody pressing: files, time.
     fn look(&mut self) {
         self.app.look();
-        let waiting = matches!(self.setup, Some(Setup::Steps { .. }));
+        let waiting = matches!(self.setup, Some(Setup::Steps { .. })) || self.info.as_ref().is_some_and(|info| view::speaks(info).is_some());
         if self.asked.elapsed() >= if waiting { ASK_SOON } else { ASK_IDLE } {
             self.ask_now();
         }

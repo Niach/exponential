@@ -163,6 +163,27 @@ pub fn voice(dir: &Path, store: &Path, now: u64) -> crate::answers::Voice {
     voice_of(store, now, || etalk_crispasr::hearing_on_disk(dir))
 }
 
+/// What the answers' own voice still needs, on a computer that hears.
+pub fn speaks(dir: &Path, store: &Path, now: u64) -> crate::answers::Speaks {
+    use crate::answers::Speaks;
+    if let Some(need) = room(store) {
+        return Speaks::NoRoom(need);
+    }
+    // Only once its download runs: without a suitable graphics card none does.
+    match download(store, now) {
+        Some((got, total)) if total > 0 && !etalk_crispasr::voice_on_disk(dir) => {
+            Speaks::Coming { percent: (got.saturating_mul(100) / total).min(100) as u8, bytes: total }
+        }
+        _ => Speaks::Settled,
+    }
+}
+
+/// The free space a download here waits for.
+fn room(store: &Path) -> Option<String> {
+    let told = std::fs::read_to_string(store.join(crate::speech::ROOM_FILE)).ok()?;
+    Some(serde_json::from_str::<serde_json::Value>(&told).ok()?["need"].as_str()?.to_string())
+}
+
 fn voice_of(store: &Path, now: u64, on_disk: impl FnOnce() -> bool) -> crate::answers::Voice {
     use crate::answers::Voice;
     if deaf(store).is_some() {
@@ -222,6 +243,9 @@ pub fn speech_models(dir: &Path, store: &Path, now: u64) -> String {
                 got / MB
             )
         };
+    }
+    if let Some(need) = room(store) {
+        return format!("models wait for {need} of free space");
     }
     let files = models(dir);
     let partial: Vec<&(String, u64)> = files.iter().filter(|(n, _)| n.ends_with(".part")).collect();
@@ -296,6 +320,13 @@ mod tests {
         assert_eq!(speech_models(&dir, &dir, 200), "models on disk (2 MB)");
         // The answers' voice alone doesn't hear.
         assert_eq!(voice(&dir, &dir, 200), Voice::Loading(None));
+        use crate::answers::Speaks;
+        assert_eq!(speaks(&dir, &dir, 110), Speaks::Coming { percent: 50, bytes: 674_000_000 });
+        assert_eq!(speaks(&dir, &dir, 200), Speaks::Settled);
+        std::fs::write(dir.join(crate::speech::ROOM_FILE), r#"{"need": "2.7 GB"}"#).unwrap();
+        assert_eq!(speaks(&dir, &dir, 110), Speaks::NoRoom("2.7 GB".into()));
+        assert_eq!(speech_models(&dir, &dir, 200), "models wait for 2.7 GB of free space");
+        std::fs::remove_file(dir.join(crate::speech::ROOM_FILE)).unwrap();
         // It could not be fetched or loaded; then the person tries again.
         std::fs::write(dir.join(crate::speech::DEAF_FILE), r#"{"why": "no network"}"#).unwrap();
         assert_eq!(deaf(&dir).as_deref(), Some("no network"));

@@ -96,6 +96,23 @@ pub const DATA_DIR_FLAG: &str = "--data-dir";
 /// listener's `dial`, Fallback).
 pub const PROTOCOL: u32 = 11;
 
+const NO_ROOM: &str = "not enough free space: ";
+
+/// The error of a download that the disk has no room for.
+pub fn no_room(needed: u64, free: u64) -> String {
+    format!("{NO_ROOM}{} needed, {} free", gigabytes(needed), gigabytes(free))
+}
+
+/// How much space `error` asks for (`2.5 GB`); `None` = it's about something else.
+pub fn room_needed(error: &str) -> Option<&str> {
+    error.strip_prefix(NO_ROOM)?.split_once(" needed").map(|(needed, _)| needed)
+}
+
+/// Rounded up: with that much it fits.
+fn gigabytes(bytes: u64) -> String {
+    format!("{:.1} GB", (bytes as f64 / 1e8).ceil() / 10.0)
+}
+
 /// S-3: a worker stderr line starting with this is logged at debug (the
 /// rest at info): the call's per-second input level.
 pub const DEBUG_PREFIX: &str = "debug: ";
@@ -1639,6 +1656,14 @@ mod tests {
         assert!(decode_pcm("AQ==").is_err(), "an odd byte");
         assert!(decode_pcm("not base64!").is_err());
         assert_eq!((to_i16(1.5), to_i16(-1.0), to_i16(0.0)), (i16::MAX, -i16::MAX, 0));
+    }
+
+    #[test]
+    fn a_full_disk_says_how_much_it_takes() {
+        let error = no_room(2_693_270_528, 1_000_000_000);
+        assert_eq!(error, "not enough free space: 2.7 GB needed, 1.0 GB free");
+        assert_eq!(room_needed(&error), Some("2.7 GB"));
+        assert_eq!(room_needed("download https://x: error"), None);
     }
 
     #[test]

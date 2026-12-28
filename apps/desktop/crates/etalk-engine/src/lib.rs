@@ -1095,6 +1095,7 @@ fn bring_up(data_dir: &Path) -> Result<Loaded, NotUp> {
     }
     // #NEW-80: under the runtime's download lock (the transcriber fetches
     // into the same dir).
+    runtime::room_for(&[(&models_dir, &model_files)])?;
     runtime::fetching(|| artifact::ensure_all(&models_dir, &model_files, |received, _| report(runtime_total + received)))
         .map_err(|err| err.to_string())?;
     // The GGUFs are re-hashed before ggml parses them (~1-2 s for 2.2 GB).

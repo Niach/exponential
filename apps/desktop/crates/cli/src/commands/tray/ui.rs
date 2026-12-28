@@ -95,6 +95,9 @@ pub fn popup_height(data: &Value) -> f64 {
     if on("/need/show") {
         height += if on("/need/hasLine") { 152.0 } else { 126.0 };
     }
+    if on("/hasSpeaks") {
+        height += 30.0;
+    }
     if on("/noArc") {
         height += 50.0;
     }

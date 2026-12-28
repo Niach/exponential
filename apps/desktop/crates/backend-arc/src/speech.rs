@@ -289,12 +289,17 @@ impl EtalkSpeech {
 /// at most once a second; gone once a model is ready.
 pub const DOWNLOAD_FILE: &str = "download.json";
 
+/// `<store>/room.json` = `{need}` ("2.5 GB") while a download waits for free
+/// space on this computer.
+pub const ROOM_FILE: &str = "room.json";
+
 /// `<store>/deaf.json` = `{why}` while this computer can't hear: what it
 /// needs could not be fetched or loaded. Removing it asks to try again.
 pub const DEAF_FILE: &str = "deaf.json";
 
 struct DownloadProgress {
     path: PathBuf,
+    room: PathBuf,
     last: Mutex<Option<std::time::Instant>>,
     /// The bytes of the last report; `None` = no download runs.
     received: Mutex<Option<u64>>,
@@ -302,8 +307,11 @@ struct DownloadProgress {
 
 impl DownloadProgress {
     fn new(dir: &std::path::Path) -> Self {
+        let room = dir.join(ROOM_FILE);
+        let _ = std::fs::remove_file(&room);
         DownloadProgress {
             path: dir.join(DOWNLOAD_FILE),
+            room,
             last: Mutex::new(None),
             received: Mutex::new(None),
         }
@@ -327,6 +335,16 @@ impl DownloadProgress {
     }
 
     fn write(&self, event: &etalk::Event) {
+        match event {
+            etalk::Event::DownloadFailed { error } => {
+                if let Some(need) = etalk::room_needed(error) {
+                    let _ = std::fs::write(&self.room, serde_json::json!({ "need": need }).to_string());
+                }
+            }
+            etalk::Event::Downloading { received, total } if received < total => _ = std::fs::remove_file(&self.room),
+            etalk::Event::ModelReady => _ = std::fs::remove_file(&self.room),
+            _ => {}
+        }
         match event {
             etalk::Event::Downloading { received, total } => {
                 let mut last = self.last.lock().unwrap();

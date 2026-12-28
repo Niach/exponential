@@ -142,6 +142,9 @@ impl Engines {
         let runtime_total: u64 =
             if runtime::loaded().is_some() { 0 } else { build.artifacts().iter().map(|artifact| artifact.size).sum() };
         let total = runtime_total + models_total;
+        let runtime_dir = etalk_crispasr::runtime_dir_of(data_dir, build);
+        let runtime_files = if runtime::loaded().is_some() { &[] } else { build.artifacts() };
+        runtime::room_for(&[(&runtime_dir, runtime_files), (&dir, &MODELS)])?;
         runtime::get(data_dir, build, |received, _| progress(received, total))?;
         // #NEW-80: under the runtime's download lock: the speaker never
         // fetches into the same dir at once.

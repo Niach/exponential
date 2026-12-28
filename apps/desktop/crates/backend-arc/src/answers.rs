@@ -141,10 +141,23 @@ pub enum Voice {
     Deaf,
 }
 
+/// The voice of the answers here; until it is there they are text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Speaks {
+    /// Nothing to say: it speaks, or it never will.
+    Settled,
+    /// Its download, as far as it got, of `bytes`.
+    Coming { percent: u8, bytes: u64 },
+    /// What speech still has to fetch waits for this much free space.
+    NoRoom(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Info {
     pub who: Option<Who>,
     pub voice: Voice,
+    /// For this computer's own screens.
+    pub speaks: Speaks,
     pub options: Vec<(Who, State)>,
     /// The login and model picked for `who`, when that is a CLI.
     pub picked: Option<Choice>,
@@ -275,6 +288,11 @@ impl Looker {
                 crate::doctor::voice(&self.machine_dir, self.store.dir(), unix_now())
             } else {
                 Voice::Unavailable
+            },
+            speaks: if self.speech {
+                crate::doctor::speaks(&self.machine_dir, self.store.dir(), unix_now())
+            } else {
+                Speaks::Settled
             },
             options: vec![
                 (Who::Exponential, exponential),
