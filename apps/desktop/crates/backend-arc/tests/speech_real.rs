@@ -7,6 +7,9 @@
 //!
 //!   EXP_SPEECH_EXE=<exponential> EXP_SPEECH_READY=<data dir> unshare -rn \
 //!     cargo test -p backend-arc --test speech_real -- --ignored --nocapture
+//!
+//! On macOS `exponential` refuses to be started as the worker by a test:
+//! there EXP_SPEECH_EXE is etalk-engine's example `worker`.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -144,4 +147,56 @@ fn the_voice_follows_once_it_hears() {
     speech.listening(3);
     speech.speak(3, "Hello, this is the voice.", &how);
     assert!(matches!(next("a spoken answer", &answers), SpeechEvent::Audio { turn: 3, .. }));
+}
+
+/// A voice that ends the speech worker whenever it is brought up (a virtual
+/// graphics card, a hosted Mac's): after two crashes it is left alone, and
+/// the next question is heard and answered as text.
+///
+///   EXP_SPEECH_EXE=<exponential> EXP_SPEECH_NEW=<data dir> \
+///     cargo test -p backend-arc --test speech_real -- --ignored --nocapture a_crashing
+#[test]
+#[ignore = "needs the real `exponential`, up to 2.9 GB of downloads and a graphics card the voice crashes on"]
+fn a_crashing_voice_leaves_hearing_alone() {
+    let of = |name: &str| PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name} is not set")));
+    let (exe, data) = (of("EXP_SPEECH_EXE"), of("EXP_SPEECH_NEW"));
+    let store = data.join("arc");
+    std::fs::create_dir_all(&store).unwrap();
+    let (tx, rx) = flume::unbounded::<SpeechEvent>();
+    let how = SpeakAs { lang: arc_voice::Lang::En, voice: None };
+    let emit = Arc::new(move |event| {
+        let _ = tx.send(event);
+    });
+    let mut speech = EtalkSpeech::new(exe, data, &store, &how, emit);
+    let started = Instant::now();
+    let next = |what: &str, wait: u64, wanted: &dyn Fn(&SpeechEvent) -> bool| {
+        let until = Instant::now() + Duration::from_secs(wait);
+        while let Ok(event) = rx.recv_deadline(until) {
+            if wanted(&event) {
+                println!("{what} after {:.1} s: {event:?}", started.elapsed().as_secs_f64());
+                return Some(event);
+            }
+        }
+        None
+    };
+    let ended = |event: &SpeechEvent| matches!(event, SpeechEvent::Unavailable { deaf: true, .. });
+    // The daemon asks again after a worker's end, as this does.
+    let (mut turn, mut crashes) = (0, 0);
+    while crashes < 2 {
+        turn += 1;
+        speech.begin(turn, arc_voice::Lang::En);
+        let heard = next("hearing", 600, &|event| matches!(event, SpeechEvent::Listening { turn: of } if *of == turn) || ended(event));
+        if matches!(heard, Some(SpeechEvent::Listening { .. })) {
+            speech.listening(turn);
+            assert!(next("the crash", 900, &ended).is_some(), "the voice came up here: nothing to test");
+        }
+        crashes += 1;
+    }
+    turn += 1;
+    speech.begin(turn, arc_voice::Lang::En);
+    assert!(next("hearing without the voice", 60, &|event| matches!(event, SpeechEvent::Listening { turn: of } if *of == turn)).is_some());
+    speech.listening(turn);
+    assert!(next("another crash", 20, &ended).is_none(), "the voice wasn't left alone");
+    speech.speak(turn, "Hello.", &how);
+    assert!(next("the answer as text", 5, &|event| matches!(event, SpeechEvent::Spoken { turn: of } if *of == turn)).is_some());
 }
