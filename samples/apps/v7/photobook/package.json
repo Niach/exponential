@@ -794,9 +794,19 @@
               "result": {
                 "photos": [
                   {
+                    "id": "lib-f1",
+                    "name": "f1.jpg",
+                    "mimeType": "image/jpeg",
+                    "takenAt": "2026-01-01T00:00:00Z",
+                    "size": 1200,
                     "fileId": "f1"
                   },
                   {
+                    "id": "lib-f2",
+                    "name": "f2.jpg",
+                    "mimeType": "image/jpeg",
+                    "takenAt": null,
+                    "size": 1200,
                     "fileId": "f2"
                   }
                 ]
@@ -896,9 +906,19 @@
               "result": {
                 "photos": [
                   {
+                    "id": "lib-f2",
+                    "name": "f2.jpg",
+                    "mimeType": "image/jpeg",
+                    "takenAt": "2026-01-01T00:00:00Z",
+                    "size": 1200,
                     "fileId": "f2"
                   },
                   {
+                    "id": "lib-f3",
+                    "name": "f3.jpg",
+                    "mimeType": "image/jpeg",
+                    "takenAt": null,
+                    "size": 1200,
                     "fileId": "f3"
                   }
                 ]
