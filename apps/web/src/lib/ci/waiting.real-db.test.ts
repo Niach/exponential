@@ -306,7 +306,8 @@ describe.skipIf(!ready.ok)(`#EXP-2942: runs wait for a CI runner`, { timeout: 30
     const pr = await w.pr(1)
     const runId = idOf(await w.prPush(pr, `1`))
     const day = 24 * 3_600_000
-    await aged(runId, 7 * day - 60_000)
+    // Another file's tick runs an hour ahead.
+    await aged(runId, 7 * day - 2 * 3_600_000)
     await runs.ciTick()
     expect((await jobsOf(runId))[0]!.status).toBe(`queued`)
     await aged(runId, 7 * day + 60_000)

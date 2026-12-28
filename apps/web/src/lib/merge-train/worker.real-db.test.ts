@@ -67,7 +67,7 @@ const { sendSession } = await import(`@/lib/sessions/send`)
 const { applyPullRequestBase, recordPullRequestOpened } = await import(`@/lib/integrations/pr-sync`)
 const worker = await import(`@/lib/merge-train/worker`)
 const { endSession } = await import(`@/lib/sessions/lifecycle`)
-const { setForgeForTests } = await import(`@/lib/ecode/forge`)
+const { ForgeError, setForgeForTests } = await import(`@/lib/ecode/forge`)
 const { confirmRetry } = await import(`@/lib/merge-train/confirm`)
 confirmRetry.delaysMs = [0, 0, 0]
 
@@ -125,6 +125,8 @@ class FakeForge {
   cancelled: string[] = []
   /** #EXP-2580: the base's `.exponential/merge-train.json` (null = none). */
   trainConfig: string | null = null
+  /** #EXP-2942: reading it needs a CI runner, and that one is gone. */
+  noRunner = false
   /** #EXP-2580: a PR's changed paths (`pr.files`). */
   prFiles = new Map<number, string[]>()
   /** Runs as the worker reads a run's verdict (a person acting meanwhile). */
@@ -203,7 +205,10 @@ class FakeForge {
         )
         return { ok: true, runRef: null }
       },
-      readFile: async (_repo, path) => (path === `.exponential/merge-train.json` ? this.trainConfig : null),
+      readFile: async (_repo, path) => {
+        if (this.noRunner) throw new ForgeError(503, `The team device did not answer the read_file job in time`, `runner`)
+        return path === `.exponential/merge-train.json` ? this.trainConfig : null
+      },
       listFiles: async () => null,
       cancelRunsAt: async (_repo, sha) => {
         this.cancelled.push(sha)
@@ -403,6 +408,49 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeWait: null })
     await pass(w.repoId)
     expect((await prRow(a)).mergeState).toBe(`merged`)
+  })
+
+  it(`#EXP-2942: a runner that leaves before the base's rules are read ends no train; nothing lands until they are`, async () => {
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date())
+    let gate: TrainCheck = { name: `gate`, status: `queued`, conclusion: null }
+    fake.judge = () => ({ checks: [gate] })
+    const a = await w.pr(941)
+    await w.idle()
+    await pass(w.repoId)
+    const trainId = (await prRow(a)).mergeTrainId!
+    // Another server process: it has not read the file yet.
+    worker.resetMergeTrainForTests()
+    fake.noRunner = true
+    await pass(w.repoId, 2)
+    expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeTrainId: trainId })
+    gate = { name: `gate`, status: `completed`, conclusion: `success` }
+    fake.checks.set(`train-${trainId.slice(0, 8)}`, [gate])
+    await pass(w.repoId, 2)
+    expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeTrainId: trainId })
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    fake.noRunner = false
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `merged`, mergeAttempts: 0 })
+  })
+
+  it(`#EXP-2942: a runner gone as a train starts: the queue goes on two minutes later, not ten`, async () => {
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date())
+    const a = await w.pr(951)
+    await w.idle()
+    fake.noRunner = true
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `runner`, mergeAttempts: 0 })
+    fake.noRunner = false
+    await pass(w.repoId)
+    expect(fake.dispatches).toEqual([])
+    const later = new Date(Date.now() + worker.NO_RUNNER_BACKOFF_MS + 1000)
+    await runner(w, later)
+    await worker.runRepository(w.repoId, later)
+    expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeWait: null })
   })
 
   it(`#EXP-2942: no required names, and our CI never ran on a train: its checks hold no pull request back`, async () => {
