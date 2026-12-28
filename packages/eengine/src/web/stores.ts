@@ -8,7 +8,7 @@
 
 import type { RecordRow } from "@exponential_app/eui/host"
 
-import type { Vault } from "../broker"
+import type { Vault } from "../providers"
 import { LocalRecordStore, type RecordCommit, type RecordEvent, type RecordPersistence } from "../stores"
 import type { BlobStore } from "../tools"
 

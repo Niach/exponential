@@ -26,7 +26,7 @@ const root = join(import.meta.dir, `..`, `..`, `..`)
 const pathOf = (id: string) => join(root, fixture.dir, `${id}${fixture.fileSuffix}`)
 
 /** The signed samples outside the gallery, by id (`<dir>/<id><fileSuffix>`). */
-export const SIGNED_SAMPLES: readonly string[] = [`photobook`, `invoices`]
+export const SIGNED_SAMPLES: readonly string[] = [`invoices`]
 
 async function problemsOf(id: string): Promise<{ problem: string | null; unsigned: boolean }> {
   const verified = await verifyPackageFile(JSON.parse(readFileSync(pathOf(id), `utf8`)))
@@ -63,7 +63,8 @@ export async function checkSignedSamples(): Promise<{ problems: string[]; unsign
 // the same pinned key: `<dir>/v7/<id>/package.json` + its assets beside it
 // (`seed.json`). Hosts read them after the flag day (#VAPP-197); until then the
 // format 6 files above stay the ones served. #AOS-3: `HAND_WRITTEN_7` are
-// written in format 7 (the Photobook's device ports): signed as they are.
+// written in format 7 (the Photobook's device ports), with no format 6 file:
+// signed as they are.
 const HAND_WRITTEN_7: readonly string[] = [`photobook`]
 const v7Dir = (id: string) => join(root, fixture.dir, `v7`, id)
 const pinnedKey = fixture.signer.key.replace(/^ed25519:/, ``)
@@ -71,7 +72,7 @@ const pinnedKey = fixture.signer.key.replace(/^ed25519:/, ``)
 /** Every format 7 sample's problems: missing, unsigned, not the pinned key, or not verifying with its assets. */
 export async function checkFormat7Samples(): Promise<string[]> {
   const problems: string[] = []
-  for (const id of [...fixture.templates.map((t) => t.id), ...SIGNED_SAMPLES]) {
+  for (const id of [...fixture.templates.map((t) => t.id), ...SIGNED_SAMPLES, ...HAND_WRITTEN_7]) {
     let env: Record<string, unknown>
     try {
       env = JSON.parse(readFileSync(join(v7Dir(id), `package.json`), `utf8`))
@@ -98,18 +99,25 @@ if (import.meta.main) {
   }
   const seed = base64UrlDecode(process.env.EXP_APP_TEMPLATES_SEED ?? ``)
   if (seed?.length !== 32) throw new Error(`EXP_APP_TEMPLATES_SEED is 32 bytes, unpadded base64url`)
+  const sign7 = async (id: string, envelope: Record<string, unknown>) => {
+    const env = await signEnvelope(envelope, seed)
+    if (env.signature.key !== pinnedKey) throw new Error(`the seed's key is not the pinned one`)
+    writeFileSync(join(v7Dir(id), `package.json`), `${JSON.stringify(env, null, 2)}\n`)
+  }
   for (const id of [...fixture.templates.map((t) => t.id), ...SIGNED_SAMPLES]) {
     const file = JSON.parse(readFileSync(pathOf(id), `utf8`)) as Record<string, unknown>
     const signed = await signPackageFile(file, { name: fixture.signer.name, seed })
     if (signed.author.key !== fixture.signer.key) throw new Error(`the seed's key ${signed.author.key} is not the pinned ${fixture.signer.key}`)
     writeFileSync(pathOf(id), `${JSON.stringify(signed, null, 2)}\n`)
     console.log(`signed ${fixture.dir}/${id}${fixture.fileSuffix}`)
-    const converted = HAND_WRITTEN_7.includes(id) ? { envelope: JSON.parse(readFileSync(join(v7Dir(id), `package.json`), `utf8`)) as Record<string, unknown>, assets: {}, issues: [] } : convertPackage6({ file })
+    const converted = convertPackage6({ file })
     mkdirSync(v7Dir(id), { recursive: true })
     for (const [path, text] of Object.entries(converted.assets)) writeFileSync(join(v7Dir(id), path), text)
-    const env = await signEnvelope(converted.envelope, seed)
-    if (env.signature.key !== pinnedKey) throw new Error(`the seed's key is not the pinned one`)
-    writeFileSync(join(v7Dir(id), `package.json`), `${JSON.stringify(env, null, 2)}\n`)
+    await sign7(id, converted.envelope)
     console.log(`signed ${fixture.dir}/v7/${id}/package.json (${converted.issues.length} conversion issues)`)
+  }
+  for (const id of HAND_WRITTEN_7) {
+    await sign7(id, JSON.parse(readFileSync(join(v7Dir(id), `package.json`), `utf8`)))
+    console.log(`signed ${fixture.dir}/v7/${id}/package.json`)
   }
 }

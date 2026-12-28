@@ -1,9 +1,7 @@
 // VAPP-269: an `AppInstance`, one running app over a host's providers, the
-// twin of the crate's `instance.rs`: load and verify its package file,
-// drive its lifecycle (lifecycle.json) and carry out the effects, resolve
+// twin of the crate's `instance.rs`: check its package, drive its lifecycle (lifecycle.json) and carry out the effects, resolve
 // `records:<kind>` sources with genUI's one records query, dispatch
-// `records_*`, `app_navigate` and capability calls (the broker, the E5
-// bridge), and keep O1's outbox when the host has a sync provider
+// `records_*` and `app_navigate`, and keep O1's outbox when the host has a sync provider
 // (outbox.json: direct writes otherwise).
 
 import {
@@ -17,19 +15,14 @@ import {
   recordPolicy,
   recordsValue,
   validatePackage,
-  verifyPackageFile,
-  type PackageIssue,
   type RecordOp,
   type RecordRow,
   type RecordsValue,
 } from "@exponential_app/eui/host"
 
-import { Broker, type BrokerAnswer, type CallAudit, type ConsentSheet, type Failure, type Vault } from "./broker"
-import type { BrokerVerdict, Grants, GrantValue, ManifestEntry } from "./capabilities"
-import { grantsOnPackage, grantsRecord, type ConsentAnswer, type GrantVia, type SurfaceComponent } from "./consent"
 import { lifecycleStep, STOPPED, type LifecycleEffect, type LifecycleEvent, type LifecycleState } from "./lifecycle"
 import { outboxFlush, outboxMode, outboxOutcome, outboxPrune, outboxRequest, outboxRows, outboxWrites, type OutboxCall, type OutboxEntry, type OutboxResult, type OutboxWrite } from "./outbox"
-import { engineRecordRefusal, engineViewer, type EngineIdentity, type NetworkPolicy } from "./providers"
+import { engineRecordRefusal, engineViewer, type EngineIdentity, type Failure, type NetworkPolicy, type Vault } from "./providers"
 import type { EngineRecordStore, WriteBatch } from "./stores"
 import type { BlobStore, NativeCapability } from "./tools"
 
@@ -68,48 +61,21 @@ export interface EngineHostConfig {
   network: NetworkPolicy
   sync?: SyncTransport | null
   capabilities: readonly NativeCapability[]
-  audit?: CallAudit | null
   newId?: () => string
-}
-
-/** Why a package could not load: `signature` (signed, does not verify) or `invalid` (genUI refuses it). */
-export class LoadError extends Error {
-  constructor(
-    readonly kind: `signature` | `invalid`,
-    readonly issues: PackageIssue[],
-  ) {
-    super(`${kind}: ${issues.map((i) => `${i.path || `/`} ${i.message}`).join(`; `)}`)
-    this.name = `LoadError`
-  }
 }
 
 /** What a host function call answers. */
 export type CallResult =
   | { value: unknown }
-  /** The person decides first: paint the sheet, then `answerConsent` with the same call. */
-  | { ask: BrokerVerdict; sheet: ConsentSheet }
   /** Refused (the failed-action toast's reason). */
   | { refused: Failure }
 
 /** Where the instance keeps its last screen (lifecycle.json `persist`). */
 export const screenKey = (app: string): string => `eengine/screen/${app}`
 
-type Pkg = Record<string, unknown> & { id?: unknown; name?: unknown; records?: unknown; capabilities?: unknown; screens?: unknown }
+type Pkg = Record<string, unknown> & { id?: unknown; name?: unknown; records?: unknown; screens?: unknown }
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
-
-/** The package a file carries (`package`), or the value itself when it is a bare package. */
-export const packageOf = (file: unknown): unknown => (isObject(file) && isObject(file.package) ? file.package : file)
-
-/** VAPP-271: app UI reads a capability's answer as its `structuredContent`
- *  (an action step's `results.<name>`); an `isError` result is the call's
- *  refusal, its text the toast. */
-const brokered = (answer: BrokerAnswer): CallResult => {
-  if (!(`result` in answer)) return answer
-  const { result } = answer
-  if (result.isError) return { refused: { code: `failed`, message: result.content[0]?.text ?? `failed` } }
-  return { value: result.structuredContent ?? null }
-}
 
 const failure = (code: string, error: unknown): Failure =>
   isObject(error) && typeof error.code === `string` && typeof error.message === `string` ? { code: error.code, message: error.message } : { code, message: error instanceof Error ? error.message : String(error) }
@@ -134,48 +100,18 @@ export class AppInstance {
     private readonly config: EngineHostConfig,
     readonly pkg: Pkg,
     readonly appId: string,
-    readonly signer: string | null,
-    readonly broker: Broker,
     lastScreen: string | null,
   ) {
     this.lastScreen = lastScreen
   }
 
-  /** Load a package file (or a bare package): verify its signature when it
-   *  carries one, validate the package, reconcile its grants. */
-  static async load(config: EngineHostConfig, file: unknown): Promise<AppInstance> {
-    const verification = await verifyPackageFile(file)
-    if (verification.status === `invalid`) throw new LoadError(`signature`, verification.issues)
-    const pkg = packageOf(file)
+  /** Check the package (genUI's rules; its issues throw) and read where the app was. */
+  static async load(config: EngineHostConfig, pkg: unknown): Promise<AppInstance> {
     const issues = validatePackage(pkg)
-    if (issues.length) throw new LoadError(`invalid`, issues)
+    if (issues.length) throw new Error(`invalid: ${issues.map((i) => `${i.path || `/`} ${i.message}`).join(`; `)}`)
     const p = pkg as Pkg
     const appId = typeof p.id === `string` ? p.id : ``
-    const signer = verification.status === `valid` ? verification.author.key : null
-    const manifest: ManifestEntry[] = Array.isArray(p.capabilities) ? (p.capabilities as ManifestEntry[]) : []
-    const key = grantsRecord(appId, signer ?? ``, manifest, {}).key
-    const [storedGrants, lastScreen] = await Promise.all([config.vault.read(key).catch(() => null), config.vault.read(screenKey(appId)).catch(() => null)])
-    const broker = new Broker({
-      appId,
-      appName: typeof p.name === `string` ? p.name : appId,
-      signer: signer ?? ``,
-      manifest,
-      grants: grantsOnPackage(storedGrants, signer ?? ``, manifest),
-      capabilities: config.capabilities,
-      vault: config.vault,
-      blobs: config.blobs,
-      screens: packageScreens(p).map((s) => s.template),
-      audit: config.audit ?? null,
-    })
-    return new AppInstance(config, p, appId, signer, broker, lastScreen)
-  }
-
-  get manifest(): readonly ManifestEntry[] {
-    return this.broker.manifest
-  }
-
-  grants(): Grants {
-    return this.broker.grants()
+    return new AppInstance(config, p, appId, await config.vault.read(screenKey(appId)).catch(() => null))
   }
 
   get state(): LifecycleState {
@@ -199,28 +135,12 @@ export class AppInstance {
     return this.config.clock?.() ?? new Date().toISOString()
   }
 
-  /** The person answered the sheet of an Ask for this call (the answer is the gesture). */
-  async answerConsent(name: string, args: unknown, verdict: BrokerVerdict, answer: ConsentAnswer): Promise<CallResult> {
-    return brokered(await this.broker.answer(`ui`, null, name, args, verdict, answer))
-  }
-
-  /** The Permissions sheet's Switch: only the ConsentUi, after a gesture. Answers the refusal, or null. */
-  setGrant(via: GrantVia, gesture: boolean, scope: string, value: GrantValue | null): string | null {
-    return this.broker.setGrant(via, gesture, scope, value)
-  }
-
-  /** The Permissions sheet (a genUI surface). */
-  permissionsSheet(): SurfaceComponent[] {
-    return this.broker.permissionsSheet()
-  }
-
   /** One lifecycle event: the next state, with its effects carried out
    *  (open → the WindowHost, persist → the Vault, flush → the outbox).
    *  Answers the effects (sources and automations are the host's). */
   async event(event: LifecycleEvent): Promise<LifecycleEffect[]> {
     const { state, effects } = lifecycleStep(this.stateNow, event, { pkg: { id: this.appId, screens: this.pkg.screens }, lastScreen: parseLast(this.lastScreen) })
     this.stateNow = state
-    this.broker.setForeground(state.phase === `foreground`)
     for (const effect of effects) {
       if (effect.effect === `open`) this.config.window.open(this.appId, effect.screen, effect.params, `replace`)
       else if (effect.effect === `persist`) {
@@ -260,8 +180,8 @@ export class AppInstance {
   }
 
   /** A host function call from the app's UI: `records_upsert` /
-   *  `records_delete` / `records_batch`, `app_navigate`, or a capability
-   *  (`<capability>.<tool>`, through the broker). `newIds` = the client ids of
+   *  `records_delete` / `records_batch` or `app_navigate` (the device's
+   *  functions are the host's, `devices.ts`). `newIds` = the client ids of
    *  its creates, in order. */
   async call(name: string, args: unknown, newIds: readonly string[] = []): Promise<CallResult> {
     const a = isObject(args) ? args : {}
@@ -280,7 +200,7 @@ export class AppInstance {
         return { value: null }
       }
       default:
-        return brokered(await this.broker.call(`ui`, null, name, args))
+        return { refused: { code: `UNKNOWN_TOOL`, message: `unknownTool` } }
     }
   }
 

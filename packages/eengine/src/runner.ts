@@ -1,7 +1,6 @@
 // E6 (#VAPP-266 … #VAPP-269): the runner, the prebuilt shell an exported app
 // runs in on macOS, Windows, Linux, Android, iOS and the web. It has no chrome
-// of its own: its navigation, its Permissions entry, a package that cannot
-// load and the failed-action toast are genUI surfaces made of existing
+// of its own: its navigation, a package that cannot load and the failed-action toast are genUI surfaces made of existing
 // components, built here once (the Rust twin `eengine::runner` replays the
 // same cases; Swift and Kotlin reach it over `eengine-ffi`). Locked by
 // `fixtures/runner.json`.
@@ -9,14 +8,14 @@
 import { navScreens, packageScreens } from "@exponential_app/eui/host"
 
 import fixture from "../fixtures/runner.json" with { type: "json" }
-import type { ManifestEntry } from "./capabilities"
-import { scopeDef } from "./capabilities"
-import type { SurfaceComponent } from "./consent"
 import type { NetworkPolicy } from "./providers"
 
 export const RUNNER_COPY = fixture.copy
 export const RUNNER_BUNDLE = fixture.bundle
 export const RUNNER_SHELL = fixture.shell
+
+/** One component of a genUI surface. */
+export type SurfaceComponent = Record<string, unknown> & { id: string; component: string }
 
 export type FormFactor = `wide` | `compact`
 export type RunnerFailure = `missing` | `config` | `signature` | `invalid` | `busy`
@@ -69,86 +68,62 @@ export function runnerConfig(input: unknown): { config: RunnerConfig | null; iss
 
 // ---------------------------------------------------------------- the shell
 
-type Pkg = Record<string, unknown> & { name?: unknown; templates?: unknown; screens?: unknown; capabilities?: unknown }
+type Pkg = Record<string, unknown> & { name?: unknown; templates?: unknown; screens?: unknown }
 type Template = Record<string, unknown> & { components?: unknown; data?: unknown }
 
-const manifestOf = (pkg: Pkg): ManifestEntry[] => (Array.isArray(pkg.capabilities) ? (pkg.capabilities as ManifestEntry[]) : [])
-
-/** Does the package declare an `ask` scope (the shell then offers Permissions)? */
-export function runnerHasPermissions(pkg: Pkg): boolean {
-  return manifestOf(pkg).some((m) => {
-    const def = scopeDef(m.id)
-    return !!def && !def.scope.hostOnly && def.scope.consent === `ask`
-  })
-}
-
-const event = (name: string, context?: Record<string, unknown>) => ({ event: context ? { name, context } : { name } })
+const navigate = (screen: unknown) => ({ event: { name: `runner.navigate`, context: { screen } } })
 
 /** The shell around one screen's template: its components (the template's root becomes `runner_page`) and its extra data. */
 function shellComponents(pkg: Pkg, screen: string, components: SurfaceComponent[], formFactor: FormFactor): { components: SurfaceComponent[]; data: Record<string, unknown> | null } {
   const nav = navScreens(pkg)
-  const permissions = runnerHasPermissions(pkg)
-  const tabs = nav.length >= 2
   const page = components.map((c) => (c.id === `root` ? { ...c, id: `runner_page` } : c))
-  if (!tabs && !permissions)
+  if (nav.length < 2)
     return { components: [{ id: `root`, component: `Box`, style: { display: `flex`, flexDirection: `column`, height: `100%`, overflowY: `auto` }, children: [`runner_page`] }, ...page], data: null }
   const S = fixture.shell
   if (formFactor === `wide`) {
-    const nav_children = [`runner_title`, ...(tabs ? [`runner_screens`] : []), ...(permissions ? [`runner_permissions`] : [])]
     const shell: SurfaceComponent[] = [
       { id: `root`, component: `Stack`, direction: `horizontal`, gap: `none`, align: `stretch`, style: { height: `100%` }, children: [`runner_sidebar`] },
       { id: `runner_sidebar`, component: `Sidebar`, width: S.sidebarWidth, collapseBelow: `never`, children: [`runner_scroll`], slots: { sidebar: `runner_nav` } },
       { id: `runner_scroll`, component: `Box`, style: { display: `flex`, flexDirection: `column`, flexGrow: 1, minHeight: 0, overflowY: `auto` }, children: [`runner_page`] },
-      { id: `runner_nav`, component: `Stack`, gap: `sm`, style: { padding: `$spacing.sm` }, children: nav_children },
+      { id: `runner_nav`, component: `Stack`, gap: `sm`, style: { padding: `$spacing.sm` }, children: [`runner_title`, `runner_screens`] },
       { id: `runner_title`, component: `Heading`, text: typeof pkg.name === `string` ? pkg.name : ``, level: S.titleLevel },
+      { id: `runner_screens`, component: `List`, children: nav.map((_, i) => `runner_screen_${i}`) },
+      ...nav.map((s, i) => ({
+        id: `runner_screen_${i}`,
+        component: `Row`,
+        title: s.title ?? s.template,
+        ...(s.icon ? { icon: s.icon } : {}),
+        selected: s.template === screen,
+        density: `compact`,
+        pressable: true,
+        on: { press: navigate(s.template) },
+      })),
     ]
-    if (tabs)
-      shell.push(
-        { id: `runner_screens`, component: `List`, children: nav.map((_, i) => `runner_screen_${i}`) },
-        ...nav.map((s, i) => ({
-          id: `runner_screen_${i}`,
-          component: `Row`,
-          title: s.title ?? s.template,
-          ...(s.icon ? { icon: s.icon } : {}),
-          selected: s.template === screen,
-          density: `compact`,
-          pressable: true,
-          on: { press: event(`runner.navigate`, { screen: s.template }) },
-        })),
-      )
-    if (permissions)
-      shell.push({ id: `runner_permissions`, component: `Row`, title: fixture.copy.permissions, icon: S.permissionsIcon, density: `compact`, pressable: true, on: { press: event(`runner.permissions`) } })
     return { components: [...shell, ...page], data: null }
   }
-  const bar = [...(tabs ? [`runner_tabs_box`] : []), ...(permissions ? [`runner_permissions`] : [])]
   const shell: SurfaceComponent[] = [
     { id: `root`, component: `Stack`, gap: `none`, style: { height: `100%` }, children: [`runner_main`, `runner_separator`, `runner_bar`] },
     { id: `runner_main`, component: `Box`, style: { display: `flex`, flexDirection: `column`, flexGrow: 1, minHeight: 0, overflowY: `auto` }, children: [`runner_page`] },
     { id: `runner_separator`, component: `Separator` },
-    { id: `runner_bar`, component: `Stack`, direction: `horizontal`, gap: `sm`, align: `center`, justify: `end`, style: { padding: `$spacing.sm` }, children: bar },
+    { id: `runner_bar`, component: `Stack`, direction: `horizontal`, gap: `sm`, align: `center`, justify: `end`, style: { padding: `$spacing.sm` }, children: [`runner_tabs_box`] },
+    { id: `runner_tabs_box`, component: `Box`, style: { display: `flex`, flexDirection: `column`, flexGrow: 1, minWidth: 0 }, children: [`runner_tabs`] },
+    {
+      id: `runner_tabs`,
+      component: `Tabs`,
+      tabs: nav.map((s) => ({ label: s.title ?? s.template, value: s.template, ...(s.icon ? { icon: s.icon } : {}) })),
+      value: { "@path": `/runner/screen` },
+      fill: true,
+      on: { change: navigate({ "@path": `/runner/screen` }) },
+    },
   ]
-  if (tabs)
-    shell.push(
-      { id: `runner_tabs_box`, component: `Box`, style: { display: `flex`, flexDirection: `column`, flexGrow: 1, minWidth: 0 }, children: [`runner_tabs`] },
-      {
-        id: `runner_tabs`,
-        component: `Tabs`,
-        tabs: nav.map((s) => ({ label: s.title ?? s.template, value: s.template, ...(s.icon ? { icon: s.icon } : {}) })),
-        value: { "@path": `/runner/screen` },
-        fill: true,
-        on: { change: event(`runner.navigate`, { screen: { "@path": `/runner/screen` } }) },
-      },
-    )
-  if (permissions)
-    shell.push({ id: `runner_permissions`, component: `Button`, label: fixture.copy.permissions, icon: S.permissionsIcon, size: `icon`, variant: `ghost`, on: { press: event(`runner.permissions`) } })
-  return { components: [...shell, ...page], data: tabs ? { runner: { screen } } : null }
+  return { components: [...shell, ...page], data: { runner: { screen } } }
 }
 
 /**
  * The package the runner's painter installs: every screen's template wrapped
  * in the shell for `formFactor`. A package without screens gets one, its first
- * template. The Engine keeps the ORIGINAL package (its signature, its grants);
- * only the painter sees this one.
+ * template. The Engine keeps the ORIGINAL package; only the painter
+ * sees this one.
  */
 export function runnerPackage(pkg: Pkg, formFactor: FormFactor): Pkg {
   const templates = pkg.templates && typeof pkg.templates === `object` ? (pkg.templates as Record<string, Template>) : {}

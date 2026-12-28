@@ -691,8 +691,7 @@ unambiguous. `mangle(s)` = §14.3's id mangle without collision suffixes.
   - two or more → INVALID_FUNCTION_CALL `ambiguous tool name`.
 - Engine capability SCOPE ids (`photos.read`, `print.pdf` …) are not
   function names and keep their dots. Capability names become
-  `^[a-z][a-z0-9]*$` (no `-` or `_`) in `eengine` `capabilities.json`
-  `scopePattern`, so `<capability>_<tool>` splits at its first `_`.
+  `^[a-z][a-z0-9]*$` (no `-` or `_`), so `<capability>_<tool>` splits at its first `_`.
 
 **Reserved host prefixes**: `HOST_FUNCTION_PREFIXES` = `actions_`,
 `harness_`, `exponential_`, `tools_`, `upstream_`, `camera_`,
@@ -1579,7 +1578,7 @@ element, SwiftUI, Compose, gpui) through `conformance/manifest.json`
 | `prompt-budget.json` | the prompt teaches 1.0; still under 10,000 tokens | ✓ | | | | |
 | `packages/domain-contract/fixtures/app-actions.json`, `via-app.json` | `exponential_` prefix, flat names | ✓ (web) | ✓ (domain) | ✓ (iOS) | ✓ (Android) | |
 | `packages/emcp/fixtures/exposes.json`, `automations.json` | flat `run.action`/function names | ✓ | ✓ | | | |
-| `packages/eengine/fixtures/capabilities.json` | capability name pattern, flat tool function names | ✓ | ✓ | ✓ | ✓ | |
+| `packages/eengine/fixtures/device-ports.json` | capability name pattern, flat tool function names | ✓ | ✓ | ✓ | ✓ | |
 | `eval/fixtures/*`, `eval/baseline-1181/*`, `samples/exponential-ui/shared/surface.jsonl` | `upgrade09` output | ✓ | | | | |
 
 The vendor tree is `vendor/a2ui/v1_0/`:

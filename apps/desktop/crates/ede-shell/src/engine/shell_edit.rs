@@ -1,6 +1,5 @@
-//! `shell_edit` (#VAPP-273): the host-only `shell.edit` capability
-//! (capabilities.json: `hostOnly`, so no app can declare it and the Engine's
-//! broker refuses it for every app) as the one tool the desktop's OWN agent
+//! `shell_edit` (#VAPP-273): the shell's own `shell.edit` capability (no app
+//! can declare it: there is no such port) as the one tool the desktop's OWN agent
 //! (the shell's chat, #EDE-58) gets on its hub next to the noun subset. It
 //! writes one shell document: genUI's validator first (a refused document
 //! writes nothing and answers its issues), then the person's consent in

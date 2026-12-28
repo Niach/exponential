@@ -28,7 +28,7 @@ pub const CAPABILITY_PORT_KINDS: &[(&str, &str)] = &[
 ];
 /// #VAPP-313 ports.json `capabilityPorts.unmapped`.
 pub const CAPABILITY_UNMAPPED: &[(&str, &str)] = &[("camera", "no v1 tool definition"), ("clipboard", "no v1 tool definition"), ("location", "no v1 tool definition"), ("shell", "host only")];
-/// capabilities.json: a scope id → its tools.
+/// A capability scope's id → its tools.
 pub const CAPABILITY_SCOPE_TOOLS: &[(&str, &[&str])] = &[
     ("camera.capture", &["capture"]),
     ("clipboard.read", &["read"]),

@@ -9,7 +9,7 @@ import { rendererFindings } from "./renderer-check"
 
 const ROOT = join(__dirname, `..`, `..`, `..`, `..`, `..`, `..`)
 const V7 = join(ROOT, `samples/apps/v7`)
-// The converted ones: a v7 sample beside its format 6 file (the gallery templates and photobook; erechner's are compiled desktop samples).
+// The converted ones: a v7 sample beside its format 6 file (the gallery templates; the Photobook is written in format 7, erechner's are compiled desktop samples).
 const ids = readdirSync(V7).filter((id) => existsSync(join(V7, id, `package.json`)) && existsSync(join(ROOT, `samples/apps/${id}.app.json`))).sort()
 const v7 = (id: string) => JSON.parse(readFileSync(join(V7, id, `package.json`), `utf8`)) as Record<string, any>
 

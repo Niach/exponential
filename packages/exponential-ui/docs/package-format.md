@@ -601,10 +601,9 @@ links an owner can turn on; nothing is public until one does.
 
 VAPP-260 (since format version 5, `src/host/capabilities.ts`, Rust
 `host::capabilities`, `fixtures/host-router.json` `acme.capabilities` /
-`acme.badcapabilities`; the runtime: `packages/eengine`
-`fixtures/capabilities.json` + `consent.json`). `capabilities` is the
-package's **capability manifest**: the most its UI and its agents may reach
-through the Engine's broker, and what a bundler maps onto platform permissions.
+`acme.badcapabilities`). `capabilities` is the package's **capability
+manifest**. The 6 → 7 converter turns it into device ports; a format 7 app
+declares ports instead.
 
 ```jsonc
 "capabilities": [
@@ -617,14 +616,12 @@ through the Engine's broker, and what a bundler maps onto platform permissions.
   `clipboard.write`, `files.read`, `files.write`, `http.fetch`,
   `location.read`, `notifications.post`, `photos.read`, `print.pdf`,
   `share.send` (`catalog/host.json` `package.capabilities.scopes`), each at
-  most once. A host's own scopes (eDE's `shell.edit`) are never declarable.
-- `why` = the author's line on the consent sheet, 1 to 200 characters.
+  most once.
+- `why` = the author's line, 1 to 200 characters.
 - `origins` = required for `http.fetch` and refused anywhere else: a
   non-empty list of distinct `https://host[:port]` origins (lowercase, no
-  path). A call to any other origin is refused.
-- Declaring is not granting: the person answers the Engine's consent sheet
-  (an `ask` scope, once) or the platform picker (`files.*`, `print.pdf`,
-  `share.send`, every call). Absent = no capabilities.
+  path).
+- Absent = no capabilities.
 
 ## Expressions
 
