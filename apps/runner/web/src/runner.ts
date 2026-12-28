@@ -17,7 +17,6 @@ import { kindName7, verifyEnvelope } from "@exponential_app/eui/host/package7"
 import {
   AppInstance,
   CAPABILITY_TOOLS,
-  Devices,
   LoadError,
   RUNNER_BUNDLE,
   createsOf,
@@ -42,6 +41,7 @@ import {
   type SurfaceComponent,
   type Vault,
 } from "@exp/eengine"
+import { Devices } from "@exp/eengine/devices"
 import type { ExpressEngine } from "@exp/eengine/express"
 import { expressApp, runExpressAction, type ExpressApp, type UiEffect } from "@exp/eengine/express-run"
 import lifecycle from "@exp/eengine/fixtures/lifecycle.json" with { type: "json" }
@@ -292,22 +292,32 @@ export class Runner {
     return out
   }
 
+  /** The landing an action waits for: one at a time. */
+  private landing: Promise<unknown> = Promise.resolve()
+
   /** One press of a format 7 app's action: the engine over the app's rows,
    *  the commit as one batch, its device calls, then its effects. */
   private async runAction({ app, devices, storage, deviceId }: Running, call: FunctionCallInfo, action: string): Promise<FunctionOutcome> {
     const instance = this.instance!
+    const read = async () => (await storage.rows(instance.appId)).map((r) => ({ id: r.id, kind: r.kind, data: r.data ?? {}, authorId: r.authorId ?? null, createdBy: r.createdBy ?? null }))
     let engine: ExpressEngine
+    let rows: Awaited<ReturnType<typeof read>>
     try {
       engine = await this.options.loadEngine()
+      rows = await read()
     } catch {
       this.toast(`failed`)
       return { decision: `allow`, error: `failed` }
     }
-    const rows = async () => (await storage.rows(instance.appId)).map((r) => ({ id: r.id, kind: r.kind, data: r.data ?? {}, authorId: r.authorId ?? null, createdBy: r.createdBy ?? null }))
     const result = await runExpressAction(app, instance.appId, action, call.args, {
       engine,
-      rows: await rows(),
-      reload: rows,
+      rows,
+      reload: read,
+      exclusive: (landing) => {
+        const landed = this.landing.then(landing)
+        this.landing = landed.catch(() => {})
+        return landed
+      },
       commit: async (writes) => {
         const answer = await instance.call(`records_batch`, { writes })
         if (`refused` in answer) throw new Error(answer.refused.message)

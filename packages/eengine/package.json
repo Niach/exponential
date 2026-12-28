@@ -29,6 +29,7 @@
     "./broker": "./src/broker.ts",
     "./stores": "./src/stores.ts",
     "./instance": "./src/instance.ts",
+    "./devices": "./src/devices.ts",
     "./express": "./src/express.ts",
     "./express-host": "./src/express-host.ts",
     "./express-run": "./src/express-run.ts",

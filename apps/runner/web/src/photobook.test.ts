@@ -60,7 +60,7 @@ async function open(natives: Record<string, Answer> = {}, file: unknown = unsign
   const surface = (name: string) => runner.host.surface(runner.surfaceId(name))
   const rows = async (kind: string) => (await records.rows(ID)).filter((r) => r.kind === kind)
   const toast = () => surface(`toast`)?.components.map((c) => ({ ...c })) ?? null
-  return { runner, calls, blobs, press, surface, rows, toast }
+  return { runner, records, calls, blobs, press, surface, rows, toast }
 }
 
 const album = async (t: Awaited<ReturnType<typeof open>>) => {
@@ -170,6 +170,51 @@ describe(`the format 7 Photobook`, () => {
     change = () => write({ photos })
     expect((await t.press(`actions_addPhotos`, { page: page.id })).error).toBe(`failed`)
     expect((await t.rows(`Page`))[0]!.data!.photos).toEqual(photos)
+  })
+
+  test(`two actions pressed at once both land`, async () => {
+    const t = await open({ photos: () => ({ structuredContent: { photos: [{ id: `p`, name: `lake.jpg`, mimeType: `image/jpeg`, takenAt: null, data: JPG }] } }) })
+    const id = await album(t)
+    await t.press(`actions_addPage`, { album: id })
+    const page = (await t.rows(`Page`))[0]!.id
+    const both = await Promise.all([t.press(`actions_addPhotos`, { page }), t.press(`actions_addPhotos`, { page })])
+    // Both pickers were asked for 3; the second lands only if it would still be.
+    const photos = (await t.rows(`Page`))[0]!.data!.photos as string[]
+    expect(photos).toHaveLength(1 + both.filter((r) => !r.error).length)
+    const file = edited((body) => {
+      body.actions.add = { params: [{ name: `album`, type: `Ref<Album>` }], uses: [], steps: [{ op: `update`, target: `album`, fields: { title: `album.title + "!"` } }] }
+    })
+    const u = await open({}, file)
+    const other = await album(u)
+    await Promise.all([u.press(`actions_add`, { album: other }), u.press(`actions_add`, { album: other })])
+    expect((await u.rows(`Album`))[0]!.data!.title).toBe(`Summer!!`)
+  })
+
+  test(`new photos clear the PDF made before them`, async () => {
+    const t = await open()
+    const id = await album(t)
+    await t.press(`actions_addPage`, { album: id })
+    const [page] = await t.rows(`Page`)
+    const pdf = () => (t.surface(`app`)!.data as { pdf?: unknown }).pdf
+    await t.press(`actions_exportPdf`, { title: `Summer`, blocks: [{ heading: `Summer` }, { pageBreak: true }] })
+    expect(pdf()).toMatchObject({ name: `Summer.pdf` })
+    await t.press(`actions_addPhotos`, { page: page!.id })
+    expect(pdf()).toBeNull()
+  })
+
+  test(`records that can't be read, and more device reads than a run may make, are toasts`, async () => {
+    const t = await open()
+    const rows = t.records.rows
+    t.records.rows = async () => Promise.reject(new Error(`disk`))
+    expect((await t.press(`actions_newAlbum`, { title: `Summer` })).error).toBe(`failed`)
+    expect(t.toast()![0]).toMatchObject({ title: `That didn't work.` })
+    t.records.rows = rows
+    const many = edited((body) => {
+      body.actions.many = { params: [], uses: [`photos`], steps: Array.from({ length: 33 }, () => ({ op: `port`, port: `photos`, call: `pick`, args: { limit: `1` }, let: `got` })).map((s, i) => ({ ...s, let: `got${i}` })) }
+    })
+    const u = await open({ photos: () => ({ structuredContent: { photos: [{ id: `p`, name: `lake.jpg`, mimeType: `image/jpeg`, takenAt: null, data: JPG }] } }) }, many)
+    expect((await u.press(`actions_many`)).error).toBe(`portFailed`)
+    expect(u.toast()![0]).toMatchObject({ title: `That didn't work.` })
   })
 
   test(`the system's no and a capability this browser lacks are toasts; the app goes on`, async () => {
