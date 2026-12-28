@@ -180,6 +180,51 @@ class RunnerControllerTest {
         assertNull(h.controller.appFile("../a"))
     }
 
+    /** #AOS-3: a press as genUI's host runs it: the action, the surface's data, then the rest. */
+    private suspend fun Harness.press(action: String, vararg args: Pair<String, Any?>): Map<String, JsonValue?> {
+        val plan = controller.action(action, obj(*args).v).getOrElse { return emptyMap() }
+        assertEquals("the engine wrote the records", emptyList<JsonValue>(), plan.writes)
+        plan.after!!.invoke()
+        return plan.sets.toMap()
+    }
+
+    @Test
+    fun thePhotobookRunsItsActionsOverTheDevice() = runBlocking {
+        val h = Harness()
+        assertTrue(h.start(Fixtures.photobook()))
+        assertEquals("the bundle's id", "at.acme.album", h.controller.app!!.appId())
+        h.controller.setFormFactor(RunnerFormFactor.COMPACT)
+        h.controller.lifecycle("""{"type":"launch"}""")
+        val rows = HashMap<String, List<JsonValue>>()
+        for (kind in listOf("Album", "Page")) h.controller.bindSource("records:$kind") { rows[kind] = it!!["rows"]!!.array!! }
+        withTimeout(5000) { while (rows.size < 2) yield() }
+
+        assertEquals(mapOf("/draft" to JsonValue.Str("")), h.press("newAlbum", "title" to "Summer"))
+        val album = rows["Album"]!!.single()["id"]!!.string!!
+        // The picker the person closed: nothing lands, nothing is said.
+        assertEquals(emptyMap<String, JsonValue?>(), h.press("addPage", "album" to album))
+        assertEquals(1 to 0, h.photos.calls to rows["Page"]!!.size)
+        assertNull(h.painter.surfaces[RunnerSurfaces.TOAST])
+        h.photos.answer = """{"photos":[{"id":"p1","name":"lake.jpg","mimeType":"image/jpeg","takenAt":null,"data":"${Fixtures.photo()}"}]}"""
+        h.press("addPage", "album" to album, "caption" to "At the lake")
+        val photo = rows["Page"]!!.single()["photos"]!!.array!!.single().string!!
+        assertTrue("the page's picture is the app's file", h.controller.appFile(photo)!!.isNotEmpty())
+
+        val pdf = h.press("exportPdf", "title" to "Summer", "blocks" to listOf(mapOf("heading" to "Summer"), mapOf("pageBreak" to true)))["/pdf"]!!
+        assertTrue(String(h.controller.appFile(pdf["fileId"]!!.string!!)!!, Charsets.ISO_8859_1).startsWith("%PDF"))
+        // A button's own call: no consent sheet; the system's "no" is a toast.
+        val save = obj("fileId" to pdf["fileId"]!!.string, "name" to "Summer.pdf")
+        assertEquals(true, h.controller.call("files_save", save)!!["saved"]!!.bool)
+        h.files.answer = null
+        assertNull(h.controller.call("files_save", save))
+        assertEquals(JsonValue.parse(runnerToast("The disk is full")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
+        // The app's own refusal.
+        h.press("newAlbum", "title" to " ")
+        assertEquals(JsonValue.parse(runnerToast("Name the album first")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
+        assertEquals(1, rows["Album"]!!.size)
+        assertFalse(h.painter.surfaces.containsKey(RunnerSurfaces.CONSENT))
+    }
+
     @Test
     fun runnerBlobsKeepTheEnginesLayout() {
         val root = java.nio.file.Files.createTempDirectory("runner-blobs").toFile()

@@ -2,6 +2,7 @@ package at.exponential.runner
 
 import at.exponential.engine.ffi.Capability
 import at.exponential.engine.ffi.Engine
+import at.exponential.engine.ffi.EngineException
 import at.exponential.engine.ffi.EngineHost
 import at.exponential.engine.ffi.EngineIdentity
 import at.exponential.engine.ffi.EngineProviders
@@ -17,6 +18,13 @@ object Fixtures {
     private fun read(name: String) = JsonValue.parse(File(System.getProperty("eengine.fixtures"), name).readText())
     fun runner() = read("runner.json")
     fun lifecycle() = read("lifecycle.json")
+
+    /** The Photobook as it is before anyone signs it, and a photo it can lay out. */
+    fun photobook(): String {
+        val file = JsonValue.parse(File(System.getProperty("eengine.fixtures"), "../../../samples/apps/v7/photobook/package.json").readText())
+        return JsonValue.Obj(file.obj!! - "hash" - "signature").json
+    }
+    fun photo(): String = read("device-ports.json")["pdfCases"]!!.array!!.firstNotNullOf { it["blobs"]?.get("jpg1")?.string }
 }
 
 class MemoryVault : Vault {
@@ -26,14 +34,15 @@ class MemoryVault : Vault {
     override fun `delete`(`key`: String) { values.remove(key) }
 }
 
-/** The photos capability's native answer (device-ports.json `nativeOutputSchema`). */
-class FakePhotos : Capability {
+/** A capability's native answer (device-ports.json `nativeOutputSchema`); no answer = it fails. */
+class FakeNative(private val id: String, var answer: String?) : Capability {
     var calls = 0
-    override fun `name`() = "photos"
+    override fun `name`() = id
     override fun `toolsJson`() = "[]"
     override fun `call`(`tool`: String, `argumentsJson`: String): String {
         calls += 1
-        return """{"structuredContent":{"photos":[]}}"""
+        val value = answer ?: throw EngineException.Failure("failed", "The disk is full")
+        return """{"structuredContent":$value}"""
     }
 }
 
@@ -67,7 +76,8 @@ class FakePainter : RunnerPainter {
 class Harness {
     val painter = FakePainter()
     val vault = MemoryVault()
-    val photos = FakePhotos()
+    val photos = FakeNative("photos", """{"photos":[]}""")
+    val files = FakeNative("files", """{"saved":true}""")
     /** VAPP-271: the app files the Engine writes and genUI's `app-file:` images read. */
     val blobs = RunnerBlobs(null)
     private val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
@@ -78,7 +88,7 @@ class Harness {
     fun engine(config: RunnerConfig): Engine = Engine(
         EngineHost("exported", "android", "phone", "en", null, config.network, null),
         EngineIdentity.Local(RunnerController.deviceId(vault)),
-        EngineProviders(vault, controller.window, blobs = blobs, capabilities = listOf(photos)),
+        EngineProviders(vault, controller.window, blobs = blobs, capabilities = listOf(photos, files, FakeNative("print", "{}"), FakeNative("share", "{}"))),
     )
 
     fun start(packageJson: String): Boolean {

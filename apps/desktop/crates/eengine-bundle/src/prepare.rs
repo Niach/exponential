@@ -30,8 +30,6 @@ pub struct Prepared {
     pub signing: Map<String, Value>,
     /// The verified author's name, when signed (format 6).
     pub author: Option<String>,
-    /// Which targets run it: a format 7 app's `ports.targets`, else all.
-    pub targets: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,7 +79,7 @@ pub fn prepare(file_bytes: &[u8], bundle_toml: &Value, allow_unsigned: bool) -> 
     scopes.sort();
     scopes.dedup();
     let (config, signing) = read_config(bundle_toml)?;
-    Ok(Prepared { file_bytes: file_bytes.to_vec(), package: app.package, config, scopes, whys: app.whys, signing, author: app.author, targets: app.targets })
+    Ok(Prepared { file_bytes: file_bytes.to_vec(), package: app.package, config, scopes, whys: app.whys, signing, author: app.author })
 }
 
 /// What a package file of either format declares, before genUI's check.
@@ -90,7 +88,6 @@ struct Declared {
     scopes: Vec<String>,
     whys: BTreeMap<String, String>,
     author: Option<String>,
-    targets: Vec<String>,
 }
 
 fn refuse_catalog(package: &Value) -> Result<(), Refusal> {
@@ -171,7 +168,7 @@ fn app7(envelope: &Value, allow_unsigned: bool) -> Result<Declared, Refusal> {
     if let Some((call, _)) = express_ports::screen_calls(body, &devices).into_iter().find(|(_, served)| !served) {
         return Err(refuse("port", call));
     }
-    Ok(Declared { package: projected.view, scopes, whys, author: None, targets: strings("/ports/targets") })
+    Ok(Declared { package: projected.view, scopes, whys, author: None })
 }
 
 /// A format 6 package file.
@@ -197,7 +194,7 @@ fn app6(file: &Value, allow_unsigned: bool) -> Result<Declared, Refusal> {
         }
         scopes.push(id.to_string());
     }
-    Ok(Declared { package, scopes, whys, author, targets: targets() })
+    Ok(Declared { package, scopes, whys, author })
 }
 
 /// bundle.toml → the runner config (runner.json's `runnerConfig`) + the `[signing]` table.

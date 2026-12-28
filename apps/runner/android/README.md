@@ -31,7 +31,7 @@ APK's assets.
 |---|---|
 | `app/src/main/assets/app/` | THE BUNDLE (`runner.json` + `package.app.json`). The template ships a placeholder Notes app (two screens, a `photos.read` ask scope). E7 replaces the directory. |
 | `RunnerBundle.kt` | reads the bundle: `runner.json` first (any issue = failure `config`), then the package (absent = `missing`) |
-| `RunnerController.kt` | the glue: load (failures `signature` / `invalid`), the shell per form factor, lifecycle events, every app call through `instance.call` (Ask = surface `consent`, Refused = `toast`), `runner.navigate`, `runner.permissions`, `consent.toggle`, `consent.answer`, `records:` sources |
+| `RunnerController.kt` | the glue: load (failures `signature` / `invalid`), the shell per form factor, lifecycle events, a format 7 app's actions (`action`, then genUI's sets, then `finishAction`), every other app call through `instance.call` (Ask = surface `consent`, Refused = `toast`), `runner.navigate`, `runner.permissions`, `consent.toggle`, `consent.answer`, `records:` sources |
 | `ComposePainter.kt` | `RunnerPainter` over `ExponentialHost` + the window composable |
 | `RunnerActivity.kt` | the one activity: create = `launch` (or the cold `deepLink` / `notificationTap`), start = `foreground`, stop = `background`, finishing = `terminate`, a new intent = a link or a tap. It handles its own configuration changes (a pending picker survives a rotation). `wide` from 768 dp (genUI `md`). |
 | `RunnerLinks.kt` | `<runner.json id>://<screen>?<params>` → the `deepLink` event |
