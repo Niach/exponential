@@ -87,12 +87,35 @@ final class PhotobookFlowTests: XCTestCase {
         app.otherElements["PopoverDismissRegion"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap() // outside it
         XCTAssertTrue(sheet.waitForNonExistence(timeout: wait), dump("the share sheet stays"))
         app.buttons["Save"].firstMatch.tap()
+        saveFile("ios-save")
+        XCTAssertTrue(pdf.waitForExistence(timeout: wait), dump("the album is gone after the save"))
+    }
+
+    /// Dialogs in a row, no pause between them (check-flow.sh adds the action
+    /// `finish` to a copy of the Photobook): save, share, save, then the toast.
+    func testDialogsInARow() throws {
+        app.terminate()
+        app.launch()
+        let finish = app.buttons["Finish"].firstMatch
+        XCTAssertTrue(finish.waitForExistence(timeout: wait), dump("no Finish"))
+        finish.tap()
+        saveFile("ios-row-save")
+        let copy = app.staticTexts.matching(NSPredicate(format: "identifier == 'cellTitleLabel' AND label == 'Copy'")).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: wait), dump("no share sheet after the save"))
+        sleep(1)
+        copy.tap()
+        saveFile("ios-row-save-again")
+        XCTAssertTrue(app.staticTexts["Done"].waitForExistence(timeout: wait), dump("the action never ended"))
+    }
+
+    /// The system's file dialog: Save.
+    func saveFile(_ name: String) {
         let dialog = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].firstMatch
-        XCTAssertTrue(dialog.waitForExistence(timeout: wait), dump("no file dialog"))
-        shot("ios-save")
+        XCTAssertTrue(dialog.waitForExistence(timeout: wait), dump("no file dialog (\(name))"))
+        sleep(1)
+        shot(name)
         dialog.buttons["Save"].firstMatch.tap()
-        XCTAssertTrue(dialog.waitForNonExistence(timeout: wait), dump("the PDF was not saved"))
-        XCTAssertTrue(pdf.exists, dump("the album is gone after the save"))
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: wait), dump("the file dialog stays (\(name))"))
     }
 
     /// PHPicker (out of process, reached through the app's tree): the first

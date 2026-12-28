@@ -40,7 +40,7 @@ final class RunnerAppDelegate: NSObject, UIApplicationDelegate {
 
     func applicationWillTerminate(_ application: UIApplication) {
         RunnerModel.shared.session.scene(.terminate)
-        RunnerModel.shared.session.settle()
+        RunnerModel.shared.session.settle(until: .now() + 2)
     }
 }
 

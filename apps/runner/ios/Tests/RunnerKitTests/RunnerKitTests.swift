@@ -427,6 +427,17 @@ final class RunnerKitTests: XCTestCase {
         XCTAssertEqual(painter.opened, ["albums", "page"], "foreground keeps the screen")
     }
 
+    // An app closed with a dialog open: the dialog holds the queue, the close does not wait for it.
+    func testClosingDoesNotWaitForADialog() {
+        let s = running(Recorder())
+        let dialog = DispatchSemaphore(value: 0)
+        s.queue.async { dialog.wait() }
+        s.scene(.terminate)
+        s.settle(until: .now() + 0.05)
+        dialog.signal()
+        s.settle()
+    }
+
     // The device uuid is created once; the default stores persist under dataRoot/<id>.
     func testDeviceAndStorage() async {
         let vault = MemoryVault()

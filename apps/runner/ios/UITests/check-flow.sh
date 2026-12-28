@@ -4,7 +4,8 @@
 # installs the bundle's simulator build (`EENGINE_BUNDLE_IOS_SIMULATOR=1
 # exponential bundle … --target ios`), adds 3 photos (`simctl addmedia`),
 # runs the UI test (Albums → new album → Add photos through PHPicker → a page
-# of thumbnails → Export PDF → Share, Save), then checks
+# of thumbnails → Export PDF → Share, Save; then, on a copy with one more action,
+# three dialogs in a row), then checks
 # a valid PDF (%PDF-) in the app's container and that the app's process held
 # no internet socket. Shuts the simulator down and deletes it.
 #   bash apps/runner/ios/UITests/check-flow.sh <Photobook-…-simulator.app> [shots dir]
@@ -77,8 +78,32 @@ cp "$HERE/project.yml" "$HERE/PhotobookFlowTests.swift" "$WORK/"
 ) &
 watcher=$!
 status=0
-TEST_RUNNER_FLOW_DEBUG="${FLOW_DEBUG:-}" TEST_RUNNER_FLOW_SHOTS="$SHOTS" TEST_RUNNER_FLOW_BUNDLE_ID="$BUNDLE_ID" xcodebuild test -project "$WORK/RunnerFlow.xcodeproj" -scheme RunnerFlow \
-  -destination "id=$udid" -derivedDataPath "$WORK/DerivedData" CODE_SIGNING_ALLOWED=NO >"$WORK/test.log" 2>&1 || status=$?
+ui_test() { # <test>
+  TEST_RUNNER_FLOW_DEBUG="${FLOW_DEBUG:-}" TEST_RUNNER_FLOW_SHOTS="$SHOTS" TEST_RUNNER_FLOW_BUNDLE_ID="$BUNDLE_ID" xcodebuild test -project "$WORK/RunnerFlow.xcodeproj" -scheme RunnerFlow \
+    -only-testing:"RunnerFlowUITests/PhotobookFlowTests/$1" -destination "id=$udid" -derivedDataPath "$WORK/DerivedData" CODE_SIGNING_ALLOWED=NO >>"$WORK/test.log" 2>&1
+}
+ui_test testPhotobookFlow || status=$?
+if [ "$status" = 0 ]; then
+  # The same app, its package with one more action: dialogs with no pause between them.
+  cp -R "$APP" "$WORK/row.app"
+  python3 -I - "$WORK/row.app/app/package.app.json" <<'PY'
+import json, sys
+file = json.load(open(sys.argv[1]))
+for signed in ("hash", "signature"): file.pop(signed, None)
+body = file["body"]
+port = lambda port, call, **args: {"op": "port", "port": port, "call": call, "args": {k: json.dumps(v) for k, v in args.items()}}
+body["ports"]["ui"]["ops"].append("toast")
+body["actions"]["finish"] = {"params": [], "uses": ["files", "share", "ui"], "steps": [
+    port("files", "save", name="one.txt", text="one"), port("share", "send", text="two"),
+    port("files", "save", name="three.txt", text="three"), port("ui", "toast", message="Done", tone="success")]}
+components = body["templates"]["albums"]["components"]
+components[0]["children"].append("finish")
+components.append({"id": "finish", "component": "Button", "label": "Finish", "on": {"press": {"functionCall": {"@call": "actions_finish", "args": {}}}}})
+json.dump(file, open(sys.argv[1], "w"))
+PY
+  xcrun simctl install "$udid" "$WORK/row.app"
+  ui_test testDialogsInARow || status=$?
+fi
 kill "$watcher" 2>/dev/null || true; wait "$watcher" 2>/dev/null || true
 if [ "$status" != 0 ]; then
   cp "$WORK/test.log" /tmp/runner-flow-test.log 2>/dev/null || true

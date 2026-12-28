@@ -108,8 +108,12 @@ public final class RunnerSession: @unchecked Sendable {
         self.deliver = deliver
     }
 
-    /// Waits until every Engine call queued so far ran (tests).
-    public func settle() { queue.sync {} }
+    /// Waits until every Engine call queued so far ran, `limit` at most (an open dialog holds the queue).
+    public func settle(until limit: DispatchTime = .distantFuture) {
+        let ran = DispatchSemaphore(value: 0)
+        queue.async { ran.signal() }
+        _ = ran.wait(timeout: limit)
+    }
 
     // MARK: launch
 
