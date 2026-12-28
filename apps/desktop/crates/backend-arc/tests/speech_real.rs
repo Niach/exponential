@@ -19,7 +19,7 @@ use arc_display::Display;
 use backend_arc::agent::Agent;
 use backend_arc::answers::Voice;
 use backend_arc::doctor;
-use backend_arc::hub::{Hub, Input};
+use backend_arc::hub::{Hub, Input, FINAL_WAIT, LOAD_HOLD, SETTLE};
 use backend_arc::modules::Modules;
 use backend_arc::session::{Me, Trust};
 use backend_arc::speech::{EtalkSpeech, SpeakAs, Speech, SpeechEvent};
@@ -95,6 +95,65 @@ fn a_failed_download_is_told_and_tried_again() {
 ///
 ///   EXP_SPEECH_EXE=<exponential> EXP_SPEECH_NEW=<empty data dir> \
 ///     cargo test -p backend-arc --test speech_real -- --ignored --nocapture the_voice
+/// A question with a pause in it, held until the recognizer has loaded, is
+/// heard whole: the hub closes it SETTLE after what was said last.
+#[test]
+#[ignore = "needs the real `exponential` and its models"]
+fn a_held_question_is_heard_whole() {
+    let of = |name: &str| PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name} is not set")));
+    let (exe, data) = (of("EXP_SPEECH_EXE"), of("EXP_SPEECH_READY"));
+    let (tx, rx) = flume::unbounded::<SpeechEvent>();
+    let first = SpeakAs { lang: arc_voice::Lang::En, voice: None };
+    let emit = Arc::new(move |event| {
+        let _ = tx.send(event);
+    });
+    let mut speech = EtalkSpeech::new(exe, data.clone(), &data.join("arc"), &first, emit);
+    let wav = include_bytes!("../../etalk-engine/assets/builtin-en.wav");
+    let at = wav.windows(4).position(|w| w == b"data").unwrap() + 8;
+    let sound: Vec<i16> = wav[at..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    let rate = u32::from_le_bytes(wav[24..28].try_into().unwrap()) as usize;
+    let phrase: Vec<i16> = (0..sound.len() * 16_000 / rate).map(|i| sound[i * rate / 16_000]).collect();
+
+    let begun = Instant::now();
+    speech.begin(1, arc_voice::Lang::En);
+    speech.audio(1, &phrase);
+    speech.audio(1, &vec![0; 16_000 * 3]);
+    speech.audio(1, &phrase);
+    speech.finish(1);
+    let (mut listens, mut said, mut open) = (None, None::<Instant>, false);
+    let mut words = String::new();
+    loop {
+        // As the hub waits.
+        let wait = match (listens, said, open) {
+            (None, ..) => Duration::from_secs(60),
+            (_, _, true) => LOAD_HOLD,
+            (_, None, _) => FINAL_WAIT,
+            _ => SETTLE,
+        };
+        let from = Instant::now();
+        let Ok(event) = rx.recv_timeout(wait) else { break };
+        println!("{:.2} s (+{} ms of {}): {event:?}", begun.elapsed().as_secs_f64(), from.elapsed().as_millis(), wait.as_millis());
+        match event {
+            SpeechEvent::Listening { turn: 1 } => {
+                listens = Some(Instant::now());
+                speech.listening(1);
+            }
+            SpeechEvent::Open { .. } => open = true,
+            SpeechEvent::Heard { text, .. } => {
+                (said, open) = (Some(Instant::now()), false);
+                words += &text;
+            }
+            SpeechEvent::Unavailable { deaf: true, reason } => panic!("{reason}"),
+            _ => {}
+        }
+    }
+    let half = words.len() / 2;
+    println!("{words}");
+    assert!(half > 10 && words.is_char_boundary(half));
+    let last = words[half..].split_whitespace().last().unwrap().to_string();
+    assert_eq!(words.matches(&last).count(), 2, "both halves");
+}
+
 #[test]
 #[ignore = "needs the real `exponential`, a graphics card and 2.9 GB of downloads"]
 fn the_voice_follows_once_it_hears() {

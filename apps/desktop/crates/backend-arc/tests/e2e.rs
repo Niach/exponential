@@ -31,7 +31,7 @@ use arc_proto::transport::Transport;
 use backend_arc::accounts::{Moved, Why};
 use backend_arc::agent::{Agent, AgentEvent};
 use backend_arc::hub::{
-    cannot_hear, Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, IDLE_WAIT, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
+    cannot_hear, Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, IDLE_WAIT, LOAD_HOLD, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
     THINKING_BEAT,
 };
 use backend_arc::modules::Modules;
@@ -73,6 +73,8 @@ struct ScriptedSpeech {
     tts_ms: usize,
     /// The recognizer is loaded (`Listening` at begin); `false` = still downloading.
     listens: bool,
+    /// Its files are on disk: it only has to load.
+    fetched: bool,
     /// The flush after talk.end says `last`; `false` = every utterance was
     /// already said before the key came up.
     flush_heard: bool,
@@ -83,6 +85,9 @@ struct ScriptedSpeech {
 }
 
 impl Speech for ScriptedSpeech {
+    fn fetched(&self) -> bool {
+        self.fetched
+    }
     fn begin(&mut self, turn: u32, hint: arc_voice::Lang) {
         self.log.lock().unwrap().push(format!("begin {}", hint.code()));
         self.frames = 0;
@@ -436,6 +441,7 @@ fn rig_with(
         last: script["heard"][1].as_str().unwrap().into(),
         tts_ms: script["tts_ms"].as_u64().unwrap() as usize,
         listens: script["listens"].as_bool().unwrap_or(true),
+        fetched: script["fetched"].as_bool().unwrap_or(true),
         flush_heard: script["flush_heard"].as_bool().unwrap_or(true),
         open_at: script["open_at_frame"].as_u64().map(|n| n as usize),
     };
@@ -1104,7 +1110,7 @@ fn a_turn_before_speech_listens_says_getting_ready() {
     let (mut r, init, msg1) = rig(
         &chain,
         Arc::clone(&prompts),
-        &quick_script(json!({"listens": false})),
+        &quick_script(json!({"listens": false, "fetched": false})),
         false,
     );
     handshake(&mut r, &chain, init, &msg1);
@@ -1130,7 +1136,7 @@ fn a_turn_before_speech_listens_says_getting_ready() {
 fn a_computer_that_cannot_hear_says_so() {
     let chain = fixture("fixtures/registry/chain.json");
     let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
-    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &quick_script(json!({"listens": false})), false);
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &quick_script(json!({"listens": false, "fetched": false})), false);
     handshake(&mut r, &chain, init, &msg1);
     let fails = || Input::Speech(SpeechEvent::Unavailable { reason: "no library".into(), deaf: true });
     let not_ready = |events: &[Event]| events.iter().any(|e| matches!(e, Event::Notify { text, .. } if text == NOT_READY));
@@ -1212,7 +1218,68 @@ fn speech_that_listens_late_still_gets_the_turn() {
         turn: 6,
         text: "late but heard".into(),
     }));
+    r.tick(SETTLE);
     assert_eq!(*prompts.lock().unwrap(), vec!["late but heard".to_string()]);
+}
+
+/// Its files are there and it takes long to load, or its memory comes back
+/// after a long rest: the question is held, the ARC keeps showing that it
+/// thinks, and all of the question is asked, not only its first words.
+#[test]
+fn a_question_is_held_while_speech_loads() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &quick_script(json!({"listens": false})), false);
+    handshake(&mut r, &chain, init, &msg1);
+    let thinking = vec![Event::State { s: State::Thinking }];
+    let heard = |text: &str| Input::Speech(SpeechEvent::Heard { turn: 6, text: text.into() });
+    talk(&mut r, 6, 60);
+    assert_eq!(r.tick(FINAL_WAIT).events, vec![]);
+    for _ in 0..4 {
+        assert_eq!(r.tick(THINKING_BEAT).events, thinking);
+    }
+    r.run(Input::Speech(SpeechEvent::Listening { turn: 6 }));
+    r.run(Input::Speech(SpeechEvent::Open { turn: 6 }));
+    // The first words of a recognizer that just loaded take long too.
+    assert_eq!(r.tick(THINKING_BEAT).events, thinking);
+    r.run(heard("merge it"));
+    r.run(Input::Speech(SpeechEvent::Open { turn: 6 }));
+    r.tick(SETTLE);
+    r.run(heard("and tell me"));
+    assert!(prompts.lock().unwrap().is_empty(), "more may follow");
+    r.tick(SETTLE);
+    assert_eq!(*prompts.lock().unwrap(), vec!["merge it and tell me".to_string()]);
+}
+
+/// A question is not held for ever, nor for speech that failed.
+#[test]
+fn a_held_question_ends_when_speech_does_not_come() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let fails = || Input::Speech(SpeechEvent::Unavailable { reason: "crashed".into(), deaf: true });
+    let not_ready = |events: &[Event]| events.iter().any(|e| matches!(e, Event::Notify { text, .. } if text == NOT_READY));
+    let start = || {
+        let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (mut r, init, msg1) = rig(&chain, prompts, &quick_script(json!({"listens": false})), false);
+        handshake(&mut r, &chain, init, &msg1);
+        r
+    };
+    let mut r = start();
+    talk(&mut r, 5, 60);
+    assert!(!not_ready(&r.tick(LOAD_HOLD - Duration::from_millis(1)).events));
+    assert!(not_ready(&r.tick(Duration::from_millis(1)).events));
+    // It fails while the question is held.
+    let mut r = start();
+    talk(&mut r, 5, 60);
+    r.tick(FINAL_WAIT * 2);
+    r.run(fails());
+    assert!(not_ready(&r.tick(Duration::from_millis(1)).events));
+    // It fails while the person speaks.
+    let mut r = start();
+    r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+    speak_into(&mut r, 0, 30);
+    r.run(fails());
+    r.seal(&Sealed::Command(Command::TalkEnd { turn: 5, frames: None }));
+    assert!(not_ready(&r.tick(FINAL_WAIT).events));
 }
 
 /// Wizard audio: `secs` of a 440 Hz tone at `amp` on the voice stream.

@@ -12,8 +12,9 @@
 //! talk.end {turn}    → flush; the open utterance's end closes it (none open
 //!                      and something heard: SETTLE; FINAL_WAIT at most):
 //!                      transcript {final: true}, state thinking, agent.prompt
-//!                      (nothing heard before speech could listen: notify
-//!                      "Getting ready…", state idle)
+//!                      (speech still loads: the question is held LOAD_HOLD
+//!                      at most, `state thinking` meanwhile; then, or while
+//!                      it still downloads: notify "Getting ready…", idle)
 //! agent reply        → reply {turn, text}; speech.speak
 //! TTS audio          → state speaking, AUDIO 0x80+ (paced), AUDIO_END
 //!                    → state idle
@@ -58,6 +59,13 @@ pub const FINAL_WAIT: Duration = Duration::from_millis(2500);
 /// After `talk.end` with every utterance already said (none open): the grace
 /// for events still on their way before the transcript closes.
 pub const SETTLE: Duration = Duration::from_millis(300);
+/// The same wait while the recognizer loads, or its memory comes back after a
+/// long rest: the whole question is held here (#ARC-40), so it is answered
+/// late instead of asked for again. Not while its files still download.
+pub const LOAD_HOLD: Duration = Duration::from_secs(20);
+/// Speech that listens this long after `talk.start` has the sound so far come
+/// to it in one go: more words may follow the first ones.
+const LATE: Duration = Duration::from_secs(1);
 /// Speech goes out up to 3 s ahead, 150 packets at once, on a connection of its
 /// own. The `state idle` after it can arrive first and moves the ARC's replay
 /// window (64 messages) past them: the answer's first words are dropped
@@ -173,9 +181,11 @@ pub enum Output {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Listening,
-    /// `ended` = talk.end; `deadline` = when the transcript closes anyway.
+    /// `ended` = talk.end; `deadline` = when the transcript closes anyway;
+    /// `beat` = the last `state thinking` (or the end).
     Finishing {
         ended: Instant,
+        beat: Instant,
         deadline: Instant,
     },
     Thinking,
@@ -197,6 +207,12 @@ struct Turn {
     open: bool,
     /// Speech listens to this turn's call (its recognizer is loaded).
     listening: bool,
+    /// When the turn began, and whether speech took [`LATE`] or longer to
+    /// listen.
+    began: Instant,
+    late: bool,
+    /// Speech failed during the turn: it won't listen any more.
+    failed: bool,
     tts: Option<TtsOut>,
     /// The first TTS packet went out (and `state speaking` with it).
     speaking_sent: bool,
@@ -1182,6 +1198,9 @@ impl Hub {
             heard: vec![],
             open: false,
             listening: false,
+            began: Instant::now(),
+            late: false,
+            failed: false,
             tts: None,
             speaking_sent: false,
             spoken: false,
@@ -1247,6 +1266,9 @@ impl Hub {
                     heard: vec![],
                     open: false,
                     listening: false,
+                    began: now,
+                    late: false,
+                    failed: false,
                     tts: None,
                     speaking_sent: false,
                     spoken: false,
@@ -1289,6 +1311,7 @@ impl Hub {
                 }
             }
             Sealed::Command(Command::TalkEnd { turn, frames }) => {
+                let loads = !self.cannot_hear() && self.speech.fetched();
                 let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc && t.turn == turn) else {
                     return;
                 };
@@ -1298,7 +1321,9 @@ impl Hub {
                     if let Some(frames) = frames {
                         t.mic.count(frames);
                     }
-                    let wait = if t.open || t.heard.is_empty() {
+                    let wait = if loads && !t.listening && !t.failed || t.late && t.open {
+                        LOAD_HOLD
+                    } else if t.open || t.heard.is_empty() {
                         FINAL_WAIT
                     } else {
                         SETTLE
@@ -1306,6 +1331,7 @@ impl Hub {
                     log::debug!("arc: turn {turn}: closing in {} ms at most", wait.as_millis());
                     t.phase = Phase::Finishing {
                         ended: now,
+                        beat: now,
                         deadline: now + wait,
                     };
                     self.speech.finish(turn);
@@ -1553,6 +1579,13 @@ impl Hub {
                         );
                         self.publish("transcript", json!({ "turn": turn, "text": so_far, "final": false }));
                     }
+                    Phase::Finishing { ended, beat, .. } if t.late => {
+                        t.phase = Phase::Finishing {
+                            ended,
+                            beat,
+                            deadline: now + SETTLE,
+                        }
+                    }
                     Phase::Finishing { .. } => self.finalize(now),
                     _ => {}
                 }
@@ -1597,10 +1630,12 @@ impl Hub {
                 };
                 t.open = true;
                 // Speech after talk.end: its end closes the turn, FINAL_WAIT at most.
-                if let Phase::Finishing { ended, .. } = t.phase {
+                // A late one's (its memory is still coming back) may take longer.
+                if let Phase::Finishing { ended, beat, .. } = t.phase {
                     t.phase = Phase::Finishing {
                         ended,
-                        deadline: ended + FINAL_WAIT,
+                        beat,
+                        deadline: if t.late { (ended + LOAD_HOLD).max(now + FINAL_WAIT) } else { ended + FINAL_WAIT },
                     };
                 }
             }
@@ -1609,6 +1644,7 @@ impl Hub {
                     return;
                 };
                 t.listening = true;
+                t.late = now.saturating_duration_since(t.began) >= LATE;
                 self.speech.listening(turn);
                 if let Some((text, voice)) = t.preview.take() {
                     t.phase = Phase::Speaking;
@@ -1622,9 +1658,13 @@ impl Hub {
                 }
                 // It listens only now (a cold recognizer): the turn's audio is
                 // still ahead of it, so the wait starts over from here.
-                if let Phase::Finishing { .. } = t.phase {
+                if let Phase::Finishing { ended, beat, .. } = t.phase {
+                    let after = now.saturating_duration_since(ended).as_millis();
+                    log::info!("arc: turn {turn}: speech listens {after} ms after the question's end; it was held until now");
+                    t.late = true;
                     t.phase = Phase::Finishing {
-                        ended: now,
+                        ended,
+                        beat,
                         deadline: now + FINAL_WAIT,
                     };
                 }
@@ -1662,7 +1702,12 @@ impl Hub {
                 self.state(arc, State::Idle);
             }
             // The words so far count; without any, the ARC is told to try again.
-            Phase::Listening | Phase::Finishing { .. } => (t.listening, t.open) = (false, false),
+            Phase::Listening | Phase::Finishing { .. } => {
+                (t.listening, t.open, t.failed) = (false, false, true);
+                if let Phase::Finishing { ended, deadline, .. } = &mut t.phase {
+                    *deadline = (*deadline).min(*ended + FINAL_WAIT);
+                }
+            }
             Phase::Thinking => {}
         }
     }
@@ -1969,10 +2014,20 @@ impl Hub {
                 self.state(arc, State::Idle);
             }
         }
-        if let Some(Phase::Finishing { deadline, .. }) = self.turn.as_ref().map(|t| t.phase) {
-            if now >= deadline {
-                self.finalize(now);
+        let mut waits = None;
+        if let Some(t) = self.turn.as_mut() {
+            if let Phase::Finishing { deadline, beat, .. } = &mut t.phase {
+                if now >= *deadline {
+                    self.finalize(now);
+                } else if now.saturating_duration_since(*beat) >= THINKING_BEAT {
+                    *beat = now;
+                    waits = Some(t.arc);
+                }
             }
+        }
+        if let Some(arc) = waits {
+            // The ARC gives a turn up that it hears nothing of.
+            self.state(arc, State::Thinking);
         }
         self.watch_agent(now);
         if let Some(t) = self.turn.as_mut() {
