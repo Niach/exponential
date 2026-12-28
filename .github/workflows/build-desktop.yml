@@ -12,6 +12,10 @@ on:
           - both
           - production
           - staging
+      test_version:
+        description: Version of a test build (x.y.z; not on a tag). Publishes nothing; signed only on master. Empty = 0.0.0, which updates itself away
+        type: string
+        default: ""
 
 # #EXP-2151: every leg runs GitHub-hosted on a cold cache (README, Release trust
 # boundary); the .app is signed and notarized there, never on a laptop.
@@ -37,7 +41,12 @@ jobs:
         shell: bash
         env:
           MACOS_HELD: ${{ steps.hold.outputs.held }}
+          TEST_VERSION: ${{ inputs.test_version }}
         run: |
+          if [ -n "$TEST_VERSION" ]; then
+            [[ "$TEST_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::test_version must be x.y.z" >&2; exit 1; }
+            [ "$GITHUB_REF_TYPE" != tag ] || { echo "::error::a tag has its own version: leave test_version empty" >&2; exit 1; }
+          fi
           channels="${{ github.event.inputs.channels || 'production' }}"
           # Two channels (production → app.exponential.at, staging →
           # next.exponential.at) × three OSes. Staging builds pass `--features
@@ -149,6 +158,7 @@ jobs:
     secrets: inherit
     with:
       matrix: ${{ needs.setup.outputs.matrix }}
+      test-version: ${{ inputs.test_version || '' }}
 
   build-windows:
     needs: [codegen-drift, license-audit, setup]
@@ -157,6 +167,7 @@ jobs:
     secrets: inherit
     with:
       matrix: ${{ needs.setup.outputs.windows }}
+      test-version: ${{ inputs.test_version || '' }}
 
   release:
     needs: build

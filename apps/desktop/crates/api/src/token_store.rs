@@ -167,19 +167,26 @@ impl TokenStore {
     /// The server's row id of every `expu_` key stored for the account.
     /// `None` = a key whose id isn't known.
     pub fn key_ids(&self, account_id: &str) -> Vec<Option<String>> {
-        let mut ids = Vec::new();
-        if self.get(account_id, SecretKind::PersonalApiKey).is_some() {
-            ids.push(self.get(account_id, SecretKind::PersonalApiKeyId));
+        self.keys(account_id).into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// Every `expu_` key stored for the account, with [`Self::key_ids`]' id.
+    /// One that can't be read counts too: it may be valid.
+    pub(crate) fn keys(&self, account_id: &str) -> Vec<(Option<String>, Option<String>)> {
+        let mut keys = Vec::new();
+        let personal = (self.get(account_id, SecretKind::PersonalApiKey), self.get(account_id, SecretKind::PersonalApiKeyId));
+        if personal != (None, None) {
+            keys.push(personal);
         }
         let teams = fs::read_dir(self.account_dir(account_id).join(AGENT_TEAM_KEYS_DIR));
         for file in teams.into_iter().flatten().flatten() {
             let team = file.file_name().to_string_lossy().into_owned();
             // `<team>` is the key, `<team>.id` its id, `.….part` a write.
             if !team.contains('.') {
-                ids.push(self.get(account_id, SecretKind::AgentTeamKeyId(team)));
+                keys.push((self.get(account_id, SecretKind::AgentTeamKey(team.clone())), self.get(account_id, SecretKind::AgentTeamKeyId(team))));
             }
         }
-        ids
+        keys
     }
 
     /// EXP-792: the retired device-held MCP credentials (`accounts/<id>/mcp/`,

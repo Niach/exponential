@@ -95,7 +95,7 @@ pub use links::PathKind;
 pub use node::{Node, IDLE_TIMEOUT, KEEP_ALIVE};
 pub use push::{push_open, push_seal, PushKeypair};
 #[cfg(feature = "node")]
-pub use records::{Clock, Record, SpaceId, GOSSIP_ALPN, MAX_RECORD_KEY, MAX_RECORD_VALUE, RECORDS_SYNC_ALPN};
+pub use records::{Clock, Record, SpaceId, Synced, GOSSIP_ALPN, MAX_RECORD_KEY, MAX_RECORD_VALUE, RECORDS_SYNC_ALPN};
 #[cfg(feature = "node")]
 pub use ticket::{Ticket, TICKET_PREFIX};
 

@@ -734,6 +734,15 @@ mod tests {
         }
     }
 
+    /// Writes an executable through a child `sh`. A write descriptor of this
+    /// process could leak into another test's fork (open there until that
+    /// child execs), and running the file meanwhile fails with ETXTBSY
+    /// (#EXP-2948, #EXP-2949; as `cli`'s tests/arc.rs).
+    fn write_by_child(path: &Path, text: &str) {
+        let status = Command::new("/bin/sh").args(["-c", r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#, "sh", text]).arg(path).status().unwrap();
+        assert!(status.success(), "writing {}: {status}", path.display());
+    }
+
     /// Stub scripts: config.sh logs its args and writes `.runner` (remove
     /// deletes it; like the real one it refuses a configured directory);
     /// run.sh logs its HOME and sleeps, or exits at once when asked.
@@ -742,7 +751,6 @@ mod tests {
     }
     impl RunnerDist for StubDist {
         fn install(&self, dir: &Path) -> Result<(), String> {
-            use std::os::unix::fs::PermissionsExt;
             std::fs::create_dir_all(dir).unwrap();
             let log = self.log.display();
             let config = format!(
@@ -750,8 +758,7 @@ mod tests {
             );
             let run = format!("#!/bin/sh\necho \"run HOME=$HOME\" >> {log}\n[ -f exit-now ] && exit 0\nexec sleep 30\n");
             for (name, body) in [("config.sh", config), ("run.sh", run)] {
-                std::fs::write(dir.join(name), body).unwrap();
-                std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+                write_by_child(&dir.join(name), &body);
             }
             Ok(())
         }

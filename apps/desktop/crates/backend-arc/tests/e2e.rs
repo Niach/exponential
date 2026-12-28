@@ -31,29 +31,17 @@ use arc_proto::transport::Transport;
 use backend_arc::accounts::{Moved, Why};
 use backend_arc::agent::{Agent, AgentEvent};
 use backend_arc::hub::{
-    Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, THINKING_BEAT,
+    Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
+    THINKING_BEAT,
 };
 use backend_arc::modules::Modules;
-use backend_arc::net::StaticTrust;
 use backend_arc::session::{Me, Trust};
 use backend_arc::speech::{Speech, SpeechEvent};
 use backend_arc::trouble::Trouble;
-use device_registry::{DeviceCert, Registry, UserId};
+use device_registry::{Caps, DeviceCert, Registry, UserId};
 use serde_json::{json, Value};
 
 const PHONE: &str = "phone-endpoint-id";
-
-/// The user's devices as in the registry, and [`PHONE`] is their phone.
-struct ThroughPhone(StaticTrust);
-
-impl Trust for ThroughPhone {
-    fn check(&self, peer: &HandshakePayload) -> Result<(), String> {
-        self.0.check(peer)
-    }
-    fn is_phone(&self, endpoint: &str) -> bool {
-        endpoint == PHONE
-    }
-}
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../arc")
@@ -267,8 +255,30 @@ impl PhoneRelay {
     }
 }
 
+/// The device list, changed while the hub runs.
+struct TestTrust {
+    registry: Mutex<Registry>,
+    phones_removed: Mutex<Vec<String>>,
+}
+
+impl Trust for TestTrust {
+    fn check(&self, peer: &HandshakePayload) -> Result<(), String> {
+        let now = device_registry::net::now_secs();
+        device_registry::noise::check(&self.registry.lock().unwrap(), peer, Caps::REMOTE, now)
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    fn is_phone(&self, endpoint: &str) -> bool {
+        !self.phones_removed.lock().unwrap().iter().any(|p| p == endpoint)
+    }
+}
+
 struct Rig {
     hub: Hub,
+    trust: Arc<TestTrust>,
+    /// The phone that relays the ARC.
+    phone: &'static str,
     q: Queue,
     link: PhoneRelay,
     arc: FakeArc,
@@ -297,7 +307,7 @@ impl Rig {
     fn deliver(&mut self, outs: Vec<Output>) -> Got {
         let mut got = Got::default();
         for Output::Send { to, bytes, .. } in outs {
-            assert_eq!(to, PHONE);
+            assert_eq!(to, self.phone);
             if arc_proto::voice_wire::is_voice(&bytes) {
                 got.phone.push(bytes);
                 continue;
@@ -342,7 +352,7 @@ impl Rig {
         for v in self.arc.up.push(kind, body).unwrap() {
             if let Some(envelope) = self.link.on_uplink(&v) {
                 let g = self.run(Input::Relay {
-                    from: PHONE.into(),
+                    from: self.phone.into(),
                     bytes: envelope,
                 });
                 got.handshake.extend(g.handshake);
@@ -408,6 +418,10 @@ fn rig_with(
             .add_revocation_bytes(&unhex(&chain["revoked_arc"]["revocation"]))
             .unwrap();
     }
+    let trust = Arc::new(TestTrust {
+        registry: Mutex::new(registry),
+        phones_removed: Mutex::default(),
+    });
     let ep = &chain["endpoint"];
     let mut me = Me::new(key32(&ep["ed25519_seed"]), Some(unhex(&ep["cert"])));
     me.ephemeral = Some(key32(&ep["ephemeral_sk"]));
@@ -440,7 +454,7 @@ fn rig_with(
         .unwrap();
     let hub = Hub::new(
         me,
-        Arc::new(ThroughPhone(StaticTrust(registry))),
+        trust.clone(),
         Box::new(speech),
         Box::new(agent),
         Display::new(None),
@@ -468,6 +482,8 @@ fn rig_with(
     (
         Rig {
             hub,
+            trust,
+            phone: PHONE,
             q,
             link,
             arc,
@@ -564,7 +580,7 @@ fn voice_turn_and_display_through_a_simulated_phone() {
             frames: mic.len() as u16,
         }),
     );
-    let reply = r.seal(&Sealed::Command(Command::TalkEnd { turn }));
+    let reply = r.seal(&Sealed::Command(Command::TalkEnd { turn, frames: None }));
     // TTS audio, decoded as the ARC would.
     let mut out = etalk_codec::Uplink::new(16_000).unwrap();
     let mut samples = 0;
@@ -1012,17 +1028,22 @@ fn local_messages_other_than_refresh_are_ignored() {
 /// A talk turn of `script` up to talk.end (the key comes up): the ARC's view of talk.end.
 fn talk(r: &mut Rig, turn: u32, frames: usize) -> Got {
     r.seal(&Sealed::Command(Command::TalkStart { turn }));
+    speak_into(r, 0, frames);
+    r.seal(&Sealed::Command(Command::TalkEnd { turn, frames: None }))
+}
+
+/// The microphone's next `frames`, counted from `first`.
+fn speak_into(r: &mut Rig, first: usize, frames: usize) {
     let mut enc = etalk_codec::Encoder::new(16_000, 24_000, None).unwrap();
     for (seq, c) in tone(320 * frames).chunks(320).enumerate() {
         let mut p = [0u8; 400];
         let n = enc.encode(c, &mut p).unwrap();
         r.seal(&Sealed::Audio {
             stream: 0,
-            seq: seq as u16,
+            seq: (first + seq) as u16,
             opus: p[..n].to_vec(),
         });
     }
-    r.seal(&Sealed::Command(Command::TalkEnd { turn }))
 }
 
 fn quick_script(extra: Value) -> Value {
@@ -1386,4 +1407,606 @@ fn a_reply_without_sound_still_ends() {
     assert_eq!(r.tick(Duration::ZERO).events, vec![]);
     assert_eq!(r.tick(SPEECH_STALL - Duration::from_millis(1)).events, vec![]);
     assert_eq!(r.tick(Duration::from_millis(1)).events, vec![idle]);
+}
+
+// ---- the phone goes away and comes back (amendments 27, #ARC-94) ----
+
+const MINUTE: Duration = Duration::from_secs(60);
+
+fn gone(r: &mut Rig) {
+    let from = r.phone.to_string();
+    let got = r.run(Input::PeerGone { from });
+    assert!(
+        got.events.is_empty() && got.audio.is_empty() && got.display.is_empty() && got.local.is_empty(),
+        "nothing goes to a phone that is away: {got:?}"
+    );
+}
+
+/// What the ARC sends once its phone is back (`endpoint {check: 1}`).
+fn ping(r: &mut Rig) -> Got {
+    r.seal(&Sealed::Command(Command::Ping))
+}
+
+fn sealed_rig(extra: Value) -> (Value, Rig, Arc<Mutex<Vec<String>>>) {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &quick_script(extra), false);
+    handshake(&mut r, &chain, init, &msg1);
+    (chain, r, prompts)
+}
+
+fn answer(turn: u32) -> Input {
+    let text = "It passed.".into();
+    Input::Agent(AgentEvent::Reply { turn, text })
+}
+
+fn reply(turn: u32) -> Event {
+    let text = "It passed.".into();
+    Event::Reply { turn, text }
+}
+
+/// `got` and everything the ARC gets of a spoken answer from here on (the
+/// first seconds of it go out at once).
+fn hear_out(r: &mut Rig, got: Got) -> Got {
+    let mut all = got;
+    for _ in 0..40 {
+        let got = r.tick(Duration::from_millis(100));
+        all.events.extend(got.events);
+        all.audio.extend(got.audio);
+    }
+    all
+}
+
+#[test]
+fn a_question_after_an_hour_away_is_answered() {
+    for away in [2 * MINUTE, 10 * MINUTE, 60 * MINUTE, 23 * 60 * MINUTE] {
+        let (_, mut r, prompts) = sealed_rig(json!({}));
+        r.tick(MINUTE);
+        gone(&mut r);
+        assert!(r.tick(away).events.is_empty());
+        let got = talk(&mut r, 1, 60);
+        assert_eq!(prompts.lock().unwrap().len(), 1, "{away:?}");
+        let said = got.events.iter().any(|e| matches!(e, Event::Reply { turn: 1, .. }));
+        assert!(said, "{away:?}: {:?}", got.events);
+        assert!(!hear_out(&mut r, got).audio.is_empty());
+    }
+}
+
+#[test]
+fn the_session_is_kept_for_a_day_at_most() {
+    let (chain, mut r, _) = sealed_rig(json!({}));
+    gone(&mut r);
+    r.tick(23 * 60 * MINUTE);
+    assert!(ping(&mut r).events.contains(&Event::Pong));
+    gone(&mut r);
+    r.tick(24 * 60 * MINUTE);
+    assert!(ping(&mut r).events.is_empty());
+    // As after a restart, the ARC starts over.
+    assert!(!reconnect(&mut r, &chain).events.is_empty());
+}
+
+#[test]
+fn an_answer_that_came_while_the_phone_was_away_is_kept() {
+    // Back soon: shown and spoken.
+    let (_, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    gone(&mut r);
+    assert!(r.tick(Duration::from_secs(20)).events.is_empty());
+    let got = r.run(answer(5));
+    assert!(got.events.is_empty() && got.audio.is_empty());
+    r.tick(Duration::from_secs(10));
+    let got = ping(&mut r);
+    assert_eq!(got.events.iter().filter(|e| **e == reply(5)).count(), 1, "{:?}", got.events);
+    let heard = hear_out(&mut r, got);
+    assert!(!heard.audio.is_empty());
+    let states: Vec<&Event> = heard.events.iter().filter(|e| matches!(e, Event::State { .. })).collect();
+    // An idle first would close the answer on the ARC.
+    assert_eq!(states, [&Event::State { s: State::Speaking }, &Event::State { s: State::Idle }]);
+    assert_eq!(prompts.lock().unwrap().len(), 1, "never asked or cut off again");
+    assert!(!ping(&mut r).events.contains(&reply(5)), "once");
+
+    // Back after 5 minutes: shown only.
+    let (_, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 6, 60);
+    gone(&mut r);
+    r.tick(Duration::from_secs(20));
+    r.run(answer(6));
+    r.tick(5 * MINUTE);
+    let got = ping(&mut r);
+    assert!(got.events.contains(&reply(6)), "{:?}", got.events);
+    assert!(got.events.contains(&Event::State { s: State::Idle }));
+    assert!(hear_out(&mut r, got).audio.is_empty());
+
+    // Later than 10 minutes it is over.
+    talk(&mut r, 7, 60);
+    gone(&mut r);
+    r.run(answer(7));
+    r.tick(11 * MINUTE);
+    let got = ping(&mut r);
+    assert!(got.events.contains(&Event::Pong) && !got.events.contains(&reply(7)));
+}
+
+/// The agent works on, and the ARC sees that once the phone is back.
+#[test]
+fn a_turn_goes_on_while_the_phone_is_away() {
+    for away in [Duration::from_secs(30), 5 * MINUTE] {
+        let (_, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+        talk(&mut r, 5, 60);
+        gone(&mut r);
+        let mut left = away;
+        while !left.is_zero() {
+            let event = eagent::wire::ActivityEvent::narration("Looking.");
+            r.run(Input::Agent(AgentEvent::Activity(event)));
+            r.tick(Duration::from_secs(10));
+            left -= Duration::from_secs(10);
+        }
+        assert_eq!(prompts.lock().unwrap().len(), 1, "not given up, not cut off");
+        assert_eq!(thinking_beats(&ping(&mut r).events), 1);
+        let got = r.run(answer(5));
+        assert!(got.events.contains(&reply(5)), "{away:?}: {:?}", got.events);
+        assert!(!hear_out(&mut r, got).audio.is_empty());
+    }
+}
+
+#[test]
+fn words_cut_off_by_the_phone_leaving_end_the_turn() {
+    let (_, mut r, prompts) = sealed_rig(json!({}));
+    r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+    gone(&mut r);
+    r.tick(MINUTE);
+    let got = ping(&mut r);
+    assert!(got.events.contains(&Event::State { s: State::Idle }), "{:?}", got.events);
+    assert!(prompts.lock().unwrap().is_empty());
+}
+
+/// It left in the middle of the spoken answer.
+#[test]
+fn an_answer_cut_off_is_given_again() {
+    let (_, mut r, _) = sealed_rig(json!({"agent": "silent", "tts_ms": 8000}));
+    talk(&mut r, 5, 60);
+    assert!(r.run(answer(5)).events.contains(&reply(5)));
+    r.tick(Duration::from_secs(1));
+    gone(&mut r);
+    assert!(r.tick(Duration::from_secs(10)).audio.is_empty());
+    let got = ping(&mut r);
+    assert!(got.events.contains(&reply(5)), "{:?}", got.events);
+    assert!(!hear_out(&mut r, got).audio.is_empty());
+}
+
+#[test]
+fn a_question_to_the_person_waits_for_the_phone() {
+    let (_, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    gone(&mut r);
+    let ask = Event::Ask {
+        ask: "q1".into(),
+        text: "Merge it?".into(),
+        options: vec!["Yes".into(), "No".into()],
+    };
+    r.run(Input::Agent(AgentEvent::Ask {
+        ask: "q1".into(),
+        text: "Merge it?".into(),
+        options: vec!["Yes".into(), "No".into()],
+    }));
+    r.tick(30 * MINUTE);
+    assert_eq!(prompts.lock().unwrap().len(), 1);
+    assert!(ping(&mut r).events.contains(&ask));
+    r.seal(&Sealed::Command(Command::AskAnswer {
+        ask: "q1".into(),
+        option: 0,
+        turn: None,
+    }));
+    gone(&mut r);
+    assert!(!ping(&mut r).events.contains(&ask), "answered");
+}
+
+fn revoke_arc(r: &Rig, chain: &Value) {
+    let revocation = unhex(&chain["revoked_arc"]["revocation"]);
+    r.trust.registry.lock().unwrap().add_revocation_bytes(&revocation).unwrap();
+}
+
+/// A removed ARC used to keep the session it had.
+#[test]
+fn an_arc_removed_during_its_session_is_out_with_its_next_message() {
+    let (chain, mut r, prompts) = sealed_rig(json!({}));
+    assert_eq!(ping(&mut r).events, vec![Event::Pong]);
+    revoke_arc(&r, &chain);
+    assert!(ping(&mut r).events.is_empty());
+    assert!(talk(&mut r, 1, 60).events.is_empty());
+    assert!(prompts.lock().unwrap().is_empty() && r.hub.sealed_arcs().is_empty());
+}
+
+#[test]
+fn an_arc_removed_while_away_does_not_come_back() {
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    gone(&mut r);
+    r.run(answer(5));
+    revoke_arc(&r, &chain);
+    let got = ping(&mut r);
+    assert!(got.events.is_empty() && got.display.is_empty(), "{got:?}");
+    assert!(r.hub.sealed_arcs().is_empty());
+}
+
+/// arcd lost the keys: silence, then the ARC's new handshake.
+#[test]
+fn a_restart_while_away_starts_over() {
+    let (chain, mut r, _) = sealed_rig(json!({}));
+    gone(&mut r);
+    let old = r.arc.transport.take();
+    let (mut new, _, _) = rig(&chain, Arc::default(), &quick_script(json!({})), false);
+    new.arc.transport = old;
+    assert!(ping(&mut new).events.is_empty());
+    assert!(!reconnect(&mut new, &chain).events.is_empty());
+    assert!(ping(&mut new).events.contains(&Event::Pong));
+}
+
+#[test]
+fn old_frames_stay_refused_and_the_counters_go_on() {
+    let (_, mut r, prompts) = sealed_rig(json!({}));
+    let seal = |r: &mut Rig, c: Command| {
+        let plain = Sealed::Command(c).encode().unwrap();
+        r.arc.transport.as_mut().unwrap().seal(&plain).unwrap()
+    };
+    let old = seal(&mut r, Command::TalkStart { turn: 1 });
+    assert!(!r.uplink(Kind::Sealed, &old).events.is_empty());
+    let lost = seal(&mut r, Command::Ping);
+    gone(&mut r);
+    r.tick(60 * MINUTE);
+    // Replayed first: refused, and it doesn't count as the phone being back.
+    assert!(r.uplink(Kind::Sealed, &old).events.is_empty());
+    assert!(r.hub.sealed_arcs().is_empty());
+    // Frames lost on the way leave a gap, more than the window is wide.
+    for _ in 0..100 {
+        seal(&mut r, Command::Ping);
+    }
+    let before = r.arc.transport.as_ref().unwrap().send.next_counter();
+    let got = ping(&mut r);
+    assert!(before > 100 && got.events.contains(&Event::Pong));
+    for frame in [&old, &lost] {
+        assert!(r.uplink(Kind::Sealed, frame).events.is_empty());
+    }
+    assert!(prompts.lock().unwrap().is_empty());
+}
+
+#[test]
+fn only_the_same_phone_goes_on_and_another_needs_a_handshake() {
+    let (chain, mut r, _) = sealed_rig(json!({}));
+    gone(&mut r);
+    r.phone = "another-phone";
+    assert!(ping(&mut r).events.is_empty());
+    r.phone = PHONE;
+    assert!(ping(&mut r).events.contains(&Event::Pong));
+
+    // The ARC starts over through the other phone: the old session is over.
+    gone(&mut r);
+    r.phone = "another-phone";
+    let old = r.arc.transport.take();
+    assert!(!reconnect(&mut r, &chain).events.is_empty());
+    let new = std::mem::replace(&mut r.arc.transport, old);
+    r.phone = PHONE;
+    assert!(ping(&mut r).events.is_empty());
+    // The first phone leaving again is nothing to the new session.
+    gone(&mut r);
+    (r.phone, r.arc.transport) = ("another-phone", new);
+    assert!(ping(&mut r).events.contains(&Event::Pong));
+}
+
+/// The ARC began a new session by itself: its turn goes on there.
+#[test]
+fn a_new_handshake_after_the_absence_gets_the_answer() {
+    let (chain, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    gone(&mut r);
+    let got = reconnect(&mut r, &chain);
+    assert_eq!(thinking_beats(&got.events), 1, "{:?}", got.events);
+    gone(&mut r);
+    r.run(answer(5));
+    let got = reconnect(&mut r, &chain);
+    assert!(got.events.contains(&reply(5)), "{:?}", got.events);
+    assert_eq!(prompts.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_screen_shown_meanwhile_comes_with_the_phone() {
+    let (_, mut r, _) = sealed_rig(json!({}));
+    refresh(&mut r, Some(1));
+    gone(&mut r);
+    let text = |t: &str| json!({"id": "t", "component": "Text", "props": {"text": t}});
+    assert!(show(&mut r, text("Hi")).display.is_empty());
+    assert!(ping(&mut r).display[0].key);
+    // The same screen as before: nothing is painted again.
+    gone(&mut r);
+    assert!(ping(&mut r).display.is_empty());
+    // Cleared meanwhile.
+    gone(&mut r);
+    let got = r.run(Input::Show {
+        surface: None,
+        reply: None,
+    });
+    assert!(got.local.is_empty());
+    assert_eq!(ping(&mut r).local, vec![Local::DisplayClear]);
+}
+
+/// The removal itself ends the session: with the phone here or away, and
+/// whoever of the two was removed.
+#[test]
+fn a_removal_ends_the_session_at_once() {
+    for away in [false, true] {
+        for phone in [false, true] {
+            let (chain, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+            talk(&mut r, 5, 60);
+            if away {
+                gone(&mut r);
+            }
+            assert_eq!(r.hub.sealed_arcs().len(), usize::from(!away));
+            // Another device joined: nothing changes for this one.
+            assert!(r.run(Input::DevicesChanged).events.is_empty());
+            assert!(r.hub.busy());
+            if phone {
+                r.trust.phones_removed.lock().unwrap().push(PHONE.into());
+            } else {
+                revoke_arc(&r, &chain);
+            }
+            assert!(r.run(Input::DevicesChanged).events.is_empty());
+            assert!(r.hub.sealed_arcs().is_empty() && !r.hub.busy(), "its turn is over too");
+            assert!(r.run(answer(5)).events.is_empty());
+            // Even if the removal were taken back, the keys are gone.
+            r.trust.phones_removed.lock().unwrap().clear();
+            assert!(ping(&mut r).events.is_empty());
+            assert_eq!(prompts.lock().unwrap().len(), 1);
+        }
+    }
+}
+
+#[test]
+fn a_phone_removed_while_away_does_not_come_back() {
+    let (_, mut r, _) = sealed_rig(json!({}));
+    gone(&mut r);
+    r.trust.phones_removed.lock().unwrap().push(PHONE.into());
+    assert!(ping(&mut r).events.is_empty());
+    r.trust.phones_removed.lock().unwrap().clear();
+    assert!(ping(&mut r).events.is_empty());
+}
+
+/// The phone slept, but arcd did not know yet: what it sent got lost.
+#[test]
+fn an_answer_sent_into_the_void_is_given_again() {
+    let (_, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    let outs = r.hub.handle(answer(5), r.now);
+    // The spoken answer ends before the connection does.
+    for _ in 0..40 {
+        r.now += Duration::from_millis(100);
+        while let Some(next) = { r.q.lock().unwrap().pop_front() } {
+            r.hub.handle(next, r.now);
+        }
+        r.hub.handle(Input::Tick, r.now);
+    }
+    assert!(!r.hub.busy());
+    gone(&mut r);
+    for Output::Send { to, bytes, channel } in outs {
+        if channel == arc_proto::relay::Channel::Chat {
+            r.run(Input::Undelivered { to, bytes });
+        }
+    }
+    let got = ping(&mut r);
+    assert_eq!(got.events.iter().filter(|e| **e == reply(5)).count(), 1, "{:?}", got.events);
+    assert!(!hear_out(&mut r, got).audio.is_empty(), "nobody heard it");
+}
+
+/// Without its device list the phone may have a removal to tell: the ARC
+/// starts over, and the answer is still there.
+#[test]
+fn a_return_that_cannot_be_checked_needs_a_handshake() {
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    let unchecked = || Input::Unchecked { from: PHONE.into() };
+    // A session that wasn't left goes on.
+    r.run(unchecked());
+    assert!(ping(&mut r).events.contains(&Event::Pong));
+    talk(&mut r, 5, 60);
+    gone(&mut r);
+    r.run(answer(5));
+    r.run(unchecked());
+    assert!(ping(&mut r).events.is_empty());
+    let got = reconnect(&mut r, &chain);
+    assert!(got.events.contains(&reply(5)), "{:?}", got.events);
+}
+
+/// The ARC pings while it thinks: a pong each time, and the turn goes on.
+#[test]
+fn a_ping_does_not_touch_the_turn() {
+    let (_, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    for _ in 0..5 {
+        r.tick(Duration::from_secs(8));
+        assert_eq!(ping(&mut r).events, vec![Event::Pong]);
+    }
+    let got = r.run(answer(5));
+    assert!(got.events.contains(&reply(5)));
+    assert!(!hear_out(&mut r, got).audio.is_empty());
+    assert_eq!(prompts.lock().unwrap().len(), 1);
+}
+
+/// Whatever another of the user's devices sends as a handshake: what can't
+/// be read as one ends no session.
+#[test]
+fn a_garbled_handshake_ends_no_session() {
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    let garbled = Envelope {
+        arc_pk: key32(&chain["arc"]["ed25519_pk"]),
+        kind: Kind::Handshake,
+        bytes: vec![7; 5],
+    };
+    for from in [PHONE, "another-device"] {
+        let (from, bytes) = (from.to_string(), garbled.encode().unwrap());
+        r.run(Input::Relay { from, bytes });
+        assert_eq!(ping(&mut r).events, vec![Event::Pong]);
+    }
+}
+
+/// The phone was gone so shortly that arcd never noticed, and dropped the rest
+/// of the question with its `talk.end`: half a question is never asked.
+#[test]
+fn a_question_without_its_end_is_never_asked() {
+    let (_, mut r, prompts) = sealed_rig(json!({}));
+    r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+    speak_into(&mut r, 0, 60);
+    r.tick(TALK_STALL - Duration::from_secs(1));
+    // Still speaking: a long question goes on.
+    speak_into(&mut r, 60, 1);
+    r.tick(TALK_STALL - Duration::from_millis(1));
+    assert!(r.hub.busy());
+    let got = r.tick(Duration::from_millis(1));
+    assert!(got.events.contains(&Event::State { s: State::Idle }), "{:?}", got.events);
+    assert!(!r.hub.busy());
+    // Not even if its end comes after all.
+    r.seal(&Sealed::Command(Command::TalkEnd { turn: 5, frames: None }));
+    r.tick(FINAL_WAIT);
+    assert!(prompts.lock().unwrap().is_empty());
+    // The next one is asked, and only that.
+    talk(&mut r, 6, 60);
+    r.tick(FINAL_WAIT);
+    assert_eq!(prompts.lock().unwrap().len(), 1);
+}
+
+/// The connection dropped and came back while the person spoke: "don't merge"
+/// could have become "merge". Such a question isn't asked.
+#[test]
+fn a_question_with_a_piece_missing_is_never_asked() {
+    let none: Vec<u16> = vec![];
+    let cases: [(&str, Vec<u16>, bool); 8] = [
+        ("nothing missing", none, true),
+        ("500 ms in the middle", (40..65).collect(), true),
+        ("more in the middle", (40..66).collect(), false),
+        ("the start", (0..26).collect(), false),
+        ("the end", (174..200).collect(), false),
+        ("500 ms of the end", (175..200).collect(), true),
+        ("1 s in tiny holes", (0..200).filter(|s| s % 4 == 1).collect(), true),
+        ("more in tiny holes", (0..200).filter(|s| s % 3 == 1).collect(), false),
+    ];
+    for (what, lost, asked) in cases {
+        // AUDIO_END says how much there was; without it, the time does.
+        for (audio_end, after) in [(true, false), (true, true), (false, false)] {
+            let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
+            r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+            let mut enc = etalk_codec::Encoder::new(16_000, 24_000, None).unwrap();
+            for (seq, c) in tone(320 * 200).chunks(320).enumerate() {
+                let mut p = [0u8; 400];
+                let n = enc.encode(c, &mut p).unwrap();
+                r.now += Duration::from_millis(20);
+                if !lost.contains(&(seq as u16)) {
+                    r.seal(&Sealed::Audio {
+                        stream: 0,
+                        seq: seq as u16,
+                        opus: p[..n].to_vec(),
+                    });
+                }
+            }
+            let end = Sealed::AudioEnd { stream: 0, frames: 200 };
+            if audio_end && !after {
+                r.seal(&end);
+            }
+            r.seal(&Sealed::Command(Command::TalkEnd { turn: 5, frames: None }));
+            if audio_end && after {
+                r.seal(&end);
+            }
+            let got = r.tick(SETTLE);
+            assert_eq!(prompts.lock().unwrap().len(), asked as usize, "{what}, {audio_end}, {after}");
+            if !asked {
+                let gone = Event::Transcript {
+                    turn: 5,
+                    text: String::new(),
+                    is_final: true,
+                };
+                let say = Event::Reply {
+                    turn: 5,
+                    text: "Didn't catch that. Please ask again.".into(),
+                };
+                assert_eq!(got.events, vec![gone, say, Event::State { s: State::Idle }], "{what}");
+                assert!(got.audio.is_empty() && !r.hub.busy());
+                // The next question is as good as any.
+                talk(&mut r, 6, 60);
+                r.tick(SETTLE);
+                assert_eq!(prompts.lock().unwrap().len(), 1, "{what}");
+            }
+        }
+    }
+}
+
+/// The question's end and its AUDIO_END are lost: what else comes doesn't
+/// hide it. The phone sends what it held back in one go, and the AUDIO_END of
+/// the last question may come after the new `talk.start`.
+#[test]
+fn a_lost_end_is_noticed_without_audio_end() {
+    let start = Sealed::Command(Command::TalkStart { turn: 5 });
+    let end = Sealed::Command(Command::TalkEnd { turn: 5, frames: None });
+    let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
+    r.seal(&start);
+    speak_into(&mut r, 0, 150);
+    r.seal(&end);
+    r.tick(SETTLE);
+    assert!(prompts.lock().unwrap().is_empty() && !r.hub.busy());
+
+    let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
+    r.seal(&start);
+    r.seal(&Sealed::AudioEnd { stream: 0, frames: 60 });
+    for from in [0, 50] {
+        speak_into(&mut r, from, 50);
+        r.now += Duration::from_secs(1);
+    }
+    r.now += Duration::from_secs(1);
+    r.seal(&end);
+    r.tick(SETTLE);
+    assert!(prompts.lock().unwrap().is_empty() && !r.hub.busy());
+}
+
+/// Amendments 28: the number in `talk.end` names its question and wins over
+/// every AUDIO_END, one left over from the last question too.
+#[test]
+fn the_number_in_talk_end_wins() {
+    let audio_end = |frames| Some(Sealed::AudioEnd { stream: 0, frames });
+    for (frames, other, asked) in [
+        (60, None, true),
+        (60, audio_end(200), true),
+        (85, None, true),
+        (86, None, false),
+        (86, audio_end(60), false),
+    ] {
+        let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
+        r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+        speak_into(&mut r, 0, 60);
+        if let Some(other) = &other {
+            r.seal(other);
+        }
+        // The times say nothing then.
+        r.now += Duration::from_secs(2);
+        r.seal(&Sealed::Command(Command::TalkEnd { turn: 5, frames: Some(frames) }));
+        r.tick(SETTLE);
+        assert_eq!(prompts.lock().unwrap().len(), asked as usize, "{frames}, {other:?}");
+    }
+    // The key was only tapped: nothing was said, and nothing is missing.
+    let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
+    r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+    r.now += Duration::from_secs(1);
+    r.seal(&Sealed::Command(Command::TalkEnd { turn: 5, frames: Some(0) }));
+    assert_eq!(r.tick(FINAL_WAIT).events, vec![Event::State { s: State::Idle }]);
+    assert!(prompts.lock().unwrap().is_empty());
+}
+
+/// A setting changed while the computer was away: the phone tells it again
+/// when it is back, before the ARC says anything, and no handshake is needed.
+#[test]
+fn settings_count_before_the_arc_is_heard_again() {
+    let (_, mut r, _) = sealed_rig(json!({}));
+    gone(&mut r);
+    settings(
+        &mut r,
+        arc_proto::local::Settings {
+            lang: Some("de".into()),
+            ..Default::default()
+        },
+    );
+    talk(&mut r, 5, 60);
+    assert_eq!(r.speech_log.lock().unwrap()[0], "begin de");
 }

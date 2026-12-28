@@ -51,6 +51,16 @@
     },
     {
       "fields": {
+        "frames": 170,
+        "t": "talk.end",
+        "turn": 1
+      },
+      "link_kind": 3,
+      "name": "talk.end_frames",
+      "plaintext": "10a361746874616c6b2e656e64647475726e01666672616d657318aa"
+    },
+    {
+      "fields": {
         "t": "talk.cancel",
         "turn": 300
       },

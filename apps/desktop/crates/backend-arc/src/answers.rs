@@ -151,7 +151,7 @@ pub struct Info {
 }
 
 impl Info {
-    /// `agent.info` (amendments 21 and 24).
+    /// `agent.info` (amendments 21, 24 and 27).
     pub fn event(&self) -> Event {
         let (voice, progress) = match self.voice {
             Voice::Ready => ("ready", None),
@@ -180,6 +180,8 @@ impl Info {
             account: self.picked.as_ref().and_then(|c| c.account.clone()),
             model: self.picked.as_ref().and_then(|c| c.model.clone()),
             key: self.key,
+            // The hub does, and checks the phone and the ARC on every return.
+            keeps: true,
         }
     }
 }

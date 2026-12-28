@@ -32,6 +32,7 @@ fn main() -> ExitCode {
     // #AOS-2: the old directories move before anything reads them or makes
     // the new ones (the log's init and the crash watch make the cache's).
     let moved = if session { migrate_legacy_dirs(&xdg_homes()) } else { Vec::new() };
+    ede_dirs::link_at_start();
     // #LOGS-2: the log as before (stdout), plus Sentry when diagnostics are on.
     let _observability = ede_observability::init("session", "info", ede_observability::Output::Stdout);
     for dir in moved {

@@ -977,6 +977,7 @@ dependencies = [
  "chrono",
  "coding",
  "device-registry",
+ "dirs 6.0.0",
  "domain",
  "eagent",
  "emcp",
@@ -1737,6 +1738,7 @@ dependencies = [
  "cipher 0.5.2",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -1762,6 +1764,7 @@ dependencies = [
  "chacha20 0.10.2",
  "cipher 0.5.2",
  "poly1305 0.9.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -3386,6 +3389,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ede-dirs"
+version = "0.2.32"
+
+[[package]]
 name = "ede-observability"
 version = "0.2.32"
 dependencies = [
@@ -3432,6 +3439,7 @@ dependencies = [
 name = "ede-services"
 version = "0.2.32"
 dependencies = [
+ "ede-dirs",
  "ede-observability",
  "ede-protocol",
  "emcp",
@@ -3456,6 +3464,7 @@ dependencies = [
  "domain",
  "eagent",
  "ede-clipboard",
+ "ede-dirs",
  "ede-observability",
  "ede-protocol",
  "ede-secrets",
@@ -3506,6 +3515,7 @@ dependencies = [
 name = "ede-theme"
 version = "0.2.32"
 dependencies = [
+ "ede-dirs",
  "serde_json",
  "toml 0.8.23",
 ]
@@ -3514,6 +3524,7 @@ dependencies = [
 name = "ede-ui"
 version = "0.2.32"
 dependencies = [
+ "ede-dirs",
  "ede-protocol",
  "eui-core",
  "libc",

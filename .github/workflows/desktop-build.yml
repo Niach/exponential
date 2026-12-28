@@ -11,6 +11,10 @@ on:
       matrix:
         type: string
         required: true
+      test-version:
+        description: build-desktop.yml's test_version (checked there), empty on a tag
+        type: string
+        default: ""
 
 jobs:
   build:
@@ -56,17 +60,19 @@ jobs:
           else
             echo "flags=" >> "$GITHUB_OUTPUT"
           fi
-      # Version strings (from the desktop-v* tag; falls back to 0.0.0 on
-      # workflow_dispatch). Derived BEFORE the build so it can be compiled into
+      # Version strings (from the desktop-v* tag; on workflow_dispatch the
+      # test_version, else 0.0.0). Derived BEFORE the build so it can be compiled into
       # the binary (the in-app update check compares the running version against
       # the latest GitHub release), and reused by macOS packaging below.
       - name: Derive version
         id: ver
         shell: bash
+        env:
+          TEST_VERSION: ${{ inputs.test-version }}
         run: |
           ref="${GITHUB_REF_NAME:-}"
           version="${ref#desktop-v}"
-          [ "$version" = "$ref" ] && version="0.0.0"
+          [ "$version" = "$ref" ] && version="${TEST_VERSION:-0.0.0}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build (${{ matrix.channel }})

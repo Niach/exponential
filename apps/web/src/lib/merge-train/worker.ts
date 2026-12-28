@@ -77,7 +77,7 @@ import {
 } from "@exp/domain-contract/merge-train"
 import { db, pool } from "@/db/connection"
 import { ciJobs, ciRuns, commitChecks, mergeTrainEvents, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, sessionWatches, teams, users } from "@/db/schema"
-import { forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
+import { ForgeError, forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
 import { readBridgedChecks, readCommitChecks, TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
 import { confirmLanding } from "@/lib/merge-train/confirm"
 import { cancelRunningAt, recordFlakes, retryFailedAt, retryForgeRunsAt } from "@/lib/merge-train/retry"
@@ -111,6 +111,9 @@ export const RUN_TIMEOUT_MS = 6 * 60 * 60_000
 export const PIPELINE_ERROR_BACKOFF_MS = 10 * 60_000
 /** The forge refused a fast-forward (the App off the bypass list): wait. */
 export const REFUSED_BACKOFF_MS = 30 * 60_000
+/** #EXP-2942: a CI runner that did not answer is back by then, or shown away
+ *  (and the queue waits for it without a clock). */
+export const NO_RUNNER_BACKOFF_MS = 2 * 60_000
 
 /** #EXP-2942: a live run that only waits for a CI runner is given up once the
  *  runners have been away this long (a restarted one is back sooner). */
@@ -815,11 +818,14 @@ async function mergeMethodAt(
   fr: ForgeRepo,
   baseSha: string,
   base: string
-): Promise<{ method: TrainMergeMethod } | { error: string }> {
+): Promise<{ method: TrainMergeMethod } | { error: string; noRunner: boolean }> {
   try {
     return { method: trainMergeMethod(await trainConfigAt(forge, fr, baseSha), base) }
   } catch (err) {
-    return { error: `.exponential/merge-train.json at ${base}: ${err instanceof Error ? err.message : String(err)}` }
+    return {
+      error: `.exponential/merge-train.json at ${base}: ${err instanceof Error ? err.message : String(err)}`,
+      noRunner: err instanceof ForgeError && err.reason === `runner`,
+    }
   }
 }
 
@@ -1004,9 +1010,13 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   // #FEED-318: a merge commit was asked and the engine squashed (a device
   // from before the method): the tree is right, the history is not.
   const riding = outcome.error ? [] : outcome.units.filter((unit) => unit.outcome === `composed`)
+  // #EXP-2942: a hosted base's file is read by a CI runner. One that is away
+  // says nothing about this run: it goes on, and ends only once it is read.
+  let unread: string | null = null
   if (riding.length > 0) {
     const asked = await mergeMethodAt(forge, fr, outcome.base_sha, run.base)
-    if (`error` in asked) outcome = { ...outcome, error: asked.error }
+    if (`error` in asked && asked.noRunner) unread = asked.error
+    else if (`error` in asked) outcome = { ...outcome, error: asked.error }
     else if (riding.some((unit) => (unit.method ?? `squash`) !== asked.method)) {
       outcome = { ...outcome, error: `${run.base} takes a ${asked.method} commit but the composing engine made another: update the device that runs the team's repository jobs` }
     }
@@ -1040,7 +1050,7 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   const required = withRepoRequired(repo.ciConfig, forgeRequired)
   // #EXP-2787 (merge-train.json `pipeline.failFast`): one red check ends
   // the run; the gate that rolls it up is not awaited.
-  const policy = dispatched ? await failFastPolicy(forge, fr, outcome.base_sha) : null
+  const policy = dispatched && !unread ? await failFastPolicy(forge, fr, outcome.base_sha) : null
   const verdict = trainVerdict({ outcome, checks, required, failFast: policy })
   // #FEED-340: no required names = every check of the run gates: green only
   // once the forge says every started suite finished (a job waiting on
@@ -1070,6 +1080,12 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   if (verdict.state === `pending`) {
     if (now.getTime() - run.createdAt.getTime() <= RUN_TIMEOUT_MS) return true
     verdict.state = `error`
+  }
+  if (unread) {
+    // Nothing lands, bounces or splits on a rule nobody read.
+    if (now.getTime() - run.createdAt.getTime() <= RUN_TIMEOUT_MS) return true
+    outcome = { ...outcome, error: unread }
+    Object.assign(verdict, trainVerdict({ outcome, checks, required, failFast: null }))
   }
   // #EXP-2580 (merge-train.json `pipeline.drift`): red only on checks of a
   // committed output the compose cannot regenerate (the eDE goldens) = drift
@@ -1600,9 +1616,10 @@ async function startRun(
     return
   }
   console.error(`[merge-train] ${repo.fullName}: dispatch failed: ${redactUrlQueries(dispatch.message)}`)
-  backoff.set(repo.id, now.getTime() + 5 * 60_000)
+  const noRunner = `error` in rule && rule.noRunner
+  backoff.set(repo.id, now.getTime() + (noRunner ? NO_RUNNER_BACKOFF_MS : 5 * 60_000))
   // #FEED-314: the pill and the reply say the forge refused it.
-  await requeue([...units.flat(), ...plan.pending.flat(2)], base, now, `forge`)
+  await requeue([...units.flat(), ...plan.pending.flat(2)], base, now, noRunner ? `runner` : `forge`)
   await finishRun(run!, `error`, { error: dispatch.message })
 }
 

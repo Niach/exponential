@@ -12,15 +12,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use api::accounts::AuthStore;
+use api::login::{DeviceCodeGrant, DeviceSignInError};
 use arc_proto::sealed::Command;
 use backend_arc::here::Here;
 use backend_arc::kind::{disconnected, pair_new, AddArgs, ArcKind, Settings};
-use backend_arc::link::{ComputerSignIn, FILE};
+use backend_arc::link::{ComputerSignIn, SignIn, FILE};
 use backend_arc::pair::Progress;
 use backend_arc::worker::{self, Disconnected, WorkerConfig};
 use device_registry::Answer;
 use enet_core::{EndpointId, NetConfig};
-use runner_core::backends::{Entry, Kind as _, Registry};
+use runner_core::backends::{Entry, Kind as _, Registry, Worker, WorkerMode};
 use serde_json::{json, Value};
 
 use phone::{Phone, WAIT};
@@ -118,9 +119,19 @@ struct Computer {
 
 impl Computer {
     fn start(dir: &Path, settings: &Settings, instance: &str, runs: &Arc<Mutex<Vec<PathBuf>>>) -> Computer {
+        let runs = runs.clone();
+        let sign_in = ComputerSignIn {
+            machine_dir: dir.to_path_buf(),
+            instance: instance.into(),
+            signed_in: Some(Arc::new(move |dir| runs.lock().unwrap().push(dir.to_path_buf()))),
+            store: settings.store.clone(),
+        };
+        Self::signing_in(dir, settings, Arc::new(sign_in))
+    }
+
+    fn signing_in(dir: &Path, settings: &Settings, sign_in: Arc<dyn SignIn>) -> Computer {
         // A port that is free now: the phone must know where to call.
         let addr = UdpSocket::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap();
-        let runs = runs.clone();
         let cfg = WorkerConfig {
             store: settings.store.clone(),
             machine_dir: dir.to_path_buf(),
@@ -130,12 +141,7 @@ impl Computer {
             speech_exe: None,
             net: NetConfig { bind_addr: Some(addr), ..NetConfig::local_only() },
             genui: None,
-            sign_in: Arc::new(ComputerSignIn {
-                machine_dir: dir.to_path_buf(),
-                instance: instance.into(),
-                signed_in: Some(Arc::new(move |dir| runs.lock().unwrap().push(dir.to_path_buf()))),
-                store: settings.store.clone(),
-            }),
+            sign_in,
             disconnected: {
                 let (dir, device) = (dir.to_path_buf(), settings.device.clone());
                 Disconnected(Arc::new(move || disconnected(&dir, &device)))
@@ -144,7 +150,7 @@ impl Computer {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let worker = std::thread::spawn(move || {
-            worker::run(cfg, &|| stopping.load(Ordering::SeqCst), &|| false).expect("the worker runs");
+            worker::run(cfg, &|| stopping.load(Ordering::SeqCst), &|| false, &|_| ()).expect("the worker runs");
         });
         Computer { stop, worker: Some(worker), addr }
     }
@@ -328,5 +334,84 @@ async fn disconnect_ends_everything_the_phone_could_do() {
     // A pairing that shows nothing any more still has its row.
     assert_eq!(settings.phones().len(), 1);
     drop(up);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Breaks off a second after it was told to.
+struct Slow {
+    real: ComputerSignIn,
+    ended: Arc<AtomicBool>,
+}
+
+impl SignIn for Slow {
+    fn server(&self) -> String {
+        self.real.server()
+    }
+
+    fn signed_in(&self) -> bool {
+        self.real.signed_in()
+    }
+
+    fn start(&self) -> Result<DeviceCodeGrant, DeviceSignInError> {
+        self.real.start()
+    }
+
+    fn finish(&self, grant: &DeviceCodeGrant, stopped: &dyn Fn() -> bool) -> Result<(), DeviceSignInError> {
+        let result = self.real.finish(grant, stopped);
+        std::thread::sleep(Duration::from_secs(1));
+        self.ended.store(true, Ordering::SeqCst);
+        result
+    }
+}
+
+/// A stop while the phone signs this computer in: the worker ends after the
+/// attempt, which may still have to end its session on the server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_waits_for_the_sign_in_to_break_off() {
+    let dir = std::env::temp_dir().join(format!("arc-stop-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (instance, _server) = serve();
+    let mut phone = Phone::new(0x49, 0x5c, NetConfig::local_only(), &[TOKEN, DEVICE_CODE, EMAIL]).await;
+    let other = Phone::new(0x4b, 0x5c, NetConfig::local_only(), &[]).await;
+    let (computer, _, settings) = scan(&dir, &mut phone, &other).await;
+
+    let ended = Arc::new(AtomicBool::new(false));
+    let real = ComputerSignIn { machine_dir: dir.clone(), instance, signed_in: None, store: settings.store.clone() };
+    let up = Computer::signing_in(&dir, &settings, Arc::new(Slow { real, ended: ended.clone() }));
+    phone.meet(computer, up.addr);
+    assert_eq!(phone.asks(computer).await.0, "confirm");
+    assert!(!ended.load(Ordering::SeqCst));
+    tokio::task::block_in_place(|| drop(up));
+    assert!(ended.load(Ordering::SeqCst), "the worker ended before the sign-in did");
+    assert!(emails(&dir).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Another worker of this ARC lives (a process named like the runner): a
+/// second one refuses and leaves its pidfile alone.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_worker_refuses_to_start() {
+    let dir = std::env::temp_dir().join(format!("arc-second-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut phone = Phone::new(0x4d, 0x5d, NetConfig::local_only(), &[]).await;
+    let other = Phone::new(0x4f, 0x5d, NetConfig::local_only(), &[]).await;
+    let (_, entry, _) = scan(&dir, &mut phone, &other).await;
+
+    let program = dir.join("exponential");
+    std::fs::copy("/bin/sleep", &program).unwrap();
+    let mut first = std::process::Command::new(&program).arg("60").spawn().unwrap();
+    let worker = Worker::new(entry, WorkerMode::Managed, dir.clone(), None);
+    let pidfile = worker.pidfile();
+    std::fs::create_dir_all(pidfile.parent().unwrap()).unwrap();
+    std::fs::write(&pidfile, first.id().to_string()).unwrap();
+    let kind = ArcKind { stop: Some(Arc::new(|| true)), ..ArcKind::default() };
+    let refused = tokio::task::block_in_place(|| kind.run(worker));
+    let kept = std::fs::read_to_string(&pidfile);
+    let _ = (first.kill(), first.wait());
+    assert_eq!(refused, Err(format!("A worker for this ARC is already running (pid {}).", first.id())));
+    assert_eq!(kept.unwrap(), first.id().to_string());
     let _ = std::fs::remove_dir_all(&dir);
 }

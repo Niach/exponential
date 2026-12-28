@@ -11,7 +11,7 @@ use std::ptr::null;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Console::{
     GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
 };
@@ -133,8 +133,21 @@ fn exit_status(pid: u32) -> Option<Option<i32>> {
     }
 }
 
+/// This process' own input and output stay its own: a child inherits every
+/// inheritable handle, also with its three set to null. One that outlives
+/// this process would hold a pipe open whose reader waits for its end
+/// (`$out = exponential daemon install 2>&1`).
+fn keep_own_output() {
+    for handle in [io::stdin().as_raw_handle(), io::stdout().as_raw_handle(), io::stderr().as_raw_handle()] {
+        // SAFETY: a flag of this process' own handle; without one it fails.
+        // `Stdio::inherit` hands on a copy, so other children still get it.
+        unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
+    }
+}
+
 /// Starts the launcher `exe`; `args` go to the daemon. Returns at once.
 pub fn start_service(exe: &Path, log: &Path, args: &[String]) -> io::Result<()> {
+    keep_own_output();
     Command::new(exe)
         .arg(log)
         .args(args)

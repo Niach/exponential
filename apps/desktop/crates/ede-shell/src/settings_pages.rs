@@ -297,7 +297,7 @@ pub fn screensaver_json(t: &toml::Table) -> Value {
         "lockAfter": lock_after.to_string(),
         "options": steps.into_iter().map(|s| json!({"label": label(s), "value": s.to_string()})).collect::<Vec<_>>(),
         "onSuspend": on_suspend,
-        "locker": if command.is_empty() { "Exponential's lock screen".to_string() } else { command.join(" ") },
+        "locker": if command.is_empty() { "arcOS's lock screen".to_string() } else { command.join(" ") },
     })
 }
 

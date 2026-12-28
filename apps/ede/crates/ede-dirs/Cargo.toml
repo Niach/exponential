@@ -1,0 +1,10 @@
+[package]
+name = "ede-dirs"
+description = "arcOS's directory under the XDG homes, and the way there from Exponential Desktop's"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# No dependencies: every arcOS program calls it first.
+[dependencies]
