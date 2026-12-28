@@ -63,11 +63,20 @@ pub enum Instance {
 /// already is. Best-effort: any socket error degrades to a plain (non-single)
 /// launch rather than blocking startup.
 pub fn acquire(url_tx: Sender<Vec<String>>, component: bool) -> Instance {
+    // #EXP-2939: started with the computer or by a tray, for a window nobody
+    // asked for: a running app is all there is to it.
+    if !component && ui::tray_host::started_hidden() && is_held(&socket_path().with_extension("lock")) {
+        return Instance::Forwarded;
+    }
     let (instance, lock) = acquire_at(&socket_path(), &deep_link_args(), url_tx, component);
     // The primary holds the lock for the life of the process.
     HOLDS_LOCK.store(lock.is_some(), std::sync::atomic::Ordering::SeqCst);
     std::mem::forget(lock);
     instance
+}
+
+fn is_held(lock: &Path) -> bool {
+    OpenOptions::new().write(true).open(lock).is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
 /// This process holds `exp-desktop.lock`: it alone binds the sockets, the

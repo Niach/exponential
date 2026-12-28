@@ -25,6 +25,7 @@ mod macos_integration;
 mod menus;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod single_instance;
+mod tray;
 mod windows;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod x11_window_icon;
@@ -73,6 +74,8 @@ pub fn run(mode: Mode) -> ExitCode {
     if mode == Mode::Standalone && !cfg!(feature = "staging") {
         runner::inside_app::enter(domain::client_version::current_version());
         ui::ede_component::set_bring_service(exp_cli::commands::daemon::bring);
+    } else if mode == Mode::Standalone {
+        runner::inside_app::stay_out();
     }
     // #EDE-227: before any thread, the loader's variables the compositor
     // kept from its helper come back for what the component starts
@@ -248,6 +251,10 @@ pub fn run(mode: Mode) -> ExitCode {
     // or `ui`'s observer say so; gpui's default would end the loop first.
     let app = gpui_platform::application().with_quit_mode(ui::QUIT_MODE).with_assets(assets::Assets);
     let app = ui::relaunch_as(app, session_device);
+    // #EXP-2939: started without a window: no Dock icon from the start.
+    let hidden = !session_device && ui::tray_host::started_hidden();
+    #[cfg(target_os = "macos")]
+    let app = if hidden { app.with_windowing(gpui::WindowingRequest::Headless) } else { app };
 
     // on_open_urls is the macOS OAuth-callback surface (exponential:// → §5.7).
     // Real signature: FnMut(Vec<String>) — NO cx.
@@ -372,14 +379,17 @@ pub fn run(mode: Mode) -> ExitCode {
         // (NEW-55), meeting mode's host (NEW-57) and the voice tray (NEW-68),
         // in that order, with Exponential as their host.
         ui::talk_host::install(cx);
-        // #EXP-2939: this computer's tray shows the voice agent. Without the
-        // lock another app of this data directory serves it.
+        // #EXP-2939: this computer's one tray, with the voice agent in it.
+        // Without the lock another app of this data directory serves it.
         #[cfg(target_os = "linux")]
         let serves_tray = single_instance::holds_lock();
         #[cfg(not(target_os = "linux"))]
         let serves_tray = true;
         if serves_tray {
             ui::tray_host::install(cx);
+            if mode == Mode::Standalone {
+                tray::install(cx);
+            }
         }
 
         // Session bootstrap: the EXP_DEV_SERVER/EXP_DEV_TOKEN dev override
@@ -432,9 +442,10 @@ pub fn run(mode: Mode) -> ExitCode {
 
         if session_device {
             ui::set_resident_device(cx);
-        } else if ui::tray_host::started_by_tray() {
-            // #EXP-2939: the voice agent alone.
-            ui::tray_host::leave_without_voice(cx);
+        } else if hidden {
+            // #EXP-2939: the tray and the voice agent alone.
+            ui::set_tray_only(true, cx);
+            ui::tray_host::leave_if_idle(cx);
         } else {
             cx.activate(true);
             windows::open_shell_window(cx);

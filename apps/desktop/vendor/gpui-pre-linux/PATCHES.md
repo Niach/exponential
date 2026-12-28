@@ -368,7 +368,8 @@ Marked `Exponential patch (#EXP-2939)` in the source.
 - **`src/linux/x11/window.rs`:** a window with `is_movable: false` names its
   position in WM_NORMAL_HINTS as the user's, so the window manager keeps it.
   Upstream names none, and the popup at the tray icon opened in the middle or
-  in a corner of the screen. Movable windows are placed as before.
+  in a corner of the screen. Movable windows are placed as before. It also
+  stays out of the taskbar (_NET_WM_STATE_SKIP_TASKBAR, _SKIP_PAGER).
 - **`src/linux/x11/window.rs`, `request_decorations`:** such a window that asks
   for client decorations gets no title bar where the window manager lacks
   _GTK_FRAME_EXTENTS (openbox) either. Upstream asks for one there, which

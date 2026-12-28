@@ -47,6 +47,8 @@ ui = { path = "../ui" }
 # #EXP-2939: this computer's service, which the app brings (`exp-desktop daemon`).
 exp-cli = { path = "../cli" }
 runner = { path = "../runner" }
+# #EXP-2939: the tray's icon and windows, drawn by the app.
+arc-tray = { path = "../arc-tray" }
 # #EXP-2555: the main thread above same-weight work (rtkit on Linux).
 thread-priority = { path = "../thread-priority", features = ["rtkit"] }
 # #PERF-34: launch's main-thread steps as named spans (the hang watchdog's).

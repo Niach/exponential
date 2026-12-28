@@ -368,6 +368,7 @@ version = "0.14.217"
 dependencies = [
  "anyhow",
  "api",
+ "arc-tray",
  "ci-runner",
  "coding",
  "core-foundation 0.9.4",

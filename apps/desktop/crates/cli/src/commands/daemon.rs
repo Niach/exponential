@@ -487,6 +487,7 @@ pub fn restart_hint() -> &'static str {
 /// top-level `uninstall`, which removes the service before the binary.
 pub fn remove_service() -> anyhow::Result<()> {
     service_guard(api::data_dir_override().as_deref(), "daemon uninstall")?;
+    runner::app_start::follow(false);
     if cfg!(windows) {
         return windows::remove();
     }
@@ -654,9 +655,6 @@ mod windows {
 mod windows {
     use std::path::Path;
 
-    pub fn installed() -> Option<String> {
-        None
-    }
     pub fn install(_: &Path, _: &Path, _: Option<&str>, _: bool, _: bool) -> anyhow::Result<()> {
         Ok(())
     }

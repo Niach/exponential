@@ -1482,7 +1482,7 @@ fn write_uploaded_url(
     });
 }
 
-pub(crate) fn icon_path(name: &str) -> Option<SharedString> {
+pub fn icon_path(name: &str) -> Option<SharedString> {
     crate::icons::registry::concept_by_name(name)
         .or_else(|| crate::icons::registry::icon_by_name(name))
         .map(|icon| icon.path())

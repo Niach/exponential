@@ -32,6 +32,19 @@ pub fn enter(version: &'static str) {
     let _ = STARTED.set(BinaryStamp::now());
 }
 
+/// This process is an app that never is this computer's service: a staging
+/// build beside the released one. The service and its switch are the other's.
+pub fn stay_out() {
+    STAY_OUT.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether this computer's service is none of this process's business.
+pub(crate) fn stays_out() -> bool {
+    api::data_dir_override().is_some() || STAY_OUT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+static STAY_OUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// What the service has to know before it looks for an update itself: the
 /// app already installed one, or it is open and will.
 pub fn update_by_app() -> Option<UpdateCheck> {

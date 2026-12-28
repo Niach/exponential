@@ -449,6 +449,14 @@ pub(crate) fn device_id(cx: &App) -> Option<String> {
     host(cx).map(|host| host.device_id())
 }
 
+/// #EXP-2939: a sign-in can make the computer's service its device, with an
+/// id of its own: what was read at the start follows.
+pub(crate) fn follow_device(known: &mut String, now: Option<String>) {
+    if let Some(now) = now {
+        *known = now;
+    }
+}
+
 pub(crate) fn account(cx: &App) -> Option<String> {
     host(cx)?.account(cx)
 }

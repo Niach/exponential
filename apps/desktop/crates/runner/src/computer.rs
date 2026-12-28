@@ -86,9 +86,10 @@ pub(crate) fn starts_at_sign_in(unit: &Path) -> bool {
 }
 
 /// Whether the per-user service serves this process's data dir: installed,
-/// and no `EXP_DATA_DIR` override (the installed one is another dir's).
+/// and no `EXP_DATA_DIR` override or staging app (the installed one is another
+/// dir's).
 pub fn service_installed() -> bool {
-    if api::data_dir_override().is_some() {
+    if crate::inside_app::stays_out() {
         return false;
     }
     if cfg!(windows) {

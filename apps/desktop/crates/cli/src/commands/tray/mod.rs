@@ -8,6 +8,8 @@
 //! page has a row each for CI ([`runner::ci_switch`]), the voice agent (in
 //! the app, [`app`]) and the ARC. With an ARC alone it opens on the ARC's.
 //!
+//! The Exponential app draws the same tray itself ([`run_in_app`]).
+//!
 //! It ends when its stdin closes, or when an update replaced this binary:
 //! the app then starts the new one.
 
@@ -141,11 +143,62 @@ pub fn run(args: &[String]) -> CommandResult {
             let _ = tx.send(Event::Closed);
         });
     }
+    let started = Started { hidden, opened, pages, binary: Some(runner::self_update::BinaryStamp::now()) };
+    show(data_dir, tx, rx, started, &mut print_line);
+    drop(lock);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// How often the app asks whether the computer's one tray is free.
+const TURN: Duration = Duration::from_secs(3);
+
+/// The tray inside the Exponential app, which draws it (`app::tray`): `out`
+/// gets every state, until `presses` ends. While another tray runs (ARC's)
+/// it waits for its turn.
+pub fn run_in_app(data_dir: &Path, presses: flume::Receiver<Value>, mut out: impl FnMut(&Value)) {
+    let lock = loop {
+        match std::fs::File::create(data_dir.join(LOCK)) {
+            Ok(lock) if lock.try_lock().is_ok() => break lock,
+            Ok(_) => {}
+            Err(err) => log::warn!("tray: open its lock: {err}"),
+        }
+        if matches!(presses.recv_timeout(TURN), Err(flume::RecvTimeoutError::Disconnected)) {
+            return;
+        }
+    };
+    let (tx, rx) = flume::unbounded();
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for press in presses {
+                let _ = tx.send(Event::Press(press));
+            }
+            let _ = tx.send(Event::Closed);
+        });
+    }
+    show(data_dir.to_path_buf(), tx, rx, Started { hidden: true, opened: true, pages: true, binary: None }, &mut out);
+    drop(lock);
+}
+
+/// How it was started ([`run`] has the words).
+struct Started {
+    hidden: bool,
+    opened: bool,
+    pages: bool,
+    /// The program it runs from, with whose update it ends; `None` = it is
+    /// the app's ([`run_in_app`]).
+    binary: Option<runner::self_update::BinaryStamp>,
+}
+
+/// Says what to show and does what is pressed, until it is over.
+fn show(data_dir: PathBuf, tx: flume::Sender<Event>, rx: flume::Receiver<Event>, started: Started, out: &mut dyn FnMut(&Value)) {
+    let Started { hidden, opened, pages, binary } = started;
     {
         let tx = tx.clone();
         app::follow(&data_dir, move |says| tx.send(Event::App(says)).is_ok());
     }
     let mut tray = Tray::new(data_dir, tx, pages);
+    tray.in_app = binary.is_none();
     // Nothing connected yet: the app's first start is the setup.
     if !hidden && tray.entry().is_none() && !tray.exponential_here() {
         tray.pair();
@@ -153,13 +206,12 @@ pub fn run(args: &[String]) -> CommandResult {
     // "Run in the background": the voice agent starts with the computer too.
     let mut start_app = (!opened).then(Instant::now);
     let mut look = None;
-    let binary = runner::self_update::BinaryStamp::now();
     let mut printed = Value::Null;
     loop {
         // In this order: what a sign-out says comes before it is over.
         if tray.left_alone() && rx.is_empty() {
             // What a second start says: the app quits on it.
-            print_line(&json!({"already": true}));
+            out(&json!({"already": true}));
             break;
         }
         if start_app.is_some_and(|since| since.elapsed() >= APP_STARTS) {
@@ -172,7 +224,7 @@ pub fn run(args: &[String]) -> CommandResult {
         if look != Some(exponential) {
             look = Some(exponential);
             // The setup keeps the ARC's look, also on a computer with Exponential.
-            print_line(&json!({"package": if exponential { ui::exponential_package() } else { ui::package() }, "dark": !exponential, "setupPackage": ui::package()}));
+            out(&json!({"package": if exponential { ui::exponential_package() } else { ui::package() }, "dark": !exponential, "setupPackage": ui::package()}));
             printed = Value::Null;
         }
         if tray.truth.is_some_and(|at| at.elapsed() >= TRUTH) {
@@ -181,7 +233,7 @@ pub fn run(args: &[String]) -> CommandResult {
         }
         let mut state = tray.state();
         if state != printed {
-            print_line(&state);
+            out(&state);
             // Asked once, not a state to come back to.
             state["front"] = Value::Null;
             printed = state;
@@ -190,19 +242,17 @@ pub fn run(args: &[String]) -> CommandResult {
             Ok(Event::Closed) | Err(flume::RecvTimeoutError::Disconnected) => break,
             Ok(Event::Press(press)) if press["do"] == "quit" => {
                 // Sessions at work finish first.
-                let stop = background::working(&tray.data_dir) == 0;
-                background::close(&tray.data_dir, stop);
+                background::quit(&tray.data_dir, background::working(&tray.data_dir) == 0);
                 break;
             }
             Ok(event) => tray.on(event),
             // Never in the middle of a setup.
-            Err(flume::RecvTimeoutError::Timeout) if tray.setup.is_none() && !tray.busy() && binary.replaced() => break,
+            Err(flume::RecvTimeoutError::Timeout) if tray.setup.is_none() && !tray.busy() && binary.as_ref().is_some_and(|binary| binary.replaced()) => break,
             Err(flume::RecvTimeoutError::Timeout) => {}
         }
         tray.look();
     }
     tray.stop_running();
-    Ok(ExitCode::SUCCESS)
 }
 
 fn print_line(line: &Value) {
@@ -247,6 +297,8 @@ struct Tray {
     background_read: Instant,
     /// #EXP-2939: the window follows [`Tray::page`].
     pages: bool,
+    /// The Exponential app draws it ([`run_in_app`]).
+    in_app: bool,
     page: Page,
     app: App,
     /// The CI switch as the person put it, and when.
@@ -273,6 +325,7 @@ impl Tray {
         Tray {
             app: App::new(&data_dir),
             pages,
+            in_app: false,
             page: Page::First,
             wish: None,
             truth: None,
@@ -892,6 +945,12 @@ impl Tray {
     /// Installs or starts the service; one that runs picks changes up itself.
     fn start_service(&mut self) {
         if runner_core::host::daemon_pid(&self.data_dir).is_some() {
+            return;
+        }
+        // An app that can't be the service (a dev build, staging) never
+        // becomes it by accident.
+        if self.in_app && runner::inside_app::program().is_none() {
+            self.setup = Some(Setup::Trouble { title: "ARC couldn’t start".into(), line: "Install the Exponential app to use ARC here.", connect: false });
             return;
         }
         self.starting = Some(Instant::now());
