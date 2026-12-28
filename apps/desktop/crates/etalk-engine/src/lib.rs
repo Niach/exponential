@@ -654,7 +654,7 @@ fn serve<H: listener::Hearing>(input: impl BufRead, data_dir: PathBuf, hearing: 
                 }
                 (shared.emit)(&Event::Empty { id });
             }
-            Request::Call { id, .. } if listening.meeting().is_some() => {
+            Request::Call { id, .. } | Request::Hear { id, .. } if listening.meeting().is_some() => {
                 // NEW-57: a meeting owns the microphone (voice-call.json
                 // `failed.meeting`).
                 (shared.emit)(&Event::ListenFailed {
@@ -694,6 +694,12 @@ fn serve<H: listener::Hearing>(input: impl BufRead, data_dir: PathBuf, hearing: 
                 }
                 let _ = tx.send(Job::Warm);
                 let _ = listen.send(listener::Job::Call { id, language, remote, turn });
+            }
+            Request::Hear { id, language } => {
+                listening.begin_call(&id, true);
+                shared.stop_ring(None);
+                shared.keep_call_out(None);
+                let _ = listen.send(listener::Job::Hear { id, language });
             }
             Request::CallAudio { id, pcm, lost_ms } => match etalk::decode_pcm(&pcm) {
                 Ok(pcm) => {

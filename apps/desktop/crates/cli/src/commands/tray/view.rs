@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 /// Where the setup window is.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Setup {
+    /// Before the first step where voice doesn't exist: go on for text?
+    NoVoice,
     /// The code on the screen: its web link and the ticket to copy.
     /// `replaces`: a phone is connected already and loses this computer.
     Scan { link: String, ticket: String, replaces: bool },
@@ -133,7 +135,7 @@ pub fn setup(setup: &Setup, info: Option<&Info>, phone: Phone, computer: &Comput
     // No `_` here: a new screen has to say.
     let room = match setup {
         // No phone is connected yet, or this is about sending it away.
-        Setup::Scan { .. } | Setup::Compare { .. } | Setup::Connecting { .. } | Setup::Remove { .. } | Setup::Disconnect { .. } => return shown,
+        Setup::NoVoice | Setup::Scan { .. } | Setup::Compare { .. } | Setup::Connecting { .. } | Setup::Remove { .. } | Setup::Disconnect { .. } => return shown,
         Setup::Steps { .. } | Setup::Hello { .. } | Setup::Works => ROOM,
         Setup::Trouble { .. } | Setup::Left(_) => 1,
     };
@@ -143,6 +145,10 @@ pub fn setup(setup: &Setup, info: Option<&Info>, phone: Phone, computer: &Comput
 
 fn shown(setup: &Setup, info: Option<&Info>, phone: Phone, computer: &Computer) -> Value {
     match setup {
+        Setup::NoVoice => {
+            let (title, line) = no_voice();
+            screen("trouble", json!({"title": title, "line": line, "button": "Continue with text", "hasLater": true, "later": "Cancel"}))
+        }
         Setup::Scan { link, ticket, replaces } => screen(
             "scan",
             json!({"link": link, "ticket": ticket, "title": if *replaces { "Scan this with your new phone" } else { "Scan this with your phone" }, "replaces": replaces}),
@@ -223,12 +229,41 @@ fn step(info: &Info, offered: Offered, browser: Option<Browser>, phone: Phone, c
 
 /// Whether everything the one who answers needs is there.
 pub fn ready(info: &Info) -> bool {
-    info.who.is_some_and(|who| state(info, who) == &State::Ready) && !matches!(info.voice, Voice::Loading(_))
+    info.who.is_some_and(|who| state(info, who) == &State::Ready) && !matches!(info.voice, Voice::Loading(_)) && !hearing_failed(info.voice, possible())
 }
 
 const SIGN_IN: &str = "Sign in to Exponential";
 
+pub const DEAF: &str = "This computer can’t hear yet";
+const CANNOT_HEAR: &str = "Can’t hear yet";
+
+/// Everybody is signed in, only hearing is missing.
+fn cannot_hear(info: &Info) -> bool {
+    hearing_failed(info.voice, possible()) && info.who.is_some_and(|who| state(info, who) == &State::Ready)
+}
+
+/// Where voice can't exist the person knew before ([`Setup::NoVoice`]): it
+/// is no failure, the ARC shows text.
+fn hearing_failed(voice: Voice, possible: bool) -> bool {
+    voice == Voice::Deaf && possible
+}
+
+/// Whether voice exists for this kind of computer at all.
+pub fn possible() -> bool {
+    etalk_crispasr::platform::any_runtime()
+}
+
+/// What an ARC on a computer without voice comes to: its title and line.
+pub fn no_voice() -> (String, &'static str) {
+    let this = if cfg!(target_os = "macos") { "Mac" } else { "computer" };
+    (format!("Talking to your ARC doesn’t work on this {this}"), "You need a Mac with Apple silicon, or a Windows or Linux computer.")
+}
+
 fn voice(voice: Voice) -> Value {
+    if hearing_failed(voice, possible()) {
+        let line = "Voice didn’t load. Check your internet connection, then try again.";
+        return screen("trouble", json!({"title": DEAF, "line": line, "button": "Try again", "hasLater": true, "later": "Later"}));
+    }
     let percent = if let Voice::Loading(percent) = voice { percent } else { None };
     let text = percent.map_or_else(|| "Getting voice ready…".to_string(), |percent| format!("Getting voice ready… {percent}%"));
     screen("voice", json!({"percent": percent.unwrap_or(0), "text": text}))
@@ -305,6 +340,7 @@ fn need(computer: &Computer, info: Option<&Info>) -> Option<Need> {
     let info = info?;
     let Some(who) = info.who else { return need("Who should answer?", "", "Choose") };
     match state(info, who) {
+        State::Ready if cannot_hear(info) => need(DEAF, "Voice didn’t load.", "Try again"),
         State::Ready | State::Starting => None,
         State::Approve(_) => need("Approve this computer", "Exponential waits for it.", "Show the code"),
         State::AgentSignIn => need("Claude and ChatGPT are signed out", "Exponential needs one of them to answer.", "Sign in"),
@@ -381,6 +417,8 @@ pub fn settings(computer: &Computer, info: Option<&Info>) -> Value {
         Some(Voice::Loading(Some(percent))) => format!("{percent}%"),
         Some(Voice::Loading(None)) => "Getting ready".to_string(),
         Some(Voice::Unavailable) => "Off".to_string(),
+        Some(voice @ Voice::Deaf) if hearing_failed(voice, possible()) => CANNOT_HEAR.to_string(),
+        Some(Voice::Deaf) => "Not available".to_string(),
         None => "—".to_string(),
     };
     let connected = connected(computer);
@@ -551,6 +589,30 @@ mod tests {
         assert_eq!(setup(&Setup::Steps { offered: Offered::All, browser: None }, Some(&there), Phone::None)["data"]["text"], "Getting voice ready… 42%");
         there.voice = Voice::Unavailable;
         assert!(ready(&there), "the ARC shows the answer as text");
+    }
+
+    #[test]
+    fn a_computer_that_cannot_hear_says_what_to_do() {
+        use State::*;
+        let mut there = info(Some(Who::Claude), [SignIn, Ready, SignIn]);
+        there.voice = Voice::Deaf;
+        assert!(!ready(&there));
+        let steps = Setup::Steps { offered: Offered::All, browser: None };
+        let shown = super::setup(&steps, Some(&there), Phone::None, &Computer::default());
+        assert_eq!((&shown["screen"], &shown["data"]["title"]), (&json!("trouble"), &json!(DEAF)));
+        assert!(possible(), "this kind of computer has voice");
+        assert_eq!(shown["data"]["button"], "Try again");
+        let computer = Computer { paired: true, running: true, ..Default::default() };
+        let popup = tray(&computer, Some(&there));
+        assert_eq!((&popup["need"]["title"], &popup["need"]["button"]), (&json!(DEAF), &json!("Try again")));
+        assert_eq!(settings(&computer, Some(&there))["voice"], CANNOT_HEAR);
+        // An Intel Mac: said before the setup, no failure after it.
+        assert!(!hearing_failed(Voice::Deaf, false));
+        let before = super::setup(&Setup::NoVoice, None, Phone::None, &Computer::default());
+        assert_eq!((&before["screen"], &before["data"]["button"]), (&json!("trouble"), &json!("Continue with text")));
+        // Who isn't signed in is asked for first.
+        there.options[1].1 = SignIn;
+        assert_eq!(tray(&computer, Some(&there))["need"]["title"], "Claude is signed out");
     }
 
     #[test]

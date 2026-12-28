@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use arc_voice::Lang;
 
@@ -65,6 +66,21 @@ pub trait Speech: Send {
     fn speak(&mut self, turn: u32, text: &str, how: &SpeakAs);
     /// Drop `turn`: no more events for it (a cancel, a barge-in).
     fn end(&mut self, turn: u32);
+    /// Whether what listening needs is on this computer already; `false` =
+    /// the first thing to do is to fetch it.
+    fn fetched(&self) -> bool {
+        true
+    }
+    /// The next [`Self::begin`] tries again whatever failed before.
+    fn retry(&mut self) {}
+    /// Tell this computer's own screens that it can't hear, and why; `None`
+    /// = it can, or may again. (The reason also goes to paired devices that
+    /// subscribe to `speech`.)
+    fn deaf(&mut self, _why: Option<&str>) {}
+    /// The person asked there to try again, since [`Self::deaf`].
+    fn asked_again(&self) -> bool {
+        false
+    }
 }
 
 /// What speech answers.
@@ -81,6 +97,8 @@ pub enum SpeechEvent {
     Listening { turn: u32 },
     /// `turn`'s reply was spoken to the end (or could not be).
     Spoken { turn: u32 },
+    /// A download of what speech needs makes progress.
+    Coming,
     /// Speech can't run here (no GPU, a failed download): replies are
     /// text only; `reason` goes to the doctor. `deaf` = it can't hear
     /// either (the recognizer failed, the worker ended).
@@ -96,15 +114,67 @@ const FLUSH_MS: usize = 800;
 /// etalk's speech worker.
 pub struct EtalkSpeech {
     client: etalk::SpeechClient,
-    /// The voice prepared last (a new one is prepared before a reply).
+    emit: Emit<SpeechEvent>,
+    /// The voice to warm up with.
+    first: etalk::VoiceChoice,
+    /// The voice prepared last (a new one is prepared before a reply);
+    /// `None` = not yet: a first download is the recognizer's, the voice's
+    /// follows once it hears.
     prepared: Option<etalk::VoiceChoice>,
     /// The worker died: the next one has no voice prepared.
     died: Arc<AtomicBool>,
+    bring_up: Arc<Mutex<BringUp>>,
     /// Call id → turn, shared with the worker's event callback.
     calls: Arc<Mutex<HashMap<String, u32>>>,
     /// The turn the recognizer does not listen to yet, and its sound so far:
     /// the worker drops a call's audio until it listens (#ARC-40).
     held: Option<(u32, Vec<i16>)>,
+    machine_dir: PathBuf,
+    /// [`DEAF_FILE`] of this backend, and whether it was written.
+    deaf: PathBuf,
+    told: bool,
+}
+
+/// Whether bringing the voice up ends the worker, and hearing with it (a
+/// graphics card that lacks an operation, a virtual one for example).
+#[derive(Default)]
+struct BringUp {
+    /// The worker was asked for the voice and hasn't answered yet.
+    asked: bool,
+    /// Workers in a row that ended so, and the last one's end.
+    crashes: u32,
+    last: Option<Instant>,
+}
+
+/// After [`VOICE_CRASHES`] the voice is left alone this long.
+const VOICE_PAUSE: Duration = Duration::from_secs(3600);
+/// One crash may be bad luck (no graphics memory for a moment).
+const VOICE_CRASHES: u32 = 2;
+
+impl BringUp {
+    fn on(&mut self, event: &etalk::Event, now: Instant) {
+        match event {
+            etalk::Event::Voices { voices } => {
+                self.asked = false;
+                if !voices.is_empty() {
+                    self.crashes = 0;
+                }
+            }
+            etalk::Event::SpeechAudio { .. } => (self.asked, self.crashes) = (false, 0),
+            etalk::Event::Exited { .. } if std::mem::take(&mut self.asked) => {
+                self.crashes += 1;
+                self.last = Some(now);
+                if self.crashes >= VOICE_CRASHES {
+                    log::warn!("arc: the voice ends the speech worker; answers are text for now");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn paused(&self, now: Instant) -> bool {
+        self.crashes >= VOICE_CRASHES && self.last.is_some_and(|at| now.saturating_duration_since(at) < VOICE_PAUSE)
+    }
 }
 
 /// The most sound kept for a recognizer that still loads.
@@ -137,27 +207,80 @@ impl EtalkSpeech {
     /// the voice to warm up with.
     pub fn new(exe: PathBuf, data_dir: PathBuf, progress: &std::path::Path, first: &SpeakAs, emit: Emit<SpeechEvent>) -> Self {
         let calls: Arc<Mutex<HashMap<String, u32>>> = Arc::default();
+        let deaf = progress.join(DEAF_FILE);
+        // What an earlier start found out is not this one's.
+        let _ = std::fs::remove_file(&deaf);
+        let machine_dir = data_dir.clone();
         let progress = DownloadProgress::new(progress);
         let died: Arc<AtomicBool> = Arc::default();
+        let failed: Mutex<Option<String>> = Mutex::default();
         let dead = died.clone();
+        let bring_up: Arc<Mutex<BringUp>> = Arc::default();
+        let comes = bring_up.clone();
+        let told = emit.clone();
         let client = etalk::SpeechClient::new(exe, data_dir, move |event| {
-            progress.on(&event);
+            if progress.on(&event) {
+                told(SpeechEvent::Coming);
+            }
+            comes.lock().unwrap().on(&event, Instant::now());
             if matches!(event, etalk::Event::Exited { .. }) {
                 dead.store(true, Ordering::SeqCst);
             }
+            if let etalk::Event::DownloadFailed { error } = &event {
+                *failed.lock().unwrap() = Some(error.clone());
+            }
+            let event = match event {
+                // Between two tries the worker says only that it waits.
+                etalk::Event::ListenFailed { id, reason: etalk::ListenFailure::Unavailable, detail } => {
+                    let detail = failed.lock().unwrap().clone().unwrap_or(detail);
+                    etalk::Event::ListenFailed { id, reason: etalk::ListenFailure::Unavailable, detail }
+                }
+                etalk::Event::ModelReady => {
+                    *failed.lock().unwrap() = None;
+                    etalk::Event::ModelReady
+                }
+                event => event,
+            };
             if let Some(e) = map_event(event) {
-                emit(e);
+                told(e);
             }
         });
-        let choice = first.choice();
-        client.prepare(choice.clone());
-        EtalkSpeech {
+        let mut speech = EtalkSpeech {
             client,
-            prepared: Some(choice),
+            emit,
+            first: first.choice(),
+            prepared: None,
             died,
+            bring_up,
             calls,
             held: None,
+            machine_dir,
+            deaf,
+            told: false,
+        };
+        if speech.fetched() {
+            speech.prepare(None);
         }
+        speech
+    }
+
+    /// Prepares `voice` (`None` = the one so far), unless the worker has it.
+    fn prepare(&mut self, voice: Option<etalk::VoiceChoice>) {
+        if self.bring_up.lock().unwrap().paused(Instant::now()) {
+            return;
+        }
+        let voice = voice.or_else(|| self.prepared.clone()).unwrap_or_else(|| self.first.clone());
+        if self.died.swap(false, Ordering::SeqCst) || self.prepared.as_ref() != Some(&voice) {
+            self.bring_up.lock().unwrap().asked = true;
+            self.client.prepare(voice.clone());
+            self.prepared = Some(voice);
+        }
+    }
+
+    /// Whether replies can be spoken soon (one waits while the voice loads):
+    /// until it is fetched they are text.
+    fn has_voice(&self) -> bool {
+        !self.bring_up.lock().unwrap().paused(Instant::now()) && etalk_crispasr::voice_on_disk(&self.machine_dir)
     }
 }
 
@@ -166,9 +289,15 @@ impl EtalkSpeech {
 /// at most once a second; gone once a model is ready.
 pub const DOWNLOAD_FILE: &str = "download.json";
 
+/// `<store>/deaf.json` = `{why}` while this computer can't hear: what it
+/// needs could not be fetched or loaded. Removing it asks to try again.
+pub const DEAF_FILE: &str = "deaf.json";
+
 struct DownloadProgress {
     path: PathBuf,
     last: Mutex<Option<std::time::Instant>>,
+    /// The bytes of the last report; `None` = no download runs.
+    received: Mutex<Option<u64>>,
 }
 
 impl DownloadProgress {
@@ -176,10 +305,28 @@ impl DownloadProgress {
         DownloadProgress {
             path: dir.join(DOWNLOAD_FILE),
             last: Mutex::new(None),
+            received: Mutex::new(None),
         }
     }
 
-    fn on(&self, event: &etalk::Event) {
+    /// `true` = a download got further. Its first report is what was on disk
+    /// before, which a download that can't start says too.
+    fn on(&self, event: &etalk::Event) -> bool {
+        let further = match event {
+            etalk::Event::Downloading { received, .. } => {
+                self.received.lock().unwrap().replace(*received).is_some_and(|before| *received > before)
+            }
+            etalk::Event::DownloadFailed { .. } | etalk::Event::ModelReady | etalk::Event::Exited { .. } => {
+                *self.received.lock().unwrap() = None;
+                false
+            }
+            _ => false,
+        };
+        self.write(event);
+        further
+    }
+
+    fn write(&self, event: &etalk::Event) {
         match event {
             etalk::Event::Downloading { received, total } => {
                 let mut last = self.last.lock().unwrap();
@@ -193,7 +340,7 @@ impl DownloadProgress {
                 let body = serde_json::json!({ "received": received, "total": total, "at": at });
                 let _ = std::fs::write(&self.path, body.to_string());
             }
-            etalk::Event::ModelReady | etalk::Event::CallListening { .. } => {
+            etalk::Event::ModelReady | etalk::Event::CallListening { .. } | etalk::Event::DownloadFailed { .. } => {
                 let _ = std::fs::remove_file(&self.path);
             }
             _ => {}
@@ -237,7 +384,8 @@ impl Speech for EtalkSpeech {
     fn begin(&mut self, turn: u32, hint: Lang) {
         let id = call_id(turn);
         self.calls.lock().unwrap().insert(id.clone(), turn);
-        self.client.call(id, hint.code(), true, 0);
+        // Never waits for the voice: that one comes up beside it.
+        self.client.hear(id, hint.code());
         self.held = Some((turn, Vec::new()));
     }
 
@@ -252,6 +400,7 @@ impl Speech for EtalkSpeech {
     }
 
     fn listening(&mut self, turn: u32) {
+        self.prepare(None);
         if let Some((_, held)) = self.held.take_if(|(t, _)| *t == turn) {
             // In pieces: one request stays small.
             for piece in held.chunks(crate::audio::RATE as usize / 2) {
@@ -270,12 +419,12 @@ impl Speech for EtalkSpeech {
         self.client.call_mute(call_id(turn), true);
         // The worker speaks a Speak right behind a Prepare in the voice it
         // prepared (etalk-engine `coalesce`); the same voice again is free.
-        let choice = how.choice();
-        if self.died.swap(false, Ordering::SeqCst) || self.prepared.as_ref() != Some(&choice) {
-            self.client.prepare(choice.clone());
-            self.prepared = Some(choice);
+        self.prepare(Some(how.choice()));
+        if self.has_voice() {
+            self.client.speak(reply_id(turn), text);
+        } else {
+            (self.emit)(SpeechEvent::Spoken { turn });
         }
-        self.client.speak(reply_id(turn), text);
     }
 
     fn end(&mut self, turn: u32) {
@@ -284,6 +433,31 @@ impl Speech for EtalkSpeech {
         if self.calls.lock().unwrap().remove(&id).is_some() {
             self.client.hangup(id);
         }
+    }
+
+    fn fetched(&self) -> bool {
+        etalk_crispasr::hearing_on_disk(&self.machine_dir)
+    }
+
+    fn retry(&mut self) {
+        self.client.retry();
+    }
+
+    fn deaf(&mut self, why: Option<&str>) {
+        self.told = false;
+        let done = match why {
+            Some(why) => std::fs::write(&self.deaf, serde_json::json!({ "why": why }).to_string()),
+            None if self.deaf.exists() => std::fs::remove_file(&self.deaf),
+            None => Ok(()),
+        };
+        match done {
+            Ok(()) => self.told = why.is_some(),
+            Err(e) => log::warn!("arc: {}: {e}", self.deaf.display()),
+        }
+    }
+
+    fn asked_again(&self) -> bool {
+        self.told && !self.deaf.exists()
     }
 }
 
@@ -323,6 +497,34 @@ impl Speech for NoSpeech {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_voice_that_ends_the_worker_is_left_alone() {
+        let now = Instant::now();
+        let mut voice = BringUp::default();
+        let ended = etalk::Event::Exited { code: None, signal: Some(6) };
+        let up = etalk::Event::Voices { voices: vec!["en".into()] };
+        // Something else ended it.
+        voice.on(&ended, now);
+        voice.on(&ended, now);
+        assert!(!voice.paused(now));
+        for paused in [false, true] {
+            voice.asked = true;
+            voice.on(&ended, now);
+            assert_eq!(voice.paused(now), paused);
+        }
+        let later = now + VOICE_PAUSE;
+        assert!(!voice.paused(later));
+        voice.asked = true;
+        voice.on(&ended, later);
+        assert!(voice.paused(later), "one more try, then it rests again");
+        voice.on(&up, later);
+        assert!(!voice.paused(later));
+        // Known unavailable: a later end isn't the voice's.
+        voice.asked = true;
+        voice.on(&etalk::Event::Voices { voices: Vec::new() }, later);
+        assert!(!voice.asked);
+    }
 
     #[test]
     fn worker_events_map_to_turns() {

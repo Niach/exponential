@@ -135,8 +135,10 @@ pub enum Voice {
     Ready,
     /// With the percent of the download, while it runs.
     Loading(Option<u8>),
-    /// Replies are text on the ARC.
+    /// Switched off here: replies are text on the ARC.
     Unavailable,
+    /// It can't hear: what that needs could not be fetched or loaded.
+    Deaf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,7 +158,7 @@ impl Info {
         let (voice, progress) = match self.voice {
             Voice::Ready => ("ready", None),
             Voice::Loading(progress) => ("loading", progress),
-            Voice::Unavailable => ("unavailable", None),
+            Voice::Unavailable | Voice::Deaf => ("unavailable", None),
         };
         let option = |(who, state): &(Who, State)| {
             let (state, code) = match state {

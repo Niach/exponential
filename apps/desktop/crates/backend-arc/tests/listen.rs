@@ -33,6 +33,12 @@ struct Log {
     /// The turn last begun, and the samples it got.
     turn: Mutex<u32>,
     samples: Mutex<usize>,
+    /// What hearing needs is not on this computer yet.
+    missing: AtomicBool,
+    /// Why it can't hear, as this computer's screens were told.
+    told: Mutex<Option<String>>,
+    /// The person asked there to try again.
+    again: AtomicBool,
 }
 
 struct Recognizer(Arc<Log>);
@@ -57,6 +63,18 @@ impl Speech for Recognizer {
     }
     fn end(&mut self, _turn: u32) {
         self.0.said.lock().unwrap().push("end".into());
+    }
+    fn fetched(&self) -> bool {
+        !self.0.missing.load(Ordering::SeqCst)
+    }
+    fn retry(&mut self) {
+        self.0.said.lock().unwrap().push("retry".into());
+    }
+    fn deaf(&mut self, why: Option<&str>) {
+        *self.0.told.lock().unwrap() = why.map(str::to_string);
+    }
+    fn asked_again(&self) -> bool {
+        self.0.again.swap(false, Ordering::SeqCst)
     }
 }
 
@@ -352,6 +370,98 @@ fn a_computer_without_speech_says_so() {
     };
     assert_eq!(r.phone(start), to_phone(failed(1, "unavailable")));
     assert_eq!(r.said(), Vec::<String>::new());
+}
+
+fn cannot(why: &str) -> impl Fn(u32) -> SpeechEvent + '_ {
+    move |_| SpeechEvent::Unavailable { reason: why.into(), deaf: true }
+}
+
+/// Nothing there and nothing to be had: tried twice at once, then it says so,
+/// and goes on trying, ever more rarely or when the person asks.
+#[test]
+fn a_computer_that_never_gets_its_speech_says_so() {
+    let mut r = Rig::new();
+    r.log.missing.store(true, Ordering::SeqCst);
+    // Before the first question.
+    r.tick(Duration::ZERO);
+    assert_eq!(r.said(), ["begin en"]);
+    assert_eq!(r.phone(Command::ListenCheck), to_phone(info("loading")));
+    assert_eq!(r.speech(cannot("no library")), []);
+    assert_eq!(*r.log.told.lock().unwrap(), None, "one failure is not told");
+    assert_eq!(r.tick(Duration::from_millis(4_900)), []);
+    assert_eq!(r.said(), ["end"]);
+    r.tick(Duration::from_millis(100));
+    assert_eq!(r.said(), ["retry", "begin en"]);
+    assert_eq!(r.speech(cannot("no library")), to_phone(info("unavailable")));
+    assert_eq!(r.log.told.lock().unwrap().as_deref(), Some("no library"));
+    r.said();
+
+    assert_eq!(r.from(OTHER, Command::ListenCheck), [(OTHER.to_string(), info("unavailable"))]);
+    let start = Command::ListenStart { listen: 1, lang: "de".into() };
+    assert_eq!(r.phone(start), to_phone(failed(1, "unavailable")));
+    // A worker that fails meanwhile makes the next try no later.
+    r.speech(cannot("ended"));
+    r.tick(Duration::from_secs(59));
+    assert_eq!(r.said(), Vec::<String>::new());
+    r.tick(Duration::from_secs(1));
+    assert_eq!(r.said(), ["retry", "begin en"]);
+    r.speech(cannot("no library"));
+    r.said();
+    r.tick(Duration::from_secs(61));
+    assert_eq!(r.said(), Vec::<String>::new());
+    r.log.again.store(true, Ordering::SeqCst);
+    r.tick(Duration::from_secs(1));
+    assert_eq!(r.said(), ["retry", "begin en"]);
+    // This time it comes: loading while it does, then everybody hears of it.
+    let both = |state: &str| vec![(PHONE.to_string(), info(state)), (OTHER.to_string(), info(state))];
+    assert_eq!(r.speech(|_| SpeechEvent::Coming), both("loading"));
+    assert_eq!(r.speech(|_| SpeechEvent::Coming), []);
+    assert_eq!(*r.log.told.lock().unwrap(), None);
+    assert_eq!(r.speech(|turn| SpeechEvent::Listening { turn }), both("ready"));
+    assert_eq!(r.phone(Command::ListenCheck), to_phone(info("ready")));
+    r.said();
+    r.tick(Duration::from_secs(4000));
+    assert_eq!(r.said(), Vec::<String>::new());
+}
+
+/// A question in the middle of the first download: it goes on afterwards, so
+/// that its end is noticed.
+#[test]
+fn a_question_does_not_end_the_first_download() {
+    let mut r = Rig::new();
+    r.log.missing.store(true, Ordering::SeqCst);
+    r.tick(Duration::ZERO);
+    r.start(1);
+    assert_eq!(r.said(), ["begin en", "end", "begin de"]);
+    r.phone(Command::ListenCancel { listen: 1 });
+    r.tick(Duration::ZERO);
+    assert_eq!(r.said(), ["end", "begin en"]);
+    r.speech(|turn| SpeechEvent::Listening { turn });
+    r.said();
+    r.tick(Duration::from_secs(60));
+    assert_eq!(r.said(), Vec::<String>::new());
+}
+
+/// A try that is due while speech is in use waits for its end, and only then
+/// tells the worker to try again: once, not on every tick.
+#[test]
+fn a_try_that_is_due_waits_for_the_question() {
+    let mut r = Rig::new();
+    r.log.missing.store(true, Ordering::SeqCst);
+    r.tick(Duration::ZERO);
+    r.speech(cannot("no library"));
+    r.start(1);
+    r.said();
+    for _ in 0..120 {
+        r.tick(Duration::from_millis(50));
+    }
+    assert_eq!(r.said(), Vec::<String>::new());
+    r.phone(Command::ListenCancel { listen: 1 });
+    r.said();
+    for _ in 0..20 {
+        r.tick(Duration::from_millis(50));
+    }
+    assert_eq!(r.said(), ["retry", "begin en"]);
 }
 
 /// Only a phone that is one of the user's devices now steers this computer

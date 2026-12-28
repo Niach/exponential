@@ -12,12 +12,15 @@
 //!   - #EXP-2311: AMD and Intel: the Vulkan build, where `libcuda.so.1` is
 //!     missing, the Vulkan loader (`libvulkan.so.1`) loads and the machine
 //!     has an AMD or Intel display controller ([`crate::gpu_probe`]).
-//! - macOS arm64: the Metal build, SHIPPED INSIDE the signed bundle
-//!   (`Contents/Frameworks`, put there and signed with the app's identity by
-//!   `scripts/build-macos-app.sh`, which pins it), so library validation
-//!   stays on and notarization covers it. Loaded by absolute path from the
-//!   bundle of the running executable only ([`bundled_dir`]); a bare
-//!   `cargo run` binary has no bundle and so no GPU voice.
+//! - Linux arm64: the CPU build only, downloaded.
+//! - macOS arm64: the Metal build. The desktop app SHIPS it inside its signed
+//!   bundle (`Contents/Frameworks`, put there by `scripts/build-macos-app.sh`,
+//!   which pins it); loaded by absolute path from the bundle of the running
+//!   executable ([`bundled_dir`]). Every other program (the CLI, ARC.app's
+//!   runner) downloads it: the same six libraries, signed by us and published
+//!   ONCE per version (a signature changes the bytes, the sha256 is pinned
+//!   here), because a program with the hardened runtime only loads what its
+//!   own team signed. A program's own download carries no quarantine flag.
 //! - Windows x86_64: the Vulkan build, downloaded. Needs a Vulkan driver.
 //! - Anything else: no GPU runtime.
 //!
@@ -25,7 +28,7 @@
 //! Windows pin the same release's CPU-only build too ([`CPU_ARTIFACTS`],
 //! OpenBLAS on Linux). The builds share their library names, so a process
 //! loads ONE of them: the GPU build where the driver exists (its sessions
-//! run on the CPU just as well), else the CPU build. On macOS the bundled
+//! run on the CPU just as well), else the CPU build. On macOS the
 //! Metal build is the CPU build too.
 
 use std::sync::OnceLock;
@@ -57,8 +60,8 @@ pub struct GpuBuild {
     pub library: &'static str,
     /// ggml's library (already loaded as a dependency; device enumeration).
     pub ggml: &'static str,
-    /// Its downloaded files, every one pinned (empty where the runtime
-    /// ships in the app bundle).
+    /// Its downloaded files, every one pinned (not needed where the running
+    /// app ships the runtime, [`bundled_dir`]).
     pub artifacts: &'static [Artifact],
 }
 
@@ -233,9 +236,29 @@ mod imp {
 
     pub const GGML_BASE: &str = "libggml-base.0.dylib";
 
-    /// Nothing is downloaded: the runtime ships in the bundle.
-    pub static METAL: GpuBuild =
-        GpuBuild { backend: "metal", dir: RUNTIME_DIR, library: "libcrispasr.1.dylib", ggml: "libggml.0.dylib", artifacts: &[] };
+    pub static METAL: GpuBuild = GpuBuild {
+        backend: "metal",
+        dir: RUNTIME_DIR,
+        library: "libcrispasr.1.dylib",
+        ggml: "libggml.0.dylib",
+        artifacts: &[Artifact {
+            id: "crispasr-macos-arm64",
+            url: "https://github.com/Niach/exponential/releases/download/speech-runtime-macos-v0.8.55/crispasr-0.8.55-macos-arm64.tar.gz",
+            sha256: "e08e75eee1f72be8e8643399f08ad87f5f4affcf0f01c0766f8d590570149fb4",
+            size: 10_137_857,
+            pack: Pack::TarGz,
+            keep: &[
+                ("crispasr-0.8.55-macos-arm64/lib/libcrispasr.1.dylib", "libcrispasr.1.dylib"),
+                ("crispasr-0.8.55-macos-arm64/lib/libggml.0.dylib", "libggml.0.dylib"),
+                ("crispasr-0.8.55-macos-arm64/lib/libggml-base.0.dylib", "libggml-base.0.dylib"),
+                ("crispasr-0.8.55-macos-arm64/lib/libggml-blas.0.dylib", "libggml-blas.0.dylib"),
+                ("crispasr-0.8.55-macos-arm64/lib/libggml-cpu.0.dylib", "libggml-cpu.0.dylib"),
+                ("crispasr-0.8.55-macos-arm64/lib/libggml-metal.0.dylib", "libggml-metal.0.dylib"),
+                ("crispasr-0.8.55-macos-arm64/LICENSE", "LICENSE"),
+                ("crispasr-0.8.55-macos-arm64/THIRD_PARTY_NOTICES.txt", "THIRD_PARTY_NOTICES.txt"),
+            ],
+        }],
+    };
 
     pub static GPU_BUILDS: &[&GpuBuild] = &[&METAL];
 
@@ -353,8 +376,57 @@ mod imp {
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+mod imp {
+    use super::*;
+
+    pub const GGML_BASE: &str = "libggml-base.so.0";
+    /// The release's arm64 GPU build is for NVIDIA's own boards only.
+    pub static GPU_BUILDS: &[&GpuBuild] = &[];
+
+    pub const CPU_RUNTIME_DIR: &str = "crispasr-0.8.55-cpu";
+    pub const CPU_LIBRARY: &str = "libcrispasr.so.1";
+    pub const CPU_GGML: &str = "libggml.so.0";
+
+    pub const CPU_ARTIFACTS: &[Artifact] = &[Artifact {
+        id: "libcrispasr-linux-arm64",
+        url: "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.55/libcrispasr-linux-arm64.tar.gz",
+        sha256: "d3b0b54e4521de5991dd4b6f6f6ef4e24c61acb03a64cab2b4cc5193fe9a2753",
+        size: 18_215_141,
+        pack: Pack::TarGz,
+        keep: &[
+            ("libcrispasr-linux-arm64/lib/libcrispasr.so.0.8.55", "libcrispasr.so.1"),
+            ("libcrispasr-linux-arm64/lib/libggml.so.0.26.0", "libggml.so.0"),
+            ("libcrispasr-linux-arm64/lib/libggml-base.so.0.26.0", "libggml-base.so.0"),
+            ("libcrispasr-linux-arm64/lib/libggml-cpu.so.0.26.0", "libggml-cpu.so.0"),
+            ("libcrispasr-linux-arm64/lib/libgomp.so.1", "libgomp.so.1"),
+            ("libcrispasr-linux-arm64/lib/libopenblas.so.0", "libopenblas.so.0"),
+            ("libcrispasr-linux-arm64/lib/libgfortran.so.5", "libgfortran.so.5"),
+            ("libcrispasr-linux-arm64/LICENSE", "LICENSE"),
+            ("libcrispasr-linux-arm64/THIRD_PARTY_NOTICES.txt", "THIRD_PARTY_NOTICES.txt"),
+        ],
+    }];
+
+    pub fn select() -> Option<&'static GpuBuild> {
+        None
+    }
+
+    pub fn vulkan_loads() -> bool {
+        false
+    }
+
+    pub fn driver_version(_build: &GpuBuild) -> Option<String> {
+        None
+    }
+
+    pub fn bundled_dir() -> Option<std::path::PathBuf> {
+        None
+    }
+}
+
 #[cfg(not(any(
     all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "aarch64"),
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64"),
 )))]
@@ -443,13 +515,9 @@ pub fn no_driver_reason() -> String {
 }
 
 /// #EXP-2308: why this build has no GPU runtime at all ([`supported`] is
-/// false): on macOS the Metal runtime ships only inside the app bundle.
+/// false).
 pub fn unsupported_reason() -> String {
-    if cfg!(target_os = "macos") {
-        "the voice runs on the GPU only in the Exponential app".to_string()
-    } else {
-        format!("no GPU voice for {} {}", std::env::consts::OS, std::env::consts::ARCH)
-    }
+    format!("no GPU voice for {} {}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
 /// Whether this platform has a pinned GPU runtime at all.
@@ -460,4 +528,10 @@ pub fn supported() -> bool {
 /// NEW-78: whether this platform has a pinned runtime that runs on the CPU.
 pub fn cpu_supported() -> bool {
     !CPU_ARTIFACTS.is_empty()
+}
+
+/// Whether there is a runtime for this kind of computer at all; without one
+/// (an Intel Mac) it can never hear. Loads no driver.
+pub fn any_runtime() -> bool {
+    supported() || cpu_supported()
 }

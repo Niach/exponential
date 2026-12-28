@@ -31,7 +31,7 @@ use arc_proto::transport::Transport;
 use backend_arc::accounts::{Moved, Why};
 use backend_arc::agent::{Agent, AgentEvent};
 use backend_arc::hub::{
-    Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, IDLE_WAIT, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
+    cannot_hear, Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, IDLE_WAIT, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
     THINKING_BEAT,
 };
 use backend_arc::modules::Modules;
@@ -1122,6 +1122,71 @@ fn a_turn_before_speech_listens_says_getting_ready() {
             Event::State { s: State::Idle },
         ]
     );
+}
+
+/// A question to a computer that can't hear is answered with what to do, once
+/// the second try to load speech failed too; a single failure is not told.
+#[test]
+fn a_computer_that_cannot_hear_says_so() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &quick_script(json!({"listens": false})), false);
+    handshake(&mut r, &chain, init, &msg1);
+    let fails = || Input::Speech(SpeechEvent::Unavailable { reason: "no library".into(), deaf: true });
+    let not_ready = |events: &[Event]| events.iter().any(|e| matches!(e, Event::Notify { text, .. } if text == NOT_READY));
+    let say = cannot_hear(arc_voice::Lang::En).to_string();
+    let told = |turn| Event::Reply { turn, text: say.clone() };
+
+    talk(&mut r, 5, 60);
+    r.run(fails());
+    let got = r.tick(FINAL_WAIT);
+    assert!(not_ready(&got.events), "{:?}", got.events);
+    // The next try, a moment later.
+    r.tick(Duration::from_secs(5));
+    r.run(fails());
+    for turn in [6, 7] {
+        talk(&mut r, turn, 60);
+        r.run(fails());
+        let got = r.tick(FINAL_WAIT);
+        assert_eq!(got.events, vec![told(turn), Event::State { s: State::Idle }]);
+    }
+    // A later try gets further: it is getting ready again.
+    r.run(Input::Speech(SpeechEvent::Coming));
+    talk(&mut r, 8, 60);
+    let got = r.tick(FINAL_WAIT);
+    assert!(not_ready(&got.events), "{:?}", got.events);
+    assert!(prompts.lock().unwrap().is_empty());
+}
+
+/// The voice's download fails in the middle of a question: it is heard all
+/// the same.
+#[test]
+fn a_question_outlives_a_failed_download_of_the_voice() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let ask = |frames: usize, fails: bool| {
+        let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &quick_script(json!({"flush_heard": false})), false);
+        handshake(&mut r, &chain, init, &msg1);
+        let failed = || Input::Speech(SpeechEvent::Unavailable { reason: "no network".into(), deaf: false });
+        r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+        speak_into(&mut r, 0, frames);
+        if fails {
+            r.run(failed());
+        }
+        speak_into(&mut r, frames, frames);
+        let mut events = r.seal(&Sealed::Command(Command::TalkEnd { turn: 5, frames: None })).events;
+        if fails {
+            r.run(failed());
+        }
+        events.extend(r.tick(FINAL_WAIT).events);
+        let prompts = prompts.lock().unwrap().clone();
+        (events, prompts)
+    };
+    let heard = ask(30, false);
+    assert_eq!(heard.1.len(), 1, "{:?}", heard.0);
+    assert_eq!(ask(30, true), heard);
+    // Nothing was said: that isn't "getting ready".
+    assert_eq!(ask(0, true), ask(0, false));
 }
 
 /// A cold recognizer starts listening only after talk.end (the ARC sim's

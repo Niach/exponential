@@ -3,7 +3,7 @@
 //! loads one). Downloaded and verified on first use, then kept until exit.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
 
 use etalk_crispasr::{artifact, Build, Runtime};
 
@@ -39,8 +39,13 @@ pub fn get(data_dir: &Path, build: Build, progress: impl FnMut(u64, u64)) -> Res
         return same_build(runtime, build);
     }
     let dir = etalk_crispasr::runtime_dir_of(data_dir, build);
-    {
-        let _fetching = FETCHING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // With its files here it needn't wait for a download of the voice's.
+    let fetching = match FETCHING.try_lock() {
+        Err(TryLockError::WouldBlock) if is_ready(data_dir, build) => None,
+        Ok(fetching) => Some(fetching),
+        Err(_) => Some(FETCHING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())),
+    };
+    if let Some(_fetching) = fetching {
         // #EXP-2311: an earlier pin's files move over or go first.
         etalk_crispasr::retire_old_runtimes(data_dir, build);
         artifact::ensure_all(&dir, build.artifacts(), progress).map_err(|err| err.to_string())?;

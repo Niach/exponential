@@ -13,7 +13,7 @@
 
 mod app;
 mod ui;
-mod view;
+pub(crate) mod view;
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -577,7 +577,8 @@ impl Tray {
                 }
                 let done = self.info.as_ref().is_some_and(view::ready);
                 if done && matches!(self.setup, Some(Setup::Steps { browser: None, .. })) {
-                    self.setup = self.first.then(|| Setup::Hello { since: unix_now() });
+                    // "Say hello" is for a computer that can hear it.
+                    self.setup = (self.first && view::possible()).then(|| Setup::Hello { since: unix_now() });
                 }
             }
             Event::Removed { run, failed } if run == self.run => {
@@ -615,7 +616,7 @@ impl Tray {
     fn press(&mut self, press: &Value) {
         let who = || press["who"].as_str().or(press["id"].as_str()).and_then(Who::parse);
         match press["do"].as_str().unwrap_or_default() {
-            "connect" => self.pair(),
+            "connect" => self.connect(),
             "back" | "closed" => {
                 self.page = Page::First;
                 self.signed_out = false;
@@ -623,7 +624,7 @@ impl Tray {
             "settings" => self.page = Page::Settings,
             "open" => self.open(None),
             "feature" => match press["id"].as_str().unwrap_or_default() {
-                "arc" if self.entry().is_none() => self.pair(),
+                "arc" if self.entry().is_none() => self.connect(),
                 "arc" => self.page = Page::Arc,
                 "voice" if self.app.voice().is_some_and(|voice| voice.is_object()) => self.page = Page::Voice,
                 "voice" => self.open(Some("voice")),
@@ -659,11 +660,12 @@ impl Tray {
                 }
             }
             "retry" => match &self.setup {
-                Some(Setup::Trouble { connect: true, .. }) => self.pair(),
+                Some(Setup::Trouble { connect: true, .. } | Setup::NoVoice) => self.pair(),
                 // Read: on with the first setup, else that was it.
                 Some(Setup::Left(_)) if self.first && self.entry().is_some() => self.steps(),
                 Some(Setup::Left(_)) => self.setup = None,
                 _ => {
+                    self.hear_again();
                     self.start_service();
                     self.steps();
                 }
@@ -672,6 +674,7 @@ impl Tray {
                 if runner_core::host::daemon_pid(&self.data_dir).is_none() {
                     self.start_service();
                 } else {
+                    self.hear_again();
                     self.steps();
                 }
             }
@@ -744,6 +747,24 @@ impl Tray {
     }
 
     /// The setup window, on whatever is missing.
+    fn deaf(&self) -> bool {
+        self.info.as_ref().is_some_and(|info| info.voice == answers::Voice::Deaf)
+    }
+
+    /// The service tries again to fetch and load what hearing needs.
+    fn hear_again(&mut self) {
+        if !self.deaf() {
+            return;
+        }
+        if let Some(settings) = self.entry().and_then(|entry| Settings::of(&entry, &self.data_dir).ok()) {
+            backend_arc::doctor::hear_again(settings.store.dir());
+        }
+        // Shown at once; the service is asked behind it.
+        if let Some(info) = &mut self.info {
+            info.voice = answers::Voice::Loading(None);
+        }
+    }
+
     fn steps(&mut self) {
         self.stop_running();
         self.setup = Some(Setup::Steps { offered: Offered::All, browser: None });
@@ -765,6 +786,15 @@ impl Tray {
             }
         }
         self.ask_now();
+    }
+
+    /// Pairs an ARC; where it can't be talked to, the person hears that first.
+    fn connect(&mut self) {
+        if view::possible() {
+            self.pair();
+        } else {
+            self.setup = Some(Setup::NoVoice);
+        }
     }
 
     fn pair(&mut self) {

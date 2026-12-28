@@ -189,6 +189,11 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<String>,
     },
+    /// Call `id` as a remote [`Self::Call`] that only listens for now: it
+    /// neither brings the voice up nor waits for it (its models are far
+    /// larger than the recognizer's). For a host that shows replies as text
+    /// until the voice is there.
+    Hear { id: String, language: String },
     /// NEW-55: caller audio of remote call `id`: base64 of i16 little-endian
     /// mono [`CALL_RATE`] samples ([`encode_pcm`]). #EXP-1941: `lost_ms` =
     /// how much audio was lost before these samples (a sealed call's socket
@@ -1005,6 +1010,11 @@ impl SpeechClient {
         self.send(&Request::Call { id: id.into(), language: language.into(), remote, ring_ms, turn });
     }
 
+    /// A remote [`Self::call`] that doesn't wait for the voice ([`Request::Hear`]).
+    pub fn hear(&self, id: impl Into<String>, language: impl Into<String>) {
+        self.send(&Request::Hear { id: id.into(), language: language.into() });
+    }
+
     /// EXP-1859: dialled wake turn `id` becomes the local turn ([`Request::Fallback`]).
     pub fn fallback(&self, id: impl Into<String>) {
         self.send_if_running(&Request::Fallback { id: id.into() });
@@ -1640,6 +1650,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<Request>(json).unwrap(), call);
         let old: Request = serde_json::from_str(r#"{"t":"call","id":"c1","language":"en","remote":false}"#).unwrap();
         assert_eq!(old, Request::Call { id: "c1".into(), language: "en".into(), remote: false, ring_ms: 0, turn: None }, "an old host rings nothing");
+        let hear = Request::Hear { id: "c1".into(), language: "en".into() };
+        assert_eq!(serde_json::to_string(&hear).unwrap(), r#"{"t":"hear","id":"c1","language":"en"}"#);
         let listening = Event::CallListening { id: "c1".into() };
         assert_eq!(serde_json::to_string(&listening).unwrap(), r#"{"t":"callListening","id":"c1"}"#);
         assert_eq!(serde_json::from_str::<Event>(r#"{"t":"callListening","id":"c1"}"#).unwrap(), listening);

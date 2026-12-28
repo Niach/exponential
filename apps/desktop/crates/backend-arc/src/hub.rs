@@ -93,6 +93,14 @@ fn not_heard(lang: Lang) -> &'static str {
 /// What the ARC shows when speech could not listen yet (its models still
 /// download or load): plain words, nothing technical.
 pub const NOT_READY: &str = "Getting ready. Try again in a moment.";
+/// What the ARC shows for a question this computer can't hear, and nothing
+/// that is still loading will change that.
+pub fn cannot_hear(lang: Lang) -> &'static str {
+    match lang {
+        Lang::De => "Dieser Computer kann noch nicht hören. Öffne ARC auf ihm.",
+        _ => "This computer can't hear yet. Open ARC on it.",
+    }
+}
 pub use away::{KEEP_ANSWER, KEEP_SESSION, SPEAK_WITHIN};
 /// The cap on every text field of an EVENT.
 pub const MAX_TEXT: usize = 1000;
@@ -1466,7 +1474,12 @@ impl Hub {
         if text.is_empty() {
             let listening = t.listening;
             self.drop_turn(false);
-            if listening {
+            if self.cannot_hear() {
+                log::warn!("arc: turn {turn}: this computer can't hear; the ARC says so");
+                let say = cannot_hear(self.hint(&arc)).to_string();
+                self.publish("reply", json!({ "turn": turn, "text": say }));
+                self.answer(arc, turn, say, None, now);
+            } else if listening {
                 log::info!("arc: turn {turn}: nothing heard, back to idle");
             } else {
                 log::warn!("arc: turn {turn}: speech is not listening yet (its models are still downloading or loading); the ARC was told to try again");
@@ -1616,10 +1629,17 @@ impl Hub {
                     };
                 }
             }
-            SpeechEvent::Unavailable { reason, .. } => {
+            // [`Self::on_listen_speech`]'s.
+            SpeechEvent::Coming => {}
+            SpeechEvent::Unavailable { reason, deaf } => {
                 log::warn!("arc: speech unavailable: {reason}");
                 self.publish("speech", json!({ "unavailable": reason }));
-                self.speech_gone(now);
+                // Without its voice (a download that failed) it still hears
+                // the question.
+                let asks = self.turn.as_ref().is_some_and(|t| matches!(t.phase, Phase::Listening | Phase::Finishing { .. }));
+                if deaf || !asks {
+                    self.speech_gone(now);
+                }
             }
         }
     }
