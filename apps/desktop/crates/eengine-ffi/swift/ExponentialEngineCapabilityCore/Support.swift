@@ -1,6 +1,6 @@
 // #VAPP-265 (Engine E5), #VAPP-268 (one module per capability): the shared
 // pure half of the Swift capabilities. Arguments
-// in, MCP call results out (packages/eengine/fixtures/capabilities.json,
+// in, MCP call results out (packages/eengine/fixtures/device-ports.json,
 // `tools[].nativeOutputSchema`), base64, RFC 3339, names and MIME types, and
 // the one threading rule: a call blocks its caller and REFUSES the main thread.
 import Foundation

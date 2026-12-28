@@ -18,6 +18,7 @@ use eui_gpui::runtime::{Emit, ExponentialHost, ExpressActionPlan, ExpressActionR
 use gpui::{div, prelude::*, AnyWindowHandle, App, Context, Entity, Hsla, SharedString, Task, Window};
 use serde_json::{json, Map, Value};
 
+use crate::devices::Devices;
 use crate::events;
 use crate::runner::{self, Dispatch, LiveSurfaces, Paint, Runner};
 
@@ -178,6 +179,14 @@ impl Ctx {
                         });
                         Vec::new()
                     }
+                    Dispatch::Device(devices) => {
+                        let tx = self.tx.clone();
+                        std::thread::spawn(move || {
+                            let result = runner::answered(devices.call(&name, &args));
+                            let _ = tx.send(Inbound::Answered { ticket, name, args, result });
+                        });
+                        Vec::new()
+                    }
                     Dispatch::Synced { synced, entry } => {
                         // The server may take a while: never the main thread.
                         let tx = self.tx.clone();
@@ -195,7 +204,7 @@ impl Ctx {
                 let result = match self.runner.borrow_mut().as_mut() {
                     Some(r) => match r.dispatch("app_navigate", &args) {
                         Dispatch::Done(result) => result,
-                        Dispatch::Broker(_) | Dispatch::Synced { .. } => return,
+                        Dispatch::Broker(_) | Dispatch::Device(_) | Dispatch::Synced { .. } => return,
                     },
                     None => return,
                 };
@@ -314,7 +323,7 @@ pub fn host_options(theme: Arc<ResolvedTheme>, plugin: Rc<dyn HostPlugin>, boote
     }
     if let Some(r) = booted {
         options.zone = Some(r.zone());
-        for name in runner::function_names(r.instance().package()) {
+        for name in runner::function_names(r.instance().package()).into_iter().chain(r.devices().functions().iter().cloned()) {
             let (tx, slot, key) = (tx.clone(), ctx_slot.clone(), name.clone());
             let f: HostFunction = Rc::new(move |args: Value, _call, cx: &mut App| {
                 let (reply, answer) = flume::bounded(1);
@@ -327,22 +336,21 @@ pub fn host_options(theme: Arc<ResolvedTheme>, plugin: Rc<dyn HostPlugin>, boote
         {
             // A format 7 app's actions: planned by the engine, landed by eui-gpui.
             let (tx, slot) = (tx.clone(), ctx_slot.clone());
-            options.express_action = Some(Rc::new(move |request: &ExpressActionRequest, _cx: &mut App| {
+            options.express_action = Some(Rc::new(move |request: &ExpressActionRequest, cx: &mut App| {
                 let ctx = slot.borrow().clone();
-                let planned = ctx.and_then(|c| c.runner.borrow().as_ref().map(|r| r.plan(&request.action, &request.args)));
+                let run = ctx.and_then(|c| c.runner.borrow().as_ref().map(|r| (r.action(&request.action, &request.args), r.devices().clone())));
+                let Some((run, devices)) = run else { return Task::ready(Err("closed".into())) };
                 let tx = tx.clone();
-                Task::ready(planned.unwrap_or_else(|| Err("closed".into())).map(|p| ExpressActionPlan {
-                    writes: p.writes,
-                    sets: p.sets,
-                    after: Some(Box::new(move |_: &mut App| {
-                        for (message, tone) in p.toasts {
-                            let _ = tx.send(Inbound::Say(message, tone));
-                        }
-                        if let Some((screen, params)) = p.navigate {
-                            let _ = tx.send(Inbound::Navigate { screen, params });
-                        }
-                    })),
-                }))
+                // An app without devices is answered here; a device blocks on
+                // its dialog: never the main thread.
+                if devices.functions().is_empty() {
+                    return Task::ready(run.and_then(|r| r.run()).map(|p| landed(p, devices, tx)));
+                }
+                let (done, answer) = flume::bounded(1);
+                std::thread::spawn(move || {
+                    let _ = done.send(run.and_then(|r| r.run()));
+                });
+                cx.spawn(async move |_| answer.recv_async().await.unwrap_or_else(|_| Err("closed".into())).map(|p| landed(p, devices, tx)))
             }));
         }
         let slot = ctx_slot.clone();
@@ -365,6 +373,39 @@ pub fn host_options(theme: Arc<ResolvedTheme>, plugin: Rc<dyn HostPlugin>, boote
         options.sources.insert("records".into(), resolver);
     }
     options
+}
+
+/// What a run lands: after the commit its device calls in order, then its
+/// toasts and the navigation; a failed call (the toast) or one the person
+/// cancelled (nothing) stops there.
+fn landed(planned: eengine_plan::Planned, devices: Devices, tx: flume::Sender<Inbound>) -> ExpressActionPlan {
+    let eengine_plan::Planned { writes, sets, toasts, navigate, calls } = planned;
+    let calls_device = !calls.is_empty();
+    let after = move || {
+        for inbound in follow(&devices, &calls, toasts, navigate) {
+            let _ = tx.send(inbound);
+        }
+    };
+    ExpressActionPlan {
+        writes,
+        sets,
+        after: Some(Box::new(move |_: &mut App| {
+            if calls_device {
+                std::thread::spawn(after);
+            } else {
+                after();
+            }
+        })),
+    }
+}
+
+/// The device calls of a committed run, then what is left to show.
+pub(crate) fn follow(devices: &Devices, calls: &[Value], toasts: Vec<(String, String)>, navigate: Option<(String, Map<String, Value>)>) -> Vec<Inbound> {
+    match devices.run(calls) {
+        Ok(true) => toasts.into_iter().map(|(message, tone)| Inbound::Say(message, tone)).chain(navigate.map(|(screen, params)| Inbound::Navigate { screen, params })).collect(),
+        Ok(false) => Vec::new(),
+        Err(reason) => vec![Inbound::Toast(reason)],
+    }
 }
 
 /// The window's content: `app` at the window's height, the overlays on top.

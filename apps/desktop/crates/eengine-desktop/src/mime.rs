@@ -1,9 +1,9 @@
-//! MIME types: capabilities.json `v1.mimeByExtension` (the bridge's table),
+//! MIME types: device-ports.json `v1.mimeByExtension` (the bridge's table),
 //! the photo extensions, the byte sniff, and accept lists → picker filters.
 
 use std::sync::LazyLock;
 
-use eengine::contract::CAPABILITIES;
+use eengine::contract::DEVICE_PORTS;
 
 use crate::FileFilter;
 
@@ -13,7 +13,7 @@ pub(crate) const PHOTO_EXTENSIONS: [(&str, &str); 6] =
 
 /// `(extension, mime)`: the fixture's table, then the photo types it lacks.
 static TABLE: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
-    let mut table: Vec<(String, String)> = CAPABILITIES["v1"]["mimeByExtension"]
+    let mut table: Vec<(String, String)> = DEVICE_PORTS["v1"]["mimeByExtension"]
         .as_object()
         .map(|map| map.iter().filter_map(|(ext, mime)| Some((ext.clone(), mime.as_str()?.to_string()))).collect())
         .unwrap_or_default();

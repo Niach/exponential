@@ -72,7 +72,7 @@ pub(crate) fn hook(app_id: String, envelope: Value, navigate: Option<Navigate>, 
             args: call["args"].clone(),
         };
         cx.spawn(async move |cx| {
-            let inputs = RunInputs { now_ms, rand_hex: &rand_hex, device: &device, today: today.as_deref(), me: me.as_deref() };
+            let inputs = RunInputs { now_ms, rand_hex: &rand_hex, device: &device, today: today.as_deref(), me: me.as_deref(), devices: &[] };
             let mut answers: Vec<Result<Value, String>> = Vec::new();
             let planned = loop {
                 match plan(&app_id, &envelope, &rows, &request.action, &request.args, &inputs, &answers)? {
@@ -188,13 +188,30 @@ mod tests {
         assert!(plan(APP, &env, &[], "start", &json!({ "device": "d1" }), &inputs(), &[]).is_err());
     }
 
+    /// A number no host stores yet would be given out twice.
+    #[test]
+    fn a_seq_number_lands_nothing() {
+        let env = json!({ "format": "exponential-app", "version": 7, "kind": "app", "id": "acme-seq", "packageVersion": "1.0.0", "engine": 1, "name": "Seq", "body": {
+            "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+            "ports": { "seq": { "kind": "seq", "ops": ["next"], "scope": {} }, "ui": { "kind": "ui", "ops": ["toast"], "scope": {} } },
+            "actions": { "draw": { "params": [], "uses": ["seq", "ui"], "steps": [
+                { "op": "port", "port": "seq", "call": "next", "args": { "name": "\"invoice\"" }, "let": "no" },
+                { "op": "port", "port": "ui", "call": "toast", "args": { "message": "no" } }
+            ] } },
+            "templates": { "main": { "components": [{ "id": "root", "component": "Column", "children": [] }] } }
+        } });
+        let f: Value = serde_json::from_str(include_str!("../../../../../packages/eengine/fixtures/express-host.json")).unwrap();
+        let words = f["seqRefused"].as_str().unwrap();
+        assert_eq!(plan(APP, &env, &[], "draw", &json!({}), &inputs(), &[]), Err(Refused::Host(words.into())));
+    }
+
     fn inputs() -> RunInputs<'static> {
-        RunInputs { now_ms: 1_794_000_000_000, rand_hex: "ab".repeat(32).leak(), device: "d1", today: None, me: None }
+        RunInputs { now_ms: 1_794_000_000_000, rand_hex: "ab".repeat(32).leak(), device: "d1", today: None, me: None, devices: &[] }
     }
 
     #[test]
     fn the_time_tracker_projects_a_marked_view() {
-        let p = project(&envelope()).unwrap();
+        let p = project(&envelope(), &[]).unwrap();
         assert_eq!(p.view["express"]["actions"], json!(["addProject", "edit", "log", "log_hours", "remove", "setTarget"]));
         assert!(p.view["records"].get("Entry").is_some());
         assert!(p.engine_body.get("exposes").is_none() && p.engine_body.get("actions").is_some());
@@ -204,13 +221,13 @@ mod tests {
 
     #[test]
     fn the_view_lets_screens_call_the_declared_exponential_ops() {
-        let p = project(&port_envelope()).unwrap();
+        let p = project(&port_envelope(), &[]).unwrap();
         assert_eq!(p.view["functions"], json!(["records_*", "exponential_issues_list", "exponential_sessions_send"]));
     }
 
     #[test]
     fn a_format_6_package_is_refused() {
-        assert_eq!(project(&json!({ "formatVersion": 6, "id": "x", "templates": {} })), Err("format".into()));
+        assert_eq!(project(&json!({ "formatVersion": 6, "id": "x", "templates": {} }), &[]), Err("format".into()));
     }
 
     #[test]

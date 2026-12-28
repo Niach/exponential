@@ -23,7 +23,7 @@ impl Capability for Photos {
         vec![]
     }
 
-    /// Native results per capabilities.json's `nativeOutputSchema`.
+    /// Native results per device-ports.json's `nativeOutputSchema`.
     fn call(&self, tool: &str, _arguments: &Value) -> Result<Value, Failure> {
         Ok(match tool {
             "list" => json!({"structuredContent": {"photos": [{"id": "ph-1", "name": "a.jpg", "mimeType": "image/jpeg", "takenAt": null}], "cursor": null}}),

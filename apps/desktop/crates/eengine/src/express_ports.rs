@@ -17,12 +17,18 @@
 //! - [`Replay`]: answers a run's `read` calls from the answers the host
 //!   already fetched; the first one past them is pending.
 //!
+//! #AOS-3: a host that provides device capabilities also serves their kinds
+//! (`device.<capability>`; device-ports.json, replayed by the same test):
+//! `devices` = the ones it serves, `&[]` = none.
+//!
 //! Kept out of crate eengine-express so the committed engine wasm (its
 //! source hash) does not move.
 
 use std::sync::LazyLock;
 
 use serde_json::{json, Map, Number, Value};
+
+use crate::contract::{strings, DEVICE_PORTS};
 
 /// The generated `exponential` port kind (+ its `$comment`).
 pub const EXPONENTIAL_PORT_JSON: &str = include_str!("../../../../../packages/eengine/fixtures/exponential-port.json");
@@ -39,6 +45,48 @@ pub const SERVED_KINDS: [&str; 2] = ["exponential", "ui"];
 /// The run request's `portKinds` (`{exponential: {ops, scope}}`).
 pub fn port_kinds() -> &'static Value {
     &PORT_KINDS
+}
+
+/// [`port_kinds`] and the device kinds this host serves.
+pub fn served_kinds(devices: &[String]) -> Value {
+    let mut kinds = PORT_KINDS.clone();
+    for kind in devices {
+        if let Some(spec) = DEVICE_PORTS["portKinds"].get(kind) {
+            kinds[kind.as_str()] = spec.clone();
+        }
+    }
+    kinds
+}
+
+/// The device kinds every host of an exported app serves (device-ports.json `exported`).
+pub fn exported_devices() -> Vec<String> {
+    strings(&DEVICE_PORTS, "/exported")
+}
+
+/// The function of a device port's `op` (`device.photos`, `pick` → `photos_pick`).
+fn device_function(kind: &str, op: &str) -> Option<String> {
+    DEVICE_PORTS["portKinds"][kind]["ops"].get(op)?;
+    Some(format!("{}_{op}", kind.strip_prefix("device.")?))
+}
+
+/// Did the person close the dialog of `function` (device-ports.json
+/// `cancelled`: its field answers false or empty)? Not a failure: the action
+/// ends there, quietly.
+pub fn cancelled(function: &str, answer: &Value) -> bool {
+    match DEVICE_PORTS["cancelled"][function].as_str().map(|field| &answer[field]) {
+        Some(Value::Bool(done)) => !done,
+        Some(Value::Array(picked)) => picked.is_empty(),
+        _ => false,
+    }
+}
+
+/// `v` without its nulls, at every depth (the tools' schemas want absent).
+fn without_nulls(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(m.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), without_nulls(v))).collect()),
+        Value::Array(a) => Value::Array(a.iter().map(without_nulls).collect()),
+        other => other.clone(),
+    }
 }
 
 const PREFIX: &str = "exponential_";
@@ -84,11 +132,20 @@ fn stored(ty: &str, v: &Value) -> Value {
 
 /// A call of `port.op` with the engine's JSON `args` → `{function, args}`
 /// (express-host.json `portCallCases`); `Err` = the error code
-/// (`portUnavailable`: the port is not declared with kind `exponential`;
-/// `opUnknown`: the kind has no such op).
-pub fn port_call(body: &Value, port: &str, op: &str, args: &Value) -> Result<Value, String> {
-    if port_kind(body, port) != Some("exponential") {
-        return Err("portUnavailable".into());
+/// (`portUnavailable`: the port is not declared with a kind this host serves;
+/// `opUnknown`: the kind has no such op; `opNotDeclared`: a device port whose
+/// `ops` leave it out).
+pub fn port_call(body: &Value, devices: &[String], port: &str, op: &str, args: &Value) -> Result<Value, String> {
+    match port_kind(body, port) {
+        Some("exponential") => {}
+        Some(kind) if devices.iter().any(|d| d == kind) => {
+            let function = device_function(kind, op).ok_or("opUnknown")?;
+            if !body["ports"][port]["ops"].as_array().is_some_and(|ops| ops.iter().any(|o| o == op)) {
+                return Err("opNotDeclared".into());
+            }
+            return Ok(json!({ "function": function, "args": without_nulls(args) }));
+        }
+        _ => return Err("portUnavailable".into()),
     }
     let sig = PORT_KINDS["exponential"]["ops"].get(op).ok_or_else(|| "opUnknown".to_string())?;
     let params = sig["params"].as_array().cloned().unwrap_or_default();
@@ -103,18 +160,23 @@ pub fn port_call(body: &Value, port: &str, op: &str, args: &Value) -> Result<Val
     Ok(json!({ "function": exponential_function(op), "args": out }))
 }
 
-/// [`port_call`] in the fixture's JSON form (`{body, port, op, args}` →
-/// `{function, args}` or `{error}`).
+/// The `devices` of a request in the fixture's JSON form (absent = none).
+fn devices_of(request: &Value) -> Vec<String> {
+    strings(request, "/devices")
+}
+
+/// [`port_call`] in the fixture's JSON form (`{body, devices?, port, op,
+/// args}` → `{function, args}` or `{error}`).
 pub fn port_call_json(request: &Value) -> Value {
     let s = |k: &str| request[k].as_str().unwrap_or_default();
-    port_call(&request["body"], s("port"), s("op"), &request["args"]).unwrap_or_else(|error| json!({ "error": error }))
+    port_call(&request["body"], &devices_of(request), s("port"), s("op"), &request["args"]).unwrap_or_else(|error| json!({ "error": error }))
 }
 
 /// A committed run's outbox → `{ui: [{op, args}], calls: [{function, args,
 /// key}]}` in step order, or `{error: portUnavailable, port}` for a port this
 /// host does not serve (express-host.json `outboxCases`). An entry's
 /// `screenArgs` (#VAPP-337, stored forms) win over its `args`.
-pub fn outbox(body: &Value, outbox: &Value) -> Value {
+pub fn outbox(body: &Value, devices: &[String], outbox: &Value) -> Value {
     let mut ui = Vec::new();
     let mut calls = Vec::new();
     for e in outbox.as_array().into_iter().flatten() {
@@ -127,7 +189,7 @@ pub fn outbox(body: &Value, outbox: &Value) -> Value {
             ui.push(json!({ "op": op, "args": args }));
             continue;
         }
-        match port_call(body, port, op, given) {
+        match port_call(body, devices, port, op, given) {
             Ok(mut call) => {
                 call["key"] = Value::String(e["key"].as_str().unwrap_or_default().to_string());
                 calls.push(call);
@@ -138,9 +200,9 @@ pub fn outbox(body: &Value, outbox: &Value) -> Value {
     json!({ "ui": ui, "calls": calls })
 }
 
-/// [`outbox`] in the fixture's JSON form (`{body, outbox}`).
+/// [`outbox`] in the fixture's JSON form (`{body, devices?, outbox}`).
 pub fn outbox_json(request: &Value) -> Value {
-    outbox(&request["body"], &request["outbox"])
+    outbox(&request["body"], &devices_of(request), &request["outbox"])
 }
 
 /// One run's `read` answers, replayed: the i-th read call answers the i-th
@@ -150,6 +212,7 @@ pub fn outbox_json(request: &Value) -> Value {
 /// that answer). A call [`port_call`] refuses answers its error code.
 pub struct Replay {
     body: Value,
+    devices: Vec<String>,
     answers: Vec<Result<Value, String>>,
     next: usize,
     /// The first unanswered call (`{function, args}`).
@@ -157,8 +220,8 @@ pub struct Replay {
 }
 
 impl Replay {
-    pub fn new(body: Value, answers: Vec<Result<Value, String>>) -> Replay {
-        Replay { body, answers, next: 0, pending: None }
+    pub fn new(body: Value, devices: Vec<String>, answers: Vec<Result<Value, String>>) -> Replay {
+        Replay { body, devices, answers, next: 0, pending: None }
     }
 
     /// The engine's port callback.
@@ -168,7 +231,7 @@ impl Replay {
         if let Some(a) = self.answers.get(i) {
             return a.clone();
         }
-        let call = port_call(&self.body, port, op, args)?;
+        let call = port_call(&self.body, &self.devices, port, op, args)?;
         self.pending.get_or_insert(call);
         Err("pending".into())
     }
@@ -183,16 +246,19 @@ const SCREEN_BUILTINS: [&str; 2] = ["app_navigate", "app_toast"];
 /// The format 6 functions a format 7 view lets its screens call
 /// (express-host.json `functionCases`): `records_*`, then
 /// `exponential_<noun>_<op>` for every op declared on a port of kind
-/// `exponential` (deduplicated, sorted). A host adds them to the view's
+/// `exponential` and every tool of a served device port's ops
+/// (device-ports.json `functionCases`; deduplicated, sorted). A host adds them to the view's
 /// `functions`; a press runs as format 6 ran it (grants, else consent).
-pub fn host_functions(body: &Value) -> Vec<String> {
+pub fn host_functions(body: &Value, devices: &[String]) -> Vec<String> {
     let mut fns: Vec<String> = Vec::new();
     for p in body.get("ports").and_then(Value::as_object).into_iter().flat_map(|m| m.values()) {
-        if p["kind"] != "exponential" {
+        let kind = p["kind"].as_str().unwrap_or_default();
+        if kind != "exponential" && !devices.iter().any(|d| d == kind) {
             continue;
         }
         for op in p["ops"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            let f = exponential_function(op);
+            let f = if kind == "exponential" { Some(exponential_function(op)) } else { device_function(kind, op) };
+            let Some(f) = f else { continue };
             if !fns.contains(&f) {
                 fns.push(f);
             }
@@ -207,7 +273,7 @@ pub fn host_functions(body: &Value) -> Vec<String> {
 /// Every host call a template's action makes (`functionCall` `@call`, a
 /// records write or a host prefix), sorted, each with whether a format 7
 /// view serves it (express-host.json `screenCallCases`).
-pub fn screen_calls(body: &Value) -> Vec<(String, bool)> {
+pub fn screen_calls(body: &Value, devices: &[String]) -> Vec<(String, bool)> {
     fn walk(v: &Value, out: &mut Vec<String>) {
         match v {
             Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
@@ -225,7 +291,7 @@ pub fn screen_calls(body: &Value) -> Vec<(String, bool)> {
     let mut names = Vec::new();
     walk(&body["templates"], &mut names);
     names.sort();
-    let fns = host_functions(body);
+    let fns = host_functions(body, devices);
     names
         .into_iter()
         .map(|name| {
@@ -253,7 +319,7 @@ mod tests {
     #[test]
     fn replay_answers_then_pends() {
         let body = json!({ "ports": { "exponential": { "kind": "exponential", "ops": ["issues.list"] } } });
-        let mut r = Replay::new(body, vec![Ok(json!([]))]);
+        let mut r = Replay::new(body, vec![], vec![Ok(json!([]))]);
         assert_eq!(r.answer("exponential", "issues.list", &json!({ "limit": 1 })), Ok(json!([])));
         assert_eq!(r.answer("exponential", "issues.list", &json!({ "limit": 2 })), Err("pending".into()));
         assert_eq!(r.answer("exponential", "issues.list", &json!({ "limit": 3 })), Err("pending".into()));

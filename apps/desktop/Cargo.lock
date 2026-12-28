@@ -3568,9 +3568,13 @@ version = "0.1.1"
 dependencies = [
  "anyhow",
  "eengine",
+ "eengine-express",
+ "eengine-plan",
+ "eui-core",
  "flate2",
  "image",
  "resvg 0.45.1",
+ "ring",
  "serde_json",
  "sha2 0.10.9",
  "tar",

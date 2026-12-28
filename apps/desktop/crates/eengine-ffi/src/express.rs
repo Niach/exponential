@@ -178,7 +178,7 @@ pub fn express_host_outbox(request_json: String) -> Result<String, EngineError> 
 #[uniffi::export]
 pub fn express_host_functions(body_json: String) -> Result<String, EngineError> {
     let body: Value = serde_json::from_str(&body_json).map_err(|e| invalid(format!("body: {e}")))?;
-    Ok(serde_json::to_string(&eengine::express_ports::host_functions(&body)).unwrap_or_default())
+    Ok(serde_json::to_string(&eengine::express_ports::host_functions(&body, &[])).unwrap_or_default())
 }
 
 /// #VAPP-347: an app's events on the team log (packages/eengine/fixtures/

@@ -1,8 +1,8 @@
-//! MCP call results and tool objects (capabilities.json `tools`).
+//! MCP call results and tool objects (device-ports.json `tools`).
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use eengine::contract::CAPABILITIES;
+use eengine::contract::DEVICE_PORTS;
 use eengine::providers::Failure;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -37,7 +37,7 @@ pub(crate) fn answer(result: NativeResult<Value>) -> Value {
 /// (`pick`), the catalog's description and schemas.
 pub(crate) fn tools(capability: &str) -> Vec<Value> {
     let prefix = format!("{capability}_");
-    CAPABILITIES["tools"]
+    DEVICE_PORTS["tools"]
         .as_array()
         .into_iter()
         .flatten()

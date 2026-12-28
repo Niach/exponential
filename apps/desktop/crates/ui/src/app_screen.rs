@@ -784,7 +784,7 @@ impl AppScreenView {
                 return Some((envelope, p.clone()));
             }
         }
-        let p = match crate::app_express::project(&envelope) {
+        let p = match crate::app_express::project(&envelope, &[]) {
             Ok(p) => Some(p),
             Err(why) => {
                 log::warn!("[app] the app's format 7 envelope was refused: {why}");

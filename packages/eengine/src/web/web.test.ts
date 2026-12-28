@@ -1,8 +1,9 @@
 // The web capabilities against fakes of every browser API (#VAPP-265).
-// Each structuredContent is checked against capabilities.json `nativeOutputSchema`.
+// Each structuredContent is checked against device-ports.json `nativeOutputSchema`.
 
 import { describe, expect, test } from "bun:test"
 import capabilities from "../../fixtures/capabilities.json" with { type: "json" }
+import devicePorts from "../../fixtures/device-ports.json" with { type: "json" }
 import {
   decodeBase64,
   type DirectoryHandleLike,
@@ -18,7 +19,7 @@ import {
 } from "./index"
 
 type Schema = Record<string, unknown>
-const tools = (capabilities as unknown as { tools: { name: string; runs: string; nativeOutputSchema?: Schema }[] }).tools
+const tools = (devicePorts as unknown as { tools: { name: string; runs: string; nativeOutputSchema?: Schema }[] }).tools
 
 // ---- a minimal checker for the keywords nativeOutputSchema uses ----
 

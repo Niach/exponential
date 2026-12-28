@@ -4,7 +4,7 @@
 //! Each capability mounts under its catalog name, so an agent sees
 //! `<capability>__<tool>`; every call goes through the instance's ONE
 //! [`Broker`], exactly like the app's UI. The hub lists the catalog's
-//! app-facing tool objects (capabilities.json `tools`: description and
+//! app-facing tool objects (device-ports.json `tools`: description and
 //! schemas) of the tools the manifest declares; nothing it serves writes the
 //! package, the grants or the host config.
 

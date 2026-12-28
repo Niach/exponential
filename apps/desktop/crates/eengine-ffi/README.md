@@ -80,7 +80,7 @@ Errors: `EngineError` = `invalid {reason}` | `load {kind, issuesJson}` |
 ## Capabilities (Swift)
 
 `swift/` (#VAPP-265) = the native half of capabilities v1
-(`packages/eengine/fixtures/capabilities.json`), ONE SwiftPM module per
+(`packages/eengine/fixtures/device-ports.json`), ONE SwiftPM module per
 capability (#VAPP-268) so an App Store app links a privacy framework only
 when it declares the capability (ITMS-90683: a linked API needs its purpose
 string): `ExponentialEnginePhotos` (Photos, PhotosUI), `ExponentialEngineFiles`,
@@ -121,7 +121,7 @@ stores files and shapes app results; these only see native arguments
 ## Capabilities (Kotlin)
 
 The AAR also ships the native capabilities v1 (#VAPP-265,
-`packages/eengine/fixtures/capabilities.json`), package
+`packages/eengine/fixtures/device-ports.json`), package
 `at.exponential.engine.capabilities` (`android/src/main/kotlin`):
 
 ```kotlin

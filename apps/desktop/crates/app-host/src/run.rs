@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 #[allow(clippy::too_many_arguments)]
 pub fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str, args: &Value, now_ms: i64, rand_hex: &str, device: &str) -> Result<Vec<Value>, Refused> {
     let rows: Vec<Value> = rows.iter().map(|r| json!({ "id": r["id"], "kind": r["kind"], "data": r["data"] })).collect();
-    match eengine_plan::plan(app_id, envelope, &rows, action, args, &RunInputs { now_ms, rand_hex, device, today: None, me: None }, &[])? {
+    match eengine_plan::plan(app_id, envelope, &rows, action, args, &RunInputs { now_ms, rand_hex, device, today: None, me: None, devices: &[] }, &[])? {
         Step::Read(_) => Err(Refused::Host("the action reads from Exponential, which this screen can't do yet".into())),
         Step::Done(p) if !p.calls.is_empty() => Err(Refused::Host("the action calls Exponential, which this screen can't do yet".into())),
         Step::Done(p) => Ok(p.writes),

@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 
 import { describe, expect, test } from "bun:test"
 
-import capabilities from "../fixtures/capabilities.json" with { type: "json" }
+import devicePorts from "../fixtures/device-ports.json" with { type: "json" }
 import {
   nativeCaller,
   base64Decode,
@@ -23,7 +23,7 @@ import {
   type PdfArguments,
 } from "./index"
 
-const { v1 } = capabilities
+const { v1 } = devicePorts
 
 function fakeBlobs(seed: Record<string, string> = {}) {
   const files = new Map(Object.entries({ ...v1.blobs, ...seed }).map(([id, b64]) => [id, base64Decode(b64) as Uint8Array]))
@@ -76,10 +76,10 @@ describe(`tools`, () => {
     expect(out.outcome).toBe(`rpcError`)
     expect(out.result.isError).toBe(true)
   })
-  for (const c of capabilities.validateCases) {
+  for (const c of devicePorts.validateCases) {
     test(`validate ${c.tool} ${JSON.stringify(c.arguments)}`, () => expect(validateToolArguments(c.tool, c.arguments)).toEqual(c.expected as never))
   }
-  for (const c of capabilities.bridgeCases) {
+  for (const c of devicePorts.bridgeCases) {
     test(`bridge: ${c.name}`, async () => {
       const { store, puts } = fakeBlobs((c as { blobs?: Record<string, string> }).blobs)
       let calls = 0
@@ -112,7 +112,7 @@ describe(`tools`, () => {
 describe(`pdf`, () => {
   const dir = `/tmp/vapp265/pdf-ts`
   mkdirSync(dir, { recursive: true })
-  capabilities.pdfCases.forEach((c, n) => {
+  devicePorts.pdfCases.forEach((c, n) => {
     test(`pdf ${n}: ${c.name}`, async () => {
       const seed = (c as { blobs?: Record<string, string> }).blobs
       const { store, puts } = fakeBlobs(seed)

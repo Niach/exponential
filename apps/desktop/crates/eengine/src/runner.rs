@@ -305,8 +305,11 @@ pub fn runner_failure(kind: RunnerFailure) -> Vec<Value> {
     vec![json!({"id": "root", "component": "EmptyState", "icon": shell("failureIcon"), "title": RUNNER["copy"]["failed"]["title"], "description": RUNNER["copy"]["failed"][key.as_str()]})]
 }
 
-/// The failed-action toast (surface `toast`); a broker reason code reads as `copy.refusals`.
+/// The failed-action toast (surface `toast`); a reason reads as
+/// `copy.refusals`: the whole reason's words, else its code's (before the `:`).
 pub fn runner_toast(message: &str) -> Vec<Value> {
-    let title = RUNNER["copy"]["refusals"].get(message).and_then(Value::as_str).unwrap_or(message);
+    let refusals = &RUNNER["copy"]["refusals"];
+    let words = |key: &str| refusals.get(key).and_then(Value::as_str);
+    let title = words(message).or_else(|| words(message.split_once(": ")?.0)).unwrap_or(message);
     vec![json!({"id": "root", "component": "Toast", "title": title, "type": "error"})]
 }

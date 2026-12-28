@@ -177,8 +177,9 @@ export function runnerFailure(kind: RunnerFailure): SurfaceComponent[] {
   return [{ id: `root`, component: `EmptyState`, icon: fixture.shell.failureIcon, title: fixture.copy.failed.title, description: fixture.copy.failed[kind] }]
 }
 
-/** The failed-action toast (a refused call, a refused link): surface `toast`; a broker reason code reads as `copy.refusals`. */
+/** The failed-action toast (a refused call, a refused link): surface `toast`; a reason reads as `copy.refusals`: the whole reason's words, else its code's (before the `:`). */
 export function runnerToast(message: string): SurfaceComponent[] {
   const refusals = fixture.copy.refusals as Record<string, string>
-  return [{ id: `root`, component: `Toast`, title: Object.hasOwn(refusals, message) ? refusals[message]! : message, type: `error` }]
+  const words = (key: string): string | undefined => (Object.hasOwn(refusals, key) ? refusals[key] : undefined)
+  return [{ id: `root`, component: `Toast`, title: words(message) ?? words(message.split(`: `, 1)[0]!) ?? message, type: `error` }]
 }

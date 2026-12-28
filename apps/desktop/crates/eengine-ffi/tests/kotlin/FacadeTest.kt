@@ -82,7 +82,7 @@ class Nav : WindowHost {
 class Photos : Capability {
     override fun `name`() = "photos"
     override fun `toolsJson`() = "[]"
-    // A native result per capabilities.json's nativeOutputSchema.
+    // A native result per device-ports.json's nativeOutputSchema.
     override fun `call`(`tool`: String, `argumentsJson`: String) = """{"structuredContent":{"photos":[]}}"""
 }
 
