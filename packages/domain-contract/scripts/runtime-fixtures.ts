@@ -7,8 +7,9 @@
 // every slice, and `src/runtime-fixtures.test.ts` fails on a stale one or
 // on app code importing a whole fixture.
 
-import { readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
+import { writeGenerated } from "./write-generated"
 
 export const FIXTURES_DIR = join(import.meta.dirname, `..`, `fixtures`)
 export const RUNTIME_DIR = join(import.meta.dirname, `..`, `fixtures-runtime`)
@@ -43,11 +44,15 @@ export function runtimeSlices(): Map<string, string> {
   return out
 }
 
-export function writeRuntimeSlices(): number {
-  rmSync(RUNTIME_DIR, { recursive: true, force: true })
-  mkdirSync(RUNTIME_DIR, { recursive: true })
+/** Brings `dir` to exactly the current slices. A current file is never touched
+ *  (#EXP-2952: other tests import them while codegen-drift runs this). */
+export function writeRuntimeSlices(dir = RUNTIME_DIR): number {
+  mkdirSync(dir, { recursive: true })
   const slices = runtimeSlices()
-  for (const [name, text] of slices) writeFileSync(join(RUNTIME_DIR, name), text)
+  for (const [name, text] of slices) writeGenerated(join(dir, name), text)
+  for (const name of readdirSync(dir)) {
+    if (!slices.has(name)) rmSync(join(dir, name), { recursive: true, force: true })
+  }
   return slices.size
 }
 
