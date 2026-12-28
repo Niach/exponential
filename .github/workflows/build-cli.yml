@@ -4,12 +4,22 @@
 # marketing download links resolve it), so this release sets
 # make_latest: false and the CLI's own update check lists releases and
 # filters by tag prefix.
+#
+# A TEST build: run it by hand on master with `test_version`. It publishes a
+# prerelease `cli-test-v<version>`, ARC installers included. Installed CLIs and
+# install.sh / install.ps1 take the newest `cli-v*` release, offered or not, so
+# a build for testers must never carry that prefix.
 name: build-cli
 
 on:
   push:
     tags: ["cli-v*"]
   workflow_dispatch:
+    inputs:
+      test_version:
+        description: Publish a test build of this version (cli-test-v…, a prerelease), from master only. Empty = build only
+        type: string
+        default: ''
 
 jobs:
   license-audit:
@@ -18,13 +28,23 @@ jobs:
       arc: ${{ steps.arc.outputs.ship }}
     steps:
       - uses: actions/checkout@v4
+      - name: A test build is x.y.z, from master
+        if: inputs.test_version
+        env:
+          VERSION: ${{ inputs.test_version }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::a test build runs on master only"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::test_version is x.y.z"; exit 1; }
       # While .github/cli-release-without-arc exists, a cli-v* release ships
       # the CLI only: no ARC.dmg, ARC-Setup.exe or ARC .deb/.rpm. Deleting
-      # the file brings back the signed ARC.dmg requirement below.
+      # the file brings back the signed ARC.dmg requirement below. A test
+      # build always ships it.
       - name: Does this release ship ARC?
         id: arc
+        env:
+          TEST: ${{ inputs.test_version }}
         run: |
-          if [ -f .github/cli-release-without-arc ]; then echo "ship=false" >> "$GITHUB_OUTPUT"; else echo "ship=true" >> "$GITHUB_OUTPUT"; fi
+          if [ -z "$TEST" ] && [ -f .github/cli-release-without-arc ]; then echo "ship=false" >> "$GITHUB_OUTPUT"; else echo "ship=true" >> "$GITHUB_OUTPUT"; fi
       - uses: ./.github/actions/cargo-fetch
         with:
           dir: ''
@@ -71,7 +91,7 @@ jobs:
       - uses: ./.github/actions/rust-toolchain
         with:
           targets: ${{ matrix.target }}
-      # Version from the cli-v* tag (0.0.0 on workflow_dispatch) — compiled
+      # Version from the cli-v* tag (by hand: `test_version`, else 0.0.0) — compiled
       # in via EXP_CLI_VERSION so `exponential version`, the x-client-version
       # header (`cli/<version>`) and the self-update compare all agree.
       - uses: ./.github/actions/cargo-fetch
@@ -80,10 +100,12 @@ jobs:
       - name: Derive version
         id: ver
         shell: bash
+        env:
+          TEST: ${{ inputs.test_version }}
         run: |
           ref="${GITHUB_REF_NAME:-}"
           version="${ref#cli-v}"
-          [ "$version" = "$ref" ] && version="0.0.0"
+          [ "$version" = "$ref" ] && version="${TEST:-0.0.0}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # EXP_UPDATE_PUBKEY pins the updater feed key (EXP-1430): a build
       # carrying it only self-updates to a signed SHA256SUMS.txt.
@@ -225,10 +247,12 @@ jobs:
       - name: Derive version
         id: ver
         shell: bash
+        env:
+          TEST: ${{ inputs.test_version }}
         run: |
           ref="${GITHUB_REF_NAME:-}"
           version="${ref#cli-v}"
-          [ "$version" = "$ref" ] && version="0.0.0"
+          [ "$version" = "$ref" ] && version="${TEST:-0.0.0}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: The runners this release built
         uses: actions/download-artifact@v4
@@ -329,7 +353,7 @@ jobs:
     # ARC.dmg: a red or skipped arc-macos stops the release instead of
     # shipping without it. Without ARC (.github/cli-release-without-arc)
     # arc-macos does not run and no ARC file is published.
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/cli-v') && (needs.arc-macos.result == 'success' || (needs.license-audit.outputs.arc == 'false' && needs.arc-macos.result == 'skipped')) }}
+    if: ${{ !cancelled() && needs.license-audit.result == 'success' && (startsWith(github.ref, 'refs/tags/cli-v') || (inputs.test_version && github.ref == 'refs/heads/master')) && (needs.arc-macos.result == 'success' || (needs.license-audit.outputs.arc == 'false' && needs.arc-macos.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     permissions:
@@ -393,6 +417,10 @@ jobs:
         with:
           # NEVER latest — desktop owns releases/latest (see header comment).
           make_latest: false
+          tag_name: ${{ inputs.test_version && format('cli-test-v{0}', inputs.test_version) || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ !!inputs.test_version }}
+          body: ${{ inputs.test_version && '**Test build, not a release.** For invited testers only. Installed apps are not offered it.' || '' }}
           files: dist/*
           fail_on_unmatched_files: true
           generate_release_notes: true

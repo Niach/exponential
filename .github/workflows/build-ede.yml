@@ -12,10 +12,11 @@
 # it when they touch the packaging, outside the required `gate`.
 # #EDE-293: the app (eDE's component) is its own package, exponential-app
 # (stage-app.sh, pack-app.sh): every build packs it beside the desktop, and a
-# desktop-v* tag (the app's release) builds and publishes exponential-app
-# ALONE (APP_ONLY), so installs upgrade the app without the desktop
-# (exponential-app-upgrade.timer). An app version the host already serves
-# is never replaced.
+# desktop-v* tag (the app's release) builds exponential-app ALONE (APP_ONLY)
+# but does NOT publish it: a desktop release can be held back after its tag.
+# Once it is offered, run this by hand on that tag with `publish`; installs
+# then upgrade the app without the desktop (exponential-app-upgrade.timer).
+# An app version the host already serves is never replaced.
 name: build-ede
 
 on:
