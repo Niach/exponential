@@ -9,13 +9,14 @@
 use std::io::IsTerminal as _;
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail};
 use backend_arc::here::{Here, Link};
 use backend_arc::kind::Settings;
 use backend_arc::{accounts, doctor, genui, voice_cli, ArcKind};
+use runner::background::Working;
 use runner_core::backends::Registry;
 
 use super::{arc_migrate, reject_unknown_flags, CommandResult};
@@ -54,16 +55,27 @@ pub fn as_arcd(args: Vec<String>) -> Vec<String> {
 /// The ARC kind of this binary.
 pub fn kind() -> ArcKind {
     let binary = runner::self_update::BinaryStamp::now();
+    let told = Mutex::new(None::<Working>);
     ArcKind {
         speech_exe: runner_core::host::running_exe().ok(),
         stop: Some(Arc::new(runner::daemon::shutdown_requested)),
         renew: Some(Arc::new(move || binary.replaced())),
+        working: Some(Arc::new(move |machine_dir, id, works| {
+            let mut told = told.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            told.get_or_insert_with(|| Working::new(machine_dir, id)).set(usize::from(works));
+        })),
         signed_in: Some(Arc::new(|machine_dir| {
             if let Err(err) = super::backends::prepare_install(machine_dir) {
                 log::warn!("arc: the new sign-in isn't run yet: {err:#}");
             }
         })),
     }
+}
+
+/// Whether an answer for an ARC runs in this computer's service.
+pub fn answers(data_dir: &Path) -> bool {
+    let registry = Registry::load(data_dir).ok().flatten().unwrap_or_default();
+    registry.backends.iter().any(|entry| entry.kind == "arc" && runner::background::works(data_dir, &entry.id))
 }
 
 /// How long a pairing without a person at the terminal waits for the phone to
@@ -243,6 +255,23 @@ mod tests {
 
     fn arcd(line: &str) -> String {
         as_arcd(line.split_whitespace().map(str::to_string).collect()).join(" ")
+    }
+
+    /// What closing the app and `exponential update` wait for. Only a
+    /// process named `exponential` counts, so this looks at the file.
+    #[test]
+    fn an_answer_shows_while_it_runs() {
+        let dir = std::env::temp_dir().join(format!("exp-arc-answers-{}", std::process::id()));
+        let kind = kind();
+        let tell = kind.working.as_ref().unwrap();
+        let file = dir.join("working/arc");
+        tell(&dir, "arc", false);
+        assert!(!file.exists());
+        tell(&dir, "arc", true);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{} 1", std::process::id()));
+        tell(&dir, "arc", false);
+        assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

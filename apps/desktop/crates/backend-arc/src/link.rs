@@ -213,6 +213,20 @@ struct Attempt {
 pub struct Link {
     tx: flume::Sender<Told>,
     busy: Arc<AtomicBool>,
+    ended: Ended,
+}
+
+/// Every thread of a [`Link`] holds the other end.
+#[derive(Clone)]
+pub struct Ended(flume::Receiver<()>);
+
+impl Ended {
+    /// Once the last [`Link`] is dropped: waits until no attempt runs any
+    /// more, `most` at the longest. One that breaks off may still have to
+    /// end its session on the server.
+    pub fn wait(&self, most: Duration) -> bool {
+        self.0.recv_timeout(most) == Err(flume::RecvTimeoutError::Disconnected)
+    }
 }
 
 impl Link {
@@ -223,6 +237,10 @@ impl Link {
     /// An attempt runs: no time to restart.
     pub fn busy(&self) -> Arc<AtomicBool> {
         self.busy.clone()
+    }
+
+    pub fn ended(&self) -> Ended {
+        self.ended.clone()
     }
 }
 
@@ -246,9 +264,11 @@ fn watch_with(
 ) -> Link {
     let (tx, rx) = flume::unbounded();
     let busy = Arc::new(AtomicBool::new(false));
+    let (runs, ended) = flume::bounded(0);
     let link = Link {
         tx: tx.clone(),
         busy: busy.clone(),
+        ended: Ended(ended),
     };
     let watcher = Watcher {
         window,
@@ -262,6 +282,7 @@ fn watch_with(
         // Weak: the thread ends once nobody can ask any more.
         tx: tx.downgrade(),
         busy,
+        runs,
     };
     if let Err(err) = std::thread::Builder::new().name("arc-link".into()).spawn(move || watcher.run(rx)) {
         log::error!("arc: the thread that signs this computer in: {err}");
@@ -308,6 +329,8 @@ struct Watcher<T> {
     now: Arc<dyn Fn() -> Duration + Send + Sync>,
     tx: flume::WeakSender<Told>,
     busy: Arc<AtomicBool>,
+    /// See [`Ended`].
+    runs: flume::Sender<()>,
 }
 
 impl<T: Fn(&DeviceKey, Event)> Watcher<T> {
@@ -445,7 +468,10 @@ impl<T: Fn(&DeviceKey, Event)> Watcher<T> {
         log::info!("arc: the phone that scanned the code signs this computer in");
         let (sign_in, here, now, tx) = (self.sign_in.clone(), self.here.clone(), self.now.clone(), self.tx.clone());
         let ends = window.ends.min(now() + ATTEMPT);
+        let runs = self.runs.clone();
         let run = move || {
+            // The first one here goes last.
+            let _runs = runs;
             // Told however the thread ends, or nobody could ask again.
             let mut end = End {
                 tx,

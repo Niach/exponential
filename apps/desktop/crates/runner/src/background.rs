@@ -407,16 +407,21 @@ pub fn working(machine_dir: &Path) -> usize {
     working_by(machine_dir, is_live)
 }
 
+/// Whether the backend `id` works now.
+pub fn works(machine_dir: &Path, id: &str) -> bool {
+    told(&machine_dir.join(WORKING_DIR).join(id), is_live).is_some()
+}
+
+/// What a backend wrote; one a killed worker left behind counts nothing.
+fn told(file: &Path, live: impl Fn(u32) -> bool) -> Option<usize> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let (pid, sessions) = text.trim().split_once(' ')?;
+    live(pid.parse().ok()?).then(|| sessions.parse().ok())?
+}
+
 fn working_by(machine_dir: &Path, live: impl Fn(u32) -> bool) -> usize {
     let files = std::fs::read_dir(machine_dir.join(WORKING_DIR)).into_iter().flatten().flatten();
-    files
-        .filter_map(|file| {
-            let text = std::fs::read_to_string(file.path()).ok()?;
-            let (pid, sessions) = text.trim().split_once(' ')?;
-            // One a killed worker left behind counts nothing.
-            live(pid.parse().ok()?).then(|| sessions.parse::<usize>().ok())?
-        })
-        .sum()
+    files.filter_map(|file| told(&file.path(), &live)).sum()
 }
 
 /// When a service without its app ends.

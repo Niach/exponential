@@ -236,6 +236,9 @@ fn run_here(kinds: &Kinds, entry: Entry, mode: WorkerMode, data_dir: PathBuf, la
         );
     }
     backends::enter(worker.scope()).map_err(|_| anyhow!("this process already works for a backend"))?;
+    // Here for every kind: on Windows a stop reaches only a process that
+    // listens for it.
+    crate::daemon::install_signal_handler();
     log::info!("backend `{}` ({}): worker starting ({mode:?})", worker.entry.id, worker.entry.kind);
     let status = kind.run(worker).map_err(|err| anyhow!(err))?;
     Ok(ExitCode::from(status))

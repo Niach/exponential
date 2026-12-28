@@ -977,6 +977,7 @@ dependencies = [
  "chrono",
  "coding",
  "device-registry",
+ "dirs 6.0.0",
  "domain",
  "eagent",
  "emcp",

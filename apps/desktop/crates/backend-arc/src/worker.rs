@@ -66,6 +66,13 @@ pub struct WorkerConfig {
     pub disconnected: Disconnected,
 }
 
+/// How long an answer holds up a new build or the service's end: one that
+/// asks and is never told would do so forever.
+pub const LONGEST: Duration = Duration::from_secs(60 * 60);
+
+/// How long a stop waits for the phone's sign-in to break off.
+const SIGN_IN_ENDS: Duration = Duration::from_secs(10);
+
 /// How a worker ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
@@ -75,8 +82,9 @@ pub enum Ended {
     Renew,
 }
 
-/// Runs until `stop()` turns true, or `renew()` does while no turn runs.
-pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool) -> Result<Ended, String> {
+/// Runs until `stop()` turns true, or `renew()` does while no turn runs (or
+/// for [`LONGEST`]). `working` is told whether one runs.
+pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool, working: &dyn Fn(bool)) -> Result<Ended, String> {
     let paired = cfg.store.load()?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -157,7 +165,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
             }
         })
     };
-    let linking = link.busy();
+    let (linking, link_ended) = (link.busy(), link.ended());
 
     let busy = Arc::new(AtomicBool::new(false));
     let hub_thread = {
@@ -268,6 +276,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
     let mut last_announce: Option<Instant> = None;
     let mut last_renew = Instant::now();
     let mut last_look = Instant::now();
+    let (mut busy_since, mut new_since) = (None::<Instant>, None::<Instant>);
     let mut ended = Ended::Stopped;
     while !stop() {
         if last_look.elapsed() >= LOOK {
@@ -277,9 +286,14 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                 break;
             }
         }
+        let answers = busy.load(Ordering::SeqCst);
+        busy_since = answers.then(|| busy_since.unwrap_or_else(Instant::now));
+        working(busy_since.is_some_and(|since| since.elapsed() < LONGEST));
         if last_renew.elapsed() >= RENEW_EVERY {
             last_renew = Instant::now();
-            if !busy.load(Ordering::SeqCst) && !linking.load(Ordering::SeqCst) && renew() {
+            new_since = renew().then(|| new_since.unwrap_or_else(Instant::now));
+            let idle = !answers && !linking.load(Ordering::SeqCst);
+            if new_since.is_some_and(|since| idle || since.elapsed() >= LONGEST) {
                 log::info!("arc: a new build is installed: starting again on it");
                 ended = Ended::Renew;
                 break;
@@ -301,6 +315,9 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
     stopping.store(true, Ordering::SeqCst);
     drop(hub_tx);
     let _ = hub_thread.join();
+    if !link_ended.wait(SIGN_IN_ENDS) {
+        log::warn!("arc: the phone's sign-in still runs {} s after the stop", SIGN_IN_ENDS.as_secs());
+    }
     crate::here::Here::forget(cfg.store.dir());
     tools.revoke_all();
     // The local genUI model's llama-server (ours only, by its handle).
