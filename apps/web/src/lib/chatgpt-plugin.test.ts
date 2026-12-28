@@ -92,7 +92,7 @@ describe(`plugin.json`, () => {
 })
 
 describe(`mcp.json`, () => {
-  it(`names one remote server: the plugin's endpoint, signed in with OAuth by metadata document`, () => {
+  it(`names one remote server: the plugin's endpoint, signed in with OAuth by dynamic registration`, () => {
     const mcp = JSON.parse(read(`mcp.json`))
     const servers = Object.values(mcp.mcpServers) as Record<string, any>[]
     expect(servers).toHaveLength(1)
@@ -105,7 +105,8 @@ describe(`mcp.json`, () => {
       type: `oauth`,
       authorizationUrl: `https://app.exponential.at/api/mcp/plugin/authorize`,
       tokenUrl: `https://app.exponential.at/api/auth/oauth2/token`,
-      client: { mode: `cimd` },
+      registrationUrl: `https://app.exponential.at/api/auth/oauth2/register`,
+      client: { mode: `dcr` },
     })
   })
 })

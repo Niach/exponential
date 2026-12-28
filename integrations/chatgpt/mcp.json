@@ -10,8 +10,9 @@
             "type": "oauth",
             "authorizationUrl": "https://app.exponential.at/api/mcp/plugin/authorize",
             "tokenUrl": "https://app.exponential.at/api/auth/oauth2/token",
+            "registrationUrl": "https://app.exponential.at/api/auth/oauth2/register",
             "baseScopes": ["openid", "profile", "email", "offline_access"],
-            "client": { "mode": "cimd" }
+            "client": { "mode": "dcr" }
           }
         }
       }

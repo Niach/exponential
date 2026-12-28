@@ -12,7 +12,11 @@ it against the submission limits.
 audit as `/api/mcp`, but only the plugin's 15 tools (one operation each, none
 deletes; `apps/web/src/lib/emcp/plugin`). Its sign-in starts at
 `/api/mcp/plugin/authorize`, which pins the OAuth resource to that endpoint: a
-token minted there is refused everywhere else. The domain check is
+token minted there is refused everywhere else. The client mode is `dcr`, not
+`cimd`: ChatGPT's metadata document allows two token endpoint methods (`none`
+and `private_key_jwt`), our provider holds a client to the one the document
+prefers, and a token request without the signature ends in `invalid_client`.
+The domain check is
 `/.well-known/openai-apps-challenge` (env `OPENAI_APPS_CHALLENGE`).
 
 ## Review account
@@ -33,7 +37,8 @@ demo team after a test run, so WEB-1… start over.
 > 1. Open https://app.exponential.at/auth/login?password and sign in with the
 >    email address and password above ("Continue").
 > 2. In ChatGPT, connect Exponential. You are already signed in, so the
->    "Authorize" screen opens: pick "All teams" and choose "Allow access".
+>    "Authorize" screen opens: leave "Everything" switched on and choose
+>    "Allow access".
 >
 > If ChatGPT's connect step shows Exponential's sign-in page first, add
 > `&password` to the end of that page's address and press Enter: the email and
