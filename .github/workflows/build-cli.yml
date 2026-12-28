@@ -352,13 +352,24 @@ jobs:
           path: dist/ARC-unsigned.dmg
           if-no-files-found: error
 
-  release:
+  # Every package hears: installed from the files above, it fetches the speech
+  # library and transcribes a recording. Runs whenever ARC was built (test builds and
+  # branches too); a release that ships ARC waits for it.
+  voice:
     needs: [build, arc-macos, license-audit]
+    if: ${{ !cancelled() && needs.license-audit.result == 'success' && needs.arc-macos.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/smoke-voice-cli.yml
+
+  release:
+    needs: [build, arc-macos, license-audit, voice]
     # Every cli release that ships ARC carries its signed, smoke-tested
     # ARC.dmg: a red or skipped arc-macos stops the release instead of
     # shipping without it. Without ARC (.github/cli-release-without-arc)
     # arc-macos does not run and no ARC file is published.
-    if: ${{ !cancelled() && needs.license-audit.result == 'success' && (startsWith(github.ref, 'refs/tags/cli-v') || (inputs.test_version && github.ref == 'refs/heads/master')) && (needs.arc-macos.result == 'success' || (needs.license-audit.outputs.arc == 'false' && needs.arc-macos.result == 'skipped')) }}
+    if: ${{ !cancelled() && needs.license-audit.result == 'success' && (startsWith(github.ref, 'refs/tags/cli-v') || (inputs.test_version && github.ref == 'refs/heads/master')) && ((needs.arc-macos.result == 'success' && needs.voice.result == 'success') || (needs.license-audit.outputs.arc == 'false' && needs.arc-macos.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     permissions:
