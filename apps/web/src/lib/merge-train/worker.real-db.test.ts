@@ -501,6 +501,73 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeWait: null })
   })
 
+  it(`#EXP-2866: a hosted repository with CI secrets composes no train until an owner's runner is there`, async () => {
+    const { setSecret } = await import(`@/lib/ci/secrets`)
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date())
+    await setSecret({ teamId: w.teamId, repositoryId: w.repoId, name: `KEY`, value: `v-1`, userId: w.owner })
+    await db.update(teamMembers).set({ role: `member` }).where(and(eq(teamMembers.teamId, w.teamId), eq(teamMembers.userId, w.owner)))
+    const a = await w.pr(912)
+    await w.idle()
+    await pass(w.repoId, 2)
+    expect(fake.dispatches).toEqual([])
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `runner` })
+    await db.update(teamMembers).set({ role: `owner` }).where(and(eq(teamMembers.teamId, w.teamId), eq(teamMembers.userId, w.owner)))
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeWait: null })
+  })
+
+  it(`#EXP-2866: with another runner online, a train is given up only for the jobs that need an owner's`, async () => {
+    const { setSecret } = await import(`@/lib/ci/secrets`)
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode`, ciConfig: { enabled: true, requiredChecks: [`build`], pullRequestSecrets: true } }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date())
+    await setSecret({ teamId: w.teamId, repositoryId: w.repoId, name: `KEY`, value: `v-1`, userId: w.owner })
+    const a = await w.pr(913)
+    await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: a, headSha: `head-913`, name: `build`, status: `completed`, conclusion: `success`, required: true })
+    await w.idle()
+    fake.judge = () => ({ checks: [{ name: `gate`, status: `completed`, conclusion: `success` }, { name: `build`, status: `queued`, conclusion: null }] })
+    await pass(w.repoId)
+    const trainId = (await prRow(a)).mergeTrainId!
+    const [run] = await db
+      .insert(ciRuns)
+      .values({ teamId: w.teamId, repositoryId: w.repoId, number: 1, name: `ci`, sha: `train-${trainId.slice(0, 8)}`, trigger: `merge_train`, mergeTrainId: trainId })
+      .returning({ id: ciRuns.id })
+    // Marked while no runner at all was there; the member's is back since.
+    const [job] = await db
+      .insert(ciJobs)
+      .values({ teamId: w.teamId, runId: run!.id, key: `build`, check: `build`, position: 0, heldReason: `offline`, spec: { env: {}, secrets: [], steps: [] } })
+      .returning({ id: ciJobs.id })
+    await db.update(teamMembers).set({ role: `member` }).where(and(eq(teamMembers.teamId, w.teamId), eq(teamMembers.userId, w.owner)))
+    await pass(w.repoId, 2)
+    expect((await prRow(a)).mergeState).toBe(`testing`)
+    await db.update(ciJobs).set({ spec: { env: {}, secrets: [`KEY`], steps: [] } }).where(eq(ciJobs.id, job!.id))
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `runner`, mergeAttempts: 0 })
+  })
+
+  it(`#EXP-2866: a train from before the repository's first secret is composed again`, async () => {
+    const { setSecret } = await import(`@/lib/ci/secrets`)
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, w.repoId))
+    await runner(w, new Date())
+    const a = await w.pr(914)
+    fake.judge = () => ({ checks: [{ name: `build`, status: `in_progress`, conclusion: null }] })
+    await w.idle()
+    await pass(w.repoId)
+    const first = (await prRow(a)).mergeTrainId!
+    for (const name of [`KEY`, `OTHER`]) {
+      await setSecret({ teamId: w.teamId, repositoryId: w.repoId, name, value: `v-1`, userId: w.owner })
+      await pass(w.repoId, 2)
+      expect((await prRow(a)).mergeState).toBe(`testing`)
+      const trains = await db.select({ id: mergeTrains.id, state: mergeTrains.state }).from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+      expect(trains.find((train) => train.id === first)!.state).toBe(`cancelled`)
+      // A second secret cancels nothing.
+      expect(trains.filter((train) => train.state === `cancelled`).length).toBe(1)
+    }
+  })
+
   it(`a conflict the train never tested (a pre-train row) is tried by the train (#EXP-1711)`, async () => {
     const w = await world()
     const a = await w.pr(241)

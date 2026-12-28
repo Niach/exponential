@@ -12,6 +12,7 @@ import { db } from "@/db/connection"
 import { ciJobs, ciRuns, ciSecrets, repoRefs, repositories, type RepositoryCiConfig } from "@/db/schema"
 import { emitEventInTx } from "@/lib/events"
 import { ciSecretSlot, openSecret, sealSecret } from "@/lib/emcp/vault"
+import { isOwnersDevice, reposWithSecrets } from "@/lib/ci/owner-devices"
 import { hashJobToken } from "@/lib/ci/runs"
 import { defaultBranchProtected } from "@/lib/ecode/protected-branch"
 
@@ -34,7 +35,7 @@ export const CI_PULL_REQUEST_SECRETS_EVENT = `ci.pull_request_secrets`
 
 export async function setSecret(args: { teamId: string; repositoryId: string; name: string; value: string; userId: string }) {
   const id = crypto.randomUUID()
-  await db.transaction(async (tx) => {
+  const added = await db.transaction(async (tx) => {
     await emitEventInTx(tx, {
       teamId: args.teamId,
       name: CI_SECRET_SET_EVENT,
@@ -51,7 +52,7 @@ export async function setSecret(args: { teamId: string; repositoryId: string; na
         .update(ciSecrets)
         .set({ valueCiphertext: sealSecret(args.value, ciSecretSlot(existing.id)), updatedByUserId: args.userId })
         .where(eq(ciSecrets.id, existing.id))
-      return
+      return false
     }
     await tx.insert(ciSecrets).values({
       id,
@@ -61,7 +62,13 @@ export async function setSecret(args: { teamId: string; repositoryId: string; na
       valueCiphertext: sealSecret(args.value, ciSecretSlot(id)),
       updatedByUserId: args.userId,
     })
+    return true
   })
+  // #EXP-2866: its repository jobs are an owner's device's from here on.
+  if (added) {
+    const { withdrawOthersJobs } = await import(`@/lib/ecode/jobs`)
+    await withdrawOthersJobs({ id: args.repositoryId, teamId: args.teamId })
+  }
 }
 
 export async function deleteSecret(args: { teamId: string; repositoryId: string; name: string; userId: string }): Promise<boolean> {
@@ -128,6 +135,41 @@ export async function secretsOnlyOnPush(repositoryId: string, ref: string | null
   return !!repo && secretsReachRun({ trigger: `push`, ref }, repo) && !secretsReachRun({ trigger: `merge_train`, ref, mergeTrainId: repositoryId }, repo)
 }
 
+/** What `secretsReachRun` reads of a run and its repository. */
+const REACH = {
+  trigger: ciRuns.trigger,
+  ref: ciRuns.ref,
+  sha: ciRuns.sha,
+  rerunOf: ciRuns.rerunOf,
+  mergeTrainId: ciRuns.mergeTrainId,
+  refHead: repoRefs.sha,
+  provider: repositories.provider,
+  defaultBranch: repositories.defaultBranch,
+  defaultBranchOverride: repositories.defaultBranchOverride,
+  ciConfig: repositories.ciConfig,
+}
+const refOfRun = and(eq(repoRefs.repositoryId, ciRuns.repositoryId), eq(repoRefs.ref, sql`'refs/heads/' || ${ciRuns.ref}`))
+
+/** #EXP-2866: the runs whose jobs with secrets get them now: those jobs go
+ *  to an owner's device only. */
+export async function runsGivenSecrets(runIds: readonly string[], from: Pick<typeof db, `select` | `selectDistinct`> = db): Promise<Set<string>> {
+  if (runIds.length === 0) return new Set()
+  const rows = await from
+    .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, ...REACH })
+    .from(ciRuns)
+    .innerJoin(repositories, eq(repositories.id, ciRuns.repositoryId))
+    .leftJoin(repoRefs, refOfRun)
+    .where(inArray(ciRuns.id, [...runIds]))
+  const keep = await reposWithSecrets([...new Set(rows.map((row) => row.repositoryId))], from)
+  return new Set(rows.filter((row) => keep.has(row.repositoryId) && secretsReachRun(row, row)).map((row) => row.id))
+}
+
+/** The log line of a job that was not on an owner's device, or whose
+ *  pipeline file was read before the repository had secrets. */
+export function ownerDeviceNotice(names: readonly string[]): string {
+  return `Secrets withheld from this run: ${names.join(`, `)}. Only a job on a team owner's own CI runner gets them. Run it again.`
+}
+
 /** The one log line a runner writes when a job's secrets were withheld. */
 export function withheldNotice(names: readonly string[], trigger: string): string {
   const what = trigger === `pull_request` ? `this pull request run` : trigger === `merge_train` ? `this merge-train run` : `this run`
@@ -168,24 +210,19 @@ export async function takeJobSecrets(args: { jobId: string; token: string; repos
     const names = job.spec.secrets
     if (names.length === 0) return { names, reach: true }
     const [scope] = await tx
-      .select({
-        trigger: ciRuns.trigger,
-        ref: ciRuns.ref,
-        sha: ciRuns.sha,
-        rerunOf: ciRuns.rerunOf,
-        mergeTrainId: ciRuns.mergeTrainId,
-        refHead: repoRefs.sha,
-        provider: repositories.provider,
-        defaultBranch: repositories.defaultBranch,
-        defaultBranchOverride: repositories.defaultBranchOverride,
-        ciConfig: repositories.ciConfig,
-      })
+      .select(REACH)
       .from(ciRuns)
       .innerJoin(repositories, eq(repositories.id, ciRuns.repositoryId))
-      .leftJoin(repoRefs, and(eq(repoRefs.repositoryId, ciRuns.repositoryId), eq(repoRefs.ref, sql`'refs/heads/' || ${ciRuns.ref}`)))
+      .leftJoin(repoRefs, refOfRun)
       .where(and(eq(ciRuns.id, job.runId), eq(ciRuns.repositoryId, args.repositoryId)))
       .limit(1)
-    const reach = !!scope && secretsReachRun(scope, scope)
+    const allowed = !!scope && secretsReachRun(scope, scope)
+    // #EXP-2866: asked again here, whatever was true at the claim.
+    const owners =
+      !allowed ||
+      !(await reposWithSecrets([args.repositoryId], tx)).has(args.repositoryId) ||
+      (job.spec.ownerRead === true && (await isOwnersDevice(job.teamId, job.deviceId, tx)))
+    const reach = allowed && owners
     await emitEventInTx(tx, {
       teamId: job.teamId,
       name: reach ? CI_SECRETS_TAKEN_EVENT : CI_SECRETS_WITHHELD_EVENT,
@@ -199,12 +236,12 @@ export async function takeJobSecrets(args: { jobId: string; token: string; repos
       },
       emittedBy: { server: true },
     })
-    return { names, reach, trigger: scope?.trigger ?? `` }
+    return { names, reach, notice: owners ? withheldNotice(names, scope?.trigger ?? ``) : ownerDeviceNotice(names) }
   })
   if (!taken) return null
   const names = taken.names
   if (names.length === 0) return { values: {}, withheld: [], notice: null }
-  if (!taken.reach) return { values: {}, withheld: [...names], notice: withheldNotice(names, taken.trigger ?? ``) }
+  if (!taken.reach) return { values: {}, withheld: [...names], notice: taken.notice ?? null }
   const rows = await db
     .select({ id: ciSecrets.id, name: ciSecrets.name, value: ciSecrets.valueCiphertext })
     .from(ciSecrets)

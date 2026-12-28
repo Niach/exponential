@@ -488,8 +488,8 @@ export const githubForge: Forge & {
       merged_at?: string | null
       merged_by?: { id?: number; login?: string; type?: string } | null
       user?: { id?: number; login?: string } | null
-      head?: { sha?: string; ref?: string }
-      base?: { ref?: string }
+      head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null }
+      base?: { ref?: string; repo?: { full_name?: string } | null }
       mergeable?: boolean | null
       updated_at?: string | null
       html_url?: string | null
@@ -510,6 +510,7 @@ export const githubForge: Forge & {
       mergeable: data.mergeable ?? null,
       updatedAt: data.updated_at ? new Date(data.updated_at) : null,
       url: data.html_url ?? null,
+      fork: data.head?.repo?.full_name?.toLowerCase() !== (data.base?.repo?.full_name ?? repo.fullName).toLowerCase(),
     }
     return pr
   },

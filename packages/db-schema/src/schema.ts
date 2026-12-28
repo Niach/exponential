@@ -1402,7 +1402,10 @@ export interface CiJobSpec {
   }>
   /** #EXP-2942: on the one job of a run whose pipeline file waits to be read
    *  (no runner online): what planning needs that the run does not hold. */
-  plan?: { base: string | null; fork: boolean }
+  plan?: { base: string | null; fork: boolean; only?: string }
+  /** #EXP-2866: the pipeline file was read by the forge itself or on an
+   *  owner's device: only then may the job get secrets. */
+  ownerRead?: boolean
 }
 
 // #EXP-2248: the device's local models (`devices.models`), domain-contract

@@ -90,7 +90,8 @@ import {
 import { missingPrPictures, postedMissingPictures, postPicturesWait } from "@/lib/merge-train/pictures"
 import { buildUnits, decideRun, passClock, queuePositions, subtreeIdle, subtreeWorking, type PlanRun } from "@/lib/merge-train/plan"
 import { ciEnabled } from "@/lib/ci/enabled"
-import { runnerStanding } from "@/lib/ci/standing"
+import { secretsOf } from "@/lib/ci/owner-devices"
+import { repositoryStanding, runnerStanding } from "@/lib/ci/standing"
 import { WAITING_JOB_KEY } from "@/lib/ci/waiting-job"
 import { isRepoDefaultBranch, LIVE_PR_STATES, loadRepoDefaultBranches } from "@/lib/pr-merge-guard"
 import type { Tx } from "@/lib/sessions/tx"
@@ -624,7 +625,9 @@ async function needRunner(repo: RepoRow, prs: readonly PrRow[], requiredOf: (bas
 /** The PRs that wait for a CI runner now; empty while one is online or the
  *  team never set one up. A Merge now off a hosted repository is untested. */
 async function runnerWaits(repo: RepoRow, prs: readonly PrRow[], inputs: ReadinessInputs, now: Date): Promise<Set<string>> {
-  if (prs.length === 0 || (await runnerStanding(repo.teamId, now)).state !== `away`) return new Set()
+  if (prs.length === 0) return new Set()
+  const standing = repo.provider === `ecode` ? await repositoryStanding(repo, now) : await runnerStanding(repo.teamId, now)
+  if (standing.state !== `away`) return new Set()
   const waits = await needRunner(repo, prs, (base) => inputs.required.get(base) ?? [])
   for (const pr of prs) {
     if (pr.mergeNow && repo.provider !== `ecode`) waits.delete(pr.id)
@@ -957,13 +960,18 @@ async function bridgeOf(repo: RepoRow, run: RunRow, target: string, runIds: read
  *  runner, and the team's have been away for `RUNNER_AWAY_MS`: every open
  *  gating check is one of our own jobs that nobody can take. */
 async function waitsForRunner(repo: RepoRow, head: string, checks: TrainCheck[], required: readonly string[], now: Date): Promise<boolean> {
-  const standing = await runnerStanding(repo.teamId, now)
+  const standing = await repositoryStanding(repo, now)
   if (standing.state !== `away` || (standing.since && now.getTime() - standing.since.getTime() < RUNNER_AWAY_MS)) return false
-  const queued = await db
-    .select({ key: ciJobs.key, check: ciJobs.check })
+  // #EXP-2866: with another runner of the team online, only the jobs that
+  // wait for an owner's device.
+  const others = (await runnerStanding(repo.teamId, now)).state === `online`
+  const forOwners = others ? new Set(await (await import(`@/lib/ci/runs`)).jobsWithSecrets(repo.teamId)) : null
+  const all = await db
+    .select({ id: ciJobs.id, key: ciJobs.key, check: ciJobs.check })
     .from(ciJobs)
     .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
     .where(and(eq(ciRuns.repositoryId, repo.id), eq(ciRuns.sha, head), eq(ciRuns.trigger, `merge_train`), eq(ciRuns.provider, `exponential`), eq(ciJobs.status, `queued`)))
+  const queued = all.filter((job) => !forOwners || job.key === WAITING_JOB_KEY || forOwners.has(job.id))
   if (queued.length === 0) return false
   // A run that could not be planned yet: its checks have no names.
   const unplanned = queued.some((job) => job.key === WAITING_JOB_KEY)
@@ -990,6 +998,14 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
     const still = [...units.flat(), ...pendingIds].filter((id) => prs.get(id)?.mergeState === `testing`)
     await requeue(still, run.base, now)
     await finishRun(run, `cancelled`, { error: `a unit left the run (push, hold or close)` })
+    return false
+  }
+  // #EXP-2866: a train from before the repository had secrets may have been
+  // composed on any runner: composed again on an owner's device.
+  const [secret] = repo.provider === `ecode` ? await secretsOf(repo.id) : []
+  if (secret && run.createdAt < secret.createdAt) {
+    await requeue([...units.flat(), ...pendingIds], run.base, now)
+    await finishRun(run, `cancelled`, { error: `composed before the repository had CI secrets` })
     return false
   }
   const report = await forge.readPipeline(fr, run.id, run.runRef)

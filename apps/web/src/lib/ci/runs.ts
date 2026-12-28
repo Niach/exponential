@@ -19,11 +19,12 @@
 import { linkedTrainId } from "@/lib/merge-train/commit-checks"
 import { createHash, randomBytes } from "node:crypto"
 import { TRPCError } from "@trpc/server"
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm"
 import { ciEnabled } from "@/lib/ci/enabled"
 import { WAITING_JOB_KEY } from "@/lib/ci/waiting-job"
+import { isOwnersDevice, keepsSecrets, ownersDevice, secretsOf } from "@/lib/ci/owner-devices"
 import { servesTeam } from "@/lib/ci/serves-team"
-import { CI_RUNNER_CAP, runnerStanding } from "@/lib/ci/standing"
+import { CI_RUNNER_CAP, OFFLINE, runnerStanding } from "@/lib/ci/standing"
 import {
   PIPELINE_FILE,
   RUNNER_LOST_MS,
@@ -139,6 +140,8 @@ export interface StartRunInput {
   rerunOf?: string | null
   /** A file already read (tests, a re-run): skips the forge read. */
   file?: unknown
+  /** #EXP-2866: only the commit's pipeline of this name. */
+  only?: string
   /** #EXP-2172: the head commit's message (its first line is kept); a pull
    *  request run takes its PR's title. */
   title?: string | null
@@ -154,8 +157,6 @@ export type StartRunResult =
   | { started: true; runId: string }
   | { started: false; reason: `no_pipeline` | `not_triggered` | `exists` | `disabled` | `no_runner` }
 
-/** `ci_jobs.held_reason` while no runner of the team is online. */
-const OFFLINE = `offline`
 
 /** The planned job's spec as a runner gets it; `extraEnv` = the run's own
  *  (the changed paths), under the job's: a pipeline's env wins. */
@@ -193,6 +194,10 @@ interface PipelineSource {
   file?: unknown
   /** Reading or converting failed: the run fails with these lines. */
   failure?: string[]
+  /** The read itself failed, for every pipeline of the commit. */
+  unread?: boolean
+  /** #EXP-2866: `CiJobSpec.ownerRead` of its jobs. */
+  ownerRead?: boolean
 }
 
 const WORKFLOW_DIR = `.github/workflows`
@@ -214,6 +219,16 @@ function parseJson(text: string): unknown {
  *  a push never plans silently. [] = no pipeline at all. null (#EXP-2942) = a
  *  runner has to read it and none answers now: the run waits. */
 async function pipelineSources(repo: RepoRow, sha: string): Promise<PipelineSource[] | null> {
+  // #EXP-2866: a secret that is there before and after the read was there all
+  // along, so every file came from an owner's device.
+  const before = repo.provider === `ecode` ? await secretsOf(repo.id) : []
+  const sources = await readSources(repo, sha)
+  const after = before.length > 0 ? new Set((await secretsOf(repo.id)).map((secret) => secret.id)) : null
+  const ownerRead = repo.provider !== `ecode` || before.some((secret) => after!.has(secret.id))
+  return sources?.map((source) => ({ ...source, ownerRead })) ?? null
+}
+
+async function readSources(repo: RepoRow, sha: string): Promise<PipelineSource[] | null> {
   try {
     const forge = await forgeFor(forgeRepo(repo))
     const text = await forge.readFile(forgeRepo(repo), PIPELINE_FILE, sha)
@@ -237,7 +252,7 @@ async function pipelineSources(repo: RepoRow, sha: string): Promise<PipelineSour
     return sources
   } catch (err) {
     if (err instanceof ForgeError && err.reason === `runner`) return null
-    return [{ fallbackName: `ci`, failure: [`Could not read the pipeline: ${err instanceof Error ? err.message : String(err)}`] }]
+    return [{ fallbackName: `ci`, unread: true, failure: [`Could not read the pipeline: ${err instanceof Error ? err.message : String(err)}`] }]
   }
 }
 
@@ -252,7 +267,7 @@ export async function startRun(input: StartRunInput): Promise<StartRunResult> {
   // hold pending checks. One that is away or switched off is waited for.
   if ((await runnerStanding(repo.teamId)).state === `none`) return { started: false, reason: `no_runner` }
   if (runsOnce(input) && ((await waitingRunAt(db, repo.id, input)) || (await gaveWay(repo, input)))) return { started: false, reason: `exists` }
-  const sources = input.file !== undefined ? [{ fallbackName: `ci`, file: input.file }] : await pipelineSources(repo, input.sha)
+  const sources = input.file !== undefined ? [{ fallbackName: `ci`, file: input.file, ownerRead: true }] : await pipelineSources(repo, input.sha)
   // The read may take a minute: a commit pushed meanwhile waits instead.
   if (sources === null) return runsOnce(input) && (await movedOn(repo, input)) ? { started: false, reason: `exists` } : startWaitingRun(repo, input)
   if (sources.length === 0) return { started: false, reason: `no_pipeline` }
@@ -358,7 +373,7 @@ async function startWaitingRun(repo: RepoRow, input: StartRunInput): Promise<Sta
       check: PIPELINE_CHECK,
       position: 0,
       heldReason: OFFLINE,
-      spec: { env: {}, secrets: [], steps: [], plan: { base: input.base ?? null, fork: input.fork === true } },
+      spec: { env: {}, secrets: [], steps: [], plan: { base: input.base ?? null, fork: input.fork === true, ...(input.only !== undefined ? { only: input.only } : {}) } },
     })
     return run!.id
   })
@@ -383,7 +398,9 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   const into = waited?.into
   const file = source.file
   const named = file && typeof file === `object` && typeof (file as { name?: unknown }).name === `string` ? (file as { name: string }).name : null
-  const runName = (named ?? source.fallbackName).slice(0, 64)
+  // Nothing of the commit could be read: that is the asked pipeline's failure.
+  const runName = (source.unread && input.only !== undefined ? input.only : (named ?? source.fallbackName)).slice(0, 64)
+  if (input.only !== undefined && runName !== input.only) return { started: false, reason: `not_triggered` }
   // One run per (commit, trigger, PR, pipeline) unless a re-run or a manual
   // one. Asked again under the number lock below: opening a PR and the push
   // before it start the same run seconds apart, and the changed paths are
@@ -495,7 +512,7 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
       // #ERR-52: the runner's and GitHub's caps hold for the planner too.
       steps: capStoredSteps(job.steps.map((step): CiStepState => ({ name: step.name, status: `queued`, conclusion: null, startedAt: null, completedAt: null }))),
       queuedAt: now,
-      spec: specOf(job, runEnv),
+      spec: { ...specOf(job, runEnv), ...(source.ownerRead ? { ownerRead: true } : {}) },
     }))
     if (rows.length > 0) await tx.insert(ciJobs).values(rows)
     // Planned skips (fork, paths) complete at once, by the spec's enqueue.
@@ -596,9 +613,33 @@ async function markWaiting(teamId: string, now: Date = new Date()): Promise<void
       .where(and(queued, sql`${ciJobs.heldReason} IS DISTINCT FROM ${OFFLINE}`))
     return
   }
+  // #EXP-2866: a job with secrets waits for an owner's device.
+  const forOwners = (await runnerStanding(teamId, now, true)).state === `online` ? [] : await jobsWithSecrets(teamId)
+  if (forOwners.length > 0) {
+    await db
+      .update(ciJobs)
+      .set({ heldReason: OFFLINE, heldBy: null, heldDeviceId: null })
+      .where(and(queued, inArray(ciJobs.id, forOwners), sql`${ciJobs.heldReason} IS DISTINCT FROM ${OFFLINE}`))
+  }
   // A run still to be planned keeps it until it is.
-  await db.update(ciJobs).set({ heldReason: null }).where(and(queued, eq(ciJobs.heldReason, OFFLINE), ne(ciJobs.key, WAITING_JOB_KEY)))
+  await db
+    .update(ciJobs)
+    .set({ heldReason: null })
+    .where(and(queued, eq(ciJobs.heldReason, OFFLINE), ne(ciJobs.key, WAITING_JOB_KEY), forOwners.length > 0 ? notInArray(ciJobs.id, forOwners) : undefined))
 }
+
+/** The team's queued jobs that get secrets now (#EXP-2866). */
+export async function jobsWithSecrets(teamId: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: ciJobs.id, runId: ciJobs.runId })
+    .from(ciJobs)
+    .where(and(eq(ciJobs.teamId, teamId), eq(ciJobs.provider, OWN_CI), eq(ciJobs.status, `queued`), namesSecrets))
+  const { runsGivenSecrets } = await import(`@/lib/ci/secrets`)
+  const given = await runsGivenSecrets([...new Set(rows.map((row) => row.runId))])
+  return rows.filter((row) => given.has(row.runId)).map((row) => row.id)
+}
+
+const namesSecrets = sql`jsonb_array_length(coalesce(${ciJobs.spec}->'secrets', '[]'::jsonb)) > 0`
 
 const TRIGGER_RANK: Record<string, number> = { merge_train: 0, pull_request: 1 }
 
@@ -622,12 +663,20 @@ export async function planWaitingRuns(scope: { teamId?: string } = {}): Promise<
         .orderBy(asc(ciRuns.createdAt))
         .limit(500)
       waiting.sort((a, b) => (TRIGGER_RANK[a.run.trigger] ?? 2) - (TRIGGER_RANK[b.run.trigger] ?? 2))
+      const stuck = new Set<string>()
       for (const { run, plan } of waiting) {
+        // #EXP-2866: one that waits for an owner's device holds up no other.
+        if (stuck.has(run.repositoryId)) continue
+        if (!(await pickJobDevice(teamId, new Date(), run.repositoryId))) {
+          stuck.add(run.repositoryId)
+          continue
+        }
         const outcome = await planWaitingRun(run, plan).catch((err: unknown) => {
           console.error(`[ci] planning the waiting run ${run.id} failed`, err)
           return `failed` as const
         })
-        if (outcome === `away`) return
+        // Its device did not answer: the team's other repositories go on.
+        if (outcome === `away`) stuck.add(run.repositoryId)
         if (outcome === `planned`) planned++
       }
     })
@@ -651,6 +700,7 @@ async function planWaitingRun(run: CiRun, spec: CiJobSpec): Promise<`planned` | 
     base: pr?.base ?? spec.plan?.base ?? null,
     pullRequestId: run.pullRequestId,
     fork: spec.plan?.fork === true,
+    only: spec.plan?.only,
     createdByUserId: run.createdByUserId,
     rerunOf: run.rerunOf,
     title: run.title,
@@ -1204,6 +1254,8 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
     return dispatched
   }
   const staleBefore = new Date(now.getTime() - CI_DISPATCH_STALE_MS)
+  // #EXP-2866: what waits for an owner's device never fills the list.
+  const forOwners = (await runnerStanding(scope.teamId, now, true)).state === `online` ? [] : await jobsWithSecrets(scope.teamId)
   const queued = await db
     .select({ id: ciJobs.id, runId: ciJobs.runId, teamId: ciJobs.teamId })
     .from(ciJobs)
@@ -1212,6 +1264,7 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
         eq(ciJobs.status, `queued`),
         eq(ciJobs.provider, OWN_CI),
         ne(ciJobs.key, WAITING_JOB_KEY),
+        forOwners.length > 0 ? notInArray(ciJobs.id, forOwners) : undefined,
         eq(ciJobs.teamId, scope.teamId),
         or(isNull(ciJobs.dispatchedAt), lt(ciJobs.dispatchedAt, staleBefore))
       )
@@ -1232,6 +1285,7 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
         caps: devices.caps,
         runner: devices.runner,
         lastSeenAt: devices.lastSeenAt,
+        owners: ownersDevice(teamId),
       })
       .from(devices)
       .where(
@@ -1243,7 +1297,7 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
           sql`NOT (${devices.kind} = 'desktop' AND ${devices.platform} IN ('macos', 'darwin', 'windows'))`,
           gt(devices.lastSeenAt, new Date(now.getTime() - RUNNER_LOST_MS))
         )
-      )) as RunnerRow[]
+      )) as Array<RunnerRow & { owners: boolean }>
     if (runners.length === 0) continue
     // Busy = running, or dispatched and not stale yet (across every team).
     const busyRows = await db
@@ -1286,6 +1340,9 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
       [...new Set(runRepos.values())],
       [...new Set([...rowsByRun.values()].flatMap((rows) => rows.filter((row) => row.status === `queued`).map((row) => row.check)))]
     )
+    // #EXP-2866: a job that gets secrets goes to an owner's device only.
+    const { runsGivenSecrets } = await import(`@/lib/ci/secrets`)
+    const given = await runsGivenSecrets([...rowsByRun].flatMap(([id, rows]) => (rows.some((row) => row.status === `queued` && row.spec.secrets?.length > 0) ? [id] : [])))
     // Least loaded first, so parallel jobs spread over the runners.
     const order = [...runners].sort((a, b) => (busy.get(a.id) ?? 0) - (busy.get(b.id) ?? 0))
     const taken = new Set<string>()
@@ -1306,6 +1363,7 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
           const claimable = rows.filter(
             (row) =>
               !taken.has(row.id) &&
+              (runner.owners || !given.has(runId) || !(row.spec.secrets?.length > 0)) &&
               !(row.status === `queued` && row.dispatchedAt && row.dispatchedAt >= staleBefore) &&
               !(longFull && longLoad.isLongOptional(repoId, row.check, row.timeoutMin))
           )
@@ -1587,6 +1645,12 @@ export async function claimJob(args: { userId: string; deviceId: string; jobId: 
   // serves (its owner's pick).
   if (!(device.runnerTeamIds ?? []).includes(job.teamId)) return null
 
+  // #EXP-2866: a job that gets secrets, only on an owner's device.
+  if (job.spec.secrets?.length > 0 && !(await isOwnersDevice(job.teamId, device.id))) {
+    const { runsGivenSecrets } = await import(`@/lib/ci/secrets`)
+    if ((await runsGivenSecrets([job.runId])).size > 0) return null
+  }
+
   const token = `expci_${randomBytes(32).toString(`base64url`)}`
   const claimed = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ci_run:` + job.runId}))`)
@@ -1826,7 +1890,13 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
   // A run that never planned (a broken file, or #EXP-2942 one that waited for
   // a runner to read it) is planned again from the file.
   const waited = old.find((job) => job.key === WAITING_JOB_KEY)
-  if (waited || (old.length === 0 && run.error)) {
+  // #EXP-2866: so is one whose file was read before the repository had secrets.
+  const readAgain = old.some((job) => job.spec.secrets?.length > 0 && !job.spec.ownerRead) && (await keepsSecrets(run.repositoryId))
+  if (waited || readAgain || (old.length === 0 && run.error)) {
+    const [pr] = run.pullRequestId
+      ? await db.select({ base: pullRequests.base }).from(pullRequests).where(eq(pullRequests.id, run.pullRequestId)).limit(1)
+      : []
+    const fork = old.some((job) => job.reason === `fork`) || (!waited && (await fromFork(run)))
     await db.delete(ciRuns).where(eq(ciRuns.id, runId))
     const result = await startRun({
       repositoryId: run.repositoryId,
@@ -1834,7 +1904,10 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
       trigger: run.trigger as Trigger,
       ref: run.ref,
       pullRequestId: run.pullRequestId,
+      base: pr?.base ?? null,
+      fork,
       ...(waited?.spec.plan ?? {}),
+      ...(readAgain && !waited ? { only: run.name } : {}),
       createdByUserId: args.userId,
       rerunOf: run.id,
       title: run.title,
@@ -1845,6 +1918,18 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
   await reportRun(runId, { all: true })
   await dispatchQueued({ teamId: run.teamId })
   return runId
+}
+
+/** Whether a pull request run's code is a fork's, asked of the forge: only a
+ *  GitHub repository has any, and no answer = yes (planned, never run). */
+async function fromFork(run: CiRun): Promise<boolean> {
+  if (run.trigger !== `pull_request`) return false
+  const repo = await loadRepo(run.repositoryId)
+  if (!repo || repo.provider === `ecode`) return false
+  const [pr] = run.pullRequestId ? await db.select({ number: pullRequests.number }).from(pullRequests).where(eq(pullRequests.id, run.pullRequestId)).limit(1) : []
+  const forge = await forgeFor(forgeRepo(repo)).catch(() => null)
+  const read = pr ? await forge?.readPullRequest(forgeRepo(repo), pr.number).catch(() => null) : null
+  return read?.fork !== false
 }
 
 // ── the clock (the session watchdog, every minute) ──────────────────────

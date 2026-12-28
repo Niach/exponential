@@ -124,6 +124,8 @@ export interface ForgePullRequest {
   updatedAt?: Date | null
   /** The PR's page. */
   url?: string | null
+  /** Its head is another repository's; absent = not known. */
+  fork?: boolean
 }
 
 /** #EXP-2866: the runs a bridged train started on its mirror, by what stays

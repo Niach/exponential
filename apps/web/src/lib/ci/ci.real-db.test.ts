@@ -1122,6 +1122,8 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
           if (!readable) throw new Error(`No CI runner of the team is online to run read_file`)
           return JSON.stringify(PIPELINE)
         },
+        // #EXP-2866: a re-run asks whether it is a fork's.
+        readPullRequest: async () => ({ fork: false }) as never,
       })
     )
     try {

@@ -26,6 +26,7 @@ import { ForgeError, type ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeJob, EcodeJobOutcome } from "@/lib/ecode/forge-ecode"
 import { mintRepoToken } from "@/lib/ecode/repo-token"
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
+import { keepsSecrets, ownersDevice } from "@/lib/ci/owner-devices"
 import { servesTeam } from "@/lib/ci/serves-team"
 
 export const ECODE_JOB_KIND = `ecode_job`
@@ -72,14 +73,18 @@ export interface JobDevice {
   runner?: { memoryMaxMb?: number; pauseWhenBusy?: boolean } | null
 }
 
-/** The device that runs the team's jobs now, null = none online. */
-export async function pickJobDevice(teamId: string, now = new Date()): Promise<JobDevice | null> {
+/** The device that runs the team's jobs now, null = none online. With
+ *  `repositoryId`, one that keeps CI secrets takes an owner's device only
+ *  (#EXP-2866). */
+export async function pickJobDevice(teamId: string, now = new Date(), repositoryId?: string): Promise<JobDevice | null> {
+  const owners = repositoryId !== undefined && (await keepsSecrets(repositoryId))
   const [row] = await db
     .select({ rowId: devices.id, deviceId: devices.deviceId, ownerId: devices.userId, runner: devices.runner })
     .from(devices)
     .where(
       and(
         servesTeam(teamId),
+        owners ? ownersDevice(teamId) : undefined,
         isNull(devices.spaceHostId),
         gt(devices.lastSeenAt, new Date(now.getTime() - ONLINE_MS)),
         sql`${devices.caps} @> ${JSON.stringify([ECODE_JOBS_CAP])}::jsonb`
@@ -118,6 +123,8 @@ export async function queueJob(
       payload: { repositoryId: repo.id, op: job.op, args: JSON.stringify(job), token, ...jobLimits(device.runner) },
     })
     .returning({ id: deviceCommands.id })
+  // #EXP-2866: the first secret may have come since the device was picked.
+  if (await keepsSecrets(repo.id)) await withdrawOthersJobs(repo)
   const { nudgeDevice } = await import(`@/lib/trpc/devices`)
   nudgeDevice(device.ownerId, device.deviceId)
   return command!.id
@@ -143,7 +150,7 @@ export async function runJob<K extends EcodeJob[`op`]>(
   repo: ForgeRepo & { teamId: string },
   job: Extract<EcodeJob, { op: K }>
 ): Promise<EcodeJobOutcome<K>> {
-  const device = await pickJobDevice(repo.teamId)
+  const device = await pickJobDevice(repo.teamId, new Date(), repo.id)
   if (!device) throw new ForgeError(503, `No CI runner of the team is online to run ${job.op} (a device runs repository jobs once its runner is on)`, `runner`)
   const id = await queueJob(repo, device, job)
   const { awaitDeviceCommand } = await import(`@/lib/trpc/devices`)
@@ -240,6 +247,33 @@ export async function jobRuns(job: TokenJob, from: Pick<typeof db, `select`> = d
   return Boolean(row)
 }
 
+/** #EXP-2866: ends the repository's pending jobs on devices that are no
+ *  owner's (their tokens end with them): who waits asks again. */
+export async function withdrawOthersJobs(repo: { id: string; teamId: string }): Promise<void> {
+  const withdrawn = await db
+    .update(deviceCommands)
+    .set({
+      status: `failed`,
+      result: JSON.stringify({ ok: false, reason: `runner`, message: `Withdrawn: this repository's jobs run on a team owner's device now` }),
+      completedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(deviceCommands.kind, ECODE_JOB_KIND),
+        eq(deviceCommands.status, `pending`),
+        sql`${deviceCommands.payload}->>'repositoryId' = ${repo.id}`,
+        sql`${deviceCommands.deviceRowId} NOT IN (SELECT ${devices.id} FROM ${devices} WHERE ${ownersDevice(repo.teamId)})`
+      )
+    )
+    .returning()
+  const { recordSyncOutcome } = await import(`@/lib/ecode/sync`)
+  for (const done of withdrawn) {
+    await recordSyncOutcome({ ...done, payload: (done.payload ?? {}) as Record<string, unknown> }).catch((err: unknown) =>
+      console.error(`[ecode] recording the sync outcome failed`, err)
+    )
+  }
+}
+
 /** The pending maintenance job of (repo, op), if any. */
 export async function pendingMaintenance(repositoryId: string, op: EcodeMaintenanceJob[`op`]): Promise<string | null> {
   const [pending] = await db
@@ -262,7 +296,7 @@ export async function pendingMaintenance(repositoryId: string, op: EcodeMaintena
 export async function queueMaintenance(repo: { id: string; teamId: string }, job: EcodeMaintenanceJob): Promise<string | null> {
   const pending = await pendingMaintenance(repo.id, job.op)
   if (pending) return pending
-  const device = await pickJobDevice(repo.teamId)
+  const device = await pickJobDevice(repo.teamId, new Date(), repo.id)
   if (!device) return null
   return queueJob(repo, device, job)
 }
