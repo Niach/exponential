@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { TRPCError } from "@trpc/server"
 import { partialForgeForTests, setForgeForTests, type ForgeRepo } from "@/lib/ecode/forge"
 import { patchPullDescription } from "@/lib/trpc/pr-update"
@@ -12,6 +12,13 @@ vi.mock(`@/lib/ecode/provider-config`, async (importOriginal) => ({
     return { id: repo.id ?? ``, fullName: repo.fullName, ...(rows.provider === `ecode` ? { provider: `ecode` } : {}), token }
   },
 }))
+
+// #EXP-2951: `forgeFor` loads the GitHub forge through a dynamic import, whose
+// graph took 2.4 s of the first test's 5 s cold on an idle machine. Load it
+// once here, with its own budget.
+beforeAll(async () => {
+  await import(`@/lib/ecode/forge-github`)
+}, 60_000)
 
 // FEED-74: `exponential_pr_update` answered "GitHub update failed:" with
 // nothing after the colon on a 500 with an empty body. The wrapper names the
