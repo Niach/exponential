@@ -447,6 +447,56 @@ fn an_arc_paired_while_an_arc_only_daemon_runs_is_answered() {
     assert_eq!(machine.worker("arc"), Some(first), "the first ARC goes on");
 }
 
+/// `exponential login` in a terminal of a computer that so far only answers
+/// an ARC: its running daemon serves the account too, without a restart. The
+/// phone waits for just that after "Sign in to Exponential on it".
+#[test]
+fn a_login_beside_an_arc_only_daemon_is_served() {
+    let machine = Machine::new("login-arc");
+    add_pairing(&machine.data(), "arc", 1);
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    wait(&format!("the ARC's worker{}", machine.logs()), || machine.worker("arc").is_some());
+    let first = machine.worker("arc").unwrap();
+    assert_eq!(machine.ids(), ["arc"]);
+
+    let login = machine
+        .command(&machine.bin().join("exponential"))
+        .args(["login", "--instance", &session_server()])
+        .env("EXP_TOKEN", "token")
+        .output()
+        .unwrap();
+    assert!(login.status.success(), "{}", text(&login));
+    let ids = machine.ids();
+    assert_eq!(ids.len(), 2, "{ids:?} {}", text(&login));
+    let account = ids.iter().find(|id| *id != "arc").unwrap();
+    wait(&format!("the account's worker{}", machine.logs()), || machine.worker(account).is_some());
+    assert_eq!(machine.worker("arc"), Some(first), "the ARC goes on{}", machine.logs());
+}
+
+/// An instance that knows whose session a token is and nothing else.
+fn session_server() -> String {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+                let asked = lines.next().unwrap_or_default();
+                lines.take_while(|line| !line.is_empty()).for_each(drop);
+                let (status, body) = if asked.starts_with("GET /api/auth/get-session") {
+                    ("200 OK", r#"{"user":{"id":"user-a","email":"a@example.test"}}"#)
+                } else {
+                    ("404 Not Found", "{}")
+                };
+                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
+        }
+    });
+    base
+}
+
 /// #EXP-2931: with "Run in the background" off the service runs with the app
 /// and ends after it; a login that makes sure of it leaves the switch off.
 #[test]
