@@ -200,7 +200,9 @@ mod tests {
             ] } },
             "templates": { "main": { "components": [{ "id": "root", "component": "Column", "children": [] }] } }
         } });
-        assert_eq!(plan(APP, &env, &[], "draw", &json!({}), &inputs(), &[]), Err(Refused::Host("portUnavailable".into())));
+        let f: Value = serde_json::from_str(include_str!("../../../../../packages/eengine/fixtures/express-host.json")).unwrap();
+        let words = f["seqRefused"].as_str().unwrap();
+        assert_eq!(plan(APP, &env, &[], "draw", &json!({}), &inputs(), &[]), Err(Refused::Host(words.into())));
     }
 
     fn inputs() -> RunInputs<'static> {

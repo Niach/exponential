@@ -114,6 +114,9 @@ impl eengine_express::PortHost for Ports {
 /// Past this many `read` answers a run stops (a loop that never settles).
 pub const MAX_PORT_READS: usize = 32;
 
+/// The words of an action that draws a `seq` number (express-host.json `seqRefused`).
+pub const SEQ_REFUSED: &str = "This app can't give out numbers yet.";
+
 /// `{op: insert|update|delete, kind, id, data?}` (`host::changes`) → the
 /// `apps.records.batch` write.
 pub fn batch_write(change: &Value) -> Option<Value> {
@@ -168,7 +171,7 @@ pub fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str, args: 
     }
     // No host stores `$seq` yet: a number drawn here would be drawn again.
     if answer["state"]["$seq"].as_array().is_some_and(|s| !s.is_empty()) {
-        return Err(Refused::Host("portUnavailable".into()));
+        return Err(Refused::Host(SEQ_REFUSED.into()));
     }
     let released = express_ports::outbox(body, inputs.devices, &answer["outbox"]);
     if let Some(error) = released["error"].as_str() {
