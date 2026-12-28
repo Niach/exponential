@@ -1,141 +1,145 @@
 {
-  "formatVersion": 6,
-  "id": "acme.album",
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "acme-album",
+  "packageVersion": "1.0.0",
+  "engine": 1,
   "name": "Album",
-  "version": "1.0.0",
-  "catalogId": "https://ui.exponential.at/catalogs/core/v1",
-  "functions": [
-    "records_*",
-    "app_navigate",
-    "photos_pick"
+  "requires": [
+    "device.photos"
   ],
-  "sources": [
-    "records:*"
-  ],
-  "records": {
-    "note": {
-      "title": "Note",
-      "schema": {
-        "type": "object",
-        "properties": {
+  "body": {
+    "records": {
+      "Note": {
+        "fields": {
           "text": {
-            "type": "string"
-          }
-        }
-      }
-    }
-  },
-  "capabilities": [
-    {
-      "id": "photos.read",
-      "why": "Pick the photos for an album."
-    }
-  ],
-  "screens": [
-    {
-      "template": "notes",
-      "title": "Notes",
-      "icon": "ui-file"
-    },
-    {
-      "template": "photos",
-      "title": "Photos",
-      "icon": "image"
-    }
-  ],
-  "templates": {
-    "notes": {
-      "data": {
-        "notes": {
-          "rows": [],
-          "count": 0
-        }
-      },
-      "bindings": [
-        {
-          "path": "/notes",
-          "source": "records:note?limit=100"
-        }
-      ],
-      "components": [
-        {
-          "id": "root",
-          "component": "Page",
-          "title": "Notes",
-          "children": [
-            "list"
-          ],
-          "slots": {
-            "trailing": "add"
+            "type": "Text?"
           }
         },
-        {
-          "id": "add",
-          "component": "Button",
-          "label": "Note",
-          "icon": "ui-add",
-          "variant": "outline",
-          "on": {
-            "press": {
-              "functionCall": {
-                "@call": "records_upsert",
-                "args": {
-                  "kind": "note",
-                  "data": {
-                    "text": "A page for the summer album"
+        "title": "Note"
+      }
+    },
+    "ports": {
+      "photos": {
+        "kind": "device.photos",
+        "ops": [
+          "pick"
+        ],
+        "scope": {},
+        "why": "Pick the photos for an album."
+      }
+    },
+    "screens": [
+      {
+        "template": "notes",
+        "title": "Notes",
+        "icon": "ui-file"
+      },
+      {
+        "template": "photos",
+        "title": "Photos",
+        "icon": "image"
+      }
+    ],
+    "templates": {
+      "notes": {
+        "data": {
+          "notes": {
+            "rows": [],
+            "count": 0
+          }
+        },
+        "bindings": [
+          {
+            "path": "/notes",
+            "source": "records:Note?limit=100"
+          }
+        ],
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Notes",
+            "children": [
+              "list"
+            ],
+            "slots": {
+              "trailing": "add"
+            }
+          },
+          {
+            "id": "add",
+            "component": "Button",
+            "label": "Note",
+            "icon": "ui-add",
+            "variant": "outline",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "records_upsert",
+                  "args": {
+                    "kind": "Note",
+                    "data": {
+                      "text": "A page for the summer album"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "list",
+            "component": "List",
+            "divided": true,
+            "children": {
+              "componentId": "row",
+              "path": "/notes/rows",
+              "key": "id"
+            }
+          },
+          {
+            "id": "row",
+            "component": "Row",
+            "title": {
+              "@path": "text"
+            },
+            "icon": "ui-file"
+          }
+        ]
+      },
+      "photos": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Photos",
+            "children": [
+              "pick"
+            ]
+          },
+          {
+            "id": "pick",
+            "component": "Button",
+            "label": "Pick photos",
+            "icon": "image",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "photos_pick",
+                  "args": {
+                    "limit": 5
                   }
                 }
               }
             }
           }
-        },
-        {
-          "id": "list",
-          "component": "List",
-          "divided": true,
-          "children": {
-            "componentId": "row",
-            "path": "/notes/rows",
-            "key": "id"
-          }
-        },
-        {
-          "id": "row",
-          "component": "Row",
-          "title": {
-            "@path": "text"
-          },
-          "icon": "ui-file"
-        }
-      ]
+        ]
+      }
     },
-    "photos": {
-      "components": [
-        {
-          "id": "root",
-          "component": "Page",
-          "title": "Photos",
-          "children": [
-            "pick"
-          ]
-        },
-        {
-          "id": "pick",
-          "component": "Button",
-          "label": "Pick photos",
-          "icon": "image",
-          "on": {
-            "press": {
-              "functionCall": {
-                "@call": "photos_pick",
-                "args": {
-                  "limit": 5
-                }
-              }
-            }
-          }
-        }
-      ]
-    }
+    "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+    "sources": [
+      "records:*"
+    ]
   }
 }

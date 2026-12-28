@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::{plan, project, Devices, Planned, RunInputs, Step, MAX_PORT_READS};
 
-/// Is `file` a format 7 envelope (else a format 6 package file)?
+/// Is `file` a format 7 envelope?
 pub fn is_envelope(file: &Value) -> bool {
     file.get("format").and_then(Value::as_str) == Some("exponential-app")
 }
@@ -19,6 +19,9 @@ pub fn is_envelope(file: &Value) -> bool {
 /// The screens' package of a format 7 envelope under the host's app id; its
 /// address and signature are checked when it carries them.
 pub fn view(envelope: &Value, id: &str, devices: &[String]) -> Result<Value, RunnerFailure> {
+    if !is_envelope(envelope) {
+        return Err(RunnerFailure::Invalid);
+    }
     let ed25519 = |key: &[u8], msg: &[u8], sig: &[u8]| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(msg, sig).is_ok();
     if let Verification::Invalid { code, .. } = verify_envelope(envelope, None, true, &ed25519) {
         log::warn!("the app's envelope: {code}");

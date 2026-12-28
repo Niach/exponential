@@ -1,7 +1,7 @@
 //! VAPP-265 (E5): capabilities v1. The catalog's TOOLS (their app-facing
 //! `inputSchema`/`outputSchema` and the `nativeOutputSchema` a host's native
 //! provider answers), the JSON-schema subset they are checked with, and THE
-//! BRIDGE between the broker's `call` verdict and the native: validate → map
+//! BRIDGE between a device call and the native: validate → map
 //! to the native arguments (app files through the [`BlobStore`]) → call →
 //! check the native's result → store every file it carries → the app-facing
 //! MCP result. `print.pdf` runs in the Engine ([`crate::pdf`]). Locked by
@@ -13,7 +13,6 @@ use std::sync::LazyLock;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use crate::broker::CallOutcome;
 use crate::capability::Capability;
 use crate::contract::DEVICE_PORTS;
 use crate::providers::BlobStore;
@@ -46,14 +45,23 @@ impl ToolDef {
         self.name.split_once('_').map_or(self.name.as_str(), |(_, t)| t)
     }
 
-    /// The app-facing MCP tool object under `name` (an agent sees it as
-    /// `<capability>__<tool>`; the hub qualifies the bare tool name).
+    /// The app-facing MCP tool object under `name`.
     pub fn tool_object(&self, name: &str) -> Value {
         json!({"name": name, "description": self.description, "inputSchema": self.input_schema, "outputSchema": self.output_schema})
     }
 }
 
 pub static TOOLS: LazyLock<Vec<ToolDef>> = LazyLock::new(|| serde_json::from_value(DEVICE_PORTS["tools"].clone()).expect("device-ports.json tools parse"));
+
+/// A call's outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CallOutcome {
+    Ok,
+    IsError,
+    InvalidParams,
+    RpcError,
+}
 
 /// The v1 tool `<capability>_<tool>`, if the catalog defines one.
 pub fn tool_def(capability: &str, tool: &str) -> Option<&'static ToolDef> {
@@ -394,7 +402,7 @@ fn native_file(name: &str, mime: String, bytes: &[u8]) -> Value {
 }
 
 /// One call of `<capability>.<tool>` through the bridge (`bridgeCases`): the
-/// MCP result the app or agent gets and the outcome the audit row records.
+/// MCP result the app gets and its outcome.
 /// A tool the v1 catalog does not define yet passes through to the native as is.
 pub fn bridge_call(cx: &BridgeContext, native: &dyn Capability, tool: &str, arguments: &Value) -> (Value, CallOutcome) {
     let Some(def) = tool_def(native.name(), tool) else { return call_native(native, tool, arguments) };

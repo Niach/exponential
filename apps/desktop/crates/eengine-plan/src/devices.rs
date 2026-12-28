@@ -25,16 +25,13 @@ pub struct Devices {
 }
 
 impl Devices {
-    /// Over the app's `envelope`; `None` = its format 6 package, which
-    /// declares no ports. A host without capabilities (Exponential Desktop's
+    /// Over the app's `envelope`. A host without capabilities (Exponential Desktop's
     /// shell) serves no device.
-    pub fn new(app: &str, envelope: Option<&Value>, blobs: Arc<dyn BlobStore>, capabilities: Vec<Arc<dyn Capability>>) -> Devices {
+    pub fn new(app: &str, envelope: &Value, blobs: Arc<dyn BlobStore>, capabilities: Vec<Arc<dyn Capability>>) -> Devices {
         let kinds = if capabilities.is_empty() { Vec::new() } else { express_ports::exported_devices() };
-        let functions = envelope.map_or_else(Vec::new, |e| {
-            let of = |f: &String| kinds.iter().any(|k| f.split_once('_').is_some_and(|(cap, _)| k.strip_prefix("device.") == Some(cap)));
-            express_ports::host_functions(&e["body"], &kinds).into_iter().filter(of).collect()
-        });
-        let screens = envelope.and_then(|e| e["body"]["screens"].as_array()).into_iter().flatten().filter_map(|s| s["template"].as_str().map(str::to_string)).collect();
+        let of = |f: &String| kinds.iter().any(|k| f.split_once('_').is_some_and(|(cap, _)| k.strip_prefix("device.") == Some(cap)));
+        let functions = express_ports::host_functions(&envelope["body"], &kinds).into_iter().filter(of).collect();
+        let screens = envelope["body"]["screens"].as_array().into_iter().flatten().filter_map(|s| s["template"].as_str().map(str::to_string)).collect();
         Devices { app: app.to_string(), screens, blobs, capabilities, kinds, functions }
     }
 

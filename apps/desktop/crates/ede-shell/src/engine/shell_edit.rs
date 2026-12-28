@@ -220,10 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tool_is_the_catalogs_host_only_scope() {
-        let scope = eengine::broker::scope_def("shell.edit").expect("shell.edit in the catalog");
-        assert!(scope.1.host_only);
-        assert_eq!(scope.1.tools, vec!["edit".to_string()]);
+    fn the_tool_is_shell_edit() {
         let (p, _, _) = provider(true);
         assert_eq!(p.tools().unwrap()[0]["name"], json!("shell_edit"));
     }

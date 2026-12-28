@@ -12,7 +12,7 @@ Nothing is compiled per app except iOS (the Mac lane links only the declared cap
 
 | module | what |
 |---|---|
-| `prepare.rs` | the package file + bundle.toml → `Prepared`, or the first refusal (`notJson`, `signature`, `unsigned`, `catalog`, `capability`, `port`, `engine`, `invalid`, `config`); a format 7 app also through the engine's own check |
+| `prepare.rs` | the package file + bundle.toml → `Prepared`, or the first refusal (`notJson`, `format`, `signature`, `unsigned`, `catalog`, `port`, `engine`, `invalid`, `config`) |
 | `kit.rs` | the runner kit of a target: `--runners <dir>/<target>` or the pinned `eengine-v<version>` release asset (sha256-checked); a kit without `NOTICES.txt` is refused |
 | `manifest.rs` | the declared scopes → Android permissions, iOS modules + purpose strings, macOS sandbox entitlements, the Linux `.desktop` entry, the Windows URL protocol key, the web manifest |
 | `icons.rs` | the SVG rendered at every size a target asks for |
@@ -24,7 +24,7 @@ Kit: `scripts/runner-kits/web.sh` = `apps/runner/web`'s `bun run build` (`dist/`
 
 - `app/` replaced (the package byte for byte + `runner.json`);
 - `manifest.webmanifest` (`manifest::web_manifest`), `icons/icon-192.png` + `icon-512.png` and `favicon.ico` (16/32/48) from the SVG, the `<title>` = the app's name;
-- `glyphs.json` pruned: the runner draws Lucide glyphs only from this file (no icon set in its JS), the kit carries every glyph, and the export keeps those named by any string of the package or of the runner's shell (runner.json, consent.json); a name outside it paints genUI's missing-icon fallback;
+- `glyphs.json` pruned: the runner draws Lucide glyphs only from this file (no icon set in its JS), the kit carries every glyph, and the export keeps those named by any string of the package or of the runner's shell (runner.json); a name outside it paints genUI's missing-icon fallback;
 - `sw.js`'s `CACHE` and `FILES` lines recomputed over the final files (sha256 over every path + bytes), so the export precaches itself and a rebundle is a new cache;
 - `NOTICES.txt`. Nothing to sign (`signing.web`).
 

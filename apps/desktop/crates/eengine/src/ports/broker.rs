@@ -13,7 +13,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use crate::broker::VerdictKind;
 use crate::contract::{strings, PORTS};
 use crate::ports::decl::PortDecl;
 use crate::ports::port::PortRegistry;
@@ -181,6 +180,15 @@ pub fn effective_scope(decl: &PortDecl, grant: &PortGrant) -> Value {
 /// The full grant of a declaration (what Allow on the sheet gives).
 pub fn full_grant(decl: &PortDecl) -> PortGrant {
     PortGrant { ops: decl.ops.clone(), scope: decl.scope.clone() }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VerdictKind {
+    Call,
+    Denied,
+    Unknown,
+    Unavailable,
 }
 
 /// The broker's answer to one port call.

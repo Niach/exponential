@@ -2,7 +2,7 @@
 # #VAPP-263: run the Swift and/or Kotlin binding suites on the HOST against the
 # release dylib (what `build-ios.sh` / `build-android.sh` wrap for devices):
 # both run an app through the facade with native providers (the lifecycle,
-# writes, the consent round trip) and replay providers.json's validateCases.
+# writes, a device call) and replay providers.json's validateCases.
 # `swift` also runs the capabilities suite (#VAPP-265, device-ports.json), the
 # App Express replay (#VAPP-317, express-*.json) and
 # typechecks their UIKit half for iOS when Xcode has the iPhone SDK.

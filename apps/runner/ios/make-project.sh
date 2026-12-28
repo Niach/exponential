@@ -84,19 +84,16 @@ config = json.load(open(os.path.join(bundle, "runner.json")))
 for key in ("id", "name", "version"):
     if not isinstance(config.get(key), str) or not config[key].strip():
         sys.exit(f"runner.json: {key} is missing (the runner would paint the config failure)")
-file = json.load(open(os.path.join(bundle, "package.app.json")))
-pkg = file.get("package", file) if isinstance(file, dict) else {}
+pkg = json.load(open(os.path.join(bundle, "package.app.json")))
 
 # The capability modules: bundle.json `permissions.ios` is the ONE scope → module
 # and scope → purpose mapping (Rust's eengine-bundle reads the same file).
 ios = json.load(open(contract))["permissions"]["ios"]
 SCOPES = ios["modules"]
 KNOWN = sorted(set(SCOPES.values()))
-if pkg.get("format") == "exponential-app":  # format 7: the device ports (`device.photos` = every photos scope)
-    ports = {p["kind"]: p.get("why", "") for p in pkg["body"].get("ports", {}).values()}
-    manifest = {s: ports[k] for s in SCOPES if (k := "device." + s.split(".")[0]) in ports}
-else:
-    manifest = {c.get("id"): c.get("why", "") for c in pkg.get("capabilities", []) or [] if isinstance(c, dict)}
+# The device ports (`device.photos` = every photos scope).
+ports = {p["kind"]: p.get("why", "") for p in pkg["body"].get("ports", {}).values()}
+manifest = {s: ports[k] for s in SCOPES if (k := "device." + s.split(".")[0]) in ports}
 if modules_arg:
     mods = [m.strip() for m in modules_arg.split(",") if m.strip()]
 elif caps_set == "1":

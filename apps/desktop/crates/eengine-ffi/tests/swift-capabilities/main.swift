@@ -34,10 +34,9 @@ func date(_ s: String) -> Date { RFC3339.parse(s)! }
 
 let fixturePath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "packages/eengine/fixtures/device-ports.json"
 let fixture = json(try! String(contentsOfFile: fixturePath, encoding: .utf8)) as! [String: Any]
-// #VAPP-273: a capability one host alone provides (`host: "ede"`) has no module here: its tools stay out.
-let catalog = json(try! String(contentsOfFile: (fixturePath as NSString).deletingLastPathComponent + "/capabilities.json", encoding: .utf8)) as! [String: Any]
-let hostOnlyCapabilities = Set((catalog["capabilities"] as! [[String: Any]]).filter { $0["host"] != nil }.map { $0["name"] as! String })
-let tools = Dictionary(uniqueKeysWithValues: (fixture["tools"] as! [[String: Any]]).filter { !hostOnlyCapabilities.contains(String(($0["name"] as! String).split(separator: "_", maxSplits: 1)[0])) }.map { ($0["name"] as! String, $0) })
+// #VAPP-273: a capability eDE's shell alone provides has no module here: its tools stay out.
+let edeCapabilities = fixture["ede"] as! [String]
+let tools = Dictionary(uniqueKeysWithValues: (fixture["tools"] as! [[String: Any]]).filter { !edeCapabilities.contains(String(($0["name"] as! String).split(separator: "_", maxSplits: 1)[0])) }.map { ($0["name"] as! String, $0) })
 
 // A minimal checker for the keywords nativeOutputSchema uses.
 func violations(_ value: Any, _ schema: [String: Any], _ path: String = "") -> [String] {
