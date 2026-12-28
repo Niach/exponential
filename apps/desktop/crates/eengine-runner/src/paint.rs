@@ -410,32 +410,3 @@ impl Render for RunnerView {
             .children(overlays.into_iter().map(|s| div().absolute().top_0().left_0().w_full().child(s)))
     }
 }
-
-/// A widget's surface (#VAPP-273): one template of the package on its own
-/// surface id, painted transparent over the desktop at its size class.
-pub struct WidgetView {
-    pub ctx: Rc<Ctx>,
-    pub surface_id: String,
-    _subscriptions: Vec<gpui::Subscription>,
-}
-
-impl WidgetView {
-    pub fn new(ctx: Rc<Ctx>, surface_id: String, subscriptions: Vec<gpui::Subscription>) -> Self {
-        WidgetView { ctx, surface_id, _subscriptions: subscriptions }
-    }
-}
-
-impl Render for WidgetView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let host = self.ctx.host.read(cx);
-        let surface = host.surface(self.ctx.surfaces.borrow().live(&self.surface_id));
-        if let Some(surface) = &surface {
-            let height = f32::from(window.viewport_size().height);
-            surface.update(cx, |v, cx| {
-                v.set_viewport_height(height, cx);
-                v.set_fill_height(true, cx);
-            });
-        }
-        div().size_full().children(surface)
-    }
-}

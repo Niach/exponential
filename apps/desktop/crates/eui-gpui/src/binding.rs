@@ -283,6 +283,10 @@ impl<S: 'static> HostPlugin for BindingHost<S> {
         self.inner.host_leaf_height(component_id, width, window, cx)
     }
 
+    fn host_leaf_width(&self, component_id: &str) -> Option<f32> {
+        self.inner.host_leaf_width(component_id)
+    }
+
     fn host_leaf(&self, component_id: &str, window: &mut gpui::Window, cx: &mut App) -> Option<gpui::AnyElement> {
         self.inner.host_leaf(component_id, window, cx)
     }

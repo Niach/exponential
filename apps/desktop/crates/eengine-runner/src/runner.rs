@@ -72,6 +72,11 @@ impl LiveSurfaces {
         self.live.get(surface).map_or(surface, String::as_str)
     }
 
+    /// The runner surface behind a live id.
+    pub fn name<'a>(&'a self, live: &'a str) -> &'a str {
+        self.live.iter().find(|(_, id)| *id == live).map_or(live, |(name, _)| name)
+    }
+
     /// `message` on the live id; a surface opened again = a minted id, and
     /// the second message (delete the old one) runs right after it.
     pub fn rewrite(&mut self, message: &Value, mint: impl FnOnce(&str) -> String) -> (Value, Option<Value>) {
@@ -108,6 +113,12 @@ pub fn delete_message(surface_id: &str) -> Value {
 /// The WindowHost `open`: template `screen` on surface `app` with data `{params}`.
 pub fn open_message(package_id: &str, screen: &str, params: &Map<String, Value>) -> Value {
     json!({"version": VERSION, "applyTemplate": {"surfaceId": APP, "templateId": screen, "packageId": package_id, "data": {"params": params}}})
+}
+
+/// The installed template that shows `template` without the window's
+/// navigation and page box: what a widget paints (#AOS-3).
+pub fn bare_template(template: &str) -> String {
+    format!("bare:{template}")
 }
 
 /// What the runner paints in place of the app when its bundle cannot load.
@@ -272,6 +283,11 @@ fn envelope_view(envelope: &Value, id: &str) -> Result<Value, RunnerFailure> {
     }
     let mut view = eengine_plan::project(envelope).map_err(|_| RunnerFailure::Invalid)?.view;
     view["id"] = json!(id);
+    // #AOS-3: the one call of the `system` port a screen makes itself.
+    let picks = |p: &Value| p["kind"] == "system" && p["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == "pickColor"));
+    if envelope["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(picks)) {
+        view["functions"].as_array_mut().map(|f| f.push(json!("system_pickColor")));
+    }
     Ok(view)
 }
 
@@ -397,9 +413,17 @@ impl Runner {
         self.pending.as_ref()
     }
 
-    /// The package the painter installs for the current form factor.
+    /// The package the painter installs for the current form factor; one with
+    /// widgets also has its templates as they are ([`bare_template`]).
     pub fn shell_package(&self) -> Value {
-        runner_package(self.instance.package(), self.form)
+        let package = self.instance.package();
+        let mut shell = runner_package(package, self.form);
+        if !eui_core::host::package_widgets(package).is_empty() {
+            if let (Some(templates), Some(out)) = (package["templates"].as_object(), shell["templates"].as_object_mut()) {
+                out.extend(templates.iter().map(|(id, t)| (bare_template(id), t.clone())));
+            }
+        }
+        shell
     }
 
     fn opened(&self) -> Vec<Paint> {

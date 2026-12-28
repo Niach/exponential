@@ -4,7 +4,7 @@
 
 ## A7. Ports (`express-check.json` `portCases`)
 
-- **Kinds** come from the host profile (the port SDK, #VAPP-313): `{kind, ops: {op: {class, params, result, maxItems?, source?, clearance?}}, types, scope}`. Engine 1 builds in `seq` and `app` only; `files`, `net`, `mail`, `storage`, `webhook` are Exponential host ports; erechner registers `invoice`, `pdf`, `archive` itself.
+- **Kinds** come from the host profile (the port SDK, #VAPP-313): `{kind, ops: {op: {class, params, result, maxItems?, source?, clearance?}}, types, scope}`. Engine 1 builds in `seq` and `app` only; `files`, `net`, `mail`, `storage`, `webhook` are Exponential host ports; `system` (this computer's readings, the weather, a colour pick; screens only) is arcOS's, for the packages it ships: a team app must not declare it yet, no other host knows the kind; erechner registers `invoice`, `pdf`, `archive` itself.
 - **Declared ⊆ granted:** an action uses only ports in its `uses`, `uses` ⊆ the package's `ports`, and a port's ops ⊆ its declared `ops`. At install, consent grants each port (ops ⊆ declared, scope narrower or equal: attenuation only). A required port without a grant refuses the load (`portNotGranted`); an `optional` one disables the actions that use it. An unused declared port is a warning (`unusedPort`; the dataset gate rejects it).
 - **`app` ports** (`uses-app "rechnungen" (Invoice, Contact, issue, sendInvoice)`): `{kind: "app", target: {id, major, hash}, imports: {records, actions}}`. The caller may hold and pass `Ref`s of imported kinds; imported actions run inside the caller's transaction against their OWN package's state (its invariants checked at the end, a rollback drops every side), and the commit reports each import's state, roots, outbox and inputs (`express-actions.json` `crossAppCases`). Pinned by hash, so the wiring is acyclic; engine 1 wires one level (an import calling its own imports answers `crossAppUnavailable`).
 
@@ -18,10 +18,11 @@ Engine kinds (never registered by a host): `app`, `seq`, `ui`. Reserved kind nam
 - **`webhook`** (Webhooks): no ops (triggers only); scope `path` (required), `hmac`
 - **`kv`** (Storage): `get(key)` read → `Text?`, `set(key, value)` reserve, `delete(key)` reserve
 - **`vault`** (Secrets): `read(name)` read → `Text?`; scope `keys` (required)
+- **`system`** (This computer): `cpu(rows = false)` read → `Reading`, `memory(rows = false)` read → `Reading`, `temperature(sensor = "", rows = false)` read → `Reading`, `gpu(card = "", rows = false)` read → `Reading`, `weather(place, rows = false)` read → `Reading`, `places(query)` read → `List<Place>`, `color(placement)` read → `Reading`, `pickColor()` effect
 
 ## Host profiles
 
-- desktop: app, files, kv, net, seq, ui, vault, webhook
+- desktop: app, files, kv, net, seq, system, ui, vault, webhook
 - phone: app, files, kv, net, seq, ui, vault
 - web: app, kv, net, seq, ui
 - server: app, kv, net, seq, ui, vault, webhook

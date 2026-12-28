@@ -53,6 +53,8 @@ fn registry() -> PortRegistry {
     r.register(Arc::new(WebhookPort)).unwrap();
     r.register(Arc::new(KvPort::new(vault.clone()))).unwrap();
     r.register(Arc::new(VaultPort::new(vault))).unwrap();
+    // arcOS's own: its shell answers the reads as the screens' sources.
+    r.register(Arc::new(SpecPort(de(cases("builtins").iter().find(|b| b["kind"] == "system").unwrap())))).unwrap();
     for spec in cases("testPorts") {
         r.register(Arc::new(SpecPort(de(spec)))).unwrap();
     }

@@ -1476,13 +1476,22 @@ its `vault.json` without one).
   taskbar groups it under the launcher's entry; `--open-app <id>` opens one
   at start, for the goldens). Closing it leaves the app in the background;
   a widget's press opens it again.
-- **Widgets (C26):** a screen with `widget: {template, size: s | m | l}`
-  paints that template on its own layer surface on the `bottom` layer
-  (over the ground, under the windows), stacked down the top-right of the
-  panel at `shell-layout.json` `widgets` (160 px cells, 16 px gap, 16 px
-  margin inside the panel's 10): `s` = 160×160, `m` = 336×160, `l` =
-  336×336. Its `records:` sources stay live while the window is closed; a
-  press that navigates opens the window on that screen.
+- **Widgets (C26, #AOS-3):** a screen with `widget: {template?, size: s | m |
+  l, slots?}` is painted where a person placed it: the start menu, the dock
+  (left, right: a leaf of `taskbar.express`, as wide as its content) or the
+  desktop (a layer surface on the `bottom` layer, over the ground, under the
+  windows, stacked down the top right at `shell-layout.json` `widgets`: `s`
+  = 160×160, `m` = 336×160, `l` = 336×336). Placements are `shell.json`'s
+  `slots` (`packages/eengine/fixtures/widget-slots.json`, with the carry-over
+  of a setup from before them). A press that navigates opens the app's window
+  on that screen.
+- **The widgets that read this computer:** `apps/ede/apps/{system,weather,
+  colour}.app.json` declare the `system` port. The shell answers its reads
+  as the screens' `system:` sources (`readings.rs`): held in memory, never
+  written as records, read only while a surface shows them. Such an app has
+  no window; its other screens open as details above the widget. It runs
+  for the shell's life, on every desktop. The port is arcOS's: a published
+  team app that declares it does not run here.
 - **Format 7 only:** an app that exists in an older format alone stays in
   the start menu; opening it says it has to be published again.
   An action runs through the engine (crate `eengine-plan`, as in the IDE);

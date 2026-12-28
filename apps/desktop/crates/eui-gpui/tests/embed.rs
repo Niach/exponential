@@ -267,7 +267,8 @@ fn the_host_follows_the_nested_height(cx: &mut TestAppContext) {
 
 /// #EDE-65 lane O: a host that claims an Embed by its painted id paints it
 /// itself at the height it answers (no nested surface); a new height laid
-/// out once the host says it moved. An unclaimed Embed keeps its own.
+/// out once the host says it moved, and at its own width when it has one. An
+/// unclaimed Embed keeps its own.
 #[gpui::test]
 fn the_host_paints_a_claimed_leaf_at_its_own_height(cx: &mut TestAppContext) {
     use std::cell::Cell;
@@ -277,7 +278,10 @@ fn the_host_paints_a_claimed_leaf_at_its_own_height(cx: &mut TestAppContext) {
     }
     impl HostPlugin for Rows {
         fn host_leaf_height(&self, id: &str, _width: f32, _: &mut Window, _: &mut App) -> Option<f32> {
-            (id == "row").then(|| self.height.get())
+            (id == "row" || id == "chip").then(|| self.height.get())
+        }
+        fn host_leaf_width(&self, id: &str) -> Option<f32> {
+            (id == "chip").then(|| self.height.get() + 30.0)
         }
         fn host_leaf(&self, id: &str, _: &mut Window, _: &mut App) -> Option<gpui::AnyElement> {
             (id == "row").then(|| {
@@ -295,7 +299,11 @@ fn the_host_paints_a_claimed_leaf_at_its_own_height(cx: &mut TestAppContext) {
     let tree: NestedNode = serde_json::from_value(json!({"id": "host", "component": "Stack", "props": {"gap": "none"}, "children": [
         {"id": "row", "component": "Embed", "props": {"surface": null}},
         {"id": "card", "component": "Embed", "props": {"surface": {"root": {"id": "inner", "component": "Text", "props": {"text": "Inner"}}}}},
-        {"id": "after", "component": "Text", "props": {"text": "After"}}
+        {"id": "after", "component": "Text", "props": {"text": "After"}},
+        {"id": "dock", "component": "Stack", "props": {"direction": "horizontal", "gap": "none"}, "children": [
+            {"id": "chip", "component": "Embed", "props": {"surface": null}},
+            {"id": "beside", "component": "Text", "props": {"text": "Beside"}}
+        ]}
     ]}))
     .unwrap();
     view.update(cx, |v, cx| {
@@ -309,13 +317,18 @@ fn the_host_paints_a_claimed_leaf_at_its_own_height(cx: &mut TestAppContext) {
     draw(cx);
     let frame = |id: &str, view: &Entity<SurfaceView>, cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.frame(v.index_of(id).unwrap()).unwrap());
     assert_eq!(frame("row", &view, cx).h, 40.0);
+    assert_eq!((frame("chip", &view, cx).w, frame("beside", &view, cx).x), (70.0, 70.0));
     assert!(painted.get() > 0, "the host painted its row");
     assert!(view.read_with(cx, |v, _| v.embedded("row")).is_none(), "no nested surface for a claimed leaf");
     assert!(view.read_with(cx, |v, _| v.embedded("card")).is_some(), "an unclaimed Embed keeps its own");
     let card_y = frame("card", &view, cx).y;
     height.set(90.0);
-    view.update(cx, |v, cx| v.host_leaf_resized("row", cx));
+    view.update(cx, |v, cx| {
+        v.host_leaf_resized("row", cx);
+        v.host_leaf_resized("chip", cx);
+    });
     draw(cx);
     assert_eq!(frame("row", &view, cx).h, 90.0);
+    assert_eq!((frame("chip", &view, cx).w, frame("beside", &view, cx).x), (120.0, 120.0));
     assert_eq!(frame("card", &view, cx).y, card_y + 50.0, "the rows after it moved down");
 }

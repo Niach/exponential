@@ -233,12 +233,10 @@
     ],
     "ede_widgets": [
       "action",
+      "app",
       "id",
-      "index",
-      "kind",
-      "query",
-      "value",
-      "zone"
+      "screen",
+      "value"
     ],
     "ede_window_menu": [
       "value"

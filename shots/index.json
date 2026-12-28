@@ -2556,8 +2556,8 @@
         "file": "shots/ede-applet-widget/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 11574,
-        "sha256": "bff5f8f6671a439ea0fb568629f7d0e67a1b616605f1d87fe2727e377279df15"
+        "bytes": 12390,
+        "sha256": "8d2a2428e4342658ebe0208036119f95bb84ea2c1b0d2fd740c1070faed0584f"
       }
     },
     "ede-board": {
@@ -2880,8 +2880,8 @@
         "file": "shots/ede-widget-picker/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 15480,
-        "sha256": "5019204ad0d1f306a9cce96f32a1ca2184a644497cd6b5ad9ddce0fab90c98a6"
+        "bytes": 13624,
+        "sha256": "5965c396e3ffc666115ebcbe873a5300b20dbac679cbfa8d5317c56790d7c200"
       }
     },
     "ede-window-menu": {

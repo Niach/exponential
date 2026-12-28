@@ -31,6 +31,20 @@ impl Place {
     }
 }
 
+/// `system:weather`'s `place`, as a widget's params carry it.
+impl Place {
+    pub fn key(&self) -> String {
+        format!("{}|{}|{}|{}|{}", self.name, self.country, self.admin1, self.latitude, self.longitude)
+    }
+
+    pub fn of_key(key: &str) -> Option<Place> {
+        let f: Vec<&str> = key.split('|').collect();
+        let [name, country, admin1, latitude, longitude] = f.as_slice() else { return None };
+        let degrees = |text: &str, most: f64| text.parse::<f64>().ok().filter(|d| d.abs() <= most);
+        Some(Place { name: name.to_string(), country: country.to_string(), admin1: admin1.to_string(), latitude: degrees(latitude, 90.0)?, longitude: degrees(longitude, 180.0)?, population: 0 })
+    }
+}
+
 /// The bundled list, most populous first (the file's order).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Places {
@@ -134,6 +148,11 @@ mod tests {
         assert_eq!(labels("WIEN"), ["Wiener Neustadt, Lower Austria, AT"]);
         assert!(labels("  ").is_empty());
         assert_eq!(places.search("v", 1).len(), 1);
+        let vienna = places.search("vienna", 1)[0];
+        assert_eq!(vienna.key(), "Vienna|AT|Vienna|48.2085|16.3721");
+        assert_eq!(Place::of_key(&vienna.key()), Some(Place { population: 0, ..vienna.clone() }));
+        assert_eq!(Place::of_key("Vienna|AT|Vienna|NaN|16"), None);
+        assert_eq!(Place::of_key(""), None);
     }
 
     /// The list eDE ships parses whole and finds what people type.

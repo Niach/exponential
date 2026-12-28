@@ -1797,6 +1797,13 @@
           "icon": "briefcase",
           "params": {
             "stage": "open"
+          },
+          "widget": {
+            "size": "m",
+            "slots": [
+              "start-menu",
+              "desktop"
+            ]
           }
         },
         {
@@ -1955,7 +1962,13 @@
           "template": "missing",
           "title": "Missing",
           "widget": {
-            "size": "m"
+            "size": "m",
+            "slots": [
+              "desktop",
+              "dock-left",
+              "home",
+              "desktop"
+            ]
           }
         },
         {
@@ -1964,7 +1977,12 @@
           "params": {
             "n": 1
           },
-          "route": "/b"
+          "route": "/b",
+          "widget": {
+            "template": "",
+            "size": "s",
+            "slots": []
+          }
         },
         {
           "template": "c",
@@ -4871,7 +4889,7 @@
         },
         {
           "path": "/screens/0/widget",
-          "message": "widget is {template, size: s | m | l}"
+          "message": "widget is {template?, size: s | m | l, slots?}"
         },
         {
           "path": "/screens/1/template",
@@ -4894,8 +4912,16 @@
           "message": "template missing names no package template"
         },
         {
-          "path": "/screens/2/widget/template",
-          "message": "widget.template is a required string"
+          "path": "/screens/2/widget/slots/1",
+          "message": "dock-left takes s"
+        },
+        {
+          "path": "/screens/2/widget/slots/2",
+          "message": "a slot is one of start-menu, dock-left, dock-right, desktop, arc"
+        },
+        {
+          "path": "/screens/2/widget/slots/3",
+          "message": "duplicate slot desktop"
         },
         {
           "path": "/screens/3/route",
@@ -4908,6 +4934,14 @@
         {
           "path": "/screens/3/params/n",
           "message": "params.n is a string"
+        },
+        {
+          "path": "/screens/3/widget/template",
+          "message": "widget.template is a template's name"
+        },
+        {
+          "path": "/screens/3/widget/slots",
+          "message": "widget.slots is a non-empty list of start-menu, dock-left, dock-right, desktop, arc"
         },
         {
           "path": "/screens/4/title",
