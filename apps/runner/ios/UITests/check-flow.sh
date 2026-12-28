@@ -40,6 +40,12 @@ udid="$(xcrun simctl create "runner-flow-$OWNER" "$dtype" "$runtime")"
 sh "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/scripts/lanes/session-manifest.sh" add sim "$udid" || true
 xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" >/dev/null
+# The system's sheets in English, whatever the Mac speaks.
+xcrun simctl spawn "$udid" defaults write -g AppleLanguages -array en
+xcrun simctl spawn "$udid" defaults write -g AppleLocale en_US
+xcrun simctl shutdown "$udid"
+xcrun simctl boot "$udid"
+xcrun simctl bootstatus "$udid" >/dev/null
 xcrun simctl install "$udid" "$APP"
 
 # Three made-up photos (PNGs: a sky, a sun and a hill in three colours) into the simulator's library.

@@ -50,13 +50,15 @@ final class PhotobookFlowTests: XCTestCase {
         // Add photos: the system picker, closed (nothing lands), then 3 photos.
         add.tap()
         let cancel = app.buttons["Cancel"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: wait), dump("no photo picker"))
+        // The bar shows before the picker takes touches: its photos first.
+        XCTAssertTrue(app.images.matching(identifier: "PXGGridLayout-Info").firstMatch.waitForExistence(timeout: wait), dump("no photo picker"))
+        sleep(1)
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: wait), dump("the picker stays"))
         XCTAssertTrue(app.staticTexts["No pages yet"].exists, dump("a closed picker landed a page"))
         let caption = app.textFields.firstMatch
         caption.tap()
-        caption.typeText("At the lake")
+        caption.typeText("At the lake\n")
         add.tap()
         pickPhotos(3)
 
@@ -80,8 +82,9 @@ final class PhotobookFlowTests: XCTestCase {
         app.buttons["Share"].firstMatch.tap()
         let sheet = app.otherElements["ActivityListView"].firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: wait), dump("no share sheet"))
+        sleep(1)
         shot("ios-share")
-        app.buttons["header.closeButton"].firstMatch.tap()
+        app.otherElements["PopoverDismissRegion"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap() // outside it
         XCTAssertTrue(sheet.waitForNonExistence(timeout: wait), dump("the share sheet stays"))
         app.buttons["Save"].firstMatch.tap()
         let dialog = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].firstMatch
