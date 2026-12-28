@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# #VAPP-271: THE Photobook flow on a simulator of its own, driven by XCUITest
+# #VAPP-271: THE (format 7) Photobook flow on a simulator of its own, driven by XCUITest
 # (PhotobookFlowTests.swift; never the real screen). Boots a fresh iPhone,
 # installs the bundle's simulator build (`EENGINE_BUNDLE_IOS_SIMULATOR=1
 # exponential bundle … --target ios`), adds 3 photos (`simctl addmedia`),
-# runs the UI test (Albums → Permissions → new album → Add photos through the
-# consent sheet and PHPicker → a page of thumbnails → Export PDF), then checks
+# runs the UI test (Albums → new album → Add photos through PHPicker → a page
+# of thumbnails → Export PDF → Share, Save), then checks
 # a valid PDF (%PDF-) in the app's container and that the app's process held
 # no internet socket. Shuts the simulator down and deletes it.
 #   bash apps/runner/ios/UITests/check-flow.sh <Photobook-…-simulator.app> [shots dir]
@@ -42,15 +42,19 @@ xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" >/dev/null
 xcrun simctl install "$udid" "$APP"
 
-# Three photos (plain PNGs, three colours) into the simulator's library.
+# Three made-up photos (PNGs: a sky, a sun and a hill in three colours) into the simulator's library.
 python3 -I - "$WORK" <<'PY'
-import struct, sys, zlib
-def png(path, rgb, w=600, h=400):
-    raw = b"".join(b"\0" + bytes(rgb) * w for _ in range(h))
+import math, struct, sys, zlib
+def png(path, sky, hill, w=600, h=400):
+    def pixel(x, y):
+        if y > 300 - 90 * math.sin(math.pi * x / w): return bytes(hill)
+        if (x - 440) ** 2 + (y - 100) ** 2 < 40 ** 2: return b"\xff\xf0\xc8"
+        return bytes(int(c + (255 - c) * y / h * 0.6) for c in sky)
+    raw = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(w)) for y in range(h))
     chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
     open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
-for i, c in enumerate([(220, 80, 60), (60, 140, 220), (80, 180, 100)]):
-    png(f"{sys.argv[1]}/photo-{i}.png", c)
+for i, (sky, hill) in enumerate([((220, 100, 70), (90, 50, 80)), ((60, 140, 220), (50, 120, 70)), ((110, 90, 190), (40, 60, 110))]):
+    png(f"{sys.argv[1]}/photo-{i}.png", sky, hill)
 PY
 xcrun simctl addmedia "$udid" "$WORK"/photo-*.png
 
