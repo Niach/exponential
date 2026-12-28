@@ -31,6 +31,7 @@ fn usage() -> ExitCode {
 fn main() -> ExitCode {
     // #ERR-12: the crash monitor (this binary) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
+    ede_dirs::link_at_start();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let serving = args.first().map(String::as_str) == Some("serve");
     // #EDE-172 (P13): the intake stays this process's (its crash monitor,

@@ -6347,6 +6347,7 @@ fn widgets_tick(shell: &SharedShell) {
 fn main() {
     // A crash-monitor process (ede-observability) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
+    ede_dirs::link_at_start();
     // `connect`, `--help` and bad arguments end here, before diagnostics.
     let options = parse_args();
     // #EDE-172 (P4): the channel the compositor's session started this
@@ -7590,6 +7591,8 @@ mod diagnostics {
         assert_eq!(first, lead, "{bin}: the crash monitor's dispatch comes first");
         assert_eq!(main.matches("run_crash_monitor_if_requested").count(), 1, "{bin}: one dispatch");
         assert!(main.contains("ede_observability::init_with(") && main.contains("ede_observability::watch_native_crashes("), "{bin} starts diagnostics");
+        // #AOS-62: before the diagnostics make the cache's directory.
+        assert!(main.find("ede_dirs::link_at_start();").is_some_and(|link| link < main.find("ede_observability::init_with(").unwrap()), "{bin} links the person's directories first");
         assert!(main.contains("ede_observability::Output::Stderr, ede_observability::Trail::Places)"), "{bin}: stdout is a protocol, and no line's text leaves the machine");
         assert!(!source.contains(&["tracing_subscriber", "::fmt()"].concat()), "{bin}: a second subscriber panics");
         for component in components {

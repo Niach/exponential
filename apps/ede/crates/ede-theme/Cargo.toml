@@ -8,6 +8,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# #AOS-62: `arcos` is the person's directory before anything here opens it.
+ede-dirs = { path = "../ede-dirs" }
 serde_json = "1"
 toml.workspace = true
 
