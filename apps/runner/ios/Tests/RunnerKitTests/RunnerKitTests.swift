@@ -279,11 +279,65 @@ final class RunnerKitTests: XCTestCase {
         guard case .refused = await dismissed else { return XCTFail("a dismissed sheet ran the call") }
     }
 
+    /// The format 7 Photobook as it is before anyone signs it.
+    func photobook() throws -> [String: Any] {
+        var file = try XCTUnwrap(RunnerJSON.object(try String(contentsOf: repo.appendingPathComponent("samples/apps/v7/photobook/package.json"), encoding: .utf8)))
+        file["hash"] = nil
+        file["signature"] = nil
+        return file
+    }
+
+    func rows(_ s: RunnerSession, _ kind: String) async -> [[String: Any]] {
+        let value = await withCheckedContinuation { c in s.recordsValue(source: "records:\(kind)") { c.resume(returning: $0) } }
+        return RunnerJSON.object(value ?? "{}")?["rows"] as? [[String: Any]] ?? []
+    }
+
+    /// #AOS-3: what follows a landed action: its device call, its toast, its screen.
+    func testAnActionsEffectsFollowItsRecords() async throws {
+        var file = try photobook()
+        var body = file["body"] as! [String: Any]
+        var ports = body["ports"] as! [String: [String: Any]]
+        ports["ui"]!["ops"] = ["setSurface", "toast", "navigate"]
+        body["ports"] = ports
+        var actions = body["actions"] as! [String: Any]
+        func port(_ port: String, _ call: String, _ args: [String: String]) -> [String: Any] { ["op": "port", "port": port, "call": call, "args": args] }
+        actions["finish"] = ["params": [Any](), "uses": ["files", "ui"], "steps": [
+            ["op": "insert", "kind": "Album", "fields": ["title": #""Autumn""#]],
+            port("files", "save", ["name": #""page.txt""#, "text": #""one page""#]),
+            port("ui", "toast", ["message": #""Saved""#, "tone": #""success""#]),
+            port("ui", "navigate", ["screen": #""album""#]),
+        ] as [[String: Any]]]
+        body["actions"] = actions
+        file["body"] = body
+        let files = FakeNative("files", #"{"saved":true}"#)
+        let painter = Recorder()
+        let s = session(.success(RunnerBundle(config: sampleConfig, packageJson: RunnerJSON.text(file))), painter, capabilities: [files])
+        s.start()
+        s.settle()
+        var toasts: [String] { painter.log.filter { $0.0 == "paint:toast" }.map(\.1) }
+
+        let saved = await s.action("finish", argsJson: "{}") { _ in }
+        XCTAssertEqual(saved, .value("null"))
+        XCTAssertEqual(toasts, [runnerSay(message: "Saved", tone: "success")])
+        XCTAssertEqual(painter.opened, ["albums", "album"])
+        // The save the person closed: nothing more, the records stay.
+        files.answer = #"{"saved":false}"#
+        let closed = await s.action("finish", argsJson: "{}") { _ in }
+        XCTAssertEqual(closed, .value("null"))
+        // A failing save: one toast, the records stay.
+        files.answer = nil
+        let failed = await s.action("finish", argsJson: "{}") { _ in }
+        XCTAssertEqual(failed, .refused("The disk is full"))
+        XCTAssertEqual(toasts, [runnerSay(message: "Saved", tone: "success"), runnerToast(message: "The disk is full")])
+        XCTAssertEqual(painter.opened, ["albums", "album"])
+        XCTAssertEqual(files.calls, 3)
+        let albums = await rows(s, "Album")
+        XCTAssertEqual(albums.count, 3)
+    }
+
     /// #AOS-3: the format 7 Photobook: a press as genUI's host runs it.
     func testThePhotobookRunsItsActionsOverTheDevice() async throws {
-        var file = try XCTUnwrap(RunnerJSON.object(try String(contentsOf: repo.appendingPathComponent("samples/apps/v7/photobook/package.json"), encoding: .utf8)))
-        file["hash"] = nil // as it is before anyone signs it
-        file["signature"] = nil
+        let file = try photobook()
         let blobs = (fixture("device-ports.json")["pdfCases"] as! [[String: Any]]).compactMap { $0["blobs"] as? [String: Any] }
         let jpg = try XCTUnwrap(blobs.compactMap { $0["jpg1"] as? String }.first)
         let photos = FakeNative("photos", #"{"photos":[]}"#)
@@ -303,15 +357,11 @@ final class RunnerKitTests: XCTestCase {
             let outcome = await s.action(action, argsJson: RunnerJSON.text(args)) { for set in $0 { sets[set.path] = set.valueJson } }
             return (outcome, sets)
         }
-        func rows(_ kind: String) async -> [[String: Any]] {
-            let value = await withCheckedContinuation { c in s.recordsValue(source: "records:\(kind)") { c.resume(returning: $0) } }
-            return RunnerJSON.object(value ?? "{}")?["rows"] as? [[String: Any]] ?? []
-        }
 
         let created = await press("newAlbum", ["title": "Summer"])
         XCTAssertEqual(created.sets, ["/draft": #""""#])
         XCTAssertNotNil(painter.last("records"), "the bound sources refresh")
-        let albums = await rows("Album")
+        let albums = await rows(s, "Album")
         XCTAssertEqual(albums.count, 1)
         let album = try XCTUnwrap(albums.first?["id"] as? String)
 
@@ -319,13 +369,13 @@ final class RunnerKitTests: XCTestCase {
         let closed = await press("addPage", ["album": album])
         XCTAssertEqual(closed.sets, [:])
         XCTAssertEqual(photos.calls, 1)
-        let none = await rows("Page")
+        let none = await rows(s, "Page")
         XCTAssertEqual(none.count, 0)
         XCTAssertNil(painter.last("paint:toast"))
 
         photos.answer = #"{"photos":[{"id":"p1","name":"lake.jpg","mimeType":"image/jpeg","takenAt":null,"data":"\#(jpg)"}]}"#
         _ = await press("addPage", ["album": album, "caption": "At the lake"])
-        let pages = await rows("Page")
+        let pages = await rows(s, "Page")
         XCTAssertEqual(pages.count, 1)
         let photo = try XCTUnwrap((pages.first?["photos"] as? [String])?.first)
         let picture = await s.appFile(photo)
@@ -347,7 +397,7 @@ final class RunnerKitTests: XCTestCase {
         let unnamed = await press("newAlbum", ["title": " "])
         XCTAssertEqual(unnamed.outcome, .refused("Name the album first"))
         XCTAssertEqual(painter.log.filter { $0.0 == "paint:toast" }.map(\.1), ["The disk is full", "Name the album first"].map { runnerToast(message: $0) })
-        let kept = await rows("Album")
+        let kept = await rows(s, "Album")
         XCTAssertEqual(kept.count, 1)
         XCTAssertNil(painter.last("paint:consent"))
         // Not an action of the Engine's: genUI's own.
@@ -375,6 +425,17 @@ final class RunnerKitTests: XCTestCase {
         s.scene(.foreground)
         s.settle()
         XCTAssertEqual(painter.opened, ["albums", "page"], "foreground keeps the screen")
+    }
+
+    // An app closed with a dialog open: the dialog holds the queue, the close does not wait for it.
+    func testClosingDoesNotWaitForADialog() {
+        let s = running(Recorder())
+        let dialog = DispatchSemaphore(value: 0)
+        s.queue.async { dialog.wait() }
+        s.scene(.terminate)
+        s.settle(until: .now() + 0.05)
+        dialog.signal()
+        s.settle()
     }
 
     // The device uuid is created once; the default stores persist under dataRoot/<id>.
