@@ -360,3 +360,17 @@ Marked `Exponential patch (#EDE-316)` in the source.
   300 ms.
 - **`src/linux/wayland/clipboard.rs`:** `read_bytes` waits that long.
 - **`src/linux.rs`, `src/gpui_linux.rs`:** re-export it.
+
+## The place of a window nobody can move (#EXP-2939)
+
+Marked `Exponential patch (#EXP-2939)` in the source.
+
+- **`src/linux/x11/window.rs`:** a window with `is_movable: false` names its
+  position in WM_NORMAL_HINTS as the user's, so the window manager keeps it.
+  Upstream names none, and the popup at the tray icon opened in the middle or
+  in a corner of the screen. Movable windows are placed as before.
+- **`src/linux/x11/window.rs`, `request_decorations`:** such a window that asks
+  for client decorations gets no title bar where the window manager lacks
+  _GTK_FRAME_EXTENTS (openbox) either. Upstream asks for one there, which
+  pushed the popup off its place. It is still drawn as without client
+  decorations (opaque, no shadow).

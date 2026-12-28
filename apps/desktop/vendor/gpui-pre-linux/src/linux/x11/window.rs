@@ -19,7 +19,7 @@ use x11rb::{
     connection::Connection,
     cookie::{Cookie, VoidCookie},
     errors::ConnectionError,
-    properties::{WmHints, WmSizeHints},
+    properties::{WmHints, WmSizeHints, WmSizeHintsSpecification},
     protocol::{
         sync,
         xinput::{self, ConnectionExt as _},
@@ -292,6 +292,8 @@ pub struct X11WindowState {
     fullscreen: bool,
     client_side_decorations_supported: bool,
     decorations: WindowDecorations,
+    /// Exponential patch (#EXP-2939): see `request_decorations`.
+    is_movable: bool,
     edge_constraints: Option<EdgeConstraints>,
     pub handle: AnyWindowHandle,
     last_insets: [u32; 4],
@@ -851,6 +853,16 @@ impl X11WindowState {
             // This prevents the window from being resized larger than what the GPU can render.
             let max_texture_size = renderer.max_texture_size();
             let mut size_hints = WmSizeHints::new();
+            // Exponential patch (#EXP-2939): a window the person can't move
+            // belongs where it was asked for. Without a position here the
+            // window manager places it by its own rules.
+            if !params.is_movable {
+                size_hints.position = Some((
+                    WmSizeHintsSpecification::UserSpecified,
+                    bounds.origin.x.0,
+                    bounds.origin.y.0,
+                ));
+            }
             if let Some(size) = params.window_min_size {
                 size_hints.min_size =
                     Some((f32::from(size.width) as i32, f32::from(size.height) as i32));
@@ -921,6 +933,7 @@ impl X11WindowState {
                 background_appearance: WindowBackgroundAppearance::Opaque,
                 client_side_decorations_supported,
                 decorations: WindowDecorations::Server,
+                is_movable: params.is_movable,
                 last_insets: [0, 0, 0, 0],
                 edge_constraints: None,
                 accesskit_adapter: None,
@@ -2035,6 +2048,9 @@ impl PlatformWindow for X11Window {
 
     fn request_decorations(&self, mut decorations: gpui::WindowDecorations) {
         let mut state = self.0.state.borrow_mut();
+        // Exponential patch (#EXP-2939): a window the person can't move asked
+        // for no title bar, so it gets none under any window manager.
+        let bare = matches!(decorations, gpui::WindowDecorations::Client) && !state.is_movable;
 
         if matches!(decorations, gpui::WindowDecorations::Client)
             && !state.client_side_decorations_supported
@@ -2047,7 +2063,7 @@ impl PlatformWindow for X11Window {
 
         // https://github.com/rust-windowing/winit/blob/master/src/platform_impl/linux/x11/util/hint.rs#L53-L87
         let hints_data: [u32; 5] = match decorations {
-            WindowDecorations::Server => [1 << 1, 0, 1, 0, 0],
+            WindowDecorations::Server => [1 << 1, 0, !bare as u32, 0, 0],
             WindowDecorations::Client => [1 << 1, 0, 0, 0, 0],
         };
 
