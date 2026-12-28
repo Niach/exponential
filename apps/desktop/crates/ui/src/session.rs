@@ -322,7 +322,7 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) -> flume::Receiver<()> {
         let client = Arc::clone(&auth.client);
         // EXP-1275: the BLOCKING wait covers every window until the server
         // round trips settle (offline included: they are best-effort; only
-        // a key that stays valid is told).
+        // what stays on the server is told).
         crate::feedback::Blocking::begin(crate::feedback::BLOCKING_SIGN_OUT, cx);
         let forgetting = forget.then(|| Arc::clone(&auth.auth));
         let ends = cx.background_executor().spawn(async move {
@@ -362,20 +362,20 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) -> flume::Receiver<()> {
                     }
                 }
             }
-            if let Err(err) = client.sign_out(&account.instance_url, &token) {
+            let session = client.sign_out(&account.instance_url, &token);
+            if let Err(err) = &session {
                 eprintln!("[exp-desktop] session: server-side sign-out failed: {err}");
             }
             if let Some(store) = forgetting {
                 store.forget_account(&account.id, &data_dir);
             }
-            keys.is_ok()
+            api::users::left(&keys, &session)
         });
         cx.spawn(async move |cx| {
-            let revoked = ends.await;
+            let left = ends.await;
             let _ = cx.update(|cx| {
                 crate::feedback::Blocking::end(cx);
-                if !revoked {
-                    let (title, what_to_do) = api::users::KEY_LEFT;
+                if let Some((title, what_to_do)) = left {
                     crate::toast::show_in_active_window(crate::toast::Toast::error(title).description(what_to_do), cx);
                 }
             });

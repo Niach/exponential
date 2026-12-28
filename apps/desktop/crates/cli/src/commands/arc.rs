@@ -6,6 +6,7 @@
 //! `arcd` is another name of this binary (a link to it): [`as_arcd`] turns
 //! `arcd <command>` into the command here.
 
+use std::io::IsTerminal as _;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -65,8 +66,8 @@ pub fn kind() -> ArcKind {
     }
 }
 
-/// How long the phone that scanned may take to start signing this computer
-/// in, and then to finish.
+/// How long a pairing without a person at the terminal waits for the phone to
+/// start signing this computer in, and any for it to finish then.
 const PHONE_ASKS: Duration = Duration::from_secs(20);
 const PHONE_SIGNS: Duration = Duration::from_secs(150);
 
@@ -97,11 +98,21 @@ pub fn say_connected(data_dir: &Path, id: &str) {
         accounts.into_iter().find(|account| !account.is_local()).map(|account| account.email)
     };
     let link = || Here::load(settings.store.dir()).link;
-    if settings.scanned.is_some() && runner_core::host::daemon_pid(data_dir).is_some() {
-        let (from, mut asked) = (Instant::now(), false);
-        while account().is_none() && link() != Some(Link::Failed) && from.elapsed() < if asked { PHONE_SIGNS } else { PHONE_ASKS } {
+    let signs = settings.scanned.is_some() && account().is_none();
+    if signs && runner_core::host::daemon_pid(data_dir).is_some() {
+        // As long as the phone may; a script isn't kept that long.
+        let person = std::io::stdout().is_terminal();
+        let mut ends = Instant::now() + if person { backend_arc::link::WINDOW } else { PHONE_ASKS };
+        if person {
+            println!("Waiting for your phone to sign this computer in to Exponential, up to 10 minutes. Don't need that? Press Ctrl+C: your phone stays connected.");
+        }
+        let mut asked = false;
+        let gone = || backend_arc::kind::disconnected(data_dir, &settings.device);
+        while account().is_none() && link() != Some(Link::Failed) && Instant::now() < ends && !gone() {
             if !asked && link() == Some(Link::Confirm) {
                 asked = true;
+                // It asked in time: it may finish.
+                ends = ends.max(Instant::now() + PHONE_SIGNS);
                 println!("Your phone signs this computer in to Exponential…");
             }
             std::thread::sleep(Duration::from_millis(300));
@@ -109,6 +120,8 @@ pub fn say_connected(data_dir: &Path, id: &str) {
     }
     if let Some(email) = account() {
         println!("Signed in to Exponential as {email}. `exponential logout` signs out.");
+    } else if signs && link() == Some(Link::Failed) {
+        println!("That didn't work on your phone. `exponential login` signs in here.");
     }
 }
 

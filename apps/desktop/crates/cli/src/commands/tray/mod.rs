@@ -156,7 +156,8 @@ pub fn run(args: &[String]) -> CommandResult {
     let binary = runner::self_update::BinaryStamp::now();
     let mut printed = Value::Null;
     loop {
-        if tray.left_alone() {
+        // In this order: what a sign-out says comes before it is over.
+        if tray.left_alone() && rx.is_empty() {
             // What a second start says: the app quits on it.
             print_line(&json!({"already": true}));
             break;
@@ -170,7 +171,8 @@ pub fn run(args: &[String]) -> CommandResult {
         let exponential = pages && tray.exponential_here();
         if look != Some(exponential) {
             look = Some(exponential);
-            print_line(&json!({"package": if exponential { ui::exponential_package() } else { ui::package() }, "dark": !exponential}));
+            // The setup keeps the ARC's look, also on a computer with Exponential.
+            print_line(&json!({"package": if exponential { ui::exponential_package() } else { ui::package() }, "dark": !exponential, "setupPackage": ui::package()}));
             printed = Value::Null;
         }
         if tray.truth.is_some_and(|at| at.elapsed() >= TRUTH) {
@@ -194,7 +196,7 @@ pub fn run(args: &[String]) -> CommandResult {
             }
             Ok(event) => tray.on(event),
             // Never in the middle of a setup.
-            Err(flume::RecvTimeoutError::Timeout) if tray.setup.is_none() && binary.replaced() => break,
+            Err(flume::RecvTimeoutError::Timeout) if tray.setup.is_none() && !tray.busy() && binary.replaced() => break,
             Err(flume::RecvTimeoutError::Timeout) => {}
         }
         tray.look();
@@ -236,6 +238,8 @@ struct Tray {
     scanned: bool,
     /// When it was paired: it may sign this computer in now.
     asks: Option<Instant>,
+    /// Held by every sign-out that runs: the tray stays for its end.
+    signing_out: Arc<()>,
     /// "Run in the background", and when it was read (Windows: a process).
     background: Option<bool>,
     background_read: Instant,
@@ -286,6 +290,7 @@ impl Tray {
             starting: None,
             scanned: false,
             asks: None,
+            signing_out: Arc::default(),
             background: background::is_on(),
             background_read: Instant::now(),
         }
@@ -308,7 +313,7 @@ impl Tray {
     }
 
     /// The system started this tray, "Run in the background" is off and no
-    /// app is open (any more); never in the middle of a setup.
+    /// app is open (any more); never in the middle of a setup or a sign-out.
     fn left_alone(&mut self) -> bool {
         if self.background_read.elapsed() >= BACKGROUND_READ {
             self.read_background();
@@ -316,9 +321,15 @@ impl Tray {
         // An app that restarts onto an update leaves the service running.
         self.background == Some(false)
             && self.setup.is_none()
+            && !self.busy()
             && !background::is_open()
             && !background::any_open(&self.data_dir)
             && runner_core::host::daemon_pid(&self.data_dir).is_none()
+    }
+
+    /// Signs somebody out right now.
+    fn busy(&self) -> bool {
+        Arc::strong_count(&self.signing_out) > 1
     }
 
     fn read_background(&mut self) {
@@ -630,6 +641,9 @@ impl Tray {
             }
             "retry" => match &self.setup {
                 Some(Setup::Trouble { connect: true, .. }) => self.pair(),
+                // Read: on with the first setup, else that was it.
+                Some(Setup::Left(_)) if self.first && self.entry().is_some() => self.steps(),
+                Some(Setup::Left(_)) => self.setup = None,
                 _ => {
                     self.start_service();
                     self.steps();
@@ -645,10 +659,10 @@ impl Tray {
             "disconnect" => {
                 let sign_out = press["signOut"] == true;
                 match &self.setup {
-                    Some(Setup::Remove) => self.remove("Removing…", None, sign_out),
+                    Some(Setup::Remove { .. }) => self.remove("Removing…", Setup::Remove { failed: true }, sign_out),
                     Some(Setup::Disconnect { phone, others, .. }) => {
                         let failed = Setup::Disconnect { phone: phone.clone(), others: *others, failed: true, back: None };
-                        self.remove("Disconnecting…", Some(failed), sign_out);
+                        self.remove("Disconnecting…", failed, sign_out);
                     }
                     _ => {}
                 }
@@ -666,7 +680,7 @@ impl Tray {
                 self.asks = None;
                 self.setup = None;
             }
-            "remove" => self.setup = Some(Setup::Remove),
+            "remove" => self.setup = Some(Setup::Remove { failed: false }),
             "set" if press["key"] == "autoUpdate" => {
                 if let Some(on) = press["value"].as_bool() {
                     prefs::set_auto_update(&self.data_dir, on);
@@ -770,8 +784,9 @@ impl Tray {
     /// stay.
     fn sign_out(&mut self) {
         let Some(account) = self.account() else { return };
-        let (data_dir, tx) = (self.data_dir.clone(), self.tx.clone());
+        let (data_dir, tx, running) = (self.data_dir.clone(), self.tx.clone(), self.signing_out.clone());
         std::thread::spawn(move || {
+            let _running = running;
             let trouble = sign_out(&data_dir, &account.id);
             let _ = tx.send(Event::SignedOut);
             if let Some(trouble) = trouble {
@@ -866,7 +881,7 @@ impl Tray {
     /// The pairing goes, with everything it could do. It is all of it also
     /// for one of several phones: each holds the user's key and could let
     /// itself in again. `leave` = the account goes too.
-    fn remove(&mut self, title: &str, failed: Option<Setup>, leave: bool) {
+    fn remove(&mut self, title: &str, failed: Setup, leave: bool) {
         let Some(entry) = self.entry() else {
             self.setup = None;
             return;
@@ -876,8 +891,9 @@ impl Tray {
         self.setup = Some(Setup::Connecting { title: title.into() });
         let (data_dir, tx) = (self.data_dir.clone(), self.tx.clone());
         let account = self.account().filter(|_| leave);
-        let run = self.run;
+        let (run, running) = (self.run, self.signing_out.clone());
         std::thread::spawn(move || {
+            let _running = running;
             let result = disconnect(&data_dir, &entry);
             if let Err(err) = &result {
                 log::error!("tray: remove: {err}");
@@ -885,7 +901,7 @@ impl Tray {
             // After the pairing: no phone can sign it in again. Also when that
             // failed: it was asked for.
             let trouble = account.and_then(|account| sign_out(&data_dir, &account.id));
-            let _ = tx.send(Event::Removed { run, failed: failed.filter(|_| result.is_err()).or(trouble) });
+            let _ = tx.send(Event::Removed { run, failed: result.is_err().then_some(failed).or(trouble) });
         });
     }
 }
@@ -913,15 +929,13 @@ fn computer_name() -> String {
 
 /// Signs `account` out; what to show when something of it stays.
 fn sign_out(data_dir: &Path, account: &str) -> Option<Setup> {
-    let (title, line) = match runner::machine::sign_out(data_dir, account) {
-        Ok(true) => return None,
-        Ok(false) => api::users::KEY_LEFT,
+    match runner::machine::sign_out(data_dir, account) {
+        Ok(left) => left.map(Setup::Left),
         Err(err) => {
             log::error!("tray: sign out: {err}");
-            ("Couldn’t sign out", TRY_LATER)
+            Some(Setup::Trouble { title: "Couldn’t sign out".into(), line: TRY_LATER, connect: false })
         }
-    };
-    Some(Setup::Trouble { title: title.into(), line, connect: false })
+    }
 }
 
 /// Ends the pairing `entry`: its worker stops, with it the scan's window and

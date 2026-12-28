@@ -56,20 +56,76 @@ impl HostPlugin for Icons {
 }
 
 /// One of the app's two windows: what it shows.
-#[derive(Default)]
 struct Pane {
+    host: Entity<ExponentialHost>,
     /// The surface on screen and its template.
     shown: RefCell<Option<(String, String)>>,
     window: Cell<Option<AnyWindowHandle>>,
-}
-
-struct Tray {
-    host: Entity<ExponentialHost>,
     background: Cell<Hsla>,
     /// The screens' look.
     theme: RefCell<Arc<ResolvedTheme>>,
     /// The screens.
     package: RefCell<Value>,
+    /// The ARC's look is dark; Exponential's follows the system.
+    dark: Cell<bool>,
+}
+
+impl Pane {
+    fn new(host: Entity<ExponentialHost>) -> Self {
+        Pane {
+            host,
+            shown: RefCell::default(),
+            window: Cell::default(),
+            background: Cell::new(gpui::black()),
+            theme: RefCell::new(default_theme()),
+            package: RefCell::new(Value::Null),
+            dark: Cell::new(true),
+        }
+    }
+
+    fn mode(&self, cx: &App) -> Mode {
+        let light = matches!(cx.window_appearance(), WindowAppearance::Light | WindowAppearance::VibrantLight);
+        if light && !self.dark.get() { Mode::Light } else { Mode::Dark }
+    }
+
+    /// The system went dark or light, or the screens' look is another.
+    fn follow_mode(&self, cx: &mut App) {
+        let mode = self.mode(cx);
+        let theme = self.theme.borrow().clone();
+        self.background.set(eui_gpui::paint::parts::theme_color(Some(&theme), mode, "background").unwrap_or_else(gpui::black));
+        self.host.update(cx, |host, cx| host.set_mode(mode, cx));
+    }
+
+    /// The runner's screens: from a new one too, after an update. Without a
+    /// theme they are Exponential's.
+    fn install(&self, package: &Value, dark: bool, cx: &mut App) {
+        if *self.package.borrow() == *package && self.dark.get() == dark {
+            return;
+        }
+        let theme = match package.get("theme").map(resolve_surface_theme).transpose() {
+            Ok(theme) => theme.unwrap_or_else(default_theme),
+            Err(issues) => return log::error!("the screens' theme: {issues:?}"),
+        };
+        let issues = self.host.update(cx, |host, cx| {
+            host.set_theme(Some(theme.clone()), cx);
+            host.install_package(package)
+        });
+        self.theme.replace(theme);
+        self.dark.set(dark);
+        self.follow_mode(cx);
+        if !issues.is_empty() {
+            log::error!("the screens: {issues:?}");
+        }
+        *self.package.borrow_mut() = package.clone();
+        // The next state opens it anew.
+        if let Some((id, _)) = self.shown.take() {
+            let close = json!({"version": eui_core::catalog::A2UI_VERSION, "deleteSurface": {"surfaceId": id}});
+            self.host.update(cx, |host, cx| host.receive_trusted(&close, cx));
+        }
+    }
+}
+
+struct Tray {
     runner: RefCell<Option<runner::Runner>>,
     tx: flume::Sender<Inbound>,
     state: RefCell<Value>,
@@ -77,8 +133,6 @@ struct Tray {
     popup: Pane,
     /// The popup's page, the runner's word: its template and its data's key.
     page: RefCell<String>,
-    /// The ARC's look is dark; Exponential's follows the system.
-    dark: Cell<bool>,
     icon: tray::Icon,
     /// The icon as last drawn.
     drawn: RefCell<Value>,
@@ -115,57 +169,21 @@ impl Tray {
         }
     }
 
-    fn mode(&self, cx: &App) -> Mode {
-        let light = matches!(cx.window_appearance(), WindowAppearance::Light | WindowAppearance::VibrantLight);
-        if light && !self.dark.get() { Mode::Light } else { Mode::Dark }
-    }
-
-    /// The system went dark or light, or the screens' look is another.
-    fn follow_mode(&self, cx: &mut App) {
-        let mode = self.mode(cx);
-        let theme = self.theme.borrow().clone();
-        self.background.set(eui_gpui::paint::parts::theme_color(Some(&theme), mode, "background").unwrap_or_else(gpui::black));
-        self.host.update(cx, |host, cx| host.set_mode(mode, cx));
-    }
-
-    /// The runner's screens: from a new one too, after an update. Without a
-    /// theme they are Exponential's.
-    fn install(&self, package: &Value, dark: bool, cx: &mut App) {
-        let theme = match package.get("theme").map(resolve_surface_theme).transpose() {
-            Ok(theme) => theme.unwrap_or_else(default_theme),
-            Err(issues) => return log::error!("the screens' theme: {issues:?}"),
-        };
-        let issues = self.host.update(cx, |host, cx| {
-            host.set_theme(Some(theme.clone()), cx);
-            host.install_package(package)
-        });
-        self.theme.replace(theme);
-        self.dark.set(dark);
-        self.follow_mode(cx);
-        if !issues.is_empty() {
-            log::error!("the screens: {issues:?}");
-        }
-        *self.package.borrow_mut() = package.clone();
-        // The next state opens them anew.
-        for pane in [&self.setup, &self.popup] {
-            if let Some((id, _)) = pane.shown.take() {
-                let close = json!({"version": eui_core::catalog::A2UI_VERSION, "deleteSurface": {"surfaceId": id}});
-                self.host.update(cx, |host, cx| host.receive_trusted(&close, cx));
-            }
-        }
+    fn pane(&self, setup: bool) -> &Pane {
+        if setup { &self.setup } else { &self.popup }
     }
 
     /// Paints `template` with `data` in `pane`: the same screen only takes
     /// the new data, so nothing on it jumps.
-    fn paint(&self, pane: &Pane, template: &str, data: &Value, cx: &mut App) {
+    fn paint(pane: &Pane, template: &str, data: &Value, cx: &mut App) {
         let same = pane.shown.borrow().as_ref().filter(|(_, shown)| shown == template).map(|(id, _)| id.clone());
-        self.host.update(cx, |host, cx| {
+        pane.host.update(cx, |host, cx| {
             let mut messages = Vec::new();
             match same {
                 Some(id) => messages.push(json!({"version": eui_core::catalog::A2UI_VERSION, "updateDataModel": {"surfaceId": id, "path": "/", "value": data}})),
                 None => {
                     let id = host.mint_surface_id(template);
-                    messages.extend(eui_core::host::package::template_messages(&self.package.borrow(), template, &id, Some(data)).unwrap_or_default());
+                    messages.extend(eui_core::host::package::template_messages(&pane.package.borrow(), template, &id, Some(data)).unwrap_or_default());
                     let before = pane.shown.borrow_mut().replace((id, template.to_string()));
                     messages.extend(before.map(|(id, _)| json!({"version": eui_core::catalog::A2UI_VERSION, "deleteSurface": {"surfaceId": id}})));
                 }
@@ -176,9 +194,9 @@ impl Tray {
         });
     }
 
-    fn surface(&self, pane: &Pane, cx: &App) -> Option<Entity<SurfaceView>> {
+    fn surface(pane: &Pane, cx: &App) -> Option<Entity<SurfaceView>> {
         let shown = pane.shown.borrow();
-        self.host.read(cx).surface(&shown.as_ref()?.0)
+        pane.host.read(cx).surface(&shown.as_ref()?.0)
     }
 
     fn close(&self, pane: &Pane, cx: &mut App) {
@@ -197,7 +215,7 @@ impl Tray {
                     let copied = self.copied.get().is_some_and(|at| at.elapsed() < COPIED);
                     data["copyLabel"] = if copied { "Copied" } else { "Can’t scan? Copy the code" }.into();
                 }
-                self.paint(&self.setup, screen, &data, cx);
+                Self::paint(&self.setup, screen, &data, cx);
                 if self.setup.window.get().is_none() {
                     self.open_setup(cx);
                 }
@@ -227,7 +245,7 @@ impl Tray {
         let state = self.state.borrow().clone();
         let page = self.page.borrow().clone();
         if state[&page].is_object() {
-            self.paint(&self.popup, &page, &state[&page], cx);
+            Self::paint(&self.popup, &page, &state[&page], cx);
         }
     }
 
@@ -358,7 +376,14 @@ impl Tray {
                     return cx.quit();
                 }
                 if state["package"].is_object() {
-                    return self.install(&state["package"], state["dark"] != false, cx);
+                    let dark = state["dark"] != false;
+                    self.popup.install(&state["package"], dark, cx);
+                    // The setup's own look. An older runner names one for both.
+                    match &state["setupPackage"] {
+                        own if own.is_object() => self.setup.install(own, true, cx),
+                        _ => self.setup.install(&state["package"], dark, cx),
+                    }
+                    return;
                 }
                 // Set up: from now on it opens at sign-in, unless "Run in
                 // the background" is off (#EXP-2931).
@@ -469,9 +494,10 @@ struct View {
 
 impl View {
     fn new(tray: Rc<Tray>, setup: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let host = if setup { &tray.setup.host } else { &tray.popup.host };
         let mut subscriptions = vec![
-            cx.observe(&tray.host, |_, _, cx| cx.notify()),
-            cx.observe_window_appearance(window, |view: &mut Self, _, cx| view.tray.clone().follow_mode(cx)),
+            cx.observe(host, |_, _, cx| cx.notify()),
+            cx.observe_window_appearance(window, |view: &mut Self, _, cx| view.tray.clone().pane(view.setup).follow_mode(cx)),
         ];
         if !setup {
             // A press anywhere else puts the popup away.
@@ -497,13 +523,13 @@ impl View {
 
 impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pane = if self.setup { &self.tray.setup } else { &self.tray.popup };
-        let surface = self.tray.surface(pane, cx);
+        let pane = self.tray.pane(self.setup);
+        let surface = Tray::surface(pane, cx);
         if let Some(surface) = &surface {
             let height = f32::from(window.viewport_size().height);
             surface.update(cx, |view, cx| view.set_viewport_height(height, cx));
         }
-        div().id("page").size_full().overflow_y_scroll().bg(self.tray.background.get()).children(surface)
+        div().id("page").size_full().overflow_y_scroll().bg(pane.background.get()).children(surface)
     }
 }
 
@@ -546,19 +572,22 @@ fn main() {
     application.run(move |cx: &mut App| {
         gpui_component::init(cx);
         let _ = cx.text_system().add_fonts(assets::fonts());
-        let actions = tx.clone();
-        let options = HostOptions {
-            mode: Mode::Dark,
-            plugin: Rc::new(Icons),
-            on_send: Some(Rc::new(move |message: &Value| {
-                if let Some(action) = message.get("action") {
-                    let _ = actions.send(Inbound::Action(action.clone()));
-                }
-            })),
-            on_issue: Some(Rc::new(|issue| log::error!("genUI: {issue:?}"))),
-            ..Default::default()
+        let mut host = || {
+            let actions = tx.clone();
+            let options = HostOptions {
+                mode: Mode::Dark,
+                plugin: Rc::new(Icons),
+                on_send: Some(Rc::new(move |message: &Value| {
+                    if let Some(action) = message.get("action") {
+                        let _ = actions.send(Inbound::Action(action.clone()));
+                    }
+                })),
+                on_issue: Some(Rc::new(|issue| log::error!("genUI: {issue:?}"))),
+                ..Default::default()
+            };
+            cx.new(|cx| ExponentialHost::new(options, cx))
         };
-        let host = cx.new(|cx| ExponentialHost::new(options, cx));
+        let (setup, popup) = (Pane::new(host()), Pane::new(host()));
         let clicks = tx.clone();
         let icon = tray::start(move |event| {
             let _ = clicks.send(match event {
@@ -568,17 +597,12 @@ fn main() {
             });
         });
         let tray = Rc::new(Tray {
-            host,
-            background: Cell::new(gpui::black()),
-            theme: RefCell::new(default_theme()),
-            package: RefCell::new(Value::Null),
             runner: RefCell::new(None),
             tx,
             state: RefCell::new(json!({})),
-            setup: Pane::default(),
-            popup: Pane::default(),
+            setup,
+            popup,
             page: RefCell::new("tray".into()),
-            dark: Cell::new(true),
             icon,
             drawn: RefCell::new(Value::Null),
             popup_closed: Cell::new(None),

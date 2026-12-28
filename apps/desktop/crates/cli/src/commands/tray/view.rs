@@ -20,7 +20,10 @@ pub enum Setup {
     Works,
     /// Nothing went through: what. `connect`: trying again starts over.
     Trouble { title: String, line: &'static str, connect: bool },
-    Remove,
+    /// Signed out here, but something stayed on the server: what.
+    Left(api::users::Left),
+    /// "Remove this computer", asked once more.
+    Remove { failed: bool },
     /// "Disconnect" beside a phone, asked once more. `others` = more phones
     /// use this computer; `back` = where Cancel leads.
     Disconnect { phone: String, others: bool, failed: bool, back: Option<Box<Setup>> },
@@ -130,9 +133,9 @@ pub fn setup(setup: &Setup, info: Option<&Info>, phone: Phone, computer: &Comput
     // No `_` here: a new screen has to say.
     let room = match setup {
         // No phone is connected yet, or this is about sending it away.
-        Setup::Scan { .. } | Setup::Compare { .. } | Setup::Connecting { .. } | Setup::Remove | Setup::Disconnect { .. } => return shown,
+        Setup::Scan { .. } | Setup::Compare { .. } | Setup::Connecting { .. } | Setup::Remove { .. } | Setup::Disconnect { .. } => return shown,
         Setup::Steps { .. } | Setup::Hello { .. } | Setup::Works => ROOM,
-        Setup::Trouble { .. } => 1,
+        Setup::Trouble { .. } | Setup::Left(_) => 1,
     };
     shown["data"] = with_connected(shown["data"].take(), computer, room);
     shown
@@ -147,16 +150,18 @@ fn shown(setup: &Setup, info: Option<&Info>, phone: Phone, computer: &Computer) 
         Setup::Compare { code } => screen("compare", json!({"code": code})),
         Setup::Connecting { title } => connecting(title),
         Setup::Steps { offered, browser } => match info {
-            Some(info) => step(info, *offered, *browser, phone),
+            Some(info) => step(info, *offered, *browser, phone, computer),
             None => connecting("One moment…"),
         },
         Setup::Hello { .. } => screen("hello", json!({})),
         Setup::Works => screen("works", json!({})),
         Setup::Trouble { title, line, .. } => screen(
             "trouble",
-            json!({"title": title, "line": line, "button": "Try again", "later": "Later"}),
+            json!({"title": title, "line": line, "button": "Try again", "hasLater": true, "later": "Later"}),
         ),
-        Setup::Remove => question(computer, "Remove this computer?".into(), "Your ARC no longer gets answers from it.", "Remove"),
+        Setup::Left((title, line)) => screen("trouble", json!({"title": title, "line": line, "button": "OK", "hasLater": false, "later": ""})),
+        Setup::Remove { failed: true } => question(computer, "Couldn’t remove this computer".into(), "Your ARC can still get answers from it.", "Remove"),
+        Setup::Remove { .. } => question(computer, "Remove this computer?".into(), "Your ARC no longer gets answers from it.", "Remove"),
         Setup::Disconnect { phone, failed: true, .. } => question(computer, format!("Couldn’t disconnect {phone}"), "It can still use this computer.", "Disconnect"),
         Setup::Disconnect { phone, others, .. } => {
             let line = if *others { "Your other phones and your ARC lose this computer too." } else { "Your ARC no longer gets answers from this computer." };
@@ -184,7 +189,7 @@ fn question(computer: &Computer, title: String, line: &str, does: &str) -> Value
     )
 }
 
-fn step(info: &Info, offered: Offered, browser: Option<Browser>, phone: Phone) -> Value {
+fn step(info: &Info, offered: Offered, browser: Option<Browser>, phone: Phone, computer: &Computer) -> Value {
     let Some(who) = info.who else {
         return match offered {
             Offered::Clis if Who::ALL[1..].iter().all(|who| state(info, *who) != &State::Ready) => agents(browser),
@@ -195,6 +200,8 @@ fn step(info: &Info, offered: Offered, browser: Option<Browser>, phone: Phone) -
     match state(info, who) {
         State::Starting => connecting(&format!("Starting {}…", name(who))),
         State::Approve(code) => screen("approve", json!({"code": code})),
+        // The account is listed already, `info` is a moment behind.
+        State::SignIn if who == Who::Exponential && computer.emails.contains_key(who.id()) => connecting("One moment…"),
         State::SignIn if who == Who::Exponential => {
             let running = browser == Some(Browser::Exponential);
             let (title, line, button) = match phone {
@@ -449,6 +456,26 @@ pub fn voice_agent(voice: &Value) -> Value {
 mod tests {
     use super::*;
 
+    /// The account is there a moment before the services say so.
+    #[test]
+    fn a_listed_account_is_not_asked_to_sign_in() {
+        let info = info(Some(Who::Exponential), [State::SignIn, State::SignIn, State::SignIn]);
+        let steps = Setup::Steps { offered: Offered::All, browser: None };
+        let screen = |computer: &Computer| super::setup(&steps, Some(&info), Phone::None, computer)["screen"].clone();
+        let mut computer = Computer::default();
+        assert_eq!(screen(&computer), "exponential");
+        computer.emails.insert(Who::Exponential.id().into(), "anna@example.com".into());
+        assert_eq!(screen(&computer), "connecting");
+    }
+
+    #[test]
+    fn what_a_sign_out_left_is_told_once() {
+        let left = setup(&Setup::Left(api::users::COMPUTER_LEFT), None, Phone::None);
+        assert_eq!(left["screen"], "trouble");
+        assert_eq!(left["data"]["title"], api::users::COMPUTER_LEFT.0);
+        assert_eq!((&left["data"]["button"], &left["data"]["hasLater"]), (&json!("OK"), &json!(false)));
+    }
+
     fn setup(setup: &Setup, info: Option<&Info>, phone: Phone) -> Value {
         super::setup(setup, info, phone, &Computer::default())
     }
@@ -604,7 +631,7 @@ mod tests {
         };
         let is = |choices: &[(&str, bool)]| choices.iter().map(|(words, out)| (words.to_string(), *out)).collect::<Vec<_>>();
         let disconnect = Setup::Disconnect { phone: "iPhone".into(), others: false, failed: false, back: None };
-        for (setup, does) in [(&disconnect, "Disconnect"), (&Setup::Remove, "Remove")] {
+        for (setup, does) in [(&disconnect, "Disconnect"), (&Setup::Remove { failed: false }, "Remove")] {
             let (both, only) = (format!("{does} and sign out"), format!("{does} only"));
             let nobody = shown(setup, "", true);
             assert_eq!((choices(&nobody), nobody["hasAccount"].as_bool()), (is(&[(does, false)]), Some(false)));
@@ -621,6 +648,7 @@ mod tests {
         assert_eq!(shown(false, false)["title"], "Disconnect iPhone?");
         assert!(shown(true, false)["line"].as_str().unwrap().contains("other phones"));
         assert_eq!(shown(false, true)["title"], "Couldn’t disconnect iPhone");
+        assert_eq!(super::setup(&Setup::Remove { failed: true }, None, Phone::None, &Computer::default())["data"]["title"], "Couldn’t remove this computer");
     }
 
     #[test]
