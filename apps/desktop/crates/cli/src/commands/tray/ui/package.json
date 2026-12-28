@@ -299,12 +299,13 @@
       {"id": "n24", "component": "Row", "title": "Quit", "surface": "flat", "pressable": true, "on": {"press": {"event": {"name": "quit"}}}},
       {"id": "n25", "component": "Section", "children": ["n24"]},
       {"id": "n26", "component": "Card", "padded": false, "visible": {"@path": "/unpaired"}, "children": ["n25"]},
+      {"id": "n27", "component": "Text", "text": {"@path": "/listed"}, "variant": "body", "visible": {"@path": "/signedOut"}, "style": {"fontSize": 13, "lineHeight": 18, "color": "$color.mutedForeground", "paddingLeft": 4, "paddingRight": 4}},
       {"id": "con_icon", "component": "Icon", "name": {"@path": "icon"}, "size": "default"},
       {"id": "con_out", "component": "Button", "label": {"@path": "button"}, "size": "sm", "variant": "secondary", "on": {"press": {"event": {"name": "connected", "context": {"what": {"@path": "what"}, "id": {"@path": "id"}}}}}},
       {"id": "con", "component": "Row", "title": {"@path": "title"}, "subtitle": {"@path": "detail"}, "surface": "flat", "slots": {"leading": "con_icon", "trailing": "con_out"}},
       {"id": "con_rows", "component": "Section", "children": {"componentId": "con", "path": "/connected", "key": "id"}},
       {"id": "connected", "component": "Card", "padded": false, "visible": {"@path": "/hasConnected"}, "children": ["con_rows"]},
-      {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n23", "n9", "connected", "n14", "n18", "n26"]}
+      {"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 14, "padding": 16, "backgroundColor": "$color.background"}, "children": ["n3", "n23", "n9", "connected", "n27", "n14", "n18", "n26"]}
     ]},
     "home": {"components": [
       {"id": "n1", "component": "Text", "text": {"@path": "/name"}, "variant": "label", "style": {"fontSize": 15, "fontWeight": 600, "flexShrink": 1, "minWidth": 0}, "truncate": "end"},

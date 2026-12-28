@@ -20,7 +20,7 @@ pub enum Setup {
     Works,
     /// Nothing went through: what. `connect`: trying again starts over.
     Trouble { title: String, line: &'static str, connect: bool },
-    /// Signed out here, but something stayed on the server: what.
+    /// Signed out here, but not all of it on the server: what to do.
     Left(api::users::Left),
     /// "Remove this computer", asked once more.
     Remove { failed: bool },
@@ -170,6 +170,8 @@ fn shown(setup: &Setup, info: Option<&Info>, phone: Phone, computer: &Computer) 
     }
 }
 
+const IF_OUT: &str = "If you sign out, this computer stays in your list of devices.";
+
 /// Asks before a pairing ends. The account that is signed in here doesn't go
 /// with it, so the question says so and offers both; "and sign out" comes
 /// first when the phone's scan had signed it in.
@@ -181,7 +183,7 @@ fn question(computer: &Computer, title: String, line: &str, does: &str) -> Value
         Some(_) if computer.scan_account => (both, Some(only)),
         Some(_) => (only, Some(both)),
     };
-    let account = email.map(|email| format!("Exponential stays signed in as {email}.")).unwrap_or_default();
+    let account = email.map(|email| format!("Exponential stays signed in as {email}. {}", IF_OUT)).unwrap_or_default();
     let (has_second, second) = (second.is_some(), second.unwrap_or_default());
     screen(
         "disconnect",
@@ -278,6 +280,8 @@ pub struct Computer {
     pub emails: std::collections::BTreeMap<String, String>,
     /// The account came from the scan of the phone that is connected.
     pub scan_account: bool,
+    /// Signed out a moment ago, on this page.
+    pub signed_out: bool,
     pub auto_update: bool,
     /// "Run in the background"; `None` = no service here yet.
     pub background: Option<bool>,
@@ -380,7 +384,7 @@ pub fn settings(computer: &Computer, info: Option<&Info>) -> Value {
         None => "—".to_string(),
     };
     let connected = connected(computer);
-    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some(), "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired, "unpaired": !computer.paired, "hasConnected": !connected.is_empty(), "connected": connected})
+    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some(), "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired, "unpaired": !computer.paired, "hasConnected": !connected.is_empty(), "connected": connected, "signedOut": computer.signed_out, "listed": api::users::SIGNED_OUT.1})
 }
 
 /// #EXP-2939: this computer's CI and voice agent, beside [`Computer`].
@@ -470,9 +474,9 @@ mod tests {
 
     #[test]
     fn what_a_sign_out_left_is_told_once() {
-        let left = setup(&Setup::Left(api::users::COMPUTER_LEFT), None, Phone::None);
+        let left = setup(&Setup::Left(api::users::SERVER_MISSED), None, Phone::None);
         assert_eq!(left["screen"], "trouble");
-        assert_eq!(left["data"]["title"], api::users::COMPUTER_LEFT.0);
+        assert_eq!(left["data"]["title"], api::users::SERVER_MISSED.0);
         assert_eq!((&left["data"]["button"], &left["data"]["hasLater"]), (&json!("OK"), &json!(false)));
     }
 
@@ -637,7 +641,7 @@ mod tests {
             assert_eq!((choices(&nobody), nobody["hasAccount"].as_bool()), (is(&[(does, false)]), Some(false)));
             let scan = shown(setup, "anna@example.com", true);
             assert_eq!(choices(&scan), is(&[(&both, true), (&only, false)]));
-            assert_eq!(scan["account"], "Exponential stays signed in as anna@example.com.");
+            assert_eq!(scan["account"], format!("Exponential stays signed in as anna@example.com. {IF_OUT}"));
             assert_eq!(choices(&shown(setup, "anna@example.com", false)), is(&[(&only, false), (&both, true)]));
         }
     }

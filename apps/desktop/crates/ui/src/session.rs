@@ -376,7 +376,8 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) -> flume::Receiver<()> {
             let _ = cx.update(|cx| {
                 crate::feedback::Blocking::end(cx);
                 if let Some((title, what_to_do)) = left {
-                    crate::toast::show_in_active_window(crate::toast::Toast::error(title).description(what_to_do), cx);
+                    let toast = if left == Some(api::users::SIGNED_OUT) { crate::toast::Toast::info(title) } else { crate::toast::Toast::error(title) };
+                    crate::toast::show_in_active_window(toast.description(what_to_do), cx);
                 }
             });
         })
