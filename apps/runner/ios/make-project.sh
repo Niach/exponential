@@ -4,8 +4,7 @@
 # capability modules (ITMS-90683: a linked privacy API needs its purpose
 # string, so an undeclared one is never linked), with Info.plist from
 # runner.json (bundle id, name, version, the deep-link scheme) and the
-# purpose strings from the package's `why`s (`capabilities[]`, or a format 7
-# app's device ports); then optionally
+# purpose strings from the `why`s of the app's device ports; then optionally
 # builds it with xcodebuild. E7's `exponential bundle --target ios` calls it,
 # here or on a remote Mac, under the ios lane (scripts/lanes/runner-ios.sh).
 #
@@ -18,7 +17,7 @@
 # --modules      the capability modules to link (E7 passes bundle.json's
 #                `manifest::ios_modules`); --capabilities photos,share is the
 #                short form (photos → ExponentialEnginePhotos…); default = the
-#                package manifest's scopes through packages/eengine/fixtures/bundle.json
+#                app's device ports through packages/eengine/fixtures/bundle.json
 #                `permissions.ios.modules` (THE one mapping, also in the kit)
 # --purposes     a JSON object {Info.plist key: text} (E7 passes `manifest::ios_purposes`);
 #                default = bundle.json `permissions.ios.purposes` of the linked
@@ -76,7 +75,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 BUNDLE="$(cd "$BUNDLE" && pwd)"
 
-# runner.json + the manifest → the project spec, Info.plist and the capability glue.
+# runner.json + the device ports → the project spec, Info.plist and the capability glue.
 python3 -I - "$BUNDLE" "$OUT" "$HERE" "$ENGINE" "$EUI" "$CAPS_SET" "$CAPS" "$CONTRACT" "$MODULES" "$PURPOSES" "$ICON" "$TEAM" "$PROFILE" "$IDENTITY" <<'PY'
 import json, os, re, sys
 bundle, out, here, engine, eui, caps_set, caps_arg, contract, modules_arg, purposes_arg, icon, team, profile, identity = sys.argv[1:15]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #VAPP-271: THE (format 7) Photobook flow on a simulator of its own, driven by XCUITest
+# #VAPP-271: THE Photobook flow on a simulator of its own, driven by XCUITest
 # (PhotobookFlowTests.swift; never the real screen). Boots a fresh iPhone,
 # installs the bundle's simulator build (`EENGINE_BUNDLE_IOS_SIMULATOR=1
 # exponential bundle … --target ios`), adds 3 photos (`simctl addmedia`),

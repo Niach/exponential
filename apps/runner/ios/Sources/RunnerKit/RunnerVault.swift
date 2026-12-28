@@ -6,7 +6,7 @@ import Foundation
 import Security
 import ExponentialEngine
 
-/// The Keychain as the Engine's `Vault` (grants, the last screen, the device uuid).
+/// The Keychain as the Engine's `Vault` (the last screen, the device uuid).
 public final class KeychainVault: Vault, @unchecked Sendable {
     let service: String
 

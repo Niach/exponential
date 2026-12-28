@@ -1,8 +1,7 @@
-// #VAPP-271: THE (format 7) Photobook flow on the iOS runner, end to end on a
+// #VAPP-271: THE Photobook flow on the iOS runner, end to end on a
 // simulator: Albums (empty) → a new album → Export PDF without a page (the
 // app's own answer) → Add photos (the picker closed, then 3 picked) → a page
-// of thumbnails → Export PDF → Share and Save. Installing the app is the yes:
-// no consent sheet, no Permissions entry. Drives the INSTALLED bundle by its id (check-flow.sh installs it and
+// of thumbnails → Export PDF → Share and Save. Drives the INSTALLED bundle by its id (check-flow.sh installs it and
 // adds the photos with `simctl addmedia`, then checks the PDF in the app's
 // container). Screenshots go to $FLOW_SHOTS (TEST_RUNNER_FLOW_SHOTS).
 import XCTest
@@ -23,8 +22,6 @@ final class PhotobookFlowTests: XCTestCase {
         // Albums, empty.
         XCTAssertTrue(app.staticTexts["No albums yet"].waitForExistence(timeout: wait), dump("no empty Albums"))
         shot("ios-albums-empty")
-
-        XCTAssertFalse(app.buttons["Permissions"].exists, dump("a Permissions entry"))
 
         // A new album.
         let title = app.textFields.firstMatch
