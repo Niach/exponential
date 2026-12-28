@@ -189,6 +189,9 @@ vi.mock(`@/lib/trpc/voice`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/trpc/voice")>()),
   stopMeetingUnlessPrivate: h.stopMeetingUnlessPrivate,
 }))
+// #AOS-4: the member's models per job (model-jobs.real-db.test.ts).
+const storedModelJobs = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => null as unknown))
+vi.mock(`@/lib/trpc/model-jobs`, () => ({ storedModelJobs }))
 // #EXP-2363: which cloud device a session's install token belongs to.
 const cloud = vi.hoisted(() => ({ ofSession: vi.fn(), link: vi.fn() }))
 vi.mock(`@/lib/cloud/devices`, async (importOriginal) => ({
@@ -2191,6 +2194,16 @@ describe(`devices.heartbeat — work pull (EXP-481)`, () => {
     Awaited<ReturnType<typeof caller.heartbeat>>,
     { commands: unknown }
   >
+
+  it(`carries the member's models per job, null without a row (#AOS-4)`, async () => {
+    const beat = () => caller.heartbeat({ deviceId: `dev-1`, activeSessions: 0, defaultsSyncedAt: null })
+    h.state.updateReturning = heartbeatRow()
+    expect(await beat()).toMatchObject({ modelJobs: null })
+    const row = { jobs: { interface: { kind: `off` } }, updatedAt: `2026-12-28T10:00:00.000Z` }
+    storedModelJobs.mockResolvedValueOnce(row)
+    h.state.updateReturning = heartbeatRow()
+    expect(await beat()).toMatchObject({ modelJobs: row })
+  })
 
   it(`delivers pending commands with every beat`, async () => {
     h.state.updateReturning = heartbeatRow()
