@@ -65,7 +65,7 @@ import { commitRecordBatch, getAppRecord, listRecords, queryIssuesText, readAppR
 import { actionTools, engineRunnable, publishedReader, readerExposes, readerPackage, readerUpstreams, type ActionTool } from "@/lib/apps/app-reader"
 import { hostArgs, type StoredRow } from "@exp/eengine/express-host"
 import type { Invocation } from "@exp/eengine/express"
-import { runExpressAction, type ExpressApp, type ExpressRunResult } from "@/lib/apps/express-run"
+import { runExpressAction, type ExpressApp, type ExpressRunResult } from "@exp/eengine/express-run"
 
 /** The short error codes a broker answer starts with (`<code>: <words>`),
  * and how the audit reads each (@exp/emcp audit.json `callStatus`). */

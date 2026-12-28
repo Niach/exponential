@@ -19,7 +19,7 @@ import type { Expose, ToolAccess } from "@exp/emcp/exposes"
 import { hostFunctions, storedKind } from "@exp/eengine/express-host"
 import { exposeNameDestructive } from "@exponential_app/eui/host"
 import type { App } from "@/db/schema"
-import { expressApp, type ExpressApp } from "@/lib/apps/express-run"
+import { expressApp, type ExpressApp } from "@exp/eengine/express-run"
 import { expressUpstreams } from "@/lib/apps/express"
 
 export { expressUpstreams }

@@ -6,6 +6,7 @@
 
 import { builtinTheme } from "@exponential_app/eui"
 import type { LifecycleEvent } from "@exp/eengine"
+import { expressEngine, type ExpressEngine, type ExpressWasm } from "@exp/eengine/express"
 import { browserPlatform, openWebStorage, sqlClient, webCapabilities, type OpfsDirectory, type SqlDatabase } from "@exp/eengine/web"
 import runnerFixture from "@exp/eengine/fixtures/runner.json" with { type: "json" }
 
@@ -49,6 +50,17 @@ const readBundle = async (name: string): Promise<string | null> => {
   return response?.ok ? response.text() : null
 }
 
+/** The engine (packages/eengine/wasm, its own chunk), once; a failed load may be tried again. */
+let engine: Promise<ExpressEngine> | undefined
+const loadEngine = (): Promise<ExpressEngine> => {
+  engine ??= import(`@exp/eengine/wasm/eengine_express_wasm.js`).then(async (wasm) => {
+    await wasm.default()
+    return expressEngine(wasm as unknown as ExpressWasm)
+  })
+  engine.catch(() => (engine = undefined))
+  return engine
+}
+
 export function startRunner(): Runner {
   const wide = window.matchMedia(`(min-width: ${MD}px)`)
   let runner: Runner
@@ -63,6 +75,7 @@ export function startRunner(): Runner {
       return storage
     },
     capabilities,
+    loadEngine,
     hold: (waiting) => holdLock(navigator.locks, waiting),
     formFactor: wide.matches ? `wide` : `compact`,
     locale: navigator.language,

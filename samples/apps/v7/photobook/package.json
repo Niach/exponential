@@ -19,6 +19,7 @@
   "body": {
     "records": {
       "Album": {
+        "title": "Album",
         "fields": {
           "title": {
             "type": "Text"
@@ -26,34 +27,30 @@
           "cover": {
             "type": "Text?"
           }
-        },
-        "title": "Album"
+        }
       },
       "Page": {
+        "title": "Page",
         "fields": {
           "album": {
-            "type": "Text"
+            "type": "Ref<Album>"
           },
           "photos": {
             "type": "List<Text>",
-            "max": 1000
+            "max": 4
           },
           "caption": {
             "type": "Text?"
           }
-        },
-        "title": "Page"
+        }
       }
     },
     "ports": {
       "photos": {
         "kind": "device.photos",
         "ops": [
-          "get",
-          "list",
           "pick"
         ],
-        "scope": {},
         "why": "Pick the photos for an album."
       },
       "files": {
@@ -61,16 +58,13 @@
         "ops": [
           "save"
         ],
-        "scope": {},
         "why": "Save the album's PDF where you pick."
       },
       "print": {
         "kind": "device.print",
         "ops": [
-          "pdf",
-          "print"
+          "pdf"
         ],
-        "scope": {},
         "why": "Lay out the album as a PDF."
       },
       "share": {
@@ -78,15 +72,13 @@
         "ops": [
           "send"
         ],
-        "scope": {},
         "why": "Share the album's PDF."
       },
       "ui": {
         "kind": "ui",
         "ops": [
           "setSurface"
-        ],
-        "scope": {}
+        ]
       }
     },
     "actions": {
@@ -103,14 +95,14 @@
         "steps": [
           {
             "op": "require",
-            "expr": "size(trim(orElse(title, ''))) > 0",
+            "expr": "size(trim(title ?? '')) > 0",
             "else": "\"Name the album first\""
           },
           {
             "op": "insert",
             "kind": "Album",
             "fields": {
-              "title": "trim(orElse(title, ''))"
+              "title": "trim(title ?? '')"
             }
           },
           {
@@ -129,10 +121,6 @@
           {
             "name": "album",
             "type": "Ref<Album>"
-          },
-          {
-            "name": "cover",
-            "type": "Text?"
           },
           {
             "name": "caption",
@@ -155,7 +143,7 @@
           },
           {
             "op": "require",
-            "expr": "size(orElse(picked.photos, [])) > 0",
+            "expr": "size(picked.photos) > 0",
             "else": "\"No photos picked\""
           },
           {
@@ -163,7 +151,7 @@
             "kind": "Page",
             "fields": {
               "album": "album",
-              "photos": "orElse(picked.photos, []).map(p, p.fileId)",
+              "photos": "picked.photos.map(p, p.fileId)",
               "caption": "caption"
             }
           },
@@ -171,7 +159,7 @@
             "op": "update",
             "target": "album",
             "fields": {
-              "cover": "orElse((cover != null) && cover != '' ? null : (size(orElse(picked.photos, [])) > 0 ? orElse(picked.photos, [])[0].fileId : null), album.cover)"
+              "cover": "album.cover ?? (size(picked.photos) > 0 ? picked.photos[0].fileId : null)"
             }
           },
           {
@@ -190,11 +178,6 @@
           {
             "name": "page",
             "type": "Ref<Page>"
-          },
-          {
-            "name": "photos",
-            "type": "List<Text>",
-            "max": 1000
           }
         ],
         "uses": [
@@ -203,7 +186,7 @@
         "steps": [
           {
             "op": "require",
-            "expr": "size(photos) < 4",
+            "expr": "size(page.photos) < 4",
             "else": "\"A page holds 4 photos\""
           },
           {
@@ -211,20 +194,20 @@
             "port": "photos",
             "call": "pick",
             "args": {
-              "limit": "4 - size(photos)"
+              "limit": "4 - size(page.photos)"
             },
             "let": "picked"
           },
           {
             "op": "require",
-            "expr": "size(orElse(picked.photos, [])) > 0",
+            "expr": "size(picked.photos) > 0",
             "else": "\"No photos picked\""
           },
           {
             "op": "update",
             "target": "page",
             "fields": {
-              "photos": "orElse(photos + orElse(picked.photos, []).map(p, p.fileId), page.photos)"
+              "photos": "page.photos + picked.photos.map(p, p.fileId)"
             }
           }
         ]
@@ -236,8 +219,9 @@
             "type": "Text"
           },
           {
-            "name": "cover",
-            "type": "Text?"
+            "name": "blocks",
+            "type": "List<PdfBlocks>",
+            "max": 2000
           }
         ],
         "uses": [
@@ -247,7 +231,7 @@
         "steps": [
           {
             "op": "require",
-            "expr": "size(orElse(data.pages.rows, [])) > 0",
+            "expr": "blocks.exists(b, b.pageBreak ?? false)",
             "else": "\"Add a page first\""
           },
           {
@@ -256,7 +240,7 @@
             "call": "pdf",
             "args": {
               "title": "title",
-              "blocks": "[{'heading': title}] + ((cover != null) ? [{'image': cover}] : []) + sortBy(orElse(data.pages.rows, []).filter(p, size(p.photos) > 0).map(p, {'k': p.createdAt + p.id + '0', 'b': {'image': (size(orElse(p.photos, [])) > 0 ? orElse(p.photos, [])[0] : null)}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 1).map(p, {'k': p.createdAt + p.id + '1', 'b': {'image': (size(orElse(p.photos, [])) > 1 ? orElse(p.photos, [])[1] : null)}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 2).map(p, {'k': p.createdAt + p.id + '2', 'b': {'image': (size(orElse(p.photos, [])) > 2 ? orElse(p.photos, [])[2] : null)}}) + orElse(data.pages.rows, []).filter(p, size(p.photos) > 3).map(p, {'k': p.createdAt + p.id + '3', 'b': {'image': (size(orElse(p.photos, [])) > 3 ? orElse(p.photos, [])[3] : null)}}) + orElse(data.pages.rows, []).filter(p, has(p.caption)).map(p, {'k': p.createdAt + p.id + '4', 'b': {'text': p.caption}}) + orElse(data.pages.rows, []).map(p, {'k': p.createdAt + p.id + '/', 'b': {'pageBreak': true}}), 'k').map(x, x.b)"
+              "blocks": "blocks"
             },
             "let": "pdf"
           },
@@ -524,19 +508,22 @@
                         "default": "Album"
                       }
                     },
-                    "cover": {
+                    "blocks": {
                       "@call": "expr",
                       "args": {
-                        "expr": "orElse(orElse(albums, []).filter(a, a.id == id)[0].cover, '')",
+                        "expr": "[{'heading': orElse(orElse(albums, []).filter(a, a.id == id)[0].title, 'Album')}] + orElse(albums, []).filter(a, a.id == id).filter(a, has(a.cover)).map(a, {'image': a.cover}) + sortBy(pages.filter(p, size(p.photos) > 0).map(p, {'k': p.createdAt + p.id + '0', 'b': {'image': p.photos[0]}}) + pages.filter(p, size(p.photos) > 1).map(p, {'k': p.createdAt + p.id + '1', 'b': {'image': p.photos[1]}}) + pages.filter(p, size(p.photos) > 2).map(p, {'k': p.createdAt + p.id + '2', 'b': {'image': p.photos[2]}}) + pages.filter(p, size(p.photos) > 3).map(p, {'k': p.createdAt + p.id + '3', 'b': {'image': p.photos[3]}}) + pages.filter(p, has(p.caption)).map(p, {'k': p.createdAt + p.id + '4', 'b': {'text': p.caption}}) + pages.map(p, {'k': p.createdAt + p.id + '5', 'b': {'pageBreak': true}}), 'k').map(x, x.b)",
                         "vars": {
                           "albums": {
                             "@path": "/albums/rows"
                           },
                           "id": {
                             "@path": "/params/album"
+                          },
+                          "pages": {
+                            "@path": "/pages/rows"
                           }
                         },
-                        "default": ""
+                        "default": []
                       }
                     }
                   }
@@ -580,21 +567,6 @@
                     },
                     "caption": {
                       "@path": "/caption"
-                    },
-                    "cover": {
-                      "@call": "expr",
-                      "args": {
-                        "expr": "orElse(orElse(albums, []).filter(a, a.id == id)[0].cover, '')",
-                        "vars": {
-                          "albums": {
-                            "@path": "/albums/rows"
-                          },
-                          "id": {
-                            "@path": "/params/album"
-                          }
-                        },
-                        "default": ""
-                      }
                     }
                   }
                 }
@@ -763,9 +735,6 @@
                   "args": {
                     "page": {
                       "@path": "id"
-                    },
-                    "photos": {
-                      "@path": "photos"
                     }
                   }
                 }
@@ -940,10 +909,7 @@
         "run": {
           "action": "addPhotos",
           "args": {
-            "page": "a7b4bd043059ff498c73dfd036d4f0a4",
-            "photos": [
-              "f1"
-            ]
+            "page": "a7b4bd043059ff498c73dfd036d4f0a4"
           },
           "origin": "gesture",
           "now": "2026-01-01T00:00:00.000Z",
@@ -965,13 +931,96 @@
             ]
           }
         }
+      },
+      {
+        "name": "the PDF opens the finished album",
+        "given": {
+          "state": {},
+          "inputs": [
+            {
+              "port": "print",
+              "op": "pdf",
+              "result": {
+                "file": {
+                  "fileId": "p1",
+                  "name": "Summer.pdf",
+                  "mimeType": "application/pdf",
+                  "size": 1200
+                },
+                "pages": 1
+              }
+            }
+          ]
+        },
+        "run": {
+          "action": "exportPdf",
+          "args": {
+            "title": "Summer",
+            "blocks": [
+              {
+                "heading": "Summer"
+              },
+              {
+                "image": "f1"
+              },
+              {
+                "text": "At the lake"
+              },
+              {
+                "pageBreak": true
+              }
+            ]
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "outbox": [
+            {
+              "port": "ui",
+              "op": "setSurface",
+              "args": {
+                "path": "/pdf",
+                "value": {
+                  "fileId": "p1",
+                  "name": "Summer.pdf",
+                  "mimeType": "application/pdf",
+                  "size": 1200
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "an album without pages has no PDF",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "exportPdf",
+          "args": {
+            "title": "Summer",
+            "blocks": [
+              {
+                "heading": "Summer"
+              }
+            ]
+          },
+          "origin": "gesture",
+          "now": "2026-01-01T00:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "rolledBack",
+          "code": "require",
+          "message": "Add a page first"
+        }
       }
     ]
-  },
-  "hash": "blake3:80ff3edd1f638768de1f00b69cc13a9fc852d097f4a5d7ddeb3aec8403fa2f9a",
-  "signature": {
-    "alg": "ed25519",
-    "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "kKrgGg1Df4oqWR1Do3RKdyYDY0Hml1-AEm3oDKC4ESB3vTo1VeOv8rFE5mrrK03LCIvxOehlzcZeDxtsm_3HDA"
   }
 }

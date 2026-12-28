@@ -35,7 +35,7 @@ import type { Page } from "@playwright/test"
 import { runAction } from "@exponential_app/eui/host"
 import { expressEngine, type ExpressEngine, type ExpressWasm } from "@exp/eengine/express"
 import { kindName7 } from "@exp/eengine/express-host"
-import { expressApp, runExpressAction, type CommitWrite } from "@/lib/apps/express-run"
+import { expressApp, runExpressAction, type CommitWrite } from "@exp/eengine/express-run"
 import { stubAnswer, stubPortKinds } from "@/lib/apps/express-stub-ports"
 import { PARITY_NOW, actionParams, hasOptionalDate, knownDifference, mainActions, parityArgs, portAction, rowDiff, screenDiff, type ReadRow, type ScreenSet } from "@/lib/apps/express-parity"
 

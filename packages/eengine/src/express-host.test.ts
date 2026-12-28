@@ -1,4 +1,6 @@
 // #VAPP-324: src/express-host.ts replays every case of fixtures/express-host.json.
+import devicePorts from "../fixtures/device-ports.json" with { type: "json" }
+import { deviceKinds } from "./tools"
 import { describe, expect, test } from "bun:test"
 import fx from "../fixtures/express-host.json" with { type: "json" }
 import { HOST_PORT_KINDS, HOST_SERVED_KINDS, hostFunctions, screenCalls, decText, exponentialFunction, exponentialOp, hostArgs, hostChanges, hostOutbox, hostPortCall, hostState, hostView, kindName7, refOf, replayPorts, storedKind, uuidOf } from "./express-host"
@@ -67,6 +69,16 @@ describe(`express-host.json ports`, () => {
     expect(r.pending()).toEqual({ function: `exponential_issues_list`, args: { limit: 2 } })
     expect(replayPorts(f.portBody, []).ports(`http`, `https.get`, {}, `p`)).toEqual({ error: `portUnavailable` })
   })
+})
+
+// #AOS-3: the device ports of a host that provides capabilities.
+describe(`device-ports.json`, () => {
+  const { body } = devicePorts
+  const devices = deviceKinds(devicePorts.served)
+  for (const c of devicePorts.callCases) test(`portCall ${c.id}`, () => expect(hostPortCall({ body, devices, port: c.port, op: c.op, args: c.args }) as unknown).toEqual(c.expect))
+  for (const c of devicePorts.outboxCases) test(`outbox ${c.id}`, () => expect(hostOutbox({ body, devices, outbox: c.outbox }) as unknown).toEqual(c.expect))
+  for (const c of devicePorts.functionCases) test(`hostFunctions ${c.id}`, () => expect(hostFunctions(body, deviceKinds(c.served))).toEqual(c.expect))
+  test(`an exported app's kinds`, () => expect(Object.keys(deviceKinds()).sort()).toEqual(devicePorts.exported))
 })
 
 // #VAPP-340: the screens' direct host calls.

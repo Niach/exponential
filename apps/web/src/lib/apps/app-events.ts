@@ -27,7 +27,7 @@ import { rateAllows } from "@exp/emcp/automations"
 import { db } from "@/db/connection"
 import { agents, appEventCursors, appEventRuns, apps, events, teams, users, type Event } from "@/db/schema"
 import { runInAutomation, type RecordTriggerOp } from "@/lib/apps/automation-scope"
-import { expressApp } from "@/lib/apps/express-run"
+import { expressApp } from "@exp/eengine/express-run"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)

@@ -8,7 +8,7 @@ import { resolve } from "node:path"
 import { expressEngine, type ExpressWasm } from "@exp/eengine/express"
 import * as wasm from "@exp/eengine/wasm/eengine_express_wasm.js"
 import envelope from "../../../../../samples/apps/v7/time-tracker/package.json"
-import { commitWrites, expressApp, runExpressAction, type CommitWrite, type ExpressRunDeps, type UiEffect } from "./express-run"
+import { commitWrites, expressApp, runExpressAction, type CommitWrite, type ExpressRunDeps, type UiEffect } from "@exp/eengine/express-run"
 
 wasm.initSync({ module: readFileSync(resolve(__dirname, `../../../../../packages/eengine/wasm/eengine_express_wasm_bg.wasm`)) })
 const engine = expressEngine(wasm as unknown as ExpressWasm)

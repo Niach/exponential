@@ -6,6 +6,7 @@
 import type { HubOutcome } from "@exp/emcp"
 
 import fixture from "../fixtures/device-ports.json" with { type: "json" }
+import type { PortKinds } from "./express-host"
 import { renderPdf } from "./pdf"
 
 export type JsonSchema = Record<string, unknown>
@@ -32,6 +33,11 @@ export interface NativeCapability {
   name: string
   call(tool: string, args: Record<string, unknown>): Promise<unknown>
 }
+
+/** The device port kinds a host serves (device-ports.json): every exported
+ *  app's (`exported`), or the named ones. */
+export const deviceKinds = (kinds: readonly string[] = fixture.exported): PortKinds =>
+  Object.fromEntries(Object.entries(fixture.portKinds as unknown as PortKinds).filter(([kind]) => kinds.includes(kind)))
 
 /** `bridgeCall`'s `native` over a host's capabilities: `photos_pick` → the
  *  `photos` provider's `pick`; a capability the host lacks answers `unavailable`. */

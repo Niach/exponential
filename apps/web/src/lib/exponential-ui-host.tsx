@@ -60,7 +60,7 @@ import { hostZone, zoneDay } from "@exp/domain-contract/team-zone"
 import { VIA_APP_HEADER, viaAppClaim, viaAppHeaderValue, type ViaAppClaim } from "@exp/domain-contract/via-app"
 import { kindName7 } from "@exp/eengine/express-host"
 import { loadExpressEngine, webDevice } from "@/lib/apps/express-engine"
-import { expressApp, runExpressAction, type ExpressApp, type UiEffect } from "@/lib/apps/express-run"
+import { expressApp, runExpressAction, type ExpressApp, type UiEffect } from "@exp/eengine/express-run"
 import { ACTION_CALL_PREFIX, NAVIGATE_FUNCTION, RecordRefusal, actionCallName, kindTransitions, migrateRecord, packageMigrations, readableRows, type AppAccessLevel, type RecordMigration } from "@exponential_app/eui/host"
 import { trpcErrorCode, trpcErrorMessage } from "@/lib/trpc-error"
 import { grantableTools } from "@/lib/app-grants"
@@ -572,7 +572,7 @@ export interface AppHostOptions {
    *  rows read through `migrateRecord` (copies, nothing written). */
   migrateFrom?: string | null
   /** #VAPP-324: the format 7 app the packages' one view was projected
-   *  from: its actions run through the engine (lib/apps/express-run.ts). */
+   *  from: its actions run through the engine (@exp/eengine/express-run). */
   express?: ExpressApp | null
 }
 
