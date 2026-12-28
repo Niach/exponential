@@ -235,7 +235,7 @@ pub fn served_root(data_dir: &Path, registry: &Registry) -> anyhow::Result<Optio
     Ok(runner::machine::adopt_root(data_dir, &kinds, &registry.ids()))
 }
 
-/// What `daemon install` (and a tray sign-in) is about to run. A machine
+/// What `daemon install` (and a sign-in: `login`, the tray's) is about to run. A machine
 /// whose registry holds only other kinds (an ARC) needs no Exponential
 /// account; one that is signed in by now becomes the root backend beside
 /// them. With no backend registered the daemon adopts the sign-in itself.

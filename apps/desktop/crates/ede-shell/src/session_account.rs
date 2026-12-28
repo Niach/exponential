@@ -192,7 +192,7 @@ mod tests {
         let own = api::account_db_path(&shell_data, &account.id);
         std::fs::create_dir_all(own.parent().unwrap()).unwrap();
         std::fs::write(&own, "db").unwrap();
-        assert_eq!(sign_out(&auth, &data, &account, false), Some(Some(api::users::COMPUTER_LEFT)), "no server there");
+        assert_eq!(sign_out(&auth, &data, &account, false), Some(Some(api::users::SERVER_MISSED)), "no server there");
         assert!(auth.accounts().is_empty() && auth.signed_in_accounts().is_empty());
         assert!(!home.exists());
         wipe_when_forgotten(auth.clone(), shell_data, account.id.clone());

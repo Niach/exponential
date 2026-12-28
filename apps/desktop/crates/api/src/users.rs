@@ -356,16 +356,24 @@ pub const KEY_LEFT: Left = ("Couldn't revoke this computer's key", "Delete it un
 
 /// The sign-out never reached the server. Removing the computer there ends
 /// its sign-ins and keys too (#EXP-2934).
-pub const COMPUTER_LEFT: Left = ("Your account may still list this computer", "Remove it under Settings → Devices.");
+pub const SERVER_MISSED: Left = ("Couldn't reach Exponential to sign out there", "Remove this computer under Settings → Devices.");
+
+/// Signed out everywhere. The entry in the list stays on purpose: it holds
+/// the name, the teams it is shared with, the agents that run on it.
+pub const SIGNED_OUT: Left = ("Signed out", "This computer stays in your list of devices until you remove it there.");
 
 /// What stays after a sign-out: `keys` = [`revoke_computer_keys`]' answer,
 /// `session` = the server-side sign-out's. A session the server refuses is
 /// one that is over.
-pub fn left(keys: &Result<(), ApiError>, session: &Result<(), ApiError>) -> Option<Left> {
+pub fn left(keys: &Result<bool, ApiError>, session: &Result<(), ApiError>) -> Option<Left> {
     match (keys, session) {
-        (_, Err(err)) if !matches!(err, ApiError::Unauthorized) => Some(COMPUTER_LEFT),
+        (_, Err(err)) if !matches!(err, ApiError::Unauthorized) => Some(SERVER_MISSED),
         (Err(_), _) => Some(KEY_LEFT),
-        (Ok(()), _) => None,
+        // Only this says that the session still stood, and the computer with
+        // it: the server says yes to the sign-out of a dead one too.
+        (Ok(true), _) => Some(SIGNED_OUT),
+        // Removed from the list already, or it never got into it.
+        (Ok(false), _) => None,
     }
 }
 
@@ -394,12 +402,13 @@ fn key_is_dead(trpc: &TrpcClient, key: String) -> bool {
 /// The files go either way. An error = a key may still be valid on the
 /// server. A refused session alone doesn't say so: whoever removed this
 /// computer from the account ended its keys with it, but keys outlive a
-/// session that expired. Then the keys themselves are tried.
-pub fn revoke_computer_keys(trpc: &TrpcClient, data_dir: &std::path::Path, account_id: &str) -> Result<(), ApiError> {
+/// session that expired. Then the keys themselves are tried. `true` = the
+/// session revoked one: it was valid until now.
+pub fn revoke_computer_keys(trpc: &TrpcClient, data_dir: &std::path::Path, account_id: &str) -> Result<bool, ApiError> {
     let backends = std::fs::read_dir(data_dir.join("backends"));
     let dirs = std::iter::once(data_dir.to_path_buf()).chain(backends.into_iter().flatten().flatten().map(|dir| dir.path()));
     let stores: Vec<TokenStore> = dirs.map(TokenStore::new).collect();
-    let mut failed = None;
+    let (mut failed, mut stood) = (None, false);
     // Again: a session that starts right now may have made a new one.
     for _ in 0..3 {
         let keys: Vec<(Option<String>, Option<String>)> = stores.iter().flat_map(|store| store.keys(account_id)).collect();
@@ -421,11 +430,11 @@ pub fn revoke_computer_keys(trpc: &TrpcClient, data_dir: &std::path::Path, accou
             match revoked {
                 Err(ApiError::Unauthorized) if key.is_some_and(|key| key_is_dead(trpc, key)) => {}
                 Err(err) => failed = Some(err),
-                Ok(()) => {}
+                Ok(()) => stood = true,
             }
         }
     }
-    failed.map_or(Ok(()), Err)
+    failed.map_or(Ok(stood), Err)
 }
 
 /// `mcpGrants.hasAny` — query (GET): whether the user has authorized any MCP
@@ -942,14 +951,14 @@ mod tests {
         fill(true);
         stores[0].set("other", SecretKind::PersonalApiKey, "expu_other").unwrap();
         stores[0].set("other", SecretKind::PersonalApiKeyId, "other-key").unwrap();
-        revoke_computer_keys(&client(&base), &dir.0, "acct").unwrap();
+        assert!(revoke_computer_keys(&client(&base), &dir.0, "acct").unwrap());
         let mut ids: Vec<String> = revoked.try_iter().collect();
         ids.sort();
         assert_eq!(ids, ["key-0", "key-1", "team-key-0", "team-key-1"]);
         assert!(gone());
         assert_eq!(stores[0].key_ids("other"), [Some("other-key".to_string())], "another account's stays");
         // Nothing stored: nothing asked.
-        revoke_computer_keys(&client(&base), &dir.0, "acct").unwrap();
+        assert!(!revoke_computer_keys(&client(&base), &dir.0, "acct").unwrap());
         assert!(revoked.is_empty());
         // A key that can't be read is revoked by its id.
         fill(true);
@@ -1007,6 +1016,7 @@ mod tests {
             store.set("acct", SecretKind::AgentTeamKeyId("t-1".into()), "key-t1").unwrap();
             let result = revoke_computer_keys(&client(&refusing_server(alive)), &dir.0, "acct");
             assert!(store.key_ids("acct").is_empty());
+            assert!(!matches!(result, Ok(true)), "the session revoked nothing");
             result.is_ok()
         };
         assert!(revoke(200, "expu_dead", "expu_dead_team"), "the computer was removed");
@@ -1025,13 +1035,15 @@ mod tests {
     fn what_a_sign_out_left() {
         let gone = || Err(ApiError::Unauthorized);
         let offline = || Err(ApiError::Transport { message: "x".into(), offline: true });
-        assert_eq!(left(&Ok(()), &Ok(())), None);
-        assert_eq!(left(&Ok(()), &gone()), None, "the session was over");
-        assert_eq!(left(&gone(), &gone()), Some(KEY_LEFT));
-        assert_eq!(left(&offline(), &Ok(())), Some(KEY_LEFT));
-        assert_eq!(left(&offline(), &offline()), Some(COMPUTER_LEFT));
-        assert_eq!(left(&Ok(()), &offline()), Some(COMPUTER_LEFT));
-        assert_eq!(left(&Ok(()), &Err(ApiError::Http { status: 500, message: "x".into() })), Some(COMPUTER_LEFT));
+        let refused = || Err(ApiError::Unauthorized);
+        assert_eq!(left(&Ok(true), &Ok(())), Some(SIGNED_OUT));
+        assert_eq!(left(&Ok(false), &Ok(())), None, "removed already: the server says yes all the same");
+        assert_eq!(left(&Ok(false), &gone()), None);
+        assert_eq!(left(&refused(), &gone()), Some(KEY_LEFT));
+        assert_eq!(left(&Err(ApiError::Decode("x".into())), &Ok(())), Some(KEY_LEFT));
+        assert_eq!(left(&refused(), &offline()), Some(SERVER_MISSED));
+        assert_eq!(left(&Ok(true), &offline()), Some(SERVER_MISSED));
+        assert_eq!(left(&Ok(true), &Err(ApiError::Http { status: 500, message: "x".into() })), Some(SERVER_MISSED));
     }
 
     /// A key that was revoked while its sign-out runs gets no successor.

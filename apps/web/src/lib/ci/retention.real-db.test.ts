@@ -35,6 +35,7 @@ async function fixture(tx: RealDbTx) {
     jobs?: Array<`completed` | `queued` | `in_progress`>
     pullRequestId?: string
     mergeTrainId?: string
+    rerunOf?: string
   }) => {
     const at = ago(opts.daysAgo)
     const [row] = await tx
@@ -50,6 +51,7 @@ async function fixture(tx: RealDbTx) {
         state: opts.state ?? `success`,
         pullRequestId: opts.pullRequestId ?? null,
         mergeTrainId: opts.mergeTrainId ?? null,
+        rerunOf: opts.rerunOf ?? null,
         createdAt: at,
         startedAt: at,
         completedAt: opts.state === `pending` ? null : at,
@@ -129,6 +131,20 @@ describe.skipIf(!ready.ok)(`ci retention (real db)`, { timeout: 60_000 }, () => 
       expect(Number(tails.rows[0]!.n)).toBe((all.length - due.length) * 2 - 1)
       expect(await applyCiRetention(NOW, tx)).toBe(0)
       expect(await countCiRetention(NOW, tx)).toEqual({ runs: 0, jobs: 0, logBytes: 0 })
+    })
+  })
+
+  it(`a run stays while a re-run of it has open jobs`, async () => {
+    await inRollback(async (tx) => {
+      const { run } = await fixture(tx)
+      const days = CI_RETENTION.days
+      const rerunOpen = await run({ daysAgo: days + 9 })
+      const rerunDone = await run({ daysAgo: days + 8 })
+      const open = await run({ daysAgo: 1, state: `pending`, jobs: [`completed`, `queued`], rerunOf: rerunOpen })
+      const done = await run({ daysAgo: 1, rerunOf: rerunDone })
+      await applyCiRetention(NOW, tx)
+      const left = await tx.select({ id: ciRuns.id, rerunOf: ciRuns.rerunOf }).from(ciRuns).where(inArray(ciRuns.id, [rerunOpen, rerunDone, open, done]))
+      expect(new Map(left.map((row) => [row.id, row.rerunOf]))).toEqual(new Map([[rerunOpen, null], [open, rerunOpen], [done, null]]))
     })
   })
 

@@ -120,7 +120,7 @@ pub fn adopt_root(data_dir: &Path, kinds: &Kinds, taken: &[&str]) -> Option<Entr
 /// Signs `account_id` out of Exponential on this computer (`exponential
 /// logout`, in its own process: what it closes belongs to other backends'
 /// workers). Everything else stays: the ARC, the CLIs' logins, the daemon.
-/// `Some` = signed out here, but something stayed on the server.
+/// `Some` = signed out here, and what the person should know of the server.
 pub fn sign_out(dir: &Path, account_id: &str) -> Result<Option<api::users::Left>, String> {
     let exe = runner_core::host::running_exe().map_err(|err| err.to_string())?;
     let done = terminal::process::background_command(exe)
@@ -133,7 +133,8 @@ pub fn sign_out(dir: &Path, account_id: &str) -> Result<Option<api::users::Left>
         .map_err(|err| err.to_string())?;
     // Its words name the account: not for a log.
     let said = String::from_utf8_lossy(&done.stderr);
-    let left = [api::users::KEY_LEFT, api::users::COMPUTER_LEFT].into_iter().find(|(title, _)| said.contains(title));
+    let left = [api::users::KEY_LEFT, api::users::SERVER_MISSED].into_iter().find(|(title, _)| said.contains(title));
+    let left = left.or_else(|| String::from_utf8_lossy(&done.stdout).contains(api::users::SIGNED_OUT.1).then_some(api::users::SIGNED_OUT));
     done.status.success().then_some(left).ok_or_else(|| "The sign-out didn't finish.".to_string())
 }
 

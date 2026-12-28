@@ -13,6 +13,7 @@ pub fn logout(args: &[String]) -> CommandResult {
     // API key, not a session — sign-out would revoke a synthetic session and
     // leave the key untouched, so skip the call: keys are revoked under
     // Settings → Security.
+    let mut listed = None;
     if let Some(token) = ctx.auth.token(&ctx.account.id) {
         // The computer's keys first: the session revokes them.
         let keys = api::users::revoke_computer_keys(&ctx.trpc, &ctx.data_dir, &ctx.account.id);
@@ -35,9 +36,11 @@ pub fn logout(args: &[String]) -> CommandResult {
                 log::warn!("server-side sign-out failed (continuing locally): {err}");
             }
         }
-        // `runner::machine::sign_out` reads this line.
-        if let Some((title, what_to_do)) = api::users::left(&keys, &session) {
-            eprintln!("{title}. {what_to_do}");
+        // `runner::machine::sign_out` reads these lines.
+        match api::users::left(&keys, &session) {
+            Some(api::users::SIGNED_OUT) => listed = Some(api::users::SIGNED_OUT.1),
+            Some((title, what_to_do)) => eprintln!("{title}. {what_to_do}"),
+            None => {}
         }
     }
     // #EXP-2161: the members' Assistants this account hosts end here.
@@ -53,6 +56,9 @@ pub fn logout(args: &[String]) -> CommandResult {
         log::warn!("deleting the account's chat store failed: {err}");
     }
     println!("Signed out {}.", ctx.account.email);
+    if let Some(listed) = listed {
+        println!("{listed}");
+    }
     Ok(ExitCode::SUCCESS)
 }
 

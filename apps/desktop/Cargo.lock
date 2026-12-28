@@ -993,6 +993,7 @@ dependencies = [
  "log",
  "qrcode",
  "runner-core",
+ "runner-service",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
