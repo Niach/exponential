@@ -31,7 +31,7 @@ use arc_proto::transport::Transport;
 use backend_arc::accounts::{Moved, Why};
 use backend_arc::agent::{Agent, AgentEvent};
 use backend_arc::hub::{
-    cannot_hear, Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, IDLE_WAIT, LOAD_HOLD, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
+    cannot_hear, Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, HOLD_MAX, IDLE_WAIT, LOAD_HOLD, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
     THINKING_BEAT,
 };
 use backend_arc::modules::Modules;
@@ -1267,6 +1267,18 @@ fn a_held_question_ends_when_speech_does_not_come() {
     talk(&mut r, 5, 60);
     assert!(!not_ready(&r.tick(LOAD_HOLD - Duration::from_millis(1)).events));
     assert!(not_ready(&r.tick(Duration::from_millis(1)).events));
+    // It listens, and never stops hearing the start of something.
+    let mut r = start();
+    talk(&mut r, 5, 60);
+    r.run(Input::Speech(SpeechEvent::Listening { turn: 5 }));
+    let mut held = Duration::ZERO;
+    let idle = |events: &[Event]| events.contains(&Event::State { s: State::Idle });
+    while !idle(&r.tick(Duration::from_secs(1)).events) {
+        held += Duration::from_secs(1);
+        assert!(held < HOLD_MAX);
+        r.run(Input::Speech(SpeechEvent::Open { turn: 5 }));
+    }
+    assert!(held > LOAD_HOLD);
     // It fails while the question is held.
     let mut r = start();
     talk(&mut r, 5, 60);
@@ -1709,6 +1721,27 @@ fn a_turn_goes_on_while_the_phone_is_away() {
         assert!(got.events.contains(&reply(5)), "{away:?}: {:?}", got.events);
         assert!(!hear_out(&mut r, got).audio.is_empty());
     }
+}
+
+/// A question held for speech that never listens, its phone away meanwhile:
+/// the ARC is told so once it is back.
+#[test]
+fn a_held_question_is_not_lost_while_the_phone_is_away() {
+    let (_, mut r, prompts) = sealed_rig(json!({"listens": false}));
+    talk(&mut r, 5, 60);
+    gone(&mut r);
+    let got = r.tick(LOAD_HOLD);
+    assert!(got.events.is_empty(), "{:?}", got.events);
+    let told = Event::Reply { turn: 5, text: NOT_READY.into() };
+    assert!(ping(&mut r).events.contains(&told));
+    // It listens while the phone is away: asked all the same.
+    talk(&mut r, 6, 60);
+    gone(&mut r);
+    r.tick(THINKING_BEAT);
+    r.run(Input::Speech(SpeechEvent::Listening { turn: 6 }));
+    r.run(Input::Speech(SpeechEvent::Heard { turn: 6, text: "merge it".into() }));
+    r.tick(SETTLE);
+    assert_eq!(*prompts.lock().unwrap(), vec!["merge it".to_string()]);
 }
 
 #[test]

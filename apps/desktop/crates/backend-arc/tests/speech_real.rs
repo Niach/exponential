@@ -90,11 +90,6 @@ fn a_failed_download_is_told_and_tried_again() {
     std::fs::remove_dir_all(&data).unwrap();
 }
 
-/// A first start on a computer with a graphics card, WITH a network: it hears
-/// while the voice still downloads (2.2 GB), and speaks once that is done.
-///
-///   EXP_SPEECH_EXE=<exponential> EXP_SPEECH_NEW=<empty data dir> \
-///     cargo test -p backend-arc --test speech_real -- --ignored --nocapture the_voice
 /// A question with a pause in it, held until the recognizer has loaded, is
 /// heard whole: the hub closes it SETTLE after what was said last.
 #[test]
@@ -154,6 +149,11 @@ fn a_held_question_is_heard_whole() {
     assert_eq!(words.matches(&last).count(), 2, "both halves");
 }
 
+/// A first start on a computer with a graphics card, WITH a network: it hears
+/// while the voice still downloads (2.2 GB), and speaks once that is done.
+///
+///   EXP_SPEECH_EXE=<exponential> EXP_SPEECH_NEW=<empty data dir> \
+///     cargo test -p backend-arc --test speech_real -- --ignored --nocapture the_voice
 #[test]
 #[ignore = "needs the real `exponential`, a graphics card and 2.9 GB of downloads"]
 fn the_voice_follows_once_it_hears() {

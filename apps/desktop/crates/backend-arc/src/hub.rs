@@ -63,6 +63,8 @@ pub const SETTLE: Duration = Duration::from_millis(300);
 /// long rest: the whole question is held here (#ARC-40), so it is answered
 /// late instead of asked for again. Not while its files still download.
 pub const LOAD_HOLD: Duration = Duration::from_secs(20);
+/// A question closes this long after its end, whatever is still heard of it.
+pub const HOLD_MAX: Duration = Duration::from_secs(40);
 /// Speech that listens this long after `talk.start` has the sound so far come
 /// to it in one go: more words may follow the first ones.
 const LATE: Duration = Duration::from_secs(1);
@@ -1498,7 +1500,7 @@ impl Hub {
             return;
         }
         if text.is_empty() {
-            let listening = t.listening;
+            let (listening, left) = (t.listening, t.left);
             self.drop_turn(false);
             if self.cannot_hear() {
                 log::warn!("arc: turn {turn}: this computer can't hear; the ARC says so");
@@ -1511,14 +1513,19 @@ impl Hub {
                 log::warn!("arc: turn {turn}: speech is not listening yet (its models are still downloading or loading); the ARC was told to try again");
                 // As the phone's "No agent yet": notify, then idle, which
                 // the ARC shows as a toast after its talk screen.
-                self.event(
-                    arc,
-                    Event::Notify {
-                        title: None,
-                        text: NOT_READY.into(),
-                        priority: Priority::Normal,
-                    },
-                );
+                if left {
+                    // Its phone is away: said once it is back, not lost.
+                    self.answer(arc, turn, NOT_READY.into(), None, now);
+                } else {
+                    self.event(
+                        arc,
+                        Event::Notify {
+                            title: None,
+                            text: NOT_READY.into(),
+                            priority: Priority::Normal,
+                        },
+                    );
+                }
             }
             self.state(arc, State::Idle);
             return;
@@ -2016,8 +2023,8 @@ impl Hub {
         }
         let mut waits = None;
         if let Some(t) = self.turn.as_mut() {
-            if let Phase::Finishing { deadline, beat, .. } = &mut t.phase {
-                if now >= *deadline {
+            if let Phase::Finishing { ended, deadline, beat } = &mut t.phase {
+                if now >= *deadline || now.saturating_duration_since(*ended) >= HOLD_MAX {
                     self.finalize(now);
                 } else if now.saturating_duration_since(*beat) >= THINKING_BEAT {
                     *beat = now;
