@@ -21,6 +21,7 @@ import {
   LoadError,
   RUNNER_BUNDLE,
   createsOf,
+  cancelled,
   deviceKinds,
   engineViewer,
   localDeviceId,
@@ -302,9 +303,11 @@ export class Runner {
       this.toast(`failed`)
       return { decision: `allow`, error: `failed` }
     }
+    const rows = async () => (await storage.rows(instance.appId)).map((r) => ({ id: r.id, kind: r.kind, data: r.data ?? {}, authorId: r.authorId ?? null, createdBy: r.createdBy ?? null }))
     const result = await runExpressAction(app, instance.appId, action, call.args, {
       engine,
-      rows: (await storage.rows(instance.appId)).map((r) => ({ id: r.id, kind: r.kind, data: r.data ?? {}, authorId: r.authorId ?? null, createdBy: r.createdBy ?? null })),
+      rows: await rows(),
+      reload: rows,
       commit: async (writes) => {
         const answer = await instance.call(`records_batch`, { writes })
         if (`refused` in answer) throw new Error(answer.refused.message)
@@ -313,6 +316,7 @@ export class Runner {
       failed: (message) => this.toast(message),
       gate: async (c) => devices.refusal(c.function),
       call: (c) => devices.call(c.function, c.args),
+      cancelled,
       device: deviceId,
       inputs: (now) => ({ today: hostParams(now.getTime(), (ms) => -new Date(ms).getTimezoneOffset()).today, me: engineViewer({ kind: `local`, deviceId }).id ?? undefined }),
       writeId: this.ids,

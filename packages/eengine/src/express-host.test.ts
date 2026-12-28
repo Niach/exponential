@@ -1,6 +1,6 @@
 // #VAPP-324: src/express-host.ts replays every case of fixtures/express-host.json.
 import devicePorts from "../fixtures/device-ports.json" with { type: "json" }
-import { deviceKinds } from "./tools"
+import { cancelled, deviceKinds } from "./tools"
 import { describe, expect, test } from "bun:test"
 import fx from "../fixtures/express-host.json" with { type: "json" }
 import { HOST_PORT_KINDS, HOST_SERVED_KINDS, hostFunctions, screenCalls, decText, exponentialFunction, exponentialOp, hostArgs, hostChanges, hostOutbox, hostPortCall, hostState, hostView, kindName7, refOf, replayPorts, storedKind, uuidOf } from "./express-host"
@@ -78,6 +78,7 @@ describe(`device-ports.json`, () => {
   for (const c of devicePorts.callCases) test(`portCall ${c.id}`, () => expect(hostPortCall({ body, devices, port: c.port, op: c.op, args: c.args }) as unknown).toEqual(c.expect))
   for (const c of devicePorts.outboxCases) test(`outbox ${c.id}`, () => expect(hostOutbox({ body, devices, outbox: c.outbox }) as unknown).toEqual(c.expect))
   for (const c of devicePorts.functionCases) test(`hostFunctions ${c.id}`, () => expect(hostFunctions(body, deviceKinds(c.served))).toEqual(c.expect))
+  for (const c of devicePorts.cancelCases) test(`cancelled ${c.function} ${JSON.stringify(c.answer)}`, () => expect(cancelled(c.function, c.answer)).toBe(c.expect))
   test(`an exported app's kinds`, () => expect(Object.keys(deviceKinds()).sort()).toEqual(devicePorts.exported))
 })
 

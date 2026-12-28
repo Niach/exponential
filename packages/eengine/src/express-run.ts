@@ -6,7 +6,9 @@
 // the ENGINE (`./express`, the committed wasm): the stored rows → `hostState`,
 // the press's args → `hostArgs`, one `run`, then a committed run's
 // `hostChanges` land as ONE batch and only then the `ui` port's effects apply
-// (setSurface, toast, navigate). A rollback or a refusal = the failed-action
+// (setSurface, toast, navigate; a host with devices sets
+// before the calls, as their dialogs may be closed). A dialog the person closed ends the action without
+// a message: a read's lands nothing, an effect's keeps the commit. A rollback or a refusal = the failed-action
 // toast with the package's message. The ports a host answers beside `ui`:
 // `exponential` (#VAPP-340, express-host.json `portCallCases`/`outboxCases`)
 // and the device kinds it serves (#AOS-3, device-ports.json): each call is one
@@ -79,6 +81,8 @@ export function commitWrites(changes: readonly HostChange[]): CommitWrite[] {
   )
 }
 
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
+
 /** The declared port's kind (`body.ports.<port>.kind`). */
 const portKind = (body: Record<string, unknown>, port: string): string | null => {
   const ports = isObject(body.ports) ? body.ports : {}
@@ -98,6 +102,9 @@ export interface ExpressRunDeps {
   engine: ExpressEngine
   /** The app's stored rows (`app_records`, the viewer's synced ones). */
   rows: readonly StoredRow[]
+  /** The rows as they are now: a run that waited for a device's dialog is
+   *  planned over them before it lands (default: `rows` stand). */
+  reload?: () => Promise<readonly StoredRow[]>
   /** `apps.records.batch` with the writes, in ONE call. */
   commit: (writes: CommitWrite[], writeId: string) => Promise<void>
   /** A `ui` effect, right after the commit. */
@@ -111,6 +118,8 @@ export interface ExpressRunDeps {
   gate?: (call: HostCall) => Promise<string | null>
   /** #VAPP-340: run an allowed call (`exponential`: a tools/call as the viewer; a device's tool); its answer, or a throw. */
   call?: (call: HostCall) => Promise<unknown>
+  /** A host with devices: did the person close that call's dialog (`cancelled` of ./tools)? */
+  cancelled?: (name: string, answer: unknown) => boolean
   /** The port kinds beyond the engine's built-ins (the host's are `HOST_PORT_KINDS`; a check's stub adds its own). */
   portKinds?: Record<string, unknown>
   /** The `read`/`reserve` ports' answers (a check's stub; default: the `exponential` replay, else `webPorts`). */
@@ -130,47 +139,62 @@ export interface ExpressRunDeps {
 
 export type ExpressRunResult = { ok: true; writes: CommitWrite[]; calls: HostCall[] } | { error: string }
 
-
 /** Run one press of `action` (origin `gesture`, or `deps.origin`) to the end: engine, commit, ui. */
 export async function runExpressAction(app: ExpressApp, appId: string, action: string, args: Record<string, unknown>, deps: ExpressRunDeps): Promise<ExpressRunResult> {
   const fail = (message: string): ExpressRunResult => {
     deps.failed(message)
     return { error: message }
   }
-  const state = hostState({ body: app.body, rows: deps.rows })
   const now = deps.now?.() ?? new Date()
-  const invocation: Invocation = {
-    action,
-    args: hostArgs({ body: app.body, action, args, rows: deps.rows, inputs: { now: now.toISOString(), ...deps.inputs?.(now) } }),
-    origin: deps.origin ?? `gesture`,
-    now: now.toISOString(),
-    rand: deps.rand?.() ?? randHex(),
-    device: deps.device,
-  }
+  const rand = deps.rand?.() ?? randHex()
   const serves = !!deps.gate && !!deps.call
+  /** One engine run over `rows` with the reads answered so far: its outcome, or the read it waits for. */
+  const step = (rows: readonly StoredRow[], answers: readonly PortAnswer[]): { outcome: RunOutcome; pending: HostCall | null } => {
+    const replay = replayPorts(app.body, answers, app.devices)
+    const invocation: Invocation = {
+      action,
+      args: hostArgs({ body: app.body, action, args, rows, inputs: { now: now.toISOString(), ...deps.inputs?.(now) } }),
+      origin: deps.origin ?? `gesture`,
+      now: now.toISOString(),
+      rand,
+      device: deps.device,
+    }
+    const outcome = deps.engine.run(
+      { package: app.packageRef, body: app.engineBody, portKinds: { ...HOST_PORT_KINDS, ...app.devices, ...deps.portKinds }, state: hostState({ body: app.body, rows }), invocation, screenForms: true },
+      deps.ports ?? (serves ? replay.ports : webPorts)
+    )
+    return { outcome, pending: deps.ports ? null : replay.pending() }
+  }
+  let rows = deps.rows
+  const asked: HostCall[] = []
   const answers: PortAnswer[] = []
   let outcome: RunOutcome
-  for (;;) {
-    const replay = replayPorts(app.body, answers, app.devices)
-    try {
-      outcome = deps.engine.run(
-        { package: app.packageRef, body: app.engineBody, portKinds: { ...HOST_PORT_KINDS, ...app.devices, ...deps.portKinds }, state, invocation, screenForms: true },
-        deps.ports ?? (serves ? replay.ports : webPorts)
-      )
-    } catch (error) {
-      return fail(error instanceof Error ? error.message : String(error))
+  try {
+    for (;;) {
+      const next = step(rows, answers)
+      outcome = next.outcome
+      if (!next.pending) break
+      // A `read` of a port this host serves: gate it, run it, run again with its answer.
+      if (answers.length >= MAX_PORT_READS) return fail(`portFailed`)
+      const refused = await deps.gate!(next.pending)
+      if (refused !== null) return fail(refused)
+      const result = (await deps.call!(next.pending)) ?? null
+      if (deps.cancelled?.(next.pending.function, result)) return { ok: true, writes: [], calls: [] }
+      asked.push(next.pending)
+      answers.push({ result })
     }
-    const pending = deps.ports ? null : replay.pending()
-    if (!pending) break
-    // A `read` of a port this host serves: gate it, run it, run again with its answer.
-    if (answers.length >= MAX_PORT_READS) return fail(`portFailed`)
-    const refused = await deps.gate!(pending)
-    if (refused !== null) return fail(refused)
-    try {
-      answers.push({ result: (await deps.call!(pending)) ?? null })
-    } catch (error) {
-      return fail(error instanceof Error ? error.message : String(error))
+    // The dialogs took their time: what lands is planned over the records as
+    // they are now, if the run still asks for the same.
+    const fresh = asked.length && deps.reload ? await deps.reload() : rows
+    if (!same(fresh, rows)) {
+      rows = fresh
+      if (asked.some((call, i) => !same(step(rows, answers.slice(0, i)).pending, call))) return fail(`failed`)
+      const again = step(rows, answers)
+      if (again.pending) return fail(`failed`)
+      outcome = again.outcome
     }
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error))
   }
   if (outcome.outcome !== `committed`) return fail(outcome.message ?? outcome.code)
   // `seq` lives in the engine state (`$seq`), which no host stores
@@ -204,7 +228,7 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
     const refused = await deps.gate!(c)
     if (refused !== null) return fail(refused)
   }
-  const writes = commitWrites(hostChanges({ app: appId, body: app.body, rows: deps.rows, post: outcome.state }).changes)
+  const writes = commitWrites(hostChanges({ app: appId, body: app.body, rows, post: outcome.state }).changes)
   if (writes.length) {
     try {
       await deps.commit(writes, deps.writeId?.() ?? crypto.randomUUID())
@@ -212,14 +236,17 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
       return fail(error instanceof Error ? error.message : String(error))
     }
   }
+  const first = deps.cancelled ? ui.filter((e) => e.op === `setSurface`) : []
+  for (const effect of first) deps.ui(effect)
   for (const c of calls) {
     try {
-      await deps.call!(c)
+      const answer = await deps.call!(c)
+      if (deps.cancelled?.(c.function, answer)) return { ok: true, writes, calls }
     } catch (error) {
       return fail(error instanceof Error ? error.message : String(error))
     }
   }
-  for (const effect of ui) deps.ui(effect)
+  for (const effect of ui) if (!first.includes(effect)) deps.ui(effect)
   for (const entry of other) deps.effect?.(entry)
   return { ok: true, writes, calls }
 }

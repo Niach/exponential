@@ -24,6 +24,14 @@ const JPG = (devicePorts.pdfCases as { blobs?: Record<string, string> }[]).find(
 const ID = `at.exponential.samples.photobook`
 const { hash: _h, signature: _s, ...unsigned } = photobook as unknown as Record<string, unknown>
 
+type Body = { ports: Record<string, { ops: string[] }>; actions: Record<string, unknown> }
+/** The Photobook with its body changed. */
+const edited = (change: (body: Body) => void) => {
+  const file = structuredClone(unsigned) as { body: Body }
+  change(file.body)
+  return file
+}
+
 type Answer = (tool: string, args: Record<string, unknown>) => unknown
 async function open(natives: Record<string, Answer> = {}, file: unknown = unsigned) {
   const calls: [string, Record<string, unknown>][] = []
@@ -97,13 +105,71 @@ describe(`the format 7 Photobook`, () => {
   })
 
   test(`a false require lands nothing and says why`, async () => {
+    const t = await open()
+    expect((await t.press(`actions_exportPdf`, { title: `Summer`, blocks: [{ heading: `Summer` }] })).error).toBe(`Add a page first`)
+    expect(t.toast()).toEqual(runnerToast(`Add a page first`) as never)
+    expect(t.calls).toEqual([])
+  })
+
+  test(`a cancelled picker lands nothing and says nothing`, async () => {
     const t = await open({ photos: () => ({ structuredContent: { photos: [] } }) })
     const id = await album(t)
-    expect((await t.press(`actions_addPage`, { album: id })).error).toBe(`No photos picked`)
-    expect(t.toast()).toEqual(runnerToast(`No photos picked`) as never)
+    expect((await t.press(`actions_addPage`, { album: id })).error).toBeUndefined()
+    expect(t.calls).toHaveLength(1)
+    expect(t.toast()).toBeNull()
     expect(await t.rows(`Page`)).toEqual([])
-    await t.press(`actions_exportPdf`, { title: `Summer`, blocks: [{ heading: `Summer` }] })
-    expect(t.toast()).toEqual(runnerToast(`Add a page first`) as never)
+  })
+
+  // The person closes the first dialog: the second never opens, no toast; what was committed stays.
+  test(`a cancelled save, share or print ends the action quietly`, async () => {
+    const step = (port: string, call: string, args: Record<string, string>) => ({ op: `port`, port, call, args })
+    const save = step(`files`, `save`, { name: `"page.txt"`, text: `"one page"` })
+    const share = step(`share`, `send`, { text: `"one page"` })
+    const print = step(`print`, `print`, { fileId: `file` })
+    for (const [first, second, name, field] of [[save, share, `files`, `saved`], [share, save, `share`, `shared`], [print, share, `print`, `printed`]] as const) {
+      for (const done of [false, true]) {
+        const file = edited((body) => {
+          body.ports.print!.ops = [`print`, `pdf`]
+          body.ports.ui!.ops = [`setSurface`, `toast`]
+          body.actions.finish = {
+            params: [{ name: `file`, type: `Text` }],
+            uses: [`files`, `share`, `print`, `ui`],
+            steps: [{ op: `insert`, kind: `Album`, fields: { title: `"Autumn"` } }, step(`ui`, `setSurface`, { path: `"/draft"`, value: `"set"` }), first, second, step(`ui`, `toast`, { message: `"Done"` })],
+          }
+        })
+        const answers = { files: `saved`, share: `shared`, print: `printed` }
+        const t = await open(Object.fromEntries(Object.entries(answers).map(([n, f]) => [n, () => ({ structuredContent: { [f]: n !== name || done } })])), file)
+        const fileId = await t.blobs.put(ID, `page.pdf`, `application/pdf`, new TextEncoder().encode(`%PDF-1.4\n`))
+        expect((await t.press(`actions_finish`, { file: fileId })).error, field).toBeUndefined()
+        expect(await t.rows(`Album`), field).toHaveLength(1)
+        expect(t.calls, field).toHaveLength(done ? 2 : 1)
+        expect((t.surface(`app`)!.data as { draft?: string }).draft, field).toBe(`set`)
+        if (done) expect(t.toast()![0], field).toMatchObject({ title: `Done` })
+        else expect(t.toast(), field).toBeNull()
+      }
+    }
+  })
+
+  test(`records changed while the picker is open: the action lands over them, and the person is asked once`, async () => {
+    let change = async (): Promise<unknown> => null
+    const photo = (id: string) => ({ id, name: `lake.jpg`, mimeType: `image/jpeg`, takenAt: null, data: JPG })
+    const t = await open({ photos: async () => (await change(), { structuredContent: { photos: [photo(`p`)] } }) })
+    const id = await album(t)
+    await t.press(`actions_addPage`, { album: id })
+    const page = (await t.rows(`Page`))[0]!
+    const write = (data: Record<string, unknown>) => t.runner.instance!.call(`records_batch`, { writes: [{ op: `upsert`, kind: `Page`, id: page.id, data }] })
+    // Its caption changes meanwhile, which the picker's call does not depend on.
+    change = () => write({ caption: `At the lake` })
+    expect((await t.press(`actions_addPhotos`, { page: page.id })).error).toBeUndefined()
+    expect(t.calls).toHaveLength(2)
+    const landed = (await t.rows(`Page`))[0]!.data!
+    expect(landed.caption).toBe(`At the lake`)
+    expect(landed.photos).toHaveLength(2)
+    // Another photo joined meanwhile: the picker would now be asked for fewer.
+    const photos = [...(landed.photos as string[]), (landed.photos as string[])[0]!]
+    change = () => write({ photos })
+    expect((await t.press(`actions_addPhotos`, { page: page.id })).error).toBe(`failed`)
+    expect((await t.rows(`Page`))[0]!.data!.photos).toEqual(photos)
   })
 
   test(`the system's no and a capability this browser lacks are toasts; the app goes on`, async () => {

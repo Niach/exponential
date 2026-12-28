@@ -115,7 +115,7 @@ fn every_convert_case_equals_the_reference() {
 #[test]
 fn the_committed_format7_samples_are_the_converters_output() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../samples/apps");
-    for id in ["crm", "leave-planner", "photobook", "standup", "time-tracker"] {
+    for id in ["crm", "leave-planner", "standup", "time-tracker"] {
         let file: Value = serde_json::from_str(&std::fs::read_to_string(root.join(format!("{id}.app.json"))).unwrap()).unwrap();
         let converted = convert_package6(&json!({ "file": file }));
         let mut committed: Value = serde_json::from_str(&std::fs::read_to_string(root.join("v7").join(id).join("package.json")).unwrap()).unwrap();

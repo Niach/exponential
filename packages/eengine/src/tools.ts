@@ -39,6 +39,14 @@ export interface NativeCapability {
 export const deviceKinds = (kinds: readonly string[] = fixture.exported): PortKinds =>
   Object.fromEntries(Object.entries(fixture.portKinds as unknown as PortKinds).filter(([kind]) => kinds.includes(kind)))
 
+/** Did the person close the dialog of `name` (device-ports.json `cancelled`:
+ *  its field answers false or empty)? Not a failure: the action ends there, quietly. */
+export function cancelled(name: string, answer: unknown): boolean {
+  const field = Object.entries(fixture.cancelled).find(([f]) => f === name)?.[1]
+  const value = field && isObject(answer) ? answer[field] : undefined
+  return value === false || (Array.isArray(value) && value.length === 0)
+}
+
 /** `bridgeCall`'s `native` over a host's capabilities: `photos_pick` → the
  *  `photos` provider's `pick`; a capability the host lacks answers `unavailable`. */
 export const nativeCaller =
