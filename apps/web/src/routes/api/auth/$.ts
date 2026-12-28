@@ -6,6 +6,7 @@ import { withProxyAttestedClientIp } from "@/lib/auth/client-ip"
 import { guardMcpAuthorize } from "@/lib/auth/mcp-authorize-guard"
 import { withCurrentAuthPath } from "@/lib/auth/legacy-auth-paths"
 import { legacyProtectedResourceResponse } from "@/lib/auth/mcp-oauth-config"
+import { withTokenRefusalLog } from "@/lib/auth/token-refusal-log"
 
 // The Creem plugin registers session-facing endpoints we never call (nothing
 // is sold since #EXP-2251; the plugin stays for the paid-era
@@ -75,7 +76,7 @@ async function handlePost(incoming: Request) {
   if (isBlockedCreemEndpoint(new URL(request.url).pathname)) {
     return new Response(`Not found`, { status: 404 })
   }
-  return auth.handler(withProxyAttestedClientIp(request))
+  return withTokenRefusalLog(withProxyAttestedClientIp(request), (attested) => auth.handler(attested))
 }
 
 // The sign-in is read from its row on every request here. When the database
