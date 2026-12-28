@@ -34,7 +34,7 @@ final class Nav: WindowHost, @unchecked Sendable {
 final class Photos: Capability, @unchecked Sendable {
     func name() -> String { "photos" }
     func toolsJson() -> String { "[]" }
-    // A native result per capabilities.json's nativeOutputSchema.
+    // A native result per device-ports.json's nativeOutputSchema.
     func call(tool: String, argumentsJson: String) throws -> String { #"{"structuredContent":{"photos":[]}}"# }
 }
 

@@ -119,7 +119,7 @@ impl Capability for Photos {
         vec![]
     }
 
-    /// Native results per capabilities.json's `nativeOutputSchema`.
+    /// Native results per device-ports.json's `nativeOutputSchema`.
     fn call(&self, tool: &str, arguments: &Value) -> Result<Value, Failure> {
         assert_eq!((tool, arguments), ("pick", &json!({"limit": 1})), "the bridge fills the default");
         Ok(json!({"structuredContent": {"photos": []}}))

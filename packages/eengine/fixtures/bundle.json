@@ -1,5 +1,5 @@
 {
-  "$comment": "E7 (#VAPP-270, epic #VAPP-259; docs/spec/apps.md §13.3, runner.json `bundle`): `exponential bundle`, the CLI that exports a signed package to native binaries on the prebuilt runners. Rust only (`apps/desktop/crates/eengine-bundle`, `tests/fixture.rs` replays every case; the CLI subcommand is `crates/cli` `bundle`). NOTHING IS COMPILED PER APP except iOS (the Mac lane links only the declared capability modules, ITMS-90683). THE STEPS, in order: (1) PREPARE (`prepareCases`, `prepare(file, bundleToml, options)` -> `{ok: {package, config, scopes}} | {refused: {code, detail}}`, the first refusal wins in this order): the file is not JSON = `notJson`; its signature does not verify = `signature`; unsigned (no `signature`) = `unsigned` unless `--allow-unsigned`; the package's `catalogId` is one of `refuse.catalogs` (the Exponential-app catalog: `exponential.*` actions and the in-app shapes exist only inside Exponential) = `catalog`; a declared capability scope that is `hostOnly` in capabilities.json (`shell.edit`) or unknown = `capability` (detail = the scope); genUI refuses the package (eengine `package::validate`) = `invalid`; bundle.toml's `config.keys` read through runner.json's `runnerConfig` (its issues = `config`, detail `<key>:<code>` joined by `,`; any key outside `config.keys` + `config.sections` is an issue too, so no update feed, telemetry or account can be configured). `scopes` = the package's `capabilities[].id` sorted, de-duplicated. (2) RUNNER: the prebuilt runner kit per target (`kits`): `--runners <dir>` (a workspace build, `scripts/runner-kits.sh`) or the release assets of the pinned `eengine-v<eengine version>` (`kits.release`; each asset's sha256 is checked against its `.sha256` asset). A kit missing its `NOTICES.txt` is refused (`notices`): every export ships the third-party notices of what it runs. (3) INJECT: `app/` = runner.json `bundle` (`package.app.json` byte for byte as given, `runner.json` = the prepared config as `{id, name, version, network}`), at the target's runner.json `bundle.locations`; the icons (`icons`, rendered from the one SVG at every size the target asks for); the platform manifest. (4) PERMISSIONS (`permissions`, `permissionCases`, `platformManifest(target, scopes, config, purposes)`): ONLY what the declared scopes ask for, never more: Android `<uses-permission>` lines between the template's `E7:PERMISSIONS` markers (+ INTERNET when `network` is not `off`); iOS the capability MODULES to link and the Info.plist purpose strings, each = the scope's `why` from the package (else `purposeFallback` with the app name); macOS the sandbox entitlements (`base` always + per scope + `network.client` when `network` is not `off`) and the URL scheme; Linux the `.desktop` entry (`Exec=<bin> %u`, `MimeType=x-scheme-handler/<scheme>;`); Windows the URL protocol under `HKCU\\\\Software\\\\Classes\\\\<scheme>` written by the installer; the web manifest fields (no permissions: every web capability is a picker or asks in the page). The URL scheme is the config id (runner.json: deep links are `<config id>://<screen>?<params>`). (5) SIGN (`signing`): with the AUTHOR's own keys from bundle.toml `[signing.<target>]` or the environment; we never hold them. Without them the output is ad-hoc (macOS `codesign -s -`, iOS unsigned .ipa for re-signing) or unsigned (Windows, Linux) and the CLI says so; Android without a keystore signs with a throwaway debug key and says the .apk is for testing only. (6) OUT (`outputs`): the files per target under `--out` (default `dist/`). NO updater, NO update feed, NO telemetry, NO account: a new package version is a rebundle.",
+  "$comment": "E7 (#VAPP-270, epic #VAPP-259; docs/spec/apps.md §13.3, runner.json `bundle`): `exponential bundle`, the CLI that exports a signed package to native binaries on the prebuilt runners. Rust only (`apps/desktop/crates/eengine-bundle`, `tests/fixture.rs` replays every case; the CLI subcommand is `crates/cli` `bundle`). NOTHING IS COMPILED PER APP except iOS (the Mac lane links only the declared capability modules, ITMS-90683). THE STEPS, in order: (1) PREPARE (`prepareCases`, `prepare(file, bundleToml, options)` -> `{ok: {package, config, scopes}} | {refused: {code, detail}}`, the first refusal wins in this order): the file is not JSON = `notJson`; its signature does not verify = `signature`; unsigned (no `signature`) = `unsigned` unless `--allow-unsigned`; the package's `catalogId` is one of `refuse.catalogs` (the Exponential-app catalog: `exponential.*` actions and the in-app shapes exist only inside Exponential) = `catalog`; a declared capability scope that is `hostOnly` in capabilities.json (`shell.edit`) or unknown = `capability` (detail = the scope); genUI refuses the package (eengine `package::validate`) = `invalid`; bundle.toml's `config.keys` read through runner.json's `runnerConfig` (its issues = `config`, detail `<key>:<code>` joined by `,`; any key outside `config.keys` + `config.sections` is an issue too, so no update feed, telemetry or account can be configured). `scopes` = the package's `capabilities[].id` sorted, de-duplicated. A FORMAT 7 APP (#AOS-3, `format: exponential-app`; the envelope in ONE file, its `hash` and `signature` checked without its assets): `notJson`, `signature` (detail = the envelope's code) and `unsigned` as above, a body that has no view = `invalid`, `catalog` by its body's `catalogId`; a port of a kind outside `ports.kinds` and device-ports.json `exported` = `port` (detail = the kind; an `optional` one is left out); the engine's check over its body with those kinds = `engine` (detail = `<code> <path>` joined by `; `, what express-check.json answers); a screen's call the app's ports do not serve = `port` (detail = the function); then `invalid` and `config` as above. `scopes` = the capability scopes whose tools its device ports' ops name, a scope's `why` = the port's. It runs on `ports.targets` only; another `--target` is refused. (2) RUNNER: the prebuilt runner kit per target (`kits`): `--runners <dir>` (a workspace build, `scripts/runner-kits.sh`) or the release assets of the pinned `eengine-v<eengine version>` (`kits.release`; each asset's sha256 is checked against its `.sha256` asset). A kit missing its `NOTICES.txt` is refused (`notices`): every export ships the third-party notices of what it runs. (3) INJECT: `app/` = runner.json `bundle` (`package.app.json` byte for byte as given, `runner.json` = the prepared config as `{id, name, version, network}`), at the target's runner.json `bundle.locations`; the icons (`icons`, rendered from the one SVG at every size the target asks for); the platform manifest. (4) PERMISSIONS (`permissions`, `permissionCases`, `platformManifest(target, scopes, config, purposes)`): ONLY what the declared scopes ask for, never more: Android `<uses-permission>` lines between the template's `E7:PERMISSIONS` markers (+ INTERNET when `network` is not `off`); iOS the capability MODULES to link and the Info.plist purpose strings, each = the scope's `why` from the package (else `purposeFallback` with the app name); macOS the sandbox entitlements (`base` always + per scope + `network.client` when `network` is not `off`) and the URL scheme; Linux the `.desktop` entry (`Exec=<bin> %u`, `MimeType=x-scheme-handler/<scheme>;`); Windows the URL protocol under `HKCU\\\\Software\\\\Classes\\\\<scheme>` written by the installer; the web manifest fields (no permissions: every web capability is a picker or asks in the page). The URL scheme is the config id (runner.json: deep links are `<config id>://<screen>?<params>`). (5) SIGN (`signing`): with the AUTHOR's own keys from bundle.toml `[signing.<target>]` or the environment; we never hold them. Without them the output is ad-hoc (macOS `codesign -s -`, iOS unsigned .ipa for re-signing) or unsigned (Windows, Linux) and the CLI says so; Android without a keystore signs with a throwaway debug key and says the .apk is for testing only. (6) OUT (`outputs`): the files per target under `--out` (default `dist/`). NO updater, NO update feed, NO telemetry, NO account: a new package version is a rebundle.",
   "command": "exponential bundle <package.app.json> --icon <icon.svg> --config <bundle.toml> --target <targets,comma separated> [--runners <dir>] [--out <dir>] [--allow-unsigned]",
   "targets": [
     "macos",
@@ -12,6 +12,17 @@
   "refuse": {
     "catalogs": [
       "https://ui.exponential.at/catalogs/exponential-app/v1"
+    ]
+  },
+  "ports": {
+    "kinds": [
+      "ui",
+      "seq"
+    ],
+    "targets": [
+      "macos",
+      "windows",
+      "linux"
     ]
   },
   "config": {
@@ -950,6 +961,1069 @@
             "print.pdf",
             "share.send"
           ]
+        }
+      }
+    },
+    {
+      "name": "format 7: a signed app: prepared",
+      "file": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "acme-photobook",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Photobook",
+        "body": {
+          "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+          "records": {
+            "Page": {
+              "title": "Page",
+              "fields": {
+                "photos": {
+                  "type": "List<Text>",
+                  "max": 4
+                }
+              }
+            }
+          },
+          "ports": {
+            "photos": {
+              "kind": "device.photos",
+              "ops": [
+                "pick"
+              ],
+              "why": "Pick the photos for an album."
+            },
+            "print": {
+              "kind": "device.print",
+              "ops": [
+                "pdf"
+              ],
+              "why": "Lay out the album as a PDF."
+            },
+            "share": {
+              "kind": "device.share",
+              "ops": [
+                "send"
+              ],
+              "why": "Share the album's PDF."
+            },
+            "ui": {
+              "kind": "ui",
+              "ops": [
+                "toast"
+              ]
+            }
+          },
+          "actions": {
+            "addPage": {
+              "params": [],
+              "uses": [
+                "photos",
+                "ui"
+              ],
+              "steps": [
+                {
+                  "op": "port",
+                  "port": "photos",
+                  "call": "pick",
+                  "args": {
+                    "limit": "4"
+                  },
+                  "let": "picked"
+                },
+                {
+                  "op": "insert",
+                  "kind": "Page",
+                  "fields": {
+                    "photos": "picked.photos.map(p, p.fileId)"
+                  }
+                },
+                {
+                  "op": "port",
+                  "port": "ui",
+                  "call": "toast",
+                  "args": {
+                    "message": "\"Page added\""
+                  }
+                }
+              ]
+            }
+          },
+          "screens": [
+            {
+              "template": "albums",
+              "title": "Albums"
+            }
+          ],
+          "templates": {
+            "albums": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Page",
+                  "title": "Albums",
+                  "children": [
+                    "body"
+                  ]
+                },
+                {
+                  "id": "body",
+                  "component": "Text",
+                  "text": "Albums"
+                }
+              ]
+            }
+          }
+        },
+        "hash": "blake3:dfea8ae26e875d916d96d33b1bcbae1e680c0e4ce9b0891fa10364531a856832",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "pXWB-SU_4HxXI85d1dOBURHuAVbUPz6RCol7TDNH0TuxOeg_UCXxI55vBp-hyJ4jS64AJOfE_VNSw4LBSSg0AQ"
+        }
+      },
+      "bundleToml": {
+        "id": "at.acme.photobook",
+        "name": "Photobook",
+        "version": "1.0.0"
+      },
+      "expected": {
+        "ok": {
+          "config": {
+            "id": "at.acme.photobook",
+            "name": "Photobook",
+            "version": "1.0.0",
+            "network": "off"
+          },
+          "scopes": [
+            "photos.read",
+            "print.pdf",
+            "share.send"
+          ]
+        }
+      }
+    },
+    {
+      "name": "format 7: changed after it was signed: signature",
+      "file": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "acme-photobook",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Photobook 2",
+        "body": {
+          "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+          "records": {
+            "Page": {
+              "title": "Page",
+              "fields": {
+                "photos": {
+                  "type": "List<Text>",
+                  "max": 4
+                }
+              }
+            }
+          },
+          "ports": {
+            "photos": {
+              "kind": "device.photos",
+              "ops": [
+                "pick"
+              ],
+              "why": "Pick the photos for an album."
+            },
+            "print": {
+              "kind": "device.print",
+              "ops": [
+                "pdf"
+              ],
+              "why": "Lay out the album as a PDF."
+            },
+            "share": {
+              "kind": "device.share",
+              "ops": [
+                "send"
+              ],
+              "why": "Share the album's PDF."
+            },
+            "ui": {
+              "kind": "ui",
+              "ops": [
+                "toast"
+              ]
+            }
+          },
+          "actions": {
+            "addPage": {
+              "params": [],
+              "uses": [
+                "photos",
+                "ui"
+              ],
+              "steps": [
+                {
+                  "op": "port",
+                  "port": "photos",
+                  "call": "pick",
+                  "args": {
+                    "limit": "4"
+                  },
+                  "let": "picked"
+                },
+                {
+                  "op": "insert",
+                  "kind": "Page",
+                  "fields": {
+                    "photos": "picked.photos.map(p, p.fileId)"
+                  }
+                },
+                {
+                  "op": "port",
+                  "port": "ui",
+                  "call": "toast",
+                  "args": {
+                    "message": "\"Page added\""
+                  }
+                }
+              ]
+            }
+          },
+          "screens": [
+            {
+              "template": "albums",
+              "title": "Albums"
+            }
+          ],
+          "templates": {
+            "albums": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Page",
+                  "title": "Albums",
+                  "children": [
+                    "body"
+                  ]
+                },
+                {
+                  "id": "body",
+                  "component": "Text",
+                  "text": "Albums"
+                }
+              ]
+            }
+          }
+        },
+        "hash": "blake3:dfea8ae26e875d916d96d33b1bcbae1e680c0e4ce9b0891fa10364531a856832",
+        "signature": {
+          "alg": "ed25519",
+          "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          "sig": "pXWB-SU_4HxXI85d1dOBURHuAVbUPz6RCol7TDNH0TuxOeg_UCXxI55vBp-hyJ4jS64AJOfE_VNSw4LBSSg0AQ"
+        }
+      },
+      "bundleToml": {
+        "id": "at.acme.photobook",
+        "name": "Photobook",
+        "version": "1.0.0"
+      },
+      "expected": {
+        "refused": {
+          "code": "signature",
+          "detail": "hash"
+        }
+      }
+    },
+    {
+      "name": "format 7: unsigned: refused by default",
+      "file": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "acme-photobook",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Photobook",
+        "body": {
+          "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+          "records": {
+            "Page": {
+              "title": "Page",
+              "fields": {
+                "photos": {
+                  "type": "List<Text>",
+                  "max": 4
+                }
+              }
+            }
+          },
+          "ports": {
+            "photos": {
+              "kind": "device.photos",
+              "ops": [
+                "pick"
+              ],
+              "why": "Pick the photos for an album."
+            },
+            "print": {
+              "kind": "device.print",
+              "ops": [
+                "pdf"
+              ],
+              "why": "Lay out the album as a PDF."
+            },
+            "share": {
+              "kind": "device.share",
+              "ops": [
+                "send"
+              ],
+              "why": "Share the album's PDF."
+            },
+            "ui": {
+              "kind": "ui",
+              "ops": [
+                "toast"
+              ]
+            }
+          },
+          "actions": {
+            "addPage": {
+              "params": [],
+              "uses": [
+                "photos",
+                "ui"
+              ],
+              "steps": [
+                {
+                  "op": "port",
+                  "port": "photos",
+                  "call": "pick",
+                  "args": {
+                    "limit": "4"
+                  },
+                  "let": "picked"
+                },
+                {
+                  "op": "insert",
+                  "kind": "Page",
+                  "fields": {
+                    "photos": "picked.photos.map(p, p.fileId)"
+                  }
+                },
+                {
+                  "op": "port",
+                  "port": "ui",
+                  "call": "toast",
+                  "args": {
+                    "message": "\"Page added\""
+                  }
+                }
+              ]
+            }
+          },
+          "screens": [
+            {
+              "template": "albums",
+              "title": "Albums"
+            }
+          ],
+          "templates": {
+            "albums": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Page",
+                  "title": "Albums",
+                  "children": [
+                    "body"
+                  ]
+                },
+                {
+                  "id": "body",
+                  "component": "Text",
+                  "text": "Albums"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "bundleToml": {
+        "id": "at.acme.photobook",
+        "name": "Photobook",
+        "version": "1.0.0"
+      },
+      "expected": {
+        "refused": {
+          "code": "unsigned"
+        }
+      }
+    },
+    {
+      "name": "format 7: the Exponential-app catalog: catalog",
+      "file": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "acme-photobook",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Photobook",
+        "body": {
+          "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1",
+          "records": {
+            "Page": {
+              "title": "Page",
+              "fields": {
+                "photos": {
+                  "type": "List<Text>",
+                  "max": 4
+                }
+              }
+            }
+          },
+          "ports": {
+            "photos": {
+              "kind": "device.photos",
+              "ops": [
+                "pick"
+              ],
+              "why": "Pick the photos for an album."
+            },
+            "print": {
+              "kind": "device.print",
+              "ops": [
+                "pdf"
+              ],
+              "why": "Lay out the album as a PDF."
+            },
+            "share": {
+              "kind": "device.share",
+              "ops": [
+                "send"
+              ],
+              "why": "Share the album's PDF."
+            },
+            "ui": {
+              "kind": "ui",
+              "ops": [
+                "toast"
+              ]
+            }
+          },
+          "actions": {
+            "addPage": {
+              "params": [],
+              "uses": [
+                "photos",
+                "ui"
+              ],
+              "steps": [
+                {
+                  "op": "port",
+                  "port": "photos",
+                  "call": "pick",
+                  "args": {
+                    "limit": "4"
+                  },
+                  "let": "picked"
+                },
+                {
+                  "op": "insert",
+                  "kind": "Page",
+                  "fields": {
+                    "photos": "picked.photos.map(p, p.fileId)"
+                  }
+                },
+                {
+                  "op": "port",
+                  "port": "ui",
+                  "call": "toast",
+                  "args": {
+                    "message": "\"Page added\""
+                  }
+                }
+              ]
+            }
+          },
+          "screens": [
+            {
+              "template": "albums",
+              "title": "Albums"
+            }
+          ],
+          "templates": {
+            "albums": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Page",
+                  "title": "Albums",
+                  "children": [
+                    "body"
+                  ]
+                },
+                {
+                  "id": "body",
+                  "component": "Text",
+                  "text": "Albums"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "bundleToml": {
+        "id": "at.acme.photobook",
+        "name": "Photobook",
+        "version": "1.0.0"
+      },
+      "allowUnsigned": true,
+      "expected": {
+        "refused": {
+          "code": "catalog"
+        }
+      }
+    },
+    {
+      "name": "format 7: a port only Exponential has: port",
+      "file": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "acme-photobook",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Photobook",
+        "body": {
+          "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+          "records": {
+            "Page": {
+              "title": "Page",
+              "fields": {
+                "photos": {
+                  "type": "List<Text>",
+                  "max": 4
+                }
+              }
+            }
+          },
+          "ports": {
+            "photos": {
+              "kind": "device.photos",
+              "ops": [
+                "pick"
+              ],
+              "why": "Pick the photos for an album."
+            },
+            "print": {
+              "kind": "device.print",
+              "ops": [
+                "pdf"
+              ],
+              "why": "Lay out the album as a PDF."
+            },
+            "share": {
+              "kind": "device.share",
+              "ops": [
+                "send"
+              ],
+              "why": "Share the album's PDF."
+            },
+            "ui": {
+              "kind": "ui",
+              "ops": [
+                "toast"
+              ]
+            },
+            "exponential": {
+              "kind": "exponential",
+              "ops": [
+                "issues.list"
+              ]
+            }
+          },
+          "actions": {
+            "addPage": {
+              "params": [],
+              "uses": [
+                "photos",
+                "ui"
+              ],
+              "steps": [
+                {
+                  "op": "port",
+                  "port": "photos",
+                  "call": "pick",
+                  "args": {
+                    "limit": "4"
+                  },
+                  "let": "picked"
+                },
+                {
+                  "op": "insert",
+                  "kind": "Page",
+                  "fields": {
+                    "photos": "picked.photos.map(p, p.fileId)"
+                  }
+                },
+                {
+                  "op": "port",
+                  "port": "ui",
+                  "call": "toast",
+                  "args": {
+                    "message": "\"Page added\""
+                  }
+                }
+              ]
+            }
+          },
+          "screens": [
+            {
+              "template": "albums",
+              "title": "Albums"
+            }
+          ],
+          "templates": {
+            "albums": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Page",
+                  "title": "Albums",
+                  "children": [
+                    "body"
+                  ]
+                },
+                {
+                  "id": "body",
+                  "component": "Text",
+                  "text": "Albums"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "bundleToml": {
+        "id": "at.acme.photobook",
+        "name": "Photobook",
+        "version": "1.0.0"
+      },
+      "allowUnsigned": true,
+      "expected": {
+        "refused": {
+          "code": "port",
+          "detail": "exponential"
+        }
+      }
+    },
+    {
+      "name": "format 7: the same port, optional: prepared",
+      "file": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "acme-photobook",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Photobook",
+        "body": {
+          "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+          "records": {
+            "Page": {
+              "title": "Page",
+              "fields": {
+                "photos": {
+                  "type": "List<Text>",
+                  "max": 4
+                }
+              }
+            }
+          },
+          "ports": {
+            "photos": {
+              "kind": "device.photos",
+              "ops": [
+                "pick"
+              ],
+              "why": "Pick the photos for an album."
+            },
+            "print": {
+              "kind": "device.print",
+              "ops": [
+                "pdf"
+              ],
+              "why": "Lay out the album as a PDF."
+            },
+            "share": {
+              "kind": "device.share",
+              "ops": [
+                "send"
+              ],
+              "why": "Share the album's PDF."
+            },
+            "ui": {
+              "kind": "ui",
+              "ops": [
+                "toast"
+              ]
+            },
+            "exponential": {
+              "kind": "exponential",
+              "ops": [
+                "issues.list"
+              ],
+              "optional": true
+            }
+          },
+          "actions": {
+            "addPage": {
+              "params": [],
+              "uses": [
+                "photos",
+                "ui"
+              ],
+              "steps": [
+                {
+                  "op": "port",
+                  "port": "photos",
+                  "call": "pick",
+                  "args": {
+                    "limit": "4"
+                  },
+                  "let": "picked"
+                },
+                {
+                  "op": "insert",
+                  "kind": "Page",
+                  "fields": {
+                    "photos": "picked.photos.map(p, p.fileId)"
+                  }
+                },
+                {
+                  "op": "port",
+                  "port": "ui",
+                  "call": "toast",
+                  "args": {
+                    "message": "\"Page added\""
+                  }
+                }
+              ]
+            }
+          },
+          "screens": [
+            {
+              "template": "albums",
+              "title": "Albums"
+            }
+          ],
+          "templates": {
+            "albums": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Page",
+                  "title": "Albums",
+                  "children": [
+                    "body"
+                  ]
+                },
+                {
+                  "id": "body",
+                  "component": "Text",
+                  "text": "Albums"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "bundleToml": {
+        "id": "at.acme.photobook",
+        "name": "Photobook",
+        "version": "1.0.0"
+      },
+      "allowUnsigned": true,
+      "expected": {
+        "ok": {
+          "config": {
+            "id": "at.acme.photobook",
+            "name": "Photobook",
+            "version": "1.0.0",
+            "network": "off"
+          },
+          "scopes": [
+            "photos.read",
+            "print.pdf",
+            "share.send"
+          ]
+        }
+      }
+    },
+    {
+      "name": "format 7: an action the engine refuses: engine",
+      "file": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "acme-photobook",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Photobook",
+        "body": {
+          "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+          "records": {
+            "Page": {
+              "title": "Page",
+              "fields": {
+                "photos": {
+                  "type": "List<Text>",
+                  "max": 4
+                }
+              }
+            }
+          },
+          "ports": {
+            "photos": {
+              "kind": "device.photos",
+              "ops": [
+                "pick"
+              ],
+              "why": "Pick the photos for an album."
+            },
+            "print": {
+              "kind": "device.print",
+              "ops": [
+                "pdf"
+              ],
+              "why": "Lay out the album as a PDF."
+            },
+            "share": {
+              "kind": "device.share",
+              "ops": [
+                "send"
+              ],
+              "why": "Share the album's PDF."
+            },
+            "ui": {
+              "kind": "ui",
+              "ops": [
+                "toast"
+              ]
+            }
+          },
+          "actions": {
+            "addPage": {
+              "params": [],
+              "uses": [
+                "photos",
+                "ui"
+              ],
+              "steps": [
+                {
+                  "op": "port",
+                  "port": "photos",
+                  "call": "pick",
+                  "args": {
+                    "limit": "4"
+                  },
+                  "let": "picked"
+                },
+                {
+                  "op": "insert",
+                  "kind": "Page",
+                  "fields": {
+                    "photos": "data.pages.rows"
+                  }
+                },
+                {
+                  "op": "port",
+                  "port": "ui",
+                  "call": "toast",
+                  "args": {
+                    "message": "\"Page added\""
+                  }
+                }
+              ]
+            }
+          },
+          "screens": [
+            {
+              "template": "albums",
+              "title": "Albums"
+            }
+          ],
+          "templates": {
+            "albums": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Page",
+                  "title": "Albums",
+                  "children": [
+                    "body"
+                  ]
+                },
+                {
+                  "id": "body",
+                  "component": "Text",
+                  "text": "Albums"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "bundleToml": {
+        "id": "at.acme.photobook",
+        "name": "Photobook",
+        "version": "1.0.0"
+      },
+      "allowUnsigned": true,
+      "expected": {
+        "refused": {
+          "code": "engine",
+          "detail": "unknownName /actions/addPage/steps/1/fields/photos"
+        }
+      }
+    },
+    {
+      "name": "format 7: a screen calls a device the app does not declare: port",
+      "file": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "acme-photobook",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Photobook",
+        "body": {
+          "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+          "records": {
+            "Page": {
+              "title": "Page",
+              "fields": {
+                "photos": {
+                  "type": "List<Text>",
+                  "max": 4
+                }
+              }
+            }
+          },
+          "ports": {
+            "photos": {
+              "kind": "device.photos",
+              "ops": [
+                "pick"
+              ],
+              "why": "Pick the photos for an album."
+            },
+            "print": {
+              "kind": "device.print",
+              "ops": [
+                "pdf"
+              ],
+              "why": "Lay out the album as a PDF."
+            },
+            "share": {
+              "kind": "device.share",
+              "ops": [
+                "send"
+              ],
+              "why": "Share the album's PDF."
+            },
+            "ui": {
+              "kind": "ui",
+              "ops": [
+                "toast"
+              ]
+            }
+          },
+          "actions": {
+            "addPage": {
+              "params": [],
+              "uses": [
+                "photos",
+                "ui"
+              ],
+              "steps": [
+                {
+                  "op": "port",
+                  "port": "photos",
+                  "call": "pick",
+                  "args": {
+                    "limit": "4"
+                  },
+                  "let": "picked"
+                },
+                {
+                  "op": "insert",
+                  "kind": "Page",
+                  "fields": {
+                    "photos": "picked.photos.map(p, p.fileId)"
+                  }
+                },
+                {
+                  "op": "port",
+                  "port": "ui",
+                  "call": "toast",
+                  "args": {
+                    "message": "\"Page added\""
+                  }
+                }
+              ]
+            }
+          },
+          "screens": [
+            {
+              "template": "albums",
+              "title": "Albums"
+            }
+          ],
+          "templates": {
+            "albums": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Page",
+                  "title": "Albums",
+                  "children": [
+                    "body"
+                  ]
+                },
+                {
+                  "id": "body",
+                  "component": "Button",
+                  "label": "Save",
+                  "action": {
+                    "functionCall": {
+                      "@call": "files_save",
+                      "args": {
+                        "name": "a.txt",
+                        "text": "a"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "bundleToml": {
+        "id": "at.acme.photobook",
+        "name": "Photobook",
+        "version": "1.0.0"
+      },
+      "allowUnsigned": true,
+      "expected": {
+        "refused": {
+          "code": "port",
+          "detail": "files_save"
         }
       }
     }

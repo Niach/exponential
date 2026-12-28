@@ -28,7 +28,7 @@ pub trait Capability: Send + Sync {
     /// The catalog name it is mounted under (`photos`).
     fn name(&self) -> &str;
     /// Its own tool objects. Informational only: the hub lists the
-    /// catalog's app-facing tools (capabilities.json `tools`).
+    /// catalog's app-facing tools (device-ports.json `tools`).
     fn tools(&self) -> Vec<Value>;
     /// One call with the NATIVE arguments; `Ok` = an MCP call result
     /// (`structuredContent` per `nativeOutputSchema`, or `isError`).

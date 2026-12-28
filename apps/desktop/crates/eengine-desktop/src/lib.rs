@@ -1,7 +1,7 @@
 //! VAPP-265 (Engine E5): the Engine's native capabilities on the desktop.
 //! Five [`eengine::Capability`] providers (`photos`, `files`, `share`,
 //! `print`, `notifications`) answering the native half of
-//! `packages/eengine/fixtures/capabilities.json`: the bridge (validation,
+//! `packages/eengine/fixtures/device-ports.json`: the bridge (validation,
 //! fileIds, the BlobStore) is the Engine's; a native here gets the bridge's
 //! native arguments (bytes as base64 `data`) and answers an MCP call result
 //! whose `structuredContent` matches the tool's `nativeOutputSchema`.

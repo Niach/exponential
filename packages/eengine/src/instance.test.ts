@@ -42,7 +42,7 @@ const photos = (): NativeCapability & { calls: unknown[] } => {
   return {
     name: `photos`,
     calls,
-    // Native results per capabilities.json's `nativeOutputSchema`.
+    // Native results per device-ports.json's `nativeOutputSchema`.
     async call(tool, args) {
       calls.push([tool, args])
       return { structuredContent: { photos: [] } }

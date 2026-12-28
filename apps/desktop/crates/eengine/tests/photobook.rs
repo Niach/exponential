@@ -16,7 +16,7 @@ use eengine::stores::{FsBlobStore, LocalIdentity, MemoryRecordStore, MemoryVault
 use serde_json::{json, Map, Value};
 
 const FILE: &str = include_str!("../../../../../samples/apps/photobook.app.json");
-const CAPABILITIES: &str = include_str!("../../../../../packages/eengine/fixtures/capabilities.json");
+const DEVICE_PORTS: &str = include_str!("../../../../../packages/eengine/fixtures/device-ports.json");
 
 type Calls = Arc<Mutex<Vec<(String, Value)>>>;
 
@@ -73,7 +73,7 @@ fn fake(name: &'static str, answer: impl Fn(&str, &Value) -> Value + Send + Sync
 }
 
 fn photobook() -> Book {
-    let fixture: Value = serde_json::from_str(CAPABILITIES).unwrap();
+    let fixture: Value = serde_json::from_str(DEVICE_PORTS).unwrap();
     let blobs_case = fixture["pdfCases"].as_array().unwrap().iter().find(|c| c["blobs"]["jpg1"].is_string() && c["blobs"]["png1"].is_string()).unwrap();
     let (jpg, png) = (blobs_case["blobs"]["jpg1"].clone(), blobs_case["blobs"]["png1"].clone());
     let picks = Mutex::new(vec![

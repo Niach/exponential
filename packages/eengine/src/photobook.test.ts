@@ -10,12 +10,12 @@ import { A2UI_VERSION } from "@exponential_app/eui"
 import { ExponentialHost, type AppPackage } from "@exponential_app/eui/host"
 
 import file from "../../../samples/apps/photobook.app.json" with { type: "json" }
-import capabilities from "../fixtures/capabilities.json" with { type: "json" }
+import devicePorts from "../fixtures/device-ports.json" with { type: "json" }
 import { AppInstance, createsOf, packageOf, type CallResult, type EngineHostConfig } from "./instance"
 import { MemoryBlobStore, MemoryRecordStore, MemoryVault } from "./stores"
 import { base64Encode, type NativeCapability } from "./tools"
 
-const pdfCase = (capabilities as unknown as { pdfCases: { blobs: Record<string, string> }[] }).pdfCases.find((c) => c.blobs?.jpg1 && c.blobs?.png1)!
+const pdfCase = (devicePorts as unknown as { pdfCases: { blobs: Record<string, string> }[] }).pdfCases.find((c) => c.blobs?.jpg1 && c.blobs?.png1)!
 const JPG = pdfCase.blobs.jpg1!
 const PNG = pdfCase.blobs.png1!
 

@@ -1,7 +1,7 @@
 // The web's native capabilities (#VAPP-265, E5): the host side of the Engine's
 // TS twin in a browser. One provider per capability (photos, files, share,
 // print, notifications), each answering its native tools with an MCP call
-// result whose structuredContent matches `capabilities.json` `nativeOutputSchema`.
+// result whose structuredContent matches `device-ports.json` `nativeOutputSchema`.
 // The bridge (validation, fileIds, the BlobStore) is the Engine's; this file
 // only sees native arguments (bytes as base64 `data`).
 //

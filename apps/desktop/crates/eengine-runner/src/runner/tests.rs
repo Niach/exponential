@@ -318,7 +318,7 @@ fn the_photobook_sample_picks_photos_and_exports_a_pdf() {
     let file: Value = serde_json::from_slice(include_bytes!("../../../../../../samples/apps/photobook.app.json")).unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let blobs: Arc<FsBlobStore> = Arc::new(FsBlobStore::new(tmp.path().join("files")));
-    let jpg = b64(eengine::contract::CAPABILITIES["pdfCases"][3]["blobs"]["jpg1"].as_str().unwrap());
+    let jpg = b64(eengine::contract::DEVICE_PORTS["pdfCases"][3]["blobs"]["jpg1"].as_str().unwrap());
     let photos: Vec<PathBuf> = ["lake.jpg", "jetty.jpg"].iter().map(|n| tmp.path().join(n)).collect();
     for p in &photos {
         std::fs::write(p, &jpg).unwrap();
@@ -360,6 +360,113 @@ fn the_photobook_sample_picks_photos_and_exports_a_pdf() {
     let bytes = blobs.get(r.app_id(), pdf_id).unwrap().expect("the PDF in the BlobStore");
     assert!(bytes.starts_with(b"%PDF-"), "a PDF");
     assert_eq!(r.instance().grants().get("photos.read"), Some(&GrantValue::Granted));
+}
+
+// #AOS-3: a format 7 app's device ports.
+mod devices {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// A capability that answers `answer` and keeps what it was called with.
+    struct Native {
+        name: &'static str,
+        answer: Value,
+        calls: Arc<Mutex<Vec<(String, Value)>>>,
+    }
+
+    impl Capability for Native {
+        fn name(&self) -> &str {
+            self.name
+        }
+        fn tools(&self) -> Vec<Value> {
+            vec![]
+        }
+        fn call(&self, tool: &str, arguments: &Value) -> Result<Value, Failure> {
+            self.calls.lock().unwrap().push((format!("{}_{tool}", self.name), arguments.clone()));
+            Ok(self.answer.clone())
+        }
+    }
+
+    type Calls = Arc<Mutex<Vec<(String, Value)>>>;
+
+    fn envelope() -> Value {
+        json!({
+            "format": "exponential-app", "version": 7, "kind": "app", "id": "acme-album", "packageVersion": "1.0.0", "engine": 1, "name": "Album",
+            "body": {
+                "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+                "records": {"Page": {"title": "Page", "fields": {"photos": {"type": "List<Text>", "max": 4}}}},
+                "ports": {
+                    "photos": {"kind": "device.photos", "ops": ["pick"], "why": "Pick the photos for an album."},
+                    "files": {"kind": "device.files", "ops": ["save"], "why": "Save the page where you pick."},
+                    "share": {"kind": "device.share", "ops": ["send"], "why": "Share the page."},
+                    "ui": {"kind": "ui", "ops": ["toast"]}
+                },
+                "actions": {
+                    "addPage": {"params": [], "uses": ["photos", "files", "ui"], "steps": [
+                        {"op": "port", "port": "photos", "call": "pick", "args": {"limit": "4"}, "let": "picked"},
+                        {"op": "require", "expr": "size(picked.photos) > 0", "else": "\"No photos picked\""},
+                        {"op": "insert", "kind": "Page", "fields": {"photos": "picked.photos.map(p, p.fileId)"}},
+                        {"op": "port", "port": "files", "call": "save", "args": {"name": "\"page.txt\"", "text": "\"one page\""}},
+                        {"op": "port", "port": "ui", "call": "toast", "args": {"message": "\"Page added\""}}
+                    ]}
+                },
+                "screens": [{"template": "pages", "title": "Pages"}],
+                "templates": {"pages": {"components": [{"id": "root", "component": "Text", "text": "Pages"}]}}
+            }
+        })
+    }
+
+    fn boot(photos: Value) -> (Runner, Calls) {
+        let calls = Calls::default();
+        let native = |name, answer: Value| Arc::new(Native { name, answer, calls: calls.clone() }) as Arc<dyn Capability>;
+        let saved = eengine::contract::DEVICE_PORTS["bridgeCases"].as_array().unwrap().iter().find(|c| c["tool"] == "files_save" && c["nativeResult"]["structuredContent"].is_object()).expect("a saved file")["nativeResult"].clone();
+        let providers = Providers { capabilities: vec![native("photos", photos), native("files", saved)], ..providers() };
+        (Runner::boot(config(), &envelope(), providers, FormFactor::Wide).expect("boots"), calls)
+    }
+
+    fn picked() -> Value {
+        json!({"content": [{"type": "text", "text": "{}"}], "structuredContent": {"photos": [{"id": "p1", "name": "lake.jpg", "mimeType": "image/jpeg", "takenAt": "2026-07-01T10:00:00Z", "data": "/9j/"}]}})
+    }
+
+    #[test]
+    fn an_action_reads_its_devices_and_calls_them_after_the_commit() {
+        let (r, calls) = boot(picked());
+        assert_eq!(r.devices().functions(), ["files_save", "photos_pick", "share_send"]);
+        let planned = r.action("addPage", &json!({})).unwrap().run().unwrap();
+        assert_eq!(calls.lock().unwrap().len(), 1, "one pick, however often the run replays");
+        let file = planned.writes[0]["data"]["photos"][0].as_str().expect("a fileId").to_string();
+        assert!(r.app_files().read(&file).is_some(), "the photo is the app's file");
+        assert_eq!(planned.toasts[0].0, "Page added");
+        r.devices().run(&planned.calls).unwrap();
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls[1], ("files_save".to_string(), json!({"name": "page.txt", "mimeType": "text/plain", "data": "b25lIHBhZ2U="})));
+    }
+
+    #[test]
+    fn what_the_person_refuses_in_the_system_lands_nothing_and_says_so() {
+        let (r, _) = boot(json!({"content": [{"type": "text", "text": "failed: permission denied"}], "isError": true}));
+        let reason = r.action("addPage", &json!({})).unwrap().run().unwrap_err();
+        assert_eq!(reason, "failed: permission denied");
+        assert_eq!(runner_toast(&reason)[0]["title"], "You didn't allow that.");
+        // Cancelling the picker is the app's own answer.
+        let (r, _) = boot(json!({"content": [{"type": "text", "text": "{}"}], "structuredContent": {"photos": []}}));
+        assert_eq!(r.action("addPage", &json!({})).unwrap().run().unwrap_err(), "No photos picked");
+    }
+
+    #[test]
+    fn a_screen_reaches_only_what_the_app_declares() {
+        let (mut r, _) = boot(picked());
+        let args = json!({"name": "page.txt", "text": "one page"});
+        let Dispatch::Device(devices) = r.dispatch("files_save", &args) else { panic!("a declared device call") };
+        assert!(matches!(answered(devices.call("files_save", &args)), CallResult::Value(_)));
+        assert_eq!(devices.call("files_open", &json!({})).unwrap_err(), "files_open was not allowed");
+        assert!(!matches!(r.dispatch("files_open", &json!({})), Dispatch::Device(_)));
+        // This platform has no native for it.
+        let Dispatch::Device(devices) = r.dispatch("share_send", &json!({"text": "hi"})) else { panic!("a declared device call") };
+        assert_eq!(devices.call("share_send", &json!({"text": "hi"})).unwrap_err(), "unavailable");
+        // Without a person at the window an action has no devices.
+        assert_eq!(r.plan("addPage", &json!({})).unwrap_err(), "photos_pick was not allowed");
+    }
 }
 
 // #VAPP-273: a connected host's synced store behind the runner.

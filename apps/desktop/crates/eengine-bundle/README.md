@@ -12,7 +12,7 @@ Nothing is compiled per app except iOS (the Mac lane links only the declared cap
 
 | module | what |
 |---|---|
-| `prepare.rs` | the package file + bundle.toml → `Prepared`, or the first refusal (`notJson`, `signature`, `unsigned`, `catalog`, `capability`, `invalid`, `config`) |
+| `prepare.rs` | the package file + bundle.toml → `Prepared`, or the first refusal (`notJson`, `signature`, `unsigned`, `catalog`, `capability`, `port`, `engine`, `invalid`, `config`); a format 7 app also through the engine's own check |
 | `kit.rs` | the runner kit of a target: `--runners <dir>/<target>` or the pinned `eengine-v<version>` release asset (sha256-checked); a kit without `NOTICES.txt` is refused |
 | `manifest.rs` | the declared scopes → Android permissions, iOS modules + purpose strings, macOS sandbox entitlements, the Linux `.desktop` entry, the Windows URL protocol key, the web manifest |
 | `icons.rs` | the SVG rendered at every size a target asks for |

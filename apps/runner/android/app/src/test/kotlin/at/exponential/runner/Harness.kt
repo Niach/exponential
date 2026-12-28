@@ -26,7 +26,7 @@ class MemoryVault : Vault {
     override fun `delete`(`key`: String) { values.remove(key) }
 }
 
-/** The photos capability's native answer (capabilities.json `nativeOutputSchema`). */
+/** The photos capability's native answer (device-ports.json `nativeOutputSchema`). */
 class FakePhotos : Capability {
     var calls = 0
     override fun `name`() = "photos"

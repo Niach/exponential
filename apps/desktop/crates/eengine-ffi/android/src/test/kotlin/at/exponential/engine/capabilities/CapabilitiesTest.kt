@@ -1,6 +1,6 @@
 // #VAPP-265: the native capabilities' pure parts on the plain JVM (fakes behind
 // every platform seam; no Robolectric, no .so). Every success is checked
-// against capabilities.json's `nativeOutputSchema`.
+// against device-ports.json's `nativeOutputSchema`.
 package at.exponential.engine.capabilities
 
 import org.junit.Assert.assertArrayEquals

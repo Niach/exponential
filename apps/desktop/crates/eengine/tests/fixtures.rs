@@ -2,7 +2,7 @@
 
 use eengine::broker::{agent_tool_list, broker_audit_row, broker_decide, capability_name_valid, parse_capability_call, scope_id_valid, BrokerCall, CallFrom, CallOutcome, Grants, ManifestEntry, Verdict, CATALOG, RESERVED_NAMES};
 use eengine::consent::{consent_answer, consent_sheet, grant_write, grants_on_package, grants_record, manage_sheet, ConsentAnswer, GrantVia};
-use eengine::contract::{APP_RECORDS, CAPABILITIES, CONSENT, LIFECYCLE, OUTBOX, PROVIDERS};
+use eengine::contract::{APP_RECORDS, CAPABILITIES, DEVICE_PORTS, CONSENT, LIFECYCLE, OUTBOX, PROVIDERS};
 use eengine::lifecycle::{lifecycle_step, LifecycleContext, LifecycleEvent, LifecycleState};
 use eengine::outbox::{outbox_rows, OutboxEntry, OutboxMode, OutboxRow};
 use eengine::providers::{engine_record_refusal, engine_viewer, network_allows, validate_host_config, EngineIdentity, NetworkPolicy, NetworkTarget};
@@ -182,7 +182,7 @@ struct Blobs {
 impl Blobs {
     fn seeded(case: &Value) -> Self {
         let blobs = Blobs::default();
-        for seed in [&CAPABILITIES["v1"]["blobs"], &case["blobs"]] {
+        for seed in [&DEVICE_PORTS["v1"]["blobs"], &case["blobs"]] {
             for (id, data) in seed.as_object().into_iter().flatten() {
                 blobs.files.lock().unwrap().insert(id.clone(), base64_decode(data.as_str().unwrap()).unwrap());
             }
@@ -193,7 +193,7 @@ impl Blobs {
 
 impl BlobStore for Blobs {
     fn put(&self, app: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<String, Failure> {
-        assert_eq!(app, CAPABILITIES["v1"]["context"]["app"]);
+        assert_eq!(app, DEVICE_PORTS["v1"]["context"]["app"]);
         let mut puts = self.puts.lock().unwrap();
         puts.push((name.into(), mime.into(), bytes.to_vec()));
         let id = format!("blob-{}", puts.len());
@@ -244,14 +244,14 @@ impl Capability for Native {
 }
 
 fn context_screens() -> Vec<String> {
-    de(&CAPABILITIES["v1"]["context"]["screens"])
+    de(&DEVICE_PORTS["v1"]["context"]["screens"])
 }
 
 fn bridge(case: &Value, blobs: &Blobs, tool: &str, arguments: &Value) -> (Value, CallOutcome, bool) {
     let (capability, tool) = tool.split_once('_').unwrap();
     let native = Native { name: capability.into(), tool: tool.into(), case: case.clone(), called: Mutex::new(false) };
     let screens = context_screens();
-    let cx = BridgeContext { app: CAPABILITIES["v1"]["context"]["app"].as_str().unwrap(), screens: &screens, blobs };
+    let cx = BridgeContext { app: DEVICE_PORTS["v1"]["context"]["app"].as_str().unwrap(), screens: &screens, blobs };
     let (result, outcome) = bridge_call(&cx, &native, tool, arguments);
     let called = *native.called.lock().unwrap();
     (result, outcome, called)
@@ -273,7 +273,7 @@ fn the_v1_tools_are_catalog_tools() {
 
 #[test]
 fn validate_cases() {
-    for c in cases(&CAPABILITIES, "validateCases") {
+    for c in cases(&DEVICE_PORTS, "validateCases") {
         let (capability, tool) = c["tool"].as_str().unwrap().split_once('_').unwrap();
         let got = match validate_arguments(tool_def(capability, tool).unwrap(), &c["arguments"]) {
             Ok(arguments) => json!({"arguments": arguments}),
@@ -285,7 +285,7 @@ fn validate_cases() {
 
 #[test]
 fn bridge_cases() {
-    for c in cases(&CAPABILITIES, "bridgeCases") {
+    for c in cases(&DEVICE_PORTS, "bridgeCases") {
         let name = &c["name"];
         let blobs = Blobs::seeded(c);
         let (result, outcome, called) = bridge(c, &blobs, c["tool"].as_str().unwrap(), &c["arguments"]);
@@ -343,7 +343,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 #[test]
 fn pdf_cases() {
     let out = std::env::var("EENGINE_PDF_OUT").ok();
-    for (i, c) in cases(&CAPABILITIES, "pdfCases").iter().enumerate() {
+    for (i, c) in cases(&DEVICE_PORTS, "pdfCases").iter().enumerate() {
         let name = &c["name"];
         let blobs = Blobs::seeded(c);
         let case = json!({"name": name, "native": null});

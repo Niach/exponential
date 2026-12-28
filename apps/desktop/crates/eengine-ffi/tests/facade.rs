@@ -56,7 +56,7 @@ impl Capability for Photos {
         "[]".into()
     }
 
-    /// A native result per capabilities.json's `nativeOutputSchema` (the bridge hands it the native arguments).
+    /// A native result per device-ports.json's `nativeOutputSchema` (the bridge hands it the native arguments).
     fn call(&self, tool: String, arguments_json: String) -> Result<String, EngineError> {
         assert_eq!((tool.as_str(), arguments_json.as_str()), ("pick", r#"{"limit":1}"#));
         Ok(json!({"structuredContent": {"photos": []}}).to_string())

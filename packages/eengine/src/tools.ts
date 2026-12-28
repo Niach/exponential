@@ -1,11 +1,11 @@
 // VAPP-265: capabilities v1. The tools' schemas, the JSON-schema subset that
 // checks them, and THE BRIDGE between the broker's `call` verdict and a host's
 // native provider (the same for app UI and agents). Pure and browser-safe;
-// locked by `fixtures/capabilities.json` (`tools`, `validateCases`, `bridgeCases`).
+// locked by `fixtures/device-ports.json` (`tools`, `validateCases`, `bridgeCases`).
 
 import type { HubOutcome } from "@exp/emcp"
 
-import fixture from "../fixtures/capabilities.json" with { type: "json" }
+import fixture from "../fixtures/device-ports.json" with { type: "json" }
 import { renderPdf } from "./pdf"
 
 export type JsonSchema = Record<string, unknown>

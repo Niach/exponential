@@ -36,7 +36,7 @@ final class Recorder: RunnerPainter {
     var opened: [String] { log.filter { $0.0 == "open" }.map(\.1) }
 }
 
-/// A photos capability answering an empty pick (capabilities.json `nativeOutputSchema`).
+/// A photos capability answering an empty pick (device-ports.json `nativeOutputSchema`).
 final class FakePhotos: Capability, @unchecked Sendable {
     func name() -> String { "photos" }
     func toolsJson() -> String { "[]" }

@@ -5,7 +5,7 @@
 //! to the native arguments (app files through the [`BlobStore`]) → call →
 //! check the native's result → store every file it carries → the app-facing
 //! MCP result. `print.pdf` runs in the Engine ([`crate::pdf`]). Locked by
-//! `packages/eengine/fixtures/capabilities.json` (`tools`, `validateCases`,
+//! `packages/eengine/fixtures/device-ports.json` (`tools`, `validateCases`,
 //! `bridgeCases`; the TS twin: `@exp/eengine/capabilities`).
 
 use std::sync::LazyLock;
@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 
 use crate::broker::CallOutcome;
 use crate::capability::Capability;
-use crate::contract::CAPABILITIES;
+use crate::contract::DEVICE_PORTS;
 use crate::providers::BlobStore;
 
 /// Who answers a tool: the host's native provider, or the Engine itself.
@@ -26,7 +26,7 @@ pub enum Runs {
     Engine,
 }
 
-/// One v1 tool (capabilities.json `tools`).
+/// One v1 tool (device-ports.json `tools`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolDef {
@@ -53,7 +53,7 @@ impl ToolDef {
     }
 }
 
-pub static TOOLS: LazyLock<Vec<ToolDef>> = LazyLock::new(|| serde_json::from_value(CAPABILITIES["tools"].clone()).expect("capabilities.json tools parse"));
+pub static TOOLS: LazyLock<Vec<ToolDef>> = LazyLock::new(|| serde_json::from_value(DEVICE_PORTS["tools"].clone()).expect("device-ports.json tools parse"));
 
 /// The v1 tool `<capability>_<tool>`, if the catalog defines one.
 pub fn tool_def(capability: &str, tool: &str) -> Option<&'static ToolDef> {
@@ -98,7 +98,7 @@ fn type_matches(t: &str, v: &Value) -> bool {
     }
 }
 
-/// Check `value` against `schema` (the subset of capabilities.json's
+/// Check `value` against `schema` (the subset of device-ports.json's
 /// comment, in its order); the first violation wins.
 pub fn validate_schema(schema: &Value, value: &Value) -> Result<(), SchemaError> {
     check(schema, value, "")
@@ -324,7 +324,7 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
 /// `v1.mimeByExtension` of a name's last `.ext` (case-insensitive).
 pub fn mime_by_extension(name: &str) -> Option<&'static str> {
     let (_, ext) = name.rsplit_once('.')?;
-    CAPABILITIES["v1"]["mimeByExtension"].get(ext.to_ascii_lowercase().as_str()).and_then(Value::as_str)
+    DEVICE_PORTS["v1"]["mimeByExtension"].get(ext.to_ascii_lowercase().as_str()).and_then(Value::as_str)
 }
 
 const PNG_SIGNATURE: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];

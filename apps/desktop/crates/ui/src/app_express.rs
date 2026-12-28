@@ -72,7 +72,7 @@ pub(crate) fn hook(app_id: String, envelope: Value, navigate: Option<Navigate>, 
             args: call["args"].clone(),
         };
         cx.spawn(async move |cx| {
-            let inputs = RunInputs { now_ms, rand_hex: &rand_hex, device: &device, today: today.as_deref(), me: me.as_deref() };
+            let inputs = RunInputs { now_ms, rand_hex: &rand_hex, device: &device, today: today.as_deref(), me: me.as_deref(), devices: &[] };
             let mut answers: Vec<Result<Value, String>> = Vec::new();
             let planned = loop {
                 match plan(&app_id, &envelope, &rows, &request.action, &request.args, &inputs, &answers)? {
@@ -189,12 +189,12 @@ mod tests {
     }
 
     fn inputs() -> RunInputs<'static> {
-        RunInputs { now_ms: 1_794_000_000_000, rand_hex: "ab".repeat(32).leak(), device: "d1", today: None, me: None }
+        RunInputs { now_ms: 1_794_000_000_000, rand_hex: "ab".repeat(32).leak(), device: "d1", today: None, me: None, devices: &[] }
     }
 
     #[test]
     fn the_time_tracker_projects_a_marked_view() {
-        let p = project(&envelope()).unwrap();
+        let p = project(&envelope(), &[]).unwrap();
         assert_eq!(p.view["express"]["actions"], json!(["addProject", "edit", "log", "log_hours", "remove", "setTarget"]));
         assert!(p.view["records"].get("Entry").is_some());
         assert!(p.engine_body.get("exposes").is_none() && p.engine_body.get("actions").is_some());
@@ -204,13 +204,13 @@ mod tests {
 
     #[test]
     fn the_view_lets_screens_call_the_declared_exponential_ops() {
-        let p = project(&port_envelope()).unwrap();
+        let p = project(&port_envelope(), &[]).unwrap();
         assert_eq!(p.view["functions"], json!(["records_*", "exponential_issues_list", "exponential_sessions_send"]));
     }
 
     #[test]
     fn a_format_6_package_is_refused() {
-        assert_eq!(project(&json!({ "formatVersion": 6, "id": "x", "templates": {} })), Err("format".into()));
+        assert_eq!(project(&json!({ "formatVersion": 6, "id": "x", "templates": {} }), &[]), Err("format".into()));
     }
 
     #[test]

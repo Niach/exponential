@@ -20,6 +20,7 @@ use eengine::{
 };
 use serde_json::{json, Map, Value};
 
+use crate::devices::Devices;
 use crate::events::{refused_link_copy, RunnerEvent};
 
 /// The surfaces a runner layers, bottom to top (runner.json SURFACES).
@@ -277,14 +278,14 @@ pub const SYSTEM_CALLS: [&str; 2] = ["pickColor", "ask"];
 
 /// The screens' package of a format 7 envelope under the host's app id; its
 /// address and signature are checked when it carries them.
-fn envelope_view(envelope: &Value, id: &str) -> Result<Value, RunnerFailure> {
+fn envelope_view(envelope: &Value, id: &str, devices: &[String]) -> Result<Value, RunnerFailure> {
     use eui_core::host::package7::{verify_envelope, Verification};
     let ed25519 = |key: &[u8], msg: &[u8], sig: &[u8]| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(msg, sig).is_ok();
     if let Verification::Invalid { code, .. } = verify_envelope(envelope, None, true, &ed25519) {
         log::warn!("the app's envelope: {code}");
         return Err(RunnerFailure::Signature);
     }
-    let mut view = eengine_plan::project(envelope).map_err(|_| RunnerFailure::Invalid)?.view;
+    let mut view = eengine_plan::project(envelope, devices).map_err(|_| RunnerFailure::Invalid)?.view;
     view["id"] = json!(id);
     // #AOS-3: the calls of the `system` port a screen makes itself.
     for call in SYSTEM_CALLS {
@@ -317,6 +318,52 @@ pub enum Dispatch {
     /// [`Runner::finish`]: `Done` = its answer, `Queued` = the entry's,
     /// `Refused` = the server's refusal.
     Synced { synced: Synced, entry: OutboxEntry },
+    /// A device call a format 7 screen makes itself: [`Devices::call`] on a
+    /// worker thread, then [`Runner::finish`].
+    Device(Devices),
+}
+
+/// One run of a format 7 app's action, off the runner: a device read blocks
+/// on its dialog.
+pub struct ActionRun {
+    envelope: Value,
+    app: String,
+    rows: Vec<Value>,
+    action: String,
+    args: Value,
+    now_ms: i64,
+    rand_hex: String,
+    device: String,
+    today: Option<String>,
+    me: String,
+    devices: Devices,
+}
+
+impl ActionRun {
+    /// What it lands, its device reads answered by `read`; or why it lands
+    /// nothing. This host has no way into Exponential: an action that calls
+    /// there is refused whole.
+    fn plan(&self, read: impl Fn(&str, &Value) -> Result<Value, String>) -> Result<eengine_plan::Planned, String> {
+        let inputs = eengine_plan::RunInputs { now_ms: self.now_ms, rand_hex: &self.rand_hex, device: &self.device, today: self.today.as_deref(), me: Some(&self.me), devices: self.devices.kinds() };
+        let mut answers = Vec::new();
+        let planned = loop {
+            match eengine_plan::plan(&self.app, &self.envelope, &self.rows, &self.action, &self.args, &inputs, &answers)? {
+                eengine_plan::Step::Done(p) => break p,
+                eengine_plan::Step::Read(_) if answers.len() >= eengine_plan::MAX_PORT_READS => return Err("failed".into()),
+                eengine_plan::Step::Read(call) => answers.push(Ok(read(call["function"].as_str().unwrap_or_default(), &call["args"])?)),
+            }
+        };
+        let mut called = planned.calls.iter().filter_map(|c| c["function"].as_str());
+        match called.find(|f| !self.devices.functions().iter().any(|d| d == f)) {
+            Some(f) => Err(format!("{f} was not allowed")),
+            None => Ok(planned),
+        }
+    }
+
+    /// The run with this host's devices; blocks on their dialogs.
+    pub fn run(&self) -> Result<eengine_plan::Planned, String> {
+        self.plan(|function, args| self.devices.call(function, args))
+    }
 }
 
 pub struct Runner {
@@ -333,6 +380,7 @@ pub struct Runner {
     envelope: Option<Value>,
     device: String,
     zone: ZoneFn,
+    devices: Devices,
 }
 
 impl Runner {
@@ -350,8 +398,9 @@ impl Runner {
             None => providers.storage.clone(),
         };
         let envelope = is_envelope(file).then(|| file.clone());
+        let devices = Devices::new(&config.id, envelope.as_ref(), providers.blobs.clone(), providers.capabilities.clone());
         let (package, storage) = match &envelope {
-            Some(envelope) => (envelope_view(envelope, &config.id)?, Arc::new(Kinds7(storage)) as Arc<dyn RecordStore>),
+            Some(envelope) => (envelope_view(envelope, &config.id, devices.kinds())?, Arc::new(Kinds7(storage)) as Arc<dyn RecordStore>),
             None => (file.clone(), storage),
         };
         let host = HostInfo { kind: providers.host_kind, platform: providers.platform, form_factor: form_name(form).into(), locale: providers.locale };
@@ -376,7 +425,7 @@ impl Runner {
             LoadError::Signature(_) => RunnerFailure::Signature,
             LoadError::Invalid(_) => RunnerFailure::Invalid,
         })?;
-        Ok(Runner { instance, opens, storage, blobs: providers.blobs, config, form, pending: None, identity, synced: providers.synced, envelope, device, zone: providers.zone })
+        Ok(Runner { instance, opens, storage, blobs: providers.blobs, config, form, pending: None, identity, synced: providers.synced, envelope, device, zone: providers.zone, devices })
     }
 
     pub fn config(&self) -> &RunnerConfig {
@@ -524,28 +573,45 @@ impl Runner {
         }
     }
 
-    /// What `action` of a format 7 app lands over its rows, or why it lands
-    /// nothing. This host has no way into Exponential: an action that calls
-    /// there is refused whole.
-    pub fn plan(&self, action: &str, args: &Value) -> Result<eengine_plan::Planned, String> {
-        let envelope = self.envelope.as_ref().ok_or_else(|| format!("no action {action}"))?;
-        let app = self.synced.as_ref().map_or(self.instance.app_id(), |s| s.app.as_str());
+    /// The app's device ports.
+    pub fn devices(&self) -> &Devices {
+        &self.devices
+    }
+
+    /// `action` of a format 7 app over its rows, ready to run.
+    pub fn action(&self, action: &str, args: &Value) -> Result<ActionRun, String> {
+        let envelope = self.envelope.clone().ok_or_else(|| format!("no action {action}"))?;
         let rows = self.storage.rows(self.instance.app_id()).map_err(|e| e.message)?;
-        let rows: Vec<Value> = rows.into_iter().map(|r| json!({"id": r.id, "kind": r.kind, "data": r.data, "createdBy": r.created_by, "authorId": r.author_id})).collect();
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-        let rand_hex = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-        let today = day(&self.zone, now_ms as f64);
-        let me = engine_viewer(&self.identity.identity()).id;
-        let inputs = eengine_plan::RunInputs { now_ms, rand_hex: &rand_hex, device: &self.device, today: today.as_deref(), me: Some(&me) };
-        let refused = |call: &Value| format!("{} was not allowed", call["function"].as_str().unwrap_or_default());
-        match eengine_plan::plan(app, envelope, &rows, action, args, &inputs, &[])? {
-            eengine_plan::Step::Read(call) => Err(refused(&call)),
-            eengine_plan::Step::Done(p) => p.calls.first().map_or(Ok(()), |c| Err(refused(c))).map(|()| p),
+        Ok(ActionRun {
+            envelope,
+            app: self.synced.as_ref().map_or(self.instance.app_id(), |s| s.app.as_str()).to_string(),
+            rows: rows.into_iter().map(|r| json!({"id": r.id, "kind": r.kind, "data": r.data, "createdBy": r.created_by, "authorId": r.author_id})).collect(),
+            action: action.to_string(),
+            args: args.clone(),
+            now_ms,
+            rand_hex: format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()),
+            device: self.device.clone(),
+            today: day(&self.zone, now_ms as f64),
+            me: engine_viewer(&self.identity.identity()).id,
+            devices: self.devices.clone(),
+        })
+    }
+
+    /// What `action` lands without a person at the window: one that needs a
+    /// device is refused.
+    pub fn plan(&self, action: &str, args: &Value) -> Result<eengine_plan::Planned, String> {
+        let refused = |function: &str| format!("{function} was not allowed");
+        let planned = self.action(action, args)?.plan(|function, _| Err(refused(function)))?;
+        match planned.calls.first() {
+            Some(call) => Err(refused(call["function"].as_str().unwrap_or_default())),
+            None => Ok(planned),
         }
     }
 
     /// Where an app's function call goes: `records_*` and `app_navigate`
-    /// here (fresh uuids for the creates), a capability to the broker; a
+    /// here (fresh uuids for the creates), a format 7 app's device call to
+    /// its device, a format 6 capability to the broker; a
     /// format 7 action called without a screen (an exposed tool) lands its writes.
     pub fn dispatch(&mut self, name: &str, args: &Value) -> Dispatch {
         if let Some(action) = name.strip_prefix("actions_").filter(|_| self.envelope.is_some()) {
@@ -562,6 +628,9 @@ impl Runner {
                 return Dispatch::Done(CallResult::Refused(Failure::new("FORBIDDEN", refusal)));
             }
             return Dispatch::Synced { synced: synced.clone(), entry };
+        }
+        if self.devices.functions().iter().any(|f| f == name) {
+            return Dispatch::Device(self.devices.clone());
         }
         if name.starts_with("records_") || name == "app_navigate" {
             Dispatch::Done(self.instance.call(name, args, &new_ids(name, args)))
@@ -659,6 +728,14 @@ pub fn function_names(pkg: &Value) -> Vec<String> {
         }
     }
     names
+}
+
+/// A device call's answer as the app reads it; its refusal is the toast.
+pub fn answered(answer: Result<Value, String>) -> CallResult {
+    match answer {
+        Ok(value) => CallResult::Value(value),
+        Err(reason) => CallResult::Refused(Failure::new("failed", reason)),
+    }
 }
 
 /// The broker's answer as a `CallResult` (what `AppInstance::call` answers,

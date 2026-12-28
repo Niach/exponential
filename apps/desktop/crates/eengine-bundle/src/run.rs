@@ -40,6 +40,9 @@ pub fn run(opts: &Options) -> Result<Vec<(String, Output)>> {
     let file = std::fs::read(&opts.package).with_context(|| format!("read {}", opts.package.display()))?;
     let toml_text = std::fs::read_to_string(&opts.config).with_context(|| format!("read {}", opts.config.display()))?;
     let prepared = prepare(&file, &read_bundle_toml(&toml_text)?, opts.allow_unsigned)?;
+    if let Some(t) = opts.targets.iter().find(|t| !prepared.targets.contains(t)) {
+        bail!("--target {t} does not run a format 7 app yet (it runs on {})", prepared.targets.join(", "));
+    }
     let icon = Icon::from_svg(&std::fs::read(&opts.icon).with_context(|| format!("read {}", opts.icon.display()))?)?;
     std::fs::create_dir_all(&opts.out)?;
     let mut done = Vec::new();

@@ -1,8 +1,8 @@
 // VAPP-265: `print.pdf`, the Engine's own tool. ONE layout and ONE writer both
-// twins produce byte for byte (capabilities.json `pdf`, `pdfCases`: sha256 + size
+// twins produce byte for byte (device-ports.json `pdf`, `pdfCases`: sha256 + size
 // locked). Pure and browser-safe; the arguments arrive validated.
 
-import fixture from "../fixtures/capabilities.json" with { type: "json" }
+import fixture from "../fixtures/device-ports.json" with { type: "json" }
 
 export type PdfBlock = { heading: string } | { text: string } | { image: string; caption?: string } | { pageBreak: true }
 

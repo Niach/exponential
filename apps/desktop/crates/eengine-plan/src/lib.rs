@@ -8,12 +8,13 @@
 //! - [`plan`]: a press of one of the view's engine actions runs the action
 //!   through the engine over the app's rows; a commit becomes the
 //!   `records_batch` writes (`host::changes`, PascalCase kinds), the `ui`
-//!   effects and the `exponential` calls ([`Planned`]). A refusal or a
+//!   effects and the ports' calls ([`Planned`]). A refusal or a
 //!   rollback lands nothing ([`Refused`]).
 //!
 //! The engine's ports (#VAPP-340, express-host.json `portCallCases` /
-//! `outboxCases`): the built-in `ui` kind and the `exponential` kind
-//! (`eengine::express_ports`); any other answers `portUnavailable`. A `read`
+//! `outboxCases`): the built-in `ui` kind, the `exponential` kind and the
+//! device kinds this host serves (`eengine::express_ports`, device-ports.json);
+//! any other answers `portUnavailable`. A `read`
 //! is answered by the host, one at a time ([`Step::Read`]).
 //!
 //! Tested where it runs: crate ui `app_express`, over the same envelopes.
@@ -32,8 +33,9 @@ pub struct Projected {
 }
 
 /// The envelope's projection, `Err(why)` = refused (`format`, `version`,
-/// `kind`, `body`): the host paints nothing of it.
-pub fn project(envelope: &Value) -> Result<Projected, String> {
+/// `kind`, `body`): the host paints nothing of it. `devices` = the device
+/// port kinds this host serves (#AOS-3).
+pub fn project(envelope: &Value, devices: &[String]) -> Result<Projected, String> {
     let v = host::view(envelope);
     if let Some(why) = v.get("refused").and_then(Value::as_str) {
         return Err(why.to_string());
@@ -41,7 +43,7 @@ pub fn project(envelope: &Value) -> Result<Projected, String> {
     // #VAPP-340: the screens' direct `exponential_*` calls the body declares
     // run as format 6 ran them (express-host.json `functionCases`).
     let mut view = v["view"].clone();
-    view["functions"] = json!(express_ports::host_functions(&envelope["body"]));
+    view["functions"] = json!(express_ports::host_functions(&envelope["body"], devices));
     Ok(Projected { view, engine_body: v["engineBody"].clone() })
 }
 
@@ -56,7 +58,7 @@ pub struct Planned {
     pub toasts: Vec<(String, String)>,
     /// `ui.navigate`: the last one (screen, params).
     pub navigate: Option<(String, Map<String, Value>)>,
-    /// #VAPP-340: the `exponential` calls (`{function, args}`), in step
+    /// #VAPP-340: the ports' calls (`{function, args}`), in step
     /// order: each gated before the commit, run after it.
     pub calls: Vec<Value>,
 }
@@ -95,6 +97,8 @@ pub struct RunInputs<'a> {
     /// (#VAPP-328; `now` is the clock's); `None` = not filled.
     pub today: Option<&'a str>,
     pub me: Option<&'a str>,
+    /// The device port kinds this host serves (#AOS-3).
+    pub devices: &'a [String],
 }
 
 /// The engine's ports on this host: the `exponential` reads, replayed
@@ -128,7 +132,7 @@ pub fn batch_write(change: &Value) -> Option<Value> {
 /// committed (what to land), `Ok(Read)` = a read to answer first, `Err` =
 /// why nothing lands.
 pub fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str, args: &Value, inputs: &RunInputs<'_>, answers: &[Result<Value, String>]) -> Result<Step, Refused> {
-    let projected = project(envelope).map_err(|why| Refused::Host(format!("the app's package: {why}")))?;
+    let projected = project(envelope, inputs.devices).map_err(|why| Refused::Host(format!("the app's package: {why}")))?;
     let body = &envelope["body"];
     let package = envelope.get("id").and_then(Value::as_str).unwrap_or_default();
     let rows = Value::Array(rows.to_vec());
@@ -139,7 +143,7 @@ pub fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str, args: 
     let request = json!({
         "package": package,
         "body": projected.engine_body,
-        "portKinds": express_ports::port_kinds(),
+        "portKinds": express_ports::served_kinds(inputs.devices),
         "state": state,
         "invocation": {
             "action": action,
@@ -152,7 +156,7 @@ pub fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str, args: 
         // #VAPP-337: the ui effects in the screens' forms (`screenArgs`).
         "screenForms": true,
     });
-    let mut ports = Ports(express_ports::Replay::new(body.clone(), answers.to_vec()));
+    let mut ports = Ports(express_ports::Replay::new(body.clone(), inputs.devices.to_vec(), answers.to_vec()));
     let answer = eengine_express::run(&request.to_string(), &mut ports).map_err(Refused::Host)?;
     let answer: Value = serde_json::from_str(&answer).map_err(|e| Refused::Host(e.to_string()))?;
     if let Some(call) = ports.0.pending.take() {
@@ -162,7 +166,7 @@ pub fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str, args: 
         let code = answer["code"].as_str().unwrap_or("rolledBack");
         return Err(Refused::App(answer["message"].as_str().unwrap_or(code).to_string()));
     }
-    let released = express_ports::outbox(body, &answer["outbox"]);
+    let released = express_ports::outbox(body, inputs.devices, &answer["outbox"]);
     if let Some(error) = released["error"].as_str() {
         return Err(Refused::Host(error.to_string()));
     }
