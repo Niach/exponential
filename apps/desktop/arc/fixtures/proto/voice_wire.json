@@ -240,6 +240,23 @@
       "name": "agent.info: a login and a model are picked"
     },
     {
+      "bytes": "41563111a661746a6167656e742e696e666f6377686f6b6578706f6e656e7469616c65766f696365657265616479676f7074696f6e7381a26377686f6b6578706f6e656e7469616c657374617465657265616479636b65795820c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4656b65657073f5",
+      "fields": {
+        "keeps": true,
+        "key": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+        "options": [
+          {
+            "state": "ready",
+            "who": "exponential"
+          }
+        ],
+        "t": "agent.info",
+        "voice": "ready",
+        "who": "exponential"
+      },
+      "name": "agent.info: it keeps the ARC's session while the phone is away"
+    },
+    {
       "bytes": "41563111a461746f6167656e742e6c696e6b2e696e666f65737461746567636f6e6669726d66736572766572781a68747470733a2f2f6170702e6578706f6e656e7469616c2e617464636f6465684142434432333435",
       "fields": {
         "code": "ABCD2345",

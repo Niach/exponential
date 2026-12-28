@@ -2,9 +2,10 @@
 //! "Handshake", "Transport"): the Noise responder over the relay's
 //! HANDSHAKE envelopes, then the transport for SEALED / SEALED_AUDIO.
 //!
-//! Every msg1 starts over: the ARC re-handshakes on every reconnect and
-//! whenever its endpoint changes, and counters start at 0 each time, so a
-//! key is never used across connections.
+//! Every msg1 starts over, with new keys and counters from 0. A session may
+//! outlive the phone's connection (amendments 27): the hub keeps it whole,
+//! its keys, counters and replay window together, and asks
+//! [`ArcSession::trusted`] before it goes on.
 
 use arc_proto::frame::Kind;
 use arc_proto::noise::{HandshakePayload, Responder};
@@ -62,8 +63,9 @@ pub trait Trust: Send + Sync {
     fn check(&self, peer: &HandshakePayload) -> Result<(), String>;
 
     /// Whether `endpoint` (an eNet id) is one of the user's phones now. Only
-    /// a phone app is heard (its commands, the live feed, the ARC it relays):
-    /// the user's other computers and ARCs reach this one too.
+    /// a phone app is heard (its commands, the live feed, the ARC it relays), and
+    /// only a phone may go on with a session: the user's other computers and
+    /// ARCs reach this one too.
     fn is_phone(&self, _endpoint: &str) -> bool {
         false
     }
@@ -97,7 +99,8 @@ pub enum SessionError {
 enum Hs {
     Idle,
     Responding(Responder),
-    Sealed(Transport),
+    /// With what the ARC showed in the handshake, to check it again.
+    Sealed(Transport, HandshakePayload),
 }
 
 /// One ARC's session.
@@ -116,7 +119,15 @@ impl ArcSession {
     }
 
     pub fn is_sealed(&self) -> bool {
-        matches!(self.hs, Hs::Sealed(_))
+        matches!(self.hs, Hs::Sealed(..))
+    }
+
+    /// Whether the ARC of a sealed session is still the user's; `Ok` without one.
+    pub fn trusted(&self, trust: &dyn Trust) -> Result<(), String> {
+        match &self.hs {
+            Hs::Sealed(_, peer) => trust.check(peer),
+            _ => Ok(()),
+        }
     }
 
     /// Drops the session (the phone lost the ARC); the next msg1 starts over.
@@ -129,7 +140,7 @@ impl ArcSession {
         match env.kind {
             Kind::Handshake => self.on_handshake(me, trust, &env.bytes),
             Kind::Sealed | Kind::SealedAudio => {
-                let Hs::Sealed(t) = &mut self.hs else {
+                let Hs::Sealed(t, _) = &mut self.hs else {
                     return Err(SessionError::NotSealed);
                 };
                 let plain = t.open(&env.bytes)?;
@@ -140,6 +151,10 @@ impl ArcSession {
     }
 
     fn on_handshake(&mut self, me: &Me, trust: &dyn Trust, body: &[u8]) -> Result<Step, SessionError> {
+        // A sealed session stays until a msg1 could be read.
+        if self.is_sealed() {
+            return self.on_msg1(me, body);
+        }
         match std::mem::replace(&mut self.hs, Hs::Idle) {
             // msg3 for the msg2 we sent.
             Hs::Responding(r) => {
@@ -159,7 +174,7 @@ impl ArcSession {
                 });
                 match est {
                     Ok(est) => {
-                        self.hs = Hs::Sealed(est.transport);
+                        self.hs = Hs::Sealed(est.transport, est.peer);
                         Ok(Step::Established {
                             handshake_hash: est.handshake_hash,
                         })
@@ -187,7 +202,7 @@ impl ArcSession {
 
     /// Seals `msg` for the ARC as an envelope (SEALED_AUDIO for audio).
     pub fn seal(&mut self, msg: &Sealed) -> Result<Envelope, SessionError> {
-        let Hs::Sealed(t) = &mut self.hs else {
+        let Hs::Sealed(t, _) = &mut self.hs else {
             return Err(SessionError::NotSealed);
         };
         let bytes = t.seal(&msg.encode()?)?;

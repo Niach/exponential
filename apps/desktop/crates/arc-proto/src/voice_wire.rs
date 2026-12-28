@@ -98,6 +98,7 @@ mod tests {
                 account: account.map(str::to_string),
                 model: model.map(str::to_string),
                 key,
+                keeps: false,
             })
         };
         let old_use = vec![entry("t", text("agent.use")), entry("who", text("claude"))];
