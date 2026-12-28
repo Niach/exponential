@@ -1265,13 +1265,16 @@ impl Hub {
                     self.speech.audio(turn, &pcm);
                 }
             }
-            Sealed::Command(Command::TalkEnd { turn }) => {
+            Sealed::Command(Command::TalkEnd { turn, frames }) => {
                 let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc && t.turn == turn) else {
                     return;
                 };
                 log::debug!("arc: turn {turn}: talk ended ({} piece(s) heard so far)", t.heard.len());
                 if t.phase == Phase::Listening {
                     t.mic.over(now);
+                    if let Some(frames) = frames {
+                        t.mic.count(frames);
+                    }
                     let wait = if t.open || t.heard.is_empty() {
                         FINAL_WAIT
                     } else {

@@ -46,6 +46,8 @@ pub struct MicIn {
     missing: u32,
     /// How many there are, once AUDIO_END said so.
     end: Option<u16>,
+    /// The same from `talk.end`, which names its turn.
+    count: Option<u16>,
     /// When `talk.start`, the last [`RUSH`] + 1 packets and `talk.end` came.
     began: Option<Instant>,
     came: VecDeque<Instant>,
@@ -61,6 +63,7 @@ impl MicIn {
             hole: 0,
             missing: 0,
             end: None,
+            count: None,
             began: None,
             came: VecDeque::new(),
             over: None,
@@ -115,6 +118,12 @@ impl MicIn {
         }
     }
 
+    /// `talk.end {frames}`: how many packets there are. It wins over
+    /// AUDIO_END and the times (amendments 28).
+    pub fn count(&mut self, frames: u16) {
+        self.count = Some(frames);
+    }
+
     /// `talk.end` came.
     pub fn over(&mut self, now: Instant) {
         self.over = Some(now);
@@ -125,8 +134,12 @@ impl MicIn {
     /// the time tells: from the last packet to `talk.end`, and from
     /// `talk.start` to it, which the packets should fill.
     pub fn is_torn(&self) -> bool {
-        // One of fewer packets than came is the last turn's.
-        let end = self.end.map(|end| end.wrapping_sub(self.next) as i16).filter(|tail| *tail >= 0);
+        let left = |all: u16| all.wrapping_sub(self.next) as i16;
+        // An AUDIO_END of fewer packets than came is the last turn's.
+        let end = self
+            .count
+            .map(|all| left(all).max(0))
+            .or(self.end.map(left).filter(|tail| *tail >= 0));
         let tail = match (end, self.over) {
             (Some(tail), _) => tail as u16,
             // `push`: nothing gets lost on that way.

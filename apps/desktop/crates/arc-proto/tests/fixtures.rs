@@ -327,7 +327,7 @@ fn transport(hs: &Handshake) -> Value {
             .encode()
             .unwrap(),
             2 => Sealed::AudioEnd { stream: 0, frames: 1 }.encode().unwrap(),
-            3 => Sealed::Command(Command::TalkEnd { turn: 1 }).encode().unwrap(),
+            3 => Sealed::Command(Command::TalkEnd { turn: 1, frames: None }).encode().unwrap(),
             n => vec![n as u8],
         }
     };
@@ -432,7 +432,16 @@ fn cbor() -> Value {
         sealed(
             "talk.end",
             json!({"t": "talk.end", "turn": 1}),
-            Sealed::Command(Command::TalkEnd { turn: 1 }),
+            Sealed::Command(Command::TalkEnd { turn: 1, frames: None }),
+        ),
+        // Amendments 28 (#ARC-94).
+        sealed(
+            "talk.end_frames",
+            json!({"t": "talk.end", "turn": 1, "frames": 170}),
+            Sealed::Command(Command::TalkEnd {
+                turn: 1,
+                frames: Some(170),
+            }),
         ),
         sealed(
             "talk.cancel",

@@ -580,7 +580,7 @@ fn voice_turn_and_display_through_a_simulated_phone() {
             frames: mic.len() as u16,
         }),
     );
-    let reply = r.seal(&Sealed::Command(Command::TalkEnd { turn }));
+    let reply = r.seal(&Sealed::Command(Command::TalkEnd { turn, frames: None }));
     // TTS audio, decoded as the ARC would.
     let mut out = etalk_codec::Uplink::new(16_000).unwrap();
     let mut samples = 0;
@@ -1029,7 +1029,7 @@ fn local_messages_other_than_refresh_are_ignored() {
 fn talk(r: &mut Rig, turn: u32, frames: usize) -> Got {
     r.seal(&Sealed::Command(Command::TalkStart { turn }));
     speak_into(r, 0, frames);
-    r.seal(&Sealed::Command(Command::TalkEnd { turn }))
+    r.seal(&Sealed::Command(Command::TalkEnd { turn, frames: None }))
 }
 
 /// The microphone's next `frames`, counted from `first`.
@@ -1861,7 +1861,7 @@ fn a_question_without_its_end_is_never_asked() {
     assert!(got.events.contains(&Event::State { s: State::Idle }), "{:?}", got.events);
     assert!(!r.hub.busy());
     // Not even if its end comes after all.
-    r.seal(&Sealed::Command(Command::TalkEnd { turn: 5 }));
+    r.seal(&Sealed::Command(Command::TalkEnd { turn: 5, frames: None }));
     r.tick(FINAL_WAIT);
     assert!(prompts.lock().unwrap().is_empty());
     // The next one is asked, and only that.
@@ -1907,7 +1907,7 @@ fn a_question_with_a_piece_missing_is_never_asked() {
             if audio_end && !after {
                 r.seal(&end);
             }
-            r.seal(&Sealed::Command(Command::TalkEnd { turn: 5 }));
+            r.seal(&Sealed::Command(Command::TalkEnd { turn: 5, frames: None }));
             if audio_end && after {
                 r.seal(&end);
             }
@@ -1940,7 +1940,7 @@ fn a_question_with_a_piece_missing_is_never_asked() {
 #[test]
 fn a_lost_end_is_noticed_without_audio_end() {
     let start = Sealed::Command(Command::TalkStart { turn: 5 });
-    let end = Sealed::Command(Command::TalkEnd { turn: 5 });
+    let end = Sealed::Command(Command::TalkEnd { turn: 5, frames: None });
     let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
     r.seal(&start);
     speak_into(&mut r, 0, 150);
@@ -1959,6 +1959,39 @@ fn a_lost_end_is_noticed_without_audio_end() {
     r.seal(&end);
     r.tick(SETTLE);
     assert!(prompts.lock().unwrap().is_empty() && !r.hub.busy());
+}
+
+/// Amendments 28: the number in `talk.end` names its question and wins over
+/// every AUDIO_END, one left over from the last question too.
+#[test]
+fn the_number_in_talk_end_wins() {
+    let audio_end = |frames| Some(Sealed::AudioEnd { stream: 0, frames });
+    for (frames, other, asked) in [
+        (60, None, true),
+        (60, audio_end(200), true),
+        (85, None, true),
+        (86, None, false),
+        (86, audio_end(60), false),
+    ] {
+        let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
+        r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+        speak_into(&mut r, 0, 60);
+        if let Some(other) = &other {
+            r.seal(other);
+        }
+        // The times say nothing then.
+        r.now += Duration::from_secs(2);
+        r.seal(&Sealed::Command(Command::TalkEnd { turn: 5, frames: Some(frames) }));
+        r.tick(SETTLE);
+        assert_eq!(prompts.lock().unwrap().len(), asked as usize, "{frames}, {other:?}");
+    }
+    // The key was only tapped: nothing was said, and nothing is missing.
+    let (_, mut r, prompts) = sealed_rig(json!({"flush_heard": false}));
+    r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+    r.now += Duration::from_secs(1);
+    r.seal(&Sealed::Command(Command::TalkEnd { turn: 5, frames: Some(0) }));
+    assert_eq!(r.tick(FINAL_WAIT).events, vec![Event::State { s: State::Idle }]);
+    assert!(prompts.lock().unwrap().is_empty());
 }
 
 /// A setting changed while the computer was away: the phone tells it again

@@ -125,7 +125,8 @@ pub enum Command {
     /// `talk.start {turn}`: push-to-talk pressed; mic audio follows.
     TalkStart { turn: u32 },
     /// `talk.end {turn}`: released; the turn's audio is complete.
-    TalkEnd { turn: u32 },
+    /// `frames` (amendments 28) = how many mic packets it has.
+    TalkEnd { turn: u32, frames: Option<u16> },
     /// `talk.cancel {turn}`.
     TalkCancel { turn: u32 },
     /// `ask.answer {ask, option, turn?}`: `option` indexes the ask's `options`.
@@ -532,8 +533,14 @@ impl Command {
     pub fn to_value(&self) -> Result<Value> {
         let mut m = vec![entry("t", text(self.t()))];
         match self {
-            Command::TalkStart { turn } | Command::TalkEnd { turn } | Command::TalkCancel { turn } => {
+            Command::TalkStart { turn } | Command::TalkCancel { turn } => {
                 m.push(entry("turn", uint(*turn as u64)));
+            }
+            Command::TalkEnd { turn, frames } => {
+                m.push(entry("turn", uint(*turn as u64)));
+                if let Some(frames) = frames {
+                    m.push(entry("frames", uint(*frames as u64)));
+                }
             }
             Command::AskAnswer { ask, option, turn } => {
                 m.push(entry("ask", checked(ask)?));
@@ -614,6 +621,11 @@ impl Command {
             },
             "talk.end" => Command::TalkEnd {
                 turn: u32_field(m, "turn", W)?,
+                // A number that is none must not cost the turn its end.
+                frames: cbor::opt_uint(m, "frames", W)
+                    .ok()
+                    .flatten()
+                    .and_then(|n| u16::try_from(n).ok()),
             },
             "talk.cancel" => Command::TalkCancel {
                 turn: u32_field(m, "turn", W)?,
@@ -1285,7 +1297,11 @@ mod tests {
             entry("zz", Value::Null),
             entry("t", text("talk.end")),
         ]);
-        assert_eq!(Command::from_value(&v).unwrap(), Command::TalkEnd { turn: 7 });
+        assert_eq!(Command::from_value(&v).unwrap(), Command::TalkEnd { turn: 7, frames: None });
+        for (frames, read) in [(uint(170), Some(170)), (uint(70_000), None), (text("170"), None)] {
+            let v = Value::Map(vec![entry("t", text("talk.end")), entry("turn", uint(7)), entry("frames", frames)]);
+            assert_eq!(Command::from_value(&v).unwrap(), Command::TalkEnd { turn: 7, frames: read });
+        }
     }
 
     #[test]
