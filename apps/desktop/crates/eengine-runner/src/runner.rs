@@ -16,11 +16,13 @@ use eengine::outbox::{OutboxEntry, OutboxWrite};
 use eengine::synced::{record_call, SyncedRecordStore};
 use eui_gpui::runtime::ZoneFn;
 use eengine::{
-    express_ports, runner_failure, runner_package, runner_toast, AppInstance, BlobStore, CallResult, Capability, Effect, FormFactor, HostConfig, HostInfo, HostZone, LifecycleEvent, LoadError, Presentation, RecordStore, RunnerConfig, RunnerFailure, Vault, WindowHost,
+    runner_failure, runner_package, runner_say, runner_toast, AppInstance, BlobStore, CallResult, Capability, Effect, FormFactor, HostConfig, HostInfo, HostZone, LifecycleEvent, LoadError, Presentation, RecordStore, RunnerConfig, RunnerFailure, Vault, WindowHost,
 };
 use serde_json::{json, Map, Value};
 
-use crate::devices::Devices;
+pub use eengine_plan::is_envelope;
+use eengine_plan::{ActionRun, App, Devices, Kinds7};
+
 use crate::events::{refused_link_copy, RunnerEvent};
 
 /// The surfaces a runner layers, bottom to top (runner.json SURFACES).
@@ -129,14 +131,7 @@ pub fn failure_paints(kind: RunnerFailure) -> Vec<Paint> {
 
 /// The app's own toast (`ui.toast`), in its tone.
 pub fn say_paints(message: &str, tone: &str) -> Vec<Paint> {
-    let mut toast = runner_toast(message);
-    toast[0]["title"] = json!(message);
-    toast[0]["type"] = json!(match tone {
-        "danger" => "error",
-        "success" | "warning" | "error" => tone,
-        _ => "info",
-    });
-    surface_messages(TOAST, &toast, None).into_iter().map(Paint::Message).collect()
+    surface_messages(TOAST, &runner_say(message, tone), None).into_iter().map(Paint::Message).collect()
 }
 
 /// The failed-action toast (surface `toast`).
@@ -242,52 +237,13 @@ impl RecordStore for Overlay {
     }
 }
 
-/// A format 7 app's rows: every kind by its format 7 name, however the row
-/// spells it (`note` and `Note` are one kind); a write keeps the row's.
-struct Kinds7(Arc<dyn RecordStore>);
-
-impl RecordStore for Kinds7 {
-    fn rows(&self, app: &str) -> Result<Vec<eui_core::host::RecordRow>, Failure> {
-        let mut rows = self.0.rows(app)?;
-        for r in &mut rows {
-            r.kind = eengine_express::host::kind_name7(&r.kind);
-        }
-        Ok(rows)
-    }
-
-    fn write(&self, app: &str, batch: &WriteBatch, by: Option<&str>) -> Result<WriteAck, Failure> {
-        self.0.write(app, batch, by)
-    }
-
-    fn history(&self, app: &str, id: &str) -> Result<Vec<RecordEvent>, Failure> {
-        self.0.history(app, id)
-    }
-
-    fn subscribe(&self, app: &str, on: Box<dyn Fn(eui_core::host::RecordsDelta) + Send + Sync>) -> Subscription {
-        self.0.subscribe(app, on)
-    }
-}
-
-/// Is `file` a format 7 envelope (else a format 6 package file)?
-pub fn is_envelope(file: &Value) -> bool {
-    file.get("format").and_then(Value::as_str) == Some("exponential-app")
-}
-
 /// The `system` port's calls, each `system_<call>` in a screen.
 pub const SYSTEM_CALLS: [&str; 2] = ["pickColor", "ask"];
 
-/// The screens' package of a format 7 envelope under the host's app id; its
-/// address and signature are checked when it carries them.
+/// The screens' package of `envelope`, with the calls of the `system` port a
+/// screen makes itself (#AOS-3).
 fn envelope_view(envelope: &Value, id: &str, devices: &[String]) -> Result<Value, RunnerFailure> {
-    use eui_core::host::package7::{verify_envelope, Verification};
-    let ed25519 = |key: &[u8], msg: &[u8], sig: &[u8]| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(msg, sig).is_ok();
-    if let Verification::Invalid { code, .. } = verify_envelope(envelope, None, true, &ed25519) {
-        log::warn!("the app's envelope: {code}");
-        return Err(RunnerFailure::Signature);
-    }
-    let mut view = eengine_plan::project(envelope, devices).map_err(|_| RunnerFailure::Invalid)?.view;
-    view["id"] = json!(id);
-    // #AOS-3: the calls of the `system` port a screen makes itself.
+    let mut view = eengine_plan::view(envelope, id, devices)?;
     for call in SYSTEM_CALLS {
         let calls = |p: &Value| p["kind"] == "system" && p["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == call));
         if envelope["body"]["ports"].as_object().is_some_and(|ports| ports.values().any(calls)) {
@@ -321,86 +277,6 @@ pub enum Dispatch {
     /// A device call a format 7 screen makes itself: [`Devices::call`] on a
     /// worker thread, then [`Runner::finish`].
     Device(Devices),
-}
-
-/// One run of a format 7 app's action, off the runner: a device read blocks
-/// on its dialog.
-pub struct ActionRun {
-    envelope: Value,
-    app: String,
-    storage: Arc<dyn RecordStore>,
-    /// The store's name of the app.
-    stored: String,
-    action: String,
-    args: Value,
-    now_ms: i64,
-    rand_hex: String,
-    device: String,
-    today: Option<String>,
-    me: String,
-    devices: Devices,
-}
-
-impl ActionRun {
-    /// The app's records as they are now.
-    fn rows(&self) -> Result<Vec<Value>, String> {
-        let rows = self.storage.rows(&self.stored).map_err(|e| e.message)?;
-        Ok(rows.into_iter().map(|r| json!({"id": r.id, "kind": r.kind, "data": r.data, "createdBy": r.created_by, "authorId": r.author_id})).collect())
-    }
-
-    /// One engine run over `rows` with the reads answered so far.
-    fn step(&self, rows: &[Value], answers: &[Result<Value, String>]) -> Result<eengine_plan::Step, String> {
-        let inputs = eengine_plan::RunInputs { now_ms: self.now_ms, rand_hex: &self.rand_hex, device: &self.device, today: self.today.as_deref(), me: Some(&self.me), devices: self.devices.kinds() };
-        Ok(eengine_plan::plan(&self.app, &self.envelope, rows, &self.action, &self.args, &inputs, answers)?)
-    }
-
-    /// What it lands, its device reads answered by `read`; or why it lands
-    /// nothing. A read the person cancelled lands nothing and says nothing.
-    /// This host has no way into Exponential: an action that calls there is
-    /// refused whole.
-    fn plan(&self, read: impl Fn(&str, &Value) -> Result<Value, String>) -> Result<eengine_plan::Planned, String> {
-        let rows = self.rows()?;
-        let (mut asked, mut answers) = (Vec::new(), Vec::new());
-        let mut planned = loop {
-            match self.step(&rows, &answers)? {
-                eengine_plan::Step::Done(p) => break p,
-                eengine_plan::Step::Read(_) if answers.len() >= eengine_plan::MAX_PORT_READS => return Err("failed".into()),
-                eengine_plan::Step::Read(call) => {
-                    let function = call["function"].as_str().unwrap_or_default();
-                    let answer = read(function, &call["args"])?;
-                    if express_ports::cancelled(function, &answer) {
-                        return Ok(eengine_plan::Planned::default());
-                    }
-                    answers.push(Ok(answer));
-                    asked.push(call);
-                }
-            }
-        };
-        // The dialogs took their time: what lands is planned over the records
-        // as they are now, if the run still asks for the same.
-        let now = if answers.is_empty() { rows.clone() } else { self.rows()? };
-        if now != rows {
-            for (i, call) in asked.into_iter().enumerate() {
-                if self.step(&now, &answers[..i])? != eengine_plan::Step::Read(call) {
-                    return Err("failed".into());
-                }
-            }
-            planned = match self.step(&now, &answers)? {
-                eengine_plan::Step::Done(p) => p,
-                eengine_plan::Step::Read(_) => return Err("failed".into()),
-            };
-        }
-        let mut called = planned.calls.iter().filter_map(|c| c["function"].as_str());
-        match called.find(|f| !self.devices.functions().iter().any(|d| d == f)) {
-            Some(f) => Err(format!("{f} was not allowed")),
-            None => Ok(planned),
-        }
-    }
-
-    /// The run with this host's devices; blocks on their dialogs.
-    pub fn run(&self) -> Result<eengine_plan::Planned, String> {
-        self.plan(|function, args| self.devices.call(function, args))
-    }
 }
 
 pub struct Runner {
@@ -617,22 +493,15 @@ impl Runner {
 
     /// `action` of a format 7 app over its rows, ready to run.
     pub fn action(&self, action: &str, args: &Value) -> Result<ActionRun, String> {
-        let envelope = self.envelope.clone().ok_or_else(|| format!("no action {action}"))?;
-        let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-        Ok(ActionRun {
-            envelope,
+        let app = App {
+            envelope: self.envelope.clone().ok_or_else(|| format!("no action {action}"))?,
             app: self.synced.as_ref().map_or(self.instance.app_id(), |s| s.app.as_str()).to_string(),
             storage: self.storage.clone(),
             stored: self.instance.app_id().to_string(),
-            action: action.to_string(),
-            args: args.clone(),
-            now_ms,
-            rand_hex: format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()),
             device: self.device.clone(),
-            today: day(&self.zone, now_ms as f64),
-            me: engine_viewer(&self.identity.identity()).id,
             devices: self.devices.clone(),
-        })
+        };
+        Ok(app.action(action, args, engine_viewer(&self.identity.identity()).id, |now| day(&self.zone, now as f64)))
     }
 
     /// What `action` lands without a person at the window: one that needs a

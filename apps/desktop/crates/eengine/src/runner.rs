@@ -313,3 +313,13 @@ pub fn runner_toast(message: &str) -> Vec<Value> {
     let title = words(message).or_else(|| words(message.split_once(": ")?.0)).unwrap_or(message);
     vec![json!({"id": "root", "component": "Toast", "title": title, "type": "error"})]
 }
+
+/// The app's own toast (`ui.toast`), its words as they are, in its tone.
+pub fn runner_say(message: &str, tone: &str) -> Vec<Value> {
+    let kind = match tone {
+        "danger" => "error",
+        "success" | "warning" | "error" => tone,
+        _ => "info",
+    };
+    vec![json!({"id": "root", "component": "Toast", "title": message, "type": kind})]
+}

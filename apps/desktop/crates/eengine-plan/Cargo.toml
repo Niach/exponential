@@ -10,4 +10,8 @@ description = "One action of a format 7 app over its stored records, for every h
 eengine = { path = "../eengine" }
 eengine-core = { path = "../eengine-core" }
 eengine-express = { path = "../eengine-express" }
+eui-core = { path = "../eui-core" }
+# Ed25519 for the envelope check (the curve is the host's).
+ring = "0.17"
+uuid = { workspace = true }
 serde_json = { workspace = true }
