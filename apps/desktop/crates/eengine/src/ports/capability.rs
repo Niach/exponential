@@ -6,7 +6,7 @@
 //! generated from the v1 tools' app-facing JSON Schemas
 //! ([`schema_type`]): string → Text, integer → Int, number → Dec,
 //! boolean → Bool, an array → `List<T>` with its `maxItems` as the bound,
-//! an object → a named type. A call runs through the same bridge as a
+//! an object → a named type, a nullable type → `T?`. A call runs through the same bridge as a
 //! format 6 call ([`crate::tools::bridge_call`]): validated, mapped to the
 //! native arguments, its result checked. `http` is the builtin `net`;
 //! `shell` (host only) and the tools without a v1 definition stay
@@ -38,9 +38,20 @@ fn pascal(text: &str) -> String {
         .collect()
 }
 
+/// `T?` of a type, once.
+fn optional(ty: String) -> String {
+    if ty.ends_with('?') { ty } else { format!("{ty}?") }
+}
+
 /// A JSON Schema (the tools' subset) → a checker type; object shapes are
 /// added to `types` under `hint` (PascalCase).
 pub fn schema_type(schema: &Value, hint: &str, types: &mut Map<String, Value>) -> String {
+    // A nullable type (`["string", "null"]`) is optional.
+    if let Some(kinds) = schema["type"].as_array().filter(|kinds| kinds.iter().any(|k| k == "null")) {
+        let mut one = schema.clone();
+        one["type"] = kinds.iter().find(|k| *k != "null").cloned().unwrap_or(Value::Null);
+        return optional(schema_type(&one, hint, types));
+    }
     match schema.get("type").and_then(Value::as_str) {
         Some("string") => "Text".into(),
         Some("integer") => "Int".into(),
@@ -53,7 +64,7 @@ pub fn schema_type(schema: &Value, hint: &str, types: &mut Map<String, Value>) -
             let required = strings(schema, "/required");
             for (key, prop) in schema["properties"].as_object().cloned().unwrap_or_default() {
                 let ty = schema_type(&prop, &format!("{hint}_{key}"), types);
-                let mut field = json!({"type": if required.contains(&key) { ty } else { format!("{ty}?") }});
+                let mut field = json!({"type": if required.contains(&key) { ty } else { optional(ty) }});
                 if let Some(max) = prop.get("maxItems") {
                     field["max"] = max.clone();
                 }
@@ -84,7 +95,7 @@ pub fn capability_spec(capability: &str) -> Option<PortSpec> {
                 if let Some(default) = prop.get("default") {
                     param["default"] = default.clone();
                 } else if !required.contains(&key) {
-                    param["type"] = json!(format!("{ty}?"));
+                    param["type"] = json!(optional(param["type"].as_str().unwrap_or_default().to_string()));
                     param["default"] = Value::Null;
                 }
                 op.params.push(param);
