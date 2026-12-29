@@ -1,14 +1,17 @@
 // #EXP-1153: the account OpenAI's (and any directory's) reviewers sign in with,
 // and its demo team. Run by the release shepherd against the target database:
 //
-//   DATABASE_URL=… bun scripts/seed-review-demo.ts --email <address> --password-file <path> [--reset]
+//   DATABASE_URL=… bun scripts/seed-review-demo.ts --email <address> --password-file <path> [--reset | --account-only]
 //
 // - The account: password sign-in only (no OAuth, no passkey, no 2FA),
 //   verified and onboarded, a member of NOTHING but its own demo team, so it
 //   reaches no real team. Created once. Its password is generated into
 //   --password-file (0600) when that file does not exist yet, else read from
 //   it; it is never printed. Once the account exists the file is neither
-//   needed nor written (--reset works without it).
+//   needed nor written (--reset works without it). An account that is there
+//   but has no password is refused: nobody could sign in with it.
+// - --account-only: that account and no demo team (the ARC app's reviewers,
+//   #ARC-44). An account that is in a team already is refused.
 // - The demo team "Northwind": boards Website (WEB) and Mobile App (MOB), three
 //   placeholder teammates (no accounts, never emailed: placeholders get no
 //   notification mail), labels and issues the plugin's review cases name
@@ -90,25 +93,38 @@ function password(path: string): string {
   return secret
 }
 
-async function ensureReviewer(email: string, file: string | undefined): Promise<McpUser> {
-  const [existing] = await db.select().from(users).where(eq(users.email, email)).limit(1)
-  if (existing) return existing as McpUser
+/** The account and its password, together or not at all. */
+export async function ensureReviewer(email: string, file: string | undefined, on: Pick<typeof db, `select` | `transaction`> = db): Promise<McpUser> {
+  const [existing] = await on.select().from(users).where(eq(users.email, email)).limit(1)
+  if (existing) {
+    const [login] = await on
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.userId, existing.id), eq(accounts.providerId, `credential`), isNotNull(accounts.password)))
+      .limit(1)
+    if (!login) throw new Error(`${email} exists but has no password, so nobody can sign in with it; delete that account and run this again`)
+    return existing as McpUser
+  }
   if (!file) throw new Error(`no account ${email} yet; pass --password-file <path> to create it`)
   const secret = password(file)
+  if (!secret) throw new Error(`${file} is empty`)
+  const hash = await (await auth.$context).password.hash(secret)
   const id = `review-${randomBytes(8).toString(`hex`)}`
   const now = new Date()
-  await db.insert(users).values({ id, name: REVIEWER_NAME, email, emailVerified: true, onboardingCompletedAt: now, createdAt: now, updatedAt: now })
-  await db.insert(accounts).values({
-    id: `${id}-credential`,
-    accountId: id,
-    providerId: `credential`,
-    userId: id,
-    password: await (await auth.$context).password.hash(secret),
-    createdAt: now,
-    updatedAt: now,
+  return on.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(users)
+      .values({ id, name: REVIEWER_NAME, email, emailVerified: true, onboardingCompletedAt: now, createdAt: now, updatedAt: now })
+      .returning()
+    await tx.insert(accounts).values({ id: `${id}-credential`, accountId: id, providerId: `credential`, userId: id, password: hash, createdAt: now, updatedAt: now })
+    return row as McpUser
   })
-  const [row] = await db.select().from(users).where(eq(users.id, id)).limit(1)
-  return row as McpUser
+}
+
+/** `--account-only` found an account that is somebody's already. */
+export async function refuseTeams(userId: string, on: Pick<typeof db, `select`> = db): Promise<void> {
+  const [seat] = await on.select({ id: teamMembers.id }).from(teamMembers).where(eq(teamMembers.userId, userId)).limit(1)
+  if (seat) throw new Error(`that account is in a team; --account-only is for one that is in none`)
 }
 
 /** The demo team of this account, refusing a team anyone else is in. */
@@ -173,8 +189,15 @@ async function build(reviewer: McpUser): Promise<void> {
 async function main() {
   const email = arg(`--email`)
   const file = arg(`--password-file`)
-  if (!email) throw new Error(`usage: seed-review-demo.ts --email <address> [--password-file <path>] [--reset]`)
+  if (!email) throw new Error(`usage: seed-review-demo.ts --email <address> [--password-file <path>] [--reset | --account-only]`)
+  const accountOnly = process.argv.includes(`--account-only`)
+  if (accountOnly && process.argv.includes(`--reset`)) throw new Error(`--reset is for the demo team; --account-only makes none`)
   const reviewer = await ensureReviewer(email, file)
+  if (accountOnly) {
+    await refuseTeams(reviewer.id)
+    console.log(`ready: ${email} (no demo team)`)
+    return
+  }
   const existing = await demoTeam(reviewer)
   if (existing && !process.argv.includes(`--reset`)) {
     console.log(`${TEAM_NAME} exists; pass --reset to build it again`)
@@ -185,5 +208,7 @@ async function main() {
   console.log(`ready: ${email}`)
 }
 
-await main()
-process.exit(0)
+if (import.meta.main) {
+  await main()
+  process.exit(0)
+}
