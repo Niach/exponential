@@ -33,6 +33,16 @@ pub fn exponential_package() -> Value {
     package
 }
 
+/// The window on arcOS: no Quit, also no line where it would be.
+pub fn arcos_package() -> Value {
+    let mut package = exponential_package();
+    let rows = package["templates"]["settings"]["components"].as_array_mut().into_iter().flatten().find(|component| component["id"] == "n17");
+    if let Some(rows) = rows.and_then(|rows| rows["children"].as_array_mut()) {
+        rows.retain(|row| row != "n16");
+    }
+    package
+}
+
 /// The ARC's page behind the home page's row: the `tray` screen under the
 /// header the other pages have, its settings being the home page's.
 fn arc_page(templates: &Value) -> Value {
@@ -131,8 +141,10 @@ pub fn voice_height(data: &Value) -> f64 {
 /// The settings page's height.
 pub fn settings_height(data: &Value) -> f64 {
     let background = if data["hasBackground"] == true { 129.0 } else { 0.0 };
+    // "Update automatically" and Quit, the service's own rows.
+    let service = if data["hasService"] == true { 0.0 } else { -120.0 };
     let signed_out = if data["signedOut"] == true { 50.0 } else { 0.0 };
-    let base = background + signed_out + if data["paired"] == true { 450.0 } else { 358.0 };
+    let base = background + service + signed_out + if data["paired"] == true { 450.0 } else { 358.0 };
     // Who is connected: a row each, and the gap.
     match data["connected"].as_array().map_or(0, Vec::len) {
         0 => base,
@@ -173,7 +185,7 @@ mod tests {
     /// What the app does with it first: one wrong value and nothing shows.
     #[test]
     fn the_package_installs() {
-        for package in [package(), exponential_package()] {
+        for package in [package(), exponential_package(), arcos_package()] {
             let issues = eui_core::host::package::validate_package(&package, &eui_core::host::package::supported_catalog_ids::<&str>(&[]));
             assert!(issues.is_empty(), "{issues:?}");
         }
@@ -218,7 +230,11 @@ mod tests {
                 _ => 600.0,
             };
             // On a computer with Exponential: its look, light or dark.
-            let own = if sample["mode"].is_null() { package() } else { exponential_package() };
+            let own = match sample["mode"].is_null() {
+                true => package(),
+                false if sample["data"]["hasService"] == false => arcos_package(),
+                false => exponential_package(),
+            };
             let mode = sample["mode"].as_str().unwrap_or("dark").to_string();
             *sample = serde_json::json!({"schema": 1, "mode": mode, "package": own, "templateId": sample["template"], "data": sample["data"], "width": sample["width"], "height": height});
         }

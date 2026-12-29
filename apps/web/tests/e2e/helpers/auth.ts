@@ -99,7 +99,8 @@ export async function createTeamThroughOnboarding(
   // The board step (EXP-725 order: team, board, invite, devices). It mounts
   // while the new team is still syncing in, and a value typed before that
   // settles is lost — so type until the field holds it.
-  const name = page.getByRole(`textbox`, { name: `Name` })
+  // exact: "Team name" also substring-matches while the team step is still up.
+  const name = page.getByRole(`textbox`, { name: `Name`, exact: true })
   await expect(name).toBeVisible()
   await expect
     .poll(async () => {

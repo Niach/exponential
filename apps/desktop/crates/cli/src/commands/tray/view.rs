@@ -77,7 +77,7 @@ fn account(who: Who) -> &'static str {
 
 fn icon(who: Who) -> &'static str {
     match who {
-        Who::Exponential => "logo",
+        Who::Exponential => "brand-exponential",
         Who::Claude => "brand-claude",
         Who::Codex => "brand-codex",
     }
@@ -340,6 +340,8 @@ pub struct Computer {
     pub auto_update: bool,
     /// "Run in the background"; `None` = no service here yet.
     pub background: Option<bool>,
+    /// arcOS: the service is the computer's own, with Settings of its own.
+    pub arcos: bool,
 }
 
 /// What stands between the person and an answer.
@@ -405,7 +407,7 @@ pub fn tray(computer: &Computer, info: Option<&Info>) -> Value {
     let mood = if !computer.paired || (computer.paired && !computer.running) { "asleep" } else { "idle" };
     // Not signed in = no row, rather than an empty one nobody sees.
     let accounts: Vec<Value> = if accounts {
-        vec![json!({"id": "exponential", "title": "Exponential", "detail": exponential, "value": if computer.running { "Running" } else { "" }, "icon": "logo"})]
+        vec![json!({"id": "exponential", "title": "Exponential", "detail": exponential, "value": if computer.running { "Running" } else { "" }, "icon": "brand-exponential"})]
     } else {
         Vec::new()
     };
@@ -446,7 +448,7 @@ pub fn settings(computer: &Computer, info: Option<&Info>) -> Value {
         None => "—".to_string(),
     };
     let connected = connected(computer);
-    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some(), "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired, "unpaired": !computer.paired, "hasConnected": !connected.is_empty(), "connected": connected, "signedOut": computer.signed_out, "listed": api::users::SIGNED_OUT.1})
+    json!({"background": computer.background.unwrap_or(false), "hasBackground": computer.background.is_some() && !computer.arcos, "hasService": !computer.arcos, "autoUpdate": computer.auto_update, "version": computer.version, "voice": voice, "paired": computer.paired, "unpaired": !computer.paired && !computer.arcos, "hasConnected": !connected.is_empty(), "connected": connected, "signedOut": computer.signed_out, "listed": api::users::SIGNED_OUT.1})
 }
 
 /// #EXP-2939: this computer's CI and voice agent, beside [`Computer`].
@@ -773,6 +775,17 @@ mod tests {
         assert!(shown(true, false)["line"].as_str().unwrap().contains("other phones"));
         assert_eq!(shown(false, true)["title"], "Couldn’t disconnect iPhone");
         assert_eq!(super::setup(&Setup::Remove { failed: true }, None, Phone::None, &Computer::default())["data"]["title"], "Couldn’t remove this computer");
+    }
+
+    /// arcOS has the service's rows elsewhere; no other system loses them.
+    #[test]
+    fn on_arcos_the_service_is_not_the_arcs() {
+        let shown = |arcos, paired| {
+            let page = settings(&Computer { paired, arcos, background: Some(true), ..Default::default() }, None);
+            ["hasBackground", "hasService", "unpaired"].map(|key| page[key] == true)
+        };
+        assert_eq!((shown(true, true), shown(true, false)), ([false; 3], [false; 3]));
+        assert_eq!((shown(false, true), shown(false, false)), ([true, true, false], [true; 3]));
     }
 
     #[test]

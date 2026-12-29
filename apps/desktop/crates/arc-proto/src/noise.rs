@@ -24,11 +24,14 @@ pub const PROLOGUE: &[u8] = b"arc/noise/v1";
 const MAX_NOISE: usize = 65535;
 
 /// The CBOR payload of msg2 and msg3: `{1: ed25519_pk (bstr 32), 2: cert
-/// (bstr, optional until #ARC-5)}`.
+/// (bstr, optional until #ARC-5), 3: waits_for (uint, optional, msg3 only)}`.
+/// Unknown keys are ignored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandshakePayload {
     pub ed25519_pk: [u8; 32],
     pub cert: Option<Vec<u8>>,
+    /// The turn the ARC still waits for the answer to (amendments 30, #ARC-109).
+    pub waits_for: Option<u32>,
 }
 
 impl HandshakePayload {
@@ -36,6 +39,9 @@ impl HandshakePayload {
         let mut m = vec![(cbor::uint(1), Value::Bytes(self.ed25519_pk.to_vec()))];
         if let Some(c) = &self.cert {
             m.push((cbor::uint(2), Value::Bytes(c.clone())));
+        }
+        if let Some(turn) = self.waits_for {
+            m.push((cbor::uint(3), cbor::uint(turn.into())));
         }
         cbor::to_bytes(&Value::Map(m))
     }
@@ -50,7 +56,16 @@ impl HandshakePayload {
             Some(Value::Bytes(c)) => Some(c.clone()),
             Some(_) => return Err(Error::Malformed(W)),
         };
-        Ok(HandshakePayload { ed25519_pk, cert })
+        let waits_for = match cbor::get_int(m, 3) {
+            None | Some(Value::Null) => None,
+            Some(Value::Integer(n)) => Some(u32::try_from(*n).map_err(|_| Error::Malformed(W))?),
+            Some(_) => return Err(Error::Malformed(W)),
+        };
+        Ok(HandshakePayload {
+            ed25519_pk,
+            cert,
+            waits_for,
+        })
     }
 }
 
@@ -129,7 +144,7 @@ fn finish(mut hs: HandshakeState, peer: HandshakePayload, initiator: bool) -> Es
 /// The ARC side.
 pub struct Initiator {
     hs: HandshakeState,
-    payload: Vec<u8>,
+    payload: HandshakePayload,
 }
 
 impl Initiator {
@@ -150,9 +165,15 @@ impl Initiator {
         let payload = HandshakePayload {
             ed25519_pk: crate::identity::ed25519_pk(seed),
             cert,
-        }
-        .encode();
+            waits_for: None,
+        };
         Ok((Initiator { hs, payload }, msg1))
+    }
+
+    /// The ARC still waits for the answer to `turn`: msg3 says so.
+    pub fn waits_for(mut self, turn: u32) -> Self {
+        self.payload.waits_for = Some(turn);
+        self
     }
 
     /// Reads msg2, verifies and trusts the endpoint; returns msg3 and the
@@ -164,7 +185,7 @@ impl Initiator {
     ) -> Result<(Vec<u8>, Established)> {
         let payload = read(&mut self.hs, msg2)?;
         let peer = check_peer(&self.hs, &payload, trust)?;
-        let msg3 = write(&mut self.hs, &self.payload)?;
+        let msg3 = write(&mut self.hs, &self.payload.encode())?;
         Ok((msg3, finish(self.hs, peer, true)))
     }
 }
@@ -203,6 +224,7 @@ impl Responder {
         let payload = HandshakePayload {
             ed25519_pk: crate::identity::ed25519_pk(seed),
             cert,
+            waits_for: None,
         }
         .encode();
         let msg2 = write(&mut hs, &payload)?;
@@ -250,6 +272,7 @@ mod tests {
         let lie = HandshakePayload {
             ed25519_pk: ed25519_pk(&[9; 32]),
             cert: None,
+            waits_for: None,
         }
         .encode();
         let m2 = write(&mut hs, &lie).unwrap();

@@ -245,6 +245,7 @@ fn handshake() -> Handshake {
             &HandshakePayload {
                 ed25519_pk: ep_pk,
                 cert: None,
+                waits_for: None,
             }
             .encode(),
             &mut buf,
@@ -257,6 +258,7 @@ fn handshake() -> Handshake {
             &HandshakePayload {
                 ed25519_pk: arc_pk,
                 cert: None,
+                waits_for: None,
             }
             .encode(),
             &mut buf,
@@ -271,6 +273,30 @@ fn handshake() -> Handshake {
         let n = ti.write_message(ctr, b"cross-check", &mut buf).unwrap();
         assert_eq!(&sealed[8..], &buf[..n]);
     }
+
+    // msg3 with what a newer ARC puts into its payload (amendments 30).
+    let msg3_with = |payload: &[u8], waits_for: Option<u32>| -> Value {
+        let mut si = snow_state(&arc, &arc_e, true);
+        let (mut buf, mut pl) = ([0u8; 1024], [0u8; 1024]);
+        si.write_message(&[], &mut buf).unwrap();
+        si.read_message(&msg2, &mut pl).unwrap();
+        let n = si.write_message(payload, &mut buf).unwrap();
+        let (r, again) = Responder::respond_with_ephemeral(&ep, None, &msg1, &ep_e).unwrap();
+        assert_eq!(again, msg2);
+        let b = r.read_msg3(&buf[..n], |p| p.ed25519_pk == arc_pk).unwrap();
+        assert_eq!(b.peer.waits_for, waits_for);
+        assert_eq!((b.transport.recv.key(), b.transport.send.key()), (k1, k2));
+        json!({ "waits_for": waits_for, "msg3_payload": h(payload), "msg3": h(&buf[..n]), "handshake_hash": h(b.handshake_hash) })
+    };
+    let waits = HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: Some(7) }.encode();
+    let (i, _) = Initiator::start_with_ephemeral(&arc, None, &arc_e).unwrap();
+    let (ours, _) = i.waits_for(7).read_msg2(&msg2, |_| true).unwrap();
+    let with_waits = msg3_with(&waits, Some(7));
+    assert_eq!(with_waits["msg3"], h(&ours));
+    // One more key than a decoder knows: `4: "a"`.
+    let mut later = waits.clone();
+    later[0] += 1;
+    later.extend([0x04, 0x61, b'a']);
 
     let json = json!({
         "description": "Noise_XX_25519_ChaChaPoly_BLAKE2b, prologue \"arc/noise/v1\", ARC = initiator (docs/proto.md#handshake). Static keys = X25519 form of the ed25519 seeds; ephemerals fixed (test only). msg2/msg3 payloads = CBOR {1: ed25519_pk} (no cert). k1 = ARC -> endpoint, k2 = endpoint -> ARC (raw Split, 32 B each).",
@@ -287,10 +313,15 @@ fn handshake() -> Handshake {
             "ephemeral_sk": h(ep_e),
         },
         "msg1": h(&msg1),
-        "msg2_payload": h(HandshakePayload { ed25519_pk: ep_pk, cert: None }.encode()),
+        "msg2_payload": h(HandshakePayload { ed25519_pk: ep_pk, cert: None, waits_for: None }.encode()),
         "msg2": h(&msg2),
-        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None }.encode()),
+        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: None }.encode()),
         "msg3": h(&msg3),
+        "msg3_variants": {
+            "description": "Amendments 30 (#ARC-109): the same handshake with more in msg3's payload. Key 3 (uint) = the turn the ARC still waits for the answer to; without it (msg3 above) nothing sent before is sent again. An unknown key (here 4) is ignored. k1 and k2 stay the same.",
+            "waits_for": with_waits,
+            "waits_for_and_unknown_key": msg3_with(&later, Some(7)),
+        },
         "handshake_hash": h(a.handshake_hash),
         "k1": h(k1),
         "k2": h(k2),
@@ -1123,7 +1154,7 @@ fn cbor() -> Value {
     let payload = |name: &str, p: HandshakePayload| -> Value {
         let b = p.encode();
         assert_eq!(HandshakePayload::decode(&b).unwrap(), p);
-        json!({ "name": name, "ed25519_pk": h(p.ed25519_pk), "cert": p.cert.as_ref().map(h), "payload": h(b) })
+        json!({ "name": name, "ed25519_pk": h(p.ed25519_pk), "cert": p.cert.as_ref().map(h), "waits_for": p.waits_for, "payload": h(b) })
     };
     let payloads = vec![
         payload(
@@ -1131,6 +1162,7 @@ fn cbor() -> Value {
             HandshakePayload {
                 ed25519_pk: ep_pk,
                 cert: None,
+                waits_for: None,
             },
         ),
         payload(
@@ -1138,6 +1170,15 @@ fn cbor() -> Value {
             HandshakePayload {
                 ed25519_pk: ep_pk,
                 cert: Some(b"cert".to_vec()),
+                waits_for: None,
+            },
+        ),
+        payload(
+            "waits_for",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: Some(300),
             },
         ),
     ];

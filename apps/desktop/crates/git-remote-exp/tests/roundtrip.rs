@@ -474,6 +474,40 @@ fn a_worktree_fetch_is_incremental_and_keeps_nothing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// #FEED-424: a runner that was away fetches many packs in one job, and that
+/// job reads them (the store it opened was sized before its own fetch); so
+/// does the first job of a new cache.
+#[test]
+fn a_job_reads_after_fetching_many_packs() {
+    if !ecode::git_available() {
+        eprintln!("skipped: no git");
+        return;
+    }
+    ecode::spawn_policy::install(|_, _| Ok(()));
+    let root = tempdir("many-packs");
+    let server = Server::start(&root);
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    ok(&work, &["init", "-q", "-b", "main"], &server.url);
+    ok(&work, &["remote", "add", "origin", "exp://acme/app"], &server.url);
+    let push = |n: usize| {
+        let sha = commit(&work, &server.url, "a.txt", &format!("{n}\n"));
+        ok(&work, &["push", "-q", "origin", "main"], &server.url);
+        sha
+    };
+    let remote = ecode::exp_git::ExpGit::new(&server.url, "expg_test").unwrap();
+    let read = |cache: &str, sha: &str| {
+        ecode::exp_jobs::run_job(&remote, &root.join(cache), &json!({ "op": "read_file", "sha": sha, "path": "a.txt" }))
+    };
+    let first = push(0);
+    assert_eq!(read("cache.git", &first).unwrap(), json!({ "text": "0\n" }));
+    let last = (1..=40).map(push).last().unwrap();
+    for cache in ["cache.git", "new.git"] {
+        assert_eq!(read(cache, &last).unwrap(), json!({ "text": "40\n" }), "{cache}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn import_once_then_mirror_without_the_train() {
     if !ecode::git_available() {

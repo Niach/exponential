@@ -83,3 +83,59 @@ impl ui::ede_computer::Panel for Panel {
         self.0.switch_ci(on)
     }
 }
+
+/// arcOS: the ARC's page as a window, no icon; one at a time.
+struct ArcWindow;
+
+impl Host for ArcWindow {
+    fn app_id(&self) -> &'static str {
+        crate::channel::APP_ID
+    }
+
+    fn title(&self) -> &'static str {
+        "ARC"
+    }
+
+    fn icon(&self, name: &str) -> Option<SharedString> {
+        ui::genui_icon_path(name)
+    }
+
+    fn start(&self, _: Start, on: OnState) -> std::io::Result<Box<dyn Runner>> {
+        let (presses, pressed) = flume::unbounded();
+        std::thread::Builder::new().name("arc-window".into()).spawn(move || {
+            exp_cli::commands::tray::run_window(&api::default_data_dir(), pressed, |state| on(Some(state.clone())));
+        })?;
+        Ok(Box::new(Thread(presses)))
+    }
+
+    fn already(&self, _: &mut App) {}
+
+    fn quit(&self, _: &mut App) -> bool {
+        true
+    }
+
+    fn alone(&self) -> bool {
+        false
+    }
+
+    fn windowed(&self) -> bool {
+        true
+    }
+}
+
+thread_local! {
+    static ARC: std::cell::RefCell<Option<window::Handle>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Opens the ARC's window, or brings it to the front; `false` = no ARC is
+/// connected.
+pub fn open_arc(cx: &mut App) -> bool {
+    if !exp_cli::commands::tray::paired(&api::default_data_dir()) {
+        return false;
+    }
+    ARC.with_borrow_mut(|arc| match arc {
+        Some(arc) => arc.open(),
+        None => *arc = Some(window::install(Rc::new(ArcWindow), Start::Again, cx)),
+    });
+    true
+}

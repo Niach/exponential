@@ -98,8 +98,8 @@ const MAX_WARMUP_RTF: f64 = 0.6;
 /// eTalk device pass (2026-11-03): an M4 Pro warms up at 0.51-0.58, so a
 /// busy machine (a build, a test suite) runs one warm-up over the bar. A
 /// slow warm-up is retried on [`retry_after`]'s schedule; only this many
-/// in a row (this worker) are a "too slow" verdict cached for
-/// [`NO_GPU_TTL`].
+/// in a row (this worker) are a "too slow" verdict, tested again after
+/// [`TOO_SLOW_RETEST`] and by every worker that starts later.
 const SLOW_WARMUPS_TO_CACHE: u32 = 3;
 /// The slow warm-ups in a row so far.
 static SLOW_WARMUPS: AtomicU32 = AtomicU32::new(0);
@@ -887,9 +887,10 @@ struct Loaded {
 enum State {
     /// Not tried yet, or backing off until `retry_at`.
     Idle { failures: u32, retry_at: Option<Instant> },
-    /// No usable GPU on this machine: nothing is ever spoken (until the
-    /// worker restarts). #EXP-2308: what was found and why it can't speak.
-    NoGpu(String),
+    /// No usable GPU on this machine: nothing is spoken. #EXP-2308: what was
+    /// found and why it can't speak. #ARC-106: a GPU that was only too slow
+    /// is tested again at `retry_at`; without one, not until a restart.
+    NoGpu { reason: String, retry_at: Option<Instant> },
     Ready(Loaded),
 }
 
@@ -902,11 +903,22 @@ fn not_up(state: &State, now: Instant) -> Vec<Event> {
         State::Idle { retry_at: Some(at), .. } => {
             events.push(Event::VoiceRetry { in_ms: at.saturating_duration_since(now).as_millis() as u64 });
         }
-        State::NoGpu(reason) => events.push(Event::NoGpu { reason: reason.clone() }),
+        State::NoGpu { reason, .. } => events.push(Event::NoGpu { reason: reason.clone() }),
         _ => {}
     }
     events.push(Event::Voices { voices: Vec::new() });
     events
+}
+
+/// #ARC-106: whether a job may try to bring the voice up (an `Idle` one that
+/// backs off is refused by the loop), and the failures so far. A GPU that was
+/// too slow comes back once its retest is due.
+fn to_bring_up(state: &State, now: Instant) -> Option<u32> {
+    match state {
+        State::Idle { failures, .. } => Some(*failures),
+        State::NoGpu { retry_at: Some(at), .. } if now >= *at => Some(0),
+        State::NoGpu { .. } | State::Ready(_) => None,
+    }
 }
 
 fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
@@ -919,7 +931,7 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
         // the worker itself with backoff (1 min doubling to 1 h), never on
         // every reply: the wait ends in a Prepare of the current choice.
         let first = match state {
-            State::Idle { retry_at: Some(at), .. } if wanted => {
+            State::Idle { retry_at: Some(at), .. } | State::NoGpu { retry_at: Some(at), .. } if wanted => {
                 match rx.recv_timeout(at.saturating_duration_since(backoff_now())) {
                     Ok(job) => job,
                     Err(RecvTimeoutError::Timeout) => Job::Prepare(choice.clone()),
@@ -937,8 +949,8 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
         }
         wanted = true;
         let job = coalesce(first, rx.try_iter(), &mut choice);
-        if let State::Idle { failures, retry_at } = state {
-            if retry_at.is_some_and(|at| backoff_now() < at) {
+        if let Some(failures) = to_bring_up(&state, backoff_now()) {
+            if matches!(state, State::Idle { retry_at: Some(at), .. } if backoff_now() < at) {
                 // Backing off: the voice is not tried again yet (settled:
                 // a call need not wait for it).
                 shared.voice_settled.store(true, Ordering::SeqCst);
@@ -960,7 +972,11 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
                 }
                 Err(NotUp::NoGpu(reason)) => {
                     eprintln!("no usable GPU: {reason}");
-                    State::NoGpu(reason)
+                    State::NoGpu { reason, retry_at: None }
+                }
+                Err(NotUp::TooSlow(reason)) => {
+                    eprintln!("no usable GPU for now (tested again in {} h): {reason}", TOO_SLOW_RETEST.as_secs() / 3600);
+                    State::NoGpu { reason, retry_at: Some(backoff_now() + TOO_SLOW_RETEST) }
                 }
                 // Never a download toast: the voice is only not up yet.
                 Err(NotUp::Slow(why)) => {
@@ -1033,6 +1049,9 @@ fn coalesce(first: Job, rest: impl Iterator<Item = Job>, choice: &mut VoiceChoic
 enum NotUp {
     /// #EXP-2308: no usable GPU, and why (the doctor's detail).
     NoGpu(String),
+    /// #ARC-106: slower than real time so far, and why (the doctor's detail):
+    /// tested again after [`TOO_SLOW_RETEST`].
+    TooSlow(String),
     /// A download, verify or load failed (`DownloadFailed`).
     Failed(String),
     /// The warm-up ran over [`MAX_WARMUP_RTF`] (fewer than
@@ -1088,11 +1107,14 @@ fn bring_up(data_dir: &Path) -> Result<Loaded, NotUp> {
     device_models::remember_gpu(data_dir, &gpu.description, gpu.total_bytes);
     let fingerprint = gpu_fingerprint(gpu, etalk_crispasr::platform::driver_version().as_deref());
     let cache = no_gpu_cache_path(data_dir);
-    let fast_here = gpu_was_fast(&gpu_ok_path(data_dir), &fingerprint);
-    if let Some(rtf) = no_gpu_cached(&cache, &fingerprint, SystemTime::now()).filter(|_| !fast_here) {
-        eprintln!("this GPU and driver were too slow before (cached; a driver change or 30 days re-test)");
-        return Err(NotUp::NoGpu(too_slow_reason(&gpu.description, rtf)));
-    }
+    let too_slow_now = || match too_slow_before(&cache, &fingerprint, SystemTime::now()) {
+        Some((rtf, age)) if age < TOO_SLOW_SHARED && !gpu_was_fast(&gpu_ok_path(data_dir), &fingerprint) => {
+            eprintln!("another speech worker just found this GPU too slow");
+            Err(NotUp::TooSlow(too_slow_reason(&gpu.description, rtf)))
+        }
+        _ => Ok(()),
+    };
+    too_slow_now()?;
     // #NEW-80: under the runtime's download lock (the transcriber fetches
     // into the same dir).
     runtime::room_for(&[(&models_dir, &model_files)])?;
@@ -1104,6 +1126,15 @@ fn bring_up(data_dir: &Path) -> Result<Loaded, NotUp> {
         artifact::verify(&models_dir, model).map_err(|err| err.to_string())?;
     }
     eprintln!("voice models verified in {} ms", hashing.elapsed().as_millis());
+    // #ARC-106: every paired ARC has a worker, and all of them start together:
+    // one loads and tests at a time, or they make each other look slow.
+    let turn = warmup_turn(&data_dir.join("talk"), WARMUP_TURN);
+    too_slow_now()?;
+    let fast_here = gpu_was_fast(&gpu_ok_path(data_dir), &fingerprint);
+    if too_slow_before(&cache, &fingerprint, SystemTime::now()).is_some() {
+        // Found too slow before: one more slow warm-up is the verdict again.
+        SLOW_WARMUPS.fetch_max(SLOW_WARMUPS_TO_CACHE - 1, Ordering::SeqCst);
+    }
     let started = Instant::now();
     let model = models_dir.join(models::QWEN3_TTS_0_6B_BASE.keep[0].1);
     let codec = models_dir.join(models::QWEN3_TTS_CODEC.keep[0].1);
@@ -1131,6 +1162,7 @@ fn bring_up(data_dir: &Path) -> Result<Loaded, NotUp> {
             break;
         }
     }
+    drop(turn);
     eprintln!("voice warm-up: real-time factor {best:.2}");
     let slow_in_a_row = if best > MAX_WARMUP_RTF { SLOW_WARMUPS.fetch_add(1, Ordering::SeqCst) + 1 } else { 0 };
     match warmup_verdict(best, slow_in_a_row, fast_here) {
@@ -1141,9 +1173,11 @@ fn bring_up(data_dir: &Path) -> Result<Loaded, NotUp> {
         Warmup::TooSlow => {
             eprintln!("the voice runs slower than real time, {SLOW_WARMUPS_TO_CACHE} times in a row");
             remember_no_gpu(&cache, &fingerprint, SystemTime::now(), best);
-            return Err(NotUp::NoGpu(too_slow_reason(&gpu.description, best)));
+            return Err(NotUp::TooSlow(too_slow_reason(&gpu.description, best)));
         }
     }
+    // An old verdict is over (the models' status reads the file too).
+    let _ = std::fs::remove_file(&cache);
     if best <= MAX_WARMUP_RTF {
         remember_gpu_fast(&gpu_ok_path(data_dir), &fingerprint);
     } else {
@@ -1161,7 +1195,7 @@ enum Warmup {
     /// Not up yet: tried again on [`retry_after`]'s schedule.
     Retry,
     /// Slower than real time [`SLOW_WARMUPS_TO_CACHE`] times in a row on a
-    /// GPU that never passed here: cached for [`NO_GPU_TTL`].
+    /// GPU that never passed here: tested again after [`TOO_SLOW_RETEST`].
     TooSlow,
 }
 
@@ -1219,8 +1253,42 @@ fn gigabytes(bytes: u64) -> String {
     if gb < 10.0 { format!("{:.1} GB", (gb * 10.0).floor() / 10.0) } else { format!("{} GB", gb.floor() as u64) }
 }
 
-/// How long a "too slow" verdict stands before the GPU is tried again.
-const NO_GPU_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
+/// #ARC-106: a worker that found the GPU too slow tests it again this much
+/// later: on a new computer with a game running the verdict is about the game.
+const TOO_SLOW_RETEST: Duration = Duration::from_secs(24 * 3600);
+/// #ARC-106: a "too slow" verdict this young counts for the other workers of
+/// this computer too; a worker that starts later tests for itself.
+const TOO_SLOW_SHARED: Duration = Duration::from_secs(5 * 60);
+/// #ARC-106: a worker waits this long for the others' tests, then tests
+/// anyway: one that hangs in the driver must not keep every ARC silent.
+const WARMUP_TURN: Duration = Duration::from_secs(60);
+/// Its file in the speech data, which every worker of this computer shares.
+const WARMUP_LOCK: &str = "warm-up.lock";
+
+/// This worker's turn to load and test the voice: the OS's lock on
+/// [`WARMUP_LOCK`], freed when it is dropped or the process ends. `None` =
+/// no turn within `wait`, or no locks here: test without one.
+fn warmup_turn(talk: &Path, wait: Duration) -> Option<std::fs::File> {
+    let path = talk.join(WARMUP_LOCK);
+    let file = match std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path) {
+        Ok(file) => file,
+        Err(err) => {
+            eprintln!("no turn for the voice warm-up ({}: {err})", path.display());
+            return None;
+        }
+    };
+    let started = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < wait => std::thread::sleep(Duration::from_millis(50)),
+            Err(err) => {
+                eprintln!("no turn for the voice warm-up after {} ms: {err}", started.elapsed().as_millis());
+                return None;
+            }
+        }
+    }
+}
 
 /// The GPU and driver a "too slow" verdict is about.
 fn gpu_fingerprint(gpu: &etalk_crispasr::Gpu, driver: Option<&str>) -> String {
@@ -1243,15 +1311,17 @@ fn gpu_ok_path(data_dir: &Path) -> PathBuf {
 }
 
 /// The cache: the fingerprint on line one, the unix time on line two, the
-/// measured real-time factor on line three. Some(rtf) = a standing verdict.
-fn no_gpu_cached(path: &Path, fingerprint: &str, now: SystemTime) -> Option<f64> {
+/// measured real-time factor on line three. The factor and the verdict's age,
+/// if it is about this GPU and driver.
+fn too_slow_before(path: &Path, fingerprint: &str, now: SystemTime) -> Option<(f64, Duration)> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
     let cached = lines.next()?;
     let at = lines.next()?.trim().parse::<u64>().ok()?;
     let rtf = lines.next()?.trim().parse::<f64>().ok()?;
-    let age = now.duration_since(UNIX_EPOCH).map(|now| now.as_secs().saturating_sub(at)).unwrap_or(u64::MAX);
-    (cached == fingerprint && age < NO_GPU_TTL.as_secs()).then_some(rtf)
+    // From the future (the clock was set back): old, so it is tested again.
+    let age = now.duration_since(UNIX_EPOCH).ok().and_then(|now| now.as_secs().checked_sub(at)).unwrap_or(u64::MAX);
+    (cached == fingerprint).then_some((rtf, Duration::from_secs(age)))
 }
 
 fn remember_no_gpu(path: &Path, fingerprint: &str, now: SystemTime, rtf: f64) {
@@ -1795,7 +1865,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_gpu_is_remembered_per_gpu_and_driver_for_30_days() {
+    fn a_slow_gpu_is_remembered_per_gpu_and_driver() {
         let dir = std::env::temp_dir().join(format!("voice-no-gpu-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1803,13 +1873,14 @@ mod tests {
         let gpu = etalk_crispasr::Gpu { description: "GT 1030".into(), integrated: false, total_bytes: 4_294_967_296, free_bytes: 0 };
         let print = gpu_fingerprint(&gpu, Some("cuda 12080"));
         let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        assert_eq!(no_gpu_cached(&path, &print, now), None);
+        assert_eq!(too_slow_before(&path, &print, now), None);
         remember_no_gpu(&path, &print, now, 1.37);
-        assert_eq!(no_gpu_cached(&path, &print, now + Duration::from_secs(3600)), Some(1.37));
-        assert_eq!(no_gpu_cached(&path, &gpu_fingerprint(&gpu, Some("cuda 12090")), now), None, "a new driver re-tests");
+        assert_eq!(too_slow_before(&path, &print, now + Duration::from_secs(3600)), Some((1.37, Duration::from_secs(3600))));
+        assert_eq!(too_slow_before(&path, &gpu_fingerprint(&gpu, Some("cuda 12090")), now), None, "a new driver re-tests");
         let other = etalk_crispasr::Gpu { description: "RTX 4090".into(), ..gpu.clone() };
-        assert_eq!(no_gpu_cached(&path, &gpu_fingerprint(&other, Some("cuda 12080")), now), None, "another GPU re-tests");
-        assert_eq!(no_gpu_cached(&path, &print, now + NO_GPU_TTL), None, "after 30 days it re-tests");
+        assert_eq!(too_slow_before(&path, &gpu_fingerprint(&other, Some("cuda 12080")), now), None, "another GPU re-tests");
+        let (_, age) = too_slow_before(&path, &print, now - Duration::from_secs(3600)).unwrap();
+        assert!(age > TOO_SLOW_SHARED, "a clock set back never keeps a verdict young");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1824,7 +1895,49 @@ mod tests {
         std::fs::write(&path, "crispasr-0.8.45 | NVIDIA GeForce RTX 4090 | 25243 MB | cuda 13020 | max rtf 0.6\n1795883760\n").unwrap();
         let gpu = etalk_crispasr::Gpu { description: "NVIDIA GeForce RTX 4090".into(), integrated: false, total_bytes: 25_243_000_000, free_bytes: 0 };
         let now = UNIX_EPOCH + Duration::from_secs(1_795_883_760 + 3600);
-        assert_eq!(no_gpu_cached(&path, &gpu_fingerprint(&gpu, Some("cuda 13020")), now), None);
+        assert_eq!(too_slow_before(&path, &gpu_fingerprint(&gpu, Some("cuda 13020")), now), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #ARC-106: a new computer with a game running was silent for 30 days.
+    #[test]
+    fn a_too_slow_gpu_is_tested_again_a_day_later_and_a_missing_one_never() {
+        let now = Instant::now();
+        let slow = State::NoGpu { reason: "slow".into(), retry_at: Some(now + TOO_SLOW_RETEST) };
+        assert_eq!(to_bring_up(&slow, now + TOO_SLOW_RETEST - Duration::from_secs(1)), None);
+        assert_eq!(to_bring_up(&slow, now + TOO_SLOW_RETEST), Some(0));
+        assert!(TOO_SLOW_RETEST <= Duration::from_secs(24 * 3600));
+        let missing = State::NoGpu { reason: "none".into(), retry_at: None };
+        assert_eq!(to_bring_up(&missing, now + 10 * TOO_SLOW_RETEST), None);
+        assert_eq!(to_bring_up(&State::Idle { failures: 2, retry_at: None }, now), Some(2));
+    }
+
+    /// #ARC-106: mint's three workers tested at the same moment and read 0.87
+    /// each on a GPU that does 0.2 alone.
+    #[test]
+    fn the_workers_warm_up_one_at_a_time() {
+        let dir = std::env::temp_dir().join(format!("voice-turn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (testing, most, turns) = (AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| {
+                    let turn = warmup_turn(&dir, Duration::from_secs(30));
+                    turns.fetch_add(u32::from(turn.is_some()), Ordering::SeqCst);
+                    most.fetch_max(testing.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(100));
+                    testing.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        assert_eq!((turns.into_inner(), most.into_inner()), (3, 1), "each had its turn, never two at once");
+        // Some patience: a process another test starts holds the lock's file until it execs.
+        let patient = Duration::from_secs(30);
+        let hangs = warmup_turn(&dir, patient).unwrap();
+        assert!(warmup_turn(&dir, Duration::from_millis(120)).is_none(), "a hanging one is not waited for forever");
+        drop(hangs);
+        assert!(warmup_turn(&dir, patient).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2040,7 +2153,7 @@ mod tests {
         let now = Instant::now();
         let slow = State::Idle { failures: 1, retry_at: Some(now + Duration::from_secs(60)) };
         assert_eq!(not_up(&slow, now), vec![Event::VoiceRetry { in_ms: 60_000 }, Event::Voices { voices: Vec::new() }]);
-        let no_gpu = State::NoGpu("CUDA found no GPU".into());
+        let no_gpu = State::NoGpu { reason: "CUDA found no GPU".into(), retry_at: None };
         assert_eq!(not_up(&no_gpu, now), vec![Event::NoGpu { reason: "CUDA found no GPU".into() }, Event::Voices { voices: Vec::new() }]);
     }
 

@@ -9,7 +9,9 @@
 //! the app, [`app`]) and the ARC. With an ARC alone it opens on the ARC's.
 //!
 //! The Exponential app draws the same tray itself ([`run_in_app`]); on arcOS
-//! the panel's device popup has the first page's rows ([`panel`]).
+//! the panel's device popup has the first page's rows ([`panel`]), the ARC's
+//! page is a window of the app's ([`run_window`]), and this one has nothing
+//! to show.
 //!
 //! It ends when its stdin closes, or when an update replaced this binary:
 //! the app then starts the new one.
@@ -50,6 +52,9 @@ use crate::context;
 const LOOK: Duration = Duration::from_secs(1);
 const ASK_SOON: Duration = Duration::from_secs(2);
 const ASK_IDLE: Duration = Duration::from_secs(60);
+/// How long a window waits for the CLIs' first answer: it opens with all it
+/// shows, at its height, in the middle of the screen.
+const WHOLE: Duration = Duration::from_secs(2);
 /// A phone that was here this recently is online (it says so every minute).
 const ONLINE: Duration = Duration::from_secs(150);
 /// How long a browser sign-in of a CLI may take.
@@ -120,6 +125,14 @@ pub fn run(args: &[String]) -> CommandResult {
     let opened = !hidden || args.iter().any(|arg| arg == "--opened");
     let pages = args.iter().any(|arg| arg == "--pages");
     let data_dir = context::data_dir();
+    if on_arcos() {
+        if !hidden {
+            open_on_arcos(&data_dir);
+        }
+        // An older ARC app has its icon up already: it quits on this.
+        print_line(&json!({"already": true}));
+        return Ok(ExitCode::SUCCESS);
+    }
     std::fs::create_dir_all(&data_dir).with_context(|| format!("create {}", data_dir.display()))?;
     let lock = std::fs::File::create(data_dir.join(LOCK)).context("open the tray's lock")?;
     if lock.try_lock().is_err() {
@@ -145,7 +158,7 @@ pub fn run(args: &[String]) -> CommandResult {
             let _ = tx.send(Event::Closed);
         });
     }
-    let started = Started { hidden, opened, pages, binary: Some(runner::self_update::BinaryStamp::now()) };
+    let started = Started { hidden, opened, pages, window: false, binary: Some(runner::self_update::BinaryStamp::now()) };
     show(data_dir, tx, rx, started, &mut print_line);
     drop(lock);
     Ok(ExitCode::SUCCESS)
@@ -178,8 +191,24 @@ pub fn run_in_app(data_dir: &Path, presses: flume::Receiver<Value>, mut out: imp
             let _ = tx.send(Event::Closed);
         });
     }
-    show(data_dir.to_path_buf(), tx, rx, Started { hidden: true, opened: true, pages: true, binary: None }, &mut out);
+    show(data_dir.to_path_buf(), tx, rx, Started { hidden: true, opened: true, pages: true, window: false, binary: None }, &mut out);
     drop(lock);
+}
+
+/// The ARC's page as a window of its own, in the app that runs on arcOS
+/// (`app::tray`): no icon, until `presses` ends.
+pub fn run_window(data_dir: &Path, presses: flume::Receiver<Value>, mut out: impl FnMut(&Value)) {
+    let (tx, rx) = flume::unbounded();
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for press in presses {
+                let _ = tx.send(Event::Press(press));
+            }
+            let _ = tx.send(Event::Closed);
+        });
+    }
+    show(data_dir.to_path_buf(), tx, rx, Started { hidden: true, opened: true, pages: true, window: true, binary: None }, &mut out);
 }
 
 /// How it was started ([`run`] has the words).
@@ -187,6 +216,8 @@ struct Started {
     hidden: bool,
     opened: bool,
     pages: bool,
+    /// Only the ARC's pages ([`run_window`]).
+    window: bool,
     /// The program it runs from, with whose update it ends; `None` = it is
     /// the app's ([`run_in_app`]).
     binary: Option<runner::self_update::BinaryStamp>,
@@ -194,13 +225,14 @@ struct Started {
 
 /// Says what to show and does what is pressed, until it is over.
 fn show(data_dir: PathBuf, tx: flume::Sender<Event>, rx: flume::Receiver<Event>, started: Started, out: &mut dyn FnMut(&Value)) {
-    let Started { hidden, opened, pages, binary } = started;
+    let Started { hidden, opened, pages, window, binary } = started;
     {
         let tx = tx.clone();
         app::follow(&data_dir, move |says| tx.send(Event::App(says)).is_ok());
     }
     let mut tray = Tray::new(data_dir, tx, pages);
     tray.in_app = binary.is_none();
+    tray.window = window;
     // Nothing connected yet: the app's first start is the setup.
     if !hidden && tray.entry().is_none() && !tray.exponential_here() {
         tray.pair();
@@ -208,10 +240,13 @@ fn show(data_dir: PathBuf, tx: flume::Sender<Event>, rx: flume::Receiver<Event>,
     // "Run in the background": the voice agent starts with the computer too.
     let mut start_app = (!opened).then(Instant::now);
     let mut look = None;
+    let (opening, mut whole) = (Instant::now(), !window);
     let mut printed = Value::Null;
     loop {
         // In this order: what a sign-out says comes before it is over.
-        if tray.left_alone() && rx.is_empty() {
+        // The window's ARC was removed: nothing left to show.
+        let removed = window && tray.setup.is_none() && !tray.busy() && tray.entry().is_none();
+        if removed || (!window && tray.left_alone() && rx.is_empty()) {
             // What a second start says: the app quits on it.
             out(&json!({"already": true}));
             break;
@@ -222,11 +257,13 @@ fn show(data_dir: PathBuf, tx: flume::Sender<Event>, rx: flume::Receiver<Event>,
                 tray.app.start_for_voice();
             }
         }
-        let exponential = pages && tray.exponential_here();
+        // A window of the app's has its look.
+        let exponential = window || (pages && tray.exponential_here());
         if look != Some(exponential) {
             look = Some(exponential);
             // The setup keeps the ARC's look, also on a computer with Exponential.
-            out(&json!({"package": if exponential { ui::exponential_package() } else { ui::package() }, "dark": !exponential, "setupPackage": ui::package()}));
+            let package = if window { ui::arcos_package() } else if exponential { ui::exponential_package() } else { ui::package() };
+            out(&json!({"package": package, "dark": !exponential, "setupPackage": ui::package()}));
             printed = Value::Null;
         }
         if tray.truth.is_some_and(|at| at.elapsed() >= TRUTH) {
@@ -234,7 +271,8 @@ fn show(data_dir: PathBuf, tx: flume::Sender<Event>, rx: flume::Receiver<Event>,
             printed = Value::Null;
         }
         let mut state = tray.state();
-        if state != printed {
+        whole = whole || tray.info.is_some() || tray.setup.is_some() || opening.elapsed() >= WHOLE;
+        if whole && state != printed {
             out(&state);
             // Asked once, not a state to come back to.
             state["front"] = Value::Null;
@@ -301,6 +339,8 @@ struct Tray {
     pages: bool,
     /// The Exponential app draws it ([`run_in_app`]).
     in_app: bool,
+    /// Only the ARC's pages, as a window on arcOS ([`run_window`]).
+    window: bool,
     page: Page,
     app: App,
     /// The CI switch as the person put it, and when.
@@ -328,6 +368,7 @@ impl Tray {
             app: App::new(&data_dir),
             pages,
             in_app: false,
+            window: false,
             page: Page::First,
             wish: None,
             truth: None,
@@ -434,7 +475,7 @@ impl Tray {
 
     /// What the window needs beside the pages an ARC alone has.
     fn paged(&mut self, state: &mut Value, computer: &Computer) {
-        if !self.exponential_here() {
+        if self.window || !self.exponential_here() {
             state["page"] = if self.page == Page::Settings { "settings" } else { "tray" }.into();
             return;
         }
@@ -499,6 +540,7 @@ impl Tray {
             running: up || self.starting.is_some_and(|since| since.elapsed() < START_GRACE),
             auto_update: prefs::auto_update(&self.data_dir).unwrap_or(false),
             background: self.background,
+            arcos: self.window,
             ..Default::default()
         };
         if let Some(settings) = entry.and_then(|entry| Settings::of(&entry, &self.data_dir).ok()) {
@@ -952,6 +994,14 @@ impl Tray {
         if runner_core::host::daemon_pid(&self.data_dir).is_some() {
             return;
         }
+        // arcOS has its own service.
+        if self.window {
+            if let Err(err) = background::start() {
+                log::error!("tray: start the service: {err:#}");
+                self.setup = Some(Setup::Trouble { title: "ARC couldn’t start".into(), line: TRY_LATER, connect: false });
+            }
+            return;
+        }
         // An app that can't be the service (a dev build, staging) never
         // becomes it by accident.
         if self.in_app && runner::inside_app::program().is_none() {
@@ -1067,10 +1117,36 @@ fn arc_entry(data_dir: &Path) -> Option<Entry> {
     registry.backends.into_iter().find(|entry| entry.kind == "arc")
 }
 
+/// Whether an ARC is connected to this computer.
+pub fn paired(data_dir: &Path) -> bool {
+    arc_entry(data_dir).is_some()
+}
+
+fn on_arcos() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| desktops.split(':').any(|d| d == "Exponential"))
+}
+
+/// The ARC app opened on arcOS: the same window its panel opens, or the
+/// Agent page while no ARC is connected.
+fn open_on_arcos(data_dir: &Path) {
+    let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
+    match api::bus::arc_open(&api::bus::socket_path(data_dir), token) {
+        Ok(Ok(())) => {}
+        Ok(Err(why)) => {
+            log::info!("tray: the ARC's window: {why}");
+            open_agent_page();
+        }
+        Err(err) => {
+            log::warn!("tray: the ARC's window: {err}");
+            open_agent_page();
+        }
+    }
+}
+
 /// #AOS-2: on arcOS, asks its shell to open the Agent page (the daemon's
 /// `settings:coding-clis`); `false` = not on arcOS, or no shell answers.
 fn open_agent_page() -> bool {
-    if !std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| desktops.split(':').any(|d| d == "Exponential")) {
+    if !on_arcos() {
         return false;
     }
     #[cfg(unix)]

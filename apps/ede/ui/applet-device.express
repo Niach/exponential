@@ -7,7 +7,7 @@
 # #EXP-2939: between them what runs on this computer: the rows of the other systems' tray (CI runner,
 # Voice agent, ARC; the holder says them, words and all, and only while this popup is open), each with
 # its state and a switch (ede_device {action: switch, id, on}) or the way to its Settings page, which a
-# press of the row opens. Without an account (/device/known false) the ARC's row is all there is.
+# press of the row opens (the ARC's row: its window, once one is connected). Without an account (/device/known false) the ARC's row is all there is.
 surface("applet-device", extensions={ede: {popup: {parent: "taskbar", anchor: "applet_device", placement: "top-end", size: {width: 320, height: 320}}, functions: ["ede_device", "ede_open_document"]}})
 $/computer/rows = []
 $/device/icon = "ui-device-offline"

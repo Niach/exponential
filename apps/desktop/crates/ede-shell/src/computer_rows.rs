@@ -12,12 +12,17 @@ use serde_json::{json, Value};
 
 const RETRY: Duration = Duration::from_secs(2);
 
+/// The ARC's row opens its window, [`AGENT`] while there is none.
+pub const ARC: &str = "arc";
+/// The Settings page where an ARC is connected.
+pub const AGENT: &str = "coding-clis";
+
 /// The Settings page behind a row.
 fn page(id: &str) -> &'static str {
     match id {
         "ci" => "ci-runner",
         "voice" => "voice",
-        _ => "coding-clis",
+        _ => ARC,
     }
 }
 
@@ -93,6 +98,14 @@ pub fn switch(id: String, on: bool, done: impl FnOnce(Result<(), String>) + Send
     });
 }
 
+/// Opens the ARC's window, off the main loop; `done` hears why there is none.
+pub fn open_arc(token: Option<String>, done: impl FnOnce(Result<(), String>) + Send + 'static) {
+    std::thread::spawn(move || {
+        let path = api::bus::socket_path(&api::default_data_dir());
+        done(api::bus::arc_open(&path, token).unwrap_or_else(|err| Err(err.to_string())));
+    });
+}
+
 /// What a failed switch's toast calls the row.
 pub fn thing(id: &str) -> &'static str {
     match id {
@@ -131,9 +144,9 @@ mod tests {
     fn every_row_leads_to_its_settings_page() {
         let feed = demo();
         let pages: Vec<&str> = feed["rows"].as_array().unwrap().iter().map(|row| row["page"].as_str().unwrap()).collect();
-        assert_eq!(pages, ["ci-runner", "voice", "coding-clis"]);
+        assert_eq!(pages, ["ci-runner", "voice", ARC]);
         // Each a page a link opens, never the grid.
-        for page in pages {
+        for page in ["ci-runner", "voice", AGENT] {
             let event = uicore_model::settings::SettingsEvent::Link { target: page.into() };
             let to = uicore_model::settings::settings_navigate(&Default::default(), &event, &[]).state;
             assert!(!to.module.is_empty() && (to.tab.is_empty() || to.tab == page), "{page}: {to:?}");
