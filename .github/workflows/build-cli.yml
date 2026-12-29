@@ -402,8 +402,6 @@ jobs:
             .github/actions/macos-app/dmg.sh --app dist/ARC.app --dmg dist/ARC-unsigned.dmg
             echo "path=dist/ARC-unsigned.dmg" >> "$GITHUB_OUTPUT"
           fi
-      # This runner is a clean Mac, thrown away afterwards: install the dmg
-      # as a person does, open it, run the real service, remove it all.
       # The newest published ARC.dmg older than this build, to update over.
       - name: An earlier ARC to update
         id: earlier
@@ -423,6 +421,8 @@ jobs:
             echo "path=$RUNNER_TEMP/earlier/ARC.dmg" >> "$GITHUB_OUTPUT"
             break
           done
+      # This runner is a clean Mac, thrown away afterwards: install the dmg
+      # as a person does, open it, run the real service, remove it all.
       - name: Install, open, update and remove ARC (smoke)
         env:
           SMOKE_PICTURES: ${{ runner.temp }}/pictures

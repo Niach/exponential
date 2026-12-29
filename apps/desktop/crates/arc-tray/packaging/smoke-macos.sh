@@ -18,6 +18,7 @@
 # 5. With an earlier ARC.dmg: 1 to 3 with that one, then the new one over it,
 #    as a person does: the runner is the new one, the service runs it, the
 #    paired ARC is still there. Then 4 again.
+# Not tried: the service's start after the person logs in again.
 # SMOKE_PICTURES=<dir>: pictures of the screen along the way.
 set -euo pipefail
 
@@ -93,7 +94,7 @@ open_app() {
   sleep 5
 }
 
-running() { launchctl print "$DOMAIN/$LABEL" 2>/dev/null | grep -q 'state = running'; }
+running() { launchctl print "$DOMAIN/$LABEL" 2>/dev/null | grep 'state = running' >/dev/null; }
 
 # A paired ARC's entry (made up: this runner has no phone), then the service.
 service() {
@@ -101,11 +102,13 @@ service() {
   cat > "$DATA/backends.json" <<JSON
 {"backends": [{"id": "arc", "kind": "arc", "config": {"device": "$(openssl rand -hex 32)", "user": "$(openssl rand -hex 32)", "name": "smoke", "agent": "claude", "speech": false}}]}
 JSON
+  # A published release must not replace the program under test.
+  "$BIN" update --auto off
   "$BIN" daemon install
   for _ in $(seq 30); do running && break; sleep 1; done
   launchctl print "$DOMAIN/$LABEL" | grep -E 'state =|program|pid =' || true
   running || fail "launchd does not run $LABEL"
-  launchctl print "$DOMAIN/$LABEL" | grep -q "$BIN" || fail "the service does not run the runner's copy"
+  launchctl print "$DOMAIN/$LABEL" | grep "$BIN" >/dev/null || fail "the service does not run the runner's copy"
 }
 
 quit_app() {
@@ -150,6 +153,7 @@ picture 3-earlier
 # The Finder replaces an app only once it has quit; the service goes on.
 quit_app
 running || fail "the service ended with the app"
+[ "$("$BIN" version)" = "$before" ] || fail "the earlier ARC ($before) updated itself to $("$BIN" version)"
 copy_app "$DMG" "$SIGNED"
 if [ "$(printf '%s\n' "$before" "$WANT" | sort -V | tail -1)" = "$before" ]; then
   fail "$EARLIER ($before) is not older than this build"
@@ -160,7 +164,7 @@ echo "updated: $before -> $("$BIN" version)"
 moved=
 for _ in $(seq 120); do
   pid="$(launchctl print "$DOMAIN/$LABEL" 2>/dev/null | awk '$1 == "pid" { print $3; exit }')" || true
-  if [ -n "$pid" ] && lsof -a -p "$pid" -d txt -Fi 2>/dev/null | grep -qx "i$(stat -f %i "$BIN")"; then moved=1; break; fi
+  if [ -n "$pid" ] && lsof -a -p "$pid" -d txt -Fi 2>/dev/null | grep -x "i$(stat -f %i "$BIN")" >/dev/null; then moved=1; break; fi
   sleep 1
 done
 [ -n "$moved" ] || fail "the service still runs the old program 2 minutes after the update"
