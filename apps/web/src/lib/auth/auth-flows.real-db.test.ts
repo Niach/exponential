@@ -113,9 +113,29 @@ if (!ready.ok) console.info(`[auth-flows.real-db] skipped: ${ready.reason}`)
 // own document, on a test host).
 const CIMD_CLIENT = `https://client.example/oauth/claude-code-client-metadata`
 const cimdFetches: string[] = []
+// #EXP-1153: ChatGPT's document: it prefers the signed method and lists `none`;
+// and the same client without that list.
+const CHATGPT_CLIENT = `https://chat.example/oauth/abc/client.json`
+const SIGNED_ONLY_CLIENT = `https://chat.example/oauth/signed/client.json`
+const CHATGPT_CALLBACK = `https://chat.example/connector/callback`
+const CHATGPT_JWKS = `https://chat.example/oauth/jwks.json`
+const chatgptKeys = await generateKeyPair(`RS256`)
+const chatgptDocument = (clientId: string, methods?: string[]) => ({
+  client_id: clientId,
+  client_name: `ChatGPT`,
+  redirect_uris: [CHATGPT_CALLBACK, `http://127.0.0.1/callback`],
+  grant_types: [`authorization_code`, `refresh_token`],
+  response_types: [`code`],
+  token_endpoint_auth_method: `private_key_jwt`,
+  ...(methods ? { token_endpoint_auth_methods_supported: methods } : {}),
+  jwks_uri: CHATGPT_JWKS,
+})
 vi.mock(`./client-metadata-fetch`, () => ({
   clientMetadataFetch: () => async (input: string | URL) => {
     const url = String(input)
+    if (url === CHATGPT_CLIENT) return Response.json(chatgptDocument(url, [`none`, `private_key_jwt`]))
+    if (url === SIGNED_ONLY_CLIENT) return Response.json(chatgptDocument(url))
+    if (url === CHATGPT_JWKS) return Response.json({ keys: [{ ...(await exportJWK(chatgptKeys.publicKey)), kid: `c1`, alg: `RS256`, use: `sig` }] })
     if (url !== CIMD_CLIENT) return new Response(`not found`, { status: 404 })
     cimdFetches.push(url)
     return Response.json({
@@ -141,6 +161,7 @@ const { authorizationServerMetadata } = await import(`@/lib/auth/mcp-metadata`)
 const { resolveMcpTokenAccess } = await import(`@/lib/emcp/scope`)
 const { revokeClient } = await import(`@/lib/emcp/revoke`)
 const { oauthResumeUrlFor } = await import(`./oauth-resume`)
+const { UNSIGNED_REFRESH } = await import(`./metadata-client-auth`)
 const { hashOAuthToken } = await import(`./oauth-token-hash`)
 const { fillLegacyMcpClientSecrets, sealerFor } = await import(`./legacy-mcp-oauth`)
 
@@ -304,11 +325,11 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
   }
 
   /** Authorize → login bounce → resume → consent; returns the consent URL. */
-  async function toConsent(jar: Jar, clientId: string, challenge: string, resource = `${BASE}/api/mcp`): Promise<URL> {
+  async function toConsent(jar: Jar, clientId: string, challenge: string, resource = `${BASE}/api/mcp`, redirect = REDIRECT): Promise<URL> {
     const query = new URLSearchParams({
       response_type: `code`,
       client_id: clientId,
-      redirect_uri: REDIRECT,
+      redirect_uri: redirect,
       state: `st-1`,
       code_challenge: challenge,
       code_challenge_method: `S256`,
@@ -416,6 +437,89 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     await call(`GET`, `/api/auth/oauth2/authorize?client_id=${encodeURIComponent(missing)}&response_type=code&redirect_uri=${encodeURIComponent(REDIRECT)}`)
     const rows = await db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM oauth2_clients WHERE client_id = ${missing}`)
     expect(rows.rows[0]!.n).toBe(0)
+  })
+
+  describe(`#EXP-1153: a metadata client that prefers a signature`, () => {
+    async function codeFor(clientId: string, redirect = CHATGPT_CALLBACK) {
+      const { jar, userId } = await signedUp()
+      if (!made.clients.includes(clientId)) made.clients.push(clientId)
+      const { verifier, challenge } = pkce()
+      const callback = await consentAs(jar, await toConsent(jar, clientId, challenge, `${BASE}/api/mcp/plugin`, redirect), clientId)
+      return { userId, verifier, form: { grant_type: `authorization_code`, code: callback.searchParams.get(`code`)!, redirect_uri: redirect, client_id: clientId } }
+    }
+    const assertion = (clientId: string, key = chatgptKeys.privateKey) =>
+      new SignJWT({ jti: id8() })
+        .setProtectedHeader({ alg: `RS256`, kid: `c1` })
+        .setIssuer(clientId)
+        .setSubject(clientId)
+        .setAudience(`${BASE}/api/auth/oauth2/token`)
+        .setIssuedAt()
+        .setExpirationTime(`2m`)
+        .sign(key)
+    const ASSERTION_TYPE = `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`
+    const refresh = (refresh_token: string, proof: Record<string, string> = {}) =>
+      token({ grant_type: `refresh_token`, refresh_token, client_id: CHATGPT_CLIENT, ...proof })
+    const storedMethod = async (clientId: string) =>
+      (await db.execute<{ m: string }>(sql`SELECT token_endpoint_auth_method AS m FROM oauth2_clients WHERE client_id = ${clientId}`)).rows[0]!.m
+
+    it(`signs in with none and PKCE when its document lists none, and refreshes`, async () => {
+      const { userId, verifier, form } = await codeFor(CHATGPT_CLIENT)
+      const exchanged = await token({ ...form, code_verifier: verifier })
+      expect(exchanged.status).toBe(200)
+      const first = (await exchanged.json()) as { access_token: string; refresh_token: string }
+      expect(await resolveMcpTokenAccess(first.access_token)).toMatchObject({ userId, clientId: CHATGPT_CLIENT, resources: [`${BASE}/api/mcp/plugin`] })
+      const refreshed = await token({ grant_type: `refresh_token`, refresh_token: first.refresh_token, client_id: CHATGPT_CLIENT })
+      expect(refreshed.status).toBe(200)
+      const second = (await refreshed.json()) as { refresh_token: string }
+      expect((await refresh(second.refresh_token)).status).toBe(200)
+      expect(await storedMethod(CHATGPT_CLIENT)).toBe(`private_key_jwt`)
+    })
+
+    it(`keeps the refresh token of a signed sign-in behind the signature`, async () => {
+      const { verifier, form } = await codeFor(CHATGPT_CLIENT)
+      const signed = await token({ ...form, code_verifier: verifier, client_assertion: await assertion(CHATGPT_CLIENT), client_assertion_type: ASSERTION_TYPE })
+      expect(signed.status).toBe(200)
+      const { refresh_token } = (await signed.json()) as { refresh_token: string }
+      expect(refresh_token).not.toContain(UNSIGNED_REFRESH)
+      const stolen = await refresh(refresh_token)
+      expect([stolen.status, ((await stolen.json()) as { error: string }).error]).toEqual([400, `invalid_client`])
+      // The mark can't be added: the whole token is what the row's hash covers.
+      const forged = await refresh(`${UNSIGNED_REFRESH}${refresh_token}`)
+      expect([forged.status, ((await forged.json()) as { error: string }).error]).toEqual([400, `invalid_grant`])
+      const rotated = await refresh(refresh_token, { client_assertion: await assertion(CHATGPT_CLIENT), client_assertion_type: ASSERTION_TYPE })
+      expect(rotated.status).toBe(200)
+      expect(((await rotated.json()) as { refresh_token: string }).refresh_token).not.toContain(UNSIGNED_REFRESH)
+    })
+
+    it(`refuses none for a loopback callback`, async () => {
+      const { verifier, form } = await codeFor(CHATGPT_CLIENT, REDIRECT)
+      const refused = await token({ ...form, code_verifier: verifier })
+      expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([400, `invalid_client`])
+    })
+
+    it(`never reads a bad proof as none, and never skips PKCE`, async () => {
+      const { verifier, form } = await codeFor(CHATGPT_CLIENT)
+      const stranger = await generateKeyPair(`RS256`)
+      const refused = [
+        await token({ ...form, code_verifier: verifier, client_assertion: await assertion(CHATGPT_CLIENT, stranger.privateKey), client_assertion_type: ASSERTION_TYPE }),
+        await token({ ...form, code_verifier: verifier, client_assertion: `junk` }),
+        await token({ ...form, code_verifier: verifier, client_secret: `guess` }),
+        await token({ ...form, code_verifier: verifier }, undefined, { authorization: `Basic ${btoa(`x:y`)}` }),
+        await token(form),
+      ]
+      expect(refused.map((res) => res.ok)).toEqual(refused.map(() => false))
+      const wrong = await token({ ...form, code_verifier: pkce().verifier })
+      expect(((await wrong.json()) as { error: string }).error).toBe(`invalid_grant`)
+    })
+
+    it(`refuses none for a document that does not list it`, async () => {
+      const { verifier, form } = await codeFor(SIGNED_ONLY_CLIENT)
+      const refused = await token({ ...form, code_verifier: verifier })
+      expect(refused.status).toBe(400)
+      expect(((await refused.json()) as { error: string }).error).toBe(`invalid_client`)
+      const signed = await token({ ...form, code_verifier: verifier, client_assertion: await assertion(SIGNED_ONLY_CLIENT), client_assertion_type: ASSERTION_TYPE })
+      expect(signed.status).toBe(200)
+    })
   })
 
   it(`keeps the apps resource on the consent page's signed query`, async () => {

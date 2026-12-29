@@ -13,8 +13,8 @@ import {
   emailOTP,
   genericOAuth,
 } from "better-auth/plugins"
-import { cimd } from "@better-auth/cimd"
 import { cimdOptions, mcpOAuthPlugin } from "./mcp-oauth-config"
+import { metadataClients } from "./metadata-client-auth"
 import { apiKey } from "@better-auth/api-key"
 import { passkey } from "@better-auth/passkey"
 import { creem } from "@creem_io/better-auth"
@@ -748,7 +748,7 @@ export const auth = betterAuth({
     // alias (routes/api/auth/$.ts) for clients that cached the 1.6 metadata.
     // A plain-http LAN origin boots without mcp()'s https check (#EXP-2777).
     mcpOAuthPlugin(),
-    ...(clientMetadata ? [cimd(clientMetadata)] : []),
+    ...(clientMetadata ? [metadataClients(clientMetadata)] : []),
     ...(oidcProviders.length > 0
       ? [
           genericOAuth({

@@ -121,6 +121,7 @@
         "@aws-sdk/s3-request-presigner": "3.1045.0",
         "@better-auth/api-key": "1.7.15",
         "@better-auth/cimd": "1.7.15",
+        "@better-auth/core": "1.7.15",
         "@better-auth/mcp": "1.7.15",
         "@better-auth/oauth-provider": "1.7.15",
         "@better-auth/passkey": "1.7.15",
