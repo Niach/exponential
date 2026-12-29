@@ -284,6 +284,8 @@ impl Hub {
                 self.answers_of.iter_mut().for_each(|a| same(&mut a.sent));
                 self.questions.iter_mut().for_each(|q| same(&mut q.sent));
                 c.missed.modules = true;
+                // Sealed, a lost part of a screen looks like anything else.
+                c.missed.screen |= c.session.seals_screens();
             }
         }
     }

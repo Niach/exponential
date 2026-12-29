@@ -41,7 +41,7 @@ pub enum Got {
 
 impl Phone {
     async fn relays(&self, computer: EndpointId, kind: Kind, bytes: Vec<u8>) -> bool {
-        let envelope = Envelope { arc_pk: key(), kind, bytes }.encode().unwrap();
+        let envelope = Envelope { arc_pk: key(), kind, bytes, screen: false }.encode().unwrap();
         matches!(tokio::time::timeout(AGAIN, self.node.send_chat(computer, envelope)).await, Ok(Ok(_)))
     }
 

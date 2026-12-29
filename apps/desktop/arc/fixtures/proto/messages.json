@@ -415,26 +415,37 @@
       "cert": null,
       "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
       "name": "no_cert",
-      "payload": "a101582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"
+      "payload": "a101582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "sealed_screens": false
     },
     {
       "cert": "63657274",
       "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
       "name": "with_cert",
-      "payload": "a201582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7024463657274"
+      "payload": "a201582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7024463657274",
+      "sealed_screens": false
     },
     {
       "cert": "63657274",
       "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
       "name": "waits_for",
       "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740319012c",
+      "sealed_screens": false,
       "waits_for": 300
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "sealed_screens",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740401",
+      "sealed_screens": true
     },
     {
       "cert": "63657274",
       "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
       "name": "waits_for_nothing",
       "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd702446365727403f6",
+      "sealed_screens": false,
       "waits_for": null
     }
   ],
@@ -686,7 +697,8 @@
       "channel": "chat",
       "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80202035820808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
       "kind": 2,
-      "name": "handshake"
+      "name": "handshake",
+      "screen": false
     },
     {
       "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
@@ -694,7 +706,17 @@
       "channel": "chat",
       "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020303581e000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d",
       "kind": 3,
-      "name": "sealed"
+      "name": "sealed",
+      "screen": false
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d",
+      "channel": "chat",
+      "envelope": "a401582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020303581e000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d04f5",
+      "kind": 3,
+      "name": "sealed_screen",
+      "screen": true
     },
     {
       "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
@@ -702,7 +724,8 @@
       "channel": "call",
       "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80207035828000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252627",
       "kind": 7,
-      "name": "sealed_audio"
+      "name": "sealed_audio",
+      "screen": false
     }
   ],
   "relay_plain": [
@@ -895,6 +918,16 @@
       "forward": false,
       "kind": 5,
       "name": "dropped_settings_set_to_arc"
+    }
+  ],
+  "screens": [
+    {
+      "fields": {
+        "message": "010203"
+      },
+      "link_kind": 3,
+      "name": "screen",
+      "plaintext": "13010203"
     }
   ]
 }
