@@ -70,3 +70,16 @@ pub fn install(cx: &mut App) {
         ui::tray_host::on_voice(show, cx);
     }
 }
+
+/// The tray's rows in the device popup of arcOS' panel.
+pub struct Panel(pub exp_cli::commands::tray::panel::Panel);
+
+impl ui::ede_computer::Panel for Panel {
+    fn rows(&mut self, voice: Value) -> Value {
+        self.0.rows(voice)
+    }
+
+    fn switch_ci(&mut self, on: bool) -> Result<(), String> {
+        self.0.switch_ci(on)
+    }
+}

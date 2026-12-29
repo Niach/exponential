@@ -144,7 +144,13 @@ pub(crate) fn answer(request: &Request) -> Option<Reply> {
 /// Once, after eTalk. On Linux the session bus serves it
 /// (`crate::session_bus`); elsewhere this is all the bus there is.
 pub fn install(cx: &mut App) {
+    // #EXP-2939: arcOS' device popup shows its rows ([`crate::ede_computer`]);
+    // the rest is for a tray.
     if crate::ede_component::is_component() {
+        set_board(cx);
+        if let Some(tray) = voice_tray::entity(cx) {
+            cx.observe(&tray, |_, cx| set_board(cx)).detach();
+        }
         return;
     }
     let (tx, rx) = flume::unbounded::<Event>();
@@ -227,12 +233,24 @@ fn publish(data_dir: &Path, told: &mut Option<bool>, cx: &mut App) {
             write_app_file(data_dir, voice);
         }
     }
-    board().set(json!({"voice": status.map(|status| voice(&status, voice_tray::icon(cx), &voice_tray::menu(cx).unwrap_or_default()))}));
+    set_board(cx);
+}
+
+fn set_board(cx: &App) {
+    let voice = voice_tray::status(cx).map(|status| voice_shown(&status, voice_tray::icon(cx), &voice_tray::menu(cx).unwrap_or_default()));
+    board().set(json!({"voice": voice}));
+}
+
+/// The voice agent as the tray shows it (`Null` = not set up here), once it
+/// is newer than `after` or `wait` ran out.
+pub(crate) fn voice(after: Option<u64>, wait: Duration) -> (u64, Value) {
+    let (generation, mut tray) = board().wait(after, wait);
+    (generation, tray["voice"].take())
 }
 
 /// The voice agent as the tray shows it: its line, its switch, and the rows
 /// of its own page (the footer and the switch cover the others).
-fn voice(status: &voice_tray::Status, icon: Option<TrayIcon>, menu: &[TrayItem]) -> Value {
+fn voice_shown(status: &voice_tray::Status, icon: Option<TrayIcon>, menu: &[TrayItem]) -> Value {
     let row = |item: &TrayItem| {
         let (id, label, checked, enabled) = match item {
             TrayItem::Separator => return None,
@@ -252,7 +270,7 @@ fn voice(status: &voice_tray::Status, icon: Option<TrayIcon>, menu: &[TrayItem])
     json!({"on": status.on, "line": status.line, "dot": dot, "rows": menu.iter().filter_map(row).collect::<Vec<_>>()})
 }
 
-fn act(action: &str, item: Option<&str>, cx: &mut App) -> Result<(), String> {
+pub(crate) fn act(action: &str, item: Option<&str>, cx: &mut App) -> Result<(), String> {
     match (action, item) {
         ("voice", Some(on @ ("on" | "off"))) if voice_tray::status(cx).is_some() => voice_tray::set_muted(on == "off", cx),
         ("voice", _) => return Err("no voice agent here".into()),
@@ -322,7 +340,7 @@ mod tests {
             action(TrayItemId::Quit),
         ];
         let status = voice_tray::Status { on: true, line: "Ready · Hey Max".into() };
-        let shown = voice(&status, Some(TrayIcon::Listening), &menu);
+        let shown = voice_shown(&status, Some(TrayIcon::Listening), &menu);
         let ids: Vec<&str> = shown["rows"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["wakeWord", "call", "settings"]);
         assert_eq!((shown["dot"].as_str(), shown["rows"][0]["checked"].as_bool(), shown["rows"][1]["checked"].is_null()), (Some("listening"), Some(true), true));

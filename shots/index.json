@@ -2493,8 +2493,35 @@
         "file": "shots/ede-applet-device/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 6028,
-        "sha256": "d8c96c50d47b32f05a20a0f3068c29f4e3b5c0ff8385ba1900bd3d2c0b7ed769"
+        "bytes": 9598,
+        "sha256": "01229ebc8847f39c1f2c586a0cdec52fdd4ab2376bd1defc8e80a7d395b0ac29"
+      }
+    },
+    "ede-applet-device-arc": {
+      "ede": {
+        "file": "shots/ede-applet-device-arc/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 5960,
+        "sha256": "42cc4c1f0cbfd99cbf19d517d62181ef2e39574dd14da531ac1d4edb052bd880"
+      }
+    },
+    "ede-applet-device-finishing": {
+      "ede": {
+        "file": "shots/ede-applet-device-finishing/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 9724,
+        "sha256": "5de5a175e0a5fe8e8dc33d9ce2fff9c71c0dba2d49d62a62af4548f5e2731e29"
+      }
+    },
+    "ede-applet-device-new": {
+      "ede": {
+        "file": "shots/ede-applet-device-new/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 8524,
+        "sha256": "76cd38a03cf35a60c8786e46d878bba0de8b31aac33db1725a50ef7a0e8e7302"
       }
     },
     "ede-applet-device-offline": {
@@ -2502,8 +2529,8 @@
         "file": "shots/ede-applet-device-offline/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 6428,
-        "sha256": "4d819dcf4c70f847ba3ec3c640d40d434cb1ce5e5107cc888092cfa10d584015"
+        "bytes": 9980,
+        "sha256": "76fc91156561eb07f732d1ee5bf4e4483bb7acf2b1c584c7cf9cb16edbadefcb"
       }
     },
     "ede-applet-drives": {

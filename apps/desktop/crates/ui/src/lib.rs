@@ -307,6 +307,8 @@ pub(crate) mod ede_docs;
 /// #EDE-267: the voice tray over the session bus (eDE's status icon).
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_voice;
+// #EXP-2939: what runs on this computer, for arcOS' device popup.
+pub mod ede_computer;
 #[cfg(target_os = "linux")]
 pub mod session_bus;
 /// #EXP-2939: the app's side of the computer's one tray.

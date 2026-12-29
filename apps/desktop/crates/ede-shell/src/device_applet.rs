@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+/// The popup document (taskbar `applet_device`).
+pub const POPUP: &str = "applet-device";
+
 /// How long the button shows the reconnect as pending without the row
 /// turning Online.
 pub const PENDING_FOR: Duration = Duration::from_secs(15);
@@ -67,16 +70,19 @@ pub fn read(store: &sync::store::ShapeStore, device_id: &str) -> Option<Device> 
 }
 
 /// `/device`: the applet's and its taskbar button's data (`pending` = a Reconnect not answered by an
-/// Online row yet).
-pub fn feed(device: &Device, now_ms: i64, pending: bool) -> Value {
+/// Online row yet; `arc` = an ARC is paired here).
+pub fn feed(device: &Device, now_ms: i64, pending: bool, arc: bool) -> Value {
     let online = device.online(now_ms);
     let seen = match (online, device.last_seen_ms) {
         (false, Some(seen)) => domain::coding_readiness::ago(now_ms, seen),
         _ => String::new(),
     };
     json!({
-        // The taskbar's button shows once the device is known.
-        "show": device.known,
+        // The taskbar's button shows once the device is known, and without
+        // an account for a paired ARC: its row alone then (#EXP-2939).
+        "show": device.known || arc,
+        "known": device.known,
+        "tooltip": if !device.known { "ARC" } else if online { "Online" } else { "Offline" },
         "label": if device.label.is_empty() { "This device" } else { device.label.as_str() },
         "online": online,
         "status": if online { "Online" } else { "Offline" },
@@ -87,17 +93,46 @@ pub fn feed(device: &Device, now_ms: i64, pending: bool) -> Value {
 }
 
 fn icon(device: &Device, now_ms: i64) -> &'static str {
-    if device.online(now_ms) {
+    if !device.known || device.online(now_ms) {
         "ui-device"
     } else {
         "ui-device-offline"
     }
 }
 
-/// A press of the applet (`ede_device {action}`).
-pub fn press(args: &Value) -> Option<&'static str> {
+/// Whether an ARC is paired with this computer (the daemon's
+/// `backends.json`), read again only when that file changed.
+#[derive(Debug, Default)]
+pub struct Arc {
+    read: Option<std::time::SystemTime>,
+    paired: bool,
+}
+
+impl Arc {
+    pub fn look(&mut self, data_dir: &std::path::Path) -> bool {
+        let file = data_dir.join("backends.json");
+        let changed = std::fs::metadata(&file).and_then(|meta| meta.modified()).ok();
+        if changed != self.read {
+            self.read = changed;
+            let registry: Value = std::fs::read(&file).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
+            self.paired = registry["backends"].as_array().is_some_and(|backends| backends.iter().any(|entry| entry["kind"] == "arc"));
+        }
+        self.paired
+    }
+}
+
+/// A press of the applet (`ede_device {action, id?, on?}`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Press {
+    Reconnect,
+    /// #EXP-2939: the switch of the row `id`.
+    Switch { id: String, on: bool },
+}
+
+pub fn press(args: &Value) -> Option<Press> {
     match args.get("action").and_then(Value::as_str) {
-        Some("reconnect") => Some("reconnect"),
+        Some("reconnect") => Some(Press::Reconnect),
+        Some("switch") => Some(Press::Switch { id: args["id"].as_str()?.to_string(), on: args["on"].as_bool()? }),
         _ => None,
     }
 }
@@ -140,6 +175,10 @@ pub fn reconnect(done: impl FnOnce(bool) + Send + 'static) {
 pub fn demo(now_ms: i64) -> Device {
     let offline = std::env::var("EDE_SHELL_DEMO_DEVICE").is_ok_and(|v| v == "offline");
     let seen = if offline { now_ms - 4 * 60_000 } else { now_ms - 10_000 };
+    // The one without an account.
+    if crate::computer_rows::demo_arc_only() {
+        return Device::default();
+    }
     Device { known: true, label: "mint".into(), last_seen_ms: Some(seen) }
 }
 
@@ -188,15 +227,17 @@ mod tests {
     #[test]
     fn the_feed_says_offline_with_its_age_and_the_icon_follows() {
         let device = Device { known: true, label: "mint".into(), last_seen_ms: Some(NOW - 4 * 60_000) };
-        let feed = feed(&device, NOW, true);
+        let feed = feed(&device, NOW, true, false);
         assert_eq!((feed["status"].as_str(), feed["seen"].as_str(), feed["icon"].as_str()), (Some("Offline"), Some("4 min ago"), Some("ui-device-offline")));
         assert_eq!(feed["pending"], true);
         let back = Device { last_seen_ms: Some(NOW), ..device };
-        let feed = super::feed(&back, NOW, true);
+        let feed = super::feed(&back, NOW, true, false);
         assert_eq!((feed["status"].as_str(), feed["seen"].as_str(), feed["icon"].as_str()), (Some("Online"), Some(""), Some("ui-device")));
         assert_eq!(feed["pending"], false, "online ends the pending reconnect");
         assert_eq!(feed["show"], true);
-        assert_eq!(super::feed(&Device::default(), NOW, false)["show"], false, "no own row: no button");
+        assert_eq!(super::feed(&Device::default(), NOW, false, false)["show"], false, "no own row: no button");
+        let arc = super::feed(&Device::default(), NOW, false, true);
+        assert_eq!((&arc["show"], &arc["known"], arc["tooltip"].as_str()), (&json!(true), &json!(false), Some("ARC")), "no account, a paired ARC");
     }
 
     #[test]
@@ -212,8 +253,21 @@ mod tests {
     }
 
     #[test]
-    fn only_reconnect_is_a_press() {
-        assert_eq!(press(&json!({"action": "reconnect"})), Some("reconnect"));
+    fn an_arc_is_seen_once_paired() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut arc = Arc::default();
+        assert!(!arc.look(dir.path()));
+        std::fs::write(dir.path().join("backends.json"), r#"{"backends": [{"id": "main", "kind": "exponential"}, {"id": "arc", "kind": "arc"}]}"#).unwrap();
+        assert!(arc.look(dir.path()) && arc.look(dir.path()));
+        std::fs::remove_file(dir.path().join("backends.json")).unwrap();
+        assert!(!arc.look(dir.path()));
+    }
+
+    #[test]
+    fn reconnect_and_a_rows_switch_are_presses() {
+        assert_eq!(press(&json!({"action": "reconnect"})), Some(Press::Reconnect));
+        assert_eq!(press(&json!({"action": "switch", "id": "ci", "on": false})), Some(Press::Switch { id: "ci".into(), on: false }));
+        assert_eq!(press(&json!({"action": "switch", "id": "ci"})), None);
         assert_eq!(press(&json!({"action": "restart"})), None);
         assert_eq!(press(&json!({})), None);
     }

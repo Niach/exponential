@@ -8,12 +8,14 @@
 //! page has a row each for CI ([`runner::ci_switch`]), the voice agent (in
 //! the app, [`app`]) and the ARC. With an ARC alone it opens on the ARC's.
 //!
-//! The Exponential app draws the same tray itself ([`run_in_app`]).
+//! The Exponential app draws the same tray itself ([`run_in_app`]); on arcOS
+//! the panel's device popup has the first page's rows ([`panel`]).
 //!
 //! It ends when its stdin closes, or when an update replaced this binary:
 //! the app then starts the new one.
 
 mod app;
+pub mod panel;
 mod ui;
 pub(crate) mod view;
 
@@ -779,13 +781,16 @@ impl Tray {
             self.truth = Some(Instant::now());
             return;
         }
-        match ci_switch::set(&self.data_dir, on) {
-            Ok(()) => self.wish = Some((on, Instant::now())),
-            Err(err) => {
-                log::error!("tray: the CI switch: {err}");
-                self.truth = Some(Instant::now());
-            }
+        if let Err(err) = self.switch_ci(on) {
+            log::error!("tray: the CI switch: {err}");
+            self.truth = Some(Instant::now());
         }
+    }
+
+    fn switch_ci(&mut self, on: bool) -> std::io::Result<()> {
+        ci_switch::set(&self.data_dir, on)?;
+        self.wish = Some((on, Instant::now()));
+        Ok(())
     }
 
     /// The app, on one of its pages; without the app, its website.

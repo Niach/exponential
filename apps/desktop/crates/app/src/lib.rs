@@ -107,6 +107,7 @@ pub fn run(mode: Mode) -> ExitCode {
     let session_device = ui::take_session_device() || mode == Mode::Component;
     if mode == Mode::Component {
         ui::ede_component::set_component();
+        ui::ede_computer::set_panel(|| Box::new(tray::Panel(exp_cli::commands::tray::panel::Panel::new(&api::default_data_dir()))));
     }
     // EXP-1287: code mode's script worker (`__codemode-worker`, one
     // child per `exec`): the engine and nothing else, killable by its host.

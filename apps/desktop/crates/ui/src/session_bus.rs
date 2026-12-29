@@ -53,6 +53,8 @@ enum Event {
     Answer { input: api::sessions::AnswerInput, reply: flume::Sender<Result<(), String>> },
     /// #EDE-267: one of the voice tray's acts.
     VoiceAct { action: String, item: Option<String>, reply: flume::Sender<Result<(), String>> },
+    /// #EXP-2939: the voice row's switch in the device popup.
+    VoiceSwitch { on: bool, reply: flume::Sender<Result<(), String>> },
     /// #EDE-359: show the page `key` (its document goes on the board).
     Doc { key: String },
     /// #EDE-359: an event of the shown page.
@@ -99,7 +101,7 @@ pub fn install(role: Role, cx: &mut App) {
                 let (generation, voice) = crate::ede_voice::voice_board().wait(after, api::bus::VOICE_WAIT);
                 return Reply::Voice { generation, voice };
             }
-            Request::Page { .. } | Request::Search { .. } | Request::Ask { .. } | Request::Stop { .. } | Request::Answer { .. } | Request::VoiceAct { .. } | Request::Doc { .. } | Request::DocEvent { .. }
+            Request::Page { .. } | Request::Search { .. } | Request::Ask { .. } | Request::Stop { .. } | Request::Answer { .. } | Request::VoiceAct { .. } | Request::Doc { .. } | Request::DocEvent { .. } | Request::Computer { .. } | Request::ComputerSwitch { .. }
                 if !crate::ede_component::is_component() =>
             {
                 return Reply::Refused { message: "only eDE's component opens pages".into() };
@@ -141,6 +143,16 @@ pub fn install(role: Role, cx: &mut App) {
                 let (reply, answer) = flume::bounded(1);
                 return answered(tx.send(Event::VoiceAct { action, item, reply }).is_ok(), &answer);
             }
+            // #EXP-2939: the device popup's rows, held like the feeds.
+            Request::Computer { after } => return crate::ede_computer::wait(after).map_or(Reply::Unsupported, |(generation, rows)| Reply::Computer { generation, rows }),
+            Request::ComputerSwitch { id, on } if id == "ci" => {
+                return crate::ede_computer::switch_ci(on).map_or_else(|message| Reply::Refused { message }, |()| Reply::Done);
+            }
+            Request::ComputerSwitch { id, on } if id == "voice" => {
+                let (reply, answer) = flume::bounded(1);
+                return answered(tx.send(Event::VoiceSwitch { on, reply }).is_ok(), &answer);
+            }
+            Request::ComputerSwitch { id, .. } => return Reply::Refused { message: format!("no switch {id}") },
             // #EDE-359: the shown page's document, held like the feeds; a
             // page not shown yet is opened on the foreground first.
             Request::Doc { key, after } => {
@@ -233,6 +245,9 @@ fn handle(event: Event, cx: &mut App) {
         }
         Event::VoiceAct { action, item, reply } => {
             let _ = reply.send(crate::ede_voice::act(&action, item.as_deref(), cx));
+        }
+        Event::VoiceSwitch { on, reply } => {
+            let _ = reply.send(crate::tray_host::act("voice", Some(if on { "on" } else { "off" }), cx));
         }
         Event::Doc { key } => crate::ede_docs::show(&key, cx),
         Event::DocEvent { key, event, reply } => {
