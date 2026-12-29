@@ -128,6 +128,31 @@ async fn revoking_a_peer_ends_its_live_link() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_cut_off_peer_is_neither_let_in_nor_dialed() {
+    let (a, _ea) = node().await;
+    let (b, _eb) = node().await;
+    pair(&a, &b);
+    // Links both ways, and sends of b's own under way all the time.
+    a.send_chat(b.endpoint_id(), b"hi".to_vec()).await.expect("allowed");
+    b.send_chat(a.endpoint_id(), b"hi".to_vec()).await.expect("allowed");
+    let (b, to) = (std::sync::Arc::new(b), a.endpoint_id());
+    let busy = tokio::spawn({
+        let b = b.clone();
+        async move { while b.send_chat(to, vec![1; 50_000]).await.is_ok() {} }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    b.cut_off(&to);
+    tokio::time::timeout(std::time::Duration::from_secs(5), busy).await.expect("a send under way ends").unwrap();
+    assert!(!b.is_connected(&to));
+    assert!(matches!(b.send_chat(to, b"again".to_vec()).await, Err(NetError::Refused(_))));
+    assert!(a.send_chat(b.endpoint_id(), b"again".to_vec()).await.is_err());
+    b.access().allow(to);
+    b.send_chat(to, b"back".to_vec()).await.expect("allowed again");
+    a.send_chat(b.endpoint_id(), b"back".to_vec()).await.expect("allowed again");
+    a.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn blob_add_and_fetch() {
     let (a, _ea) = node().await;
     let (b, _eb) = node().await;

@@ -449,7 +449,7 @@ pub use navigation::{navigate, Screen};
 pub use oauth::handle_open_urls;
 pub use dev_ready::install_dev_ready_probe;
 pub use update::check_for_updates;
-pub use session::{
+pub use session::{follow_expired_sign_ins, 
     bootstrap as bootstrap_session, sign_out_active, upgrade_required_handler, AuthContext,
 };
 pub use session_holder::follow_accounts;

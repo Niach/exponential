@@ -36,6 +36,7 @@ pub(crate) struct Shared {
     pub(crate) calls: call::CallState,
     pub(crate) records: records::RecordsState,
     pub(crate) links: Links,
+    access: Access,
     #[cfg(all(feature = "xfer", not(wasm_browser)))]
     pub(crate) xfer: crate::xfer::XferState,
     events: mpsc::UnboundedSender<Event>,
@@ -55,6 +56,9 @@ impl Shared {
     pub(crate) async fn connect(&self, peer: EndpointId, alpn: &[u8]) -> Result<Connection> {
         if peer == self.endpoint.id() {
             return Err(NetError::Invalid("cannot connect to self".into()));
+        }
+        if self.access.is_cut_off(&peer) {
+            return Err(NetError::Refused(format!("{} was cut off", peer.fmt_short())));
         }
         self.endpoint.connect(peer, alpn).await.map_err(|e| {
             let reason = e.to_string();
@@ -143,6 +147,10 @@ impl EndpointHooks for AccessHook {
             self.access.admitted(conn);
         }
         self.links.track(conn, self.events.clone());
+        // Dialed before the cut-off, up after it.
+        if matches!(conn.side(), Side::Client) && self.access.is_cut_off(&conn.remote_id()) {
+            return AfterHandshakeOutcome::Reject { error_code: NOT_ALLOWED_CODE.into(), reason: b"not allowed".to_vec() };
+        }
         AfterHandshakeOutcome::Accept
     }
 }
@@ -217,6 +225,7 @@ impl Node {
             calls: Default::default(),
             records: Default::default(),
             links,
+            access: access.clone(),
             #[cfg(all(feature = "xfer", not(wasm_browser)))]
             xfer: Default::default(),
             events: tx,
@@ -294,6 +303,14 @@ impl Node {
     /// afresh. Returns how many were open.
     pub fn disconnect(&self, peer: &EndpointId) -> usize {
         self.shared.links.close(peer)
+    }
+    /// `peer` may no longer reach this node, nor be dialed by it, until it is
+    /// allowed again: every connection closes, and a send that is waiting on
+    /// one fails instead of dialing afresh ([`Access::revoke`] alone leaves
+    /// this node's own connections to the peer open).
+    pub fn cut_off(&self, peer: &EndpointId) {
+        self.access.cut_off(peer);
+        self.shared.links.close(peer);
     }
     /// The app came back (foreground, network up, wake from sleep): tells
     /// iroh to re-probe its network and migrate its paths (Android reports

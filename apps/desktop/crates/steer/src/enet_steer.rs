@@ -1040,6 +1040,14 @@ pub fn peer_disconnected(node: &Node, peer: EndpointId) -> usize {
     if node.is_connected(&peer) {
         return 0;
     }
+    drop_feeds(peer);
+    let mut viewers = lock(viewers());
+    let keys: Vec<ViewerKey> = viewers.keys().filter(|(_, device)| *device == peer).cloned().collect();
+    keys.iter().filter_map(|key| viewers.remove(key)).map(|subs| subs.len()).sum()
+}
+
+/// Every feed of this device to `peer` ends, live and stored.
+pub(crate) fn drop_feeds(peer: EndpointId) {
     let live: Vec<_> = lock(rooms()).values().filter_map(|room| room.cmd_tx.upgrade()).collect();
     for tx in live {
         let _ = tx.send(PublisherCmd::Leave(PeerId::Enet(peer)));
@@ -1047,9 +1055,6 @@ pub fn peer_disconnected(node: &Node, peer: EndpointId) -> usize {
     for viewers in lock(stored_viewers()).values_mut() {
         viewers.remove(&PeerId::Enet(peer));
     }
-    let mut viewers = lock(viewers());
-    let keys: Vec<ViewerKey> = viewers.keys().filter(|(_, device)| *device == peer).cloned().collect();
-    keys.iter().filter_map(|key| viewers.remove(key)).map(|subs| subs.len()).sum()
 }
 
 type StoredViewers = HashMap<String, HashMap<PeerId, (FeedPeer, flume::Sender<String>)>>;
