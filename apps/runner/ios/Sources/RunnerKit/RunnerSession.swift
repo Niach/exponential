@@ -1,10 +1,9 @@
 // #VAPP-268: the runner (runner.json `$comment`, docs/spec/apps.md §13.3)
 // over ONE Engine `AppInstance`: the bundle loads (or its failure paints in
 // place of the app), the PAINTER installs `runnerPackage(pkg, formFactor)`,
-// the scene's events drive lifecycle.json, a format 7 app's presses run its
-// actions (`action`), every other function call of the app goes to the
-// instance (an `ask` paints `consent`, a refusal paints `toast`), and the runner's own events (`runner.navigate`,
-// `runner.permissions`, `consent.toggle`, `consent.answer`) are handled
+// the scene's events drive lifecycle.json, the app's presses run its actions
+// (`action`), every other function call goes to the instance (a refusal
+// paints `toast`), and the runner's own event (`runner.navigate`) is handled
 // here. No chrome: everything painted is a genUI surface the Engine built.
 //
 // THREADING: every Engine call runs on ONE serial worker queue (a
@@ -17,8 +16,6 @@ import ExponentialEngine
 /// The surfaces a runner paints (runner.json `SURFACES`).
 public enum RunnerSurface {
     public static let app = "app"
-    public static let consent = "consent"
-    public static let permissions = "permissions"
     public static let toast = "toast"
 }
 
@@ -33,9 +30,8 @@ public protocol RunnerPainter: AnyObject {
     func install(packageJson: String)
     /// Apply template `screen` to surface `app` with data `{params}`.
     func open(screen: String, paramsJson: String)
-    /// Paint `surface` with these components (+ data), replacing what it showed.
-    func paint(surface: String, componentsJson: String, dataJson: String?)
-    func close(surface: String)
+    /// Paint `surface` with these components, replacing what it showed.
+    func paint(surface: String, componentsJson: String)
     /// The records changed: re-resolve every bound `records:` source.
     func recordsChanged()
 }
@@ -85,10 +81,9 @@ public final class RunnerSession: @unchecked Sendable {
     /// The open screen (template id) + its params JSON (queue-owned).
     var screen: (id: String, params: String)?
     var presented = 0
-    /// The actions the Engine runs: a format 7 app's `express.actions` (queue-owned).
+    /// The actions the Engine runs: the app's `express.actions` (queue-owned).
     var actions: Set<String> = []
     private let lock = NSLock()
-    private var pendingConsent: CheckedContinuation<ConsentAnswer, Never>?
 
     /// `dataRoot` = the platform app-data directory (the app's stores live in
     /// `<dataRoot>/<config id>`; nil = in memory); `vault` = the Keychain.
@@ -155,7 +150,7 @@ public final class RunnerSession: @unchecked Sendable {
     func paintFailure(_ kind: RunnerFailureKind) {
         failure = kind
         let components = (try? runnerFailure(kind: kind.rawValue)) ?? "[]"
-        deliver { [weak self] in self?.painter?.paint(surface: RunnerSurface.app, componentsJson: components, dataJson: nil) }
+        deliver { [weak self] in self?.painter?.paint(surface: RunnerSurface.app, componentsJson: components) }
     }
 
     /// The shell-wrapped package for the current form factor (queue only).
@@ -216,94 +211,40 @@ public final class RunnerSession: @unchecked Sendable {
         }
     }
 
-    // MARK: the runner's own events
+    // MARK: the runner's own event
 
-    /// `runner.navigate`, `runner.permissions`, `consent.toggle`,
-    /// `consent.answer`: true when the runner handled `name`.
+    /// `runner.navigate`: true when the runner handled `name`.
     @discardableResult
     public func handleEvent(name: String, context: [String: Any]) -> Bool {
-        switch name {
-        case "runner.navigate":
-            guard let screen = context["screen"] as? String else { return true }
-            queue.async { [self] in
-                guard let instance else { return }
-                let result = Result { try instance.call(name: "app_navigate", argsJson: RunnerJSON.text(["screen": screen]), newIds: []) }
-                if case let .success(.refused(_, message)) = result { toast(message) }
-            }
-        case "runner.permissions":
-            queue.async { [self] in paintPermissions() }
-        case "consent.toggle":
-            guard let scope = context["scope"] as? String else { return true }
-            queue.async { [self] in
-                guard let instance else { return }
-                let granted = (RunnerJSON.object(instance.grantsJson())?[scope] as? String) == "granted"
-                do { try instance.setGrant(scope: scope, value: granted ? nil : .granted) } catch { toast(error.localizedDescription) }
-                paintPermissions()
-            }
-        case "consent.answer":
-            let answer: ConsentAnswer
-            switch context["answer"] as? String {
-            case "allow": answer = .allow
-            case "once": answer = .once
-            case "deny": answer = .deny
-            default: answer = .dismiss
-            }
-            answerConsent(answer)
-        default:
-            return false
+        guard name == "runner.navigate" else { return false }
+        guard let screen = context["screen"] as? String else { return true }
+        queue.async { [self] in
+            guard let instance else { return }
+            let result = Result { try instance.call(name: "app_navigate", argsJson: RunnerJSON.text(["screen": screen]), newIds: []) }
+            if case let .success(.refused(_, message)) = result { toast(message) }
         }
         return true
-    }
-
-    func paintPermissions() {
-        guard let instance else { return }
-        let components = instance.permissionsSheetJson()
-        deliver { [weak self] in self?.painter?.paint(surface: RunnerSurface.permissions, componentsJson: components, dataJson: nil) }
     }
 
     func toast(_ message: String) { paintToast(runnerToast(message: message)) }
 
     func paintToast(_ components: String) {
-        deliver { [weak self] in self?.painter?.paint(surface: RunnerSurface.toast, componentsJson: components, dataJson: nil) }
-    }
-
-    func answerConsent(_ answer: ConsentAnswer) {
-        let pending: CheckedContinuation<ConsentAnswer, Never>? = lock.withLock {
-            defer { pendingConsent = nil }
-            return pendingConsent
-        }
-        pending?.resume(returning: answer)
+        deliver { [weak self] in self?.painter?.paint(surface: RunnerSurface.toast, componentsJson: components) }
     }
 
     // MARK: the app's function calls
 
     /// Every other function call of the app (`records_*`, `app_navigate`, the
-    /// capabilities): the instance answers; an `ask` paints `consent` and
-    /// waits for `consent.answer`; a refusal paints `toast`.
+    /// device calls its ports allow): the instance answers; a refusal paints `toast`.
     public func call(name: String, argsJson: String) async -> RunnerCallOutcome {
         let ids = Self.newIds(name: name, argsJson: argsJson)
-        var result = await engine { try $0.call(name: name, argsJson: argsJson, newIds: ids) }
-        if case let .success(.ask(verdict, sheet)) = result {
-            deliver { [weak self] in self?.painter?.paint(surface: RunnerSurface.consent, componentsJson: sheet.componentsJson, dataJson: sheet.dataJson) }
-            let answer = await withCheckedContinuation { (c: CheckedContinuation<ConsentAnswer, Never>) in
-                let earlier: CheckedContinuation<ConsentAnswer, Never>? = lock.withLock {
-                    defer { pendingConsent = c }
-                    return pendingConsent
-                }
-                earlier?.resume(returning: .dismiss)
-            }
-            deliver { [weak self] in self?.painter?.close(surface: RunnerSurface.consent) }
-            result = await engine { try $0.answerConsent(name: name, argsJson: argsJson, verdictJson: verdict, answer: answer) }
-        }
-        switch result {
+        switch await engine({ try $0.call(name: name, argsJson: argsJson, newIds: ids) }) {
         case let .success(.value(json)):
             if name.hasPrefix("records_") { deliver { [weak self] in self?.painter?.recordsChanged() } }
             return .value(json)
         case let .success(.refused(_, message)):
             toast(message)
             return .refused(message)
-        case .success(.ask):
-            return .refused("dismiss")
         case let .failure(error):
             let message = Self.message(error)
             toast(message)
@@ -311,7 +252,7 @@ public final class RunnerSession: @unchecked Sendable {
         }
     }
 
-    /// A press of a format 7 app's action `name`: the Engine runs it (its
+    /// A press of the app's action `name`: the Engine runs it (its
     /// device reads, then its records as one batch), `apply` puts its sets into
     /// the pressed surface's data (on the painter's queue), then its device
     /// calls, toasts and screen follow. A failure is a toast; the picker the

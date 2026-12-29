@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
  * Each value is AES-GCM sealed under a non-exportable Keystore key
  * (`iv ‖ ciphertext`, base64) in a private SharedPreferences file; the key
  * name is the preference key, so nothing readable leaves the Keystore.
- * Grants, the last screen and the `local` device uuid live here.
+ * The last screen and the `local` device uuid live here.
  */
 class KeystoreVault(context: Context) : Vault {
     private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

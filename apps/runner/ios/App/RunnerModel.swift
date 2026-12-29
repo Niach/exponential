@@ -1,8 +1,8 @@
 // #VAPP-268: the runner's PAINTER: one ExponentialHost (genUI's SwiftUI host)
-// whose surfaces are runner.json's `app`, `consent`, `permissions` and
-// `toast`. A press of a format 7 app's action, every function the app calls and every `records:` source it binds
-// go to the RunnerSession (the Engine instance); the runner's own events
-// (`runner.*`, `consent.*`) too. Icons = the Lucide registry web draws.
+// whose surfaces are runner.json's `app` and `toast`. A press of one of the
+// app's actions, every function it calls and every `records:` source it binds
+// go to the RunnerSession (the Engine instance); the runner's own event
+// (`runner.navigate`) too. Icons = the Lucide registry web draws.
 import Foundation
 import SwiftUI
 import ExponentialEngine
@@ -45,7 +45,7 @@ final class RunnerModel: RunnerPainter {
         // The host's closures reach the model through a box (they exist before it).
         let me = Weak<RunnerModel>()
         var functions: [String: HostFunction] = [:]
-        for name in RunnerFunctions.all {
+        for name in ["records_upsert", "records_delete", "records_batch"] {
             functions[name] = { args, _ in try await me.value?.call(name, args) }
         }
         host = ExponentialHost(HostOptions(
@@ -58,7 +58,6 @@ final class RunnerModel: RunnerPainter {
                     return AnyView(LucideGlyph(paths: paths, size: size))
                 },
                 actions: { event in
-                    // runner.navigate, runner.permissions, consent.toggle, consent.answer.
                     if session.handleEvent(name: event.name, context: event.context.any as? [String: Any] ?? [:]) { return }
                     // A plain `Event(name)` naming one of the app's actions.
                     Task { _ = await me.value?.press(event.name, event.context.object ?? [:], on: event.surfaceId) }
@@ -78,7 +77,7 @@ final class RunnerModel: RunnerPainter {
         session.painter = self
     }
 
-    /// A press of a format 7 app's action; nil = not one (genUI's own runs).
+    /// A press of one of the app's actions; nil = not one (genUI's own runs).
     func press(_ action: String, _ args: Props, on surfaceId: String) async -> FunctionOutcome? {
         let outcome = await session.action(action, argsJson: JSONValue.object(args).json) { [host] sets in
             MainActor.assumeIsolated {
@@ -121,10 +120,18 @@ final class RunnerModel: RunnerPainter {
 
     // MARK: RunnerPainter (on the main queue)
 
+    /// genUI's own functions.
+    private static let builtIns: Set<String> = ["bind", "openUrl", "set", "app_navigate"]
+
     nonisolated func install(packageJson: String) {
         MainActor.assumeIsolated {
+            let pkg = RunnerJSON.object(packageJson)
+            // The app's device calls (`photos_pick`, …) reach the Engine like the records functions.
+            for name in pkg?["functions"] as? [String] ?? [] where !name.hasSuffix("*") && !Self.builtIns.contains(name) {
+                host.registerFunction(name) { [weak self] args, _ in try await self?.call(name, args) }
+            }
             host.installPackage(packageJson)
-            packageId = RunnerJSON.object(packageJson)?["id"] as? String
+            packageId = pkg?["id"] as? String
         }
     }
 
@@ -138,22 +145,13 @@ final class RunnerModel: RunnerPainter {
         }
     }
 
-    nonisolated func paint(surface: String, componentsJson: String, dataJson: String?) {
+    nonisolated func paint(surface: String, componentsJson: String) {
         MainActor.assumeIsolated {
             let v = ExponentialHost.a2uiVersion
             replace(surface) { surfaceId in
                 host.receive(RunnerJSON.text(["version": v, "createSurface": ["surfaceId": surfaceId, "catalogId": SurfaceOptions().catalogId]]))
                 host.receive(RunnerJSON.text(["version": v, "updateComponents": ["surfaceId": surfaceId, "components": RunnerJSON.value(componentsJson) ?? []]]))
-                if let dataJson, let data = RunnerJSON.value(dataJson) {
-                    host.receive(RunnerJSON.text(["version": v, "updateDataModel": ["surfaceId": surfaceId, "path": "/", "value": data]]))
-                }
             }
-        }
-    }
-
-    nonisolated func close(surface: String) {
-        MainActor.assumeIsolated {
-            if let surfaceId = surfaces.removeValue(forKey: surface) { delete(surfaceId) }
         }
     }
 
@@ -164,11 +162,7 @@ final class RunnerModel: RunnerPainter {
         let surfaceId = host.mintSurfaceId(name)
         create(surfaceId)
         surfaces[name] = surfaceId
-        if let old { delete(old) }
-    }
-
-    private func delete(_ surfaceId: String) {
-        host.receive(RunnerJSON.text(["version": ExponentialHost.a2uiVersion, "deleteSurface": ["surfaceId": surfaceId]]))
+        if let old { host.receive(RunnerJSON.text(["version": ExponentialHost.a2uiVersion, "deleteSurface": ["surfaceId": old]])) }
     }
 
     nonisolated func recordsChanged() {

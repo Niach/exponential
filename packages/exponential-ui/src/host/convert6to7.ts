@@ -56,7 +56,7 @@ export const CAPABILITY_UNMAPPED: Readonly<Record<string, string>> = {
   location: `no v1 tool definition`,
   shell: `host only`,
 }
-/** capabilities.json: a scope id → its tools (a device port's ops). */
+/** A capability scope's id → its tools (a device port's ops). */
 export const CAPABILITY_SCOPE_TOOLS: Readonly<Record<string, readonly string[]>> = {
   "camera.capture": [`capture`],
   "clipboard.read": [`read`],

@@ -1,236 +1,243 @@
 {
-  "formatVersion": 6,
-  "id": "at.exponential.runner.notes",
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "at-exponential-runner-notes",
+  "packageVersion": "1.0.0",
+  "engine": 1,
   "name": "Notes",
-  "version": "1.0.0",
-  "catalogId": "https://ui.exponential.at/catalogs/core/v1",
   "description": "The runner template's placeholder bundle: E7 replaces this directory with the exported app.",
-  "functions": [
-    "records_*",
-    "app_navigate",
-    "photos_pick"
+  "requires": [
+    "device.photos"
   ],
-  "sources": [
-    "records:*"
-  ],
-  "records": {
-    "note": {
-      "title": "Note",
-      "schema": {
-        "type": "object",
-        "properties": {
+  "body": {
+    "records": {
+      "Note": {
+        "fields": {
           "text": {
-            "type": "string",
-            "maxLength": 500
+            "type": "Text"
           }
         },
-        "required": [
-          "text"
-        ],
-        "additionalProperties": false
+        "title": "Note"
       }
-    }
-  },
-  "capabilities": [
-    {
-      "id": "photos.read",
-      "why": "Attach a photo to a note."
-    }
-  ],
-  "screens": [
-    {
-      "template": "notes",
-      "title": "Notes",
-      "icon": "file-text"
     },
-    {
-      "template": "photos",
-      "title": "Photos",
-      "icon": "image"
-    }
-  ],
-  "templates": {
-    "notes": {
-      "data": {
-        "notes": {
-          "rows": [],
-          "count": 0
-        },
-        "draft": ""
+    "ports": {
+      "photos": {
+        "kind": "device.photos",
+        "ops": [
+          "pick"
+        ],
+        "scope": {},
+        "why": "Attach a photo to a note."
       },
-      "bindings": [
-        {
-          "path": "/notes",
-          "source": "records:note?sort=createdAt&order=desc&limit=100"
-        }
-      ],
-      "components": [
-        {
-          "id": "root",
-          "component": "Page",
-          "title": "Notes",
-          "children": [
-            "body"
-          ]
-        },
-        {
-          "id": "body",
-          "component": "Stack",
-          "gap": "md",
-          "children": [
-            "composer",
-            "list"
-          ]
-        },
-        {
-          "id": "composer",
-          "component": "Stack",
-          "direction": "horizontal",
-          "gap": "sm",
-          "align": "end",
-          "children": [
-            "draftBox",
-            "add"
-          ]
-        },
-        {
-          "id": "draftBox",
-          "component": "Box",
-          "style": {
-            "display": "flex",
-            "flexDirection": "column",
-            "flexGrow": 1,
-            "minWidth": 0
-          },
-          "children": [
-            "draft"
-          ]
-        },
-        {
-          "id": "draft",
-          "component": "Input",
-          "label": "New note",
-          "name": "draft",
-          "placeholder": "Write something",
-          "value": {
-            "@path": "/draft"
+      "ui": {
+        "kind": "ui",
+        "ops": [
+          "setSurface"
+        ],
+        "scope": {}
+      }
+    },
+    "actions": {
+      "add": {
+        "params": [
+          {
+            "name": "text",
+            "type": "Text"
           }
+        ],
+        "uses": [
+          "ui"
+        ],
+        "steps": [
+          {
+            "op": "require",
+            "expr": "size(text) > 0",
+            "else": "\"Write something first\""
+          },
+          {
+            "op": "insert",
+            "kind": "Note",
+            "fields": {
+              "text": "text"
+            }
+          },
+          {
+            "op": "port",
+            "port": "ui",
+            "call": "setSurface",
+            "args": {
+              "path": "\"/draft\"",
+              "value": "''"
+            }
+          }
+        ]
+      }
+    },
+    "screens": [
+      {
+        "template": "notes",
+        "title": "Notes",
+        "icon": "file-text"
+      },
+      {
+        "template": "photos",
+        "title": "Photos",
+        "icon": "image"
+      }
+    ],
+    "templates": {
+      "notes": {
+        "data": {
+          "notes": {
+            "rows": [],
+            "count": 0
+          },
+          "draft": ""
         },
-        {
-          "id": "add",
-          "component": "Button",
-          "label": "Add",
-          "icon": "ui-add",
-          "on": {
-            "press": {
-              "functionCall": {
-                "@call": "actions_add",
-                "args": {
-                  "text": {
-                    "@path": "/draft"
+        "bindings": [
+          {
+            "path": "/notes",
+            "source": "records:Note?sort=createdAt&order=desc&limit=100"
+          }
+        ],
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Notes",
+            "children": [
+              "body"
+            ]
+          },
+          {
+            "id": "body",
+            "component": "Stack",
+            "gap": "md",
+            "children": [
+              "composer",
+              "list"
+            ]
+          },
+          {
+            "id": "composer",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "sm",
+            "align": "end",
+            "children": [
+              "draftBox",
+              "add"
+            ]
+          },
+          {
+            "id": "draftBox",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "flexGrow": 1,
+              "minWidth": 0
+            },
+            "children": [
+              "draft"
+            ]
+          },
+          {
+            "id": "draft",
+            "component": "Input",
+            "label": "New note",
+            "name": "draft",
+            "placeholder": "Write something",
+            "value": {
+              "@path": "/draft"
+            }
+          },
+          {
+            "id": "add",
+            "component": "Button",
+            "label": "Add",
+            "icon": "ui-add",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "actions_add",
+                  "args": {
+                    "text": {
+                      "@path": "/draft"
+                    }
                   }
                 }
               }
             }
+          },
+          {
+            "id": "list",
+            "component": "List",
+            "divided": true,
+            "children": {
+              "componentId": "noteRow",
+              "path": "/notes/rows",
+              "key": "id"
+            }
+          },
+          {
+            "id": "noteRow",
+            "component": "Row",
+            "title": {
+              "@path": "text"
+            }
           }
-        },
-        {
-          "id": "list",
-          "component": "List",
-          "divided": true,
-          "children": {
-            "componentId": "noteRow",
-            "path": "/notes/rows",
-            "key": "id"
-          }
-        },
-        {
-          "id": "noteRow",
-          "component": "Row",
-          "title": {
-            "@path": "text"
-          }
-        }
-      ]
-    },
-    "photos": {
-      "data": {},
-      "components": [
-        {
-          "id": "root",
-          "component": "Page",
-          "title": "Photos",
-          "children": [
-            "body"
-          ]
-        },
-        {
-          "id": "body",
-          "component": "Stack",
-          "gap": "md",
-          "align": "center",
-          "children": [
-            "empty",
-            "pick"
-          ]
-        },
-        {
-          "id": "empty",
-          "component": "EmptyState",
-          "icon": "ui-photos",
-          "title": "No photos yet",
-          "description": "Pick one from your library."
-        },
-        {
-          "id": "pick",
-          "component": "Button",
-          "label": "Pick a photo",
-          "variant": "outline",
-          "on": {
-            "press": {
-              "functionCall": {
-                "@call": "photos_pick",
-                "args": {}
+        ]
+      },
+      "photos": {
+        "data": {},
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Photos",
+            "children": [
+              "body"
+            ]
+          },
+          {
+            "id": "body",
+            "component": "Stack",
+            "gap": "md",
+            "align": "center",
+            "children": [
+              "empty",
+              "pick"
+            ]
+          },
+          {
+            "id": "empty",
+            "component": "EmptyState",
+            "icon": "ui-photos",
+            "title": "No photos yet",
+            "description": "Pick one from your library."
+          },
+          {
+            "id": "pick",
+            "component": "Button",
+            "label": "Pick a photo",
+            "variant": "outline",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "photos_pick",
+                  "args": {}
+                }
               }
             }
           }
-        }
-      ]
-    }
-  },
-  "actions": {
-    "add": {
-      "params": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "text"
         ]
-      },
-      "steps": [
-        {
-          "require": "size(params.text) > 0",
-          "message": "Write something first"
-        },
-        {
-          "records_upsert": {
-            "kind": "note",
-            "data": {
-              "text": "params.text"
-            }
-          }
-        },
-        {
-          "set": {
-            "path": "/draft",
-            "value": "''"
-          }
-        }
-      ]
-    }
+      }
+    },
+    "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+    "sources": [
+      "records:*"
+    ]
   }
 }

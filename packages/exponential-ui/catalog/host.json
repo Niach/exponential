@@ -337,7 +337,7 @@
       }
     },
     "capabilities": {
-      "$comment": "VAPP-260 (format version 5, src/host/capabilities.ts, fixtures/host-router.json `acme.capabilities` / `acme.badcapabilities`, spec docs/spec/apps.md §2.2.2 + §13.2): `capabilities: [{id, why, origins?}]` = the package's CAPABILITY MANIFEST, the ceiling of what its UI and its agents may reach through the Engine's broker and what a bundler maps onto platform permissions (packages/eengine fixtures/capabilities.json is the catalog with tools and consent; its non-host-only scope ids are exactly `scopes`). A list of at most `max` entries; `id` one of `scopes`, each at most once; `why` the author's line on the consent sheet, 1..`whyMax` characters; `origins` REQUIRED for an `origins` scope (a non-empty list of distinct `originPattern` origins: lowercase, no path) and refused on any other; no other key. Absent = no capabilities.",
+      "$comment": "VAPP-260 (format version 5, src/host/capabilities.ts, fixtures/host-router.json `acme.capabilities` / `acme.badcapabilities`, spec docs/spec/apps.md §2.2.2 + §13.2): `capabilities: [{id, why, origins?}]` = the package's CAPABILITY MANIFEST, which the 6 -> 7 converter turns into device ports (a format 7 app declares ports instead). A list of at most `max` entries; `id` one of `scopes`, each at most once; `why` the author's line, 1..`whyMax` characters; `origins` REQUIRED for an `origins` scope (a non-empty list of distinct `originPattern` origins: lowercase, no path) and refused on any other; no other key. Absent = no capabilities.",
       "max": 16,
       "whyMax": 200,
       "scopes": [

@@ -1,6 +1,5 @@
 // VAPP-265: capabilities v1. The tools' schemas, the JSON-schema subset that
-// checks them, and THE BRIDGE between the broker's `call` verdict and a host's
-// native provider (the same for app UI and agents). Pure and browser-safe;
+// checks them, and THE BRIDGE between a call and a host's native provider. Pure and browser-safe;
 // locked by `fixtures/device-ports.json` (`tools`, `validateCases`, `bridgeCases`).
 
 import type { HubOutcome } from "@exp/emcp"
@@ -383,7 +382,7 @@ async function storeFiles(input: BridgeInput, value: unknown): Promise<unknown> 
   return out
 }
 
-/** One capability call from the broker's `call` verdict to its answer. */
+/** One capability call, from its arguments to its answer. */
 export async function bridgeCall(input: BridgeInput): Promise<BridgeOutput> {
   const validated = validateToolArguments(input.tool, input.arguments)
   if (`error` in validated) return { result: toolError(validated.error), outcome: validated.error === `unknownTool` ? `unknown` : `invalidParams` }

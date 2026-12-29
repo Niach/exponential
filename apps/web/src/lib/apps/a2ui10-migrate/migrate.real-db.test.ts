@@ -482,10 +482,6 @@ describe.skipIf(!ready.ok)(`a2ui10-migrate on a real database`, () => {
       ...dir(`samples/apps`, `.app.json`),
       ...dir(`packages/exponential-ui/skills/exponential-apps/examples`, `.app.json`),
       ...dir(`packages/ui/exponential-ui/templates`, `.json`),
-      `apps/runner/web/public/app/package.app.json`,
-      `apps/runner/web/samples/album.app.json`,
-      `apps/runner/ios/sample/app/package.app.json`,
-      `apps/runner/android/app/src/main/assets/app/package.app.json`,
       `apps/desktop/crates/ui/src/app_screen.test-package.json`,
     ]
     await inRollback(async (tx) => {

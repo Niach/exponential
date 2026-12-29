@@ -8,7 +8,8 @@ import { join } from "node:path"
 
 import pkg from "../fixtures/express-package.json" with { type: "json" }
 import ports from "../fixtures/ports.json" with { type: "json" }
-import capabilities from "../fixtures/capabilities.json" with { type: "json" }
+import host from "../../exponential-ui/catalog/host.json" with { type: "json" }
+import devicePorts from "../fixtures/device-ports.json" with { type: "json" }
 import values from "../fixtures/express-values.json" with { type: "json" }
 import schemaCopy from "../../exponential-ui/src/host/format7-schema.json" with { type: "json" }
 import {
@@ -72,16 +73,17 @@ describe(`express-convert.json`, () => {
       else expect(checked, c.id).toEqual({ ok: true })
     }
   })
-  test(`the capability tables are capabilities.json's (and ports.json's capabilityPorts once it lands)`, () => {
-    const scopes: Record<string, string[]> = {}
-    for (const cap of capabilities.capabilities) for (const s of cap.scopes) scopes[s.id] = s.tools
-    expect(CAPABILITY_SCOPE_TOOLS).toEqual(scopes)
-    const mapped = (ports as Record<string, unknown>).capabilityPorts as { kinds: unknown; unmapped: unknown } | undefined
-    if (mapped) {
-      expect(CAPABILITY_PORT_KINDS).toEqual(mapped.kinds as never)
-      expect(CAPABILITY_UNMAPPED).toEqual(mapped.unmapped as never)
-    }
-    for (const cap of capabilities.capabilities) expect(cap.name in CAPABILITY_PORT_KINDS || cap.name in CAPABILITY_UNMAPPED, cap.name).toBe(true)
+  test(`the capability tables are device-ports.json's tools and ports.json's capabilityPorts`, () => {
+    const mapped = ports.capabilityPorts as { kinds: Record<string, string>; unmapped: unknown }
+    expect(CAPABILITY_PORT_KINDS).toEqual(mapped.kinds as never)
+    expect(CAPABILITY_UNMAPPED).toEqual(mapped.unmapped as never)
+    const names = Object.entries(CAPABILITY_SCOPE_TOOLS).flatMap(([scope, tools]) => tools.map((t) => [scope.split(`.`)[0]!, t] as const))
+    const tools = devicePorts.tools.map((t) => t.name)
+    for (const name of tools) expect(names.map(([cap, t]) => `${cap}_${t}`), name).toContain(name)
+    for (const [cap] of names) expect(cap in CAPABILITY_PORT_KINDS || cap in CAPABILITY_UNMAPPED, cap).toBe(true)
+  })
+  test(`every scope of genUI's host.json is in the converter's table`, () => {
+    for (const scope of host.package.capabilities.scopes) expect(Object.keys(CAPABILITY_SCOPE_TOOLS), scope).toContain(scope)
   })
   test(`the stdlib names are express-values.json's`, () => {
     // orElse + coalesce land in express-values.json with eengine-core (#3826).

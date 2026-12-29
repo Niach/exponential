@@ -41,7 +41,7 @@ public struct RunnerBundle: Equatable, Sendable {
     public static let configFile = "runner.json"
 
     public var config: RunnerConfig
-    /// The package FILE (`{package, author, signature}`, or a bare package).
+    /// The package file: a format 7 envelope.
     public var packageJson: String
 
     /// `<name>.app/app` (runner.json `bundle.locations.ios`).

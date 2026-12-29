@@ -1,9 +1,8 @@
 // #VAPP-268: the iOS runner's glue against the REAL Engine (the workspace's
 // eengine-ffi, macOS slice) and packages/eengine/fixtures: runner.json's
 // config, failure and toast cases, the bundle reading, and one app run end
-// to end (launch, the shell for both form factors, writes, navigation, the
-// consent round trip, Permissions, deep links); the format 7 Photobook's
-// actions over the device.
+// to end (launch, the shell for both form factors, writes, navigation, a
+// device call, deep links); the Photobook's actions over the device.
 //   swift test --package-path apps/runner/ios
 import Foundation
 import XCTest
@@ -23,28 +22,20 @@ func same(_ a: Any?, _ b: Any?) -> Bool {
 
 final class Recorder: RunnerPainter {
     private let lock = NSLock()
-    private var _log: [(String, String, String?)] = []
-    var log: [(String, String, String?)] { lock.withLock { _log } }
-    func add(_ kind: String, _ a: String, _ b: String? = nil) { lock.withLock { _log.append((kind, a, b)) } }
+    private var _log: [(String, String)] = []
+    var log: [(String, String)] { lock.withLock { _log } }
+    func add(_ kind: String, _ a: String) { lock.withLock { _log.append((kind, a)) } }
 
     func install(packageJson: String) { add("install", packageJson) }
-    func open(screen: String, paramsJson: String) { add("open", screen, paramsJson) }
-    func paint(surface: String, componentsJson: String, dataJson: String?) { add("paint:\(surface)", componentsJson, dataJson) }
-    func close(surface: String) { add("close", surface) }
+    func open(screen: String, paramsJson: String) { add("open", screen) }
+    func paint(surface: String, componentsJson: String) { add("paint:\(surface)", componentsJson) }
     func recordsChanged() { add("records", "") }
 
-    func last(_ kind: String) -> (String, String, String?)? { log.last { $0.0 == kind } }
+    func last(_ kind: String) -> (String, String)? { log.last { $0.0 == kind } }
     var opened: [String] { log.filter { $0.0 == "open" }.map(\.1) }
 }
 
-/// A photos capability answering an empty pick (device-ports.json `nativeOutputSchema`).
-final class FakePhotos: Capability, @unchecked Sendable {
-    func name() -> String { "photos" }
-    func toolsJson() -> String { "[]" }
-    func call(tool: String, argumentsJson: String) throws -> String { #"{"structuredContent":{"photos":[]}}"# }
-}
-
-/// A capability answering `answer`; no answer = it fails.
+/// A capability answering `answer` (device-ports.json `nativeOutputSchema`); no answer = it fails.
 final class FakeNative: Capability, @unchecked Sendable {
     let id: String
     var answer: String?
@@ -60,18 +51,19 @@ final class FakeNative: Capability, @unchecked Sendable {
 }
 
 let samplePackage: [String: Any] = [
-    "formatVersion": 6, "id": "acme.album", "name": "Album", "version": "1.0.0",
-    "catalogId": "https://ui.exponential.at/catalogs/core/v1",
-    "functions": ["records_*", "app_navigate", "photos_pick"], "sources": ["records:*"],
-    "records": ["note": ["title": "Note", "schema": ["type": "object", "properties": ["text": ["type": "string"]]]]],
-    "capabilities": [["id": "photos.read", "why": "Pick the photos for an album."]],
-    "screens": [["template": "albums", "title": "Albums", "icon": "image"], ["template": "pages", "title": "Pages"],
-                ["template": "page", "title": "Page", "nav": false, "exposed": ["description": "One page of an album."]]],
-    "templates": [
-        "albums": ["components": [["id": "root", "component": "Text", "text": "Albums"]]],
-        "pages": ["components": [["id": "root", "component": "Text", "text": "Pages"]]],
-        "page": ["components": [["id": "root", "component": "Text", "text": "Page"]]],
-    ],
+    "format": "exponential-app", "version": 7, "kind": "app", "id": "acme-album", "packageVersion": "1.0.0", "engine": 1, "name": "Album",
+    "body": [
+        "catalogId": "https://ui.exponential.at/catalogs/core/v1", "sources": ["records:*"],
+        "records": ["Note": ["title": "Note", "fields": ["text": ["type": "Text?"]]]],
+        "ports": ["photos": ["kind": "device.photos", "ops": ["pick"], "why": "Pick the photos for an album."]],
+        "screens": [["template": "albums", "title": "Albums", "icon": "image"], ["template": "pages", "title": "Pages"],
+                    ["template": "page", "title": "Page", "nav": false, "exposed": ["description": "One page of an album."]]],
+        "templates": [
+            "albums": ["components": [["id": "root", "component": "Text", "text": "Albums"]]],
+            "pages": ["components": [["id": "root", "component": "Text", "text": "Pages"]]],
+            "page": ["components": [["id": "root", "component": "Text", "text": "Page"]]],
+        ],
+    ] as [String: Any],
 ]
 
 let sampleConfig = RunnerConfig(id: "at.acme.album", name: "Album", version: "1.0.0", network: "off")
@@ -85,7 +77,7 @@ func templateRoot(_ packageJson: String, _ template: String) -> String? {
 
 final class RunnerKitTests: XCTestCase {
     func session(_ bundle: Result<RunnerBundle, RunnerFailureKind>, _ painter: Recorder, formFactor: RunnerFormFactor = .compact,
-                 vault: Vault = MemoryVault(), dataRoot: URL? = nil, capabilities: [Capability] = [FakePhotos()]) -> RunnerSession {
+                 vault: Vault = MemoryVault(), dataRoot: URL? = nil, capabilities: [Capability] = [FakeNative("photos", #"{"photos":[]}"#)]) -> RunnerSession {
         RunnerSession(bundle: bundle, dataRoot: dataRoot, vault: vault, capabilities: capabilities,
                       host: .init(platform: "ios", formFactor: "phone", locale: "en", zone: "UTC"),
                       formFactor: formFactor, painter: painter, deliver: { $0() })
@@ -143,8 +135,8 @@ final class RunnerKitTests: XCTestCase {
         }
         // The Engine's own refusals: a bad signature, an invalid package.
         for (file, kind) in [
-            (RunnerJSON.text(["package": samplePackage, "author": "ed25519:AAAA", "signature": "AAAA"]), RunnerFailureKind.signature),
-            (#"{"formatVersion":4}"#, .invalid),
+            (RunnerJSON.text(samplePackage.merging(["hash": "blake3:\(String(repeating: "0", count: 64))"]) { $1 }), RunnerFailureKind.signature),
+            (#"{"formatVersion":6}"#, .invalid),
         ] {
             let painter = Recorder()
             let s = session(.success(RunnerBundle(config: sampleConfig, packageJson: file)), painter)
@@ -161,17 +153,6 @@ final class RunnerKitTests: XCTestCase {
         }
         XCTAssertEqual(RunnerCopy.refusedLink, (fixture("lifecycle.json")["copy"] as! [String: Any])["refused"] as? String)
         XCTAssertEqual(RunnerDevice.key, (fixture("runner.json")["storage"] as! [String: Any])["deviceKey"] as? String)
-    }
-
-    // Every app-callable catalog tool is routed to the instance.
-    func testFunctionsCoverTheCatalog() {
-        var names: [String] = []
-        for cap in fixture("capabilities.json")["capabilities"] as! [[String: Any]] {
-            for scope in cap["scopes"] as! [[String: Any]] where scope["hostOnly"] as? Bool != true {
-                names += (scope["tools"] as! [String]).map { "\(cap["name"]!)_\($0)" }
-            }
-        }
-        XCTAssertEqual(Set(RunnerFunctions.capabilities), Set(names))
     }
 
     // No telemetry, no diagnostics (runner.json): the runner's own sources
@@ -200,7 +181,6 @@ final class RunnerKitTests: XCTestCase {
         s.settle()
         XCTAssertNil(s.failure)
         XCTAssertEqual(painter.opened, ["notes"])
-        XCTAssertTrue(painter.last("install")!.1.contains("runner.permissions"))
     }
 
     func testLaunchAndShell() {
@@ -210,7 +190,6 @@ final class RunnerKitTests: XCTestCase {
         let installed = painter.last("install")!.1
         XCTAssertEqual(templateRoot(installed, "albums"), "Stack", "compact = the Tabs shell")
         XCTAssertTrue(installed.contains("runner_tabs") && !installed.contains(#""component":"Sidebar""#))
-        XCTAssertTrue(installed.contains("runner.permissions"), "an ask scope = the Permissions entry")
         XCTAssertEqual(painter.opened, ["albums"], "launch opens the first navigation screen")
         // Wider than md: re-install the Sidebar shell and re-apply the open screen.
         s.setFormFactor(.wide)
@@ -221,65 +200,39 @@ final class RunnerKitTests: XCTestCase {
         XCTAssertEqual(painter.opened, ["albums", "albums"])
         // A package without screens gets one: the plain launch opens it.
         var bare = samplePackage
-        bare["screens"] = nil
-        bare["capabilities"] = nil
-        bare["functions"] = ["records_*"]
-        bare["templates"] = ["only": ["components": [["id": "root", "component": "Text", "text": "Only"]]]]
+        bare["body"] = ["catalogId": "https://ui.exponential.at/catalogs/core/v1",
+                        "templates": ["only": ["components": [["id": "root", "component": "Text", "text": "Only"]]]]]
         let painter2 = Recorder()
         _ = running(painter2, package: bare)
         XCTAssertEqual(painter2.opened, ["only"])
     }
 
-    func testCallsNavigationAndConsent() async {
+    func testCallsAndNavigation() async {
         let painter = Recorder()
         let s = running(painter)
         // records.* through the instance; a write repaints the bound sources.
-        let created = await s.call(name: "records_upsert", argsJson: #"{"kind":"note","data":{"text":"hi"}}"#)
+        let created = await s.call(name: "records_upsert", argsJson: #"{"kind":"Note","data":{"text":"hi"}}"#)
         guard case let .value(json) = created else { return XCTFail("upsert refused: \(created)") }
         XCTAssertNotNil(RunnerJSON.object(json)?["id"] as? String)
         XCTAssertNotNil(painter.last("records"))
-        let value = await withCheckedContinuation { c in s.recordsValue(source: "records:note") { c.resume(returning: $0) } }
+        let value = await withCheckedContinuation { c in s.recordsValue(source: "records:Note") { c.resume(returning: $0) } }
         XCTAssertEqual((RunnerJSON.object(value ?? "{}")?["count"] as? NSNumber)?.intValue, 1)
         // runner.navigate = app_navigate.
         XCTAssertTrue(s.handleEvent(name: "runner.navigate", context: ["screen": "pages"]))
         s.settle()
         XCTAssertEqual(painter.opened.last, "pages")
         XCTAssertFalse(s.handleEvent(name: "acme.refresh", context: [:]), "app events are not the runner's")
-        // An undeclared capability: refused, the toast paints.
-        let refused = await s.call(name: "camera_capture", argsJson: "{}")
-        guard case .refused = refused else { return XCTFail("camera.capture ran") }
+        // A declared device call runs, nobody asks; app UI reads its structuredContent.
+        let picked = await s.call(name: "photos_pick", argsJson: "{}")
+        XCTAssertEqual(picked, .value(#"{"photos":[]}"#))
+        XCTAssertNil(painter.last("paint:toast"))
+        // A call no port of the app allows: refused, the toast paints.
+        let refused = await s.call(name: "files_save", argsJson: #"{"name":"a.txt","text":"a"}"#)
+        guard case .refused = refused else { return XCTFail("files.save ran") }
         XCTAssertEqual(components(painter.last("paint:toast")?.1).first?["component"] as? String, "Toast")
-        // An ask scope: the consent sheet paints, the answer runs the call.
-        async let picked = s.call(name: "photos_pick", argsJson: "{}")
-        while painter.last("paint:consent") == nil { try? await Task.sleep(nanoseconds: 5_000_000) }
-        XCTAssertEqual(components(painter.last("paint:consent")?.1).first?["component"] as? String, "Drawer")
-        s.handleEvent(name: "consent.answer", context: ["answer": "allow"])
-        guard case let .value(result) = await picked else { return XCTFail("allow did not run the pick") }
-        XCTAssertTrue(result.contains("photos"), result)
-        XCTAssertEqual(painter.last("close")?.1, "consent")
-        XCTAssertEqual(RunnerJSON.object(s.instance!.grantsJson())?["photos.read"] as? String, "granted")
-        // Permissions: one Switch per ask scope; a toggle revokes the grant.
-        s.handleEvent(name: "runner.permissions", context: [:])
-        s.settle()
-        let sheet = components(painter.last("paint:permissions")?.1)
-        XCTAssertEqual(sheet.first?["title"] as? String, "Permissions")
-        XCTAssertEqual(sheet.first { $0["component"] as? String == "Switch" }?["checked"] as? Bool, true)
-        s.handleEvent(name: "consent.toggle", context: ["scope": "photos.read"])
-        s.settle()
-        XCTAssertNil(RunnerJSON.object(s.instance!.grantsJson())?["photos.read"] as? String)
-        XCTAssertEqual(components(painter.last("paint:permissions")?.1).first { $0["component"] as? String == "Switch" }?["checked"] as? Bool, false)
-        s.handleEvent(name: "consent.toggle", context: ["scope": "photos.read"])
-        s.settle()
-        XCTAssertEqual(RunnerJSON.object(s.instance!.grantsJson())?["photos.read"] as? String, "granted")
-        // A dismissed sheet refuses the call.
-        try! s.instance!.setGrant(scope: "photos.read", value: nil)
-        async let dismissed = s.call(name: "photos_pick", argsJson: "{}")
-        while painter.log.filter({ $0.0 == "paint:consent" }).count < 2 { try? await Task.sleep(nanoseconds: 5_000_000) }
-        s.handleEvent(name: "consent.answer", context: ["answer": "dismiss"])
-        guard case .refused = await dismissed else { return XCTFail("a dismissed sheet ran the call") }
     }
 
-    /// The format 7 Photobook as it is before anyone signs it.
+    /// The Photobook as it is before anyone signs it.
     func photobook() throws -> [String: Any] {
         var file = try XCTUnwrap(RunnerJSON.object(try String(contentsOf: repo.appendingPathComponent("samples/apps/v7/photobook/package.json"), encoding: .utf8)))
         file["hash"] = nil
@@ -335,7 +288,7 @@ final class RunnerKitTests: XCTestCase {
         XCTAssertEqual(albums.count, 3)
     }
 
-    /// #AOS-3: the format 7 Photobook: a press as genUI's host runs it.
+    /// #AOS-3: the Photobook: a press as genUI's host runs it.
     func testThePhotobookRunsItsActionsOverTheDevice() async throws {
         let file = try photobook()
         let blobs = (fixture("device-ports.json")["pdfCases"] as! [[String: Any]]).compactMap { $0["blobs"] as? [String: Any] }
@@ -350,7 +303,6 @@ final class RunnerKitTests: XCTestCase {
         XCTAssertNil(s.failure)
         XCTAssertEqual(s.instance?.appId(), "at.acme.album", "the bundle's id")
         XCTAssertEqual(painter.opened, ["albums"])
-        XCTAssertFalse(painter.last("install")!.1.contains("runner.permissions"), "no Permissions entry")
 
         func press(_ action: String, _ args: [String: Any]) async -> (outcome: RunnerCallOutcome?, sets: [String: String]) {
             var sets: [String: String] = [:]
@@ -385,7 +337,7 @@ final class RunnerKitTests: XCTestCase {
         let pdf = try XCTUnwrap(RunnerJSON.object(exported.sets["/pdf"] ?? "null"))
         let bytes = await s.appFile(try XCTUnwrap(pdf["fileId"] as? String))
         XCTAssertEqual(bytes?.prefix(4), Data("%PDF".utf8))
-        // A button's own call: no consent sheet; the system's "no" is one toast.
+        // A button's own call: nothing asks; the system's "no" is one toast.
         let save = RunnerJSON.text(["fileId": pdf["fileId"]!, "name": "Summer.pdf"])
         let saved = await s.call(name: "files_save", argsJson: save)
         XCTAssertEqual(saved, .value(#"{"saved":true}"#))
@@ -399,7 +351,6 @@ final class RunnerKitTests: XCTestCase {
         XCTAssertEqual(painter.log.filter { $0.0 == "paint:toast" }.map(\.1), ["The disk is full", "Name the album first"].map { runnerToast(message: $0) })
         let kept = await rows(s, "Album")
         XCTAssertEqual(kept.count, 1)
-        XCTAssertNil(painter.last("paint:consent"))
         // Not an action of the Engine's: genUI's own.
         let foreign = await press("nope", [:])
         XCTAssertNil(foreign.outcome)
@@ -450,8 +401,8 @@ final class RunnerKitTests: XCTestCase {
             let s = session(.success(RunnerBundle(config: sampleConfig, packageJson: RunnerJSON.text(samplePackage))), Recorder(), vault: vault, dataRoot: root)
             s.start()
             s.settle()
-            if round == 0 { _ = await s.call(name: "records_upsert", argsJson: #"{"kind":"note","data":{}}"#) }
-            let value = await withCheckedContinuation { c in s.recordsValue(source: "records:note") { c.resume(returning: $0) } }
+            if round == 0 { _ = await s.call(name: "records_upsert", argsJson: #"{"kind":"Note","data":{}}"#) }
+            let value = await withCheckedContinuation { c in s.recordsValue(source: "records:Note") { c.resume(returning: $0) } }
             XCTAssertEqual((RunnerJSON.object(value ?? "{}")?["count"] as? NSNumber)?.intValue, 1, "round \(round)")
         }
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("at.acme.album").path))
@@ -469,7 +420,7 @@ final class RunnerKitTests: XCTestCase {
             s.start()
             s.settle()
             let blobs = try XCTUnwrap(s.blobs)
-            let id = try blobs.put(app: "acme.album", name: "a.png", mime: "image/png", bytes: Data([1, 2, 3]))
+            let id = try blobs.put(app: "at.acme.album", name: "a.png", mime: "image/png", bytes: Data([1, 2, 3]))
             let got = await s.appFile(id)
             XCTAssertEqual(got, Data([1, 2, 3]), "\(String(describing: dataRoot))")
             let missing = await s.appFile(UUID().uuidString.lowercased())
@@ -478,11 +429,11 @@ final class RunnerKitTests: XCTestCase {
             XCTAssertNil(notAnId)
             if dataRoot != nil {
                 // The Engine's FsBlobStore layout: <dataDir>/blobs/<app>/<id> + <id>.json.
-                let dir = root.appendingPathComponent("at.acme.album/blobs/acme.album")
+                let dir = root.appendingPathComponent("at.acme.album/blobs/at.acme.album")
                 XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent(id)), Data([1, 2, 3]))
                 let meta = RunnerJSON.object(try String(contentsOf: dir.appendingPathComponent("\(id).json"), encoding: .utf8))
                 XCTAssertEqual(meta?["mime"] as? String, "image/png")
-                try blobs.delete(app: "acme.album", id: id)
+                try blobs.delete(app: "at.acme.album", id: id)
                 let deleted = await s.appFile(id)
                 XCTAssertNil(deleted)
             }

@@ -26,10 +26,6 @@ const SHIPPED: readonly string[] = [
   ...inDir(`samples/apps`, `.app.json`),
   ...inDir(`packages/exponential-ui/skills/exponential-apps/examples`, `.app.json`),
   ...inDir(`packages/ui/exponential-ui/templates`, `.json`),
-  `apps/runner/web/public/app/package.app.json`,
-  `apps/runner/web/samples/album.app.json`,
-  `apps/runner/ios/sample/app/package.app.json`,
-  `apps/runner/android/app/src/main/assets/app/package.app.json`,
   `apps/desktop/crates/ui/src/app_screen.test-package.json`,
 ]
 

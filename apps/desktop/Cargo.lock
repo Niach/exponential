@@ -3549,11 +3549,10 @@ dependencies = [
 
 [[package]]
 name = "eengine"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "eengine-core",
- "emcp",
  "eui-core",
  "ring",
  "rusqlite",
@@ -3569,7 +3568,7 @@ dependencies = [
 
 [[package]]
 name = "eengine-bundle"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "eengine",
@@ -3599,7 +3598,7 @@ dependencies = [
 
 [[package]]
 name = "eengine-desktop"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ashpd",
  "base64 0.22.1",
@@ -3642,12 +3641,11 @@ dependencies = [
 
 [[package]]
 name = "eengine-ffi"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "eengine",
  "eengine-express",
  "eengine-plan",
- "emcp",
  "eui-core",
  "serde",
  "serde_json",
@@ -3696,7 +3694,7 @@ dependencies = [
 
 [[package]]
 name = "eengine-runner"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "dirs 6.0.0",

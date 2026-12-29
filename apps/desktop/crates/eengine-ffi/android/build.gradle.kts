@@ -88,7 +88,7 @@ publishing {
             afterEvaluate { from(components["release"]) }
             pom {
                 name.set("Engine")
-                description.set("The Engine for Kotlin: the runtime that runs Apps (instances, lifecycle, records, the outbox, consent and the capability broker) over the app's own providers, behind its UniFFI facade. Painting stays in the app.")
+                description.set("The Engine for Kotlin: the runtime that runs Apps (instances, lifecycle, records, the outbox and the device ports an app declares) over the app's own providers, behind its UniFFI facade. Painting stays in the app.")
                 url.set("https://exponential.at/sdk/apps/")
                 licenses {
                     license {

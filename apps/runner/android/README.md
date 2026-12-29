@@ -7,7 +7,7 @@ the platform to it:
 
 - **Painting:** genUI's Compose host (`packages/exponential-ui-compose`,
   `ExponentialHost`). Every pixel is a genUI surface: `app` (the open
-  screen, inside `runner_package`'s shell), `consent`, `permissions`, `toast`.
+  screen, inside `runner_package`'s shell), `toast`.
   The runner draws no UI of its own; the window background is the theme's.
 - **Engine:** `at.exponential:engine` (`apps/desktop/crates/eengine-ffi/android`):
   ONE `AppInstance` per process. Identity `local` (the device uuid is
@@ -29,9 +29,9 @@ APK's assets.
 
 | file | what |
 |---|---|
-| `app/src/main/assets/app/` | THE BUNDLE (`runner.json` + `package.app.json`). The template ships a placeholder Notes app (two screens, a `photos.read` ask scope). E7 replaces the directory. |
+| `app/src/main/assets/app/` | THE BUNDLE (`runner.json` + `package.app.json`). The template ships a placeholder Notes app (two screens, a photos port). E7 replaces the directory. |
 | `RunnerBundle.kt` | reads the bundle: `runner.json` first (any issue = failure `config`), then the package (absent = `missing`) |
-| `RunnerController.kt` | the glue: load (failures `signature` / `invalid`), the shell per form factor, lifecycle events, a format 7 app's actions (`action`, then genUI's sets, then `finishAction`), every other app call through `instance.call` (Ask = surface `consent`, Refused = `toast`), `runner.navigate`, `runner.permissions`, `consent.toggle`, `consent.answer`, `records:` sources |
+| `RunnerController.kt` | the glue: load (failures `signature` / `invalid`), the shell per form factor, lifecycle events, the app's actions (`action`, then genUI's sets, then `finishAction`), every other app call through `instance.call` (Refused = `toast`), `runner.navigate`, `records:` sources |
 | `ComposePainter.kt` | `RunnerPainter` over `ExponentialHost` + the window composable |
 | `RunnerActivity.kt` | the one activity: create = `launch` (or the cold `deepLink` / `notificationTap`), start = `foreground`, stop = `background`, finishing = `terminate`, a new intent = a link or a tap. It handles its own configuration changes (a pending picker survives a rotation). `wide` from 768 dp (genUI `md`). |
 | `RunnerLinks.kt` | `<runner.json id>://<screen>?<params>` → the `deepLink` event |
@@ -58,7 +58,7 @@ README, "Android").
 The template declares NO permissions, and the Engine AAR declares none
 either; the ones a library merges in (media3's `ACCESS_NETWORK_STATE` and
 `WAKE_LOCK`, for genUI's video) are removed with `tools:node="remove"`, so
-`aapt2 dump badging` on an export lists only what its scopes map to. E7 maps the capability manifest (E5, `eengine-ffi/README.md`
+`aapt2 dump badging` on an export lists only what its device ports map to. E7 maps the app's device ports (`eengine-ffi/README.md`
 "Capabilities (Kotlin)"):
 
 | capability | `<uses-permission>` |
@@ -92,9 +92,8 @@ The JVM suite (`app/src/test`) replays runner.json's `configCases`,
 `failureCases`, `toastCases` and the bundle layout. It runs the template's
 own bundle and drives the controller against the real Engine (the host
 dylib through JNA) with a fake painter: launch, form-factor change,
-navigate, records writes re-resolving bound sources, the consent round trip
-(allow, deny), refused calls, Permissions toggles, deep links, notification
-taps and background/terminate. Gate runs it (`runner-android` in
+navigate, records writes re-resolving bound sources, a device call,
+refused calls, deep links, notification taps and background/terminate. Gate runs it (`runner-android` in
 `.github/workflows/test.yml`). `RunnerActivityTest` (instrumented) runs the
 bundled app on a device: the first screen paints and a note written through
 the Engine shows in the list.

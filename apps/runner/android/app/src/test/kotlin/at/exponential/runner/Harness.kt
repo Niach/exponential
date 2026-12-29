@@ -72,7 +72,7 @@ class FakeNative(private val id: String, var answer: String?) : Capability {
 /** What the painter was asked to do, in order. */
 class FakePainter : RunnerPainter {
     val ops = ArrayList<String>()
-    val surfaces = HashMap<String, Pair<JsonValue, JsonValue?>>()
+    val surfaces = HashMap<String, JsonValue>()
     var installed: JsonValue? = null
 
     override fun install(packageJson: String) {
@@ -84,14 +84,9 @@ class FakePainter : RunnerPainter {
         ops.add("open $screen ${params.toSortedMap()}")
     }
 
-    override fun paint(surface: String, componentsJson: String, dataJson: String?) {
-        surfaces[surface] = JsonValue.parse(componentsJson) to dataJson?.let(JsonValue::parse)
+    override fun paint(surface: String, componentsJson: String) {
+        surfaces[surface] = JsonValue.parse(componentsJson)
         ops.add("paint $surface")
-    }
-
-    override fun close(surface: String) {
-        surfaces.remove(surface)
-        ops.add("close $surface")
     }
 }
 
@@ -121,17 +116,18 @@ class Harness {
 }
 
 val ALBUM = """
-{"formatVersion":6,"id":"acme.album","name":"Album","version":"1.0.0","catalogId":"https://ui.exponential.at/catalogs/core/v1",
- "functions":["records_*","app_navigate","photos_pick"],"sources":["records:*"],
- "records":{"note":{"title":"Note","schema":{"type":"object","properties":{"text":{"type":"string"}}}}},
- "capabilities":[{"id":"photos.read","why":"Pick the photos for an album."}],
+{"format":"exponential-app","version":7,"kind":"app","id":"acme-album","packageVersion":"1.0.0","engine":1,"name":"Album","body":{
+ "catalogId":"https://ui.exponential.at/catalogs/core/v1","sources":["records:*"],
+ "records":{"Note":{"title":"Note","fields":{"text":{"type":"Text?"}}}},
+ "ports":{"photos":{"kind":"device.photos","ops":["pick"],"why":"Pick the photos for an album."}},
  "screens":[{"template":"albums","title":"Albums"},{"template":"pages","title":"Pages"},{"template":"page","title":"Page","nav":false}],
  "templates":{"albums":{"components":[{"id":"root","component":"Text","text":"Albums"}]},"pages":{"components":[{"id":"root","component":"Text","text":"Pages"}]},
-   "page":{"components":[{"id":"root","component":"Text","text":"Page"}]}}}
+   "page":{"components":[{"id":"root","component":"Text","text":"Page"}]}}}}
 """
 
 /** A package without screens: the shell derives one, a plain launch opens it. */
 val BARE = """
-{"formatVersion":6,"id":"acme.bare","name":"Bare","version":"1.0.0","catalogId":"https://ui.exponential.at/catalogs/core/v1",
- "templates":{"main":{"components":[{"id":"root","component":"Text","text":"Hi"}]}}}
+{"format":"exponential-app","version":7,"kind":"app","id":"acme-bare","packageVersion":"1.0.0","engine":1,"name":"Bare","body":{
+ "catalogId":"https://ui.exponential.at/catalogs/core/v1",
+ "templates":{"main":{"components":[{"id":"root","component":"Text","text":"Hi"}]}}}}
 """
