@@ -218,7 +218,7 @@ impl App {
 
     fn popup(&self) -> Option<()> {
         let list = self.window(&["list", "-ProcessId", &self.pid()]).ok()?;
-        list.contains("\"title\":\"\"").then_some(())
+        list.contains("\"kind\":\"popup\"").then_some(())
     }
 
     fn height(&self, page: &str) -> u32 {

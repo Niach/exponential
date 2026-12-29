@@ -50,9 +50,14 @@ public static class Win {
 '@
 [void][Win]::SetProcessDpiAwarenessContext([IntPtr](-4))
 
+# Both are called ARC. The setup window is 400 wide, the popup 360 (window.rs).
+function KindOf($window) {
+  $client = New-Object Win+RECT; [void][Win]::GetClientRect($window, [ref]$client)
+  if ($client.R * 96 / [Win]::GetDpiForWindow($window) -gt 380) { 'setup' } else { 'popup' }
+}
+
 function Find {
-  # The setup window has a title, the popup none.
-  $found = [Win]::Of($ProcessId) | Where-Object { ([Win]::Title($_) -eq 'ARC') -eq ($Kind -eq 'setup') } | Select-Object -First 1
+  $found = [Win]::Of($ProcessId) | Where-Object { (KindOf $_) -eq $Kind } | Select-Object -First 1
   if (-not $found) { Write-Output "no $Kind window"; exit 3 }
   $found
 }
@@ -84,7 +89,7 @@ switch ($Do) {
     foreach ($window in [Win]::Of($ProcessId)) {
       $client = New-Object Win+RECT; $outer = New-Object Win+RECT
       [void][Win]::GetClientRect($window, [ref]$client); [void][Win]::GetWindowRect($window, [ref]$outer)
-      [ordered]@{ title = [Win]::Title($window); client = "$($client.R)x$($client.B)"; at = "$($outer.L),$($outer.T)"; outer = "$($outer.R - $outer.L)x$($outer.B - $outer.T)"; dpi = [Win]::GetDpiForWindow($window); front = ([Win]::GetForegroundWindow() -eq $window) } | ConvertTo-Json -Compress
+      [ordered]@{ kind = KindOf $window; title = [Win]::Title($window); client = "$($client.R)x$($client.B)"; at = "$($outer.L),$($outer.T)"; outer = "$($outer.R - $outer.L)x$($outer.B - $outer.T)"; dpi = [Win]::GetDpiForWindow($window); front = ([Win]::GetForegroundWindow() -eq $window) } | ConvertTo-Json -Compress
     }
     "screen $([System.Windows.Forms.SystemInformation]::VirtualScreen), work area $([System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"
   }
