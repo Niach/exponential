@@ -37,6 +37,8 @@ pub trait Page: Send {
     fn toast(&mut self) -> Option<(String, String)> {
         None
     }
+    /// Nobody looks at the page.
+    fn unseen(&mut self) {}
 }
 
 /// #AOS-2: an ARC's pairing, as the page shows it.
@@ -67,18 +69,18 @@ pub trait ArcPairing: Send + Sync {
     /// Pairs a new one (blocking) until it is paired or `stop` says so;
     /// `Ok` = its name.
     fn pair(&self, dir: &Path, stop: std::sync::mpsc::Receiver<()>, on_step: &mut dyn FnMut(ArcStep)) -> Result<String, String>;
-    /// The names of the phones that may use this computer, made plain.
-    fn phones(&self, _dir: &Path) -> Vec<String> {
+    /// A paired ARC's page (nested genUI nodes; none = nothing to show); their
+    /// events are named `arc:…` and go to [`Self::press`].
+    fn page(&self, _dir: &Path) -> Vec<Value> {
         Vec::new()
     }
-    /// Whether the scan of the connected phone signed `account` in.
-    fn scan_account(&self, _dir: &Path, _account: &str) -> bool {
-        false
+    /// `Some` = the press leads on: `pair`, or a view of the page (`""` = the
+    /// list).
+    fn press(&self, _dir: &Path, _name: &str, _context: &Value) -> Option<String> {
+        None
     }
-    /// Ends the pairing (blocking): no phone reaches this computer any more.
-    fn disconnect(&self, _dir: &Path) -> Result<(), String> {
-        Err("no pairing".into())
-    }
+    /// Nobody looks at it any more.
+    fn leave(&self) {}
     /// Whether the phone signs this computer in right now.
     fn phone_sign_in(&self, _dir: &Path) -> PhoneSignIn {
         PhoneSignIn::None
@@ -103,8 +105,13 @@ pub struct Shared {
     pub doctor: Mutex<Option<coding::device_doctor::DeviceDoctor>>,
 }
 
+/// The shell asks again right after each answer: silent this long, the page
+/// is closed.
+const GONE: std::time::Duration = std::time::Duration::from_secs(api::bus::DOC_WAIT.as_secs() + 5);
+
 struct Shown {
     page: Box<dyn Page>,
+    asked: std::time::Instant,
     toast: Value,
 }
 
@@ -158,6 +165,10 @@ impl Pages {
     pub fn refresh(&self) {
         let Ok(mut shown) = self.shown.lock() else { return };
         for (key, page) in shown.iter_mut() {
+            if page.asked.elapsed() > GONE {
+                page.page.unseen();
+                continue;
+            }
             self.publish(key, page);
         }
     }
@@ -183,11 +194,16 @@ impl Pages {
     /// `key` on the board (opened when it was not); `false` = no such page.
     fn show(&self, key: &str) -> bool {
         let Ok(mut shown) = self.shown.lock() else { return false };
-        if shown.contains_key(key) {
+        if let Some(page) = shown.get_mut(key) {
+            // Opened again: not what it was when it closed.
+            if page.asked.elapsed() > GONE {
+                self.publish(key, page);
+            }
+            page.asked = std::time::Instant::now();
             return true;
         }
         let Some(page) = self.open(key) else { return false };
-        let mut page = Shown { page, toast: Value::Null };
+        let mut page = Shown { page, asked: std::time::Instant::now(), toast: Value::Null };
         self.publish(key, &mut page);
         shown.insert(key.to_string(), page);
         true

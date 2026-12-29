@@ -6879,6 +6879,8 @@ fn main() {
             .detach();
         }
         *shell_cell.borrow_mut() = Some(shell.clone());
+        let opener = Rc::downgrade(&shell);
+        holder_doc.borrow_mut().token = Some(Rc::new(move || start_menu_token(&opener.upgrade()?)));
         let for_escape = shell.clone();
         shell.borrow_mut().surfaces.set_escape(Rc::new(move |document, cx| designer::escape(&for_escape, document, cx)));
         clipboard_feed(&shell);
