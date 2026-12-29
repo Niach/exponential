@@ -16,10 +16,11 @@
 //! untouched: none of this is set there. Its [`Role`] follows whether the
 //! computer has the service (#EXP-2919).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 static COMPONENT: AtomicBool = AtomicBool::new(false);
 
@@ -42,9 +43,11 @@ pub fn is_component() -> bool {
 struct Logins {
     settled: BTreeMap<String, Option<PathBuf>>,
     current: Option<String>,
+    /// eDE's component: the logins whose service is told ([`tell_service`]).
+    told: BTreeSet<String>,
 }
 
-static LOGINS: Mutex<Logins> = Mutex::new(Logins { settled: BTreeMap::new(), current: None });
+static LOGINS: Mutex<Logins> = Mutex::new(Logins { settled: BTreeMap::new(), current: None, told: BTreeSet::new() });
 
 fn logins() -> MutexGuard<'static, Logins> {
     LOGINS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -72,10 +75,46 @@ fn service_of(account: &api::Account, data_dir: &Path) -> Option<PathBuf> {
         })
 }
 
+/// How often [`tell_service`] looks at first, and once that took a minute.
+const TELL_SOON: Duration = Duration::from_secs(2);
+const TELL_LATER: Duration = Duration::from_secs(30);
+
+/// On eDE the service has to say that the app is here too, or this computer
+/// can't be the voice device. It is asked beside the app, until it serves the
+/// login: a new sign-in is the app's first, and at the login of the person
+/// either may be up first.
+fn tell_service(account: &api::Account, data_dir: &Path) {
+    if !logins().told.insert(account.id.clone()) {
+        return;
+    }
+    let (id, data_dir) = (account.id.clone(), data_dir.to_path_buf());
+    let spawned = std::thread::Builder::new().name("tell-service".into()).spawn(move || {
+        let since = Instant::now();
+        while !tell(runner::computer::service_dir(&data_dir, &id)) {
+            std::thread::sleep(if since.elapsed() < Duration::from_secs(60) { TELL_SOON } else { TELL_LATER });
+        }
+    });
+    if let Err(err) = spawned {
+        log::warn!("tell this computer's service about the app: {err}");
+    }
+}
+
+/// `false` = no service serves the login yet.
+fn tell(service: Option<PathBuf>) -> bool {
+    let Some(dir) = service else { return false };
+    runner::computer::note_desktop_app(&dir, true);
+    log::info!("this computer's service knows of the app");
+    true
+}
+
 /// The login the app runs on: its role from here on ([`Role::current`]).
 /// Before anything of the device side starts for it.
 pub fn settle(account: &api::Account, data_dir: &Path) -> Role {
-    if is_component() || account.is_local() {
+    if account.is_local() {
+        return Role::current();
+    }
+    if is_component() {
+        tell_service(account, data_dir);
         return Role::current();
     }
     let mut logins = logins();
@@ -168,6 +207,18 @@ pub fn device_id(data_dir: &std::path::Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On eDE too: a service that comes later still hears of the app.
+    #[test]
+    fn the_service_is_told_once_it_is_there() {
+        let dir = std::env::temp_dir().join(format!("ede-tell-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!tell(None));
+        assert!(!runner::computer::has_desktop_app(&dir));
+        assert!(tell(Some(dir.clone())));
+        assert!(runner::computer::has_desktop_app(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// #AOS-1: on eDE the app is a viewer: no device side of its own, its
     /// eNet node kept, its install under no device row, the daemon's id as
