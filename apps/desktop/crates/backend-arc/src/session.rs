@@ -42,9 +42,10 @@ impl Me {
     fn respond(&self, msg1: &[u8]) -> arc_proto::Result<(Responder, Vec<u8>)> {
         #[cfg(feature = "test-vectors")]
         if let Some(e) = &self.ephemeral {
+            // chain.json's msg2, from before amendments 31.
             return Responder::respond_with_ephemeral(&self.seed, self.cert.clone(), msg1, e);
         }
-        Responder::respond(&self.seed, self.cert.clone(), msg1)
+        Responder::respond_sealing_screens(&self.seed, self.cert.clone(), msg1)
     }
 }
 
@@ -120,6 +121,12 @@ impl ArcSession {
 
     pub fn is_sealed(&self) -> bool {
         matches!(self.hs, Hs::Sealed(..))
+    }
+
+    /// Whether this session's ARC takes its screens sealed (amendments 31):
+    /// then it gets no plain one.
+    pub fn seals_screens(&self) -> bool {
+        matches!(&self.hs, Hs::Sealed(_, peer) if peer.sealed_screens)
     }
 
     /// Whether the ARC of a sealed session is still the user's; `Ok` without one.
@@ -200,6 +207,7 @@ impl ArcSession {
             arc_pk: self.arc_pk,
             kind: Kind::Handshake,
             bytes: msg2,
+            screen: false,
         }))
     }
 
@@ -213,6 +221,7 @@ impl ArcSession {
             arc_pk: self.arc_pk,
             kind: msg.link_kind(),
             bytes,
+            screen: matches!(msg, Sealed::Screen(_)),
         })
     }
 }
@@ -238,7 +247,7 @@ mod tests {
     }
 
     fn env(arc_pk: [u8; 32], kind: Kind, bytes: Vec<u8>) -> Envelope {
-        Envelope { arc_pk, kind, bytes }
+        Envelope { arc_pk, kind, bytes, screen: false }
     }
 
     #[test]
@@ -265,6 +274,8 @@ mod tests {
                 s.on_envelope(&me, &trust, &env(arc_pk, Kind::Sealed, up)).unwrap(),
                 Step::Opened(Sealed::Command(Command::Ping))
             );
+            assert!(arc.peer.sealed_screens, "this computer says that it seals its screens");
+            assert!(!s.seals_screens(), "the ARC said nothing");
             let down = s.seal(&Sealed::Event(Event::State { s: State::Idle })).unwrap();
             assert_eq!(down.kind, Kind::Sealed);
             let plain = arc.transport.open(&down.bytes).unwrap();

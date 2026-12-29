@@ -497,7 +497,7 @@ fn only_a_current_phone_is_heard() {
         // The live feed (what is said and shown here), and an ARC's handshake.
         let subscribe = [publisher::MAGIC, br#"{"t":"subscribe","since":0}"#].concat();
         let (_, hello) = Initiator::start(&[8; 32], None).unwrap();
-        let handshake = Envelope { arc_pk: [8; 32], kind: Kind::Handshake, bytes: hello }.encode().unwrap();
+        let handshake = Envelope { arc_pk: [8; 32], kind: Kind::Handshake, bytes: hello, screen: false }.encode().unwrap();
         for bytes in [subscribe, handshake] {
             let sent = rig.hub.handle(Input::Relay { from: id(seed).to_string(), bytes }, rig.now);
             assert_eq!(!sent.is_empty(), heard, "{seed} {kind:?}");

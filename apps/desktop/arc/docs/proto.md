@@ -47,7 +47,7 @@ characteristic needed an LESC-bonded, encrypted, MITM-protected link.)
 | 03 | command | (removed in v1) | |
 | 04 | uplink | notify | link frames ARC → phone |
 | 05 | downlink | write, write-no-rsp | link frames phone → ARC |
-| 06 | display | write-no-rsp | link frames of kind DISPLAY only |
+| 06 | display | write-no-rsp | link frames of kind DISPLAY, and SEALED ones with a SCREEN (amendments 31) |
 
 The phone requests an ATT MTU of 247. Each GATT value carries MTU − 3 bytes.
 
@@ -89,7 +89,7 @@ One GATT value is one fragment: `hdr u8 | seq u8 | body…`.
 | 0x03 | SEALED | a transport message whose plaintext is not audio |
 | 0x04 | CLOSE | `code u8`: `0x10` pairing (amendments 11: the ARC shows a pairing code and drops a connection that isn't pairing; back off 30 s, retry only once the advert has no tag) |
 | 0x05 | LOCAL | plaintext CBOR, phone ↔ ARC only ([LOCAL](#local-messages)) |
-| 0x06 | DISPLAY | plaintext display list (#CHRM-4), display characteristic only |
+| 0x06 | DISPLAY | plaintext display list (#CHRM-4), display characteristic only; only for an ARC or an endpoint without [amendments 31](#screens-in-the-session) |
 | 0x07 | SEALED_AUDIO | a transport message whose plaintext is AUDIO or AUDIO_END |
 
 How the phone writes the downlink: SEALED_AUDIO fragments go out as write
@@ -114,8 +114,12 @@ each push (pending | message | gap | too_large).
 initiates on connect and whenever the endpoint changes.
 
 - msg1 → `e`, empty payload (a non-empty one is ignored)
-- msg2 ← `e, ee, s, es`, payload = CBOR `{1: endpoint ed25519_pk (bstr 32), 2: device cert (bstr, optional until #ARC-5)}`
-- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional), 3: waits_for (uint or null, optional)}`
+- msg2 ← `e, ee, s, es`, payload = CBOR `{1: endpoint ed25519_pk (bstr 32), 2: device cert (bstr, optional until #ARC-5), 4: can (uint, optional)}`
+- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional), 3: waits_for (uint or null, optional), 4: can (uint, optional)}`
+
+`can` = a bit field of what this side can; bit 0:
+[screens in the session](#screens-in-the-session). Unknown bits are ignored,
+and a value that is no uint counts as 0.
 
 Unknown keys are ignored. `waits_for` (amendments 30, #ARC-109) = the turn
 the ARC still waits for the answer to, `null` = for none. An ARC sends the key
@@ -162,7 +166,8 @@ key:
 return `Established { peer, handshake_hash, transport }`.
 
 Vector: `handshake.json` (`msg3_variants`: msg3 with `waits_for`, with
-`null` in it, and with a key nobody knows). It has both identities, fixed ephemerals
+`null` in it, and with a key nobody knows; `sealed_screens`: msg2 and msg3 with
+key 4). It has both identities, fixed ephemerals
 (`*_with_ephemeral`, feature `test-vectors`, tests only), the three
 messages, both payloads, the 64-byte handshake hash and the split keys
 `k1` (ARC → endpoint) and `k2` (endpoint → ARC). The generator also checks
@@ -220,9 +225,33 @@ treated as errors.
 | 0x10 | COMMAND | CBOR map, ARC → endpoint |
 | 0x11 | EVENT | CBOR map, endpoint → ARC |
 | 0x12 | PAIR | `proof[32]`, phone → ARC: the first transport message of a session started from a scanned QR ([Scan to connect](#scan-to-connect)) |
+| 0x13 | SCREEN | one DISPLAY message, endpoint → ARC, at most 4071 B ([amendments 31](#screens-in-the-session)) |
 
 AUDIO and AUDIO_END travel in SEALED_AUDIO link frames; everything else
 travels in SEALED frames (`Sealed::link_kind`).
+
+### Screens in the session
+
+Amendments 31 (#ARC-115). A DISPLAY message in plain can be read by the phone
+that relays it and by anyone near enough to hear the radio, and a stranger there
+could send one. So the screens go inside the session, as SCREEN:
+
+- The ARC says in msg3 that it takes them (`can` bit 0), the endpoint in msg2
+  that it sends them. Both are said in the handshake, encrypted and bound to the
+  keys, so nobody on the way can take them out; `display.refresh`, which is
+  plain, decides nothing.
+- An endpoint that said it sends **every** screen of a session with such an ARC
+  as SCREEN. To an ARC that didn't say it, it sends DISPLAY as before.
+- An ARC takes **no** DISPLAY in a session whose endpoint said it. From one that
+  didn't, it takes them as before.
+- What a message says and how screens are asked for stays the same: a lost part,
+  or one that doesn't decode, is answered with `display.refresh`.
+  `display.clear` and `display.refresh` stay LOCAL. An endpoint that learns that
+  something it sent never reached the phone sends a keyframe.
+- The ARC takes the SEALED frame on 06 and on 05. The phone writes it on 06,
+  without response, so a screen doesn't hold up speech; one that relays knows it
+  by the envelope's key 4 ([Over eNet](#over-enet)). An older phone writes it on
+  05 like any SEALED.
 
 **COMMAND** `"t"`:
 
@@ -446,10 +475,13 @@ Amendments 11 (#ARC-18). Vectors:
 
 When the phone is not the endpoint, it relays between the ARC and the
 runner. The envelope is CBOR
-`{1: ARC ed25519_pk (bstr 32), 2: link kind (2 HANDSHAKE | 3 SEALED | 5 LOCAL | 6 DISPLAY | 7 SEALED_AUDIO), 3: bytes}`,
+`{1: ARC ed25519_pk (bstr 32), 2: link kind (2 HANDSHAKE | 3 SEALED | 5 LOCAL | 6 DISPLAY | 7 SEALED_AUDIO), 3: bytes, 4: screen (true, optional)}`,
 where `bytes` is the reassembled link message body. SEALED_AUDIO goes on
 eNet's `call` channel (datagrams); everything else goes on `chat`. The
-phone routes by link kind and never decrypts.
+phone routes by link kind and never decrypts. `screen` (amendments 31) = the
+SEALED bytes are a [SCREEN](#screens-in-the-session): the phone writes them on
+the display characteristic. It means nothing with another kind, and any value but
+`true` is as if left out.
 
 Amendments 7 (#ARC-6): the endpoint also lays out what the ARC shows.
 Envelope kinds 5 LOCAL and 6 DISPLAY are plain (unsealed) and go on `chat`

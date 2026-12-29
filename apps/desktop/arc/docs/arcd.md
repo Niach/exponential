@@ -134,7 +134,7 @@ The agent gets an MCP server `arc` (emcp, local, a bearer token per run):
 
 | Tool | What |
 | --- | --- |
-| `show` | `target: "arc"` (`"charm"` too): keeps the latest surface and lays it out through eui-micro into DISPLAY messages; `surface: null` clears it (LOCAL `display.clear`). The ARC gets a keyframe on every new session and on LOCAL `display.refresh` |
+| `show` | `target: "arc"` (`"charm"` too): keeps the latest surface and lays it out through eui-micro into DISPLAY messages, sent inside the session (amendments 31); `surface: null` clears it (LOCAL `display.clear`). The ARC gets a keyframe on every new session and on LOCAL `display.refresh` |
 | `tasks_list`, `tasks_add`, `tasks_update` | The ARC's task list (until #ARC-7); changes go out as a `tasks` glance |
 | `ci_report` | A CI run's state, shown as the `ci` glance |
 | `generate_ui` | #ARC-27: an `<a2ui>` Express block, checked by eui-core's compiler (genui-model.json `tool`). Off when `arcd genui use off` |

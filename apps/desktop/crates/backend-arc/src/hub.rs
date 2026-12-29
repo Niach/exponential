@@ -708,9 +708,17 @@ impl Hub {
     }
 
     fn send_display(&mut self, arc: [u8; 32], messages: Vec<Vec<u8>>) {
-        let Some(via) = self.arcs.get(&arc).filter(|c| c.away.is_none()).map(|c| c.via.clone()) else {
+        let Some(c) = self.arcs.get(&arc).filter(|c| c.away.is_none()) else {
             return;
         };
+        if c.session.seals_screens() {
+            for message in messages {
+                self.seal_to(arc, Sealed::Screen(message));
+            }
+            return;
+        }
+        // An older ARC: the phone and the air between them can read it.
+        let via = c.via.clone();
         for bytes in messages {
             self.send_env(
                 &via,
@@ -718,6 +726,7 @@ impl Hub {
                     arc_pk: arc,
                     kind: Kind::Display,
                     bytes,
+                    screen: false,
                 },
             );
         }
@@ -857,6 +866,7 @@ impl Hub {
                     arc_pk: arc,
                     kind: Kind::Local,
                     bytes,
+                    screen: false,
                 },
             ),
             Err(e) => log::warn!("arc: encode display.clear: {e}"),

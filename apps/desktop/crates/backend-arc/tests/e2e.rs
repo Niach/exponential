@@ -207,6 +207,8 @@ struct Got {
     events: Vec<Event>,
     audio: Vec<Sealed>,
     display: Vec<eui_micro::wire::Message>,
+    /// How many of them came sealed (amendments 31).
+    sealed_screens: usize,
     local: Vec<Local>,
     /// Amendments 14: the endpoint's `AV1` messages to the phone's app.
     phone: Vec<Vec<u8>>,
@@ -246,6 +248,7 @@ impl PhoneRelay {
             arc_pk: self.arc_pk,
             kind: m.kind,
             bytes: m.body,
+            screen: false,
         };
         Some(env.encode().unwrap())
     }
@@ -257,6 +260,7 @@ impl PhoneRelay {
         match env.kind {
             Kind::Display => (vec![], self.display.push(Kind::Display, &env.bytes).unwrap()),
             Kind::Local if !forwards(&Local::decode(&env.bytes).unwrap(), Direction::ToArc) => (vec![], vec![]),
+            kind if env.screen => (vec![], self.display.push(kind, &env.bytes).unwrap()),
             kind => (self.down.push(kind, &env.bytes).unwrap(), vec![]),
         }
     }
@@ -347,8 +351,24 @@ impl Rig {
             }
             for v in display {
                 if let Some(m) = self.arc.display.push(&v).unwrap() {
-                    assert_eq!(m.kind, Kind::Display);
-                    got.display.push(eui_micro::wire::decode(&m.body).unwrap());
+                    let message = if m.kind == Kind::Sealed {
+                        let plain = self
+                            .arc
+                            .transport
+                            .as_mut()
+                            .expect("sealed")
+                            .open(&m.body)
+                            .unwrap();
+                        let Sealed::Screen(message) = Sealed::decode(&plain).unwrap() else {
+                            panic!("only screens go to the display characteristic");
+                        };
+                        got.sealed_screens += 1;
+                        message
+                    } else {
+                        assert_eq!(m.kind, Kind::Display);
+                        m.body
+                    };
+                    got.display.push(eui_micro::wire::decode(&message).unwrap());
                 }
             }
         }
@@ -368,6 +388,7 @@ impl Rig {
                 got.events.extend(g.events);
                 got.audio.extend(g.audio);
                 got.display.extend(g.display);
+                got.sealed_screens += g.sealed_screens;
                 got.local.extend(g.local);
                 got.phone.extend(g.phone);
             }
@@ -738,6 +759,48 @@ fn show(r: &mut Rig, root: Value) -> Got {
     })
 }
 
+/// Amendments 31 (#ARC-115): an ARC that takes sealed screens gets no other,
+/// however it is asked; an older one still gets plain ones.
+#[test]
+fn screens_go_inside_the_session() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let hi = || json!({"id": "t", "component": "Text", "props": {"text": "Hi"}});
+    for sealed in [true, false] {
+        let (mut r, init, msg1) = rig(&chain, Arc::default(), &script(), false);
+        if sealed {
+            handshake_msg3(&mut r, &chain, init.sealed_screens(), &msg1, None);
+        } else {
+            handshake(&mut r, &chain, init, &msg1);
+        }
+        let all = |got: &Got| {
+            assert!(!got.display.is_empty() && got.display[0].key);
+            assert_eq!(
+                got.sealed_screens,
+                if sealed { got.display.len() } else { 0 }
+            );
+        };
+        all(&show(&mut r, hi()));
+        // Asked in plain, as anyone on the way could.
+        all(&refresh(&mut r, Some(1)));
+        all(&refresh(&mut r, None));
+
+        // A part that never got to the phone: a keyframe with the next word.
+        let surface = serde_json::from_value(json!({"version": "1.0", "root": hi()})).unwrap();
+        let out = r.hub.handle(
+            Input::Show {
+                surface: Some(surface),
+                reply: None,
+            },
+            r.now,
+        );
+        for Output::Send { to, bytes, .. } in out {
+            r.run(Input::Undelivered { to, bytes });
+        }
+        all(&ping(&mut r));
+        assert!(ping(&mut r).display.is_empty(), "once");
+    }
+}
+
 /// Amendments 15: `display.refresh` is always answered, and the surface's
 /// frames keep counting over it and over a reconnect.
 #[test]
@@ -1003,6 +1066,7 @@ fn a_tap_is_answered_fast() {
             arc_pk: key32(&chain["arc"]["ed25519_pk"]),
             kind: Kind::Sealed,
             bytes: body,
+            screen: false,
         }
         .encode()
         .unwrap();
@@ -1041,6 +1105,7 @@ fn local_messages_other_than_refresh_are_ignored() {
         arc_pk: key32(&chain["arc"]["ed25519_pk"]),
         kind: Kind::Local,
         bytes: Local::Time { unix: 1, tz: 0 }.encode().unwrap(),
+        screen: false,
     };
     let got = r.run(Input::Relay {
         from: PHONE.into(),
@@ -2419,6 +2484,7 @@ fn a_garbled_handshake_ends_no_session() {
         arc_pk: key32(&chain["arc"]["ed25519_pk"]),
         kind: Kind::Handshake,
         bytes: vec![7; 5],
+        screen: false,
     };
     for from in [PHONE, "another-device"] {
         let (from, bytes) = (from.to_string(), garbled.encode().unwrap());

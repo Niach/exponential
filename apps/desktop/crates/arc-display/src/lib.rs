@@ -6,8 +6,8 @@
 //! genUI `{version: "1.0", root, data?}` on the core-micro catalog). The
 //! LATEST one is kept (and persisted) per backend, laid out by eui-micro at
 //! the size and shape the ARC reports (amendments 17; 466 × 466 round when it
-//! reports none) and sent as DISPLAY messages (≤ 4096 B each) through the
-//! phone, which writes them on the display characteristic:
+//! reports none) and sent as DISPLAY messages through the phone, inside the
+//! sealed session to an ARC that takes them so (amendments 31):
 //!
 //! - a keyframe when an ARC's session is established (a reconnect) and when
 //!   it asks with LOCAL `display.refresh`; with no surface the ask is
@@ -170,6 +170,8 @@ impl Display {
 
     fn screen_for(surface: &Surface) -> Result<MicroSurface, String> {
         let mut micro = MicroSurface::new(Assets::embedded());
+        // Room for the seal (amendments 31).
+        micro.set_max_message(arc_proto::sealed::MAX_SCREEN);
         // A bare Text or Heading as the root is laid out at its own width
         // and lands at the screen's left edge, cut off by the round glass:
         // it goes into a Stack, so it wraps inside the safe area, centred.

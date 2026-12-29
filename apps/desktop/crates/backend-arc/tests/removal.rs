@@ -59,6 +59,7 @@ async fn a_removal_reaches_the_hub() {
         ed25519_pk: arc_pk,
         cert: Some(arc_cert.encode()),
         waits_for: arc_proto::noise::WaitsFor::Unsaid,
+        sealed_screens: false,
     };
     let (this, that) = (phone.endpoint_id().to_string(), other.endpoint_id().to_string());
     trust.check(&arc).unwrap();
