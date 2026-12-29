@@ -2101,7 +2101,15 @@ mod tests {
         assert!(busy.join("model.part").exists(), "a download in progress stays");
         assert!(!idle.join("model.part").exists(), "a killed one goes");
         drop(held);
-        assert_eq!(remove_partial_downloads(&data), 1, "and once its lock is free");
+        // EXP-2957: a child another test is starting may hold a copy of the
+        // lock file until its exec, so the lock can outlive the drop briefly.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut swept = remove_partial_downloads(&data);
+        while swept == 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            swept = remove_partial_downloads(&data);
+        }
+        assert_eq!(swept, 1, "and once its lock is free");
         let _ = std::fs::remove_dir_all(&data);
     }
 
