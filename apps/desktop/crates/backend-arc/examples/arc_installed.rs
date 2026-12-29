@@ -310,6 +310,33 @@ fn starts_it_again(rig: &Rig, data: &Path) -> Res {
     tray.ends()
 }
 
+/// Where the worker keeps the conversation it goes on with.
+fn conversation_file(data: &Path, computer: EndpointId) -> PathBuf {
+    data.join("arc").join(hex::encode(computer.as_bytes())).join("agent-session")
+}
+
+/// Two questions one after the other, each with its answer.
+async fn asks_twice(phone: &mut Phone, computer: EndpointId) -> Res {
+    for time in 1..=2 {
+        let from = Instant::now();
+        let mut arc = phone.arc(computer).await;
+        phone.taps(&mut arc).await;
+        let words = replies(phone, &mut arc, 120).await?;
+        check(&format!("question {time} is answered after {:.1?}, {words} words", from.elapsed()), words > 0)?;
+    }
+    Ok(())
+}
+
+/// Every worker runs the installed version: the service lets one that works finish first.
+fn all_are_new() -> Res {
+    let from = Instant::now();
+    let old = || ours().into_iter().filter(|one| one.line.contains("--backend")).filter(|one| image(one.pid).is_some_and(|file| file != installed().join("exponential.exe"))).count();
+    say(format!("workers of the old version that run on at first: {}", old()));
+    until("every worker runs the new version", 180, || (old() == 0).then_some(()))?;
+    say(format!("ok: every worker runs the new version after {:.0?} more", from.elapsed()));
+    Ok(())
+}
+
 struct Given {
     older: PathBuf,
     newer: PathBuf,
@@ -348,8 +375,10 @@ async fn run(rig: &Rig, given: &Given, data: &Path, server: &rig::Shared, sessio
     phone.taps(&mut arc).await;
     let words = replies(&mut phone, &mut arc, 120).await.inspect_err(|_| println!("the API was asked: {:?}", api.told.lock().unwrap().asked))?;
     check(&format!("the answer came after {:.1?}, {words} of {SHORT} words", from.elapsed()), words == SHORT)?;
+    asks_twice(&mut phone, computer).await?;
+    let conversation = std::fs::read_to_string(conversation_file(data, computer)).map_err(|err| format!("the conversation: {err}"))?;
 
-    step(&format!("4. Install {} over it while ARC and its service run", given.new), 360);
+    step(&format!("4. Install {} over it while ARC and its service run", given.new), 600);
     let before = service(data).ok_or("the service doesn't run")?;
     let counts = Counts::start();
     rig.install(&given.newer, &given.new)?;
@@ -357,8 +386,14 @@ async fn run(rig: &Rig, given: &Given, data: &Path, server: &rig::Shared, sessio
     runs_the_new_one(data, before, 150)?;
     // Long enough for a second one to show.
     std::thread::sleep(Duration::from_secs(10));
+    all_are_new()?;
     counts.end()?;
     still_paired(&phone, &other, computer, data).await?;
+    // The new worker opens the conversation again; Windows sets no `HOME`.
+    say(format!("HOME is set here: {}", std::env::var_os("HOME").is_some()));
+    asks_twice(&mut phone, computer).await?;
+    let now = std::fs::read_to_string(conversation_file(data, computer)).unwrap_or_default();
+    check("the conversation from before the update went on", now == conversation)?;
 
     step("5. Remove it as \"Installed apps\" does", 300);
     let first = rig.uninstall()?;
@@ -375,6 +410,9 @@ async fn run(rig: &Rig, given: &Given, data: &Path, server: &rig::Shared, sessio
     still_paired(&phone, &other, computer, data).await?;
 
     step(&format!("7. Install {} over it while an answer runs", given.new), 420);
+    // The older version can't go on with a conversation on Windows: it gets a
+    // new one, or the question of this step has no answer to interrupt.
+    let _ = std::fs::remove_file(conversation_file(data, computer));
     let mut arc = phone.arc(computer).await;
     phone.taps(&mut arc).await;
     let went_out = || api.told.lock().unwrap().slow.values().next().map_or(0, |(words, _)| *words);
@@ -389,11 +427,7 @@ async fn run(rig: &Rig, given: &Given, data: &Path, server: &rig::Shared, sessio
     is_installed(&given.new)?;
     runs_the_new_one(data, before, 150)?;
     // Workers the new service took over follow once nobody is at work.
-    let from = Instant::now();
-    let old = || ours().into_iter().filter(|one| one.line.contains("--backend")).filter(|one| image(one.pid).is_some_and(|file| file != installed().join("exponential.exe"))).count();
-    say(format!("workers of the old version that run on at first: {}", old()));
-    until("every worker runs the new version", 180, || (old() == 0).then_some(()))?;
-    say(format!("ok: every worker runs the new version after {:.0?} more", from.elapsed()));
+    all_are_new()?;
     std::thread::sleep(Duration::from_secs(10));
     counts.end()?;
     still_paired(&phone, &other, computer, data).await?;
