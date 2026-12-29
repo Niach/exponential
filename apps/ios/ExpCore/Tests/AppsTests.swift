@@ -592,6 +592,19 @@ final class AppsTests: XCTestCase {
         }
     }
 
+    func testScreenStepCases() throws {
+        func at(_ value: Any?) throws -> Apps.ScreenRequest? {
+            guard let item = value as? [String: Any] else { return nil }
+            return Apps.ScreenRequest(screen: try XCTUnwrap(item["screen"] as? String), params: try XCTUnwrap(item["params"] as? [String: String]))
+        }
+        for item in try cases("screenStepCases") {
+            let step = Apps.screenStep(
+                shown: try XCTUnwrap(try at(item["shown"])), previous: try at(item["previous"]), target: try XCTUnwrap(try at(item["target"]))
+            )
+            XCTAssertEqual(step.rawValue, item["step"] as? String, "\(item["$why"] ?? "")")
+        }
+    }
+
     func testScreenPathCases() throws {
         for item in try cases("screenPathCases") {
             let path = try XCTUnwrap(item["path"] as? String)

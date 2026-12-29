@@ -37,8 +37,9 @@ enum AppRoute: Hashable {
     case app(accountId: String, appId: String, screen: Apps.ScreenRequest? = nil)
     /// VAPP-242 (apps.json THE RUN VIEW): the app as a member uses it, its
     /// PUBLISHED package full screen (a list row tap); `screen` = an app
-    /// screen link's screen.
-    case appRun(accountId: String, appId: String, screen: Apps.ScreenRequest? = nil)
+    /// screen link's screen, `over` = the screen of the same app that
+    /// `app_navigate` opened it over (#FEED-421).
+    case appRun(accountId: String, appId: String, screen: Apps.ScreenRequest? = nil, over: Apps.ScreenRequest? = nil)
     /// #EXP-1617 / #EXP-1804 (ci-run.json): THE run page of our own CI (a
     /// check's `details_url`, `/t/<team>/ci/<runId>?job=`); `job` = the
     /// requested job (nil = the default one).
@@ -177,7 +178,7 @@ enum AppRoute: Hashable {
             nil
         case let .teamSettings(id, _), let .devices(id), let .deviceSettings(id, _), let .prompt(id, _, _),
              let .skill(id, _, _), let .designSystem(id, _, _), let .designSystemEditor(id, _, _, _),
-             let .agentChannel(id, _, _, _), let .app(id, _, _), let .appRun(id, _, _), let .ciRun(id, _, _),
+             let .agentChannel(id, _, _, _), let .app(id, _, _), let .appRun(id, _, _, _), let .ciRun(id, _, _),
              let .ci(id), let .archivedChats(id), let .needsYou(id, _), let .board(id, _), let .boardFlow(id, _),
              let .issue(id, _), let .issueComment(id, _, _), let .issueDraft(id, _, _, _, _, _, _),
              let .agentSession(id, _), let .callView(id, _), let .chat(id, _, _), let .agent(id, _),
@@ -822,6 +823,13 @@ struct MainNavigator: View {
                 }
             }
             pushRouteAction.setHandler { openRoute($0) }
+            pushRouteAction.setLeaveAppHandler { appId in
+                let kept = path.lastIndex { route in
+                    if case .appRun(_, appId, _, _) = route { return false }
+                    return true
+                }
+                path.removeSubrange((kept.map { $0 + 1 } ?? 0)...)
+            }
             if boardLoader == nil {
                 boardLoader = MultiAccountBoardLoader(auth: deps.auth, db: deps.db)
                 shareTargets = ShareTargetsPublisher(auth: deps.auth, db: deps.db)
@@ -1717,8 +1725,8 @@ extension MainNavigator {
             AppEditorScreen(appId: appId, screen: screen)
                 .id(appId)
                 .environment(\.accountId, accountId)
-        case let .appRun(accountId, appId, screen):
-            AppRunScreen(appId: appId, screen: screen)
+        case let .appRun(accountId, appId, screen, over):
+            AppRunScreen(appId: appId, screen: screen, over: over)
                 .id(appId)
                 .environment(\.accountId, accountId)
         case let .callView(accountId, sessionId):
@@ -2005,7 +2013,7 @@ extension MainNavigator {
         let accountId = bus.pendingAppAccountId ?? issueAccountId(forUserId: bus.pendingAppUserId)
         guard let target = bus.consumeApp() else { return }
         let screen = target.screen.map { Apps.ScreenRequest(screen: $0, params: target.params) }
-        if case .appRun(accountId, target.appId, _)? = viewingRoute {
+        if case .appRun(accountId, target.appId, _, _)? = viewingRoute {
             bus.pendingAppScreen = AppScreenLanding(accountId: accountId, appId: target.appId, screen: screen)
             return
         }

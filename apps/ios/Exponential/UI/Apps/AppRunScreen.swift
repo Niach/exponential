@@ -14,12 +14,15 @@ import SwiftUI
 /// an owner) → THE EDITOR, Export (published > 0), Delete app (the creator
 /// or an owner) → the delete prompt. Nothing published = the page-size
 /// EmptyState `copy.runEmpty` with the app's glyph; a package the host refuses
-/// (#VAPP-251) = `copy.needsUpdate`, `AppPreview`'s. `app_navigate` keeps
-/// the screen in memory; a new published version keeps it when it exists.
+/// (#VAPP-251) = `copy.needsUpdate`, `AppPreview`'s. `app_navigate` pushes
+/// the run view on that screen (#FEED-421: Back and the edge swipe go through
+/// the app's own screens), a tab tap swaps it in place; a new published version keeps it when it exists.
 struct AppRunScreen: View {
     let appId: String
     /// An app screen link's screen (nil = the package's first).
     var screen: Apps.ScreenRequest? = nil
+    /// The screen of this app `app_navigate` opened this one over.
+    var over: Apps.ScreenRequest? = nil
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
@@ -31,6 +34,8 @@ struct AppRunScreen: View {
     @State private var model = AppEditorModel()
     @State private var screenRequest: Apps.ScreenRequest?
     @State private var screenLinkApplied = false
+    /// False once another page (this app's next screen too) covers this one.
+    @State private var onTop = false
     @State private var menuOpen = false
     @State private var pendingMenu: AppMenuSheet.Action?
     @State private var exportOpen = false
@@ -49,6 +54,7 @@ struct AppRunScreen: View {
                         grants: true,
                         readOnly: model.access == "read",
                         screen: $screenRequest,
+                        onNavigate: openScreen,
                         framed: false,
                         emptyTitle: Apps.Copy.runEmpty,
                         emptyIcon: app.glyph,
@@ -82,6 +88,7 @@ struct AppRunScreen: View {
             }
         }
         .onAppear {
+            onTop = true
             if !screenLinkApplied, let screen {
                 screenLinkApplied = true
                 screenRequest = screen
@@ -89,10 +96,13 @@ struct AppRunScreen: View {
             model.bind(accountId: accountId, appId: appId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
             model.loadAccess(accountId: accountId, appId: appId, trpc: deps.trpc)
         }
-        .onDisappear { model.stop() }
+        .onDisappear {
+            onTop = false
+            model.stop()
+        }
         // #VAPP-356: a tapped notification of THIS app, already running.
         .onChange(of: deps.deepLinkBus.pendingAppScreen) { _, landing in
-            guard let landing, landing.accountId == accountId, landing.appId == appId else { return }
+            guard onTop, let landing, landing.accountId == accountId, landing.appId == appId else { return }
             deps.deepLinkBus.pendingAppScreen = nil
             screenRequest = landing.screen
         }
@@ -137,6 +147,17 @@ struct AppRunScreen: View {
                         ]
                     )
                 }
+        }
+    }
+
+    private func openScreen(from shown: Apps.ScreenRequest, to target: Apps.ScreenRequest) {
+        guard onTop else { return }
+        switch Apps.screenStep(shown: shown, previous: over, target: target) {
+        case .stay: break
+        case .back: dismiss()
+        case .push:
+            onTop = false
+            pushRoute(.appRun(accountId: accountId, appId: appId, screen: target, over: shown))
         }
     }
 
@@ -185,7 +206,7 @@ struct AppRunScreen: View {
             defer { deleting = false }
             do {
                 try await deps.appsApi.delete(accountId: accountId, id: app.id)
-                dismiss()
+                pushRoute.leaveApp(appId)
             } catch {
                 toaster.error(
                     FeedbackStates.Errors.title(verb: "delete", thing: "the app"),

@@ -469,6 +469,23 @@ export function screenShell(screenCount: number, phone: boolean): `sidebar` | `b
   return phone ? `bar` : `sidebar`
 }
 
+/** A screen as shown or asked for: its template and params. */
+export interface AppScreenRef {
+  screen: string
+  params: Record<string, string>
+}
+
+/** #FEED-421: what an `app_navigate` in the run view does, given the screen
+ *  on show and the one Back returns to (`screenStepCases`). */
+export function screenStep(shown: AppScreenRef, previous: AppScreenRef | null, target: AppScreenRef): `stay` | `back` | `push` {
+  const same = (a: AppScreenRef) => {
+    const keys = Object.keys(a.params)
+    return a.screen === target.screen && keys.length === Object.keys(target.params).length && keys.every((k) => a.params[k] === target.params[k])
+  }
+  if (same(shown)) return `stay`
+  return previous && same(previous) ? `back` : `push`
+}
+
 /** The web deep link to an app screen: `/t/<team>/apps/<app>/<screen>`,
  *  then the params sorted by key (`screenPathCases`). */
 export function screenPath(teamSlug: string, appSlug: string, screen: string, params: Record<string, string> = {}): string {

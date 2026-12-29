@@ -1024,6 +1024,18 @@ public enum Apps {
         return phone ? .bar : .sidebar
     }
 
+    /// What an `app_navigate` in the run view does (`screenStep`).
+    public enum ScreenStep: String, Equatable, Sendable {
+        case stay, back, push
+    }
+
+    /// TS `screenStep` (`screenStepCases`, #FEED-421): the screen on show
+    /// stays, the one Back returns to is gone back to, any other opens over it.
+    public static func screenStep(shown: ScreenRequest, previous: ScreenRequest?, target: ScreenRequest) -> ScreenStep {
+        if target == shown { return .stay }
+        return target == previous ? .back : .push
+    }
+
     /// TS `screenPath` (`screenPathCases`): `/t/<team>/apps/<app>/<screen>`
     /// (`encodeURIComponent` per segment), then the params sorted by key as
     /// `k=v` pairs; none = no `?`.

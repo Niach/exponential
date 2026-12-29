@@ -54,6 +54,9 @@ struct AppPreview: View {
     /// VAPP-218: the requested screen (the editor's state; a tab tap and
     /// `app_navigate` write it), nil = the first.
     var screen: Binding<Apps.ScreenRequest?> = .constant(nil)
+    /// #FEED-421: `app_navigate` in the run view (both as resolved); nil = the
+    /// call writes `screen` like a tab tap.
+    var onNavigate: ((_ shown: Apps.ScreenRequest, _ target: Apps.ScreenRequest) -> Void)?
     /// VAPP-242: false = THE RUN VIEW: the surface fills the content area
     /// edge to edge (no frame radius, ground or hairline; `preview.padding`
     /// inside), the same host and screens bar.
@@ -136,6 +139,16 @@ struct AppPreview: View {
 }
 
 extension AppPreview {
+    private func navigate(from shown: Apps.ScreenRequest?, to request: Apps.ScreenRequest) {
+        guard let onNavigate, let shown,
+              let target = AppPreviewScreens(packageJSON: packageJSON, request: request).shown
+        else {
+            screen.wrappedValue = request
+            return
+        }
+        onNavigate(shown, target)
+    }
+
     /// One screen's surface in its scroller (the pager's page, or the whole
     /// pane without a pager).
     @ViewBuilder
@@ -147,7 +160,7 @@ extension AppPreview {
                         packageJSON: packageJSON, express: express, appId: appId, teamId: teamId, grants: grants, readOnly: readOnly,
                         migrateFrom: migrateFrom, shown: page.shown, shownKey: page.shownKey,
                         viewportHeight: max(0, visibleHeight - Apps.Preview.padding * 2),
-                        onNavigate: { request in screen.wrappedValue = request },
+                        onNavigate: { request in navigate(from: page.shown, to: request) },
                         onRefused: { refusedKey = surfaceKey }
                     )
                     .id(hostKey)

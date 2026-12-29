@@ -57,7 +57,7 @@ function AppRunPage() {
   if (app) lastId.current = app.id
   useEffect(() => {
     if (app && app.slug !== appSlug) {
-      if (requestedScreen) void navigate({ href: screenPath(teamSlug, app.slug, requestedScreen.screen, requestedScreen.params), replace: true })
+      if (requestedScreen) void navigate({ href: screenPath(teamSlug, app.slug, requestedScreen.screen, requestedScreen.params), replace: true, state: true })
       else void navigate({ to: `/t/$teamSlug/apps/$appSlug`, params: { teamSlug, appSlug: app.slug }, replace: true })
     }
   }, [app, appSlug, teamSlug, navigate, requestedScreen])
