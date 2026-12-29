@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use eengine_bundle::manifest::android_permissions;
 use eengine_bundle::prepare;
 use serde_json::json;
 
@@ -20,6 +21,7 @@ fn the_photobook_prepares() {
     }
     let prepared = prepare(FILE, &toml, !signed).expect("the Photobook prepares");
     assert_eq!(prepared.scopes, ["files.write", "photos.read", "print.pdf", "share.send"]);
+    assert!(android_permissions(&prepared.scopes, &prepared.functions, &prepared.config).is_empty(), "it only picks photos");
     assert_eq!(prepared.package["catalogId"], "https://ui.exponential.at/catalogs/core/v1");
 }
 

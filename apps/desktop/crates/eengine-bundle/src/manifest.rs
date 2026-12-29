@@ -17,9 +17,19 @@ fn networked(config: &RunnerConfig) -> bool {
     config.network != NetworkPolicy::Off
 }
 
-/// Android: the `<uses-permission>` lines between the template's `E7:PERMISSIONS` markers.
-pub fn android_permissions(scopes: &[String], config: &RunnerConfig) -> Vec<String> {
-    let mut lines = per_scope("/permissions/android/scopes", scopes);
+/// Does the package's `functions` list let it call `tool` (`photos_*` covers `photos_list`)?
+fn calls(functions: &[String], tool: &str) -> bool {
+    functions.iter().any(|f| f == tool || f.strip_suffix('*').is_some_and(|prefix| tool.starts_with(prefix)))
+}
+
+/// Android: the `<uses-permission>` lines between the template's `E7:PERMISSIONS`
+/// markers. A scope in `onlyFor` needs its lines only when the package's
+/// `functions` name one of those tools (the Photo Picker needs none).
+pub fn android_permissions(scopes: &[String], functions: &[String], config: &RunnerConfig) -> Vec<String> {
+    let only_for = &BUNDLE["permissions"]["android"]["onlyFor"];
+    let needed = |s: &&String| only_for[s.as_str()].as_array().is_none_or(|tools| tools.iter().filter_map(Value::as_str).any(|t| calls(functions, t)));
+    let scopes: Vec<String> = scopes.iter().filter(needed).cloned().collect();
+    let mut lines = per_scope("/permissions/android/scopes", &scopes);
     if networked(config) {
         lines.extend(strings("/permissions/android/network"));
     }
@@ -102,11 +112,11 @@ pub fn web_manifest(config: &RunnerConfig) -> Value {
     })
 }
 
-/// `platformManifest(scopes, config, whys)`: every target's pieces, the fixture's shape.
-pub fn platform_manifest(scopes: &[String], config: &RunnerConfig, whys: &BTreeMap<String, String>) -> Value {
+/// `platformManifest(scopes, functions, config, whys)`: every target's pieces, the fixture's shape.
+pub fn platform_manifest(scopes: &[String], functions: &[String], config: &RunnerConfig, whys: &BTreeMap<String, String>) -> Value {
     let purposes: Map<String, Value> = ios_purposes(scopes, config, whys).into_iter().map(|(k, v)| (k, Value::String(v))).collect();
     json!({
-        "android": {"permissions": android_permissions(scopes, config)},
+        "android": {"permissions": android_permissions(scopes, functions, config)},
         "ios": {"modules": ios_modules(scopes), "purposes": purposes},
         "macos": {"entitlements": macos_entitlements(scopes, config), "scheme": scheme(config)},
         "linux": {"desktopEntry": linux_desktop_entry(config)},

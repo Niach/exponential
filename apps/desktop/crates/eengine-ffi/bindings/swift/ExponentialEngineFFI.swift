@@ -597,6 +597,15 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol AppInstanceProtocol: AnyObject, Sendable {
     
     /**
+     * #AOS-3: a press of `action` (a view marked `express: {actions}`) over
+     * the app's records, its device reads answered by the capabilities; its
+     * writes land as one batch. `today` = the day it is here (`YYYY-MM-DD`).
+     * Blocks on dialogs: off the main thread, on the one thread that writes.
+     * A failure's `reason` is the toast.
+     */
+    func action(action: String, argsJson: String, today: String?) throws  -> LandedAction
+    
+    /**
      * The person answered the sheet of an `ask` for this call (the answer is the gesture).
      */
     func answerConsent(name: String, argsJson: String, verdictJson: String, answer: ConsentAnswer) throws  -> CallResult
@@ -619,6 +628,12 @@ public protocol AppInstanceProtocol: AnyObject, Sendable {
      * array: sources and automations are the host's).
      */
     func event(eventJson: String) throws  -> String
+    
+    /**
+     * The rest of a landed action (`LandedAction.after_json`): its device calls
+     * in order, then what is left to show. Blocks like `action`.
+     */
+    func finishAction(afterJson: String) throws  -> ActionEnd
     
     /**
      * Flush the outbox now (FIFO; a transport failure stops it).
@@ -740,6 +755,25 @@ open class AppInstance: AppInstanceProtocol, @unchecked Sendable {
 
     
     /**
+     * #AOS-3: a press of `action` (a view marked `express: {actions}`) over
+     * the app's records, its device reads answered by the capabilities; its
+     * writes land as one batch. `today` = the day it is here (`YYYY-MM-DD`).
+     * Blocks on dialogs: off the main thread, on the one thread that writes.
+     * A failure's `reason` is the toast.
+     */
+open func action(action: String, argsJson: String, today: String?)throws  -> LandedAction  {
+    return try  FfiConverterTypeLandedAction_lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_method_appinstance_action(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(action),
+        FfiConverterString.lower(argsJson),
+        FfiConverterOptionString.lower(today),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * The person answered the sheet of an `ask` for this call (the answer is the gesture).
      */
 open func answerConsent(name: String, argsJson: String, verdictJson: String, answer: ConsentAnswer)throws  -> CallResult  {
@@ -795,6 +829,20 @@ open func event(eventJson: String)throws  -> String  {
     uniffi_eengine_ffi_fn_method_appinstance_event(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(eventJson),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The rest of a landed action (`LandedAction.after_json`): its device calls
+     * in order, then what is left to show. Blocks like `action`.
+     */
+open func finishAction(afterJson: String)throws  -> ActionEnd  {
+    return try  FfiConverterTypeActionEnd_lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_method_appinstance_finish_action(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(afterJson),uniffiCallStatus
     )
 })
 }
@@ -2010,6 +2058,13 @@ public protocol EngineProtocol: AnyObject, Sendable {
      */
     func load(fileJson: String) throws  -> AppInstance
     
+    /**
+     * #AOS-3: load an exported app: a format 7 envelope runs under `app_id`
+     * (the bundle's id) with the host's capabilities as its device ports; a
+     * format 6 file as `load` runs it.
+     */
+    func loadApp(fileJson: String, appId: String) throws  -> AppInstance
+    
 }
 /**
  * One per host process: the host config every instance runs over.
@@ -2088,6 +2143,22 @@ open func load(fileJson: String)throws  -> AppInstance  {
     uniffi_eengine_ffi_fn_method_engine_load(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(fileJson),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * #AOS-3: load an exported app: a format 7 envelope runs under `app_id`
+     * (the bundle's id) with the host's capabilities as its device ports; a
+     * format 6 file as `load` runs it.
+     */
+open func loadApp(fileJson: String, appId: String)throws  -> AppInstance  {
+    return try  FfiConverterTypeAppInstance_lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_method_engine_load_app(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(fileJson),
+        FfiConverterString.lower(appId),uniffiCallStatus
     )
 })
 }
@@ -4648,6 +4719,121 @@ public func FfiConverterTypeWindowHost_lower(_ value: WindowHost) -> UInt64 {
 
 
 /**
+ * What is left to show of an action: its toasts (each surface `toast`'s
+ * components) and the screen it opens. Nothing after a dialog the person closed.
+ */
+public struct ActionEnd: Equatable, Hashable {
+    public var toasts: [String]
+    public var navigate: ActionScreen?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(toasts: [String], navigate: ActionScreen?) {
+        self.toasts = toasts
+        self.navigate = navigate
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ActionEnd: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeActionEnd: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ActionEnd {
+        return
+            try ActionEnd(
+                toasts: FfiConverterSequenceString.read(from: &buf), 
+                navigate: FfiConverterOptionTypeActionScreen.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ActionEnd, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.toasts, into: &buf)
+        FfiConverterOptionTypeActionScreen.write(value.navigate, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeActionEnd_lift(_ buf: RustBuffer) throws -> ActionEnd {
+    return try FfiConverterTypeActionEnd.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeActionEnd_lower(_ value: ActionEnd) -> RustBuffer {
+    return FfiConverterTypeActionEnd.lower(value)
+}
+
+
+/**
+ * A screen to open.
+ */
+public struct ActionScreen: Equatable, Hashable {
+    public var screen: String
+    public var paramsJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(screen: String, paramsJson: String) {
+        self.screen = screen
+        self.paramsJson = paramsJson
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ActionScreen: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeActionScreen: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ActionScreen {
+        return
+            try ActionScreen(
+                screen: FfiConverterString.read(from: &buf), 
+                paramsJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ActionScreen, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.screen, into: &buf)
+        FfiConverterString.write(value.paramsJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeActionScreen_lift(_ buf: RustBuffer) throws -> ActionScreen {
+    return try FfiConverterTypeActionScreen.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeActionScreen_lower(_ value: ActionScreen) -> RustBuffer {
+    return FfiConverterTypeActionScreen.lower(value)
+}
+
+
+/**
  * One broker audit row (audit.json's shape).
  */
 public struct CallAuditRow: Equatable, Hashable {
@@ -5005,6 +5191,121 @@ public func FfiConverterTypeEngineProviders_lift(_ buf: RustBuffer) throws -> En
 #endif
 public func FfiConverterTypeEngineProviders_lower(_ value: EngineProviders) -> RustBuffer {
     return FfiConverterTypeEngineProviders.lower(value)
+}
+
+
+/**
+ * A pressed action of a format 7 app whose records are written: the sets
+ * are next, then `AppInstance.finishAction` with `after_json`.
+ */
+public struct LandedAction: Equatable, Hashable {
+    public var sets: [SurfaceSet]
+    public var afterJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sets: [SurfaceSet], afterJson: String) {
+        self.sets = sets
+        self.afterJson = afterJson
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LandedAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLandedAction: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LandedAction {
+        return
+            try LandedAction(
+                sets: FfiConverterSequenceTypeSurfaceSet.read(from: &buf), 
+                afterJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LandedAction, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeSurfaceSet.write(value.sets, into: &buf)
+        FfiConverterString.write(value.afterJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLandedAction_lift(_ buf: RustBuffer) throws -> LandedAction {
+    return try FfiConverterTypeLandedAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLandedAction_lower(_ value: LandedAction) -> RustBuffer {
+    return FfiConverterTypeLandedAction.lower(value)
+}
+
+
+/**
+ * A surface's data at `path` (`ui.setSurface`).
+ */
+public struct SurfaceSet: Equatable, Hashable {
+    public var path: String
+    public var valueJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, valueJson: String) {
+        self.path = path
+        self.valueJson = valueJson
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SurfaceSet: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSurfaceSet: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SurfaceSet {
+        return
+            try SurfaceSet(
+                path: FfiConverterString.read(from: &buf), 
+                valueJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SurfaceSet, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterString.write(value.valueJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSurfaceSet_lift(_ buf: RustBuffer) throws -> SurfaceSet {
+    return try FfiConverterTypeSurfaceSet.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSurfaceSet_lower(_ value: SurfaceSet) -> RustBuffer {
+    return FfiConverterTypeSurfaceSet.lower(value)
 }
 
 
@@ -6074,6 +6375,30 @@ fileprivate struct FfiConverterOptionTypeSyncedListener: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeActionScreen: FfiConverterRustBuffer {
+    typealias SwiftType = ActionScreen?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeActionScreen.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeActionScreen.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeGrantValue: FfiConverterRustBuffer {
     typealias SwiftType = GrantValue?
 
@@ -6144,6 +6469,31 @@ fileprivate struct FfiConverterSequenceTypeCapability: FfiConverterRustBuffer {
         return seq
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSurfaceSet: FfiConverterRustBuffer {
+    typealias SwiftType = [SurfaceSet]
+
+    public static func write(_ value: [SurfaceSet], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSurfaceSet.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SurfaceSet] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SurfaceSet]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSurfaceSet.read(from: &buf))
+        }
+        return seq
+    }
+}
 /**
  * The cargo features this binary was built with.
  */
@@ -6197,6 +6547,18 @@ public func runnerPackage(packageJson: String, formFactor: RunnerFormFactor)thro
     uniffi_eengine_ffi_fn_func_runner_package(
         FfiConverterString.lower(packageJson),
         FfiConverterTypeRunnerFormFactor_lower(formFactor),uniffiCallStatus
+    )
+})
+}
+/**
+ * The app's own toast's components (`ui.toast`), its words as they are.
+ */
+public func runnerSay(message: String, tone: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_runner_say(
+        FfiConverterString.lower(message),
+        FfiConverterString.lower(tone),uniffiCallStatus
     )
 })
 }
@@ -6509,6 +6871,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_eengine_ffi_checksum_func_runner_package() != 54016) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_eengine_ffi_checksum_func_runner_say() != 31758) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_eengine_ffi_checksum_func_runner_toast() != 62934) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6578,6 +6943,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_eengine_ffi_checksum_func_express_run() != 45649) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_eengine_ffi_checksum_method_appinstance_action() != 34613) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_eengine_ffi_checksum_method_appinstance_answer_consent() != 19031) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6588,6 +6956,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_appinstance_event() != 52419) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_method_appinstance_finish_action() != 1956) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_appinstance_flush() != 56677) {
@@ -6651,6 +7022,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_engine_load() != 22139) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_method_engine_load_app() != 58003) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_engineclock_now() != 21232) {

@@ -31,7 +31,7 @@ APK's assets.
 |---|---|
 | `app/src/main/assets/app/` | THE BUNDLE (`runner.json` + `package.app.json`). The template ships a placeholder Notes app (two screens, a `photos.read` ask scope). E7 replaces the directory. |
 | `RunnerBundle.kt` | reads the bundle: `runner.json` first (any issue = failure `config`), then the package (absent = `missing`) |
-| `RunnerController.kt` | the glue: load (failures `signature` / `invalid`), the shell per form factor, lifecycle events, every app call through `instance.call` (Ask = surface `consent`, Refused = `toast`), `runner.navigate`, `runner.permissions`, `consent.toggle`, `consent.answer`, `records:` sources |
+| `RunnerController.kt` | the glue: load (failures `signature` / `invalid`), the shell per form factor, lifecycle events, a format 7 app's actions (`action`, then genUI's sets, then `finishAction`), every other app call through `instance.call` (Ask = surface `consent`, Refused = `toast`), `runner.navigate`, `runner.permissions`, `consent.toggle`, `consent.answer`, `records:` sources |
 | `ComposePainter.kt` | `RunnerPainter` over `ExponentialHost` + the window composable |
 | `RunnerActivity.kt` | the one activity: create = `launch` (or the cold `deepLink` / `notificationTap`), start = `foreground`, stop = `background`, finishing = `terminate`, a new intent = a link or a tap. It handles its own configuration changes (a pending picker survives a rotation). `wide` from 768 dp (genUI `md`). |
 | `RunnerLinks.kt` | `<runner.json id>://<screen>?<params>` → the `deepLink` event |
@@ -63,7 +63,7 @@ either; the ones a library merges in (media3's `ACCESS_NETWORK_STATE` and
 
 | capability | `<uses-permission>` |
 |---|---|
-| `photos` | `android.permission.READ_MEDIA_IMAGES` (API 33+), `android.permission.READ_MEDIA_VISUAL_USER_SELECTED` (API 34+), `android.permission.READ_EXTERNAL_STORAGE` with `android:maxSdkVersion="32"`. `pick` alone needs none (the Photo Picker). |
+| `photos` | `android.permission.READ_MEDIA_IMAGES` (API 33+), `android.permission.READ_MEDIA_VISUAL_USER_SELECTED` (API 34+), `android.permission.READ_EXTERNAL_STORAGE` with `android:maxSdkVersion="32"`. Only for an app that calls `list` or `get`: `pick` alone needs none (the Photo Picker). |
 | `files`, `share`, `print` | none |
 | `notifications` | `android.permission.POST_NOTIFICATIONS` (API 33+, asked on the first post), `android.permission.RECEIVE_BOOT_COMPLETED` (re-arms scheduled ones after a reboot) |
 | `runner.json` `network` ≠ `off` | `android.permission.INTERNET` |

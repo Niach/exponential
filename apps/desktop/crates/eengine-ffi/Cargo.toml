@@ -34,6 +34,8 @@ hub = ["eengine/hub", "dep:emcp"]
 eengine = { path = "../eengine", default-features = false }
 # #VAPP-317: App Express's engine (eengine-core) as JSON, the same surface the web's wasm wraps.
 eengine-express = { path = "../eengine-express" }
+# #AOS-3: a format 7 app run by itself: its screens, one press over its rows and devices.
+eengine-plan = { path = "../eengine-plan" }
 # genUI's record row and delta (the store's JSON), at the tag eengine names.
 eui-core = { git = "https://github.com/Niach/exponential", tag = "eui-v0.19.0", default-features = false }
 emcp = { git = "https://github.com/Niach/exponential", tag = "emcp-v0.2.0", optional = true }

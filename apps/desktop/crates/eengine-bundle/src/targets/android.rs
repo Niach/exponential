@@ -51,7 +51,7 @@ pub fn bundle(job: &Job) -> Result<Output> {
 
     // The manifest and the overlay: the label, the launcher icons.
     let template = std::fs::read_to_string(job.kit.join("AndroidManifest.xml"))?;
-    let manifest = patch_manifest(&template, template_id, &config.id, &android_permissions(&job.prepared.scopes, config))?;
+    let manifest = patch_manifest(&template, template_id, &config.id, &android_permissions(&job.prepared.scopes, &job.prepared.functions, config))?;
     let manifest_path = job.work.join("AndroidManifest.xml");
     std::fs::write(&manifest_path, manifest)?;
     let res = job.work.join("res");

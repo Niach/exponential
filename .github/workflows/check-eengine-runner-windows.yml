@@ -19,6 +19,7 @@ on:
     paths:
       - ".github/workflows/check-eengine-runner-windows.yml"
       - "apps/desktop/crates/eengine-runner/**"
+      - "apps/desktop/crates/eengine-plan/**"
       - "apps/desktop/crates/eengine-desktop/**"
       - "apps/desktop/crates/eengine/**"
       - "apps/desktop/crates/eui-gpui/**"

@@ -2,8 +2,10 @@ package at.exponential.runner
 
 import at.exponential.engine.ffi.RunnerFormFactor
 import at.exponential.engine.ffi.runnerPackage
+import at.exponential.engine.ffi.runnerSay
 import at.exponential.engine.ffi.runnerToast
 import at.exponential.ui.json.JsonValue
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -178,6 +180,89 @@ class RunnerControllerTest {
         assertTrue(h.controller.appFile(id)!!.contentEquals(byteArrayOf(1, 2, 3)))
         assertNull(h.controller.appFile(java.util.UUID.randomUUID().toString()))
         assertNull(h.controller.appFile("../a"))
+    }
+
+    /** #AOS-3: a press as genUI's host runs it: the action, the surface's data, then the rest. */
+    private suspend fun Harness.press(action: String, vararg args: Pair<String, Any?>): Map<String, JsonValue?> {
+        val plan = controller.action(action, obj(*args).v).getOrElse { return emptyMap() }
+        assertEquals("the engine wrote the records", emptyList<JsonValue>(), plan.writes)
+        plan.after!!.invoke()
+        return plan.sets.toMap()
+    }
+
+    @Test
+    fun thePhotobookRunsItsActionsOverTheDevice() = runBlocking {
+        val h = Harness()
+        assertTrue(h.start(Fixtures.photobook()))
+        assertEquals("the bundle's id", "at.acme.album", h.controller.app!!.appId())
+        h.controller.setFormFactor(RunnerFormFactor.COMPACT)
+        h.controller.lifecycle("""{"type":"launch"}""")
+        val rows = HashMap<String, List<JsonValue>>()
+        for (kind in listOf("Album", "Page")) h.controller.bindSource("records:$kind") { rows[kind] = it!!["rows"]!!.array!! }
+        withTimeout(5000) { while (rows.size < 2) yield() }
+
+        assertEquals(mapOf("/draft" to JsonValue.Str("")), h.press("newAlbum", "title" to "Summer"))
+        val album = rows["Album"]!!.single()["id"]!!.string!!
+        // The picker the person closed: nothing lands, nothing is said.
+        assertEquals(emptyMap<String, JsonValue?>(), h.press("addPage", "album" to album))
+        assertEquals(1 to 0, h.photos.calls to rows["Page"]!!.size)
+        assertNull(h.painter.surfaces[RunnerSurfaces.TOAST])
+        h.photos.answer = """{"photos":[{"id":"p1","name":"lake.jpg","mimeType":"image/jpeg","takenAt":null,"data":"${Fixtures.photo()}"}]}"""
+        h.press("addPage", "album" to album, "caption" to "At the lake")
+        val photo = rows["Page"]!!.single()["photos"]!!.array!!.single().string!!
+        assertTrue("the page's picture is the app's file", h.controller.appFile(photo)!!.isNotEmpty())
+
+        val pdf = h.press("exportPdf", "title" to "Summer", "blocks" to listOf(mapOf("heading" to "Summer"), mapOf("pageBreak" to true)))["/pdf"]!!
+        assertTrue(String(h.controller.appFile(pdf["fileId"]!!.string!!)!!, Charsets.ISO_8859_1).startsWith("%PDF"))
+        // A button's own call: no consent sheet; the system's "no" is a toast.
+        val save = obj("fileId" to pdf["fileId"]!!.string, "name" to "Summer.pdf")
+        assertEquals(true, h.controller.call("files_save", save)!!["saved"]!!.bool)
+        h.files.answer = null
+        assertNull(h.controller.call("files_save", save))
+        assertEquals(JsonValue.parse(runnerToast("The disk is full")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
+        // The app's own refusal.
+        h.press("newAlbum", "title" to " ")
+        assertEquals(JsonValue.parse(runnerToast("Name the album first")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
+        assertEquals(1, rows["Album"]!!.size)
+        assertFalse(h.painter.surfaces.containsKey(RunnerSurfaces.CONSENT))
+    }
+
+    @Test
+    fun anActionsDeviceCallsToastsAndScreenFollowItsRecords() = runBlocking {
+        val h = Harness()
+        assertTrue(h.start(Fixtures.photobookThatFinishes()))
+        h.controller.setFormFactor(RunnerFormFactor.COMPACT)
+        h.controller.lifecycle("""{"type":"launch"}""")
+        var albums = emptyList<JsonValue>()
+        h.controller.bindSource("records:Album") { albums = it!!["rows"]!!.array!! }
+        suspend fun finish() {
+            h.painter.ops.clear()
+            h.press("finish")
+            // What follows a press runs in the controller's scope.
+            h.scope.coroutineContext[Job]!!.children.forEach { it.join() }
+        }
+
+        finish()
+        assertEquals(1 to 1, albums.size to h.files.calls)
+        assertEquals(JsonValue.parse(runnerSay("Saved", "success")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
+        assertEquals(listOf("paint toast", "open albums {}"), h.painter.ops)
+        // The dialog the person closed: the record stays, nothing more is said.
+        h.files.answer = """{"saved":false}"""
+        finish()
+        assertEquals(2 to emptyList<String>(), albums.size to h.painter.ops)
+        // The device's failure: one toast, no screen, the record stays.
+        h.files.answer = null
+        finish()
+        assertEquals(3 to listOf("paint toast"), albums.size to h.painter.ops)
+        assertEquals(JsonValue.parse(runnerToast("The disk is full")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
+
+        // Anything that is no EngineException (a Rust panic) is the plain toast, and the app goes on.
+        val landed = h.controller.action("finish", emptyMap()).getOrThrow()
+        h.controller.app!!.destroy()
+        landed.after!!.invoke()
+        h.scope.coroutineContext[Job]!!.children.forEach { it.join() }
+        assertEquals(JsonValue.parse(runnerToast("failed")), h.painter.surfaces[RunnerSurfaces.TOAST]!!.first)
+        assertTrue(h.controller.action("finish", emptyMap()).isFailure)
     }
 
     @Test

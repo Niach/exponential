@@ -78,6 +78,7 @@ class ComposePainter(scope: CoroutineScope) : RunnerPainter {
             policy = HostPolicy(functions = FunctionPolicy(default = FunctionDecision.Allow)),
             mode = Mode.Dark,
             plugin = plugin,
+            expressAction = { press -> controller.action(press.action, press.args) },
             navigate = { target ->
                 val params = JsonValue.Obj(target.params.mapValues { JsonValue.Str(it.value) })
                 controller.onEvent("runner.navigate", JsonValue.Obj(mapOf("screen" to JsonValue.Str(target.screen), "params" to params)))

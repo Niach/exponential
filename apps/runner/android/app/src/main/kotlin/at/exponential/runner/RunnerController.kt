@@ -13,12 +13,15 @@ import at.exponential.engine.ffi.WindowHost
 import at.exponential.engine.ffi.runnerFailure
 import at.exponential.engine.ffi.runnerPackage
 import at.exponential.engine.ffi.runnerToast
+import at.exponential.ui.host.ExpressActionPlan
 import at.exponential.ui.json.JsonValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.util.UUID
 
 /** The runner's surfaces (runner.json `SURFACES`). */
@@ -103,7 +106,7 @@ class RunnerController(
             is BundleLoad.Ready -> bundle
         }
         val app = try {
-            engine(ready.config).load(ready.packageFile)
+            engine(ready.config).loadApp(ready.packageFile, ready.config.id)
         } catch (e: EngineException.Load) {
             return fail(if (e.kind == "signature") "signature" else "invalid")
         } catch (e: EngineException) {
@@ -204,6 +207,47 @@ class RunnerController(
             }
             is CallResult.Ask -> null
         }
+    }
+
+    /**
+     * A press of a format 7 app's action: the Engine runs it on [worker] (its
+     * device reads, then its records as one batch), so what is left for genUI
+     * is the surface's data; its device calls, toasts and screen follow. A
+     * failure is a toast; the picker the person closed says nothing.
+     */
+    suspend fun action(name: String, args: Map<String, JsonValue>): Result<ExpressActionPlan> {
+        val app = instance ?: return Result.failure(IllegalStateException("no action $name"))
+        val landed = try {
+            withContext(worker) { app.action(name, JsonValue.Obj(args).json, LocalDate.now().toString()).also { refreshSources() } }
+        } catch (e: Exception) {
+            return Result.failure(refused(e))
+        }
+        return Result.success(
+            ExpressActionPlan(sets = landed.sets.map { it.path to JsonValue.parse(it.valueJson) }) {
+                scope.launch {
+                    val end = try {
+                        withContext(worker) { app.finishAction(landed.afterJson) }
+                    } catch (e: Exception) {
+                        refused(e)
+                        return@launch
+                    }
+                    for (components in end.toasts) main { painter.paint(RunnerSurfaces.TOAST, components) }
+                    end.navigate?.let { call("app_navigate", JsonValue.Obj(mapOf("screen" to JsonValue.Str(it.screen), "params" to JsonValue.parse(it.paramsJson)))) }
+                }
+            },
+        )
+    }
+
+    /** The toast of a failed action: the Engine's reason, or its plain words for anything else (a Rust panic). */
+    private fun refused(e: Exception): Exception {
+        if (e is CancellationException) throw e
+        val reason = when (e) {
+            is EngineException.Failure -> e.reason
+            is EngineException -> e.message.orEmpty()
+            else -> "failed"
+        }
+        toast(reason)
+        return IllegalStateException(reason)
     }
 
     /** The uuids a call's creates take: one for an upsert without an id, one per write of a batch. */
