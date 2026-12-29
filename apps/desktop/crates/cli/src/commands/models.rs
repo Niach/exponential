@@ -4,6 +4,8 @@
 //! nothing here uploads or publishes a model.
 //!
 //! - `import <file.gguf> --id <id> --name <name> [--version v] [--quant q]`
+//! - `import <file.gguf> --id <id> --adapter`: our adapter for it (#AOS-4),
+//!   which stays on this machine
 //! - `list`
 //! - `remove <id>`
 //! - `generate <request> [--data <json>] [--current <block>]`: one
@@ -24,6 +26,8 @@ Usage: exponential models <command>
 Commands:
   import <file.gguf> --id <id> --name <name> [--version <v>] [--quant <q>]
                          Import a UI generation model into this machine's models
+  import <file.gguf> --id <id> --adapter
+                         Import our adapter for an imported model
   list                   The imported models
   remove <id>            Remove one
   generate <request> [--data <json>] [--current <block>]
@@ -43,10 +47,16 @@ pub fn run(args: &[String]) -> CommandResult {
             let name = take_value(&mut rest, "--name").unwrap_or_default();
             let version = take_value(&mut rest, "--version");
             let quant = take_value(&mut rest, "--quant");
+            let adapter = rest.iter().position(|arg| arg == "--adapter").map(|at| rest.remove(at)).is_some();
             reject_unknown_flags(&rest)?;
             let [file] = rest.as_slice() else { bail!("Name one GGUF file.\n\n{USAGE}") };
             if id.is_empty() {
                 bail!("Name the model's id (--id), e.g. r9-4b.");
+            }
+            if adapter {
+                store::import_adapter(&data_dir, &PathBuf::from(file), &id).map_err(anyhow::Error::msg)?;
+                println!("Imported the adapter for {id}. It stays on this machine.");
+                return Ok(ExitCode::SUCCESS);
             }
             let spec = store::ImportSpec { id, name, version, quant };
             let manifest = store::import(&data_dir, &PathBuf::from(file), &spec, |_| {}).map_err(anyhow::Error::msg)?;
@@ -60,8 +70,10 @@ pub fn run(args: &[String]) -> CommandResult {
             if models.is_empty() {
                 println!("No UI generation models on this machine.");
             }
+            let adapters = genui_local::weights::list(&data_dir);
             for m in models {
-                let extra = [m.version.as_deref(), m.quant.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+                let adapter = adapters.contains(&(m.id.clone(), true)).then_some("with adapter");
+                let extra = [m.version.as_deref(), m.quant.as_deref(), adapter].into_iter().flatten().collect::<Vec<_>>().join(" · ");
                 println!("{}  {}  {}  {} bytes  sha256 {}", m.id, m.name, extra, m.bytes, m.sha256);
             }
             Ok(ExitCode::SUCCESS)

@@ -181,6 +181,43 @@ pub fn install_staged(data_dir: &Path, staging: &Path, manifest: &Manifest) -> R
     fs::rename(staging, &target).map_err(|err| format!("install {}: {err}", manifest.id))
 }
 
+/// Open a GGUF and say whether it is an adapter (`general.type`, among its
+/// first keys).
+fn open_gguf(source: &Path) -> Result<(File, bool), String> {
+    let failed = |err: io::Error| format!("{}: {err}", source.display());
+    if !fs::metadata(source).map_err(failed)?.is_file() {
+        return Err(format!("{} is not a file.", source.display()));
+    }
+    let mut head = Vec::new();
+    File::open(source).and_then(|file| file.take(4096).read_to_end(&mut head)).map_err(failed)?;
+    if !head.starts_with(b"GGUF") {
+        return Err(format!("{} is not a GGUF file.", source.display()));
+    }
+    // The key, the string type (8, u32), its length (u64), the string.
+    let adapter = b"general.type\x08\0\0\0\x07\0\0\0\0\0\0\0adapter";
+    let is_adapter = head.windows(adapter.len()).any(|bytes| bytes == adapter);
+    Ok((File::open(source).map_err(failed)?, is_adapter))
+}
+
+/// #AOS-4: copy our adapter for the installed model `id` in beside it (an
+/// earlier one is replaced). Only ever from a file on this computer: nothing
+/// sends it on or fetches it. The source file is left as is.
+pub fn import_adapter(data_dir: &Path, source: &Path, id: &str) -> Result<(), String> {
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let model = installed(data_dir, id).ok_or_else(|| format!("This device has no model {id}: import it first."))?;
+    let (mut reader, is_adapter) = open_gguf(source)?;
+    if !is_adapter {
+        return Err(format!("{} is a model, not an adapter.", source.display()));
+    }
+    let staging = staging_dir(data_dir, id)?;
+    let staged = staging.join(crate::weights::ADAPTER_FILE);
+    let result = copy_hashed(&mut reader, &staged, |_| {})
+        .and_then(|_| fs::rename(&staged, model_dir(data_dir, &model.id).map_err(io::Error::other)?.join(crate::weights::ADAPTER_FILE)))
+        .map_err(|err| format!("copy {}: {err}", source.display()));
+    let _ = fs::remove_dir_all(&staging);
+    result
+}
+
 /// `exponential models import <file>`: copy the GGUF in (hashed while
 /// copied), write the manifest, install. The source file is left as is.
 pub fn import(data_dir: &Path, source: &Path, spec: &ImportSpec, progress: impl FnMut(u64)) -> Result<Manifest, String> {
@@ -191,17 +228,10 @@ pub fn import(data_dir: &Path, source: &Path, spec: &ImportSpec, progress: impl 
     if installed(data_dir, &spec.id).is_some() || model_dir(data_dir, &spec.id)?.exists() {
         return Err(format!("{} is already installed: remove it first.", spec.id));
     }
-    let meta = fs::metadata(source).map_err(|err| format!("{}: {err}", source.display()))?;
-    if !meta.is_file() {
-        return Err(format!("{} is not a file.", source.display()));
+    let (mut reader, is_adapter) = open_gguf(source)?;
+    if is_adapter {
+        return Err(format!("{} is an adapter: import it with --adapter.", source.display()));
     }
-    let mut reader = File::open(source).map_err(|err| format!("{}: {err}", source.display()))?;
-    let mut magic = [0u8; 4];
-    reader.read_exact(&mut magic).map_err(|err| format!("{}: {err}", source.display()))?;
-    if &magic != b"GGUF" {
-        return Err(format!("{} is not a GGUF file.", source.display()));
-    }
-    let mut reader = File::open(source).map_err(|err| format!("{}: {err}", source.display()))?;
     let staging = staging_dir(data_dir, &spec.id)?;
     let result = copy_hashed(&mut reader, &staging.join(MODEL_FILE), progress)
         .map_err(|err| format!("copy {}: {err}", source.display()))
@@ -331,6 +361,32 @@ mod tests {
         assert!(import(&data, &path, &spec("x"), |_| {}).unwrap_err().contains("not a GGUF"));
         assert!(import(&data, &gguf(&data, b""), &spec("Bad Id"), |_| {}).is_err());
         assert!(list(&data).is_empty());
+    }
+
+    #[test]
+    fn an_adapter_goes_beside_its_model_and_leaves_with_it() {
+        let data = temp("adapter");
+        let kind = |kind: &str| {
+            let mut head = b"\x03\0\0\0general.type\x08\0\0\0".to_vec();
+            head.extend((kind.len() as u64).to_le_bytes());
+            head.extend(kind.as_bytes());
+            head
+        };
+        let adapter = data.join("adapter.gguf");
+        fs::copy(gguf(&data, &kind("adapter")), &adapter).unwrap();
+        let model = gguf(&data, &kind("model"));
+        assert!(import_adapter(&data, &adapter, "m").unwrap_err().contains("import it first"));
+        assert!(import(&data, &adapter, &spec("m"), |_| {}).unwrap_err().contains("--adapter"));
+        let manifest = import(&data, &model, &spec("m"), |_| {}).unwrap();
+        assert!(import_adapter(&data, &model, "m").unwrap_err().contains("not an adapter"));
+        assert_eq!(crate::weights::list(&data), [("m".to_string(), false)]);
+        import_adapter(&data, &adapter, "m").unwrap();
+        import_adapter(&data, &adapter, "m").unwrap();
+        assert_eq!(crate::weights::list(&data), [("m".to_string(), true)]);
+        assert_eq!(list(&data), [manifest], "the model is as it was, no staging is left");
+        assert_eq!(fs::read_dir(ui_dir(&data)).unwrap().count(), 1);
+        remove(&data, "m").unwrap();
+        assert!(!model_dir(&data, "m").unwrap().exists());
     }
 
     #[test]

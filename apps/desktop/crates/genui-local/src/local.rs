@@ -3,7 +3,7 @@
 //! availability `effectiveGenuiModel` reads, the owner's model commands,
 //! and ONE local completion in the training prompt format.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -333,19 +333,9 @@ pub fn owns(model_id: &str, report_kind: Option<&str>) -> bool {
     model_id == runtime::ITEM_ID || report_kind == Some("ui")
 }
 
-/// ONE completion of the local model `id`: a draft (the screen grammar) or
-/// the critique pass (#EXP-2717: the critique grammar, the first try's
-/// temperature): the raw answer. The grammar is always on.
+/// ONE completion of the imported model `id` as it is ([`crate::weights`]).
 pub fn complete(data_dir: &Path, id: &str, arguments: &Value, pass: Pass<'_>, timeout: Duration, warm: Duration) -> Result<String, String> {
-    if store::installed(data_dir, id).is_none() {
-        return Err(format!("{id} is not downloaded"));
-    }
-    if !runtime::is_ready(data_dir) {
-        return Err("no local runtime on this device yet".into());
-    }
-    let model: PathBuf = store::model_file(data_dir, id)?;
-    let request = completion(arguments, pass, timeout)?;
-    server::global(data_dir, warm).complete(&model, &request)
+    crate::weights::complete(data_dir, id, false, arguments, pass, timeout, warm)
 }
 
 /// The request of one pass (prompt, grammar, sampling).
