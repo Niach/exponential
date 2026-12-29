@@ -41,6 +41,9 @@ concurrency:
   group: smoke-arc-windows-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  LINK_REAL_RELAY: http://127.0.0.1:3340
+
 jobs:
   # `paths` above compares a push with the one before, so merging master can
   # start this on any branch. Here the branch itself is compared with master.
@@ -105,7 +108,12 @@ jobs:
           }
           keep() { cp "$(cygpath -u "$(grep -E "[\\\\/]$1(-[0-9a-f]+)?\.exe$" programs.txt | tail -1)")" "$RUNNER_TEMP/arc-bin/$1.exe"; }
           case "$PART" in
-            cli) build build -p exp-cli -p runner-service; keep exponential; keep exponential-service ;;
+            cli)
+              # A code to scan comes only through the relay (#700), whose
+              # address is part of the program: here, the one `smoke` starts.
+              sed -i "s|https://relay.exponential.at|$LINK_REAL_RELAY|" apps/desktop/crates/enet-core/src/config.rs
+              grep -qF "$LINK_REAL_RELAY" apps/desktop/crates/enet-core/src/config.rs
+              build build -p exp-cli -p runner-service; keep exponential; keep exponential-service ;;
             tray) build build -p arc-tray; keep arc-tray ;;
             phone)
               build test -p backend-arc --test link_real --no-run; keep link_real
@@ -131,6 +139,22 @@ jobs:
           pattern: programs-*
           merge-multiple: true
           path: ${{ runner.temp }}/arc-bin
+
+      - name: A relay on this machine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "$env:RUNNER_TEMP\relay"; $zip = "$dir.zip"
+          Invoke-WebRequest https://github.com/n0-computer/iroh/releases/download/v1.4.1/iroh-relay-v1.4.1-x86_64-pc-windows-msvc.zip -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'bc1b6bb62fa8a32b6dcf0496e2632c1ac1f5eefa31e8d6787f3246b155e4fca7') { throw 'not the relay we know' }
+          Expand-Archive $zip $dir
+          $program = (Get-ChildItem -Recurse $dir -Filter iroh-relay.exe | Select-Object -First 1).FullName
+          Start-Process $program '--dev' -RedirectStandardOutput "$dir\out.txt" -RedirectStandardError "$dir\err.txt"
+          foreach ($try in 1..60) {
+            try { $null = Invoke-WebRequest "$env:LINK_REAL_RELAY/" -TimeoutSec 2 -SkipHttpErrorCheck; Write-Host 'the relay answers'; exit 0 } catch { Start-Sleep -Milliseconds 500 }
+          }
+          Get-Content "$dir\out.txt", "$dir\err.txt"
+          throw 'the relay does not answer'
 
       - name: No internet for the programs
         id: ready

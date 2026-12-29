@@ -11,7 +11,16 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use enet_core::{NetConfig, RelayChoice};
 use serde_json::{json, Value};
+
+/// The scripted phone's network: every address of its own, and the relay in
+/// `LINK_REAL_RELAY`. A computer pairs through its relay only (#700), so a
+/// program that shows a code to scan has to be built for that same one.
+pub fn net() -> NetConfig {
+    let relay = std::env::var("LINK_REAL_RELAY").map_or(RelayChoice::Disabled, |url| RelayChoice::Custom(vec![url]));
+    NetConfig { relay, ..NetConfig::default() }
+}
 
 /// Where the ARC's part of the service listens: the relay, which finds it
 /// otherwise, isn't on the run's network.

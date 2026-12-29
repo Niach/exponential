@@ -108,9 +108,8 @@ impl Set {
     }
 
     async fn phones(&self) -> (Phone, Phone) {
-        let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
         let [a, b, _] = self.seed;
-        (Phone::new(a, b, net(), &[]).await, Phone::new(a.wrapping_add(1), b, net(), &[]).await)
+        (Phone::new(a, b, rig::net(), &[]).await, Phone::new(a.wrapping_add(1), b, rig::net(), &[]).await)
     }
 
     fn tray(&self, dir: &Path) -> Tray {
