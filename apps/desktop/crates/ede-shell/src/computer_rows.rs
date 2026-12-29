@@ -12,17 +12,17 @@ use serde_json::{json, Value};
 
 const RETRY: Duration = Duration::from_secs(2);
 
-/// The ARC's row opens its window, [`AGENT`] while there is none.
+/// The ARC's row opens its window, [`ARC`] while there is none.
+pub const ARC_WINDOW: &str = "arc-window";
+/// The ARC's page in Settings.
 pub const ARC: &str = "arc";
-/// The Settings page where an ARC is connected.
-pub const AGENT: &str = "coding-clis";
 
 /// The Settings page behind a row.
 fn page(id: &str) -> &'static str {
     match id {
         "ci" => "ci-runner",
         "voice" => "voice",
-        _ => ARC,
+        _ => ARC_WINDOW,
     }
 }
 
@@ -144,9 +144,9 @@ mod tests {
     fn every_row_leads_to_its_settings_page() {
         let feed = demo();
         let pages: Vec<&str> = feed["rows"].as_array().unwrap().iter().map(|row| row["page"].as_str().unwrap()).collect();
-        assert_eq!(pages, ["ci-runner", "voice", ARC]);
+        assert_eq!(pages, ["ci-runner", "voice", ARC_WINDOW]);
         // Each a page a link opens, never the grid.
-        for page in ["ci-runner", "voice", AGENT] {
+        for page in ["ci-runner", "voice", ARC] {
             let event = uicore_model::settings::SettingsEvent::Link { target: page.into() };
             let to = uicore_model::settings::settings_navigate(&Default::default(), &event, &[]).state;
             assert!(!to.module.is_empty() && (to.tab.is_empty() || to.tab == page), "{page}: {to:?}");

@@ -77,6 +77,15 @@ pub fn route_page(key: &str) -> Route {
     }
 }
 
+/// What the shell's socket was sent: an ARC app from before the ARC had its
+/// own Settings page asks for the one that listed it (#EXP-2939).
+pub fn from_socket(link: &str) -> &str {
+    match link {
+        "settings:coding-clis" => "settings:arc",
+        _ => link,
+    }
+}
+
 /// An identifier as the tracker spells it (`app-5` → `APP-5`), so a link in
 /// any case finds the issue's one window; any other id (a row id) as it came.
 fn canonical_issue(id: &str) -> String {
@@ -140,6 +149,8 @@ mod tests {
         assert_eq!(route_page("assistant"), Route::Chat("assistant".into()));
         assert_eq!(route_page("chat:r1"), Route::Chat("chat:r1".into()));
         assert_eq!(route_page("settings:agents"), Route::Settings("agents".into()));
+        assert_eq!(route_page(from_socket("settings:coding-clis")), Route::Settings("arc".into()));
+        assert_eq!(from_socket("exponential://issue/EXP-1"), "exponential://issue/EXP-1");
         for key in ["home", "drafts", "draft:d1", "device:", "ci:r1", "repository:x", "board:", "chat:"] {
             assert_eq!(route_page(key), Route::Holder(key.into()), "{key}");
         }

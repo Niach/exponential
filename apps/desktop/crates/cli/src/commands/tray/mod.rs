@@ -921,7 +921,7 @@ impl Tray {
     fn pair(&mut self) {
         // #AOS-2: on arcOS the ARC pairs on the Agent page (the daemon's,
         // in System Settings): no second copy here.
-        if open_agent_page() {
+        if open_arc_page() {
             return;
         }
         let run = self.stop_running();
@@ -1175,25 +1175,25 @@ fn on_arcos() -> bool {
 }
 
 /// The ARC app opened on arcOS: the same window its panel opens, or the
-/// Agent page while no ARC is connected.
+/// ARC's page in Settings while none is connected.
 fn open_on_arcos(data_dir: &Path) {
     let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
     match api::bus::arc_open(&api::bus::socket_path(data_dir), token) {
         Ok(Ok(())) => {}
         Ok(Err(why)) => {
             log::info!("tray: the ARC's window: {why}");
-            open_agent_page();
+            open_arc_page();
         }
         Err(err) => {
             log::warn!("tray: the ARC's window: {err}");
-            open_agent_page();
+            open_arc_page();
         }
     }
 }
 
-/// #AOS-2: on arcOS, asks its shell to open the Agent page (the daemon's
-/// `settings:coding-clis`); `false` = not on arcOS, or no shell answers.
-fn open_agent_page() -> bool {
+/// #AOS-2: on arcOS, asks its shell to open the ARC's page in Settings (the
+/// daemon's `settings:arc`); `false` = not on arcOS, or no shell answers.
+fn open_arc_page() -> bool {
     if !on_arcos() {
         return false;
     }
@@ -1202,7 +1202,7 @@ fn open_agent_page() -> bool {
         let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else { return false };
         let path = Path::new(&dir).join(api::holder::URL_SOCKET);
         let Ok(sock) = std::os::unix::net::UnixDatagram::unbound() else { return false };
-        sock.send_to(b"settings:coding-clis", &path).map_err(|err| log::warn!("tray: open the Agent page: {err}")).is_ok()
+        sock.send_to(b"settings:arc", &path).map_err(|err| log::warn!("tray: open the ARC's page: {err}")).is_ok()
     }
     #[cfg(not(unix))]
     false

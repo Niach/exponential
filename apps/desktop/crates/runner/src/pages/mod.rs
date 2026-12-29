@@ -139,7 +139,7 @@ impl Pages {
 
     fn open(&self, key: &str) -> Option<Box<dyn Page>> {
         match key {
-            clis::KEY => Some(Box::new(clis::Clis::new(&self.dir).with_kinds(self.kinds.clone()))),
+            clis::KEY | clis::SETTINGS_KEY | clis::ARC_KEY => Some(Box::new(clis::Clis::new(&self.dir).showing(key).with_kinds(self.kinds.clone()))),
             computer_use::KEY => Some(Box::new(computer_use::ComputerUse::new(&self.dir))),
             _ => None,
         }
@@ -239,7 +239,7 @@ pub fn demo_doc(key: &str) -> Value {
     });
     let shared = Shared::default();
     let mut page: Box<dyn Page> = match key {
-        clis::KEY => Box::new(clis::Clis::new(&dir).with_installed(vec![true, true]).with_pairing(Arc::new(DemoArc))),
+        clis::KEY | clis::SETTINGS_KEY | clis::ARC_KEY => Box::new(clis::Clis::new(&dir).showing(key).with_installed(vec![true, true]).with_pairing(Arc::new(DemoArc))),
         computer_use::KEY => Box::new(computer_use::ComputerUse::new(&dir)),
         _ => return Value::Null,
     };

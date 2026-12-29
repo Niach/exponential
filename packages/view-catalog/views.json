@@ -10349,6 +10349,31 @@
       }
     },
     {
+      "id": "ede-settings-arc",
+      "group": "ede",
+      "title": "Exponential Desktop · ARC settings, none paired",
+      "blurb": "#EXP-2939: System Settings › Exponential › ARC with no ARC paired and no Exponential account: the computer's daemon serves the page (runner::pages, `settings:arc`), Pair shows the code a phone scans; with one paired the page has what the ARC's window has (tray/ui/package.json).",
+      "order": 68,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "arc",
+          "EDE_SHELL_SIGNED_OUT": "1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-settings-coding-clis-unavailable",
       "group": "ede",
       "title": "Exponential Desktop · Coding CLIs settings, no daemon",

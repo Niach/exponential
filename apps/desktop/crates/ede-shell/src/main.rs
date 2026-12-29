@@ -1705,7 +1705,7 @@ fn overlays_refresh(shell: &SharedShell) {
 fn settings_open_page(shell: &SharedShell, page: &str, cx: &mut App) {
     close(shell, "start-menu", cx);
     dispatch(shell, ShellEvent::StartMenuClose, cx);
-    if page == computer_rows::ARC {
+    if page == computer_rows::ARC_WINDOW {
         return arc_show(shell, cx);
     }
     settings_step(shell, uicore_model::settings::SettingsEvent::Link { target: page.to_string() }, true, cx);
@@ -1715,7 +1715,7 @@ fn settings_open_page(shell: &SharedShell, page: &str, cx: &mut App) {
 /// connected, or no app is there to open it, the page that connects one.
 fn arc_show(shell: &SharedShell, cx: &mut App) {
     if shell.borrow().demo {
-        return settings_open_page(shell, computer_rows::AGENT, cx);
+        return settings_open_page(shell, computer_rows::ARC, cx);
     }
     let (tx, rx) = flume::bounded(1);
     computer_rows::open_arc(start_menu_token(shell), move |went| {
@@ -1725,7 +1725,7 @@ fn arc_show(shell: &SharedShell, cx: &mut App) {
     cx.spawn(async move |cx| {
         if let Ok(Err(why)) = rx.recv_async().await {
             tracing::info!("the ARC's window: {why}");
-            cx.update(|cx| settings_open_page(&shell, computer_rows::AGENT, cx));
+            cx.update(|cx| settings_open_page(&shell, computer_rows::ARC, cx));
         }
     })
     .detach();
@@ -7125,7 +7125,7 @@ fn main() {
                     // #EDE-363: every other link through THE link router
                     // (#EDE-361's New and New issue included).
                     if !mine {
-                        cx.update(|cx| link_open(&s, &url, cx));
+                        cx.update(|cx| link_open(&s, link_router::from_socket(&url), cx));
                     }
                 }
                 // #EDE-226: the app asks for the sign-in (its login is Connect).

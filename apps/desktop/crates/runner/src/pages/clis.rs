@@ -7,6 +7,9 @@
 //! sign-in in the browser that, once someone signed in, asks whether this
 //! computer joins (Import) or stays local (Keep local: nothing is written);
 //! the ARC's shows the pairing's code (the cli sets [`super::ArcPairing`]).
+//! #EXP-2939: arcOS' Settings has the ARC as an entry of its own: that
+//! document starts at the ARC ([`ARC_KEY`]), and Settings' list
+//! ([`SETTINGS_KEY`]) goes without its row.
 
 use std::{
     path::{Path, PathBuf},
@@ -25,8 +28,12 @@ use serde_json::{json, Value};
 
 use super::{edit_settings, options, picked, ArcStep, Page, PhoneSignIn, Shared};
 
+/// The setup's, and the Settings page of a shell older than [`ARC_KEY`].
 pub const KEY: &str = "settings:coding-clis";
+pub const SETTINGS_KEY: &str = "settings:clis";
+pub const ARC_KEY: &str = "settings:arc";
 pub const SURFACE: &str = "settings-agents";
+pub const ARC_SURFACE: &str = "settings-arc";
 
 /// How long a CLI's installed check holds (it spawns `--version`).
 const CHECK_EVERY: Duration = Duration::from_secs(60);
@@ -34,7 +41,11 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 pub struct Clis {
     dir: PathBuf,
     installed: Arc<Mutex<Installed>>,
+    /// Which of the documents this is.
+    shows: Shows,
     view: View,
+    /// The ARC's page was drawn: somebody looks at it.
+    on_arc: bool,
     cli: Option<CliSignIn>,
     exp: Arc<Mutex<Exp>>,
     exp_stop: Arc<AtomicBool>,
@@ -55,6 +66,17 @@ pub struct Clis {
     pairing: Option<Arc<dyn super::ArcPairing>>,
     kinds: Kinds,
     signing_out: Arc<AtomicBool>,
+}
+
+/// The documents of this page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shows {
+    /// Every connection, the ARC too.
+    All,
+    /// The coding CLIs and Exponential.
+    Clis,
+    /// The ARC, and the views its page leads to.
+    Arc,
 }
 
 /// What the document shows.
@@ -136,7 +158,9 @@ impl Clis {
         Clis {
             dir: dir.to_path_buf(),
             installed: Arc::default(),
+            shows: Shows::All,
             view: View::List,
+            on_arc: false,
             cli: None,
             exp: Arc::default(),
             exp_stop: Arc::new(AtomicBool::new(false)),
@@ -150,6 +174,25 @@ impl Clis {
             pairing: super::arc_pairing(),
             kinds: Kinds::default(),
             signing_out: Arc::default(),
+        }
+    }
+
+    /// As the document `key`.
+    pub fn showing(mut self, key: &str) -> Clis {
+        self.shows = match key {
+            SETTINGS_KEY => Shows::Clis,
+            ARC_KEY => Shows::Arc,
+            _ => Shows::All,
+        };
+        self.view = self.home();
+        self
+    }
+
+    /// Where the document starts and Back leads.
+    fn home(&self) -> View {
+        match self.shows {
+            Shows::Arc => View::Arc,
+            _ => View::List,
         }
     }
 
@@ -231,7 +274,10 @@ fn logins(dir: &Path, agent: CodingAgent) -> Vec<Value> {
 
 impl Page for Clis {
     fn surface(&self) -> &'static str {
-        SURFACE
+        match self.shows {
+            Shows::Arc => ARC_SURFACE,
+            _ => SURFACE,
+        }
     }
 
     fn build(&mut self, _shared: &Shared) -> (Value, Value) {
@@ -282,7 +328,10 @@ impl Page for Clis {
             View::List => self.list(&found),
             View::Agent(agent) => self.agent_view(agent),
             View::Exponential => self.exponential_view(),
-            View::Arc => self.arc_view(),
+            View::Arc => {
+                self.on_arc = true;
+                self.arc_view()
+            }
             View::Join => self.join_view(&found),
         };
         let root = json!({"id": "agents", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 16, "width": "100%", "minWidth": 0}, "children": body});
@@ -295,10 +344,10 @@ impl Page for Clis {
 
     fn unseen(&mut self) {
         self.leave_arc();
-        // Opened again it starts at the list, a sign-in or a pairing where it was.
+        // Opened again it starts over, a sign-in or a pairing where it was.
         let idle = self.cli.is_none() && self.exp.lock().is_ok_and(|exp| matches!(*exp, Exp::Idle)) && self.arc.lock().is_ok_and(|arc| matches!(*arc, ArcState::Idle));
         if idle {
-            self.view = View::List;
+            self.view = self.home();
         }
     }
 
@@ -327,7 +376,7 @@ impl Page for Clis {
         match name.as_str() {
             "open" => {
                 self.view = match View::of(context.get("view").and_then(Value::as_str).unwrap_or_default()) {
-                    View::Arc if self.pairing.is_none() => View::List,
+                    View::Arc if self.pairing.is_none() || self.shows == Shows::Clis => View::List,
                     view => view,
                 };
                 Ok(())
@@ -335,7 +384,7 @@ impl Page for Clis {
             "back" => {
                 self.stop_sign_ins();
                 self.leave_arc();
-                self.view = View::List;
+                self.view = self.home();
                 Ok(())
             }
             "signIn" => {
@@ -363,7 +412,7 @@ impl Page for Clis {
             }
             "keepLocal" => {
                 self.end_found();
-                self.view = View::List;
+                self.view = self.home();
                 Ok(())
             }
             "signOut" => {
@@ -478,7 +527,11 @@ impl Clis {
         self.view = View::of(&leads);
     }
 
-    fn leave_arc(&self) {
+    /// Only who looked at it leaves: another document may show it.
+    fn leave_arc(&mut self) {
+        if !std::mem::take(&mut self.on_arc) {
+            return;
+        }
         if let Some(pairing) = &self.pairing {
             pairing.leave();
         }
@@ -523,8 +576,12 @@ impl Clis {
             false => "Sign in".to_string(),
         });
         rows.push(list_row("exponential", "Exponential", Lead::Icon("brand-exponential"), &exponential, true));
-        let mut children = vec![json!({"id": "agents_list", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": rows})];
-        if let Some(pairing) = &self.pairing {
+        let mut children = Vec::new();
+        if self.shows == Shows::Arc {
+            children.push(back());
+        }
+        children.push(json!({"id": "agents_list", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": rows}));
+        if let Some(pairing) = self.pairing.as_ref().filter(|_| self.shows == Shows::All) {
             let value = pairing.paired(&self.dir).unwrap_or_else(|| "Pair".to_string());
             children.push(json!({"id": "remote", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 8}, "children": [
                 {"id": "remote_title", "component": "Text", "props": {"text": "Remote", "variant": "label"}},
@@ -606,7 +663,11 @@ impl Clis {
     fn arc_view(&self) -> Vec<Value> {
         let state = self.arc.lock().expect("arc");
         let idle = matches!(*state, ArcState::Idle);
-        let mut children = vec![back()];
+        let mut children = Vec::new();
+        // The entry's own page has nowhere to go back to but Settings.
+        if !(idle && self.shows == Shows::Arc) {
+            children.push(back());
+        }
         let page = self.pairing.as_ref().filter(|_| idle).map(|pairing| pairing.page(&self.dir)).unwrap_or_default();
         if !page.is_empty() {
             if self.on_the_phone() {
@@ -761,7 +822,7 @@ impl Clis {
     /// fails signs the browser's session out and says so.
     fn import(&mut self) -> Result<(), String> {
         let Exp::Found { instance, token, user, .. } = std::mem::take(&mut *self.exp.lock().expect("exp")) else { return Ok(()) };
-        self.view = View::List;
+        self.view = self.home();
         let (dir, failure, kinds) = (self.dir.clone(), Arc::clone(&self.failure), self.kinds.clone());
         std::thread::Builder::new()
             .name("pages-exp-import".into())
@@ -1260,6 +1321,42 @@ mod tests {
         *page.exp.lock().unwrap() = Exp::Starting;
         page.unseen();
         assert_eq!(page.view, View::Exponential, "a sign-in goes on");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #EXP-2939: the ARC's own entry starts at its page without a Back;
+    /// what it leads to comes back to it.
+    #[test]
+    fn the_arcs_entry_is_its_page() {
+        let dir = temp();
+        let arc = Arc::new(Paired::default());
+        let clis = |key: &str| Clis::new(&dir).showing(key).with_installed(vec![true, true]).with_pairing(arc.clone());
+        let (mut page, mut list) = (clis(ARC_KEY), clis(SETTINGS_KEY));
+        let text = shown(&mut page);
+        assert!(text.contains("Who answers") && !text.contains(r#""name":"back""#), "{text}");
+        assert!(!shown(&mut list).contains("row_arc") && shown(&mut clis(KEY)).contains("row_arc"), "the setup keeps its row");
+        press(&mut list, "open", json!({"view": "arc"}));
+        assert_eq!(list.view, View::List);
+        list.unseen();
+        assert!(arc.0.load(Ordering::SeqCst), "the list isn't who looks at it");
+        for view in ["claude", "exponential", ""] {
+            press(&mut page, "arc:choose", json!({"id": view}));
+            assert_eq!(page.view, View::of(view));
+            let text = shown(&mut page);
+            assert!(text.contains(r#""name":"back""#) && !text.contains("row_arc"), "{view}: {text}");
+            press(&mut page, "back", json!({}));
+            assert_eq!(page.view, View::Arc, "{view}");
+        }
+        *page.arc.lock().unwrap() = ArcState::Code("exp://pair".into());
+        assert!(shown(&mut page).contains(r#""name":"back""#), "out of a pairing");
+        press(&mut page, "back", json!({}));
+        assert!(shown(&mut page).contains("Who answers"));
+        page.view = View::List;
+        page.unseen();
+        assert_eq!(page.view, View::Arc, "opened again it starts at the ARC");
+        let mut none = Clis::new(&dir).showing(ARC_KEY).with_installed(vec![true, true]);
+        let text = shown(&mut none);
+        assert!(text.contains("Pair an ARC") && !text.contains(r#""name":"back""#), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
