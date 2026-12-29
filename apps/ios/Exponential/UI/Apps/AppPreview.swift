@@ -55,8 +55,8 @@ struct AppPreview: View {
     /// `app_navigate` write it), nil = the first.
     var screen: Binding<Apps.ScreenRequest?> = .constant(nil)
     /// #FEED-421: `app_navigate` in the run view (both as resolved); nil = the
-    /// call writes `screen` like a tab tap.
-    var onNavigate: ((_ shown: Apps.ScreenRequest, _ target: Apps.ScreenRequest) -> Void)?
+    /// call writes `screen` like a tab tap. True = this page is left.
+    var onNavigate: ((_ shown: Apps.ScreenRequest, _ target: Apps.ScreenRequest) -> Bool)?
     /// VAPP-242: false = THE RUN VIEW: the surface fills the content area
     /// edge to edge (no frame radius, ground or hairline; `preview.padding`
     /// inside), the same host and screens bar.
@@ -139,14 +139,16 @@ struct AppPreview: View {
 }
 
 extension AppPreview {
-    private func navigate(from shown: Apps.ScreenRequest?, to request: Apps.ScreenRequest) {
-        guard let onNavigate, let shown,
+    /// The host keeps this closure while a landing or a tab swaps the screen
+    /// in place, so the shown one is read when the call comes.
+    private func navigate(to request: Apps.ScreenRequest) -> Bool {
+        guard let onNavigate, let shown = AppPreviewScreens(packageJSON: packageJSON, request: screen.wrappedValue).shown,
               let target = AppPreviewScreens(packageJSON: packageJSON, request: request).shown
         else {
             screen.wrappedValue = request
-            return
+            return false
         }
-        onNavigate(shown, target)
+        return onNavigate(shown, target)
     }
 
     /// One screen's surface in its scroller (the pager's page, or the whole
@@ -160,7 +162,7 @@ extension AppPreview {
                         packageJSON: packageJSON, express: express, appId: appId, teamId: teamId, grants: grants, readOnly: readOnly,
                         migrateFrom: migrateFrom, shown: page.shown, shownKey: page.shownKey,
                         viewportHeight: max(0, visibleHeight - Apps.Preview.padding * 2),
-                        onNavigate: { request in navigate(from: page.shown, to: request) },
+                        onNavigate: { request in navigate(to: request) },
                         onRefused: { refusedKey = surfaceKey }
                     )
                     .id(hostKey)
@@ -243,7 +245,7 @@ private struct AppPreviewScreens {
 private struct LiftedLayersCover: ViewModifier {
     let model: SurfaceModel?
     let consent: AppConsentGate
-    @State private var shown = false
+    @Binding var shown: Bool
 
     private var open: Bool { model?.liftedLayersOpen ?? false }
 
@@ -301,7 +303,8 @@ private struct AppPackageSurface: View {
     /// The height the surface's overlay layers size against.
     let viewportHeight: CGFloat
     /// VAPP-218: the package's `app_navigate` (the request it names).
-    let onNavigate: (Apps.ScreenRequest) -> Void
+    /// True = the page itself is left (#FEED-421).
+    let onNavigate: (Apps.ScreenRequest) -> Bool
     /// #VAPP-251: the host holds no surface after the apply.
     let onRefused: () -> Void
 
@@ -311,6 +314,7 @@ private struct AppPackageSurface: View {
     @Environment(\.pushRoute) private var pushRoute
     @State private var appHost: ExpAppHost?
     @State private var consent = AppConsentGate()
+    @State private var layersShown = false
     /// The painted surface: minted per open, so it is state.
     @State private var surfaceId: String?
 
@@ -334,7 +338,7 @@ private struct AppPackageSurface: View {
             }
         }
         .modifier(AppConsentCard(gate: consent))
-        .modifier(LiftedLayersCover(model: model, consent: consent))
+        .modifier(LiftedLayersCover(model: model, consent: consent, shown: $layersShown))
         .task { await build() }
         .onChange(of: shownKey) { _, _ in
             if let appHost { open(appHost) }
@@ -400,8 +404,9 @@ private struct AppPackageSurface: View {
             readOnly: readOnly,
             migrateFrom: migrateFrom,
             express: express,
-            navigate: { [onNavigate] target in
-                onNavigate(Apps.ScreenRequest(screen: target.screen, params: target.params))
+            navigate: { [onNavigate, layers = $layersShown] target in
+                // A page under another updates no more: its Dialog's cover would stay over the next screen.
+                if onNavigate(Apps.ScreenRequest(screen: target.screen, params: target.params)) { layers.wrappedValue = false }
                 return true
             }
         )

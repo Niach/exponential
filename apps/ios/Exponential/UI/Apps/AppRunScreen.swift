@@ -150,15 +150,16 @@ struct AppRunScreen: View {
         }
     }
 
-    private func openScreen(from shown: Apps.ScreenRequest, to target: Apps.ScreenRequest) {
-        guard onTop else { return }
+    private func openScreen(from shown: Apps.ScreenRequest, to target: Apps.ScreenRequest) -> Bool {
+        guard onTop else { return false }
         switch Apps.screenStep(shown: shown, previous: over, target: target) {
-        case .stay: break
+        case .stay: return false
         case .back: dismiss()
         case .push:
             onTop = false
             pushRoute(.appRun(accountId: accountId, appId: appId, screen: target, over: shown))
         }
+        return true
     }
 
     private func hasMenu(_ app: AppListEntry) -> Bool {
