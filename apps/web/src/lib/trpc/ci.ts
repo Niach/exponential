@@ -386,7 +386,7 @@ export const ciRouter = router({
         .where(mine)
         .returning({ id: devices.id })
       if (updated.length === 0) throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
-      if (runner.enabled) void runnerBack().catch((err) => console.error(`[ci] dispatch failed`, err))
+      if (runner.enabled) void runnerBack(teams).catch((err) => console.error(`[ci] dispatch failed`, err))
       return { runner }
     }),
 
@@ -418,7 +418,7 @@ export const ciRouter = router({
       // Off pressed twice keeps what the first press remembered.
       const paused = input.paused && next.length === 0 ? (current.length > 0 ? current : device.pausedTeamIds) : []
       await ctx.db.update(devices).set({ runner, runnerTeamIds: next, runnerPausedTeamIds: paused }).where(mine)
-      if (added.length > 0) void runnerBack().catch((err) => console.error(`[ci] dispatch failed`, err))
+      if (added.length > 0) void runnerBack(added).catch((err) => console.error(`[ci] dispatch failed`, err))
       return { runnerTeamIds: next, runner }
     }),
 })

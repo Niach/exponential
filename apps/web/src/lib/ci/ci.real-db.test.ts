@@ -530,7 +530,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const past = new Date(Date.now() - 10 * 60_000)
     await db.update(devices).set({ lastSeenAt: past }).where(eq(devices.id, f.deviceRowId))
     await db.update(ciJobs).set({ lastBeatAt: past }).where(eq(ciJobs.id, build.id))
-    await runs.ciTick(new Date())
+    await runs.ciTick(new Date(), { teamId: f.teamId })
     // #EXP-2193: the first loss hands it back: queued, no runner, a dead token.
     const [requeued] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
     expect([requeued.status, requeued.runnerDeviceId, requeued.jobTokenHash, requeued.logKey]).toEqual([`queued`, null, null, null])
@@ -543,7 +543,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(again!.token).not.toBe(claimed!.token)
     await db.update(devices).set({ lastSeenAt: past }).where(eq(devices.id, f.deviceRowId))
     await db.update(ciJobs).set({ lastBeatAt: past }).where(eq(ciJobs.id, build.id))
-    await runs.ciTick(new Date())
+    await runs.ciTick(new Date(), { teamId: f.teamId })
     const [lost] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
     expect([lost.status, lost.conclusion, lost.reason]).toEqual([`completed`, `failure`, `runner_lost`])
     // Its dependent is skipped by the chain; the run is red.
@@ -557,7 +557,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const [build2] = await jobsOf((second as { runId: string }).runId)
     await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build2.id })
     // The clock checks timeouts before lost runners: timed_out wins.
-    await runs.ciTick(new Date(Date.now() + 61 * 60_000))
+    await runs.ciTick(new Date(Date.now() + 61 * 60_000), { teamId: f.teamId })
     const [timedOut] = await db.select().from(ciJobs).where(eq(ciJobs.id, build2.id))
     expect([timedOut.conclusion, timedOut.reason]).toEqual([`timed_out`, null])
   })
@@ -572,21 +572,21 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     // output or not), so it stays running.
     await db.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, f.deviceRowId))
     await db.update(ciJobs).set({ startedAt: new Date(Date.now() - 15 * 60_000), lastBeatAt: new Date(Date.now() - 15_000) }).where(eq(ciJobs.id, build.id))
-    await runs.ciTick(new Date())
+    await runs.ciTick(new Date(), { teamId: f.teamId })
     const [live] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
     expect([live.status, live.logBytes]).toEqual([`in_progress`, 0])
     // The daemon died mid-job and came back: the device is seen, the job never beats again.
     await db.update(ciJobs).set({ lastBeatAt: new Date(Date.now() - runs.JOB_SILENT_MS + 60_000) }).where(eq(ciJobs.id, build.id))
-    await runs.ciTick(new Date())
+    await runs.ciTick(new Date(), { teamId: f.teamId })
     expect((await db.select().from(ciJobs).where(eq(ciJobs.id, build.id)))[0]!.status).toBe(`in_progress`)
     await db.update(ciJobs).set({ lastBeatAt: new Date(Date.now() - runs.JOB_SILENT_MS - 60_000) }).where(eq(ciJobs.id, build.id))
-    await runs.ciTick(new Date())
+    await runs.ciTick(new Date(), { teamId: f.teamId })
     const [requeued] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
     expect([requeued.status, requeued.runnerDeviceId, requeued.requeuedAt !== null]).toEqual([`queued`, null, true])
     // A second silence fails it, with its real runner kept.
     expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build.id })).not.toBeNull()
     await db.update(ciJobs).set({ lastBeatAt: new Date(Date.now() - runs.JOB_SILENT_MS - 60_000) }).where(eq(ciJobs.id, build.id))
-    await runs.ciTick(new Date())
+    await runs.ciTick(new Date(), { teamId: f.teamId })
     const [lost] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
     expect([lost.status, lost.reason, lost.runnerDeviceId]).toEqual([`completed`, `runner_lost`, f.deviceRowId])
   })
@@ -918,32 +918,40 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(after).not.toContain(typecheck3.id)
   })
 
-  /** Runs `calls` while this holds the rows of `jobIds`, and lets go only once
-   *  every call waits in Postgres: they overlap for certain, not by luck. */
-  async function overlapping<T>(jobIds: string[], calls: Array<() => Promise<T>>, before?: () => Promise<unknown>): Promise<T[]> {
-    let started: Promise<T[]> | undefined
+  type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+  const holdJobs = (ids: string[]) => (tx: Tx) => tx.select({ id: ciJobs.id }).from(ciJobs).where(inArray(ciJobs.id, ids)).for(`update`)
+
+  /** Starts `calls` one after the other while this holds the rows of `hold`,
+   *  each once the one before waits in Postgres (or is done), then lets go:
+   *  they overlap in this order for certain, not by luck. */
+  async function overlapping<T>(hold: (tx: Tx) => Promise<unknown>, calls: Array<() => Promise<T>>, before?: () => Promise<unknown>): Promise<T[]> {
+    const started: Promise<T>[] = []
+    let done = 0
     await db.transaction(async (tx) => {
-      await tx.select({ id: ciJobs.id }).from(ciJobs).where(inArray(ciJobs.id, jobIds)).for(`update`)
+      await hold(tx)
       const me = Number((await tx.execute(sql`SELECT pg_backend_pid() AS pid`)).rows[0]!.pid)
       await before?.()
-      started = Promise.all(calls.map((call) => call()))
-      started.catch(() => {})
-      // Waiting for this transaction, or for one that waits for it.
-      await vi.waitFor(
-        async () => {
-          const { rows } = await db.execute(sql`
-            WITH waits AS MATERIALIZED (
-              SELECT pid, pg_blocking_pids(pid) AS by FROM pg_stat_activity
-              WHERE datname = current_database() AND wait_event_type = 'Lock'
-            )
-            SELECT count(*)::int AS n FROM waits w
-            WHERE ${me} = ANY(w.by) OR EXISTS (SELECT 1 FROM waits o WHERE o.pid = ANY(w.by) AND ${me} = ANY(o.by))`)
-          expect(Number(rows[0]!.n)).toBeGreaterThanOrEqual(calls.length)
-        },
-        { timeout: 15_000, interval: 20 }
-      )
+      for (const call of calls) {
+        const running = call()
+        started.push(running)
+        running.catch(() => {}).finally(() => done++)
+        // Waiting for this transaction, or for one that waits for it.
+        await vi.waitFor(
+          async () => {
+            const { rows } = await db.execute(sql`
+              WITH waits AS MATERIALIZED (
+                SELECT pid, pg_blocking_pids(pid) AS by FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+              )
+              SELECT count(*)::int AS n FROM waits w
+              WHERE ${me} = ANY(w.by) OR EXISTS (SELECT 1 FROM waits o WHERE o.pid = ANY(w.by) AND ${me} = ANY(o.by))`)
+            expect(Number(rows[0]!.n) + done).toBeGreaterThanOrEqual(started.length)
+          },
+          { timeout: 15_000, interval: 20 }
+        )
+      }
     })
-    return started!
+    return Promise.all(started)
   }
 
   const TWO_JOBS = {
@@ -973,10 +981,54 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     // dispatches take turns before they reach Postgres.
     vi.resetModules()
     const other = await import(`@/lib/ci/runs`)
-    await overlapping([typecheck!.id, contract!.id], [runs, other].map((server) => () => server.dispatchQueued({ teamId: f.teamId })), () => seen(new Date()))
+    await overlapping(holdJobs([typecheck!.id, contract!.id]), [runs, other].map((server) => () => server.dispatchQueued({ teamId: f.teamId })), () => seen(new Date()))
     const handed = (await db.select().from(deviceCommands).where(eq(deviceCommands.deviceRowId, f.deviceRowId))).map((c) => c.payload.jobId)
     expect(handed).toContain(contract!.id)
     expect(handed).not.toContain(typecheck!.id)
+  })
+
+  // #EXP-2963: a delete that cascades to a run's jobs and a change of that run
+  // took the same rows in different orders, and Postgres ended one of them.
+  describe(`deleting a team or repository while its CI runs change (#EXP-2963)`, () => {
+    /** A run whose jobs come last to first in the indexes a cascade reads. */
+    const world = async () => {
+      const f = await fixture()
+      const job = { runsOn: [`linux`], steps: [{ name: `s`, run: `true` }] }
+      const file = { version: 1, name: `ci`, on: { push: { branches: [`main`] } }, jobs: { a: job, b: job, c: job } }
+      const push = (sha: string) => runs.startRun({ repositoryId: f.repositoryId, sha: sha.repeat(40), trigger: `push`, ref: `main`, file })
+      const { runId } = (await push(`1`)) as { runId: string }
+      const jobs = (await jobsOf(runId)).map((row) => row.id)
+      // Queued long enough that the clock flags all three.
+      const queuedAt = new Date(Date.now() - 2 * 3_600_000)
+      for (const id of [...jobs].reverse()) for (const status of [`in_progress`, `queued`] as const) await db.update(ciJobs).set({ status, queuedAt }).where(eq(ciJobs.id, id))
+      const remove = {
+        team: () => db.delete(teams).where(eq(teams.id, f.teamId)).then(() => null),
+        repository: () => db.delete(repositories).where(eq(repositories.id, f.repositoryId)).then(() => null),
+      }
+      return { ...f, runId, jobs, push, remove, tick: () => runs.ciTick(new Date(), { teamId: f.teamId }).then(() => null) }
+    }
+
+    it.each([`team`, `repository`] as const)(`the clock's change of a run, then the %s's delete`, async (what) => {
+      const w = await world()
+      await overlapping(holdJobs([w.jobs[1]!]), [w.tick, w.remove[what]])
+      expect(await jobsOf(w.runId)).toEqual([])
+    })
+
+    it(`a repository's delete, then a runner's claim: there is no job any more`, async () => {
+      const w = await world()
+      const claims = await overlapping(
+        (tx) => tx.select({ id: ciRuns.id }).from(ciRuns).where(eq(ciRuns.id, w.runId)).for(`update`),
+        [w.remove.repository, () => runs.claimJob({ userId: w.userId, deviceId: w.deviceId, jobId: w.jobs[0]! })]
+      )
+      expect(claims).toEqual([null, null])
+    })
+
+    it(`the clock's change of a run, then a push that marks the team's jobs as waiting`, async () => {
+      const w = await world()
+      const away = () => db.update(devices).set({ lastSeenAt: new Date(Date.now() - 3_600_000) }).where(eq(devices.id, w.deviceRowId))
+      const [, started] = await overlapping<unknown>(holdJobs([w.jobs[1]!]), [w.tick, async () => (await away(), w.push(`2`))])
+      expect(started).toMatchObject({ started: true })
+    })
   })
 
   it(`a burst of dispatches for one team shares its turns and never fills the connection pool (#EXP-2953)`, async () => {
@@ -998,7 +1050,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
       const { runId } = (await runs.startRun({ repositoryId: f.repositoryId, sha: sha.repeat(40), trigger: `push`, ref: `main`, file: TWO_JOBS })) as { runId: string }
       jobs.push((await jobsOf(runId))[0]!.id)
     }
-    const claims = await overlapping(jobs, jobs.map((jobId) => () => runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId })))
+    const claims = await overlapping(holdJobs(jobs), jobs.map((jobId) => () => runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId })))
     expect(claims.filter((claim) => claim !== null)).toHaveLength(1)
   })
 
@@ -1013,10 +1065,10 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     // file's queued jobs in the shared database too.
     const queued = (minutes: number) => db.update(ciJobs).set({ queuedAt: new Date(Date.now() - minutes * 60_000) }).where(eq(ciJobs.id, mac.id))
     await queued(7 * 24 * 60 - 120)
-    await runs.ciTick()
+    await runs.ciTick(new Date(), { teamId: f.teamId })
     expect((await db.select().from(ciJobs).where(eq(ciJobs.id, mac.id)))[0]!.status).toBe(`queued`)
     await queued(7 * 24 * 60 + 1)
-    await runs.ciTick()
+    await runs.ciTick(new Date(), { teamId: f.teamId })
     const [done] = await db.select().from(ciJobs).where(eq(ciJobs.id, mac.id))
     expect([done.status, done.conclusion, done.reason]).toEqual([`completed`, `timed_out`, `unclaimed`])
     const check = await macCheck()

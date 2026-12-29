@@ -16,6 +16,9 @@ if (!ready.ok) console.info(`[waiting.real-db] skipped: ${ready.reason}`)
 
 const runs = await import(`@/lib/ci/runs`)
 const { ciRouter } = await import(`@/lib/trpc/ci`)
+// What planning loads on first use: loaded here, a busy machine does not count
+// it against the first case's wait (#EXP-2964).
+for (const load of [() => import(`@/lib/ecode/jobs`), () => import(`@/lib/trpc/devices`), () => import(`@/lib/ci/secrets`), () => import(`@/lib/merge-train/worker`)]) await load()
 
 const made = { teams: [] as string[], users: [] as string[] }
 afterAll(async () => {
@@ -182,7 +185,7 @@ describe.skipIf(!ready.ok)(`#EXP-2942: runs wait for a CI runner`, { timeout: 30
     const old = idOf(await w.push(`1`))
     expect((await jobsOf(old)).map((job) => job.heldReason)).toEqual([null, null])
     await w.seen(ago(3_600_000))
-    await runs.ciTick()
+    await runs.ciTick(new Date(), { teamId: w.teamId })
     expect((await jobsOf(old)).map((job) => job.heldReason)).toEqual([`offline`, `offline`])
     file = undefined
     const next = idOf(await w.push(`2`))
@@ -206,13 +209,28 @@ describe.skipIf(!ready.ok)(`#EXP-2942: runs wait for a CI runner`, { timeout: 30
     expect(await db.select().from(commitChecks).where(eq(commitChecks.repositoryId, w.repoId))).toEqual([])
   })
 
+  // #EXP-2964, #EXP-2962: the real-DB files share one database, and a tick for
+  // every team planned the other files' runs from its own file.
+  it(`a tick or a runner switched on for one team leaves another team's runs alone`, async () => {
+    const [mine, other] = [await world(`away`), await world(`away`)]
+    const runId = idOf(await other.push(`1`))
+    await other.seen(new Date())
+    const own = idOf(await mine.push(`1`))
+    file = JSON.stringify(PIPELINE)
+    await mine.seen(new Date())
+    await runs.ciTick(new Date(), { teamId: mine.teamId })
+    await runs.runnerBack([mine.teamId])
+    await vi.waitFor(async () => expect((await jobsOf(own)).map((job) => job.check)).toEqual([`build`, `lint`]))
+    expect((await jobsOf(runId)).map((job) => job.check)).toEqual([`pipeline`])
+  })
+
   it(`a re-run of an older commit leaves the newest one waiting`, async () => {
     const w = await world(`away`)
     const one = await w.pr(1)
     const old = idOf(await w.prPush(one, `1`))
     const newest = idOf(await w.prPush(one, `2`))
     await runs.rerunRun({ runId: old, failedOnly: false, userId: null })
-    await runs.ciTick()
+    await runs.ciTick(new Date(), { teamId: w.teamId })
     expect((await jobsOf(newest)).map((job) => job.status)).toEqual([`queued`])
   })
 
@@ -291,7 +309,7 @@ describe.skipIf(!ready.ok)(`#EXP-2942: runs wait for a CI runner`, { timeout: 30
     const pr = await w.pr(1)
     const runId = idOf(await w.prPush(pr, `1`))
     await aged(runId, 8 * 24 * 3_600_000)
-    await runs.ciTick()
+    await runs.ciTick(new Date(), { teamId: w.teamId })
     await runs.rerunRun({ runId, failedOnly: true, userId: null })
     await w.seen(new Date())
     file = JSON.stringify(PIPELINE)
@@ -308,10 +326,10 @@ describe.skipIf(!ready.ok)(`#EXP-2942: runs wait for a CI runner`, { timeout: 30
     const day = 24 * 3_600_000
     // Another file's tick runs an hour ahead.
     await aged(runId, 7 * day - 2 * 3_600_000)
-    await runs.ciTick()
+    await runs.ciTick(new Date(), { teamId: w.teamId })
     expect((await jobsOf(runId))[0]!.status).toBe(`queued`)
     await aged(runId, 7 * day + 60_000)
-    await runs.ciTick()
+    await runs.ciTick(new Date(), { teamId: w.teamId })
     const [job] = await jobsOf(runId)
     expect([job!.status, job!.conclusion, job!.reason]).toEqual([`completed`, `timed_out`, `unclaimed`])
     expect((await w.all())[0]).toMatchObject({ state: `failure`, conclusion: `failure` })

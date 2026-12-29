@@ -87,7 +87,7 @@ describe.skipIf(!ready.ok)(`GitHub Actions ingest`, { timeout: 30_000 }, () => {
     await gh.ingestWorkflowJob({ fullName: f.fullName, installationId: 7, job })
     // A queued GitHub job is GitHub's: our dispatcher and clock leave it.
     expect(await runs.dispatchQueued({ teamId: f.teamId })).toBe(0)
-    await runs.ciTick()
+    await runs.ciTick(new Date(), { teamId: f.teamId })
     await gh.ingestWorkflowJob({
       fullName: f.fullName,
       installationId: 7,
