@@ -404,8 +404,38 @@ jobs:
           fi
       # This runner is a clean Mac, thrown away afterwards: install the dmg
       # as a person does, open it, run the real service, remove it all.
-      - name: Install, open and remove ARC (smoke)
-        run: apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "${{ steps.dmg.outputs.path }}" "${{ steps.arc.outputs.signed }}"
+      # The newest published ARC.dmg older than this build, to update over.
+      - name: An earlier ARC to update
+        id: earlier
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          this="$(dist/ARC.app/Contents/MacOS/exponential version | awk '{ print $NF }')"
+          tags="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=60" --jq '.[] | select(.draft | not) | select(.tag_name | startswith("cli-")) | select(any(.assets[]; .name == "ARC.dmg")) | .tag_name')"
+          for tag in $(sort -t v -k 2 -rV <<<"$tags"); do
+            version="${tag##*v}"
+            [ "$version" != "$this" ] && [ "$(printf '%s\n' "$version" "$this" | sort -V | tail -1)" = "$this" ] || continue
+            mkdir -p "$RUNNER_TEMP/earlier"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern ARC.dmg --dir "$RUNNER_TEMP/earlier"
+            echo "$tag -> $this"
+            echo "path=$RUNNER_TEMP/earlier/ARC.dmg" >> "$GITHUB_OUTPUT"
+            break
+          done
+      - name: Install, open, update and remove ARC (smoke)
+        env:
+          SMOKE_PICTURES: ${{ runner.temp }}/pictures
+          DMG: ${{ steps.dmg.outputs.path }}
+          SIGNED: ${{ steps.arc.outputs.signed }}
+          EARLIER: ${{ steps.earlier.outputs.path }}
+        run: apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "$DMG" "$SIGNED" "$EARLIER"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: arc-app-pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
       # Only a signed ARC.dmg that passed the smoke test (Gatekeeper and the
       # stapled ticket included) reaches the release.
       - uses: actions/upload-artifact@v4
