@@ -1,0 +1,198 @@
+name: smoke-arc-installer
+
+# #ARC-44: ARC as a person gets it on Windows, from released (test) builds:
+#   install   the older ARC-Setup.exe on a clean machine, a scripted phone
+#             scans and signs in, a question and its answer, the newer version
+#             over it (also while an answer runs), removed as "Installed apps"
+#             does, installed again.
+#   voice     a computer without Microsoft's Visual C++ runtime: does it hear
+#             a question? (backend-arc's examples/arc_installed.rs, both.)
+# The server and Claude's API are small stand-ins on this machine (tests/rig),
+# and must stay so: NEVER run this against a real Exponential. The job log is
+# public. In `install` the internet is blocked for the installed programs; in
+# `voice` they load the speech models, so only our own servers are.
+# Made-up accounts, no secrets. By hand, and on a push to a branch named
+# exp/arc-installer*. Not part of `gate`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      older:
+        description: The version that is installed first (the tag cli-test-v… or cli-v…)
+        default: "0.14.220"
+      newer:
+        description: The version installed over it, also the one `voice` takes
+        default: "0.14.221"
+      expect:
+        description: What `voice` has to find without the runtime's files
+        type: choice
+        options: [deaf, hears]
+        default: deaf
+  push:
+    branches: ['exp/arc-installer**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke-arc-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OLDER: ${{ inputs.older || '0.14.220' }}
+  NEWER: ${{ inputs.newer || '0.14.221' }}
+  EXPECT: ${{ inputs.expect || 'deaf' }}
+
+jobs:
+  driver:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+          cache-on-failure: true
+      - uses: ./.github/actions/cargo-fetch
+      - name: Build the test program
+        shell: bash
+        env:
+          # It runs without the Visual C++ runtime, too.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          set -euo pipefail
+          cargo build -p backend-arc --example arc_installed --release --locked --manifest-path apps/desktop/Cargo.toml --message-format=json-render-diagnostics \
+            | jq -r 'select(.executable != null) | .executable' | tr -d '\r' > programs.txt
+          mkdir -p driver
+          cp "$(cygpath -u "$(tail -1 programs.txt)")" driver/arc_installed.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: driver
+          path: driver
+          retention-days: 3
+
+  windows:
+    needs: driver
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [install, voice]
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      RUN: ${{ matrix.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: driver
+          path: ${{ runner.temp }}/driver
+
+      - name: The installers, as released
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for version in $([ "$RUN" = voice ] && echo "$NEWER" || echo "$OLDER $NEWER"); do
+            dir="$(cygpath -u "$RUNNER_TEMP")/setup/$version"
+            mkdir -p "$dir"
+            got=""
+            for tag in "cli-test-v$version" "cli-v$version"; do
+              if gh release download "$tag" -R "$GITHUB_REPOSITORY" -p ARC-Setup.exe -p SHA256SUMS.txt -D "$dir" --clobber; then got="$tag"; break; fi
+            done
+            [ -n "$got" ] || { echo "::error::no release has ARC-Setup.exe $version"; exit 1; }
+            (cd "$dir" && grep -E ' \*?ARC-Setup\.exe$' SHA256SUMS.txt | sha256sum -c -)
+            echo "$got"
+          done
+
+      - name: Claude's program, without a login
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          # As ARC itself installs it.
+          Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
+          & "$env:USERPROFILE\.local\bin\claude.exe" --version
+          exit $LASTEXITCODE
+
+      - name: No way to our servers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "$env:LOCALAPPDATA\Programs\Exponential CLI"
+          if (Test-Path $dir) { throw "$dir is there already" }
+          $ours = 'app.exponential.at', 'relay.exponential.at', 'exponential.at', 'staging.exponential.at', 'agentremotecontrols.com'
+          $ips = $ours | ForEach-Object { try { [Net.Dns]::GetHostAddresses($_) } catch { } } | ForEach-Object IPAddressToString | Sort-Object -Unique
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" ("`r`n" + (($ours | ForEach-Object { "127.0.0.1 $_" }) -join "`r`n"))
+          Clear-DnsClientCache
+          # `install` needs nothing from the internet, `voice` its models.
+          $blocked = if ($env:RUN -eq 'install') {
+            '1.0.0.0-9.255.255.255', '11.0.0.0-126.255.255.255', '128.0.0.0-172.15.255.255', '172.32.0.0-192.167.255.255', '192.169.0.0-223.255.255.255', '2000::/3'
+          } else { $ips }
+          Set-NetFirewallProfile -All -Enabled True
+          # A copy at the place of the program proves that the rule holds.
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "$env:SystemRoot\System32\curl.exe" "$dir\exponential.exe"
+          $to = if ($env:RUN -eq 'install') { 'https://github.com' } else { "http://$($ips | Where-Object { $_ -notmatch ':' } | Select-Object -First 1)" }
+          & "$dir\exponential.exe" -ksS -m 20 -o NUL $to
+          if ($LASTEXITCODE -ne 0) { throw 'not reachable even before the block: the check below would prove nothing' }
+          foreach ($name in 'exponential', 'exponential-service', 'ARC') {
+            New-NetFirewallRule -DisplayName "blocked: $name" -Direction Outbound -Action Block -Program "$dir\$name.exe" -RemoteAddress $blocked | Out-Null
+          }
+          & "$dir\exponential.exe" -ksS -m 20 -o NUL $to
+          if ($LASTEXITCODE -eq 0) { throw 'the block does not hold' }
+          Remove-Item -Recurse -Force $dir
+          Write-Host 'the installed programs do not reach our servers'
+          exit 0
+
+      - name: ${{ matrix.run }}
+        id: run
+        shell: pwsh
+        timeout-minutes: 55
+        run: |
+          $setup = "$env:RUNNER_TEMP\setup"; $out = "$env:RUNNER_TEMP\arc-out"
+          $script = "$PWD\apps\desktop\crates\arc-tray\packaging\window-windows.ps1"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          # A person's computer has none of the runner's own tools in its PATH;
+          # some bring the runtime's files along.
+          $root = $env:SystemRoot
+          $env:PATH = "$root\System32;$root;$root\System32\Wbem;$root\System32\WindowsPowerShell\v1.0;$env:ProgramFiles\PowerShell\7;$env:ProgramFiles\Git\cmd;$env:USERPROFILE\.local\bin"
+          $program = "$env:RUNNER_TEMP\driver\arc_installed.exe"
+          if ($env:RUN -eq 'install') {
+            & $program install "$setup\$env:OLDER\ARC-Setup.exe" "$setup\$env:NEWER\ARC-Setup.exe" $env:OLDER $env:NEWER $script $out 2>&1 | Tee-Object "$out\log.txt"
+          } else {
+            & $program voice "$setup\$env:NEWER\ARC-Setup.exe" $env:NEWER $env:EXPECT $script $out 2>&1 | Tee-Object "$out\log.txt"
+          }
+          exit $LASTEXITCODE
+
+      # Only once nothing holds a secret of the stand-in (all have one mark)
+      # or the account's address.
+      - name: Collect the logs, without a secret or an address
+        id: collect
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = "$env:RUNNER_TEMP\arc-out"; $root = "$env:APPDATA\exponential"
+          if (Test-Path $root) {
+            Get-ChildItem -Recurse -File $root | Where-Object { $_.Name -like '*.log*' -or $_.Name -eq 'deaf.json' } | ForEach-Object {
+              $to = Join-Path "$out\logs" ([IO.Path]::GetRelativePath($root, $_.FullName))
+              New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+              Copy-Item $_.FullName $to
+            }
+          }
+          $texts = Get-ChildItem -Recurse -File $out | Where-Object Extension -ne '.png'
+          $bad = $texts | Where-Object { Select-String -Quiet -LiteralPath $_.FullName -SimpleMatch -Pattern 'standin-secret-', 'expu_', '@example.test' }
+          if ($bad) { $bad | ForEach-Object { Write-Host "::error::a secret or the address is in $($_.Name)" }; exit 1 }
+          if (Test-Path "$out\report.md") { Get-Content "$out\report.md" | Add-Content $env:GITHUB_STEP_SUMMARY }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+        with:
+          name: arc-installer-${{ matrix.run }}
+          path: ${{ runner.temp }}/arc-out
+          retention-days: 3
