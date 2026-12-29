@@ -918,6 +918,90 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(after).not.toContain(typecheck3.id)
   })
 
+  /** Runs `calls` while this holds the rows of `jobIds`, and lets go only once
+   *  every call waits in Postgres: they overlap for certain, not by luck. */
+  async function overlapping<T>(jobIds: string[], calls: Array<() => Promise<T>>, before?: () => Promise<unknown>): Promise<T[]> {
+    let started: Promise<T[]> | undefined
+    await db.transaction(async (tx) => {
+      await tx.select({ id: ciJobs.id }).from(ciJobs).where(inArray(ciJobs.id, jobIds)).for(`update`)
+      const me = Number((await tx.execute(sql`SELECT pg_backend_pid() AS pid`)).rows[0]!.pid)
+      await before?.()
+      started = Promise.all(calls.map((call) => call()))
+      started.catch(() => {})
+      // Waiting for this transaction, or for one that waits for it.
+      await vi.waitFor(
+        async () => {
+          const { rows } = await db.execute(sql`
+            WITH waits AS MATERIALIZED (
+              SELECT pid, pg_blocking_pids(pid) AS by FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'
+            )
+            SELECT count(*)::int AS n FROM waits w
+            WHERE ${me} = ANY(w.by) OR EXISTS (SELECT 1 FROM waits o WHERE o.pid = ANY(w.by) AND ${me} = ANY(o.by))`)
+          expect(Number(rows[0]!.n)).toBeGreaterThanOrEqual(calls.length)
+        },
+        { timeout: 15_000, interval: 20 }
+      )
+    })
+    return started!
+  }
+
+  const TWO_JOBS = {
+    version: 1,
+    name: `ci`,
+    on: { push: { branches: [`main`] } },
+    jobs: {
+      typecheck: { runsOn: [`linux`], steps: [{ name: `tsc`, run: `tsc` }] },
+      contract: { runsOn: [`linux`], steps: [{ name: `replay`, run: `true` }] },
+    },
+  }
+
+  it(`overlapping dispatches hand a one-slot runner one job, the one expected to finish first (#EXP-2953)`, async () => {
+    const f = await fixture()
+    const plan = async (sha: string) =>
+      jobsOf(((await runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `push`, ref: `main`, file: TWO_JOBS })) as { runId: string }).runId)
+    const t0 = Date.now()
+    for (const [job, minutes] of (await plan(`1`.repeat(40))).map((job) => [job, job.check === `typecheck` ? 30 : 0.1] as const)) {
+      const claimed = await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: job.id, now: new Date(t0) })
+      await runs.finishJob({ jobId: job.id, token: claimed!.token, conclusion: `success`, now: new Date(t0 + minutes * 60_000) })
+    }
+    // Planned while the runner is away, so both jobs wait for the first dispatch.
+    const seen = (at: Date) => db.update(devices).set({ lastSeenAt: at }).where(eq(devices.id, f.deviceRowId))
+    await seen(new Date(t0 - 60 * 60_000))
+    const [typecheck, contract] = await plan(`2`.repeat(40))
+    // Another copy of the module = another server process: in one, a team's
+    // dispatches take turns before they reach Postgres.
+    vi.resetModules()
+    const other = await import(`@/lib/ci/runs`)
+    await overlapping([typecheck!.id, contract!.id], [runs, other].map((server) => () => server.dispatchQueued({ teamId: f.teamId })), () => seen(new Date()))
+    const handed = (await db.select().from(deviceCommands).where(eq(deviceCommands.deviceRowId, f.deviceRowId))).map((c) => c.payload.jobId)
+    expect(handed).toContain(contract!.id)
+    expect(handed).not.toContain(typecheck!.id)
+  })
+
+  it(`a burst of dispatches for one team shares its turns and never fills the connection pool (#EXP-2953)`, async () => {
+    const f = await fixture()
+    const { pool } = await import(`@/db/connection`)
+    await runs.startRun({ repositoryId: f.repositoryId, sha: `1`.repeat(40), trigger: `push`, ref: `main`, file: TWO_JOBS })
+    let waiting = 0
+    const watch = setInterval(() => (waiting = Math.max(waiting, pool.waitingCount)), 1)
+    await Promise.all(Array.from({ length: 50 }, () => runs.dispatchQueued({ teamId: f.teamId })))
+    clearInterval(watch)
+    expect(waiting).toBe(0)
+    expect(await db.select().from(deviceCommands).where(eq(deviceCommands.deviceRowId, f.deviceRowId))).toHaveLength(1)
+  })
+
+  it(`overlapping claims of two runs' jobs never fill a one-slot runner twice (#EXP-2953)`, async () => {
+    const f = await fixture()
+    const jobs = []
+    for (const sha of [`1`, `2`]) {
+      const { runId } = (await runs.startRun({ repositoryId: f.repositoryId, sha: sha.repeat(40), trigger: `push`, ref: `main`, file: TWO_JOBS })) as { runId: string }
+      jobs.push((await jobsOf(runId))[0]!.id)
+    }
+    const claims = await overlapping(jobs, jobs.map((jobId) => () => runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId })))
+    expect(claims.filter((claim) => claim !== null)).toHaveLength(1)
+  })
+
   it(`a job no runner claims within queuedLimitMinutes ends timed_out (unclaimed) on its check row (#EXP-1862)`, async () => {
     const f = await fixture()
     const runId = ((await runs.startRun({ repositoryId: f.repositoryId, sha: `f`.repeat(40), trigger: `push`, ref: `main`, file: PIPELINE })) as { runId: string }).runId

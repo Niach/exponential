@@ -22,6 +22,10 @@ const relay = vi.hoisted(() => ({
   on: false,
   nudges: [] as Array<{ userId: string; deviceId: string }>,
 }))
+// #EXP-2953: not the CI clock. In the year 2000 every runner is online and a
+// hand-out is long stale by the real clock, so it moved the jobs of the CI
+// suites beside this one.
+vi.mock(`@/lib/ci/runs`, async (importOriginal) => ({ ...(await importOriginal<object>()), ciTick: async () => 0 }))
 vi.mock(`@/lib/pull-requests`, () => ({ syncPullRequestBodies: async () => {} }))
 vi.mock(`@/lib/integrations/notifications`, () => ({
   notifySessionAsk: async () => {},

@@ -667,7 +667,7 @@ function deviceReportsProfile(
  * (FEED-36: a second "Update now" click is the same wish, not an error).
  */
 export async function queueDeviceCommand(
-  db: Context[`db`],
+  db: Pick<Context[`db`], `select` | `insert`>,
   args: {
     deviceRowId: string
     userId: string
@@ -675,6 +675,8 @@ export async function queueDeviceCommand(
     kind: string
     payload: Record<string, string | number | boolean>
     onDuplicate: `conflict` | `reuse`
+    /** false = inside a transaction: the caller nudges once it is committed. */
+    nudge?: boolean
   }
 ): Promise<{ id: string }> {
   const [dup] = await db
@@ -706,7 +708,7 @@ export async function queueDeviceCommand(
       payload: args.payload,
     })
     .returning({ id: deviceCommands.id })
-  nudgeDevice(args.userId, args.deviceId)
+  if (args.nudge !== false) nudgeDevice(args.userId, args.deviceId)
   return { id: command.id }
 }
 
