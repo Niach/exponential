@@ -266,6 +266,11 @@ pub fn approve(_: bool) -> anyhow::Result<()> {
 
 #[cfg(windows)]
 fn start_launcher() -> anyhow::Result<()> {
+    // It starts the daemon itself, which an update ends for a moment. A second
+    // one would wait for its place and undo the next stop.
+    if runner_service::win::launcher_runs() {
+        return Ok(());
+    }
     let (launcher, log, args) = computer::run_command().context("the start entry is damaged: run `exponential daemon install`")?;
     runner_service::win::start_service(&launcher, &log, &args).with_context(|| format!("start {}", launcher.display()))
 }
