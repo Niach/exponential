@@ -13363,6 +13363,7 @@ dependencies = [
  "chat-store",
  "coding",
  "data-encoding",
+ "dirs 6.0.0",
  "domain",
  "eagent",
  "emcp",
