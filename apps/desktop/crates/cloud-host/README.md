@@ -38,6 +38,16 @@ v1.18 microVM and dials out to apps/web. The guest side is in
   places the device on this host from its newest snapshot and boots it
   without an install token; no backup = an error (the scheduler resets).
 
+## Commands
+
+The connection never waits for a VM: meters go out every minute whatever the
+VMs do, because a host that is silent for three minutes counts as lost. One
+VM's commands run in the order they came, up to four VMs side by side. A VM
+that is busy with a long job is reported with its last saved state and meters.
+A command that had not started when its connection ended is dropped. The
+scheduler asks again for what follows from the device's state (create, suspend,
+resume, the regular jobs), but not for a person's reset, delete or restart.
+
 ## Abuse controls (#EXP-2367)
 
 The daemon's own tick (`watchdog.sampleSecs`, 60 s; runs without the server):

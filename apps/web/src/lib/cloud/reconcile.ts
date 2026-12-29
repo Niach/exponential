@@ -235,6 +235,9 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
       // ── what only an action event can say ────────────────────────────
       const pending = firstEvent.get(device.id)
       if (pending) {
+        // Both take the disk and the backups away: a running backup ends
+        // first (the host would only wait for it).
+        if ((pending.name === `delete` || pending.name === `reset`) && device.hostId && input.backingUp.has(device.id)) break tick
         if (pending.name === `delete`) {
           if (device.hostId) {
             if (!connected) break tick

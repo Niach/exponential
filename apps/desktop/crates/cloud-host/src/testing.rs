@@ -4,7 +4,8 @@
 //! `write <path> <contents>`.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, Result};
@@ -22,6 +23,10 @@ pub struct FakePlatform {
     fail_api: Mutex<Option<String>>,
     fail_exec: Mutex<Option<(String, String)>>,
     next_pid: Mutex<u32>,
+    /// Commands starting with this block until it is released.
+    hold: Mutex<Option<String>>,
+    released: Condvar,
+    held: AtomicBool,
 }
 
 impl FakePlatform {
@@ -49,6 +54,24 @@ impl FakePlatform {
     pub fn fail_exec(&self, prefix: &str, err: &str) {
         *self.fail_exec.lock().unwrap() = Some((prefix.into(), err.into()));
     }
+    pub fn hold_exec(&self, prefix: &str) {
+        self.held.store(false, Ordering::SeqCst);
+        *self.hold.lock().unwrap() = Some(prefix.into());
+    }
+    pub fn release_exec(&self) {
+        *self.hold.lock().unwrap() = None;
+        self.released.notify_all();
+    }
+    /// Until a command is blocked by [`FakePlatform::hold_exec`].
+    pub async fn wait_held(&self) {
+        for _ in 0..1000 {
+            if self.held.load(Ordering::SeqCst) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("no command reached the hold");
+    }
     fn push(&self, line: String) {
         self.log.lock().unwrap().push(line);
     }
@@ -58,6 +81,12 @@ impl Platform for FakePlatform {
     fn exec(&self, cmd: &Cmd) -> Result<String> {
         let line = cmd.to_string();
         self.push(line.clone());
+        let mut hold = self.hold.lock().unwrap();
+        while hold.as_ref().is_some_and(|p| line.starts_with(p.as_str())) {
+            self.held.store(true, Ordering::SeqCst);
+            hold = self.released.wait(hold).unwrap();
+        }
+        drop(hold);
         if let Some((prefix, err)) = &*self.fail_exec.lock().unwrap() {
             if line.starts_with(prefix.as_str()) {
                 bail!("{err}");

@@ -101,10 +101,23 @@ pub struct MeterReport {
     pub throttled: bool,
 }
 
+/// One VM on this box.
+struct Entry {
+    slot: u32,
+    /// Locked for as long as an operation needs the VM (a snapshot, a disk
+    /// copy). NEVER taken while `Host::vms` is held.
+    rec: Arc<Mutex<VmRecord>>,
+    /// The record as last saved, readable while an operation holds `rec`:
+    /// what the server hears must not wait for one VM's long job.
+    seen: VmRecord,
+    cpu_usec: Option<u64>,
+}
+
 pub struct Host {
     pub cfg: HostConfig,
     pub(crate) p: Arc<dyn Platform>,
-    vms: Mutex<BTreeMap<String, Arc<Mutex<VmRecord>>>>,
+    /// Held for map reads and writes only. Lock order: a record, then this.
+    vms: Mutex<BTreeMap<String, Entry>>,
     /// Audit events not yet sent to the server (also in `audit.jsonl`).
     outbox: Mutex<Vec<AuditEvent>>,
     /// Per-VM operations that may outlast the record lock (backup, restore,
@@ -142,7 +155,7 @@ impl Host {
                 let path = e?.path().join("record.json");
                 if let Ok(text) = std::fs::read_to_string(&path) {
                     let rec: VmRecord = serde_json::from_str(&text).with_context(|| format!("{}", path.display()))?;
-                    vms.insert(rec.id.clone(), Arc::new(Mutex::new(rec)));
+                    vms.insert(rec.id.clone(), Entry { slot: rec.slot, seen: rec.clone(), cpu_usec: None, rec: Arc::new(Mutex::new(rec)) });
                 }
             }
         }
@@ -174,7 +187,21 @@ impl Host {
     }
 
     pub fn get(&self, id: &str) -> Option<VmRecord> {
-        self.vms.lock().unwrap().get(id).map(|r| r.lock().unwrap().clone())
+        let cell = self.vm(id).ok()?;
+        let rec = cell.lock().unwrap().clone();
+        Some(rec)
+    }
+
+    /// Every VM and its last saved state; never waits for a running operation.
+    pub fn states(&self) -> Vec<(String, VmState)> {
+        self.vms.lock().unwrap().iter().map(|(id, e)| (id.clone(), e.seen.state)).collect()
+    }
+
+    /// Every VM's meters as last read; never waits for a running operation.
+    /// Complete on purpose: the server takes a missing VM for a lost one.
+    pub fn reports(&self) -> Vec<MeterReport> {
+        let now = self.p.now_unix_ms();
+        self.vms.lock().unwrap().values().map(|e| report(&e.seen, e.cpu_usec, now)).collect()
     }
 
     pub(crate) fn vm_gate(&self, id: &str) -> Gate<'_> {
@@ -187,7 +214,7 @@ impl Host {
     }
 
     pub(crate) fn vm(&self, id: &str) -> Result<Arc<Mutex<VmRecord>>> {
-        self.vms.lock().unwrap().get(id).cloned().ok_or_else(|| anyhow!("unknown vm {id}"))
+        self.vms.lock().unwrap().get(id).map(|e| e.rec.clone()).ok_or_else(|| anyhow!("unknown vm {id}"))
     }
 
     pub(crate) fn run(&self, cmds: Vec<Cmd>) -> Result<()> {
@@ -198,17 +225,15 @@ impl Host {
     }
 
     pub(crate) fn save(&self, rec: &VmRecord) -> Result<()> {
+        if let Some(e) = self.vms.lock().unwrap().get_mut(&rec.id) {
+            e.seen = rec.clone();
+        }
         let layout = self.cfg.layout(&rec.id);
         std::fs::create_dir_all(&layout.vm_dir)?;
         let tmp = layout.vm_dir.join("record.json.tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(rec)?)?;
         std::fs::rename(&tmp, layout.record())?;
         Ok(())
-    }
-
-    fn free_slot(&self) -> Result<u32> {
-        let used: Vec<u32> = self.vms.lock().unwrap().values().map(|r| r.lock().unwrap().slot).collect();
-        (0..self.cfg.max_vms).find(|s| !used.contains(s)).ok_or_else(|| anyhow!("no free VM slot on this host"))
     }
 
     fn netns_rules_path(&self, id: &str) -> PathBuf {
@@ -242,8 +267,7 @@ impl Host {
         if !self.cfg.image_dir(image_version).join("rootfs.ext4").exists() {
             bail!("image {image_version} is not on this host");
         }
-        let slot = self.free_slot()?;
-        let mut rec = VmRecord {
+        let new_record = |slot: u32| VmRecord {
             id: id.to_string(),
             tier,
             image_version: image_version.to_string(),
@@ -268,8 +292,21 @@ impl Host {
             watch: WatchState::default(),
             backup_at_ms: None,
         };
-        let cell = Arc::new(Mutex::new(rec.clone()));
-        self.vms.lock().unwrap().insert(id.to_string(), cell.clone());
+        // The slot is taken in the same step it is chosen in: VMs are placed
+        // side by side.
+        let (mut rec, cell) = {
+            let mut vms = self.vms.lock().unwrap();
+            if vms.contains_key(id) {
+                bail!("vm {id} exists");
+            }
+            let slot = (0..self.cfg.max_vms)
+                .find(|s| vms.values().all(|e| e.slot != *s))
+                .ok_or_else(|| anyhow!("no free VM slot on this host"))?;
+            let rec = new_record(slot);
+            let cell = Arc::new(Mutex::new(rec.clone()));
+            vms.insert(id.to_string(), Entry { slot, rec: cell.clone(), seen: rec.clone(), cpu_usec: None });
+            (rec, cell)
+        };
         std::fs::create_dir_all(self.cfg.layout(id).vm_dir)?;
         self.save(&rec)?;
         let result = (|| -> Result<()> {
@@ -360,6 +397,10 @@ impl Host {
     pub fn suspend(&self, id: &str) -> Result<VmRecord> {
         let cell = self.vm(id)?;
         let mut rec = cell.lock().unwrap();
+        // Sent again after a reconnect that came before the first one ended.
+        if rec.state == VmState::Suspended {
+            return Ok(rec.clone());
+        }
         if rec.state != VmState::Running {
             bail!("vm {id} is {:?}, not running", rec.state);
         }
@@ -396,6 +437,10 @@ impl Host {
     pub fn resume(&self, id: &str, key: Option<Secret>, image_version: &str) -> Result<VmRecord> {
         let cell = self.vm(id)?;
         let mut rec = cell.lock().unwrap();
+        // Sent again, like a repeated suspend.
+        if rec.state == VmState::Running {
+            return Ok(rec.clone());
+        }
         if rec.state != VmState::Suspended {
             bail!("vm {id} is {:?}, not suspended", rec.state);
         }
@@ -568,8 +613,25 @@ impl Host {
     pub fn meter(&self, id: &str) -> Result<MeterReport> {
         let cell = self.vm(id)?;
         let mut rec = cell.lock().unwrap();
+        self.meter_locked(&mut rec)
+    }
+
+    /// Read the meters of every VM no operation holds right now; the others
+    /// keep their last reading (see [`Host::reports`]) until the next pass.
+    pub fn refresh_meters(&self) {
+        for id in self.ids() {
+            let Ok(cell) = self.vm(&id) else { continue };
+            let Ok(mut rec) = cell.try_lock() else { continue };
+            if let Err(e) = self.meter_locked(&mut rec) {
+                log::warn!("vm {id}: meter: {e:#}");
+            }
+        }
+    }
+
+    fn meter_locked(&self, rec: &mut VmRecord) -> Result<MeterReport> {
+        let id = &rec.id.clone();
         if rec.state == VmState::Running {
-            self.read_egress(&mut rec);
+            self.read_egress(rec);
         }
         let cap = rec.tier.limits().egress_month_bytes;
         if !rec.throttled && rec.meter.egress_bytes >= cap {
@@ -586,18 +648,12 @@ impl Host {
                 detail: format!("{} of {cap} bytes this period, {THROTTLED_MBIT} Mbit/s", rec.meter.egress_bytes),
             }]);
         }
-        let now = self.p.now_unix_ms();
-        let running_ms = rec.meter.running_ms + rec.meter.running_since_ms.map(|s| now.saturating_sub(s)).unwrap_or(0);
-        let cpu_usec = if rec.state == VmState::Running { self.cpu_usec(&rec) } else { None };
-        self.save(&rec)?;
-        Ok(MeterReport {
-            vm_id: id.to_string(),
-            state: rec.state,
-            running_seconds: running_ms / 1000,
-            egress_bytes: rec.meter.egress_bytes,
-            cpu_usec,
-            throttled: rec.throttled,
-        })
+        let cpu_usec = if rec.state == VmState::Running { self.cpu_usec(rec) } else { None };
+        self.save(rec)?;
+        if let Some(e) = self.vms.lock().unwrap().get_mut(id) {
+            e.cpu_usec = cpu_usec;
+        }
+        Ok(report(rec, cpu_usec, self.p.now_unix_ms()))
     }
 
     /// A new period: counters to zero, full speed again.
@@ -655,10 +711,12 @@ impl Host {
 
     /// One miner-watchdog sample of one VM; acts on the result (throttle,
     /// lift, suspend) and audits it. Returns the step taken.
+    /// A VM an operation holds is left for the next sample: its long job
+    /// never stops the others' watchdog.
     pub fn watch(&self, id: &str) -> Result<Step> {
         let cell = self.vm(id)?;
         let (step, event) = {
-            let mut rec = cell.lock().unwrap();
+            let Ok(mut rec) = cell.try_lock() else { return Ok(Step::Nothing) };
             if rec.state != VmState::Running {
                 return Ok(Step::Nothing);
             }
@@ -694,10 +752,8 @@ impl Host {
     /// The host's own tick (every `watchdog.sampleSecs`, with or without the
     /// server): egress meters (the monthly throttle) and the miner watchdog.
     pub fn watch_all(&self) {
+        self.refresh_meters();
         for id in self.ids() {
-            if let Err(e) = self.meter(&id) {
-                log::warn!("vm {id}: meter: {e:#}");
-            }
             if let Err(e) = self.watch(&id) {
                 log::warn!("vm {id}: watchdog: {e:#}");
             }
@@ -749,6 +805,18 @@ impl Host {
         let delta = if now >= rec.meter.egress_counter_last { now - rec.meter.egress_counter_last } else { now };
         rec.meter.egress_bytes += delta;
         rec.meter.egress_counter_last = now;
+    }
+}
+
+fn report(rec: &VmRecord, cpu_usec: Option<u64>, now: u64) -> MeterReport {
+    let running_ms = rec.meter.running_ms + rec.meter.running_since_ms.map(|s| now.saturating_sub(s)).unwrap_or(0);
+    MeterReport {
+        vm_id: rec.id.clone(),
+        state: rec.state,
+        running_seconds: running_ms / 1000,
+        egress_bytes: rec.meter.egress_bytes,
+        cpu_usec: if rec.state == VmState::Running { cpu_usec } else { None },
+        throttled: rec.throttled,
     }
 }
 
@@ -843,7 +911,23 @@ mod tests {
         assert!(idx.windows(2).all(|w| w[0] < w[1]), "{log:#?}");
         assert!(log.iter().any(|l| l.contains("\"snapshot_type\":\"Full\"") && l.contains("\"mem_file_path\":\"/snapshot/vm.mem\"")));
         assert!(h.cfg.layout("vm1").snapshot_mem().exists(), "the snapshot moved out of the jail");
-        assert!(h.suspend("vm1").is_err(), "not running");
+    }
+
+    #[test]
+    fn a_repeated_suspend_or_resume_is_ok_and_does_nothing() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        let key = || Some(Secret::new(b"device-key".to_vec()));
+        let suspended = h.suspend("vm1").unwrap();
+        p.clear();
+        assert_eq!(h.suspend("vm1").unwrap(), suspended);
+        assert!(p.log().is_empty(), "{:?}", p.log());
+        let running = h.resume("vm1", key(), "v1").unwrap();
+        p.clear();
+        assert_eq!(h.resume("vm1", key(), "v1").unwrap(), running);
+        assert!(p.log().is_empty(), "{:?}", p.log());
+        h.vm("vm1").unwrap().lock().unwrap().state = VmState::Failed;
+        assert!(h.suspend("vm1").is_err() && h.resume("vm1", key(), "v1").is_err(), "a failed VM is neither");
     }
 
     #[test]

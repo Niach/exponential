@@ -272,6 +272,15 @@ describe(`action events`, () => {
     expect(unplaced.patches.get(`d1`)).toMatchObject({ diskKey: null, restorePending: false })
   })
 
+  it(`delete and reset wait for the device's running backup`, () => {
+    for (const [name, state] of [[`delete`, `deleted`], [`reset`, `resetting`]] as const) {
+      const over = { events: ev(name), devices: [device({ state })] }
+      const waits = run({ ...over, backingUp: new Set([`d1`]) })
+      expect([waits.commands, waits.handled]).toEqual([[], []])
+      expect(run({ ...over, backingUp: new Set([`d2`]) }).commands).toEqual([{ type: name, deviceId: `d1`, hostId: `h1` }])
+    }
+  })
+
   it(`delete goes to its host; a lost host's backups to any host; nothing left = only the key`, () => {
     expect(run({ events: ev(`delete`), devices: [device({ state: `deleted` })] }).commands).toEqual([{ type: `delete`, deviceId: `d1`, hostId: `h1` }])
     const backups = run({ events: ev(`delete`), devices: [device({ state: `deleted`, hostId: null, vmState: null })] })
