@@ -18,13 +18,14 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use arc_display::Display;
 use arc_proto::frame::{fragment, Fragmenter, Kind, Reassembler};
 use arc_proto::local::{Local, Screen};
-use arc_proto::noise::{HandshakePayload, Initiator};
+use arc_proto::noise::{HandshakePayload, Initiator, WaitsFor};
 use arc_proto::relay::{forwards, Direction, Envelope};
 use arc_proto::sealed::{Command, Event, Priority, Sealed, State};
 use arc_proto::transport::Transport;
@@ -164,6 +165,7 @@ struct ScriptedAgent {
     silent: bool,
     /// It can't answer, because of this.
     fails: Option<Trouble>,
+    interrupts: Arc<AtomicUsize>,
 }
 
 impl Agent for ScriptedAgent {
@@ -184,7 +186,9 @@ impl Agent for ScriptedAgent {
         }));
     }
     fn answer(&mut self, _ask: &str, _option: u32) {}
-    fn interrupt(&mut self) {}
+    fn interrupt(&mut self) {
+        self.interrupts.fetch_add(1, Ordering::SeqCst);
+    }
     fn reset(&mut self) {
         self.prompts.lock().unwrap().push("(reset)".into());
     }
@@ -289,6 +293,8 @@ struct Rig {
     arc: FakeArc,
     now: Instant,
     speech_log: Arc<Mutex<Vec<String>>>,
+    /// How often the agent's work was stopped.
+    interrupts: Arc<AtomicUsize>,
 }
 
 impl Rig {
@@ -445,7 +451,9 @@ fn rig_with(
         flush_heard: script["flush_heard"].as_bool().unwrap_or(true),
         open_at: script["open_at_frame"].as_u64().map(|n| n as usize),
     };
+    let interrupts: Arc<AtomicUsize> = Arc::default();
     let agent = ScriptedAgent {
+        interrupts: interrupts.clone(),
         q: q.clone(),
         reply: script["reply"].as_str().unwrap().into(),
         prompts,
@@ -495,6 +503,7 @@ fn rig_with(
             arc,
             now: Instant::now(),
             speech_log,
+            interrupts,
         },
         init,
         msg1,
@@ -693,20 +702,20 @@ fn voice_turn_and_display_through_a_simulated_phone() {
 
 /// The ARC connects again: a fresh handshake of the same identity.
 fn reconnect(r: &mut Rig, chain: &Value) -> Got {
-    reconnect_for(r, chain, None)
+    reconnect_for(r, chain, WaitsFor::Unsaid)
 }
 
-/// [`reconnect`] of an ARC that still waits for the answer to `turn`.
-fn reconnect_for(r: &mut Rig, chain: &Value, turn: Option<u32>) -> Got {
+/// [`reconnect`] of an ARC that says which answer it still waits for.
+fn reconnect_for(r: &mut Rig, chain: &Value, waits_for: WaitsFor) -> Got {
     let (init, msg1) = Initiator::start_with_ephemeral(
         &key32(&chain["arc"]["ed25519_seed"]),
         Some(unhex(&chain["arc"]["cert"])),
         &key32(&chain["arc"]["ephemeral_sk"]),
     )
     .unwrap();
-    match turn {
-        None => handshake(r, chain, init, &msg1),
-        Some(turn) => handshake_msg3(r, chain, init.waits_for(turn), &msg1, None),
+    match waits_for {
+        WaitsFor::Unsaid => handshake(r, chain, init, &msg1),
+        said => handshake_msg3(r, chain, init.waits_for(said), &msg1, None),
     }
 }
 
@@ -1596,6 +1605,17 @@ fn only_the_idle_after_a_burst_of_speech_waits() {
     assert_eq!(got.events, vec![st(State::Idle)]);
     assert_eq!(r.tick(IDLE_WAIT).events, vec![]);
     assert!(!r.hub.busy());
+
+    // The same cancel again, or an old one: nobody answers it.
+    let again = |r: &mut Rig, turn| r.seal(&Sealed::Command(Command::TalkCancel { turn })).events;
+    assert_eq!(again(&mut r, 8), vec![]);
+    spoken(&mut r, 9);
+    assert_eq!(again(&mut r, 8), vec![]);
+    assert_eq!(r.tick(IDLE_WAIT).events, vec![st(State::Idle)]);
+    let got = r.seal(&Sealed::Command(Command::TalkStart { turn: 10 }));
+    assert_eq!(got.events, vec![st(State::Listening)]);
+    assert_eq!(again(&mut r, 9), vec![]);
+    assert!(r.hub.busy());
 }
 
 // ---- the phone goes away and comes back (amendments 27, #ARC-94) ----
@@ -1937,7 +1957,7 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
         options: vec!["Yes".into(), "No".into()],
     }));
     for _ in 0..2 {
-        let got = reconnect_for(&mut r, &chain, Some(5));
+        let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(5));
         assert_eq!(states(&got), [thinking.clone()]);
         assert_eq!(got.events.iter().filter(|e| matches!(e, Event::Ask { .. })).count(), 1, "{:?}", got.events);
     }
@@ -1949,7 +1969,7 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
     // Said, and not understood yet.
     let (chain, mut r, prompts) = sealed_rig(json!({"listens": false}));
     talk(&mut r, 6, 60);
-    assert_eq!(states(&reconnect_for(&mut r, &chain, Some(6))), [thinking]);
+    assert_eq!(states(&reconnect_for(&mut r, &chain, WaitsFor::Turn(6))), [thinking]);
     r.run(Input::Speech(SpeechEvent::Listening { turn: 6 }));
     r.run(Input::Speech(SpeechEvent::Heard { turn: 6, text: "merge it".into() }));
     r.tick(SETTLE);
@@ -1966,7 +1986,7 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
             r.tick(Duration::from_millis(500));
             left -= Duration::from_millis(500);
         }
-        let got = reconnect_for(&mut r, &chain, Some(7));
+        let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(7));
         assert_eq!(replies(&got, 7), 1, "{heard:?}: {:?}", got.events);
         assert!(!states(&got).contains(&idle), "an idle first would close the answer on the ARC");
         assert!(!hear_out(&mut r, got).audio.is_empty());
@@ -1979,14 +1999,14 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
     let got = r.run(answer(7));
     hear_out(&mut r, got);
     r.tick(2 * MINUTE);
-    let got = reconnect_for(&mut r, &chain, Some(7));
+    let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(7));
     assert_eq!((replies(&got, 7), states(&got)), (1, vec![idle.clone()]));
     assert!(hear_out(&mut r, got).audio.is_empty());
 
     // Still speaking: those words are lost, the turn is over.
     let (chain, mut r, prompts) = sealed_rig(json!({}));
     r.seal(&Sealed::Command(Command::TalkStart { turn: 8 }));
-    assert_eq!(states(&reconnect_for(&mut r, &chain, Some(8))), [idle]);
+    assert_eq!(states(&reconnect_for(&mut r, &chain, WaitsFor::Turn(8))), [idle]);
     r.tick(MINUTE);
     assert!(prompts.lock().unwrap().is_empty());
 }
@@ -2004,17 +2024,17 @@ fn a_new_handshake_gets_no_answer_it_does_not_wait_for() {
             let got = r.run(answer(5));
             hear_out(&mut r, got);
         }
-        let got = reconnect_for(&mut r, &chain, Some(4));
+        let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(4));
         assert_eq!(states(&got), idle, "{finished}");
         assert!(!got.events.contains(&reply(5)));
-        assert!(!r.hub.busy());
-        assert!(!reconnect_for(&mut r, &chain, Some(5)).events.contains(&reply(5)), "it was thrown away");
+        // Only its work goes on.
+        assert_eq!(r.hub.busy(), !finished);
+        if finished {
+            assert!(!reconnect_for(&mut r, &chain, WaitsFor::Turn(5)).events.contains(&reply(5)), "it was thrown away");
+        }
     }
-    // Without the key: as ever.
+    // Without the key: an unanswered turn is over, and nothing goes out twice.
     let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
-    talk(&mut r, 5, 60);
-    assert_eq!(states(&reconnect(&mut r, &chain)), idle);
-    assert!(!r.hub.busy());
     talk(&mut r, 6, 60);
     let got = r.run(answer(6));
     hear_out(&mut r, got);
@@ -2024,7 +2044,7 @@ fn a_new_handshake_gets_no_answer_it_does_not_wait_for() {
     // The ARC restarted and counts from the start: the old answer to 6 is
     // not the new question's.
     r.seal(&Sealed::Command(Command::TalkStart { turn: 6 }));
-    let got = reconnect_for(&mut r, &chain, Some(6));
+    let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(6));
     assert_eq!(states(&got), idle);
     assert!(!got.events.contains(&reply(6)), "{:?}", got.events);
 }
@@ -2048,8 +2068,119 @@ fn a_taps_question_survives_a_new_handshake() {
         options: vec!["Yes".into(), "No".into()],
     }));
     assert!(got.events.contains(&ask), "{:?}", got.events);
-    let got = reconnect_for(&mut r, &chain, Some(9));
+    let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(9));
     assert!(got.events.contains(&ask), "{:?}", got.events);
+}
+
+/// Amendments 30: the new handshake of an ARC that says a lost cancel again
+/// never stops the agent. What stops it is a new question, a cancel, or the
+/// ARC's removal.
+#[test]
+fn a_new_handshake_never_stops_the_agent() {
+    let (thinking, idle) = (Event::State { s: State::Thinking }, Event::State { s: State::Idle });
+    let replies = |got: &Got| got.events.iter().filter(|e| **e == reply(5)).count();
+    let stops = |r: &Rig| r.interrupts.load(Ordering::SeqCst);
+
+    // It waits for nothing, or for another one.
+    for (waits_for, first) in [(WaitsFor::Nothing, &thinking), (WaitsFor::Turn(4), &idle)] {
+        let (chain, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+        talk(&mut r, 5, 60);
+        r.run(Input::Agent(AgentEvent::Ask {
+            ask: "q1".into(),
+            text: "Merge it?".into(),
+            options: vec!["Yes".into(), "No".into()],
+        }));
+        for _ in 0..2 {
+            let got = reconnect_for(&mut r, &chain, waits_for);
+            assert_eq!(states(&got), [first.clone()], "{waits_for:?}");
+            assert_eq!(got.events.iter().filter(|e| matches!(e, Event::Ask { .. })).count(), 1);
+        }
+        assert!(states(&r.tick(Duration::from_secs(4))).contains(&thinking), "something still runs");
+        // Nobody waits for it: shown, not spoken.
+        let got = r.run(answer(5));
+        assert_eq!((replies(&got), states(&got)), (1, vec![idle.clone()]));
+        assert!(hear_out(&mut r, got).audio.is_empty() && !r.hub.busy());
+        assert_eq!((stops(&r), prompts.lock().unwrap().len()), (0, 1));
+    }
+
+    // The answer is out, the agent works on and says more: shown once, also
+    // when the phone is away by then, whatever turn the ARC waits for.
+    for waits_for in [WaitsFor::Unsaid, WaitsFor::Nothing, WaitsFor::Turn(4), WaitsFor::Turn(5)] {
+        for away in [false, true] {
+            let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+            talk(&mut r, 5, 60);
+            let got = r.run(answer(5));
+            hear_out(&mut r, got);
+            reconnect_for(&mut r, &chain, waits_for);
+            let more = Input::Agent(AgentEvent::Reply { turn: 5, text: "Merged.".into() });
+            let merged = Event::Reply { turn: 5, text: "Merged.".into() };
+            let got = if away {
+                gone(&mut r);
+                r.run(more);
+                reconnect_for(&mut r, &chain, waits_for)
+            } else {
+                r.run(more)
+            };
+            assert_eq!(got.events.iter().filter(|e| **e == merged).count(), 1, "{waits_for:?} {away}");
+            assert_eq!(stops(&r), 0);
+        }
+    }
+
+    // Later words don't silence the answer the ARC waits for.
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    let got = r.run(answer(5));
+    hear_out(&mut r, got);
+    r.run(Input::Agent(AgentEvent::Reply { turn: 5, text: "Merged.".into() }));
+    let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(5));
+    assert_eq!(replies(&got), 1);
+    assert!(!hear_out(&mut r, got).audio.is_empty());
+
+    // The cancel that got lost comes again, first thing in the new session.
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    reconnect_for(&mut r, &chain, WaitsFor::Nothing);
+    let got = r.seal(&Sealed::Command(Command::TalkCancel { turn: 5 }));
+    assert_eq!((states(&got), stops(&r), r.hub.busy()), (vec![idle.clone()], 1, false));
+
+    // An older ARC can't say it again, nor can one that restarted: over. That
+    // one counts from the start: the old words are not the new answer.
+    let (chain, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    assert_eq!(states(&reconnect(&mut r, &chain)), [idle]);
+    assert_eq!((stops(&r), r.hub.busy()), (1, false));
+    r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+    assert_eq!(replies(&r.run(answer(5))), 0, "the old question's");
+    assert_eq!(prompts.lock().unwrap().len(), 1);
+
+    // Another number the ARC did name: only that one is cancelled.
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    reconnect_for(&mut r, &chain, WaitsFor::Turn(4));
+    r.seal(&Sealed::Command(Command::TalkCancel { turn: 4 }));
+    assert_eq!((stops(&r), r.hub.busy()), (0, true));
+    // Removed: at once.
+    revoke_arc(&r, &chain);
+    ping(&mut r);
+    r.tick(Duration::from_secs(1));
+    assert!(!r.hub.busy());
+    assert_eq!(stops(&r), 1);
+}
+
+/// Another device's handshake under the ARC's name: refused, and the ARC's
+/// question isn't touched.
+#[test]
+fn a_strangers_handshake_ends_nobodys_work() {
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    let (init, msg1) = Initiator::start(&[0x77; 32], None).unwrap();
+    let got = r.uplink(Kind::Handshake, &msg1);
+    let (msg3, _) = init.read_msg2(&got.handshake[0], |_| true).unwrap();
+    assert_eq!(r.uplink(Kind::Handshake, &msg3).events, vec![]);
+    assert!(r.hub.sealed_arcs().is_empty());
+    assert_eq!((r.interrupts.load(Ordering::SeqCst), r.hub.busy()), (0, true));
+    let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(5));
+    assert_eq!(states(&got), [Event::State { s: State::Thinking }]);
 }
 
 /// The key gets a removed ARC nothing, and another ARC of the same user
@@ -2061,7 +2192,7 @@ fn a_turn_is_only_for_the_arc_that_asked() {
     gone(&mut r);
     r.run(answer(5));
     revoke_arc(&r, &chain);
-    assert!(reconnect_for(&mut r, &chain, Some(5)).events.is_empty());
+    assert!(reconnect_for(&mut r, &chain, WaitsFor::Turn(5)).events.is_empty());
     assert!(r.hub.sealed_arcs().is_empty());
 
     for answered in [false, true] {
@@ -2104,7 +2235,7 @@ fn second_arc(r: &mut Rig, chain: &Value) -> Got {
     };
     let (init, msg1) = Initiator::start(&seed, Some(cert.encode())).unwrap();
     let got = r.uplink(Kind::Handshake, &msg1);
-    let (msg3, est) = init.waits_for(5).read_msg2(&got.handshake[0], |_| true).unwrap();
+    let (msg3, est) = init.waits_for(WaitsFor::Turn(5)).read_msg2(&got.handshake[0], |_| true).unwrap();
     r.arc.transport = Some(est.transport);
     r.uplink(Kind::Handshake, &msg3)
 }

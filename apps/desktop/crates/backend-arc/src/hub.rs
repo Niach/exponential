@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 use arc_core::bridge::Surface;
 use arc_proto::frame::Kind;
 use arc_proto::local::{Local, Screen};
+use arc_proto::noise::WaitsFor;
 use arc_proto::relay::{Channel, Envelope};
 use arc_proto::sealed::{Command, Event, Priority, Sealed, State, VoiceItem, TALK_STREAM, VOICE_STREAM};
 use eagent::wire::ActivityEvent;
@@ -230,6 +231,18 @@ struct Turn {
     preview: Option<(String, Option<String>)>,
     /// The phone went away while it ran, and the ARC hasn't been back since.
     left: bool,
+    /// The ARC made a new handshake and no longer waits for its answer: that
+    /// is only shown.
+    unawaited: bool,
+}
+
+/// Who asked the agent last.
+#[derive(Clone, Copy)]
+struct Asked {
+    arc: [u8; 32],
+    turn: u32,
+    /// That ARC was removed since.
+    over: bool,
 }
 
 /// The agent's work on a spoken turn, as far as the ARC must know.
@@ -344,8 +357,9 @@ pub struct Hub {
     ignored: HashSet<String>,
     turn: Option<Turn>,
     out: Vec<Output>,
-    /// An answer's closing `state idle`, and when it goes out ([`IDLE_WAIT`]).
-    idle_waits: Option<([u8; 32], Instant)>,
+    /// An answer's closing `state idle`: its ARC, its turn and when it goes
+    /// out ([`IDLE_WAIT`]).
+    idle_waits: Option<([u8; 32], u32, Instant)>,
     voice: Option<VoiceSetup>,
     speech_of: HashMap<[u8; 32], ArcSpeech>,
     wizard: Option<WizardRun>,
@@ -361,7 +375,7 @@ pub struct Hub {
     tap_running: Option<[u8; 32]>,
     /// The spoken turn the agent got last, and whose it is: each ARC counts
     /// for itself.
-    asked: Option<([u8; 32], u32)>,
+    asked: Option<Asked>,
     /// The spoken turn waiting for that: its words, and until when.
     voice_waiting: Option<(u32, String, Instant)>,
     /// The agent runs on another login than the chosen one: said with the
@@ -659,7 +673,7 @@ impl Hub {
 
     fn state(&mut self, arc: [u8; 32], s: State) {
         // An idle that still waits is out of date.
-        self.idle_waits.take_if(|(of, _)| *of == arc);
+        self.idle_waits.take_if(|(of, ..)| *of == arc);
         let name = s.as_str().to_string();
         self.event(arc, Event::State { s });
         self.publish("state", json!({ "s": name }));
@@ -776,26 +790,25 @@ impl Hub {
                 self.on_sealed(arc, msg, now)
             }
             Err(SessionError::Untrusted(why)) => {
-                log::warn!("arc: refused ARC {}: {why}", &hex(&arc)[..8]);
-                self.arcs.remove(&arc);
+                // Also its work, when it was removed without a session.
+                self.end_session(arc, &format!("refused: {why}"));
             }
             Err(e) => log::debug!("arc: {} {:?}: {e}", &hex(&arc)[..8], env.kind),
         }
     }
 
-    fn on_established(&mut self, arc: [u8; 32], waits_for: Option<u32>, now: Instant) {
+    fn on_established(&mut self, arc: [u8; 32], waits_for: WaitsFor, now: Instant) {
         log::info!("arc: ARC {} sealed", &hex(&arc)[..8]);
         if let Some(c) = self.arcs.get_mut(&arc) {
             (c.away, c.missed) = (None, Missed::default());
         }
-        self.idle_waits.take_if(|(of, _)| *of == arc);
-        if let Some(turn) = waits_for {
-            self.only_turn(arc, turn);
-        } else if self.turn.as_ref().is_some_and(|t| t.arc == arc && !t.left) {
-            // A reconnect mid-turn: the ARC lost the turn; so do we.
-            self.drop_turn(true);
+        self.idle_waits.take_if(|(of, ..)| *of == arc);
+        let lost = self.new_session(arc, waits_for, now);
+        self.catch_up(arc, now, lost);
+        if lost {
+            // The turn it waits for never got here.
+            self.state(arc, State::Idle);
         }
-        self.catch_up(arc, now, false);
         self.send_glance(arc, "tasks");
         self.send_glance(arc, "ci");
         self.send_voices(arc);
@@ -1216,6 +1229,7 @@ impl Hub {
             work: None,
             preview: Some((text, Some(voice))),
             left: false,
+            unawaited: false,
         });
     }
 
@@ -1284,6 +1298,7 @@ impl Hub {
                     work: None,
                     preview: None,
                     left: false,
+                    unawaited: false,
                 });
                 self.state(arc, State::Listening);
             }
@@ -1349,9 +1364,11 @@ impl Hub {
                 if self.turn.as_ref().is_some_and(|t| t.arc == arc && t.turn == turn) {
                     self.drop_turn(true);
                     self.state(arc, State::Idle);
-                } else if self.idle_waits.is_some_and(|(of, _)| of == arc) {
+                } else if self.idle_waits.is_some_and(|(of, t, _)| (of, t) == (arc, turn)) {
                     self.state(arc, State::Idle);
                 }
+                // Any other turn is over: an ARC repeats a cancel that may
+                // be lost, and an idle now could end its next question.
             }
             Sealed::Command(Command::AskAnswer { ask, option, .. }) => {
                 self.publish("answer", json!({ "ask": ask, "option": option }));
@@ -1409,7 +1426,11 @@ impl Hub {
             if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
                 (w.sign, w.seen) = (now, false);
             }
-            self.asked = self.turn.as_ref().map(|t| (t.arc, turn));
+            self.asked = self.turn.as_ref().map(|t| Asked {
+                arc: t.arc,
+                turn,
+                over: false,
+            });
             self.agent.prompt(turn, &text);
         } else if self.turn.is_none() {
             if let Some(tap) = self.taps.pop_front() {
@@ -1749,7 +1770,7 @@ impl Hub {
             self.speech.end(turn);
             self.turn = None;
             if burst {
-                self.idle_waits = Some((arc, now + IDLE_WAIT));
+                self.idle_waits = Some((arc, turn, now + IDLE_WAIT));
             } else {
                 self.state(arc, State::Idle);
             }
@@ -1893,12 +1914,25 @@ impl Hub {
             .as_mut()
             .filter(|t| t.turn == turn && t.phase == Phase::Thinking)
         else {
-            // A reply outside a voice turn (an answered ask): show it.
+            let asker = self.asked.filter(|a| a.turn == turn);
+            let asking = |t: &Turn| t.turn == turn && matches!(t.phase, Phase::Listening | Phase::Finishing { .. });
+            if self.turn.as_ref().is_some_and(asking) {
+                // A restarted ARC counts from the start: the rest of the turn
+                // this one cut off, not its answer.
+                log::debug!("arc: turn {turn}: words of an older turn with its number, not shown");
+                return;
+            }
+            // Outside a voice turn: an answered ask, or work that went on
+            // after the answer. Kept for its ARC while that is away, also
+            // without a session.
             let text = clip(text.trim(), MAX_TEXT);
             if !text.is_empty() {
                 self.publish("reply", json!({ "turn": turn, "text": text }));
-                let asker = self.asked.filter(|(_, asked)| *asked == turn).map(|(arc, _)| arc);
-                for arc in self.arcs.keys().copied().filter(|arc| asker.is_none_or(|a| a == *arc)).collect::<Vec<_>>() {
+                let to: Vec<[u8; 32]> = match asker {
+                    Some(a) => Some(a.arc).filter(|_| !a.over).into_iter().collect(),
+                    None => self.arcs.keys().copied().collect(),
+                };
+                for arc in to {
                     self.answer(arc, turn, text.clone(), None, now);
                 }
             }
@@ -1907,15 +1941,21 @@ impl Hub {
         let text = clip(text.trim(), MAX_TEXT);
         let text = if text.is_empty() { "Done.".to_string() } else { text };
         t.phase = Phase::Speaking;
-        let (arc, lang) = (t.arc, t.lang);
+        let (arc, lang, unawaited) = (t.arc, t.lang, t.unawaited);
         self.questions.retain(|q| q.arc != arc);
         // Always the text: an ARC with its sound off shows only this.
-        self.answer(arc, turn, text.clone(), Some(lang), now);
+        self.answer(arc, turn, text.clone(), Some(lang).filter(|_| !unawaited), now);
         self.publish("reply", json!({ "turn": turn, "text": text }));
         if !self.is_here(&arc) {
             log::info!("arc: turn {turn}: the answer waits for the phone");
             self.speech.end(turn);
             self.turn = None;
+            return;
+        }
+        if unawaited {
+            self.speech.end(turn);
+            self.turn = None;
+            self.state(arc, State::Idle);
             return;
         }
         log::debug!("arc: turn {turn}: speaking the reply ({})", lang.code());
@@ -2007,7 +2047,7 @@ impl Hub {
 
     fn on_tick(&mut self, now: Instant) {
         self.forget_old(now);
-        if let Some((arc, _)) = self.idle_waits.take_if(|(_, at)| now >= *at) {
+        if let Some((arc, ..)) = self.idle_waits.take_if(|(.., at)| now >= *at) {
             self.state(arc, State::Idle);
         }
         if self

@@ -24,14 +24,26 @@ pub const PROLOGUE: &[u8] = b"arc/noise/v1";
 const MAX_NOISE: usize = 65535;
 
 /// The CBOR payload of msg2 and msg3: `{1: ed25519_pk (bstr 32), 2: cert
-/// (bstr, optional until #ARC-5), 3: waits_for (uint, optional, msg3 only)}`.
+/// (bstr, optional until #ARC-5), 3: waits_for (uint or null, optional, msg3
+/// only)}`.
 /// Unknown keys are ignored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandshakePayload {
     pub ed25519_pk: [u8; 32],
     pub cert: Option<Vec<u8>>,
-    /// The turn the ARC still waits for the answer to (amendments 30, #ARC-109).
-    pub waits_for: Option<u32>,
+    pub waits_for: WaitsFor,
+}
+
+/// Which answer the ARC still waits for (amendments 30, #ARC-109).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WaitsFor {
+    /// No key 3: an older ARC, or one that just restarted. A cancel that got
+    /// lost doesn't come again.
+    #[default]
+    Unsaid,
+    /// `null`: for none.
+    Nothing,
+    Turn(u32),
 }
 
 impl HandshakePayload {
@@ -40,8 +52,10 @@ impl HandshakePayload {
         if let Some(c) = &self.cert {
             m.push((cbor::uint(2), Value::Bytes(c.clone())));
         }
-        if let Some(turn) = self.waits_for {
-            m.push((cbor::uint(3), cbor::uint(turn.into())));
+        match self.waits_for {
+            WaitsFor::Unsaid => {}
+            WaitsFor::Nothing => m.push((cbor::uint(3), Value::Null)),
+            WaitsFor::Turn(turn) => m.push((cbor::uint(3), cbor::uint(turn.into()))),
         }
         cbor::to_bytes(&Value::Map(m))
     }
@@ -57,8 +71,9 @@ impl HandshakePayload {
             Some(_) => return Err(Error::Malformed(W)),
         };
         let waits_for = match cbor::get_int(m, 3) {
-            None | Some(Value::Null) => None,
-            Some(Value::Integer(n)) => Some(u32::try_from(*n).map_err(|_| Error::Malformed(W))?),
+            None => WaitsFor::Unsaid,
+            Some(Value::Null) => WaitsFor::Nothing,
+            Some(Value::Integer(n)) => WaitsFor::Turn(u32::try_from(*n).map_err(|_| Error::Malformed(W))?),
             Some(_) => return Err(Error::Malformed(W)),
         };
         Ok(HandshakePayload {
@@ -165,14 +180,14 @@ impl Initiator {
         let payload = HandshakePayload {
             ed25519_pk: crate::identity::ed25519_pk(seed),
             cert,
-            waits_for: None,
+            waits_for: WaitsFor::Unsaid,
         };
         Ok((Initiator { hs, payload }, msg1))
     }
 
-    /// The ARC still waits for the answer to `turn`: msg3 says so.
-    pub fn waits_for(mut self, turn: u32) -> Self {
-        self.payload.waits_for = Some(turn);
+    /// What msg3 says the ARC still waits for.
+    pub fn waits_for(mut self, what: WaitsFor) -> Self {
+        self.payload.waits_for = what;
         self
     }
 
@@ -224,7 +239,7 @@ impl Responder {
         let payload = HandshakePayload {
             ed25519_pk: crate::identity::ed25519_pk(seed),
             cert,
-            waits_for: None,
+            waits_for: WaitsFor::Unsaid,
         }
         .encode();
         let msg2 = write(&mut hs, &payload)?;
@@ -272,7 +287,7 @@ mod tests {
         let lie = HandshakePayload {
             ed25519_pk: ed25519_pk(&[9; 32]),
             cert: None,
-            waits_for: None,
+            waits_for: WaitsFor::Unsaid,
         }
         .encode();
         let m2 = write(&mut hs, &lie).unwrap();

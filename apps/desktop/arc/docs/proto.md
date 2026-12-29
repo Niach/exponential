@@ -115,19 +115,36 @@ initiates on connect and whenever the endpoint changes.
 
 - msg1 → `e`, empty payload (a non-empty one is ignored)
 - msg2 ← `e, ee, s, es`, payload = CBOR `{1: endpoint ed25519_pk (bstr 32), 2: device cert (bstr, optional until #ARC-5)}`
-- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional), 3: waits_for (uint, optional)}`
+- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional), 3: waits_for (uint or null, optional)}`
 
 Unknown keys are ignored. `waits_for` (amendments 30, #ARC-109) = the turn
-the ARC still waits for the answer to, when it makes a new handshake in the
-middle of one (the way between phone and ARC died, and nobody noticed).
+the ARC still waits for the answer to, `null` = for none. An ARC sends the key
+only if it repeats a `talk.cancel` that got no session, as the first message of
+the next one; and not in its first handshake after a restart, since it doesn't
+keep that cancel.
 
-- With it: that turn goes on, or its answer goes out once more under its
-  number, before the first `state`; spoken only if it is at most 60 s old.
-  Everything else kept for this ARC is thrown away. A number the endpoint
-  doesn't know: `state idle`.
-- Without it (also every older ARC): a turn that went on while the phone was
-  away still does, an answer kept for the phone goes out once, and nothing
-  that was sent is sent again.
+- With the key, the handshake never stops the agent's work. Only these do: the
+  person cancels or asks something new, the ARC or its phone is removed, the
+  endpoint stops, or the agent's own time limit.
+  - A number: that turn goes on, or its answer goes out once more under its
+    number, before the first `state`; spoken only if it is at most 60 s old. Of
+    the rest, only what never went out is given, and only shown. A number the
+    endpoint doesn't know: `state idle`; if another turn of this ARC is at
+    work, `thinking` follows within seconds.
+  - `null`: a turn at work goes on, also a question not understood yet, and
+    the first `state` is `thinking`.
+  - The answer to a turn that goes on and that the ARC doesn't wait for is
+    shown, not spoken, and then the `state` is `idle`.
+- Without it (every older ARC, or a restart) a turn without an answer ends: it
+  may have been cancelled, and the cancel lost. One that went on while the
+  phone was away still does.
+- With `null` or without the key, an answer that never went out goes out once,
+  and nothing that was sent is sent again. (An endpoint from before this rule
+  takes `null` for no key.)
+- What the agent says after its answer is a normal `reply` under the same
+  number, shown and not spoken; it waits up to 10 minutes for an ARC that is
+  away.
+- An open question of the agent is asked again while its turn goes on.
 - A new `talk.start` throws away what is kept under its number.
 - The first `state` is `thinking` also while a spoken question is not
   understood yet.
@@ -144,8 +161,8 @@ key:
 `noise::Responder::{respond, read_msg3}` take the trust callback. They
 return `Established { peer, handshake_hash, transport }`.
 
-Vector: `handshake.json` (`msg3_variants`: msg3 with `waits_for`, and with a
-key nobody knows). It has both identities, fixed ephemerals
+Vector: `handshake.json` (`msg3_variants`: msg3 with `waits_for`, with
+`null` in it, and with a key nobody knows). It has both identities, fixed ephemerals
 (`*_with_ephemeral`, feature `test-vectors`, tests only), the three
 messages, both payloads, the 64-byte handshake hash and the split keys
 `k1` (ARC → endpoint) and `k2` (endpoint → ARC). The generator also checks

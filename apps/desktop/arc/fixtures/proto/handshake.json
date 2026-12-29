@@ -23,7 +23,7 @@
   "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a53c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d10cf172ce29a709608a984feaa2b550",
   "msg3_payload": "a101582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
   "msg3_variants": {
-    "description": "Amendments 30 (#ARC-109): the same handshake with more in msg3's payload. Key 3 (uint) = the turn the ARC still waits for the answer to; without it (msg3 above) nothing sent before is sent again. An unknown key (here 4) is ignored. k1 and k2 stay the same.",
+    "description": "Amendments 30 (#ARC-109): the same handshake with more in msg3's payload. Key 3 (uint) = the turn the ARC still waits for the answer to, null = for none; the agent works on. Without it (msg3 above; an older ARC, or one that just restarted) an unanswered turn ends. `waits_for` is there exactly when key 3 is. An unknown key (here 4) is ignored. k1 and k2 stay the same.",
     "waits_for": {
       "handshake_hash": "104a1bf80d0a9d4822027ecd2da1c3a91be52879b1817a58c57dac8fa180bb9017519b3d8d8f578e2d2289b7064d9db716d2c0817154552db41150125c0821ee",
       "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a63c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d2487ed196eeafa7efd668ee7bd60577b787",
@@ -35,6 +35,12 @@
       "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a73c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d248e5db1f9484bbb11f6e2f0d3ecc73c6918936a1",
       "msg3_payload": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80307046161",
       "waits_for": 7
+    },
+    "waits_for_nothing": {
+      "handshake_hash": "3f0da99c3391ec0f768b4490e7ce5701ef8abc6dbab88530bcda4d7fafd9072f0939259c150a94967d908b8ca8807150eaf44b6899d346646e6d0b4930a20067",
+      "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a63c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d2b9f6864c4fcf37ab5233b79be910f1e47f",
+      "msg3_payload": "a201582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b803f6",
+      "waits_for": null
     }
   },
   "pattern": "Noise_XX_25519_ChaChaPoly_BLAKE2b",

@@ -8,7 +8,7 @@
 //! [`ArcSession::trusted`] before it goes on.
 
 use arc_proto::frame::Kind;
-use arc_proto::noise::{HandshakePayload, Responder};
+use arc_proto::noise::{HandshakePayload, Responder, WaitsFor};
 use arc_proto::relay::Envelope;
 use arc_proto::sealed::Sealed;
 use arc_proto::transport::Transport;
@@ -79,8 +79,7 @@ pub enum Step {
     /// Send this HANDSHAKE (msg2) back.
     Reply(Envelope),
     /// The handshake finished: the ARC is trusted and the session sealed.
-    /// `waits_for` = the turn it still waits for the answer to.
-    Established { handshake_hash: [u8; 64], waits_for: Option<u32> },
+    Established { handshake_hash: [u8; 64], waits_for: WaitsFor },
     /// A decrypted sealed message.
     Opened(Sealed),
 }
@@ -162,7 +161,7 @@ impl ArcSession {
                 let mut refused = None;
                 let est = r.read_msg3(body, |peer| {
                     if peer.ed25519_pk != self.arc_pk {
-                        refused = Some("handshake key is not the envelope's ARC".to_string());
+                        // Another device: it says nothing about this ARC.
                         return false;
                     }
                     match trust.check(peer) {
@@ -182,9 +181,10 @@ impl ArcSession {
                             waits_for,
                         })
                     }
-                    Err(arc_proto::Error::Untrusted) => {
-                        Err(SessionError::Untrusted(refused.unwrap_or_else(|| "untrusted".into())))
+                    Err(arc_proto::Error::Untrusted) if refused.is_some() => {
+                        Err(SessionError::Untrusted(refused.unwrap_or_default()))
                     }
+                    Err(e @ arc_proto::Error::Untrusted) => Err(e.into()),
                     // Not a msg3 (a new msg1 after a reconnect): start over.
                     Err(_) => self.on_msg1(me, body),
                 }
