@@ -252,8 +252,11 @@ pub fn pair_new(data_dir: &Path, a: &AddArgs, stop: impl std::future::Future<Out
         .build()
         .map_err(|e| e.to_string())?;
     let result = rt.block_on(async {
+        // Nothing may cover the code: macOS asks about the local network as
+        // soon as something searches it. The phone comes through the relay.
+        let net = NetConfig { no_port_mapping: true, ..net_config(a.local) };
         let node = Arc::new(
-            Node::start(net_config(a.local), enet_core::Identity::from_bytes(seed))
+            Node::start(net, enet_core::Identity::from_bytes(seed))
                 .await
                 .map_err(|e| e.to_string())?,
         );
