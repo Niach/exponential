@@ -133,12 +133,14 @@ impl Kind for LocalKind {
                 break;
             }
             host.tick();
-            working.set(host.runs().values().filter(|runs| runs.any_turn()).count());
-            // The sole backend owns the machine: it keeps the runner up to
-            // date, as the supervisor does for several.
-            if worker.mode == WorkerMode::Sole && last_binary.elapsed() >= Duration::from_secs(10) {
+            let turns = host.runs().values().filter(|runs| runs.any_turn()).count();
+            working.set(turns);
+            if last_binary.elapsed() >= Duration::from_secs(10) {
                 last_binary = Instant::now();
-                if updating.as_ref().is_none_or(|check| check.is_finished())
+                // The sole backend owns the machine: it keeps the runner up to
+                // date, as the supervisor does for several.
+                let sole = worker.mode == WorkerMode::Sole;
+                if sole && updating.as_ref().is_none_or(|check| check.is_finished())
                     && crate::self_update::auto_check_due(&worker.data_dir, crate::self_update::DAEMON_CHECK_INTERVAL_SECS)
                 {
                     let (machine_dir, started) = (worker.data_dir.clone(), binary.clone());
@@ -147,7 +149,9 @@ impl Kind for LocalKind {
                         Err(err) => log::warn!("update failed: {err:#}"),
                     }));
                 }
-                if binary.replaced() {
+                // The supervisor's own restart keeps its workers: this one
+                // follows once nobody is at work here.
+                if binary.replaced() && (sole || turns == 0) {
                     log::info!("a new build is installed: restarting the daemon");
                     restart = true;
                     break;

@@ -11,19 +11,20 @@
 //! The Exponential app draws the same tray itself ([`run_in_app`]); on arcOS
 //! the panel's device popup has the first page's rows ([`panel`]), the ARC's
 //! page is a window of the app's ([`run_window`]), and this one has nothing
-//! to show.
+//! to show. Settings there has the ARC's pages too ([`page`]).
 //!
 //! It ends when its stdin closes, or when an update replaced this binary:
 //! the app then starts the new one.
 
 mod app;
+mod page;
 pub mod panel;
 mod ui;
 pub(crate) mod view;
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -311,6 +312,8 @@ struct Tray {
     /// Asks the CLIs; `true` = soon again.
     ask: flume::Sender<bool>,
     asked: Instant,
+    /// The pairing [`Tray::info`] is about: another place may pair, too.
+    about: Option<String>,
     /// What runs beside: only the newest one's events count.
     run: u64,
     stop: Arc<AtomicBool>,
@@ -365,6 +368,7 @@ impl Tray {
         });
         let _ = ask.send(true);
         Tray {
+            about: pairing(&data_dir),
             app: App::new(&data_dir),
             pages,
             in_app: false,
@@ -581,6 +585,12 @@ impl Tray {
     /// What changes without anybody pressing: files, time.
     fn look(&mut self) {
         self.app.look();
+        let about = pairing(&self.data_dir);
+        if about != self.about {
+            self.about = about;
+            self.info = None;
+            self.ask_now();
+        }
         let waiting = matches!(self.setup, Some(Setup::Steps { .. })) || self.info.as_ref().is_some_and(|info| view::speaks(info).is_some());
         if self.asked.elapsed() >= if waiting { ASK_SOON } else { ASK_IDLE } {
             self.ask_now();
@@ -811,7 +821,7 @@ impl Tray {
                 }
             }
             "logs" => {
-                let _ = open::that_detached(coding::logging::logs_dir(&self.data_dir));
+                let _ = open_folder(&coding::logging::logs_dir(&self.data_dir), press["activationToken"].as_str());
             }
             other => log::warn!("tray: unknown press `{other}`"),
         }
@@ -1117,9 +1127,36 @@ fn arc_entry(data_dir: &Path) -> Option<Entry> {
     registry.backends.into_iter().find(|entry| entry.kind == "arc")
 }
 
+/// Which pairing: each has a key of its own.
+fn pairing(data_dir: &Path) -> Option<String> {
+    arc_entry(data_dir)?.config_str("device").map(str::to_string)
+}
+
 /// Whether an ARC is connected to this computer.
 pub fn paired(data_dir: &Path) -> bool {
     arc_entry(data_dir).is_some()
+}
+
+/// The folder in the person's file manager. `token` brings it to the front
+/// where a window needs one for that (arcOS).
+fn open_folder(path: &Path, token: Option<&str>) -> std::io::Result<()> {
+    let Some(token) = token else { return open::that_detached(path) };
+    let mut last = Ok(());
+    for mut open in open::commands(path) {
+        open.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        match with_token(&mut open, token).spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+                return Ok(());
+            }
+            Err(e) => last = Err(e),
+        }
+    }
+    last
+}
+
+fn with_token<'a>(command: &'a mut Command, token: &str) -> &'a mut Command {
+    command.env("XDG_ACTIVATION_TOKEN", token).env("DESKTOP_STARTUP_ID", token)
 }
 
 fn on_arcos() -> bool {
@@ -1161,7 +1198,18 @@ fn open_agent_page() -> bool {
 }
 
 /// #AOS-2: the Agent page's ARC pairing (`runner::pages`), this tray's.
-pub struct PagesArc;
+#[derive(Default)]
+pub struct PagesArc {
+    /// While somebody looks at a connected ARC.
+    page: std::sync::Mutex<Option<page::ArcPage>>,
+}
+
+impl PagesArc {
+    fn with<T>(&self, dir: &Path, then: impl FnOnce(&mut page::ArcPage) -> T) -> T {
+        let mut page = self.page.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        then(page.get_or_insert_with(|| page::ArcPage::new(dir)))
+    }
+}
 
 #[cfg(unix)]
 impl runner::pages::ArcPairing for PagesArc {
@@ -1177,18 +1225,16 @@ impl runner::pages::ArcPairing for PagesArc {
         arc_entry(dir).map(|entry| entry.config_str("name").filter(|name| !name.is_empty()).unwrap_or("ARC").to_string())
     }
 
-    fn phones(&self, dir: &Path) -> Vec<String> {
-        let settings = arc_entry(dir).and_then(|entry| Settings::of(&entry, dir).ok());
-        settings.map(|settings| settings.phones().into_iter().map(|phone| phone.name).collect()).unwrap_or_default()
+    fn page(&self, dir: &Path) -> Vec<Value> {
+        self.with(dir, page::ArcPage::draw)
     }
 
-    fn scan_account(&self, dir: &Path, account: &str) -> bool {
-        let settings = arc_entry(dir).and_then(|entry| Settings::of(&entry, dir).ok());
-        settings.is_some_and(|settings| settings.store.came_from_scan(account))
+    fn press(&self, dir: &Path, name: &str, context: &Value) -> Option<String> {
+        self.with(dir, |page| page.press(name, context))
     }
 
-    fn disconnect(&self, dir: &Path) -> Result<(), String> {
-        arc_entry(dir).map_or(Ok(()), |entry| disconnect(dir, &entry))
+    fn leave(&self) {
+        *self.page.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 
     fn pair(&self, dir: &Path, stop: std::sync::mpsc::Receiver<()>, on_step: &mut dyn FnMut(runner::pages::ArcStep)) -> Result<String, String> {

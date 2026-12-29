@@ -67,7 +67,12 @@ pub struct State {
     toasted: HashMap<String, u64>,
     /// #EDE-361: the seq of each seeded data key (`seeds`) the view took.
     seeded: HashMap<String, u64>,
+    /// EXP-2939: mints the token a window needs to come to the front.
+    pub token: Option<Rc<dyn Fn() -> Option<String>>>,
 }
+
+/// EXP-2939: the pages' actions whose window the holder opens.
+const OPENS: &[&str] = &["arc:logs"];
 
 pub type Shared = Rc<RefCell<State>>;
 
@@ -310,7 +315,12 @@ impl HostPlugin for PageHost {
             }
             return;
         }
-        self.send(doc_event_of_action(event));
+        let mut event = event.clone();
+        if OPENS.contains(&event.name.as_str()) {
+            let mint = self.state.upgrade().and_then(|state| state.try_borrow().ok()?.token.clone());
+            with_token(&mut event.context, mint.and_then(|mint| mint()));
+        }
+        self.send(doc_event_of_action(&event));
     }
 
     /// #EDE-361: a paste or a drop on the page's Composer.
@@ -327,6 +337,15 @@ impl HostPlugin for PageHost {
         }
         self.send(doc_event_of_input(event));
     }
+}
+
+/// The press carries the token to whoever opens the window.
+fn with_token(context: &mut Value, token: Option<String>) {
+    let Some(token) = token else { return };
+    if !context.is_object() {
+        *context = json!({});
+    }
+    context["activationToken"] = token.into();
 }
 
 pub fn doc_event_of_action(event: &ActionEvent) -> DocEvent {
@@ -439,6 +458,18 @@ mod tests {
         assert_eq!(state.feed()["ready"], true);
         state.follow(None, &tx);
         assert_eq!(state.feed()["ready"], false);
+    }
+
+    #[test]
+    fn a_press_that_opens_a_window_carries_its_token() {
+        let mut context = Value::Null;
+        with_token(&mut context, None);
+        assert!(context.is_null(), "no compositor: the press as it was");
+        with_token(&mut context, Some("t1".into()));
+        assert_eq!(context, json!({"activationToken": "t1"}));
+        let mut context = json!({"id": "a"});
+        with_token(&mut context, Some("t2".into()));
+        assert_eq!(context, json!({"id": "a", "activationToken": "t2"}));
     }
 
     /// #AOS-1: a device page with no `devices` row, and a page nobody
