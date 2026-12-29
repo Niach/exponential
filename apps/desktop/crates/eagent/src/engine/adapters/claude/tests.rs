@@ -1257,3 +1257,27 @@ fn a_picked_login_in_the_home_folder_reads_only_its_own_settings() {
     let argv = wire::claude_argv(&ClaudeArgs { setting_sources: Some("user"), ..ClaudeArgs::default() });
     assert!(argv.windows(2).any(|pair| pair == ["--setting-sources", "user"]));
 }
+
+/// Windows sets no `HOME`: the login's folder is still found, or every resume
+/// starts "fresh" under an id the CLI refuses as taken. In a process of its
+/// own, for the environment.
+#[test]
+fn the_default_login_is_found_without_home() {
+    const INSIDE: &str = "EXP_TEST_WITHOUT_HOME";
+    if std::env::var_os(INSIDE).is_some() {
+        let dir = claude_config_dir(&[]).expect("a config dir without HOME");
+        assert!(dir.is_absolute() && dir.ends_with(".claude"), "{}", dir.display());
+        let own = [("CLAUDE_CONFIG_DIR".to_string(), "/logins/a".to_string())];
+        assert_eq!(claude_config_dir(&own), Some(PathBuf::from("/logins/a")));
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "engine::adapters::claude::tests::the_default_login_is_found_without_home"])
+        .env(INSIDE, "1")
+        .env_remove("HOME")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
+}
