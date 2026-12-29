@@ -403,33 +403,53 @@ jobs:
             echo "path=dist/ARC-unsigned.dmg" >> "$GITHUB_OUTPUT"
           fi
       # The newest published ARC.dmg older than this build, to update over.
+      # A branch build is 0.0.0, older than any: the two newest published
+      # ones then, one over the other.
       - name: An earlier ARC to update
-        id: earlier
+        id: update
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          DMG: ${{ steps.dmg.outputs.path }}
+          SIGNED: ${{ steps.arc.outputs.signed }}
         run: |
           set -euo pipefail
+          get() { mkdir -p "$RUNNER_TEMP/$1"; gh release download "$1" --repo "$GITHUB_REPOSITORY" --pattern ARC.dmg --dir "$RUNNER_TEMP/$1"; }
           this="$(dist/ARC.app/Contents/MacOS/exponential version | awk '{ print $NF }')"
-          tags="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=60" --jq '.[] | select(.draft | not) | select(.tag_name | startswith("cli-")) | select(any(.assets[]; .name == "ARC.dmg")) | .tag_name')"
-          for tag in $(sort -t v -k 2 -rV <<<"$tags"); do
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=60" --jq '.[] | select(.draft | not) | select(.tag_name | startswith("cli-")) | select(any(.assets[]; .name == "ARC.dmg")) | .tag_name' | sort -t v -k 2 -rV > tags
+          if [ "$this" = 0.0.0 ]; then
+            to="$(sed -n 1p tags)"
+            get "$to"
+            DMG="$RUNNER_TEMP/$to/ARC.dmg"
+            SIGNED=true
+            this="${to##*v}"
+          fi
+          while read -r tag; do
             version="${tag##*v}"
             [ "$version" != "$this" ] && [ "$(printf '%s\n' "$version" "$this" | sort -V | tail -1)" = "$this" ] || continue
-            mkdir -p "$RUNNER_TEMP/earlier"
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern ARC.dmg --dir "$RUNNER_TEMP/earlier"
-            echo "$tag -> $this"
-            echo "path=$RUNNER_TEMP/earlier/ARC.dmg" >> "$GITHUB_OUTPUT"
+            get "$tag"
+            echo "update: $tag -> $this"
+            { echo "earlier=$RUNNER_TEMP/$tag/ARC.dmg"; echo "dmg=$DMG"; echo "signed=$SIGNED"; } >> "$GITHUB_OUTPUT"
             break
-          done
+          done < tags
+          rm tags
       # This runner is a clean Mac, thrown away afterwards: install the dmg
       # as a person does, open it, run the real service, remove it all.
-      - name: Install, open, update and remove ARC (smoke)
+      - name: Install, open and remove ARC (smoke)
         env:
           SMOKE_PICTURES: ${{ runner.temp }}/pictures
           DMG: ${{ steps.dmg.outputs.path }}
           SIGNED: ${{ steps.arc.outputs.signed }}
-          EARLIER: ${{ steps.earlier.outputs.path }}
-        run: apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "$DMG" "$SIGNED" "$EARLIER"
+        run: apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "$DMG" "$SIGNED"
+      - name: Update an earlier ARC (smoke)
+        env:
+          SMOKE_PICTURES: ${{ runner.temp }}/pictures
+          DMG: ${{ steps.update.outputs.dmg }}
+          SIGNED: ${{ steps.update.outputs.signed }}
+          EARLIER: ${{ steps.update.outputs.earlier }}
+        run: |
+          [ -n "$EARLIER" ] || { echo "::warning::no earlier ARC.dmg is published: the update was not tried"; exit 0; }
+          apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "$DMG" "$SIGNED" "$EARLIER"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

@@ -15,9 +15,9 @@
 #    leaves; prepare_install needs one when no Exponential account is signed
 #    in), `exponential daemon install`, launchd runs it.
 # 4. Everything removed; nothing of it left running.
-# 5. With an earlier ARC.dmg: 1 to 3 with that one, then the new one over it,
-#    as a person does: the runner is the new one, the service runs it, the
-#    paired ARC is still there. Then 4 again.
+# With an earlier ARC.dmg instead: 1 to 3 with that one, then <ARC.dmg> over
+# it, as a person does: the runner is the new one, the service runs it, the
+# paired ARC is still there. Then 4.
 # Not tried: the service's start after the person logs in again.
 # SMOKE_PICTURES=<dir>: pictures of the screen along the way.
 set -euo pipefail
@@ -126,24 +126,23 @@ remove_all() {
   if pgrep -fl "ARC.app/|\.local/bin/exponential"; then fail "left running"; fi
 }
 
-echo "== 1. download, mount, copy"
-copy_app "$DMG" "$SIGNED"
-echo "== 2. open the app"
-open_app
-picture 1-first-start
-echo "== 3. the service"
-service
-sleep 5
-picture 2-service
-echo "== 4. remove it all"
-remove_all
-echo "smoke: install, first start, service and removal all passed"
-
 if [ -z "$EARLIER" ]; then
-  echo "::warning::no earlier ARC.dmg: the update over an installed ARC was not tried"
+  echo "== 1. download, mount, copy"
+  copy_app "$DMG" "$SIGNED"
+  echo "== 2. open the app"
+  open_app
+  picture 1-first-start
+  echo "== 3. the service"
+  service
+  sleep 5
+  picture 2-service
+  echo "== 4. remove it all"
+  remove_all
+  echo "smoke: install, first start, service and removal all passed"
   exit 0
 fi
-echo "== 5. an earlier ARC, then this one over it"
+
+echo "== an earlier ARC, then this one over it"
 copy_app "$EARLIER" true
 open_app
 service
