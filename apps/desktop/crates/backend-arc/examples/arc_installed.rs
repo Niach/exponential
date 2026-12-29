@@ -258,6 +258,8 @@ fn app_runs() -> Option<()> {
 
 fn is_installed(version_of: &str) -> Res {
     check("ARC.exe, exponential.exe and exponential-service.exe are there", ["ARC.exe", "exponential.exe", "exponential-service.exe"].iter().all(|name| installed().join(name).is_file()))?;
+    let runtime: Vec<_> = RUNTIME.iter().filter(|name| installed().join(name).is_file()).collect();
+    say(format!("of Microsoft's runtime files beside it: {runtime:?}"));
     check(&format!("the program says {version_of}"), version() == version_of)?;
     check("the start menu entry", shortcut().is_file())?;
     check("the start at sign-in", registry(RUN, "ARC").is_some_and(|line| line.contains("ARC.exe") && line.contains("--hidden")))?;
