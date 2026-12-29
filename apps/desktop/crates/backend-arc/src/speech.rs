@@ -59,7 +59,8 @@ pub trait Speech: Send {
     /// Speech listens to `turn` now ([`SpeechEvent::Listening`]): it gets
     /// the sound it could not take before.
     fn listening(&mut self, _turn: u32) {}
-    /// The ARC released the button: flush the open utterance.
+    /// The ARC released the button: flush the open utterance, then say
+    /// [`SpeechEvent::Flushed`].
     fn finish(&mut self, turn: u32);
     /// Say `text` for `turn` (into its call) as `how`; audio comes as
     /// [`SpeechEvent::Audio`], then [`SpeechEvent::Spoken`].
@@ -92,6 +93,9 @@ pub enum SpeechEvent {
     Audio { turn: u32, pcm: Vec<i16>, rate: u32 },
     /// An utterance of `turn`'s mic is open: speech started, not said yet.
     Open { turn: u32 },
+    /// All of `turn`'s sound up to [`Speech::finish`] is heard: no more words
+    /// of it come.
+    Flushed { turn: u32 },
     /// Speech listens to `turn`'s call: the recognizer is loaded (a model
     /// download waited for). Until then nothing of the turn is heard.
     Listening { turn: u32 },
@@ -127,8 +131,9 @@ pub struct EtalkSpeech {
     /// Call id → turn, shared with the worker's event callback.
     calls: Arc<Mutex<HashMap<String, u32>>>,
     /// The turn the recognizer does not listen to yet, and its sound so far:
-    /// the worker drops a call's audio until it listens (#ARC-40).
-    held: Option<(u32, Vec<i16>)>,
+    /// the worker drops a call's audio until it listens (#ARC-40). `true` =
+    /// it is all of it.
+    held: Option<(u32, Vec<i16>, bool)>,
     machine_dir: PathBuf,
     /// [`DEAF_FILE`] of this backend, and whether it was written.
     deaf: PathBuf,
@@ -383,6 +388,7 @@ fn map_event(event: etalk::Event) -> Option<SpeechEvent> {
         },
         E::Finished { id, .. } | E::Failed { id, .. } => SpeechEvent::Spoken { turn: turn_of(&id)? },
         E::SpeechStarted { id } | E::Partial { id, .. } => SpeechEvent::Open { turn: call_turn(&id)? },
+        E::CallFlushed { id } => SpeechEvent::Flushed { turn: call_turn(&id)? },
         E::CallListening { id } => SpeechEvent::Listening { turn: call_turn(&id)? },
         E::NoGpu { reason } => SpeechEvent::Unavailable { reason, deaf: false },
         E::DownloadFailed { error } => SpeechEvent::Unavailable {
@@ -407,12 +413,12 @@ impl Speech for EtalkSpeech {
         self.calls.lock().unwrap().insert(id.clone(), turn);
         // Never waits for the voice: that one comes up beside it.
         self.client.hear(id, hint.code());
-        self.held = Some((turn, Vec::new()));
+        self.held = Some((turn, Vec::new(), false));
     }
 
     fn audio(&mut self, turn: u32, pcm: &[i16]) {
         match &mut self.held {
-            Some((t, held)) if *t == turn => {
+            Some((t, held, _)) if *t == turn => {
                 let room = MAX_HELD.saturating_sub(held.len());
                 held.extend_from_slice(&pcm[..pcm.len().min(room)]);
             }
@@ -422,10 +428,13 @@ impl Speech for EtalkSpeech {
 
     fn listening(&mut self, turn: u32) {
         self.prepare(None);
-        if let Some((_, held)) = self.held.take_if(|(t, _)| *t == turn) {
+        if let Some((_, held, all)) = self.held.take_if(|(t, ..)| *t == turn) {
             // In pieces: one request stays small.
             for piece in held.chunks(crate::audio::RATE as usize / 2) {
                 self.client.call_audio(call_id(turn), piece);
+            }
+            if all {
+                self.client.call_flush(call_id(turn));
             }
         }
     }
@@ -433,6 +442,10 @@ impl Speech for EtalkSpeech {
     fn finish(&mut self, turn: u32) {
         let silence = vec![0i16; crate::audio::RATE as usize * FLUSH_MS / 1000];
         self.audio(turn, &silence);
+        match &mut self.held {
+            Some((t, _, all)) if *t == turn => *all = true,
+            _ => self.client.call_flush(call_id(turn)),
+        }
     }
 
     fn speak(&mut self, turn: u32, text: &str, how: &SpeakAs) {
@@ -449,7 +462,7 @@ impl Speech for EtalkSpeech {
     }
 
     fn end(&mut self, turn: u32) {
-        self.held.take_if(|(t, _)| *t == turn);
+        self.held.take_if(|(t, ..)| *t == turn);
         let id = call_id(turn);
         if self.calls.lock().unwrap().remove(&id).is_some() {
             self.client.hangup(id);
@@ -513,7 +526,9 @@ impl Speech for NoSpeech {
         (self.emit)(SpeechEvent::Listening { turn });
     }
     fn audio(&mut self, _turn: u32, _pcm: &[i16]) {}
-    fn finish(&mut self, _turn: u32) {}
+    fn finish(&mut self, turn: u32) {
+        (self.emit)(SpeechEvent::Flushed { turn });
+    }
     fn speak(&mut self, turn: u32, _text: &str, _how: &SpeakAs) {
         (self.emit)(SpeechEvent::Spoken { turn });
     }
@@ -591,6 +606,8 @@ mod tests {
             id: "arc-turn-7".into(),
         };
         assert_eq!(map_event(listening), Some(SpeechEvent::Listening { turn: 7 }));
+        let flushed = etalk::Event::CallFlushed { id: "arc-turn-7".into() };
+        assert_eq!(map_event(flushed), Some(SpeechEvent::Flushed { turn: 7 }));
         // A reply's id is never a call's.
         let not_a_call = etalk::Event::CallListening {
             id: "arc-reply-7".into(),

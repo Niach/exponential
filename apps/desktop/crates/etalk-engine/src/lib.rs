@@ -714,6 +714,9 @@ fn serve<H: listener::Hearing>(input: impl BufRead, data_dir: PathBuf, hearing: 
                 }
                 Err(err) => eprintln!("unreadable call audio ({err})"),
             },
+            Request::CallFlush { id } => {
+                let _ = listen.send(listener::Job::Flush { id });
+            }
             Request::CallMute { id, muted } => {
                 let _ = listen.send(listener::Job::Mute { id, muted });
             }

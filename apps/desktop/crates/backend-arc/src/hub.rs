@@ -9,8 +9,9 @@
 //! talk.start {turn}  → state listening; speech.begin
 //! AUDIO 0x00…        → Opus → 16 kHz PCM → speech (each utterance it hears:
 //!                      transcript {final: false})
-//! talk.end {turn}    → flush; the open utterance's end closes it (none open
-//!                      and something heard: SETTLE; FINAL_WAIT at most):
+//! talk.end {turn}    → flush; closed once speech heard all of it (SETTLE at
+//!                      least, HEAR_WAIT at most, `state thinking` meanwhile;
+//!                      no words: FINAL_WAIT, then idle):
 //!                      transcript {final: true}, state thinking, agent.prompt
 //!                      (speech still loads: the question is held LOAD_HOLD
 //!                      at most, `state thinking` meanwhile; then, or while
@@ -55,7 +56,11 @@ use away::{Answer, Missed, Question, Stamp};
 use arc_display::{tap_text, Display};
 use arc_voice::{Lang, Setting};
 
-/// How long after `talk.end` the transcript waits for its last utterance, at most.
+/// How long speech may take after `talk.end` until it heard the whole question
+/// ([`SpeechEvent::Flushed`]): without a graphics card a long one takes seconds.
+pub const HEAR_WAIT: Duration = Duration::from_secs(15);
+/// A question with no words in it is over this long after `talk.end`: its last
+/// sound may still be on the way.
 pub const FINAL_WAIT: Duration = Duration::from_millis(2500);
 /// After `talk.end` with every utterance already said (none open): the grace
 /// for events still on their way before the transcript closes.
@@ -216,6 +221,10 @@ struct Turn {
     late: bool,
     /// Speech failed during the turn: it won't listen any more.
     failed: bool,
+    /// Something was heard after `talk.end`.
+    said_after: bool,
+    /// Speech heard all of it ([`SpeechEvent::Flushed`]).
+    flushed: bool,
     tts: Option<TtsOut>,
     /// The first TTS packet went out (and `state speaking` with it).
     speaking_sent: bool,
@@ -243,6 +252,15 @@ struct Asked {
     turn: u32,
     /// That ARC was removed since.
     over: bool,
+}
+
+impl Turn {
+    /// Whether speech means this turn. An ARC that restarted and a second ARC
+    /// count from the start again: until this turn's own call listens, words
+    /// under its number are a dropped one's.
+    fn hears(&self, turn: u32) -> bool {
+        self.turn == turn && self.listening
+    }
 }
 
 /// The agent's work on a spoken turn, as far as the ARC must know.
@@ -1222,6 +1240,8 @@ impl Hub {
             began: Instant::now(),
             late: false,
             failed: false,
+            said_after: false,
+            flushed: false,
             tts: None,
             speaking_sent: false,
             spoken: false,
@@ -1291,6 +1311,8 @@ impl Hub {
                     began: now,
                     late: false,
                     failed: false,
+                    said_after: false,
+                    flushed: false,
                     tts: None,
                     speaking_sent: false,
                     spoken: false,
@@ -1344,12 +1366,11 @@ impl Hub {
                     if let Some(frames) = frames {
                         t.mic.count(frames);
                     }
-                    let wait = if loads && !t.listening && !t.failed || t.late && t.open {
-                        LOAD_HOLD
-                    } else if t.open || t.heard.is_empty() {
-                        FINAL_WAIT
-                    } else {
-                        SETTLE
+                    let wait = match (t.listening, t.failed) {
+                        (true, _) if t.late && t.open => LOAD_HOLD,
+                        (true, _) => HEAR_WAIT,
+                        (false, false) if loads => LOAD_HOLD,
+                        _ => FINAL_WAIT,
                     };
                     log::debug!("arc: turn {turn}: closing in {} ms at most", wait.as_millis());
                     t.phase = Phase::Finishing {
@@ -1528,11 +1549,16 @@ impl Hub {
             return;
         }
         if text.is_empty() {
-            let (listening, left) = (t.listening, t.left);
+            let (listening, left, flushed) = (t.listening, t.left, t.flushed);
             self.drop_turn(false);
             if self.cannot_hear() {
                 log::warn!("arc: turn {turn}: this computer can't hear; the ARC says so");
                 let say = cannot_hear(self.hint(&arc)).to_string();
+                self.publish("reply", json!({ "turn": turn, "text": say }));
+                self.answer(arc, turn, say, None, now);
+            } else if listening && !flushed {
+                log::warn!("arc: turn {turn}: speech did not get through it in time; nothing was asked");
+                let say = not_heard(self.hint(&arc)).to_string();
                 self.publish("reply", json!({ "turn": turn, "text": say }));
                 self.answer(arc, turn, say, None, now);
             } else if listening {
@@ -1592,7 +1618,7 @@ impl Hub {
         }
         match e {
             SpeechEvent::Heard { turn, text } => {
-                let Some(t) = self.turn.as_mut().filter(|t| t.turn == turn) else {
+                let Some(t) = self.turn.as_mut().filter(|t| t.hears(turn)) else {
                     return;
                 };
                 log::debug!("arc: turn {turn}: heard ({}) in {:?}", preview(&text), t.phase);
@@ -1614,14 +1640,8 @@ impl Hub {
                         );
                         self.publish("transcript", json!({ "turn": turn, "text": so_far, "final": false }));
                     }
-                    Phase::Finishing { ended, beat, .. } if t.late => {
-                        t.phase = Phase::Finishing {
-                            ended,
-                            beat,
-                            deadline: now + SETTLE,
-                        }
-                    }
-                    Phase::Finishing { .. } => self.finalize(now),
+                    // More may follow: [`SpeechEvent::Flushed`] closes it.
+                    Phase::Finishing { .. } => t.said_after = true,
                     _ => {}
                 }
             }
@@ -1660,18 +1680,33 @@ impl Hub {
                 self.pump_tts(now);
             }
             SpeechEvent::Open { turn } => {
-                let Some(t) = self.turn.as_mut().filter(|t| t.turn == turn) else {
+                let Some(t) = self.turn.as_mut().filter(|t| t.hears(turn)) else {
                     return;
                 };
                 t.open = true;
-                // Speech after talk.end: its end closes the turn, FINAL_WAIT at most.
                 // A late one's (its memory is still coming back) may take longer.
-                if let Phase::Finishing { ended, beat, .. } = t.phase {
-                    t.phase = Phase::Finishing {
-                        ended,
-                        beat,
-                        deadline: if t.late { (ended + LOAD_HOLD).max(now + FINAL_WAIT) } else { ended + FINAL_WAIT },
+                if let Phase::Finishing { ended, deadline, .. } = &mut t.phase {
+                    if t.late {
+                        *deadline = (*deadline).max(*ended + LOAD_HOLD).max(now + FINAL_WAIT);
+                    }
+                }
+            }
+            SpeechEvent::Flushed { turn } => {
+                let Some(t) = self.turn.as_mut().filter(|t| t.hears(turn)) else {
+                    return;
+                };
+                if let Phase::Finishing { ended, deadline, .. } = &mut t.phase {
+                    t.flushed = true;
+                    *deadline = if t.heard.is_empty() {
+                        now.max(*ended + FINAL_WAIT)
+                    } else if t.said_after {
+                        now
+                    } else {
+                        now.max(*ended + SETTLE)
                     };
+                    if *deadline == now {
+                        self.finalize(now);
+                    }
                 }
             }
             SpeechEvent::Listening { turn } => {
@@ -1700,7 +1735,7 @@ impl Hub {
                     t.phase = Phase::Finishing {
                         ended,
                         beat,
-                        deadline: now + FINAL_WAIT,
+                        deadline: now + HEAR_WAIT,
                     };
                 }
             }

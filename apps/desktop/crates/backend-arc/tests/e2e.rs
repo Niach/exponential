@@ -32,7 +32,7 @@ use arc_proto::transport::Transport;
 use backend_arc::accounts::{Moved, Why};
 use backend_arc::agent::{Agent, AgentEvent};
 use backend_arc::hub::{
-    cannot_hear, Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, HOLD_MAX, IDLE_WAIT, LOAD_HOLD, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
+    cannot_hear, Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, HEAR_WAIT, HOLD_MAX, IDLE_WAIT, LOAD_HOLD, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
     THINKING_BEAT,
 };
 use backend_arc::modules::Modules;
@@ -79,8 +79,8 @@ struct ScriptedSpeech {
     /// The flush after talk.end says `last`; `false` = every utterance was
     /// already said before the key came up.
     flush_heard: bool,
-    /// An utterance opens (`Open`) at this frame and is never said.
-    open_at: Option<usize>,
+    /// It isn't done with the sound when the turn ends: the test says when.
+    slow: bool,
     /// What speech was asked: `begin <hint>` and `speak <lang> <voice file>`.
     log: Arc<Mutex<Vec<String>>>,
 }
@@ -105,12 +105,6 @@ impl Speech for ScriptedSpeech {
         if !self.listens {
             return;
         }
-        if Some(self.frames) == self.open_at {
-            self.q
-                .lock()
-                .unwrap()
-                .push_back(Input::Speech(SpeechEvent::Open { turn }));
-        }
         if self.frames == self.after {
             self.q.lock().unwrap().push_back(Input::Speech(SpeechEvent::Heard {
                 turn,
@@ -119,13 +113,17 @@ impl Speech for ScriptedSpeech {
         }
     }
     fn finish(&mut self, turn: u32) {
-        if !self.listens || !self.flush_heard {
+        if !self.listens || self.slow {
             return;
         }
-        self.q.lock().unwrap().push_back(Input::Speech(SpeechEvent::Heard {
-            turn,
-            text: self.last.clone(),
-        }));
+        let mut q = self.q.lock().unwrap();
+        if self.flush_heard {
+            q.push_back(Input::Speech(SpeechEvent::Heard {
+                turn,
+                text: self.last.clone(),
+            }));
+        }
+        q.push_back(Input::Speech(SpeechEvent::Flushed { turn }));
     }
     fn speak(&mut self, turn: u32, _text: &str, how: &backend_arc::speech::SpeakAs) {
         let voice = how.voice.as_ref().map_or("builtin".into(), |v| {
@@ -449,7 +447,7 @@ fn rig_with(
         listens: script["listens"].as_bool().unwrap_or(true),
         fetched: script["fetched"].as_bool().unwrap_or(true),
         flush_heard: script["flush_heard"].as_bool().unwrap_or(true),
-        open_at: script["open_at_frame"].as_u64().map(|n| n as usize),
+        slow: script["slow"].as_bool().unwrap_or(false),
     };
     let interrupts: Arc<AtomicUsize> = Arc::default();
     let agent = ScriptedAgent {
@@ -1108,20 +1106,71 @@ fn a_turn_said_before_the_key_came_up_closes_after_settle() {
     }));
 }
 
-/// Speech still open at talk.end: its end (the flush's utterance) closes the
-/// turn; with none coming, FINAL_WAIT does, never SETTLE.
+/// A computer without a graphics card is still at it long after the question:
+/// it is waited for, the ARC shows that it thinks, and all of the words count.
 #[test]
-fn an_open_utterance_waits_for_its_end_up_to_final_wait() {
-    let chain = fixture("fixtures/registry/chain.json");
-    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
-    let script = quick_script(json!({"flush_heard": false, "open_at_frame": 40}));
-    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script, false);
-    handshake(&mut r, &chain, init, &msg1);
+fn a_slow_computer_hears_the_whole_question() {
+    let (_, mut r, prompts) = sealed_rig(json!({"slow": true, "heard_after_frames": 0}));
+    let speech = |e| Input::Speech(e);
+    let heard = |turn, text: &str| speech(SpeechEvent::Heard { turn, text: text.into() });
+    let thinking = vec![Event::State { s: State::Thinking }];
+    let idle = Event::State { s: State::Idle };
     talk(&mut r, 4, 60);
-    r.tick(SETTLE);
-    assert!(prompts.lock().unwrap().is_empty(), "an open utterance is waited for");
-    r.tick(FINAL_WAIT - SETTLE);
-    assert_eq!(*prompts.lock().unwrap(), vec!["what's on my list".to_string()]);
+    assert_eq!(r.tick(FINAL_WAIT).events, vec![]);
+    assert_eq!(r.tick(THINKING_BEAT - FINAL_WAIT).events, thinking);
+    r.run(heard(4, "merge it"));
+    assert_eq!(r.tick(THINKING_BEAT).events, thinking, "more may follow");
+    r.run(heard(4, "and tell me"));
+    assert!(prompts.lock().unwrap().is_empty());
+    let got = r.run(speech(SpeechEvent::Flushed { turn: 4 }));
+    assert_eq!(*prompts.lock().unwrap(), vec!["merge it and tell me".to_string()]);
+    assert!(got.events.contains(&thinking[0]));
+
+    // It never gets through: the ARC says so.
+    let (_, mut r, prompts) = sealed_rig(json!({"slow": true, "heard_after_frames": 0}));
+    talk(&mut r, 5, 60);
+    assert!(!r.tick(HEAR_WAIT - Duration::from_millis(1)).events.contains(&idle));
+    let got = r.tick(Duration::from_millis(1));
+    assert!(matches!(&got.events[..], [Event::Reply { turn: 5, text }, last] if text.starts_with("Didn't catch that") && *last == idle), "{:?}", got.events);
+    // What it still says of it is nobody's.
+    assert_eq!(r.run(heard(5, "too late")).events, vec![]);
+    assert_eq!(r.run(speech(SpeechEvent::Flushed { turn: 5 })).events, vec![]);
+
+    // Nothing was said: back to idle as ever, without a word.
+    talk(&mut r, 6, 60);
+    r.run(speech(SpeechEvent::Flushed { turn: 6 }));
+    assert_eq!(r.tick(FINAL_WAIT - Duration::from_millis(1)).events, vec![]);
+    assert_eq!(r.tick(Duration::from_millis(1)).events, vec![idle.clone()]);
+
+    // A cancel and a new question end the wait at once.
+    talk(&mut r, 7, 60);
+    assert_eq!(r.seal(&Sealed::Command(Command::TalkCancel { turn: 7 })).events, vec![idle]);
+    talk(&mut r, 8, 60);
+    let got = r.seal(&Sealed::Command(Command::TalkStart { turn: 9 }));
+    assert_eq!(got.events, vec![Event::State { s: State::Listening }]);
+    r.run(heard(8, "the old one"));
+    r.run(speech(SpeechEvent::Flushed { turn: 8 }));
+    assert!(prompts.lock().unwrap().is_empty());
+}
+
+/// An ARC that restarted counts its turns from the start: what speech still
+/// says of a dropped one is not the new one's with the same number.
+#[test]
+fn old_words_are_not_the_next_question_of_that_number() {
+    let (_, mut r, prompts) = sealed_rig(json!({"listens": false}));
+    let heard = |text: &str| Input::Speech(SpeechEvent::Heard { turn: 5, text: text.into() });
+    let listens = || Input::Speech(SpeechEvent::Listening { turn: 5 });
+    let flushed = || Input::Speech(SpeechEvent::Flushed { turn: 5 });
+    talk(&mut r, 5, 60);
+    r.run(listens());
+    r.seal(&Sealed::Command(Command::TalkCancel { turn: 5 }));
+    talk(&mut r, 5, 60);
+    assert_eq!(r.run(heard("the old one")).events, vec![]);
+    assert_eq!(r.run(flushed()).events, vec![]);
+    r.run(listens());
+    r.run(heard("the new one"));
+    r.run(flushed());
+    assert_eq!(*prompts.lock().unwrap(), vec!["the new one".to_string()]);
 }
 
 /// Speech that cannot listen yet (its models still downloading): the ARC is
@@ -1241,7 +1290,7 @@ fn speech_that_listens_late_still_gets_the_turn() {
         turn: 6,
         text: "late but heard".into(),
     }));
-    r.tick(SETTLE);
+    r.run(Input::Speech(SpeechEvent::Flushed { turn: 6 }));
     assert_eq!(*prompts.lock().unwrap(), vec!["late but heard".to_string()]);
 }
 
@@ -1270,7 +1319,7 @@ fn a_question_is_held_while_speech_loads() {
     r.tick(SETTLE);
     r.run(heard("and tell me"));
     assert!(prompts.lock().unwrap().is_empty(), "more may follow");
-    r.tick(SETTLE);
+    r.run(Input::Speech(SpeechEvent::Flushed { turn: 6 }));
     assert_eq!(*prompts.lock().unwrap(), vec!["merge it and tell me".to_string()]);
 }
 
@@ -1774,7 +1823,7 @@ fn a_held_question_is_not_lost_while_the_phone_is_away() {
     r.tick(THINKING_BEAT);
     r.run(Input::Speech(SpeechEvent::Listening { turn: 6 }));
     r.run(Input::Speech(SpeechEvent::Heard { turn: 6, text: "merge it".into() }));
-    r.tick(SETTLE);
+    r.run(Input::Speech(SpeechEvent::Flushed { turn: 6 }));
     assert_eq!(*prompts.lock().unwrap(), vec!["merge it".to_string()]);
 }
 
@@ -1972,7 +2021,7 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
     assert_eq!(states(&reconnect_for(&mut r, &chain, WaitsFor::Turn(6))), [thinking]);
     r.run(Input::Speech(SpeechEvent::Listening { turn: 6 }));
     r.run(Input::Speech(SpeechEvent::Heard { turn: 6, text: "merge it".into() }));
-    r.tick(SETTLE);
+    r.run(Input::Speech(SpeechEvent::Flushed { turn: 6 }));
     assert_eq!(*prompts.lock().unwrap(), vec!["merge it".to_string()]);
 
     // The answer went into the dead session, spoken in part or to its end:

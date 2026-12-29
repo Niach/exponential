@@ -438,6 +438,8 @@ impl Hub {
             began: Instant::now(),
             late: false,
             failed: false,
+            said_after: false,
+            flushed: false,
             tts: None,
             speaking_sent: false,
             spoken: false,
