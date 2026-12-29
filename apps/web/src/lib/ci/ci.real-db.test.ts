@@ -735,6 +735,23 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect([runs.claimRank(true, true), runs.claimRank(true, false), runs.claimRank(false, true), runs.claimRank(false, false)]).toEqual([0, 1, 2, 3])
   })
 
+  it(`#EXP-2377: a run's required job goes before another run's, though its own optional one is shorter`, async () => {
+    const f = await fixture()
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`gate`, `other`] } }).where(eq(repositories.id, f.repositoryId))
+    const job = (timeoutMin: number) => ({ runsOn: [`linux`], timeoutMin, steps: [{ name: `s`, run: `true` }] })
+    const start = (sha: string, jobs: object) =>
+      runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `push`, ref: `main`, file: { ...PIPELINE, jobs } }) as Promise<{ runId: string }>
+    const first = await start(`a9`.repeat(20), { quick: job(5), gate: job(20) })
+    await db.update(ciJobs).set({ dispatchedDeviceId: null, dispatchedAt: null }).where(eq(ciJobs.runId, first.runId))
+    // Longer than `gate`: it only won while `quick` stood in line for its run.
+    const second = await start(`b9`.repeat(20), { other: job(30) })
+    await db.update(ciJobs).set({ dispatchedDeviceId: null, dispatchedAt: null }).where(inArray(ciJobs.runId, [first.runId, second.runId]))
+    await db.update(devices).set({ lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 1, timeoutMin: 120 } }).where(eq(devices.id, f.deviceRowId))
+    await runs.dispatchQueued({ teamId: f.teamId })
+    const handed = await db.select({ check: ciJobs.check }).from(ciJobs).where(and(inArray(ciJobs.runId, [first.runId, second.runId]), sql`${ciJobs.dispatchedDeviceId} IS NOT NULL`))
+    expect(handed.map((row) => row.check)).toEqual([`gate`])
+  })
+
   it(`secrets reach only the protected default branch; pull request and merge-train runs on an owner's word in the web app (#EXP-2861)`, async () => {
     const { ciRouter } = await import(`@/lib/trpc/ci`)
     const f = await fixture()

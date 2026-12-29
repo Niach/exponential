@@ -1529,14 +1529,19 @@ async function handOutOne(
             !(row.status === `queued` && row.dispatchedAt && row.dispatchedAt >= staleBefore) &&
             !(longFull && longLoad.isLongOptional(repoId, row.check, row.timeoutMin))
         )
-        const state = runState(
-          rows.map((row) => (claimable.includes(row) || row.status !== `queued` ? row : { ...row, status: `in_progress` as const })),
-          [{ ...spec, slots: Number.MAX_SAFE_INTEGER }],
-          expected.get(runRepos.get(runId) ?? ``)
-        )
-        const outcome = schedule(state, `claim`, { runner: runner.id }, now.getTime())
-        const jobId = outcome.result?.job as string | null | undefined
-        const job = jobId ? state.jobs.find((j) => j.id === jobId) : undefined
+        const pick = (open: CiJob[]): SpecJob | undefined => {
+          const state = runState(
+            rows.map((row) => (open.includes(row) || row.status !== `queued` ? row : { ...row, status: `in_progress` as const })),
+            [{ ...spec, slots: Number.MAX_SAFE_INTEGER }],
+            expected.get(runRepos.get(runId) ?? ``)
+          )
+          const jobId = schedule(state, `claim`, { runner: runner.id }, now.getTime()).result?.job as string | null | undefined
+          return jobId ? state.jobs.find((j) => j.id === jobId) : undefined
+        }
+        // #EXP-2377: a run stands in line with its required job, never with a
+        // shorter optional one: that one's rank kept #727's required check
+        // behind every other PR's for two hours (2026-12-29).
+        const job = pick(claimable.filter((row) => longLoad.isRequired(repoId, row.check))) ?? pick(claimable)
         if (!job) continue
         // #EXP-2377: every required job before any optional one, then a
         // train's before a single PR's, then the scheduler's order.
