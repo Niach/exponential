@@ -36,6 +36,7 @@ import {
   findActiveSubscriptionsForTeams,
   type CancellableSubscription,
 } from "@/lib/billing/creem-subscriptions"
+import { deletePlaceholdersIfOrphaned } from "@/lib/placeholder-members"
 import {
   ANONYMIZED_MENTION_HANDLE,
   replaceMentionTokens,
@@ -50,6 +51,8 @@ export type MembershipRow = {
   teamId: string
   userId: string
   role: string
+  /** Nobody can sign in to it: an invited or imported person who never came. */
+  placeholder?: boolean
 }
 
 /**
@@ -64,7 +67,10 @@ export type MembershipRow = {
  * - `solo`: the user is the entire membership (their personal team +
  *   solo teams). These are deleted along with the account so no orphaned
  *   data survives — the privacy policy promises deletion of "all associated
- *   data".
+ *   data". Placeholders don't make a team shared: nobody could take it over,
+ *   and the refusal named "members" its owner never had. Only for its real
+ *   sole owner: where a placeholder was invited as an OWNER the team waits
+ *   for them, as before.
  */
 export function classifyTeamsForUserDeletion(
   memberships: MembershipRow[],
@@ -90,10 +96,49 @@ export function classifyTeamsForUserDeletion(
     const isOwner = mine.some((r) => r.role === `owner`)
     const otherOwnerExists = others.some((r) => r.role === `owner`)
     if (isOwner && !otherOwnerExists) {
-      stranded.push(teamId)
+      const alone = others.every((r) => r.placeholder) && !mine.some((r) => r.placeholder)
+      ;(alone ? solo : stranded).push(teamId)
     }
   }
   return { stranded, solo }
+}
+
+/** Everyone in the teams `userId` belongs to. A placeholder with a login or a
+ *  session is somebody already, whatever its flag still says (the claim
+ *  follows the sign-in, `claimPlaceholder`). */
+async function readMemberships(tx: Tx, userId: string): Promise<MembershipRow[]> {
+  const myTeamIds = tx
+    .select({ id: teamMembers.teamId })
+    .from(teamMembers)
+    .where(eq(teamMembers.userId, userId))
+  return tx
+    .select({
+      teamId: teamMembers.teamId,
+      userId: teamMembers.userId,
+      role: teamMembers.role,
+      placeholder: sql<boolean>`(users.placeholder_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.user_id = users.id)
+        AND NOT EXISTS (SELECT 1 FROM auth_sessions s WHERE s.user_id = users.id))`,
+    })
+    .from(teamMembers)
+    .innerJoin(users, eq(users.id, teamMembers.userId))
+    .where(inArray(teamMembers.teamId, myTeamIds))
+}
+
+/** Until the transaction ends nobody can join `teamIds`, take over a
+ *  placeholder's seat there or sign in as one. Whoever was faster is read as
+ *  a real member afterwards; one statement per lock, so each sees what the
+ *  one before it waited for. The seats have their own: taking one over
+ *  (`mergePlaceholderIntoUser`) changes only `user_id`, which the team's lock
+ *  doesn't stop; today a trigger's lock on `users` happens to. */
+async function lockTeamsForDeletion(tx: Tx, teamIds: string[]): Promise<void> {
+  const ids = sql.join(teamIds.map((id) => sql`${id}::uuid`), sql`, `)
+  await tx.execute(sql`SELECT id FROM teams WHERE id IN (${ids}) ORDER BY id FOR UPDATE`)
+  await tx.execute(sql`SELECT id FROM team_members WHERE team_id IN (${ids}) ORDER BY id FOR UPDATE`)
+  await tx.execute(sql`
+    SELECT id FROM users
+    WHERE placeholder_at IS NOT NULL AND id IN (SELECT user_id FROM team_members WHERE team_id IN (${ids}))
+    ORDER BY id FOR UPDATE`)
 }
 
 /**
@@ -107,7 +152,8 @@ export function classifyTeamsForUserDeletion(
  * 2. Delete the GitHub repo grants this user proved (the FK would only null
  *    them out, leaving permanently unreachable rows that keep entitling the
  *    team to browse/connect the departed user's private repos).
- * 3. Delete teams whose entire membership is just this user.
+ * 3. Delete teams whose entire membership is just this user, or this user
+ *    and placeholders (whose `users` rows go too once nothing names them).
  *
  * 4. Anonymize `@<email>` mentions of the departing user in surviving issue
  *    descriptions and comment bodies (REV2-37), and delete the email residue
@@ -144,20 +190,20 @@ export async function guardAndCleanupTeamsForUserDeletion(
   /** #EXP-2335: each ended session's kill reason (the relay fan-out after commit). */
   endedKillReasons: Map<string, string>
 }> {
-  const myTeamIds = tx
-    .select({ id: teamMembers.teamId })
-    .from(teamMembers)
-    .where(eq(teamMembers.userId, userId))
-  const memberships = await tx
-    .select({
-      teamId: teamMembers.teamId,
-      userId: teamMembers.userId,
-      role: teamMembers.role,
-    })
-    .from(teamMembers)
-    .where(inArray(teamMembers.teamId, myTeamIds))
-
-  const { stranded, solo } = classifyTeamsForUserDeletion(memberships, userId)
+  let memberships = await readMemberships(tx, userId)
+  let { stranded, solo } = classifyTeamsForUserDeletion(memberships, userId)
+  // Only the teams about to go are locked (a shared one stays writable), and
+  // what is true is read again behind the locks.
+  const locked = new Set<string>()
+  while (stranded.length === 0 && solo.some((id) => !locked.has(id))) {
+    await lockTeamsForDeletion(tx, solo)
+    for (const id of solo) locked.add(id)
+    memberships = await readMemberships(tx, userId)
+    ;({ stranded, solo } = classifyTeamsForUserDeletion(memberships, userId))
+  }
+  const placeholderIds = [
+    ...new Set(memberships.filter((row) => row.placeholder && solo.includes(row.teamId)).map((row) => row.userId)),
+  ]
 
   if (stranded.length > 0) {
     const rows = await tx
@@ -336,6 +382,8 @@ export async function guardAndCleanupTeamsForUserDeletion(
       .where(inArray(teams.id, soloToDelete))
       .returning({ id: teams.id })
     deletedTeamIds = deleted.map((d) => d.id)
+    // Their names and addresses came from this person (EXP-1132).
+    await deletePlaceholdersIfOrphaned(tx, placeholderIds)
   }
 
   if (email) {

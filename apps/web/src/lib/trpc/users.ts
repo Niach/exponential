@@ -579,7 +579,7 @@ export const usersRouter = router({
   // blobs are embedded in surviving descriptions/comments). Their issue
   // DRAFTS do cascade (EXP-878), and the draft attachments' blobs are
   // reclaimed with them (lib/account-deletion.ts). Additionally
-  // removes teams where the caller is the ONLY member (their personal team +
+  // removes teams where NOBODY ELSE has joined (their personal team +
   // solo teams) so no orphaned data survives — the privacy policy promises
   // deletion of "all associated data".
   //

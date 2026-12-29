@@ -58,8 +58,8 @@ export function DeleteAccountSection() {
         />
         <GlassRow className="justify-between gap-3">
           <span className="min-w-0 text-sm text-muted-foreground">
-            Permanently delete your account and every team where you are the
-            only member.
+            Permanently delete your account and every team where nobody
+            else has joined.
           </span>
           <Button
             variant="destructive"
@@ -88,7 +88,7 @@ export function DeleteAccountSection() {
         body={
           <ul className="list-disc space-y-1 pl-5">
             <li>
-              Teams where you are the only member are deleted with all their
+              Teams where nobody else has joined are deleted with all their
               boards, issues and files.
             </li>
             <li>

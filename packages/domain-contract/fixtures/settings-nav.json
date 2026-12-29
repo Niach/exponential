@@ -1200,7 +1200,7 @@
           },
           {
             "label": "Delete account",
-            "description": "Permanently delete your account and every team where you are the only member."
+            "description": "Permanently delete your account and every team where nobody else has joined."
           }
         ]
       },

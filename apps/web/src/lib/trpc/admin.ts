@@ -320,7 +320,7 @@ export const adminRouter = router({
         // Same orphan safety as users.deleteAccount (lib/account-deletion.ts):
         // fail closed when the user is the sole owner of a team that
         // still has other members — an admin delete must not silently strand
-        // a team — delete teams where they are the only member, and scrub the
+        // a team — delete teams where nobody else has joined, and scrub the
         // address out of mentions + email residue.
         // #EXP-2161: their member space, and the ones their machines host.
         endedSpaces = await endAccountSpacesInTx(tx, input.userId)

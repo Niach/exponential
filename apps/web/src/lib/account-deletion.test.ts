@@ -75,7 +75,7 @@ const updates: {
 // awaits, so a chain that shifted its rows at call time would eat a batch.
 function selectChain(): Record<string, unknown> {
   const chain: Record<string, unknown> = {}
-  for (const m of [`from`, `where`, `limit`, `orderBy`]) {
+  for (const m of [`from`, `innerJoin`, `where`, `limit`, `orderBy`]) {
     chain[m] = () => chain
   }
   chain.then = (
@@ -92,6 +92,8 @@ const updateReturningQueue: unknown[][] = []
 
 const fakeTx = {
   select: () => selectChain(),
+  // The locks, and "is this placeholder still named anywhere".
+  execute: async () => ({ rows: [] }),
   delete: (table: unknown) => ({
     where: () => {
       deletes.push(table)
@@ -131,9 +133,10 @@ const USER = `user-1`
 function m(
   teamId: string,
   userId: string,
-  role: `owner` | `member`
+  role: `owner` | `member`,
+  placeholder = false
 ): MembershipRow {
-  return { teamId, userId, role }
+  return { teamId, userId, role, placeholder }
 }
 
 describe(`classifyTeamsForUserDeletion`, () => {
@@ -211,6 +214,22 @@ describe(`classifyTeamsForUserDeletion`, () => {
     })
   })
 
+  it(`placeholders alone don't make a team shared, one real member does`, () => {
+    const mine = [m(`ws-a`, USER, `owner`), m(`ws-a`, `ph-1`, `member`, true), m(`ws-a`, `ph-2`, `member`, true)]
+    expect(classifyTeamsForUserDeletion(mine, USER)).toEqual({ stranded: [], solo: [`ws-a`] })
+    expect(classifyTeamsForUserDeletion([...mine, m(`ws-a`, `user-2`, `member`)], USER)).toEqual({ stranded: [`ws-a`], solo: [] })
+  })
+
+  it(`leaves a team to the placeholder invited as its owner`, () => {
+    const rows = [m(`ws-a`, USER, `owner`), m(`ws-a`, `ph-1`, `owner`, true)]
+    expect(classifyTeamsForUserDeletion(rows, USER)).toEqual({ stranded: [], solo: [] })
+  })
+
+  it(`a placeholder being deleted takes no team with it`, () => {
+    const rows = [m(`ws-a`, USER, `owner`, true), m(`ws-a`, `ph-1`, `member`, true)]
+    expect(classifyTeamsForUserDeletion(rows, USER)).toEqual({ stranded: [`ws-a`], solo: [] })
+  })
+
   it(`returns nothing for an empty membership list`, () => {
     expect(classifyTeamsForUserDeletion([], USER)).toEqual({
       stranded: [],
@@ -222,7 +241,8 @@ describe(`classifyTeamsForUserDeletion`, () => {
 
 // ── guardAndCleanupTeamsForUserDeletion ─────────────────────────────────────
 // The select queue must be seeded in the order the helper queries:
-//   1. memberships          2. team names (ONLY when stranded)
+//   1. memberships (AGAIN behind the locks when a team of theirs goes)
+//   2. team names (ONLY when stranded)
 //   2b. the user's personal team (#EXP-1984)
 //   3. the user's email     4. attachment keys (ONLY when a solo team dies)
 //   5. the user's draft attachment keys (EXP-878, always)
@@ -242,6 +262,7 @@ function seedBaseline({
   personal?: Array<{ id: string }>
 }) {
   selectQueue.push(memberships)
+  if (classifyTeamsForUserDeletion(memberships, USER).solo.length > 0) selectQueue.push(memberships)
   selectQueue.push(personal)
   selectQueue.push(email === null ? [] : [{ email }])
 }

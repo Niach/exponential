@@ -897,7 +897,7 @@ fun ServerDetailBody(
             // account deletion must be initiable in-app.
             if (account?.token != null) {
                 DangerZoneSection(
-                    description = "Permanently delete your account and every team where you are the only member.",
+                    description = "Permanently delete your account and every team where nobody else has joined.",
                     label = "Delete account",
                     onClick = { showDeleteAccountConfirm = true },
                     enabled = !viewModel.deletingAccount,

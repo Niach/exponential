@@ -3911,7 +3911,7 @@
                       "id": "danger_text",
                       "component": "Text",
                       "props": {
-                        "text": "Permanently delete your account and every team where you are the only member."
+                        "text": "Permanently delete your account and every team where nobody else has joined."
                       },
                       "style": {
                         "fontSize": 14.0,
