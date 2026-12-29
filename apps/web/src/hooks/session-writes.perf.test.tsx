@@ -20,6 +20,7 @@ vi.mock(`@/lib/collections`, async () => {
     ciJobCollection: make(`jobs`),
     pullRequestCollection: make(`prs`),
     sessionCollection: make(`sessions`),
+    issueCollection: make(`issues`),
     deviceCollection: make(`devices`),
     userCollection: make(`users`),
     mergeTrainCollection: make(`trains`),
@@ -78,7 +79,7 @@ describe(`session digest writes`, () => {
   it(`re-derive nothing that cannot change`, async () => {
     const rows: Row[] = []
     for (let i = 0; i < SESSIONS; i++) {
-      rows.push({ id: `s${i}`, rootId: `s${i - (i % 4)}`, parentId: i % 4 === 0 ? null : `s${i - (i % 4)}`, teamId: `t1`, userId: `u${i % 7}`, digest: { n: 0 } })
+      rows.push({ id: `s${i}`, rootId: `s${i - (i % 4)}`, parentId: i % 4 === 0 ? null : `s${i - (i % 4)}`, agentId: null, appId: null, teamId: `t1`, userId: `u${i % 7}`, digest: { n: 0 } })
     }
     collections.sessionCollection.insert(rows)
 

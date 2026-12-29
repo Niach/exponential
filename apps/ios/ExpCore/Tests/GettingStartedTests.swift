@@ -15,6 +15,8 @@ final class GettingStartedTests: XCTestCase {
             let needsDevice: Bool?
             let needsRepository: Bool?
             let needsRunner: Bool?
+            let needsBoard: Bool?
+            let core: Bool?
             let optional: Bool?
             let visibleWhen: String?
             let phones: Bool
@@ -23,6 +25,7 @@ final class GettingStartedTests: XCTestCase {
         }
         struct Signals: Decodable {
             let hasBoard: Bool
+            let hasIssue: Bool
             let hasRepository: Bool
             let hasPushedCode: Bool
             let hasRunner: Bool
@@ -44,9 +47,11 @@ final class GettingStartedTests: XCTestCase {
             let done: Bool
             let target: String
             let next: Bool
+            let group: String
         }
         struct Expected: Decodable {
             let entries: [Entry]
+            let work: String?
             let done: Int
             let total: Int
             let progress: String
@@ -87,7 +92,14 @@ final class GettingStartedTests: XCTestCase {
         let progress: String
         let meter: Double
         let docs: Docs
+        struct WorkRow: Decodable {
+            let label: String
+            let cta: String
+        }
         let nextLabel: String
+        let optionalLabel: String
+        let completed: String
+        let workRows: [String: WorkRow]
         let maxWidth: Double
         let row: Row
         let testIds: [String: String]
@@ -116,6 +128,7 @@ final class GettingStartedTests: XCTestCase {
             let state = GettingStarted.derive(
                 GettingStarted.Signals(
                     hasBoard: s.hasBoard,
+                    hasIssue: s.hasIssue,
                     hasRepository: s.hasRepository,
                     hasPushedCode: s.hasPushedCode,
                     hasRunner: s.hasRunner,
@@ -140,9 +153,11 @@ final class GettingStartedTests: XCTestCase {
                         key: try XCTUnwrap(GettingStarted.Key(rawValue: entry.key), c.name),
                         done: entry.done,
                         target: try XCTUnwrap(GettingStarted.Target(rawValue: entry.target), c.name),
-                        next: entry.next
+                        next: entry.next,
+                        group: try XCTUnwrap(GettingStarted.Group(rawValue: entry.group), c.name)
                     )
                 },
+                work: c.expected.work.flatMap(GettingStarted.Work.init(rawValue:)),
                 done: c.expected.done,
                 total: c.expected.total,
                 progress: c.expected.progress,
@@ -164,6 +179,8 @@ final class GettingStartedTests: XCTestCase {
             XCTAssertEqual(mine.needsDevice, want.needsDevice ?? false)
             XCTAssertEqual(mine.needsRepository, want.needsRepository ?? false)
             XCTAssertEqual(mine.needsRunner, want.needsRunner ?? false)
+            XCTAssertEqual(mine.needsBoard, want.needsBoard ?? false)
+            XCTAssertEqual(mine.core, want.core ?? false)
             XCTAssertEqual(mine.optional, want.optional ?? false)
             XCTAssertEqual(mine.visibleWhen?.rawValue, want.visibleWhen)
             XCTAssertEqual(mine.phones, want.phones)
@@ -186,6 +203,13 @@ final class GettingStartedTests: XCTestCase {
         XCTAssertEqual(GettingStarted.docsIcon, f.docs.icon)
         XCTAssertEqual(GettingStarted.docsUrl.absoluteString, f.docs.url)
         XCTAssertEqual(GettingStarted.nextLabel, f.nextLabel)
+        XCTAssertEqual(GettingStarted.optionalLabel, f.optionalLabel)
+        XCTAssertEqual(GettingStarted.completed(4), f.completed.replacingOccurrences(of: "{n}", with: "4"))
+        XCTAssertEqual(f.workRows.count, GettingStarted.Work.allCases.count)
+        for work in GettingStarted.Work.allCases {
+            XCTAssertEqual(work.label, f.workRows[work.rawValue]?.label)
+            XCTAssertEqual(work.cta, f.workRows[work.rawValue]?.cta)
+        }
         XCTAssertEqual(GettingStarted.maxWidth, f.maxWidth)
         XCTAssertEqual(GettingStarted.Row.height, f.row.height)
         XCTAssertEqual(GettingStarted.Row.heightPhone, f.row.heightPhone)
@@ -196,6 +220,9 @@ final class GettingStartedTests: XCTestCase {
         XCTAssertEqual(GettingStarted.TestId.docs, f.testIds["docs"])
         XCTAssertEqual(GettingStarted.TestId.entry, f.testIds["entry"])
         XCTAssertEqual(GettingStarted.TestId.cta, f.testIds["cta"])
+        XCTAssertEqual(GettingStarted.TestId.work, f.testIds["work"])
+        XCTAssertEqual(GettingStarted.TestId.optional, f.testIds["optional"])
+        XCTAssertEqual(GettingStarted.TestId.completed, f.testIds["completed"])
         for key in GettingStarted.Key.allCases {
             XCTAssertEqual(
                 GettingStarted.TestId.row(key),

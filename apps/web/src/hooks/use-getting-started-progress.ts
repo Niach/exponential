@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react"
-import { and, eq, useLiveQuery } from "@tanstack/react-db"
+import { and, eq, isNull, useLiveQuery } from "@tanstack/react-db"
 import {
   ciRunCollection,
   deviceCollection,
+  issueCollection,
   repositoryCollection,
   sessionCollection,
 } from "@/lib/collections"
@@ -11,6 +12,7 @@ import { listedDevices } from "@/lib/steer-devices"
 import { trpc } from "@/lib/trpc-client"
 import { useIsMobile } from "@exp/ui"
 import { useSession } from "@/hooks/use-session"
+import { useSessionTitles, type SessionRow } from "@/hooks/use-session-tree"
 import {
   useTeamBoards,
   useTeamInvites,
@@ -24,8 +26,9 @@ import {
   deriveGettingStarted,
   type GettingStartedEntry,
   type GettingStartedSignals,
+  type GettingStartedWork,
 } from "@/components/getting-started/getting-started-model"
-import type { Device, Team } from "@/db/schema"
+import type { Device, Issue, Team } from "@/db/schema"
 
 export interface GettingStartedProgress {
   /** Some signal source has not answered yet — render neutral / stay hidden. */
@@ -33,6 +36,8 @@ export interface GettingStartedProgress {
   signals: GettingStartedSignals
   permissions: TeamPermissions
   entries: GettingStartedEntry[]
+  /** #EXP-2973: the work that finished the path. */
+  work: GettingStartedWork | null
   done: number
   total: number
   /** `{done} of {total}` (getting-started.json). */
@@ -96,18 +101,33 @@ export function useGettingStartedProgress(
     [boards]
   )
 
-  // Lean existence query: has the team started any session yet.
+  // Lean existence query: has the team started any chat yet (#EXP-2973: an
+  // agent's own conversation and an app's editor are none).
   const { data: sessionRows, isReady: sessionsReady } = useLiveQuery(
     (query) =>
       teamId
         ? query
             .from({ sessions: sessionCollection })
-            .where(({ sessions }) => eq(sessions.teamId, teamId))
+            .where(({ sessions }) =>
+              and(eq(sessions.teamId, teamId), isNull(sessions.parentId), isNull(sessions.agentId), isNull(sessions.appId))
+            )
             // #EXP-2423: the id alone, so an agent streaming into a
             // session's digest never re-derives the steps.
             .select(({ sessions }) => ({ id: sessions.id }))
         : undefined
   )
+
+  // #EXP-2973: has the team an issue yet.
+  const { data: issueRows, isReady: issuesReady } = useLiveQuery(
+    (query) =>
+      teamId
+        ? query
+            .from({ issues: issueCollection })
+            .where(({ issues }) => eq(issues.teamId, teamId))
+            .select(({ issues }) => ({ id: issues.id }))
+        : undefined
+  )
+  const hasIssue = (issueRows ?? []).length > 0
 
   // #EXP-2175: the team's repositories (hosted or linked) and its green runs.
   const { data: repoRows, isReady: reposReady } = useLiveQuery(
@@ -261,6 +281,7 @@ export function useGettingStartedProgress(
   const signals: GettingStartedSignals = useMemo(
     () => ({
       hasBoard: liveBoards.length > 0,
+      hasIssue,
       hasRepository: repoCount > 0,
       hasPushedCode: hasCode === true,
       hasRunner: deviceKinds?.runner === true,
@@ -283,6 +304,7 @@ export function useGettingStartedProgress(
       members,
       invites,
       liveBoards,
+      hasIssue,
       sessionRows,
       hasWidget,
       mcpConnected,
@@ -297,6 +319,7 @@ export function useGettingStartedProgress(
   const loading =
     !resolved ||
     !sessionsReady ||
+    !issuesReady ||
     !reposReady ||
     hasCode === null ||
     githubInstalled === null ||
@@ -326,5 +349,58 @@ export function useGettingStartedProgress(
     permissions,
     ...state,
     complete: !loading && state.complete,
+  }
+}
+
+export interface GettingStartedWorkItem {
+  kind: GettingStartedWork
+  /** null while the row or its title has not synced. */
+  title: string | null
+  open: { sessionId: string } | { boardId: string; identifier: string } | null
+}
+
+/** #EXP-2973: the team's FIRST session (or issue), the row the block leads
+ *  with. Read only where the block is mounted. */
+export function useGettingStartedWork(
+  teamId: string,
+  work: GettingStartedWork | null
+): GettingStartedWorkItem | null {
+  const { data: sessionRows } = useLiveQuery((query) =>
+    work === `session`
+      ? query
+          .from({ sessions: sessionCollection })
+          .where(({ sessions }) =>
+            and(eq(sessions.teamId, teamId), isNull(sessions.parentId), isNull(sessions.agentId), isNull(sessions.appId))
+          )
+          .orderBy(({ sessions }) => sessions.createdAt)
+          .orderBy(({ sessions }) => sessions.id)
+          .limit(1)
+      : undefined
+  )
+  const { data: issueRows } = useLiveQuery((query) =>
+    work === `issue`
+      ? query
+          .from({ issues: issueCollection })
+          .where(({ issues }) => eq(issues.teamId, teamId))
+          .orderBy(({ issues }) => issues.createdAt)
+          .orderBy(({ issues }) => issues.id)
+          .limit(1)
+      : undefined
+  )
+  const session = work === `session` ? ((sessionRows ?? [])[0] as SessionRow | undefined) : undefined
+  const { titles } = useSessionTitles(session ? [session] : [])
+  if (work === null) return null
+  if (work === `session`) {
+    return {
+      kind: work,
+      title: session ? (titles.get(session.id) ?? null) : null,
+      open: session ? { sessionId: session.id } : null,
+    }
+  }
+  const issue = (issueRows ?? [])[0] as Issue | undefined
+  return {
+    kind: work,
+    title: issue?.title ?? null,
+    open: issue ? { boardId: issue.boardId, identifier: issue.identifier } : null,
   }
 }

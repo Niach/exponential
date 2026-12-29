@@ -58,7 +58,6 @@ import com.exponential.app.domain.ResultsTab
 import com.exponential.app.domain.SearchList
 import androidx.activity.compose.setContent
 import com.exponential.app.ui.gettingstarted.GettingStartedCopy
-import com.exponential.app.ui.gettingstarted.GettingStartedStepKey
 import com.exponential.app.ui.styleguide.ComposerAddFileSpecimenScreen
 import com.exponential.app.ui.styleguide.ComposerAddFileSpecimenTestId
 import com.exponential.app.ui.styleguide.FeedbackStatesScreen
@@ -1667,7 +1666,7 @@ class StyleguideScreenshotsTest {
             flow.waitFor(hasTestTag(GettingStartedCopy.ENTRY_TEST_ID), SYNC_TIMEOUT)
             tapClearOfBar(hasTestTag(GettingStartedCopy.ENTRY_TEST_ID))
             flow.waitFor(hasTestTag("getting-started-sheet"), NAV_TIMEOUT)
-            flow.waitFor(hasTestTag(GettingStartedCopy.rowTestId(GettingStartedStepKey.Board)), NAV_TIMEOUT)
+            flow.waitFor(hasTestTag(GettingStartedCopy.COMPLETED_TEST_ID), NAV_TIMEOUT)
             flow.settle()
             flow.screenshot("sg_getting-started")
             Espresso.pressBack()

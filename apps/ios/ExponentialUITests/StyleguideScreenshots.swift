@@ -927,7 +927,7 @@ final class StyleguideScreenshots: XCTestCase {
         gettingStartedEntry.tap()
         let gettingStartedSheet = anyElement(app, identified: "getting-started-sheet")
         expect(
-            anyElement(app, identified: "getting-started-row-board"),
+            anyElement(app, identified: "getting-started-completed"),
             within: Wait.nav,
             "The Getting started sheet never drew its rows"
         )
