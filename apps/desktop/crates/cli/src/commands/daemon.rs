@@ -632,7 +632,13 @@ mod windows {
 
     /// The installer's other files beside `exe` (`exponential uninstall`).
     pub fn remove_beside(exe: &Path) {
-        for name in [runner_service::EXE, "arcd.cmd"] {
+        let mut names = vec![runner_service::EXE, "arcd.cmd"];
+        if exe.parent().is_some_and(is_installers) {
+            // Microsoft's, which ARC's installer brings for the speech
+            // (arc.nsi). In any other folder they may be another program's.
+            names.extend(["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll"]);
+        }
+        for name in names {
             let path = exe.with_file_name(name);
             if path.exists() {
                 if let Err(err) = std::fs::remove_file(&path) {
@@ -642,8 +648,27 @@ mod windows {
         }
     }
 
+    /// Whether `dir` is where ARC-Setup.exe installs, which holds only ours.
+    fn is_installers(dir: &Path) -> bool {
+        let Some(installs) = dirs::data_local_dir().map(|local| local.join(r"Programs\Exponential CLI")) else { return false };
+        matches!((dir.canonicalize(), installs.canonicalize()), (Ok(dir), Ok(installs)) if dir == installs)
+    }
+
     #[cfg(test)]
     mod tests {
+        /// `EXP_INSTALL_DIR`, or a download started from a shared folder.
+        #[test]
+        fn another_folders_runtime_files_stay() {
+            let dir = std::env::temp_dir().join(format!("exp-beside-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            for name in ["arcd.cmd", "vcruntime140.dll"] {
+                std::fs::write(dir.join(name), "").unwrap();
+            }
+            super::remove_beside(&dir.join("exponential.exe"));
+            assert!(!dir.join("arcd.cmd").exists() && dir.join("vcruntime140.dll").exists());
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
         #[test]
         fn the_start_entry_reads_back_as_written() {
             let line = super::command_line(

@@ -205,6 +205,15 @@ export const VENDORED: CuratedEntry[] = [
       { label: `CrispASR third-party notices`, path: `packages/licenses/texts/crispasr/THIRD_PARTY_NOTICES.txt` },
     ],
   },
+  // #ARC-44: four files of Microsoft's in ARC-Setup.exe (arc.nsi,
+  // vc-runtime.ps1; docs/third-party-licences.md, ARC-44).
+  {
+    title: `Microsoft Visual C++ runtime (in ARC for Windows)`,
+    clients: [`desktop`],
+    body: [
+      `The installer of ARC for Windows (ARC-Setup.exe) puts msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll and vcomp140.dll beside the program, unmodified and signed by Microsoft: the speech runtime needs them. Copyright Microsoft Corporation. They are Distributable Code of Microsoft Visual Studio (https://aka.ms/vs/17/redistribution), not open source and not under Exponential's licence: they may be used only with this program and only under terms that protect them at least as much as the Microsoft Software License Terms for Visual Studio (https://visualstudio.microsoft.com/license-terms/), which forbid, among other things, to modify them, to reverse engineer them and to share them on their own.`,
+    ],
+  },
   // VAPP-87: the web app bundles the Exponential UI catalog package
   // (`@exponential_app/eui`, through `@exponential_app/eui-react` on the kitchen
   // sink route): the vendored A2UI schemas and the json-render wording

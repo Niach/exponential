@@ -191,6 +191,8 @@ jobs:
           mkdir -p arc
           cp "$out/arc-tray.exe" arc/ARC.exe
           cp "$out/exponential.exe" "$out/exponential-service.exe" arc/
+          # What the speech libraries need and a new Windows doesn't have.
+          pwsh -NoProfile -File apps/desktop/crates/arc-tray/packaging/vc-runtime.ps1 "$(cygpath -w "$PWD/arc")"
           "C:/Program Files (x86)/NSIS/makensis.exe" -V2 -DVERSION=${{ steps.ver.outputs.version }} \
             "-DBIN=$(cygpath -w "$PWD/arc")" "-DOUT=$(cygpath -w "$PWD/dist/ARC-Setup.exe")" \
             apps/desktop/crates/arc-tray/packaging/arc.nsi
