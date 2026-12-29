@@ -52,12 +52,15 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-; A running program can be renamed, not overwritten.
+; A running program can be renamed, not overwritten. Its new name begins with
+; the old one: the service knows its own processes by their file.
 !macro Place name
   ${If} ${FileExists} "$INSTDIR\${name}"
     GetTempFileName $1 "$INSTDIR"
     Delete "$1"
-    Rename "$INSTDIR\${name}" "$1.old-arc"
+    StrLen $4 "$INSTDIR\"
+    StrCpy $4 $1 "" $4
+    Rename "$INSTDIR\${name}" "$INSTDIR\${name}.old-$4"
   ${EndIf}
   File "${BIN}\${name}"
 !macroend
