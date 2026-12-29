@@ -139,12 +139,12 @@ jobs:
           New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item "$env:SystemRoot\System32\curl.exe" "$dir\exponential.exe"
           $to = if ($env:RUN -eq 'install') { 'https://github.com' } else { "http://$($ips | Where-Object { $_ -notmatch ':' } | Select-Object -First 1)" }
-          & "$dir\exponential.exe" -ksS -m 20 -o NUL $to
+          & "$dir\exponential.exe" -ks -m 20 -o NUL $to
           if ($LASTEXITCODE -ne 0) { throw 'not reachable even before the block: the check below would prove nothing' }
           foreach ($name in 'exponential', 'exponential-service', 'ARC') {
             New-NetFirewallRule -DisplayName "blocked: $name" -Direction Outbound -Action Block -Program "$dir\$name.exe" -RemoteAddress $blocked | Out-Null
           }
-          & "$dir\exponential.exe" -ksS -m 20 -o NUL $to
+          & "$dir\exponential.exe" -ks -m 20 -o NUL $to
           if ($LASTEXITCODE -eq 0) { throw 'the block does not hold' }
           Remove-Item -Recurse -Force $dir
           Write-Host 'the installed programs do not reach our servers'
