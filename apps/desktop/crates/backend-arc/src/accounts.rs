@@ -174,12 +174,14 @@ pub fn pick(local: &LocalAgent, choice: &Choice) -> Option<Login> {
 
 /// Whether the login `account` can reopen the conversation `id`: its CLI
 /// keeps it. Claude logins share one conversation folder, codex logins each
-/// have their own. The CLI's own login (`None`) is not looked into.
+/// have their own; the CLI's own login (`None`) keeps it in the CLI's home.
+/// One that is not there would be refused at every question: a new one starts.
 pub fn can_resume(local: &LocalAgent, account: Option<&str>, id: &str) -> bool {
-    let (Some(store), Some(account)) = (local.store(), account) else {
-        return true;
+    let home = match (local.store(), account) {
+        (Some(store), Some(account)) => profiles::profile_dir(store.dir(), local.agent(), account),
+        _ => profiles::cli_home(local.agent()),
     };
-    let Some(home) = profiles::profile_dir(store.dir(), local.agent(), account) else {
+    let Some(home) = home else {
         return false;
     };
     match local.agent() {
@@ -519,10 +521,17 @@ pub(crate) mod tests {
         assert!(!on(CodingAgent::Claude, Some("0000000a"), "c2"));
         assert!(on(CodingAgent::Codex, Some("0000000d"), "c2"));
         assert!(!on(CodingAgent::Codex, Some("0000000d"), "c1"));
-        assert!(
-            on(CodingAgent::Claude, None, "c9"),
-            "the CLI's own login is not looked into"
-        );
+        // The CLI's own login: its own home, with and without logins of ours.
+        profiles::set_test_cli_homes(Some(&dir.join("own")));
+        let own = dir.join("own/CLAUDE_CONFIG_DIR/projects/-home");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("c3.jsonl"), "").unwrap();
+        for accounts in [Some(&accounts), None] {
+            let own = local(CodingAgent::Claude, Some("none"), accounts);
+            assert!(can_resume(&own, None, "c3"));
+            assert!(!can_resume(&own, None, "c9"), "gone: a new conversation");
+        }
+        profiles::set_test_cli_homes(None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
