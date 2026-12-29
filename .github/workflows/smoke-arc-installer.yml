@@ -169,7 +169,8 @@ jobs:
           own="$(cygpath -u "$RUNNER_TEMP")/cli/exponential.exe"
           if [ -f "$own" ]; then cp "$own" "$setup/bin/exponential.exe"; echo "exponential.exe is this commit's"; fi
           ls -l "$setup/bin"
-          pwsh -NoProfile -File apps/desktop/crates/arc-tray/packaging/vc-runtime.ps1 "$(cygpath -w "$setup/bin")"
+          runtime=apps/desktop/crates/arc-tray/packaging/vc-runtime.ps1
+          if [ -f "$runtime" ]; then pwsh -NoProfile -File "$runtime" "$(cygpath -w "$setup/bin")"; fi
           [ -x "C:/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis -y --no-progress
           "C:/Program Files (x86)/NSIS/makensis.exe" -V2 "-DVERSION=$NEWER" "-DBIN=$(cygpath -w "$setup/bin")" \
             "-DOUT=$(cygpath -w "$setup/ARC-Setup.exe")" apps/desktop/crates/arc-tray/packaging/arc.nsi

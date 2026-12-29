@@ -291,6 +291,23 @@ async fn scans(rig: &Rig, data: &Path, server: &rig::Shared, session: &str, phon
     Ok(computer)
 }
 
+/// The pairing was kept, the service was removed: the app says so, and its
+/// button brings the service back.
+fn starts_it_again(rig: &Rig, data: &Path) -> Res {
+    say(format!("the service runs by itself: {}", until("the service", 15, || service(data)).is_ok()));
+    let _ = Command::new("taskkill").args(["/F", "/IM", "ARC.exe"]).output();
+    until("the app and its half of the runner end", 30, || (!ours().iter().any(|one| one.name == "ARC.exe" || one.line.contains("__tray"))).then_some(()))?;
+    let mut tray = Tray::start(&installed().join("exponential.exe"), &[], &rig.env)?;
+    let need = until("the app asks for something", 30, || Some(tray.shows()["tray"]["need"].clone()).filter(|need| need["show"] == true))?;
+    say(format!("the app says: {} {} [{}]", need["title"], need["line"], need["button"]));
+    check("its button is Start", need["button"] == "Start")?;
+    tray.press(json!({"do": "need"}));
+    let from = Instant::now();
+    until("the service runs again", 60, || service(data))?;
+    say(format!("ok: the service runs {:.1?} after the press", from.elapsed()));
+    tray.ends()
+}
+
 struct Given {
     older: PathBuf,
     newer: PathBuf,
@@ -352,7 +369,7 @@ async fn run(rig: &Rig, given: &Given, data: &Path, server: &rig::Shared, sessio
     let api = answers(LONG);
     rig.install(&given.older, &given.old)?;
     is_installed(&given.old)?;
-    until("the service starts by itself", 90, || service(data))?;
+    starts_it_again(rig, data)?;
     still_paired(&phone, &other, computer, data).await?;
 
     step(&format!("7. Install {} over it while an answer runs", given.new), 420);
@@ -369,6 +386,12 @@ async fn run(rig: &Rig, given: &Given, data: &Path, server: &rig::Shared, sessio
     check(&format!("the phone gets the whole answer: {words} of {LONG} words"), words == LONG)?;
     is_installed(&given.new)?;
     runs_the_new_one(data, before, 150)?;
+    // Workers the new service took over follow once nobody is at work.
+    let from = Instant::now();
+    let old = || ours().into_iter().filter(|one| one.line.contains("--backend")).filter(|one| image(one.pid).is_some_and(|file| file != installed().join("exponential.exe"))).count();
+    say(format!("workers of the old version that run on at first: {}", old()));
+    until("every worker runs the new version", 180, || (old() == 0).then_some(()))?;
+    say(format!("ok: every worker runs the new version after {:.0?} more", from.elapsed()));
     std::thread::sleep(Duration::from_secs(10));
     counts.end()?;
     still_paired(&phone, &other, computer, data).await?;
@@ -542,9 +565,18 @@ async fn voice(rig: &Rig, setup: &Path, version_of: &str, deaf: bool, data: &Pat
     until("the models are on disk", 1400, || etalk_crispasr::hearing_on_disk(data).then_some(()))?;
     std::thread::sleep(Duration::from_secs(45));
     meets(&phone, &other, computer, data)?;
-    let (heard, told) = asks_aloud(&mut phone, computer, 2).await;
-    say(format!("heard: {heard:?}"));
-    told.iter().for_each(|line| say(format!("then: {line}")));
+    // ARC waits 2.5 s for the words after the last sound: a slow computer may
+    // need more than that.
+    let mut heard = String::new();
+    for turn in 2..7 {
+        let told;
+        (heard, told) = asks_aloud(&mut phone, computer, turn).await;
+        say(format!("time {}, heard: {heard:?}", turn - 1));
+        told.iter().for_each(|line| say(format!("then: {line}")));
+        if !heard.is_empty() {
+            break;
+        }
+    }
     loaded().iter().for_each(|file| say(format!("loaded: `{file}`")));
     check("now it is heard: the files alone make the difference", !heard.is_empty())
 }
