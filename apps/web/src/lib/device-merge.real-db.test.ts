@@ -2,6 +2,8 @@
 // the background service's. Against the REAL migrated Postgres: what
 // `devices.merge` moves, what it leaves, who it refuses.
 import { generateKeyPairSync, sign, type KeyObject } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
@@ -392,43 +394,63 @@ describe.skipIf(!ready.ok)(`one computer, two installs (#EXP-2919)`, () => {
     await settle()
   })
 
-  it(`a computer that merged before gets its name and icon at the service's next register`, async () => {
-    /** Merged by a server that did not carry them. */
-    const before = async (over: { into?: object } = {}, signIns?: [string, string]) => {
+  it(`a computer that merged before gets its name and icon once, by the migration`, async () => {
+    /** Merged by a server that did not carry them; its app is no device any more. */
+    const before = async (over: { into?: object } = {}, { signIns = [], machine = `niach-mint`, merged = true }: { signIns?: [string, string] | []; machine?: string; merged?: boolean } = {}) => {
       const one = await shared({ from: { sharedTeamIds: [] }, ...over })
       await one.pc.call()
       await db.update(devices).set({ label: `studio`, icon: `laptop` }).where(eq(devices.id, one.pc.fromRow.id))
-      await signedIn(one, ...(signIns ?? []))
+      await signedIn(one, ...signIns)
+      await named(one, machine)
+      if (merged) await db.update(installs).set({ deviceId: null }).where(eq(installs.deviceId, one.pc.fromRow.id))
       return one
     }
-    const merged = (one: Shared) => db.update(installs).set({ deviceId: null }).where(eq(installs.deviceId, one.pc.fromRow.id))
-    const kept = [`niach-mint`, null, `studio`, `laptop`]
-
-    const one = await before()
-    // Not merged yet, as far as anyone knows: the merge takes them.
-    await one.pc.register(`desktop/0.14.222`)
-    expect(await looks(one.pc)).toEqual(kept)
-    await merged(one)
-    await one.pc.register(`desktop/0.14.222`)
-    await one.pc.register(`desktop/0.14.222`)
-    expect(await looks(one.pc)).toEqual([`studio`, `laptop`, `niach-mint`, null])
-
-    const other = await before({}, [`a-${id8()}`, `b-${id8()}`])
-    const busy = await before()
-    await db.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, busy.pc.fromRow.id))
-    const two = await before()
-    await db.insert(devices).values({ userId: two.owner, deviceId: `second-${two.pc.from}`, label: `x`, kind: `desktop`, lastSeenAt: new Date(Date.now() - HOUR) })
-    await db.insert(deviceSignIns).values({ userId: two.owner, deviceId: `second-${two.pc.from}`, signInId: `s-${two.pc.into}` })
-    const installed = await before({ into: { caps: [`desktop-app`] } })
-    for (const each of [other, busy, two, installed]) {
-      await merged(each)
-      await each.pc.register(`desktop/0.14.222`)
-      expect(await looks(each.pc)).toEqual(kept)
+    const second = (one: Shared, kind: `desktop` | `server`) => {
+      const deviceId = `second-${one.pc.from}`
+      return Promise.all([
+        db.insert(devices).values({ userId: one.owner, deviceId, label: `x`, kind, lastSeenAt: new Date(Date.now() - HOUR) }),
+        db.insert(deviceSignIns).values({ userId: one.owner, deviceId, signInId: `s-${one.pc.into}` }),
+      ])
     }
-    const renamed = await before({ into: { label: `Büro` } })
-    await merged(renamed)
-    await renamed.pc.register(`desktop/0.14.222`)
-    expect(await looks(renamed.pc)).toEqual([`Büro`, null, `studio`, `laptop`])
+    const one = await before()
+    const [space] = await db.insert(devices).values({ userId: one.owner, deviceId: `space:${id8()}`, label: `niach-mint`, kind: `server`, spaceHostId: one.pc.intoRow.id } as never).returning({ id: devices.id })
+    const kept = [`niach-mint`, null, `studio`, `laptop`]
+    const expected = new Map<Shared, unknown[]>([[one, [`studio`, `laptop`, `niach-mint`, null]]])
+    // Another sign-in; not merged yet; not brought by the app; it stood beside.
+    expected.set(await before({}, { signIns: [`a-${id8()}`, `b-${id8()}`] }), kept)
+    expected.set(await before({}, { merged: false }), kept)
+    expected.set(await before({ into: { caps: [`desktop-app`] } }), kept)
+    expected.set(await before({ into: { createdAt: new Date(Date.now() - 5 * HOUR) } }), kept)
+    // Two former devices, or two services, on one sign-in: a guess.
+    for (const kind of [`desktop`, `server`] as const) {
+      const two = await before()
+      await second(two, kind)
+      expected.set(two, kept)
+    }
+    // A name or an icon its owner chose.
+    expected.set(await before({ into: { label: `Büro` } }), [`Büro`, null, `studio`, `laptop`])
+    const pictured = await before()
+    await db.update(devices).set({ icon: `server` }).where(eq(devices.id, pictured.pc.intoRow.id))
+    expected.set(pictured, [`niach-mint`, `server`, `studio`, `laptop`])
+
+    const MIGRATION = readFileSync(join(__dirname, `../db/out/0365_exp2956_merged_device_names.sql`), `utf8`).split(`--> statement-breakpoint`)
+    const undo = new Error(`undo`)
+    await db.transaction(async (tx) => {
+      const labelled = async (id: string) => (await tx.select().from(devices).where(eq(devices.id, id)))[0]!
+      const check = async () => {
+        for (const [each, look] of expected) {
+          const [into, from] = [await labelled(each.pc.intoRow.id), await labelled(each.pc.fromRow.id)]
+          expect([into.label, into.icon, from.label, from.icon]).toEqual(look)
+        }
+        expect((await labelled(space!.id)).label).toBe(`studio`)
+      }
+      // A second run finds nothing.
+      for (let run = 0; run < 2; run++) {
+        for (const statement of MIGRATION) await tx.execute(sql.raw(statement))
+        await check()
+      }
+      throw undo
+    }).catch((err: unknown) => { if (err !== undo) throw err })
     await settle()
   })
 

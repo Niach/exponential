@@ -121,7 +121,7 @@ import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { admitDeviceInTx, cutOffDeviceInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { deviceRowIsOnline } from "@/lib/steer-devices"
-import { appStandsUnder, assertMergeSigned, followLookInTx, formerDevice, mergeDevicesInTx, settleMergedInTx, type DeviceMergeLeftOut, type DeviceMergePlan } from "@/lib/device-merge"
+import { appStandsUnder, assertMergeSigned, formerDevice, mergeDevicesInTx, settleMergedInTx, type DeviceMergeLeftOut, type DeviceMergePlan } from "@/lib/device-merge"
 import { syncVoiceMirror } from "@/lib/agents/assistant"
 import { LANE_CLASSES, reportLaneGrants } from "@/lib/sessions/lane-grants"
 import {
@@ -620,21 +620,11 @@ async function settleMerged(db: Context[`db`], session: NonNullable<Context[`ses
  *  here: whether the app brought a service from before the cap is unknown. */
 async function tellLeftShares(db: Context[`db`], userId: string, into: string, label: string): Promise<void> {
   try {
-    const former = await formerDevice(db, userId, into, { shared: true })
+    const former = await formerDevice(db, userId, into)
     if (!former || deviceRowIsOnline(former.lastSeenAt, new Date())) return
     if (!(await appStandsUnder(db, former.id))) await notifyMergeLeftTeams({ what: `share`, ownerId: userId, deviceLabel: label, teamIds: former.sharedTeamIds })
   } catch (err) {
     console.error(`[devices.merge] what ${into} was left failed:`, err)
-  }
-}
-
-/** #EXP-2956: {@link followLookInTx} at a register, which it never fails. */
-async function followLook(db: Context[`db`], userId: string, into: string, machineName: string): Promise<void> {
-  try {
-    const look = await db.transaction((tx) => followLookInTx(tx, userId, into, machineName, new Date()))
-    if (look) console.info(`[devices.merge] ${look.from} -> ${into}: ${[look.label && `name`, look.icon && `icon`].filter(Boolean).join(` and `)} followed`)
-  } catch (err) {
-    console.error(`[devices.merge] the name of ${into} did not follow:`, err)
   }
 }
 
@@ -1342,7 +1332,6 @@ export const devicesRouter = router({
         .returning({
           id: devices.id,
           label: devices.label,
-          icon: devices.icon,
           launchDefaults: devices.launchDefaults,
           launchDefaultsUpdatedAt: devices.launchDefaultsUpdatedAt,
           caps: devices.caps,
@@ -1390,10 +1379,6 @@ export const devicesRouter = router({
       // One the app brought gets them with the merge.
       if (kind === `server` && keyAccepted && caps.includes(DESKTOP_APP_CAP) && row && !row.sandboxDecidedAt && !row.sharedTeamIds?.length && !row.caps.includes(APP_SERVICE_CAP)) {
         await tellLeftShares(ctx.db, userId, input.deviceId, row.label)
-      }
-      // Its owner neither named it nor gave it an icon.
-      if (kind === `server` && keyAccepted && caps.includes(DESKTOP_APP_CAP) && row?.caps.includes(APP_SERVICE_CAP) && row.label === input.label && !row.icon) {
-        await followLook(ctx.db, userId, input.deviceId, input.label)
       }
       // Return the (post-seed) server copy so the device converges
       // immediately instead of waiting a heartbeat.

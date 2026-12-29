@@ -242,31 +242,6 @@ async function moveLookInTx(tx: Tx, from: DeviceRow, into: DeviceRow, { label, i
   if (label) await tx.update(devices).set({ label: label.now, updatedAt: now }).where(eq(devices.spaceHostId, into.id))
 }
 
-/**
- * #EXP-2956: a service the app brought registers as `machineName`: the name
- * and the icon follow that a merge from before this rule left on the app's
- * former device. It must have merged (its app's install stands under no
- * device any more), else the merge itself takes them.
- */
-export async function followLookInTx(tx: Tx, userId: string, intoDeviceId: string, machineName: string, now: Date): Promise<DeviceLook & { from: string } | null> {
-  const former = await formerDevice(tx, userId, intoDeviceId, { shared: false })
-  if (!former) return null
-  for (const deviceId of [former.deviceId, intoDeviceId].sort()) await lockDeviceShares(tx, deviceId)
-  const rows = await tx
-    .select()
-    .from(devices)
-    .where(and(eq(devices.userId, userId), inArray(devices.deviceId, [former.deviceId, intoDeviceId])))
-    .orderBy(devices.id)
-    .for(`update`)
-  const from = rows.find((row) => row.deviceId === former.deviceId)
-  const into = rows.find((row) => row.deviceId === intoDeviceId)
-  if (!from || !into || into.kind !== `server` || into.spaceHostId || deviceRowIsOnline(from.lastSeenAt, now)) return null
-  if (await appStandsUnder(tx, from.id)) return null
-  const look = carriedLook(from, into, [machineName])
-  await moveLookInTx(tx, from, into, look, now)
-  return look.label || look.icon ? { from: from.deviceId, ...look } : null
-}
-
 /** Whether a desktop app's install still stands under that device's row:
  *  once it merged, its app registers under none. */
 export async function appStandsUnder(tx: Tx | Db, deviceRowId: string): Promise<boolean> {
@@ -303,12 +278,12 @@ const movesAnything = (moved: DeviceMergePlan) =>
 
 /**
  * #EXP-2956: the app's former device of the computer whose service is
- * `intoDeviceId`; `shared` = only while it still holds shares. There is no signature here:
+ * `intoDeviceId`, while it still holds shares. There is no signature here:
  * the two are one computer when both used one SIGN-IN that stands (a session
  * lives in one data dir; an API key can be put on many computers and proves
  * nothing).
  */
-export async function formerDevice(tx: Tx | Db, userId: string, intoDeviceId: string, { shared }: { shared: boolean }): Promise<{ id: string; deviceId: string; lastSeenAt: Date; sharedTeamIds: string[] } | null> {
+export async function formerDevice(tx: Tx | Db, userId: string, intoDeviceId: string): Promise<{ id: string; deviceId: string; lastSeenAt: Date; sharedTeamIds: string[] } | null> {
   const mine = await tx
     .select({ signInId: deviceSignIns.signInId })
     .from(deviceSignIns)
@@ -324,7 +299,7 @@ export async function formerDevice(tx: Tx | Db, userId: string, intoDeviceId: st
         eq(devices.userId, userId),
         eq(devices.kind, `desktop`),
         isNull(devices.spaceHostId),
-        shared ? sql`cardinality(${devices.sharedTeamIds}) > 0` : undefined,
+        sql`cardinality(${devices.sharedTeamIds}) > 0`,
         inArray(deviceSignIns.signInId, mine.map((row) => row.signInId))
       )
     )
@@ -346,7 +321,7 @@ export async function settleMergedInTx(
   added: readonly string[],
   now: Date
 ): Promise<{ from: string; moved: DeviceMergePlan; leftOut: DeviceMergeLeftOut } | null> {
-  const former = await formerDevice(tx, userId, intoDeviceId, { shared: true })
+  const former = await formerDevice(tx, userId, intoDeviceId)
   if (!former) return null
   const fromDeviceId = former.deviceId
   for (const deviceId of [fromDeviceId, intoDeviceId].sort()) await lockDeviceShares(tx, deviceId)
