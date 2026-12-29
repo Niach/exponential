@@ -494,6 +494,25 @@ async fn asks_aloud(phone: &mut Phone, computer: EndpointId, turn: u32) -> (Stri
     (heard, told)
 }
 
+/// How many of five spoken questions are heard, and how long the answers take
+/// after the last sound: a slow computer needs seconds for the words.
+async fn asks_five_times(phone: &mut Phone, computer: EndpointId, first: u32) -> usize {
+    let (mut all, mut slowest) = (0, Duration::ZERO);
+    for time in 0..5 {
+        let from = Instant::now();
+        let (heard, told) = asks_aloud(phone, computer, first + time).await;
+        let took = from.elapsed().saturating_sub(Duration::from_millis(sentence().len() as u64 / 16));
+        say(format!("question {}, heard: {heard:?}; over {took:.1?} after the last sound", time + 1));
+        told.iter().for_each(|line| say(format!("then: {line}")));
+        if !heard.is_empty() {
+            all += 1;
+            slowest = slowest.max(took);
+        }
+    }
+    say(format!("heard {all} of 5; the slowest answer came after {slowest:.1?}"));
+    all
+}
+
 async fn voice(rig: &Rig, setup: &Path, version_of: &str, deaf: bool, data: &Path, server: &rig::Shared, session: &str) -> Res {
     let mut seed = [0u8; 2];
     getrandom::fill(&mut seed).unwrap();
@@ -549,7 +568,10 @@ async fn voice(rig: &Rig, setup: &Path, version_of: &str, deaf: bool, data: &Pat
         for name in RUNTIME {
             check(&format!("{name} is loaded from the program folder, and from nowhere else"), own(name))?;
         }
-        step("5. Remove it", 300);
+        step("5. The same question five times more", 600);
+        let heard = asks_five_times(&mut phone, computer, 2).await;
+        check(&format!("every question is heard: {heard} of 5"), heard == 5)?;
+        step("6. Remove it", 300);
         rig.uninstall()?;
         return is_removed();
     }
@@ -565,20 +587,10 @@ async fn voice(rig: &Rig, setup: &Path, version_of: &str, deaf: bool, data: &Pat
     until("the models are on disk", 1400, || etalk_crispasr::hearing_on_disk(data).then_some(()))?;
     std::thread::sleep(Duration::from_secs(45));
     meets(&phone, &other, computer, data)?;
-    // ARC waits 2.5 s for the words after the last sound: a slow computer may
-    // need more than that.
-    let mut heard = String::new();
-    for turn in 2..7 {
-        let told;
-        (heard, told) = asks_aloud(&mut phone, computer, turn).await;
-        say(format!("time {}, heard: {heard:?}", turn - 1));
-        told.iter().for_each(|line| say(format!("then: {line}")));
-        if !heard.is_empty() {
-            break;
-        }
-    }
+    let heard = asks_five_times(&mut phone, computer, 2).await;
     loaded().iter().for_each(|file| say(format!("loaded: `{file}`")));
-    check("now it is heard: the files alone make the difference", !heard.is_empty())
+    check("now it is heard: the files alone make the difference", heard > 0)?;
+    check(&format!("every question is heard: {heard} of 5"), heard == 5)
 }
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 6)]
