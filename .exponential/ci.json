@@ -305,6 +305,7 @@
         "apps/desktop/Cargo.lock",
         "scripts/build-eengine-express-wasm.sh",
         "apps/runner/**",
+        "samples/apps/**",
         "package.json",
         "bun.lock",
         ".exponential/ci.json"

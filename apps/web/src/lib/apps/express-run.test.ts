@@ -8,7 +8,7 @@ import { resolve } from "node:path"
 import { expressEngine, type ExpressWasm } from "@exp/eengine/express"
 import * as wasm from "@exp/eengine/wasm/eengine_express_wasm.js"
 import envelope from "../../../../../samples/apps/v7/time-tracker/package.json"
-import { commitWrites, expressApp, runExpressAction, type CommitWrite, type ExpressRunDeps, type UiEffect } from "./express-run"
+import { commitWrites, expressApp, runExpressAction, type CommitWrite, type ExpressRunDeps, type UiEffect } from "@exp/eengine/express-run"
 
 wasm.initSync({ module: readFileSync(resolve(__dirname, `../../../../../packages/eengine/wasm/eengine_express_wasm_bg.wasm`)) })
 const engine = expressEngine(wasm as unknown as ExpressWasm)
@@ -253,5 +253,23 @@ describe(`ids and screen forms (VAPP-337)`, () => {
     check.deps.effect = (e) => sent.push(e)
     expect(await runExpressAction(mail, APP, `send`, { ids: [SHIFT] }, check.deps)).toMatchObject({ ok: true })
     expect(sent).toEqual([{ port: `out`, op: `send`, args: expect.objectContaining({ to: `a@example.org` }) }])
+  })
+
+  test(`a drawn seq number lands nothing and says so (express-host.json seqRefused)`, async () => {
+    const numbered = expressApp({
+      format: `exponential-app`,
+      version: 7,
+      kind: `app`,
+      id: `seq-check`,
+      hash: `blake3:${`2`.repeat(64)}`,
+      body: {
+        records: { Bill: { fields: { no: { type: `Text` } } } },
+        ports: { seq: { kind: `seq`, ops: [`next`], scope: {} } },
+        actions: { draw: { params: [], uses: [`seq`], steps: [{ op: `port`, port: `seq`, call: `next`, args: { name: `"invoice"` }, let: `no` }, { op: `insert`, kind: `Bill`, fields: { no: `no` } }] } },
+      },
+    })!
+    const h = harness([])
+    expect(await runExpressAction(numbered, APP, `draw`, {}, h.deps)).toEqual({ error: (await import(`@exp/eengine/fixtures/express-host.json`)).default.seqRefused })
+    expect(h.effects).toEqual([])
   })
 })

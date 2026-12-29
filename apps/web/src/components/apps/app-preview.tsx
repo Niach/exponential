@@ -15,7 +15,7 @@ import { FACE_BODY_TOUCH_CLASS, primeTabEnter, useFaceSwipe } from "@/hooks/use-
 /** VAPP-198: who the preview runs as. */
 export type AppRunAs = NonNullable<AppHostOptions[`runAs`]>
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
-import { expressApp, type ExpressApp } from "@/lib/apps/express-run"
+import { expressApp, type ExpressApp } from "@exp/eengine/express-run"
 
 // VAPP-110: the editor's PREVIEW: the package's first template rendered
 // through the app host (the same public host API a third party uses:
