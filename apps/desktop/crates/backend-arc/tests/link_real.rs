@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use api::accounts::AuthStore;
 use api::login::AuthClient;
 use arc_proto::sealed::Command;
-use enet_core::{EndpointId, NetConfig, RelayChoice};
+use enet_core::EndpointId;
 use serde_json::{json, Value};
 
 use phone::{Info, Phone};
@@ -284,8 +284,6 @@ async fn one_scan_against_a_real_server() {
     };
     println!("the server is {}", if stand_in.is_some() { "the stand-in" } else { "a real one" });
     let rounds: usize = set("LINK_REAL_ROUNDS").parse().unwrap();
-    // Every address, no relay: this network has only the test's machines.
-    let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
     let mut seed = [0u8; 2];
     getrandom::fill(&mut seed).unwrap();
     let who = format!("anna-{}", hex::encode(seed));
@@ -296,8 +294,8 @@ async fn one_scan_against_a_real_server() {
     // New computers, one after the other.
     let (mut signed_in, mut slowest) = (0, Duration::ZERO);
     for round in 0..rounds {
-        let mut phone = Phone::new(seed[0], seed[1], net(), &secrets).await;
-        let other = Phone::new(seed[0].wrapping_add(1), seed[1], net(), &[]).await;
+        let mut phone = Phone::new(seed[0], seed[1], rig::net(), &secrets).await;
+        let other = Phone::new(seed[0].wrapping_add(1), seed[1], rig::net(), &[]).await;
         let mut tray = Tray::start(&bin, &server, &root.join(format!("new-{round}")));
         let from = Instant::now();
         let computer = scan(&tray, &mut phone, &other).await;
@@ -320,8 +318,8 @@ async fn one_scan_against_a_real_server() {
 
     // One computer: another phone, cancelled, declined, signed in, signed
     // out, started again.
-    let mut phone = Phone::new(seed[0], seed[1], net(), &secrets).await;
-    let mut other = Phone::new(seed[0].wrapping_add(1), seed[1], net(), &[]).await;
+    let mut phone = Phone::new(seed[0], seed[1], rig::net(), &secrets).await;
+    let mut other = Phone::new(seed[0].wrapping_add(1), seed[1], rig::net(), &[]).await;
     let dir = root.join("same");
     let mut tray = Tray::start(&bin, &server, &dir);
     let computer = scan(&tray, &mut phone, &other).await;
@@ -403,7 +401,6 @@ async fn disconnect_and_sign_out() {
     let set = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}"));
     let (bin, server, root) = (set("LINK_REAL_BIN"), set("LINK_REAL_SERVER"), PathBuf::from(set("LINK_REAL_DIR")));
     let server = if server == "stand-in" { rig::serve().0 } else { server };
-    let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
     let mut seed = [0u8; 2];
     getrandom::fill(&mut seed).unwrap();
     let who = format!("berta-{}", hex::encode(seed));
@@ -415,8 +412,8 @@ async fn disconnect_and_sign_out() {
     };
     let (sessions_before, keys_before) = (sessions(), berta.keys().len());
     let secrets = [berta.token.as_str(), "@example.test"];
-    let mut phone = Phone::new(seed[0], seed[1], net(), &secrets).await;
-    let other = Phone::new(seed[0].wrapping_add(1), seed[1], net(), &[]).await;
+    let mut phone = Phone::new(seed[0], seed[1], rig::net(), &secrets).await;
+    let other = Phone::new(seed[0].wrapping_add(1), seed[1], rig::net(), &[]).await;
     let mut tray = Tray::start(&bin, &server, &root.join("out"));
     let computer = scan(&tray, &mut phone, &other).await;
     berta.approve(&code(&phone.asks(computer).await, &server));

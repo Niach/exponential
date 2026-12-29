@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 
 use api::accounts::AuthStore;
 use arc_proto::sealed::Command as Say;
-use enet_core::{NetConfig, RelayChoice};
 use phone::Phone;
 use serde_json::{json, Value};
 
@@ -243,11 +242,10 @@ fn check(what: &str, holds: bool) -> Result<(), String> {
 }
 
 async fn run(app: &mut App, server: &rig::Shared, session: &str) -> Result<(), String> {
-    let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
     let mut seed = [0u8; 2];
     getrandom::fill(&mut seed).unwrap();
-    let mut phone = Phone::new(seed[0], seed[1], net(), &[EMAIL, session]).await;
-    let other = Phone::new(seed[0].wrapping_add(1), seed[1], net(), &[]).await;
+    let mut phone = Phone::new(seed[0], seed[1], rig::net(), &[EMAIL, session]).await;
+    let other = Phone::new(seed[0].wrapping_add(1), seed[1], rig::net(), &[]).await;
 
     // Before the scan.
     let link = until("the code to scan", 60, || app.state()["setup"]["data"]["link"].as_str().map(str::to_string))?;
