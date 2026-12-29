@@ -66,6 +66,14 @@ describe(`githubForge`, () => {
     expect(await githubForge.readPullRequest(repo, 8)).toBeNull()
   })
 
+  it(`#FEED-418: the merge base of two commits; unrelated histories have none, a failed read throws`, async () => {
+    on(`GET`, `/repos/org/repo/compare/b1...h1`, 200, { status: `diverged`, merge_base_commit: { sha: `b0` }, files: [] })
+    on(`GET`, `/repos/org/repo/compare/b1...x1`, 404, { message: `No common ancestor between b1 and x1.` })
+    expect(await githubForge.mergeBase(repo, `b1`, `h1`)).toBe(`b0`)
+    expect(await githubForge.mergeBase(repo, `b1`, `x1`)).toBeNull()
+    await expect(githubForge.mergeBase(repo, `b1`, `gone`)).rejects.toThrow(/404/)
+  })
+
   // #FEED-340: a job waiting on `needs` has no check run yet; its workflow's
   // suite is still running. An App's suite that never started a run stays
   // queued forever and never holds.

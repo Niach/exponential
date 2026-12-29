@@ -19,7 +19,7 @@ const index = () => import(`@/lib/ecode/code/commit-index`)
 const listRefs = async (repositoryId: string) => (await import(`@/lib/ecode/git-store`)).listRefs(repositoryId)
 const HEADS = `refs/heads/`
 
-type CodeReads = Pick<Forge, `refs` | `lookupRefs` | `resolveRef` | `tree` | `listPaths` | `blob` | `lastCommits` | `log` | `blame`>
+type CodeReads = Pick<Forge, `refs` | `lookupRefs` | `resolveRef` | `tree` | `listPaths` | `blob` | `lastCommits` | `log` | `blame` | `mergeBase`>
 
 export interface EcodeCodeDeps {
   defaultBranch(repo: ForgeRepo): Promise<string | null>
@@ -190,6 +190,16 @@ export function ecodeCodeReads(deps: EcodeCodeDeps): CodeReads {
         offset === 0 ? (await index()).countFor(repo.id, commit, clean) : Promise.resolve(null),
       ])
       return { commits, next: more ? String(offset + page) : null, count }
+    },
+
+    async mergeBase(repo, a, b) {
+      const reader = await objects(repo)
+      const { ensureIndexed, mergeBaseOf } = await index()
+      for (const sha of [a, b]) {
+        await commitOrThrow(reader, sha)
+        await ensureIndexed(repo.id, reader, sha)
+      }
+      return mergeBaseOf(repo.id, a, b)
     },
 
     async blame(repo, { commit, path }) {

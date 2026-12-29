@@ -235,6 +235,9 @@ export interface Forge {
   readPullRequest(repo: ForgeRepo, number: number): Promise<ForgePullRequest | null>
   /** The sha a branch points at, null when it does not exist. */
   readBranch(repo: ForgeRepo, branch: string): Promise<string | null>
+  /** #FEED-418: the merge base of two COMMITS (shas, any order): where their
+   *  histories split, null = they share none. Throws when unreadable. */
+  mergeBase(repo: ForgeRepo, a: string, b: string): Promise<string | null>
   /** Delete a branch (a merged PR's head); `gone` = it no longer existed. */
   deleteBranch(repo: ForgeRepo, branch: string): Promise<`deleted` | `gone`>
   /** The repo's default branch as the forge reports it, null = unknown. */

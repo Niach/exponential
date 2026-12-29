@@ -253,7 +253,7 @@ export function patchOfTexts(before: string, after: string): string {
 
 /** The files with a patch for each one whose patch decides it (a forge
  *  that lists files without patches, eCode's): `read` = its text at the
- *  base and at the head (null = absent); unreadable keeps it patchless. */
+ *  merge base and at the head (null = absent); unreadable keeps it patchless. */
 export async function withDecidingPatches(
   files: readonly ChangedFile[],
   read: (path: string, side: `base` | `head`) => Promise<string | null>

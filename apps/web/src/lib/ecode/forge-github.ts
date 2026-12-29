@@ -523,6 +523,19 @@ export const githubForge: Forge & {
     return data.object?.sha ?? null
   },
 
+  async mergeBase(repo, a, b) {
+    const { res } = await call(repo, `/repos/${repo.fullName}/compare/${encodeURIComponent(a)}...${encodeURIComponent(b)}?per_page=1`)
+    if (!res.ok) {
+      const message = await githubErrorMessage(res)
+      // Unrelated histories: a 404 of its own, never an unknown commit's.
+      if (res.status === 404 && /no common ancestor/i.test(message)) return null
+      throw new Error(`GitHub returned ${res.status} comparing ${repo.fullName}@${a}...${b}: ${message}`)
+    }
+    const sha = ((await res.json()) as { merge_base_commit?: { sha?: string } }).merge_base_commit?.sha
+    if (!sha) throw new Error(`GitHub named no merge base of ${repo.fullName}@${a}...${b}`)
+    return sha
+  },
+
   async requiredChecks(repo, base) {
     const token = await tokenOf(repo)
     if (!token) return []

@@ -141,6 +141,26 @@ describe.skipIf(!ready.ok)(`ecode code reads`, () => {
     const files = await reads.listPaths(repo, { commit: head })
     expect(files.paths).toEqual(git.git(`ls-tree`, `-r`, `--name-only`, `main`).trim().split(`\n`).sort())
   })
+
+  // #FEED-418: git's own answer for every pair, un-indexed at first; two
+  // equal merge bases (criss-cross) give one of git's.
+  it(`names the merge base of two commits`, async () => {
+    const at = (parents: string[], n: number) =>
+      git.git(`-c`, `user.name=Ada`, `commit-tree`, `main^{tree}`, ...parents.flatMap((p) => [`-p`, p]), `-m`, `c${n}`).trim()
+    const main = git.git(`rev-parse`, `main`).trim()
+    const [left, right] = [at([main], 1), at([main], 2)]
+    const [x, y, alone] = [at([left, right], 3), at([right, left], 4), at([], 5)]
+    for (const [name, sha] of Object.entries({ left, right, x, y, alone })) git.git(`branch`, `-f`, name, sha)
+    const { repo, reader } = await setup()
+    const reads = ecodeCodeReads({ defaultBranch: async () => `main`, objects: async () => reader })
+    const shas = git.git(`rev-list`, `main`).trim().split(`\n`)
+    for (const [a, b] of [[left, right], [main, left], [right, main], [x, left], ...shas.map((sha) => [sha, git.git(`rev-parse`, `feature`).trim()])]) {
+      expect(await reads.mergeBase(repo, a!, b!)).toBe(git.git(`merge-base`, a!, b!).trim())
+    }
+    expect([left, right]).toContain(await reads.mergeBase(repo, x, y))
+    expect(await reads.mergeBase(repo, main, alone)).toBeNull()
+    await expect(reads.mergeBase(repo, main, `0`.repeat(40))).rejects.toThrow(/No such commit/)
+  })
 })
 
 function gitBlameRanges(path: string): Array<[number, number, string]> {

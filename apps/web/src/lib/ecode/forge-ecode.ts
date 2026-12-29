@@ -612,6 +612,9 @@ export function createEcodeForge(host: EcodeHost): Forge {
     async blame(repo, args) {
       return code.blame(repo, args)
     },
+    async mergeBase(repo, a, b) {
+      return code.mergeBase(repo, a, b)
+    },
 
     async mergeDirect(repo, { number, title, expectedHead, method }): Promise<DirectMergeResult> {
       try {
