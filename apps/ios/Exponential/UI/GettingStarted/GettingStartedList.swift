@@ -1,3 +1,4 @@
+internal import ExponentialUIPrimitives
 import ExpUI
 import ExpCore
 import SwiftUI
@@ -393,6 +394,11 @@ struct GettingStartedSheet: View {
     let accountId: String
     let teamId: String
 
+    @Environment(\.pushRoute) private var pushRoute
+    @Environment(\.dismiss) private var dismiss
+    /// A page opens under the sheet, so a row that pushes one closes it first.
+    @State private var closeAndPush = PushRouteAction()
+
     var body: some View {
         GlassSheetChrome(title: nil) {
             // Full width: the rows run edge to edge like the sheet's other
@@ -400,6 +406,13 @@ struct GettingStartedSheet: View {
             GettingStartedList(progress: progress, accountId: accountId, teamId: teamId, fullWidth: true)
                 .padding(.top, GlassSheetTokens.headerTopPadding)
                 .padding(.bottom, 24)
+        }
+        .environment(\.pushRoute, closeAndPush)
+        .onAppear {
+            closeAndPush.setHandler { [pushRoute, dismiss] route in
+                dismiss()
+                pushRoute(route)
+            }
         }
         .accessibilityIdentifier("getting-started-sheet")
     }
