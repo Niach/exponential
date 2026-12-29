@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -162,6 +163,22 @@ fun ChatRow(
         else -> muted
     }
     val isSelected = selected == true
+    // #EXP-2973 (chats.json A CHAT WITHOUT MESSAGES): the title alone,
+    // centred in the row's height; the word and badge trail beside it.
+    val empty = row.preview.kind == Chats.PREVIEW_KIND_EMPTY
+    val trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        // #NEW-49: `waiting` names what the root waits on;
+        // #FEED-263: `wall` names the wall ('MacBook offline').
+        SessionTree.chatRowWordText(row.word, row.waiting, row.wallKind, row.wallDevice)?.let { text ->
+            Spacer(Modifier.width(8.dp))
+            ChatRowWord(row.word!!, text, Modifier.weight(1f, fill = false))
+        }
+        val badge = NavBadges.rowBadge(row.unreadCount, row.needsYou)
+        if (badge.count > 0) {
+            Spacer(Modifier.width(8.dp))
+            CountBadge(badge, testTag = "chat-row-badge")
+        }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -181,7 +198,7 @@ fun ChatRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Column(modifier = Modifier.padding(end = ChatRowEdge, top = 14.dp, bottom = 14.dp)) {
+            ChatRowLines(empty, row.preview.text) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // #EDE-98: the marks hug the title; the time stays at the end.
                     Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -196,28 +213,24 @@ fun ChatRow(
                         )
                         com.exponential.app.ui.chat.ChatMarks(marks)
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        row.time,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = timeColor,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("chat-row-time"),
-                    )
-                }
-                Spacer(Modifier.height(3.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChatPreviewText(row.preview, Modifier.weight(1f))
-                    // #NEW-49: `waiting` names what the root waits on;
-                    // #FEED-263: `wall` names the wall ('MacBook offline').
-                    SessionTree.chatRowWordText(row.word, row.waiting, row.wallKind, row.wallDevice)?.let { text ->
+                    if (empty) {
+                        trailing()
+                    } else {
                         Spacer(Modifier.width(8.dp))
-                        ChatRowWord(row.word!!, text, Modifier.weight(1f, fill = false))
+                        Text(
+                            row.time,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = timeColor,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("chat-row-time"),
+                        )
                     }
-                    val badge = NavBadges.rowBadge(row.unreadCount, row.needsYou)
-                    if (badge.count > 0) {
-                        Spacer(Modifier.width(8.dp))
-                        CountBadge(badge, testTag = "chat-row-badge")
+                }
+                if (!empty) {
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ChatPreviewText(row.preview, Modifier.weight(1f))
+                        trailing()
                     }
                 }
             }
@@ -333,6 +346,29 @@ fun AppChatRowItem(
     }
 }
 
+/** A row's text lines. [empty] (#EXP-2973, a chat without a message) = the
+ *  title alone, centred in the height the title and a one-line preview
+ *  take, its state ([emptyState]) only spoken. */
+@Composable
+private fun ChatRowLines(
+    empty: Boolean,
+    emptyState: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val lines = with(androidx.compose.ui.platform.LocalDensity.current) {
+        MaterialTheme.typography.bodyLarge.lineHeight.toDp() + 3.dp + MaterialTheme.typography.bodyMedium.lineHeight.toDp()
+    }
+    Column(
+        modifier = Modifier
+            .padding(end = ChatRowEdge, top = 14.dp, bottom = 14.dp)
+            .then(
+                if (empty) Modifier.heightIn(min = lines).semantics { stateDescription = emptyState } else Modifier,
+            ),
+        verticalArrangement = Arrangement.Center,
+        content = content,
+    )
+}
+
 /** The agent and app rows' shared layout: [disc] as the lead (needs you =
  *  the chat lead's amber badge on it), the name, the preview, the time and
  *  the unread badge. */
@@ -362,6 +398,10 @@ private fun DiscChatRow(
         unread -> MaterialTheme.colorScheme.onSurface
         else -> muted
     }
+    // #EXP-2973: without a message the name stands alone (a server row keeps
+    // its server's name under it).
+    val empty = preview.kind == Chats.PREVIEW_KIND_EMPTY && server == null
+    val badge = NavBadges.rowBadge(unreadCount, needsYou)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -392,7 +432,7 @@ private fun DiscChatRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Column(modifier = Modifier.padding(end = ChatRowEdge, top = 14.dp, bottom = 14.dp)) {
+            ChatRowLines(empty, preview.text) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         name,
@@ -407,14 +447,19 @@ private fun DiscChatRow(
                         Spacer(Modifier.width(8.dp))
                         Text(time, style = MaterialTheme.typography.labelMedium, color = timeColor, maxLines = 1)
                     }
-                }
-                Spacer(Modifier.height(3.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChatPreviewText(preview, Modifier.weight(1f), server = server)
-                    val badge = NavBadges.rowBadge(unreadCount, needsYou)
-                    if (badge.count > 0) {
+                    if (empty && badge.count > 0) {
                         Spacer(Modifier.width(8.dp))
                         CountBadge(badge, testTag = "chat-row-badge")
+                    }
+                }
+                if (!empty) {
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ChatPreviewText(preview, Modifier.weight(1f), server = server)
+                        if (badge.count > 0) {
+                            Spacer(Modifier.width(8.dp))
+                            CountBadge(badge, testTag = "chat-row-badge")
+                        }
                     }
                 }
             }
@@ -603,7 +648,8 @@ private fun ChatPreviewText(preview: Chats.ChatPreview, modifier: Modifier = Mod
     }?.takeIf { preview.text.startsWith(it) }
     val text = if (prefix != null || server != null) {
         androidx.compose.ui.text.buildAnnotatedString {
-            if (server != null) append("$server · ")
+            if (server != null) append(if (preview.kind == Chats.PREVIEW_KIND_EMPTY) server else "$server · ")
+            if (preview.kind == Chats.PREVIEW_KIND_EMPTY) return@buildAnnotatedString
             if (prefix == null) {
                 append(preview.text)
                 return@buildAnnotatedString
