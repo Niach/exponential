@@ -17,91 +17,33 @@
 //! for the scan this program runs the installed `exponential.exe __tray`
 //! itself, which the ARC app runs otherwise: so it reads the code to scan.
 
-use std::collections::BTreeMap;
-use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use api::accounts::AuthStore;
 use arc_proto::sealed::{Command as Say, Event as Told};
 use enet_core::{EndpointId, NetConfig, RelayChoice};
 use phone::arc::Got;
 use phone::Phone;
-use serde_json::{json, Value};
+use serde_json::json;
 
 #[path = "../tests/phone/mod.rs"]
 mod phone;
 #[path = "../tests/rig/mod.rs"]
 mod rig;
+#[path = "../tests/steps/mod.rs"]
+mod steps;
 
-const EMAIL: &str = "anna@example.test";
+use steps::{answers, check, meets, replies, report, say, service, shows_a_button, sizes, step, still_paired, until, watch, what_stays, Res, Tray, EMAIL};
+
 const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const ENTRY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ARC";
 /// The words of the first answer, and of the one an update meets.
 const SHORT: usize = 6;
 const LONG: usize = 90;
-
-type Res<T = ()> = Result<T, String>;
-
-/// The step that runs, and when it is a hang.
-static STEP: Mutex<Option<(String, Instant)>> = Mutex::new(None);
-static REPORT: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn step(name: &str, limit: u64) {
-    println!("\n== {name} (at most {limit} s)");
-    REPORT.lock().unwrap().push(format!("\n**{name}**"));
-    *STEP.lock().unwrap() = Some((name.into(), Instant::now() + Duration::from_secs(limit)));
-}
-
-/// A line for the report.
-fn say(line: impl Into<String>) {
-    let line = line.into();
-    println!("{line}");
-    REPORT.lock().unwrap().push(format!("- {line}"));
-}
-
-fn check(what: &str, holds: bool) -> Res {
-    say(format!("{}: {what}", if holds { "ok" } else { "FAILED" }));
-    holds.then_some(()).ok_or_else(|| what.to_string())
-}
-
-fn report(out: &Path) {
-    let _ = std::fs::write(out.join("report.md"), REPORT.lock().unwrap().join("\n"));
-}
-
-/// Ends the whole run once a step takes longer than it may.
-fn watch(out: PathBuf) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(1));
-        let late = STEP.lock().unwrap().as_ref().filter(|(_, until)| Instant::now() > *until).map(|(name, _)| name.clone());
-        if let Some(name) = late {
-            say(format!("HANGS: \"{name}\" is not done within its time limit"));
-            // Written first: listing the processes may hang, too.
-            report(&out);
-            for one in ours() {
-                println!("  runs: {one:?}");
-            }
-            std::process::exit(1);
-        }
-    });
-}
-
-fn until<T>(what: &str, within: u64, mut look: impl FnMut() -> Option<T>) -> Res<T> {
-    let start = Instant::now();
-    loop {
-        if let Some(seen) = look() {
-            return Ok(seen);
-        }
-        if start.elapsed() > Duration::from_secs(within) {
-            return Err(format!("{what}: not within {within} s"));
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
 
 fn var(name: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name}")))
@@ -176,17 +118,6 @@ fn image(pid: u32) -> Option<PathBuf> {
 fn version() -> String {
     let done = Command::new(installed().join("exponential.exe")).arg("version").output();
     done.map(|done| String::from_utf8_lossy(&done.stdout).split_whitespace().last().unwrap_or_default().to_string()).unwrap_or_default()
-}
-
-/// Files below `dir` and their bytes, per entry of `dir`.
-fn sizes(dir: &Path) -> BTreeMap<String, (usize, u64)> {
-    fn of(path: &Path) -> (usize, u64) {
-        match std::fs::read_dir(path) {
-            Ok(entries) => entries.flatten().map(|entry| of(&entry.path())).fold((0, 0), |(n, b), (m, c)| (n + m, b + c)),
-            Err(_) => (1, std::fs::metadata(path).map_or(0, |meta| meta.len())),
-        }
-    }
-    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| (entry.file_name().to_string_lossy().into_owned(), of(&entry.path()))).collect()
 }
 
 struct Rig {
@@ -299,23 +230,6 @@ fn is_removed() -> Res {
     bad.is_empty().then_some(()).ok_or_else(|| format!("not so: {}", bad.join("; ")))
 }
 
-fn what_stays(data: &Path) {
-    let all = sizes(data);
-    let (files, bytes) = all.values().fold((0, 0), |(n, b), (m, c)| (n + m, b + c));
-    say(format!("stays in the data folder: {files} files, {:.1} MB", bytes as f64 / 1e6));
-    for (name, (files, bytes)) in all {
-        say(format!("  {name}: {files} files, {:.1} KB", bytes as f64 / 1e3));
-    }
-}
-
-/// The programs the service's processes run: all the installed one, and at
-/// most one worker of the ARC's.
-fn service(data: &Path) -> Option<(u32, u32)> {
-    let host = runner_core::host::daemon_pid(data)?;
-    let worker = runner_core::host::live_pid(&data.join("backends/arc/worker.pid"))?;
-    Some((host, worker))
-}
-
 /// Watches for a second worker while something else happens.
 struct Counts {
     most: Arc<AtomicUsize>,
@@ -367,108 +281,13 @@ async fn scans(rig: &Rig, data: &Path, server: &rig::Shared, session: &str, phon
     // As the installer closes it.
     let _ = Command::new("taskkill").args(["/F", "/IM", "ARC.exe"]).output();
     until("the app and its half of the runner end", 30, || (!ours().iter().any(|one| one.name == "ARC.exe" || one.line.contains("__tray"))).then_some(()))?;
-    let mut tray = Command::new(installed().join("exponential.exe"))
-        .arg("__tray")
-        .envs(rig.env.iter().cloned())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|err| format!("__tray: {err}"))?;
-    let state = Arc::new(Mutex::new(Value::Null));
-    let (told, lines) = (state.clone(), BufReader::new(tray.stdout.take().unwrap()));
-    std::thread::spawn(move || {
-        for line in lines.lines().map_while(Result::ok) {
-            if let Some(state) = serde_json::from_str::<Value>(&line).ok().filter(|line| line.get("tray").is_some()) {
-                *told.lock().unwrap() = state;
-            }
-        }
-    });
-    let shows = || state.lock().unwrap().clone();
-    let link = until("the code to scan", 60, || shows()["setup"]["data"]["link"].as_str().map(str::to_string))?;
-    let from = Instant::now();
-    let computer = phone.pair(&link, other).await;
-    meets(phone, other, computer, data)?;
-    check("the phone paired and the service runs", service(data).is_some())?;
-    let (state, _, code) = phone.asks(computer).await;
-    check("the phone is asked to confirm the sign-in", state == "confirm" && code.is_some())?;
-    check("it approves", server.lock().unwrap().answer(session, &code.unwrap(), true))?;
-    check("the phone hears done", phone.ends().await == "done")?;
-    until("the account is kept", 30, || signed_in(data).then_some(()))?;
-    say(format!("signed in {:.1?} after the scan", from.elapsed()));
-    let mut press = tray.stdin.take().unwrap();
-    let _ = writeln!(press, "{}", json!({"do": "later"}));
+    let mut tray = Tray::start(&installed().join("exponential.exe"), &[], &rig.env)?;
+    let computer = tray.scan(data, server, session, phone, other).await?;
+    tray.press(json!({"do": "later"}));
     std::thread::sleep(Duration::from_secs(1));
-    // It ends with its input, as when the app is closed.
-    drop(press);
-    until("the runner's half ends", 30, || tray.try_wait().ok().flatten())?;
+    // Its input closes, as when the app is closed.
+    tray.ends()?;
     Ok(computer)
-}
-
-fn signed_in(data: &Path) -> bool {
-    AuthStore::load(data.into()).signed_in_accounts().iter().any(|account| account.email == EMAIL)
-}
-
-/// The phones find the service where it listens now: the relay isn't used.
-fn meets(phone: &Phone, other: &Phone, computer: EndpointId, data: &Path) -> Res {
-    for addr in until("the service's ports", 90, || rig::service_at(data))? {
-        phone.meet(computer, addr);
-        other.meet(computer, addr);
-    }
-    Ok(())
-}
-
-async fn still_paired(phone: &Phone, other: &Phone, computer: EndpointId, data: &Path) -> Res {
-    let from = Instant::now();
-    loop {
-        meets(phone, other, computer, data)?;
-        if phone.say(computer, Say::AgentLinkCancel).await {
-            break;
-        }
-        if from.elapsed() > Duration::from_secs(60) {
-            return check("the same phone reaches the computer, without a new scan", false);
-        }
-    }
-    check("the same phone reaches the computer, without a new scan", true)?;
-    check("the account is still signed in", signed_in(data))
-}
-
-/// The agent's API from here on, whose first answer has `words` words.
-fn answers(words: usize) -> rig::SlowAnswers {
-    let api = rig::slow_answers(words, Duration::from_millis(500), None);
-    let dir = var("USERPROFILE").join(".claude");
-    std::fs::create_dir_all(&dir).unwrap();
-    let env = json!({"ANTHROPIC_BASE_URL": api.base, "ANTHROPIC_AUTH_TOKEN": "made-up", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"});
-    std::fs::write(dir.join("settings.json"), json!({"env": env}).to_string()).unwrap();
-    api
-}
-
-/// What an earlier answer drew: the person asks by tapping it. The worker
-/// reads it when it starts.
-async fn shows_a_button(phone: &Phone, other: &Phone, computer: EndpointId, data: &Path) -> Res {
-    let button = json!({"id": "merge", "component": "Button", "props": {"label": "Merge"}, "on": {"press": {"event": {"name": "merge", "context": {"pr": 31}}}}});
-    let surface = json!({"version": "1.0", "root": {"id": "root", "component": "Stack", "children": [button]}, "data": {}});
-    let dir = data.join("arc").join(hex::encode(computer.as_bytes()));
-    std::fs::write(dir.join("surface.json"), surface.to_string()).map_err(|err| format!("the surface: {err}"))?;
-    let (_, old) = service(data).ok_or("no service")?;
-    rig::kill(old);
-    until("a new worker", 60, || service(data).filter(|now| now.1 != old))?;
-    std::thread::sleep(Duration::from_secs(2));
-    meets(phone, other, computer, data)
-}
-
-/// The reply's words, once it is there.
-async fn replies(phone: &mut Phone, arc: &mut phone::arc::Arc, within: u64) -> Res<usize> {
-    let until = Instant::now() + Duration::from_secs(within);
-    while let Some(got) = phone.got(arc, until).await {
-        match got {
-            Got::Said(Told::Reply { text, .. }) => return Ok(text.split_whitespace().count()),
-            Got::Said(Told::Notify { text, .. }) => println!("the ARC is told: {text}"),
-            Got::Gone => return Err("the connection closed before the answer".into()),
-            _ => {}
-        }
-    }
-    Err(format!("no answer within {within} s"))
 }
 
 struct Given {
@@ -738,7 +557,7 @@ async fn main() {
         std::process::exit(2);
     }
     std::fs::create_dir_all(&out).unwrap();
-    watch(out.clone());
+    watch(out.clone(), || ours().iter().map(|one| format!("{one:?}")).collect());
     let (address, server) = rig::serve();
     let session = server.lock().unwrap().sign_up(EMAIL);
     let env = vec![("EXP_INSTANCE", address), ("EXP_DIAGNOSTICS", "0".into()), ("RUST_LOG", "info".into())];
