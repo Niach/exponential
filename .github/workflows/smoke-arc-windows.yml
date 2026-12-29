@@ -149,7 +149,9 @@ jobs:
           if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'bc1b6bb62fa8a32b6dcf0496e2632c1ac1f5eefa31e8d6787f3246b155e4fca7') { throw 'not the relay we know' }
           Expand-Archive $zip $dir
           $program = (Get-ChildItem -Recurse $dir -Filter iroh-relay.exe | Select-Object -First 1).FullName
-          Start-Process $program '--dev' -RedirectStandardOutput "$dir\out.txt" -RedirectStandardError "$dir\err.txt"
+          # By default it takes IPv6 only on Windows.
+          'http_bind_addr = "127.0.0.1:3340"' | Set-Content "$dir\relay.toml"
+          Start-Process $program '--dev', '--config-path', "$dir\relay.toml" -RedirectStandardOutput "$dir\out.txt" -RedirectStandardError "$dir\err.txt"
           foreach ($try in 1..60) {
             try { $null = Invoke-WebRequest "$env:LINK_REAL_RELAY/" -TimeoutSec 2 -SkipHttpErrorCheck; Write-Host 'the relay answers'; exit 0 } catch { Start-Sleep -Milliseconds 500 }
           }
