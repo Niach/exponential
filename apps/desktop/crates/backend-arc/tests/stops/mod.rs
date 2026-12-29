@@ -263,6 +263,14 @@ async fn the_installed_service_ends_with_its_worker() {
             });
             assert!(phone.say(computer, Command::AgentLinkCancel).await, "the phone reaches the computer again");
         }
+        // Another launcher waits for its turn, as the app started one while an
+        // update had the service down: it may not bring the service back.
+        #[cfg(windows)]
+        if how != "a stop" {
+            let launcher = set.bin.with_file_name(runner_service::EXE);
+            runner_service::win::start_service(&launcher, &set.root.join("second.log"), &[]).unwrap();
+            std::thread::sleep(Duration::from_secs(2));
+        }
         let (service, arc) = (runner_core::host::daemon_pid(&dir).unwrap(), worker(&dir));
         let mut started = rig::started_by(service);
         started.extend(rig::started_by(arc));
