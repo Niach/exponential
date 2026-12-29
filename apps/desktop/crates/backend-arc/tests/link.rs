@@ -124,7 +124,6 @@ impl Computer {
             machine_dir: dir.to_path_buf(),
             instance: instance.into(),
             signed_in: Some(Arc::new(move |dir| runs.lock().unwrap().push(dir.to_path_buf()))),
-            store: settings.store.clone(),
         };
         Self::signing_in(dir, settings, Arc::new(sign_in))
     }
@@ -133,8 +132,8 @@ impl Computer {
         // A port that is free now: the phone must know where to call.
         let addr = UdpSocket::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap();
         let cfg = WorkerConfig {
-            store: settings.store.clone(),
             machine_dir: dir.to_path_buf(),
+            store: settings.store.clone(),
             agent: settings.agent,
             cwd: dir.to_path_buf(),
             language: "en".into(),
@@ -252,8 +251,6 @@ async fn one_scan_pairs_and_signs_in() {
     server.lock().unwrap().approved = true;
     assert_eq!(phone.ends().await, "done");
     assert_eq!(emails(&dir), [EMAIL]);
-    let account = AuthStore::load(dir.clone()).signed_in_accounts().remove(0).id;
-    assert!(settings.store.came_from_scan(&account) && !settings.store.came_from_scan("another"));
     assert_eq!(*runs.lock().unwrap(), std::slice::from_ref(&dir));
     assert_eq!(phone.asks(computer).await, state("already"));
     assert_eq!(server.lock().unwrap().codes, 4);
@@ -377,7 +374,7 @@ async fn a_stop_waits_for_the_sign_in_to_break_off() {
     let (computer, _, settings) = scan(&dir, &mut phone, &other).await;
 
     let ended = Arc::new(AtomicBool::new(false));
-    let real = ComputerSignIn { machine_dir: dir.clone(), instance, signed_in: None, store: settings.store.clone() };
+    let real = ComputerSignIn { machine_dir: dir.clone(), instance, signed_in: None };
     let up = Computer::signing_in(&dir, &settings, Arc::new(Slow { real, ended: ended.clone() }));
     phone.meet(computer, up.addr);
     assert_eq!(phone.asks(computer).await.0, "confirm");

@@ -252,10 +252,15 @@ async fn disconnects(tray: &mut Tray, phone: &Phone, computer: EndpointId) {
     tokio::task::block_in_place(|| {
         tray.shows("the account's part", |state| {
             let data = &state["setup"]["data"];
-            (data["first"] == "Disconnect and sign out" && data["account"].as_str()?.contains('@')).then(String::new)
+            (data["button"] == "Disconnect" && data["signOut"] == false && data["account"].as_str()?.contains('@')).then(String::new)
         })
     });
-    tray.press(json!({"do": "disconnect", "signOut": false}));
+    // Ticked and unticked again: the account stays.
+    for (on, button) in [(true, "Disconnect and sign out"), (false, "Disconnect")] {
+        tray.press(json!({"do": "leave", "value": on}));
+        tokio::task::block_in_place(|| tray.shows(button, |state| (state["setup"]["data"]["button"] == button).then(String::new)));
+    }
+    tray.press(json!({"do": "disconnect"}));
     tokio::task::block_in_place(|| tray.shows("no ARC", |state| (state["tray"]["noArc"] == true && state["setup"].is_null()).then(String::new)));
     let took = from.elapsed();
     assert!(!phone.say(computer, Command::AgentLink).await, "nobody is there");
@@ -431,9 +436,11 @@ async fn disconnect_and_sign_out() {
         })
     });
     tray.press(json!({"do": "connected", "what": "phone", "id": id}));
-    tokio::task::block_in_place(|| tray.says("Disconnect and sign out"));
+    tokio::task::block_in_place(|| tray.shows("nothing ticked", |state| (state["setup"]["data"]["signOut"] == false).then(String::new)));
     let from = Instant::now();
-    tray.press(json!({"do": "disconnect", "signOut": true}));
+    // In one go: the tick counts, also before the button says so.
+    tray.press(json!({"do": "leave", "value": true}));
+    tray.press(json!({"do": "disconnect"}));
     tokio::task::block_in_place(|| tray.shows("no ARC", |state| (state["tray"]["noArc"] == true && state["setup"].is_null()).then(String::new)));
     let took = from.elapsed();
     assert!(!phone.say(computer, Command::AgentLink).await, "nobody is there");

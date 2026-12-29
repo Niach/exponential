@@ -67,6 +67,9 @@ const START_GRACE: Duration = Duration::from_secs(20);
 /// counted from the pairing: the service starts and the phone comes back.
 /// An older app never does.
 const PHONE_ASKS: Duration = Duration::from_secs(20);
+/// How long after a try for a code that found no connection the next one
+/// starts by itself (#ARC-116); the try itself takes about 10 s.
+const OFFLINE_RETRY: Duration = Duration::from_secs(3);
 /// How often the switch is read again (the IDE turns it too).
 const BACKGROUND_READ: Duration = Duration::from_secs(10);
 
@@ -331,6 +334,8 @@ struct Tray {
     scanned: bool,
     /// When it was paired: it may sign this computer in now.
     asks: Option<Instant>,
+    /// When the last try for a code found nobody ([`offline`]).
+    offline: Option<Instant>,
     /// Held by every sign-out that runs: the tray stays for its end.
     signing_out: Arc<()>,
     /// Somebody just signed out: Settings says so until it closes.
@@ -392,6 +397,7 @@ impl Tray {
             starting: None,
             scanned: false,
             asks: None,
+            offline: None,
             signing_out: Arc::default(),
             signed_out: false,
             background: background::is_on(),
@@ -574,7 +580,6 @@ impl Tray {
                 .collect();
         }
         if let Some(account) = self.account() {
-            computer.scan_account = self.entry().and_then(|entry| Settings::of(&entry, &self.data_dir).ok()).is_some_and(|settings| settings.store.came_from_scan(&account.id));
             computer.emails.insert(Who::Exponential.id().into(), account.email);
         }
         self.signed_out &= computer.emails.is_empty();
@@ -594,6 +599,11 @@ impl Tray {
         let waiting = matches!(self.setup, Some(Setup::Steps { .. })) || self.info.as_ref().is_some_and(|info| view::speaks(info).is_some());
         if self.asked.elapsed() >= if waiting { ASK_SOON } else { ASK_IDLE } {
             self.ask_now();
+        }
+        // #ARC-116: tries again behind the words that it is offline, until the
+        // code is there.
+        if self.offline.is_some_and(|since| since.elapsed() >= OFFLINE_RETRY) && self.setup == Some(offline()) {
+            self.start_pairing();
         }
         if let Some(Setup::Hello { since }) = &self.setup {
             if self.here().answered.is_some_and(|at| at >= *since) {
@@ -646,7 +656,9 @@ impl Tray {
                 }
                 Err(err) => {
                     log::warn!("tray: pairing: {err}");
-                    self.setup = Some(if err == kind::OFFLINE { offline() } else { trouble("Couldn’t connect", true) });
+                    let offline_now = err == kind::OFFLINE;
+                    self.offline = offline_now.then(Instant::now);
+                    self.setup = Some(if offline_now { offline() } else { trouble("Couldn’t connect", true) });
                 }
             },
             Event::Installed { run } if run == self.run => {
@@ -786,15 +798,23 @@ impl Tray {
                     self.steps();
                 }
             }
-            "disconnect" => {
-                let sign_out = press["signOut"] == true;
-                match &self.setup {
-                    Some(Setup::Remove { .. }) => self.remove("Removing…", Setup::Remove { failed: true }, sign_out),
-                    Some(Setup::Disconnect { phone, others, .. }) => {
-                        let failed = Setup::Disconnect { phone: phone.clone(), others: *others, failed: true, back: None };
-                        self.remove("Disconnecting…", failed, sign_out);
-                    }
-                    _ => {}
+            // The tick is kept here: every place that draws it sends it first.
+            "leave" => {
+                if let (Some(Setup::Remove { leave, .. } | Setup::Disconnect { leave, .. }), Some(on)) = (&mut self.setup, press["value"].as_bool()) {
+                    *leave = on;
+                }
+            }
+            "disconnect" => match &self.setup {
+                Some(Setup::Remove { leave, .. }) => self.remove("Removing…", Setup::Remove { failed: true, leave: *leave }, *leave),
+                Some(Setup::Disconnect { phone, others, leave, .. }) => {
+                    let failed = Setup::Disconnect { phone: phone.clone(), others: *others, failed: true, leave: *leave, back: None };
+                    self.remove("Disconnecting…", failed, *leave);
+                }
+                _ => {}
+            },
+            "manage" => {
+                if let Some(back) = self.setup.take_if(|setup| matches!(setup, Setup::Steps { .. })) {
+                    self.setup = Some(Setup::Devices { back: Box::new(back) });
                 }
             }
             "connected" if press["what"] == "account" => self.sign_out(),
@@ -804,13 +824,22 @@ impl Tray {
                     self.setup = back.map(|back| *back);
                 }
             }
+            "later" if matches!(self.setup, Some(Setup::Devices { .. })) => {
+                if let Some(Setup::Devices { back }) = self.setup.take() {
+                    self.setup = Some(*back);
+                    self.ask_now();
+                }
+            }
             "later" | "done" => {
                 self.stop_running();
                 self.first = false;
                 self.asks = None;
                 self.setup = None;
             }
-            "remove" => self.setup = Some(Setup::Remove { failed: false }),
+            "remove" => {
+                self.hold_retry();
+                self.setup = Some(Setup::Remove { failed: false, leave: false });
+            }
             "set" if press["key"] == "autoUpdate" => {
                 if let Some(on) = press["value"].as_bool() {
                     prefs::set_auto_update(&self.data_dir, on);
@@ -924,10 +953,16 @@ impl Tray {
         if open_arc_page() {
             return;
         }
+        self.setup = Some(Setup::Connecting { title: "One moment…".into() });
+        self.start_pairing();
+    }
+
+    /// [`Tray::pair`] behind what the setup shows, until there is a code.
+    fn start_pairing(&mut self) {
         let run = self.stop_running();
+        self.offline = None;
         let (stop, stopped) = oneshot::channel::<()>();
         self.stop_pairing = Some(stop);
-        self.setup = Some(Setup::Connecting { title: "One moment…".into() });
         let (data_dir, tx) = (self.data_dir.clone(), self.tx.clone());
         std::thread::spawn(move || {
             let result = pair(&data_dir, stopped, |progress| {
@@ -937,16 +972,27 @@ impl Tray {
         });
     }
 
+    /// Before a question takes the place of [`offline`]: the try that runs
+    /// behind those words would put its result over it. Back on them, the
+    /// tries go on. Only there: a sign-in in the browser goes on behind one.
+    fn hold_retry(&mut self) {
+        if self.setup == Some(offline()) {
+            self.stop_running();
+            self.offline = Some(Instant::now());
+        }
+    }
+
     /// The setup's sign-in in the browser, also behind the question whether
-    /// to disconnect.
+    /// to disconnect and the list that leads to it.
     fn browser_now(&mut self) -> Option<&mut Option<Browser>> {
         let mut setup = self.setup.as_mut()?;
-        if let Setup::Disconnect { back, .. } = setup {
-            setup = back.as_deref_mut()?;
-        }
-        match setup {
-            Setup::Steps { browser, .. } => Some(browser),
-            _ => None,
+        loop {
+            setup = match setup {
+                Setup::Steps { browser, .. } => return Some(browser),
+                Setup::Disconnect { back, .. } => back.as_deref_mut()?,
+                Setup::Devices { back } => back,
+                _ => return None,
+            };
         }
     }
 
@@ -1055,11 +1101,12 @@ impl Tray {
     fn ask_disconnect(&mut self, id: &str) {
         let phones = self.computer().phones;
         let Some(phone) = phones.iter().find(|phone| phone.id == id) else { return };
+        self.hold_retry();
         let back = match self.setup.take() {
             Some(Setup::Disconnect { back, .. }) => back,
             before => before.map(Box::new),
         };
-        self.setup = Some(Setup::Disconnect { phone: phone.name.clone(), others: phones.len() > 1, failed: false, back });
+        self.setup = Some(Setup::Disconnect { phone: phone.name.clone(), others: phones.len() > 1, failed: false, leave: false, back });
     }
 
     /// The pairing goes, with everything it could do. It is all of it also

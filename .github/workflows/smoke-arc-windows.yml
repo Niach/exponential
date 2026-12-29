@@ -9,7 +9,8 @@ name: smoke-arc-windows
 #   2. How it stops (backend-arc's tests/stops): asked to, killed, with the
 #      service installed; nothing of the ARC outlives it.
 #   3. The real windows (backend-arc's examples/arc_windows.rs): setup window
-#      and tray settings, pressed with the mouse, a picture of each step.
+#      and tray settings, pressed with the mouse, a picture of each step. The
+#      relay is away at first: the code comes by itself once it is back.
 # The server is a small stand-in on this machine (tests/rig), and it must stay
 # one: NEVER run this against a real Exponential. The job log is public, and
 # nothing looks for secrets in the pictures.
@@ -155,7 +156,13 @@ jobs:
           $line = "cmd /c `"`"$program`" --dev --config-path `"$dir\relay.toml`" > `"$dir\out.txt`" 2>&1`""
           if ((Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = $line }).ReturnValue -ne 0) { throw 'the relay does not start' }
           foreach ($try in 1..60) {
-            try { $null = Invoke-WebRequest "$env:LINK_REAL_RELAY/" -TimeoutSec 2 -SkipHttpErrorCheck; Write-Host 'the relay answers'; exit 0 } catch { Start-Sleep -Milliseconds 500 }
+            try {
+              $null = Invoke-WebRequest "$env:LINK_REAL_RELAY/" -TimeoutSec 2 -SkipHttpErrorCheck
+              Write-Host 'the relay answers'
+              "RELAY_PROGRAM=$program" >> $env:GITHUB_ENV
+              "RELAY_CONFIG=$dir\relay.toml" >> $env:GITHUB_ENV
+              exit 0
+            } catch { Start-Sleep -Milliseconds 500 }
           }
           Get-Content "$dir\out.txt"
           throw 'the relay does not answer'
@@ -230,6 +237,8 @@ jobs:
         timeout-minutes: 20
         run: |
           $bin = "$env:RUNNER_TEMP\arc-bin"
+          # Away at first (#ARC-116); the test starts it again.
+          taskkill /F /IM iroh-relay.exe
           & "$bin\arc_windows.exe" "$bin\arc-tray.exe" "$bin\exponential.exe" "$PWD\apps\desktop\crates\arc-tray\packaging\window-windows.ps1" "$env:RUNNER_TEMP\arc-windows" "$env:RUNNER_TEMP\arc-out\pictures" 2>&1 | Tee-Object "$env:RUNNER_TEMP\arc-out\windows.txt"
           exit $LASTEXITCODE
 

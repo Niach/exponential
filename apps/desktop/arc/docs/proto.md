@@ -697,7 +697,9 @@ under the computer's one device key (`key` in `agent.info`), and an API key
 the computer's agents use. It appears in the account's device list. The
 computer shows on its own screen which phone connected and which account it
 is, on every setup screen after the scan and later in its settings, with
-"Disconnect" beside the phone and "Sign out" beside the account. Pairing in a
+"Disconnect" beside the phone and "Sign out" beside the account. Only while it
+waits for the phone to confirm are they one press away, behind "Manage
+connected devices"; one phone is still named there. Pairing in a
 terminal prints both there, never in a log. **"Sign out" at the computer ends the access**: it revokes the
 keys and ends the session on the server. Without a server in reach it only
 forgets them, and says so. Removing the computer from the account's device
@@ -711,9 +713,9 @@ an attempt that runs (an approval that comes too late is signed out again),
 and the computer deletes its identity, certificate and device list. It can't
 send one phone away alone, because every approving phone holds the user key
 and could certify itself again under another device key. It doesn't sign the
-computer out by itself: it says that the account stays signed in, and offers
-"Disconnect and sign out" beside "Disconnect only", first when that phone's
-scan had signed the account in. A phone's name is untrusted text there too: cleaned and
+computer out by itself: "Also sign out of Exponential" is a box of its own
+with the account below, never ticked already, also when that phone's scan had
+signed the account in. A phone's name is untrusted text there too: cleaned and
 shortened.
 
 What the phone must do, because **it can't prove where a code came from**: a

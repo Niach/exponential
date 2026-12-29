@@ -370,7 +370,12 @@ impl Page for Clis {
         }
         let DocEvent::Action { name, context, .. } = &event else { return Ok(()) };
         if let Some(name) = name.strip_prefix("arc:") {
-            self.arc_press(name, context);
+            // What was ticked; `context` still has what the page was drawn with.
+            let mut context = context.clone();
+            if let (Some((_, _, value)), Some(context)) = (super::picked(&event), context.as_object_mut()) {
+                context.insert("value".into(), value.clone());
+            }
+            self.arc_press(name, &context);
             return Ok(());
         }
         match name.as_str() {

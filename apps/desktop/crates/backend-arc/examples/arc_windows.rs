@@ -28,6 +28,8 @@ mod phone;
 mod rig;
 
 const REAL: &str = "ARC_WINDOWS_REAL";
+/// Where the box "Also sign out of Exponential" is, from the window's top.
+const TICK: u32 = 387;
 const PORT: &str = "ARC_WINDOWS_PORT";
 const EMAIL: &str = "anna@example.test";
 
@@ -83,6 +85,8 @@ struct App {
     env: Vec<(&'static str, String)>,
     state: Arc<Mutex<Value>>,
     runner: Arc<Mutex<Option<TcpStream>>>,
+    /// The relay, once [`without_the_relay`] started it again.
+    relay: Option<Child>,
     /// Presses the mouse didn't get through.
     missed: Vec<String>,
 }
@@ -125,7 +129,7 @@ impl App {
             }
         });
         let child = launch(&exe, &data, &env);
-        App { child, exe, script: script.into(), data, pictures, env, state, runner, missed: Vec::new() }
+        App { child, exe, script: script.into(), data, pictures, env, state, runner, relay: None, missed: Vec::new() }
     }
 
     fn state(&self) -> Value {
@@ -241,11 +245,37 @@ fn check(what: &str, holds: bool) -> Result<(), String> {
     holds.then_some(()).ok_or_else(|| what.to_string())
 }
 
+/// #ARC-116: without the relay the window says so; once it is back, the code
+/// comes without a press.
+fn without_the_relay(app: &mut App) -> Result<(), String> {
+    let missing = |name: &str| format!("{name} names the relay to start");
+    let program = std::env::var("RELAY_PROGRAM").map_err(|_| missing("RELAY_PROGRAM"))?;
+    let config = std::env::var("RELAY_CONFIG").map_err(|_| missing("RELAY_CONFIG"))?;
+    let says = |app: &App| app.state()["setup"]["data"]["title"].as_str().unwrap_or_default().to_string();
+    until("the words that it is offline", 60, || (says(app) == "Can’t reach ARC’s service").then_some(()))?;
+    app.picture("0-setup-offline", "setup")?;
+    // Longer than one try: the words stay while it tries again.
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_secs(20) {
+        if says(app) != "Can’t reach ARC’s service" {
+            return Err(format!("offline, the window went to `{}`", app.screen()));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    app.relay = Some(Command::new(program).args(["--dev", "--config-path", &config]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|err| format!("the relay: {err}"))?);
+    let from = Instant::now();
+    until("the code, without a press", 60, || app.state()["setup"]["data"]["link"].is_string().then_some(()))?;
+    println!("the relay is back: the code came by itself after {:.1?}", from.elapsed());
+    Ok(())
+}
+
 async fn run(app: &mut App, server: &rig::Shared, session: &str) -> Result<(), String> {
     let mut seed = [0u8; 2];
     getrandom::fill(&mut seed).unwrap();
     let mut phone = Phone::new(seed[0], seed[1], rig::net(), &[EMAIL, session]).await;
     let other = Phone::new(seed[0].wrapping_add(1), seed[1], rig::net(), &[]).await;
+
+    without_the_relay(app)?;
 
     // Before the scan.
     let link = until("the code to scan", 60, || app.state()["setup"]["data"]["link"].as_str().map(str::to_string))?;
@@ -263,6 +293,10 @@ async fn run(app: &mut App, server: &rig::Shared, session: &str) -> Result<(), S
     check("the phone is asked to confirm", state == "confirm" && code.is_some())?;
     until("Confirm on your phone", 30, || app.state()["setup"]["data"]["title"].as_str().filter(|title| *title == "Confirm on your phone").map(drop))?;
     app.picture("2-setup-confirm-on-your-phone", "setup")?;
+    check("no way to disconnect beside the wait", app.state()["setup"]["data"]["connected"].is_null())?;
+    app.press("Manage connected devices", "setup", (200, 456), json!({"do": "manage"}), |state| state["setup"]["screen"] == "devices")?;
+    app.picture("2-setup-connected-devices", "setup")?;
+    app.press("Back", "setup", (200, 552), json!({"do": "later"}), |state| state["setup"]["data"]["title"] == "Confirm on your phone")?;
 
     // It approves: this computer is signed in.
     check("the approval", server.lock().unwrap().answer(session, &code.unwrap(), true))?;
@@ -313,9 +347,11 @@ async fn run(app: &mut App, server: &rig::Shared, session: &str) -> Result<(), S
     // "Disconnect and sign out": the phone and the account go.
     let before = server.lock().unwrap().left(session);
     let data = app.state()["setup"]["data"].clone();
-    check("it offers to sign out first", data["first"] == "Disconnect and sign out" && data["second"] == "Disconnect only")?;
+    check("signing out isn't ticked", data["button"] == "Disconnect" && data["signOut"] == false && data["account"] == EMAIL)?;
+    app.press("Also sign out of Exponential", "setup", (150, TICK), json!({"do": "leave", "value": true}), |state| state["setup"]["data"]["button"] == "Disconnect and sign out")?;
+    app.picture("7-question-ticked", "setup")?;
     let from = Instant::now();
-    app.press("Disconnect and sign out", "setup", (200, 456), json!({"do": "disconnect", "signOut": true}), |state| state["tray"]["noArc"] == true && state["setup"].is_null())?;
+    app.press("Disconnect and sign out", "setup", (200, 504), json!({"do": "disconnect"}), |state| state["tray"]["noArc"] == true && state["setup"].is_null())?;
     println!("disconnected in {:?}", from.elapsed());
     check("the phone reaches nothing", !phone.say(computer, Say::AgentLink).await)?;
     until("the account is gone", 30, || app.email().is_none().then_some(()))?;
@@ -355,6 +391,9 @@ async fn main() {
     if let Some(pid) = runner_core::host::daemon_pid(&app.data) {
         rig::stop(pid);
         println!("the service ended: {:?}", until("the service", 100, || runner_core::host::daemon_pid(&app.data).is_none().then_some(())));
+    }
+    if let Some(relay) = &mut app.relay {
+        println!("the relay ended: {:?}", relay.kill().and_then(|()| relay.wait()));
     }
     let left_over = rig::left_over(&app.data).is_some();
     println!("not with the mouse: {:?}", app.missed);

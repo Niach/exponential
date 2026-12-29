@@ -249,9 +249,10 @@ mod tests {
         assert!(texts.contains(&view::DEAF.to_string()) && texts.contains(&"Try again".to_string()) && events.contains(&"arc:need".to_string()), "{texts:?}");
         // Who answers is asked by the list itself.
         assert!(!page(None, Voice::Ready, None).1.contains(&"arc:need".to_string()));
-        let (texts, events) = page(Some(Setup::Remove { failed: false }), Voice::Ready, Some(Who::Claude));
+        let (texts, events) = page(Some(Setup::Remove { failed: false, leave: false }), Voice::Ready, Some(Who::Claude));
         assert_eq!(texts[0], "Remove this computer?");
-        assert_eq!(events, ["arc:disconnect", "arc:disconnect", "arc:later"]);
+        assert!(texts.contains(&"Also sign out of Exponential".to_string()) && texts.contains(&"me@x.at".to_string()), "{texts:?}");
+        assert_eq!(events, ["arc:disconnect", "arc:later"]);
     }
 
     #[test]

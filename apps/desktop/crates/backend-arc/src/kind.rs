@@ -238,7 +238,7 @@ pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
 }
 
 /// [`pair_new`]'s error when the relay can't be reached, for the person.
-pub const OFFLINE: &str = "Can’t get online. Check the internet connection on this computer.";
+pub const OFFLINE: &str = "Can’t reach ARC’s service. Check the internet connection. A company network may be blocking it.";
 /// How long the relay may take.
 const ONLINE_WAIT: Duration = Duration::from_secs(10);
 
@@ -375,7 +375,6 @@ impl Kind for ArcKind {
         }
         let _ = std::fs::write(&pidfile, std::process::id().to_string());
         let choice = s.store.file(crate::accounts::FILE);
-        let store = s.store.clone();
         let cfg = WorkerConfig {
             store: s.store,
             machine_dir: worker.data_dir.clone(),
@@ -389,7 +388,6 @@ impl Kind for ArcKind {
                 machine_dir: worker.data_dir.clone(),
                 instance: api::login::default_instance(),
                 signed_in: self.signed_in.clone(),
-                store: store.clone(),
             }),
             disconnected: {
                 let (data_dir, device) = (worker.data_dir.clone(), s.device);
