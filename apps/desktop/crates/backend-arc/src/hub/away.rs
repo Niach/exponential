@@ -124,6 +124,26 @@ impl Hub {
         }
     }
 
+    /// `arc` made a new handshake and still waits for `turn` (amendments 30,
+    /// #ARC-109): that turn goes on, or its answer goes out once more, since
+    /// only the way between phone and ARC may have died. All else that was
+    /// kept for it is over.
+    pub(super) fn only_turn(&mut self, arc: [u8; 32], turn: u32) {
+        match self.turn.as_ref().filter(|t| t.arc == arc) {
+            Some(t) if t.turn != turn => self.drop_turn(true),
+            Some(t) if !t.left => self.leave_turn(arc),
+            _ => {}
+        }
+        self.answers_of.retain(|a| a.arc != arc || a.turn == turn);
+        self.answers_of.iter_mut().filter(|a| a.arc == arc).for_each(|a| a.sent = None);
+        // The agent waits for the person's word on a tap, too.
+        if self.tap_running == Some(arc) || self.turn.as_ref().is_some_and(|t| t.arc == arc) {
+            self.questions.iter_mut().filter(|q| q.arc == arc).for_each(|q| q.sent = None);
+        } else {
+            self.questions.retain(|q| q.arc != arc);
+        }
+    }
+
     /// The running turn of an ARC whose phone just left.
     fn leave_turn(&mut self, arc: [u8; 32]) {
         let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc) else {
@@ -273,6 +293,10 @@ impl Hub {
     /// still has the session. What it missed goes out before the message is
     /// handled.
     pub(super) fn heard_from(&mut self, arc: [u8; 32], msg: &Sealed, now: Instant) {
+        if let Sealed::Command(Command::TalkStart { turn }) = msg {
+            // The number is a new question's now (amendments 30).
+            self.answers_of.retain(|a| (a.arc, a.turn) != (arc, *turn));
+        }
         let Some(c) = self.arcs.get_mut(&arc) else { return };
         let back = c.away.take();
         let missed = std::mem::take(&mut c.missed);
@@ -321,7 +345,8 @@ impl Hub {
         let mut thinks = false;
         if let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc) {
             t.left = false;
-            thinks = t.phase == Phase::Thinking && t.work.is_some();
+            // Said and not understood yet looks the same on the ARC.
+            thinks = matches!(t.phase, Phase::Finishing { .. }) || t.phase == Phase::Thinking && t.work.is_some();
         }
         if thinks && !quiet {
             self.state(arc, State::Thinking);

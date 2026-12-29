@@ -79,7 +79,8 @@ pub enum Step {
     /// Send this HANDSHAKE (msg2) back.
     Reply(Envelope),
     /// The handshake finished: the ARC is trusted and the session sealed.
-    Established { handshake_hash: [u8; 64] },
+    /// `waits_for` = the turn it still waits for the answer to.
+    Established { handshake_hash: [u8; 64], waits_for: Option<u32> },
     /// A decrypted sealed message.
     Opened(Sealed),
 }
@@ -174,9 +175,11 @@ impl ArcSession {
                 });
                 match est {
                     Ok(est) => {
+                        let waits_for = est.peer.waits_for;
                         self.hs = Hs::Sealed(est.transport, est.peer);
                         Ok(Step::Established {
                             handshake_hash: est.handshake_hash,
+                            waits_for,
                         })
                     }
                     Err(arc_proto::Error::Untrusted) => {

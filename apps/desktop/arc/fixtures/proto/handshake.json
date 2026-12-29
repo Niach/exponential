@@ -22,6 +22,21 @@
   "msg2_payload": "a101582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
   "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a53c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d10cf172ce29a709608a984feaa2b550",
   "msg3_payload": "a101582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+  "msg3_variants": {
+    "description": "Amendments 30 (#ARC-109): the same handshake with more in msg3's payload. Key 3 (uint) = the turn the ARC still waits for the answer to; without it (msg3 above) nothing sent before is sent again. An unknown key (here 4) is ignored. k1 and k2 stay the same.",
+    "waits_for": {
+      "handshake_hash": "104a1bf80d0a9d4822027ecd2da1c3a91be52879b1817a58c57dac8fa180bb9017519b3d8d8f578e2d2289b7064d9db716d2c0817154552db41150125c0821ee",
+      "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a63c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d2487ed196eeafa7efd668ee7bd60577b787",
+      "msg3_payload": "a201582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80307",
+      "waits_for": 7
+    },
+    "waits_for_and_unknown_key": {
+      "handshake_hash": "33069dec75e239c658b00acbe17cc9865c3b24cde789b93528de79a8747d035028a5f6070a35b75ccd7162226cef50f16ac0cd27c2076bde4092c6f73d06ec80",
+      "msg3": "d0b3a364d54a8ba62df0251a428f8866e7a355b828556fee774f34a922335544123df3498f17dbaa7d9ee736d9ae6d74a73c1db4b5d0a40fc96e96d2b05681f5fa2640e74243ad6034f288ccaf26d041c3033771d248e5db1f9484bbb11f6e2f0d3ecc73c6918936a1",
+      "msg3_payload": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80307046161",
+      "waits_for": 7
+    }
+  },
   "pattern": "Noise_XX_25519_ChaChaPoly_BLAKE2b",
   "prologue": "6172632f6e6f6973652f7631"
 }

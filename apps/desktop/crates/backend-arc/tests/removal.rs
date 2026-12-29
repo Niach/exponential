@@ -58,6 +58,7 @@ async fn a_removal_reaches_the_hub() {
     let arc = HandshakePayload {
         ed25519_pk: arc_pk,
         cert: Some(arc_cert.encode()),
+        waits_for: None,
     };
     let (this, that) = (phone.endpoint_id().to_string(), other.endpoint_id().to_string());
     trust.check(&arc).unwrap();
