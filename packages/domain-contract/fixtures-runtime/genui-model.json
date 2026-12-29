@@ -81,6 +81,7 @@
       "reasons": {
         "noLogin": "no signed-in Claude login on this device",
         "notDownloaded": "not downloaded",
+        "noAdapter": "no adapter for it on this device",
         "noRuntime": "no local runtime on this device yet",
         "failedChecks": "failed the checks ({message})",
         "failedCall": "the call failed ({message})"

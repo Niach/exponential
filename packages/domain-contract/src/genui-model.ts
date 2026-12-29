@@ -234,7 +234,8 @@ export function genuiModelLabel(model: string): string {
   return model.startsWith(GENUI_MODEL_LOCAL_PREFIX) ? model.slice(GENUI_MODEL_LOCAL_PREFIX.length) : model
 }
 
-export type GenuiFailure = GenuiReason | `failedChecks` | `failedCall`
+/** `noAdapter` comes from a job's chain (`model-jobs.json`). */
+export type GenuiFailure = GenuiReason | `noAdapter` | `failedChecks` | `failedCall`
 
 /** The tool's error text when no model is usable or every one failed:
  *  `copy.errors.unavailable` over `{label}: {why}` parts joined by `; `

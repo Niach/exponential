@@ -374,7 +374,7 @@ pub fn model_label(model: &str) -> String {
 }
 
 /// One passed-over or failed model for [`unavailable_message`]: `reason` =
-/// `noLogin` | `notDownloaded` | `noRuntime` | `failedChecks` | `failedCall`.
+/// `noLogin` | `notDownloaded` | `noAdapter` | `noRuntime` | `failedChecks` | `failedCall`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Failure {
     pub model: String,

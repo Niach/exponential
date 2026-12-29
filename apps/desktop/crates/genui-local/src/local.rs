@@ -1,9 +1,10 @@
 //! #EXP-2302: what the hosts (the IDE and the CLI daemon) call: the
 //! `devices.models` items of the local genUI models + their runtime, the
-//! availability `effectiveGenuiModel` reads, the owner's model commands,
-//! and ONE local completion in the training prompt format.
+//! owner's model commands,
+//! and the request of ONE local completion in the training prompt format
+//! ([`crate::weights::complete`] runs it).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -288,13 +289,6 @@ pub fn report_items(data_dir: &Path) -> Vec<ModelItem> {
     items
 }
 
-/// genui-model.json availability: (the installed `ui` ids, localRuntime,
-/// ramMb).
-pub fn availability(data_dir: &Path) -> (Vec<String>, bool, Option<u64>) {
-    let installed = store::list(data_dir).into_iter().map(|m| m.id).collect();
-    (installed, runtime::is_ready(data_dir), ram_mb())
-}
-
 /// The owner's command on a `ui` model or the UI runtime (device-models
 /// commands): `Ok(sentence)` done, `Err(sentence)` refused or failed.
 pub fn run(data_dir: &Path, action: &str, model_id: &str) -> Result<String, String> {
@@ -331,21 +325,6 @@ pub fn run(data_dir: &Path, action: &str, model_id: &str) -> Result<String, Stri
 /// Whether `model_id` is one of this module's (a `ui` model or the runtime).
 pub fn owns(model_id: &str, report_kind: Option<&str>) -> bool {
     model_id == runtime::ITEM_ID || report_kind == Some("ui")
-}
-
-/// ONE completion of the local model `id`: a draft (the screen grammar) or
-/// the critique pass (#EXP-2717: the critique grammar, the first try's
-/// temperature): the raw answer. The grammar is always on.
-pub fn complete(data_dir: &Path, id: &str, arguments: &Value, pass: Pass<'_>, timeout: Duration, warm: Duration) -> Result<String, String> {
-    if store::installed(data_dir, id).is_none() {
-        return Err(format!("{id} is not downloaded"));
-    }
-    if !runtime::is_ready(data_dir) {
-        return Err("no local runtime on this device yet".into());
-    }
-    let model: PathBuf = store::model_file(data_dir, id)?;
-    let request = completion(arguments, pass, timeout)?;
-    server::global(data_dir, warm).complete(&model, &request)
 }
 
 /// The request of one pass (prompt, grammar, sampling).

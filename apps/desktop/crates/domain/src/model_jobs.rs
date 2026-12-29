@@ -67,6 +67,18 @@ struct LegacySpec {
     small_local: Vec<String>,
 }
 
+/// A model's name in a sentence.
+fn label(pick: &ModelPick) -> String {
+    match pick {
+        ModelPick::Off => SPEC.copy.off.clone(),
+        ModelPick::Local { id } => SPEC.locals.iter().find(|local| local.id == *id).map_or(id, |local| &local.name).clone(),
+        ModelPick::Account { agent, model, .. } => {
+            let known = SPEC.models.iter().find(|known| known.agent == *agent && known.model == *model);
+            known.map_or(model, |known| &known.label).clone()
+        }
+    }
+}
+
 /// Which local models a job takes: none, the plain ones, or the plain ones
 /// with our adapter.
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -135,6 +147,13 @@ pub enum ModelPick {
         email: Option<String>,
         model: String,
     },
+}
+
+impl ModelPick {
+    /// `Claude Opus`, `Qwen3.5 4B`, `Off`.
+    pub fn label(&self) -> String {
+        label(self)
+    }
 }
 
 /// The stored setting; a job without a pick reads as its preset.
@@ -278,9 +297,8 @@ pub struct ModelJobRow {
 fn option(pick: ModelPick, ctx: &Context) -> ModelOption {
     let copy = &SPEC.copy;
     let (label, description) = match &pick {
-        ModelPick::Off => (copy.off.clone(), None),
+        ModelPick::Off => (label(&pick), None),
         ModelPick::Local { id } => {
-            let label = SPEC.locals.iter().find(|local| local.id == *id).map_or(id, |local| &local.name);
             let where_ = if !ctx.locals.iter().any(|local| local.id == *id) {
                 &copy.local.absent
             } else if ctx.here {
@@ -288,12 +306,9 @@ fn option(pick: ModelPick, ctx: &Context) -> ModelOption {
             } else {
                 &copy.local.elsewhere
             };
-            (label.clone(), Some(where_.clone()))
+            (label(&pick), Some(where_.clone()))
         }
-        ModelPick::Account { agent, email, model } => {
-            let known = SPEC.models.iter().find(|known| known.agent == *agent && known.model == *model);
-            (known.map_or(model, |known| &known.label).clone(), email.clone())
-        }
+        ModelPick::Account { email, .. } => (label(&pick), email.clone()),
     };
     ModelOption { key: pick_key(&pick), label, description, pick }
 }
@@ -379,6 +394,16 @@ pub enum ModelRun {
     },
 }
 
+impl ModelRun {
+    /// `Claude Opus`, `Qwen3.5 4B`.
+    pub fn label(&self) -> String {
+        label(&match self.clone() {
+            ModelRun::Local { id, .. } => ModelPick::Local { id },
+            ModelRun::Account { agent, email, model } => ModelPick::Account { agent, email, model },
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SkipReason {
@@ -388,10 +413,28 @@ pub enum SkipReason {
     NoRuntime,
 }
 
+impl SkipReason {
+    /// Its key in the contract.
+    pub fn id(self) -> &'static str {
+        match self {
+            SkipReason::NoLogin => "noLogin",
+            SkipReason::NotDownloaded => "notDownloaded",
+            SkipReason::NoAdapter => "noAdapter",
+            SkipReason::NoRuntime => "noRuntime",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Skipped {
     pub pick: ModelPick,
     pub reason: SkipReason,
+}
+
+impl Skipped {
+    pub fn label(&self) -> String {
+        label(&self.pick)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]

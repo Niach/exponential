@@ -112,6 +112,22 @@ pub fn load(dir: &Path) -> ModelJobs {
     read(dir).jobs
 }
 
+/// [`load`], the old `settings.json` converted first.
+pub fn current(dir: &Path) -> ModelJobs {
+    if let Err(err) = convert_settings(dir) {
+        log::warn!("model jobs: converting settings.json: {err}");
+    }
+    load(dir)
+}
+
+/// The model Computer use's subagent runs on (always an account's).
+pub fn computer_use(dir: &Path) -> String {
+    match current(dir).pick(ModelJob::ComputerUse) {
+        ModelPick::Account { model, .. } => model,
+        ModelPick::Off | ModelPick::Local { .. } => crate::settings::DEFAULT_COMPUTER_USE_MODEL.to_string(),
+    }
+}
+
 /// A pick made on this computer; the next beat hands it up.
 pub fn set(dir: &Path, job: ModelJob, pick: ModelPick) -> std::io::Result<()> {
     change(dir, |copy| copy.put(job, pick))

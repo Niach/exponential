@@ -32,7 +32,7 @@ pub struct ArcTools {
 }
 
 impl ArcTools {
-    /// `genui`: `generate_ui`'s chain (`None` = the genUI model is off).
+    /// `genui`: `generate_ui` (listed while the Interface job isn't Off).
     pub fn new(modules: Arc<Mutex<Modules>>, hub: flume::Sender<Input>, genui: Option<Arc<Genui>>) -> Self {
         ArcTools { modules, hub, genui }
     }
@@ -57,7 +57,7 @@ fn str_arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
 impl ToolProvider for ArcTools {
     fn tools(&self) -> Result<Vec<Value>, String> {
         let mut tools = self.arc_tools();
-        if self.genui.is_some() {
+        if self.genui.as_ref().is_some_and(|genui| genui.on()) {
             tools.push(crate::genui::tool_spec());
         }
         Ok(tools)

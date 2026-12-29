@@ -16,7 +16,7 @@
 //! - [`net`], [`pair`], [`worker`], [`tools`]: eNet, pairing, the worker
 //!   loop and the ARC's MCP tools.
 //! - [`genui`] (#ARC-27): `generate_ui` among those tools: the machine's
-//!   private genUI model (genui-local), the hosted claude as the fallback.
+//!   Interface model, then its Emergency fallback.
 //! - [`link`] (#ARC-44): the phone that scanned this computer's code signs
 //!   it in to Exponential.
 //! - [`voices`] (#ARC-19): the user's voices (arc-voice's store, under
