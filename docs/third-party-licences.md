@@ -539,7 +539,8 @@ bundle, Windows ~2.3 GB.
 | `crispasr-0.8.45*/` | an earlier pin: what it holds that the current one still pins (the NVIDIA wheels) moves over, then it is deleted | `etalk_crispasr::retire_old_runtimes` |
 | `models/` | `qwen3-tts-12hz-0.6b-base.gguf`, `qwen3-tts-tokenizer-12hz.gguf`, NEW-78's `parakeet-tdt-0.6b-v3-q8_0.gguf` (674 MB) and `ggml-silero-v6.2.0.bin` (0.9 MB), and their manifests | same |
 | `voices/` | `builtin-<language>.wav`, the built-in clips written out for CrispASR (rewritten when they differ) | `etalk_engine::builtin::materialize` |
-| `no-gpu.txt` | the "this GPU and driver were too slow" verdict (fingerprint + time, 30 days) | the speech worker |
+| `no-gpu.txt` | the "this GPU and driver were too slow" verdict (fingerprint + time; tested again at the next start and after a day) | the speech worker |
+| `warm-up.lock` | empty: the workers of one computer load and test the voice one at a time | the speech worker |
 | `<artifact id>.part` | a download in progress (deleted on failure or after unpacking) | `etalk_crispasr::artifact::download` |
 | `<file>.tmp` | a file being unpacked (renamed into place when complete) | `etalk_crispasr::artifact::write_kept` |
 
