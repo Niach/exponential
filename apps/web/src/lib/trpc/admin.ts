@@ -55,7 +55,8 @@ import {
 import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { isCloudInstance } from "@/lib/bootstrap-cloud"
-import { guardAndCleanupTeamsForUserDeletion } from "@/lib/account-deletion"
+import { deleteUserRowInTx, guardAndCleanupTeamsForUserDeletion } from "@/lib/account-deletion"
+import { kickCloudScheduler } from "@/lib/cloud/scheduler"
 import {
   relayKillDeletedBestEffort,
   relayKillSessionsBestEffort,
@@ -335,12 +336,14 @@ export const adminRouter = router({
         endedKillReasons = cleanup.endedKillReasons
         // #EXP-1951: the trees their installs read are due for rotation.
         await dropAccountKeysInTx(tx, input.userId)
-        await tx.delete(users).where(eq(users.id, input.userId))
+        await deleteUserRowInTx(tx, input.userId)
       })
       // Post-commit: the users-row cascade dropped memberships (and possibly
       // whole solo teams), and the dead user's tokens must stop resolving.
       invalidateMembershipCaches()
       invalidateSessionCache()
+      // The host of their cloud device hears of it now, or once it is back.
+      kickCloudScheduler()
 
       // Best-effort AFTER commit: a Creem API failure logs loudly but never
       // leaves the user half-deleted.

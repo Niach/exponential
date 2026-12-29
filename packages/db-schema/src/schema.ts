@@ -2393,6 +2393,35 @@ export const cloudHostCommands = pgTable(
   ]
 )
 
+// SERVER-ONLY: what is left to delete of the cloud devices whose account was
+// deleted (lib/cloud/deletions.ts). Written in the account deletion's own
+// transaction, names no person and has no FK to the device, so it outlives
+// both. One row per host that may hold the disk, plus one with `host_id` null:
+// the backups, which any host can wipe. The scheduler sends the host's
+// `delete` until it confirms; then the row goes. ONLY such a row deletes a VM
+// whose device the server doesn't know: an unknown VM by itself never is.
+export const cloudDeviceDeletions = pgTable(
+  `cloud_device_deletions`,
+  {
+    id: uuidPk(),
+    deviceId: uuid(`device_id`).notNull(),
+    // A host taken out of service takes its row along; the backups' row stays.
+    hostId: uuid(`host_id`).references(() => cloudHosts.id, { onDelete: `cascade` }),
+    // Refusals of a host in a row, and when the next try is due.
+    attempts: integer().notNull().default(0),
+    retryAt: timestamp(`retry_at`, { withTimezone: true }),
+    lastError: text(`last_error`),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex(`uniq_cloud_device_deletions_host`).on(table.deviceId, table.hostId),
+    uniqueIndex(`uniq_cloud_device_deletions_backups`)
+      .on(table.deviceId)
+      .where(sql`${table.hostId} IS NULL`),
+    index(`idx_cloud_device_deletions_host`).on(table.hostId),
+  ]
+)
+
 /** #VAPP-357 (notification-actions.json APP ACTIONS): one action an app's
  *  notification offers: `action` of the app with fixed `args`; `input` = the
  *  member types one param right on the notification. */

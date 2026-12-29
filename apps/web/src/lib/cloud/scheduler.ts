@@ -20,12 +20,13 @@
 // filled in at that claim, never stored in the row.
 import { randomBytes } from "node:crypto"
 import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm"
-import { captureMessage } from "@sentry/core"
+import { captureException, captureMessage } from "@sentry/core"
 import { restoreRetry, transition, type CloudState, type CloudTier } from "@exp/domain-contract/cloud-device"
 import { db } from "@/db/connection"
 import { cloudDeviceEvents, cloudDevices, cloudHostCommands, cloudHosts, cloudImages } from "@/db/schema"
 import { mintCloudInstallToken } from "@/lib/auth/cli-install-token"
 import { cloudDiskKeySlot, openSecret, sealSecret } from "@/lib/emcp/vault"
+import { deletionRecorded, noteReportedCopies, planDeletions, settleDeletion } from "./deletions"
 import {
   CloudHostHub,
   COMMAND_TIMEOUT_MS,
@@ -96,10 +97,13 @@ async function staleVms(database: Db, hostId: string, vms: Array<{ vmId: string;
     .from(cloudDevices)
     .where(inArray(cloudDevices.id, ids))
   const byId = new Map(rows.map((r) => [r.id, r]))
+  // A device whose account was deleted: its recorded deletion covers this
+  // copy too (the tick sends it).
+  const leaving = await noteReportedCopies(database, hostId, ids.filter((id) => !byId.has(id)))
   const stale: StaleVm[] = []
   for (const vm of vms) {
     const row = byId.get(vm.vmId)
-    if (row?.hostId === hostId) continue
+    if (row?.hostId === hostId || leaving.has(vm.vmId)) continue
     // A deleted device's leftover goes; a copy of a device that moved on
     // (its host was lost and came back) is stopped, never deleted: a host's
     // delete wipes the device's backups too, which the live copy needs.
@@ -326,7 +330,10 @@ async function settleResult(database: Db, hostId: string, processId: string, fra
   }
   // A stale copy (a VM that moved away while its host was lost, or a
   // deleted device's): nothing of the device's to write.
-  if (pending.stale) return pending
+  if (pending.stale) {
+    if (pending.type === `delete`) await settleDeletion(database, pending, frame, now)
+    return pending
+  }
   await applyResult(database, pending, frame, now)
   return pending
 }
@@ -529,7 +536,7 @@ export function setCloudHub(hub: CloudHostHub | null): void {
 
 /** Tests: reconcile only these members' devices (parallel suites share
  *  the database). */
-export type CloudScope = { userIds: readonly string[] }
+export type CloudScope = { userIds: readonly string[]; deletedDeviceIds?: readonly string[] }
 
 /** An open command nobody claimed for this long is dropped (its host is
  *  connected nowhere; the level rule asks again). */
@@ -731,10 +738,15 @@ async function prepare(
 async function commandBody(database: Db, cmd: PendingCommand, now: Date): Promise<HostCommandBody | null> {
   const vmId = cmd.deviceId
   if (cmd.type === `sessionBusy`) return { type: `sessionBusy`, vmId, busy: cmd.meta?.busy === true }
-  if (cmd.stale || cmd.type === `suspend` || cmd.type === `delete`) {
-    return cmd.type === `suspend` || cmd.type === `delete` ? { type: cmd.type, vmId } : null
-  }
+  if (cmd.type === `suspend`) return { type: `suspend`, vmId }
   const [row] = await database.select().from(cloudDevices).where(eq(cloudDevices.id, vmId))
+  if (cmd.type === `delete`) {
+    // Asked again right before it goes out: the device is deleted, or its
+    // account's deletion is recorded. Merely unknown is not enough.
+    const meant = row ? row.state === `deleted` : await deletionRecorded(database, vmId)
+    return meant ? { type: `delete`, vmId } : null
+  }
+  if (cmd.stale) return null
   if (!row) return null
   const tier = row.tier as CloudTier
   const image = row.imageVersion ?? (await defaultImage(database))
@@ -809,7 +821,17 @@ export async function reconcileCloud(
       requests.push({ hostId, deviceId: d.id, type: `sessionBusy`, meta: { busy } })
     }
   }
-  const sent = await hub.enqueue(requests)
+  let sent = await hub.enqueue(requests)
+  // After everybody's own commands, and on its own: they never wait for a
+  // clean-up that fails (their events are handled already); the next pass
+  // plans it again.
+  try {
+    const deletions = await planDeletions(database, now, input.hosts, scope ? (scope.deletedDeviceIds ?? []) : undefined)
+    sent += await hub.enqueue(deletions)
+  } catch (err) {
+    console.error(`[cloud] deletions of closed accounts not planned`, err)
+    captureException(err, { fingerprint: [`cloud-device-deletion`, `plan`] })
+  }
   for (const hostId of out.lostHosts) {
     if (lostLogged.has(hostId)) continue
     lostLogged.add(hostId)

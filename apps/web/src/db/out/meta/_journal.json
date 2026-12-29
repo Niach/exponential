@@ -2549,6 +2549,13 @@
       "when": 1798457028248,
       "tag": "0364_aos4_user_model_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 364,
+      "version": "7",
+      "when": 1798570549733,
+      "tag": "0365_cloud_device_deletions",
+      "breakpoints": true
     }
   ]
 }

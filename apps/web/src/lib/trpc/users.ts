@@ -45,7 +45,8 @@ import {
   clampScopeSelection,
   scopeSelectionInput,
 } from "@/lib/emcp/scope-selection"
-import { guardAndCleanupTeamsForUserDeletion } from "@/lib/account-deletion"
+import { deleteUserRowInTx, guardAndCleanupTeamsForUserDeletion } from "@/lib/account-deletion"
+import { kickCloudScheduler } from "@/lib/cloud/scheduler"
 import { relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
 import { dropAccountKeysInTx } from "@/lib/sessions/tree-keys"
 import {
@@ -645,12 +646,14 @@ export const usersRouter = router({
         endedKillReasons = cleanup.endedKillReasons
         // #EXP-1951: the trees their installs read are due for rotation.
         await dropAccountKeysInTx(tx, userId)
-        await tx.delete(users).where(eq(users.id, userId))
+        await deleteUserRowInTx(tx, userId)
       })
       // Post-commit: the users-row cascade dropped memberships (and possibly
       // whole solo teams), and the dead user's tokens must stop resolving.
       invalidateMembershipCaches()
       invalidateSessionCache()
+      // The host of their cloud device hears of it now, or once it is back.
+      kickCloudScheduler()
 
       // Best-effort AFTER commit: a Creem API failure logs loudly but never
       // leaves the account half-deleted.

@@ -25,6 +25,7 @@ import {
   verifications,
 } from "@/db/schema"
 import type { db as Database } from "@/db/connection"
+import { recordCloudDeviceDeletionsInTx } from "@/lib/cloud/deletions"
 import { closeAskMirrorsOf } from "@/lib/sessions/bus"
 import { hostedByCondition } from "@/lib/sessions/host"
 import { END_LINES, KILL_REASONS, postEndLinesInTx } from "@/lib/sessions/end-reasons"
@@ -399,6 +400,18 @@ export async function guardAndCleanupTeamsForUserDeletion(
     endedSessionIds,
     endedKillReasons,
   }
+}
+
+/**
+ * The LAST step of deleting a person: their `users` row, with what is left of
+ * their cloud device recorded for its host in the same transaction (the row's
+ * cascade takes `cloud_devices` along, and the host hears nothing of a
+ * cascade). Every deletion of a real account goes through here; call
+ * `kickCloudScheduler()` once it committed.
+ */
+export async function deleteUserRowInTx(tx: Tx, userId: string): Promise<void> {
+  await recordCloudDeviceDeletionsInTx(tx, userId)
+  await tx.delete(users).where(eq(users.id, userId))
 }
 
 /** Escape a LIKE/ILIKE pattern operand (emails may legally contain `_`). */

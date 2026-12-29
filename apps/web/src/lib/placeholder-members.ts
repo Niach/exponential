@@ -554,6 +554,7 @@ export async function deletePlaceholderIfOrphaned(
       AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.author_id = u.id)
       AND NOT EXISTS (SELECT 1 FROM issue_events e WHERE e.actor_user_id = u.id)
       AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.uploader_id = u.id)
+      AND NOT EXISTS (SELECT 1 FROM cloud_devices cd WHERE cd.user_id = u.id)
       AS orphaned
     FROM users u WHERE u.id = ${userId}
   `)

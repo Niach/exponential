@@ -662,3 +662,16 @@ describe(`guardAndCleanupTeamsForUserDeletion — sessions (EXP-445/1291)`, () =
     expect(updatesTo(messages)).toHaveLength(0)
   })
 })
+
+// The `users` cascade takes `cloud_devices` along without a word to the host:
+// `deleteUserRowInTx` records what the host still has to delete. A placeholder
+// (nobody signed in to it) has no device, and its delete checks that.
+describe(`deleting a users row`, () => {
+  it(`goes through deleteUserRowInTx`, async () => {
+    const { readdirSync, readFileSync } = await import(`node:fs`)
+    const deleting = readdirSync(`src`, { recursive: true, encoding: `utf8` })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .filter((file) => /\.delete\(users\)|DELETE FROM "?users\b/i.test(readFileSync(`src/${file}`, `utf8`)))
+    expect(deleting.sort()).toEqual([`lib/account-deletion.ts`, `lib/placeholder-members.ts`])
+  })
+})
