@@ -26,7 +26,7 @@ final class TeamSetupFixtureTests: XCTestCase {
     }
 
     func testTheEveryCaseListIsReplayed() throws {
-        let replayed: Set<String> = ["entryCases", "resumeCases", "slugCases", "copyFromCases", "emailCases", "labelCases", "deviceCases", "doneCases"]
+        let replayed: Set<String> = ["entryCases", "resumeCases", "slugCases", "copyFromCases", "emailCases", "labelCases", "peopleNavCases", "deviceCases", "doneCases"]
         let lists = Set(try fixture().keys.filter { $0.hasSuffix("Cases") })
         XCTAssertEqual(lists, replayed)
     }
