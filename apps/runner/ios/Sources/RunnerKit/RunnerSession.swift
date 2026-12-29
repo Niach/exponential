@@ -1,9 +1,9 @@
 // #VAPP-268: the runner (runner.json `$comment`, docs/spec/apps.md §13.3)
 // over ONE Engine `AppInstance`: the bundle loads (or its failure paints in
 // place of the app), the PAINTER installs `runnerPackage(pkg, formFactor)`,
-// the scene's events drive lifecycle.json, every function call of the app
-// goes to the instance (an `ask` paints `consent`, a refusal paints
-// `toast`), and the runner's own events (`runner.navigate`,
+// the scene's events drive lifecycle.json, a format 7 app's presses run its
+// actions (`action`), every other function call of the app goes to the
+// instance (an `ask` paints `consent`, a refusal paints `toast`), and the runner's own events (`runner.navigate`,
 // `runner.permissions`, `consent.toggle`, `consent.answer`) are handled
 // here. No chrome: everything painted is a genUI surface the Engine built.
 //
@@ -85,6 +85,8 @@ public final class RunnerSession: @unchecked Sendable {
     /// The open screen (template id) + its params JSON (queue-owned).
     var screen: (id: String, params: String)?
     var presented = 0
+    /// The actions the Engine runs: a format 7 app's `express.actions` (queue-owned).
+    var actions: Set<String> = []
     private let lock = NSLock()
     private var pendingConsent: CheckedContinuation<ConsentAnswer, Never>?
 
@@ -106,8 +108,12 @@ public final class RunnerSession: @unchecked Sendable {
         self.deliver = deliver
     }
 
-    /// Waits until every Engine call queued so far ran (tests).
-    public func settle() { queue.sync {} }
+    /// Waits until every Engine call queued so far ran, `limit` at most (an open dialog holds the queue).
+    public func settle(until limit: DispatchTime = .distantFuture) {
+        let ran = DispatchSemaphore(value: 0)
+        queue.async { ran.signal() }
+        _ = ran.wait(timeout: limit)
+    }
 
     // MARK: launch
 
@@ -125,10 +131,12 @@ public final class RunnerSession: @unchecked Sendable {
                                      zone: host.zone, network: bundle.config.networkPolicy, dataDir: dataDir?.path),
                     identity: .local(deviceId: RunnerDevice.id(vault)),
                     providers: EngineProviders(vault: vault, window: RunnerWindow(self), blobs: blobs, capabilities: capabilities))
-                let instance = try engine.load(fileJson: bundle.packageJson)
+                let instance = try engine.loadApp(fileJson: bundle.packageJson, appId: bundle.config.id)
                 self.engine = engine
                 let app = instance.appId()
                 lock.withLock { files = (app, blobs) }
+                let express = RunnerJSON.object(instance.packageJson())?["express"] as? [String: Any]
+                actions = Set(express?["actions"] as? [String] ?? [])
                 self.instance = instance
             } catch let EngineError.Load(kind, _) {
                 return paintFailure(RunnerFailureKind(rawValue: kind) ?? .invalid)
@@ -253,8 +261,9 @@ public final class RunnerSession: @unchecked Sendable {
         deliver { [weak self] in self?.painter?.paint(surface: RunnerSurface.permissions, componentsJson: components, dataJson: nil) }
     }
 
-    func toast(_ message: String) {
-        let components = runnerToast(message: message)
+    func toast(_ message: String) { paintToast(runnerToast(message: message)) }
+
+    func paintToast(_ components: String) {
         deliver { [weak self] in self?.painter?.paint(surface: RunnerSurface.toast, componentsJson: components, dataJson: nil) }
     }
 
@@ -268,7 +277,7 @@ public final class RunnerSession: @unchecked Sendable {
 
     // MARK: the app's function calls
 
-    /// Every function call of the app (`records_*`, `app_navigate`, the
+    /// Every other function call of the app (`records_*`, `app_navigate`, the
     /// capabilities): the instance answers; an `ask` paints `consent` and
     /// waits for `consent.answer`; a refusal paints `toast`.
     public func call(name: String, argsJson: String) async -> RunnerCallOutcome {
@@ -296,6 +305,39 @@ public final class RunnerSession: @unchecked Sendable {
         case .success(.ask):
             return .refused("dismiss")
         case let .failure(error):
+            let message = Self.message(error)
+            toast(message)
+            return .refused(message)
+        }
+    }
+
+    /// A press of a format 7 app's action `name`: the Engine runs it (its
+    /// device reads, then its records as one batch), `apply` puts its sets into
+    /// the pressed surface's data (on the painter's queue), then its device
+    /// calls, toasts and screen follow. A failure is a toast; the picker the
+    /// person closed says nothing. nil = not an action of the Engine's.
+    public func action(_ name: String, argsJson: String, apply: @escaping ([SurfaceSet]) -> Void) async -> RunnerCallOutcome? {
+        let today = ISO8601DateFormatter.string(from: Date(), timeZone: .autoupdatingCurrent, formatOptions: .withFullDate)
+        let run = await engine { [self] in
+            actions.contains(name) ? try $0.action(action: name, argsJson: argsJson, today: today) : nil
+        }
+        do {
+            guard let landed = try run.get() else { return nil }
+            // Awaited: the sources and the data are up to date before a dialog blocks the queue.
+            await withCheckedContinuation { c in
+                deliver { [weak self] in
+                    self?.painter?.recordsChanged()
+                    apply(landed.sets)
+                    c.resume()
+                }
+            }
+            let end = try await engine { try $0.finishAction(afterJson: landed.afterJson) }.get()
+            end.toasts.forEach(paintToast)
+            if let next = end.navigate {
+                _ = await call(name: "app_navigate", argsJson: RunnerJSON.text(["screen": next.screen, "params": RunnerJSON.value(next.paramsJson) ?? [:]]))
+            }
+            return .value("null")
+        } catch {
             let message = Self.message(error)
             toast(message)
             return .refused(message)

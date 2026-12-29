@@ -1,6 +1,6 @@
 // #VAPP-268: the runner's PAINTER: one ExponentialHost (genUI's SwiftUI host)
 // whose surfaces are runner.json's `app`, `consent`, `permissions` and
-// `toast`. Every function the app calls and every `records:` source it binds
+// `toast`. A press of a format 7 app's action, every function the app calls and every `records:` source it binds
 // go to the RunnerSession (the Engine instance); the runner's own events
 // (`runner.*`, `consent.*`) too. Icons = the Lucide registry web draws.
 import Foundation
@@ -59,7 +59,9 @@ final class RunnerModel: RunnerPainter {
                 },
                 actions: { event in
                     // runner.navigate, runner.permissions, consent.toggle, consent.answer.
-                    _ = session.handleEvent(name: event.name, context: event.context.any as? [String: Any] ?? [:])
+                    if session.handleEvent(name: event.name, context: event.context.any as? [String: Any] ?? [:]) { return }
+                    // A plain `Event(name)` naming one of the app's actions.
+                    Task { _ = await me.value?.press(event.name, event.context.object ?? [:], on: event.surfaceId) }
                 },
                 // VAPP-271: `app-file:<fileId>` images are the app's own files.
                 appFile: { [session] fileId in await session.appFile(fileId) }
@@ -69,10 +71,25 @@ final class RunnerModel: RunnerPainter {
                 let json = RunnerJSON.text(["screen": target.screen, "params": target.params])
                 Task { _ = await session.call(name: "app_navigate", argsJson: json) }
                 return true
-            }
+            },
+            runAction: { call, action in await me.value?.press(action, call.args, on: call.surfaceId) }
         ))
         me.value = self
         session.painter = self
+    }
+
+    /// A press of a format 7 app's action; nil = not one (genUI's own runs).
+    func press(_ action: String, _ args: Props, on surfaceId: String) async -> FunctionOutcome? {
+        let outcome = await session.action(action, argsJson: JSONValue.object(args).json) { [host] sets in
+            MainActor.assumeIsolated {
+                for set in sets { host.surface(surfaceId)?.assignData(path: set.path, value: JSONValue.parse(set.valueJson)) }
+            }
+        }
+        switch outcome {
+        case .value: return FunctionOutcome(decision: .allow)
+        case let .refused(message): return FunctionOutcome(decision: .allow, error: message)
+        case nil: return nil
+        }
     }
 
     func call(_ name: String, _ args: Props) async throws -> Any? {

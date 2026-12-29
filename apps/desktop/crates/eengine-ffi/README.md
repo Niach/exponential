@@ -22,7 +22,14 @@ twin is `packages/eengine/src` (npm `@exponential_app/engine`).
   - `load(fileJson)` → `AppInstance`: a package file (`{package, signature?}`)
     or a bare package, verified, validated, its grants reconciled.
     `EngineError.load {kind: signature | invalid, issuesJson}` says why not.
+  - `loadApp(fileJson, appId)`: an exported app's package file under the
+    bundle's id: a format 7 envelope, its device ports served by
+    `capabilities`; a format 6 file as `load` runs it.
 - `AppInstance`:
+  - `action(name, argsJson, today)` → `LandedAction {sets, afterJson}`: a
+    format 7 app's action, run over its records and devices, its writes
+    landed. Apply the sets, then `finishAction(afterJson)` → `{toasts,
+    navigate}` runs its device calls. Both block on dialogs.
   - `event(eventJson)` → the effects (JSON). `{"type":"launch"}`,
     `foreground`, `background`, `terminate`, `online`, `deepLink`,
     `notificationTap` (lifecycle.json). Open, persist and flush are carried

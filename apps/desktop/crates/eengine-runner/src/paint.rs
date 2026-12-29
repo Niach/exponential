@@ -18,7 +18,7 @@ use eui_gpui::runtime::{Emit, ExponentialHost, ExpressActionPlan, ExpressActionR
 use gpui::{div, prelude::*, AnyWindowHandle, App, Context, Entity, Hsla, SharedString, Task, Window};
 use serde_json::{json, Map, Value};
 
-use crate::devices::Devices;
+use eengine_plan::Devices;
 use crate::events;
 use crate::runner::{self, Dispatch, LiveSurfaces, Paint, Runner};
 

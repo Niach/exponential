@@ -557,6 +557,11 @@ uint64_t uniffi_eengine_ffi_fn_clone_appinstance(uint64_t handle, RustCallStatus
 void uniffi_eengine_ffi_fn_free_appinstance(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_APPINSTANCE_ACTION
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_APPINSTANCE_ACTION
+RustBuffer uniffi_eengine_ffi_fn_method_appinstance_action(uint64_t ptr, RustBuffer action, RustBuffer args_json, RustBuffer today, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_APPINSTANCE_ANSWER_CONSENT
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_APPINSTANCE_ANSWER_CONSENT
 RustBuffer uniffi_eengine_ffi_fn_method_appinstance_answer_consent(uint64_t ptr, RustBuffer name, RustBuffer args_json, RustBuffer verdict_json, RustBuffer answer, RustCallStatus *_Nonnull out_status
@@ -575,6 +580,11 @@ RustBuffer uniffi_eengine_ffi_fn_method_appinstance_call(uint64_t ptr, RustBuffe
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_APPINSTANCE_EVENT
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_APPINSTANCE_EVENT
 RustBuffer uniffi_eengine_ffi_fn_method_appinstance_event(uint64_t ptr, RustBuffer event_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_APPINSTANCE_FINISH_ACTION
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_APPINSTANCE_FINISH_ACTION
+RustBuffer uniffi_eengine_ffi_fn_method_appinstance_finish_action(uint64_t ptr, RustBuffer after_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_APPINSTANCE_FLUSH
@@ -755,6 +765,11 @@ uint64_t uniffi_eengine_ffi_fn_constructor_engine_new(RustBuffer host, RustBuffe
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_ENGINE_LOAD
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_ENGINE_LOAD
 uint64_t uniffi_eengine_ffi_fn_method_engine_load(uint64_t ptr, RustBuffer file_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_ENGINE_LOAD_APP
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_METHOD_ENGINE_LOAD_APP
+uint64_t uniffi_eengine_ffi_fn_method_engine_load_app(uint64_t ptr, RustBuffer file_json, RustBuffer app_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_CLONE_ENGINECLOCK
@@ -1057,6 +1072,11 @@ RustBuffer uniffi_eengine_ffi_fn_func_runner_failure(RustBuffer kind, RustCallSt
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_RUNNER_PACKAGE
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_RUNNER_PACKAGE
 RustBuffer uniffi_eengine_ffi_fn_func_runner_package(RustBuffer package_json, RustBuffer form_factor, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_RUNNER_SAY
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_RUNNER_SAY
+RustBuffer uniffi_eengine_ffi_fn_func_runner_say(RustBuffer message, RustBuffer tone, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_RUNNER_TOAST
@@ -1467,6 +1487,12 @@ uint16_t uniffi_eengine_ffi_checksum_func_runner_package(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_RUNNER_SAY
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_RUNNER_SAY
+uint16_t uniffi_eengine_ffi_checksum_func_runner_say(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_RUNNER_TOAST
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_RUNNER_TOAST
 uint16_t uniffi_eengine_ffi_checksum_func_runner_toast(void
@@ -1605,6 +1631,12 @@ uint16_t uniffi_eengine_ffi_checksum_func_express_run(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_APPINSTANCE_ACTION
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_APPINSTANCE_ACTION
+uint16_t uniffi_eengine_ffi_checksum_method_appinstance_action(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_APPINSTANCE_ANSWER_CONSENT
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_APPINSTANCE_ANSWER_CONSENT
 uint16_t uniffi_eengine_ffi_checksum_method_appinstance_answer_consent(void
@@ -1626,6 +1658,12 @@ uint16_t uniffi_eengine_ffi_checksum_method_appinstance_call(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_APPINSTANCE_EVENT
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_APPINSTANCE_EVENT
 uint16_t uniffi_eengine_ffi_checksum_method_appinstance_event(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_APPINSTANCE_FINISH_ACTION
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_APPINSTANCE_FINISH_ACTION
+uint16_t uniffi_eengine_ffi_checksum_method_appinstance_finish_action(void
     
 );
 #endif
@@ -1752,6 +1790,12 @@ uint16_t uniffi_eengine_ffi_checksum_method_consentui_ask(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_ENGINE_LOAD
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_ENGINE_LOAD
 uint16_t uniffi_eengine_ffi_checksum_method_engine_load(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_ENGINE_LOAD_APP
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_METHOD_ENGINE_LOAD_APP
+uint16_t uniffi_eengine_ffi_checksum_method_engine_load_app(void
     
 );
 #endif

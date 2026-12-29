@@ -7,6 +7,8 @@
 //! - `Engine(host, identity, providers)`: one per host process. `load(file)`
 //!   verifies and validates a package file (or a bare package) and answers
 //!   an `AppInstance`.
+//!   `loadApp(file, id)` also takes a format 7 app and runs it under `id`
+//!   (an exported app's own): its presses go to `action`.
 //! - `AppInstance`: `event(lifecycle event)` → effects (open/persist/flush
 //!   are carried out through the providers), `recordsValue(source)`,
 //!   `call(name, args, newIds)` → `CallResult` (a value, a consent sheet to
@@ -646,10 +648,38 @@ impl Engine {
         let _span = tracing::debug_span!("eengine_ffi.load", bytes = file_json.len()).entered();
         let file = parse("file", &file_json)?;
         match eengine::AppInstance::load(self.config.clone(), &file) {
-            Ok(instance) => Ok(Arc::new(AppInstance { engine: self.clone(), inner: Mutex::new(instance) })),
-            Err(LoadError::Signature(issues)) => Err(EngineError::Load { kind: "signature".into(), issues_json: text(&issues) }),
-            Err(LoadError::Invalid(issues)) => Err(EngineError::Load { kind: "invalid".into(), issues_json: text(&issues) }),
+            Ok(instance) => Ok(Arc::new(AppInstance { engine: self.clone(), app: None, inner: Mutex::new(instance) })),
+            Err(e) => Err(e.into()),
         }
+    }
+
+    /// #AOS-3: load an exported app: a format 7 envelope runs under `app_id`
+    /// (the bundle's id) with the host's capabilities as its device ports; a
+    /// format 6 file as `load` runs it.
+    pub fn load_app(self: Arc<Self>, file_json: String, app_id: String) -> Result<Arc<AppInstance>, EngineError> {
+        let _span = tracing::debug_span!("eengine_ffi.load_app", bytes = file_json.len()).entered();
+        let envelope = parse("file", &file_json)?;
+        if !eengine_plan::is_envelope(&envelope) {
+            return self.load(file_json);
+        }
+        let mut config = self.config.clone();
+        let devices = eengine_plan::Devices::new(&app_id, Some(&envelope), config.blobs.clone(), config.capabilities.clone());
+        let view = eengine_plan::view(&envelope, &app_id, devices.kinds())
+            .map_err(|kind| EngineError::Load { kind: if kind == eengine::RunnerFailure::Signature { "signature" } else { "invalid" }.into(), issues_json: "[]".into() })?;
+        config.storage = Arc::new(eengine_plan::Kinds7(config.storage));
+        let instance = eengine::AppInstance::load(config.clone(), &view)?;
+        let app = eengine_plan::App { envelope, app: app_id.clone(), storage: config.storage, stored: app_id, device: core::engine_viewer(&config.identity.identity()).id, devices };
+        Ok(Arc::new(AppInstance { engine: self.clone(), app: Some(app), inner: Mutex::new(instance) }))
+    }
+}
+
+impl From<LoadError> for EngineError {
+    fn from(e: LoadError) -> Self {
+        let (kind, issues) = match &e {
+            LoadError::Signature(issues) => ("signature", text(issues)),
+            LoadError::Invalid(issues) => ("invalid", text(issues)),
+        };
+        EngineError::Load { kind: kind.into(), issues_json: issues }
     }
 }
 
@@ -784,6 +814,12 @@ pub fn runner_toast(message: String) -> String {
     text(&eengine::runner_toast(&message))
 }
 
+/// The app's own toast's components (`ui.toast`), its words as they are.
+#[uniffi::export]
+pub fn runner_say(message: String, tone: String) -> String {
+    text(&eengine::runner_say(&message, &tone))
+}
+
 /// The facade's version (= the `eengine-v*` tag it ships under).
 #[uniffi::export]
 pub fn engine_version() -> String {
@@ -846,11 +882,47 @@ pub struct AgentAccess {
     pub tools: Vec<String>,
 }
 
+/// A surface's data at `path` (`ui.setSurface`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SurfaceSet {
+    pub path: String,
+    pub value_json: String,
+}
+
+/// A pressed action of a format 7 app whose records are written: the sets
+/// are next, then `AppInstance.finishAction` with `after_json`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LandedAction {
+    pub sets: Vec<SurfaceSet>,
+    pub after_json: String,
+}
+
+/// A screen to open.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ActionScreen {
+    pub screen: String,
+    pub params_json: String,
+}
+
+/// What is left to show of an action: its toasts (each surface `toast`'s
+/// components) and the screen it opens. Nothing after a dialog the person closed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct ActionEnd {
+    pub toasts: Vec<String>,
+    pub navigate: Option<ActionScreen>,
+}
+
+fn failed(reason: String) -> EngineError {
+    EngineError::Failure { code: "failed".into(), reason }
+}
+
 /// One running app.
 #[derive(uniffi::Object)]
 pub struct AppInstance {
     #[cfg_attr(not(feature = "hub"), allow(dead_code))]
     engine: Arc<Engine>,
+    /// A format 7 app as its actions run.
+    app: Option<eengine_plan::App>,
     inner: Mutex<eengine::AppInstance>,
 }
 
@@ -915,7 +987,50 @@ impl AppInstance {
     pub fn call(&self, name: String, args_json: String, new_ids: Vec<String>) -> Result<CallResult, EngineError> {
         let _span = tracing::debug_span!("eengine_ffi.call", name = name.as_str()).entered();
         let args = parse("args", &args_json)?;
+        if let Some(app) = self.app.as_ref().filter(|a| a.devices.functions().contains(&name)) {
+            return Ok(match app.devices.call(&name, &args) {
+                Ok(value) => CallResult::Value { json: text(&value) },
+                Err(message) => CallResult::Refused { code: "failed".into(), message },
+            });
+        }
         Ok(self.with(|i| i.call(&name, &args, &new_ids)).into())
+    }
+
+    /// #AOS-3: a press of `action` (a view marked `express: {actions}`) over
+    /// the app's records, its device reads answered by the capabilities; its
+    /// writes land as one batch. `today` = the day it is here (`YYYY-MM-DD`).
+    /// Blocks on dialogs: off the main thread, on the one thread that writes.
+    /// A failure's `reason` is the toast.
+    pub fn action(&self, action: String, args_json: String, today: Option<String>) -> Result<LandedAction, EngineError> {
+        let _span = tracing::debug_span!("eengine_ffi.action", action = action.as_str()).entered();
+        let args = parse("args", &args_json)?;
+        let app = self.app.as_ref().ok_or_else(|| failed(format!("no action {action}")))?;
+        let planned = app.action(&action, &args, app.device.clone(), |_| today).run().map_err(failed)?;
+        if !planned.writes.is_empty() {
+            let ids: Vec<String> = planned.writes.iter().filter(|w| w.get("id").is_none()).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+            if let CoreCall::Refused(f) = self.with(|i| i.call("records_batch", &serde_json::json!({"writes": planned.writes}), &ids)) {
+                return Err(failed(f.message));
+            }
+        }
+        Ok(LandedAction {
+            sets: planned.sets.iter().map(|(path, value)| SurfaceSet { path: path.clone(), value_json: text(value) }).collect(),
+            after_json: text(&serde_json::json!({"calls": planned.calls, "toasts": planned.toasts, "navigate": planned.navigate})),
+        })
+    }
+
+    /// The rest of a landed action (`LandedAction.after_json`): its device calls
+    /// in order, then what is left to show. Blocks like `action`.
+    pub fn finish_action(&self, after_json: String) -> Result<ActionEnd, EngineError> {
+        let after = parse("after", &after_json)?;
+        let app = self.app.as_ref().ok_or_else(|| failed("no action".into()))?;
+        if !app.devices.run(after["calls"].as_array().map_or(&[], Vec::as_slice)).map_err(failed)? {
+            return Ok(ActionEnd::default());
+        }
+        let string = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        Ok(ActionEnd {
+            toasts: after["toasts"].as_array().into_iter().flatten().map(|t| runner_say(string(&t[0]), string(&t[1]))).collect(),
+            navigate: after["navigate"].as_array().map(|n| ActionScreen { screen: string(&n[0]), params_json: text(&n[1]) }),
+        })
     }
 
     /// The person answered the sheet of an `ask` for this call (the answer is the gesture).

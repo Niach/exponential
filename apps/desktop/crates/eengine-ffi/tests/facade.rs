@@ -433,3 +433,100 @@ fn one_unreadable_row_does_not_stop_the_queue() {
     let store = synced(log, r#"{"ok":true}"#);
     assert_eq!(store.pending_label("a".into()).as_deref(), Some("1 change waiting to sync"));
 }
+
+// --- #AOS-3: a format 7 app ---------------------------------------------
+
+/// A native that answers every tool with `answer`'s `structuredContent`.
+struct Native(&'static str, Arc<Mutex<(Value, u32)>>);
+
+impl Capability for Native {
+    fn name(&self) -> String {
+        self.0.into()
+    }
+
+    fn tools_json(&self) -> String {
+        "[]".into()
+    }
+
+    fn call(&self, _tool: String, _arguments_json: String) -> Result<String, EngineError> {
+        let mut native = self.1.lock().unwrap();
+        native.1 += 1;
+        Ok(json!({"structuredContent": native.0}).to_string())
+    }
+}
+
+/// One press as a phone's host runs it: its records, its sets, the rest.
+fn press(app: &AppInstance, action: &str, args: Value) -> Result<(Vec<SurfaceSet>, ActionEnd), EngineError> {
+    let landed = app.action(action.into(), args.to_string(), Some("2026-12-28".into()))?;
+    Ok((landed.sets, app.finish_action(landed.after_json)?))
+}
+
+fn rows(app: &AppInstance, kind: &str) -> Vec<Value> {
+    let value: Value = serde_json::from_str(&app.records_value(format!("records:{kind}")).unwrap()).unwrap();
+    value["rows"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_format_7_app_runs_under_the_bundles_id_with_its_devices() {
+    let id = "at.exponential.samples.photobook";
+    let device_ports: Value = serde_json::from_str(include_str!("../../../../../packages/eengine/fixtures/device-ports.json")).unwrap();
+    let jpg = device_ports["pdfCases"].as_array().unwrap().iter().find_map(|c| c["blobs"]["jpg1"].as_str()).unwrap().to_string();
+    let mut file: Value = serde_json::from_str(include_str!("../../../../../samples/apps/v7/photobook/package.json")).unwrap();
+    for signed in ["hash", "signature"] {
+        file.as_object_mut().unwrap().remove(signed);
+    }
+    let port = |port: &str, call: &str, args: Value| json!({"op": "port", "port": port, "call": call, "args": args});
+    file["body"]["ports"]["ui"]["ops"] = json!(["setSurface", "toast", "navigate"]);
+    file["body"]["actions"]["finish"] = json!({"params": [], "uses": ["files", "ui"], "steps": [
+        {"op": "insert", "kind": "Album", "fields": {"title": "\"Autumn\""}},
+        port("files", "save", json!({"name": "\"page.txt\"", "text": "\"one page\""})),
+        port("ui", "toast", json!({"message": "\"Saved\"", "tone": "\"success\""})),
+        port("ui", "navigate", json!({"screen": "\"albums\""})),
+    ]});
+
+    let photo = json!({"id": "p1", "name": "lake.jpg", "mimeType": "image/jpeg", "takenAt": null, "data": jpg});
+    let photos = Arc::new(Mutex::new((json!({"photos": [photo]}), 0)));
+    let files = Arc::new(Mutex::new((json!({"saved": true}), 0)));
+    let mut providers = providers(Arc::new(Keychain::default()), Arc::new(Nav::default()));
+    providers.capabilities = vec![Arc::new(Native("photos", photos.clone())), Arc::new(Native("files", files.clone())), Arc::new(Native("print", files.clone()))];
+    let engine = Engine::new(host(None), EngineIdentity::Local { device_id: "3f2c9a1e-8b7d-4c1e-9f00-1a2b3c4d5e6f".into() }, providers).unwrap();
+    let app = engine.clone().load_app(file.to_string(), id.into()).unwrap();
+    assert_eq!(app.app_id(), id);
+    let view: Value = serde_json::from_str(&app.package_json()).unwrap();
+    assert!(view["functions"].as_array().unwrap().contains(&json!("files_save")) && view["express"]["actions"].as_array().unwrap().contains(&json!("addPage")));
+
+    let (sets, _) = press(&app, "newAlbum", json!({"title": "Summer"})).unwrap();
+    assert_eq!(sets, vec![SurfaceSet { path: "/draft".into(), value_json: "\"\"".into() }]);
+    let album = rows(&app, "Album")[0]["id"].clone();
+    press(&app, "addPage", json!({"album": album, "caption": "At the lake"})).unwrap();
+    assert_eq!(rows(&app, "Page")[0]["photos"].as_array().unwrap().len(), 1);
+    // The closed picker: nothing lands, nothing is said.
+    photos.lock().unwrap().0 = json!({"photos": []});
+    assert_eq!(press(&app, "addPage", json!({"album": album})).unwrap(), (vec![], ActionEnd::default()));
+    assert_eq!((rows(&app, "Page").len(), photos.lock().unwrap().1), (1, 2));
+
+    let (sets, _) = press(&app, "exportPdf", json!({"title": "Summer", "blocks": [{"heading": "Summer"}, {"pageBreak": true}]})).unwrap();
+    let pdf: Value = serde_json::from_str(&sets[0].value_json).unwrap();
+    // A screen's own call of a declared op: no consent sheet.
+    let saved = app.call("files_save".into(), json!({"fileId": pdf["fileId"], "name": pdf["name"]}).to_string(), vec![]).unwrap();
+    assert_eq!(saved, CallResult::Value { json: "{\"saved\":true}".into() });
+
+    let (_, end) = press(&app, "finish", json!({})).unwrap();
+    assert_eq!(end.toasts, vec![runner_say("Saved".into(), "success".into())]);
+    assert_eq!(end.navigate, Some(ActionScreen { screen: "albums".into(), params_json: "{}".into() }));
+    files.lock().unwrap().0 = json!({"saved": false});
+    assert_eq!(press(&app, "finish", json!({})).unwrap().1, ActionEnd::default());
+    assert_eq!(rows(&app, "Album").len(), 3, "a closed dialog keeps what was committed");
+
+    let refused = |r: Result<_, EngineError>| match r {
+        Err(EngineError::Failure { reason, .. }) => reason,
+        _ => panic!("refused"),
+    };
+    assert_eq!(refused(press(&app, "newAlbum", json!({"title": " "}))), "Name the album first");
+    // A format 6 file runs as `load` runs it; it has no such actions.
+    let six = engine.clone().load_app(package(), "at.acme.album".into()).unwrap();
+    assert_eq!(six.app_id(), "acme.album");
+    assert_eq!(refused(press(&six, "newAlbum", json!({}))), "no action newAlbum");
+    let forged = { let mut f = file.clone(); f["hash"] = json!(format!("blake3:{}", "0".repeat(64))); f };
+    assert!(matches!(engine.load_app(forged.to_string(), id.into()), Err(EngineError::Load { kind, .. }) if kind == "signature"));
+}

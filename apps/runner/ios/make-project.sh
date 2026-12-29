@@ -4,7 +4,8 @@
 # capability modules (ITMS-90683: a linked privacy API needs its purpose
 # string, so an undeclared one is never linked), with Info.plist from
 # runner.json (bundle id, name, version, the deep-link scheme) and the
-# purpose strings from the package's `capabilities[].why`; then optionally
+# purpose strings from the package's `why`s (`capabilities[]`, or a format 7
+# app's device ports); then optionally
 # builds it with xcodebuild. E7's `exponential bundle --target ios` calls it,
 # here or on a remote Mac, under the ios lane (scripts/lanes/runner-ios.sh).
 #
@@ -85,13 +86,17 @@ for key in ("id", "name", "version"):
         sys.exit(f"runner.json: {key} is missing (the runner would paint the config failure)")
 file = json.load(open(os.path.join(bundle, "package.app.json")))
 pkg = file.get("package", file) if isinstance(file, dict) else {}
-manifest = {c.get("id"): c.get("why", "") for c in pkg.get("capabilities", []) or [] if isinstance(c, dict)}
 
 # The capability modules: bundle.json `permissions.ios` is the ONE scope → module
 # and scope → purpose mapping (Rust's eengine-bundle reads the same file).
 ios = json.load(open(contract))["permissions"]["ios"]
 SCOPES = ios["modules"]
 KNOWN = sorted(set(SCOPES.values()))
+if pkg.get("format") == "exponential-app":  # format 7: the device ports (`device.photos` = every photos scope)
+    ports = {p["kind"]: p.get("why", "") for p in pkg["body"].get("ports", {}).values()}
+    manifest = {s: ports[k] for s in SCOPES if (k := "device." + s.split(".")[0]) in ports}
+else:
+    manifest = {c.get("id"): c.get("why", "") for c in pkg.get("capabilities", []) or [] if isinstance(c, dict)}
 if modules_arg:
     mods = [m.strip() for m in modules_arg.split(",") if m.strip()]
 elif caps_set == "1":

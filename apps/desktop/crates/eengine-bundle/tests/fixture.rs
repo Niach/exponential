@@ -34,9 +34,10 @@ fn prepare_cases() {
 fn permission_cases() {
     for c in cases("permissionCases") {
         let scopes: Vec<String> = serde_json::from_value(c["scopes"].clone()).unwrap();
+        let functions: Vec<String> = serde_json::from_value(c["functions"].clone()).unwrap();
         let config: RunnerConfig = serde_json::from_value(c["config"].clone()).unwrap();
         let whys = serde_json::from_value(c["whys"].clone()).unwrap();
-        assert_eq!(platform_manifest(&scopes, &config, &whys), c["expected"], "{}", c["name"]);
+        assert_eq!(platform_manifest(&scopes, &functions, &config, &whys), c["expected"], "{}", c["name"]);
     }
 }
 
