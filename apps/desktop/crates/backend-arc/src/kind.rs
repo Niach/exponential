@@ -237,6 +237,11 @@ pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
     Ok(config)
 }
 
+/// [`pair_new`]'s error when the relay can't be reached, for the person.
+pub const OFFLINE: &str = "Can’t get online. Check the internet connection on this computer.";
+/// How long the relay may take.
+const ONLINE_WAIT: Duration = Duration::from_secs(10);
+
 /// Pairs a new runner identity under `data_dir` and keeps who should answer
 /// ([`crate::answers`]). `on_progress` hears what the screen must show;
 /// `stop` ends the wait. Returns the entry's config and the phone's answer.
@@ -252,16 +257,20 @@ pub fn pair_new(data_dir: &Path, a: &AddArgs, stop: impl std::future::Future<Out
         .build()
         .map_err(|e| e.to_string())?;
     let result = rt.block_on(async {
-        // Nothing may cover the code: macOS asks about the local network as
-        // soon as something searches it. The phone comes through the relay.
-        let net = NetConfig { no_port_mapping: true, ..net_config(a.local) };
+        // Through the relay only: on a Mac anything sent into the local
+        // network brings macOS's question over the code, and until its yes
+        // the answers to a phone in the same Wi-Fi are lost.
+        let net = NetConfig { relay_only: !a.local, ..net_config(a.local) };
         let node = Arc::new(
             Node::start(net, enet_core::Identity::from_bytes(seed))
                 .await
                 .map_err(|e| e.to_string())?,
         );
-        if !a.local {
-            let _ = node.online(Duration::from_secs(10)).await;
+        // Without the relay no phone gets here: no code then.
+        if let Err(e) = node.online(ONLINE_WAIT).await {
+            log::warn!("arc pairing: {e}");
+            let _ = node.shutdown().await;
+            return Err(OFFLINE.to_string());
         }
         let paired = pair_until(node.clone(), seed, &a.name, a.timeout, stop, on_progress).await.map_err(|e| e.to_string());
         let _ = node.shutdown().await;

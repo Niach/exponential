@@ -31,9 +31,10 @@ pub struct NetConfig {
     pub relay_auth_token: Option<String>,
     /// Native only: the UDP socket address to bind (default: any, port 0).
     pub bind_addr: Option<std::net::SocketAddr>,
-    /// Native only: don't ask the home router for a port. Asking searches the
-    /// local network, and macOS then asks the person for permission.
-    pub no_port_mapping: bool,
+    /// Native only: reach peers, and be reached, through the relay alone.
+    /// Nothing goes to the local network then: macOS asks the person before
+    /// a program may, and drops its answers there until they say yes.
+    pub relay_only: bool,
     /// With the `fs-store` feature: persist blobs in this directory
     /// (default: in memory).
     pub blob_dir: Option<std::path::PathBuf>,
