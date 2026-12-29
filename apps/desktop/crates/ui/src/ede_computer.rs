@@ -48,6 +48,19 @@ pub fn set_panel(make: Make) {
     let _ = MAKE.set(make);
 }
 
+static OPEN_ARC: OnceLock<fn(&mut gpui::App) -> bool> = OnceLock::new();
+
+/// Called once from `app`: opens the ARC's page as a window; `false` = no
+/// ARC is connected.
+pub fn set_open_arc(open: fn(&mut gpui::App) -> bool) {
+    let _ = OPEN_ARC.set(open);
+}
+
+pub(crate) fn open_arc(cx: &mut gpui::App) -> Result<(), String> {
+    let opened = OPEN_ARC.get().is_some_and(|open| open(cx));
+    opened.then_some(()).ok_or_else(|| "no ARC is connected".into())
+}
+
 fn shown() -> Option<MutexGuard<'static, Option<Shown>>> {
     let make = MAKE.get()?;
     let mut shown = SHOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

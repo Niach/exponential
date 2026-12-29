@@ -46,6 +46,12 @@ pub trait Host {
     /// the popup is a window like any other. In a bigger one it comes up with
     /// the first state, and the popup leaves the other windows where they are.
     fn alone(&self) -> bool;
+    /// No icon: its page is an ordinary window, open from the start; the
+    /// runner's half ends with it, until [`Handle::open`] (arcOS: its panel
+    /// has the icon).
+    fn windowed(&self) -> bool {
+        false
+    }
 }
 
 pub type OnState = Box<dyn Fn(Option<Value>) + Send>;
@@ -175,6 +181,8 @@ struct Tray {
     popup_closed: Cell<Option<Instant>>,
     /// Where the icon was when the popup opened.
     popup_at: Cell<Option<(f32, f32)>>,
+    /// The height the popup was last given.
+    tall: Cell<f32>,
     copied: Cell<Option<Instant>>,
     quitting: Cell<bool>,
     /// How the runner starts again.
@@ -260,14 +268,22 @@ impl Tray {
                     self.open_setup(cx);
                 }
             }
+            // A window's page comes back first: while the app has the focus.
+            None if self.program.windowed() => {}
             None => self.close(&self.setup, cx),
         }
         let page = state["page"].as_str().unwrap_or("tray").to_string();
-        let height = self.height();
         let turned = self.page.replace(page.clone()) != page;
         self.paint_popup(cx);
-        if turned || self.height() != height {
+        // A window stays open while its page grows.
+        if turned || (self.program.windowed() && self.height() != self.tall.get()) {
             self.resize_popup(self.height(), cx);
+        }
+        if self.program.windowed() && state["setup"]["screen"].is_null() && self.setup.window.get().is_some() {
+            if self.popup.window.get().is_none() {
+                self.show_popup(cx);
+            }
+            self.close(&self.setup, cx);
         }
         self.draw_icon(&state["icon"]);
         if state["front"] == true {
@@ -290,7 +306,10 @@ impl Tray {
     }
 
     fn open_setup(self: &Rc<Self>, cx: &mut App) {
-        self.close_popup(cx);
+        let windowed = self.program.windowed();
+        if !windowed {
+            self.close_popup(cx);
+        }
         let bounds = Bounds::centered(None, size(px(SETUP.0), px(SETUP.1)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -301,10 +320,16 @@ impl Tray {
             ..Default::default()
         };
         let opened = cx.open_window(options, |window, cx| {
+            if windowed {
+                window.activate_window();
+            }
             let tray = self.clone();
             window.on_window_should_close(cx, move |_, _| {
                 tray.setup.window.take();
                 tray.send(json!({"do": "later"}));
+                if tray.program.windowed() {
+                    tray.end();
+                }
                 true
             });
             cx.new(|cx| View::new(self.clone(), true, window, cx))
@@ -313,22 +338,47 @@ impl Tray {
             Ok(window) => self.setup.window.set(Some(window.into())),
             Err(err) => log::error!("the setup window: {err:#}"),
         }
+        if windowed {
+            self.close_popup(cx);
+        }
         cx.activate(true);
     }
 
-    /// The popup goes, when it is open, and opens on its first page again.
+    /// The popup goes, when it is open, and opens on its first page again; a
+    /// window that makes way for a question comes back on its own.
     fn close_popup(&self, cx: &mut App) -> bool {
         let open = self.popup.window.get().is_some();
         if open {
-            self.send(json!({"do": "closed"}));
+            if !self.program.windowed() {
+                self.send(json!({"do": "closed"}));
+            }
             self.close(&self.popup, cx);
         }
         open
     }
 
+    /// [`Host::windowed`]: the person closed the window.
+    fn end(&self) {
+        self.runner.take();
+        self.state.replace(json!({}));
+    }
+
+    /// [`Host::windowed`]: opened, or to the front.
+    fn come(self: &Rc<Self>, cx: &mut App) {
+        if let Some(window) = self.setup.window.get().or(self.popup.window.get()) {
+            let _ = window.update(cx, |_, window, _| window.activate_window());
+            cx.activate(true);
+        } else if self.runner.borrow().is_none() {
+            self.start_runner(self.again);
+        }
+    }
+
     /// Escape: the window goes, as from its close button.
     fn escape(&self, setup: bool, cx: &mut App) {
-        if !setup {
+        if self.program.windowed() {
+            self.close(self.pane(setup), cx);
+            self.end();
+        } else if !setup {
             self.close_popup(cx);
         } else if self.setup.window.get().is_some() {
             self.close(&self.setup, cx);
@@ -351,21 +401,33 @@ impl Tray {
     /// The popup's window, its page's height tall, at the icon.
     fn show_popup(self: &Rc<Self>, cx: &mut App) {
         let height = self.height();
+        self.tall.set(height);
+        let windowed = self.program.windowed();
         let (kind, bounds) = place(&*self.program, self.popup_at.get(), size(px(POPUP_WIDTH), px(height)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: None,
+            titlebar: windowed.then(|| gpui::TitlebarOptions { title: Some(self.program.title().into()), ..Default::default() }),
             kind,
             is_resizable: false,
-            is_movable: false,
+            is_movable: windowed,
             is_minimizable: false,
             app_id: Some(self.program.app_id().into()),
-            window_decorations: Some(WindowDecorations::Client),
+            window_decorations: Some(if windowed { WindowDecorations::Server } else { WindowDecorations::Client }),
             ..Default::default()
         };
         let title = self.program.title();
         match cx.open_window(options, |window, cx| {
             window.set_window_title(title);
+            if windowed {
+                // In front of the others, with the token of the press.
+                window.activate_window();
+                let tray = self.clone();
+                window.on_window_should_close(cx, move |_, _| {
+                    tray.popup.window.take();
+                    tray.end();
+                    true
+                });
+            }
             cx.new(|cx| View::new(self.clone(), false, window, cx))
         }) {
             Ok(window) => self.popup.window.set(Some(window.into())),
@@ -411,9 +473,10 @@ impl Tray {
     /// below the icon grows down.
     fn resize_popup(self: &Rc<Self>, height: f32, cx: &mut App) {
         let Some(window) = self.popup.window.get() else { return };
+        self.tall.set(height);
         let (kind, bounds) = place(&*self.program, self.popup_at.get(), size(px(POPUP_WIDTH), px(height)), cx);
         let same_top = window.update(cx, |_, window, _| window.bounds().origin.y == bounds.origin.y).unwrap_or(true);
-        if same_top || !matches!(kind, WindowKind::Normal | WindowKind::PopUp) {
+        if same_top || self.program.windowed() || !matches!(kind, WindowKind::Normal | WindowKind::PopUp) {
             let _ = window.update(cx, |_, window, _| window.resize(size(px(POPUP_WIDTH), px(height))));
             return;
         }
@@ -451,14 +514,24 @@ impl Tray {
     }
 
     fn handle(self: &Rc<Self>, event: Inbound, cx: &mut App) {
+        let windowed = self.program.windowed();
         match event {
+            // The last words of one that ended with its window.
+            Inbound::Runner(_) if windowed && self.runner.borrow().is_none() => {}
+            Inbound::Icon(_) if windowed => self.come(cx),
             Inbound::Runner(Some(state)) => {
                 // A second start: the first app came to the front instead.
                 if state["already"] == true {
+                    if windowed {
+                        self.close(&self.setup, cx);
+                        self.close(&self.popup, cx);
+                        self.end();
+                    }
                     return self.program.already(cx);
                 }
                 if state["package"].is_object() {
-                    let dark = state["dark"] != false;
+                    // The app's own windows are dark; the system's word comes late there.
+                    let dark = state["dark"] != false || windowed;
                     self.popup.install(&state["package"], dark, cx);
                     // The setup's own look. An older runner names one for both.
                     match &state["setupPackage"] {
@@ -468,11 +541,14 @@ impl Tray {
                     return;
                 }
                 self.program.state(&state);
-                if self.icon.borrow().is_none() {
+                if self.icon.borrow().is_none() && !windowed {
                     self.start_icon();
                 }
                 *self.state.borrow_mut() = state;
                 self.show(cx);
+                if windowed && self.setup.window.get().is_none() && self.popup.window.get().is_none() {
+                    self.open_popup(None, cx);
+                }
             }
             Inbound::Runner(None) if self.quitting.get() => cx.quit(),
             Inbound::Runner(None) => {
@@ -506,6 +582,9 @@ impl Tray {
 /// windows for an app: there it is a layer in the corner the panel is in.
 fn place(program: &dyn Host, at: Option<(f32, f32)>, size: gpui::Size<Pixels>, cx: &App) -> (WindowKind, Bounds<Pixels>) {
     const GAP: f32 = 8.0;
+    if program.windowed() {
+        return (WindowKind::Normal, Bounds::centered(None, size, cx));
+    }
     let at = at.filter(|at| *at != (0.0, 0.0));
     let (screens, primary) = screens(cx);
     let screen = at.and_then(|(x, y)| screens.iter().find(|screen| screen.contains(&point(px(x), px(y)))).copied()).or(primary);
@@ -577,7 +656,7 @@ impl View {
             cx.observe(host, |_, _, cx| cx.notify()),
             cx.observe_window_appearance(window, |view: &mut Self, _, cx| view.tray.clone().pane(view.setup).follow_mode(cx)),
         ];
-        if !setup {
+        if !setup && !tray.program.windowed() {
             // A press anywhere else puts the popup away.
             let was = Cell::new(false);
             subscriptions.push(cx.observe_window_activation(window, move |view: &mut Self, window, _| {
@@ -625,7 +704,7 @@ impl Render for View {
 pub struct Handle(flume::Sender<Inbound>);
 
 impl Handle {
-    /// The program was opened again: its tray comes up.
+    /// The program was opened again: its tray, or its window, comes up.
     pub fn open(&self) {
         let _ = self.0.send(Inbound::Icon(None));
     }
@@ -664,6 +743,7 @@ pub fn install(program: Rc<dyn Host>, start: Start, cx: &mut App) -> Handle {
         drawn: RefCell::new(Value::Null),
         popup_closed: Cell::new(None),
         popup_at: Cell::new(None),
+        tall: Cell::new(0.0),
         copied: Cell::new(None),
         quitting: Cell::new(false),
         again: if start == Start::Hidden { Start::Hidden } else { Start::Again },

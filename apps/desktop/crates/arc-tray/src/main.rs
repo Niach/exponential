@@ -88,6 +88,15 @@ fn main() {
     if log::set_logger(&Stderr).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
     }
+    let start = if std::env::args().any(|arg| arg == HIDDEN) { Start::Hidden } else { Start::Opened };
+    // arcOS has the ARC in its panel and Settings: no icon of its own. The
+    // runner's half opens it there, when the person asked for it.
+    if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| desktops.split(':').any(|desktop| desktop == "Exponential")) {
+        if let Err(err) = runner::start(start, |_| {}) {
+            log::error!("start the runner: {err}");
+        }
+        return;
+    }
     // The setup window and the popup come and go; the icon stays.
     let application = gpui_platform::application().with_assets(assets::Assets).with_quit_mode(gpui::QuitMode::Explicit);
     // In the menu bar only: no Dock icon, from the start (LSUIElement says so
@@ -107,7 +116,6 @@ fn main() {
     application.run(move |cx: &mut App| {
         gpui_component::init(cx);
         let _ = cx.text_system().add_fonts(assets::fonts());
-        let start = if std::env::args().any(|arg| arg == HIDDEN) { Start::Hidden } else { Start::Opened };
         let _ = tray.set(window::install(Rc::new(Arc), start, cx));
     });
 }

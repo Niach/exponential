@@ -1705,7 +1705,30 @@ fn overlays_refresh(shell: &SharedShell) {
 fn settings_open_page(shell: &SharedShell, page: &str, cx: &mut App) {
     close(shell, "start-menu", cx);
     dispatch(shell, ShellEvent::StartMenuClose, cx);
+    if page == computer_rows::ARC {
+        return arc_show(shell, cx);
+    }
     settings_step(shell, uicore_model::settings::SettingsEvent::Link { target: page.to_string() }, true, cx);
+}
+
+/// #EXP-2939: the ARC's window (the Exponential app's); while no ARC is
+/// connected, or no app is there to open it, the page that connects one.
+fn arc_show(shell: &SharedShell, cx: &mut App) {
+    if shell.borrow().demo {
+        return settings_open_page(shell, computer_rows::AGENT, cx);
+    }
+    let (tx, rx) = flume::bounded(1);
+    computer_rows::open_arc(start_menu_token(shell), move |went| {
+        let _ = tx.send(went);
+    });
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        if let Ok(Err(why)) = rx.recv_async().await {
+            tracing::info!("the ARC's window: {why}");
+            cx.update(|cx| settings_open_page(&shell, computer_rows::AGENT, cx));
+        }
+    })
+    .detach();
 }
 
 /// #EDE-273: System Settings comes up where it was (the grid on its first
