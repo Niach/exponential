@@ -1148,10 +1148,12 @@ private fun AuthenticatedNav(
                     defaultValue = null
                 }
             },
-        ) {
+        ) { entry ->
             // VAPP-242 (apps.json THE RUN VIEW): the published app, full screen.
             AppRunScreen(
                 onBack = { navController.popBackStack() },
+                onLeave = { navController.leaveApp(entry) },
+                onNavigate = { shown, target -> navController.openAppScreen(entry, shown, target) },
                 onEdit = { id -> navController.navigate(Routes.app(id)) },
                 onOpenTeamSettings = openReadinessTeamSettings,
             )

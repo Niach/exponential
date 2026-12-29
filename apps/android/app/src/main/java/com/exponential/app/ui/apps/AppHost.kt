@@ -616,8 +616,7 @@ fun rememberAppHost(
 ): ExponentialHost {
     val context = LocalContext.current
     val toaster = LocalToaster.current
-    // VAPP-215: the batch's Undo outlives the call that toasted it.
-    val undoScope = rememberCoroutineScope()
+    val linkScope = rememberCoroutineScope()
     // The markdown links' rule for an allowed href (web + iOS alike): an
     // instance link opens in-app, anything else in the Custom Tab; no
     // instance known = the SDK's system opener.
@@ -989,7 +988,7 @@ fun rememberAppHost(
                     // VAPP-215: a package action's writes toast Undo for 10 s (app-records.json `history`).
                     if (account != null && app != null) {
                         toaster.recordUndo("batch", eventIds) {
-                            undoScope.launch {
+                            RecordUndoScope.launch {
                                 try {
                                     api.recordsUndo(account, app, eventIds, via = "app")
                                 } catch (e: Exception) {
@@ -1178,7 +1177,7 @@ fun rememberAppHost(
                             if (source == null || (link !is AppLink.AppHome && link !is AppLink.AppScreen)) {
                                 current.openHref(url)
                             } else {
-                                undoScope.launch {
+                                linkScope.launch {
                                     val href = crossAppHref(link, current.origin, source, db.first())
                                     if (href != null) current.openHref(href) else toaster.error(LINK_NO_ACCESS)
                                 }
@@ -1260,6 +1259,10 @@ private suspend fun uploadAppFile(
     }
     return answer?.get("url")?.string ?: error("The upload answered no url")
 }
+
+/** VAPP-215: a batch's Undo outlives the call, and (#FEED-421) the screen, that
+ *  toasted it: a delete that returns to its list keeps its Undo. */
+private val RecordUndoScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
 private var mcpRequestId = 0
 

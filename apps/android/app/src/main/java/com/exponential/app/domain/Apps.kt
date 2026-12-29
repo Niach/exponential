@@ -801,6 +801,21 @@ object Apps {
         else -> ScreenShell.Sidebar
     }
 
+    /** What an `app_navigate` in the run view does ([screenStep]). */
+    enum class ScreenStep(val wire: String) { Stay("stay"), Back("back"), Push("push") }
+
+    /** #FEED-421 (`screenStepCases`): the screen on show stays, the one Back
+     *  returns to is gone back to, any other opens over the shown one. */
+    fun screenStep(
+        shown: Pair<String, Map<String, String>>,
+        previous: Pair<String, Map<String, String>>?,
+        target: Pair<String, Map<String, String>>,
+    ): ScreenStep = when (target) {
+        shown -> ScreenStep.Stay
+        previous -> ScreenStep.Back
+        else -> ScreenStep.Push
+    }
+
     /** The web deep link to an app screen (`screenPathCases`):
      *  `/t/<team>/apps/<app>/<screen>`, then the params sorted by key, each
      *  part `encodeURIComponent`-encoded. */

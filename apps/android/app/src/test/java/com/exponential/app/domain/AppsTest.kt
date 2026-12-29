@@ -587,6 +587,12 @@ class AppsTest {
             val got = Apps.screenShell(case["screens"]!!.jsonPrimitive.int, case["phone"]!!.jsonPrimitive.content.toBooleanStrict())
             assertEquals(case.toString(), want, got?.wire)
         }
+        val steps = fixture["screenStepCases"]!!.jsonArray.map { it.jsonObject }
+        assert(steps.isNotEmpty())
+        for (case in steps) {
+            fun at(key: String) = (case[key] as? JsonObject)?.let { it["screen"]!!.jsonPrimitive.content to strings(it["params"]!!.jsonObject) }
+            assertEquals(case.toString(), case["step"]!!.jsonPrimitive.content, Apps.screenStep(at("shown")!!, at("previous"), at("target")!!).wire)
+        }
         val paths = fixture["screenPathCases"]!!.jsonArray.map { it.jsonObject }
         assert(paths.isNotEmpty())
         for (case in paths) {

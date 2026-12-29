@@ -170,6 +170,9 @@ type AppPreviewProps = {
   screen?: ScreenRequest | null
   /** VAPP-218: a row/tab tap or `app_navigate` asks for a screen. */
   onScreen?: (request: ScreenRequest) => void
+  /** #FEED-421: `app_navigate` in the run view (both as resolved); without
+   *  it a navigate asks `onScreen` like a tap. */
+  onNavigateScreen?: (shown: ScreenRequest, target: ScreenRequest) => void
   /** VAPP-242 (apps.json THE RUN VIEW): `run` = the same surface edge to
    *  edge (no frame border or radius), the run view's full screen. */
   variant?: `frame` | `run`
@@ -220,6 +223,7 @@ function PreviewFrame({
   phone = false,
   screen = null,
   onScreen,
+  onNavigateScreen,
   variant = `frame`,
 }: AppPreviewProps & { express: ExpressApp | null }) {
   // VAPP-218: with screens the shown one picks the template (the Select is hidden).
@@ -232,11 +236,17 @@ function PreviewFrame({
   const key = useMemo(() => (pkg ? JSON.stringify(pkg) : ``), [pkg])
   const onScreenRef = useRef(onScreen)
   onScreenRef.current = onScreen
+  const navigateScreenRef = useRef<(target: ScreenRequest) => void>(() => {})
+  navigateScreenRef.current = (target) => {
+    const next = pkg ? resolveScreen(pkg, target.screen, target.params) : null
+    if (!onNavigateScreen || !resolved || !next) return onScreen?.(target)
+    onNavigateScreen({ screen: resolved.screen, params: resolved.params }, { screen: next.screen, params: next.params })
+  }
   const onNavigate = useMemo<Navigate | null>(
     () =>
       shell
         ? (target) => {
-            onScreenRef.current?.({ screen: target.screen, params: target.params })
+            navigateScreenRef.current({ screen: target.screen, params: target.params })
             return true
           }
         : null,
