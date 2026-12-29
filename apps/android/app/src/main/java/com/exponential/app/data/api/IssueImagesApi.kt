@@ -5,7 +5,6 @@ import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.domain.PreparedMedia
 import com.exponential.app.domain.TeamImage
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -334,7 +333,7 @@ class IssueImagesApi @Inject constructor(
         val response = client.post("${baseUrl.trimEnd('/')}/$path") {
             // A multi-MB photo on a slow uplink can legitimately take longer
             // than the client-wide 30s request budget.
-            timeout { requestTimeoutMillis = timeoutMs }
+            uploadTimeout(timeoutMs)
             if (token != null) header("Authorization", "Bearer $token")
             setBody(
                 ByteArrayContent(
