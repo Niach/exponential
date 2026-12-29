@@ -19,10 +19,8 @@ import {
   useIsMobile,
 } from "@exp/ui"
 import { openGithubConnect, POPUP_BLOCKED_MESSAGE } from "@/lib/github-connect"
-import {
-  useGettingStartedProgressContext,
-  useGettingStartedWork,
-} from "@/hooks/use-getting-started-progress"
+import { useGettingStartedProgressContext } from "@/hooks/use-getting-started-progress"
+import { useGettingStartedWork } from "@/hooks/use-getting-started-work"
 import { useOpenComposer } from "@/hooks/use-open-composer"
 import { useOpenNewDraft } from "@/hooks/use-open-new-draft"
 import { useTeamBoards } from "@/hooks/use-team-data"
