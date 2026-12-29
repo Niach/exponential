@@ -118,8 +118,9 @@ Storage, so it can be restored to any second of the last 14 days.
 | What | Where | When |
 | --- | --- | --- |
 | WAL archiving: `archive_mode = on`, `archive_command = '/walg/walg-env wal-push %p'`, `archive_timeout = 300` (a quiet DB still ships a segment every 5 min) | Coolify → database → Custom PostgreSQL configuration (`postgres_conf`) | every segment |
-| Base backup + prune everything older than the 14-day window (`delete before FIND_FULL <now-14d>`) | `pitr-cron.sh base` (this dir; on the host at `/data/walg/pitr-cron.sh`), root crontab `0 1 * * 0`, log `/var/log/walg-pitr.log` | weekly, Sun 01:00 UTC |
-| Nightly `pg_dump` | Coolify's scheduled backup (daily 00:00 UTC): 14 kept locally, every one also uploaded to the bucket `exponential-db-backup` (`save_s3`) | daily |
+| Base backup + prune (`delete before FIND_FULL <now-21d>`; that also drops the base just before the cut, so 21 days keep the last 14 always restorable and nothing older than 28 days) | `pitr-cron.sh base` (this dir; on the host at `/data/walg/pitr-cron.sh`), root crontab `0 1 * * 0`, log `/var/log/walg-pitr.log` | weekly, Sun 01:00 UTC |
+| Nightly `pg_dump` | Coolify's scheduled backup (daily 00:00 UTC): the newest kept locally, every one also uploaded to the bucket `exponential-db-backup` (`save_s3`), where Coolify deletes those older than 30 days (`database_backup_retention_days_s3`) | daily |
+| Copies made by hand before a change | ONLY in a folder `/data/coolify/backups/databases/root-team-0/manual-<what>/` (or `pre-<what>/`); `pitr-cron.sh manual` deletes each file after 14 days, root crontab `30 1 * * *` | daily |
 
 Storage: bucket `exponential-pitr`, prefix `prod/` (`basebackups_005/`,
 `wal_005/`), endpoint `https://nbg1.your-objectstorage.com` (same region as
