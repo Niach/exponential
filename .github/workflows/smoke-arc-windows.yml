@@ -17,7 +17,7 @@ name: smoke-arc-windows
 # which proves the block); not for the test programs, exponential-service.exe
 # or what exponential.exe starts. Made-up accounts, no secrets. Pictures and
 # logs are the artifact `arc-windows`.
-# Runs when a branch changes these files (`scope`) and by hand. Not part of
+# Runs when a branch changes these files (`scope`) or by hand. Not part of
 # `gate`.
 
 on:
