@@ -24,6 +24,7 @@ import { loadSessionForUser } from "@/lib/sessions/access"
 import { err, ok } from "../helpers"
 import { inlineImageForContext } from "../inline-image"
 import { listIssueAttachments } from "../handlers/attachments-list"
+import { loadLooseAttachment } from "../handlers/attachments-loose"
 import { listReporterComments } from "../handlers/reporter-view"
 import { ALWAYS_LOAD_META } from "../always-load"
 import { assertBoardGranted, assertTeamFullyGranted, assertTeamVisible, REPORTER_REPLY_DENIED, reporterReplyAllowed } from "../scope"
@@ -105,7 +106,13 @@ export function registerTrackerTools(scope: ToolScope) {
               .innerJoin(messages, eq(messages.id, attachments.messageId))
               .where(eq(attachments.id, id))
               .limit(1)
-            if (!messageAttachment) throw error
+            if (!messageAttachment) {
+              // #FEED-425: on no message yet = a loose upload, for its
+              // uploader and the session tree it came from.
+              const loose = await loadLooseAttachment({ id, userId: user.id, access, caller: loadCallerSession })
+              if (!loose) throw error
+              return loose
+            }
             await loadSessionForUser(user.id, messageAttachment.sessionId)
             assertTeamFullyGranted(access, messageAttachment.teamId)
             return messageAttachment

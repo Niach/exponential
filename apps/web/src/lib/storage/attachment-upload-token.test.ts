@@ -62,6 +62,14 @@ describe(`attachment upload tokens (EXP-929)`, () => {
     expect(`i` in payload || `b` in payload).toBe(false)
   })
 
+  // #FEED-425
+  it(`carries a loose upload's session only when given`, () => {
+    const loose = { ...input, issueId: undefined, boardId: undefined }
+    const { token } = mintAttachmentUploadToken({ ...loose, sessionId: `session-1` })
+    expect(verifyAttachmentUploadToken(token)?.n).toBe(`session-1`)
+    expect(`n` in verifyAttachmentUploadToken(mintAttachmentUploadToken(loose).token)!).toBe(false)
+  })
+
   it(`rejects an expired token`, () => {
     const now = Date.now()
     const { token } = mintAttachmentUploadToken(input, now)

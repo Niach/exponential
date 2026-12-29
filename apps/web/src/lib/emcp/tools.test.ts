@@ -1485,6 +1485,8 @@ describe(`exponential_attachments_upload without issueId (EXP-1516)`, () => {
       url: payload.url,
       width: 12,
       height: 8,
+      // #FEED-425: its session tree may read it.
+      sessionId: SESSION,
     })
   })
 

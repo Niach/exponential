@@ -1018,7 +1018,8 @@ export const attachments = pgTable(
     sweptAt: timestamp(`swept_at`, { withTimezone: true }),
     // #EXP-1730 (one-tree model): a RESULT, the session that filed it
     // (a Guide picture). Not an owner (`attachments_owner_check`): a result
-    // also names its issue. SYNCED.
+    // also names its issue. SYNCED. #FEED-425: also a LOOSE upload's
+    // session, whose tree may read it (never synced: no issue).
     sessionId: uuid(`session_id`).references((): AnyPgColumn => sessions.id, {
       onDelete: `set null`,
     }),

@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server"
 import { and, eq, isNull } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { attachments, issues } from "@/db/schema"
+import { attachments, issues, sessions } from "@/db/schema"
 import { errorToResponse } from "@/lib/http-errors"
 import { isUniqueViolation } from "@/lib/trpc/db-errors"
 import { assertWithinStorageLimit } from "@/lib/billing"
@@ -168,6 +168,11 @@ async function uploadSignedAttachment({
     }
   }
 
+  // #FEED-425: its session may have been deleted inside the same window.
+  const [session] = payload.n
+    ? await db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, payload.n)).limit(1)
+    : []
+
   const contentType = payload.c
   const isImage = isAcceptedImageContentType(contentType)
   const isMedia = isInlineMediaContentType(contentType)
@@ -216,6 +221,7 @@ async function uploadSignedAttachment({
       issueId: payload.i ?? null,
       commentId: payload.m ?? null,
       uploaderId: payload.u,
+      ...(session ? { sessionId: session.id } : {}),
       filename: payload.f,
       contentType,
       sizeBytes: body.byteLength,
