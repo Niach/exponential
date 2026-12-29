@@ -327,13 +327,20 @@ async fn asks_twice(phone: &mut Phone, computer: EndpointId) -> Res {
     Ok(())
 }
 
-/// Every worker runs the installed version: the service lets one that works finish first.
-fn all_are_new() -> Res {
+/// Every worker runs the installed version: the service lets one that works
+/// finish first. The one for local agents follows by itself only from 0.14.223
+/// on (#683): one of an older version runs until the service starts anew.
+fn all_are_new(before: &str) -> Res {
     let from = Instant::now();
-    let old = || ours().into_iter().filter(|one| one.line.contains("--backend")).filter(|one| image(one.pid).is_some_and(|file| file != installed().join("exponential.exe"))).count();
-    say(format!("workers of the old version that run on at first: {}", old()));
-    until("every worker runs the new version", 180, || (old() == 0).then_some(()))?;
-    say(format!("ok: every worker runs the new version after {:.0?} more", from.elapsed()));
+    let number = |version: &str| version.split('.').map(|part| part.parse().unwrap_or(0)).collect::<Vec<u32>>();
+    let stays = number(before) < number("0.14.223");
+    let old = |local: bool| {
+        let workers = ours().into_iter().filter(|one| one.line.contains("--backend") && (one.line.contains("--backend local") == local));
+        workers.filter(|one| image(one.pid).is_some_and(|file| file != installed().join("exponential.exe"))).count()
+    };
+    say(format!("workers of the old version that run on at first: {} and {} for local agents", old(false), old(true)));
+    until("every worker runs the new version", 180, || (old(false) == 0 && (stays || old(true) == 0)).then_some(()))?;
+    say(format!("ok: every worker runs the new version after {:.0?} more; for local agents {} old", from.elapsed(), old(true)));
     Ok(())
 }
 
@@ -386,7 +393,7 @@ async fn run(rig: &Rig, given: &Given, data: &Path, server: &rig::Shared, sessio
     runs_the_new_one(data, before, 150)?;
     // Long enough for a second one to show.
     std::thread::sleep(Duration::from_secs(10));
-    all_are_new()?;
+    all_are_new(&given.old)?;
     counts.end()?;
     still_paired(&phone, &other, computer, data).await?;
     // The new worker opens the conversation again; Windows sets no `HOME`.
@@ -427,7 +434,7 @@ async fn run(rig: &Rig, given: &Given, data: &Path, server: &rig::Shared, sessio
     is_installed(&given.new)?;
     runs_the_new_one(data, before, 150)?;
     // Workers the new service took over follow once nobody is at work.
-    all_are_new()?;
+    all_are_new(&given.old)?;
     std::thread::sleep(Duration::from_secs(10));
     counts.end()?;
     still_paired(&phone, &other, computer, data).await?;
