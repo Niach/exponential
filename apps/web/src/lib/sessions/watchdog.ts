@@ -14,6 +14,7 @@ import { hostRowCondition, hostedByCondition, resolveSessionHost } from "@/lib/s
 import { inSession, insertMessage, pendingInput, sessionConversation } from "@/lib/sessions/messages"
 import type { Tx } from "@/lib/sessions/tx"
 import { reportSchedulerRun } from "@/lib/metrics/registry"
+import { isStorageStall } from "@/lib/storage/call-stats"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { autoStopHours, MEETING_AUTO_STOP } from "@exp/etalk/meeting"
 import { postMeetingStopNote } from "@/lib/sessions/meeting-access"
@@ -1133,7 +1134,9 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
     ciLogsPruned: await import(`@/lib/ci/logs`)
       .then((m) => m.sweepOrphanLogs(now))
       .catch((err) => {
-        console.error(`[watchdog] CI log sweep failed`, err)
+        // #PERF-33: a stalled bucket; the next hour's sweep covers it.
+        if (isStorageStall(err)) console.log(`[watchdog] CI log sweep waits for a slow bucket`)
+        else console.error(`[watchdog] CI log sweep failed`, err)
         return 0
       }),
     // #EXP-2721: CI history past the CI page's window (lib/ci/retention.ts).

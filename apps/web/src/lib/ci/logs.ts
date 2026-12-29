@@ -19,6 +19,7 @@ import { db } from "@/db/connection"
 import { ciJobs, ciLogTail, teams, type CiJob } from "@/db/schema"
 import { assertWithinStorageLimit } from "@/lib/billing"
 import { deleteObject, getObject, listKeys, listPrefixes, uploadObject } from "@/lib/storage"
+import { isStorageStall } from "@/lib/storage/call-stats"
 
 /** One chunk at most (the runner flushes about every second). */
 export const CI_LOG_CHUNK_MAX = 256 * 1024
@@ -30,6 +31,11 @@ export const CI_LOG_READ_MAX = 512 * 1024
 const FLUSH_BATCH = 16
 /** The watchdog flushes tail rows older than this (a lost or failed flush). */
 export const CI_LOG_TAIL_STALE_MS = 60_000
+/** #PERF-33: a tail row this old is an error. The bucket's nightly stalls last
+ *  up to ~5 h and heal by themselves; the rows are safe in the database. */
+export const CI_LOG_TAIL_STUCK_MS = 6 * 60 * 60_000
+/** The stuck error is logged at most this often. */
+const STUCK_REPORT_MS = 60 * 60_000
 /** Past every seq (`ci_log_tail.seq` is an int4). */
 const SEQ_END = 2_147_483_647
 
@@ -180,10 +186,15 @@ async function flushPass(logKey: string): Promise<number> {
   }
 }
 
+/** A failed flush loses nothing (the rows stay). A stalled bucket is one
+ *  info line; anything else a warning. */
+function logFlushFailure(logKey: string, err: unknown): void {
+  if (isStorageStall(err)) console.log(`[ci] log flush of ${logKey} waits for a slow bucket; the watchdog retries`)
+  else console.warn(`[ci] log flush of ${logKey} failed; the watchdog retries`, err)
+}
+
 function kickFlush(logKey: string): void {
-  void flushLogTail(logKey).catch((err) => {
-    console.warn(`[ci] log flush of ${logKey} failed; the watchdog retries`, err)
-  })
+  void flushLogTail(logKey).catch((err) => logFlushFailure(logKey, err))
 }
 
 /** The job ended: its last chunks go to the bucket now (not awaited). */
@@ -191,16 +202,26 @@ export function flushJobLog(logKey: string | null): void {
   if (logKey) kickFlush(logKey)
 }
 
+let lastStuckReport = -Infinity
+
 /** The watchdog's pass: flushes every log with a tail row older than
- *  CI_LOG_TAIL_STALE_MS (a crash, a restart or a failed upload). */
+ *  CI_LOG_TAIL_STALE_MS (a crash, a restart or a failed upload). Rows it
+ *  still could not move after CI_LOG_TAIL_STUCK_MS are the one error. */
 export async function flushStaleLogTails(now: Date = new Date()): Promise<number> {
   const before = new Date(now.getTime() - CI_LOG_TAIL_STALE_MS)
   let uploaded = 0
   for (const logKey of await store.staleLogs(before, 50)) {
     uploaded += await flushLogTail(logKey).catch((err) => {
-      console.warn(`[ci] log flush of ${logKey} failed`, err)
+      logFlushFailure(logKey, err)
       return 0
     })
+  }
+  if (now.getTime() - lastStuckReport >= STUCK_REPORT_MS) {
+    const stuck = await store.staleLogs(new Date(now.getTime() - CI_LOG_TAIL_STUCK_MS), 50)
+    if (stuck.length > 0) {
+      lastStuckReport = now.getTime()
+      console.error(`[ci] ${stuck.length} CI log(s) not in the bucket after ${CI_LOG_TAIL_STUCK_MS / 3_600_000} h: ${stuck.slice(0, 5).join(`, `)}`)
+    }
   }
   return uploaded
 }

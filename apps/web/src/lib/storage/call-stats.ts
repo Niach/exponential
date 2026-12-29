@@ -30,6 +30,14 @@ export function outcomeOf(error: unknown): CallOutcome {
   return `error`
 }
 
+/** #PERF-33: the store answered too late or told us to slow down. It passes by
+ *  itself; work that is retried later logs it at info level, no alert. */
+export function isStorageStall(error: unknown): boolean {
+  if ((error as { name?: string } | null)?.name === `StorageThrottledError`) return true
+  const outcome = outcomeOf(error)
+  return outcome === `timeout` || outcome === `throttled`
+}
+
 /** `bytes` = the request body sent (a PutObject's ContentLength), 0 if none. */
 export function recordCall(command: string, ms: number, outcome: CallOutcome, bytes = 0): void {
   const { byCommand } = state()

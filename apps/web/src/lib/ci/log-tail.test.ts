@@ -9,12 +9,13 @@ import type { CiJob } from "@/db/schema"
 const bucket = new Map<string, Uint8Array>()
 let putGate: Promise<void> | null = null
 let putFails = false
+let putError: Error | null = null
 const puts: string[] = []
 vi.mock(`@/lib/storage`, () => ({
   uploadObject: vi.fn(async ({ key, body }: { key: string; body: Uint8Array }) => {
     puts.push(key)
     if (putGate) await putGate
-    if (putFails) throw new Error(`GatewayTimeout`)
+    if (putFails) throw putError ?? new Error(`GatewayTimeout`)
     bucket.set(key, new Uint8Array(body))
   }),
   getObject: vi.fn(async (key: string) => {
@@ -29,7 +30,7 @@ vi.mock(`@/lib/billing`, () => ({ assertWithinStorageLimit: vi.fn() }))
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 
 const logs = await import(`@/lib/ci/logs`)
-const { appendLog, readLog, readLogTail, flushLogTail, flushJobLog, flushStaleLogTails, chunkKey, setLogStoreForTests, CI_LOG_READ_MAX, CI_LOG_TAIL_STALE_MS } = logs
+const { appendLog, readLog, readLogTail, flushLogTail, flushJobLog, flushStaleLogTails, chunkKey, setLogStoreForTests, CI_LOG_READ_MAX, CI_LOG_TAIL_STALE_MS, CI_LOG_TAIL_STUCK_MS } = logs
 
 // A fresh key per test: a flush left hanging on a never-answering PUT
 // holds its key's slot for the rest of the file.
@@ -200,6 +201,40 @@ describe(`slow storage`, () => {
     expect(await flushStaleLogTails(new Date(CI_LOG_TAIL_STALE_MS + 1))).toBe(1)
     expect(db.tail.size).toBe(0)
     expect(new TextDecoder().decode(bucket.get(chunkKey(LOG_KEY, 0)))).toBe(`kept\n`)
+  })
+})
+
+describe(`what a failed flush logs (#PERF-33)`, () => {
+  it(`a stalled bucket is an info line; rows stuck for hours are one error an hour`, async () => {
+    const warn = vi.spyOn(console, `warn`).mockImplementation(() => {})
+    const error = vi.spyOn(console, `error`).mockImplementation(() => {})
+    const info = vi.spyOn(console, `log`).mockImplementation(() => {})
+    try {
+      putFails = true
+      putError = Object.assign(new Error(`slow`), { name: `TimeoutError` })
+      await appendLog(jobRow(), 0, `kept\n`)
+      await settle()
+      await flushStaleLogTails(new Date(CI_LOG_TAIL_STUCK_MS))
+      expect(info).toHaveBeenCalledTimes(2)
+      expect(warn).not.toHaveBeenCalled()
+      expect(error).not.toHaveBeenCalled()
+      const stuckAt = CI_LOG_TAIL_STUCK_MS + 1
+      await flushStaleLogTails(new Date(stuckAt))
+      await flushStaleLogTails(new Date(stuckAt + 60_000))
+      expect(error).toHaveBeenCalledTimes(1)
+      await flushStaleLogTails(new Date(stuckAt + 60 * 60_000))
+      expect(error).toHaveBeenCalledTimes(2)
+      putError = Object.assign(new Error(`no`), { name: `AccessDenied` })
+      await flushStaleLogTails(new Date(stuckAt + 60 * 60_000 + 1))
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(db.tail.size).toBe(1)
+    } finally {
+      putFails = false
+      putError = null
+      warn.mockRestore()
+      error.mockRestore()
+      info.mockRestore()
+    }
   })
 })
 

@@ -62,6 +62,24 @@ describe(`STORAGE_REQUEST_LIMITS`, () => {
     client.destroy()
   })
 
+  it(`a person's upload (no short timeout) waits a slow store out, in one attempt`, async () => {
+    let calls = 0
+    const slow = createServer((req, res) => {
+      calls++
+      req.resume()
+      req.on(`end`, () => setTimeout(() => res.writeHead(200, { etag: `"e"` }).end(), 1_200))
+    })
+    await new Promise<void>((resolve) => slow.listen(0, `127.0.0.1`, resolve))
+    const limits = { connectionTimeoutMs: 300, maxAttempts: 3, shortRequestTimeoutMs: 300 }
+    const client = new S3Client(storageClientConfig(`http://127.0.0.1:${(slow.address() as AddressInfo).port}`, { limits }))
+    const put = new PutObjectCommand({ Bucket: `b`, Key: `k`, Body: new TextEncoder().encode(`photo`), ContentLength: 5 })
+    await client.send(put, ...storageSendArgs(undefined, limits))
+    expect(calls).toBe(1)
+    client.destroy()
+    slow.closeAllConnections()
+    await new Promise((resolve) => slow.close(resolve))
+  })
+
   it(`a short GET is bounded the same way`, async () => {
     const limits = { connectionTimeoutMs: 1_000, maxAttempts: 1, shortRequestTimeoutMs: 200 }
     const client = new S3Client(storageClientConfig(endpoint, { limits }))

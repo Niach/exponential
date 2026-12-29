@@ -31,6 +31,7 @@ import {
   startRun,
 } from "@/lib/ci/runs"
 import { appendLog, CI_LOG_CHUNK_MAX, CI_LOG_READ_MAX, readLog } from "@/lib/ci/logs"
+import { isStorageStall } from "@/lib/storage/call-stats"
 import { repoCheckNames, runJobs } from "@/lib/ci/run-reads"
 import { assertOwnerInWeb, assertWebForProtected, REQUIRED_CHECKS_EVENT } from "@/lib/ecode/protected-branch"
 import { cancelGithubRun, GITHUB_CI, githubJobLog, rerunGithubRun } from "@/lib/ci/github-runs"
@@ -127,7 +128,11 @@ export const ciRouter = router({
       await assertTeamMember(ctx.session.user.id, job.teamId)
       // #EXP-2172: a GitHub Actions job's log comes from GitHub.
       if (job.provider === GITHUB_CI) return githubJobLog(job, await loadRunForMember(job.runId), input.offset, CI_LOG_READ_MAX)
-      return readLog(job, input.offset)
+      return readLog(job, input.offset).catch((err) => {
+        // #PERF-33: a slow bucket is an answer to retry, not a fault to report.
+        if (!isStorageStall(err)) throw err
+        throw new TRPCError({ code: `SERVICE_UNAVAILABLE`, message: `The log store is slow right now. Try again in a minute.`, cause: err })
+      })
     }),
 
   // #ERR-52: a job's every step, on demand (the synced row's `steps` stop at
