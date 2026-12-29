@@ -332,8 +332,10 @@ mod unix {
 
         let quiet = matches!(way, "steps" | "connected");
         step("4. What is left", 700);
-        let ended = until("the service ends", 60, || service(data).is_none().then_some(()));
-        say(if ended.is_ok() { "the service ended" } else { "the service still runs a minute after the app went" });
+        // The worker ends first, the service itself some seconds later.
+        let from = Instant::now();
+        let ended = until("the service ends", 60, || (!ours().iter().any(|(_, line)| line.contains(" daemon"))).then(|| from.elapsed()));
+        say(ended.map_or("the service still runs a minute after the app went".into(), |took| format!("the service had ended {took:.1?} after the app went")));
         looks("right away", quiet, &mut phone, &other, computer, data).await?;
         std::thread::sleep(Duration::from_secs(60));
         looks("a minute later", quiet, &mut phone, &other, computer, data).await?;
