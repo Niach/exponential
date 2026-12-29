@@ -176,6 +176,9 @@ impl Node {
         if relays.is_empty() {
             return Err(NetError::Invalid("browsers need a relay".into()));
         }
+        if relays.is_empty() && config.relay_only {
+            return Err(NetError::Invalid("only through a relay, and none is set".into()));
+        }
         let access = Access::default();
         access.set_open(config.allow_all);
         for p in &config.allowed_peers {
@@ -196,8 +199,9 @@ impl Node {
             builder = builder.bind_addr(addr).map_err(|e| NetError::Bind(e.to_string()))?;
         }
         #[cfg(not(wasm_browser))]
-        if config.no_port_mapping {
-            builder = builder.portmapper_config(iroh::endpoint::PortmapperConfig::Disabled);
+        if config.relay_only {
+            // No router is asked for a port either: that searches the network.
+            builder = builder.clear_ip_transports().portmapper_config(iroh::endpoint::PortmapperConfig::Disabled);
         }
         let endpoint = builder.bind().await.map_err(|e| NetError::Bind(e.to_string()))?;
         let store = blobs::open_store(&config).await?;
