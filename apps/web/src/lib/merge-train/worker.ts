@@ -186,6 +186,7 @@ export interface StepOutcome {
    *  batch line; held by the limits: already posted). */
   assistant: string | null
   state: PrMergeState
+  holdReason: HoldReason | null
 }
 
 /** Apply ONE event to a PR inside `tx` (row locked by the caller or here),
@@ -250,7 +251,7 @@ export async function stepPullRequestInTx(
       if (line) await postAssistantLine(tx, assistant, pr, post, line)
     }
   }
-  return { post, assistant, state: after.state }
+  return { post, assistant, state: after.state, holdReason: after.holdReason }
 }
 
 /** #EXP-2214 (ci-page.json MERGE QUEUE TAB): the queue's history row of

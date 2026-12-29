@@ -975,7 +975,7 @@
       }
     },
     {
-      "name": "hold never applies to a draft",
+      "name": "#FEED-419: a hold on a draft holds it",
       "pr": {
         "state": "draft",
         "attempts": 0,
@@ -988,10 +988,106 @@
       },
       "expected": {
         "pr": {
+          "state": "held",
+          "attempts": 0,
+          "queuedSince": null,
+          "holdReason": "person",
+          "mergeNow": false
+        },
+        "post": "held"
+      }
+    },
+    {
+      "name": "#FEED-419: a held draft stays held once it is ready for review",
+      "pr": {
+        "state": "held",
+        "attempts": 0,
+        "queuedSince": null,
+        "holdReason": "person",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "readiness",
+        "wait": "checks",
+        "at": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 0,
+          "queuedSince": null,
+          "holdReason": "person",
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "#FEED-419: a resumed draft waits as a draft again",
+      "pr": {
+        "state": "checks",
+        "attempts": 0,
+        "queuedSince": null,
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "readiness",
+        "wait": "draft",
+        "at": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
           "state": "draft",
           "attempts": 0,
           "queuedSince": null,
           "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "#FEED-419: a person's hold takes over a limits hold",
+      "pr": {
+        "state": "held",
+        "attempts": 0,
+        "queuedSince": null,
+        "holdReason": "no_checks",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "hold"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 0,
+          "queuedSince": null,
+          "holdReason": "person",
+          "mergeNow": false
+        },
+        "post": "held"
+      }
+    },
+    {
+      "name": "a second hold changes nothing",
+      "pr": {
+        "state": "held",
+        "attempts": 0,
+        "queuedSince": null,
+        "holdReason": "person",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "hold"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 0,
+          "queuedSince": null,
+          "holdReason": "person",
           "mergeNow": false
         },
         "post": null

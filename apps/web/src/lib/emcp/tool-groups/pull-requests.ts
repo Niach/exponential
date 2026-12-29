@@ -309,7 +309,12 @@ export function registerPullRequestTools(scope: ToolScope) {
         const train = hold !== undefined ? await import(`@/lib/merge-train/worker`) : null
         if (train) {
           if (hold) {
-            await train.holdPullRequest(pr.id, note?.trim() || null)
+            // #FEED-419: the hold comes first and must have taken: else the
+            // rest (leaving draft above all) would free the PR to merge.
+            const held = await train.holdPullRequest(pr.id, note?.trim() || null)
+            if (held?.state !== `held` || held.holdReason !== `person`) {
+              throw new Error(`Could not put #${pr.number} on hold (its merge state is ${held?.state ?? `unknown`}). Nothing was changed.`)
+            }
           } else await train.resumePullRequest(pr.id)
           if (title === undefined && body === undefined && draft === undefined) {
             return ok({ ...prRef(pr), mergeQueue: await train.queueReport(pr.id), checks: await prChecks(pr.id) })

@@ -2516,6 +2516,31 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(fake.dispatches).toEqual([])
   })
 
+  it(`#FEED-419: a draft is held, stays held once ready, and resumes to a draft while it is one`, async () => {
+    const w = await world()
+    const a = await w.pr(702)
+    await w.idle()
+    // Both sides agree: a draft here but ready on the forge heals to open (#FEED-401).
+    const setDraft = async (draft: boolean) => {
+      fake.prs.get(702)!.draft = draft
+      await db.update(pullRequests).set({ state: draft ? `draft` : `open` }).where(eq(pullRequests.id, a))
+    }
+    await setDraft(true)
+    await db.update(pullRequests).set({ mergeState: `draft` }).where(eq(pullRequests.id, a))
+    expect(await worker.holdPullRequest(a)).toMatchObject({ state: `held`, holdReason: `person` })
+    await worker.drainMergeTrainEdges()
+    await setDraft(false)
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `held`, mergeHold: `person` })
+    await setDraft(true)
+    await worker.resumePullRequest(a)
+    await worker.drainMergeTrainEdges()
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `draft`, mergeHold: null })
+    expect(fake.squashed).not.toContain(702)
+    expect(fake.dispatches).toEqual([])
+  })
+
   it(`hold, resume and the queue report`, async () => {
     const w = await world()
     const a = await w.pr(701)

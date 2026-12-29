@@ -268,7 +268,9 @@ export function mergeStep(pr: MergePr, event: MergeEvent): MergeStepResult {
       return { pr: { ...pr, state: `held`, holdReason: `timeout` }, post: `held` }
     }
     case `hold`:
-      if (pr.state === `draft` || pr.state === `held`) return same
+      // #FEED-419: a draft is held too (the hold outlives leaving draft), and
+      // a limits hold becomes the person's: no push or check lifts it.
+      if (pr.state === `held` && pr.holdReason === `person`) return same
       return { pr: { ...pr, state: `held`, holdReason: `person`, mergeNow: false }, post: `held` }
     case `resume`:
       if (pr.state !== `held`) return same
