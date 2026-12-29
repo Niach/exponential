@@ -21,7 +21,8 @@
     "targets": [
       "macos",
       "windows",
-      "linux"
+      "linux",
+      "web"
     ]
   },
   "config": {

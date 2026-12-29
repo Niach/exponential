@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { expressApp } from "@/lib/apps/express-run"
+import { expressApp } from "@exp/eengine/express-run"
 import { DEFAULT_ACCENT_COLOR, type BoardIcon } from "@exp/db-schema/domain"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { APPS_COPY, APPS_TEST_IDS, APP_DESCRIPTION_MAX, grantVersion, policyCaption, policyKinds } from "@exp/domain-contract/apps"

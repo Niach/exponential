@@ -87,6 +87,7 @@
       "failed: notifications blocked": "You didn't allow that.",
       "failed": "That didn't work.",
       "badResult": "That didn't work.",
+      "portFailed": "That didn't work.",
       "invalidParams": "That didn't work.",
       "notFound": "That file isn't there any more.",
       "unsupportedFile": "That file can't be printed.",

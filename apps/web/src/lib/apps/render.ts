@@ -26,7 +26,7 @@ import { assertTeamMember } from "@/lib/team-membership"
 import { resolveTeamUserRef } from "@/lib/team-user-ref"
 import { resolveZone, zoneDay, zoneOffset } from "@exp/domain-contract/team-zone"
 import { appExtension } from "./package"
-import { expressApp } from "./express-run"
+import { expressApp } from "@exp/eengine/express-run"
 import { appAccessLevel, loadApp, readAppRecordRows, readRefLookups, storedKindOf, teamMemberNames } from "./records-service"
 import { allOn } from "@/db/all-on"
 

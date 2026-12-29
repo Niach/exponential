@@ -27,6 +27,7 @@ const setup = (bundle: Record<string, string | null> = {}, opts: Partial<RunnerO
     readBundle: async (name) => files[name] ?? null,
     openStorage: async () => ({ records, vault, blobs: new MemoryBlobStore() }),
     capabilities: [photos],
+    loadEngine: () => Promise.reject(new Error(`a format 6 app needs no engine`)),
     formFactor: `wide`,
     setTimeout: (fn) => timers.push(fn),
     clearTimeout: () => {},

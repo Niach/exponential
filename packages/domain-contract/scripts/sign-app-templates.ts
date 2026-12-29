@@ -62,7 +62,9 @@ export async function checkSignedSamples(): Promise<{ problems: string[]; unsign
 // converter's output (packages/eengine/fixtures/express-convert.json) signed by
 // the same pinned key: `<dir>/v7/<id>/package.json` + its assets beside it
 // (`seed.json`). Hosts read them after the flag day (#VAPP-197); until then the
-// format 6 files above stay the ones served.
+// format 6 files above stay the ones served. #AOS-3: `HAND_WRITTEN_7` are
+// written in format 7 (the Photobook's device ports): signed as they are.
+const HAND_WRITTEN_7: readonly string[] = [`photobook`]
 const v7Dir = (id: string) => join(root, fixture.dir, `v7`, id)
 const pinnedKey = fixture.signer.key.replace(/^ed25519:/, ``)
 
@@ -102,7 +104,7 @@ if (import.meta.main) {
     if (signed.author.key !== fixture.signer.key) throw new Error(`the seed's key ${signed.author.key} is not the pinned ${fixture.signer.key}`)
     writeFileSync(pathOf(id), `${JSON.stringify(signed, null, 2)}\n`)
     console.log(`signed ${fixture.dir}/${id}${fixture.fileSuffix}`)
-    const converted = convertPackage6({ file })
+    const converted = HAND_WRITTEN_7.includes(id) ? { envelope: JSON.parse(readFileSync(join(v7Dir(id), `package.json`), `utf8`)) as Record<string, unknown>, assets: {}, issues: [] } : convertPackage6({ file })
     mkdirSync(v7Dir(id), { recursive: true })
     for (const [path, text] of Object.entries(converted.assets)) writeFileSync(join(v7Dir(id), path), text)
     const env = await signEnvelope(converted.envelope, seed)
