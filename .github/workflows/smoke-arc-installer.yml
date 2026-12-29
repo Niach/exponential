@@ -32,6 +32,10 @@ on:
         description: Pack the newer version's programs again with this branch's arc.nsi
         type: boolean
         default: false
+      source:
+        description: Build exponential.exe from this commit, too (goes with repack)
+        type: boolean
+        default: false
   push:
     branches: ['exp/arc-installer**']
 
@@ -45,9 +49,9 @@ concurrency:
 env:
   OLDER: ${{ inputs.older || '0.14.220' }}
   NEWER: ${{ inputs.newer || '0.14.221' }}
-  EXPECT: ${{ inputs.expect || 'deaf' }}
-  # A push asks for it with the branch's name.
-  REPACK: ${{ inputs.repack || contains(github.ref_name, 'repack') }}
+  # A push asks with the branch's name: `repack`, or `hears` for all of it.
+  EXPECT: ${{ inputs.expect || (contains(github.ref_name, 'hears') && 'hears' || 'deaf') }}
+  REPACK: ${{ inputs.repack || inputs.source || contains(github.ref_name, 'repack') || contains(github.ref_name, 'hears') }}
 
 jobs:
   driver:
@@ -80,8 +84,37 @@ jobs:
           path: driver
           retention-days: 3
 
+  # As build-cli.yml builds it.
+  cli:
+    if: ${{ inputs.source || (github.event_name == 'push' && contains(github.ref_name, 'hears')) }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - uses: ./.github/actions/cargo-fetch
+      - name: Build
+        shell: bash
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          set -euo pipefail
+          export EXP_CLI_VERSION="$NEWER"
+          cargo build --release --locked --manifest-path apps/desktop/Cargo.toml -p exp-cli --message-format=json-render-diagnostics \
+            | jq -r 'select(.executable != null) | .executable' | tr -d '\r' > programs.txt
+          mkdir -p cli
+          cp "$(cygpath -u "$(grep -E '[\\/]exponential\.exe$' programs.txt | tail -1)")" cli/exponential.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli
+          path: cli
+          retention-days: 3
+
   windows:
-    needs: driver
+    needs: [driver, cli]
+    if: ${{ !cancelled() && needs.driver.result == 'success' && (needs.cli.result == 'success' || needs.cli.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -117,7 +150,14 @@ jobs:
             echo "$got"
           done
 
-      # The programs as released; the installer and what it adds, this branch's.
+      - uses: actions/download-artifact@v4
+        if: needs.cli.result == 'success'
+        with:
+          name: cli
+          path: ${{ runner.temp }}/cli
+
+      # The programs as released (exponential.exe from `cli` when that ran);
+      # the installer and what it adds, this branch's.
       - name: Pack the newer one again
         if: env.REPACK == 'true'
         shell: bash
@@ -126,6 +166,8 @@ jobs:
           setup="$(cygpath -u "$RUNNER_TEMP")/setup/$NEWER"
           mkdir -p "$setup/bin"
           7z e -y "-o$(cygpath -w "$setup/bin")" "$(cygpath -w "$setup/ARC-Setup.exe")" ARC.exe exponential.exe exponential-service.exe > /dev/null
+          own="$(cygpath -u "$RUNNER_TEMP")/cli/exponential.exe"
+          if [ -f "$own" ]; then cp "$own" "$setup/bin/exponential.exe"; echo "exponential.exe is this commit's"; fi
           ls -l "$setup/bin"
           pwsh -NoProfile -File apps/desktop/crates/arc-tray/packaging/vc-runtime.ps1 "$(cygpath -w "$setup/bin")"
           [ -x "C:/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis -y --no-progress
