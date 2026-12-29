@@ -272,7 +272,9 @@ fn choice_file(data_dir: &Path) -> Option<PathBuf> {
 pub const USAGE: &str = "  arcd genui                        the Interface and fallback models, the imported ones
   arcd genui import <file.gguf> --id <id> --name <name>
                                     import a private genUI model (stays on this machine)
-  arcd genui remove <id>            remove an imported model
+  arcd genui import <file.gguf> --id <id> --adapter
+                                    import our adapter for an imported model
+  arcd genui remove <id>            remove an imported model and its adapter
   arcd genui use <model> [--fallback <model>]
                                     a model: qwen3.5-4b, qwen3.5-2b, fable, opus, haiku or off
   arcd genui generate <request> [--data <json>] [--current <block>]";
@@ -322,6 +324,15 @@ pub fn cli(data_dir: &Path, args: &[String]) -> Result<String, String> {
         None | Some("status") => Ok(status(data_dir)),
         Some("import") => {
             let id = take(&mut rest, "--id")?.ok_or("name the model's id (--id), e.g. qwen3.5-4b")?;
+            if let Some(at) = rest.iter().position(|arg| arg == "--adapter") {
+                rest.remove(at);
+                no_flags(&rest)?;
+                let [file] = rest.as_slice() else {
+                    return Err("name one GGUF file".into());
+                };
+                genui_local::store::import_adapter(data_dir, Path::new(file), &id)?;
+                return Ok(format!("Imported the adapter for {id}. It stays on this machine."));
+            }
             let name = take(&mut rest, "--name")?.unwrap_or_else(|| id.clone());
             let version = take(&mut rest, "--version")?;
             let quant = take(&mut rest, "--quant")?;
@@ -440,8 +451,10 @@ pub fn status(data_dir: &Path) -> String {
     if models.is_empty() {
         out.push_str("models: none imported (`arcd genui import`)");
     }
+    let adapters = genui_local::weights::list(data_dir);
     for m in models {
-        out.push_str(&format!("model: {} · {} · {} bytes\n", m.id, m.name, m.bytes));
+        let adapter = if adapters.contains(&(m.id.clone(), true)) { " · with adapter" } else { "" };
+        out.push_str(&format!("model: {} · {} · {} bytes{adapter}\n", m.id, m.name, m.bytes));
     }
     out.trim_end().to_string()
 }
