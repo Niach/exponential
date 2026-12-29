@@ -1541,8 +1541,8 @@
         "file": "shots/chat-list/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 53390,
-        "sha256": "6a4d0144e9dfd16c99f3ec9717048d3dfe03c09e53afb69e659c09f2e3aea757"
+        "bytes": 51438,
+        "sha256": "84a9d0dd19c7f7c0d523ffc861a1b84899e7344ca4b80bebb42699f26b76206e"
       },
       "web": {
         "file": "shots/chat-list/web.webp",
@@ -1800,8 +1800,8 @@
         "file": "shots/chats/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 56876,
-        "sha256": "673f57375027226e9f41b33cae45c40c1f61cc3f11c65a67dbd39a059fe7c86d"
+        "bytes": 45358,
+        "sha256": "38bd1c9b6b9ece08f19d34d954d066760acb0801a737d17e571ca6a2b08e5f75"
       },
       "web": {
         "file": "shots/chats/web.webp",
