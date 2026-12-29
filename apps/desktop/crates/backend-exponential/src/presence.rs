@@ -67,6 +67,9 @@ pub fn beat(trpc: &TrpcClient, beat: &Beat) -> Result<BeatAnswer, WorkError> {
     if let Some(voice) = result.voice.and_then(|voice| serde_json::to_value(voice).ok()) {
         extra.insert("voice".to_string(), voice);
     }
+    if let Some(Ok(jobs)) = result.model_jobs.map(serde_json::to_value) {
+        extra.insert("modelJobs".to_string(), jobs);
+    }
     Ok(BeatAnswer {
         ok: result.ok,
         update_requested: result.update_requested,
@@ -85,6 +88,11 @@ pub fn beat(trpc: &TrpcClient, beat: &Beat) -> Result<BeatAnswer, WorkError> {
 /// The beat's `voice` block (the member's voice settings), when it came.
 pub fn beat_voice(answer: &BeatAnswer) -> Option<etalk::voice::VoiceSettings> {
     answer.extra.get("voice").and_then(|voice| serde_json::from_value(voice.clone()).ok())
+}
+
+/// #AOS-4: the beat's `modelJobs` (`Some(None)` = the person has no row).
+pub fn beat_model_jobs(answer: &BeatAnswer) -> Option<Option<api::model_jobs::StoredModelJobs>> {
+    answer.extra.get("modelJobs").and_then(|jobs| serde_json::from_value(jobs.clone()).ok())
 }
 
 /// A device command as the device worker runs it.

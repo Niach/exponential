@@ -1,0 +1,569 @@
+//! #AOS-4: ONE MODEL PER JOB, the pure half
+//! (`packages/domain-contract/fixtures/model-jobs.json`, whose `$comment`
+//! holds the rules; TS reference `src/model-jobs.ts`): the setting and its
+//! clamp, the picker rows, what a job runs on here and what the settings
+//! before #AOS-4 convert to. Replayed over every case list below.
+
+use std::sync::LazyLock;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+const MODEL_JOBS_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/model-jobs.json");
+
+static SPEC: LazyLock<Spec> = LazyLock::new(|| serde_json::from_str(MODEL_JOBS_JSON).expect("model-jobs.json parses"));
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Spec {
+    jobs: Vec<JobSpec>,
+    locals: Vec<LocalModel>,
+    local_low_ram: LowRam,
+    models: Vec<AccountModel>,
+    email_max: usize,
+    copy: SpecCopy,
+    legacy: LegacySpec,
+}
+
+#[derive(Deserialize)]
+struct LocalModel {
+    id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LowRam {
+    model: String,
+    instead_of: String,
+    below_ram_mb: u64,
+}
+
+#[derive(Deserialize)]
+struct AccountModel {
+    agent: String,
+    model: String,
+    label: String,
+}
+
+#[derive(Deserialize)]
+struct SpecCopy {
+    title: String,
+    off: String,
+    local: LocalCopy,
+}
+
+#[derive(Deserialize)]
+struct LocalCopy {
+    here: String,
+    elsewhere: String,
+    absent: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacySpec {
+    model: String,
+    small_local: Vec<String>,
+}
+
+/// Which local models a job takes: none, the plain ones, or the plain ones
+/// with our adapter.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum LocalKind {
+    None,
+    Base,
+    Adapter,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JobSpec {
+    job: ModelJob,
+    title: String,
+    subtitle: Option<String>,
+    icon: String,
+    off: bool,
+    local: LocalKind,
+    account: bool,
+    falls_back: bool,
+    preset: ModelPick,
+}
+
+/// The page's title (`copy.title`).
+pub fn title() -> &'static str {
+    &SPEC.copy.title
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelJob {
+    Interface,
+    ComputerUse,
+    Fallback,
+}
+
+impl ModelJob {
+    pub const ALL: [ModelJob; 3] = [ModelJob::Interface, ModelJob::ComputerUse, ModelJob::Fallback];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ModelJob::Interface => "interface",
+            ModelJob::ComputerUse => "computerUse",
+            ModelJob::Fallback => "fallback",
+        }
+    }
+
+    fn spec(self) -> &'static JobSpec {
+        SPEC.jobs.iter().find(|spec| spec.job == self).expect("model-jobs.json lists every job")
+    }
+}
+
+/// A job's pick. `email` names the account; without one, any signed-in login
+/// of the agent does (Computer use never has one: the session's own login).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ModelPick {
+    Off,
+    Local {
+        id: String,
+    },
+    Account {
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        email: Option<String>,
+        model: String,
+    },
+}
+
+/// The stored setting; a job without a pick reads as its preset.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelJobs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interface: Option<ModelPick>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub computer_use: Option<ModelPick>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<ModelPick>,
+}
+
+/// Reads through [`clamp`]: what this build doesn't know is no pick.
+impl<'de> Deserialize<'de> for ModelJobs {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(clamp(&Value::deserialize(d)?))
+    }
+}
+
+impl ModelJobs {
+    pub fn get(&self, job: ModelJob) -> Option<&ModelPick> {
+        match job {
+            ModelJob::Interface => self.interface.as_ref(),
+            ModelJob::ComputerUse => self.computer_use.as_ref(),
+            ModelJob::Fallback => self.fallback.as_ref(),
+        }
+    }
+
+    pub fn set(&mut self, job: ModelJob, pick: Option<ModelPick>) {
+        *match job {
+            ModelJob::Interface => &mut self.interface,
+            ModelJob::ComputerUse => &mut self.computer_use,
+            ModelJob::Fallback => &mut self.fallback,
+        } = pick;
+    }
+
+    /// The job's pick, its preset when none is stored.
+    pub fn pick(&self, job: ModelJob) -> ModelPick {
+        self.get(job).unwrap_or(&job.spec().preset).clone()
+    }
+}
+
+fn clamp_pick(spec: &JobSpec, input: &Value) -> Option<ModelPick> {
+    match input["kind"].as_str()? {
+        "off" => spec.off.then_some(ModelPick::Off),
+        "local" => {
+            let id = input["id"].as_str()?;
+            (spec.local != LocalKind::None && SPEC.locals.iter().any(|local| local.id == id))
+                .then(|| ModelPick::Local { id: id.to_string() })
+        }
+        "account" => {
+            let (agent, model) = (input["agent"].as_str()?, input["model"].as_str()?);
+            let model = crate::contract::CODING_MODEL_RETIRED
+                .iter()
+                .find(|(retired, _)| *retired == model)
+                .map_or(model, |(_, successor)| successor);
+            SPEC.models.iter().find(|known| known.agent == agent && known.model == model)?;
+            let email = input["email"].as_str().filter(|_| spec.account).unwrap_or("").trim();
+            (email.chars().count() <= SPEC.email_max).then(|| ModelPick::Account {
+                agent: agent.to_string(),
+                email: (!email.is_empty()).then(|| email.to_string()),
+                model: model.to_string(),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The clamp of the server and of every reader: a job or pick it doesn't
+/// know is dropped, never an error.
+pub fn clamp(input: &Value) -> ModelJobs {
+    let mut out = ModelJobs::default();
+    for spec in &SPEC.jobs {
+        out.set(spec.job, clamp_pick(spec, &input[spec.job.id()]));
+    }
+    out
+}
+
+fn email_key(email: Option<&str>) -> String {
+    email.unwrap_or("").trim().to_lowercase()
+}
+
+/// The option key a picker holds for a pick.
+pub fn pick_key(pick: &ModelPick) -> String {
+    match pick {
+        ModelPick::Off => "off".to_string(),
+        ModelPick::Local { id } => format!("local:{id}"),
+        ModelPick::Account { agent, email, model } => format!("account:{agent}:{model}:{}", email_key(email.as_deref())),
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentLogin {
+    pub agent: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    pub signed_in: bool,
+}
+
+/// A local model on a computer, `adapter` = ours is there too.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct LocalHere {
+    pub id: String,
+    pub adapter: bool,
+}
+
+// ---- the picker rows ------------------------------------------------------
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Context {
+    pub jobs: ModelJobs,
+    /// The logins of the person's computers (one computer's when `here`).
+    pub accounts: Vec<AgentLogin>,
+    /// The local models there: absent = not downloaded.
+    pub locals: Vec<LocalHere>,
+    /// The client is the computer itself.
+    pub here: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ModelOption {
+    pub key: String,
+    pub label: String,
+    pub description: Option<String>,
+    pub pick: ModelPick,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ModelJobRow {
+    pub job: ModelJob,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub icon: String,
+    pub value: String,
+    pub options: Vec<ModelOption>,
+}
+
+fn option(pick: ModelPick, ctx: &Context) -> ModelOption {
+    let copy = &SPEC.copy;
+    let (label, description) = match &pick {
+        ModelPick::Off => (copy.off.clone(), None),
+        ModelPick::Local { id } => {
+            let label = SPEC.locals.iter().find(|local| local.id == *id).map_or(id, |local| &local.name);
+            let where_ = if !ctx.locals.iter().any(|local| local.id == *id) {
+                &copy.local.absent
+            } else if ctx.here {
+                &copy.local.here
+            } else {
+                &copy.local.elsewhere
+            };
+            (label.clone(), Some(where_.clone()))
+        }
+        ModelPick::Account { agent, email, model } => {
+            let known = SPEC.models.iter().find(|known| known.agent == *agent && known.model == *model);
+            (known.map_or(model, |known| &known.label).clone(), email.clone())
+        }
+    };
+    ModelOption { key: pick_key(&pick), label, description, pick }
+}
+
+/// The three rows, in order.
+pub fn view(ctx: &Context) -> Vec<ModelJobRow> {
+    SPEC.jobs
+        .iter()
+        .map(|spec| {
+            let mut picks = Vec::new();
+            if spec.off {
+                picks.push(ModelPick::Off);
+            }
+            for LocalModel { id, .. } in &SPEC.locals {
+                let adapter = ctx.locals.iter().any(|local| local.id == *id && local.adapter);
+                if spec.local == LocalKind::Base || (spec.local == LocalKind::Adapter && adapter) {
+                    picks.push(ModelPick::Local { id: id.clone() });
+                }
+            }
+            let account = |known: &AccountModel, email: Option<String>| ModelPick::Account {
+                agent: known.agent.clone(),
+                email,
+                model: known.model.clone(),
+            };
+            if spec.account {
+                for login in ctx.accounts.iter().filter(|login| login.signed_in) {
+                    let email = login.email.as_deref().map(str::trim).filter(|email| !email.is_empty());
+                    let models = SPEC.models.iter().filter(|known| known.agent == login.agent);
+                    picks.extend(models.map(|known| account(known, email.map(str::to_string))));
+                }
+            } else {
+                picks.extend(SPEC.models.iter().map(|known| account(known, None)));
+            }
+            let stored = ctx.jobs.pick(spec.job);
+            let value = pick_key(&stored);
+            // A pick no list offers now (its login is gone) stays visible.
+            picks.push(stored);
+            let mut options: Vec<ModelOption> = Vec::new();
+            for next in picks.into_iter().map(|pick| option(pick, ctx)) {
+                if !options.iter().any(|known| known.key == next.key) {
+                    options.push(next);
+                }
+            }
+            ModelJobRow {
+                job: spec.job,
+                title: spec.title.clone(),
+                subtitle: spec.subtitle.clone(),
+                icon: spec.icon.clone(),
+                value,
+                options,
+            }
+        })
+        .collect()
+}
+
+// ---- what a job runs on ---------------------------------------------------
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Availability {
+    pub accounts: Vec<AgentLogin>,
+    pub locals: Vec<LocalHere>,
+    /// The llama.cpp runtime is installed.
+    pub local_runtime: bool,
+    /// Total RAM in MiB; `None` = unknown.
+    #[serde(default)]
+    pub ram_mb: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ModelRun {
+    Local {
+        id: String,
+        /// With our adapter; the plain model without.
+        adapter: bool,
+    },
+    Account {
+        agent: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        email: Option<String>,
+        model: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SkipReason {
+    NoLogin,
+    NotDownloaded,
+    NoAdapter,
+    NoRuntime,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Skipped {
+    pub pick: ModelPick,
+    pub reason: SkipReason,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ModelChain {
+    /// The job isn't Off.
+    pub on: bool,
+    /// The usable models, in the order they are tried.
+    pub chain: Vec<ModelRun>,
+    /// What was passed over and why.
+    pub skipped: Vec<Skipped>,
+}
+
+/// `None` = Off.
+fn resolve(spec: &JobSpec, pick: &ModelPick, a: &Availability) -> Option<Result<ModelRun, SkipReason>> {
+    match pick {
+        ModelPick::Off => None,
+        ModelPick::Account { agent, email, model } => {
+            let want = email_key(email.as_deref());
+            let signed_in = !spec.account
+                || a.accounts.iter().any(|login| {
+                    login.signed_in && login.agent == *agent && (want.is_empty() || email_key(login.email.as_deref()) == want)
+                });
+            Some(if signed_in {
+                Ok(ModelRun::Account { agent: agent.clone(), email: email.clone(), model: model.clone() })
+            } else {
+                Err(SkipReason::NoLogin)
+            })
+        }
+        ModelPick::Local { id } => {
+            let adapter = spec.local == LocalKind::Adapter;
+            let usable = |id: &str| a.locals.iter().any(|local| local.id == id && (!adapter || local.adapter));
+            let low = &SPEC.local_low_ram;
+            let small = a.ram_mb.is_some_and(|mb| mb < low.below_ram_mb);
+            let id = if small && *id == low.instead_of && usable(&low.model) { &low.model } else { id };
+            Some(if !a.locals.iter().any(|local| local.id == *id) {
+                Err(SkipReason::NotDownloaded)
+            } else if !usable(id) {
+                Err(SkipReason::NoAdapter)
+            } else if !a.local_runtime {
+                Err(SkipReason::NoRuntime)
+            } else {
+                Ok(ModelRun::Local { id: id.clone(), adapter })
+            })
+        }
+    }
+}
+
+/// Two entries of a chain are the same model.
+fn same_run(a: &ModelRun, b: &ModelRun) -> bool {
+    match (a, b) {
+        (
+            ModelRun::Account { agent, email, model },
+            ModelRun::Account { agent: agent_b, email: email_b, model: model_b },
+        ) => agent == agent_b && model == model_b && email_key(email.as_deref()) == email_key(email_b.as_deref()),
+        _ => a == b,
+    }
+}
+
+/// What `job` runs on here: its pick, then (when it falls back) the
+/// Emergency fallback.
+pub fn chain(jobs: &ModelJobs, job: ModelJob, a: &Availability) -> ModelChain {
+    let spec = job.spec();
+    let pick = jobs.pick(job);
+    let mut out = ModelChain { on: pick != ModelPick::Off, ..Default::default() };
+    if !out.on {
+        return out;
+    }
+    let mut tries = vec![(spec, pick)];
+    if spec.falls_back {
+        tries.push((ModelJob::Fallback.spec(), jobs.pick(ModelJob::Fallback)));
+    }
+    for (spec, pick) in tries {
+        match resolve(spec, &pick, a) {
+            None => {}
+            Some(Err(reason)) => out.skipped.push(Skipped { pick, reason }),
+            Some(Ok(run)) if out.chain.iter().any(|known| same_run(known, &run)) => {}
+            Some(Ok(run)) => out.chain.push(run),
+        }
+    }
+    out
+}
+
+// ---- the settings before #AOS-4 -------------------------------------------
+
+/// The old values, as their files hold them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Legacy {
+    pub computer_use_model: Option<String>,
+    pub genui_model: Option<String>,
+    pub genui_fallback: Option<String>,
+}
+
+/// What a computer chose before #AOS-4, or nothing when it never chose: the
+/// old files write their defaults out too, so a default is no choice.
+/// `email` = the login those models ran on.
+pub fn from_legacy(old: &Legacy, email: Option<&str>) -> ModelJobs {
+    let LegacySpec { model: haiku, small_local } = &SPEC.legacy;
+    let set = |value: &Option<String>| value.clone().filter(|value| !value.is_empty());
+    let pick = |value: &str| {
+        if value == "off" {
+            serde_json::json!({ "kind": "off" })
+        } else if value == "local" || value.starts_with("local:") {
+            let small = small_local.iter().any(|suffix| value.ends_with(suffix.as_str()));
+            let low = &SPEC.local_low_ram;
+            serde_json::json!({ "kind": "local", "id": if small { &low.model } else { &low.instead_of } })
+        } else {
+            serde_json::json!({ "kind": "account", "agent": "claude", "email": email, "model": value })
+        }
+    };
+    let (model, computer) = (set(&old.genui_model), set(&old.computer_use_model));
+    let fallback = set(&old.genui_fallback).unwrap_or_else(|| haiku.clone());
+    let mut jobs = serde_json::Map::new();
+    if model.as_deref().is_some_and(|model| model != "off") || fallback != *haiku {
+        jobs.insert("fallback".into(), pick(&fallback));
+    }
+    if let Some(model) = &model {
+        jobs.insert("interface".into(), pick(model));
+    }
+    if let Some(computer) = computer.filter(|computer| computer != haiku) {
+        jobs.insert("computerUse".into(), pick(&computer));
+    }
+    clamp(&Value::Object(jobs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn replay(key: &str, run: impl Fn(&Value) -> Value) {
+        let fixture: Value = serde_json::from_str(MODEL_JOBS_JSON).unwrap();
+        let cases = fixture[key].as_array().expect(key);
+        assert!(!cases.is_empty(), "{key}");
+        for case in cases {
+            assert_eq!(run(case), case["expect"], "{key}: {}", case["name"]);
+        }
+    }
+
+    fn read<T: serde::de::DeserializeOwned>(value: &Value) -> T {
+        serde_json::from_value(value.clone()).expect("case reads")
+    }
+
+    fn json(value: impl Serialize) -> Value {
+        serde_json::to_value(value).unwrap()
+    }
+
+    #[test]
+    fn replays_the_clamp_cases() {
+        replay("clampCases", |case| json(clamp(&case["input"])));
+    }
+
+    #[test]
+    fn replays_the_view_cases() {
+        replay("viewCases", |case| json(view(&read(&case["ctx"]))));
+    }
+
+    #[test]
+    fn replays_the_chain_cases() {
+        replay("chainCases", |case| json(chain(&read(&case["jobs"]), read(&case["job"]), &read(&case["availability"]))));
+    }
+
+    #[test]
+    fn replays_the_legacy_cases() {
+        replay("legacyCases", |case| json(from_legacy(&read(&case["old"]), case["email"].as_str())));
+    }
+
+    #[test]
+    fn every_job_is_in_the_fixture_under_its_id() {
+        assert_eq!(SPEC.jobs.iter().map(|spec| spec.job).collect::<Vec<_>>(), ModelJob::ALL);
+        for job in ModelJob::ALL {
+            assert_eq!(json(job), job.id());
+        }
+        assert_eq!(title(), "Models");
+    }
+}

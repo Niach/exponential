@@ -130,6 +130,23 @@ pub fn save_settings(data_dir: &Path, settings: &GenuiSettings) -> Result<GenuiS
     Ok(clamped)
 }
 
+/// #AOS-4: hand what this ARC draws with to the computer's ONE model per
+/// job, once. A file never written means `local`, then the default fallback:
+/// that is what it drew with. The desktop app's own choice goes first.
+fn convert(data_dir: &Path, choice: &Path) -> std::io::Result<()> {
+    use coding::model_jobs::{self, Source};
+    model_jobs::convert_settings(data_dir)?;
+    let settings = load_settings(data_dir);
+    let old = domain::model_jobs::Legacy {
+        genui_model: Some(model::model_value(&settings)),
+        genui_fallback: Some(model::fallback_value(&settings)),
+        computer_use_model: None,
+    };
+    let picked = Choice::load(choice, CodingAgent::Claude);
+    let login = picked.account.filter(|_| picked.agent == CodingAgent::Claude);
+    model_jobs::convert(data_dir, Source::Genui, &old, login.as_deref())
+}
+
 // --- the tool ------------------------------------------------------------
 
 /// arcd's `generate_ui`: the settings, how to probe, how to call.
@@ -195,6 +212,9 @@ impl Genui {
     /// now (in the background) when a model is imported, not at the first
     /// call.
     pub fn start(data_dir: &Path, choice: PathBuf) -> Option<Arc<Genui>> {
+        if let Err(err) = convert(data_dir, &choice) {
+            log::warn!("genui: converting {SETTINGS_FILE}: {err}");
+        }
         let genui = Self::for_machine(data_dir, Some(choice))?;
         if !genui_local::store::list(data_dir).is_empty() {
             genui_local::local::ensure_runtime_async(data_dir, false);
@@ -720,6 +740,33 @@ mod tests {
 
     fn never_local() -> LocalAsk {
         Arc::new(|_: &str, _: &Value, _: Pass<'_>| -> Result<String, String> { panic!("no local call expected") })
+    }
+
+    /// An ARC whose genui.json was never written goes on drawing: the 4B
+    /// with our adapter, then Haiku. Switched off by hand stays off.
+    #[test]
+    fn the_first_start_converts_what_the_arc_drew_with() {
+        for (tag, file, want) in [
+            (
+                "never",
+                None,
+                json!({
+                    "interface": { "kind": "local", "id": "qwen3.5-4b" },
+                    "fallback": { "kind": "account", "agent": "claude", "model": "haiku" },
+                }),
+            ),
+            ("off", Some(r#"{"genuiModel":"off","genuiFallback":null}"#), json!({ "interface": { "kind": "off" } })),
+        ] {
+            let dir = std::env::temp_dir().join(format!("arc-genui-convert-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            if let Some(file) = file {
+                std::fs::write(settings_path(&dir), file).unwrap();
+            }
+            convert(&dir, &dir.join("agent.json")).unwrap();
+            assert_eq!(serde_json::to_value(coding::model_jobs::load(&dir)).unwrap(), want, "{tag}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

@@ -1313,6 +1313,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         }
                         pending_update = Some(PendingUpdate::new(UpdateTrigger::Requested));
                     }
+                    let model_jobs = backend_exponential::presence::beat_model_jobs(&result);
                     // EXP-481: the beat's work pull — commands + (on stamp
                     // mismatch) the authoritative launch defaults.
                     if !result.commands.is_empty() {
@@ -1333,6 +1334,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         // dirty push (offline save) must still retry at beat
                         // cadence, not just the slow doctor tick.
                         device_worker.send(DeviceWork::ReconcileLocal).ok();
+                    }
+                    if let Some(row) = model_jobs {
+                        device_worker.send(DeviceWork::ModelJobs(row)).ok();
                     }
                 }
                 // #EXP-2161: the key is gone (the space ended, or a newer
@@ -2555,6 +2559,9 @@ enum DeviceWork {
     /// No fresh server copy this cycle — still detect + push local edits
     /// (hand-edited settings.json, marker left dirty by an offline push).
     ReconcileLocal,
+    /// #AOS-4: the person's model per job as a beat brought it (`None` = no
+    /// row), after the launch defaults: the old values convert from those.
+    ModelJobs(Option<api::model_jobs::StoredModelJobs>),
     /// Pending commands pulled off a heartbeat. Redelivery until completed
     /// is the server's idempotency model — repeats are expected and safe.
     Commands(Vec<api::devices::PendingCommand>),
@@ -2605,6 +2612,9 @@ fn spawn_device_worker(
                         marker.synced_at.clone().as_deref(),
                         marker.synced_at.is_some(),
                     );
+                }
+                DeviceWork::ModelJobs(row) => {
+                    crate::model_jobs::sync(&ctx.trpc, &ctx.data_dir, &ctx.account.id, row.as_ref());
                 }
                 DeviceWork::Commands(commands) => {
                     for command in commands {

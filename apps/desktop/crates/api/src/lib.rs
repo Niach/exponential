@@ -83,6 +83,7 @@ pub mod mcp_clients;
 pub mod member_spaces;
 pub mod mcp_servers;
 pub mod mcp_tools;
+pub mod model_jobs;
 pub mod notifications;
 pub mod onboarding;
 pub mod opener;
