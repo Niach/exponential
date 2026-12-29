@@ -26,7 +26,8 @@ import { assertTeamMember } from "@/lib/team-membership"
 import { resolveTeamUserRef } from "@/lib/team-user-ref"
 import { resolveZone, zoneDay, zoneOffset } from "@exp/domain-contract/team-zone"
 import { appExtension } from "./package"
-import { appAccessLevel, loadApp, readAppRecordRows, readRefLookups, teamMemberNames } from "./records-service"
+import { expressApp } from "./express-run"
+import { appAccessLevel, loadApp, readAppRecordRows, readRefLookups, storedKindOf, teamMemberNames } from "./records-service"
 import { allOn } from "@/db/all-on"
 
 // #FEED-218: an app screen RESOLVED on the server, as one viewer sees it:
@@ -184,6 +185,25 @@ export async function serverSourceStore(teamId: string, viewerId: string, wanted
   } as SourceStore
 }
 
+/** #FEED-420: the screens' package of the version asked for. A format 7
+ *  version lands on `express_draft` / `express` and leaves the format 6
+ *  columns on the last format 6 save, so the envelope wins whenever the app
+ *  has one (painted as the clients paint it: `expressApp`'s view); one the
+ *  host refuses is an error, never the older format 6 screens. */
+function screensPackage(app: App, published: boolean): AppPackage {
+  const envelope = published ? app.express : (app.expressDraft ?? app.express)
+  if (envelope) {
+    const express = expressApp(envelope)
+    if (!express) throw new TRPCError({ code: `BAD_REQUEST`, message: `The app's format 7 package is refused: save it again` })
+    return express.view as unknown as AppPackage
+  }
+  const stored = published ? app.package : (app.draftPackage ?? app.package)
+  if (!stored) throw new TRPCError({ code: `BAD_REQUEST`, message: published ? `The app is not published yet` : `The app has no version yet` })
+  const pkg = stored as unknown as AppPackage
+  if (pkg.formatVersion !== PACKAGE_FORMAT_VERSION) throw new TRPCError({ code: `BAD_REQUEST`, message: `The app's package is format version ${String(pkg.formatVersion)}; ${PACKAGE_FORMAT_VERSION} is required` })
+  return pkg
+}
+
 /** The screen, resolved and bound as the viewer (see the file comment). */
 export async function resolveAppScreen(input: ResolveAppScreenInput, executor: Executor = defaultDb): Promise<ResolvedAppScreen> {
   const caller = await assertTeamMember(input.userId, input.teamId)
@@ -201,10 +221,7 @@ export async function resolveAppScreen(input: ResolveAppScreenInput, executor: E
   const access = await appAccessLevel(executor, app.id, viewerId)
   if (access === `none`) throw new TRPCError({ code: `NOT_FOUND`, message: `That member has no access to this app` })
 
-  const stored = input.version === `published` ? app.package : (app.draftPackage ?? app.package)
-  if (!stored) throw new TRPCError({ code: `BAD_REQUEST`, message: input.version === `published` ? `The app is not published yet` : `The app has no version yet` })
-  const pkg = stored as unknown as AppPackage
-  if (pkg.formatVersion !== PACKAGE_FORMAT_VERSION) throw new TRPCError({ code: `BAD_REQUEST`, message: `The app's package is format version ${String(pkg.formatVersion)}; ${PACKAGE_FORMAT_VERSION} is required` })
+  const pkg = screensPackage(app, input.version === `published`)
   const version = input.version === `published` ? app.publishedVersion : app.headVersion
   const screen = resolveScreen(pkg as { screens?: unknown }, input.screen ?? null, input.params ?? null)
   const templateIds = Object.keys((pkg as { templates?: Record<string, unknown> }).templates ?? {})
@@ -252,11 +269,12 @@ export async function resolveAppScreen(input: ResolveAppScreenInput, executor: E
       (async () => {
         try {
           const target = query.app ? await loadApp(executor, { slug: query.app, teamId: app.teamId }) : app
-          const kind = query.from ?? source.name
+          // #FEED-420: a format 7 screen names `Entry`; the rows (and the refs) keep the stored spelling (`entry`).
+          const kind = storedKindOf(target, query.from ?? source.name)
           const { rows } = await readAppRecordRows(target, kind, {}, viewerId, executor)
           const lookups = await readRefLookups(target, kind, { expand: query.expand }, rows, viewerId, executor)
           const ms = Date.now()
-          const value = recordsValue(lookups.targets.length ? [...rows, ...lookups.targets] : (rows as RecordRow[]), query, {
+          const value = recordsValue(lookups.targets.length ? [...rows, ...lookups.targets] : (rows as RecordRow[]), { ...query, from: kind }, {
             me: viewerId,
             names: await names,
             now: new Date(ms).toISOString(),
