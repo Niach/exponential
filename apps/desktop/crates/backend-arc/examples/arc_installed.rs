@@ -7,15 +7,17 @@
 //! `arc_installed install <older ARC-Setup.exe> <newer ARC-Setup.exe> <older version>
 //! <newer version> <window-windows.ps1> <dir for pictures and the report>`
 //!
-//! `arc_installed voice <ARC-Setup.exe> <version> deaf|hears <window-windows.ps1>
-//! <dir>`: whether a computer without Microsoft's Visual C++ runtime hears a
-//! question. It takes the runtime's files out of `System32` first, and for
+//! `arc_installed voice <older ARC-Setup.exe> <newer ARC-Setup.exe> <older version>
+//! <newer version> deaf|hears <window-windows.ps1> <dir>`: whether the newer one
+//! hears a question on a computer without Microsoft's Visual C++ runtime. It takes the runtime's files out of `System32` first, and for
 //! `deaf` puts them back at the end: then it has to hear.
 //!
 //! The server is the stand-in of `tests/rig`, the agent the real `claude` with
 //! a stand-in for its API. What the installer starts is never replaced. Only
 //! for the scan this program runs the installed `exponential.exe __tray`
 //! itself, which the ARC app runs otherwise: so it reads the code to scan.
+//! The older version shows it in both runs: up to 0.14.221 a phone in the same
+//! network needs no relay for that, and there is none here (#700).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -518,7 +520,7 @@ async fn asks_five_times(phone: &mut Phone, computer: EndpointId, first: u32) ->
     all
 }
 
-async fn voice(rig: &Rig, setup: &Path, version_of: &str, deaf: bool, data: &Path, server: &rig::Shared, session: &str) -> Res {
+async fn voice(rig: &Rig, given: &Given, deaf: bool, data: &Path, server: &rig::Shared, session: &str) -> Res {
     let mut seed = [0u8; 2];
     getrandom::fill(&mut seed).unwrap();
     let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
@@ -529,16 +531,22 @@ async fn voice(rig: &Rig, setup: &Path, version_of: &str, deaf: bool, data: &Pat
     step("1. Windows without the Visual C++ runtime", 60);
     take_runtime()?;
 
-    step(&format!("2. Install {version_of}, scan, connect"), 420);
+    step(&format!("2. Install {}, scan, connect, install {} over it", given.old, given.new), 600);
     std::fs::create_dir_all(data).unwrap();
     std::fs::write(data.join("settings.json"), "{\"cliAutoUpdate\": false}\n").unwrap();
-    rig.install(setup, version_of)?;
-    is_installed(version_of)?;
+    rig.install(&given.older, &given.old)?;
+    is_installed(&given.old)?;
+    let computer = scans(rig, data, server, session, &mut phone, &other).await?;
+    check("the phone picks Claude", phone.say(computer, Say::AgentUse { who: "claude".into(), account: None, model: None }).await)?;
+
+    let before = service(data).ok_or("the service doesn't run")?;
+    rig.install(&given.newer, &given.new)?;
+    is_installed(&given.new)?;
     if deaf {
         check("the installer brought none of the files", runtime_files().is_empty())?;
     }
-    let computer = scans(rig, data, server, session, &mut phone, &other).await?;
-    check("the phone picks Claude", phone.say(computer, Say::AgentUse { who: "claude".into(), account: None, model: None }).await)?;
+    runs_the_new_one(data, before, 150)?;
+    meets(&phone, &other, computer, data)?;
 
     step("3. It loads what hearing needs", 1500);
     let store = data.join("arc").join(hex::encode(computer.as_bytes()));
@@ -603,10 +611,10 @@ async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (script, out) = match args.as_slice() {
-        ["install", _, _, _, _, script, out] | ["voice", _, _, "deaf" | "hears", script, out] => (PathBuf::from(script), PathBuf::from(out)),
+        ["install", _, _, _, _, script, out] | ["voice", _, _, _, _, "deaf" | "hears", script, out] => (PathBuf::from(script), PathBuf::from(out)),
         _ => {
             eprintln!("arc_installed install <older setup> <newer setup> <older version> <newer version> <window-windows.ps1> <out dir>");
-            eprintln!("arc_installed voice <setup> <version> deaf|hears <window-windows.ps1> <out dir>");
+            eprintln!("arc_installed voice <older setup> <newer setup> <older version> <newer version> deaf|hears <window-windows.ps1> <out dir>");
             std::process::exit(2);
         }
     };
@@ -623,10 +631,10 @@ async fn main() {
     let data = api::default_data_dir();
     let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
     let went = tokio::spawn(async move {
+        let given = Given { older: (&args[1]).into(), newer: (&args[2]).into(), old: args[3].clone(), new: args[4].clone() };
         let went = if args[0] == "voice" {
-            voice(&rig, args[1].as_ref(), &args[2], args[3] == "deaf", &data, &server, &session).await
+            voice(&rig, &given, args[5] == "deaf", &data, &server, &session).await
         } else {
-            let given = Given { older: (&args[1]).into(), newer: (&args[2]).into(), old: args[3].clone(), new: args[4].clone() };
             run(&rig, &given, &data, &server, &session).await
         };
         if went.is_err() {

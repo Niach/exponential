@@ -21,7 +21,7 @@ on:
         description: The version that is installed first (the tag cli-test-v… or cli-v…)
         default: "0.14.220"
       newer:
-        description: The version installed over it, also the one `voice` takes
+        description: The version installed over it, also the one `voice` asks
         default: "0.14.221"
       expect:
         description: What `voice` has to find without the runtime's files
@@ -138,7 +138,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for version in $([ "$RUN" = voice ] && echo "$NEWER" || echo "$OLDER $NEWER"); do
+          for version in "$OLDER" "$NEWER"; do
             dir="$(cygpath -u "$RUNNER_TEMP")/setup/$version"
             mkdir -p "$dir"
             got=""
@@ -230,7 +230,7 @@ jobs:
           $given = if ($env:RUN -eq 'install') {
             'install', "$setup\$env:OLDER\ARC-Setup.exe", "$setup\$env:NEWER\ARC-Setup.exe", $env:OLDER, $env:NEWER, $script, $out
           } else {
-            'voice', "$setup\$env:NEWER\ARC-Setup.exe", $env:NEWER, $env:EXPECT, $script, $out
+            'voice', "$setup\$env:OLDER\ARC-Setup.exe", "$setup\$env:NEWER\ARC-Setup.exe", $env:OLDER, $env:NEWER, $env:EXPECT, $script, $out
           }
           # Into files: a pipe stays open as long as the ARC it started runs.
           $run = Start-Process $program -ArgumentList $given -NoNewWindow -PassThru -RedirectStandardOutput "$out\log.txt" -RedirectStandardError "$out\errors.txt"
