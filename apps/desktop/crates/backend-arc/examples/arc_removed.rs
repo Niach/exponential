@@ -199,8 +199,19 @@ mod unix {
 
     /// Asks by tapping a button.
     async fn answered(phone: &mut Phone, other: &Phone, computer: EndpointId, data: &Path) -> bool {
-        if service(data).is_none() || meets(phone, other, computer, data).is_err() || !phone.say(computer, Say::AgentLinkCancel).await {
-            return false;
+        // A new worker takes some seconds until it is found.
+        let from = Instant::now();
+        loop {
+            if service(data).is_none() {
+                return false;
+            }
+            if meets(phone, other, computer, data).is_ok() && phone.say(computer, Say::AgentLinkCancel).await {
+                break;
+            }
+            if from.elapsed() > Duration::from_secs(60) {
+                println!("the service runs, and the phone doesn't reach it");
+                return false;
+            }
         }
         let asked = async {
             let mut arc = phone.arc(computer).await;
@@ -373,7 +384,7 @@ mod unix {
         watch(out.clone(), || ours().iter().map(|one| format!("{one:?}")).collect());
         let (address, server) = rig::serve();
         let session = server.lock().unwrap().sign_up(EMAIL);
-        let env = vec![("EXP_INSTANCE", address), ("EXP_DIAGNOSTICS", "0".to_string()), ("RUST_LOG", "info".to_string())];
+        let env = vec![("EXP_INSTANCE", address), ("EXP_DIAGNOSTICS", "0".to_string()), ("RUST_LOG", "info,zbus=warn,tracing=warn".to_string())];
         let data = api::default_data_dir();
         let given = Given { way: way.clone(), package: package.clone(), version: version.clone(), env };
         let went = tokio::spawn(async move {
