@@ -771,6 +771,7 @@ impl Tray {
                 // Read: on with the first setup, else that was it.
                 Some(Setup::Left(_)) if self.first && self.entry().is_some() => self.steps(),
                 Some(Setup::Left(_)) => self.setup = None,
+                Some(Setup::Steps { .. }) if self.get_part() => {}
                 _ => {
                     self.hear_again();
                     self.start_service();
@@ -780,7 +781,7 @@ impl Tray {
             "need" => {
                 if runner_core::host::daemon_pid(&self.data_dir).is_none() {
                     self.start_service();
-                } else {
+                } else if !self.get_part() {
                     self.hear_again();
                     self.steps();
                 }
@@ -859,6 +860,16 @@ impl Tray {
     /// The setup window, on whatever is missing.
     fn deaf(&self) -> bool {
         self.info.as_ref().is_some_and(|info| info.voice == answers::Voice::Deaf)
+    }
+
+    /// Opens the page of a part of Windows that is missing; once it is there
+    /// the service hears by itself. `false` = that isn't it.
+    fn get_part(&self) -> bool {
+        let Some(link) = view::get_part(self.info.as_ref()) else { return false };
+        if let Err(err) = open::that_detached(link) {
+            log::warn!("tray: open {link}: {err}");
+        }
+        true
     }
 
     /// The service tries again to fetch and load what hearing needs.

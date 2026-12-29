@@ -2,6 +2,7 @@
 //! screens (`ui/package.json`) and the words in it. Pure.
 
 use backend_arc::answers::{Info, Speaks, State, Voice, Who};
+use etalk_crispasr::windows_parts::Missing;
 use serde_json::{json, Value};
 
 /// Where the setup window is.
@@ -252,6 +253,15 @@ const SIGN_IN: &str = "Sign in to Exponential";
 
 pub const DEAF: &str = "This computer can’t hear yet";
 const CANNOT_HEAR: &str = "Can’t hear yet";
+const INSTALL: &str = "Install";
+const OPEN_SETTINGS: &str = "Open settings";
+
+/// The page behind [`INSTALL`] and [`OPEN_SETTINGS`]: a part of Windows is all
+/// that is missing, and only the person can install it.
+pub fn get_part(info: Option<&Info>) -> Option<&'static str> {
+    let info = info.filter(|info| cannot_hear(info))?;
+    if let Speaks::Needs(missing) = &info.speaks { Some(missing.link()) } else { None }
+}
 
 /// Everybody is signed in, only hearing is missing.
 fn cannot_hear(info: &Info) -> bool {
@@ -278,11 +288,13 @@ pub fn no_voice() -> (String, &'static str) {
 fn voice(info: &Info) -> Value {
     let voice = info.voice;
     if hearing_failed(voice, possible()) {
-        let line = match &info.speaks {
-            Speaks::NoRoom(need) => format!("Voice needs {need} of free space. Make room, then try again."),
-            _ => "Voice didn’t load. Check your internet connection, then try again.".into(),
+        let (line, button) = match &info.speaks {
+            Speaks::NoRoom(need) => (format!("Voice needs {need} of free space. Make room, then try again."), "Try again"),
+            Speaks::Needs(Missing::VisualCpp) => ("To hear you, ARC needs a free part from Microsoft (Visual C++). Install it, then come back here.".into(), INSTALL),
+            Speaks::Needs(Missing::MediaFeatures) => ("To hear you, ARC needs Windows’ Media Feature Pack. Add it under Optional features, then restart this computer.".into(), OPEN_SETTINGS),
+            _ => ("Voice didn’t load. Check your internet connection, then try again.".into(), "Try again"),
         };
-        return screen("trouble", json!({"title": DEAF, "line": line, "button": "Try again", "hasLater": true, "later": "Later"}));
+        return screen("trouble", json!({"title": DEAF, "line": line, "button": button, "hasLater": true, "later": "Later"}));
     }
     let percent = if let Voice::Loading(percent) = voice { percent } else { None };
     let text = percent.map_or_else(|| "Getting voice ready…".to_string(), |percent| format!("Getting voice ready… {percent}%"));
@@ -363,7 +375,13 @@ fn need(computer: &Computer, info: Option<&Info>) -> Option<Need> {
     let Some(who) = info.who else { return need("Who should answer?", "", "Choose") };
     match state(info, who) {
         State::Ready if cannot_hear(info) => {
-            need(DEAF, if matches!(info.speaks, Speaks::NoRoom(_)) { "There isn’t enough free space." } else { "Voice didn’t load." }, "Try again")
+            let (line, button) = match info.speaks {
+                Speaks::NoRoom(_) => ("There isn’t enough free space.", "Try again"),
+                Speaks::Needs(Missing::VisualCpp) => ("A part from Microsoft is missing.", INSTALL),
+                Speaks::Needs(Missing::MediaFeatures) => ("Windows’ Media Feature Pack is missing.", OPEN_SETTINGS),
+                _ => ("Voice didn’t load.", "Try again"),
+            };
+            need(DEAF, line, button)
         }
         State::Ready | State::Starting => None,
         State::Approve(_) => need("Approve this computer", "Exponential waits for it.", "Show the code"),
@@ -644,6 +662,21 @@ mod tests {
         assert_eq!(shown["data"]["line"], "Voice needs 1.2 GB of free space. Make room, then try again.");
         assert_eq!(tray(&computer, Some(&there))["need"]["line"], "There isn’t enough free space.");
         assert_eq!(speaks(&there), None, "hearing comes first");
+        // Windows without what the speech libraries need.
+        assert_eq!(get_part(Some(&there)), None);
+        for (missing, button, name) in [(Missing::VisualCpp, INSTALL, "from Microsoft"), (Missing::MediaFeatures, OPEN_SETTINGS, "Media Feature Pack")] {
+            there.speaks = Speaks::Needs(missing);
+            let shown = super::setup(&steps, Some(&there), Phone::None, &Computer::default());
+            assert_eq!((&shown["data"]["title"], &shown["data"]["button"]), (&json!(DEAF), &json!(button)));
+            assert!(shown["data"]["line"].as_str().unwrap().contains(name));
+            let popup = tray(&computer, Some(&there));
+            assert!(popup["need"]["line"].as_str().unwrap().contains(name));
+            assert_eq!(popup["need"]["button"], button);
+            assert_eq!(get_part(Some(&there)), Some(missing.link()));
+        }
+        there.voice = Voice::Loading(None);
+        assert_eq!(get_part(Some(&there)), None, "it is there now");
+        there.voice = Voice::Deaf;
         // An Intel Mac: said before the setup, no failure after it.
         assert!(!hearing_failed(Voice::Deaf, false));
         let before = super::setup(&Setup::NoVoice, None, Phone::None, &Computer::default());

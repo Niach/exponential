@@ -59,6 +59,10 @@ pub fn get(data_dir: &Path, build: Build, progress: impl FnMut(u64, u64)) -> Res
     if let Some(runtime) = loaded() {
         return same_build(runtime, build);
     }
+    // Before a download that would be for nothing.
+    if let Some(missing) = etalk_crispasr::windows_parts::missing() {
+        return Err(missing.why());
+    }
     let dir = etalk_crispasr::runtime_dir_of(data_dir, build);
     // With its files here it needn't wait for a download of the voice's.
     let fetching = match FETCHING.try_lock() {

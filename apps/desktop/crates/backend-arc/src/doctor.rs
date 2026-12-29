@@ -166,6 +166,9 @@ pub fn voice(dir: &Path, store: &Path, now: u64) -> crate::answers::Voice {
 /// What the answers' own voice still needs, on a computer that hears.
 pub fn speaks(dir: &Path, store: &Path, now: u64) -> crate::answers::Speaks {
     use crate::answers::Speaks;
+    if let Some(missing) = deaf(store).and_then(|_| etalk_crispasr::windows_parts::missing()) {
+        return Speaks::Needs(missing);
+    }
     if let Some(need) = room(store) {
         return Speaks::NoRoom(need);
     }

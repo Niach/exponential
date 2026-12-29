@@ -133,6 +133,8 @@ pub struct EtalkSpeech {
     /// [`DEAF_FILE`] of this backend, and whether it was written.
     deaf: PathBuf,
     told: bool,
+    /// A part of Windows was missing when it was written.
+    lacks: bool,
 }
 
 /// Whether bringing the voice up ends the worker, and hearing with it (a
@@ -257,6 +259,7 @@ impl EtalkSpeech {
             machine_dir,
             deaf,
             told: false,
+            lacks: false,
         };
         if speech.fetched() {
             speech.prepare(None);
@@ -463,6 +466,7 @@ impl Speech for EtalkSpeech {
 
     fn deaf(&mut self, why: Option<&str>) {
         self.told = false;
+        self.lacks = why.is_some() && etalk_crispasr::windows_parts::missing().is_some();
         let done = match why {
             Some(why) => std::fs::write(&self.deaf, serde_json::json!({ "why": why }).to_string()),
             None if self.deaf.exists() => std::fs::remove_file(&self.deaf),
@@ -475,6 +479,10 @@ impl Speech for EtalkSpeech {
     }
 
     fn asked_again(&self) -> bool {
+        if self.lacks && etalk_crispasr::windows_parts::missing().is_none() {
+            // What was missing is there now: nobody has to ask.
+            let _ = std::fs::remove_file(&self.deaf);
+        }
         self.told && !self.deaf.exists()
     }
 }
