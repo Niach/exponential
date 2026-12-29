@@ -646,7 +646,7 @@ impl Tray {
                 }
                 Err(err) => {
                     log::warn!("tray: pairing: {err}");
-                    self.setup = Some(trouble("Couldn’t connect", true));
+                    self.setup = Some(if err == kind::OFFLINE { offline() } else { trouble("Couldn’t connect", true) });
                 }
             },
             Event::Installed { run } if run == self.run => {
@@ -1093,6 +1093,12 @@ impl Tray {
 /// Something went wrong on the way through the internet.
 fn trouble(title: &str, connect: bool) -> Setup {
     Setup::Trouble { title: title.into(), line: "Check your internet connection, then try again.", connect }
+}
+
+/// No code without the internet: [`kind::OFFLINE`] on the setup's screen.
+fn offline() -> Setup {
+    let (title, line) = kind::OFFLINE.split_once(". ").unwrap_or((kind::OFFLINE, ""));
+    Setup::Trouble { title: title.into(), line, connect: true }
 }
 
 /// Something on this computer went wrong.
