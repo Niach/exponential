@@ -1453,6 +1453,14 @@ Records of every app live in one `SqliteRecordStore`
 overrides), their files next to it, each app's grants in the keyring (or
 its `vault.json` without one).
 
+- **Saved screens (#AOS-5):** an agent (the ARC's, or a Local desktop's on
+  arcOS) keeps a screen it drew with the tool `save_app` (crate `app-host`,
+  `save`): `saved-<name>.app.json` in that folder, with the data the screen
+  had, and the `arc` slot when it fits the ARC. A button that messages the
+  agent is refused; `set` and `openUrl` work. The shell watches the folder:
+  a package that comes, changes or goes is in the start menu, or out of it,
+  without a restart. An app with no records of its own runs whatever desktop
+  is open, on the login too; any other installed one on a Local desktop only.
 - **The login (#EXP-2782):** signed in, the apps are the published packages
   of EVERY team of the account at once (its `apps` shape); no team is ever
   current. One `SyncedRecordStore` serves the account (the synced

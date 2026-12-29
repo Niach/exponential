@@ -13,8 +13,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 chrono = { version = "0.4.38", default-features = false, features = ["std", "clock"] }
 uuid = { workspace = true }
+dirs = { workspace = true }
 log = "0.4"
 
 [dev-dependencies]
 eui-micro = { path = "../eui-micro", features = ["raster"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+tempfile = "3"

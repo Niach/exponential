@@ -408,6 +408,7 @@ name = "app-host"
 version = "0.14.222"
 dependencies = [
  "chrono",
+ "dirs 6.0.0",
  "eengine-plan",
  "eui-core",
  "eui-micro",
@@ -415,6 +416,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "tempfile",
  "uuid",
 ]
 
@@ -3462,6 +3464,7 @@ name = "ede-shell"
 version = "0.14.222"
 dependencies = [
  "api",
+ "app-host",
  "app-painters",
  "base64 0.22.1",
  "blocking",
