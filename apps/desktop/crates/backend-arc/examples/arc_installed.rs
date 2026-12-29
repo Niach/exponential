@@ -103,8 +103,9 @@ fn ours() -> Vec<Runs> {
     all.into_iter().filter(|(one, path)| mine(&one.name, path)).map(|(one, _)| one).collect()
 }
 
+/// The most workers one backend has.
 fn workers(all: &[Runs]) -> usize {
-    all.iter().filter(|one| one.line.contains("--backend arc")).count()
+    ["arc", "local", "exponential"].iter().map(|id| all.iter().filter(|one| one.line.contains(&format!("--backend {id}"))).count()).max().unwrap_or(0)
 }
 
 /// The file a process runs, under the name it has now.
@@ -256,7 +257,7 @@ impl Counts {
         self.done.store(true, Ordering::SeqCst);
         let looks = self.looks.join().unwrap_or(0);
         let most = self.most.load(Ordering::SeqCst);
-        check(&format!("never two workers: at most {most} in {looks} looks"), most == 1)
+        check(&format!("never two workers of one backend: at most {most} in {looks} looks"), most == 1)
     }
 }
 
@@ -497,10 +498,16 @@ async fn voice(rig: &Rig, setup: &Path, version_of: &str, deaf: bool, data: &Pat
     println!("the store: {:?}", sizes(&store));
     let from = Instant::now();
     let why = || backend_arc::doctor::deaf(&data.join("arc")).or_else(|| backend_arc::doctor::deaf(&store));
-    until("the models are on disk", 1400, || etalk_crispasr::hearing_on_disk(data).then_some(()))?;
-    say(format!("the models were there after {:.0?}", from.elapsed()));
-    // It loads them now, or says that it can't.
-    std::thread::sleep(Duration::from_secs(45));
+    if deaf {
+        // Without its library it never fetches the models.
+        until("it says that it can't hear", 600, why)?;
+        say(format!("it said so after {:.0?}", from.elapsed()));
+    } else {
+        until("the models are on disk", 1400, || etalk_crispasr::hearing_on_disk(data).then_some(()))?;
+        say(format!("the models were there after {:.0?}", from.elapsed()));
+        // It loads them now.
+        std::thread::sleep(Duration::from_secs(45));
+    }
     say(format!("why it can't hear, as the computer says it: {:?}", why()));
 
     step("4. A question by voice, without the files in System32", 300);
@@ -525,13 +532,15 @@ async fn voice(rig: &Rig, setup: &Path, version_of: &str, deaf: bool, data: &Pat
     }
     check("the question was NOT heard", heard.is_empty())?;
 
-    step("5. The same question with the files back in System32", 420);
+    step("5. The same question with the files back in System32", 1800);
     runtime_back()?;
     // A new worker, as after a restart of the computer.
     let (_, old) = service(data).ok_or("no service")?;
     rig::kill(old);
     until("a new worker", 60, || service(data).filter(|now| now.1 != old))?;
-    std::thread::sleep(Duration::from_secs(60));
+    // Only now it fetches the models.
+    until("the models are on disk", 1400, || etalk_crispasr::hearing_on_disk(data).then_some(()))?;
+    std::thread::sleep(Duration::from_secs(45));
     meets(&phone, &other, computer, data)?;
     let (heard, told) = asks_aloud(&mut phone, computer, 2).await;
     say(format!("heard: {heard:?}"));
