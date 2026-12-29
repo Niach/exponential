@@ -226,12 +226,17 @@ jobs:
           $root = $env:SystemRoot
           $env:PATH = "$root\System32;$root;$root\System32\Wbem;$root\System32\WindowsPowerShell\v1.0;$env:ProgramFiles\PowerShell\7;$env:ProgramFiles\Git\cmd;$env:USERPROFILE\.local\bin"
           $program = "$env:RUNNER_TEMP\driver\arc_installed.exe"
-          if ($env:RUN -eq 'install') {
-            & $program install "$setup\$env:OLDER\ARC-Setup.exe" "$setup\$env:NEWER\ARC-Setup.exe" $env:OLDER $env:NEWER $script $out 2>&1 | Tee-Object "$out\log.txt"
+          $given = if ($env:RUN -eq 'install') {
+            'install', "$setup\$env:OLDER\ARC-Setup.exe", "$setup\$env:NEWER\ARC-Setup.exe", $env:OLDER, $env:NEWER, $script, $out
           } else {
-            & $program voice "$setup\$env:NEWER\ARC-Setup.exe" $env:NEWER $env:EXPECT $script $out 2>&1 | Tee-Object "$out\log.txt"
+            'voice', "$setup\$env:NEWER\ARC-Setup.exe", $env:NEWER, $env:EXPECT, $script, $out
           }
-          exit $LASTEXITCODE
+          # Into files: a pipe stays open as long as the ARC it started runs.
+          $run = Start-Process $program -ArgumentList $given -NoNewWindow -PassThru -RedirectStandardOutput "$out\log.txt" -RedirectStandardError "$out\errors.txt"
+          $null = $run.Handle
+          $run.WaitForExit()
+          Get-Content "$out\log.txt", "$out\errors.txt"
+          exit $run.ExitCode
 
       # Only once nothing holds a secret of the stand-in (all have one mark)
       # or the account's address.

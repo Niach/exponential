@@ -588,5 +588,7 @@ async fn main() {
     };
     say(failed.as_ref().map_or("All steps passed.".into(), |err| format!("FAILED: {err}")));
     report(&out);
+    // Nothing of it holds up the machine's next step.
+    ours().iter().for_each(|one| rig::kill(one.pid));
     std::process::exit(i32::from(failed.is_some()));
 }
