@@ -42,6 +42,9 @@ pub fn run(args: &[String]) -> CommandResult {
     }
     // #EXP-2161: members' Assistants end with the host (saved by this binary).
     crate::members::teardown(&context::data_dir(), None);
+    // The ARC app's note that it brought this binary (arc-tray's `NOTE`):
+    // the next one may be somebody else's.
+    let _ = std::fs::remove_file(exe.with_file_name(".exponential-from-arc"));
     updater::delete_running_exe(&exe)?;
     #[cfg(windows)]
     daemon::remove_beside(&exe);
