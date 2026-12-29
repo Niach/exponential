@@ -476,7 +476,12 @@ async fn asks_aloud(phone: &mut Phone, computer: EndpointId, turn: u32) -> (Stri
     let (mut heard, mut told) = (String::new(), Vec::new());
     while let Some(got) = phone.got(&mut arc, from + Duration::from_secs(90)).await {
         match got {
-            Got::Said(Told::Transcript { text, .. }) if !text.trim().is_empty() => heard = text,
+            Got::Said(Told::Transcript { text, is_final, .. }) if !text.trim().is_empty() => {
+                if is_final {
+                    told.push(format!("{:.1?} the final words", from.elapsed()));
+                }
+                heard = text;
+            }
             Got::Said(Told::Reply { text, .. }) => {
                 told.push(format!("{:.1?} an answer: {text:?}", from.elapsed()));
                 break;
