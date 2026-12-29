@@ -105,6 +105,7 @@ import {
   TRANSFER_PATH_MAX,
 } from "@/lib/device-transfers"
 import { assertTeamMember, assertTeamOwner, getTeamMember, getUserTeamIds } from "@/lib/team-membership"
+import { storedModelJobs } from "@/lib/trpc/model-jobs"
 import { stopMeetingUnlessPrivate, voiceSettingsOf } from "@/lib/trpc/voice"
 import { CLIENT_VERSION_HEADER, parseClientVersionHeader, parseVersionTuple, versionPayload } from "@/lib/client-version"
 import { endHostedSessions, foreignHostedSessionIds, pauseDeviceAgents } from "@/lib/sessions/lifecycle"
@@ -1582,11 +1583,15 @@ export const devicesRouter = router({
       // NEW-67: the member's voice settings ride every beat (one small row);
       // the device speaks and listens only while it is the voice device.
       const voice = ctx.space ? undefined : await voiceSettingsOf(ctx.db, ctx.session.user.id)
+      // #AOS-4: so do the member's models per job (model-jobs.json STORAGE):
+      // null = no row yet, the device may send what it chose before.
+      const modelJobs = ctx.space ? undefined : await storedModelJobs(ctx.db, ctx.session.user.id)
       return {
         ok: true,
         updateRequested: Boolean(row.updateRequestedAt),
         commands: pending,
         ...(voice ? { voice } : {}),
+        ...(modelJobs !== undefined ? { modelJobs } : {}),
         ...(wantsDefaults
           ? {
               launchDefaults: row.launchDefaults,

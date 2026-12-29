@@ -40,6 +40,7 @@ import { billingRouter } from "@/lib/trpc/billing"
 import { onboardingRouter } from "@/lib/trpc/onboarding"
 import { subscriptionsRouter } from "@/lib/trpc/subscriptions"
 import { notificationsRouter } from "@/lib/trpc/notifications"
+import { modelJobsRouter } from "@/lib/trpc/model-jobs"
 import { voiceRouter } from "@/lib/trpc/voice"
 import { widgetsRouter } from "@/lib/trpc/widgets"
 import { appAccessRouter } from "@/lib/trpc/app-access"
@@ -101,6 +102,7 @@ export const appRouter = router({
   subscriptions: subscriptionsRouter,
   notifications: notificationsRouter,
   // NEW-67: the member's voice settings (Settings → Voice).
+  modelJobs: modelJobsRouter,
   voice: voiceRouter,
   widgets: widgetsRouter,
   mcpGrants: mcpGrantsRouter,
