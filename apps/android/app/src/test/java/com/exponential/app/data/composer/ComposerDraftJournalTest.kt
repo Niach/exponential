@@ -6,10 +6,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -20,6 +22,8 @@ import org.junit.rules.TemporaryFolder
  * #ERR-59: typed text outlives the process. A "process" here is a journal, a
  * writer and a bound field over the same directory; [Process.kill] drops all
  * of it with nothing flushed, and the server refuses every write unless told.
+ * No fixed waits (EXP-2965: a slow disk outlasted them): a test waits for the
+ * disk ([Process.onDisk]) or the server ([Process.landed], [Server.refusal]).
  */
 class ComposerDraftJournalTest {
     @get:Rule val folder = TemporaryFolder()
@@ -28,15 +32,26 @@ class ComposerDraftJournalTest {
 
     private class Server : ComposerDraftWriter.Transport {
         val rows = MutableStateFlow<Map<String, String>>(emptyMap())
-        var online = false
+        private val refused = MutableStateFlow(0)
+        @Volatile var online = false
+
+        /** The writer's debounce ran out and its write was refused. */
+        suspend fun refusal() {
+            withTimeout(LIMIT_MS) { refused.first { it > 0 } }
+        }
+
+        private fun refuse(): Nothing {
+            refused.update { it + 1 }
+            error("offline")
+        }
 
         override suspend fun upsert(accountId: String, teamId: String, key: String, text: String) {
-            if (!online) error("offline")
+            if (!online) refuse()
             rows.value = rows.value + (key to text)
         }
 
         override suspend fun delete(accountId: String, key: String) {
-            if (!online) error("offline")
+            if (!online) refuse()
             rows.value = rows.value - key
         }
     }
@@ -63,6 +78,18 @@ class ComposerDraftJournalTest {
             settle()
         }
 
+        /** Every change so far is on disk: both calls run on the journal's one thread. */
+        suspend fun onDisk() {
+            journal.flush()
+            withTimeout(LIMIT_MS) { journal.load() }
+        }
+
+        /** The server took [text] and the writer let go of its local copy. */
+        suspend fun landed(text: String) = withTimeout(LIMIT_MS) {
+            server.rows.first { it[target.key] == text }
+            writer.localFlow(ComposerDraftWriter.Id("acc", target.key)).first { it == null }
+        }
+
         fun kill() = scope.cancel()
     }
 
@@ -77,7 +104,8 @@ class ComposerDraftJournalTest {
         val first = Process(server, dir).start()
         first.field.value = "a long"
         first.field.value = "a long thought\nüber zwei Zeilen"
-        delay(100)
+        server.refusal()
+        first.onDisk()
         first.kill()
         val second = Process(server, dir).start()
         assertEquals("a long thought\nüber zwei Zeilen", second.field.value)
@@ -88,14 +116,14 @@ class ComposerDraftJournalTest {
     fun `text typed before the team is known is kept and sent once it is`() = rig { server, dir ->
         val first = Process(server, dir).start(teamId = null)
         first.field.value = "typed early"
-        delay(100)
+        first.onDisk()
         first.kill()
         server.online = true
         val second = Process(server, dir).start(teamId = null)
         assertEquals("typed early", second.field.value)
         assertEquals(emptyMap<String, String>(), server.rows.value)
         second.binding.bind("acc", target, "team")
-        delay(100)
+        second.landed("typed early")
         assertEquals("typed early", server.rows.value[target.key])
         second.kill()
     }
@@ -104,12 +132,14 @@ class ComposerDraftJournalTest {
     fun `a restored draft goes to the server and its file goes`() = rig { server, dir ->
         val first = Process(server, dir).start()
         first.field.value = "kept"
-        delay(100)
+        server.refusal()
+        first.onDisk()
         assertEquals(1, files(dir).size)
         first.kill()
         server.online = true
         val second = Process(server, dir).start()
-        delay(100)
+        second.landed("kept")
+        second.onDisk()
         assertEquals("kept", server.rows.value[target.key])
         assertEquals("kept", second.field.value)
         assertEquals(emptyList<String>(), files(dir))
@@ -120,10 +150,10 @@ class ComposerDraftJournalTest {
     fun `a kill between Send and the outbox keeps the text`() = rig { server, dir ->
         val first = Process(server, dir).start()
         first.field.value = "send me"
-        delay(100)
+        server.refusal()
         first.binding.holdForSend()
         first.field.value = ""
-        delay(100)
+        first.onDisk()
         first.kill()
         val second = Process(server, dir).start()
         assertEquals("send me", second.field.value)
@@ -135,12 +165,12 @@ class ComposerDraftJournalTest {
         server.online = true
         val first = Process(server, dir).start()
         first.field.value = "send me"
-        delay(100)
+        first.landed("send me")
         server.online = false
         val held = first.binding.holdForSend()
         first.field.value = ""
         first.binding.settleSent(held, "send me")
-        delay(100)
+        first.onDisk()
         first.kill()
         val second = Process(server, dir).start()
         assertEquals("", second.field.value)
@@ -163,10 +193,17 @@ class ComposerDraftJournalTest {
     fun `a sign-out deletes the account's drafts`() = rig { server, dir ->
         val process = Process(server, dir).start()
         process.field.value = "private"
-        delay(100)
+        server.refusal()
+        process.onDisk()
+        assertEquals(1, files(dir).size)
         process.writer.forget("acc")
-        delay(100)
+        process.onDisk()
         assertEquals(emptyList<String>(), files(dir))
         process.kill()
+    }
+
+    private companion object {
+        /** Far beyond any slow disk; only a wait that never ends reaches it. */
+        const val LIMIT_MS = 30_000L
     }
 }
