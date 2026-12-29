@@ -158,6 +158,12 @@ CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON app_share_links FOR
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON conversations FOR EACH ROW WHEN (OLD.digest IS NOT DISTINCT FROM NEW.digest) EXECUTE FUNCTION update_updated_at();
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON user_notification_prefs FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON user_voice_settings FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+-- AOS-4: guarded, a schema before 0364 has no such table.
+DO $$ BEGIN
+  IF to_regclass('user_model_jobs') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON user_model_jobs FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+  END IF;
+END $$;
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON email_deliveries FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON widget_configs FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON widget_submissions FOR EACH ROW EXECUTE FUNCTION update_updated_at();

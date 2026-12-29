@@ -359,6 +359,9 @@ pub struct Hub {
     taps: VecDeque<TapEvent>,
     /// The ARC whose tap event the agent works on.
     tap_running: Option<[u8; 32]>,
+    /// The spoken turn the agent got last, and whose it is: each ARC counts
+    /// for itself.
+    asked: Option<([u8; 32], u32)>,
     /// The spoken turn waiting for that: its words, and until when.
     voice_waiting: Option<(u32, String, Instant)>,
     /// The agent runs on another login than the chosen one: said with the
@@ -412,6 +415,7 @@ impl Hub {
             listen: Default::default(),
             taps: VecDeque::new(),
             tap_running: None,
+            asked: None,
             voice_waiting: None,
             answered: None,
             moved: None,
@@ -766,7 +770,7 @@ impl Hub {
         match step {
             Ok(Step::None) => {}
             Ok(Step::Reply(reply)) => self.send_env(&from, &reply),
-            Ok(Step::Established { .. }) => self.on_established(arc, now),
+            Ok(Step::Established { waits_for, .. }) => self.on_established(arc, waits_for, now),
             Ok(Step::Opened(msg)) => {
                 self.heard_from(arc, &msg, now);
                 self.on_sealed(arc, msg, now)
@@ -779,13 +783,15 @@ impl Hub {
         }
     }
 
-    fn on_established(&mut self, arc: [u8; 32], now: Instant) {
+    fn on_established(&mut self, arc: [u8; 32], waits_for: Option<u32>, now: Instant) {
         log::info!("arc: ARC {} sealed", &hex(&arc)[..8]);
         if let Some(c) = self.arcs.get_mut(&arc) {
             (c.away, c.missed) = (None, Missed::default());
         }
         self.idle_waits.take_if(|(of, _)| *of == arc);
-        if self.turn.as_ref().is_some_and(|t| t.arc == arc && !t.left) {
+        if let Some(turn) = waits_for {
+            self.only_turn(arc, turn);
+        } else if self.turn.as_ref().is_some_and(|t| t.arc == arc && !t.left) {
             // A reconnect mid-turn: the ARC lost the turn; so do we.
             self.drop_turn(true);
         }
@@ -1403,6 +1409,7 @@ impl Hub {
             if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
                 (w.sign, w.seen) = (now, false);
             }
+            self.asked = self.turn.as_ref().map(|t| (t.arc, turn));
             self.agent.prompt(turn, &text);
         } else if self.turn.is_none() {
             if let Some(tap) = self.taps.pop_front() {
@@ -1890,7 +1897,8 @@ impl Hub {
             let text = clip(text.trim(), MAX_TEXT);
             if !text.is_empty() {
                 self.publish("reply", json!({ "turn": turn, "text": text }));
-                for arc in self.arcs.keys().copied().collect::<Vec<_>>() {
+                let asker = self.asked.filter(|(_, asked)| *asked == turn).map(|(arc, _)| arc);
+                for arc in self.arcs.keys().copied().filter(|arc| asker.is_none_or(|a| a == *arc)).collect::<Vec<_>>() {
                     self.answer(arc, turn, text.clone(), None, now);
                 }
             }

@@ -115,7 +115,22 @@ initiates on connect and whenever the endpoint changes.
 
 - msg1 → `e`, empty payload (a non-empty one is ignored)
 - msg2 ← `e, ee, s, es`, payload = CBOR `{1: endpoint ed25519_pk (bstr 32), 2: device cert (bstr, optional until #ARC-5)}`
-- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional)}`
+- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional), 3: waits_for (uint, optional)}`
+
+Unknown keys are ignored. `waits_for` (amendments 30, #ARC-109) = the turn
+the ARC still waits for the answer to, when it makes a new handshake in the
+middle of one (the way between phone and ARC died, and nobody noticed).
+
+- With it: that turn goes on, or its answer goes out once more under its
+  number, before the first `state`; spoken only if it is at most 60 s old.
+  Everything else kept for this ARC is thrown away. A number the endpoint
+  doesn't know: `state idle`.
+- Without it (also every older ARC): a turn that went on while the phone was
+  away still does, an answer kept for the phone goes out once, and nothing
+  that was sent is sent again.
+- A new `talk.start` throws away what is kept under its number.
+- The first `state` is `thinking` also while a spoken question is not
+  understood yet.
 
 Each side checks that the peer's Noise static key equals the X25519 form
 of the payload's ed25519 key. It then asks its trust policy about that
@@ -129,7 +144,8 @@ key:
 `noise::Responder::{respond, read_msg3}` take the trust callback. They
 return `Established { peer, handshake_hash, transport }`.
 
-Vector: `handshake.json`. It has both identities, fixed ephemerals
+Vector: `handshake.json` (`msg3_variants`: msg3 with `waits_for`, and with a
+key nobody knows). It has both identities, fixed ephemerals
 (`*_with_ephemeral`, feature `test-vectors`, tests only), the three
 messages, both payloads, the 64-byte handshake hash and the split keys
 `k1` (ARC → endpoint) and `k2` (endpoint → ARC). The generator also checks

@@ -5356,6 +5356,19 @@ export const userVoiceSettings = pgTable(`user_voice_settings`, {
   ),
 ])
 
+// #AOS-4: the person's ONE model per job (`fixtures/model-jobs.json`),
+// SERVER-ONLY like the voice settings: read with `modelJobs.get`, written
+// with `modelJobs.update`, handed to the person's computers on every
+// heartbeat. Missing row = nothing was ever picked. `updated_at` is the
+// stamp a computer's push compares.
+export const userModelJobs = pgTable(`user_model_jobs`, {
+  userId: text(`user_id`)
+    .primaryKey()
+    .references(() => users.id, { onDelete: `cascade` }),
+  jobs: jsonb(`jobs`).$type<Record<string, unknown>>().notNull(),
+  ...timestamps,
+})
+
 // Email audit ledger (SERVER-ONLY). One row per outbound app email — hourly
 // digests and external widget-reporter mail (null userId). Per-notification email idempotency does NOT live here: it is the
 // notifications.emailed_at claim the digest sweep stamps before sending.

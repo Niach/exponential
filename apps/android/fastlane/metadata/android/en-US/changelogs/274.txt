@@ -1,0 +1,1 @@
+- The chats list loads again when a chat is waiting with a question or a plan

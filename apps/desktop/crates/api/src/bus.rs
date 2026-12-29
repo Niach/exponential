@@ -277,6 +277,12 @@ pub enum Request {
     /// #EXP-2939: the switch of the row `id` (`ci`, `voice`).
     /// [`Reply::Done`], or [`Reply::Refused`] with the reason.
     ComputerSwitch { id: String, on: bool },
+    /// #EXP-2939: the ARC's page as a window, forward with the token.
+    /// [`Reply::Done`], or [`Reply::Refused`] while no ARC is connected.
+    ArcOpen {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        activation_token: Option<String>,
+    },
     /// #EDE-359: the page `key`'s document ([`Reply::Doc`]), long-polled
     /// like [`Request::Feeds`] ([`DOC_WAIT`]). Keys: `settings:<module>`
     /// (`settings:agents`, `settings:agent:<id>`, …), #EDE-360 `assistant`,
@@ -773,6 +779,15 @@ pub fn computer_switch(path: &Path, id: &str, on: bool) -> io::Result<Result<(),
     })
 }
 
+/// #EXP-2939: opens the ARC's window; the inner `Err` = why there is none.
+pub fn arc_open(path: &Path, activation_token: Option<String>) -> io::Result<Result<(), String>> {
+    Ok(match call(path, &Request::ArcOpen { activation_token })? {
+        Reply::Done => Ok(()),
+        Reply::Refused { message } => Err(message),
+        other => Err(format!("unexpected reply {other:?}")),
+    })
+}
+
 /// One request to the holder at `path` on a connection of its own.
 pub fn call(path: &Path, request: &Request) -> io::Result<Reply> {
     Client::connect(path, CALL_TIMEOUT)?.call(request)
@@ -851,6 +866,7 @@ mod tests {
         assert_eq!(serde_json::to_value(Request::Tray { after: None }).unwrap(), serde_json::json!({"op": "tray"}));
         assert_eq!(serde_json::to_value(Request::Tray { after: Some(2) }).unwrap(), serde_json::json!({"op": "tray", "after": 2}));
         assert_eq!(serde_json::to_value(Request::Computer { after: None }).unwrap(), serde_json::json!({"op": "computer"}));
+        assert_eq!(serde_json::to_value(Request::ArcOpen { activation_token: None }).unwrap(), serde_json::json!({"op": "arc-open"}));
         assert_eq!(serde_json::to_value(Request::ComputerSwitch { id: "ci".into(), on: false }).unwrap(), serde_json::json!({"op": "computer-switch", "id": "ci", "on": false}));
         let act = Request::TrayAct { action: "voice".into(), item: Some("off".into()) };
         assert_eq!(serde_json::to_value(&act).unwrap(), serde_json::json!({"op": "tray-act", "action": "voice", "item": "off"}));

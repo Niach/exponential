@@ -53,6 +53,8 @@ enum Event {
     Answer { input: api::sessions::AnswerInput, reply: flume::Sender<Result<(), String>> },
     /// #EDE-267: one of the voice tray's acts.
     VoiceAct { action: String, item: Option<String>, reply: flume::Sender<Result<(), String>> },
+    /// #EXP-2939: the ARC's window.
+    ArcOpen { activation_token: Option<String>, reply: flume::Sender<Result<(), String>> },
     /// #EXP-2939: the voice row's switch in the device popup.
     VoiceSwitch { on: bool, reply: flume::Sender<Result<(), String>> },
     /// #EDE-359: show the page `key` (its document goes on the board).
@@ -101,7 +103,7 @@ pub fn install(role: Role, cx: &mut App) {
                 let (generation, voice) = crate::ede_voice::voice_board().wait(after, api::bus::VOICE_WAIT);
                 return Reply::Voice { generation, voice };
             }
-            Request::Page { .. } | Request::Search { .. } | Request::Ask { .. } | Request::Stop { .. } | Request::Answer { .. } | Request::VoiceAct { .. } | Request::Doc { .. } | Request::DocEvent { .. } | Request::Computer { .. } | Request::ComputerSwitch { .. }
+            Request::Page { .. } | Request::Search { .. } | Request::Ask { .. } | Request::Stop { .. } | Request::Answer { .. } | Request::VoiceAct { .. } | Request::Doc { .. } | Request::DocEvent { .. } | Request::Computer { .. } | Request::ComputerSwitch { .. } | Request::ArcOpen { .. }
                 if !crate::ede_component::is_component() =>
             {
                 return Reply::Refused { message: "only eDE's component opens pages".into() };
@@ -153,6 +155,10 @@ pub fn install(role: Role, cx: &mut App) {
                 return answered(tx.send(Event::VoiceSwitch { on, reply }).is_ok(), &answer);
             }
             Request::ComputerSwitch { id, .. } => return Reply::Refused { message: format!("no switch {id}") },
+            Request::ArcOpen { activation_token } => {
+                let (reply, answer) = flume::bounded(1);
+                return answered(tx.send(Event::ArcOpen { activation_token, reply }).is_ok(), &answer);
+            }
             // #EDE-359: the shown page's document, held like the feeds; a
             // page not shown yet is opened on the foreground first.
             Request::Doc { key, after } => {
@@ -245,6 +251,12 @@ fn handle(event: Event, cx: &mut App) {
         }
         Event::VoiceAct { action, item, reply } => {
             let _ = reply.send(crate::ede_voice::act(&action, item.as_deref(), cx));
+        }
+        Event::ArcOpen { activation_token, reply } => {
+            if let Some(token) = activation_token.filter(|token| !token.is_empty()) {
+                gpui_linux::hand_activation_token(token);
+            }
+            let _ = reply.send(crate::ede_computer::open_arc(cx));
         }
         Event::VoiceSwitch { on, reply } => {
             let _ = reply.send(crate::tray_host::act("voice", Some(if on { "on" } else { "off" }), cx));

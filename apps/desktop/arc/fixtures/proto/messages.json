@@ -415,13 +415,22 @@
       "cert": null,
       "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
       "name": "no_cert",
-      "payload": "a101582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"
+      "payload": "a101582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "waits_for": null
     },
     {
       "cert": "63657274",
       "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
       "name": "with_cert",
-      "payload": "a201582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7024463657274"
+      "payload": "a201582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7024463657274",
+      "waits_for": null
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "waits_for",
+      "payload": "a301582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd70244636572740319012c",
+      "waits_for": 300
     }
   ],
   "ignored": [

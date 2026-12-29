@@ -57,6 +57,7 @@
     "./device-models": "./src/device-models.ts",
     "./phone-runner": "./src/phone-runner.ts",
     "./genui-model": "./src/genui-model.ts",
+    "./model-jobs": "./src/model-jobs.ts",
     "./devices-list": "./src/devices-list.ts",
     "./work-screen": "./src/work-screen.ts",
     "./feedback-mark": "./src/feedback-mark.ts",
