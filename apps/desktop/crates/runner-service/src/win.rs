@@ -16,9 +16,9 @@ use windows_sys::Win32::System::Console::{
     GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, GetExitCodeProcess, OpenEventW, OpenProcess, QueryFullProcessImageNameW, SetEvent, WaitForMultipleObjects,
+    CreateEventW, CreateMutexW, GetExitCodeProcess, OpenEventW, OpenMutexW, OpenProcess, QueryFullProcessImageNameW, SetEvent, WaitForMultipleObjects,
     WaitForSingleObject, CREATE_NO_WINDOW, EVENT_MODIFY_STATE, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_NAME_WIN32, PROCESS_SYNCHRONIZE,
+    PROCESS_NAME_WIN32, PROCESS_SYNCHRONIZE, SYNCHRONIZATION_SYNCHRONIZE,
 };
 
 use crate::{Keeper, Next, EXE, SERVICE_ARG, SUPERVISED_FLAG};
@@ -232,6 +232,13 @@ pub fn stop_service() -> bool {
     Event::set(SERVICE_STOP)
 }
 
+/// Whether a launcher is there, also one that waits for another's place: it
+/// would start the daemon again once that one stopped.
+pub fn launcher_runs() -> bool {
+    // SAFETY: `name` outlives the call; the handle is checked and closed.
+    owned(unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, wide(SERVICE_LOCK).as_ptr()) }).is_ok()
+}
+
 /// The launcher's place: one per signed-in user.
 pub struct Place {
     stop: Event,
@@ -307,11 +314,15 @@ mod tests {
 
     #[test]
     fn one_launcher_at_a_time() {
+        assert!(!launcher_runs());
         let place = Place::take(Duration::ZERO).unwrap().unwrap();
+        assert!(launcher_runs());
         let second = std::thread::spawn(|| Place::take(Duration::ZERO).unwrap().is_none());
         assert!(second.join().unwrap());
         assert!(!place.stop_asked(None, Some(Duration::ZERO)));
         assert!(stop_service());
         assert!(place.stop_asked(None, Some(Duration::from_secs(1))));
+        drop(place);
+        assert!(!launcher_runs());
     }
 }

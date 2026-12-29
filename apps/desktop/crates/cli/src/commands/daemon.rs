@@ -581,17 +581,24 @@ mod windows {
         win::start_service(&launcher, log, &args).with_context(|| format!("start {}", launcher.display()))
     }
 
-    /// Ends the launcher and the daemon, whoever started it, and waits.
+    /// Ends every launcher and the daemon, whoever started it, and waits. A
+    /// launcher that waited for the first one's place is asked as well.
     fn stop() -> anyhow::Result<()> {
         let data_dir = context::data_dir();
-        let service = win::stop_service();
         let until = Instant::now() + STOP_WAIT;
-        while let Some(pid) = super::daemon_pid(&data_dir) {
-            if !service {
-                win::request_stop(pid);
+        loop {
+            let service = win::stop_service();
+            let daemon = super::daemon_pid(&data_dir);
+            match daemon {
+                Some(pid) if !service => drop(win::request_stop(pid)),
+                None if !win::launcher_runs() => break,
+                _ => {}
             }
             if Instant::now() >= until {
-                bail!("the running daemon (pid {pid}) does not stop");
+                match daemon {
+                    Some(pid) => bail!("the running daemon (pid {pid}) does not stop"),
+                    None => bail!("the service does not stop"),
+                }
             }
             std::thread::sleep(Duration::from_millis(500));
         }
