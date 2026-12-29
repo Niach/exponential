@@ -108,6 +108,7 @@ const jobsOf = (runId: string) => db.select().from(ciJobs).where(eq(ciJobs.runId
 const idOf = (result: Awaited<ReturnType<typeof runs.startRun>>) => (result as { runId: string }).runId
 /** Queued `ms` ago: the clock ticks at the real time, as other tests' runs share it. */
 const aged = (runId: string, ms: number) => db.update(ciJobs).set({ queuedAt: ago(ms) }).where(eq(ciJobs.runId, runId))
+const checkNames = async (id: string) => (await db.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, id))).map((row) => row.name).sort()
 const checksState = async (id: string) => (await db.select({ s: pullRequests.checksState }).from(pullRequests).where(eq(pullRequests.id, id)))[0]!.s
 
 describe.skipIf(!ready.ok)(`#EXP-2942: runs wait for a CI runner`, { timeout: 30_000 }, () => {
@@ -140,10 +141,11 @@ describe.skipIf(!ready.ok)(`#EXP-2942: runs wait for a CI runner`, { timeout: 30
     await vi.waitFor(async () => {
       await runs.planWaitingRuns({ teamId: w.teamId })
       expect((await jobsOf(runId)).map((row) => row.check)).toEqual([`build`, `lint`])
-    })
+      // #EXP-2964: switched on, the runner's own background pass may be the one
+      // that plans: it writes the checks after the jobs, `pipeline` going last.
+      expect(await checkNames(pr)).toEqual([`build`, `lint`])
+    }, 10_000)
     expect((await w.all()).map((run) => [run.id, run.name, run.state])).toEqual([[runId, `gate`, `pending`]])
-    const names = (await db.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr))).map((row) => row.name)
-    expect(names.sort()).toEqual([`build`, `lint`])
     expect(await db.select().from(commitChecks).where(and(eq(commitChecks.repositoryId, w.repoId), eq(commitChecks.name, `pipeline`)))).toEqual([])
     expect(await checksState(pr)).toBe(`pending`)
     expect((await db.select().from(deviceCommands).where(eq(deviceCommands.deviceRowId, w.deviceRowId))).length).toBeGreaterThan(0)
@@ -302,6 +304,44 @@ describe.skipIf(!ready.ok)(`#EXP-2942: runs wait for a CI runner`, { timeout: 30
     expect(seen.length).toBe(2)
     for (const open of seen) expect(open).toContain(`pipeline`)
     expect((await db.select().from(commitChecks).where(eq(commitChecks.repositoryId, w.repoId))).map((row) => row.name).sort()).toEqual([`build`, `lint`])
+  })
+
+  // #EXP-2964: planning commits the jobs first and ends the `pipeline` row last.
+  it(`a planning stopped before its checks were written leaves no pull request pending for good`, async () => {
+    const w = await world(`away`)
+    const pr = await w.pr(1)
+    const runId = idOf(await w.prPush(pr, `1`))
+    await w.seen(new Date())
+    file = JSON.stringify(PIPELINE)
+    // What a restart right after the jobs' commit leaves: the first write after it fails.
+    const checks = await import(`@/lib/merge-train/commit-checks`)
+    const dying = vi.spyOn(checks, `writeCommitCheck`).mockImplementation(() => {
+      throw new Error(`stopped`)
+    })
+    await runs.planWaitingRuns({ teamId: w.teamId })
+    dying.mockRestore()
+    expect((await jobsOf(runId)).map((job) => job.check)).toEqual([`build`, `lint`])
+    expect(await checkNames(pr)).toEqual([`pipeline`])
+    expect(await runs.planWaitingRuns({ teamId: w.teamId })).toBe(0)
+    expect(await checkNames(pr)).toEqual([`pipeline`])
+
+    // Not while it may still be planning; a run that really waits is left alone.
+    expect(await runs.endLostWaits({ teamId: w.teamId })).toBe(0)
+    file = undefined
+    const other = await world(`away`)
+    const waits = await other.pr(1)
+    await other.prPush(waits, `1`)
+    const later = new Date(Date.now() + 6 * 60_000)
+    expect(await runs.endLostWaits({ teamId: other.teamId }, later)).toBe(0)
+    expect(await checkNames(waits)).toEqual([`pipeline`])
+
+    expect(await runs.endLostWaits({ teamId: w.teamId }, later)).toBe(1)
+    expect(await checkNames(pr)).toEqual([`build`, `lint`])
+    expect((await db.select().from(commitChecks).where(eq(commitChecks.repositoryId, w.repoId))).map((row) => row.name).sort()).toEqual([`build`, `lint`])
+    expect(await checksState(pr)).toBe(`pending`)
+    await db.update(ciJobs).set({ status: `completed`, conclusion: `success`, completedAt: new Date() }).where(eq(ciJobs.runId, runId))
+    await runs.reportRun(runId, { jobIds: (await jobsOf(runId)).map((job) => job.id) })
+    expect(await checksState(pr)).toBe(`success`)
   })
 
   it(`an old wait that ended says nothing once a newer run was planned`, async () => {

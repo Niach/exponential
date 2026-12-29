@@ -757,7 +757,7 @@ async function planWaitingRun(run: CiRun, spec: CiJobSpec): Promise<`planned` | 
  *  (`started`) have written theirs: never before, or a few finished rows
  *  would read as a green commit. One that is a planned run's own (a broken
  *  file, a job of that name) stays. */
-async function endWaitingRow(run: CiRun, started: string[]): Promise<void> {
+async function endWaitingRow(run: Pick<CiRun, `repositoryId` | `sha` | `pullRequestId`>, started: string[]): Promise<void> {
   const planned = started.length > 0 ? await db.select({ name: ciRuns.name, error: ciRuns.error }).from(ciRuns).where(inArray(ciRuns.id, started)) : []
   const jobs = started.length > 0 ? await db.select({ check: ciJobs.check }).from(ciJobs).where(inArray(ciJobs.runId, started)) : []
   const own = planned.some((row) => row.error && pipelineCheckName(row.name) === PIPELINE_CHECK) || jobs.some((job) => job.check === PIPELINE_CHECK)
@@ -773,6 +773,66 @@ async function endWaitingRow(run: CiRun, started: string[]): Promise<void> {
   mergeTrainEdge({ repositoryId: run.repositoryId })
 }
 
+/** Longer than planning a commit takes once its first pipeline is written. */
+const PLANNING_MAX_MS = 5 * 60_000
+
+/** #EXP-2964: `pipeline` rows whose waiting job is gone. Planning takes that
+ *  job in its transaction and ends the row only once every run has reported
+ *  (`endWaitingRow`). Stopped in between (a restart, a failed write), nothing
+ *  else ended it: the commit and its PR stayed pending for good. So the runs
+ *  there report again and the row goes. → the commits it was ended on. */
+export async function endLostWaits(scope: { teamId?: string } = {}, now: Date = new Date()): Promise<number> {
+  const lost = (table: typeof commitChecks | typeof pullRequestChecks) => {
+    // The job our row links to (`ciRunUrl`); another provider's row has none.
+    const jobId = sql`substring(${table.detailsUrl} from '/ci/[0-9a-f-]{36}[?]job=([0-9a-f-]{36})$')::uuid`
+    return and(eq(table.name, PIPELINE_CHECK), ne(table.status, `completed`), sql`${jobId} IS NOT NULL`, sql`NOT EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.id} = ${jobId})`)
+  }
+  const onCommits = await db
+    .select({ repositoryId: commitChecks.repositoryId, sha: commitChecks.sha })
+    .from(commitChecks)
+    .innerJoin(repositories, eq(repositories.id, commitChecks.repositoryId))
+    .where(and(lost(commitChecks), scope.teamId ? eq(repositories.teamId, scope.teamId) : undefined))
+    .limit(100)
+  const onPrs = await db
+    .select({ repositoryId: pullRequests.repositoryId, sha: pullRequestChecks.headSha, pullRequestId: pullRequests.id })
+    .from(pullRequestChecks)
+    .innerJoin(pullRequests, eq(pullRequests.id, pullRequestChecks.pullRequestId))
+    .where(and(lost(pullRequestChecks), inArray(pullRequests.state, [`open`, `draft`]), scope.teamId ? eq(pullRequests.teamId, scope.teamId) : undefined))
+    .limit(100)
+  const commits = new Map([...onCommits, ...onPrs].map((row) => [`${row.repositoryId} ${row.sha}`, row]))
+  let ended = 0
+  for (const { repositoryId, sha } of commits.values()) {
+    try {
+      const at = await db
+        .select()
+        .from(ciRuns)
+        .where(and(eq(ciRuns.repositoryId, repositoryId), eq(ciRuns.sha, sha), eq(ciRuns.provider, OWN_CI)))
+        .orderBy(desc(ciRuns.number))
+      const ids = at.map((run) => run.id)
+      // Maybe still being planned, by this instance or another.
+      const [recent] = ids.length === 0 ? [] : await db
+        .select({ id: ciJobs.id })
+        .from(ciJobs)
+        .where(and(inArray(ciJobs.runId, ids), gt(ciJobs.createdAt, new Date(now.getTime() - PLANNING_MAX_MS))))
+        .limit(1)
+      if (recent) continue
+      // The newest run of each pipeline; a cancelled one's rows stay as they are.
+      const newest = new Map<string, CiRun>()
+      for (const run of at) {
+        const key = `${run.trigger} ${run.pullRequestId} ${run.name}`
+        if (!newest.has(key)) newest.set(key, run)
+      }
+      for (const run of newest.values()) if (run.conclusion !== `cancelled`) await reportRun(run.id, { all: true, keepPipeline: true })
+      const prs = onPrs.filter((row) => row.repositoryId === repositoryId && row.sha === sha).map((row) => row.pullRequestId)
+      for (const pullRequestId of prs.length > 0 ? prs : [null]) await endWaitingRow({ repositoryId, sha, pullRequestId }, ids)
+      ended++
+    } catch (err) {
+      console.error(`[ci] ending the lost wait at ${sha} failed`, err)
+    }
+  }
+  return ended
+}
+
 const planning = new Map<string | undefined, Promise<unknown>>()
 
 /** Plans what waits (of one team, or of all), in the background, one pass of
@@ -783,6 +843,7 @@ function planWaiting(teamId?: string): void {
   planning.set(
     teamId,
     planWaitingRuns({ teamId })
+      .then(() => endLostWaits({ teamId }))
       .catch((err: unknown) => console.error(`[ci] planning waiting runs failed`, err))
       .finally(() => planning.delete(teamId))
   )

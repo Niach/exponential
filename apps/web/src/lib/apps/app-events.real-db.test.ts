@@ -8,7 +8,7 @@
 // seq however often the event is dispatched; the catch-up starts a new
 // listener at the log's head and then replays from its cursor.
 import { afterAll, describe, expect, it, vi } from "vitest"
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { appEventCursors, appEventRuns, appRecords, apps, devices, events, mcpCalls, teamMembers, teams } from "@/db/schema"
 import { eventsVisible, probeRealDb } from "@/test/real-db"
@@ -74,13 +74,7 @@ const BODY = {
   ],
 }
 
-async function world() {
-  const owner = await user()
-  const [row] = await db.insert(teams).values({ name: `App events`, slug: `appev-${id8()}` }).returning({ id: teams.id })
-  const teamId = row!.id
-  made.teams.push(teamId)
-  await db.insert(teamMembers).values({ teamId, userId: owner, role: `owner` })
-  await db.insert(devices).values({ userId: owner, deviceId: `dev-${id8()}`, label: `box`, kind: `desktop`, lastSeenAt: new Date(), isDefault: true, sharedTeamIds: [teamId] })
+async function addApp(teamId: string, owner: string) {
   const slug = `seen-${id8()}`
   const unsigned = { format: `exponential-app`, version: 7, kind: `app`, id: `seen`, packageVersion: `1.0.0`, engine: 1, name: `Seen`, body: BODY }
   const envelope = { ...unsigned, hash: envelopeHash(unsigned) }
@@ -90,7 +84,17 @@ async function world() {
     .returning({ id: apps.id })
   await db.transaction((tx) => ensureAppAgentInTx(tx, app!.id))
   forgetListeningApps()
-  return { owner, teamId, appId: app!.id, slug }
+  return { appId: app!.id, slug }
+}
+
+async function world() {
+  const owner = await user()
+  const [row] = await db.insert(teams).values({ name: `App events`, slug: `appev-${id8()}` }).returning({ id: teams.id })
+  const teamId = row!.id
+  made.teams.push(teamId)
+  await db.insert(teamMembers).values({ teamId, userId: owner, role: `owner` })
+  await db.insert(devices).values({ userId: owner, deviceId: `dev-${id8()}`, label: `box`, kind: `desktop`, lastSeenAt: new Date(), isDefault: true, sharedTeamIds: [teamId] })
+  return { owner, teamId, ...(await addApp(teamId, owner)) }
 }
 
 const seen = (appId: string) => db.select({ data: appRecords.data, authorId: appRecords.authorId }).from(appRecords).where(and(eq(appRecords.appId, appId), eq(appRecords.kind, `Seen`)))
@@ -184,6 +188,25 @@ describe.skipIf(!ready.ok)(`app events (real db)`, () => {
     expect(rows.map((r) => r.data.issue)).toContain(`lost`)
     const [moved] = await db.select().from(appEventCursors).where(eq(appEventCursors.appId, w.appId))
     expect(moved!.seq).toBeGreaterThanOrEqual(lost.seq)
+  })
+
+  // #VAPP-369: the pass reads a team's apps, then writes for each of them.
+  it(`an app deleted after the list was read is skipped; the team's other apps go on`, async () => {
+    const gone = await world()
+    const live = await addApp(gone.teamId, gone.owner)
+    // Kept for 5 s: the pass below reads this list, the deleted app first.
+    const listed = await listeningApps(gone.teamId)
+    listed.sort((a) => (a.id === gone.appId ? -1 : 1))
+    expect(listed.map((app) => app.id)).toEqual([gone.appId, live.appId])
+    await db.delete(apps).where(eq(apps.id, gone.appId))
+    await catchUpAppEvents()
+    const cursors = await db.select({ appId: appEventCursors.appId }).from(appEventCursors).where(inArray(appEventCursors.appId, [gone.appId, live.appId]))
+    expect(cursors).toEqual([{ appId: live.appId }])
+
+    // The same for a single event: its claim is the deleted app's first write.
+    const row = await db.transaction(async (tx) => (await tx.insert(events).values({ teamId: gone.teamId, name: `issue.created`, payload: { issueId: `after` }, emittedBy: `server` }).returning())[0]!)
+    expect(await dispatchEvent(row, listed)).toEqual([{ app: live.slug, handler: `on:0`, status: `ok` }])
+    expect((await seen(live.appId)).map((r) => r.data.issue)).toEqual([`after`])
   })
 
   it(`events_poll: an app view's events for its open screen, through the feed's cursor`, async () => {

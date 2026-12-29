@@ -111,7 +111,7 @@ async function chatWithPr(opts: { provider?: `ecode` } = {}) {
     issueIds: [],
     actorUserId: owner,
   })
-  return { owner, chat, child, prId: pullRequest.id, fullName, repositoryId: repo!.id }
+  return { owner, teamId, chat, child, prId: pullRequest.id, fullName, repositoryId: repo!.id }
 }
 
 const ciLines = (sessionId: string) =>
@@ -253,7 +253,8 @@ describe.skipIf(!ready.ok)(`EXP-1610: CI checks`, () => {
 
   // 0f6fb188: #1714 went green at 02:34 with no check webhook subscribed;
   // its line came at 03:00, off the next merge call. The watchdog's sweep
-  // reads the pending PR itself.
+  // reads the pending PR itself. #EXP-2984: of its own team only; for every
+  // team it wrote this file's GitHub answer onto the merge train suite's PRs.
   it(`the watchdog sweep wakes a pending PR's session without any webhook`, async () => {
     resetPrChecksForTests()
     const w = await chatWithPr()
@@ -262,11 +263,11 @@ describe.skipIf(!ready.ok)(`EXP-1610: CI checks`, () => {
       { name: `gate`, status: `completed`, conclusion: `success`, head_sha: `w1`, started_at: at(0).toISOString(), completed_at: at(3).toISOString() },
     ]
     const now = new Date()
-    expect(await sweepUnsettledChecks(now)).toBeGreaterThanOrEqual(1)
+    expect(await sweepUnsettledChecks(now, { teamId: w.teamId })).toBeGreaterThanOrEqual(1)
     expect(await stateOf(w.prId)).toBe(`success`)
     expect((await ciLines(w.child)).map((line) => line.body)).toEqual([`CI on #7: success.`])
     // settled: a later tick posts nothing more
-    await sweepUnsettledChecks(new Date(now.getTime() + 5 * 60_000))
+    await sweepUnsettledChecks(new Date(now.getTime() + 5 * 60_000), { teamId: w.teamId })
     expect(await ciLines(w.child)).toHaveLength(1)
   })
 
@@ -277,7 +278,7 @@ describe.skipIf(!ready.ok)(`EXP-1610: CI checks`, () => {
     githubRuns.runs = [
       { name: `gate`, status: `completed`, conclusion: `success`, head_sha: `z1`, started_at: at(0).toISOString(), completed_at: at(3).toISOString() },
     ]
-    await sweepUnsettledChecks(new Date(Date.now() + 7 * 60 * 60_000))
+    await sweepUnsettledChecks(new Date(Date.now() + 7 * 60 * 60_000), { teamId: w.teamId })
     expect(await stateOf(w.prId)).toBe(`pending`)
   })
 
@@ -314,7 +315,7 @@ describe.skipIf(!ready.ok)(`EXP-1610: CI checks`, () => {
     githubRuns.runs = [
       { name: `gate`, status: `completed`, conclusion: `success`, head_sha: `r2`, started_at: at(0).toISOString(), completed_at: at(3).toISOString() },
     ]
-    expect(await sweepUnsettledChecks(new Date())).toBeGreaterThanOrEqual(1)
+    expect(await sweepUnsettledChecks(new Date(), { teamId: w.teamId })).toBeGreaterThanOrEqual(1)
     expect(await stateOf(w.prId)).toBe(`success`)
     // A late suite of the old commit reads the head branch, never `r1`.
     resetPrChecksForTests()

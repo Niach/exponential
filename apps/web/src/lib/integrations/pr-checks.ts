@@ -844,8 +844,9 @@ export const CHECKS_SWEEP_BATCH = 50
  * green 02:34, its line 03:00 off a merge call). So every watchdog tick
  * repairs the unsettled live PRs itself (throttled per PR, skipped on a low
  * installation budget); the webhook stays the fast path. → PRs re-read.
+ * `scope` = one team's PRs only (#EXP-2984: the tests share one database).
  */
-export async function sweepUnsettledChecks(now: Date = new Date()): Promise<number> {
+export async function sweepUnsettledChecks(now: Date = new Date(), scope: { teamId?: string } = {}): Promise<number> {
   const rows = await db
     .select({
       id: pullRequests.id,
@@ -859,6 +860,7 @@ export async function sweepUnsettledChecks(now: Date = new Date()): Promise<numb
     .where(
       and(
         inArray(pullRequests.state, [...LIVE_PR_STATES]),
+        scope.teamId ? eq(pullRequests.teamId, scope.teamId) : undefined,
         or(
           and(
             eq(pullRequests.checksState, `pending`),
