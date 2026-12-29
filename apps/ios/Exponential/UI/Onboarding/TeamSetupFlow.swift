@@ -103,8 +103,8 @@ struct TeamSetupFlow: View {
     private var navRow: some View {
         TeamSetupNavRow(
             canGoBack: model.canGoBack,
-            skippable: TeamSetup.isSkippable(model.step),
-            showPrimary: model.step != .join || !(model.inviteExpired || model.inviteUsed),
+            skippable: model.showSkip,
+            showPrimary: model.showPrimary,
             primaryLabel: model.primaryLabel,
             primaryEnabled: model.primaryEnabled,
             busy: model.busy,
@@ -139,7 +139,8 @@ struct TeamSetupFlow: View {
 // MARK: - Shared pieces
 
 /// #EXP-2766 (phones): the pinned buttons: Back (leading) and Skip for now
-/// (trailing) as ghost buttons in a row over ONE full-width primary; every
+/// (trailing) as ghost buttons in a row over ONE full-width primary (#EXP-2973:
+/// without a primary, Skip is that full-width button, outlined); every
 /// target at least `minTarget` tall.
 struct TeamSetupNavRow: View {
     static let minTarget: CGFloat = 48
@@ -156,7 +157,7 @@ struct TeamSetupNavRow: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if canGoBack || skippable {
+            if canGoBack || (skippable && showPrimary) {
                 HStack(spacing: 4) {
                     if canGoBack {
                         Button(action: onBack) {
@@ -171,7 +172,7 @@ struct TeamSetupNavRow: View {
                         .accessibilityIdentifier(TeamSetup.TestId.back)
                     }
                     Spacer(minLength: 0)
-                    if skippable {
+                    if skippable, showPrimary {
                         Button(action: onSkip) {
                             Text(TeamSetup.Copy.skip).modifier(GhostLabel())
                         }
@@ -185,6 +186,10 @@ struct TeamSetupNavRow: View {
                 GlassSubmitButton(primaryLabel, enabled: primaryEnabled, loading: busy, action: onPrimary)
                     .frame(minHeight: Self.minTarget)
                     .accessibilityIdentifier(TeamSetup.TestId.advance)
+            } else if skippable {
+                GlassSubmitButton(TeamSetup.Copy.skip, enabled: !busy, outline: true, action: onSkip)
+                    .frame(minHeight: Self.minTarget)
+                    .accessibilityIdentifier(TeamSetup.TestId.skip)
             }
         }
     }

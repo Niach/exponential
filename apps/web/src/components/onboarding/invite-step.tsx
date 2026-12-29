@@ -3,7 +3,7 @@ import type { NestedNode } from "@exponential_app/eui"
 import type { SurfaceActionEvent, SurfaceState } from "@exponential_app/eui-react"
 import {
   parseInviteEmails,
-  primaryLabel,
+  peopleNav,
   TEAM_SETUP,
   TEAM_SETUP_COPY,
   type SetupEntry,
@@ -37,9 +37,11 @@ export type PeopleDraft = {
   ticked: string[]
   /** address → the server's refusal (the chip stays). */
   errors: Record<string, string>
+  /** The invite link was copied in this run (sticky, #EXP-2973). */
+  linkCopied: boolean
 }
 
-export const EMPTY_PEOPLE_DRAFT: PeopleDraft = { emails: [], ticked: [], errors: {} }
+export const EMPTY_PEOPLE_DRAFT: PeopleDraft = { emails: [], ticked: [], errors: {}, linkCopied: false }
 
 const EMAILS_PATH = `/emails`
 
@@ -84,6 +86,12 @@ export function PeopleStep({
   const [copied, setCopied] = useState(false)
   const [sending, setSending] = useState(false)
   const surfaceRef = useRef<SurfaceState | null>(null)
+  // The text still in the field: an address counts before it is a chip.
+  const fieldRef = useRef<HTMLDivElement>(null)
+  const [typed, setTyped] = useState(``)
+  const [fieldRound, setFieldRound] = useState(0)
+  const readTyped = () =>
+    window.setTimeout(() => setTyped(fieldRef.current?.querySelector(`input`)?.value ?? ``), 0)
 
   useEffect(() => {
     if (entry !== `newTeam`) return
@@ -135,9 +143,14 @@ export function PeopleStep({
     if (!Array.isArray(values)) return
     // A pasted run of addresses arrives as one entry: split and clean it.
     setEmails(parseInviteEmails(values.map(String).join(` `)))
+    readTyped()
   }
 
-  const addresses = inviteAddresses(draft, suggestions)
+  const addresses = inviteAddresses(
+    { ...draft, emails: [...draft.emails, ...parseInviteEmails(typed, draft.emails)] },
+    suggestions
+  )
+  const nav = peopleNav(addresses.length, draft.linkCopied)
 
   const handleCopy = async () => {
     let url = inviteUrl
@@ -156,6 +169,7 @@ export function PeopleStep({
     }
     await navigator.clipboard?.writeText(url).catch(() => {})
     setCopied(true)
+    onDraft({ ...draftRef.current, linkCopied: true })
     window.setTimeout(() => setCopied(false), 2_000)
   }
 
@@ -176,8 +190,11 @@ export function PeopleStep({
       }
     }
     setSending(false)
+    // The typed text went or became a chip: the field starts empty.
+    setTyped(``)
+    setFieldRound((round) => round + 1)
     if (Object.keys(errors).length === 0) {
-      onDraft(EMPTY_PEOPLE_DRAFT)
+      onDraft({ ...EMPTY_PEOPLE_DRAFT, linkCopied: draftRef.current.linkCopied })
       onSent(sent, true)
       return
     }
@@ -189,6 +206,7 @@ export function PeopleStep({
         suggestions.some((p) => p.userId === id && failed.includes(p.email.toLowerCase()))
       ),
       errors,
+      linkCopied: draftRef.current.linkCopied,
     })
     onSent(sent, false)
   }
@@ -196,8 +214,9 @@ export function PeopleStep({
   return (
     <StepCard title={COPY.title} testId="onboarding-invite-step">
       <StepBody>
-        <div data-testid="team-setup-emails">
+        <div ref={fieldRef} data-testid="team-setup-emails" onInput={readTyped} onKeyUp={readTyped}>
           <CiSurface
+            key={fieldRound}
             surfaceId={`team-setup-emails-${teamId}`}
             tree={chipTree}
             data={{ emails: [...draft.emails] }}
@@ -265,9 +284,9 @@ export function PeopleStep({
       </StepBody>
       <StepNav
         onBack={onBack}
-        onSkip={onSkip}
+        onSkip={nav.skip ? onSkip : undefined}
         busy={sending}
-        primary={{ label: primaryLabel(`people`, addresses.length), onClick: () => void handleSend() }}
+        primary={nav.primary === null ? null : { label: nav.primary, onClick: () => void handleSend() }}
       />
     </StepCard>
   )

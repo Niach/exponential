@@ -142,6 +142,14 @@ final class TeamSetupFixtureTests: XCTestCase {
         }
     }
 
+    func testPeopleNavCases() throws {
+        for c in try cases("peopleNavCases") {
+            let expected = try XCTUnwrap(c["expected"] as? [String: Any])
+            let got = TeamSetup.peopleNav(count: try XCTUnwrap(c["count"] as? Int), linkCopied: try XCTUnwrap(c["linkCopied"] as? Bool))
+            XCTAssertEqual(got, TeamSetup.PeopleNav(primary: expected["primary"] as? String, skip: try XCTUnwrap(expected["skip"] as? Bool)), c["name"] as? String ?? "")
+        }
+    }
+
     func testDeviceCases() throws {
         for c in try cases("deviceCases") {
             let devices = try XCTUnwrap(c["devices"] as? [Object]).map { d in

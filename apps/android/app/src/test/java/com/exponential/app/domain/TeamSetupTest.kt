@@ -103,6 +103,15 @@ class TeamSetupTest {
     }
 
     @Test
+    fun `peopleNavCases`() {
+        for (case in cases("peopleNavCases")) {
+            val expected = case.getValue("expected").jsonObject
+            val got = TeamSetup.peopleNav(case.getValue("count").jsonPrimitive.int, case.bool("linkCopied"))
+            assertEquals(case.string("name"), TeamSetup.PeopleNav(expected.getValue("primary").jsonPrimitive.contentOrNull, expected.bool("skip")), got)
+        }
+    }
+
+    @Test
     fun `deviceCases`() {
         for (case in cases("deviceCases")) {
             val devices = case.getValue("devices").jsonArray.map { it.jsonObject }.map { d ->

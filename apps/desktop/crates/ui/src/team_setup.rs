@@ -900,6 +900,8 @@ impl TeamSetupView {
         match self.step {
             SetupStep::Team => shape.copy_from = self.entry == SetupEntry::NewTeam && self.copy_from_offered(cx).is_some(),
             SetupStep::People => {
+                let nav = spec::people_nav(self.invitees().len(), self.copied);
+                (shape.skip, shape.primary) = (nav.skip, nav.primary.is_some());
                 shape.people = if self.entry == SetupEntry::NewTeam {
                     self.people.iter().flatten().map(|p| (p.user_id.clone(), p.name.clone(), p.image.clone(), p.teams.join(", "))).collect()
                 } else {
@@ -1063,6 +1065,9 @@ pub(crate) struct Shape {
     entry: SetupEntry,
     step: SetupStep,
     can_back: bool,
+    /// The people step's `people_nav` (true elsewhere).
+    skip: bool,
+    primary: bool,
     copy_from: bool,
     /// `(user id, name, image, teams)`.
     people: Vec<(String, String, Option<String>, String)>,
@@ -1089,6 +1094,8 @@ impl Default for Shape {
             entry: SetupEntry::First,
             step: SetupStep::Welcome,
             can_back: false,
+            skip: true,
+            primary: true,
             copy_from: false,
             people: Vec::new(),
             devices: Vec::new(),
@@ -1207,11 +1214,13 @@ pub(crate) fn title_tree(shape: &Shape) -> Value {
     stack("title_block", "sm", children)
 }
 
-/// The footer: Back (ghost, leading), Skip (ghost) and the primary.
+/// The footer: Back (ghost, leading), Skip (ghost; the filled secondary
+/// where it stands alone, #EXP-2973) and the primary.
 fn footer(shape: &Shape, primary: bool) -> Value {
     let mut trailing = Vec::new();
-    if shape.step.skippable() {
-        trailing.push(json!({"id": test_id("skip"), "component": "Button", "props": {"label": copy("skip"), "variant": "ghost"}, "on": {"press": event("skip")}}));
+    let primary = primary && shape.primary;
+    if shape.step.skippable() && shape.skip {
+        trailing.push(json!({"id": test_id("skip"), "component": "Button", "props": {"label": copy("skip"), "variant": if primary { "ghost" } else { "secondary" }}, "on": {"press": event("skip")}}));
     }
     if primary {
         trailing.push(json!({"id": test_id("advance"), "component": "Button", "props": {"label": path("primary"), "disabled": path("primaryDisabled"), "loading": path("busy")}, "on": {"press": event("next")}}));
@@ -1536,6 +1545,11 @@ mod tests {
         for key in ["advance", "skip", "back"] {
             assert!(body.contains(test_id(key)), "{key}");
         }
+        // #EXP-2973: the empty people form only skips; a copied link continues.
+        let only_skip = foot_tree(&Shape { primary: false, ..shape.clone() }).to_string();
+        assert!(only_skip.contains(test_id("skip")) && !only_skip.contains(test_id("advance")));
+        let only_primary = foot_tree(&Shape { skip: false, ..shape.clone() }).to_string();
+        assert!(!only_primary.contains(test_id("skip")) && only_primary.contains(test_id("advance")));
         let head = head_tree(&shape).to_string();
         assert!(head.contains(test_id("close")) && head.contains(test_id("stepper")));
         // The welcome page has no stepper and no footer.
