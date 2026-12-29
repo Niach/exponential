@@ -114,6 +114,13 @@ fn now_seconds() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
+/// #FEED-424: how many packs an open store can hold. gix fixes this when it
+/// opens (by default the packs on disk + 10 %, at least 32) and every read
+/// fails with "too few index slots" once a fetch, ours or another process's,
+/// has added more. A slot is a few words, so leave room for a long absence.
+const PACK_SLOTS: gix::odb::store::init::Slots =
+    gix::odb::store::init::Slots::AsNeededByDiskState { multiplier: 2.0, minimum: 1024 };
+
 /// The local repository.
 pub struct LocalRepo {
     repo: gix::ThreadSafeRepository,
@@ -123,18 +130,20 @@ pub struct LocalRepo {
 impl LocalRepo {
     /// Opens the repository at `path` (a work tree or a git dir).
     pub fn open(path: impl Into<PathBuf>) -> Result<Self> {
-        let repo = gix::open(path).map_err(err("open"))?;
-        Ok(Self::wrap(repo))
+        let options = gix::open::Options::default().object_store_slots(PACK_SLOTS);
+        Ok(Self::wrap(gix::open_opts(path, options).map_err(err("open"))?))
     }
 
     /// Creates a repository with a work tree at `path`.
     pub fn init(path: impl AsRef<Path>) -> Result<Self> {
-        Ok(Self::wrap(gix::init(path).map_err(err("init"))?))
+        gix::init(path.as_ref()).map_err(err("init"))?;
+        Self::open(path.as_ref())
     }
 
     /// Creates a bare repository at `path` (a forge's).
     pub fn init_bare(path: impl AsRef<Path>) -> Result<Self> {
-        Ok(Self::wrap(gix::init_bare(path).map_err(err("init"))?))
+        gix::init_bare(path.as_ref()).map_err(err("init"))?;
+        Self::open(path.as_ref())
     }
 
     fn wrap(repo: gix::Repository) -> Self {

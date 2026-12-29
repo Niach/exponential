@@ -29,19 +29,20 @@ fn job_identity() -> Identity {
 /// read waits for seconds at most, never for the long job.
 pub fn sync_cache(git: &ExpGit, cache: &Path) -> Result<(LocalRepo, BTreeMap<String, String>)> {
     let _held = sync_lock(cache)?;
-    let repo = if cache.join("HEAD").exists() {
-        LocalRepo::open(cache)?
-    } else {
+    if !cache.join("HEAD").exists() {
         // #EXP-1617: gix's bare init creates only the last directory (the
         // lock above made the parent: a fresh data dir's first job failed).
-        LocalRepo::init_bare(cache)?
-    };
+        LocalRepo::init_bare(cache)?;
+    }
     let refs = git.refs()?;
     let wanted: Vec<&str> = refs.refs.values().map(String::as_str).collect();
     // #EXP-2836: the fetched packs stay kept only until the refs name them.
     let kept = git.fetch_wanted(cache, &wanted)?;
     mirror_refs(cache, &refs.refs)?;
     drop(kept);
+    // #FEED-424: opened after the fetch: a store is sized for the packs it
+    // finds when it opens.
+    let repo = LocalRepo::open(cache)?;
     Ok((repo.with_identity(job_identity()), refs.refs))
 }
 
