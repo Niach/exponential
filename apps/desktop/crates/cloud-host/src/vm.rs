@@ -225,8 +225,10 @@ impl Host {
     }
 
     pub(crate) fn save(&self, rec: &VmRecord) -> Result<()> {
-        if let Some(e) = self.vms.lock().unwrap().get_mut(&rec.id) {
-            e.seen = rec.clone();
+        match self.vms.lock().unwrap().get_mut(&rec.id) {
+            Some(e) => e.seen = rec.clone(),
+            // Removed meanwhile: its files must not come back.
+            None => return Ok(()),
         }
         let layout = self.cfg.layout(&rec.id);
         std::fs::create_dir_all(&layout.vm_dir)?;
@@ -421,7 +423,7 @@ impl Host {
                 std::fs::rename(&src, &to)?;
             }
         }
-        self.run(storage::close(self.cfg.encryption, id))?;
+        self.close_disk(id)?;
         self.stop_meter(&mut rec);
         // The VMM and its cgroup (a throttle with them) are gone.
         rec.watch = WatchState::default();
@@ -541,48 +543,95 @@ impl Host {
         if let Some(pid) = rec.pid.take() {
             self.p.kill(pid)?;
         }
-        if rec.state != VmState::Suspended {
-            // Closing an unopened mapping fails; a suspended VM's is closed.
-            for c in storage::close(self.cfg.encryption, &rec.id) {
-                let _ = self.p.exec(&c);
+        self.stop_meter(rec);
+        // Whatever the state says: a resume that failed after opening the disk
+        // leaves the VM on `Suspended`.
+        self.close_disk(&rec.id)
+    }
+
+    /// Closing an unopened mapping fails, which is fine; one that stays open
+    /// (the killed VMM may hold it for a moment) is an error: the disk and its
+    /// key are still there.
+    fn close_disk(&self, id: &str) -> Result<()> {
+        for cmd in storage::close(self.cfg.encryption, id) {
+            let mut tries = 0;
+            while let Err(e) = self.p.exec(&cmd) {
+                if self.p.block_dev(Path::new(&storage::mapper_path(id))).is_err() {
+                    break;
+                }
+                tries += 1;
+                if tries == 10 {
+                    return Err(e).context("close the disk");
+                }
+                std::thread::sleep(Duration::from_millis(100));
             }
         }
-        self.stop_meter(rec);
         Ok(())
     }
 
     /// The VM, its disk and its backups (the fixture's delete). Idempotent,
     /// and any host with backups configured deletes a device whose host was
-    /// lost (only its backups are left).
+    /// lost (only its backups are left). Ok = all of it is gone; the server
+    /// forgets the device on that word.
     pub fn delete(&self, id: &str) -> Result<()> {
         if !valid_id(id) {
             bail!("bad vm id {id:?}");
         }
         let _gate = self.vm_gate(id);
-        if self.vm(id).is_ok() {
-            self.remove_local(id)?;
+        let local = if self.vm(id).is_ok() {
+            self.remove_local(id)
+        } else if self.dirs(id).iter().any(|d| d.symlink_metadata().is_ok()) {
+            // Files without a record: an earlier delete that did not finish.
+            self.close_disk(id).and_then(|()| self.remove_files(id))
         } else if self.cfg.backup.is_none() {
             bail!("unknown vm {id}");
+        } else {
+            Ok(())
+        };
+        // Each goes even when the other fails; both must be gone for an ok.
+        let backups = self.wipe_backups(id);
+        local.and(backups)
+    }
+
+    /// Everything of one VM on this box's disk.
+    fn dirs(&self, id: &str) -> [PathBuf; 2] {
+        let layout = self.cfg.layout(id);
+        // Jailed: the jailer's folder of this VM. Direct: the same as vm_dir.
+        let jail = layout.root.parent().expect("the root is inside the VM's folder").to_path_buf();
+        [jail, layout.vm_dir]
+    }
+
+    fn remove_files(&self, id: &str) -> Result<()> {
+        for dir in self.dirs(id) {
+            match std::fs::remove_dir_all(&dir) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("remove {}", dir.display())),
+                _ => {}
+            }
         }
-        self.wipe_backups(id)
+        Ok(())
     }
 
     /// The VM off this box (process, mapping, netns, files); its backups stay.
+    /// On an error the VM stays known, as failed, and can be removed again.
     /// The caller holds the VM's gate.
     pub(crate) fn remove_local(&self, id: &str) -> Result<()> {
         let cell = self.vm(id)?;
-        {
-            let mut rec = cell.lock().unwrap();
+        let mut rec = cell.lock().unwrap();
+        let removed = (|| -> Result<()> {
             self.stop_vm(&mut rec)?;
             if let Network::Netns { .. } = self.cfg.network {
                 for c in network::vm_teardown(Slot(rec.slot)) {
                     let _ = self.p.exec(&c);
                 }
             }
-            let layout = self.cfg.layout(id);
-            let _ = std::fs::remove_dir_all(&layout.root);
-            std::fs::remove_dir_all(&layout.vm_dir).ok();
+            self.remove_files(id)
+        })();
+        if let Err(e) = removed {
+            rec.state = VmState::Failed;
+            let _ = self.save(&rec);
+            return Err(e);
         }
+        // Still under the record's lock: nobody saves the VM back.
         self.vms.lock().unwrap().remove(id);
         Ok(())
     }
@@ -997,6 +1046,81 @@ mod tests {
         assert!(h.get("vm1").is_none());
         h.create(req("vm2")).unwrap();
         assert_eq!(h.get("vm2").unwrap().slot, 0, "the slot is free again");
+    }
+
+    #[test]
+    fn a_delete_is_ok_only_when_the_disk_is_closed_and_the_files_are_gone() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        // The mapping stays open.
+        p.fail_exec("cryptsetup close", "Device exp-vm1 is still in use.");
+        assert!(format!("{:#}", h.delete("vm1").unwrap_err()).contains("still in use"));
+        assert_eq!(h.get("vm1").unwrap().state, VmState::Failed, "still known");
+        assert!(h.cfg.layout("vm1").overlay_file().exists());
+        p.fail_exec("no such command", "");
+        // A folder that cannot be emptied.
+        let stuck = h.cfg.layout("vm1").vm_dir.join("stuck");
+        std::fs::create_dir(&stuck).unwrap();
+        std::fs::write(stuck.join("file"), b"x").unwrap();
+        std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o500)).unwrap();
+        // Root removes it anyway: only an unprivileged run can see it fail.
+        if std::fs::write(stuck.join("probe"), b"x").is_err() {
+            let err = format!("{:#}", h.delete("vm1").unwrap_err());
+            assert!(err.contains("remove ") && err.contains("vm1"), "{err}");
+            assert!(p.log().last().unwrap().ends_with("rm -rf /exp-cloud/vm1"), "the backups go anyway");
+            assert!(h.get("vm1").is_some());
+        }
+        std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o700)).unwrap();
+        h.delete("vm1").unwrap();
+        assert!(h.get("vm1").is_none());
+        assert!(h.dirs("vm1").iter().all(|d| !d.exists()));
+    }
+
+    #[test]
+    fn a_delete_after_a_failed_resume_closes_the_disk_and_stops_the_clock() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        h.suspend("vm1").unwrap();
+        // The disk opens, then neither the snapshot nor a cold boot works.
+        p.fail_api("/mmds");
+        assert!(h.resume("vm1", Some(Secret::new(b"device-key".to_vec())), "v1").is_err());
+        assert_eq!(h.get("vm1").unwrap().state, VmState::Suspended);
+        p.ok_api();
+        p.clear();
+        h.delete("vm1").unwrap();
+        assert!(p.log().iter().any(|l| l == "cryptsetup close exp-vm1"), "{:#?}", p.log());
+
+        h.create(req("vm2")).unwrap();
+        p.fail_exec("cryptsetup close", "Device exp-vm2 is still in use.");
+        assert!(h.delete("vm2").is_err());
+        let seconds = |h: &Host| h.reports()[0].running_seconds;
+        let before = seconds(&h);
+        p.advance(60_000);
+        assert_eq!(seconds(&h), before, "a stopped VM counts no hours");
+    }
+
+    #[test]
+    fn a_delete_finds_files_without_a_record_and_reports_backups_that_stay() {
+        let (_d, p, h) = host(true);
+        let layout = h.cfg.layout("vm1");
+        std::fs::create_dir_all(&layout.vm_dir).unwrap();
+        std::fs::write(layout.overlay_file(), b"disk").unwrap();
+        std::fs::create_dir_all(&layout.root).unwrap();
+        h.create(req("vm2")).unwrap();
+        p.fail_exec("ssh", "Connection refused");
+        assert!(format!("{:#}", h.delete("vm1").unwrap_err()).contains("Connection refused"));
+        assert!(h.dirs("vm1").iter().all(|d| !d.exists()));
+        assert!(h.get("vm2").is_some() && h.cfg.layout("vm2").overlay_file().exists(), "the neighbour stays");
+    }
+
+    #[test]
+    fn a_removed_vm_is_not_saved_back() {
+        let (_d, _p, h) = host(true);
+        let rec = h.create(req("vm1")).unwrap();
+        h.delete("vm1").unwrap();
+        h.save(&rec).unwrap();
+        assert!(!h.cfg.layout("vm1").vm_dir.exists());
     }
 
     #[test]
