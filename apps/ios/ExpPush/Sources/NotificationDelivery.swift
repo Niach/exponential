@@ -28,6 +28,11 @@ public enum NotificationDelivery {
         public static let assistant = "Personal Assistant"
         public static let temporary = "Temporary sessions"
         public static let agentsBand = "Team agents"
+        public static let emailUnavailable = "Email notifications unavailable"
+        public static let emailUnavailableHint = "Your server administrator needs to set up email delivery."
+        public static let emailSetup = "Setup details"
+        public static let emailSetupBody = "Set AWS_SES_REGION or SMTP_HOST on the server."
+        public static let emailSaved = "Saved preferences"
     }
 
     public enum Channels {

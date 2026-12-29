@@ -1344,7 +1344,7 @@ fn tools_indent(ink: &Ink) -> f32 {
 /// the whole leading part the target): the chevron (right closed, down
 /// open) before `content` (the row's glyph, name and caption). A row's
 /// trailing actions stay outside it.
-fn disclosure(ink: &Ink, id: &str, label: Value, open: Value, closed: Value, event: Value, content: Vec<Value>) -> Value {
+pub(super) fn disclosure(ink: &Ink, id: &str, label: Value, open: Value, closed: Value, event: Value, content: Vec<Value>) -> Value {
     let chevron = |suffix: &str, icon: &str, visible: Value| json!({"id": format!("{id}_{suffix}"), "component": "Icon", "visible": visible, "props": {"name": icon}, "style": {"width": CHEVRON, "height": CHEVRON, "color": ink.muted, "flexShrink": 0}});
     let mut children = vec![chevron("closed", "ui-chevron-right", closed), chevron("open", "ui-chevron-down", open)];
     children.extend(content);

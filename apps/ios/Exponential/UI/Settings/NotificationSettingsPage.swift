@@ -14,7 +14,9 @@ import SwiftUI
 // #EXP-2549: under them the EMAIL card exactly as web
 // (`email-notifications-card.tsx`) and the IDE: one group of the digest
 // switch, the per-type switches and Messages from teammates' agents, then
-// Delivery (Hourly | Daily digest) and, daily, Send time. The page renders in
+// Delivery (Hourly | Daily digest) and, daily, Send time. #EXP-2973 (EMAIL
+// UNAVAILABLE): without a mail transport Messages from teammates' agents stays
+// and ONE group says so over the folded setup details and saved preferences. The page renders in
 // filter mode inside the settings search.
 @MainActor
 @Observable
@@ -154,7 +156,6 @@ enum EmailNotificationsCopy {
     ]
     static let agentMessagesLabel = "Messages from teammates' agents"
     static let agentMessagesHint = "Let other members' agents send you a notification over MCP. Your own agents can always reach you."
-    static let noTransport = "Email sending is not configured on this server. Set AWS_SES_REGION or SMTP_HOST to enable it."
     static let deliveryLabel = "Delivery"
     static let deliveryHint = "How often the digest goes out."
     static let digests: [(value: String, label: String)] = [("off", "Hourly digest"), ("daily", "Daily digest")]
@@ -167,7 +168,10 @@ struct NotificationSettingsPage: View {
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.toaster) private var toaster
+    @Environment(\.settingsFilter) private var settingsFilter
     @State private var model: NotificationSettingsModel
+    @State private var setupOpen = false
+    @State private var savedOpen = false
 
     init(accountId: String) {
         self.accountId = accountId
@@ -241,103 +245,166 @@ struct NotificationSettingsPage: View {
 
     @ViewBuilder
     private func emailCard(_ email: NotificationEmailPrefs) -> some View {
-        let transport = email.transportConfigured ?? true
-        let enabled = email.emailEnabled ?? false
-        let typePrefs = email.typePrefs ?? [:]
-        if !transport {
-            Text(EmailNotificationsCopy.noTransport)
-                .font(.expSubheadline)
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                .frame(maxWidth: .infinity, alignment: .leading)
+        if email.transportConfigured ?? true {
+            VStack(spacing: 0) {
+                emailRows(email, transport: true)
+                GlassDivider()
+                agentMessagesRow(email)
+            }
+            .glassSection()
+            .settingsBand(spacing: 20)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings-email-notifications")
+
+            VStack(spacing: 0) {
+                digestRows(email, transport: true)
+            }
+            .glassSection()
+            .settingsBand(spacing: 20)
+        } else {
+            agentMessagesRow(email)
+                .glassSection()
+                .settingsBand(spacing: 20)
+            emailUnavailable(email)
+        }
+    }
+
+    /// notification-delivery.json EMAIL UNAVAILABLE.
+    private func emailUnavailable(_ email: NotificationEmailPrefs) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(NotificationDelivery.Copy.emailUnavailable)
+                        .font(.expBody)
+                        .foregroundStyle(.white)
+                    Text(NotificationDelivery.Copy.emailUnavailableHint)
+                        .font(.expCaption)
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .glassSection()
-                .settingsChrome()
-        }
-        VStack(spacing: 0) {
-            emailToggle(EmailNotificationsCopy.emailLabel, hint: EmailNotificationsCopy.emailHint, id: "email-enabled", isOn: enabled) { next in
-                model.updateEmail(UpdateEmailPrefsInput(emailEnabled: next), apply: { $0.emailEnabled = next }, deps: deps, toaster: toaster)
-            }
-            .disabled(!transport)
-            ForEach(EmailNotificationsCopy.typeRows) { row in
                 GlassDivider()
-                emailToggle(row.label, hint: row.hint, id: "type-\(row.type)", isOn: typePrefs[row.type] != false) { next in
-                    var merged = model.email?.typePrefs ?? [:]
-                    merged[row.type] = next
-                    model.updateEmail(UpdateEmailPrefsInput(typePrefs: merged), apply: { $0.typePrefs = merged }, deps: deps, toaster: toaster)
+                emailDisclosure(NotificationDelivery.Copy.emailSetup, id: "email-setup-details", isExpanded: $setupOpen)
+                if setupOpen {
+                    Text(NotificationDelivery.Copy.emailSetupBody)
+                        .font(.expSubheadline)
+                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
                 }
-                .disabled(!transport)
+                GlassDivider()
+                emailDisclosure(NotificationDelivery.Copy.emailSaved, id: "email-saved-preferences", isExpanded: $savedOpen)
             }
-            GlassDivider()
-            // EXP-801: a BLOCK, live whatever the email transport says.
-            emailToggle(
-                EmailNotificationsCopy.agentMessagesLabel,
-                hint: EmailNotificationsCopy.agentMessagesHint,
-                id: "allow-agent-messages",
-                isOn: email.allowAgentMessages != false
-            ) { next in
-                model.updateEmail(UpdateEmailPrefsInput(allowAgentMessages: next), apply: { $0.allowAgentMessages = next }, deps: deps, toaster: toaster)
+            .settingsChrome()
+            // A settings search looks into the folded rows too.
+            if savedOpen || settingsFilter != nil {
+                GlassDivider()
+                emailRows(email, transport: false)
+                GlassDivider()
+                digestRows(email, transport: false)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .glassSection()
         .settingsBand(spacing: 20)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-email-notifications")
+        .accessibilityIdentifier("settings-email-unavailable")
+    }
 
-        let digestDisabled = !transport || !enabled
+    private func emailDisclosure(_ title: String, id: String, isExpanded: Binding<Bool>) -> some View {
+        DisclosureHeader(isExpanded: isExpanded) {
+            Text(title)
+                .font(.expSubheadline.weight(.medium))
+                .foregroundStyle(.white)
+                .frame(minHeight: 48)
+        }
+        .primitiveTokens(PrimitiveTokens(mutedForeground: .white.opacity(TextOpacity.tertiary)))
+        .padding(.horizontal, 16)
+        .accessibilityIdentifier(id)
+    }
+
+    @ViewBuilder
+    private func emailRows(_ email: NotificationEmailPrefs, transport: Bool) -> some View {
+        let typePrefs = email.typePrefs ?? [:]
+        emailToggle(EmailNotificationsCopy.emailLabel, hint: EmailNotificationsCopy.emailHint, id: "email-enabled", isOn: email.emailEnabled ?? false) { next in
+            model.updateEmail(UpdateEmailPrefsInput(emailEnabled: next), apply: { $0.emailEnabled = next }, deps: deps, toaster: toaster)
+        }
+        .disabled(!transport)
+        ForEach(EmailNotificationsCopy.typeRows) { row in
+            GlassDivider()
+            emailToggle(row.label, hint: row.hint, id: "type-\(row.type)", isOn: typePrefs[row.type] != false) { next in
+                var merged = model.email?.typePrefs ?? [:]
+                merged[row.type] = next
+                model.updateEmail(UpdateEmailPrefsInput(typePrefs: merged), apply: { $0.typePrefs = merged }, deps: deps, toaster: toaster)
+            }
+            .disabled(!transport)
+        }
+    }
+
+    /// EXP-801: a BLOCK, live whatever the email transport says.
+    private func agentMessagesRow(_ email: NotificationEmailPrefs) -> some View {
+        emailToggle(
+            EmailNotificationsCopy.agentMessagesLabel,
+            hint: EmailNotificationsCopy.agentMessagesHint,
+            id: "allow-agent-messages",
+            isOn: email.allowAgentMessages != false
+        ) { next in
+            model.updateEmail(UpdateEmailPrefsInput(allowAgentMessages: next), apply: { $0.allowAgentMessages = next }, deps: deps, toaster: toaster)
+        }
+    }
+
+    @ViewBuilder
+    private func digestRows(_ email: NotificationEmailPrefs, transport: Bool) -> some View {
+        let digestDisabled = !transport || !(email.emailEnabled ?? false)
         let digest = email.digest ?? "off"
         let hour = email.digestHour ?? 9
-        VStack(spacing: 0) {
+        GlassPicker(
+            items: EmailNotificationsCopy.digests.map { PickerItem(value: $0.value, label: $0.label) },
+            mode: .single,
+            value: [digest],
+            onChange: { picked in
+                guard let next = picked.first, next != model.email?.digest else { return }
+                model.updateEmail(UpdateEmailPrefsInput(digest: next), apply: { $0.digest = next }, deps: deps, toaster: toaster)
+            },
+            title: EmailNotificationsCopy.deliveryLabel,
+            disabled: digestDisabled
+        ) {
+            GlassPickerRowLabel(
+                EmailNotificationsCopy.deliveryLabel,
+                value: EmailNotificationsCopy.digests.first { $0.value == digest }?.label ?? EmailNotificationsCopy.digests[0].label,
+                enabled: !digestDisabled,
+                subtitle: EmailNotificationsCopy.deliveryHint
+            )
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("email-digest")
+        if digest == "daily" {
+            GlassDivider()
             GlassPicker(
-                items: EmailNotificationsCopy.digests.map { PickerItem(value: $0.value, label: $0.label) },
+                items: (0..<24).map { PickerItem(value: $0, label: "\($0):00") },
                 mode: .single,
-                value: [digest],
+                value: [hour],
                 onChange: { picked in
-                    guard let next = picked.first, next != model.email?.digest else { return }
-                    model.updateEmail(UpdateEmailPrefsInput(digest: next), apply: { $0.digest = next }, deps: deps, toaster: toaster)
+                    guard let next = picked.first, next != model.email?.digestHour else { return }
+                    model.updateEmail(UpdateEmailPrefsInput(digestHour: next), apply: { $0.digestHour = next }, deps: deps, toaster: toaster)
                 },
-                title: EmailNotificationsCopy.deliveryLabel,
+                title: EmailNotificationsCopy.sendTimeLabel,
                 disabled: digestDisabled
             ) {
                 GlassPickerRowLabel(
-                    EmailNotificationsCopy.deliveryLabel,
-                    value: EmailNotificationsCopy.digests.first { $0.value == digest }?.label ?? EmailNotificationsCopy.digests[0].label,
+                    EmailNotificationsCopy.sendTimeLabel,
+                    value: "\(hour):00",
                     enabled: !digestDisabled,
-                    subtitle: EmailNotificationsCopy.deliveryHint
+                    subtitle: EmailNotificationsCopy.sendTimeHint
                 )
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .contentShape(Rectangle())
             }
-            .accessibilityIdentifier("email-digest")
-            if digest == "daily" {
-                GlassDivider()
-                GlassPicker(
-                    items: (0..<24).map { PickerItem(value: $0, label: "\($0):00") },
-                    mode: .single,
-                    value: [hour],
-                    onChange: { picked in
-                        guard let next = picked.first, next != model.email?.digestHour else { return }
-                        model.updateEmail(UpdateEmailPrefsInput(digestHour: next), apply: { $0.digestHour = next }, deps: deps, toaster: toaster)
-                    },
-                    title: EmailNotificationsCopy.sendTimeLabel,
-                    disabled: digestDisabled
-                ) {
-                    GlassPickerRowLabel(
-                        EmailNotificationsCopy.sendTimeLabel,
-                        value: "\(hour):00",
-                        enabled: !digestDisabled,
-                        subtitle: EmailNotificationsCopy.sendTimeHint
-                    )
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("email-digest-hour")
-            }
+            .accessibilityIdentifier("email-digest-hour")
         }
-        .glassSection()
-        .settingsBand(spacing: 20)
     }
 
     private func emailToggle(_ label: String, hint: String, id: String, isOn: Bool, set: @escaping (Bool) -> Void) -> some View {

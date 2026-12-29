@@ -53,6 +53,11 @@ final class NotificationDeliveryTests: XCTestCase {
         XCTAssertEqual(copy["assistant"], D.Copy.assistant)
         XCTAssertEqual(copy["temporary"], D.Copy.temporary)
         XCTAssertEqual(copy["agentsBand"], D.Copy.agentsBand)
+        XCTAssertEqual(copy["emailUnavailable"], D.Copy.emailUnavailable)
+        XCTAssertEqual(copy["emailUnavailableHint"], D.Copy.emailUnavailableHint)
+        XCTAssertEqual(copy["emailSetup"], D.Copy.emailSetup)
+        XCTAssertEqual(copy["emailSetupBody"], D.Copy.emailSetupBody)
+        XCTAssertEqual(copy["emailSaved"], D.Copy.emailSaved)
     }
 
     func testThreadCases() throws {
