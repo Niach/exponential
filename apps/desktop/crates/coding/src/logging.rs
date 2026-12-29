@@ -329,6 +329,10 @@ const WORKSPACE_TARGETS: &[&str] = &[
     "etalk_gpui",
     // #ARC-63: an ARC's turns (ids and times, never words).
     "backend_arc",
+    // #FEED-417: the daemon's host loop and its CI runners (served, held,
+    // registered, claimed job), crates of their own since #EXP-2749.
+    "runner",
+    "ci_runner",
 ];
 
 fn is_workspace_target(target: &str) -> bool {
@@ -820,6 +824,9 @@ mod tests {
         let meta = |level, target| log::Metadata::builder().level(level).target(target).build();
         assert!(logger.enabled(&meta(log::Level::Debug, "ui::device_sync")));
         assert!(logger.enabled(&meta(log::Level::Info, "exponential::commands::daemon")));
+        // #FEED-417: a CI runner that is held, or takes a job, says so.
+        assert!(logger.enabled(&meta(log::Level::Info, "runner::actions_runner")));
+        assert!(logger.enabled(&meta(log::Level::Info, "ci_runner::ecode_jobs")));
         assert!(!logger.enabled(&meta(log::Level::Info, "reqwest::connect")));
         assert!(logger.enabled(&meta(log::Level::Warn, "reqwest::connect")));
         assert!(!logger.enabled(&meta(log::Level::Trace, "coding")));

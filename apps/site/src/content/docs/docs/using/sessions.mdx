@@ -94,6 +94,8 @@ Teammates' sessions on a Linux device you share run in a sandbox. The device bui
 
 **User namespaces are not allowed here.** Usually the device runs in a container whose host forbids them. Use a virtual machine or a machine of its own, or have the host's administrator allow them for that container.
 
+**A hardened systemd unit blocks it.** If you run `exponential daemon` from a unit of your own, leave `ProtectKernelTunables` off: with it the sandbox cannot mount its own `/proc`. GitHub Actions runners on the device need the same sandbox; while it fails they take no jobs, and `exponential status` says why.
+
 ## The desktop app
 
 <PlatformShots view="source-control" platforms={["desktop"]} />
