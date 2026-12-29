@@ -333,7 +333,7 @@ const train = vi.hoisted(() => ({
   queuePullRequest: vi.fn(async () => {}),
   runRepository: vi.fn(async () => {}),
   queueReport: vi.fn(async () => ({ state: `queued`, wait: null, position: 2, testingWith: 0, behind: [] as number[], holdReason: null, attempts: 0 })),
-  holdPullRequest: vi.fn(async () => null),
+  holdPullRequest: vi.fn(async (): Promise<{ post: string | null; assistant: null; state: string; holdReason: string | null } | null> => ({ post: `held`, assistant: null, state: `held`, holdReason: `person` })),
   resumePullRequest: vi.fn(async () => null),
   mergeNowPullRequest: vi.fn(async (): Promise<{ refused: string | null; red: string[] }> => ({ refused: null, red: [] })),
 }))
@@ -3587,6 +3587,39 @@ describe(`pull request tools (EXP-1291)`, () => {
     expect(train.resumePullRequest).toHaveBeenCalledWith(PR_ID)
   })
 
+  it(`#FEED-419: hold + undraft holds before it leaves draft`, async () => {
+    const order: string[] = []
+    train.holdPullRequest.mockImplementationOnce(async () => {
+      order.push(`hold`)
+      return { post: `held`, assistant: null, state: `held`, holdReason: `person` }
+    })
+    prs.updatePullRequest.mockImplementationOnce(async () => void order.push(`undraft`))
+    train.queueReport.mockResolvedValueOnce({ state: `held`, wait: null, position: 0, testingWith: 0, behind: [], holdReason: `person`, attempts: 0 } as never)
+    const result = parseOk(await tool(`exponential_pr_update`)({ pullRequestId: PR_ID, hold: true, draft: false, note: `eval first` }))
+    expect(order).toEqual([`hold`, `undraft`])
+    expect(train.holdPullRequest).toHaveBeenLastCalledWith(PR_ID, `eval first`)
+    expect(prs.updatePullRequest).toHaveBeenLastCalledWith({ userId: USER.id, pullRequestId: PR_ID, draft: false })
+    expect(result).toMatchObject({ mergeQueue: { state: `held`, holdReason: `person` } })
+  })
+
+  it.each([
+    [`threw`, async () => { throw new Error(`db down`) }],
+    [`found no PR`, async () => null],
+    [`did not take`, async () => ({ post: null, assistant: null, state: `draft`, holdReason: null })],
+    [`left another hold`, async () => ({ post: null, assistant: null, state: `held`, holdReason: `no_checks` })],
+  ])(`#FEED-419: a hold that %s fails the call and never leaves draft`, async (_name, outcome) => {
+    prs.updatePullRequest.mockClear()
+    train.holdPullRequest.mockImplementationOnce(outcome)
+    const result = await tool(`exponential_pr_update`)({ pullRequestId: PR_ID, hold: true, draft: false })
+    expect(result.isError).toBe(true)
+    expect(prs.updatePullRequest).not.toHaveBeenCalled()
+  })
+
+  it(`#FEED-419: a hold alone that did not take fails instead of answering ok`, async () => {
+    train.holdPullRequest.mockResolvedValueOnce({ post: null, assistant: null, state: `draft`, holdReason: null })
+    expect((await tool(`exponential_pr_update`)({ pullRequestId: PR_ID, hold: true })).isError).toBe(true)
+  })
+
   it(`#FEED-371: a hold beside a body edit answers the queue state it left`, async () => {
     prs.updatePullRequest.mockResolvedValue(undefined)
     train.queueReport.mockResolvedValueOnce({ state: `checks`, wait: null, position: 0, testingWith: 0, behind: [], holdReason: null, attempts: 0 })
@@ -3664,7 +3697,12 @@ describe(`pull request tools (EXP-1291)`, () => {
 
   it(`pr_update passes only the given fields`, async () => {
     prs.updatePullRequest.mockResolvedValue(undefined)
+    train.holdPullRequest.mockClear()
+    train.resumePullRequest.mockClear()
     const result = await tool(`exponential_pr_update`)({ pullRequestId: PR_ID, draft: false })
+    // #FEED-419: undraft alone touches no hold.
+    expect(train.holdPullRequest).not.toHaveBeenCalled()
+    expect(train.resumePullRequest).not.toHaveBeenCalled()
     expect(parseOk(result)).toEqual({ pullRequestId: PR_ID, number: 7, url: PR.url, checks: NO_CHECKS })
     expect(prs.updatePullRequest).toHaveBeenCalledWith({
       userId: USER.id,
