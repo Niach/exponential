@@ -195,6 +195,10 @@ impl Node {
         if let Some(addr) = config.bind_addr {
             builder = builder.bind_addr(addr).map_err(|e| NetError::Bind(e.to_string()))?;
         }
+        #[cfg(not(wasm_browser))]
+        if config.no_port_mapping {
+            builder = builder.portmapper_config(iroh::endpoint::PortmapperConfig::Disabled);
+        }
         let endpoint = builder.bind().await.map_err(|e| NetError::Bind(e.to_string()))?;
         let store = blobs::open_store(&config).await?;
         let gossip = Gossip::builder().max_message_size(GOSSIP_MAX_MESSAGE).alpn(GOSSIP_ALPN).spawn(endpoint.clone());
