@@ -243,8 +243,13 @@ pub fn settings_navigate(state: &SettingsState, event: &SettingsEvent, installed
         }
         SettingsEvent::Link { target } => {
             let t = target.strip_prefix("~/settings").unwrap_or(target).trim_matches('/');
-            let t = catalogue().aliases.get(t).map(String::as_str).unwrap_or(t);
             let grid = SettingsState::default();
+            // #EXP-2939: a page of a module's stack by its own name.
+            let stack = settings_modules().iter().find(|m| m.tabs.iter().any(|tab| tab.value == t)).filter(|_| module(t).is_none());
+            if let Some(m) = stack {
+                return result(SettingsState { module: m.id.clone(), tab: t.to_string(), ..grid }, None);
+            }
+            let t = catalogue().aliases.get(t).map(String::as_str).unwrap_or(t);
             let Some(m) = (!t.is_empty()).then(|| resolve(t)).flatten() else { return result(grid, None) };
             if m.kind == SettingsKind::Launch && installed.contains(&m.id) {
                 return result(grid, m.command.clone());

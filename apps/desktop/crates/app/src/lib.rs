@@ -11,6 +11,8 @@
 //! panel registry, keymap/menubar, the global `Store`, then the first window
 //! inside a foreground `cx.spawn`.
 
+use std::process::ExitCode;
+
 mod actions;
 mod allocator;
 mod assets;
@@ -23,6 +25,7 @@ mod macos_integration;
 mod menus;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod single_instance;
+mod tray;
 mod windows;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod x11_window_icon;
@@ -48,7 +51,7 @@ pub enum Mode {
     Component,
 }
 
-pub fn run(mode: Mode) {
+pub fn run(mode: Mode) -> ExitCode {
     // #EXP-2820: first: the PTY trampoline execs here and never returns.
     coding::run_env::install();
     // #EXP-2353: before any thread, so every thread's allocations share a
@@ -65,6 +68,14 @@ pub fn run(mode: Mode) {
     // and never returns.
     if let Some(code) = ci_runner::ecode_job_main() {
         std::process::exit(code);
+    }
+    // #EXP-2939: this program is the computer's service too, by its app's
+    // version. The staging app never is: the service is one per user.
+    if mode == Mode::Standalone && !cfg!(feature = "staging") {
+        runner::inside_app::enter(domain::client_version::current_version());
+        ui::ede_component::set_bring_service(exp_cli::commands::daemon::bring);
+    } else if mode == Mode::Standalone {
+        runner::inside_app::stay_out();
     }
     // #EDE-227: before any thread, the loader's variables the compositor
     // kept from its helper come back for what the component starts
@@ -96,6 +107,7 @@ pub fn run(mode: Mode) {
     let session_device = ui::take_session_device() || mode == Mode::Component;
     if mode == Mode::Component {
         ui::ede_component::set_component();
+        ui::ede_computer::set_panel(|| Box::new(tray::Panel(exp_cli::commands::tray::panel::Panel::new(&api::default_data_dir()))));
     }
     // EXP-1287: code mode's script worker (`__codemode-worker`, one
     // child per `exec`): the engine and nothing else, killable by its host.
@@ -106,7 +118,7 @@ pub fn run(mode: Mode) {
     // clients, forwarding to the key holder of the running app.
     if std::env::args().nth(1).is_some_and(|arg| arg == "mcp") {
         coding::client_mcp::run_stdio(api::default_data_dir());
-        return;
+        return ExitCode::SUCCESS;
     }
     // NEW-53: exponentialTalk's speech worker (`__speech-worker`, one child
     // per app): the voice model and the audio device, killable by the host.
@@ -117,6 +129,27 @@ pub fn run(mode: Mode) {
             observability::watch_helper_crashes(observability::Product::Desktop, domain::client_version::current_version(), &data_dir, "speech-worker");
         }
         etalk_engine::run_and_exit();
+    }
+    // #EXP-2939: the service (`daemon …`) and what it runs of this program,
+    // and on Windows its launcher.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    if let [first, log, rest @ ..] = args.as_slice() {
+        if first == runner_service::SERVICE_ARG && runner::inside_app::version().is_some() {
+            let Ok(exe) = std::env::current_exe() else { std::process::exit(1) };
+            let rest: Vec<std::ffi::OsString> = rest.iter().map(Into::into).collect();
+            runner_service::win::keep(&exe, log.as_ref(), &rest);
+            return ExitCode::SUCCESS;
+        }
+    }
+    if let [command, rest @ ..] = args.as_slice() {
+        if exp_cli::app_command(command) && runner::inside_app::version().is_some() {
+            return exp_cli::app_main(command, rest);
+        }
+    }
+    // A hidden mode this app doesn't have never opens a window.
+    if args.first().is_some_and(|arg| arg.starts_with("__")) {
+        return ExitCode::from(2);
     }
     // EXP-1099: THE logger, first — `{data_dir}/logs/exponential.log`
     // (rotated at 5 MB, 3 kept; level from `EXP_LOG`, default info). Before
@@ -185,7 +218,7 @@ pub fn run(mode: Mode) {
     // reach it at all (AppImage/dev builds register nothing otherwise).
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     match single_instance::acquire(url_tx.clone(), mode == Mode::Component) {
-        single_instance::Instance::Forwarded => return,
+        single_instance::Instance::Forwarded => return ExitCode::SUCCESS,
         // #EDE-227: the component has no launcher entry or scheme of its
         // own (the desktop's package and its shell are both).
         single_instance::Instance::Primary if mode == Mode::Component => {}
@@ -200,7 +233,7 @@ pub fn run(mode: Mode) {
     windows_integration::await_relaunch();
     #[cfg(target_os = "windows")]
     match windows_integration::acquire(url_tx.clone()) {
-        windows_integration::Instance::Forwarded => return,
+        windows_integration::Instance::Forwarded => return ExitCode::SUCCESS,
         windows_integration::Instance::Primary => {
             windows_integration::ensure_scheme_registered()
         }
@@ -219,6 +252,10 @@ pub fn run(mode: Mode) {
     // or `ui`'s observer say so; gpui's default would end the loop first.
     let app = gpui_platform::application().with_quit_mode(ui::QUIT_MODE).with_assets(assets::Assets);
     let app = ui::relaunch_as(app, session_device);
+    // #EXP-2939: started without a window: no Dock icon from the start.
+    let hidden = !session_device && ui::tray_host::started_hidden();
+    #[cfg(target_os = "macos")]
+    let app = if hidden { app.with_windowing(gpui::WindowingRequest::Headless) } else { app };
 
     // on_open_urls is the macOS OAuth-callback surface (exponential:// → §5.7).
     // Real signature: FnMut(Vec<String>) — NO cx.
@@ -343,14 +380,17 @@ pub fn run(mode: Mode) {
         // (NEW-55), meeting mode's host (NEW-57) and the voice tray (NEW-68),
         // in that order, with Exponential as their host.
         ui::talk_host::install(cx);
-        // #EXP-2939: this computer's tray shows the voice agent. Without the
-        // lock another app of this data directory serves it.
+        // #EXP-2939: this computer's one tray, with the voice agent in it.
+        // Without the lock another app of this data directory serves it.
         #[cfg(target_os = "linux")]
         let serves_tray = single_instance::holds_lock();
         #[cfg(not(target_os = "linux"))]
         let serves_tray = true;
         if serves_tray {
             ui::tray_host::install(cx);
+            if mode == Mode::Standalone {
+                tray::install(cx);
+            }
         }
 
         // Session bootstrap: the EXP_DEV_SERVER/EXP_DEV_TOKEN dev override
@@ -403,9 +443,10 @@ pub fn run(mode: Mode) {
 
         if session_device {
             ui::set_resident_device(cx);
-        } else if ui::tray_host::started_by_tray() {
-            // #EXP-2939: the voice agent alone.
-            ui::tray_host::leave_without_voice(cx);
+        } else if hidden {
+            // #EXP-2939: the tray and the voice agent alone.
+            ui::set_tray_only(true, cx);
+            ui::tray_host::leave_if_idle(cx);
         } else {
             cx.activate(true);
             windows::open_shell_window(cx);
@@ -435,6 +476,7 @@ pub fn run(mode: Mode) {
             }
         }
     });
+    ExitCode::SUCCESS
 }
 
 /// #EDE-227: what eDE's compositor saved of the person's environment for

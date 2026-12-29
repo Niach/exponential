@@ -111,7 +111,7 @@
 /// The desktop gets the whole file; an Android or iOS build (or a host build
 /// with `DOMAIN_SLIM_FIXTURES=1`) gets build.rs's slim copy, which keeps only
 /// the top-level keys its `RUNTIME_KEYS` lists. Tests read their cases from
-/// the full file (`include_str!` of the repo path), never from this const.
+/// the full file (`whole_fixture`), never from this const.
 macro_rules! runtime_fixture {
     ($vis:vis const $name:ident = $file:literal;) => {
         #[cfg(domain_slim_fixtures)]
@@ -345,3 +345,54 @@ pub use enums::{IssuePriority, IssueStatus};
 pub use rows::member_fallback_label;
 /// #EXP-2370: the weekly limit of the Exponential AI account (weekly-usage.json).
 pub mod weekly_usage;
+
+/// The whole `packages/domain-contract/fixtures/<name>`: where a test reads
+/// its cases (a `runtime_fixture!` const may be the phones' slim copy).
+#[cfg(test)]
+pub(crate) fn whole_fixture(name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/domain-contract/fixtures").join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
+}
+
+#[cfg(test)]
+mod phone_fixtures {
+    /// The slim copies the phones ship must keep every key a spec reads. The
+    /// desktop never notices a missing one: `answerAttachmentsCaps` (#EXP-2900)
+    /// was missing in build.rs, and the Android chats list failed at the first
+    /// chat with a waiting plan or question.
+    #[test]
+    fn every_spec_parses_the_slim_copy_the_phones_ship() {
+        let mut bad: Vec<String> = Vec::new();
+        macro_rules! parses {
+            ($($file:literal => $spec:ty),+ $(,)?) => {
+                $(if let Err(err) = serde_json::from_str::<$spec>(include_str!(concat!(env!("OUT_DIR"), "/slim/", $file))) {
+                    bad.push(format!("{}: {err}", $file));
+                })+
+            };
+        }
+        parses! {
+            "agent-settings.json" => crate::agent_settings::AgentSettingsSpec,
+            "annotation.json" => crate::annotation::AnnotationSpec,
+            "ask-dock.json" => crate::ask_dock::AskDockSpec,
+            "chat-express.json" => crate::chat_express::ChatExpressSpec,
+            "chat-list.json" => crate::session_tree::ChatsListSpec,
+            "chats.json" => crate::chats::ChatsSpec,
+            "dock.json" => crate::dock::DockSpec,
+            "merge-train.json" => crate::merge_train::MergeTrainSpec,
+            "plan-card.json" => crate::plan_card::PlanCardSpec,
+            "plan-card.json" => crate::plan_card::PlanPagesFixture,
+            "schedule-picker.json" => crate::schedule_picker::SchedulePickerSpec,
+            "session-card.json" => crate::session_tree::SessionCardSpec,
+            "session-chat.json" => crate::session_tree::ChatSpec,
+            "transcript-grouping.json" => crate::transcript_grouping::Fixture,
+        }
+        // Read block by block, not as one spec.
+        let agents: serde_json::Value = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/slim/agent-settings.json"))).unwrap();
+        for key in ["mcpRow", "assistant", "repository", "rotationAccounts", "coordinator", "lead", "voice"] {
+            if agents[key].is_null() {
+                bad.push(format!("agent-settings.json: missing `{key}`"));
+            }
+        }
+        assert!(bad.is_empty(), "add the missing keys to build.rs RUNTIME_KEYS:\n{}", bad.join("\n"));
+    }
+}

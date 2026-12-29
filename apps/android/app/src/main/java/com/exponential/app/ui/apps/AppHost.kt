@@ -76,6 +76,7 @@ import at.exponential.ui.json.JsonValue
 import at.exponential.ui.model.SurfaceSettings
 import at.exponential.ui.theme.Mode
 import at.exponential.ui.theme.ThemeHandle
+import com.exponential.app.data.api.uploadTimeout
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.DeviceEntity
@@ -125,7 +126,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -1247,7 +1247,7 @@ private suspend fun uploadAppFile(
     val (body, boundary) = buildImageUploadBody(bytes, filename, contentType)
     val response = client.post("$origin${Apps.appUploadPath(appId)}") {
         // A large file on a slow uplink needs the file route's budget.
-        timeout { requestTimeoutMillis = 300_000 }
+        uploadTimeout(300_000)
         if (token != null) header("Authorization", "Bearer $token")
         setBody(ByteArrayContent(bytes = body, contentType = ContentType.MultiPart.FormData.withParameter("boundary", boundary)))
     }

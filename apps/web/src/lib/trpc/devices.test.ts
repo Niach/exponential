@@ -251,8 +251,10 @@ const caller = devicesRouter.createCaller({
 // FEED-154: the row's proven key and the machine's pin ride it (equal = the
 // caller holds the box's key and may share it).
 const PROVEN_KEY = `ab`.repeat(32)
+// Read twice: the second time under the machine's lock.
 const sharedProbe = (...sharedTeamIds: string[]) => [
   [{ id: `row-1`, kind: `server`, label: `box`, sharedTeamIds, publicKey: PROVEN_KEY, pinnedKey: PROVEN_KEY }],
+  [{ sharedTeamIds }],
 ]
 
 beforeEach(() => {
@@ -1157,6 +1159,14 @@ describe(`devices.setShared`, () => {
     expect(h.stopMeetingUnlessPrivate).not.toHaveBeenCalled()
   })
 
+  it(`writes nothing over a set that changed before the lock (#EXP-2956)`, async () => {
+    h.state.selectQueue = [sharedProbe()[0]!, [{ sharedTeamIds: [`22222222-2222-4222-8222-222222222222`] }]]
+    await expect(
+      caller.setShared({ deviceId: `dev-1`, teamId: `11111111-1111-4111-8111-111111111111`, shared: true })
+    ).rejects.toMatchObject({ code: `CONFLICT` })
+    expect(h.state.updates).toHaveLength(0)
+  })
+
   it(`clears the share with teamId: null without a membership check`, async () => {
     h.state.selectQueue = sharedProbe()
     const result = await caller.setShared({
@@ -1174,6 +1184,7 @@ describe(`devices.setShared`, () => {
   it(`shares a keyless desktop row (#EXP-2305)`, async () => {
     h.state.selectQueue = [
       [{ id: `row-1`, kind: `desktop`, label: `mint`, sharedTeamIds: [], publicKey: null, pinnedKey: null, sandbox: false, sandboxDecidedAt: null }],
+      [{ sharedTeamIds: [] }],
     ]
     await caller
       .setShared({ deviceId: `dev-1`, teamId: `11111111-1111-4111-8111-111111111111`, shared: true })
@@ -1210,6 +1221,7 @@ describe(`devices.setShared`, () => {
   it(`withdraws without a key proof`, async () => {
     h.state.selectQueue = [
       [{ id: `row-1`, kind: `server`, label: `box`, sharedTeamIds: [`11111111-1111-4111-8111-111111111111`], publicKey: null, pinnedKey: null }],
+      [{ sharedTeamIds: [`11111111-1111-4111-8111-111111111111`] }],
     ]
     await caller.setShared({ deviceId: `dev-1`, teamId: null, shared: false })
     expect(h.state.updates[0]?.set).toMatchObject({ sharedTeamIds: [] })

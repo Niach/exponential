@@ -169,7 +169,7 @@ fn adopt_beside(data_dir: &Path, kinds: &Kinds) -> Result<Option<Entry>, String>
 /// #AOS-1: an adopted root follows the sign-in ([`backends::Kind::follow`]):
 /// its account signed out and another signed in, it serves that one (saved;
 /// a failed save is logged and tried again on the next check).
-fn follow(data_dir: &Path, kinds: &Kinds, registry: &mut Registry) {
+pub fn follow(data_dir: &Path, kinds: &Kinds, registry: &mut Registry) {
     // Only an adopted root follows: one added by hand keeps its account.
     let Some(at) = registry.backends.iter().position(|entry| entry.root && entry.adopted) else { return };
     let Some(kind) = kinds.get(&registry.backends[at].kind) else { return };

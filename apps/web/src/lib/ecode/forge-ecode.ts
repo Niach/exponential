@@ -121,8 +121,12 @@ export interface BranchMove {
 export interface EcodeHost {
   /** branch → sha. */
   branches(repo: ForgeRepo): Promise<Record<string, string>>
-  /** Atomic CAS over several branches: all move or none (false). */
-  moveBranches(repo: ForgeRepo, moves: BranchMove[]): Promise<boolean>
+  /** Atomic CAS over several branches: all move or none (false). `madeAt` =
+   *  since when a device worked on it (#EXP-2866: false too when the
+   *  repository's jobs became an owner's device's after that). */
+  moveBranches(repo: ForgeRepo, moves: BranchMove[], madeAt?: Date): Promise<boolean>
+  /** #EXP-2866: since when they are; what a device answered before is asked again. */
+  ownersSince?(repo: ForgeRepo): Promise<Date | null>
   /** The next PR number (the per-repo sequence; never reused). */
   nextNumber(repo: ForgeRepo): Promise<number>
   pullUrl(repo: ForgeRepo, number: number): string
@@ -227,6 +231,7 @@ export function createEcodeForge(host: EcodeHost): Forge {
    *  a merge commit, #FEED-318), the base moved by CAS, then the children
    *  onto the base and the head deleted. */
   async function landPr(repo: ForgeRepo, number: number, expectedHead: string | null, title: string | null, trainLanding: boolean, method: TrainMergeMethod = `squash`): Promise<string> {
+    const startedAt = new Date()
     const { pr, prs } = await livePr(repo, number)
     if (pr.state === `draft`) refuse(`draft`, `Pull request #${number} is still a draft`)
     const branches = await host.branches(repo)
@@ -243,8 +248,9 @@ export function createEcodeForge(host: EcodeHost): Forge {
     const deleteHead = pr.head !== defaultBranch && !prs.some((other) => other.number !== pr.number && isLive(other) && other.head === pr.head)
     const moves: BranchMove[] = [{ branch: pr.base, expected: base, sha }]
     if (deleteHead) moves.push({ branch: pr.head, expected: head, sha: null })
-    if (!(await host.moveBranches(repo, moves))) {
-      // Someone pushed the base or the head while the device worked.
+    if (!(await host.moveBranches(repo, moves, startedAt))) {
+      // Someone pushed the base or the head while the device worked, or the
+      // rule for its device changed.
       refuse(`head_moved`, `${pr.base} or ${pr.head} moved during the merge of #${number}`)
     }
     await host.annotate(repo, number, { headSha: head, mergedSha: sha })
@@ -262,8 +268,8 @@ export function createEcodeForge(host: EcodeHost): Forge {
   // a job per PR per tick queued hundreds on the one device and starved
   // the pass that composes the next train.
   const filesAt = new Map<string, Promise<ForgeFile[]>>()
-  function filesBetween(repo: ForgeRepo, base: string, head: string): Promise<ForgeFile[]> {
-    const key = `${repo.id}:${base}:${head}`
+  async function filesBetween(repo: ForgeRepo, base: string, head: string): Promise<ForgeFile[]> {
+    const key = `${repo.id}:${(await host.ownersSince?.(repo))?.getTime() ?? ``}:${base}:${head}`
     const hit = filesAt.get(key)
     if (hit) {
       // Most recently used last: the oldest pair goes first.
@@ -551,10 +557,10 @@ export function createEcodeForge(host: EcodeHost): Forge {
       }
     },
 
-    async fastForward(repo, { branch, from, to }): Promise<FastForwardResult> {
+    async fastForward(repo, { branch, from, to, composedAt }): Promise<FastForwardResult> {
       // The train composed `to` on top of `from`; the CAS on `from` is the
       // fast-forward guard (a landing in between = moved).
-      if (await host.moveBranches(repo, [{ branch, expected: from, sha: to }])) {
+      if (await host.moveBranches(repo, [{ branch, expected: from, sha: to }], composedAt)) {
         await host.publish(repo, [{ kind: `pushed`, branch, sha: to }])
         host.landed(repo, branch, to)
         return { ok: true }
@@ -605,6 +611,9 @@ export function createEcodeForge(host: EcodeHost): Forge {
     },
     async blame(repo, args) {
       return code.blame(repo, args)
+    },
+    async mergeBase(repo, a, b) {
+      return code.mergeBase(repo, a, b)
     },
 
     async mergeDirect(repo, { number, title, expectedHead, method }): Promise<DirectMergeResult> {

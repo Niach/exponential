@@ -148,6 +148,7 @@ Usage: exponential arc <command>   (or: arcd <command>)
   arcd install                      run at login; brings over an older arcd's pairing
   arcd doctor                       check pairing, agent and speech
   arcd caps                         what this build can do
+  arcd voice check                  whether this computer can hear (downloads what that needs)
 {}
 {}
 {}
@@ -177,6 +178,10 @@ pub fn run(args: &[String]) -> CommandResult {
                     old.display()
                 );
             }
+            if !super::tray::view::possible() {
+                let (title, line) = super::tray::view::no_voice();
+                println!("{title}. {line}");
+            }
             let mut add = vec!["add".to_string(), "arc".to_string()];
             add.extend(rest.iter().cloned());
             return super::backends::run(&add);
@@ -191,6 +196,11 @@ pub fn run(args: &[String]) -> CommandResult {
         }
         Some("agent") => println!("{}", accounts::cli(&data, rest).map_err(|err| anyhow!(err))?),
         Some("genui") => println!("{}", genui::cli(&data, rest).map_err(|err| anyhow!(err))?),
+        Some("voice") if rest.first().is_some_and(|what| what == "check") => {
+            reject_unknown_flags(&rest[1..])?;
+            let heard = super::voice_check::run(runner_core::host::running_exe()?, &data);
+            println!("{}", heard.map_err(|why| anyhow!("this computer can't hear: {why}"))?);
+        }
         Some("voice") => {
             let exe = runner_core::host::running_exe()?;
             let speak = |preview: &voice_cli::Preview| voice_cli::preview_with_worker(exe.clone(), preview);

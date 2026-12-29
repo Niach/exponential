@@ -139,7 +139,7 @@ class AttachmentsApi @Inject constructor(
         val response = client.post("${baseUrl.trimEnd('/')}/$path") {
             // 50 MB on a mobile uplink needs far more than the client-wide 30s
             // request budget (and more than the image route's 120s).
-            timeout { requestTimeoutMillis = FILE_TRANSFER_TIMEOUT_MS }
+            uploadTimeout(FILE_TRANSFER_TIMEOUT_MS)
             if (token != null) header("Authorization", "Bearer $token")
             setBody(
                 ByteArrayContent(

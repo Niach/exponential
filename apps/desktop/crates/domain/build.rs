@@ -29,7 +29,7 @@ const RUNTIME_KEYS: &[(&str, &[&str])] = &[
     // #EXP-2493 (P5a): the agent settings, dock and prompt group. Their
     // nested blocks carry test vectors too: `prune` drops every `*Cases` /
     // `cases` key and `$comment` below the kept keys.
-    ("agent-settings.json", &["fields", "copy", "testIds", "mcpRow", "assistant", "coordinator", "lead", "voice"]),
+    ("agent-settings.json", &["fields", "copy", "testIds", "mcpRow", "assistant", "coordinator", "lead", "voice", "repository", "rotationAccounts"]),
     ("dock.json", &["copy", "icons", "testIds", "stack", "sheet", "motion", "order", "autoOpenGraceMs"]),
     ("ask-dock.json", &["copy", "icons", "planOptions"]),
     ("schedule-picker.json", &["repeatValues", "dayOfMonthMax", "everyValues", "defaults", "copy", "testIds"]),
@@ -42,7 +42,7 @@ const RUNTIME_KEYS: &[(&str, &[&str])] = &[
     ("chat-express.json", &["gate", "replyEvent", "limits", "copy", "prompt", "layout"]),
     ("sealed-content.json", &["placeholder"]),
     ("transcript-grouping.json", &["layout", "copy", "notices", "checkInSpecimen", "checkInSpecimenAgent", "blank", "ask"]),
-    ("plan-card.json", &["copy", "testIds", "tiles", "card", "uploadScheme", "answerText", "stepper", "pages"]),
+    ("plan-card.json", &["copy", "testIds", "tiles", "card", "uploadScheme", "answerText", "stepper", "pages", "answerAttachmentsCaps"]),
     // #EXP-2740: annotate a picture (the viewer's annotate mode, the answer text).
     ("annotation.json", &["copy", "icons", "testIds", "tools", "swatches", "limits", "geometry", "layout", "answerText", "specimen"]),
     ("nav-badges.json", &["max", "tones", "geometry", "destinations", "teamMark"]),

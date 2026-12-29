@@ -1407,8 +1407,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             pending_update = Some(PendingUpdate::new(UpdateTrigger::Now));
         }
         // #EXP-2751: another backend's worker of this machine installed a
-        // new build: this one restarts onto it like after its own install.
-        if managed && pending_update.is_none() && last_update_poll.elapsed() >= Duration::from_secs(60) && binary.replaced() {
+        // new build (or the open app its update): this one restarts onto it
+        // like after its own install.
+        if (managed || crate::inside_app::version().is_some()) && pending_update.is_none() && last_update_poll.elapsed() >= Duration::from_secs(60) && binary.replaced() {
             log::info!("another worker installed a new build: restarting onto it");
             pending_update = Some(PendingUpdate::new(UpdateTrigger::Scheduled));
         }
@@ -1528,7 +1529,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             }
             if gate == updater::restart::RestartGate::Now {
                 pending_update = None;
-                let installed = if managed {
+                let installed = if managed || crate::inside_app::version().is_some() {
                     // #EXP-2751: one install per machine, whichever worker
                     // gets there first.
                     crate::self_update::check_and_install_shared(&machine_dir, &binary)

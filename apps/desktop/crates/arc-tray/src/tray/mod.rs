@@ -12,12 +12,13 @@ pub use native::screens;
 #[cfg(not(target_os = "linux"))]
 pub use native::{at, start, Icon};
 
-pub const APP_ID: &str = "com.agentremotecontrols.arc";
 const TITLE: &str = "ARC";
 
 pub enum Event {
     /// The icon was pressed; its place on the screen, when the system says.
     Press(Option<(f32, f32)>),
+    /// Whether a panel shows the icon now.
+    Hosted(bool),
     /// Quit, in the menu Linux panels draw themselves.
     #[cfg(target_os = "linux")]
     Quit,

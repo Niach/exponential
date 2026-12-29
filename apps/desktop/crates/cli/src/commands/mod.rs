@@ -24,6 +24,7 @@ pub mod sweep_target;
 pub mod tray;
 pub mod uninstall;
 pub mod update;
+pub mod voice_check;
 
 use std::process::ExitCode;
 

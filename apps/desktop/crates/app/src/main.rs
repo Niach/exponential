@@ -5,6 +5,6 @@
 // window along. Costs us stdout/stderr there; logging goes to the log file.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-fn main() {
-    app::run(app::Mode::Standalone);
+fn main() -> std::process::ExitCode {
+    app::run(app::Mode::Standalone)
 }

@@ -42,9 +42,9 @@
 //! shell's voice popup, whose rows click through [`click`]. The tray state,
 //! Mute and [`keeps_running`] stay as they are.
 //!
-//! #EXP-2939: while the computer's one tray (`exponential __tray`) runs, it
-//! shows the voice agent ([`status`], [`menu`]) and this tray has no icon
-//! of its own ([`set_elsewhere`]); it comes back when that tray goes.
+//! #EXP-2939: a host may draw the tray itself, with more in it than the voice
+//! agent: the same [`host_in_shell`], and it says whether its icon is there
+//! ([`set_shown`]). [`status`] is the voice agent's line in it.
 //!
 //! The icon and the title are the host's ([`crate::Brand`]).
 
@@ -66,9 +66,9 @@ use crate::host::{self, Notice, Surface, VoiceWrite};
 /// #EDE-267: the desktop's shell shows the tray ([`host_in_shell`]).
 static IN_SHELL: AtomicBool = AtomicBool::new(false);
 
-/// #EDE-267: eDE's shell is the tray host: no tray item of our own (no
-/// StatusNotifierItem, no native tray), no rail button. Call it before
-/// [`crate::init`].
+/// #EDE-267: eDE's shell (or the host itself) is the tray host: no tray item
+/// of our own (no StatusNotifierItem, no native tray), no rail button unless
+/// [`set_shown`] says it is hidden. Call it before [`crate::init`].
 pub fn host_in_shell() {
     IN_SHELL.store(true, Ordering::SeqCst);
 }
@@ -373,8 +373,6 @@ pub struct VoiceTray {
     rail: Option<RailVoice>,
     /// #EDE-267: None = the shell shows the tray ([`host_in_shell`]).
     backend: Option<backend::Backend>,
-    /// #EXP-2939: the computer's one tray shows it ([`set_elsewhere`]).
-    elsewhere: bool,
     /// #EXP-2939: what that tray says about the voice agent.
     status: Option<Status>,
 }
@@ -493,7 +491,7 @@ pub(crate) fn install(cx: &mut App) {
         let shell = in_shell();
         let backend = (!shell).then(|| backend::Backend::new(tx));
         let hosted = shell.then_some(true);
-        VoiceTray { muted, screen, screen_ops, data_dir, pending: None, generation: 0, device_id, menu: None, icon: None, hosted, rail: None, backend, elsewhere: false, status: None }
+        VoiceTray { muted, screen, screen_ops, data_dir, pending: None, generation: 0, device_id, menu: None, icon: None, hosted, rail: None, backend, status: None }
     });
     cx.set_global(VoiceTrayGlobal(entity.clone()));
     let weak = entity.downgrade();
@@ -575,11 +573,11 @@ pub fn status(cx: &App) -> Option<Status> {
     global(cx).and_then(|entity| entity.read(cx).status.clone())
 }
 
-/// #EXP-2939: the computer's one tray shows the voice agent now, or no
-/// longer: then the icon here is back.
-pub fn set_elsewhere(elsewhere: bool, cx: &mut App) {
-    if let Some(entity) = global(cx) {
-        entity.update(cx, |this, cx| this.set_elsewhere(elsewhere, cx));
+/// #EXP-2939: whether the icon of the host's own tray is there (`None` = not
+/// known yet): without it the rail has the voice button.
+pub fn set_shown(shown: Option<bool>, cx: &mut App) {
+    if let Some(entity) = global(cx).filter(|entity| entity.read(cx).backend.is_none()) {
+        entity.update(cx, |this, cx| this.set_hosted(shown, cx));
     }
 }
 
@@ -625,23 +623,7 @@ pub fn agent_label(settings: &VoiceSettings, cx: &App) -> Option<String> {
 impl VoiceTray {
     /// A host shows the tray (#EDE-267: the shell always does).
     fn registered(&self) -> bool {
-        self.elsewhere || self.backend.as_ref().is_none_or(|backend| backend.registered())
-    }
-
-    fn set_elsewhere(&mut self, elsewhere: bool, cx: &mut Context<Self>) {
-        // #EDE-267: eDE's shell shows it either way.
-        let Some(backend) = self.backend.as_mut().filter(|_| elsewhere != self.elsewhere) else { return };
-        self.elsewhere = elsewhere;
-        backend.set(if elsewhere { None } else { self.menu.clone() });
-        self.hosted = if elsewhere {
-            Some(true)
-        } else if cfg!(target_os = "linux") {
-            // Its host answers.
-            None
-        } else {
-            self.menu.is_some().then(|| self.registered())
-        };
-        self.sync(cx);
+        self.backend.as_ref().map_or(self.hosted == Some(true), |backend| backend.registered())
     }
 
     fn settings(&self, cx: &App) -> VoiceSettings {
@@ -724,13 +706,14 @@ impl VoiceTray {
 
     /// #NEW-97: a host's answer (Linux), or the native tray's existence.
     fn set_hosted(&mut self, hosted: Option<bool>, cx: &mut Context<Self>) {
-        if hosted != self.hosted && !self.elsewhere {
+        if hosted != self.hosted {
             self.hosted = hosted;
             self.sync(cx);
         }
     }
 
     fn sync(&mut self, cx: &mut Context<Self>) {
+        host::follow_device(&mut self.device_id, host::device_id(cx));
         let settings = self.settings(cx);
         let agent = agent_label(&settings, cx);
         // #NEW-54: Mute shows once a bound key or the wake word listens here
@@ -808,7 +791,7 @@ impl VoiceTray {
         }
         let hidden = self.menu.is_some() && menu.is_none();
         self.menu = menu.clone();
-        if let Some(backend) = self.backend.as_mut().filter(|_| !self.elsewhere) {
+        if let Some(backend) = self.backend.as_mut() {
             backend.set(menu);
         }
         cx.notify();
@@ -820,7 +803,7 @@ impl VoiceTray {
         // #NEW-97: a hidden tray answers again once it is wanted (Linux), the
         // native tray exists or not right away.
         #[cfg(target_os = "linux")]
-        if hidden && !self.elsewhere {
+        if hidden {
             self.hosted = None;
         }
         #[cfg(not(target_os = "linux"))]
@@ -869,7 +852,7 @@ impl VoiceTray {
                     })
                     .detach();
                 } else {
-                    if let Some(backend) = self.backend.as_mut().filter(|_| !self.elsewhere) {
+                    if let Some(backend) = self.backend.as_mut() {
                         backend.set(self.menu.clone());
                     }
                     cx.defer(|cx| host::open(Surface::MeetingConsent, cx));
@@ -1388,7 +1371,6 @@ mod tests {
                 hosted: None,
                 rail: None,
                 backend: Some(backend::Backend::new(tx)),
-                elsewhere: false,
                 status: None,
             })
         });
@@ -1422,7 +1404,6 @@ mod tests {
                 hosted: Some(true),
                 rail: None,
                 backend: None,
-                elsewhere: false,
                 status: None,
             })
         });
@@ -1458,7 +1439,6 @@ mod tests {
                 hosted: None,
                 rail: None,
                 backend: Some(backend::Backend::new(tx)),
-                elsewhere: false,
                 status: None,
             })
         });

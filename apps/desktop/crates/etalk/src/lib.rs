@@ -96,6 +96,23 @@ pub const DATA_DIR_FLAG: &str = "--data-dir";
 /// listener's `dial`, Fallback).
 pub const PROTOCOL: u32 = 11;
 
+const NO_ROOM: &str = "not enough free space: ";
+
+/// The error of a download that the disk has no room for.
+pub fn no_room(needed: u64, free: u64) -> String {
+    format!("{NO_ROOM}{} needed, {} free", gigabytes(needed), gigabytes(free))
+}
+
+/// How much space `error` asks for (`2.5 GB`); `None` = it's about something else.
+pub fn room_needed(error: &str) -> Option<&str> {
+    error.strip_prefix(NO_ROOM)?.split_once(" needed").map(|(needed, _)| needed)
+}
+
+/// Rounded up: with that much it fits.
+fn gigabytes(bytes: u64) -> String {
+    format!("{:.1} GB", (bytes as f64 / 1e8).ceil() / 10.0)
+}
+
 /// S-3: a worker stderr line starting with this is logged at debug (the
 /// rest at info): the call's per-second input level.
 pub const DEBUG_PREFIX: &str = "debug: ";
@@ -189,6 +206,11 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<String>,
     },
+    /// Call `id` as a remote [`Self::Call`] that only listens for now: it
+    /// neither brings the voice up nor waits for it (its models are far
+    /// larger than the recognizer's). For a host that shows replies as text
+    /// until the voice is there.
+    Hear { id: String, language: String },
     /// NEW-55: caller audio of remote call `id`: base64 of i16 little-endian
     /// mono [`CALL_RATE`] samples ([`encode_pcm`]). #EXP-1941: `lost_ms` =
     /// how much audio was lost before these samples (a sealed call's socket
@@ -1005,6 +1027,11 @@ impl SpeechClient {
         self.send(&Request::Call { id: id.into(), language: language.into(), remote, ring_ms, turn });
     }
 
+    /// A remote [`Self::call`] that doesn't wait for the voice ([`Request::Hear`]).
+    pub fn hear(&self, id: impl Into<String>, language: impl Into<String>) {
+        self.send(&Request::Hear { id: id.into(), language: language.into() });
+    }
+
     /// EXP-1859: dialled wake turn `id` becomes the local turn ([`Request::Fallback`]).
     pub fn fallback(&self, id: impl Into<String>) {
         self.send_if_running(&Request::Fallback { id: id.into() });
@@ -1632,6 +1659,14 @@ mod tests {
     }
 
     #[test]
+    fn a_full_disk_says_how_much_it_takes() {
+        let error = no_room(2_693_270_528, 1_000_000_000);
+        assert_eq!(error, "not enough free space: 2.7 GB needed, 1.0 GB free");
+        assert_eq!(room_needed(&error), Some("2.7 GB"));
+        assert_eq!(room_needed("download https://x: error"), None);
+    }
+
+    #[test]
     fn protocol_7_rings() {
         assert!(PROTOCOL >= 7);
         let call = Request::Call { id: "c1".into(), language: "en".into(), remote: false, ring_ms: 3000, turn: None };
@@ -1640,6 +1675,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<Request>(json).unwrap(), call);
         let old: Request = serde_json::from_str(r#"{"t":"call","id":"c1","language":"en","remote":false}"#).unwrap();
         assert_eq!(old, Request::Call { id: "c1".into(), language: "en".into(), remote: false, ring_ms: 0, turn: None }, "an old host rings nothing");
+        let hear = Request::Hear { id: "c1".into(), language: "en".into() };
+        assert_eq!(serde_json::to_string(&hear).unwrap(), r#"{"t":"hear","id":"c1","language":"en"}"#);
         let listening = Event::CallListening { id: "c1".into() };
         assert_eq!(serde_json::to_string(&listening).unwrap(), r#"{"t":"callListening","id":"c1"}"#);
         assert_eq!(serde_json::from_str::<Event>(r#"{"t":"callListening","id":"c1"}"#).unwrap(), listening);
@@ -2064,7 +2101,15 @@ mod tests {
         assert!(busy.join("model.part").exists(), "a download in progress stays");
         assert!(!idle.join("model.part").exists(), "a killed one goes");
         drop(held);
-        assert_eq!(remove_partial_downloads(&data), 1, "and once its lock is free");
+        // EXP-2957: a child another test is starting may hold a copy of the
+        // lock file until its exec, so the lock can outlive the drop briefly.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut swept = remove_partial_downloads(&data);
+        while swept == 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            swept = remove_partial_downloads(&data);
+        }
+        assert_eq!(swept, 1, "and once its lock is free");
         let _ = std::fs::remove_dir_all(&data);
     }
 

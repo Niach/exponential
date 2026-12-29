@@ -39,6 +39,14 @@ pub fn run(args: &[String]) -> CommandResult {
         println!();
         println!("{line}");
     }
+    // #FEED-417: a CI runner that takes no job, and why.
+    let held = super::account::actions_held(&data_dir, super::daemon::daemon_pid(&data_dir));
+    if !held.is_empty() {
+        println!();
+        for line in held {
+            println!("GitHub Actions runner {line}");
+        }
+    }
     let blocked = nothing_can_run(&doctor);
     if blocked {
         println!();

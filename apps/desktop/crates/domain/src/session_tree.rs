@@ -3532,7 +3532,7 @@ mod tests {
     /// (one re-added to the fixture) fails to parse, as on iOS/Android.
     #[test]
     fn chat_row_words_refuse_unknown_keys() {
-        let mut words = fixture(CHATS_LIST_JSON)["copy"]["words"].clone();
+        let mut words = fixture(&crate::whole_fixture("chat-list.json"))["copy"]["words"].clone();
         assert!(serde_json::from_value::<ChatRowWords>(words.clone()).is_ok());
         words["merged"] = Value::String("merged".into());
         assert!(serde_json::from_value::<ChatRowWords>(words).is_err());
@@ -3549,7 +3549,7 @@ mod tests {
     /// `session-card.json` `cases`, whole objects.
     #[test]
     fn session_card_matches_the_fixture() {
-        let fixture = fixture(SESSION_CARD_JSON);
+        let fixture = fixture(&crate::whole_fixture("session-card.json"));
         let cases = fixture["cases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -3566,7 +3566,7 @@ mod tests {
     /// #NEW-49: `session-card.json` `waitingCases` (TS `sessionWaiting`).
     #[test]
     fn session_waiting_matches_the_fixture() {
-        let fixture = fixture(SESSION_CARD_JSON);
+        let fixture = fixture(&crate::whole_fixture("session-card.json"));
         let cases = fixture["waitingCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -3615,7 +3615,7 @@ mod tests {
     /// EXP-1374: `session-card.json` `bannerCases`, whole objects.
     #[test]
     fn session_banner_matches_the_fixture() {
-        let fixture = fixture(SESSION_CARD_JSON);
+        let fixture = fixture(&crate::whole_fixture("session-card.json"));
         let cases = fixture["bannerCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -3630,7 +3630,7 @@ mod tests {
     /// #EXP-1943: `session-card.json` `callCases`, whole objects.
     #[test]
     fn call_card_matches_the_fixture() {
-        let fixture = fixture(SESSION_CARD_JSON);
+        let fixture = fixture(&crate::whole_fixture("session-card.json"));
         let cases = fixture["callCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -3645,7 +3645,7 @@ mod tests {
     /// #EXP-1943: `session-card.json` `callViewCases`, whole objects.
     #[test]
     fn call_view_matches_the_fixture() {
-        let fixture = fixture(SESSION_CARD_JSON);
+        let fixture = fixture(&crate::whole_fixture("session-card.json"));
         let cases = fixture["callViewCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -3668,7 +3668,7 @@ mod tests {
     /// #EXP-1943: `session-card.json` `feedCases`.
     #[test]
     fn feed_call_session_matches_the_fixture() {
-        let fixture = fixture(SESSION_CARD_JSON);
+        let fixture = fixture(&crate::whole_fixture("session-card.json"));
         let cases = fixture["feedCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -3724,7 +3724,7 @@ mod tests {
     /// `session-chat.json` `cases`, whole objects.
     #[test]
     fn build_session_chat_matches_the_fixture() {
-        let fixture = fixture(SESSION_CHAT_JSON);
+        let fixture = fixture(&crate::whole_fixture("session-chat.json"));
         let cases = fixture["cases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -3760,7 +3760,7 @@ mod tests {
     /// (listAgents), whole values, and `markCases` (EXP-1312).
     #[test]
     fn chats_list_matches_the_fixture() {
-        let fixture = fixture(CHATS_LIST_JSON);
+        let fixture = fixture(&crate::whole_fixture("chat-list.json"));
         let cases = fixture["cases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -3971,7 +3971,7 @@ mod tests {
 
     #[test]
     fn guide_pull_request_and_composer_match_the_fixture() {
-        let fixture = fixture(SESSION_CHAT_JSON);
+        let fixture = fixture(&crate::whole_fixture("session-chat.json"));
         let cases = fixture["guidePullRequestCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -3988,7 +3988,7 @@ mod tests {
     /// EXP-1211: `session-chat.json` `repliesCases`, whole values.
     #[test]
     fn composer_replies_match_the_fixture() {
-        let fixture = fixture(SESSION_CHAT_JSON);
+        let fixture = fixture(&crate::whole_fixture("session-chat.json"));
         let cases = fixture["repliesCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -4017,7 +4017,7 @@ mod tests {
     /// S-3: `session-chat.json` `chatModeCases` (TS `chatMode`).
     #[test]
     fn chat_mode_matches_the_fixture() {
-        let fixture: Value = serde_json::from_str(SESSION_CHAT_JSON).unwrap();
+        let fixture: Value = serde_json::from_str(&crate::whole_fixture("session-chat.json")).unwrap();
         let cases = fixture["chatModeCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {

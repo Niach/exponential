@@ -28,11 +28,12 @@
 //   - `k` = the five UNIFORM skin-tone variants light → dark, only when all
 //     five exist (mixed-tone multi-person variants are never offered).
 
-import { readFileSync, writeFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { EmojiDataset, EmojiRecord } from "../src/index"
 import { EMOJI_GROUP_LABELS, EMOJI_TONES } from "../src/index"
+import { writeGenerated } from "../../domain-contract/scripts/write-generated"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const pkgRoot = join(__dirname, "..")
@@ -153,7 +154,7 @@ const body =
   `\n]}\n`
 
 for (const rel of OUTPUTS) {
-  writeFileSync(join(repoRoot, rel), body)
+  writeGenerated(join(repoRoot, rel), body)
   console.log(`${rel}  (${Math.round(body.length / 1024)} KB)`)
 }
 console.log(

@@ -38,15 +38,18 @@ impl Icon {
 }
 
 fn image(svg: Option<&str>) -> Option<Image> {
-    let rgba = svg.map_or_else(|| arc_tray::assets::tray_icon(SIZE), |svg| arc_tray::assets::rasterize(svg, SIZE))?;
+    let rgba = svg.map_or_else(|| crate::glyph::tray_icon(SIZE), |svg| crate::glyph::rasterize(svg, SIZE))?;
     Image::from_rgba(rgba, SIZE, SIZE).ok()
 }
 
-pub fn start(on: impl Fn(Event) + Send + Sync + 'static) -> Icon {
-    Icon(build(on))
+pub fn start(_id: &'static str, on: impl Fn(Event) + Send + Sync + 'static) -> Icon {
+    let on = std::sync::Arc::new(on);
+    let icon = Icon(build(on.clone()));
+    on(Event::Hosted(icon.0.is_some()));
+    icon
 }
 
-fn build(on: impl Fn(Event) + Send + Sync + 'static) -> Option<TrayIcon> {
+fn build(on: std::sync::Arc<dyn Fn(Event) + Send + Sync>) -> Option<TrayIcon> {
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
         let TrayIconEvent::Click { button: MouseButton::Left | MouseButton::Right, button_state: MouseButtonState::Up, rect, .. } = event else {
             return;

@@ -14,7 +14,7 @@ if (!ready.ok) console.info(`[owner-devices.real-db] skipped: ${ready.reason}`)
 
 const runs = await import(`@/lib/ci/runs`)
 const { deleteSecret, setSecret, takeJobSecrets } = await import(`@/lib/ci/secrets`)
-const { jobRuns, pickJobDevice, queueJob } = await import(`@/lib/ecode/jobs`)
+const { jobRuns, noDeviceText, pickJobDevice, queueJob } = await import(`@/lib/ecode/jobs`)
 const { repositoryStanding } = await import(`@/lib/ci/standing`)
 
 const made = { teams: [] as string[], users: [] as string[] }
@@ -141,6 +141,7 @@ describe.skipIf(!ready.ok)(`#EXP-2866: secrets on owners' devices`, { timeout: 3
 
   it(`the repository's own jobs go to an owner's device while it keeps secrets, to any runner otherwise`, async () => {
     const w = await fixture()
+    await db.update(repositories).set({ ciConfig: { enabled: true } }).where(eq(repositories.id, w.repositoryId))
     await w.owner.seen(ago(60_000))
     const pick = async () => (await pickJobDevice(w.teamId, new Date(), w.repositoryId))?.rowId ?? null
     expect(await pick()).toBe(w.member.rowId)
@@ -162,7 +163,7 @@ describe.skipIf(!ready.ok)(`#EXP-2866: secrets on owners' devices`, { timeout: 3
     await w.owner.seen(ago(3_600_000))
     await runs.ciTick()
     let jobs = await jobsOf(runId)
-    expect([jobs.deploy.heldReason, jobs.lint.heldReason]).toEqual([`offline`, null])
+    expect([jobs.deploy.heldReason, jobs.lint.heldReason]).toEqual([`owner`, null])
     await w.owner.seen(new Date())
     await runs.ciTick()
     jobs = await jobsOf(runId)
@@ -171,7 +172,14 @@ describe.skipIf(!ready.ok)(`#EXP-2866: secrets on owners' devices`, { timeout: 3
     // A commit pushed meanwhile waits whole: its file is read by an owner's device.
     await w.owner.seen(ago(3_600_000))
     const next = await w.push(`c`)
-    expect((await jobsOf(next.runId)).rows.map((job) => [job.check, job.heldReason])).toEqual([[`pipeline`, `offline`]])
+    expect((await jobsOf(next.runId)).rows.map((job) => [job.check, job.heldReason])).toEqual([[`pipeline`, `owner`]])
+    // The whole team away is the plain wait, and back again.
+    await w.member.seen(ago(3_600_000))
+    await runs.ciTick()
+    expect((await jobsOf(next.runId)).rows[0]!.heldReason).toBe(`offline`)
+    await w.member.seen(new Date())
+    await runs.ciTick()
+    expect((await jobsOf(next.runId)).rows[0]!.heldReason).toBe(`owner`)
     expect(await runs.planWaitingRuns({ teamId: w.teamId })).toBe(0)
     await w.owner.seen(new Date())
     await vi.waitFor(async () => {
@@ -219,6 +227,7 @@ describe.skipIf(!ready.ok)(`#EXP-2866: secrets on owners' devices`, { timeout: 3
 
   it(`the first secret ends the repository's jobs on other devices; an owner's go on`, async () => {
     const w = await fixture()
+    await db.update(repositories).set({ ciConfig: { enabled: true } }).where(eq(repositories.id, w.repositoryId))
     const repo = { id: w.repositoryId, teamId: w.teamId }
     const queue = async (who: { rowId: string; deviceId: string; userId: string }, op: `backup` | `repack`) => {
       const commandId = await queueJob(repo, { rowId: who.rowId, deviceId: who.deviceId, ownerId: who.userId }, { op })
@@ -230,6 +239,47 @@ describe.skipIf(!ready.ok)(`#EXP-2866: secrets on owners' devices`, { timeout: 3
     expect([await theirs(), await owners()]).toEqual([false, true])
     // Picked just before it, queued just after.
     expect(await (await queue(w.member, `backup`))()).toBe(false)
+  })
+
+  it(`only a branch's newest commit waits for an owner's device`, async () => {
+    const w = await fixture()
+    await w.owner.seen(ago(3_600_000))
+    const [older, newer] = [await w.push(`8`), await w.push(`9`)]
+    expect((await jobsOf(older.runId)).rows.map((job) => job.conclusion)).toEqual([`cancelled`])
+    expect((await jobsOf(newer.runId)).rows.map((job) => [job.status, job.heldReason])).toEqual([[`queued`, `owner`]])
+  })
+
+  it(`a protected hosted repository's own jobs run on an owner's device, with no secret at all`, async () => {
+    const w = await fixture()
+    const repo = { id: w.repositoryId, teamId: w.teamId }
+    const protect = (on: boolean) => db.update(repositories).set({ ciConfig: { enabled: true, protectedDefaultBranch: on } }).where(eq(repositories.id, w.repositoryId))
+    const pick = async () => (await pickJobDevice(w.teamId, new Date(), w.repositoryId))?.rowId ?? null
+    await w.owner.seen(ago(60_000))
+    await protect(false)
+    expect(await pick()).toBe(w.member.rowId)
+    await protect(true)
+    expect(await pick()).toBe(w.owner.rowId)
+    await w.owner.seen(ago(3_600_000))
+    expect(await pick()).toBeNull()
+    expect(await repositoryStanding(repo)).toMatchObject({ state: `away`, owner: true })
+    expect(await noDeviceText(repo)).toBe(`No CI runner of a team owner is online`)
+    // Its pipeline's jobs, without secrets, stay any runner's.
+    await w.owner.seen(new Date())
+    const { lint } = await jobsOf((await w.push(`8`)).runId)
+    expect(await w.member.claim(lint.id)).not.toBeNull()
+    // A member's device gets none queued either.
+    const commandId = await queueJob(repo, { rowId: w.member.rowId, deviceId: w.member.deviceId, ownerId: w.member.userId }, { op: `backup` })
+    expect(await jobRuns({ commandId, op: `backup`, repositoryId: w.repositoryId, userId: w.member.userId })).toBe(false)
+    await w.member.seen(ago(3_600_000))
+    await w.owner.seen(ago(3_600_000))
+    expect(await noDeviceText(repo)).toBe(`No CI runner of the team is online`)
+    await w.member.seen(new Date())
+    await protect(false)
+    expect(await pick()).toBe(w.member.rowId)
+    // The setting means nothing off a hosted repository.
+    await protect(true)
+    await db.update(repositories).set({ provider: `github` }).where(eq(repositories.id, w.repositoryId))
+    expect(await pick()).toBe(w.member.rowId)
   })
 
   it(`a file read while the only secret was replaced gives its jobs none`, async () => {

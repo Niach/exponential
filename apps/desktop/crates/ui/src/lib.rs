@@ -307,6 +307,8 @@ pub(crate) mod ede_docs;
 /// #EDE-267: the voice tray over the session bus (eDE's status icon).
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_voice;
+// #EXP-2939: what runs on this computer, for arcOS' device popup.
+pub mod ede_computer;
 #[cfg(target_os = "linux")]
 pub mod session_bus;
 /// #EXP-2939: the app's side of the computer's one tray.
@@ -453,7 +455,8 @@ pub use session::{
 pub use session_holder::follow_accounts;
 pub use session_registry::install_end_observer as install_session_end_observer;
 pub use shell::Shell;
-pub use window_hooks::{relaunch_as, resident_device, set_open_shell_window_hook, set_resident_device, set_window_opened_hook, take_session_device, QUIT_MODE};
+pub use exponential_ui_host::icon_path as genui_icon_path;
+pub use window_hooks::{relaunch_as, resident_device, set_open_shell_window_hook, set_resident_device, set_tray_only, set_window_opened_hook, take_session_device, QUIT_MODE};
 
 use gpui::{App, AppContext as _};
 use gpui_component::dock::{panel_handle, register_panel};

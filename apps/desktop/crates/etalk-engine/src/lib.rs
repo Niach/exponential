@@ -654,7 +654,7 @@ fn serve<H: listener::Hearing>(input: impl BufRead, data_dir: PathBuf, hearing: 
                 }
                 (shared.emit)(&Event::Empty { id });
             }
-            Request::Call { id, .. } if listening.meeting().is_some() => {
+            Request::Call { id, .. } | Request::Hear { id, .. } if listening.meeting().is_some() => {
                 // NEW-57: a meeting owns the microphone (voice-call.json
                 // `failed.meeting`).
                 (shared.emit)(&Event::ListenFailed {
@@ -694,6 +694,12 @@ fn serve<H: listener::Hearing>(input: impl BufRead, data_dir: PathBuf, hearing: 
                 }
                 let _ = tx.send(Job::Warm);
                 let _ = listen.send(listener::Job::Call { id, language, remote, turn });
+            }
+            Request::Hear { id, language } => {
+                listening.begin_call(&id, true);
+                shared.stop_ring(None);
+                shared.keep_call_out(None);
+                let _ = listen.send(listener::Job::Hear { id, language });
             }
             Request::CallAudio { id, pcm, lost_ms } => match etalk::decode_pcm(&pcm) {
                 Ok(pcm) => {
@@ -1089,6 +1095,7 @@ fn bring_up(data_dir: &Path) -> Result<Loaded, NotUp> {
     }
     // #NEW-80: under the runtime's download lock (the transcriber fetches
     // into the same dir).
+    runtime::room_for(&[(&models_dir, &model_files)])?;
     runtime::fetching(|| artifact::ensure_all(&models_dir, &model_files, |received, _| report(runtime_total + received)))
         .map_err(|err| err.to_string())?;
     // The GGUFs are re-hashed before ggml parses them (~1-2 s for 2.2 GB).

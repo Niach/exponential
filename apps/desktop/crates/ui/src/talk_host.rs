@@ -147,11 +147,9 @@ pub fn install(cx: &mut App) {
     let (landed, clips_rx) = flume::unbounded::<String>();
     let clips = Rc::new(ClipCache { dir: data_dir.join("voice-clips"), state: RefCell::default(), landed });
     // #EDE-267: in eDE the shell's status icon is the voice tray (the
-    // holder publishes it over the session bus, `ede_voice`): no tray item
-    // of our own.
-    if crate::ede_component::is_component() {
-        etalk_gpui::voice_tray::host_in_shell();
-    }
+    // holder publishes it over the session bus, `ede_voice`). #EXP-2939:
+    // elsewhere this computer's one tray is (`crate::tray_host`).
+    etalk_gpui::voice_tray::host_in_shell();
     etalk_gpui::init(cx, Box::new(ExponentialHost { data_dir, clips: clips.clone() }));
     // #EXP-1847: a clip that landed (or failed) re-resolves the voices.
     cx.spawn(async move |cx| {
@@ -827,7 +825,11 @@ impl TalkHost for ExponentialHost {
     }
 
     fn quit(&self, cx: &mut App) {
-        crate::background::leave("the voice tray", cx);
+        if crate::ede_component::is_component() {
+            crate::background::leave("the voice tray", cx);
+        } else {
+            crate::background::quit_all(cx);
+        }
     }
 
     fn open(&self, surface: Surface, cx: &mut App) {

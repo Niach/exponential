@@ -117,8 +117,10 @@ export function settingsNavigate(state: SettingsState, event: SettingsEvent, ins
       let t = (event as { target: string }).target
       if (t.startsWith(`~/settings`)) t = t.slice(`~/settings`.length)
       t = t.replace(/^\/+|\/+$/g, ``)
-      t = SETTINGS_ALIASES[t] ?? t
       const grid = { module: ``, query: ``, tab: ``, category: `` }
+      const stack = resolve(t) ? undefined : SETTINGS_MODULES.find((m) => m.tabs?.some((page) => page.value === t))
+      if (stack) return result({ ...grid, module: stack.id, tab: t })
+      t = SETTINGS_ALIASES[t] ?? t
       const m = t ? resolve(t) : undefined
       if (!m) return result(grid)
       if (m.kind === `launch` && installed.includes(m.id)) return result(grid, m.command ?? null)

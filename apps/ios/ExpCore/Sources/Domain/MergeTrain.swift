@@ -155,6 +155,7 @@ public enum MergeTrain {
             if wait == "forge" { return status(Copy.Pill.forgeError, .ciQueued, .red) }
             // #EXP-2942: it needs a CI runner and none is online.
             if wait == "runner" { return status(PrChecks.HeldCopy.offline, .ciQueued) }
+            if wait == "owner" { return status(PrChecks.HeldCopy.owner, .ciQueued) }
             if let position, position > 0 {
                 return status(Copy.Pill.queuedAt.replacingOccurrences(of: "{position}", with: ordinal(position)), .ciQueued)
             }
@@ -270,6 +271,8 @@ public enum MergeTrain {
         // #EXP-2942: no CI runner online.
         PillInput(state: "queued", wait: "runner", position: 1),
         PillInput(state: "testing", batchSize: 2, held: PrChecks.Held(runner: nil, reason: "offline")),
+        PillInput(state: "queued", wait: "owner", position: 1),
+        PillInput(state: "testing", batchSize: 2, held: PrChecks.Held(runner: nil, reason: "owner")),
         // #EXP-2512: a runner's hold.
         PillInput(state: "checks", wait: "checks", checks: 10, held: PrChecks.Held(runner: "mint", reason: "game")),
         PillInput(state: "testing", batchSize: 3, checks: 10, held: PrChecks.Held(runner: "mint", reason: "fullscreen")),

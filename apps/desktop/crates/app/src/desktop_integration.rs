@@ -22,6 +22,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use runner::app_start::exec_escape;
+
 use crate::channel::{APP_ID, APP_NAME};
 
 fn scheme_entry() -> String {
@@ -48,40 +50,6 @@ fn launch_target(install: updater::install::Install) -> Option<(PathBuf, bool)> 
 
 fn applications_dir() -> Option<PathBuf> {
     dirs::data_dir().map(|dir| dir.join("applications"))
-}
-
-/// Render an executable path as ONE Exec argument per the Desktop Entry spec.
-/// An unquoted Exec value is split on whitespace, so `~/My Apps/Exp.AppImage`
-/// silently resolved to the nonexistent `~/My` and every `exponential://`
-/// deep link died with no diagnostic. Quoting rules are the spec's
-/// double-escape: inside double quotes, `"` `` ` `` `$` `\` take an escape
-/// backslash, and BOTH backslashes then double again for the key-file string
-/// layer; literal `%` becomes `%%` so it can't read as a field code.
-fn exec_escape(path: &Path) -> String {
-    let raw = path.display().to_string();
-    const NEEDS_QUOTING: &[char] = &[
-        ' ', '\t', '\n', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#',
-        '(', ')', '`',
-    ];
-    if !raw.contains(NEEDS_QUOTING) {
-        return raw.replace('%', "%%");
-    }
-    let mut inner = String::with_capacity(raw.len() + 2);
-    for c in raw.chars() {
-        match c {
-            // Literal backslash: `\` → quoting `\\` → key-file `\\\\`.
-            '\\' => inner.push_str("\\\\\\\\"),
-            // Quoting escape `\<c>`, whose backslash doubles at the
-            // key-file layer → `\\<c>`.
-            '"' | '`' | '$' => {
-                inner.push_str("\\\\");
-                inner.push(c);
-            }
-            '%' => inner.push_str("%%"),
-            _ => inner.push(c),
-        }
-    }
-    format!("\"{inner}\"")
 }
 
 fn desktop_file_name() -> String {

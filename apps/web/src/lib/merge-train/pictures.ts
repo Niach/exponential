@@ -18,18 +18,19 @@ import { supersedePrMerge } from "@/lib/merge-train/messages"
 
 type PrRow = typeof pullRequests.$inferSelect
 
-const FILE_TEXTS_MAX = 64
+const KEPT_MAX = 64
 const fileTexts = new Map<string, Promise<string | null>>()
+const mergeBases = new Map<string, Promise<string | null>>()
 
-/** A file's text at a commit sha, kept (immutable) for the next passes. */
-function readFileAt(forge: Forge, at: ForgeRepo, repositoryId: string, sha: string, path: string): Promise<string | null> {
-  const key = `${repositoryId}:${sha}:${path}`
-  const hit = fileTexts.get(key)
+/** An answer about commit shas (immutable), kept for the next passes; a
+ *  failed read is asked again. */
+function kept(cache: Map<string, Promise<string | null>>, key: string, load: () => Promise<string | null>): Promise<string | null> {
+  const hit = cache.get(key)
   if (hit) return hit
-  const read = forge.readFile(at, path, sha)
-  read.catch(() => fileTexts.delete(key))
-  fileTexts.set(key, read)
-  if (fileTexts.size > FILE_TEXTS_MAX) fileTexts.delete(fileTexts.keys().next().value!)
+  const read = load()
+  read.catch(() => cache.delete(key))
+  cache.set(key, read)
+  if (cache.size > KEPT_MAX) cache.delete(cache.keys().next().value!)
   return read
 }
 
@@ -40,16 +41,27 @@ export async function missingPrPictures(forge: Forge, at: ForgeRepo, pr: PrRow):
   let files: ChangedFile[]
   try {
     // #EXP-2725: eCode lists no patches; a release bump's few files are
-    // read at the tips' shas, once per sha (the worker asks every pass).
+    // read once per sha (the worker asks every pass): the head's at its
+    // tip, the base's where the PR branched off (#FEED-418), as the listed
+    // files are; the base's tip holds other people's lines too.
     const listed = await forge.files(at, pr.number)
     const tips = new Map<string, Promise<string | null>>()
-    const tip = (branch: string) => tips.get(branch) ?? tips.set(branch, forge.readBranch(at, branch)).get(branch)!
-    files = await withDecidingPatches(listed, async (path, side) => {
-      const branch = side === `base` ? pr.base : pr.head
-      const sha = await tip(branch)
-      // #FEED-389: null = the file is absent there; an unread tip is no answer.
+    // #FEED-389: null = the file is absent there; an unread tip is no answer.
+    const tip = async (branch: string) => {
+      const sha = await (tips.get(branch) ?? tips.set(branch, forge.readBranch(at, branch)).get(branch)!)
       if (!sha) throw new Error(`${branch} has no readable tip`)
-      return readFileAt(forge, at, pr.repositoryId, sha, path)
+      return sha
+    }
+    files = await withDecidingPatches(listed, async (path, side) => {
+      let sha = await tip(pr.head)
+      if (side === `base`) {
+        const base = await tip(pr.base)
+        const origin = await kept(mergeBases, `${pr.repositoryId}:${base}:${sha}`, () => forge.mergeBase(at, base, sha))
+        // No shared history: every line is the PR's own.
+        if (!origin) return null
+        sha = origin
+      }
+      return kept(fileTexts, `${pr.repositoryId}:${sha}:${path}`, () => forge.readFile(at, path, sha))
     })
   } catch (err) {
     console.warn(`[merge-train] picture check of #${pr.number} skipped`, err)

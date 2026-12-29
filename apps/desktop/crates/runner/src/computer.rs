@@ -60,8 +60,14 @@ pub fn run_command() -> Option<(PathBuf, PathBuf, Vec<String>)> {
     let line = run_entry()?;
     // Every part is quoted (a path never holds a quote).
     let mut parts = line.split('"').skip(1).step_by(2).map(str::to_string);
-    let (launcher, log) = (parts.next()?.into(), parts.next()?.into());
+    let launcher = parts.next()?.into();
+    let log = parts.find(|part| part != runner_service::SERVICE_ARG)?.into();
     Some((launcher, log, parts.collect()))
+}
+
+/// Whether this computer has something that can run the service.
+pub fn can_run() -> bool {
+    cfg!(any(windows, target_os = "macos")) || systemd_runs()
 }
 
 /// Whether systemd runs this computer (`sd_booted(3)`) or this user's units.
@@ -80,9 +86,10 @@ pub(crate) fn starts_at_sign_in(unit: &Path) -> bool {
 }
 
 /// Whether the per-user service serves this process's data dir: installed,
-/// and no `EXP_DATA_DIR` override (the installed one is another dir's).
+/// and no `EXP_DATA_DIR` override or staging app (the installed one is another
+/// dir's).
 pub fn service_installed() -> bool {
-    if api::data_dir_override().is_some() {
+    if crate::inside_app::stays_out() {
         return false;
     }
     if cfg!(windows) {

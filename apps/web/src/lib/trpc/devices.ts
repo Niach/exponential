@@ -13,6 +13,7 @@
 // EXP-432 bends the per-user rule exactly once: a server device may be SHARED
 // with teams (`shared_team_ids`, owner-toggled via `setShared`; FEED-33 made
 // it a set) so their members can remote-start on it.
+import { APP_SERVICE_CAP, DESKTOP_APP_CAP } from "@exp/domain-contract/desktop-app"
 import { DEVICE_MODEL_COMMANDS, DEVICE_MODELS_CAP } from "@exp/domain-contract/device-models"
 import { clampGenuiSettings, GENUI_MODEL_LOCAL_PREFIX } from "@exp/domain-contract/genui-model"
 import {
@@ -32,7 +33,7 @@ import {
   validHost,
   type SandboxCaller,
 } from "@exp/domain-contract/device-sandbox"
-import { assertNotAgentApiKeySession, assertSignedIn } from "@/lib/auth/api-key-kind"
+import { assertNotAgentApiKeySession, assertSignedIn, isAgentApiKeySession } from "@/lib/auth/api-key-kind"
 import { logSignInEvent } from "@/lib/auth/sign-in-log"
 import { assertOutsideSpace, spaceOf } from "@/lib/spaces/context"
 import { endInvalidSpacesInTx, endSpacesInTx, finishEndedSpaces, spaceIdsOf, spacesOnHosts, type EndedSpace } from "@/lib/spaces/end"
@@ -70,6 +71,7 @@ import {
   deviceModelsSchema,
   splitDeviceModels,
   deviceKeys,
+  installs,
   deviceFirstSeen,
   deviceRemovals,
   deviceLaunchDefaultsSchema,
@@ -105,21 +107,22 @@ import {
 import { assertTeamMember, assertTeamOwner, getTeamMember, getUserTeamIds } from "@/lib/team-membership"
 import { storedModelJobs } from "@/lib/trpc/model-jobs"
 import { stopMeetingUnlessPrivate, voiceSettingsOf } from "@/lib/trpc/voice"
-import { parseVersionTuple, versionPayload } from "@/lib/client-version"
+import { CLIENT_VERSION_HEADER, parseClientVersionHeader, parseVersionTuple, versionPayload } from "@/lib/client-version"
 import { endHostedSessions, foreignHostedSessionIds, pauseDeviceAgents } from "@/lib/sessions/lifecycle"
 import { dropNonReaderKeysInTx, dropReaderKeysInTx, rootsHeldBy } from "@/lib/sessions/tree-keys"
 import { firstSharerTeams, lockDeviceShares, otherShareRows } from "@/lib/sessions/host"
 import { COMPUTER_USE_SWITCH_CAP, dropComputerUseOnDevice } from "@/lib/sessions/computer-use"
 import { checkDeviceKeyProof, deviceKeyRejectionLog, pinDeviceKeyInTx, shareKeyRefusal, type SquatRow } from "@/lib/device-keys"
 import { hostedIds, withdrawShareInTx, type HostedByTeam } from "@/lib/device-shares"
-import { notifyAgentSignOuts, notifyDeviceShareRemoved, notifyRunnerTeamsLeft } from "@/lib/integrations/notifications"
+import { notifyAgentSignOuts, notifyDeviceShareRemoved, notifyMergeLeftTeams } from "@/lib/integrations/notifications"
 import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { admitDeviceInTx, cutOffDeviceInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
-import { assertMergeSigned, mergeDevicesInTx } from "@/lib/device-merge"
+import { deviceRowIsOnline } from "@/lib/steer-devices"
+import { assertMergeSigned, formerDevice, mergeDevicesInTx, settleMergedInTx, type DeviceMergeLeftOut, type DeviceMergePlan } from "@/lib/device-merge"
 import { syncVoiceMirror } from "@/lib/agents/assistant"
 import { LANE_CLASSES, reportLaneGrants } from "@/lib/sessions/lane-grants"
 import {
@@ -570,6 +573,62 @@ export function nudgeDevice(ownerId: string, deviceId: string): void {
   const config = getSteerRelayConfig()
   if (!config) return
   void relayPostNudge(config, ownerId, deviceId).catch(() => {})
+}
+
+/** The caps a device may claim: {@link APP_SERVICE_CAP} is the server's word. */
+const claimedCaps = (caps: readonly string[] | undefined) => (caps ?? []).filter((cap) => cap !== APP_SERVICE_CAP)
+
+type MergeOutcome = { from: string; moved: DeviceMergePlan; leftOut: DeviceMergeLeftOut }
+
+/** What follows a merge that is committed; `tell` its owner what stayed. */
+async function afterMerge(db: Context[`db`], userId: string, into: string, { from, moved, leftOut }: MergeOutcome, tell = true): Promise<void> {
+  // The Assistant's device is the voice device: the mirror follows it.
+  await syncVoiceMirror(db, userId)
+  // NEW-57: a share can make the voice agent's machine team-visible.
+  if (moved.sharedTeamIds.length > 0) await stopMeetingUnlessPrivate(db, userId)
+  console.info(
+    `[devices.merge] ${from} -> ${into}: ${moved.sessions.length} sessions, ${moved.agents.length} agents, ${moved.mcpServers.length} MCP servers, ${moved.sharedTeamIds.length} shares; left out ${leftOut.sessions.length} sessions, ${leftOut.agents.length} agents, ${leftOut.sharedTeamIds.length} shares, ${leftOut.runnerTeamIds.length} CI teams`
+  )
+  if (tell && leftOut.runnerTeamIds.length + leftOut.sharedTeamIds.length > 0) {
+    const [kept] = await db
+      .select({ label: devices.label })
+      .from(devices)
+      .where(and(eq(devices.userId, userId), eq(devices.deviceId, into)))
+      .limit(1)
+    if (kept) {
+      void notifyMergeLeftTeams({ what: `ci`, ownerId: userId, deviceLabel: kept.label, teamIds: leftOut.runnerTeamIds })
+      void notifyMergeLeftTeams({ what: `share`, ownerId: userId, deviceLabel: kept.label, teamIds: leftOut.sharedTeamIds })
+    }
+  }
+  nudgeDevice(userId, into)
+}
+
+/** #EXP-2956: {@link settleMergedInTx} after a share, which it never fails. */
+async function settleMerged(db: Context[`db`], session: NonNullable<Context[`session`]>, into: string, added: string[]): Promise<void> {
+  const userId = session.user.id
+  try {
+    // `merge` refuses an agent's key too.
+    if (await isAgentApiKeySession(db, session)) return
+    const settled = await db.transaction((tx) => settleMergedInTx(tx, userId, into, added, new Date()))
+    if (settled) await afterMerge(db, userId, into, settled, false)
+  } catch (err) {
+    console.error(`[devices.merge] what ${into} was left failed:`, err)
+  }
+}
+
+/** #EXP-2956: a service that isn't shared registers: were shares left on the
+ *  app's former device, its owner hears it (once per team). Never carried
+ *  here: whether the app brought a service from before the cap is unknown. */
+async function tellLeftShares(db: Context[`db`], userId: string, into: string, label: string): Promise<void> {
+  try {
+    const former = await formerDevice(db, userId, into)
+    if (!former || deviceRowIsOnline(former.lastSeenAt, new Date())) return
+    // Merged: its app registers its install under no device any more.
+    const [app] = await db.select({ id: installs.id }).from(installs).where(and(eq(installs.deviceId, former.id), eq(installs.kind, `desktop`), isNull(installs.revokedAt))).limit(1)
+    if (!app) await notifyMergeLeftTeams({ what: `share`, ownerId: userId, deviceLabel: label, teamIds: former.sharedTeamIds })
+  } catch (err) {
+    console.error(`[devices.merge] what ${into} was left failed:`, err)
+  }
 }
 
 /** EXP-862: command kinds whose queued row is a WISH, not an act — asking
@@ -1145,7 +1204,7 @@ export const devicesRouter = router({
           .set({
             platform: input.platform ?? null,
             agents: clampAgentIds(input.agents),
-            caps: input.caps ?? [],
+            caps: claimedCaps(input.caps),
             unauthedAgents: clampAgentIds(input.unauthedAgents),
             acpAgents: input.acpAgents ? clampAgentIds(input.acpAgents) : null,
             ...(accounts ? { agentAccounts: accounts } : {}),
@@ -1175,6 +1234,8 @@ export const devicesRouter = router({
       const cloudDeviceId = await cloudDeviceOfSession(ctx.db, userId, ctx.session.session?.id)
       const kind = registerKind(input.kind, cloudDeviceId)
       if (kind === null) throw new TRPCError({ code: `FORBIDDEN`, message: CLOUD_KIND_REFUSAL })
+      const caps = claimedCaps(input.caps)
+      const byApp = kind === `server` && parseClientVersionHeader(ctx.request.headers.get(CLIENT_VERSION_HEADER))?.platform === `desktop`
       // EXP-1417: Remove sticks. A removed machine's still-running build
       // re-registered it on the next heartbeat miss or re-dial; while the
       // removal stands only a fresh launch brings it back.
@@ -1201,6 +1262,12 @@ export const devicesRouter = router({
       const shared = accounts
         ? await settleSharedUsage(ctx.db, userId, input.deviceId, { agentAccounts: accounts, agentUsage: null }, now)
         : null
+      // #EXP-2956 ({@link APP_SERVICE_CAP}): given at the id's first register
+      // ever, kept while only the app's program registers it.
+      const [seen] = byApp
+        ? await ctx.db.select({ id: deviceFirstSeen.deviceId }).from(deviceFirstSeen).where(eq(deviceFirstSeen.deviceId, input.deviceId)).limit(1)
+        : []
+      const withService = [...caps, APP_SERVICE_CAP]
       const [row] = await ctx.db
         .insert(devices)
         .values({
@@ -1210,7 +1277,7 @@ export const devicesRouter = router({
           kind,
           platform: input.platform ?? null,
           agents: clampAgentIds(input.agents),
-          caps: input.caps ?? [],
+          caps: byApp && !seen ? withService : caps,
           unauthedAgents: clampAgentIds(input.unauthedAgents),
           acpAgents: input.acpAgents ? clampAgentIds(input.acpAgents) : null,
           launchDefaults: input.launchDefaults
@@ -1230,7 +1297,9 @@ export const devicesRouter = router({
             kind,
             platform: input.platform ?? null,
             agents: clampAgentIds(input.agents),
-            caps: input.caps ?? [],
+            caps: byApp
+              ? sql`CASE WHEN ${devices.caps} @> ${JSON.stringify([APP_SERVICE_CAP])}::jsonb THEN ${JSON.stringify(withService)}::jsonb ELSE ${JSON.stringify(caps)}::jsonb END`
+              : caps,
             unauthedAgents: clampAgentIds(input.unauthedAgents),
             acpAgents: input.acpAgents ? clampAgentIds(input.acpAgents) : null,
             // Seed-only-when-NULL: a re-register must never stomp
@@ -1263,8 +1332,12 @@ export const devicesRouter = router({
         })
         .returning({
           id: devices.id,
+          label: devices.label,
           launchDefaults: devices.launchDefaults,
           launchDefaultsUpdatedAt: devices.launchDefaultsUpdatedAt,
+          caps: devices.caps,
+          sharedTeamIds: devices.sharedTeamIds,
+          sandboxDecidedAt: devices.sandboxDecidedAt,
         })
       // #EXP-2363: the guest's row IS the cloud device's machine.
       if (cloudDeviceId && row) {
@@ -1303,6 +1376,10 @@ export const devicesRouter = router({
         keyAccepted = pinned
         await finishEndedSpaces(spaces)
         await settleSquats(userId, squats, ending)
+      }
+      // One the app brought gets them with the merge.
+      if (kind === `server` && keyAccepted && caps.includes(DESKTOP_APP_CAP) && row && !row.sandboxDecidedAt && !row.sharedTeamIds?.length && !row.caps.includes(APP_SERVICE_CAP)) {
+        await tellLeftShares(ctx.db, userId, input.deviceId, row.label)
       }
       // Return the (post-seed) server copy so the device converges
       // immediately instead of waiting a heartbeat.
@@ -2523,6 +2600,12 @@ export const devicesRouter = router({
         // of its id), so no share ever displaces another: a team owner
         // settles a contest with `dropShare`.
         await lockDeviceShares(tx, input.deviceId)
+        // Everything above was read before the lock; a merge or another share
+        // in between would be overwritten.
+        const [held] = await tx.select({ sharedTeamIds: devices.sharedTeamIds }).from(devices).where(eq(devices.id, row.id)).limit(1).for(`update`)
+        if (JSON.stringify(held?.sharedTeamIds ?? []) !== JSON.stringify(current)) {
+          throw new TRPCError({ code: `CONFLICT`, message: `This device's teams just changed. Try again.` })
+        }
         const self = { userId: ctx.session.user.id, deviceId: input.deviceId }
         const [holder] = await otherShareRows(tx, self, added)
         if (holder) {
@@ -2568,7 +2651,11 @@ export const devicesRouter = router({
       await finishEndedSpaces(spaces)
       await endHostedSessions(ending, { actorId: ctx.session.user.id, deviceLabel: row.label, cause: `unshared` })
       // NEW-57: a share can make the voice agent's machine team-visible.
-      if (added.length > 0) await stopMeetingUnlessPrivate(ctx.db, ctx.session.user.id)
+      if (added.length > 0) {
+        await stopMeetingUnlessPrivate(ctx.db, ctx.session.user.id)
+        // #EXP-2956: what a merge left for want of this share.
+        await settleMerged(ctx.db, ctx.session, input.deviceId, added)
+      }
       return { ok: true, txid }
     }),
 
@@ -2841,21 +2928,7 @@ export const devicesRouter = router({
         return merged
       })
       if (result.status !== `merged`) return result
-      // The Assistant's device is the voice device: the mirror follows it.
-      await syncVoiceMirror(ctx.db, userId)
-      const { moved, leftOut } = result
-      console.info(
-        `[devices.merge] ${input.from} -> ${input.into}: ${moved.sessions.length} sessions, ${moved.agents.length} agents, ${moved.mcpServers.length} MCP servers; left out ${leftOut.sessions.length} sessions, ${leftOut.agents.length} agents, ${leftOut.sharedTeamIds.length} shares, ${leftOut.runnerTeamIds.length} CI teams`
-      )
-      if (leftOut.runnerTeamIds.length > 0) {
-        const [kept] = await ctx.db
-          .select({ label: devices.label })
-          .from(devices)
-          .where(and(eq(devices.userId, userId), eq(devices.deviceId, input.into)))
-          .limit(1)
-        if (kept) void notifyRunnerTeamsLeft({ ownerId: userId, deviceLabel: kept.label, teamIds: leftOut.runnerTeamIds })
-      }
-      nudgeDevice(userId, input.into)
+      await afterMerge(ctx.db, userId, input.into, { from: input.from, ...result })
       return result
     }),
 

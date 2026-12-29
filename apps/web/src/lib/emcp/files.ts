@@ -201,6 +201,7 @@ export async function routeFileArgument(
         filename: payload.f,
         contentType: payload.c,
         commentId: payload.m,
+        sessionId: payload.n,
         maxBytes: file.size,
         ttlMs: STAGING_TTL_MS,
       })

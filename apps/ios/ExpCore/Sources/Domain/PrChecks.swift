@@ -217,6 +217,8 @@ public enum PrChecks {
         public static let anyRunner = "Waiting for a paused runner ({why})"
         /// #EXP-2942: no runner is online or switched on (reason `offline`).
         public static let offline = "Waiting for a CI runner"
+        /// #EXP-2866: only a team owner's runner may take it (reason `owner`).
+        public static let owner = "Waiting for an owner's computer"
         public static let why: [String: String] = [
             "game": "paused: game",
             "fullscreen": "paused: full screen",
@@ -228,6 +230,7 @@ public enum PrChecks {
     /// `Waiting for mint's runner (paused: game)`.
     public static func heldText(_ held: Held) -> String {
         if held.reason == "offline" { return HeldCopy.offline }
+        if held.reason == "owner" { return HeldCopy.owner }
         let why = HeldCopy.why[held.reason] ?? HeldCopy.why["other"]!
         let runner = held.runner?.trimmingCharacters(in: .whitespaces) ?? ""
         let template = runner.isEmpty ? HeldCopy.anyRunner : HeldCopy.runner.replacingOccurrences(of: "{runner}", with: runner)
@@ -287,7 +290,7 @@ public enum PrChecks {
                 .filter { $0.runId == run.id && $0.status == "queued" && !($0.heldReason ?? "").isEmpty }
                 .min { $0.position < $1.position }
             if let held, let reason = held.heldReason {
-                return Held(runner: held.heldBy, reason: ["game", "fullscreen", "update", "offline"].contains(reason) ? reason : "other")
+                return Held(runner: held.heldBy, reason: ["game", "fullscreen", "update", "offline", "owner"].contains(reason) ? reason : "other")
             }
         }
         return nil

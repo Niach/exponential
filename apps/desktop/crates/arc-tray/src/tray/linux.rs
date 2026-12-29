@@ -9,7 +9,7 @@ use std::time::Duration;
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
-use super::{Event, APP_ID, TITLE};
+use super::{Event, TITLE};
 
 const ITEM: &str = "/StatusNotifierItem";
 const MENU: &str = "/MenuBar";
@@ -51,18 +51,19 @@ impl Icon {
     }
 }
 
-pub fn start(on: impl Fn(Event) + Send + Sync + 'static) -> Icon {
+pub fn start(id: &'static str, on: impl Fn(Event) + Send + Sync + 'static) -> Icon {
     let shown = Shown::new(std::sync::Mutex::new(Look { title: TITLE.into(), icon: pixmaps(None) }));
     let (changed, changes) = flume::unbounded();
-    serve(on, shown.clone(), changes);
+    serve(id, on, shown.clone(), changes);
     Icon { shown, changed }
 }
 
-fn serve(on: impl Fn(Event) + Send + Sync + 'static, shown: Shown, changes: flume::Receiver<()>) {
+fn serve(id: &'static str, on: impl Fn(Event) + Send + Sync + 'static, shown: Shown, changes: flume::Receiver<()>) {
     let on: Press = std::sync::Arc::new(on);
     let spawned = std::thread::Builder::new().name("tray".into()).spawn(move || {
-        if let Err(err) = run(on, &shown, &changes) {
+        if let Err(err) = run(id, on.clone(), &shown, &changes) {
             log::error!("the tray icon: {err}");
+            on(Event::Hosted(false));
         }
     });
     if let Err(err) = spawned {
@@ -70,21 +71,26 @@ fn serve(on: impl Fn(Event) + Send + Sync + 'static, shown: Shown, changes: flum
     }
 }
 
-fn run(on: Press, shown: &Shown, changes: &flume::Receiver<()>) -> zbus::Result<()> {
+fn run(id: &'static str, on: Press, shown: &Shown, changes: &flume::Receiver<()>) -> zbus::Result<()> {
     let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
     let connection = zbus::blocking::connection::Builder::session()?
         .name(name.as_str())?
-        .serve_at(ITEM, Item { shown: shown.clone(), on: on.clone() })?
-        .serve_at(MENU, Menu { on })?
+        .serve_at(ITEM, Item { id, shown: shown.clone(), on: on.clone() })?
+        .serve_at(MENU, Menu { on: on.clone() })?
         .build()?;
     // Register with every panel that takes over the watcher's name.
     let mut registered = None;
+    let mut told = None;
     loop {
         let owner = owner(&connection);
         if owner != registered {
             let done = owner.is_some()
                 && connection.call_method(Some(WATCHER), "/StatusNotifierWatcher", Some(WATCHER), "RegisterStatusNotifierItem", &(name.as_str(),)).is_ok();
             registered = owner.filter(|_| done);
+        }
+        if told != Some(registered.is_some()) {
+            told = Some(registered.is_some());
+            on(Event::Hosted(registered.is_some()));
         }
         if changes.recv_timeout(LOOK).is_ok() {
             // One look for all of a burst.
@@ -106,13 +112,14 @@ fn pixmaps(svg: Option<&str>) -> Vec<Pixmap> {
     [16u32, 22, 24, 32, 48, 64]
         .into_iter()
         .filter_map(|size| {
-            let rgba = svg.map_or_else(|| arc_tray::assets::tray_icon(size), |svg| arc_tray::assets::rasterize(svg, size))?;
+            let rgba = svg.map_or_else(|| crate::glyph::tray_icon(size), |svg| crate::glyph::rasterize(svg, size))?;
             Some((size as i32, size as i32, rgba.chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect()))
         })
         .collect()
 }
 
 struct Item {
+    id: &'static str,
     shown: Shown,
     on: Press,
 }
@@ -138,7 +145,7 @@ impl Item {
 
     #[zbus(property)]
     fn id(&self) -> &str {
-        APP_ID
+        self.id
     }
 
     #[zbus(property)]

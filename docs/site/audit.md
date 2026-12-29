@@ -370,7 +370,7 @@ serve.json takes `:slug` patterns; one rule covers the 91 component pages. 133 o
 | `selfhost/.env.example`, root `.env.example` | env vars | self-host env table (generate) |
 | `README.md` | product, libraries, self-host, MCP client | `/docs/` |
 | `apps/web/src/lib/emcp/{nouns,tools}.ts` + `contract.expToolDisplay` | the 22 MCP tools and their ops | `/docs/build/mcp/` tool reference (generate) |
-| `apps/desktop/crates/cli/src/main.rs` (`USAGE`, 14 commands) | CLI | `/docs/build/cli/` command table (generate) |
+| `apps/desktop/crates/cli/src/lib.rs` (`USAGE`, 14 commands) | CLI | `/docs/build/cli/` command table (generate) |
 | `apps/desktop/crates/coding/src/runbook.md` | the in-session runbook for agents | `/docs/using/sessions/` agent appendix or `/llms.txt` |
 | `packages/exponential-ui/catalog/*.json`, `docs/components.generated.json`, `docs/themes.generated.json` | components, themes | eUI component + theme reference (already generated) |
 | `packages/exponential-ui/README.md`, `crates/eui-core/README.md` | eUI core, wire format | `/docs/libraries/eui/` |

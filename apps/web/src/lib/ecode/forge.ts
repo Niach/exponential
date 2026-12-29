@@ -235,6 +235,9 @@ export interface Forge {
   readPullRequest(repo: ForgeRepo, number: number): Promise<ForgePullRequest | null>
   /** The sha a branch points at, null when it does not exist. */
   readBranch(repo: ForgeRepo, branch: string): Promise<string | null>
+  /** #FEED-418: the merge base of two COMMITS (shas, any order): where their
+   *  histories split, null = they share none. Throws when unreadable. */
+  mergeBase(repo: ForgeRepo, a: string, b: string): Promise<string | null>
   /** Delete a branch (a merged PR's head); `gone` = it no longer existed. */
   deleteBranch(repo: ForgeRepo, branch: string): Promise<`deleted` | `gone`>
   /** The repo's default branch as the forge reports it, null = unknown. */
@@ -300,8 +303,9 @@ export interface Forge {
   /** #FEED-212: `branch` points at or contains `sha` (read now, after a
    *  push); null = unreadable. A landing is confirmed only through this. */
   branchContains(repo: ForgeRepo, branch: string, sha: string): Promise<boolean | null>
-  /** Move `branch` from `from` to `to`, fast-forward only. */
-  fastForward(repo: ForgeRepo, args: { branch: string; from: string; to: string }): Promise<FastForwardResult>
+  /** Move `branch` from `from` to `to`, fast-forward only. `composedAt`
+   *  (#EXP-2866, hosted): older than the rule in force = `moved`. */
+  fastForward(repo: ForgeRepo, args: { branch: string; from: string; to: string; composedAt?: Date }): Promise<FastForwardResult>
   /** Close a PR whose commits landed through the train, with a comment
    *  naming the commit (the forge shows Closed; Exponential shows Merged). */
   closeAsLanded(repo: ForgeRepo, args: { number: number; sha: string; base: string }): Promise<void>

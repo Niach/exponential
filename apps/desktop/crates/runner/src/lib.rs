@@ -20,6 +20,7 @@
 
 pub mod actions_runner;
 pub mod agent_login_host;
+pub mod app_start;
 pub mod background;
 pub mod ci_switch;
 pub mod caps;
@@ -29,6 +30,7 @@ pub mod context;
 pub mod daemon;
 pub mod device_commands;
 pub mod exponential_kind;
+pub mod inside_app;
 pub mod inventory;
 pub mod launch;
 pub mod launch_defaults;
@@ -48,7 +50,8 @@ pub mod space;
 pub use backend_exponential::voice_host;
 
 /// The CLI's own version: release CI injects the `cli-v*` tag version via
-/// `EXP_CLI_VERSION`; dev builds fall back to the workspace version.
+/// `EXP_CLI_VERSION`; dev builds fall back to the workspace version. Inside
+/// the desktop app ([`inside_app`]) it is the app's.
 pub fn cli_version() -> &'static str {
-    option_env!("EXP_CLI_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+    inside_app::version().unwrap_or(option_env!("EXP_CLI_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")))
 }

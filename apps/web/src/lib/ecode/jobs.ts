@@ -26,7 +26,7 @@ import { ForgeError, type ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeJob, EcodeJobOutcome } from "@/lib/ecode/forge-ecode"
 import { mintRepoToken } from "@/lib/ecode/repo-token"
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
-import { keepsSecrets, ownersDevice } from "@/lib/ci/owner-devices"
+import { ownersDevice, ownersOnly } from "@/lib/ci/owner-devices"
 import { servesTeam } from "@/lib/ci/serves-team"
 
 export const ECODE_JOB_KIND = `ecode_job`
@@ -74,10 +74,10 @@ export interface JobDevice {
 }
 
 /** The device that runs the team's jobs now, null = none online. With
- *  `repositoryId`, one that keeps CI secrets takes an owner's device only
+ *  `repositoryId`, one of `ownersOnly` takes an owner's device only
  *  (#EXP-2866). */
 export async function pickJobDevice(teamId: string, now = new Date(), repositoryId?: string): Promise<JobDevice | null> {
-  const owners = repositoryId !== undefined && (await keepsSecrets(repositoryId))
+  const owners = repositoryId !== undefined && (await ownersOnly(repositoryId))
   const [row] = await db
     .select({ rowId: devices.id, deviceId: devices.deviceId, ownerId: devices.userId, runner: devices.runner })
     .from(devices)
@@ -93,6 +93,11 @@ export async function pickJobDevice(teamId: string, now = new Date(), repository
     .orderBy(desc(sql`coalesce(${arrayContains(devices.sharedTeamIds, [teamId])}, false)`), desc(devices.lastSeenAt))
     .limit(1)
   return row ?? null
+}
+
+/** Why `pickJobDevice` found none, the start of a sentence. */
+export async function noDeviceText(repo: { id: string; teamId: string }): Promise<string> {
+  return (await pickJobDevice(repo.teamId)) ? `No CI runner of a team owner is online` : `No CI runner of the team is online`
 }
 
 /** #EXP-2304: the runner limits an `ecode_job` carries (as a `ci_job`'s). */
@@ -123,8 +128,9 @@ export async function queueJob(
       payload: { repositoryId: repo.id, op: job.op, args: JSON.stringify(job), token, ...jobLimits(device.runner) },
     })
     .returning({ id: deviceCommands.id })
-  // #EXP-2866: the first secret may have come since the device was picked.
-  if (await keepsSecrets(repo.id)) await withdrawOthersJobs(repo)
+  // #EXP-2866: the rule may have come since the device was picked
+  // (`ownersOnly` waits for a switch in flight, which did not see this row).
+  if (await ownersOnly(repo.id)) await withdrawOthersJobs(repo)
   const { nudgeDevice } = await import(`@/lib/trpc/devices`)
   nudgeDevice(device.ownerId, device.deviceId)
   return command!.id
@@ -151,7 +157,7 @@ export async function runJob<K extends EcodeJob[`op`]>(
   job: Extract<EcodeJob, { op: K }>
 ): Promise<EcodeJobOutcome<K>> {
   const device = await pickJobDevice(repo.teamId, new Date(), repo.id)
-  if (!device) throw new ForgeError(503, `No CI runner of the team is online to run ${job.op} (a device runs repository jobs once its runner is on)`, `runner`)
+  if (!device) throw new ForgeError(503, `${await noDeviceText(repo)} to run ${job.op} (a device runs repository jobs once its runner is on)`, `runner`)
   const id = await queueJob(repo, device, job)
   const { awaitDeviceCommand } = await import(`@/lib/trpc/devices`)
   const outcome = await awaitDeviceCommand(db, id, WAIT_MS[job.op])
@@ -250,7 +256,12 @@ export async function jobRuns(job: TokenJob, from: Pick<typeof db, `select`> = d
 /** #EXP-2866: ends the repository's pending jobs on devices that are no
  *  owner's (their tokens end with them): who waits asks again. */
 export async function withdrawOthersJobs(repo: { id: string; teamId: string }): Promise<void> {
-  const withdrawn = await db
+  await (await withdrawOthersJobsIn(db, repo))()
+}
+
+/** The same inside a transaction: call what it returns once that committed. */
+export async function withdrawOthersJobsIn(tx: Pick<typeof db, `update`>, repo: { id: string; teamId: string }): Promise<() => Promise<void>> {
+  const withdrawn = await tx
     .update(deviceCommands)
     .set({
       status: `failed`,
@@ -266,11 +277,13 @@ export async function withdrawOthersJobs(repo: { id: string; teamId: string }): 
       )
     )
     .returning()
-  const { recordSyncOutcome } = await import(`@/lib/ecode/sync`)
-  for (const done of withdrawn) {
-    await recordSyncOutcome({ ...done, payload: (done.payload ?? {}) as Record<string, unknown> }).catch((err: unknown) =>
-      console.error(`[ecode] recording the sync outcome failed`, err)
-    )
+  return async () => {
+    const { recordSyncOutcome } = await import(`@/lib/ecode/sync`)
+    for (const done of withdrawn) {
+      await recordSyncOutcome({ ...done, payload: (done.payload ?? {}) as Record<string, unknown> }).catch((err: unknown) =>
+        console.error(`[ecode] recording the sync outcome failed`, err)
+      )
+    }
   }
 }
 

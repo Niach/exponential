@@ -250,6 +250,10 @@ pub const HELD_ANY_RUNNER: &str = "Waiting for a paused runner ({why})";
 pub const HELD_OFFLINE: &str = "Waiting for a CI runner";
 /// The reason kind of [`HELD_OFFLINE`].
 pub const HELD_REASON_OFFLINE: &str = "offline";
+/// `copy.held.owner` (#EXP-2866): only a team owner's runner may take it.
+pub const HELD_OWNER: &str = "Waiting for an owner's computer";
+/// The reason kind of [`HELD_OWNER`].
+pub const HELD_REASON_OWNER: &str = "owner";
 
 /// `copy.held.why`: the reason kind's words (unknown = `other`).
 pub fn held_why(reason: &str) -> &'static str {
@@ -262,7 +266,7 @@ pub fn held_why(reason: &str) -> &'static str {
 }
 
 /// Why a queued job waits: the declining runner's label (none = unknown) and
-/// the reason kind (game | fullscreen | update | offline | other).
+/// the reason kind (game | fullscreen | update | offline | owner | other).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CiHeld {
     pub runner: Option<String>,
@@ -273,6 +277,9 @@ pub struct CiHeld {
 pub fn ci_held_text(held: &CiHeld) -> String {
     if held.reason == HELD_REASON_OFFLINE {
         return HELD_OFFLINE.to_string();
+    }
+    if held.reason == HELD_REASON_OWNER {
+        return HELD_OWNER.to_string();
     }
     let why = held_why(&held.reason);
     match held.runner.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
@@ -314,7 +321,7 @@ pub fn pr_held(state: &str, pull_request_id: &str, merge_train_id: Option<&str>,
             .min_by_key(|job| job.position);
         if let Some(job) = held {
             let reason = job.held_reason.unwrap_or_default();
-            let reason = if matches!(reason, "game" | "fullscreen" | "update" | HELD_REASON_OFFLINE) { reason } else { "other" };
+            let reason = if matches!(reason, "game" | "fullscreen" | "update" | HELD_REASON_OFFLINE | HELD_REASON_OWNER) { reason } else { "other" };
             return Some(CiHeld { runner: job.held_by.map(str::to_string), reason: reason.to_string() });
         }
     }
@@ -352,6 +359,7 @@ mod tests {
         assert_eq!(fixture["copy"]["held"]["runner"], HELD_RUNNER);
         assert_eq!(fixture["copy"]["held"]["anyRunner"], HELD_ANY_RUNNER);
         assert_eq!(fixture["copy"]["held"]["offline"], HELD_OFFLINE);
+        assert_eq!(fixture["copy"]["held"]["owner"], HELD_OWNER);
         for (reason, words) in fixture["copy"]["held"]["why"].as_object().unwrap() {
             assert_eq!(held_why(reason), words.as_str().unwrap(), "{reason}");
         }

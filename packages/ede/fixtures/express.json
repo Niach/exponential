@@ -56,7 +56,9 @@
       "value"
     ],
     "ede_device": [
-      "action"
+      "action",
+      "id",
+      "on"
     ],
     "ede_display": [
       "action",

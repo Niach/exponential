@@ -24,6 +24,8 @@ emcp = { path = "../emcp" }
 eui-micro = { path = "../eui-micro" }
 etalk = { path = "../etalk", default-features = false }
 etalk-codec = { path = "../etalk-codec" }
+# Which speech files are on disk; the library itself runs in the speech worker.
+etalk-crispasr = { path = "../etalk-crispasr" }
 genui-local = { path = "../genui-local" }
 domain = { path = "../domain" }
 # #ARC-63: Exponential on this computer (its key holder, its account).

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::ptr::null;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Console::{
@@ -20,6 +20,8 @@ use windows_sys::Win32::System::Threading::{
     WaitForSingleObject, CREATE_NO_WINDOW, EVENT_MODIFY_STATE, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_NAME_WIN32, PROCESS_SYNCHRONIZE,
 };
+
+use crate::{Keeper, Next, EXE, SERVICE_ARG, SUPERVISED_FLAG};
 
 const SERVICE_STOP: &str = "Local\\exponential-service-stop";
 const SERVICE_LOCK: &str = "Local\\exponential-service";
@@ -149,6 +151,7 @@ fn keep_own_output() {
 pub fn start_service(exe: &Path, log: &Path, args: &[String]) -> io::Result<()> {
     keep_own_output();
     Command::new(exe)
+        .args(own_arg(exe))
         .arg(log)
         .args(args)
         .stdin(Stdio::null())
@@ -156,6 +159,72 @@ pub fn start_service(exe: &Path, log: &Path, args: &[String]) -> io::Result<()> 
         .stderr(Stdio::null())
         .spawn()
         .map(drop)
+}
+
+/// What makes `exe` the launcher: [`EXE`] is nothing else, the desktop app
+/// is told ([`SERVICE_ARG`]).
+pub fn own_arg(exe: &Path) -> Option<&'static str> {
+    (!exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case(EXE))).then_some(SERVICE_ARG)
+}
+
+/// The launcher: keeps `<daemon> daemon` running until it ends by itself or
+/// [`stop_service`] is called.
+pub fn keep(daemon: &Path, log: &Path, args: &[OsString]) {
+    /// Longer than the daemon's own quit (80 s for its workers).
+    const HANDOVER: Duration = Duration::from_secs(100);
+
+    let Ok(Some(place)) = Place::take(HANDOVER) else { return };
+    let mut keeper = Keeper::default();
+    loop {
+        let output = || {
+            std::fs::OpenOptions::new().create(true).append(true).open(log).map_or_else(|_| Stdio::null(), Stdio::from)
+        };
+        let started = Instant::now();
+        let child = Command::new(daemon)
+            .args(["daemon", SUPERVISED_FLAG])
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(output())
+            .stderr(output())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+        let status = match child {
+            Ok(mut child) => {
+                if place.stop_asked(Some(&child), None) {
+                    // One that only starts has no ear yet.
+                    while !request_stop(child.id()) && started.elapsed() < Duration::from_secs(10) {
+                        if matches!(child.try_wait(), Ok(Some(_))) {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    while still_runs(&mut child, HANDOVER) {
+                        let _ = child.kill();
+                    }
+                    return;
+                }
+                child.wait().ok().and_then(|status| status.code())
+            }
+            Err(_) => None,
+        };
+        match keeper.ended(status, started.elapsed()) {
+            Next::Stop => return,
+            Next::StartIn(wait) if place.stop_asked(None, Some(wait)) => return,
+            Next::StartIn(_) => {}
+        }
+    }
+
+    /// Whether `child` still runs after `patience`.
+    fn still_runs(child: &mut std::process::Child, patience: Duration) -> bool {
+        let until = Instant::now() + patience;
+        while Instant::now() < until {
+            if !matches!(child.try_wait(), Ok(None)) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        true
+    }
 }
 
 /// Asks the running launcher to stop its daemon and end; false when none runs.

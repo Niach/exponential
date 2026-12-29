@@ -58,7 +58,8 @@
 # layout (/keyboard/show): the active layout's short label (us, de), its menu the layouts (the active one
 # checked; a pick switches: ede_keyboard_layout) and Keyboard settings.
 # #EDE-293: the device applet (applet-device.express anchored at applet_device) left of the network
-# one, once the holder's store has this device: its icon offline while the server sees it offline.
+# one, once the holder's store has this device: its icon offline while the server sees it offline;
+# #EXP-2939: without an account once an ARC is paired.
 # #EDE-239: the session area, a Cinnamon applet first on the right, before the status icons, only while
 # a session runs or waits (/sessions/count): THE IDE sidebar's Active band (uicore shell.json sessionArea
 # over the holder's `sessions`, the band's order), up to three chips (the agent mark, the title, a spinner
@@ -93,7 +94,7 @@ $/cuTray/shown = false
 $/cuTray/menu = []
 $/device/icon = "ui-device"
 $/device/show = false
-$/device/status = "Online"
+$/device/tooltip = "Online"
 $/voice/dot = "none"
 $/voice/menu = []
 $/voice/show = false
@@ -177,7 +178,7 @@ tray_menu_icon = Image(src=$icon, alt=$title, fit="contain", width=24, height=24
 applet_keyboard = Menu(items=$/keyboard/items, open=$/keyboard/open, side="top", align="end", children=[applet_keyboard_button], on={select: Event("ede_keyboard_layout")}, visible=cond(if=$/keyboard/show, then=true, else=false))
 applet_keyboard_button = Button(label=$/keyboard/label, variant="ghost", size="sm")
 applet_network_tip = Tooltip(content=$/applets/network/tooltip, children=[applet_network])
-applet_device_tip = Tooltip(content=$/device/status, children=[applet_device], visible=cond(if=$/device/show, then=true, else=false))
+applet_device_tip = Tooltip(content=$/device/tooltip, children=[applet_device], visible=cond(if=$/device/show, then=true, else=false))
 applet_device = Button(label="Exponential", icon=$/device/icon, variant="ghost", size="icon", on={press: Event("applet")}, visible=cond(if=$/device/show, then=true, else=false))
 applet_network = Button(label="Network", icon=$/applets/network/icon, variant="ghost", size="icon", on={press: Event("applet")})
 applet_sound_tip = Tooltip(content=$/applets/sound/tooltip, children=[applet_sound])

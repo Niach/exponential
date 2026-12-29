@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-28-release-0-14-222`,
+    date: `2026-12-28`,
+    title: `Exponential 0.14.222 for Mac, Windows and Linux`,
+    summary: `One icon in the tray shows what your computer is doing for you, and the app now brings everything along to keep working in the background.`,
+    body: `- **One icon for your computer**: a single icon in the menu bar or tray opens a small window for CI and the voice agent, where you can turn each of them off.
+- **Run in the background**: the desktop app now brings along everything it needs for this, without installing the command line tool. The switch is in the computer's settings.
+- **Mac with the background service from the command line tool**: macOS asks for access to your local network one last time after this update. Later updates don't ask again.`,
+  },
+  {
     id: `2026-12-27-release-0-14-217`,
     date: `2026-12-27`,
     title: `Exponential 0.14.217 for Mac, Windows and Linux, iPhone 0.14.164 and Android 0.14.190`,

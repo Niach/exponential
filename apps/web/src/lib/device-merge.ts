@@ -1,12 +1,16 @@
 import { createPublicKey, verify } from "node:crypto"
 import { TRPCError } from "@trpc/server"
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
-import { DESKTOP_APP_CAP } from "@exp/domain-contract/desktop-app"
-import { agents, deviceKeys, devices, installApprovals, installs, mcpServers, sessions, teamMembers } from "@/db/schema"
+import { APP_SERVICE_CAP, DESKTOP_APP_CAP } from "@exp/domain-contract/desktop-app"
+import { afterShare } from "@exp/domain-contract/device-sandbox"
+import { authSessions } from "@/db/auth-schema"
+import { agents, deviceKeys, devices, deviceSignIns, installApprovals, installs, mcpServers, sessions, teamMembers } from "@/db/schema"
 import { agentOnDevice } from "@/lib/agents/runner-sql"
 import { DEVICE_KEY_PROOF_SKEW_MS } from "@/lib/device-keys"
-import { firstSharerTeams, hostedByCondition, lockDeviceShares } from "@/lib/sessions/host"
+import { firstSharerTeams, hostedByCondition, lockDeviceShares, otherShareRows } from "@/lib/sessions/host"
+import { dropReaderKeysInTx, lockTreeKeysMany, rootsHeldBy } from "@/lib/sessions/tree-keys"
 import type { Tx } from "@/lib/sessions/tx"
+import type { Context } from "@/lib/trpc"
 import { deviceRowIsOnline } from "@/lib/steer-devices"
 
 // #EXP-2919: one computer = one device. A computer whose desktop app and
@@ -20,19 +24,30 @@ import { deviceRowIsOnline } from "@/lib/steer-devices"
 //   approved where the account approves its installs, #EXP-1950: a sign-in
 //   token alone brings no such install). The service also has to have seen
 //   the app in its own data dir (the cap).
-// - ACCESS never widens: shares and runner teams of `from` are never
-//   written to `into`; what would only work through a share `into` lacks
-//   stays where it is: a shared session (its team may steer it), a team's
+// - SHARES follow only to a service the APP BROUGHT (#EXP-2956,
+//   `carriedShares`): then `into` is the same computer under a new name, and
+//   its owner never had it unshared. The owner's decision about the sandbox
+//   goes along.
+// - ACCESS never widens otherwise: what would only work through a share
+//   `into` lacks stays where it is: a shared session (its team may steer it), a team's
 //   agent with its conversations, an MCP server of a team the caller does
 //   not own. All of it is named in `leftOut`.
 //   A runner team stays out although its owner could set it on `into`: the
 //   app's runner hides the owner's home and sign-ins from a job, the
 //   service's does not (`ci_runner::Runner::desktop`), so that is the
-//   owner's to choose; `notifyRunnerTeamsLeft` tells them (#EXP-2945).
+//   owner's to choose; `notifyMergeLeftTeams` tells them (#EXP-2945).
+// - ONE of the two is shared: a team `into` has goes from `from`. The app may
+//   be a device again one day, and a copied data dir may bring a second
+//   service: neither finds a share its owner withdrew here.
+// - LEFT BEHIND by a merge that went through: the app never asks again, so
+//   the server moves it once the owner shares `into` with that team
+//   (`settleMergedInTx`).
 // - NOTHING is deleted: `from` stays as an empty device, its owner removes
 //   it. A second call finds nothing to move.
 // - UNDO: the answer lists every id that moved (the app saves the dry run's
 //   list on the computer before it lets the merge run).
+
+type Db = Context[`db`]
 
 export type DeviceMergeInput = {
   from: string
@@ -46,6 +61,8 @@ export type DeviceMergeInput = {
 }
 
 export type DeviceMergePlan = {
+  /** The teams `into` is shared with from now on, as `from` was. */
+  sharedTeamIds: string[]
   sessions: string[]
   agents: string[]
   mcpServers: string[]
@@ -170,15 +187,132 @@ export async function mergeDevicesInTx(
   // Its app is still a device somewhere: nothing moves under a running one.
   if (deviceRowIsOnline(from.lastSeenAt, now)) return { status: `waiting`, reason: `busy` }
 
+  return movePlannedInTx(tx, userId, from, into, await carriedShares(tx, from, into), { now, dryRun: input.dryRun })
+}
+
+type DeviceRow = typeof devices.$inferSelect
+
+/**
+ * #EXP-2956: the teams whose share of `from` goes to `into`: only where the
+ * app brought the service ({@link APP_SERVICE_CAP}), the app was no device
+ * beside it since, and nobody ever decided about sharing it (the first share
+ * stamps `sandbox_decided_at`, also this one).
+ */
+async function carriedShares(tx: Tx, from: DeviceRow, into: DeviceRow): Promise<string[]> {
+  const shares = from.sharedTeamIds ?? []
+  if (shares.length === 0 || !into.caps.includes(APP_SERVICE_CAP) || into.createdAt <= from.lastSeenAt) return []
+  if (into.sandboxDecidedAt || (into.sharedTeamIds ?? []).length > 0) return []
+  // `devices.setShared`'s own rules: a team of the owner's, that no other
+  // account shares this machine with.
+  const member = await tx
+    .select({ teamId: teamMembers.teamId })
+    .from(teamMembers)
+    .where(and(eq(teamMembers.userId, into.userId), inArray(teamMembers.teamId, shares)))
+  const teamIds = member.map((row) => row.teamId)
+  const others = await otherShareRows(tx, into, teamIds)
+  return teamIds.filter((teamId) => !others.some((row) => row.sharedTeamIds?.includes(teamId))).sort()
+}
+
+const movesAnything = (moved: DeviceMergePlan) =>
+  moved.isDefault || [moved.sharedTeamIds, moved.sessions, moved.agents, moved.mcpServers].some((ids) => ids.length > 0)
+
+/**
+ * #EXP-2956: the app's former device of the computer whose service is
+ * `intoDeviceId`, while it still holds shares. There is no signature here:
+ * the two are one computer when both used one SIGN-IN that stands (a session
+ * lives in one data dir; an API key can be put on many computers and proves
+ * nothing).
+ */
+export async function formerDevice(tx: Tx | Db, userId: string, intoDeviceId: string): Promise<{ id: string; deviceId: string; lastSeenAt: Date; sharedTeamIds: string[] } | null> {
+  const mine = await tx
+    .select({ signInId: deviceSignIns.signInId })
+    .from(deviceSignIns)
+    .innerJoin(authSessions, and(eq(authSessions.id, deviceSignIns.signInId), eq(authSessions.userId, userId)))
+    .where(and(eq(deviceSignIns.userId, userId), eq(deviceSignIns.deviceId, intoDeviceId)))
+  if (mine.length === 0) return null
+  const pairs = await tx
+    .selectDistinct({ id: devices.id, deviceId: devices.deviceId, lastSeenAt: devices.lastSeenAt, sharedTeamIds: devices.sharedTeamIds })
+    .from(devices)
+    .innerJoin(deviceSignIns, and(eq(deviceSignIns.userId, devices.userId), eq(deviceSignIns.deviceId, devices.deviceId)))
+    .where(
+      and(
+        eq(devices.userId, userId),
+        eq(devices.kind, `desktop`),
+        isNull(devices.spaceHostId),
+        sql`cardinality(${devices.sharedTeamIds}) > 0`,
+        inArray(deviceSignIns.signInId, mine.map((row) => row.signInId))
+      )
+    )
+  // Two former devices would be a guess.
+  const [pair] = pairs
+  return pair && pairs.length === 1 ? { ...pair, sharedTeamIds: pair.sharedTeamIds ?? [] } : null
+}
+
+/**
+ * #EXP-2956: the owner just shared `into` with `added`: the chats and agents
+ * of those teams follow that an earlier merge left on the app's former
+ * device. `into` has proven its pinned key and has an install that stands
+ * (`installStands`, the merge's own bar).
+ */
+export async function settleMergedInTx(
+  tx: Tx,
+  userId: string,
+  intoDeviceId: string,
+  added: readonly string[],
+  now: Date
+): Promise<{ from: string; moved: DeviceMergePlan; leftOut: DeviceMergeLeftOut } | null> {
+  const former = await formerDevice(tx, userId, intoDeviceId)
+  if (!former) return null
+  const fromDeviceId = former.deviceId
+  for (const deviceId of [fromDeviceId, intoDeviceId].sort()) await lockDeviceShares(tx, deviceId)
+  const rows = await tx
+    .select()
+    .from(devices)
+    .where(and(eq(devices.userId, userId), inArray(devices.deviceId, [fromDeviceId, intoDeviceId])))
+    .orderBy(devices.id)
+    .for(`update`)
+  const from = rows.find((row) => row.deviceId === fromDeviceId)
+  const into = rows.find((row) => row.deviceId === intoDeviceId)
+  if (!from || !into || into.kind !== `server` || into.spaceHostId) return null
+  if (!into.caps.includes(DESKTOP_APP_CAP) || deviceRowIsOnline(from.lastSeenAt, now)) return null
+  const [pin] = await tx.select({ publicKey: deviceKeys.publicKey }).from(deviceKeys).where(eq(deviceKeys.deviceId, intoDeviceId)).limit(1)
+  if (!pin || pin.publicKey !== into.publicKey) return null
+  const own = await tx
+    .select({ id: installs.id })
+    .from(installs)
+    .where(and(eq(installs.userId, userId), eq(installs.deviceId, into.id), eq(installs.kind, `daemon`), isNull(installs.revokedAt)))
+  let stands = false
+  for (const install of own) stands ||= await installStands(tx, userId, install.id)
+  if (!stands) return null
+
+  // Something moves without the new shares too: the app's own merge, with the
+  // undo list it writes on the computer, is yet to come.
+  const unshared = { ...into, sharedTeamIds: without(into.sharedTeamIds, [...added]) }
+  const before = await movePlannedInTx(tx, userId, from, unshared, [], { now, dryRun: true })
+  if (movesAnything(before.moved)) return null
+  const { moved, leftOut } = await movePlannedInTx(tx, userId, from, into, [], { now })
+  return movesAnything(moved) ? { from: fromDeviceId, moved, leftOut } : null
+}
+
+/** Names what goes from `from` to `into` once that is also shared with
+ *  `carried`, and moves it unless `dryRun`. The caller holds both rows. */
+async function movePlannedInTx(
+  tx: Tx,
+  userId: string,
+  from: DeviceRow,
+  into: DeviceRow,
+  carried: readonly string[],
+  { now, dryRun }: { now: Date; dryRun?: boolean }
+): Promise<{ status: `planned` | `merged`; moved: DeviceMergePlan; leftOut: DeviceMergeLeftOut }> {
   // Agents: the caller's own (`owner_id`: whose conversation they wake),
   // and a team's that `from` hosts as its first sharer. The id alone proves
   // nothing: anyone can register it (FEED-148).
-  const intoShares = into.sharedTeamIds ?? []
+  const intoShares = [...(into.sharedTeamIds ?? []), ...carried]
   const fromShares = from.sharedTeamIds ?? []
   const placed = await tx
     .select({ id: agents.id, ownerId: agents.ownerId, teamId: agents.teamId, role: agents.role })
     .from(agents)
-    .where(agentOnDevice(input.from))
+    .where(agentOnDevice(from.deviceId))
     .for(`update`)
   const runs = new Set(await firstSharerTeams(tx, { id: from.id, deviceId: from.deviceId }, fromShares))
   const mine = placed.filter((agent) => agent.ownerId === userId || runs.has(agent.teamId))
@@ -204,7 +338,7 @@ export async function mergeDevicesInTx(
       agentId: sessions.agentId,
     })
     .from(sessions)
-    .where(and(eq(sessions.deviceId, input.from), hostedByCondition(userId)))
+    .where(and(eq(sessions.deviceId, from.deviceId), hostedByCondition(userId)))
   const treesLeft = new Set(
     hosted
       .filter(
@@ -227,31 +361,46 @@ export async function mergeDevicesInTx(
     .where(eq(mcpServers.deviceId, from.id))
 
   const moved: DeviceMergePlan = {
+    sharedTeamIds: [...carried],
     sessions: hosted.filter(sessionMoves).map((row) => row.id),
     agents: mine.filter((row) => !agentsLeft.has(row.id)).map((row) => row.id),
     mcpServers: servers.filter((row) => row.owned !== null).map((row) => row.id),
     isDefault: from.isDefault,
   }
   const leftOut: DeviceMergeLeftOut = {
-    sharedTeamIds: without(from.sharedTeamIds, into.sharedTeamIds),
+    sharedTeamIds: without(from.sharedTeamIds, intoShares),
     runnerTeamIds: without(from.runnerTeamIds, into.runnerTeamIds),
     sessions: hosted.filter((row) => !sessionMoves(row)).map((row) => row.id),
     agents: [...agentsLeft],
     mcpServers: servers.filter((row) => row.owned === null).map((row) => row.id),
   }
-  if (input.dryRun) return { status: `planned`, moved, leftOut }
+  if (dryRun) return { status: `planned`, moved, leftOut }
 
+  const shared = (from.sharedTeamIds ?? []).filter((teamId) => intoShares.includes(teamId))
+  // Before the sessions' rows, as every write of a tree's key takes them.
+  if (shared.length > 0) await lockTreeKeysMany(tx, (await rootsHeldBy(tx, { deviceRowIds: [from.id] }, shared)).sort())
+  if (carried.length > 0) {
+    // The same computer: what its owner decided about the sandbox stands;
+    // undecided, the first share turns it on.
+    const sandbox = from.sandboxDecidedAt
+      ? { sandbox: from.sandbox, sandboxHosts: from.sandboxHosts }
+      : { sandbox: afterShare({ decided: false, sandbox: into.sandbox, adds: true }).sandbox }
+    await tx
+      .update(devices)
+      .set({ sharedTeamIds: [...carried], ...sandbox, sandboxDecidedAt: now, updatedAt: now })
+      .where(eq(devices.id, into.id))
+  }
   if (moved.sessions.length > 0) {
     await tx
       .update(sessions)
-      .set({ deviceId: input.into })
-      .where(and(eq(sessions.deviceId, input.from), inArray(sessions.id, moved.sessions)))
+      .set({ deviceId: into.deviceId })
+      .where(and(eq(sessions.deviceId, from.deviceId), inArray(sessions.id, moved.sessions)))
   }
   if (moved.agents.length > 0) {
     // The logins are the computer's: the account and the model stay.
     await tx
       .update(agents)
-      .set({ defaults: sql`jsonb_set(${agents.defaults}, '{deviceId}', to_jsonb(${input.into}::text))` })
+      .set({ defaults: sql`jsonb_set(${agents.defaults}, '{deviceId}', to_jsonb(${into.deviceId}::text))` })
       .where(inArray(agents.id, moved.agents))
   }
   if (moved.mcpServers.length > 0) {
@@ -263,6 +412,10 @@ export async function mergeDevicesInTx(
       .set({ isDefault: false, updatedAt: now })
       .where(and(eq(devices.userId, userId), ne(devices.id, into.id), eq(devices.isDefault, true)))
     await tx.update(devices).set({ isDefault: true, updatedAt: now }).where(eq(devices.id, into.id))
+  }
+  if (shared.length > 0) {
+    await tx.update(devices).set({ sharedTeamIds: leftOut.sharedTeamIds, updatedAt: now }).where(eq(devices.id, from.id))
+    await dropReaderKeysInTx(tx, { deviceRowIds: [from.id] }, shared)
   }
   return { status: `merged`, moved, leftOut }
 }

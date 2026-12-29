@@ -16,6 +16,7 @@
 
 use gpui::{App, Global};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 struct WindowOpenedHook(Rc<dyn Fn()>);
 
@@ -108,38 +109,63 @@ pub fn resident_device(cx: &App) -> bool {
 /// #EXP-1938: gpui never quits the app by itself. Its default quits on
 /// Linux and Windows the moment the last window is gone, before anything
 /// here is asked: the tray's "closing the last window keeps the IDE
-/// running" (`etalk_gpui::voice_tray`) and the resident device (#EDE-64)
+/// running" (`crate::tray_host`) and the resident device (#EDE-64)
 /// could not hold. The quit is the shell's own (its release guard), the
 /// tray's and [`init`]'s observer.
 pub const QUIT_MODE: gpui::QuitMode = gpui::QuitMode::Explicit;
 
-/// The app stays without a window: the voice tray is up (not with "Run in
-/// the background" off, #EXP-2931: closing the app ends it) or it is the
-/// session's resident device.
+/// macOS: the app is its tray alone, out of the Dock.
+static TRAY_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// #EXP-2939: no window is meant to be there (quit with "Run in the
+/// background" on, started with the computer), or one opens again.
+pub fn set_tray_only(on: bool, cx: &mut App) {
+    if TRAY_ONLY.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        cx.set_activation_policy(if on { gpui::ActivationPolicy::Accessory } else { gpui::ActivationPolicy::Regular });
+        if !on {
+            cx.activate(true);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = cx;
+}
+
+/// The app stays without a window: it is the session's resident device, or
+/// in its tray.
 pub(crate) fn stays_without_window(cx: &App) -> bool {
-    resident_device(cx) || (etalk_gpui::voice_tray::keeps_running(cx) && !crate::background::off())
+    resident_device(cx) || stays_in_tray(cx)
+}
+
+/// #EXP-2939: its tray is there and "Run in the background" is on. A computer
+/// without the switch keeps it for the voice agent.
+pub(crate) fn stays_in_tray(cx: &App) -> bool {
+    !crate::ede_component::is_component()
+        && crate::tray_host::shown()
+        && crate::background::switch().unwrap_or_else(|| etalk_gpui::voice_tray::menu(cx).is_some())
 }
 
 /// Nothing keeps the app running: no window, no tray, not the resident
 /// device.
-fn nothing_keeps_running(cx: &App) -> bool {
+pub(crate) fn nothing_keeps_running(cx: &App) -> bool {
     cx.windows().is_empty() && !stays_without_window(cx)
 }
 
 /// #EXP-1938: the windows that are no shell (the push-to-talk capsule, the
 /// call pill, the computer-use banner) can be the last to close, after the
 /// tray that kept the IDE went: the app ends then, as gpui's default did.
-/// macOS keeps running without a window, as always.
+/// macOS keeps running without a window, as always, unless only its tray is
+/// left ([`set_tray_only`]).
 pub(crate) fn init(cx: &mut App) {
-    #[cfg(not(target_os = "macos"))]
     cx.on_window_closed(|cx, _| {
-        if nothing_keeps_running(cx) {
+        if (!cfg!(target_os = "macos") || TRAY_ONLY.load(Ordering::SeqCst)) && nothing_keeps_running(cx) {
             crate::background::leave("the last window closed", cx);
         }
     })
     .detach();
-    #[cfg(target_os = "macos")]
-    let _ = (cx, nothing_keeps_running);
 }
 
 #[cfg(test)]

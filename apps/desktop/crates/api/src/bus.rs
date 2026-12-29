@@ -134,6 +134,13 @@ pub const TRAY_TIMEOUT: Duration = Duration::from_secs(10);
 /// `menu` = a row by its id, `open` = the app, or its page `voice` / `device`.
 pub const TRAY_ACTIONS: [&str; 3] = ["voice", "menu", "open"];
 
+/// How long the holder holds a [`Request::Computer`]: short, it reads files
+/// until then, also when the popup closed meanwhile.
+pub const COMPUTER_WAIT: Duration = Duration::from_secs(5);
+
+/// A [`Request::Computer`] client's read timeout.
+pub const COMPUTER_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// The bus socket of the app whose data directory is `data_dir`.
 pub fn socket_path(data_dir: &Path) -> PathBuf {
     data_dir.join(SOCKET)
@@ -260,6 +267,16 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         item: Option<String>,
     },
+    /// #EXP-2939: what runs on this computer, the rows of arcOS' device
+    /// popup ([`Reply::Computer`]), once newer than `after`; asked only
+    /// while the popup is open.
+    Computer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
+    },
+    /// #EXP-2939: the switch of the row `id` (`ci`, `voice`).
+    /// [`Reply::Done`], or [`Reply::Refused`] with the reason.
+    ComputerSwitch { id: String, on: bool },
     /// #EDE-359: the page `key`'s document ([`Reply::Doc`]), long-polled
     /// like [`Request::Feeds`] ([`DOC_WAIT`]). Keys: `settings:<module>`
     /// (`settings:agents`, `settings:agent:<id>`, …), #EDE-360 `assistant`,
@@ -363,6 +380,8 @@ pub enum Reply {
     Voice { generation: u64, voice: serde_json::Value },
     /// The app's tray object (#EXP-2939).
     Tray { generation: u64, tray: serde_json::Value },
+    /// #EXP-2939: this computer's rows at `generation`.
+    Computer { generation: u64, rows: serde_json::Value },
     /// #EDE-359: the page `key`'s document at `generation` (`null` while
     /// the holder has none for it: an unknown key, signed out).
     Doc { generation: u64, key: String, doc: serde_json::Value },
@@ -733,6 +752,27 @@ pub fn tray_act(path: &Path, action: &str, item: Option<&str>) -> io::Result<Res
     })
 }
 
+impl Client {
+    /// #EXP-2939: this computer's rows past `after` (connect with
+    /// [`COMPUTER_TIMEOUT`]); `None` = a holder without them.
+    pub fn computer(&mut self, after: Option<u64>) -> io::Result<Option<(u64, serde_json::Value)>> {
+        Ok(match self.call(&Request::Computer { after })? {
+            Reply::Computer { generation, rows } => Some((generation, rows)),
+            _ => None,
+        })
+    }
+}
+
+/// #EXP-2939: a row's switch; the inner `Err` = why it was refused.
+pub fn computer_switch(path: &Path, id: &str, on: bool) -> io::Result<Result<(), String>> {
+    Ok(match call(path, &Request::ComputerSwitch { id: id.to_string(), on })? {
+        Reply::Done => Ok(()),
+        Reply::Refused { message } => Err(message),
+        Reply::Unsupported => Err("The Exponential app is too old for this".into()),
+        other => Err(format!("unexpected reply {other:?}")),
+    })
+}
+
 /// One request to the holder at `path` on a connection of its own.
 pub fn call(path: &Path, request: &Request) -> io::Result<Reply> {
     Client::connect(path, CALL_TIMEOUT)?.call(request)
@@ -810,6 +850,8 @@ mod tests {
     fn the_tray_keeps_its_wire_shape() {
         assert_eq!(serde_json::to_value(Request::Tray { after: None }).unwrap(), serde_json::json!({"op": "tray"}));
         assert_eq!(serde_json::to_value(Request::Tray { after: Some(2) }).unwrap(), serde_json::json!({"op": "tray", "after": 2}));
+        assert_eq!(serde_json::to_value(Request::Computer { after: None }).unwrap(), serde_json::json!({"op": "computer"}));
+        assert_eq!(serde_json::to_value(Request::ComputerSwitch { id: "ci".into(), on: false }).unwrap(), serde_json::json!({"op": "computer-switch", "id": "ci", "on": false}));
         let act = Request::TrayAct { action: "voice".into(), item: Some("off".into()) };
         assert_eq!(serde_json::to_value(&act).unwrap(), serde_json::json!({"op": "tray-act", "action": "voice", "item": "off"}));
         let reply = Reply::Tray { generation: 4, tray: serde_json::json!({"on": true}) };

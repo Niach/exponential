@@ -131,6 +131,7 @@ mod session_account;
 mod control;
 mod dbus;
 mod device_applet;
+mod computer_rows;
 mod display_confirm;
 mod display_layout;
 mod inbox;
@@ -508,6 +509,8 @@ struct Shell {
     device_id: Option<String>,
     /// #EDE-293: a Reconnect not answered by an Online row yet.
     device_pending: device_applet::Pending,
+    /// #EXP-2939: whether an ARC is paired here.
+    device_arc: device_applet::Arc,
     /// #EDE-226: the account being signed out (Settings' button waits).
     signing_out: Option<String>,
     /// #EDE-226: a sign-out the shell did itself (the account's id).
@@ -1314,10 +1317,12 @@ impl HostPlugin for Host {
                 Some(voice_tray::Press::Act { action, item }) => voice_tray::act(action, item),
                 None => {}
             },
-            // #EDE-293: the device applet's Reconnect.
+            // #EDE-293: the device applet's Reconnect, #EXP-2939: its rows' switches.
             "ede_device" => {
-                if device_applet::press(args).is_some() {
-                    cx.defer(move |cx| device_reconnect(&shell, cx));
+                match device_applet::press(args) {
+                    Some(device_applet::Press::Reconnect) => cx.defer(move |cx| device_reconnect(&shell, cx)),
+                    Some(device_applet::Press::Switch { id, on }) => cx.defer(move |cx| computer_switch(&shell, id, on, cx)),
+                    None => {}
                 }
             }
             // #EDE-266: the computer-use tray's presses (spaces.json `tray`).
@@ -2549,8 +2554,42 @@ fn device_follow(shell: &SharedShell) -> bool {
     }
     let online = s.device.online(now);
     let pending = s.device_pending.look(Instant::now(), online);
-    let feed = device_applet::feed(&s.device, now, pending);
+    // Without the own row (no account) the button is there for an ARC.
+    let arc = !s.device.known && if s.demo { computer_rows::demo_arc_only() } else { s.device_arc.look(&api::default_data_dir()) };
+    let feed = device_applet::feed(&s.device, now, pending, arc);
     s.feed.set("/device", feed)
+}
+
+/// #EXP-2939: a switch of the device popup's rows: it moves at once, and
+/// back with the failed action's toast when the holder refused it.
+fn computer_switch(shell: &SharedShell, id: String, on: bool, cx: &mut App) {
+    let show = |shell: &SharedShell, id: &str, on: bool, cx: &mut App| {
+        {
+            let mut s = shell.borrow_mut();
+            let rows = computer_rows::switched(s.feed.get("/computer").unwrap_or(&Value::Null), id, on);
+            s.feed.set("/computer", rows);
+        }
+        refresh(shell, cx);
+    };
+    show(shell, &id, on, cx);
+    if shell.borrow().demo {
+        return;
+    }
+    let (tx, rx) = flume::bounded(1);
+    computer_rows::switch(id.clone(), on, move |went| {
+        let _ = tx.send(went);
+    });
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        if let Ok(Err(why)) = rx.recv_async().await {
+            let _ = cx.update(|cx| {
+                show(&shell, &id, !on, cx);
+                failed_action(&shell, if on { "turn on" } else { "turn off" }, computer_rows::thing(&id), &why, cx);
+                refresh(&shell, cx);
+            });
+        }
+    })
+    .detach();
 }
 
 /// #EDE-293: the applet's Reconnect: the holder's watchdog reconnects now;
@@ -6486,6 +6525,9 @@ fn main() {
     let (holder_feeds_tx, holder_feeds_rx) = mpsc::channel::<holder_feeds::HolderFeeds>();
     // #EDE-267: the Voice tray's board (its own long poll: the call's level ticks).
     let (voice_tx, voice_rx) = mpsc::channel::<Value>();
+    // #EXP-2939: the device popup's rows (its own long poll while it is open).
+    let (computer_tx, computer_rx) = mpsc::channel::<Value>();
+    let (computer_watch, computer_watched) = mpsc::channel::<bool>();
     // #EDE-360: the Assistant's chat (its own long poll while its window is open).
     let (chat_tx, chat_rx) = mpsc::channel::<Value>();
     let (chat_watch, chat_watched) = mpsc::channel::<Option<String>>();
@@ -6497,6 +6539,7 @@ fn main() {
         holder_windows::follow(holder_windows_tx);
         holder_feeds::follow(holder_feeds_tx);
         voice_tray::follow(voice_tx);
+        computer_rows::follow(computer_watched, computer_tx.clone());
     }
 
     // #EXP-2427: the shell's genUI never draws the phone density.
@@ -6615,7 +6658,8 @@ fn main() {
         // #EDE-293: the device button and its applet from the first frame
         // (a popup opened at start anchors at a button already laid out).
         let device = if demo { device_applet::demo(now_ms()) } else { device_applet::Device::default() };
-        feed.set("/device", device_applet::feed(&device, now_ms(), false));
+        feed.set("/device", device_applet::feed(&device, now_ms(), false, demo && computer_rows::demo_arc_only()));
+        feed.set("/computer", if demo { computer_rows::demo() } else { computer_rows::feed(&Value::Null) });
 
         let shell_cell: Rc<RefCell<Option<SharedShell>>> = Rc::new(RefCell::new(None));
         let holder_doc: holder_docs::Shared = Rc::default();
@@ -6722,6 +6766,7 @@ fn main() {
             device: if demo { device_applet::demo(now_ms()) } else { Default::default() },
             device_id: None,
             device_pending: Default::default(),
+            device_arc: Default::default(),
             signing_out: None,
             signed_out_tx,
             share,
@@ -6889,6 +6934,8 @@ fn main() {
         let locks_rx = woken(locks_rx, &wake_tx);
         let dbus_rx = woken(dbus_rx, &wake_tx);
         let voice_rx = woken(voice_rx, &wake_tx);
+        let computer_rx = woken(computer_rx, &wake_tx);
+        let mut computer_asked = false;
         let holder_feeds_rx = woken(holder_feeds_rx, &wake_tx);
         let chat_rx = woken(chat_rx, &wake_tx);
         let holder_doc_rx = woken(holder_doc_rx, &wake_tx);
@@ -6943,6 +6990,15 @@ fn main() {
                 }
                 if let Some(voice) = voice_rx.try_iter().last() {
                     s.borrow_mut().feed.set("/voice", voice);
+                    dirty = true;
+                }
+                let asks = s.borrow().surfaces.is_open(device_applet::POPUP);
+                if asks != computer_asked {
+                    computer_asked = asks;
+                    let _ = computer_watch.send(asks);
+                }
+                if let Some(rows) = computer_rx.try_iter().last() {
+                    s.borrow_mut().feed.set("/computer", rows);
                     dirty = true;
                 }
                 if let Some(feeds) = holder_feeds_rx.try_iter().last() {

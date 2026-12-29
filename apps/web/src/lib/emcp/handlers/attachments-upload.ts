@@ -45,6 +45,8 @@ export interface SignedAttachmentUploadInput {
   issueId?: string
   teamId: string
   boardId?: string
+  /** #FEED-425: a loose upload's session (verified as the caller's). */
+  sessionId?: string
   userId: string
   filename: string
   contentType: string
@@ -179,6 +181,7 @@ export async function mintSignedAttachmentUpload(
     filename: input.filename,
     contentType: input.contentType,
     commentId: input.commentId,
+    sessionId: input.sessionId,
   })
   const uploadUrl = `${input.origin}/api/attachment-uploads/${token}`
   return {

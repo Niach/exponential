@@ -95,13 +95,14 @@ export function toCodeCommit(row: Row): CodeCommit {
   }
 }
 
-/** The ancestors of `commit` (itself included), as a CTE. */
-const ancestors = (repositoryId: string, commit: string) => sql`
-  WITH RECURSIVE anc(sha) AS (
+/** The ancestors of `commit` (itself included), as the recursive CTE `name`. */
+const walk = (name: `anc` | `other`, repositoryId: string, commit: string) => sql`
+  ${sql.raw(name)}(sha) AS (
     SELECT ${commit}::varchar
     UNION
-    SELECT unnest(c.parents)::varchar FROM repo_commits c JOIN anc ON c.sha = anc.sha AND c.repository_id = ${repositoryId}
+    SELECT unnest(c.parents)::varchar FROM repo_commits c JOIN ${sql.raw(name)} w ON c.sha = w.sha AND c.repository_id = ${repositoryId}
   )`
+const ancestors = (repositoryId: string, commit: string) => sql`WITH RECURSIVE ${walk(`anc`, repositoryId, commit)}`
 
 /** `p` touches folder or file `path` ('' = everything). */
 const touches = (path: string) =>
@@ -184,6 +185,24 @@ export async function countFor(repositoryId: string, commit: string, path: strin
   `)
   const row = (rowsOf(result) as unknown as Array<{ n: number | string }>)[0]
   return Number(row?.n ?? 0)
+}
+
+/** #FEED-418: git's merge base of two indexed commits, null = none. The
+ *  common ancestors are closed under parents, so the best ones are those no
+ *  other common ancestor has as a parent; several (criss-cross) = the newest. */
+export async function mergeBaseOf(repositoryId: string, a: string, b: string): Promise<string | null> {
+  const result = await db.execute(sql`
+    WITH RECURSIVE ${walk(`anc`, repositoryId, a)}, ${walk(`other`, repositoryId, b)}
+    , common AS (
+      SELECT c.sha, c.parents, c.committed_at FROM repo_commits c
+      JOIN anc ON anc.sha = c.sha JOIN other ON other.sha = c.sha
+      WHERE c.repository_id = ${repositoryId}
+    )
+    SELECT sha FROM common
+    WHERE NOT EXISTS (SELECT 1 FROM (SELECT unnest(parents) AS sha FROM common) p WHERE p.sha = common.sha)
+    ORDER BY committed_at DESC, sha LIMIT 1
+  `)
+  return rowsOf(result)[0]?.sha ?? null
 }
 
 /** The commits touching `path` at `commit` as shas with parents, newest

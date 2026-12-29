@@ -31,12 +31,17 @@ use crate::computer;
 
 /// Held (shared) by every open app of this computer.
 const OPEN_FILE: &str = "app-open";
+/// The person quit everything while sessions worked: the service of this
+/// process id ends after them, wherever the switch is.
+const LEAVE_FILE: &str = "leave-when-done";
 /// One file per backend: `<pid> <sessions working>`.
 const WORKING_DIR: &str = "working";
 /// How long the service stays without an app: an app that restarts onto an
 /// update is gone for seconds.
 const GRACE: Duration = Duration::from_secs(30);
 const LOOK: Duration = Duration::from_secs(5);
+/// An app that is on its way up itself has this many looks.
+const APP_LOOKS: u32 = 2;
 /// How often an app looks again where there is nothing to keep running.
 const LOOK_IDLE: Duration = Duration::from_secs(60);
 
@@ -92,6 +97,7 @@ pub fn set(on: bool) -> anyhow::Result<()> {
         }
     }
     log::info!("run in the background: {}", if on { "on" } else { "off" });
+    crate::app_start::follow(on);
     if on {
         start()?;
     }
@@ -109,7 +115,7 @@ pub fn turn_on_if_off() {
 
 /// Starts the installed service unless it runs.
 pub fn start() -> anyhow::Result<()> {
-    if api::data_dir_override().is_some() {
+    if crate::inside_app::stays_out() {
         return Ok(());
     }
     if cfg!(windows) {
@@ -135,7 +141,7 @@ pub fn start() -> anyhow::Result<()> {
 /// Asks the system to stop the service and returns at once: its sessions
 /// push their work and wait for the next start.
 fn stop() -> anyhow::Result<()> {
-    if api::data_dir_override().is_some() {
+    if crate::inside_app::stays_out() {
         return Ok(());
     }
     #[cfg(windows)]
@@ -205,7 +211,7 @@ fn plist_on(text: &str) -> bool {
 
 /// The launchd agent with the switch at `on`. `KeepAlive` implies a start at
 /// sign-in, so both follow it.
-fn plist_with(text: &str, on: bool) -> Option<String> {
+pub fn plist_with(text: &str, on: bool) -> Option<String> {
     let mut text = text.to_string();
     for key in ["RunAtLoad", "KeepAlive"] {
         let (_, at) = plist_bool(&text, key)?;
@@ -287,23 +293,33 @@ fn hold(data_dir: &Path) -> std::io::Result<File> {
     Ok(file)
 }
 
-/// This process is an open app from here on: with the switch off it starts
-/// the service, and again should it end meanwhile. Once per process; nothing
-/// on a data dir of its own.
+/// How long after opening an app also starts a service whose switch is on:
+/// the tray's Quit stopped it, and it may still be ending. Later, one that a
+/// person stopped by hand stays stopped.
+const OPENING: Duration = Duration::from_secs(60);
+
+/// This process is an open app from here on: it starts the service, and with
+/// the switch off again should it end meanwhile. Once per process; nothing on
+/// a data dir of its own.
 pub fn open(data_dir: &Path) {
-    if api::data_dir_override().is_some() || held().is_some() {
+    if crate::inside_app::stays_out() || held().is_some() {
         return;
     }
     match hold(data_dir) {
         Ok(file) => *held() = Some(file),
         Err(err) => return log::warn!("this computer's service won't see the app: {err}"),
     }
+    let _ = std::fs::remove_file(data_dir.join(LEAVE_FILE));
+    if crate::inside_app::version().is_some() {
+        crate::app_start::follow(is_on() == Some(true));
+    }
     let data_dir = data_dir.to_path_buf();
     let kept = std::thread::Builder::new().name("keep-service".into()).spawn(move || {
+        let opened = Instant::now();
         while held().is_some() {
             let mut wait = LOOK;
             if daemon_pid(&data_dir).is_none() {
-                if is_on() == Some(false) {
+                if is_on().is_some_and(|on| !on || opened.elapsed() < OPENING) {
                     if let Err(err) = start() {
                         log::warn!("start this computer's service: {err:#}");
                         wait = LOOK_IDLE;
@@ -359,6 +375,38 @@ pub fn close(data_dir: &Path, stop_now: bool) {
     }
     if let Err(err) = stop() {
         log::warn!("stop this computer's service: {err:#}");
+    }
+}
+
+/// What quitting everything would end: the sessions that work in a service
+/// no other app keeps. `None` = there is no service to stop.
+pub fn ends_with_quit(data_dir: &Path) -> Option<usize> {
+    is_on()?;
+    let mut held = held();
+    let mine = held.take().is_some();
+    let others = any_open(data_dir);
+    if mine {
+        *held = hold(data_dir).ok();
+    }
+    (!others).then(|| working(data_dir))
+}
+
+/// The person quits everything (the tray's Quit): the service goes too, also
+/// with the switch on, until the computer starts again or an app opens.
+/// `stop_now`, else once nothing works any more.
+pub fn quit(data_dir: &Path, stop_now: bool) {
+    held().take();
+    if any_open(data_dir) || is_on().is_none() {
+        return;
+    }
+    if stop_now {
+        if let Err(err) = stop() {
+            log::warn!("stop this computer's service: {err:#}");
+        }
+    } else if let Some(pid) = daemon_pid(data_dir) {
+        if let Err(err) = std::fs::write(data_dir.join(LEAVE_FILE), pid.to_string()) {
+            log::warn!("the service won't end after its sessions: {err}");
+        }
     }
 }
 
@@ -455,17 +503,25 @@ impl Alone {
 /// service no app ever opened with is left alone: a server's unit that a
 /// person starts by hand.
 pub fn watch(machine_dir: &Path) {
-    if api::data_dir_override().is_some() {
+    if crate::inside_app::stays_out() {
         return;
     }
     let machine_dir = machine_dir.to_path_buf();
     let watching = std::thread::Builder::new().name("watch-app".into()).spawn(move || {
         let mut alone = Alone::default();
+        let leaves = || std::fs::read_to_string(machine_dir.join(LEAVE_FILE)).is_ok_and(|pid| pid == std::process::id().to_string());
+        // The app comes with the service (see [`crate::app_start`]).
+        let mut looks = 0;
         while !crate::daemon::shutdown_requested() {
             std::thread::sleep(LOOK);
             let open = !machine_dir.join(OPEN_FILE).exists() || any_open(&machine_dir);
-            if alone.ends(Instant::now(), open, || is_on() == Some(false), || working(&machine_dir)) {
-                log::info!("the app is closed and nothing works: the service ends (Run in the background is off)");
+            looks += 1;
+            if looks == APP_LOOKS && !any_open(&machine_dir) && is_on() == Some(true) {
+                crate::app_start::start(&machine_dir);
+            }
+            if alone.ends(Instant::now(), open, || leaves() || is_on() == Some(false), || working(&machine_dir)) {
+                log::info!("the app is closed and nothing works: the service ends");
+                let _ = std::fs::remove_file(machine_dir.join(LEAVE_FILE));
                 if let Err(err) = stop() {
                     log::warn!("stop: {err:#}");
                 }

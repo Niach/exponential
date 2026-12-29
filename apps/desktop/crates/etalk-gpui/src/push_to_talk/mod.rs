@@ -337,7 +337,9 @@ fn start(
 /// running Listen is cancelled first.
 pub(crate) fn settings_changed(settings: &VoiceSettings, cx: &mut App) {
     let Some(entity) = global(cx) else { return };
+    let device_id = host::device_id(cx);
     entity.update(cx, |this, cx| {
+        host::follow_device(&mut this.device_id, device_id);
         let armed = armed_for(settings, &this.device_id);
         this.arm(armed, cx);
     });

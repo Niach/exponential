@@ -1,8 +1,9 @@
 // @vitest-environment node
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { describe, expect, it } from "vitest"
-import { RUNTIME_DIR, runtimeSlices } from "../../../../packages/domain-contract/scripts/runtime-fixtures"
+import { RUNTIME_DIR, runtimeSlices, writeRuntimeSlices } from "../../../../packages/domain-contract/scripts/runtime-fixtures"
 
 // #EXP-2422: the app ships the fixtures' RUNTIME SLICES, never a whole
 // fixture (its `$comment` spec prose and replay cases were ~2 MB of every
@@ -63,6 +64,30 @@ describe(`fixtures-runtime (#EXP-2422)`, () => {
     const extra = readdirSync(RUNTIME_DIR).filter((name) => !expected.has(name))
     // Regenerate: bun run --filter @exp/domain-contract generate
     expect({ stale, extra }).toEqual({ stale: [], extra: [] })
+  })
+
+  // #EXP-2952: codegen-drift.test.ts runs the generator while other tests import
+  // these files, so it repairs the folder without touching what is current.
+  it(`a generator run corrects a stale, a missing and a surplus file, and leaves a current one alone`, () => {
+    const dir = mkdtempSync(join(tmpdir(), `fixtures-runtime-`))
+    try {
+      const expected = runtimeSlices()
+      writeRuntimeSlices(dir)
+      const [stale, missing, current] = [...expected.keys()]
+      writeFileSync(join(dir, stale), `{}\n`)
+      rmSync(join(dir, missing))
+      writeFileSync(join(dir, `surplus.json`), `{}\n`)
+      const before = statSync(join(dir, current), { bigint: true })
+
+      expect(writeRuntimeSlices(dir)).toBe(expected.size)
+
+      const onDisk = new Map(readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), `utf8`)]))
+      expect(onDisk).toEqual(expected)
+      const after = statSync(join(dir, current), { bigint: true })
+      expect([after.ino, after.mtimeNs]).toEqual([before.ino, before.mtimeNs])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it(`is what app code imports, never a whole fixture`, () => {

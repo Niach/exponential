@@ -157,6 +157,38 @@ describe.skipIf(!ready.ok)(`a protected default branch (#EXP-2860)`, () => {
     expect((await listRefs(repositoryId))[MAIN]).toBe(B)
   })
 
+  it(`#EXP-2866: a device's work moves it only when it began under the rule in force, a switch in flight included`, async () => {
+    const at = { id: repositoryId, fullName: `t/r`, provider: `ecode` as const }
+    const move = (madeAt: Date) => pgEcodeHost.moveBranches(at, [{ branch: `main`, expected: A, sha: B }], madeAt)
+    const began = new Date()
+    let moving: Promise<boolean> | undefined
+    await db.transaction(async (tx) => {
+      await tx.update(repositories).set({ ciConfig: { protectedDefaultBranch: true, protectedSince: new Date(began.getTime() + 1).toISOString() } }).where(eq(repositories.id, repositoryId))
+      moving = move(began)
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    })
+    expect(await moving).toBe(false)
+    expect((await listRefs(repositoryId))[MAIN]).toBe(A)
+    expect((await pgEcodeHost.ownersSince!(at))!.getTime()).toBe(began.getTime() + 1)
+    expect(await move(new Date(began.getTime() + 1))).toBe(true)
+  })
+
+  it(`#EXP-2866: a job queued while the switch is in flight ends with it`, async () => {
+    const other = `u-${crypto.randomUUID()}`
+    await db.insert(users).values({ id: other, name: `O`, email: `${other}@x.at` })
+    await db.insert(teamMembers).values({ teamId, userId: other, role: `member` })
+    const [device] = await db.insert(devices).values({ userId: other, deviceId: `d-${crypto.randomUUID()}`, label: `box`, kind: `server`, platform: `linux` }).returning({ id: devices.id, deviceId: devices.deviceId })
+    await db.update(repositories).set({ ciConfig: {} }).where(eq(repositories.id, repositoryId))
+    let queued: Promise<string> | undefined
+    await db.transaction(async (tx) => {
+      await tx.update(repositories).set({ ciConfig: { protectedDefaultBranch: true } }).where(eq(repositories.id, repositoryId))
+      queued = queueJob({ id: repositoryId, teamId }, { rowId: device!.id, deviceId: device!.deviceId, ownerId: other }, { op: `backup` })
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    })
+    const [row] = await db.select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, await queued!))
+    expect(row!.status).toBe(`failed`)
+  })
+
   it(`an import's job moves refs and a restore's replaces them while the job runs; no other repository's, none after it`, async () => {
     const [device] = await db.insert(devices).values({ userId, deviceId: `d-${crypto.randomUUID()}`, label: `box`, kind: `server`, platform: `linux` }).returning({ id: devices.id, deviceId: devices.deviceId })
     const start = async (job: Parameters<typeof queueJob>[2]) => {
@@ -195,6 +227,26 @@ describe.skipIf(!ready.ok)(`a protected default branch (#EXP-2860)`, () => {
     expect((await push([{ ref: MAIN, old: B, new: C }])).status).toBe(403)
     const rows = await db.select({ payload: events.payload, by: events.userId }).from(events).where(and(eq(events.teamId, teamId), eq(events.name, DEFAULT_BRANCH_PROTECTION_EVENT))).orderBy(events.seq)
     expect(rows).toEqual([false, true].map((enabled) => ({ payload: { repositoryId, enabled }, by: userId })))
+  })
+
+  it(`#EXP-2866: switched on, it ends the repository's jobs on devices that are no owner's and says since when`, async () => {
+    const other = `u-${crypto.randomUUID()}`
+    await db.insert(users).values({ id: other, name: `O`, email: `${other}@x.at` })
+    await db.insert(teamMembers).values({ teamId, userId: other, role: `member` })
+    const mine = repositoriesRouter.createCaller(web() as never)
+    await mine.setDefaultBranchProtection({ repositoryId, protected: false })
+    const start = async (ownerId: string) => {
+      const [device] = await db.insert(devices).values({ userId: ownerId, deviceId: `d-${crypto.randomUUID()}`, label: `box`, kind: `server`, platform: `linux` }).returning({ id: devices.id, deviceId: devices.deviceId })
+      return queueJob({ id: repositoryId, teamId }, { rowId: device!.id, deviceId: device!.deviceId, ownerId }, { op: `backup` })
+    }
+    const [theirs, owners] = [await start(other), await start(userId)]
+    const status = async (id: string) => (await db.select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, id)))[0]!.status
+    expect([await status(theirs), await status(owners)]).toEqual([`pending`, `pending`])
+    const before = Date.now()
+    await mine.setDefaultBranchProtection({ repositoryId, protected: true })
+    expect([await status(theirs), await status(owners)]).toEqual([`failed`, `pending`])
+    const [row] = await db.select({ config: repositories.ciConfig }).from(repositories).where(eq(repositories.id, repositoryId))
+    expect(Date.parse(row!.config!.protectedSince!)).toBeGreaterThanOrEqual(before)
   })
 
   it(`nothing but an owner's web session switches it, or changes the default branch or restores a backup under it`, async () => {
@@ -354,6 +406,6 @@ describe.skipIf(!ready.ok)(`a protected default branch (#EXP-2860)`, () => {
       ciRouter.createCaller(web() as never).setRepoConfig({ repositoryId, maxRunning: 2 }),
     ])
     const [row] = await db.select({ config: repositories.ciConfig }).from(repositories).where(eq(repositories.id, repositoryId))
-    expect(row!.config).toEqual({ protectedDefaultBranch: true, requiredChecks: [`build`], maxRunning: 2 })
+    expect(row!.config).toEqual({ protectedDefaultBranch: true, protectedSince: expect.any(String), requiredChecks: [`build`], maxRunning: 2 })
   })
 })

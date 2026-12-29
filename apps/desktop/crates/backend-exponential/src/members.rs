@@ -516,7 +516,12 @@ impl Supervisor {
     }
 
     fn probe(&mut self) {
-        let exe = runner_core::host::running_exe().and_then(|exe| Ok(exe.canonicalize()?));
+        // A space starts from the CLI's one file; the desktop app isn't one.
+        let exe = if runner_core::host::in_app() {
+            Err(std::io::Error::other("the desktop app runs no spaces: install the CLI"))
+        } else {
+            runner_core::host::running_exe().and_then(|exe| Ok(exe.canonicalize()?))
+        };
         let answer = match &exe {
             Ok(exe) => member_space::probe(exe),
             Err(err) => Err(err.to_string()),

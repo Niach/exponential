@@ -89,7 +89,7 @@ pub fn status(args: &[String]) -> CommandResult {
         .ok()
         .and_then(|devices| devices.into_iter().find(|device| device.device_id == device_id));
     let pid = super::daemon::daemon_pid(&ctx.data_dir);
-    for line in device_lines(&device_id, pid, row.as_ref()) {
+    for line in device_lines(&device_id, pid, row.as_ref()).into_iter().chain(actions_lines(&ctx.data_dir, pid)) {
         println!("{line}");
     }
     let auto_update = match crate::prefs::auto_update(&ctx.data_dir) {
@@ -150,9 +150,35 @@ the daemon runs (`exponential daemon install`)"
     lines
 }
 
+/// #FEED-417: why the running daemon's GitHub Actions runners take no job
+/// (`status`; none held, or no daemon = no line).
+fn actions_lines(data_dir: &std::path::Path, daemon_pid: Option<u32>) -> Vec<String> {
+    actions_held(data_dir, daemon_pid).into_iter().map(|held| format!("Actions   {held}")).collect()
+}
+
+/// The holds behind [`actions_lines`], also `exponential doctor`'s. A dead
+/// daemon's file says nothing about now.
+pub fn actions_held(data_dir: &std::path::Path, daemon_pid: Option<u32>) -> Vec<String> {
+    daemon_pid.map(|_| runner::actions_runner::read_held(data_dir)).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #FEED-417: `status` names the reason a runner is held, only while a
+    /// daemon runs.
+    #[test]
+    fn a_held_actions_runner_says_why() {
+        let dir = std::env::temp_dir().join(format!("exp-cli-actions-held-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(actions_lines(&dir, Some(42)).is_empty());
+        let held = "held: the sandbox cannot confine jobs here (cannot mount a private /proc) · o/r1";
+        runner::actions_runner::record_held(&dir, &[held.to_string()]).unwrap();
+        assert_eq!(actions_lines(&dir, Some(42)), [format!("Actions   {held}")]);
+        assert!(actions_lines(&dir, None).is_empty(), "a dead daemon's hold is not shown");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// EXP-1110: with no daemon, `status` says in so many words that this
     /// machine cannot be remote-started — and why.

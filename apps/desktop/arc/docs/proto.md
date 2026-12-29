@@ -499,7 +499,9 @@ The same `AV1` messages on eNet `chat`, ordered and whole:
 - Endpoint → phone, EVENT:
   - `listen.info {state}`: `ready` | `loading` (the models still download or
     load; another `listen.info` follows once that ends) | `unavailable` (no
-    speech recognition there). The first one comes at once;
+    speech recognition there, or it could not be downloaded or loaded; the
+    endpoint keeps trying and says so when that changes). The first one comes
+    at once;
   - `listen.ready {listen}`;
   - `listen.text {listen, text, final: bool}`: the words so far, ≤ 1000 B;
     `final: true` ends it, with an empty text when nothing was heard;

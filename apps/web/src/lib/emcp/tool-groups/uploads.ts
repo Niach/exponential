@@ -41,13 +41,14 @@ export function registerUploadTools(scope: ToolScope) {
   // claim it. Its team is never a parameter: the caller's session's team
   // (X-Exp-Session-Id; an agent's clamped access covers only that one), else
   // the ONE team this connection may write to, else a clear error.
-  async function resolveLooseUploadTeam(): Promise<string> {
+  // #FEED-425: the session goes on the row, so its whole tree may read it.
+  async function resolveLooseUploadTarget(): Promise<{ teamId: string; sessionId?: string }> {
     const own = await loadCallerSession()
-    if (own) return own.teamId
+    if (own) return { teamId: own.teamId, sessionId: own.id }
     const teamIds = (await getUserTeamIds(user.id)).filter((id) =>
       isTeamFullyGranted(access, id)
     )
-    if (teamIds.length === 1) return teamIds[0]!
+    if (teamIds.length === 1) return { teamId: teamIds[0]! }
     throw new Error(
       teamIds.length === 0
         ? `No team to upload into: pass issueId.`
@@ -123,7 +124,7 @@ export function registerUploadTools(scope: ToolScope) {
               `commentId needs issueId: a loose upload is not on an issue.`
             )
           }
-          const teamId = await resolveLooseUploadTeam()
+          const { teamId, sessionId } = await resolveLooseUploadTarget()
           await assertLooseAttachmentUploadAccess({
             teamId,
             userId: user.id,
@@ -133,6 +134,7 @@ export function registerUploadTools(scope: ToolScope) {
             return ok(
               await mintSignedAttachmentUpload({
                 teamId,
+                sessionId,
                 userId: user.id,
                 filename,
                 contentType,
@@ -155,7 +157,7 @@ export function registerUploadTools(scope: ToolScope) {
           try {
             await db
               .insert(attachments)
-              .values(sessionAttachmentValues(prepared, { teamId }, user.id))
+              .values({ ...sessionAttachmentValues(prepared, { teamId }, user.id), sessionId })
           } catch (error) {
             await rollbackSessionImage(prepared.storageKey)
             throw error

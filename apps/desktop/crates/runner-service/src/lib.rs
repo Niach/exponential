@@ -6,6 +6,8 @@ use std::time::Duration;
 
 /// The launcher, beside `exponential.exe`.
 pub const EXE: &str = "exponential-service.exe";
+/// #EXP-2939: `exp-desktop.exe __service <log file> …` is the launcher too.
+pub const SERVICE_ARG: &str = "__service";
 /// What the daemon gets from its launcher: it may exit with
 /// [`EXIT_RESTART`] to be started again ([`supervised`]).
 pub const SUPERVISED_FLAG: &str = "--supervised";

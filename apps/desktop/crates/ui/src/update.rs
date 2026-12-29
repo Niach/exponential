@@ -609,6 +609,7 @@ pub(crate) fn relaunch(restart_path: Option<PathBuf>, cx: &mut App) {
         crate::quit_reason::quit("an update's restart", cx);
         return;
     }
+    crate::tray_host::restarting(cx);
     log::info!("[ui] update: relaunching ({})", restart_path.as_ref().map_or("this build".to_string(), |path| path.display().to_string()));
     let exe = cfg!(target_os = "windows")
         .then(|| restart_path.clone().or_else(|| std::env::current_exe().ok()))

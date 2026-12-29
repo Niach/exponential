@@ -44,7 +44,7 @@ SVG
 # The CLI, copied out at once: worktrees sharing a CARGO_TARGET_DIR share the artifacts
 # of a path crate (hashed by its workspace-relative path), so another worktree's build of
 # eengine-bundle can look fresh here: touch both to rebuild this tree's.
-touch "$REPO/apps/desktop/crates/cli/src/main.rs" "$REPO/apps/desktop/crates/eengine-bundle/src/lib.rs"
+touch "$REPO/apps/desktop/crates/cli/src/lib.rs" "$REPO/apps/desktop/crates/eengine-bundle/src/lib.rs"
 built="$(cd "$REPO/apps/desktop" && cargo build -q -p exp-cli --bin exponential --message-format=json-render-diagnostics \
   | python3 -c 'import json,sys; print([m["executable"] for m in map(json.loads, sys.stdin) if m.get("reason")=="compiler-artifact" and m.get("executable")][-1])')"
 cp "$built" "$WORK/exponential"

@@ -5,7 +5,8 @@ vi.mock(`./index`, () => ({ getObject: vi.fn(), uploadObject: vi.fn() }))
 vi.mock(`@/lib/metrics/registry`, () => ({ reportSchedulerRun: vi.fn() }))
 vi.mock(`@/lib/memory-watch`, () => ({ memoryWatchEnabled: () => false }))
 
-import { callStatsLine, outcomeOf, recordCall, recordPresign, takeCallStats } from "./call-stats"
+import { callStatsLine, isStorageStall, outcomeOf, recordCall, recordPresign, takeCallStats } from "./call-stats"
+import { StorageThrottledError } from "./errors"
 import { STORAGE_WATCH_SLOW_MS, storageWatchTick, type StorageWatchDeps } from "./watch"
 
 function clock(steps: number[]) {
@@ -56,6 +57,9 @@ describe(`call stats (#PERF-33)`, () => {
     expect(outcomeOf({ $metadata: { httpStatusCode: 429 } })).toBe(`throttled`)
     expect(outcomeOf({ name: `AccessDenied`, $metadata: { httpStatusCode: 403 } })).toBe(`error`)
     expect(outcomeOf(null)).toBe(`error`)
+    expect(isStorageStall({ name: `TimeoutError` })).toBe(true)
+    expect(isStorageStall(new StorageThrottledError())).toBe(true)
+    expect(isStorageStall({ name: `AccessDenied`, $metadata: { httpStatusCode: 403 } })).toBe(false)
   })
 })
 
@@ -74,15 +78,16 @@ describe(`storage watch tick (#PERF-33)`, () => {
     expect(out.line).toBe(`[storage-watch] probe put 30 ms, get 20 ms | last minute: presigned put 0 get 0`)
   })
 
-  it(`a slow 256 KB put is a warning and named in the line`, async () => {
+  it(`a slow 256 KB put counts as slow and is named in the line`, async () => {
     const out = await storageWatchTick(deps({ now: clock([30, 0, 20, 0, 5_000, 0]), putLarge: async () => {} }))
     expect(out.slow).toBe(true)
     expect(out.line).toBe(`[storage-watch] probe put 30 ms, get 20 ms, put 256 KB 5000 ms | last minute: presigned put 0 get 0`)
   })
 
-  it(`a slow put is a warning`, async () => {
+  it(`a slow put counts as slow, not broken (no warning)`, async () => {
     const out = await storageWatchTick(deps({ now: clock([STORAGE_WATCH_SLOW_MS, 0, 10, 0]) }))
     expect(out.slow).toBe(true)
+    expect(out.broken).toBe(false)
   })
 
   it(`a failed put names its error and skips the get`, async () => {
@@ -91,6 +96,13 @@ describe(`storage watch tick (#PERF-33)`, () => {
     const out = await storageWatchTick(deps({ put: async () => Promise.reject(err), get, now: clock([5_000]) }))
     expect(get).not.toHaveBeenCalled()
     expect(out.slow).toBe(true)
+    expect(out.broken).toBe(false)
     expect(out.line).toContain(`probe put 5000 ms (TimeoutError), get 0 ms (skipped)`)
+  })
+
+  it(`a put the store refuses is broken (the warning)`, async () => {
+    const err = Object.assign(new Error(`t`), { name: `AccessDenied`, $metadata: { httpStatusCode: 403 } })
+    const out = await storageWatchTick(deps({ put: async () => Promise.reject(err), now: clock([20]) }))
+    expect(out.broken).toBe(true)
   })
 })

@@ -24,6 +24,37 @@ use crate::prefs;
 
 const RELEASES_URL: &str = "https://api.github.com/repos/Niach/exponential/releases?per_page=100";
 const TAG_PREFIX: &str = "cli-v";
+/// #EXP-2939: inside the desktop app ([`crate::inside_app`]) the app's own
+/// release is the update.
+const APP_TAG_PREFIX: &str = "desktop-v";
+
+/// Which releases this program follows, and how it takes one.
+struct Channel {
+    platform: &'static str,
+    tag_prefix: &'static str,
+    asset: String,
+    /// `None` = this install can't replace itself.
+    strategy: Option<updater::Strategy>,
+}
+
+fn channel() -> anyhow::Result<Channel> {
+    if crate::inside_app::version().is_some() {
+        let strategy = match updater::capability() {
+            updater::Capability::SelfUpdate(strategy) => Some(strategy),
+            updater::Capability::BannerOnly => None,
+        };
+        let asset = strategy.as_ref().map(updater::expected_asset_name).unwrap_or_default();
+        return Ok(Channel { platform: "desktop", tag_prefix: APP_TAG_PREFIX, asset, strategy });
+    }
+    // The AppImage strategy is a plain chmod-755 + atomic rename on unix —
+    // exactly a bare-binary self-replace. Windows moves the running exe aside.
+    let strategy = if cfg!(windows) {
+        updater::Strategy::ReplaceExe
+    } else {
+        updater::Strategy::AppImage { appimage: running_exe().context("resolve the running binary path")? }
+    };
+    Ok(Channel { platform: "cli", tag_prefix: TAG_PREFIX, asset: updater::cli_asset_name(), strategy: Some(strategy) })
+}
 
 /// One-shot commands re-check at most daily; the daemon every 15 minutes
 /// (EXP-1489: a release reaches every server within minutes; EXP-1761: the
@@ -61,8 +92,16 @@ pub enum UpdateOutcome {
 pub fn check_and_install() -> anyhow::Result<UpdateOutcome> {
     prefs::set_last_update_check(&crate::context::data_dir(), prefs::now_epoch());
     let current = crate::cli_version();
-    let asset_name = updater::cli_asset_name();
-    let target = match resolve(&asset_name, current)? {
+    let channel = channel()?;
+    if let Some(check) = crate::inside_app::update_by_app() {
+        return Ok(match check {
+            UpdateCheck::Available { version } => UpdateOutcome::Updated { version },
+            _ => UpdateOutcome::UpToDate { latest: current.to_string() },
+        });
+    }
+    let Some(strategy) = channel.strategy.clone() else { return Ok(UpdateOutcome::NoRelease) };
+    let asset_name = channel.asset.clone();
+    let target = match resolve(&channel, current)? {
         Resolved::NoRelease => return Ok(UpdateOutcome::NoRelease),
         Resolved::UpToDate { latest } => return Ok(UpdateOutcome::UpToDate { latest }),
         Resolved::Install(target) => target,
@@ -90,13 +129,6 @@ pub fn check_and_install() -> anyhow::Result<UpdateOutcome> {
         .context("fetch the signed SHA256SUMS.txt")?;
     updater::verify_sha256(&staged, &sums_text, &asset_name).context("checksum verification")?;
 
-    // The AppImage strategy is a plain chmod-755 + atomic rename on unix —
-    // exactly a bare-binary self-replace. Windows moves the running exe aside.
-    let strategy = if cfg!(windows) {
-        updater::Strategy::ReplaceExe
-    } else {
-        updater::Strategy::AppImage { appimage: exe.clone() }
-    };
     updater::install(&strategy, &staged)
         .context("install the update")?;
     Ok(UpdateOutcome::Updated { version })
@@ -113,6 +145,10 @@ pub const RELEASE_SUMS_DIR: &str = "cli-release";
 /// key keeps none). Only the newest few versions stay.
 pub fn keep_release_sums(data_dir: &std::path::Path) -> anyhow::Result<()> {
     let Some(key) = updater::pinned_pubkey() else { return Ok(()) };
+    // The app's AppImage carries its own signed list.
+    if crate::inside_app::version().is_some() {
+        return Ok(());
+    }
     let root = data_dir.join(RELEASE_SUMS_DIR);
     let dir = root.join(crate::cli_version());
     if dir.join(updater::SUMS_ASSET).is_file() && dir.join(updater::SIG_ASSET).is_file() {
@@ -210,20 +246,24 @@ enum Resolved {
 }
 
 /// EXP-1761: the advert first, the release list only when it can't answer.
-fn resolve(asset_name: &str, current: &str) -> anyhow::Result<Resolved> {
-    let advertised = updater::feed::advertised_latest("cli")
+fn resolve(channel: &Channel, current: &str) -> anyhow::Result<Resolved> {
+    let (asset_name, tag_prefix) = (channel.asset.as_str(), channel.tag_prefix);
+    if channel.strategy.is_none() {
+        return Ok(Resolved::NoRelease);
+    }
+    let advertised = updater::feed::advertised_latest(channel.platform)
         .map_err(|err| log::warn!("update: advert check failed: {err:#}"))
         .ok()
         .flatten();
     let probe = |version: &str| {
-        updater::feed::probe_release(&format!("{TAG_PREFIX}{version}"), asset_name)
+        updater::feed::probe_release(&format!("{tag_prefix}{version}"), asset_name)
             .map_err(|err| log::warn!("update: release probe failed: {err:#}"))
             .ok()
             .flatten()
     };
     match resolve_advert(advertised.as_deref(), current, probe) {
         Some(resolved) => Ok(resolved),
-        None => Ok(resolve_listed(&list_releases()?, asset_name, current)),
+        None => Ok(resolve_listed(&list_releases()?, tag_prefix, asset_name, current)),
     }
 }
 
@@ -242,9 +282,9 @@ fn resolve_advert(
     Some(Resolved::Install(Target { version: version.to_string(), files }))
 }
 
-/// The release-list path: the newest cli-v* release carrying `asset_name`.
-fn resolve_listed(releases: &[Release], asset_name: &str, current: &str) -> Resolved {
-    let Some((version, release)) = newest_release(releases, asset_name) else {
+/// The release-list path: the newest `tag_prefix` release carrying `asset_name`.
+fn resolve_listed(releases: &[Release], tag_prefix: &str, asset_name: &str, current: &str) -> Resolved {
+    let Some((version, release)) = newest_release(releases, tag_prefix, asset_name) else {
         return Resolved::NoRelease;
     };
     if !is_newer(version, current) {
@@ -295,8 +335,11 @@ pub enum UpdateCheck {
 /// "nothing installable" reaches the person instead of the click's flag
 /// silently clearing.
 pub fn check_only() -> anyhow::Result<UpdateCheck> {
-    let asset_name = updater::cli_asset_name();
-    Ok(check_of(resolve(&asset_name, crate::cli_version())?, &asset_name))
+    if let Some(check) = crate::inside_app::update_by_app() {
+        return Ok(check);
+    }
+    let channel = channel()?;
+    Ok(check_of(resolve(&channel, crate::cli_version())?, &channel.asset))
 }
 
 fn check_of(resolved: Resolved, asset_name: &str) -> UpdateCheck {
@@ -309,7 +352,7 @@ fn check_of(resolved: Resolved, asset_name: &str) -> UpdateCheck {
 
 #[cfg(test)]
 fn resolve_check(releases: &[Release], asset_name: &str, current: &str) -> UpdateCheck {
-    check_of(resolve_listed(releases, asset_name, current), asset_name)
+    check_of(resolve_listed(releases, TAG_PREFIX, asset_name, current), asset_name)
 }
 
 /// #EXP-1628: the `update_check` command's completion: `(ok, message)`;
@@ -389,12 +432,12 @@ pub use runner_core::host::running_exe;
 /// machine's binary. The API lists by creation date, not version, and a
 /// tag whose build never published this target's asset must not hide an
 /// older release that has it (nor fail the whole check).
-fn newest_release<'a>(releases: &'a [Release], asset_name: &str) -> Option<(&'a str, &'a Release)> {
+fn newest_release<'a>(releases: &'a [Release], tag_prefix: &str, asset_name: &str) -> Option<(&'a str, &'a Release)> {
     releases
         .iter()
         .filter(|release| !release.draft)
         .filter(|release| release.assets.iter().any(|asset| asset.name == asset_name))
-        .filter_map(|release| Some((release.tag_name.strip_prefix(TAG_PREFIX)?, release)))
+        .filter_map(|release| Some((release.tag_name.strip_prefix(tag_prefix)?, release)))
         .fold(None, |best: Option<(&str, &Release)>, (version, release)| match best {
             Some((top, _)) if !is_newer(version, top) => best,
             _ => Some((version, release)),
@@ -419,7 +462,7 @@ fn is_newer(candidate: &str, current: &str) -> bool {
 mod tests {
     use runner_core::host::heal_deleted_suffix;
     use super::{
-        is_newer, newest_release, resolve_advert, resolve_check, update_check_answer, Asset,
+        is_newer, newest_release, resolve_advert, resolve_check, update_check_answer, Asset, TAG_PREFIX,
         Release, Resolved, Target, UpdateCheck,
     };
     use updater::feed::ReleaseFiles;
@@ -511,8 +554,8 @@ mod tests {
             release("cli-v0.14.101", false, &[bin]),
             release("cli-v0.14.100", false, &[bin]),
         ];
-        assert_eq!(newest_release(&releases, bin).map(|(version, _)| version), Some("0.14.101"));
-        assert!(newest_release(&releases, "exponential-riscv").is_none());
+        assert_eq!(newest_release(&releases, TAG_PREFIX, bin).map(|(version, _)| version), Some("0.14.101"));
+        assert!(newest_release(&releases, TAG_PREFIX, "exponential-riscv").is_none());
     }
 
     #[test]

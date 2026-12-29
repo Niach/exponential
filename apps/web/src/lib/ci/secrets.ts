@@ -14,7 +14,7 @@ import { emitEventInTx } from "@/lib/events"
 import { ciSecretSlot, openSecret, sealSecret } from "@/lib/emcp/vault"
 import { isOwnersDevice, reposWithSecrets } from "@/lib/ci/owner-devices"
 import { hashJobToken } from "@/lib/ci/runs"
-import { defaultBranchProtected } from "@/lib/ecode/protected-branch"
+import { defaultBranchProtected } from "@/lib/ecode/protection"
 
 /** Env var names (the pipeline's secret rule). */
 export const CI_SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/

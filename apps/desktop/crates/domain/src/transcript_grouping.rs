@@ -66,7 +66,7 @@ pub struct TranscriptCopy {
 }
 
 #[derive(Debug, Deserialize)]
-struct Fixture {
+pub(crate) struct Fixture {
     layout: TranscriptLayout,
     copy: TranscriptCopy,
     /// #EXP-1864: the Exponential tool rows that draw as THE inline marker.
@@ -939,7 +939,7 @@ mod tests {
     use serde_json::{json, Value};
 
     fn fixture() -> Value {
-        serde_json::from_str(TRANSCRIPT_GROUPING_JSON).unwrap()
+        serde_json::from_str(&crate::whole_fixture("transcript-grouping.json")).unwrap()
     }
 
     fn opt(value: &Value) -> Option<String> {

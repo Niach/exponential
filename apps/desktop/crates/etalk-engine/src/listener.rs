@@ -142,6 +142,9 @@ impl Engines {
         let runtime_total: u64 =
             if runtime::loaded().is_some() { 0 } else { build.artifacts().iter().map(|artifact| artifact.size).sum() };
         let total = runtime_total + models_total;
+        let runtime_dir = etalk_crispasr::runtime_dir_of(data_dir, build);
+        let runtime_files = if runtime::loaded().is_some() { &[] } else { build.artifacts() };
+        runtime::room_for(&[(&runtime_dir, runtime_files), (&dir, &MODELS)])?;
         runtime::get(data_dir, build, |received, _| progress(received, total))?;
         // #NEW-80: under the runtime's download lock: the speaker never
         // fetches into the same dir at once.
@@ -215,6 +218,8 @@ pub enum Job {
     /// NEW-55: start call `id` (replaces a Listen or Call). EXP-1859:
     /// `turn` = a turn call's phrase (ONE wake turn is heard).
     Call { id: String, language: String, remote: bool, turn: Option<String> },
+    /// A remote call that doesn't wait for the voice.
+    Hear { id: String, language: String },
     /// NEW-55: remote call `id`'s audio, mono 16 kHz.
     Audio { id: String, samples: Vec<f32> },
     /// #EXP-1941: `ms` of remote call `id`'s audio were lost before the next
@@ -242,7 +247,7 @@ pub enum Job {
 impl Job {
     /// A Listen, a Call or a Dial: it replaces whatever runs.
     fn starts(&self) -> bool {
-        matches!(self, Job::Start { .. } | Job::Call { .. } | Job::Dial { .. })
+        matches!(self, Job::Start { .. } | Job::Call { .. } | Job::Hear { .. } | Job::Dial { .. })
     }
 }
 
@@ -827,6 +832,8 @@ type WakeReport = (bool, Option<ListenFailure>);
 struct Calling<H: Hearing> {
     call: Call,
     remote: bool,
+    /// It listens only once the voice is settled ([`Links::voice_ready`]).
+    speaks: bool,
     /// S-3: `None` while the call warms up (the engines load or download).
     ears: Option<CallEars<H>>,
     muted: bool,
@@ -896,7 +903,7 @@ fn dbfs(peak: f32) -> f32 {
 impl<H: Hearing> Calling<H> {
     fn new(id: String, language: &'static str, remote: bool, turn: Option<String>) -> Self {
         let turn = turn.map(|phrase| TurnCall { phrase, language, utterance: None, done: false, held: Vec::new() });
-        Calling { call: Call::new(id, language), remote, ears: None, muted: false, listening: false, level: InputLevel::default(), turn }
+        Calling { call: Call::new(id, language), remote, speaks: true, ears: None, muted: false, listening: false, level: InputLevel::default(), turn }
     }
 
     /// EXP-1859: a turn call hears what it kept, from the caller's first
@@ -1005,7 +1012,7 @@ impl<H: Hearing> Calling<H> {
             let echo = (!self.remote).then(|| Echo::new(links.far.clone()));
             self.ears = Some(CallEars { vad, mic, echo });
         }
-        if !self.listening && (links.voice_ready)() {
+        if !self.listening && (!self.speaks || (links.voice_ready)()) {
             // #NEW-142 (EXP-1857's rule): the caller's audio from before the
             // call listens is dropped, also what still waits in the queue (a
             // load blocks this loop for seconds and the whole stream piles
@@ -1460,7 +1467,7 @@ fn listen_loop<H: Hearing>(rx: &Receiver<Job>, hearing: &mut H, links: &Links) {
                 emit(Event::Empty { id });
                 continue;
             }
-            Some(Job::Call { id, .. } | Job::Dial { id }) if meeting_wanted.is_some() => {
+            Some(Job::Call { id, .. } | Job::Hear { id, .. } | Job::Dial { id }) if meeting_wanted.is_some() => {
                 links.listening.end(&id);
                 emit(Event::ListenFailed { id, reason: ListenFailure::Meeting, detail: "a meeting holds the microphone".into() });
                 continue;
@@ -1479,7 +1486,7 @@ fn listen_loop<H: Hearing>(rx: &Receiver<Job>, hearing: &mut H, links: &Links) {
                 // a call opens its own (behind its echo canceller).
                 let lent = match &job {
                     Job::Start { .. } => scan.take().map(|scan| (scan.vad, scan.mic)),
-                    Job::Call { .. } | Job::Dial { .. } => {
+                    Job::Call { .. } | Job::Hear { .. } | Job::Dial { .. } => {
                         // A call takes precedence: the scan pauses until
                         // Hangup (the tray's dot goes out, also when the
                         // call replaces a wake turn).
@@ -1727,6 +1734,14 @@ fn handle<H: Hearing>(
             }
             // S-3: it warms up on the loop's next passes (Calling::warm_up).
             *active = Some(Active::Call(Calling::new(id, language_of(&language), remote, turn)));
+        }
+        Job::Hear { id, language } => {
+            if let Some(replaced) = active.take() {
+                links.listening.end(replaced.id());
+            }
+            let mut calling = Calling::new(id, language_of(&language), true, None);
+            calling.speaks = false;
+            *active = Some(Active::Call(calling));
         }
         Job::Fallback { id } => {
             if !matches!(active, Some(Active::DialTurn(turn)) if turn.utterance.id() == id) {
@@ -2989,6 +3004,19 @@ mod tests {
         let events = harness.said(1);
         assert_eq!(events.iter().filter(|event| matches!(event, Event::CallListening { .. })).count(), 1, "once per call");
         assert!(!events.iter().any(|event| matches!(event, Event::ListenFailed { .. })));
+        harness.close();
+    }
+
+    /// A `Hear` listens while the voice is still being fetched.
+    #[test]
+    fn a_call_that_only_hears_does_not_wait_for_the_voice() {
+        let harness = Harness::new();
+        harness.voice.store(false, Ordering::SeqCst);
+        harness.listening.begin_call("c1", true);
+        harness.send(Job::Hear { id: "c1".into(), language: "en".into() });
+        harness.until(|events| events.contains(&Event::CallListening { id: "c1".into() }));
+        harness.send(Job::Audio { id: "c1".into(), samples: phrase(0.8) });
+        harness.said(1);
         harness.close();
     }
 

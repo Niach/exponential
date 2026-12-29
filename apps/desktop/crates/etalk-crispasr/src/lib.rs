@@ -69,6 +69,25 @@ fn retire_old_runtimes_into(data_dir: &Path, dir: &Path, artifacts: &[Artifact])
     }
 }
 
+/// Whether what listening needs (a runtime, the recognizer and the VAD) is
+/// on disk, by the manifests. For a process that is not the speech worker: it
+/// loads no driver, so ANY runtime build of this platform counts.
+pub fn hearing_on_disk(data_dir: &Path) -> bool {
+    let talk = data_dir.join("talk");
+    let all = |dir: &Path, artifacts: &[Artifact]| artifacts.iter().all(|artifact| artifact::is_ready(dir, artifact));
+    let build = |dir: &str, artifacts: &[Artifact]| !artifacts.is_empty() && all(&talk.join(dir), artifacts);
+    let runtime = platform::bundled_dir().is_some()
+        || platform::GPU_BUILDS.iter().any(|gpu| build(gpu.dir, gpu.artifacts))
+        || build(platform::CPU_RUNTIME_DIR, platform::CPU_ARTIFACTS);
+    runtime && all(&talk.join(models::MODELS_DIR), &[models::PARAKEET_TDT_0_6B_V3, models::SILERO_VAD_V6_2])
+}
+
+/// Whether the voice's models are on disk, by the manifests.
+pub fn voice_on_disk(data_dir: &Path) -> bool {
+    let dir = data_dir.join("talk").join(models::MODELS_DIR);
+    [models::QWEN3_TTS_0_6B_BASE, models::QWEN3_TTS_CODEC].iter().all(|artifact| artifact::is_ready(&dir, artifact))
+}
+
 /// NEW-78: which pinned runtime build a process loads (ONE per process:
 /// both builds name their libraries alike).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +114,8 @@ impl Build {
 
     pub fn artifacts(self) -> &'static [Artifact] {
         match self {
+            // The running app ships it: nothing to fetch, the OS checks it.
+            Build::Gpu if platform::bundled_dir().is_some() => &[],
             Build::Gpu => platform::gpu_build_or_first().map_or(&[], |gpu| gpu.artifacts),
             Build::Cpu => platform::CPU_ARTIFACTS,
         }

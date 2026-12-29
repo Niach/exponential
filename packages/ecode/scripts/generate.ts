@@ -7,9 +7,10 @@
 // ecode-core.
 // Run with: `bun run --filter @exp/ecode generate`.
 
-import { readFileSync, writeFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { writeGenerated } from "../../domain-contract/scripts/write-generated"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const repoRoot = join(__dirname, "..", "..", "..")
@@ -383,6 +384,6 @@ export const OUTPUTS: [string, string][] = [
 ]
 
 for (const [path, contents] of OUTPUTS) {
-  writeFileSync(join(repoRoot, path), contents)
+  writeGenerated(join(repoRoot, path), contents)
   console.log(`Wrote ${path}`)
 }
