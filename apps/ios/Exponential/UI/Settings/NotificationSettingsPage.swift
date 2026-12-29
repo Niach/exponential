@@ -1,4 +1,5 @@
 import ExpCore
+internal import ExponentialUIPrimitives
 import ExpPush
 import ExpUI
 import GRDB
