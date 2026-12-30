@@ -106,7 +106,8 @@ pub enum Direction {
 /// `direction` (amendments 7): only `display.clear` to the ARC, and
 /// `display.refresh`, (#ARC-19) the ARC's `settings` snapshot and (#AOS-5)
 /// its `battery` to the endpoint, which speaks in its `lang` and `voice` and
-/// shows how full it is.
+/// shows how full it is. `apps` and `app.*` (amendments 32) stay between the
+/// phone and the ARC: no computer puts an app on an ARC.
 pub fn forwards(local: &crate::local::Local, direction: Direction) -> bool {
     use crate::local::Local;
     matches!(

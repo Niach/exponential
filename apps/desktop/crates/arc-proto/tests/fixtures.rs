@@ -11,9 +11,10 @@
 
 use std::path::PathBuf;
 
+use arc_proto::app;
 use arc_proto::frame::{self, Close, Hello, Kind, Reassembler};
 use arc_proto::identity::{self, IdentityRecord};
-use arc_proto::local::{Local, Screen, Settings};
+use arc_proto::local::{ArcApp, Local, Screen, Settings};
 use arc_proto::noise::{HandshakePayload, Initiator, Responder, WaitsFor, PATTERN, PROLOGUE};
 use arc_proto::pairing::{self, QrLink};
 use arc_proto::relay::{forwards, kind_forwards, Direction, Envelope};
@@ -862,6 +863,22 @@ fn cbor() -> Value {
     let user = seq32(0xa0);
     let cert: Vec<u8> = (0..154u32).map(|i| i as u8).collect();
     let rev: Vec<u8> = (0..137u32).map(|i| (i as u8).wrapping_mul(3)).collect();
+    // Amendments 32: the user's signed orders to keep an app and to drop it.
+    let user_key = ed25519_dalek::SigningKey::from_bytes(&seq32(0x60));
+    let begin = |m: Vec<u8>| -> Local {
+        use ed25519_dalek::Signer;
+        let sig = user_key.sign(&app::signed_bytes(&m)).to_bytes();
+        Local::AppBegin { m, sig }
+    };
+    let app_file = br#"{"format":7}"#;
+    let install = begin(app::install(&arc_pk, "focus", 2, app_file).unwrap());
+    let begin_case = |name: &str, order: Value, l: Local| -> Value {
+        let Local::AppBegin { m, sig } = &l else { unreachable!() };
+        let mut v = local(name, json!({"t": "app.begin", "m": h(m), "sig": h(sig)}), l.clone());
+        v["order"] = order;
+        v["user"] = json!(h(user_key.verifying_key().to_bytes()));
+        v
+    };
     let locals = vec![
         local(
             "trust",
@@ -1021,6 +1038,48 @@ fn cbor() -> Value {
                 ..Default::default()
             }),
         ),
+        // Amendments 32: apps that run on the ARC.
+        local("apps", json!({"t": "apps"}), Local::Apps),
+        local(
+            "apps_list",
+            json!({"t": "apps.list", "apps": [{"id": "focus", "v": 2, "h": "0001020304050607"}], "free": 7, "max": 16384}),
+            Local::AppsList {
+                apps: vec![ArcApp {
+                    id: "focus".into(),
+                    version: 2,
+                    hash: [0, 1, 2, 3, 4, 5, 6, 7],
+                }],
+                free: 7,
+                max: 16384,
+            },
+        ),
+        begin_case(
+            "app_begin_install",
+            json!({"what": "install", "id": "focus", "version": 2, "file": h(app_file)}),
+            install.clone(),
+        ),
+        begin_case(
+            "app_begin_remove",
+            json!({"what": "remove", "id": "focus"}),
+            begin(app::remove(&arc_pk, "focus").unwrap()),
+        ),
+        local("app_next", json!({"t": "app.next", "off": 960}), Local::AppNext { off: 960 }),
+        local(
+            "app_part",
+            json!({"t": "app.part", "off": 0, "b": h(app_file)}),
+            Local::AppPart {
+                off: 0,
+                b: app_file.to_vec(),
+            },
+        ),
+        local("app_done", json!({"t": "app.done", "ok": true}), Local::AppDone { refused: None }),
+        local(
+            "app_done_refused",
+            json!({"t": "app.done", "ok": false, "why": "old"}),
+            Local::AppDone {
+                refused: Some("old".into()),
+            },
+        ),
     ];
 
     // Valid messages with a value the decoder ignores: `fields` is what is
@@ -1083,7 +1142,7 @@ fn cbor() -> Value {
         json!({ "name": name, "direction": dir, "arc_pk": h(arc_pk), "kind": kind.to_u8(), "channel": "chat", "bytes": h(&e.bytes), "envelope": h(b), "forward": forward })
     };
     let lb = |l: Local| l.encode().unwrap();
-    let relay_plain = vec![
+    let mut relay_plain = vec![
         plain(
             "display",
             Direction::ToArc,
@@ -1227,6 +1286,28 @@ fn cbor() -> Value {
             })),
         ),
     ];
+    // Amendments 32: the apps on an ARC are the phone's business, both ways.
+    for (name, l) in [
+        ("apps", Local::Apps),
+        (
+            "apps_list",
+            Local::AppsList {
+                apps: vec![],
+                free: 8,
+                max: 16384,
+            },
+        ),
+        ("app_begin", install),
+        ("app_next", Local::AppNext { off: 0 }),
+        ("app_part", Local::AppPart { off: 0, b: vec![1] }),
+        ("app_done", Local::AppDone { refused: None }),
+    ] {
+        for (to, direction) in [("arc", Direction::ToArc), ("endpoint", Direction::ToEndpoint)] {
+            let v = plain(&format!("dropped_{name}_to_{to}"), direction, Kind::Local, lb(l.clone()));
+            assert_eq!(v["forward"], json!(false));
+            relay_plain.push(v);
+        }
+    }
 
     let payload = |name: &str, p: HandshakePayload| -> Value {
         let b = p.encode();
@@ -1285,7 +1366,7 @@ fn cbor() -> Value {
     ];
 
     json!({
-        "description": "CBOR and binary message bodies (docs/proto.md). `relay_plain` = amendments 7: LOCAL/DISPLAY envelopes and whether the phone forwards them in `direction`. `plaintext` = sealed plaintext (type u8 | body) with the link kind that carries it; `fields` = the decoded map (byte strings as hex). Encoders write \"t\" first, then fields in spec order, definite lengths, shortest ints; decoders accept any order and ignore unknown keys. `ignored` must decode without error and be ignored.",
+        "description": "CBOR and binary message bodies (docs/proto.md). `relay_plain` = amendments 7: LOCAL/DISPLAY envelopes and whether the phone forwards them in `direction`. `plaintext` = sealed plaintext (type u8 | body) with the link kind that carries it; `fields` = the decoded map (byte strings as hex). Encoders write \"t\" first, then fields in spec order, definite lengths, shortest ints; decoders accept any order and ignore unknown keys. `ignored` must decode without error and be ignored. `local` `app.begin` also says what was signed (`order`) and with which key (`user`).",
         "commands": commands,
         "events": events,
         "audio": audio,

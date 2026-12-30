@@ -14,6 +14,11 @@
 //!   snapshot, after `endpoint` and on every change), phone → ARC
 //!   `settings.set {key: value, …}` (partial; the ARC answers with a fresh
 //!   `settings`). Keys: [`Settings`]; unknown keys are ignored.
+//! - amendments 32 (#AOS-5), apps that run on the ARC itself: phone → ARC
+//!   `apps {}`, `app.begin {m: bstr, sig: bstr 64}` ([`crate::app`]),
+//!   `app.part {off: uint, b: bstr}`; ARC → phone `apps.list {apps: [{id: text,
+//!   v: uint, h: bstr 8}], free: uint, max: uint}`, `app.next {off: uint}`,
+//!   `app.done {ok: bool, why?: text}`
 
 use ciborium::Value;
 
@@ -131,8 +136,45 @@ pub enum Local {
     Settings(Settings),
     /// Phone → ARC `settings.set {…}`: the keys to change.
     SettingsSet(Settings),
+    /// Phone → ARC `apps {}`: which apps do you have? No answer = an older ARC.
+    Apps,
+    /// ARC → phone `apps.list {…}`: `free` = how many more fit, `max` = the
+    /// largest file in bytes.
+    AppsList {
+        apps: Vec<ArcApp>,
+        free: u32,
+        max: u32,
+    },
+    /// Phone → ARC `app.begin {m, sig}`: a signed order ([`crate::app`]).
+    AppBegin {
+        m: Vec<u8>,
+        sig: [u8; 64],
+    },
+    /// ARC → phone `app.next {off}`: send the file from here.
+    AppNext {
+        off: u32,
+    },
+    /// Phone → ARC `app.part {off, b}`: at most [`crate::app::MAX_PART`] bytes.
+    AppPart {
+        off: u32,
+        b: Vec<u8>,
+    },
+    /// ARC → phone `app.done {ok, why?}`: the order is carried out, or refused
+    /// with `why`: `sig` | `old` | `size` | `full` | `hash` | `bad`.
+    AppDone {
+        refused: Option<String>,
+    },
     /// An unknown `"t"`: ignore it.
     Unknown(String),
+}
+
+/// An app in the ARC's `apps.list`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArcApp {
+    pub id: String,
+    pub version: u32,
+    /// The first 8 bytes of the file's SHA-256.
+    pub hash: [u8; 8],
 }
 
 impl Local {
@@ -149,6 +191,12 @@ impl Local {
             Local::DisplayClear => "display.clear",
             Local::Settings(_) => "settings",
             Local::SettingsSet(_) => "settings.set",
+            Local::Apps => "apps",
+            Local::AppsList { .. } => "apps.list",
+            Local::AppBegin { .. } => "app.begin",
+            Local::AppNext { .. } => "app.next",
+            Local::AppPart { .. } => "app.part",
+            Local::AppDone { .. } => "app.done",
             Local::Unknown(t) => t,
         }
     }
@@ -215,8 +263,39 @@ impl Local {
                     m.push(entry("icons", uint(*icons as u64)));
                 }
             }
-            Local::DisplayClear => {}
+            Local::DisplayClear | Local::Apps => {}
             Local::Settings(s) | Local::SettingsSet(s) => s.encode_into(&mut m)?,
+            Local::AppsList { apps, free, max } => {
+                let app = |a: &ArcApp| {
+                    Value::Map(vec![
+                        entry("id", text(&a.id)),
+                        entry("v", uint(a.version as u64)),
+                        entry("h", Value::Bytes(a.hash.to_vec())),
+                    ])
+                };
+                m.push(entry("apps", Value::Array(apps.iter().map(app).collect())));
+                m.push(entry("free", uint(*free as u64)));
+                m.push(entry("max", uint(*max as u64)));
+            }
+            Local::AppBegin { m: order, sig } => {
+                m.push(entry("m", Value::Bytes(order.clone())));
+                m.push(entry("sig", Value::Bytes(sig.to_vec())));
+            }
+            Local::AppNext { off } => m.push(entry("off", uint(*off as u64))),
+            Local::AppPart { off, b } => {
+                if b.is_empty() || b.len() > crate::app::MAX_PART {
+                    return Err(Error::TooLarge(b.len()));
+                }
+                m.push(entry("off", uint(*off as u64)));
+                m.push(entry("b", Value::Bytes(b.clone())));
+            }
+            Local::AppDone { refused } => {
+                m.push(entry("ok", Value::Bool(refused.is_none())));
+                if let Some(why) = refused {
+                    cbor::check_text(why)?;
+                    m.push(entry("why", text(why)));
+                }
+            }
             Local::Unknown(_) => return Err(Error::Malformed("unknown local")),
         }
         Ok(cbor::to_bytes(&Value::Map(m)))
@@ -293,8 +372,54 @@ impl Local {
             "display.clear" => Local::DisplayClear,
             "settings" => Local::Settings(Settings::decode(m)),
             "settings.set" => Local::SettingsSet(Settings::decode(m)),
+            "apps" => Local::Apps,
+            "apps.list" => Local::AppsList {
+                apps: match cbor::get(m, "apps") {
+                    Some(Value::Array(a)) => a.iter().map(ArcApp::decode).collect::<Result<_>>()?,
+                    _ => return Err(Error::Malformed(W)),
+                },
+                free: req_u32(m, "free")?,
+                max: req_u32(m, "max")?,
+            },
+            "app.begin" => Local::AppBegin {
+                m: req_bytes(m, "m")?,
+                sig: req_bytes(m, "sig")?.try_into().map_err(|_| Error::Malformed(W))?,
+            },
+            "app.next" => Local::AppNext { off: req_u32(m, "off")? },
+            "app.part" => Local::AppPart {
+                off: req_u32(m, "off")?,
+                b: req_bytes(m, "b")?,
+            },
+            "app.done" => Local::AppDone {
+                refused: match cbor::req_bool(m, "ok", W)? {
+                    true => None,
+                    false => Some(cbor::opt_text(m, "why", W)?.unwrap_or_default()),
+                },
+            },
             t => Local::Unknown(t.to_owned()),
         })
+    }
+}
+
+impl ArcApp {
+    fn decode(v: &Value) -> Result<ArcApp> {
+        let m = cbor::map(v, "local")?;
+        Ok(ArcApp {
+            id: cbor::req_text(m, "id", "local")?,
+            version: req_u32(m, "v")?,
+            hash: req_bytes(m, "h")?.try_into().map_err(|_| Error::Malformed("local"))?,
+        })
+    }
+}
+
+fn req_u32(m: &[(Value, Value)], k: &str) -> Result<u32> {
+    u32::try_from(cbor::req_uint(m, k, "local")?).map_err(|_| Error::Malformed("local"))
+}
+
+fn req_bytes(m: &[(Value, Value)], k: &str) -> Result<Vec<u8>> {
+    match cbor::get(m, k) {
+        Some(Value::Bytes(b)) => Ok(b.clone()),
+        _ => Err(Error::Malformed("local")),
     }
 }
 
