@@ -146,6 +146,10 @@ impl Nav {
             if !offered && self.state.module == "local-ai" {
                 self.reset();
             }
+            if !offered {
+                // Opened from Models: back to Models.
+                self.doc_stack.retain(|key| key != "settings:local-ai");
+            }
         }
     }
 
@@ -300,6 +304,13 @@ mod tests {
         assert_eq!(nav.doc_key().as_deref(), Some("settings:local-ai"));
         nav.set_local_ai(false);
         assert_eq!((nav.state.module.as_str(), nav.feed()["kind"].as_str()), ("", Nav::probe(false).feed()["kind"].as_str()));
+        // Opened from Models: Models again.
+        nav.set_local_ai(true);
+        nav.step(&SettingsEvent::Link { target: "~/settings/models".into() });
+        nav.go("settings:local-ai");
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:local-ai"));
+        nav.set_local_ai(false);
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:models"));
         // Any other page stays open.
         nav.set_local_ai(true);
         nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
