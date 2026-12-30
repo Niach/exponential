@@ -520,6 +520,10 @@ impl Attached {
         if let Some(lost) = lost {
             let _ = life.lost.set(lost);
         }
+        // #EXP-2979: asked now, the journal is read for the last minute only
+        // and the reports below can take most of that.
+        let out_of_memory =
+            may_be_memory(lost, child.as_ref()) && eagent::run_scope::memory_killed(&ctx.session_id);
         // 3. Nothing else may publish from here on (the tickers stop).
         self.active.store(false, Ordering::SeqCst);
         if lost.is_some() {
@@ -563,6 +567,13 @@ impl Attached {
                 ctx.outcome.lock().map(|slot| slot.is_some()).unwrap_or(true),
                 ctx.turns_started.load(Ordering::SeqCst),
             );
+        // #EXP-2979: before the `lost` report, which only says "restarted".
+        if out_of_memory {
+            log::warn!("engine: session {} was killed: out of memory", ctx.session_id);
+            if let Err(err) = coding::pickup::device_notice(&*life.work, &ctx.session_id, OUT_OF_MEMORY) {
+                log::warn!("engine: the memory kill of {} not said: {err}", ctx.session_id);
+            }
+        }
         // #EXP-2058: `row_ended` = the last write's reply says the row
         // reads ended (a child's end; never a root chat's, a lost run's or
         // a failed start's, which the server keeps).
@@ -789,6 +800,16 @@ pub(crate) fn lost_reason(
         return busy_at_shutdown.then_some(LostReason::DaemonRestart);
     }
     (!asked && started).then_some(LostReason::ProcessLost)
+}
+
+/// #EXP-2979: what a run that memory killed says in its chat.
+const OUT_OF_MEMORY: &str = "Stopped: this device ran out of memory for its agents.";
+
+/// Whether to ask the journal about a run's end: it went away unasked, by
+/// SIGKILL (both killers' signal; the run's process is the agent itself).
+fn may_be_memory(lost: Option<api::session_device::LostReason>, child: Option<&terminal::pty::ChildExit>) -> bool {
+    lost == Some(api::session_device::LostReason::ProcessLost)
+        && child.is_some_and(|exit| exit.signal.as_deref() == Some("9"))
 }
 
 /// EXP-1675: is this run's turn being cut by its host's suspend (an app
@@ -1612,6 +1633,18 @@ mod tests {
             Ok(EngineCommand::Steer(text)) => assert_eq!(text, "hello world"),
             _ => panic!("expected one steer message"),
         }
+    }
+
+    #[test]
+    fn only_an_unasked_sigkill_may_be_memory() {
+        use api::session_device::LostReason;
+        let exit = |signal: Option<&str>| terminal::pty::ChildExit { code: -1, success: false, signal: signal.map(str::to_string) };
+        assert!(may_be_memory(Some(LostReason::ProcessLost), Some(&exit(Some("9")))));
+        assert!(!may_be_memory(Some(LostReason::ProcessLost), Some(&exit(Some("15")))));
+        assert!(!may_be_memory(Some(LostReason::ProcessLost), Some(&exit(None))), "a crash");
+        assert!(!may_be_memory(Some(LostReason::DaemonRestart), Some(&exit(Some("9")))));
+        assert!(!may_be_memory(None, Some(&exit(Some("9")))), "a person's stop");
+        assert!(!may_be_memory(Some(LostReason::ProcessLost), None));
     }
 
     /// EXP-1675: only a suspend that caught a live turn holds the ticker's
