@@ -25,6 +25,13 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-30-release-0-14-225`,
+    date: `2026-12-30`,
+    title: `Exponential 0.14.225 for Mac, Windows and Linux`,
+    summary: `Claude sessions on Windows continue after a restart.`,
+    body: `- **Claude on Windows**: a session continues again after the background service restarted, for example after an update.`,
+  },
+  {
     id: `2026-12-29-android-0-14-191`,
     date: `2026-12-29`,
     title: `Android 0.14.191`,
