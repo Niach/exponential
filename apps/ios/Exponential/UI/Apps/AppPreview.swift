@@ -66,6 +66,8 @@ struct AppPreview: View {
     var emptyIcon = AppIcons.navApps
     /// #VAPP-251: the app's glyph on `copy.needsUpdate`.
     var glyph = AppIcons.navApps
+    /// #EXP-2999: the editor names the version it could not paint.
+    var needsUpdate = Apps.Copy.needsUpdate
     /// #VAPP-251: the surface key the host refused (a new key = a new try).
     @State private var refusedKey: String?
     /// The scroller's visible height: the surface's viewport, what its
@@ -85,7 +87,7 @@ struct AppPreview: View {
         let surfaceKey = "\(screens.shownKey):\(hostKey)"
         VStack(spacing: 0) {
             if refusedKey == surfaceKey || (envelopeJSON != nil && packageJSON == nil) {
-                EmptyState(title: Apps.Copy.needsUpdate, icon: glyph, size: .page)
+                EmptyState(title: needsUpdate, icon: glyph, size: .page)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
             // #FEED-201: the bar's screens page like every phone tab strip

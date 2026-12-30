@@ -77,9 +77,11 @@ struct ChatEditorSlot {
 /// are the screen's own.
 struct ChatEditorMenu {
     let title: String
-    let publish: Bool
+    /// #EXP-2999: the draft Publish names and sends; nil = no Publish.
+    let publish: Int?
     let export: Bool
     let delete: Bool
+    let onPublish: (Int) -> Void
     let onPick: (SessionScreen.MenuEntry) -> Void
 }
 

@@ -608,7 +608,9 @@ final class AppRecordsTests: XCTestCase {
             "importButton": C.importButton, "title": C.title, "placeholder": C.placeholder, "chooseFile": C.chooseFile,
             "skip": C.skip, "me": C.me, "column": C.column, "issue": C.issue, "rowIssue": C.rowIssue,
             "moreIssues": C.moreIssues, "ready": C.ready, "tooMany": C.tooMany, "noRows": C.noRows,
-            "importAction": C.importAction, "imported": C.imported,
+            "importAction": C.importAction, "importSome": C.importSome, "imported": C.imported,
+            "rows": C.rows, "rowsOne": C.rowsOne, "skipped": C.skipped, "mapping": C.mapping, "row": C.row,
+            "editRow": C.editRow, "step": C.step, "previous": C.previous, "next": C.next,
         ])
         XCTAssertEqual(c["issues"] as? [String: String], [
             "notNumber": S.notNumber, "notInteger": S.notInteger, "notBoolean": S.notBoolean, "notDate": S.notDate,
@@ -618,18 +620,34 @@ final class AppRecordsTests: XCTestCase {
         XCTAssertEqual(c["testIds"] as? [String: String], [
             "button": T.button, "dialog": T.dialog, "text": T.text, "file": T.file, "map": T.map,
             "author": T.author, "preview": T.preview, "error": T.error, "confirm": T.confirm,
+            "skipped": T.skipped, "skippedCount": T.skippedCount, "editRow": T.editRow,
         ])
     }
 
     func testCsvParseCases() throws {
         for item in try csvCases("parseCases") {
             let name = try XCTUnwrap(item["name"] as? String)
-            let expected = AppRecords.CsvTable(
-                header: try XCTUnwrap(item["header"] as? [String], name),
-                rows: try csvRows(item["rows"])
-            )
-            XCTAssertEqual(AppRecords.csvParse(try XCTUnwrap(item["text"] as? String, name)), expected, name)
+            let text = try XCTUnwrap(item["text"] as? String, name)
+            let table = AppRecords.csvParse(text)
+            let rows = try XCTUnwrap(item["rows"] as? [[String: Any]], name)
+            XCTAssertEqual(table.header, item["header"] as? [String], name)
+            XCTAssertEqual(table.rows.map(\.row), rows.map { $0["row"] as? Int }, name)
+            XCTAssertEqual(table.rows.map(\.cells), rows.map { $0["cells"] as? [String] ?? ["missing"] }, name)
+            XCTAssertEqual(table.rows.map { source($0, in: text) }, rows.map { $0["source"] as? String ?? "missing" }, name)
         }
+    }
+
+    private func source(_ row: AppRecords.CsvRow, in text: String) -> String {
+        (text as NSString).substring(with: NSRange(row.source))
+    }
+
+    /// #EXP-2999: the offsets are UTF-16 (a text view's), whatever the line
+    /// ends and however many units or scalars a character takes.
+    func testCsvSourceCountsUTF16Units() {
+        let text = "\u{FEFF}name,note\r\n\u{1F469}\u{200D}\u{1F680} Ada,\u{1F1E9}\u{1F1EA}\r\n\r\nBo,\"a\r\n\"\"\u{1F600}\"\"\"\rCy,e\u{301}\nDi,"
+        XCTAssertEqual(AppRecords.csvParse(text).rows.map { source($0, in: text) }, [
+            "\u{1F469}\u{200D}\u{1F680} Ada,\u{1F1E9}\u{1F1EA}", "Bo,\"a\r\n\"\"\u{1F600}\"\"\"", "Cy,e\u{301}", "Di,",
+        ])
     }
 
     func testCsvAutoMapCases() throws {
@@ -696,9 +714,54 @@ final class AppRecordsTests: XCTestCase {
         }
     }
 
-    func testCsvSummaryCountsTheRowsWithoutIssues() {
-        let issues: [[String]] = [[], ["x"], []]
-        let records = issues.enumerated().map { AppRecords.CsvRecord(row: $0.offset + 2, data: [:], issues: $0.element) }
-        XCTAssertEqual(AppRecords.csvSummary(records), "2 of 3 rows ready")
+    func testCsvCountsCases() throws {
+        for item in try csvCases("countsCases") {
+            let name = try XCTUnwrap(item["name"] as? String)
+            let records = try XCTUnwrap(item["issues"] as? [Int], name).enumerated().map {
+                AppRecords.CsvRecord(row: $0.offset + 2, data: [:], issues: Array(repeating: "x", count: $0.element))
+            }
+            let expected = AppRecords.CsvCounts(
+                rows: try XCTUnwrap(item["rows"] as? String, name), ready: try XCTUnwrap(item["ready"] as? String, name),
+                skipped: item["skipped"] as? String, action: try XCTUnwrap(item["action"] as? String, name)
+            )
+            XCTAssertEqual(AppRecords.csvCounts(records), expected, name)
+            XCTAssertEqual(AppRecords.csvSkipped(records), records.filter { !$0.issues.isEmpty }, name)
+        }
+    }
+
+    func testCsvRowTitleCases() throws {
+        for item in try csvCases("rowTitleCases") {
+            let name = try XCTUnwrap(item["name"] as? String)
+            XCTAssertEqual(
+                AppRecords.csvRowTitle(
+                    fields: try XCTUnwrap(item["fields"] as? [String], name),
+                    data: json(item["data"]).objectValue ?? [:],
+                    cells: try XCTUnwrap(item["cells"] as? [String], name),
+                    mapping: try csvMapping(item["mapping"])
+                ),
+                item["title"] as? String, name
+            )
+        }
+    }
+
+    func testCsvIssueTextCases() throws {
+        for item in try csvCases("issueTextCases") {
+            let issue = try XCTUnwrap(item["issue"] as? String)
+            XCTAssertEqual(
+                AppRecords.csvIssueText(row: try XCTUnwrap(item["row"] as? Int, issue), issue: issue), item["text"] as? String, issue
+            )
+        }
+    }
+
+    func testCsvMappingOpenCases() throws {
+        for item in try csvCases("mappingOpenCases") {
+            let name = try XCTUnwrap(item["name"] as? String)
+            XCTAssertEqual(
+                AppRecords.csvMappingOpen(
+                    required: try XCTUnwrap(item["required"] as? [String], name), mapping: try csvMapping(item["mapping"])
+                ),
+                item["open"] as? Bool, name
+            )
+        }
     }
 }

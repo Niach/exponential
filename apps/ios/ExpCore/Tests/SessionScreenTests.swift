@@ -113,7 +113,8 @@ final class SessionScreenTests: XCTestCase {
                 open: string(input["open"]),
                 counts: SessionScreen.Counts(
                     issues: counts["issues"] ?? 0, sessions: counts["sessions"] ?? 0, results: counts["results"] ?? 0
-                )
+                ),
+                blank: input["blank"] as? Bool ?? false
             )
             let expected = try XCTUnwrap(testCase["expected"] as? NSDictionary, name)
             XCTAssertEqual(json(screen), expected, name)

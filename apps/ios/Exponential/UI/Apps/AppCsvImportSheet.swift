@@ -18,13 +18,15 @@ struct AppCsvImportTarget: Identifiable {
 /// VAPP-228 (fixtures/app-records.json `csvImport`, PHONES): the Data tab's
 /// spreadsheet import, the app import sheet's pattern (`AppImportStep`):
 /// paste a CSV or choose a file (.csv/.tsv/.txt), then map the columns onto
-/// the kind's fields (`AppRecords.csvAutoMap` picks first; a team OWNER also
-/// gets the Author picker FIRST, `Me` then the header), preview the first
-/// `previewRows` rows as the Data tab's rows with their issues (the model's
-/// + eUI `validateRecord` on a row with none), then ONE
-/// `apps.records.batch` (`via: import`) of the ready rows; the toast's Undo
-/// deletes them again. A BAD_REQUEST = the server's message inline; anything
-/// else = the failed-action toast.
+/// the kind's fields (`AppRecords.csvAutoMap` picks first; the fold opens
+/// itself only while a required field has no column; a team OWNER also gets
+/// the Author picker, `Me` then the header). #EXP-2999: the rows the import
+/// leaves out come first, one at a time (the model's issues + eUI
+/// `validateRecord` on a row with none), each with Edit row = its own
+/// characters selected in the text; then the first `previewRows` READY rows
+/// as the Data tab's rows, then ONE `apps.records.batch` (`via: import`) of
+/// the ready rows; the toast's Undo deletes them again. A BAD_REQUEST = the
+/// server's message inline; anything else = the failed-action toast.
 struct AppCsvImportSheet: View {
     let appId: String
     let target: AppCsvImportTarget
@@ -47,8 +49,14 @@ struct AppCsvImportSheet: View {
     @State private var choosing = false
     @State private var submitting = false
     @State private var error: String?
+    @FocusState private var textFocused: Bool
+    /// The mapping's fold (nil = `csvMappingOpen` decides).
+    @State private var mappingFold: Bool?
+    /// The skipped row on the card.
+    @State private var skippedAt = 0
 
     private static let skip = "__skip__"
+    private static let sourceId = "app-csv-source"
 
     private var fields: [String] { AppRecords.dataColumns(target.schema) }
 
@@ -65,66 +73,77 @@ struct AppCsvImportSheet: View {
 
     var body: some View {
         let ready = ready
-        return GlassSheetChrome(title: csvFill(AppRecords.CsvImport.Copy.title, "{kind}", target.kind), headerTrailing: {
-            GlassPill(AppRecords.DataTab.Copy.cancel, mode: .action { dismiss() })
-                .disabled(submitting)
-                .accessibilityIdentifier("app-csv-cancel")
-        }) {
-            VStack(alignment: .leading, spacing: 12) {
-                GlassTextField(
-                    AppRecords.CsvImport.Copy.placeholder,
-                    text: Binding(get: { text }, set: { text = AppImportStep.typed($0, after: text) }),
-                    lines: 6...12,
-                    accessibilityIdentifier: AppRecords.CsvImport.TestIds.text
-                )
-                .font(.expMono(.footnote))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                HStack {
-                    // EXP-1676: web's outline `Button size="sm"` (h-8), not a chip.
-                    Button {
-                        UIApplication.endEditing()
-                        choosing = true
-                    } label: {
-                        GlassSubmitLabel(AppRecords.CsvImport.Copy.chooseFile, small: true, outline: true)
-                            .contentShape(Rectangle())
+        let counts = AppRecords.csvCounts(records)
+        return ScrollViewReader { scroller in
+            GlassSheetChrome(title: csvFill(AppRecords.CsvImport.Copy.title, "{kind}", target.kind), headerTrailing: {
+                GlassPill(AppRecords.DataTab.Copy.cancel, mode: .action { dismiss() })
+                    .disabled(submitting)
+                    .accessibilityIdentifier("app-csv-cancel")
+            }) {
+                VStack(alignment: .leading, spacing: 12) {
+                    GlassTextField(
+                        AppRecords.CsvImport.Copy.placeholder,
+                        text: Binding(get: { text }, set: { text = AppImportStep.typed($0, after: text) }),
+                        lines: 6...12,
+                        accessibilityIdentifier: AppRecords.CsvImport.TestIds.text
+                    )
+                    .font(.expMono(.footnote))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($textFocused)
+                    .id(Self.sourceId)
+                    HStack {
+                        // EXP-1676: web's outline `Button size="sm"` (h-8), not a chip.
+                        Button {
+                            UIApplication.endEditing()
+                            choosing = true
+                        } label: {
+                            GlassSubmitLabel(AppRecords.CsvImport.Copy.chooseFile, small: true, outline: true)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.pressScale)
+                        .fixedSize()
+                        .accessibilityIdentifier(AppRecords.CsvImport.TestIds.file)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.pressScale)
-                    .fixedSize()
-                    .accessibilityIdentifier(AppRecords.CsvImport.TestIds.file)
-                    Spacer(minLength: 0)
+                    if !table.header.isEmpty {
+                        mapSection
+                    }
+                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, records.isEmpty {
+                        Text(AppRecords.CsvImport.Copy.noRows)
+                            .font(.expSubheadline)
+                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .padding(.horizontal, 4)
+                    }
+                    if !records.isEmpty {
+                        previewSection(counts, onEditRow: { editRow($0, scroller: scroller) })
+                    }
+                    // FEED-79: invalid input = inline, never a toast.
+                    if let error {
+                        Text(error)
+                            .font(.exp(size: CGFloat(FeedbackStates.Errors.inlineSize)))
+                            .foregroundStyle(DesignTokens.Semantic.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier(AppRecords.CsvImport.TestIds.error)
+                    }
                 }
-                if !table.header.isEmpty {
-                    mapSection
-                }
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, records.isEmpty {
-                    Text(AppRecords.CsvImport.Copy.noRows)
-                        .font(.expSubheadline)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                        .padding(.horizontal, 4)
-                }
-                if !records.isEmpty {
-                    previewSection
-                }
-                // FEED-79: invalid input = inline, never a toast.
-                if let error {
-                    Text(error)
-                        .font(.exp(size: CGFloat(FeedbackStates.Errors.inlineSize)))
-                        .foregroundStyle(DesignTokens.Semantic.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier(AppRecords.CsvImport.TestIds.error)
+                .padding(16)
+            } primaryAction: {
+                HStack(spacing: 12) {
+                    if let skipped = counts.skipped {
+                        Text(skipped)
+                            .font(.expCaption)
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            .fixedSize()
+                            .accessibilityIdentifier(AppRecords.CsvImport.TestIds.skippedCount)
+                    }
+                    GlassSubmitButton(counts.action, enabled: !tooMany && !ready.isEmpty, loading: submitting) {
+                        runImport()
+                    }
+                    .accessibilityIdentifier(AppRecords.CsvImport.TestIds.confirm)
                 }
             }
-            .padding(16)
-        } primaryAction: {
-            GlassSubmitButton(
-                csvFill(AppRecords.CsvImport.Copy.importAction, "{n}", String(ready.count)),
-                enabled: !tooMany && !ready.isEmpty,
-                loading: submitting
-            ) {
-                runImport()
-            }
-            .accessibilityIdentifier(AppRecords.CsvImport.TestIds.confirm)
         }
         .interactiveDismissDisabled(submitting)
         .accessibilityElement(children: .contain)
@@ -136,6 +155,8 @@ struct AppCsvImportSheet: View {
             if parsed.header != table.header {
                 mapping = AppRecords.csvAutoMap(fields: fields, header: parsed.header)
                 authorColumn = members == nil ? nil : AppRecords.csvAuthorColumn(parsed.header)
+                mappingFold = nil
+                skippedAt = 0
             }
             table = parsed
             recompute()
@@ -153,8 +174,43 @@ struct AppCsvImportSheet: View {
 
     // MARK: - Mapping
 
+    /// The folding `copy.mapping` band over the field pickers, then the
+    /// Author picker.
     private var mapSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let fields = fields
+        let open = mappingFold ?? AppRecords.csvMappingOpen(required: Array(required), mapping: mapping)
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Button { mappingFold = !open } label: {
+                    GlassSectionBand(AppRecords.CsvImport.Copy.mapping, count: fields.count) {
+                        AppIcon(open ? AppIcons.uiChevronDown : AppIcons.uiChevronRight, size: 11, weight: .medium)
+                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .frame(width: 12)
+                    } trailing: {
+                        EmptyView()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(open ? "Expanded" : "Collapsed")
+                .accessibilityIdentifier("app-csv-mapping")
+                if open {
+                    ForEach(fields, id: \.self) { name in
+                        VStack(alignment: .leading, spacing: 6) {
+                            label(name, required: required.contains(name))
+                            columnPicker(
+                                title: name,
+                                value: mapping[name],
+                                none: AppRecords.CsvImport.Copy.skip,
+                                noneFirst: false,
+                                identifier: "app-csv-field-\(name)"
+                            ) { next in
+                                mapping[name] = next
+                            }
+                        }
+                    }
+                }
+            }
             if members != nil {
                 VStack(alignment: .leading, spacing: 6) {
                     label(AppRecords.DataTab.Copy.author, required: true)
@@ -169,20 +225,6 @@ struct AppCsvImportSheet: View {
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(AppRecords.CsvImport.TestIds.author)
-            }
-            ForEach(fields, id: \.self) { name in
-                VStack(alignment: .leading, spacing: 6) {
-                    label(name, required: required.contains(name))
-                    columnPicker(
-                        title: name,
-                        value: mapping[name],
-                        none: AppRecords.CsvImport.Copy.skip,
-                        noneFirst: false,
-                        identifier: "app-csv-field-\(name)"
-                    ) { next in
-                        mapping[name] = next
-                    }
-                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -240,20 +282,39 @@ struct AppCsvImportSheet: View {
 
     // MARK: - Preview
 
-    private var previewSection: some View {
+    /// The counts, the skipped row on the card, then the first ready rows.
+    private func previewSection(_ counts: AppRecords.CsvCounts, onEditRow: @escaping (Int) -> Void) -> some View {
         let fields = fields
-        return VStack(alignment: .leading, spacing: 6) {
-            VStack(spacing: 0) {
-                ForEach(Array(records.prefix(AppRecords.CsvImport.previewRows)), id: \.row) { record in
-                    previewRow(record, fields: fields)
+        let skipped = AppRecords.csvSkipped(records)
+        let step = min(skippedAt, max(skipped.count - 1, 0))
+        let preview = Array(ready.prefix(AppRecords.CsvImport.previewRows))
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(counts.rows)
+                    .fontWeight(.medium)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(counts.ready)
+                    .foregroundStyle(DesignTokens.Semantic.green)
+                if let words = counts.skipped {
+                    Text(words)
+                        .foregroundStyle(DesignTokens.Semantic.red)
                 }
             }
-            .glassSection()
-            Text(AppRecords.csvSummary(records))
-                .font(.expCaption)
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                .padding(.horizontal, 4)
+            .font(.expSubheadline)
+            .monospacedDigit()
+            .padding(.horizontal, 4)
+            if skipped.indices.contains(step) {
+                skippedCard(skipped[step], step: step, total: skipped.count, fields: fields, onEditRow: onEditRow)
+            }
+            if !preview.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(preview, id: \.row) { record in
+                        previewRow(record, fields: fields)
+                    }
+                }
+                .glassSection()
+            }
             if tooMany {
                 Text(csvFill(AppRecords.CsvImport.Copy.tooMany, "{max}", String(AppRecords.CsvImport.maxRows)))
                     .font(.exp(size: CGFloat(FeedbackStates.Errors.inlineSize)))
@@ -266,39 +327,118 @@ struct AppCsvImportSheet: View {
         .accessibilityIdentifier(AppRecords.CsvImport.TestIds.preview)
     }
 
-    /// The Data tab's row look: the first field's cell over the others
-    /// (` · `), then the row's issues (at most `issuesShown`, then `+{n} more`).
+    /// SKIPPED FIRST: one row the import leaves out, wherever it sits in the
+    /// file: its title and row number, Edit row, its issues (at most
+    /// `issuesShown`, then `+{n} more`), and the step through the others.
+    private func skippedCard(
+        _ record: AppRecords.CsvRecord, step: Int, total: Int, fields: [String], onEditRow: @escaping (Int) -> Void
+    ) -> some View {
+        let cells = table.rows.first { $0.row == record.row }?.cells ?? []
+        let title = AppRecords.csvRowTitle(fields: fields, data: record.data, cells: cells, mapping: mapping)
+        let shown = AppRecords.CsvImport.issuesShown
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                AppIcon(AppIcons.uiError, size: AppIcon.Size.medium)
+                    .foregroundStyle(DesignTokens.Semantic.red)
+                Text(title.isEmpty ? AppRecords.DataTab.Copy.emptyTitle : title)
+                    .font(.expSubheadline.weight(.medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(csvFill(AppRecords.CsvImport.Copy.row, "{n}", String(record.row)))
+                    .font(.expCaption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .fixedSize()
+                Spacer(minLength: 0)
+                GlassSubmitButton(AppRecords.CsvImport.Copy.editRow, small: true, outline: true) { onEditRow(record.row) }
+                    .fixedSize()
+                    .accessibilityIdentifier(AppRecords.CsvImport.TestIds.editRow)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(Array(record.issues.prefix(shown).enumerated()), id: \.offset) { _, issue in
+                    Text(AppRecords.csvIssueText(row: record.row, issue: issue))
+                        .foregroundStyle(.white)
+                }
+                if record.issues.count > shown {
+                    Text(csvFill(AppRecords.CsvImport.Copy.moreIssues, "{n}", String(record.issues.count - shown)))
+                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                }
+            }
+            .font(.expSubheadline)
+            .fixedSize(horizontal: false, vertical: true)
+            if total > 1 {
+                HStack(spacing: 4) {
+                    Spacer(minLength: 0)
+                    stepButton(AppIcons.uiChevronLeft, label: AppRecords.CsvImport.Copy.previous, enabled: step > 0) {
+                        skippedAt = step - 1
+                    }
+                    Text(csvFill(csvFill(AppRecords.CsvImport.Copy.step, "{n}", String(step + 1)), "{total}", String(total)))
+                        .font(.expCaption)
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    stepButton(AppIcons.uiChevronRight, label: AppRecords.CsvImport.Copy.next, enabled: step < total - 1) {
+                        skippedAt = step + 1
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .glassSection()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AppRecords.CsvImport.TestIds.skipped)
+    }
+
+    private func stepButton(_ icon: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            GhostIconLabel(icon, enabled: enabled)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+
+    /// EDIT ROW: the row's own characters in the text, selected and in view.
+    private func editRow(_ row: Int, scroller: ScrollViewProxy) {
+        guard let source = table.rows.first(where: { $0.row == row })?.source else { return }
+        textFocused = true
+        Task { @MainActor in
+            // The field takes the focus on a later pass, its text view then
+            // places its own caret.
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(25))
+                guard let view = UIResponder.firstTextView, view.text.utf16.count >= source.upperBound else { continue }
+                let range = NSRange(source)
+                view.selectedRange = range
+                view.scrollRangeToVisible(range)
+                break
+            }
+            withAnimation { scroller.scrollTo(Self.sourceId, anchor: .top) }
+        }
+    }
+
+    /// A ready row in the Data tab's look: the check, then the first field's
+    /// cell over the others (` · `).
     private func previewRow(_ record: AppRecords.CsvRecord, fields: [String]) -> some View {
         let first = fields.first.map { AppRecords.cellText(record.data[$0]) } ?? ""
         let subtitle = fields.dropFirst()
             .map { AppRecords.cellText(record.data[$0]) }
             .filter { !$0.isEmpty }
             .joined(separator: UserMessageCaption.separator)
-        let shown = AppRecords.CsvImport.issuesShown
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(first.isEmpty ? AppRecords.DataTab.Copy.emptyTitle : first)
-                .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(first.isEmpty ? Color.white.opacity(TextOpacity.secondary) : Color.white)
-                .lineLimit(1)
-            if !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+        return HStack(spacing: 8) {
+            AppIcon(AppIcons.uiCheck, size: AppIcon.Size.medium)
+                .foregroundStyle(DesignTokens.Semantic.green)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(first.isEmpty ? AppRecords.DataTab.Copy.emptyTitle : first)
+                    .font(.expSubheadline.weight(.medium))
+                    .foregroundStyle(first.isEmpty ? Color.white.opacity(TextOpacity.secondary) : Color.white)
                     .lineLimit(1)
-            }
-            if !record.issues.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(record.issues.prefix(shown).enumerated()), id: \.offset) { _, issue in
-                        Text(issue)
-                    }
-                    if record.issues.count > shown {
-                        Text(csvFill(AppRecords.CsvImport.Copy.moreIssues, "{n}", String(record.issues.count - shown)))
-                    }
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.expCaption)
+                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .lineLimit(1)
                 }
-                .font(.expMono(.caption))
-                .foregroundStyle(DesignTokens.Semantic.red)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -402,6 +542,19 @@ struct AppCsvImportSheet: View {
             }
         }
     }
+}
+
+private extension UIResponder {
+    private static weak var found: UIResponder?
+
+    /// The text view that has the focus.
+    static var firstTextView: UITextView? {
+        found = nil
+        UIApplication.shared.sendAction(#selector(reportFirst), to: nil, from: nil, for: nil)
+        return found as? UITextView
+    }
+
+    @objc func reportFirst() { UIResponder.found = self }
 }
 
 /// A copy template's `{token}` filled in.
