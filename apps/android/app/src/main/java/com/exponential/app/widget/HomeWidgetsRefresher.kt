@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.exponential.app.AppFront
 import com.exponential.app.MainActivity
 import com.exponential.app.R
 import com.exponential.app.data.auth.AuthRepository
@@ -21,8 +22,12 @@ import com.exponential.app.data.db.MappedRows
 import com.exponential.app.data.db.SessionEntity
 import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.data.db.ExponentialDatabase
+import com.exponential.app.data.db.SharedReads
 import com.exponential.app.data.db.signedInAccountIds
 import com.exponential.app.data.db.scopedQuery
+import com.exponential.app.data.sealed.SealedContent
+import com.exponential.app.data.sealed.SealedKeys
+import com.exponential.app.data.sealed.TreeKeyStore
 import com.exponential.app.domain.Chats
 import com.exponential.app.domain.HomeWidgets
 import com.exponential.app.domain.IssueStatusResolver
@@ -49,11 +54,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -73,15 +81,21 @@ class HomeWidgetsRefresher @Inject constructor(
     private val auth: AuthRepository,
     private val holder: DatabaseHolder,
     private val appWidgets: AppWidgetsRefresher,
+    private val treeKeys: TreeKeyStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val data = MutableStateFlow<Data?>(null)
 
-    private val minuteClock: Flow<Long> = flow {
-        while (true) {
-            emit(System.currentTimeMillis())
-            delay(60_000)
+    // #ERR-59: only while the app is in front ([AppFront]); a hidden one
+    // redraws the ages on the provider's update ([update]).
+    private val minuteClock: Flow<Long> = AppFront.inFront.flatMapLatest { front ->
+        if (!front) return@flatMapLatest emptyFlow()
+        flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                delay(60_000)
+            }
         }
     }
 
@@ -111,7 +125,16 @@ class HomeWidgetsRefresher @Inject constructor(
             // sessions read re-emits about once a second while agents run,
             // so a 1.5 s debounce never fired while the app was open and the
             // widget kept rows answered days ago.
-            placed.flatMapLatest { on -> if (on) widgetData() else flowOf(null) }
+            // #ERR-59: a process Android started in the background (a push, the
+            // provider's update) reads no whole table: [readHidden].
+            combine(placed, AppFront.shown) { on, shown -> on to shown }
+                .flatMapLatest { (on, shown) ->
+                    when {
+                        !on -> flowOf(null)
+                        shown -> widgetData()
+                        else -> emptyFlow()
+                    }
+                }
                 .conflate()
                 .collect {
                     data.value = it
@@ -163,7 +186,7 @@ class HomeWidgetsRefresher @Inject constructor(
             chatInputs,
             auth.accounts.map { accounts -> accounts.firstOrNull { it.id == accountId && it.token != null }?.userId }.distinctUntilChanged(),
             minuteClock,
-        ) { issues, chats, me, now -> build(issues, chats, me, now, sessionCache, digestCache) }
+        ) { issues, chats, me, now -> build(accountId, issues, chats, me, now, sessionCache, digestCache) }
             .distinctUntilChanged()
     }
 
@@ -179,7 +202,50 @@ class HomeWidgetsRefresher @Inject constructor(
         val agents: List<AgentDefinitionEntity>,
     )
 
+    /** The app opens: the sessions kept for a hidden read are over (a widget placed later must not use them). */
+    fun forget() = HomeWidgetPrefs.forgetWaiting(context)
+
+    private val hiddenRead = Mutex()
+
+    /**
+     * #ERR-59: the data in a process that was never on screen: nothing synced
+     * since the app was open, so only the sessions the last read found waiting
+     * are read and opened, and the issues only for a widget that lists them.
+     */
+    private suspend fun readHidden() = hiddenRead.withLock {
+        if (AppFront.shown.value || data.value != null) return@withLock
+        val accounts = auth.accounts.value.filter { it.token != null }
+        SealedKeys.preload(treeKeys.vault, accounts.map { it.id })
+        val manager = AppWidgetManager.getInstance(context)
+        val listsIssues = listOf(HomeWidgetKind.Board, HomeWidgetKind.MyIssues)
+            .any { manager.getAppWidgetIds(ComponentName(context, it.providerClass())).isNotEmpty() }
+        val read = mergeWidgetData(accounts.map { hiddenData(it.id, it.userId, listsIssues) })
+        if (AppFront.shown.value) return@withLock
+        data.value = read
+        drawAll()
+    }
+
+    private suspend fun hiddenData(accountId: String, me: String?, listsIssues: Boolean): Data {
+        val db = holder.database(forAccountId = accountId)
+        val keys = SealedKeys.keys.value
+        val wanted = HomeWidgetPrefs.waiting(context, accountId)?.toList() ?: db.sessionDao().allIds()
+        val sessions = wanted.chunked(SharedReads.PAGE_ROWS).flatMap { page ->
+            db.sessionDao().pageByIds(page).map { SealedContent.session(it, keys) }
+        }
+        val issues = IssueInputs(
+            if (listsIssues) db.issueDao().observeAllBrief().first() else emptyList(),
+            db.boardDao().observeAll().first(),
+            db.issueStatusDao().observeAll().first(),
+            db.teamDao().observeAll().first(),
+        )
+        return build(
+            accountId, issues, ChatInputs(sessions, db.agentDefinitionDao().observeAll().first()), me, System.currentTimeMillis(),
+            MappedRows(SessionEntity::id, SessionTree::session), Chats.DigestMessagesCache(Chats.AgentTimes.None),
+        )
+    }
+
     private fun build(
+        accountId: String,
         issueInputs: IssueInputs,
         chats: ChatInputs,
         me: String?,
@@ -233,6 +299,7 @@ class HomeWidgetsRefresher @Inject constructor(
         // #EXP-2793: waiting cards and title lines only (no agent or app row here).
         val byId = digestCache.read(chats.sessions.map { it.id to it.digest }, whole = emptySet())
         val messages = chats.sessions.flatMap { row -> byId[row.id].orEmpty() }
+        HomeWidgetPrefs.setWaiting(context, accountId, waitingSessionIds(sessionRows, messages))
         val rows = needsYouRead(
             sessions = sessionRows,
             links = emptyList(),
@@ -275,6 +342,7 @@ class HomeWidgetsRefresher @Inject constructor(
         refreshPlaced()
         scope.launch {
             try {
+                if (!AppFront.shown.value) scope.launch { runCatching { readHidden() } }
                 withTimeoutOrNull(FIRST_READ_MS) { data.first { it != null } }
                 draw(kind, ids)
             } finally {
@@ -290,7 +358,7 @@ class HomeWidgetsRefresher @Inject constructor(
         val manager = AppWidgetManager.getInstance(context)
         // #EXP-2760: no read yet (a fresh process): keep what the widget shows;
         // the first read draws every placed widget.
-        val current = data.value ?: return
+        val current = data.value?.agedAt(System.currentTimeMillis()) ?: return
         ids.forEach { id ->
             val views = runCatching { views(kind, id, current, manager) }.getOrNull() ?: return@forEach
             manager.updateAppWidget(id, views)

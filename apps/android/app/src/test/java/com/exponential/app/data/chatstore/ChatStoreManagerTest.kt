@@ -154,7 +154,7 @@ class ChatStoreManagerTest {
     private val lockedIds = mutableSetOf<String>()
     private val tails = SteerTailFiles(File(dir, "steer-tail"))
 
-    private fun manager() = ChatStoreManager(
+    private fun manager(shown: Flow<Boolean> = MutableStateFlow(true)) = ChatStoreManager(
         dataDir = File(dir, "chat-store"),
         tailFiles = tails,
         signedIn = signedIn,
@@ -167,6 +167,7 @@ class ChatStoreManagerTest {
         scope = scope,
         nowMs = { now },
         timings = ChatStoreTimings(writeDebounceMs = 20, messagesDebounceMs = 20, keysDebounceMs = 20, openWaitMs = 5_000, readyWaitMs = 1_000, wipeTries = 2),
+        shown = shown,
     )
 
     private fun session(id: String, deviceId: String = "d1", rootId: String = id, userId: String = "u1", shared: Boolean = false, sealKey: String? = null, teamId: String = "t1") =
@@ -237,6 +238,22 @@ class ChatStoreManagerTest {
         // Another device's session has none of them.
         session("s1", deviceId = "d2")
         assertNull(stores.openTail("s1"))
+    }
+
+    /** #ERR-59: a process a push started reads no messages (nothing synced since the app was open); opening it takes them in. */
+    @Test
+    fun aHiddenStartTakesNoMessagesInUntilTheAppIsOpened() = runBlocking {
+        session("s1")
+        val shown = MutableStateFlow(false)
+        val stores = manager(shown)
+        stores.start()
+        waitUntil("the store open") { stores.openAccountId == "acct1" }
+        rows.messagesStampFlow.value = "1"
+        keys.value += 1
+        delay(300)
+        assertEquals(emptyList<Pair<Long, Int>>(), synchronized(rows.pages) { rows.pages.toList() })
+        shown.value = true
+        waitUntil("the messages taken in") { synchronized(rows.pages) { rows.pages.isNotEmpty() } }
     }
 
     /** An old build's #PERF-9 tail file left on disk. */

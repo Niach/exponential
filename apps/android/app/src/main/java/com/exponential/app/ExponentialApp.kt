@@ -133,6 +133,10 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
         // the ~10s of stale content on open (EXP-264) had degenerated into.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
+                // #ERR-59: what was kept for the hidden app is over: rows change now.
+                appIconBadge.forget()
+                homeWidgetsRefresher.forget()
+                AppFront.set(true)
                 // Order matters and must stay this way (EXP-656): setForeground
                 // stamps lastKickAt, which the steer store fans out to its
                 // connections, and setForeground(true) below then calls
@@ -161,6 +165,7 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
             }
 
             override fun onStop(owner: LifecycleOwner) {
+                AppFront.set(false)
                 // #FEED-219: the app hiding writes every pending composer
                 // draft now (web's `pagehide`).
                 composerDrafts.flushAll()
