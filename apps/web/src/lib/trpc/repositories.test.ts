@@ -160,6 +160,14 @@ describe(`fetchBranchDiff`, () => {
     expect(init.headers.authorization).toBe(`Bearer t0k3n`)
   })
 
+  it(`names each side as one path segment, whatever its characters`, async () => {
+    const fetchImpl = vi.fn<CompareFetch>().mockResolvedValue(jsonResponse(200, { files: [] }))
+    await fetchBranchDiff({ ...base, scope: `r1@7`, base: `a/../b?x=1#y`, branch: `exp/ENC-1`, now: 1_000, fetchImpl })
+    const [url] = fetchImpl.mock.calls[0]
+    expect(new URL(url).pathname).toBe(`/repos/acme/app/compare/a%2F..%2Fb%3Fx%3D1%23y...exp%2FENC-1`)
+    expect(new URL(url).search).toBe(`?per_page=100`)
+  })
+
   it(`returns null when the branch was never pushed (404)`, async () => {
     const fetchImpl = vi
       .fn<CompareFetch>()
