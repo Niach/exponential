@@ -121,6 +121,18 @@ pub struct DcCiRunChip {
 pub struct DcCiFailureSummary {
     pub title: String,
     pub message: String,
+    /// #EXP-2997: only with a recognised diagnostic (`line` is some).
+    pub file: Option<String>,
+    pub test: Option<String>,
+    pub line: Option<i64>,
+    pub exit_code: Option<String>,
+}
+
+impl From<d::CiFailureSummary> for DcCiFailureSummary {
+    fn from(summary: d::CiFailureSummary) -> Self {
+        let d::CiFailureSummary { title, message, file, test, line, exit_code } = summary;
+        Self { title, message, file, test, line: line.map(int), exit_code }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -175,6 +187,8 @@ pub struct DcCiRunLimits {
     pub log_max_lines_phone: i64,
     /// #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
     pub job_filter_above: i64,
+    /// #EXP-2997: the most lines a diagnostic's message takes.
+    pub failure_lines: i64,
 }
 
 /// `devices.runner` with the defaults filled in.
@@ -412,6 +426,7 @@ pub fn ci_run_limits() -> DcResult<DcCiRunLimits> {
             log_max_lines_wide: lines["wide"].as_i64().unwrap_or(32),
             log_max_lines_phone: lines["phone"].as_i64().unwrap_or(20),
             job_filter_above: int(d::job_filter_above()),
+            failure_lines: d::failure_lines() as i64,
         })
     })
 }
@@ -481,10 +496,10 @@ pub fn ci_run_chips(
     })
 }
 
-/// `failureSummary`: `Failed in {job}` and the log's first error line.
+/// `failureSummary`: the failed step's diagnostic, else its first error line.
 #[uniffi::export]
 pub fn ci_run_failure_summary(check: Option<String>, log: Option<String>) -> DcResult<Option<DcCiFailureSummary>> {
-    guard(|| Ok(d::ci_failure_summary(check.as_deref(), log.as_deref()).map(|(title, message)| DcCiFailureSummary { title, message })))
+    guard(|| Ok(d::ci_failure_summary(check.as_deref(), log.as_deref()).map(Into::into)))
 }
 
 /// `defaultJob`: the requested job, else the first failing, running, first.
@@ -598,7 +613,7 @@ pub fn ci_run_page(
                 job.filter(|_| failed).map(|at| jobs[at].check.as_str()),
                 if failed { log.as_deref() } else { None },
             )
-            .map(|(title, message)| DcCiFailureSummary { title, message }),
+            .map(Into::into),
             job_statuses,
             selected: shown,
         })

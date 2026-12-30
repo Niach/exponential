@@ -25,6 +25,8 @@ public enum CiRunView {
         public static let filter = "ci-filter-jobs"
         /// #EXP-2665: a JobGraph node was picked (payload `id`).
         public static let graph = "ci-graph-select"
+        /// #EXP-2997: show the diagnostic's log line (context `job`, `line`).
+        public static let goToLine = "ci-go-to-line"
     }
 
     /// The run page's input (web `CiRunModel`): the synced rows.
@@ -159,7 +161,7 @@ public enum CiRunView {
     /// One job: its head (check name, summary line) over ONE `LogView`
     /// (#EXP-2665: its folding sections the job's steps, the runner writes a
     /// `##[group]` per step), GitHub's job log. #EXP-2439: no Card.
-    private static func jobCard(_ model: Model, _ jobId: String, _ page: CiRun.Page, _ log: String?, _ now: Date, _ phone: Bool) -> CardJSON {
+    private static func jobCard(_ model: Model, _ jobId: String, _ page: CiRun.Page, _ log: String?, _ now: Date, _ phone: Bool, _ anchor: String?) -> CardJSON {
         let ids = CiRun.TestIds.self
         guard let job = model.jobs.first(where: { $0.id == jobId }) else { return node("\(ids.jobCard).\(jobId)", "Stack") }
         let running = job.status != "completed"
@@ -173,7 +175,7 @@ public enum CiRunView {
                 }),
                 "follow": .bool(running),
                 "maxLines": .number(Double(phone ? CiRun.logMaxLinesPhone : CiRun.logMaxLinesWide)),
-            ])
+            ].merging(anchor.map { ["selection": .string($0)] } ?? [:]) { $1 })
         let card = "\(ids.jobCard).\(job.id)"
         let head = node("\(card).head", "Stack", props: [
             "direction": .string("vertical"), "gap": .string("xs"), "align": .string("stretch"),
@@ -184,6 +186,42 @@ public enum CiRunView {
         return node(card, "Stack", props: [
             "direction": .string("vertical"), "gap": .string("md"), "align": .string("stretch"),
         ], children: [head, logNode])
+    }
+
+    /// #EXP-2997 (web `failureNode`): the diagnostic (where, which test, what
+    /// it says) over Go to line; the plain Alert when the log names none.
+    private static func failureNode(_ failure: CiRun.FailureSummary, job: String) -> CardJSON {
+        let id = CiRun.TestIds.failure
+        guard let line = failure.line else {
+            return node(id, "Alert", props: ["type": .string("error"), "title": .string(failure.title), "message": .string(failure.message)])
+        }
+        func text(_ part: String, _ text: String, _ variant: String, _ extra: [String: CardJSON] = [:]) -> CardJSON {
+            node("\(id).\(part)", "Text", props: ["text": .string(text), "variant": .string(variant)].merging(extra) { $1 })
+        }
+        var children: [CardJSON] = [
+            node("\(id).head", "Stack", props: ["direction": .string("horizontal"), "gap": .string("sm"), "align": .string("center")], children: [
+                node("\(id).glyph", "Icon", props: ["name": .string("ci-failed"), "tone": .string("danger"), "size": .string("sm")]),
+                text("title", failure.title, "label", ["tone": .string("danger")]),
+            ]),
+        ]
+        if let file = failure.file { children.append(text("file", file, "code")) }
+        if let test = failure.test { children.append(text("test", test, "label")) }
+        children.append(text("message", failure.message, "code", ["lines": .number(Double(CiRun.failureLines))]))
+        var foot: [CardJSON] = [
+            node(CiRun.TestIds.goToLine, "Button", props: [
+                "label": .string(CiRun.Copy.goToLine.replacingOccurrences(of: "{line}", with: String(line))),
+                "icon": .string("arrow-down"), "variant": .string("outline"), "size": .string("sm"),
+            ], extra: on("press", Events.goToLine, context: ["job": .string(job), "line": .number(Double(line))])),
+        ]
+        if let code = failure.exitCode {
+            foot.append(text("exit", CiRun.Copy.exitCode.replacingOccurrences(of: "{code}", with: code), "muted"))
+        }
+        children.append(node("\(id).foot", "Stack", props: [
+            "direction": .string("horizontal"), "gap": .string("sm"), "align": .string("center"), "justify": .string("between"),
+        ], children: foot))
+        return node(id, "Card", children: [
+            node("\(id).body", "Stack", props: ["direction": .string("vertical"), "gap": .string("sm"), "align": .string("stretch")], children: children),
+        ])
     }
 
     /// The run page (ci-run.json LAYOUT). `log` = the SELECTED job's log text
@@ -197,7 +235,9 @@ public enum CiRunView {
         phone: Bool,
         busy: Busy? = nil,
         jobOpen: Bool = false,
-        filter: String = ""
+        filter: String = "",
+        /// #EXP-2997: the selected job's log line asked for (`lineAnchor`).
+        anchor: String? = nil
     ) -> CardJSON {
         let ids = CiRun.TestIds.self
         let run = model.run
@@ -210,7 +250,7 @@ public enum CiRunView {
         )
         let selected = page.selected
         if phone, jobOpen, let selected {
-            return pageStack([jobCard(model, selected, page, log, now, phone)])
+            return pageStack([jobCard(model, selected, page, log, now, phone, anchor)])
         }
         // #EXP-2169 "one look": no Breadcrumb (the issue page has none).
         var head: [CardJSON] = []
@@ -314,11 +354,7 @@ public enum CiRunView {
             ]))
             return pageStack(children)
         }
-        if let failure = page.failureSummary {
-            children.append(node(ids.failure, "Alert", props: [
-                "type": .string("error"), "title": .string(failure.title), "message": .string(failure.message),
-            ]))
-        }
+        if let failure = page.failureSummary, let selected { children.append(failureNode(failure, job: selected)) }
         if model.jobs.isEmpty { return pageStack(children) }
         let rows = page.jobRows
         // #EXP-2439: the list's head (its counts wrap in full), a filter field
@@ -386,7 +422,7 @@ public enum CiRunView {
             if let selected {
                 grid.append(node(
                     "ci-run-detail", "Box",
-                    children: [jobCard(model, selected, page, log, now, phone)],
+                    children: [jobCard(model, selected, page, log, now, phone, anchor)],
                     extra: ["style": .object(["minWidth": .number(0), "flexDirection": .string("column")])]
                 ))
             }

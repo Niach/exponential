@@ -1,5 +1,5 @@
 {
- "$comment": "#EXP-1804 THE CI RUN PAGE AND RUNNER SECTION AS genUI TREES, the same on every platform (ci-run.json and runner-settings.json say what; this pins HOW, node for node). `detailCases`: inputs of the run page builder (`model` {run, jobs with runnerLabel and steps}, `selected` job id, `log` = the selected job's log as read so far (null = not read), `now`, `phone`, `busy` = the button in flight: rerun | rerunAll | cancel | null, `jobOpen` = a phone drilled into the selected job; #EXP-2172 (the approved redesign): the model also carries the run's title, createdAt, ref, provider, externalUrl, externalAccess, the repository's full name, the PR {number, base} and the author's name) → `tree` (A2UI nested nodes: id, component, props, children, slots, on). `runner`: the runner section (`client`, `caps`, `kind` = the device's desktop | server, `platform`, `settings`, `owner`, `refused` = the last labels entry was refused) → `tree` (#EXP-2816: an unsupported device whose runner is off = one muted Text, runner-settings.json). `after`: a control event of the section (`event` id, `payload`) on `current` settings → the `settings` to write (null = nothing to write) and `refused`. The reference is apps/web/src/lib/ci-run-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-run-view.ts` and review the diff. #EXP-2214: the model may carry `context` (ci-page.json `ciRunContext`): its kind Badge leads the chip strip, a merge queue run's title falls back to its batch title, and its What happened Section (`ci-run-outcome`) sits under the bar; ci-open-pr {pr} opens a PR, Open log fires ci-select-job {job}. #EXP-2439: `filter` (default empty) = the jobs filter field's text: the rows are those whose title holds it (trimmed, any case), a muted `ci-run-jobs-none` (copy.noJobMatches) when none; the list is a head Stack (`ci-run-jobs-title` + the counts as a wrapping `ci-run-jobs-caption`), the search Input `ci-run-jobs-filter` (only above ci-run.json `jobFilterAbove` jobs; hidden, it filters nothing; variant box, its text kept in renderer data `/jobFilter`; `change` fires ci-filter-jobs, payload value = the text, the host rebuilds with it), and the title-less Section; wide, the list sits in the ScrollArea `ci-run-jobs-scroll` (maxHeight 560). #EXP-2439: the selected job is no Card: `ci-run-job-card.<id>` is a Stack (gap md) of its head (`.head`: a `title` Text `.title` = the check name over a `muted` Text `.summary` = jobSummary) and its log. #EXP-2665 (\"just like in github\"): the wide page adds `ci-run-graph` (a `JobGraph`, ci-run.json `ciJobGraph`, `value` = the selected job, `select` → ci-graph-select) between the bar and the jobs grid when the run has more than one job; the selected job (`ci-run-job-card.<id>`) is its head over ONE `LogView` `ci-run-log.<id>` (lines, sections = ci-run.json `ciLogSections`, follow, maxLines), no Trace and no CodeBlock; the muted copy.emptyLog stays for a finished job without a log. No Fix button (ci-run.json #EXP-2665).",
+ "$comment": "#EXP-1804 THE CI RUN PAGE AND RUNNER SECTION AS genUI TREES, the same on every platform (ci-run.json and runner-settings.json say what; this pins HOW, node for node). `detailCases`: inputs of the run page builder (`model` {run, jobs with runnerLabel and steps}, `selected` job id, `log` = the selected job's log as read so far (null = not read), `now`, `phone`, `busy` = the button in flight: rerun | rerunAll | cancel | null, `jobOpen` = a phone drilled into the selected job; #EXP-2997 `anchor` = the selected job's log line asked for (LogView's `selection`), absent = none; #EXP-2172 (the approved redesign): the model also carries the run's title, createdAt, ref, provider, externalUrl, externalAccess, the repository's full name, the PR {number, base} and the author's name) → `tree` (A2UI nested nodes: id, component, props, children, slots, on). `runner`: the runner section (`client`, `caps`, `kind` = the device's desktop | server, `platform`, `settings`, `owner`, `refused` = the last labels entry was refused) → `tree` (#EXP-2816: an unsupported device whose runner is off = one muted Text, runner-settings.json). `after`: a control event of the section (`event` id, `payload`) on `current` settings → the `settings` to write (null = nothing to write) and `refused`. The reference is apps/web/src/lib/ci-run-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-run-view.ts` and review the diff. #EXP-2214: the model may carry `context` (ci-page.json `ciRunContext`): its kind Badge leads the chip strip, a merge queue run's title falls back to its batch title, and its What happened Section (`ci-run-outcome`) sits under the bar; ci-open-pr {pr} opens a PR, Open log fires ci-select-job {job}. #EXP-2439: `filter` (default empty) = the jobs filter field's text: the rows are those whose title holds it (trimmed, any case), a muted `ci-run-jobs-none` (copy.noJobMatches) when none; the list is a head Stack (`ci-run-jobs-title` + the counts as a wrapping `ci-run-jobs-caption`), the search Input `ci-run-jobs-filter` (only above ci-run.json `jobFilterAbove` jobs; hidden, it filters nothing; variant box, its text kept in renderer data `/jobFilter`; `change` fires ci-filter-jobs, payload value = the text, the host rebuilds with it), and the title-less Section; wide, the list sits in the ScrollArea `ci-run-jobs-scroll` (maxHeight 560). #EXP-2439: the selected job is no Card: `ci-run-job-card.<id>` is a Stack (gap md) of its head (`.head`: a `title` Text `.title` = the check name over a `muted` Text `.summary` = jobSummary) and its log. #EXP-2665 (\"just like in github\"): the wide page adds `ci-run-graph` (a `JobGraph`, ci-run.json `ciJobGraph`, `value` = the selected job, `select` → ci-graph-select) between the bar and the jobs grid when the run has more than one job; the selected job (`ci-run-job-card.<id>`) is its head over ONE `LogView` `ci-run-log.<id>` (lines, sections = ci-run.json `ciLogSections`, follow, maxLines), no Trace and no CodeBlock; the muted copy.emptyLog stays for a finished job without a log. No Fix button (ci-run.json #EXP-2665).",
  "queueSpecimen": {
   "$comment": "#EXP-2214: the `?dev=ci-run-queue` specimen (a merge queue run: its batch, What happened, Open log); the inputs of its detailCases case.",
   "model": {
@@ -1580,12 +1580,115 @@
      },
      {
       "id": "ci-run-failure",
-      "component": "Alert",
-      "props": {
-       "type": "error",
-       "title": "Failed in test (linux)",
-       "message": "exited with code 1"
-      }
+      "component": "Card",
+      "children": [
+       {
+        "id": "ci-run-failure.body",
+        "component": "Stack",
+        "props": {
+         "direction": "vertical",
+         "gap": "sm",
+         "align": "stretch"
+        },
+        "children": [
+         {
+          "id": "ci-run-failure.head",
+          "component": "Stack",
+          "props": {
+           "direction": "horizontal",
+           "gap": "sm",
+           "align": "center"
+          },
+          "children": [
+           {
+            "id": "ci-run-failure.glyph",
+            "component": "Icon",
+            "props": {
+             "name": "ci-failed",
+             "tone": "danger",
+             "size": "sm"
+            }
+           },
+           {
+            "id": "ci-run-failure.title",
+            "component": "Text",
+            "props": {
+             "text": "test (linux) · Unit tests",
+             "variant": "label",
+             "tone": "danger"
+            }
+           }
+          ]
+         },
+         {
+          "id": "ci-run-failure.file",
+          "component": "Text",
+          "props": {
+           "text": "src/lib/ci/train.test.ts",
+           "variant": "code"
+          }
+         },
+         {
+          "id": "ci-run-failure.test",
+          "component": "Text",
+          "props": {
+           "text": "squashes each PR in order",
+           "variant": "label"
+          }
+         },
+         {
+          "id": "ci-run-failure.message",
+          "component": "Text",
+          "props": {
+           "text": "AssertionError: expected 'conflict' to be 'composed'",
+           "variant": "code",
+           "lines": 6
+          }
+         },
+         {
+          "id": "ci-run-failure.foot",
+          "component": "Stack",
+          "props": {
+           "direction": "horizontal",
+           "gap": "sm",
+           "align": "center",
+           "justify": "between"
+          },
+          "children": [
+           {
+            "id": "ci-run-go-to-line",
+            "component": "Button",
+            "props": {
+             "label": "Go to line 6",
+             "icon": "arrow-down",
+             "variant": "outline",
+             "size": "sm"
+            },
+            "on": {
+             "press": {
+              "event": {
+               "name": "ci-go-to-line",
+               "context": {
+                "job": "j2",
+                "line": 6
+               }
+              }
+             }
+            }
+           },
+           {
+            "id": "ci-run-failure.exit",
+            "component": "Text",
+            "props": {
+             "text": "Exit code 1",
+             "variant": "muted"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
      },
      {
       "id": "ci-run-jobs-list",
@@ -2039,12 +2142,115 @@
      },
      {
       "id": "ci-run-failure",
-      "component": "Alert",
-      "props": {
-       "type": "error",
-       "title": "Failed in test (linux)",
-       "message": "exited with code 1"
-      }
+      "component": "Card",
+      "children": [
+       {
+        "id": "ci-run-failure.body",
+        "component": "Stack",
+        "props": {
+         "direction": "vertical",
+         "gap": "sm",
+         "align": "stretch"
+        },
+        "children": [
+         {
+          "id": "ci-run-failure.head",
+          "component": "Stack",
+          "props": {
+           "direction": "horizontal",
+           "gap": "sm",
+           "align": "center"
+          },
+          "children": [
+           {
+            "id": "ci-run-failure.glyph",
+            "component": "Icon",
+            "props": {
+             "name": "ci-failed",
+             "tone": "danger",
+             "size": "sm"
+            }
+           },
+           {
+            "id": "ci-run-failure.title",
+            "component": "Text",
+            "props": {
+             "text": "test (linux) · Unit tests",
+             "variant": "label",
+             "tone": "danger"
+            }
+           }
+          ]
+         },
+         {
+          "id": "ci-run-failure.file",
+          "component": "Text",
+          "props": {
+           "text": "src/lib/ci/train.test.ts",
+           "variant": "code"
+          }
+         },
+         {
+          "id": "ci-run-failure.test",
+          "component": "Text",
+          "props": {
+           "text": "squashes each PR in order",
+           "variant": "label"
+          }
+         },
+         {
+          "id": "ci-run-failure.message",
+          "component": "Text",
+          "props": {
+           "text": "AssertionError: expected 'conflict' to be 'composed'",
+           "variant": "code",
+           "lines": 6
+          }
+         },
+         {
+          "id": "ci-run-failure.foot",
+          "component": "Stack",
+          "props": {
+           "direction": "horizontal",
+           "gap": "sm",
+           "align": "center",
+           "justify": "between"
+          },
+          "children": [
+           {
+            "id": "ci-run-go-to-line",
+            "component": "Button",
+            "props": {
+             "label": "Go to line 6",
+             "icon": "arrow-down",
+             "variant": "outline",
+             "size": "sm"
+            },
+            "on": {
+             "press": {
+              "event": {
+               "name": "ci-go-to-line",
+               "context": {
+                "job": "j2",
+                "line": 6
+               }
+              }
+             }
+            }
+           },
+           {
+            "id": "ci-run-failure.exit",
+            "component": "Text",
+            "props": {
+             "text": "Exit code 1",
+             "variant": "muted"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
      },
      {
       "id": "ci-run-graph",
@@ -2931,6 +3137,205 @@
      }
     ]
    }
+  },
+  {
+   "name": "#EXP-2997 phone, Go to line drilled into the job at the diagnostic's line",
+   "model": {
+    "run": {
+     "id": "r12",
+     "number": 12,
+     "name": "ci",
+     "state": "failure",
+     "error": null,
+     "sha": "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
+     "startedAt": "2026-11-13T10:00:00.000Z",
+     "completedAt": "2026-11-13T10:12:40.000Z",
+     "ref": "exp/APP-33",
+     "provider": "exponential",
+     "externalUrl": null,
+     "externalAccess": null,
+     "createdAt": "2026-11-13T10:00:00.000Z",
+     "title": "Mirror prunes deleted branches"
+    },
+    "repository": "acme/engine",
+    "pullRequest": {
+     "number": 213,
+     "base": "main"
+    },
+    "author": "Mara Lind",
+    "jobs": [
+     {
+      "id": "j1",
+      "check": "build",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": [],
+      "key": "build",
+      "needs": []
+     },
+     {
+      "id": "j2",
+      "check": "test (linux)",
+      "position": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:04:15.000Z",
+      "completedAt": "2026-11-13T10:12:40.000Z",
+      "steps": [
+       {
+        "name": "Checkout",
+        "status": "completed",
+        "conclusion": "success",
+        "startedAt": 1794564255000,
+        "completedAt": 1794564259000
+       },
+       {
+        "name": "Install",
+        "status": "completed",
+        "conclusion": "success",
+        "startedAt": 1794564259000,
+        "completedAt": 1794564301000
+       },
+       {
+        "name": "Unit tests",
+        "status": "completed",
+        "conclusion": "failure",
+        "startedAt": 1794564301000,
+        "completedAt": 1794564760000
+       },
+       {
+        "name": "Upload report",
+        "status": "completed",
+        "conclusion": "skipped",
+        "startedAt": null,
+        "completedAt": null
+       }
+      ],
+      "key": "test",
+      "needs": [
+       "build"
+      ]
+     },
+     {
+      "id": "j3",
+      "check": "deploy",
+      "position": 2,
+      "status": "completed",
+      "conclusion": "skipped",
+      "reason": "needs",
+      "runnerLabel": null,
+      "startedAt": null,
+      "completedAt": "2026-11-13T10:12:40.000Z",
+      "steps": [],
+      "key": "deploy",
+      "needs": [
+       "test"
+      ]
+     }
+    ]
+   },
+   "selected": "j2",
+   "log": "##[group]Checkout 8f3c2a9d1e7b\n##[endgroup]\n##[group]Install\nbun install v1.3.14\n1652 packages installed [611.00ms]\n##[endgroup]\n##[group]Unit tests\n\u001b[32m✓\u001b[0m src/lib/ci/state.test.ts (6 tests) 12ms\n\u001b[32m✓\u001b[0m src/lib/ci/logs.test.ts (3 tests) 9ms\n\u001b[31m×\u001b[0m src/lib/ci/train.test.ts > squashes each PR in order\n  AssertionError: expected 'conflict' to be 'composed'\n Test Files  1 failed | 2 passed (3)\n##[error]exited with code 1\n##[endgroup]\n",
+   "now": "2026-11-13T10:14:00.000Z",
+   "phone": true,
+   "busy": null,
+   "jobOpen": true,
+   "tree": {
+    "id": "ci-run",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "lg",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "ci-run-job-card.j2",
+      "component": "Stack",
+      "props": {
+       "direction": "vertical",
+       "gap": "md",
+       "align": "stretch"
+      },
+      "children": [
+       {
+        "id": "ci-run-job-card.j2.head",
+        "component": "Stack",
+        "props": {
+         "direction": "vertical",
+         "gap": "xs",
+         "align": "stretch"
+        },
+        "children": [
+         {
+          "id": "ci-run-job-card.j2.title",
+          "component": "Text",
+          "props": {
+           "text": "test (linux)",
+           "variant": "title"
+          }
+         },
+         {
+          "id": "ci-run-job-card.j2.summary",
+          "component": "Text",
+          "props": {
+           "text": "Failed after 8m 25s on mint",
+           "variant": "muted"
+          }
+         }
+        ]
+       },
+       {
+        "id": "ci-run-log.j2",
+        "component": "LogView",
+        "props": {
+         "lines": [
+          "##[group]Checkout 8f3c2a9d1e7b",
+          "##[endgroup]",
+          "##[group]Install",
+          "bun install v1.3.14",
+          "1652 packages installed [611.00ms]",
+          "##[endgroup]",
+          "##[group]Unit tests",
+          "\u001b[32m✓\u001b[0m src/lib/ci/state.test.ts (6 tests) 12ms",
+          "\u001b[32m✓\u001b[0m src/lib/ci/logs.test.ts (3 tests) 9ms",
+          "\u001b[31m×\u001b[0m src/lib/ci/train.test.ts > squashes each PR in order",
+          "  AssertionError: expected 'conflict' to be 'composed'",
+          " Test Files  1 failed | 2 passed (3)",
+          "##[error]exited with code 1",
+          "##[endgroup]"
+         ],
+         "sections": [
+          {
+           "status": "passed",
+           "duration": "4s"
+          },
+          {
+           "status": "passed",
+           "duration": "42s"
+          },
+          {
+           "status": "failed",
+           "duration": "7m 39s"
+          }
+         ],
+         "follow": false,
+         "selection": "L6",
+         "maxLines": 20
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "anchor": "L6"
   },
   {
    "name": "#EXP-2665 #EXP-2214 a merge queue run: its batch, What happened, Open log",
@@ -3879,12 +4284,115 @@
      },
      {
       "id": "ci-run-failure",
-      "component": "Alert",
-      "props": {
-       "type": "error",
-       "title": "Failed in test (linux)",
-       "message": "exited with code 1"
-      }
+      "component": "Card",
+      "children": [
+       {
+        "id": "ci-run-failure.body",
+        "component": "Stack",
+        "props": {
+         "direction": "vertical",
+         "gap": "sm",
+         "align": "stretch"
+        },
+        "children": [
+         {
+          "id": "ci-run-failure.head",
+          "component": "Stack",
+          "props": {
+           "direction": "horizontal",
+           "gap": "sm",
+           "align": "center"
+          },
+          "children": [
+           {
+            "id": "ci-run-failure.glyph",
+            "component": "Icon",
+            "props": {
+             "name": "ci-failed",
+             "tone": "danger",
+             "size": "sm"
+            }
+           },
+           {
+            "id": "ci-run-failure.title",
+            "component": "Text",
+            "props": {
+             "text": "test (linux) · Unit tests",
+             "variant": "label",
+             "tone": "danger"
+            }
+           }
+          ]
+         },
+         {
+          "id": "ci-run-failure.file",
+          "component": "Text",
+          "props": {
+           "text": "src/lib/ci/train.test.ts",
+           "variant": "code"
+          }
+         },
+         {
+          "id": "ci-run-failure.test",
+          "component": "Text",
+          "props": {
+           "text": "squashes each PR in order",
+           "variant": "label"
+          }
+         },
+         {
+          "id": "ci-run-failure.message",
+          "component": "Text",
+          "props": {
+           "text": "AssertionError: expected 'conflict' to be 'composed'",
+           "variant": "code",
+           "lines": 6
+          }
+         },
+         {
+          "id": "ci-run-failure.foot",
+          "component": "Stack",
+          "props": {
+           "direction": "horizontal",
+           "gap": "sm",
+           "align": "center",
+           "justify": "between"
+          },
+          "children": [
+           {
+            "id": "ci-run-go-to-line",
+            "component": "Button",
+            "props": {
+             "label": "Go to line 6",
+             "icon": "arrow-down",
+             "variant": "outline",
+             "size": "sm"
+            },
+            "on": {
+             "press": {
+              "event": {
+               "name": "ci-go-to-line",
+               "context": {
+                "job": "j2",
+                "line": 6
+               }
+              }
+             }
+            }
+           },
+           {
+            "id": "ci-run-failure.exit",
+            "component": "Text",
+            "props": {
+             "text": "Exit code 1",
+             "variant": "muted"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
      },
      {
       "id": "ci-run-graph",
@@ -4547,12 +5055,115 @@
      },
      {
       "id": "ci-run-failure",
-      "component": "Alert",
-      "props": {
-       "type": "error",
-       "title": "Failed in test (linux)",
-       "message": "exited with code 1"
-      }
+      "component": "Card",
+      "children": [
+       {
+        "id": "ci-run-failure.body",
+        "component": "Stack",
+        "props": {
+         "direction": "vertical",
+         "gap": "sm",
+         "align": "stretch"
+        },
+        "children": [
+         {
+          "id": "ci-run-failure.head",
+          "component": "Stack",
+          "props": {
+           "direction": "horizontal",
+           "gap": "sm",
+           "align": "center"
+          },
+          "children": [
+           {
+            "id": "ci-run-failure.glyph",
+            "component": "Icon",
+            "props": {
+             "name": "ci-failed",
+             "tone": "danger",
+             "size": "sm"
+            }
+           },
+           {
+            "id": "ci-run-failure.title",
+            "component": "Text",
+            "props": {
+             "text": "test (linux) · Unit tests",
+             "variant": "label",
+             "tone": "danger"
+            }
+           }
+          ]
+         },
+         {
+          "id": "ci-run-failure.file",
+          "component": "Text",
+          "props": {
+           "text": "src/lib/ci/train.test.ts",
+           "variant": "code"
+          }
+         },
+         {
+          "id": "ci-run-failure.test",
+          "component": "Text",
+          "props": {
+           "text": "squashes each PR in order",
+           "variant": "label"
+          }
+         },
+         {
+          "id": "ci-run-failure.message",
+          "component": "Text",
+          "props": {
+           "text": "AssertionError: expected 'conflict' to be 'composed'",
+           "variant": "code",
+           "lines": 6
+          }
+         },
+         {
+          "id": "ci-run-failure.foot",
+          "component": "Stack",
+          "props": {
+           "direction": "horizontal",
+           "gap": "sm",
+           "align": "center",
+           "justify": "between"
+          },
+          "children": [
+           {
+            "id": "ci-run-go-to-line",
+            "component": "Button",
+            "props": {
+             "label": "Go to line 6",
+             "icon": "arrow-down",
+             "variant": "outline",
+             "size": "sm"
+            },
+            "on": {
+             "press": {
+              "event": {
+               "name": "ci-go-to-line",
+               "context": {
+                "job": "j2",
+                "line": 6
+               }
+              }
+             }
+            }
+           },
+           {
+            "id": "ci-run-failure.exit",
+            "component": "Text",
+            "props": {
+             "text": "Exit code 1",
+             "variant": "muted"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
      },
      {
       "id": "ci-run-jobs-list",

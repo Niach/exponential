@@ -191,6 +191,8 @@ pub(crate) const EVENT_MENU: &str = "ci-run-menu";
 pub(crate) const EVENT_FILTER: &str = "ci-filter-jobs";
 /// #EXP-2665: a JobGraph node was picked (payload `id`).
 pub(crate) const EVENT_GRAPH: &str = "ci-graph-select";
+/// #EXP-2997: show the diagnostic's log line (context `job`, `line`).
+pub(crate) const EVENT_GO_TO_LINE: &str = "ci-go-to-line";
 
 /// The run page's input (ci-run-view.json `ciRun`).
 pub(crate) struct PageInput<'a> {
@@ -214,6 +216,8 @@ pub(crate) struct PageInput<'a> {
     pub job_open: bool,
     /// #EXP-2439: the jobs filter field's text (empty = every job).
     pub filter: &'a str,
+    /// #EXP-2997: the selected job's log line asked for (`ci_line_anchor`).
+    pub anchor: Option<&'a str>,
     /// #EXP-2214 (ci-page.json `ciRunContext`): its kind (a Badge first in
     /// the chips), a merge queue run's batch title and What happened.
     pub context: Option<&'a domain::ci_page::CiRunContext>,
@@ -243,7 +247,7 @@ fn job_card(input: &PageInput, job: &CiJobRow, log: Option<&str>) -> Value {
     } else {
         let max_lines = model::CI_RUN["logMaxLines"][if input.phone { "phone" } else { "wide" }].clone();
         let steps = model::ci_steps_of(job.steps.as_ref());
-        json!({
+        let mut node = json!({
             "id": log_id,
             "component": "LogView",
             "props": {
@@ -252,7 +256,11 @@ fn job_card(input: &PageInput, job: &CiJobRow, log: Option<&str>) -> Value {
                 "follow": running,
                 "maxLines": max_lines,
             },
-        })
+        });
+        if let Some(anchor) = input.anchor {
+            node["props"]["selection"] = json!(anchor);
+        }
+        node
     };
     let children = vec![log_node];
     let runner = (input.runner_label)(job);
@@ -270,6 +278,48 @@ fn job_card(input: &PageInput, job: &CiJobRow, log: Option<&str>) -> Value {
     let mut all = vec![head];
     all.extend(children);
     json!({"id": card, "component": "Stack", "props": {"direction": "vertical", "gap": "md", "align": "stretch"}, "children": all})
+}
+
+/// #EXP-2997 (web `failureNode`): the diagnostic (where, which test, what it
+/// says) over Go to line; the plain Alert when the log names none.
+fn failure_node(failure: &model::CiFailureSummary, job: &str) -> Value {
+    let id = model::test_id("failure");
+    let Some(line) = failure.line else {
+        return json!({"id": id, "component": "Alert", "props": {"type": "error", "title": failure.title, "message": failure.message}});
+    };
+    let text = |part: &str, text: &str, variant: &str| json!({"id": format!("{id}.{part}"), "component": "Text", "props": {"text": text, "variant": variant}});
+    let mut children = vec![json!({
+        "id": format!("{id}.head"),
+        "component": "Stack",
+        "props": {"direction": "horizontal", "gap": "sm", "align": "center"},
+        "children": [
+            {"id": format!("{id}.glyph"), "component": "Icon", "props": {"name": domain::ci_page::status_tone(model::CiRunStatus::Failed).0, "tone": "danger", "size": "sm"}},
+            {"id": format!("{id}.title"), "component": "Text", "props": {"text": failure.title, "variant": "label", "tone": "danger"}},
+        ],
+    })];
+    children.extend(failure.file.as_deref().map(|file| text("file", file, "code")));
+    children.extend(failure.test.as_deref().map(|test| text("test", test, "label")));
+    let mut message = text("message", &failure.message, "code");
+    message["props"]["lines"] = json!(model::failure_lines());
+    children.push(message);
+    let mut foot = vec![json!({
+        "id": model::test_id("goToLine"),
+        "component": "Button",
+        "props": {"label": model::copy("failure.goToLine").replace("{line}", &line.to_string()), "icon": "arrow-down", "variant": "outline", "size": "sm"},
+        "on": {"press": {"event": {"name": EVENT_GO_TO_LINE, "context": {"job": job, "line": line}}}},
+    })];
+    foot.extend(failure.exit_code.as_deref().map(|code| text("exit", &model::copy("failure.exitCode").replace("{code}", code), "muted")));
+    children.push(json!({
+        "id": format!("{id}.foot"),
+        "component": "Stack",
+        "props": {"direction": "horizontal", "gap": "sm", "align": "center", "justify": "between"},
+        "children": foot,
+    }));
+    json!({
+        "id": id,
+        "component": "Card",
+        "children": [{"id": format!("{id}.body"), "component": "Stack", "props": {"direction": "vertical", "gap": "sm", "align": "stretch"}, "children": children}],
+    })
 }
 
 /// #EXP-2439: where the jobs filter field keeps its text (renderer data).
@@ -433,8 +483,8 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         .as_deref()
         .and_then(job_of)
         .filter(|job| model::ci_job_status(&job.status, job.conclusion.as_deref()) == model::CiRunStatus::Failed);
-    if let Some((title, message)) = model::ci_failure_summary(failed.map(|job| job.check.as_str()), failed.and(input.log)) {
-        children.push(json!({"id": id("failure"), "component": "Alert", "props": {"type": "error", "title": title, "message": message}}));
+    if let Some((job, failure)) = failed.and_then(|job| Some((job, model::ci_failure_summary(Some(&job.check), input.log)?))) {
+        children.push(failure_node(&failure, &job.id));
     }
     if input.jobs.is_empty() {
         return page(children);
@@ -606,6 +656,8 @@ pub(crate) struct CiRunView {
     busy: Option<&'static str>,
     /// #EXP-2439: the jobs filter field's text.
     filter: String,
+    /// #EXP-2997: the log line asked for, of one job.
+    asked: Option<(String, String)>,
     /// #EXP-2724: a finished run's jobs read on demand (the run they are of).
     read_jobs: Option<(String, Vec<CiJobRow>)>,
     /// The `ci.runJobs` read in flight (the run it reads).
@@ -656,6 +708,7 @@ impl CiRunView {
             tail: None,
             busy: None,
             filter: String::new(),
+            asked: None,
             read_jobs: None,
             reading: None,
             view,
@@ -677,6 +730,13 @@ impl CiRunView {
 
     fn on_action(&mut self, event: ActionEvent, cx: &mut Context<Self>) {
         match event.name.as_str() {
+            EVENT_GO_TO_LINE => {
+                if let (Some(job), Some(line)) = (event.context["job"].as_str(), event.context["line"].as_f64()) {
+                    let anchor = model::ci_line_anchor(line as i64, self.anchor_of(Some(job)));
+                    self.asked = Some((job.to_string(), anchor));
+                    cx.notify();
+                }
+            }
             EVENT_SELECT => {
                 // A phone fold closing selects nothing new.
                 if event.context["open"].as_bool() != Some(false) {
@@ -724,6 +784,11 @@ impl CiRunView {
             }
             _ => {}
         }
+    }
+
+    /// #EXP-2997: the log line asked for of the job `selected`.
+    fn anchor_of(&self, selected: Option<&str>) -> Option<&str> {
+        self.asked.as_ref().filter(|(job, _)| Some(job.as_str()) == selected).map(|(_, anchor)| anchor.as_str())
     }
 
     fn run_id(&self) -> Option<String> {
@@ -878,6 +943,7 @@ impl CiRunView {
                     author: specimen["author"].as_str(),
                     job_open: false,
                     filter: &self.filter,
+                    anchor: self.anchor_of(selected.as_deref()),
                     context: context.as_ref(),
                     runner_label: &|job| job.runner_device_id.clone(),
                 }))
@@ -923,6 +989,7 @@ impl CiRunView {
                     author: author.as_deref(),
                     job_open: false,
                     filter: &self.filter,
+                    anchor: self.anchor_of(selected.as_deref()),
                     context: Some(&context),
                     runner_label: &label,
                 });
@@ -1440,6 +1507,7 @@ mod tests {
             author: model_json["author"].as_str(),
             job_open: case["jobOpen"].as_bool() == Some(true),
             filter: case["filter"].as_str().unwrap_or_default(),
+            anchor: case["anchor"].as_str(),
             context: context.as_ref(),
             runner_label: &|job| job.runner_device_id.clone(),
         })

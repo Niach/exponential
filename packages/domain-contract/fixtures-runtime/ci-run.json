@@ -49,7 +49,10 @@
       "on": " on {runner}"
     },
     "failure": {
-      "title": "Failed in {job}"
+      "title": "Failed in {job}",
+      "step": "{job} · {step}",
+      "goToLine": "Go to line {line}",
+      "exitCode": "Exit code {code}"
     }
   },
   "liveTailMs": 2000,
@@ -71,7 +74,8 @@
     "chips": "ci-run-chips",
     "more": "ci-run-more",
     "failure": "ci-run-failure",
-    "jobCard": "ci-run-job-card"
+    "jobCard": "ci-run-job-card",
+    "goToLine": "ci-run-go-to-line"
   },
   "runStatus": [
     {
@@ -175,8 +179,8 @@
       "conclusion": "cancelled",
       "jobs": [],
       "expected": {
-        "status": "cancelled",
-        "tone": "neutral"
+        "status": "failed",
+        "tone": "danger"
       }
     },
     {
@@ -200,8 +204,8 @@
         }
       ],
       "expected": {
-        "status": "failed",
-        "tone": "danger"
+        "status": "cancelled",
+        "tone": "neutral"
       }
     },
     {
@@ -1286,6 +1290,103 @@
       ]
     }
   ],
+  "diagnostics": {
+    "markerReach": 40,
+    "locationReach": 4,
+    "closingReach": 60,
+    "messageMax": 500,
+    "messageLines": 6,
+    "fileHead": "^(\\S+\\.(?:test|spec)\\.[a-z]+):$",
+    "location": "^\\s*--> (\\S+?):[0-9]+:[0-9]+$",
+    "closing": "^\\(fail\\) (.+?)(?: \\[[0-9.]+m?s\\])?$",
+    "exitCode": "(?:exited with code|exit code) ([0-9]+)",
+    "markers": [
+      {
+        "pattern": "^\\s*(?:FAIL|×|✗|✕)\\s+(?:\\|[^|]+\\|\\s+)?(\\S+\\.[A-Za-z]+) > (.+?)(?: [0-9.]+ ?m?s)?$",
+        "file": 1,
+        "test": 2
+      },
+      {
+        "pattern": "^\\s*(?:×|✗|✕)\\s+(.+?)(?: [0-9.]+ ?m?s)?$",
+        "test": 1
+      },
+      {
+        "pattern": "^---- (.+) stdout ----$",
+        "test": 1
+      },
+      {
+        "pattern": "^\\s*--- FAIL: (\\S+)",
+        "test": 1
+      },
+      {
+        "pattern": "^_{3,} (.+) _{3,}$",
+        "test": 1
+      },
+      {
+        "pattern": "^\\s*[0-9]+\\) (?:\\[[^\\]]+\\] › )?(\\S+?):[0-9]+:[0-9]+ › (.+?)(?: ─+)?$",
+        "file": 1,
+        "test": 2
+      },
+      {
+        "pattern": "^\\S+ > (.+) FAILED$",
+        "test": 1
+      }
+    ],
+    "messages": [
+      {
+        "pattern": "^(\\S+)\\([0-9]+,[0-9]+\\): error (TS[0-9]+: .+)$",
+        "file": 1,
+        "message": 2
+      },
+      {
+        "pattern": "^(\\S+):[0-9]+:[0-9]+ - error (TS[0-9]+: .+)$",
+        "file": 1,
+        "message": 2
+      },
+      {
+        "pattern": "^(\\S+?):[0-9]+(?::[0-9]+)?: (?:fatal )?error: (.+)$",
+        "file": 1,
+        "message": 2
+      },
+      {
+        "pattern": "^e: (?:file://)?(\\S+?):[0-9]+:[0-9]+:? (.+)$",
+        "file": 1,
+        "message": 2
+      },
+      {
+        "pattern": "^(error(?:\\[E[0-9]+\\])?: .+)$",
+        "message": 1,
+        "location": true
+      },
+      {
+        "pattern": "^error: (.+)$",
+        "message": 1,
+        "closed": true
+      },
+      {
+        "pattern": "^thread '.+' (?:\\([0-9]+\\) )?panicked at (\\S+?):[0-9]+:[0-9]+:$",
+        "file": 1,
+        "nextLine": true,
+        "needsMarker": true
+      },
+      {
+        "pattern": "^\\s+(\\S+_test\\.go):[0-9]+: (.+)$",
+        "file": 1,
+        "message": 2,
+        "needsMarker": true
+      },
+      {
+        "pattern": "^E\\s+(.+)$",
+        "message": 1,
+        "needsMarker": true
+      },
+      {
+        "pattern": "^\\s*((?:[A-Za-z_$][A-Za-z0-9_.$]*)?(?:Error|Exception|Failure)(?: \\[[^\\]]+\\])?: .+)$",
+        "message": 1,
+        "needsMarker": true
+      }
+    ]
+  },
   "failureSummary": [
     {
       "name": "the specimen's failed job and its log",
@@ -1294,8 +1395,12 @@
       },
       "log": "##[group]Checkout 8f3c2a9d1e7b\n##[endgroup]\n##[group]Install\nbun install v1.3.14\n1652 packages installed [611.00ms]\n##[endgroup]\n##[group]Unit tests\n\u001b[32m✓\u001b[0m src/lib/ci/state.test.ts (6 tests) 12ms\n\u001b[32m✓\u001b[0m src/lib/ci/logs.test.ts (3 tests) 9ms\n\u001b[31m×\u001b[0m src/lib/ci/train.test.ts > squashes each PR in order\n  AssertionError: expected 'conflict' to be 'composed'\n Test Files  1 failed | 2 passed (3)\n##[error]exited with code 1\n##[endgroup]\n",
       "expected": {
-        "title": "Failed in test (linux)",
-        "message": "exited with code 1"
+        "title": "test (linux) · Unit tests",
+        "message": "AssertionError: expected 'conflict' to be 'composed'",
+        "file": "src/lib/ci/train.test.ts",
+        "test": "squashes each PR in order",
+        "line": 6,
+        "exitCode": "1"
       }
     },
     {
@@ -1313,6 +1418,231 @@
       },
       "log": "##[group]Build\nok\n##[endgroup]\n",
       "expected": null
+    },
+    {
+      "name": "vitest: the detailed FAIL block, a project prefix; the short list above it has no message",
+      "job": {
+        "check": "web unit"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]Unit tests\n ❯ |unit| src/home.test.tsx (5 tests | 1 failed) 50ms\n     × draws the dawn 34ms\n\n FAIL  |unit| src/home.test.tsx > the home column > draws the dawn\nAssertionError: expected undefined to be 'wide' // Object.is equality\n\n- Expected:\n##[error]exited with code 1\n##[endgroup]\n",
+      "expected": {
+        "title": "web unit · Unit tests",
+        "message": "AssertionError: expected undefined to be 'wide' // Object.is equality",
+        "file": "src/home.test.tsx",
+        "test": "the home column > draws the dawn",
+        "line": 6,
+        "exitCode": "1"
+      }
+    },
+    {
+      "name": "bun: the error comes before its (fail) line",
+      "job": {
+        "check": "contract-ts"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]Contract\nsrc/cart.test.ts:\n(pass) cart > adds [0.4ms]\n12 |   expect(total).toBe(3)\nerror: expect(received).toBe(expected)\n\nExpected: 3\nReceived: 2\n\n      at <anonymous> (src/cart.test.ts:12:17)\n(fail) cart > sums the totals [1.2ms]\n\n 1 fail\n##[error]exited with code 1\n##[endgroup]\n",
+      "expected": {
+        "title": "contract-ts · Contract",
+        "message": "expect(received).toBe(expected)",
+        "file": "src/cart.test.ts",
+        "test": "cart > sums the totals",
+        "line": 5,
+        "exitCode": "1"
+      }
+    },
+    {
+      "name": "cargo test: the panic's own message, a thread id",
+      "job": {
+        "check": "gpui-revs"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]Source guards\nrunning 2 tests\ntest every_button_has_a_name ... FAILED\n\nfailures:\n\n---- every_button_has_a_name stdout ----\n\nthread 'every_button_has_a_name' (1089007) panicked at tests/accessible_names.rs:408:5:\n1 interactive element(s) without an accessible name\nnote: run with `RUST_BACKTRACE=1`\nerror: test failed, to rerun pass `--test accessible_names`\n##[error]exited with code 101\n##[endgroup]\n",
+      "expected": {
+        "title": "gpui-revs · Source guards",
+        "message": "1 interactive element(s) without an accessible name",
+        "file": "tests/accessible_names.rs",
+        "test": "every_button_has_a_name",
+        "line": 10,
+        "exitCode": "101"
+      }
+    },
+    {
+      "name": "rustc: the error with its location, not the summary",
+      "job": {
+        "check": "rust"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]cargo check\n   Compiling ui v0.1.0\n\u001b[1m\u001b[31merror[E0308]\u001b[0m\u001b[1m: mismatched types\u001b[0m\n   --> crates/ui/src/inbox.rs:40:9\n    |\nerror: could not compile `ui` (lib) due to 1 previous error\n##[error]exited with code 101\n##[endgroup]\n",
+      "expected": {
+        "title": "rust · cargo check",
+        "message": "error[E0308]: mismatched types",
+        "file": "crates/ui/src/inbox.rs",
+        "test": null,
+        "line": 3,
+        "exitCode": "101"
+      }
+    },
+    {
+      "name": "tsc",
+      "job": {
+        "check": "typecheck"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]tsc\nsrc/lib/ci.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.\n##[error]exited with code 2\n##[endgroup]\n",
+      "expected": {
+        "title": "typecheck · tsc",
+        "message": "TS2322: Type 'string' is not assignable to type 'number'.",
+        "file": "src/lib/ci.ts",
+        "test": null,
+        "line": 2,
+        "exitCode": "2"
+      }
+    },
+    {
+      "name": "swift and clang",
+      "job": {
+        "check": "ios-core"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]Build\n/work/App/View.swift:12:9: error: cannot find 'foo' in scope\n##[error]exited with code 65\n##[endgroup]\n",
+      "expected": {
+        "title": "ios-core · Build",
+        "message": "cannot find 'foo' in scope",
+        "file": "/work/App/View.swift",
+        "test": null,
+        "line": 2,
+        "exitCode": "65"
+      }
+    },
+    {
+      "name": "kotlin",
+      "job": {
+        "check": "android"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]Compile\ne: file:///work/app/Main.kt:7:13 Unresolved reference 'foo'.\nFAILURE: Build failed with an exception.\n##[error]exited with code 1\n##[endgroup]\n",
+      "expected": {
+        "title": "android · Compile",
+        "message": "Unresolved reference 'foo'.",
+        "file": "/work/app/Main.kt",
+        "test": null,
+        "line": 2,
+        "exitCode": "1"
+      }
+    },
+    {
+      "name": "gradle's failed test",
+      "job": {
+        "check": "android"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]Test\nCiRunTest > replays the cases FAILED\n    java.lang.AssertionError: expected:<1> but was:<2>\n        at org.junit.Assert.fail(Assert.java:89)\n##[error]exited with code 1\n##[endgroup]\n",
+      "expected": {
+        "title": "android · Test",
+        "message": "java.lang.AssertionError: expected:<1> but was:<2>",
+        "file": null,
+        "test": "replays the cases",
+        "line": 3,
+        "exitCode": "1"
+      }
+    },
+    {
+      "name": "go test",
+      "job": {
+        "check": "go"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]go test\n--- FAIL: TestSum (0.00s)\n    sum_test.go:9: got 2, want 3\nFAIL\n##[error]exited with code 1\n##[endgroup]\n",
+      "expected": {
+        "title": "go · go test",
+        "message": "got 2, want 3",
+        "file": "sum_test.go",
+        "test": "TestSum",
+        "line": 3,
+        "exitCode": "1"
+      }
+    },
+    {
+      "name": "pytest",
+      "job": {
+        "check": "py"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]pytest\n=== FAILURES ===\n______ test_sum ______\n\n    def test_sum():\n>       assert total() == 3\nE       assert 2 == 3\n##[error]exited with code 1\n##[endgroup]\n",
+      "expected": {
+        "title": "py · pytest",
+        "message": "assert 2 == 3",
+        "file": null,
+        "test": "test_sum",
+        "line": 7,
+        "exitCode": "1"
+      }
+    },
+    {
+      "name": "playwright",
+      "job": {
+        "check": "e2e"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]e2e\n  1) [chromium] › e2e/login.spec.ts:12:3 › signs in ─────\n\n    Error: expect(locator).toBeVisible() failed\n##[error]exited with code 1\n##[endgroup]\n",
+      "expected": {
+        "title": "e2e · e2e",
+        "message": "Error: expect(locator).toBeVisible() failed",
+        "file": "e2e/login.spec.ts",
+        "test": "signs in",
+        "line": 4,
+        "exitCode": "1"
+      }
+    },
+    {
+      "name": "GitHub: timestamps, the output after its group, a problem matcher's annotation",
+      "job": {
+        "check": "lint"
+      },
+      "log": "2026-11-27T09:14:01.1007919Z ##[group]Run bun run typecheck\n2026-11-27T09:14:02.1007919Z shell: /usr/bin/bash\n2026-11-27T09:14:03.1007919Z ##[endgroup]\n2026-11-27T09:14:04.1007919Z $ tsc --noEmit\n2026-11-27T09:14:05.1007919Z ##[error]src/a.ts(3,1): error TS2304: Cannot find name 'x'.\n2026-11-27T09:14:06.1007919Z ##[error]Process completed with exit code 2.\n",
+      "expected": {
+        "title": "Failed in lint",
+        "message": "TS2304: Cannot find name 'x'.",
+        "file": "src/a.ts",
+        "test": null,
+        "line": 3,
+        "exitCode": "2"
+      }
+    },
+    {
+      "name": "never a guess: a passing test that logs an error keeps the exit code",
+      "job": {
+        "check": "test"
+      },
+      "log": "##[group]Checkout 8f3c2a9\nHEAD is now at 8f3c2a9\n##[endgroup]\n##[group]Unit tests\nError: connection refused (expected by this test)\nTypeError: fake\n12 passed\nerror: script \"check\" exited with code 1\n##[error]exited with code 1\n##[endgroup]\n",
+      "expected": {
+        "title": "Failed in test",
+        "message": "exited with code 1",
+        "file": null,
+        "test": null,
+        "line": null,
+        "exitCode": "1"
+      }
+    },
+    {
+      "name": "only the step that failed is read",
+      "job": {
+        "check": "test"
+      },
+      "log": "##[group]Lint\nsrc/a.ts(3,1): error TS2304: allowed\n##[endgroup]\n##[group]Deploy\ndenied\n##[error]exited with code 7\n##[endgroup]\n",
+      "expected": {
+        "title": "Failed in test",
+        "message": "exited with code 7",
+        "file": null,
+        "test": null,
+        "line": null,
+        "exitCode": "7"
+      }
+    },
+    {
+      "name": "killed: no exit code, the runner's own words",
+      "job": {
+        "check": "test"
+      },
+      "log": "##[group]Unit tests\nrunning\n##[error]exited with signal 15\n##[endgroup]\n",
+      "expected": {
+        "title": "Failed in test",
+        "message": "exited with signal 15",
+        "file": null,
+        "test": null,
+        "line": null,
+        "exitCode": null
+      }
     }
   ]
 }

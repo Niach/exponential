@@ -437,7 +437,7 @@ class DomainFfiSmokeTest {
             assertEquals("mint", chips.first { it.id == "runner" }.label)
         },
         "ci_run_failure_summary" to {
-            assertEquals(DcCiFailureSummary(title = "Failed in build", message = "Error: boom"), ciRunFailureSummary("build", "ok\n##[error]Error: boom\n"))
+            assertEquals(DcCiFailureSummary(title = "Failed in build", message = "Error: boom", file = null, test = null, line = null, exitCode = null), ciRunFailureSummary("build", "ok\n##[error]Error: boom\n"))
         },
         "ci_run_default_job" to { assertEquals("j1", ciRunDefaultJob(listOf(passed, job), null)) },
         "ci_run_steps_of" to {
@@ -466,7 +466,7 @@ class DomainFfiSmokeTest {
             assertEquals("j1", page.selected)
             assertEquals(listOf(DcCiRunStatus.PASSED, DcCiRunStatus.FAILED), page.jobStatuses)
             assertEquals("Failed after 8m 25s on mint", page.selectedSummary)
-            assertEquals(DcCiFailureSummary(title = "Failed in test (linux)", message = "Error: boom"), page.failureSummary)
+            assertEquals(DcCiFailureSummary(title = "Failed in test (linux)", message = "Error: boom", file = null, test = null, line = null, exitCode = null), page.failureSummary)
         },
         "ci_run_actions" to {
             assertEquals(DcCiRunActions(primary = DcCiPrimary.RERUN_FAILED, menu = listOf("rerunAll")), ciRunActions(ciRun))

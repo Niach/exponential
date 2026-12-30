@@ -29,6 +29,7 @@ import com.exponential.app.ui.components.SkeletonRows
 import com.exponential.app.ui.components.rememberTickingNow
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 
 // #EXP-1617 / #EXP-1804 (fixtures/ci-run.json, view `ci-run`): THE run page
 // of our own CI, the PHONE layout, as the genUI tree web builds
@@ -129,10 +130,13 @@ fun CiRunPage(
         }
         // #EXP-2439: the jobs filter field's text.
         var filter by remember { mutableStateOf("") }
-        val tree = remember(run, jobs, selectedJobId, log, nowMs, busy, repository, pullRequest, author, jobOpen, context, filter) {
+        // #EXP-2997: the log line asked for, of one job.
+        var asked by remember { mutableStateOf<Pair<String, String>?>(null) }
+        val anchor = asked?.takeIf { it.first == selectedJobId }?.second
+        val tree = remember(run, jobs, selectedJobId, log, nowMs, busy, repository, pullRequest, author, jobOpen, context, filter, anchor) {
             CiRunView.ciRunTree(
                 run, jobs, selectedJobId, log, nowMs, phone = true, busy = busy,
-                repository = repository, pullRequest = pullRequest, author = author, jobOpen = jobOpen, context = context, filter = filter,
+                repository = repository, pullRequest = pullRequest, author = author, jobOpen = jobOpen, context = context, filter = filter, anchor = anchor,
             )
         }
         Column(
@@ -149,7 +153,18 @@ fun CiRunPage(
                     CiRunView.Events.SELECT -> {
                         // A press DRILLS into the job (its Card alone; Back returns).
                         val job = (context?.get("job") as? JsonPrimitive)?.contentOrNull
-                        if (job != null) onSelectJob(job)
+                        if (job != null) {
+                            asked = null
+                            onSelectJob(job)
+                        }
+                    }
+                    CiRunView.Events.GO_TO_LINE -> {
+                        val job = (context?.get("job") as? JsonPrimitive)?.contentOrNull
+                        val line = (context?.get("line") as? JsonPrimitive)?.doubleOrNull?.toInt()
+                        if (job != null && line != null) {
+                            asked = job to CiRun.lineAnchor(line, anchor)
+                            onSelectJob(job)
+                        }
                     }
                     // #EXP-2665: a JobGraph node (wide only) picks its job.
                     CiRunView.Events.GRAPH -> (payload?.get("id") as? JsonPrimitive)?.contentOrNull?.let(onSelectJob)

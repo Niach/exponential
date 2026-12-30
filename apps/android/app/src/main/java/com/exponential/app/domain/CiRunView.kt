@@ -38,6 +38,9 @@ object CiRunView {
 
         /** #EXP-2665: a JobGraph node was picked (payload `id`). */
         const val GRAPH = "ci-graph-select"
+
+        /** #EXP-2997: show the diagnostic's log line (context `job`, `line`). */
+        const val GO_TO_LINE = "ci-go-to-line"
     }
 
     /** Events the runner section fires. */
@@ -108,7 +111,7 @@ object CiRunView {
     /** One job: its head (check name, summary line) over ONE `LogView`
      *  (#EXP-2665: its folding sections the job's steps, the runner writes a
      *  `##[group]` per step; GitHub's job log). #EXP-2439: no Card. */
-    private fun jobCard(jobs: List<CiRun.Job>, jobId: String, log: String?, nowMs: Long, phone: Boolean): JsonObject {
+    private fun jobCard(jobs: List<CiRun.Job>, jobId: String, log: String?, nowMs: Long, phone: Boolean, anchor: String?): JsonObject {
         val ids = CiRun.TestIds
         val job = jobs.first { it.id == jobId }
         val running = job.status != "completed"
@@ -128,6 +131,7 @@ object CiRunView {
                 }
                 put("follow", running)
                 put("maxLines", if (phone) CiRun.LOG_MAX_LINES_PHONE else CiRun.LOG_MAX_LINES_WIDE)
+                anchor?.let { put("selection", it) }
             })
         }
         val card = "${ids.JOB_CARD}.${job.id}"
@@ -146,6 +150,39 @@ object CiRunView {
 
     /** The phones' page header over the tree: `name #n` over the repository. */
     fun ciRunHeader(run: CiRun.Run, repository: String?): Pair<String, String?> = "${run.name} #${run.number}" to repository
+
+    /** #EXP-2997 (web `failureNode`): the diagnostic (where, which test, what
+     *  it says) over Go to line; the plain Alert when the log names none. */
+    private fun failureNode(failure: CiRun.Failure, job: String): JsonObject {
+        val id = CiRun.TestIds.FAILURE
+        val line = failure.line
+            ?: return node(id, "Alert", { put("type", "error"); put("title", failure.title); put("message", failure.message) })
+        fun text(part: String, text: String, variant: String, extra: JsonObjectBuilder.() -> Unit = {}) =
+            node("$id.$part", "Text", { put("text", text); put("variant", variant); extra() })
+        val foot = listOfNotNull(
+            node(CiRun.TestIds.GO_TO_LINE, "Button", {
+                put("label", CiRun.Copy.GO_TO_LINE.replace("{line}", "$line"))
+                put("icon", "arrow-down")
+                put("variant", "outline")
+                put("size", "sm")
+            }) { on("press", Events.GO_TO_LINE) { put("job", job); put("line", line) } },
+            failure.exitCode?.let { text("exit", CiRun.Copy.EXIT_CODE.replace("{code}", it), "muted") },
+        )
+        val body = listOfNotNull(
+            stack(
+                "$id.head", "horizontal", "sm", "center",
+                listOf(
+                    node("$id.glyph", "Icon", { put("name", "ci-failed"); put("tone", "danger"); put("size", "sm") }),
+                    text("title", failure.title, "label") { put("tone", "danger") },
+                ),
+            ),
+            failure.file?.let { text("file", it, "code") },
+            failure.test?.let { text("test", it, "label") },
+            text("message", failure.message, "code") { put("lines", CiRun.FAILURE_LINES) },
+            node("$id.foot", "Stack", { put("direction", "horizontal"); put("gap", "sm"); put("align", "center"); put("justify", "between") }, foot),
+        )
+        return node(id, "Card", children = listOf(stack("$id.body", "vertical", "sm", "stretch", body)))
+    }
 
     /** The run page (ci-run.json LAYOUT). [log] = the SELECTED job's log
      *  as read so far (null = not read yet). Phones: [jobOpen] = drilled
@@ -167,11 +204,13 @@ object CiRunView {
         context: CiPage.RunContext? = null,
         /** #EXP-2439: the jobs filter field's text (empty = every job). */
         filter: String = "",
+        /** #EXP-2997: the selected job's log line asked for ([CiRun.lineAnchor]). */
+        anchor: String? = null,
     ): JsonObject {
         val ids = CiRun.TestIds
         val pick = selected ?: CiRun.defaultJob(jobs, null)
         if (phone && jobOpen && pick != null) {
-            return stack(ids.PAGE, "vertical", "lg", "stretch", listOf(jobCard(jobs, pick, log, nowMs, phone)))
+            return stack(ids.PAGE, "vertical", "lg", "stretch", listOf(jobCard(jobs, pick, log, nowMs, phone, anchor)))
         }
         val head = mutableListOf<JsonElement>()
         head += node("ci-run-heading", "Heading", { put("text", ciRunTitle(run, context)); put("level", if (phone) "h3" else "h2") })
@@ -287,7 +326,7 @@ object CiRunView {
         }
         val failedJob = jobs.firstOrNull { it.id == pick && CiRun.jobStatus(it.status, it.conclusion) == CiRun.RunStatus.Failed }
         CiRun.failureSummary(failedJob?.check, if (failedJob != null) log else null)?.let { failure ->
-            children += node(ids.FAILURE, "Alert", { put("type", "error"); put("title", failure.title); put("message", failure.message) })
+            children += failureNode(failure, failedJob!!.id)
         }
         if (jobs.isEmpty()) return stack(ids.PAGE, "vertical", "lg", "stretch", children)
         val rows = CiRun.jobRows(jobs, nowMs)
@@ -363,7 +402,7 @@ object CiRunView {
                 },
             )
             if (pick != null) {
-                grid += node("ci-run-detail", "Box", children = listOf(jobCard(jobs, pick, log, nowMs, phone))) {
+                grid += node("ci-run-detail", "Box", children = listOf(jobCard(jobs, pick, log, nowMs, phone, anchor))) {
                     putJsonObject("style") { put("minWidth", 0); put("flexDirection", "column") }
                 }
             }
