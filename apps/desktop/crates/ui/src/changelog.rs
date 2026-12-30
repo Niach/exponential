@@ -50,11 +50,11 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-30-desktop-0-14-228",
+    id: "2026-12-30-desktop-0-14-229",
     date: "2026-12-30",
-    title: "Exponential 0.14.228 for Mac, Windows and Linux",
-    summary: "Computer use works again on Windows.",
-    body: r"- **Computer use on Windows**: works again. The banner that says it is in progress now also shows when sessions run in the background service.",
+    title: "Exponential 0.14.229 for Mac, Windows and Linux",
+    summary: "Spoken answers on your ARC no longer stutter.",
+    body: r"- **ARC**: spoken answers from your computer no longer stutter.",
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

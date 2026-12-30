@@ -25,6 +25,13 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-30-desktop-0-14-229`,
+    date: `2026-12-30`,
+    title: `Exponential 0.14.229 for Mac, Windows and Linux`,
+    summary: `Spoken answers on your ARC no longer stutter.`,
+    body: `- **ARC**: spoken answers from your computer no longer stutter.`,
+  },
+  {
     id: `2026-12-30-desktop-0-14-228`,
     date: `2026-12-30`,
     title: `Exponential 0.14.228 for Mac, Windows and Linux`,
