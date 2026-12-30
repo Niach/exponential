@@ -40,8 +40,9 @@ pub(crate) enum Ask {
     /// Bring the voice up (a download included). `failures` = how often it
     /// failed for this worker; `now` = the owner asked: skip the backoff.
     Voice { failures: u32, now: bool },
-    /// One synthesis call in `voice`.
-    Say { voice: VoiceChoice, text: String },
+    /// One synthesis call in `voice`; the same `seed` says it the same way.
+    /// `again` = it broke off, maybe for lack of graphics memory.
+    Say { voice: VoiceChoice, text: String, seed: u64, again: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -321,6 +322,47 @@ impl Link {
             }
         }
         Err("the speech engine ended".into())
+    }
+
+    /// [`Ask::Say`], and once more when it breaks off, also with the whole
+    /// process (the runtime aborts when the graphics memory runs out): it is
+    /// said the same way, so what `on_audio` had is left out and it goes on
+    /// where it was.
+    pub(crate) fn say(&mut self, voice: &VoiceChoice, text: &str, on_audio: &mut dyn FnMut(&[f32]), progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
+        let seed = uuid::Uuid::new_v4().as_u64_pair().0;
+        let mut heard = 0usize;
+        for again in [false, true] {
+            let ask = Ask::Say { voice: voice.clone(), text: text.into(), seed, again };
+            let (mut at, mut unreadable) = (0, None);
+            let last = self.ask(&ask, &mut |answer| match answer {
+                Answer::Audio { pcm } => match decode(&pcm) {
+                    Ok(pcm) => {
+                        let known = heard.saturating_sub(at).min(pcm.len());
+                        at += pcm.len();
+                        heard = heard.max(at);
+                        if known < pcm.len() {
+                            on_audio(&pcm[known..]);
+                        }
+                    }
+                    Err(err) => unreadable = Some(err),
+                },
+                Answer::Progress { received, total } => progress(received, total),
+                _ => {}
+            });
+            let why = match (last, unreadable) {
+                (_, Some(err)) => return Err(err),
+                (Ok(Answer::Done), None) => return Ok(()),
+                // The voice isn't up, and that has its own time to try again.
+                (Ok(Answer::Later { why, .. } | Answer::NoGpu { reason: why, .. } | Answer::Busy { why }), _) => return Err(why),
+                (Ok(Answer::Failed { error: why }) | Err(why), _) => why,
+                (Ok(other), _) => return Err(format!("an unexpected answer: {other:?}")),
+            };
+            if again {
+                return Err(why);
+            }
+            eprintln!("a sentence broke off, once more: {why}");
+        }
+        unreachable!("the second time returns")
     }
 }
 

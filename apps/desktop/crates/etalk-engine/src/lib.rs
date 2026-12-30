@@ -926,22 +926,7 @@ struct Speaking {
 
 impl Synth for Speaking {
     fn synthesize(&mut self, text: &str, on_audio: &mut dyn FnMut(&[f32])) -> Result<(), String> {
-        let ask = Ask::Say { voice: self.voice.clone(), text: text.into() };
-        let mut unreadable = None;
-        let last = self.link.ask(&ask, &mut |answer| match answer {
-            Answer::Audio { pcm } => match engine_link::decode(&pcm) {
-                Ok(pcm) => on_audio(&pcm),
-                Err(err) => unreadable = Some(err),
-            },
-            Answer::Progress { received, total } => emit(&Event::Downloading { received, total }),
-            _ => {}
-        })?;
-        match (last, unreadable) {
-            (Answer::Done, None) => Ok(()),
-            (_, Some(err)) | (Answer::Failed { error: err } | Answer::Later { why: err, .. } | Answer::NoGpu { reason: err, .. }, _) => Err(err),
-            (Answer::Busy { why }, _) => Err(why),
-            (other, _) => Err(format!("an unexpected answer: {other:?}")),
-        }
+        self.link.say(&self.voice, text, on_audio, &mut |received, total| emit(&Event::Downloading { received, total }))
     }
 
     fn streams(&self) -> bool {

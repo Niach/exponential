@@ -316,56 +316,25 @@ impl Loads {
         Ok(voice.loaded.as_mut().expect("brought up above"))
     }
 
-    fn say(&self, choice: &VoiceChoice, text: &str, say: &mut dyn FnMut(Answer)) -> Result<(), Answer> {
+    fn say(&self, choice: &VoiceChoice, text: &str, seed: u64, again: bool, say: &mut dyn FnMut(Answer)) -> Result<(), Answer> {
         let mut voice = lock(&self.voice);
-        twice(uuid::Uuid::new_v4().as_u64_pair().0, say, &mut |again, seed, say| {
-            if again {
-                // All these models hold goes back first.
-                voice.loaded = None;
-                lock(&self.recognizer).take_if(|there| there.engines.device() != Device::Cpu);
+        if again {
+            // All these models hold goes back first.
+            voice.loaded = None;
+            lock(&self.recognizer).take_if(|there| there.engines.device() != Device::Cpu);
+        }
+        let loaded = self.voice(&mut voice, 0, false, again, say)?;
+        if loaded.voice.as_ref() != Some(choice) {
+            if let Err(err) = install_voice(&self.data_dir, loaded, choice) {
+                eprintln!("{err}");
             }
-            let loaded = self.voice(&mut voice, 0, false, again, say)?;
-            if loaded.voice.as_ref() != Some(choice) {
-                if let Err(err) = install_voice(&self.data_dir, loaded, choice) {
-                    eprintln!("{err}");
-                }
-            }
-            loaded.session.synthesize(text, seed, &mut |pcm| say(Answer::Audio { pcm: encode(pcm) })).map_err(|error| Answer::Failed { error })
-        })
+        }
+        loaded.session.synthesize(text, seed, &mut |pcm| say(Answer::Audio { pcm: encode(pcm) })).map_err(|error| Answer::Failed { error })
     }
 }
 
 /// What the recognizer takes on the card.
 const RECOGNIZER: u64 = etalk_crispasr::models::PARAKEET_TDT_0_6B_V3.size;
-
-/// One reply's sentence, and once more when it fails (the graphics memory ran
-/// out, say): with the same seed it is said the same way, so what was heard is
-/// left out and it goes on where it broke off.
-fn twice(seed: u64, say: &mut dyn FnMut(Answer), synthesize: &mut Synthesis<'_>) -> Result<(), Answer> {
-    let mut heard = 0usize;
-    for again in [false, true] {
-        let mut at = 0;
-        let made = synthesize(again, seed, &mut |answer| match answer {
-            Answer::Audio { pcm } => {
-                let Ok(pcm) = decode(&pcm) else { return };
-                let known = heard.saturating_sub(at).min(pcm.len());
-                at += pcm.len();
-                if known < pcm.len() {
-                    heard = at;
-                    say(Answer::Audio { pcm: encode(&pcm[known..]) });
-                }
-            }
-            answer => say(answer),
-        });
-        match made {
-            Err(Answer::Failed { error }) if !again => eprintln!("a sentence broke off, once more: {error}"),
-            made => return made,
-        }
-    }
-    unreachable!("the second time returns")
-}
-
-type Synthesis<'a> = dyn FnMut(bool, u64, &mut dyn FnMut(Answer)) -> Result<(), Answer> + 'a;
 
 impl Models for Loads {
     fn answer(&self, ask: Ask, say: &mut dyn FnMut(Answer)) -> Answer {
@@ -393,7 +362,7 @@ impl Models for Loads {
                     Err(why) => why,
                 }
             }
-            Ask::Say { voice, text } => self.say(&voice, &text, say).map_or_else(|why| why, |()| Answer::Done),
+            Ask::Say { voice, text, seed, again } => self.say(&voice, &text, seed, again, say).map_or_else(|why| why, |()| Answer::Done),
         }
     }
 }
@@ -415,6 +384,7 @@ mod tests {
     struct Fake {
         asked: AtomicU32,
         together: AtomicU32,
+        seeds: Mutex<Vec<u64>>,
     }
 
     impl Models for Fake {
@@ -422,13 +392,18 @@ mod tests {
             self.asked.fetch_add(1, Ordering::SeqCst);
             match ask {
                 Ask::Transcribe { pcm, language } => Answer::Text { text: format!("{language} {}", decode(&pcm).unwrap().len()) },
-                Ask::Say { text, .. } => {
+                Ask::Say { text, seed, again, .. } => {
                     self.together.fetch_add(1, Ordering::SeqCst);
-                    for _ in 0..3 {
+                    lock(&self.seeds).push(seed);
+                    let breaks = text == "breaks twice" || text == "breaks once" && !again;
+                    for piece in 0..3 {
+                        if breaks && piece == 2 {
+                            return Answer::Failed { error: "out of memory".into() };
+                        }
                         say(Answer::Audio { pcm: encode(&[0.5, -0.25]) });
                         std::thread::sleep(Duration::from_millis(100));
                     }
-                    if text == "fail" { Answer::Failed { error: "no".into() } } else { Answer::Done }
+                    Answer::Done
                 }
                 _ => Answer::Hears { partials: true },
             }
@@ -516,7 +491,7 @@ mod tests {
     fn it_never_leaves_in_the_middle() {
         let computer = Computer::new("middle", Limits { idle: Duration::from_millis(100), ..QUICK });
         let mut audio = Vec::new();
-        let ask = Ask::Say { voice: VoiceChoice::default(), text: "long".into() };
+        let ask = Ask::Say { voice: VoiceChoice::default(), text: "long".into(), seed: 1, again: false };
         // Longer than `idle`.
         let last = computer.link().ask(&ask, &mut |answer| {
             if let Answer::Audio { pcm } = answer {
@@ -534,7 +509,7 @@ mod tests {
         let (mut one, mut other) = (computer.link(), computer.link());
         hears(&mut one);
         hears(&mut other);
-        let speaking = std::thread::spawn(move || one.ask(&Ask::Say { voice: VoiceChoice::default(), text: "x".into() }, &mut |_| {}));
+        let speaking = std::thread::spawn(move || one.ask(&Ask::Say { voice: VoiceChoice::default(), text: "x".into(), seed: 1, again: false }, &mut |_| {}));
         while computer.models.together.load(Ordering::SeqCst) == 0 {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -568,36 +543,42 @@ mod tests {
         assert_eq!(computer.starts.load(Ordering::SeqCst), 2);
     }
 
+    fn say(link: &mut Link, text: &str) -> (Result<(), String>, Vec<f32>) {
+        let mut heard = Vec::new();
+        let said = link.say(&VoiceChoice::default(), text, &mut |pcm| heard.extend_from_slice(pcm), &mut |_, _| {});
+        (said, heard)
+    }
+
     /// The memory runs out in the middle of a sentence: it goes on where it
     /// broke off. Twice, and the reply fails.
     #[test]
     fn a_sentence_that_breaks_off_goes_on_once() {
-        let say = |fails: usize| {
-            let (mut heard, mut seeds) = (Vec::new(), Vec::new());
-            let made = twice(
-                7,
-                &mut |answer| match answer {
-                    Answer::Audio { pcm } => heard.extend(decode(&pcm).unwrap()),
-                    other => panic!("{other:?}"),
-                },
-                &mut |again, seed, say| {
-                    seeds.push((again, seed));
-                    // Pieces of another size the second time.
-                    let all: Vec<f32> = (0..10).map(|n| n as f32).collect();
-                    let breaks = seeds.len() <= fails;
-                    for piece in all[..if breaks { 6 } else { 10 }].chunks(if again { 4 } else { 3 }) {
-                        say(Answer::Audio { pcm: encode(piece) });
-                    }
-                    if breaks { Err(Answer::Failed { error: "out of memory".into() }) } else { Ok(()) }
-                },
-            );
-            (made, heard, seeds)
-        };
-        let all: Vec<f32> = (0..10).map(|n| n as f32).collect();
-        assert_eq!(say(0), (Ok(()), all.clone(), vec![(false, 7)]));
-        assert_eq!(say(1), (Ok(()), all.clone(), vec![(false, 7), (true, 7)]));
-        let (made, heard, seeds) = say(2);
-        assert_eq!((made, heard, seeds.len()), (Err(Answer::Failed { error: "out of memory".into() }), all[..6].to_vec(), 2));
+        let computer = Computer::new("breaks", Limits { idle: Duration::from_secs(60), ..QUICK });
+        let mut link = computer.link();
+        assert_eq!(say(&mut link, "breaks once"), (Ok(()), [0.5, -0.25].repeat(3)));
+        assert_eq!(say(&mut link, "breaks twice"), (Err("out of memory".into()), [0.5, -0.25].repeat(2)));
+        let seeds = lock(&computer.models.seeds).clone();
+        assert!(seeds.len() == 4 && seeds[0] == seeds[1] && seeds[1] != seeds[2], "{seeds:?}");
+    }
+
+    /// The same when the whole process goes with it.
+    #[test]
+    fn a_sentence_outlives_the_process() {
+        let computer = Computer::new("aborts", Limits { idle: Duration::from_secs(60), ..QUICK });
+        let path = meeting_path(&computer.dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let meeting = Meeting::new(listener.local_addr().unwrap().port());
+        meeting.write(&path).unwrap();
+        let aborts = std::thread::spawn(move || {
+            let mut conn = Conn::accept(listener.accept().unwrap().0, &meeting).unwrap();
+            assert!(matches!(conn.next(), Some(Ask::Say { again: false, .. })));
+            conn.send(&Answer::Got).unwrap();
+            conn.send(&Answer::Audio { pcm: encode(&[0.5, -0.25, 0.5]) }).unwrap();
+        });
+        assert_eq!(say(&mut computer.link(), "x"), (Ok(()), [0.5, -0.25].repeat(3)));
+        aborts.join().unwrap();
+        assert_eq!(computer.starts.load(Ordering::SeqCst), 1);
     }
 
     #[test]
