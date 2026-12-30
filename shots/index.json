@@ -2790,8 +2790,8 @@
         "file": "shots/ede-settings/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 32554,
-        "sha256": "a1dcd08ef59c349e71db0afd92253af06647cfc2da5455a1b715daabee27117d"
+        "bytes": 32580,
+        "sha256": "125e73723bb5b915acbbb9aa5359ee2e18fd41cb2c0080f9d7045d3575f830f9"
       }
     },
     "ede-settings-account": {
@@ -2873,6 +2873,15 @@
         "height": 720,
         "bytes": 16778,
         "sha256": "c044f0ab4a7b923d6b5592e67b16a9829281397f8e7e5acdcca14d9f87ae3c15"
+      }
+    },
+    "ede-settings-local-ai": {
+      "ede": {
+        "file": "shots/ede-settings-local-ai/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 11652,
+        "sha256": "2eda019d7f24c6746793870ea4be54551417b7fc0650b522be4fd004ef2573af"
       }
     },
     "ede-settings-module": {
