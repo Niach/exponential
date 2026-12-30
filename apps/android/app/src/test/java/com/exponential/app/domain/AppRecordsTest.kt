@@ -511,6 +511,8 @@ class AppRecordsTest {
             "importButton" to c.IMPORT_BUTTON, "title" to c.TITLE, "placeholder" to c.PLACEHOLDER,
             "chooseFile" to c.CHOOSE_FILE, "skip" to c.SKIP, "me" to c.ME, "column" to c.COLUMN,
             "issue" to c.ISSUE, "rowIssue" to c.ROW_ISSUE, "moreIssues" to c.MORE_ISSUES, "ready" to c.READY,
+            "rows" to c.ROWS, "rowsOne" to c.ROWS_ONE, "skipped" to c.SKIPPED, "mapping" to c.MAPPING, "row" to c.ROW,
+            "editRow" to c.EDIT_ROW, "step" to c.STEP, "previous" to c.PREVIOUS, "next" to c.NEXT, "importSome" to c.IMPORT_SOME,
             "tooMany" to c.TOO_MANY, "noRows" to c.NO_ROWS, "importAction" to c.IMPORT_ACTION, "imported" to c.IMPORTED,
         ))
         val i = AppRecords.CsvIssues
@@ -524,14 +526,20 @@ class AppRecordsTest {
         assertEquals(params(csv["testIds"]), mapOf(
             "button" to t.BUTTON, "dialog" to t.DIALOG, "text" to t.TEXT, "file" to t.FILE, "map" to t.MAP,
             "author" to t.AUTHOR, "preview" to t.PREVIEW, "error" to t.ERROR, "confirm" to t.CONFIRM,
+            "skipped" to t.SKIPPED, "skippedCount" to t.SKIPPED_COUNT, "editRow" to t.EDIT_ROW,
         ))
     }
 
     @Test
     fun `csvParse replays parseCases`() {
         for (c in csvCases("parseCases")) {
-            val expected = AppRecords.CsvTable(strings(c["header"]), csvRows(c["rows"]))
-            assertEquals(c["name"]!!.string, expected, AppRecords.csvParse(c["text"]!!.string!!))
+            val name = c["name"]!!.string
+            val text = c["text"]!!.string!!
+            val got = AppRecords.csvParse(text)
+            assertEquals(name, strings(c["header"]), got.header)
+            assertEquals(name, csvRows(c["rows"]), got.rows.map { AppRecords.CsvRow(it.row, it.cells) })
+            // #EXP-2999: each row knows its own characters in the text.
+            assertEquals(name, c["rows"]!!.array!!.map { it["source"]!!.string }, got.rows.map { text.substring(it.start, it.end) })
         }
     }
 
@@ -588,9 +596,42 @@ class AppRecordsTest {
     }
 
     @Test
-    fun `csvSummary counts the rows without issues`() {
-        assertEquals("2 of 3 rows ready", AppRecords.csvSummaryOf(listOf(emptyList(), listOf("x"), emptyList())))
-        val records = listOf(AppRecords.CsvRecord(2, emptyMap(), emptyList()), AppRecords.CsvRecord(3, emptyMap(), listOf("x")))
-        assertEquals("1 of 2 rows ready", AppRecords.csvSummary(records))
+    fun `csvCounts and csvSkipped replay countsCases`() {
+        for (c in csvCases("countsCases")) {
+            val name = c["name"]!!.string
+            val sizes = c["issues"]!!.array!!.map { it.number!!.toInt() }
+            val records = sizes.mapIndexed { i, n -> AppRecords.CsvRecord(i + 2, emptyMap(), List(n) { "x" }) }
+            assertEquals(
+                name,
+                AppRecords.CsvCounts(c["rows"]!!.string!!, c["ready"]!!.string!!, c["skipped"]?.string, c["action"]!!.string!!),
+                AppRecords.csvCounts(records),
+            )
+            assertEquals(name, records.filterIndexed { i, _ -> sizes[i] > 0 }, AppRecords.csvSkipped(records))
+        }
+    }
+
+    @Test
+    fun `csvRowTitle replays rowTitleCases`() {
+        for (c in csvCases("rowTitleCases")) {
+            assertEquals(
+                c["name"]!!.string,
+                c["title"]!!.string,
+                AppRecords.csvRowTitle(strings(c["fields"]), c["data"]!!.obj!!, strings(c["cells"]), csvMapping(c["mapping"])),
+            )
+        }
+    }
+
+    @Test
+    fun `csvIssueText replays issueTextCases`() {
+        for (c in csvCases("issueTextCases")) {
+            assertEquals(c["text"]!!.string, AppRecords.csvIssueText(c["row"]!!.number!!.toInt(), c["issue"]!!.string!!))
+        }
+    }
+
+    @Test
+    fun `csvMappingOpen replays mappingOpenCases`() {
+        for (c in csvCases("mappingOpenCases")) {
+            assertEquals(c["name"]!!.string, c["open"]!!.bool, AppRecords.csvMappingOpen(strings(c["required"]), csvMapping(c["mapping"])))
+        }
     }
 }
