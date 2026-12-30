@@ -173,10 +173,20 @@
       "issue": "row {row}: {field}: {message}",
       "rowIssue": "row {row}: {message}",
       "moreIssues": "+{n} more",
-      "ready": "{n} of {total} rows ready",
+      "rows": "{n} rows",
+      "rowsOne": "1 row",
+      "ready": "{n} ready",
+      "skipped": "{n} skipped",
+      "mapping": "Column mapping",
+      "row": "Row {n}",
+      "editRow": "Edit row",
+      "step": "{n} of {total}",
+      "previous": "Previous skipped row",
+      "next": "Next skipped row",
       "tooMany": "Up to {max} rows per import",
       "noRows": "No rows",
       "importAction": "Import {n}",
+      "importSome": "Import {n} of {total}",
       "imported": "{n} records imported"
     },
     "issues": {
@@ -199,6 +209,9 @@
       "map": "app-csv-map",
       "author": "app-csv-author",
       "preview": "app-csv-preview",
+      "skipped": "app-csv-skipped",
+      "skippedCount": "app-csv-skipped-count",
+      "editRow": "app-csv-edit-row",
       "error": "app-csv-error",
       "confirm": "app-csv-confirm"
     }

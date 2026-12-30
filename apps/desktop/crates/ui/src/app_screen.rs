@@ -204,7 +204,7 @@ pub(crate) fn split_app_spec(spec: &str) -> (&str, Option<&str>, Option<&str>) {
 /// legacy ids included) on THE session screen of an app: the tab on show
 /// and whether the settings open (`settings` = the `…`'s App settings).
 pub(crate) fn requested_tab(requested: Option<&str>) -> (SessionScreenTab, bool) {
-    let screen = session_screen(SessionScreenKind::App.as_str(), true, requested, None, SessionScreenCounts::default());
+    let screen = session_screen(SessionScreenKind::App.as_str(), true, requested, None, SessionScreenCounts::default(), false);
     (screen.active, screen.open == Some(SessionScreenOpen::Settings))
 }
 
@@ -639,7 +639,9 @@ impl AppScreenView {
     /// #FEED-239: an app's tabs carry no counts (no Sessions / Results).
     fn screen(&self) -> SessionScreen {
         let open = self.settings_open.then_some(SessionScreenOpen::Settings.as_str());
-        session_screen(SessionScreenKind::App.as_str(), true, Some(self.tab.as_str()), open, SessionScreenCounts::default())
+        // #EXP-2999: nothing to preview yet = the chat alone.
+        let blank = self.app.as_ref().is_some_and(|app| is_draft(app.head_version));
+        session_screen(SessionScreenKind::App.as_str(), true, Some(self.tab.as_str()), open, SessionScreenCounts::default(), blank)
     }
 
     /// Whether this view shows `app` (the id or slug it was opened with,
@@ -1070,7 +1072,9 @@ impl AppScreenView {
             return;
         }
         let this = cx.entity().downgrade();
-        let spec = crate::native_dialog::AlertSpec::from_prompt(APPS.copy.publish.clone(), &crate::apps_view::rollback_prompt(number))
+        let label = domain::apps::publish_label(number);
+        let spec = crate::native_dialog::AlertSpec::from_prompt(label.clone(), &crate::apps_view::rollback_prompt(number))
+            .ok_label(label)
             .on_ok(move |_, cx| {
                 let _ = this.update(cx, |this, cx| this.publish(number, cx));
                 true
@@ -1084,8 +1088,10 @@ impl AppScreenView {
     /// (#FEED-239 `sessionScreenMenu`, no gear); THE Tabs on the row.
     fn render_header(&self, app: &AppEntry, screen: &SessionScreen, cx: &mut gpui::Context<Self>) -> AnyElement {
         use crate::session_chat::{screen_header, screen_tabs, OnTabPick, ScreenHeader};
-        let show_publish = self.can_write(cx) && domain::apps::can_publish(app.versions());
+        // #EXP-2999: the words and the press read the same head.
         let head = app.head_version;
+        let publish_label = self.can_write(cx).then(|| domain::apps::publish_draft_label(app.versions())).flatten();
+        let show_publish = publish_label.is_some();
         // session-screen.json APP LEAD: the BoardGlyph IN the lead disc.
         let avatar =
             crate::agent_screen::header_disc(app.icon().with_size(px(HEADER_GLYPH_PX)).into_any_element(), cx);
@@ -1118,12 +1124,12 @@ impl AppScreenView {
                 )
             })
             .into_any_element();
-        let publish = show_publish.then(|| {
+        let publish = publish_label.map(|label| {
             Button::new(SharedString::from(APPS.test_ids.publish.clone()))
                 .primary()
                 .web_sm()
                 .cursor_pointer()
-                .label(APPS.copy.publish.clone())
+                .label(label)
                 .loading(self.publishing == Some(head))
                 .disabled(self.publishing.is_some())
                 .on_click(cx.listener(move |this, _, _, cx| this.publish(head, cx)))
@@ -1422,50 +1428,55 @@ impl AppScreenView {
         let theme = cx.theme().clone();
         let can_write = self.can_write(cx);
         let (head, published) = self.app.as_ref().map_or((0, 0), |app| (app.head_version, app.published_version));
+        // #EXP-2999: which version and the way back, then what can be done with it.
         let banner = self.viewing.map(|number| {
-            h_flex()
+            let publish = (can_write && number != published).then(|| {
+                // #EXP-2429: outline; the header's Publish is the one primary.
+                Button::new("app-viewing-publish")
+                    .outline()
+                    .web_sm()
+                    .cursor_pointer()
+                    .label(domain::apps::publish_label(number))
+                    .loading(self.publishing == Some(number))
+                    .disabled(self.publishing.is_some())
+                    .on_click(cx.listener(move |this, _, window, cx| this.request_publish(number, window, cx)))
+            });
+            let restore = (can_write && number != head).then(|| {
+                Button::new("app-restore")
+                    .outline()
+                    .web_sm()
+                    .cursor_pointer()
+                    .label(domain::apps::restore_label(number))
+                    .loading(self.restoring)
+                    .on_click(cx.listener(move |this, _, _, cx| this.restore(number, cx)))
+            });
+            let actions = (publish.is_some() || restore.is_some())
+                .then(|| h_flex().flex_wrap().items_center().gap_2().children(publish).children(restore));
+            v_flex()
                 .id(SharedString::from(APPS.test_ids.viewing.clone()))
-                .items_center()
-                .gap_3()
+                .gap_2()
                 .rounded_md()
                 .border_1()
                 .border_color(theme.border)
                 .px_3()
                 .py_2()
                 .text_sm()
-                .child(div().flex_1().font_weight(FontWeight::MEDIUM).child(viewing_label(number)))
-                .when(can_write && number != published, |row| {
-                    row.child(
-                        // #EXP-2429: outline; the header's Publish is the one primary.
-                        Button::new("app-viewing-publish")
-                            .outline()
-                            .web_sm()
-                            .cursor_pointer()
-                            .label(APPS.copy.publish.clone())
-                            .loading(self.publishing == Some(number))
-                            .disabled(self.publishing.is_some())
-                            .on_click(cx.listener(move |this, _, window, cx| this.request_publish(number, window, cx))),
-                    )
-                })
-                .when(can_write && number != head, |row| {
-                    row.child(
-                        Button::new("app-restore")
-                            .outline()
-                            .web_sm()
-                            .cursor_pointer()
-                            .label(APPS.copy.restore.clone())
-                            .loading(self.restoring)
-                            .on_click(cx.listener(move |this, _, _, cx| this.restore(number, cx))),
-                    )
-                })
                 .child(
-                    Button::new("app-viewing-head")
-                        .ghost()
-                        .web_sm()
-                        .cursor_pointer()
-                        .label(APPS.copy.head.clone())
-                        .on_click(cx.listener(|this, _, _, cx| this.clear_viewing(cx))),
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(Icon::new(registry::UI_HISTORY).size_4().flex_shrink_0().text_color(theme.muted_foreground))
+                        .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(viewing_label(number)))
+                        .child(
+                            Button::new(SharedString::from(APPS.test_ids.exit_preview.clone()))
+                                .ghost()
+                                .web_sm()
+                                .cursor_pointer()
+                                .label(APPS.copy.exit_preview.clone())
+                                .on_click(cx.listener(|this, _, _, cx| this.clear_viewing(cx))),
+                        ),
                 )
+                .children(actions)
         });
         let frame = self.render_surface(true, window, cx);
         v_flex()
@@ -1572,7 +1583,12 @@ impl AppScreenView {
                 // lands at the row's end in a flex row wider than its cap.
                 .child(div().w(px(448.)).max_w_full().child(if needs_update {
                     let glyph = self.app.as_ref().map_or_else(|| Icon::new(registry::NAV_APPS), AppEntry::icon);
-                    crate::controls::empty_state(glyph, APPS.copy.needs_update.clone(), None, cx)
+                    // #EXP-2999: the editor names the version it could not paint.
+                    let title = match self.app.as_ref().filter(|_| framed) {
+                        Some(app) => domain::apps::needs_update_label(domain::apps::shown_version(app.versions(), self.editing(cx), self.viewing)),
+                        None => APPS.copy.needs_update.clone(),
+                    };
+                    crate::controls::empty_state(glyph, title, None, cx)
                 } else if framed {
                     crate::controls::empty_state(
                         Icon::new(registry::NAV_APPS),
@@ -1743,7 +1759,7 @@ impl AppScreenView {
                                         .outline()
                                         .web_sm()
                                         .cursor_pointer()
-                                        .label(copy.publish.clone())
+                                        .label(domain::apps::publish_label(number))
                                         .loading(self.publishing == Some(number))
                                         .disabled(self.publishing.is_some())
                                         .on_click(cx.listener(move |this, _, window, cx| this.request_publish(number, window, cx))),

@@ -7,12 +7,14 @@ enum AppGlyph {
     static let neutralColor = "#a1a1aa"
 }
 
-/// THE version pill (`copy.version`): `v{n}`, or the `Draft` badge muted.
+/// THE version pill (`copy.version`): `v{n}`, or the `Draft` badge muted;
+/// #EXP-2999: the editor's header reads `Live v{n}` (`Apps.editorPill`).
 struct AppVersionPill: View {
     let app: AppListEntry
+    var editor = false
 
     var body: some View {
-        GlassPill(app.pillLabel)
+        GlassPill(editor ? Apps.editorPill(app.versions) : app.pillLabel)
             .opacity(app.pillMuted ? 0.6 : 1)
             .monospacedDigit()
             .accessibilityIdentifier("app-version-pill")
@@ -24,17 +26,14 @@ struct AppVersionPill: View {
 /// creator or an owner). No Rename (VAPP-176: the agent names an app). A pick hands the action back; the
 /// host acts once the sheet has dismissed. VAPP-177: the phone editor's `…`
 /// (`versionsCount` set) leads with Versions (the count as trailing meta)
-/// and Settings (`editorTabs.menu`); eApps V1 (#VAPP-210): Publish comes
-/// FIRST while `Apps.canPublish` and the viewer may write the app.
+/// and Settings (`editorTabs.menu`).
 struct AppMenuSheet: View {
-    enum Action { case edit, publish, versions, settings, export, delete }
+    enum Action { case edit, versions, settings, export, delete }
 
     let title: String
     /// VAPP-242 (`run.menu`): Edit app FIRST (the list row's and the run
     /// view's menus; the creator or an owner) = THE EDITOR.
     var canEdit = false
-    /// eApps V1: the editor's Publish (the head is ahead of the published one).
-    var canPublish = false
     var canExport = false
     var canManage = true
     /// nil = the row's menu (no Versions / Settings).
@@ -50,13 +49,6 @@ struct AppMenuSheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("app-menu-edit")
-                }
-                if canPublish {
-                    Button { onPick(.publish) } label: {
-                        GlassMenuItemLabel(Apps.Copy.publish, icon: AppIcons.uiSubmit)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier(Apps.TestIds.publish)
                 }
                 if let versionsCount {
                     Button { onPick(.versions) } label: {

@@ -1327,9 +1327,9 @@ class StyleguideScreenshotsTest {
 
             // --- sg_app-draft (VAPP-176, apps.json NEW APP): the Release
             // checklist row = a draft, its editor opens on the Chat tab: the
-            // Draft pill, `What should this app do?` with the starter pills and
-            // the composer open on `Describe your app…` (the keyboard put away
-            // so the starters show, as on iOS).
+            // Draft pill, THE START: `What should this app do?`, the composer on
+            // `Describe your app…`, the starter pills (the keyboard put away so
+            // the whole column shows, as on iOS).
             if (ScreenshotFlow.anyRequested("sg_app-draft", "sg_app-import")) {
                 openAppRun(DEMO_DRAFT_APP_SLUG)
                 openEditorFromRun()
@@ -1480,7 +1480,7 @@ class StyleguideScreenshotsTest {
                 flow.waitFor(hasTestTag(AppRecords.CsvTestIds.TEXT), NAV_TIMEOUT)
                 composeRule.onNode(hasTestTag(AppRecords.CsvTestIds.TEXT)).performTextInput(APP_CSV_CAPTURE_TEXT)
                 Espresso.closeSoftKeyboard()
-                flow.waitFor(hasText("2 of 3 rows ready"), NAV_TIMEOUT)
+                flow.waitFor(hasText("Import 2 of 3"), NAV_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_app-csv-import")
                 Espresso.pressBack()

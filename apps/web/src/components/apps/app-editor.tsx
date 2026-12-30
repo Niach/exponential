@@ -5,11 +5,15 @@ import {
   APPS_COPY,
   APPS_EDITOR_TABS,
   APPS_PREVIEW,
+  APPS_START,
   APPS_TEST_IDS,
-  canPublish,
   grantVersion,
   isDraftApp,
-  listPill,
+  editorPill,
+  needsUpdateLabel,
+  publishDraftLabel,
+  publishLabel,
+  restoreLabel,
   previewTemplate,
   previewTemplates,
   runAsOptions,
@@ -206,7 +210,7 @@ function VersionRows({
                 disabled={publishing !== null}
                 data-testid={APPS_TEST_IDS.versionPublish}
               >
-                {APPS_COPY.publish}
+                {publishLabel(version.number)}
               </Button>
             )}
           </div>
@@ -499,10 +503,12 @@ export function AppEditor({
   )
   const versionPill = (
     <Pill size="sm" className={app.publishedVersion > 0 ? `tabular-nums` : `text-muted-foreground`}>
-      {listPill(app)}
+      {editorPill(app)}
     </Pill>
   )
-  const showPublish = canWrite && canPublish(app)
+  // #EXP-2999: null = nothing to publish; the words and the press read the same head.
+  const publishDraft = canWrite ? publishDraftLabel(app) : null
+  const showPublish = publishDraft !== null
   // VAPP-234: a draft's "Start from a template" opens the import dialog.
   const [importing, setImporting] = useState(false)
   const exportDialog = (
@@ -538,7 +544,7 @@ export function AppEditor({
 
   // #EXP-1732: the Chat pane IS the editor session's own session view (its
   // raw work, THE Dock, the app's composer with its device menu); before the
-  // first send, the draft's starters (or the empty state) over the composer.
+  // first send, THE START (a blank app) or the empty state over the composer.
   const appComposer = (opaque: boolean) =>
     isMember ? (
       <SessionComposer
@@ -560,35 +566,50 @@ export function AppEditor({
         className={opaque ? undefined : `mx-auto max-w-3xl`}
       />
     ) : null
-  const empty = draft ? (
-      <div className="flex flex-1 items-center justify-center py-12">
-        <EmptyState icon={NavAppsIcon} title={APPS_COPY.starterTitle} size="page">
-          {isMember &&
-            APPS_COPY.starters.map((text) => (
-              <Pill
-                key={text}
-                mode="action"
-                size="md"
-                onClick={() => void sendStarter(text)}
-                disabled={!deviceId || starting}
-                data-testid={APPS_TEST_IDS.starter}
-              >
-                {text}
+  const empty = (
+    <div className="flex flex-1 items-center justify-center py-12">
+      <EmptyState icon={NavAppsIcon} title={APPS_COPY.chatEmpty} size="list" />
+    </div>
+  )
+
+  // #EXP-2999 (apps.json THE START): a blank app before its first message:
+  // the question, the composer and the starters in one column.
+  const start = (
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain" data-testid={APPS_TEST_IDS.chat}>
+      <div
+        className={`m-auto flex w-full flex-col gap-4 px-4 py-6 ${FAB_CLEARANCE_CLASS}`}
+        style={{ maxWidth: APPS_START.maxWidth }}
+        data-testid={APPS_TEST_IDS.start}
+      >
+        <h2 className="text-xl font-semibold tracking-tight">{APPS_COPY.starterTitle}</h2>
+        {isMember && (
+          <>
+            <div data-testid={APPS_TEST_IDS.composer}>{appComposer(false)}</div>
+            <div className="flex flex-wrap gap-2">
+              {APPS_COPY.starters.map((text) => (
+                <Pill
+                  key={text}
+                  mode="action"
+                  size="md"
+                  onClick={() => void sendStarter(text)}
+                  disabled={!deviceId || starting}
+                  data-testid={APPS_TEST_IDS.starter}
+                >
+                  {text}
+                </Pill>
+              ))}
+            </div>
+            {/* VAPP-234: the template gallery (the import dialog's templates step). */}
+            <div className="flex">
+              <Pill mode="action" size="md" onClick={() => setImporting(true)} data-testid={APP_TEMPLATES_TEST_IDS.fromTemplate}>
+                {APP_TEMPLATES_COPY.fromTemplate}
               </Pill>
-            ))}
-          {/* VAPP-234: the template gallery (the import dialog's templates step). */}
-          {isMember && (
-            <Pill mode="action" size="md" onClick={() => setImporting(true)} data-testid={APP_TEMPLATES_TEST_IDS.fromTemplate}>
-              {APP_TEMPLATES_COPY.fromTemplate}
-            </Pill>
-          )}
-        </EmptyState>
+            </div>
+          </>
+        )}
       </div>
-    ) : (
-      <div className="flex flex-1 items-center justify-center py-12">
-        <EmptyState icon={NavAppsIcon} title={APPS_COPY.chatEmpty} size="list" />
-      </div>
-    )
+    </div>
+  )
 
   const chat = root ? (
     <div className="flex h-full min-h-0 flex-col" data-testid={APPS_TEST_IDS.chat}>
@@ -603,6 +624,8 @@ export function AppEditor({
         composer={isMember ? appComposer : undefined}
       />
     </div>
+  ) : draft ? (
+    start
   ) : (
     <div className="flex h-full min-h-0 flex-col" data-testid={APPS_TEST_IDS.chat}>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -676,29 +699,34 @@ export function AppEditor({
     <div className="flex h-full min-h-0 flex-col gap-3 p-4" style={{ [FAB_FOOT_INSET_VAR]: `16px` } as CSSProperties}>
       {toolbar}
       {viewing !== null && (
-        <div
-          className="flex items-center gap-3 rounded-md border border-border px-3 py-2 text-sm"
-          data-testid={APPS_TEST_IDS.viewing}
-        >
-          <span className="flex-1 font-medium">{APPS_COPY.viewing.replace(`{n}`, String(viewing))}</span>
-          {canWrite && viewing !== app.publishedVersion && (
-            // #EXP-2429: outline; the header's Publish is the screen's one default Button.
-            <Button size="sm" variant="outline" onClick={() => requestPublish(viewing)} pending={publishing === viewing} disabled={publishing !== null}>
-              {APPS_COPY.publish}
+        // #EXP-2999: which version, the way back, then what can be done with it.
+        <div className="flex flex-col gap-2 rounded-md border border-border px-3 py-2 text-sm" data-testid={APPS_TEST_IDS.viewing}>
+          <div className="flex items-center gap-2">
+            <UiHistoryIcon className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate font-medium">{APPS_COPY.viewing.replace(`{n}`, String(viewing))}</span>
+            <Button size="sm" variant="ghost" onClick={() => setViewing(null)} data-testid={APPS_TEST_IDS.exitPreview}>
+              {APPS_COPY.exitPreview}
             </Button>
+          </div>
+          {canWrite && (viewing !== app.publishedVersion || viewing !== head) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {viewing !== app.publishedVersion && (
+                // #EXP-2429: outline; the header's Publish is the screen's one default Button.
+                <Button size="sm" variant="outline" onClick={() => requestPublish(viewing)} pending={publishing === viewing} disabled={publishing !== null}>
+                  {publishLabel(viewing)}
+                </Button>
+              )}
+              {viewing !== head && (
+                <Button size="sm" variant="outline" onClick={() => void restore(viewing)} pending={restoring !== null}>
+                  {restoreLabel(viewing)}
+                </Button>
+              )}
+            </div>
           )}
-          {canWrite && viewing !== head && (
-            <Button size="sm" variant="outline" onClick={() => void restore(viewing)} pending={restoring !== null}>
-              {APPS_COPY.restore}
-            </Button>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => setViewing(null)}>
-            {APPS_COPY.head}
-          </Button>
         </div>
       )}
       {/* A grant is about the version it was made on (`grantVersion`): any other previews asking for everything. */}
-      <AppPreview envelope={shownEnvelope} glyph={getActionIcon({ icon: app.icon })} template={pickedTemplate} frame={isMobile ? `desktop` : frame} phone={isMobile} screen={screenRequest} onScreen={openScreen} appId={app.id} teamId={teamId} me={me} grantedTools={shown === grantVersion(app) ? (app.row?.grantedTools ?? []) : []} runAs={isMobile ? null : runAs} readOnly={((isMobile ? null : runAs)?.access ?? access) === `read`} migrateFrom={shown !== app.publishedVersion && app.publishedVersion > 0 ? ((app.row?.express as { packageVersion?: string } | null | undefined)?.packageVersion ?? null) : null} />
+      <AppPreview needsUpdate={needsUpdateLabel(shown)} envelope={shownEnvelope} glyph={getActionIcon({ icon: app.icon })} template={pickedTemplate} frame={isMobile ? `desktop` : frame} phone={isMobile} screen={screenRequest} onScreen={openScreen} appId={app.id} teamId={teamId} me={me} grantedTools={shown === grantVersion(app) ? (app.row?.grantedTools ?? []) : []} runAs={isMobile ? null : runAs} readOnly={((isMobile ? null : runAs)?.access ?? access) === `read`} migrateFrom={shown !== app.publishedVersion && app.publishedVersion > 0 ? ((app.row?.express as { packageVersion?: string } | null | undefined)?.packageVersion ?? null) : null} />
     </div>
   )
 
@@ -761,7 +789,7 @@ export function AppEditor({
       actions={[
         { label: `Cancel`, role: `cancel`, autoFocus: true },
         {
-          label: APPS_COPY.publish,
+          label: publishLabel(rollbackTarget),
           role: `primary`,
           testId: `app-rollback-confirm`,
           onSelect: () => {
@@ -784,6 +812,7 @@ export function AppEditor({
     requested: tab,
     open,
     counts: { issues: 0, sessions: 0, results: 0 },
+    blank: draft,
   })
   const pickTab = (next: SessionScreenTab) => {
     setOpened(null)
@@ -848,7 +877,9 @@ export function AppEditor({
       else if (entry === `settings`) setOpened({ open: `settings` })
       else if (entry === `export`) setExportOpen(true)
       else if (entry === `delete`) setDeleteOpen(true)
-    }
+    },
+    undefined,
+    publishDraft ? { publish: publishDraft } : undefined
   )
   const headerMenu = (className: string) => (
     <SessionScreenMenuButton entries={menuEntries} title={app.name} className={className} />
@@ -905,7 +936,7 @@ export function AppEditor({
         trailing={
           showPublish && !isMobile ? (
             <Button size="sm" onClick={() => void publish(head)} pending={publishing === head} disabled={publishing !== null} data-testid={APPS_TEST_IDS.publish}>
-              {APPS_COPY.publish}
+              {publishDraft}
             </Button>
           ) : undefined
         }

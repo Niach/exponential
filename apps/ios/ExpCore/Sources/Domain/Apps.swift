@@ -25,12 +25,16 @@ public enum Apps {
         public static let noNote = "No note"
         public static let byAgent = "the editor session"
         public static let viewing = "Viewing v{n}"
-        public static let restore = "Restore"
+        public static let exitPreview = "Exit preview"
+        public static let restore = "Restore v{n} as draft"
         public static let restored = "Restored v{n} as v{m}"
         public static let restoredNote = "Restored v{n}"
         /// eApps V1 (#VAPP-210): Publish, the published row's badge, its toast
-        /// and the server's refusal while nothing exists.
-        public static let publish = "Publish"
+        /// and the server's refusal while nothing exists. #EXP-2999: every
+        /// Publish names its version (`publishDraftLabel`, `publishLabel`).
+        public static let live = "Live v{n}"
+        public static let publishDraft = "Publish draft v{n}"
+        public static let publishVersion = "Publish v{n}"
         public static let published = "Published"
         public static let publishedToast = "Published v{n}"
         public static let publishNothing = "Nothing to publish yet"
@@ -78,6 +82,7 @@ public enum Apps {
         /// VAPP-242: THE RUN VIEW of an app with nothing published.
         public static let runEmpty = "Not published yet"
         public static let needsUpdate = "This app needs an update"
+        public static let needsUpdateVersion = "v{n} needs an update"
 
         /// VAPP-177: the list row's `…` and the phone editor's `…` menu.
         public enum Menu {
@@ -189,6 +194,11 @@ public enum Apps {
         public static let breakpoint: Double = 768
     }
 
+    /// #EXP-2999 THE START (fixture `start`): a blank app's one column.
+    public enum Start {
+        public static let maxWidth: Double = 560
+    }
+
     public enum Preview {
         public static let radius: Double = 12
         public static let padding: Double = 16
@@ -238,6 +248,9 @@ public enum Apps {
         public static let webhookSecret = "app-webhook-secret"
         // VAPP-218: the preview's screens navigation (the bar on phones).
         public static let previewScreens = "app-editor-preview-screens"
+        // #EXP-2999: a blank app's start, the viewing banner's way back.
+        public static let start = "app-editor-start"
+        public static let exitPreview = "app-editor-exit-preview"
         // VAPP-242: THE RUN VIEW, its `…` menu, THE NEW MENU.
         public static let run = "app-run"
         public static let runMenu = "app-run-menu"
@@ -607,9 +620,36 @@ public enum Apps {
         app.headVersion > 0 && app.headVersion != app.publishedVersion
     }
 
-    /// The list's and the header's version pill: the PUBLISHED version.
+    /// The list's version pill: the PUBLISHED version.
     public static func listPill(_ app: Versions) -> String {
         versionLabel(app.publishedVersion)
+    }
+
+    /// #EXP-2999: the editor header's pill: the version the team runs.
+    public static func editorPill(_ app: Versions) -> String {
+        app.publishedVersion > 0 ? named(Copy.live, app.publishedVersion) : Copy.noVersion
+    }
+
+    /// #EXP-2999: the editor's Publish, naming the draft; nil = nothing to publish.
+    public static func publishDraftLabel(_ app: Versions) -> String? {
+        canPublish(app) ? publishDraftLabel(head: app.headVersion) : nil
+    }
+
+    /// The same for a head already known to be publishable (the menu row
+    /// that carries it, `SessionScreen`'s Publish).
+    public static func publishDraftLabel(head: Int) -> String { named(Copy.publishDraft, head) }
+
+    /// #EXP-2999: Publish on a Versions row, the viewing banner and the rollback prompt.
+    public static func publishLabel(_ number: Int) -> String { named(Copy.publishVersion, number) }
+
+    /// #EXP-2999: Restore = a new draft from version `number`.
+    public static func restoreLabel(_ number: Int) -> String { named(Copy.restore, number) }
+
+    /// #EXP-2999: the editor's preview of a version this client cannot paint.
+    public static func needsUpdateLabel(_ number: Int) -> String { named(Copy.needsUpdateVersion, number) }
+
+    private static func named(_ template: String, _ number: Int) -> String {
+        template.replacingOccurrences(of: "{n}", with: String(number))
     }
 
     /// The version a grant is made on and checked against (`apps.update

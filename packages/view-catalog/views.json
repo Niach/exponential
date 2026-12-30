@@ -3319,7 +3319,7 @@
       "id": "app-versions",
       "group": "coding",
       "title": "App editor · Versions",
-      "blurb": "VAPP-177 (fixtures/apps.json VERSIONS): the editor's Versions tab: one grouped list newest first, each row the v{n} pill, the note and who · when; the head row carries Current, every other row Preview and Restore. Phones open it as the … menu's Versions sheet.",
+      "blurb": "VAPP-177 (fixtures/apps.json VERSIONS): the editor's Versions tab: one grouped list newest first, each row the v{n} pill, the note and who · when; the head row carries Current, every other row Preview, and each Publish names its version. Phones open it as the … menu's Versions sheet.",
       "order": 55,
       "web": {
         "route": "/t/$teamSlug/app-editor/$appSlug?tab=versions",
@@ -3396,7 +3396,7 @@
       "id": "app-draft",
       "group": "coding",
       "title": "App editor · new draft",
-      "blurb": "VAPP-176 (fixtures/apps.json NEW APP): New app opens a DRAFT's editor at once (no dialog): the name with the Draft badge, the chat docked whatever the stored layout, its page-size empty state `What should this app do?` with the starter pills, the composer focused (`Describe your app…`), the preview's `No version yet`. Phones open on the Chat tab.",
+      "blurb": "VAPP-176 (fixtures/apps.json NEW APP): New app opens a DRAFT's editor at once (no dialog): the name with the Draft badge, one centred column on every client: `What should this app do?`, the composer (focused, `Describe your app…`), the starter pills, the template pill. No preview pane until the first version (#EXP-2999).",
       "order": 54,
       "web": {
         "route": "/t/$teamSlug/app-editor/release-checklist",
@@ -3786,7 +3786,7 @@
       "id": "app-version-preview",
       "group": "coding",
       "title": "App · read-only preview",
-      "blurb": "eApps V1: a Versions row's Preview: the Viewing v1 band (Publish, Restore, Current) over the old version painted read-only.",
+      "blurb": "eApps V1: a Versions row's Preview: the Viewing v1 band (Exit preview; Publish v1, Restore v1 as draft) over the old version painted read-only.",
       "order": 71,
       "web": {
         "route": "/t/$teamSlug/app-editor/team-dashboard?tab=versions",
@@ -3897,7 +3897,7 @@
       "id": "app-csv-import",
       "group": "coding",
       "title": "App · CSV import",
-      "blurb": "VAPP-219: the Data tab's Import…: the pasted CSV, the field mapping and the row preview with its per-row issue.",
+      "blurb": "VAPP-219: the Data tab's Import…: the pasted CSV, the folded column mapping, the counts, the skipped row's card with Edit row, the ready rows, `1 skipped` beside Import 2 of 3 (#EXP-2999).",
       "order": 74,
       "web": {
         "route": "/t/$teamSlug/app-editor/crm?tab=data",
@@ -3925,7 +3925,7 @@
       "notes": {
         "web": "VAPP-242/243: the seed's rich demo apps (scripts/lib/demo-sample-apps.ts).",
         "web-mobile": "Inherits web at the phone's width.",
-        "desktop": "Manual: the state needs real clicks the EXP_DEV_* drive cannot reach, so a refresh must not overwrite it: app:crm:data, then Import… with a pasted CSV whose last row has a bad stage: the mapping and the row issue. Drive it by hand on the seeded stack with a fresh data dir and What's new dismissed, then write `.shots-raw/desktop/app-csv-import.png`.",
+        "desktop": "Manual: the state needs real clicks the EXP_DEV_* drive cannot reach, so a refresh must not overwrite it: app:crm:data, then Import… with a pasted CSV whose last row has a bad stage: the skipped card and the counts. Drive it by hand on the seeded stack with a fresh data dir and What's new dismissed, then write `.shots-raw/desktop/app-csv-import.png`.",
         "ios": "The live walk in the styleguide screenshot suite.",
         "android": "The live walk in the styleguide screenshot suite."
       }

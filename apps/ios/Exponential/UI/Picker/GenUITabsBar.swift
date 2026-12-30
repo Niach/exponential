@@ -24,6 +24,10 @@ struct GenUITabsBar<Option: Hashable>: View {
 
     static var tabsId: String { "tabs" }
     static var changeEvent: String { "tabs.change" }
+    /// The picked tab in the surface's data: a bound value follows a
+    /// selection the app moves itself after a tap (an unbound one keeps the
+    /// tapped tab).
+    private static var valuePath: String { "/value" }
 
     let surfaceId: String
     let options: [Option]
@@ -63,7 +67,7 @@ struct GenUITabsBar<Option: Hashable>: View {
         options.firstIndex(of: selection).map(key) ?? ""
     }
 
-    private func tree(value: String? = nil) -> CardJSON {
+    private var tree: CardJSON {
         let items: [CardJSON] = options.enumerated().map { index, option in
             var fields: [String: CardJSON] = ["label": .string(label(option)), "value": .string(key(index))]
             if let icon = icon(option) { fields["icon"] = .string(icon) }
@@ -74,7 +78,7 @@ struct GenUITabsBar<Option: Hashable>: View {
         }
         var props: [String: CardJSON] = [
             "tabs": .array(items),
-            "value": .string(value ?? selectedKey),
+            "value": .object(["@path": .string(Self.valuePath)]),
             "variant": .string(variant.rawValue),
         ]
         if fill { props["fill"] = .bool(true) }
@@ -99,7 +103,7 @@ struct GenUITabsBar<Option: Hashable>: View {
     var body: some View {
         // The latest handler, read when an event fires.
         let _ = { box.onPick = pick }()
-        let current = tree()
+        let current = tree
         Color.clear
             .frame(width: spans ? nil : tabsFrame.width, height: tabsFrame.height)
             .frame(maxWidth: spans ? .infinity : nil)
@@ -121,6 +125,7 @@ struct GenUITabsBar<Option: Hashable>: View {
                 if !spans || now > 0 { build(current) }
             }
             .onChange(of: current) { _, next in _ = try? model?.setNested(json: next.compactString) }
+            .onChange(of: selectedKey) { _, _ in model.map(showSelection) }
     }
 
     /// One accessibility element per tab, over its header.
@@ -148,11 +153,14 @@ struct GenUITabsBar<Option: Hashable>: View {
         let option = options[index]
         if disabled(option) {
             // The Tabs moved its own value: put the selection back.
-            _ = try? model?.setNested(json: tree(value: "").compactString)
-            _ = try? model?.setNested(json: tree().compactString)
+            model.map(showSelection)
             return
         }
         if option != selection { onSelect(option) }
+    }
+
+    private func showSelection(_ model: SurfaceModel) {
+        model.setData(path: Self.valuePath, value: .string(selectedKey))
     }
 
     private func measure(_ model: SurfaceModel) {
@@ -182,6 +190,7 @@ struct GenUITabsBar<Option: Hashable>: View {
         }
         let options = SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark)
         guard let next = try? SurfaceModel(id: surfaceId, options: options, host: host) else { return }
+        showSelection(next)
         _ = try? next.setNested(json: tree.compactString)
         model = next
     }
