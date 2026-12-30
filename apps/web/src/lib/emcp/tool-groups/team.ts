@@ -209,6 +209,7 @@ export function registerTeamTools(scope: ToolScope) {
           team = repo.teamId
         }
         assertTeamVisible(access, team!)
+        await resolveTeamAccess(user.id, team!)
         const take = Math.min(limit ?? 20, 50)
         // #EXP-2580 (merge-train.json `pipeline.retry`): the flake registry.
         if (flakes) return ok({ flakes: await listFlakes({ teamId: team!, repositoryId }, take) })

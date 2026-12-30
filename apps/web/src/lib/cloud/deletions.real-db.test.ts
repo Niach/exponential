@@ -96,15 +96,85 @@ async function rig() {
       await until(async () => (await db.select().from(cloudHosts).where(eq(cloudHosts.id, h.id)))[0]!.connectedTo === null)
     },
     /** One pass `minutes` later, for these deleted devices. */
-    async tick(deletedDeviceIds: string[], minutes = 0) {
+    async tick(deletedDeviceIds: string[], minutes = 0, userIds: string[] = []) {
       // The clock moves only once every command sent is settled.
       await until(async () => (await db.select().from(cloudHostCommands).where(inArray(cloudHostCommands.deviceId, deletedDeviceIds))).every((c) => c.handledAt))
       clock = new Date(clock.getTime() + minutes * MIN)
       for (const id of mine.keys()) if (hub.connected(id)) await db.update(cloudHosts).set({ lastSeenAt: clock }).where(eq(cloudHosts.id, id))
-      return reconcileCloud(clock, db, hub, { userIds: [], deletedDeviceIds })
+      return reconcileCloud(clock, db, hub, { userIds, deletedDeviceIds })
     },
   }
 }
+
+/** What the delete action writes (devices.ts). */
+async function personDeletes(id: string) {
+  await db.transaction(async (tx) => {
+    await tx.update(cloudDevices).set({ state: `deleted`, deletedAt: new Date() }).where(eq(cloudDevices.id, id))
+    await tx.insert(cloudDeviceEvents).values({ cloudDeviceId: id, kind: `action`, name: `delete`, fromState: `suspended`, toState: `deleted` })
+  })
+}
+const deviceRow = async (id: string) => (await db.select().from(cloudDevices).where(eq(cloudDevices.id, id)))[0]!
+
+describe.skipIf(!ready.ok)(`a person deletes one device (real db)`, () => {
+  it(`the host is offline, then refuses: repeated until it confirms`, async () => {
+    const r = await rig()
+    const h = await r.host()
+    const owner = await user()
+    const id = await device(owner, { hostId: h.id, diskKeyCiphertext: `sealed`, lastBackupAt: new Date() })
+    h.fake.vms.set(id, vm())
+    await personDeletes(id)
+    await r.tick([id], 0, [owner])
+    expect((await records(id)).map((x) => x.hostId).sort()).toEqual([h.id, null].sort())
+    expect(await commands(id)).toEqual([])
+    const [event] = await db.select().from(cloudDeviceEvents).where(eq(cloudDeviceEvents.cloudDeviceId, id))
+    expect(event!.handledAt).not.toBeNull()
+
+    h.fake.failNext.delete = `rm: device busy`
+    await r.connect(h)
+    await r.tick([id], 1, [owner])
+    await h.fake.next(`delete`)
+    await until(async () => (await records(id)).some((x) => x.lastError === `rm: device busy`))
+    expect(await deviceRow(id)).toMatchObject({ hostId: h.id, diskKeyCiphertext: `sealed` })
+    await r.tick([id], 5, [owner])
+    expect(h.fake.received.filter((c) => c.type === `delete`)).toEqual([])
+
+    await r.tick([id], 6, [owner])
+    await h.fake.next(`delete`)
+    await until(async () => (await records(id)).length === 0)
+    expect(await deviceRow(id)).toMatchObject({ state: `deleted`, hostId: null, vmState: null, diskKeyCiphertext: null })
+    expect(h.fake.vms.has(id)).toBe(false)
+    // The record is gone for good: nothing is sent again.
+    await r.tick([id], 60, [owner])
+    expect(h.fake.received.filter((c) => c.type === `delete`)).toEqual([])
+  })
+
+  it(`its own host still has it after all: found by the next report`, async () => {
+    const r = await rig()
+    const h = await r.host()
+    const owner = await user()
+    const id = await device(owner, { hostId: h.id, state: `deleted` })
+    h.fake.vms.set(id, vm())
+    await r.connect(h)
+    await until(async () => (await records(id)).length === 1)
+    await r.tick([id], 1, [owner])
+    await h.fake.next(`delete`)
+    await until(async () => (await records(id)).length === 0)
+  })
+
+  it(`a create still queued when the person deletes never goes out`, async () => {
+    const r = await rig()
+    const h = await r.host()
+    const owner = await user()
+    const id = await device(owner, { hostId: h.id, state: `creating`, vmState: null })
+    await db.insert(cloudHostCommands).values({ hostId: h.id, deviceId: id, type: `create` })
+    await personDeletes(id)
+    await r.connect(h)
+    await until(async () => (await commands(id)).every((c) => c.handledAt))
+    expect(received(h.fake, `create`, id)).toBe(0)
+    await r.tick([id], 1, [owner])
+    await until(async () => (await records(id)).length === 0)
+  })
+})
 
 describe.skipIf(!ready.ok)(`cloud device clean-up on account deletion (real db)`, () => {
   it(`the host is online: it deletes at once, the record goes; another account's VM stays`, async () => {

@@ -36,7 +36,8 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use api::bus::DocEvent;
 use domain::composer_draft::{self as draft_rules, ComposerDraftState, DraftAvailable, DraftIssue, DraftPicks};
 use domain::new_composer::{
-    composer_bottom_row, composer_has_content, composer_tabs, team_filter_shown, ComposerFieldMode, ComposerFormFactor, ComposerTab, ComposerTabKind, ComposerTabs, TeamFilter, NEW_COMPOSER,
+    composer_bottom_row, composer_has_content, composer_row, composer_tabs, team_filter_shown, ComposerFieldMode, ComposerFormFactor, ComposerPlace, ComposerTab,
+    ComposerTabKind, ComposerTabs, ComposerTabsInput, ComposerTargetState, TeamFilter, NEW_COMPOSER,
 };
 use domain::IssuePriority;
 use gpui::{App, AppContext as _, Context, Entity, Subscription};
@@ -370,6 +371,8 @@ fn admit(loaded: Vec<Loaded>, staged: &mut Vec<Staged>, next: &mut u64, refused:
 #[derive(Default)]
 struct Composer {
     tab_pick: Option<String>,
+    /// #EXP-2974: the picked tab's last known name, for when it is gone.
+    tab_name: Option<String>,
     team_filter: TeamFilter,
     title: String,
     text: String,
@@ -402,7 +405,43 @@ impl Composer {
 
     fn tabs(&self, cx: &App) -> ComposerTabs {
         let agents = self.agents(cx);
-        composer_tabs(&agents, self.me(cx).as_deref(), &[], self.tab_pick.as_deref(), ComposerFormFactor::Wide)
+        let agents_loaded = Store::try_global(cx).is_some_and(|store| {
+            let collections = store.collections();
+            collections.teams.read(cx).is_caught_up() && collections.agents.read(cx).is_caught_up()
+        });
+        // A device is the app's: one restored here is not available.
+        composer_tabs(
+            &agents,
+            ComposerTabsInput {
+                me: self.me(cx).as_deref(),
+                devices: &[],
+                picked: self.tab_pick.as_deref(),
+                picked_name: self.tab_name.as_deref(),
+                agents_loaded,
+                devices_loaded: true,
+            },
+        )
+    }
+
+    /// A pick, and its name once its target is there (kept for when it goes).
+    fn pick_tab(&mut self, tab: String, cx: &App) {
+        self.tab_pick = Some(tab);
+        self.tab_name = None;
+        self.note_tab(cx);
+    }
+
+    /// The pick's name; with something written the shown default IS the pick.
+    fn note_tab(&mut self, cx: &App) {
+        let tabs = self.tabs(cx);
+        if tabs.state != ComposerTargetState::Ready {
+            return;
+        }
+        if self.tab_pick.is_none() && self.restored && self.has_content() {
+            self.tab_pick = Some(tabs.selected.clone());
+        }
+        if self.tab_pick.is_some() {
+            self.tab_name = tabs.selected_tab().map(|tab| tab.label.clone());
+        }
     }
 
     fn selected(&self, cx: &App) -> Option<ComposerTab> {
@@ -489,6 +528,7 @@ impl Composer {
         let issue = self.issue.as_ref();
         ComposerDraftState {
             tab: self.tab_pick.clone(),
+            tab_name: self.tab_name.clone(),
             teams: self.team_filter.clone(),
             issue: has_issue.then(|| DraftIssue {
                 title: self.title.clone(),
@@ -537,9 +577,7 @@ impl Composer {
         }
         let raw = crate::composer_drafts::local_state(&key, cx).map(|state| state.to_json()).or_else(|| crate::composer_drafts::synced_state(&key, cx));
         if let Some(raw) = raw {
-            let tabs = self.tabs(cx);
             let available = DraftAvailable {
-                tabs: tabs.visible.iter().chain(tabs.overflow.iter()).map(|tab| tab.value.clone()).collect(),
                 team_ids: Self::filter_teams(cx).into_iter().map(|team| team.id).collect(),
                 device_ids: Vec::new(),
                 repository_ids: Vec::new(),
@@ -547,6 +585,7 @@ impl Composer {
             let state = draft_rules::restore_state(&raw, &available);
             if self.tab_pick.is_none() {
                 self.tab_pick = state.tab.clone();
+                self.tab_name = state.tab_name.clone();
             }
             self.team_filter = state.teams.clone();
             if let Some(issue) = state.issue.clone() {
@@ -608,6 +647,7 @@ pub(crate) fn open(key: &str, go: crate::ede_docs::Go, changed: crate::ede_docs:
                 {
                     let mut composer = state.borrow_mut();
                     composer.restore(cx);
+                    composer.note_tab(cx);
                     composer.ensure_issue(cx);
                 }
                 changed(cx);
@@ -619,6 +659,24 @@ pub(crate) fn open(key: &str, go: crate::ede_docs::Go, changed: crate::ede_docs:
     });
     state.borrow_mut().restore(cx);
     Some(Box::new(ComposerPage { state, changed, go, _watch: watch }))
+}
+
+/// #EXP-2974: a place of the grouped top row: Issue is a button, the agent and
+/// device pickers THE Select, subtle, naming the recipient or their default.
+fn place_node(place: &ComposerPlace, tabs: &[ComposerTab], icon: &dyn Fn(&ComposerTab) -> String, color: &dyn Fn(&ComposerTab) -> Option<String>) -> Value {
+    if place.menu.is_none() {
+        return json!({
+            "id": "nc_place_issue", "component": "Button",
+            "props": {"label": place.label, "icon": "nav-create-issue", "variant": if place.selected { "secondary" } else { "ghost" }, "size": "sm"},
+            "style": {"flexShrink": 0},
+            "on": {"press": {"event": {"name": "tab", "context": {"value": place.value}}}},
+        });
+    }
+    let mut props = crate::new_composer::place_props(place, tabs, icon, color);
+    props["triggerVariant"] = json!("subtle");
+    props["placeholder"] = json!(place.label);
+    let id = props["name"].clone();
+    json!({"id": id, "component": "Select", "props": props, "style": {"minWidth": 0}, "on": {"change": {"event": {"name": "tab"}}}})
 }
 
 /// A Select node of the bottom row.
@@ -639,17 +697,20 @@ impl ComposerPage {
         let kind = tab.as_ref().map_or(ComposerTabKind::Issue, |tab| tab.kind);
         let icon = |tab: &ComposerTab| crate::new_composer::tab_icon(tab, &agents, cx);
         let color = |tab: &ComposerTab| crate::new_composer::tab_icon_color(tab, &agents);
-        let mut tabs_node = crate::new_composer::tabs_tree(&tabs, &icon, &color);
-        tabs_node["on"] = json!({"change": {"event": {"name": "tab"}}});
-        tabs_node["props"]["value"] = json!(tabs.selected);
-        let mut top = vec![tabs_node];
-        // `···`: the tabs that did not fit, then Discard draft.
-        let can_discard = composer.has_content();
-        let mut more: Vec<Value> = tabs.overflow.iter().map(|tab| json!({"label": tab.label, "value": tab.value, "icon": icon(tab)})).collect();
-        if can_discard {
-            more.push(json!({"label": copy.discard, "value": crate::new_composer::DISCARD, "icon": "ui-close"}));
-        }
-        if !more.is_empty() {
+        // #EXP-2974 (`composerRow`): the holder cannot measure the shell's
+        // row, so only the fixture's `maxVisible` groups it.
+        let row = composer_row(&tabs, ComposerFormFactor::Wide, true);
+        let mut top = if row.grouped {
+            row.places.iter().map(|place| place_node(place, &tabs.tabs, &icon, &color)).collect()
+        } else {
+            let mut tabs_node = crate::new_composer::tabs_tree(&tabs.tabs, &icon, &color);
+            tabs_node["on"] = json!({"change": {"event": {"name": "tab"}}});
+            tabs_node["props"]["value"] = json!(tabs.selected);
+            vec![tabs_node]
+        };
+        // `···`: Discard draft.
+        if composer.has_content() {
+            let more = json!([{"label": copy.discard, "value": crate::new_composer::DISCARD, "icon": "ui-close"}]);
             top.push(json!({
                 "id": ids.more, "component": "Menu", "props": {"items": more, "align": "start"},
                 "children": [{"id": "nc_more_button", "component": "Button", "props": {"icon": "ui-more", "variant": "ghost", "size": "icon"}}],
@@ -754,14 +815,19 @@ impl ComposerPage {
             }
             ComposerTabKind::Device => {}
         }
+        let mut children = vec![
+            json!({"id": "nc_top", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4}, "children": top}),
+            field,
+            json!({"id": ids.bottom_row, "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "paddingLeft": 4}, "children": bottom}),
+        ];
+        // The picked target is gone: its line under the box.
+        if let Some(notice) = &tabs.notice {
+            children.push(json!({"id": "nc_notice", "component": "Text", "props": {"text": notice, "variant": "muted"}, "style": {"color": "$color.warning", "paddingLeft": 4}}));
+        }
         json!({
             "id": ids.root, "component": "Box",
             "style": {"display": "flex", "flexDirection": "column", "gap": 8, "padding": 16, "width": "100%"},
-            "children": [
-                {"id": "nc_top", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4}, "children": top},
-                field,
-                {"id": ids.bottom_row, "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "paddingLeft": 4}, "children": bottom},
-            ],
+            "children": children,
         })
     }
 }
@@ -837,10 +903,12 @@ impl ComposerPage {
                 match name.as_str() {
                     "title" => {
                         composer.title = text;
+                        composer.note_tab(cx);
                         composer.save_state(cx);
                     }
                     name if name == "text" || name == NEW_COMPOSER.test_ids.field => {
                         composer.text = text.clone();
+                        composer.note_tab(cx);
                         let state = composer.draft_state(cx);
                         if composer.restored {
                             composer.draft.set_state(&text, state, cx);
@@ -865,7 +933,7 @@ impl ComposerPage {
                 let mut composer = self.state.borrow_mut();
                 composer.restore(cx);
                 if let Some(tab) = tab {
-                    composer.tab_pick = Some(tab);
+                    composer.pick_tab(tab, cx);
                     composer.save_state(cx);
                 }
                 // The shell's fresh view takes the text as it is.
@@ -880,7 +948,11 @@ impl ComposerPage {
             "tab" => {
                 let value = picked(payload, context).ok_or("no tab")?;
                 let mut composer = self.state.borrow_mut();
-                composer.tab_pick = Some(value);
+                // A picker's close reports no value.
+                if value.is_empty() {
+                    return Ok(());
+                }
+                composer.pick_tab(value, cx);
                 composer.ensure_issue(cx);
                 composer.save_state(cx);
                 Ok(())
@@ -890,9 +962,6 @@ impl ComposerPage {
                 let mut composer = self.state.borrow_mut();
                 if value == crate::new_composer::DISCARD {
                     composer.discard(cx);
-                } else {
-                    composer.tab_pick = Some(value);
-                    composer.save_state(cx);
                 }
                 Ok(())
             }
@@ -943,6 +1012,7 @@ impl ComposerPage {
                 let mut composer = self.state.borrow_mut();
                 if composer.text != text {
                     composer.text = text.clone();
+                    composer.note_tab(cx);
                     if composer.restored {
                         let state = composer.draft_state(cx);
                         composer.draft.set_state(&text, state, cx);
@@ -995,6 +1065,15 @@ impl ComposerPage {
             }
             composer.selected(cx)
         };
+        // #EXP-2974: a target that is gone or not in yet takes nothing; the
+        // Composer emptied its field on submit, so the text comes back.
+        {
+            let mut composer = self.state.borrow_mut();
+            if composer.tabs(cx).state != ComposerTargetState::Ready {
+                composer.seed += 1;
+                return Ok(());
+            }
+        }
         match selected.map(|tab| tab.kind) {
             Some(ComposerTabKind::Issue) | None => self.create_issue(cx),
             Some(ComposerTabKind::Agent) => self.send_to_agent(cx),
@@ -1295,6 +1374,21 @@ mod tests {
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         writer.join().unwrap();
         assert_eq!(outcome, Some(Refused::TooBig));
+    }
+
+    #[test]
+    fn a_grouped_row_is_a_button_and_two_selects() {
+        let tab = |value: &str, kind, label: &str| ComposerTab { value: value.into(), kind, label: label.into(), separator_before: false };
+        let tabs = ComposerTabs {
+            tabs: vec![tab("issue", ComposerTabKind::Issue, "Issue"), tab("agent:a1", ComposerTabKind::Agent, "Builder"), tab("agent:a2", ComposerTabKind::Agent, "Release")],
+            selected: "issue".into(),
+            state: ComposerTargetState::Ready,
+            notice: None,
+        };
+        let row = composer_row(&tabs, ComposerFormFactor::Wide, false);
+        let nodes: Vec<Value> = row.places.iter().map(|place| place_node(place, &tabs.tabs, &|_| "x".into(), &|_| None)).collect();
+        assert_eq!(nodes[0]["on"]["press"]["event"], json!({"name": "tab", "context": {"value": "issue"}}));
+        assert_eq!((nodes[1]["component"].as_str(), nodes[1]["props"]["placeholder"].as_str(), nodes[1]["props"]["value"].as_str()), (Some("Select"), Some("Builder"), Some("")));
     }
 
     #[test]

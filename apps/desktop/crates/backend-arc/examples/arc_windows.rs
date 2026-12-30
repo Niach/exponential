@@ -305,7 +305,7 @@ async fn run(app: &mut App, server: &rig::Shared, session: &str) -> Result<(), S
         let rows = rows(&app.state()["setup"]["data"]["connected"]);
         rows.contains(&"Exponential/Sign out".to_string()).then_some(rows)
     })?;
-    check("the rows are Anna's iPhone, Anna's iPad, Exponential", connected == ["Anna's iPhone/Disconnect", "Anna's iPad/Disconnect", "Exponential/Sign out"])?;
+    check("the rows are Anna's iPhone, A phone with a very long name 32, Exponential", connected == ["Anna's iPhone/Disconnect", "A phone with a very long name 32/Disconnect", "Exponential/Sign out"])?;
     check("the account is kept", app.email().as_deref() == Some(EMAIL))?;
     let _ = until("the sign-in of Claude or ChatGPT", 60, || (app.screen() == "agent").then_some(()));
     println!("the setup window is on `{}`", app.screen());

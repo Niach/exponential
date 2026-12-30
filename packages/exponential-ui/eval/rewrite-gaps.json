@@ -53,6 +53,7 @@
     { "id": "new-composer-issue", "class": "native", "with": "the markdown editor with inline chips; Tabs + title Input + property Selects + Menu + Button otherwise" },
     { "id": "new-composer-assistant", "class": "native", "with": "the composer text field; Tabs + read-only Selects + Menu + Button otherwise" },
     { "id": "new-composer-agent", "class": "native", "with": "the composer text field; Tabs + read-only Selects + Menu + Button otherwise" },
+    { "id": "new-composer-agents", "class": "expressible", "with": "Select over a quiet tab (Issue, the agent, Device); phones open it as a Sheet" },
     { "id": "new-composer-device", "class": "native", "with": "the composer text field; Tabs + Selects + Menu + Button otherwise" },
     { "id": "new-composer-teams", "class": "expressible", "with": "Select (multiple) over the composer" },
     { "id": "new-composer-context", "class": "expressible", "with": "Menu with a searchable multi-pick submenu over a Button" },

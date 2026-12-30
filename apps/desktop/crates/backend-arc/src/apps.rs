@@ -3,10 +3,12 @@
 //! computer reads and writes the app with its own Exponential sign-in, and
 //! the app's screen goes to the ARC as A2UI, like any screen a host shows.
 //!
-//! An app is listed when this computer has a face for it: a file in
-//! `<data dir>/app-faces/*.json` that says which of the app's numbers the
-//! round screen shows and which action saves it (`app_host::Face`). Faces
-//! are the person's own and stay out of every repository.
+//! An app is listed when it brings a screen for the ARC (a widget with the
+//! `arc` slot, `app_host::slot`, #AOS-5) or this computer has a face for it: a
+//! file in `<data dir>/app-faces/*.json` that says which of the app's numbers
+//! the round screen shows and which action saves it (`app_host::Face`). Faces
+//! are the person's own and stay out of every repository. The screens saved
+//! as apps on this computer (`app_host::save`) are listed too.
 //!
 //! One thread does the work: listing, reading and saving block on
 //! Exponential, and the hub must not wait for them. Nothing of an app's data,
@@ -18,7 +20,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use app_host::host::{AppRef, Clock, Io, IoError, LocalClock, Running};
-use app_host::{Do, Face, Phase};
+use app_host::{slot, Do, Face, Phase, Press, Shown, SlotApp};
 use arc_proto::sealed::{AppItem, Event, MAX_APPS};
 use serde_json::{json, Value};
 
@@ -31,6 +33,8 @@ const INTEREST: Duration = Duration::from_secs(90);
 /// Rows read per call, and the most read of one kind.
 const PAGE: usize = 200;
 const MAX_ROWS: usize = 5000;
+/// The most of an app's description the phone lists.
+const MAX_ABOUT: usize = 80;
 /// What the engine is told runs the action.
 const DEVICE: &str = "arc";
 
@@ -52,9 +56,14 @@ pub enum Ask {
     },
     /// The phone's connection closed.
     Gone { phone: String },
-    /// A tap on the app's screen fired this event.
-    Tap { arc: [u8; 32], name: String },
-    /// The orange key while the app shows: save.
+    /// A tap on the app's screen, or the orange key on its first button that
+    /// runs an action, did this.
+    Press {
+        arc: [u8; 32],
+        press: Press,
+        at: Instant,
+    },
+    /// The orange key where no button runs an action.
     Key { arc: [u8; 32] },
     /// The blue key (`display.close`): back.
     Back { arc: [u8; 32] },
@@ -88,6 +97,7 @@ pub fn watch(machine_dir: PathBuf, tell: impl Fn(Told) + Send + 'static) -> flum
         });
         let mut host = Host::new(
             machine_dir,
+            app_host::save::apps_dir(),
             Box::new(io),
             Box::new(LocalClock),
             Box::new(tell),
@@ -105,15 +115,26 @@ pub fn watch(machine_dir: PathBuf, tell: impl Fn(Told) + Send + 'static) -> flum
     tx
 }
 
-/// An app the phone can show: its listing and its face.
+/// An app the phone can show.
 struct Listed {
     app: AppRef,
-    face: Face,
+    about: Option<String>,
+    drawn: Drawn,
+}
+
+/// What draws it on the ARC.
+#[derive(Clone)]
+enum Drawn {
+    /// Its own `arc` screen; the package when it is an app of this computer.
+    Slot(Option<Value>),
+    Face(Face),
 }
 
 /// The apps thread's state.
 pub struct Host {
     machine_dir: PathBuf,
+    /// Where the apps of this computer are.
+    apps_dir: Option<PathBuf>,
     io: Box<dyn AppsIo>,
     clock: Box<dyn Clock>,
     tell: Box<dyn Fn(Told) + Send>,
@@ -122,7 +143,10 @@ pub struct Host {
     signed_in: bool,
     /// The app on each ARC (one app per ARC; the ARCs share one screen
     /// today, so one app at a time).
-    showing: HashMap<[u8; 32], Running>,
+    showing: HashMap<[u8; 32], Box<dyn Shown>>,
+    /// When the last app's work ended: a save pressed before it is not
+    /// another save.
+    done: Instant,
 }
 
 /// [`Io`] plus who is signed in.
@@ -135,12 +159,14 @@ pub trait AppsIo: Io {
 impl Host {
     pub fn new(
         machine_dir: PathBuf,
+        apps_dir: Option<PathBuf>,
         io: Box<dyn AppsIo>,
         clock: Box<dyn Clock>,
         tell: Box<dyn Fn(Told) + Send>,
     ) -> Host {
         Host {
             machine_dir,
+            apps_dir,
             io,
             clock,
             tell,
@@ -148,6 +174,7 @@ impl Host {
             listed: Vec::new(),
             signed_in: false,
             showing: HashMap::new(),
+            done: Instant::now(),
         }
     }
 
@@ -169,23 +196,26 @@ impl Host {
             }
             Ask::Hide { phone, id, arc } => {
                 self.interested(&phone);
-                if self.showing.get(&arc).is_some_and(|r| r.app.id == id) {
+                if self.showing.get(&arc).is_some_and(|r| r.app().id == id) {
                     self.off(arc);
                 }
                 self.info(None);
             }
-            Ask::Tap { arc, name } => {
+            Ask::Press { arc, press, at } => {
                 let Some(r) = self.showing.get_mut(&arc) else {
                     return;
                 };
-                let todo = r.tap(self.clock.as_ref(), &name);
+                if matches!(press, Press::Call { .. }) && at < self.done {
+                    return;
+                }
+                let todo = r.press(self.clock.as_ref(), press);
                 self.run(arc, todo, false);
             }
             Ask::Key { arc } => {
                 let Some(r) = self.showing.get_mut(&arc) else {
                     return;
                 };
-                let todo = r.key_save();
+                let todo = r.key();
                 self.run(arc, todo, false);
             }
             Ask::Back { arc } => {
@@ -216,34 +246,43 @@ impl Host {
         self.phones.push((phone.to_string(), Instant::now()));
     }
 
-    /// Lists the person's apps that have a face here.
+    /// Lists the apps the ARC can show: the person's in Exponential, and the
+    /// ones of this computer (they need no connection).
     fn list(&mut self) {
         self.signed_in = self.io.signed_in();
-        if !self.signed_in {
-            self.listed.clear();
-            return;
-        }
-        let mut faces = Face::all_in(&self.machine_dir.join(FACES));
-        if faces.is_empty() {
-            self.listed.clear();
-            return;
-        }
-        match self.io.apps() {
-            Ok(apps) => {
-                self.listed = apps
-                    .into_iter()
-                    .filter_map(|app| {
-                        Some(Listed {
-                            face: faces.remove(&app.package)?,
-                            app,
-                        })
-                    })
-                    .take(MAX_APPS)
-                    .collect();
+        let mut listed = Vec::new();
+        if self.signed_in {
+            match self.published() {
+                Ok(apps) => listed = apps,
+                Err(e) => {
+                    log::info!("arc: listing the apps failed: {}", what(&e));
+                    // The person's from the last list stay.
+                    listed = std::mem::take(&mut self.listed);
+                    listed.retain(|l| !matches!(l.drawn, Drawn::Slot(Some(_))));
+                }
             }
-            // The last list stays.
-            Err(e) => log::info!("arc: listing the apps failed: {}", what(&e)),
         }
+        listed.extend(self.apps_dir.iter().flat_map(|dir| on_this_computer(dir)));
+        listed.truncate(MAX_APPS);
+        self.listed = listed;
+    }
+
+    fn published(&self) -> Result<Vec<Listed>, IoError> {
+        let mut faces = Face::all_in(&self.machine_dir.join(FACES));
+        let mut out = Vec::new();
+        for app in self.io.apps()? {
+            let listed = if let Some(face) = faces.remove(&app.package) {
+                Listed { app, about: face.about.clone(), drawn: Drawn::Face(face) }
+            } else {
+                match self.io.envelope(&app) {
+                    Ok(envelope) if draws(&envelope) => Listed { app, about: about(&envelope), drawn: Drawn::Slot(None) },
+                    Ok(_) | Err(IoError::Refused(_)) => continue,
+                    Err(e) => return Err(e),
+                }
+            };
+            out.push(listed);
+        }
+        Ok(out)
     }
 
     fn info(&mut self, asker: Option<&str>) {
@@ -264,12 +303,12 @@ impl Host {
                 let arc = self
                     .showing
                     .iter()
-                    .find(|(_, r)| r.app.id == l.app.id)
+                    .find(|(_, r)| r.app().id == l.app.id)
                     .map(|(arc, _)| *arc);
                 AppItem {
                     id: l.app.id.clone(),
                     name: l.app.name.clone(),
-                    about: l.face.about.clone(),
+                    about: l.about.clone(),
                     team: l.app.team.clone(),
                     state: if arc.is_some() {
                         "showing"
@@ -282,7 +321,9 @@ impl Host {
             })
             .collect();
         let event = Event::AppsInfo {
-            signed_in: self.signed_in,
+            // The phone shows a list only then, and this computer's own apps
+            // need no sign-in.
+            signed_in: self.signed_in || !self.listed.is_empty(),
             apps,
         };
         (self.tell)(Told::Info {
@@ -296,13 +337,26 @@ impl Host {
             log::info!("arc: apps.show for an app that isn't listed here");
             return;
         };
-        let Some(me) = self.io.me() else { return };
-        let (app, face) = (listed.app.clone(), listed.face.clone());
+        let me = self.io.me();
+        if me.is_none() && !matches!(listed.drawn, Drawn::Slot(Some(_))) {
+            return;
+        }
+        let me = me.unwrap_or_default();
+        let (app, drawn) = (listed.app.clone(), listed.drawn.clone());
         // The ARCs share one screen: the app replaces whatever showed.
         self.showing.clear();
         log::info!("arc: an app shows on the ARC {}", &hex(&arc)[..8]);
-        let (running, todo) = Running::new(app, face, &me, "app", DEVICE);
-        self.showing.insert(arc, running);
+        let (shown, todo): (Box<dyn Shown>, Do) = match drawn {
+            Drawn::Face(face) => {
+                let (running, todo) = Running::new(app, face, &me, "app", DEVICE);
+                (Box::new(running), todo)
+            }
+            Drawn::Slot(envelope) => {
+                let (slot, todo) = SlotApp::new(app, envelope, &me, DEVICE);
+                (Box::new(slot), todo)
+            }
+        };
+        self.showing.insert(arc, shown);
         self.run(arc, Some(todo), true);
     }
 
@@ -318,6 +372,7 @@ impl Host {
                 return;
             };
             todo = r.perform(self.io.as_ref(), self.clock.as_ref(), t);
+            self.done = Instant::now();
             self.send(arc, false);
         }
     }
@@ -327,7 +382,6 @@ impl Host {
             return;
         };
         // Always the whole screen: the hub sends only what changed.
-        r.reset();
         let messages = r.messages();
         (self.tell)(Told::Screen {
             arc,
@@ -344,8 +398,53 @@ impl Host {
 
     /// The phase of the app on `arc` (tests).
     pub fn phase(&self, arc: &[u8; 32]) -> Option<Phase> {
-        self.showing.get(arc).map(|r| r.screen().phase())
+        self.showing.get(arc).map(|r| r.phase())
     }
+}
+
+/// Whether `envelope` brings a screen the ARC draws.
+fn draws(envelope: &Value) -> bool {
+    let Some(messages) = slot::preview(envelope) else {
+        return false;
+    };
+    let checked = arc_core::a2ui::surface_from_messages(&messages).and_then(|s| s.ok_or_else(|| "nothing to draw".to_string())?.check());
+    if let Err(why) = &checked {
+        log::info!("arc: an app's screen for the ARC doesn't draw: {why}");
+    }
+    checked.is_ok()
+}
+
+/// One line of the app's description, for the phone's list.
+fn about(envelope: &Value) -> Option<String> {
+    let text = envelope["description"].as_str()?.trim();
+    let line = text.split_inclusive(['.', ':', ';', '\n']).next()?.trim_end_matches([':', ';', '\n']);
+    (!line.is_empty()).then(|| line.chars().take(MAX_ABOUT).collect())
+}
+
+/// The apps in `dir` with a screen for the ARC. One that keeps records keeps
+/// them in the desktop's own store, which isn't read here.
+fn on_this_computer(dir: &Path) -> Vec<Listed> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    files.sort();
+    let read = |path: &PathBuf| {
+        let envelope: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        let empty = |key: &str| envelope["body"][key].as_object().is_none_or(|o| o.is_empty());
+        if !empty("records") || !empty("actions") || !draws(&envelope) {
+            return None;
+        }
+        let id = envelope["id"].as_str()?.to_string();
+        let app = AppRef {
+            package: id.clone(),
+            slug: id.clone(),
+            id,
+            team_id: String::new(),
+            team: "This computer".into(),
+            name: envelope["name"].as_str()?.into(),
+            version: None,
+        };
+        Some(Listed { app, about: about(&envelope), drawn: Drawn::Slot(Some(envelope)) })
+    };
+    files.iter().filter_map(read).collect()
 }
 
 fn what(e: &IoError) -> &'static str {
@@ -481,7 +580,9 @@ impl Io for DeskIo {
             let mut offset = 0;
             loop {
                 let args = json!({ "op": "records_list", "slug": app.slug, "teamId": app.team_id, "kind": kind, "limit": PAGE, "offset": offset });
-                let page = list_of(&self.call("exponential_apps", args)?, "records");
+                let mut page = list_of(&self.call("exponential_apps", args)?, "records");
+                // The server may store the kind under an older spelling.
+                page.iter_mut().for_each(|r| r["kind"] = json!(kind));
                 let n = page.len();
                 rows.extend(page);
                 offset += n;
@@ -627,6 +728,7 @@ mod tests {
         let sink = told.clone();
         let mut host = Host::new(
             dir.clone(),
+            None,
             Box::new(Fake {
                 commits: commits.clone(),
             }),
@@ -686,9 +788,10 @@ mod tests {
             ("showing", Some(arc))
         );
 
-        host.on(Ask::Tap {
+        host.on(Ask::Press {
             arc,
-            name: "plus".into(),
+            press: Press::Event("plus".into()),
+            at: Instant::now(),
         });
         host.on(Ask::Key { arc });
         assert_eq!(commits.lock().unwrap().len(), 1, "the orange key saved");
@@ -701,6 +804,137 @@ mod tests {
             "back with nothing unsaved leaves"
         );
         assert_eq!(host.phase(&arc), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #AOS-5: a screen saved on this computer is listed and shown without a
+    /// sign-in; one that keeps records isn't, nor is one for no ARC.
+    #[test]
+    fn a_saved_screen_is_listed_and_shown() {
+        struct Out;
+        impl Io for Out {
+            fn apps(&self) -> Result<Vec<AppRef>, IoError> {
+                panic!("nobody is signed in")
+            }
+            fn envelope(&self, _: &AppRef) -> Result<Value, IoError> {
+                panic!()
+            }
+            fn rows(&self, _: &AppRef, _: &[String]) -> Result<Vec<Value>, IoError> {
+                panic!()
+            }
+            fn commit(&self, _: &AppRef, _: &[Value], _: &str) -> Result<(), IoError> {
+                panic!()
+            }
+        }
+        impl AppsIo for Out {
+            fn me(&self) -> Option<String> {
+                None
+            }
+            fn signed_in(&self) -> bool {
+                false
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("arc-saved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let save = |name: &str, on_arc: bool| {
+            let args = json!({ "name": name, "description": "Rain or sun. And more.", "components": [
+                { "id": "root", "component": "Stack", "align": "center", "children": ["temp", "clear"] },
+                { "id": "temp", "component": "Heading", "text": { "@path": "/temp" } },
+                { "id": "clear", "component": "Button", "label": "Clear", "on": { "press": { "functionCall": { "@call": "set", "args": { "path": "/temp", "value": "" } } } } }
+            ], "data": { "temp": "21°" } });
+            app_host::save::save(&dir, &args, |_, _| on_arc).unwrap();
+        };
+        save("Weather", true);
+        save("Wide", false);
+        let weather = std::fs::read_to_string(dir.join("saved-weather.app.json")).unwrap();
+        let mut keeps: Value = serde_json::from_str(&weather).unwrap();
+        keeps["id"] = json!("keeps-records");
+        keeps["body"]["records"] = json!({ "Entry": { "fields": { "name": { "type": "Text" } } } });
+        std::fs::write(dir.join("keeps.json"), keeps.to_string()).unwrap();
+
+        let told = Arc::new(Mutex::new(Vec::<Told>::new()));
+        let sink = told.clone();
+        let mut host = Host::new(dir.clone(), Some(dir.clone()), Box::new(Out), Box::new(Fixed), Box::new(move |t| sink.lock().unwrap().push(t)));
+        let take = || std::mem::take(&mut *told.lock().unwrap());
+        host.on(Ask::Get { phone: "p".into() });
+        let [Told::Info { event: Event::AppsInfo { signed_in: true, apps }, .. }] = &take()[..] else {
+            panic!()
+        };
+        let [app] = &apps[..] else { panic!("{apps:?}") };
+        assert_eq!((app.name.as_str(), app.about.as_deref(), app.team.as_str()), ("Weather", Some("Rain or sun."), "This computer"));
+
+        let arc = [7u8; 32];
+        host.on(Ask::Show { phone: "p".into(), id: app.id.clone(), arc });
+        let data = |told: Vec<Told>| {
+            let messages = told.into_iter().rev().find_map(|t| match t {
+                Told::Screen { messages, .. } => Some(messages),
+                _ => None,
+            });
+            arc_core::a2ui::surface_from_messages(&messages.unwrap()).unwrap().unwrap().data.unwrap_or_default()
+        };
+        assert_eq!(data(take())["temp"], "21°");
+        host.on(Ask::Press { arc, press: Press::Set { path: "/temp".into(), value: json!("") }, at: Instant::now() });
+        assert_eq!(data(take())["temp"], "");
+        host.on(Ask::Back { arc });
+        assert_eq!(host.phase(&arc), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Signed in, but Exponential can't be reached: this computer's screens
+    /// are still read and open, and the person's apps stay listed.
+    #[test]
+    fn a_saved_screen_needs_no_connection() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        struct Line {
+            up: Arc<AtomicBool>,
+            envelope: Value,
+        }
+        impl Io for Line {
+            fn apps(&self) -> Result<Vec<AppRef>, IoError> {
+                if self.up.load(Ordering::SeqCst) { Ok(vec![app()]) } else { Err(IoError::Unreachable("down".into())) }
+            }
+            fn envelope(&self, _: &AppRef) -> Result<Value, IoError> {
+                Ok(self.envelope.clone())
+            }
+            fn rows(&self, _: &AppRef, _: &[String]) -> Result<Vec<Value>, IoError> {
+                Err(IoError::Unreachable("down".into()))
+            }
+            fn commit(&self, _: &AppRef, _: &[Value], _: &str) -> Result<(), IoError> {
+                panic!()
+            }
+        }
+        impl AppsIo for Line {
+            fn me(&self) -> Option<String> {
+                None
+            }
+            fn signed_in(&self) -> bool {
+                true
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("arc-offline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let save = |name: &str| {
+            let args = json!({ "name": name, "description": "Rain or sun.", "components": [{ "id": "root", "component": "Heading", "text": "21°" }], "data": {} });
+            app_host::save::save(&dir, &args, |_, _| true).unwrap();
+        };
+        save("Weather");
+        let envelope = serde_json::from_slice(&std::fs::read(dir.join("saved-weather.app.json")).unwrap()).unwrap();
+        let up = Arc::new(AtomicBool::new(false));
+        let mut host = Host::new(dir.clone(), Some(dir.clone()), Box::new(Line { up: up.clone(), envelope }), Box::new(Fixed), Box::new(|_| {}));
+        let get = |host: &mut Host| {
+            host.on(Ask::Get { phone: "p".into() });
+            host.listed.iter().map(|l| l.app.name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(get(&mut host), ["Weather"], "down from the start");
+        let (id, arc) = (host.listed[0].app.id.clone(), [7u8; 32]);
+        host.on(Ask::Show { phone: "p".into(), id, arc });
+        assert_eq!(host.phase(&arc), Some(Phase::Ready));
+
+        up.store(true, Ordering::SeqCst);
+        assert_eq!(get(&mut host), ["Time tracker", "Weather"]);
+        up.store(false, Ordering::SeqCst);
+        save("Tides");
+        assert_eq!(get(&mut host), ["Time tracker", "Tides", "Weather"], "saved while it is down, nothing twice");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

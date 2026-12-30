@@ -286,7 +286,7 @@ async fn disconnect_ends_everything_the_phone_could_do() {
 
     // The computer shows the phone that scanned first.
     let names: Vec<String> = settings.phones().into_iter().map(|phone| phone.name).collect();
-    assert_eq!(names, ["Anna's iPhone", "Anna's iPad"]);
+    assert_eq!(names, ["Anna's iPhone", "A phone with a very long name 32"]);
     assert_eq!(settings.scanned.as_deref(), Some(settings.phones()[0].id.as_str()));
 
     let runs = Arc::default();

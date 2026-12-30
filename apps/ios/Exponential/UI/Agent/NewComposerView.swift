@@ -155,9 +155,11 @@ private struct NewComposerPage: View {
             devicesModel?.teamId = teamId
             model?.followTab()
         }
-        .onChange(of: model?.chat.agents.map(\.id)) { _, _ in model?.followTab() }
-        .onChange(of: model?.chat.candidateDevices.map(\.deviceId)) { _, _ in model?.followTab() }
-        .onChange(of: model?.chat.device?.deviceId) { _, _ in model?.chat.reconcileDevice() }
+        // The agents, the devices, the selected target's state.
+        .onChange(of: model?.tabs) { _, _ in model?.followTab() }
+        .onChange(of: model?.chat.device?.deviceId) { _, _ in model?.deviceChanged() }
+        // #EXP-2974: the first content makes the shown default the pick.
+        .onChange(of: model?.hasContent) { _, _ in model?.followTab() }
         .onChange(of: model?.draftStamp) { _, _ in model?.persist() }
         .onChange(of: model?.chat.landedRootId) { _, rootId in
             guard let rootId else { return }
@@ -196,9 +198,10 @@ private struct NewComposerPage: View {
     @ViewBuilder
     private func page(_ model: NewComposerModel) -> some View {
         let chat = model.chat
-        let tabs = model.tabs(formFactor)
+        let tabs = model.tabs
         NewComposerLayout(
             tabs: tabs,
+            formFactor: formFactor,
             icons: tabIcons(model),
             iconColors: tabIconColors(model),
             showsTitle: model.kind == .issue,
@@ -296,7 +299,12 @@ private struct NewComposerPage: View {
                     chat.removeAttachment(id: id)
                 }
             }
-            if model.kind == .device {
+            if model.tabs.state != .ready {
+                // #EXP-2974: the target is gone (its list may still load).
+                if let notice = model.tabs.notice {
+                    caption(notice).accessibilityIdentifier("new-composer-notice")
+                }
+            } else if model.kind == .device {
                 if let row = chat.notReadyRow, let device = chat.device {
                     DeviceReadinessView(row: row, busy: updatingAgent == row.key) { row in
                         runNotReadyAction(row, device: device)
@@ -440,11 +448,12 @@ private struct NewComposerPage: View {
         let text = model.chat.draftText
         let title = model.title
         let tab = model.selected
+        let tabName = model.tabs.current?.label
         // The draft moves with it: this server's row goes.
         model.discard()
         onMove(NewComposerMove(
             accountId: next.accountId, filter: next.filter,
-            seed: AgentComposerSeed(text: text.isEmpty ? nil : text, teamId: pick, tab: tab), title: title
+            seed: AgentComposerSeed(text: text.isEmpty ? nil : text, teamId: pick, tab: tab), title: title, tabName: tabName
         ))
     }
 
@@ -798,8 +807,8 @@ enum NewComposerChrome {
 }
 
 /// THE New composer's layout, shared by the live composer and the styleguide
-/// specimens (plan v4): the tabs row (THE genUI Tabs, the `···` menu after
-/// it), then THE BOX (the Issue tab's title, THE one text field, `+` and the
+/// specimens (plan v4): the tabs row (THE genUI Tabs, #EXP-2974 the three
+/// fixed places once they do not fit; the `···` menu after it), then THE BOX (the Issue tab's title, THE one text field, `+` and the
 /// primary action pinned bottom right; they never shrink), then the quiet
 /// row UNDER the box with the Selects the tab needs (each THE genUI Select;
 /// each ellipsizes, then the row scrolls behind a fade; a tab switch
@@ -821,9 +830,12 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
     }
 
     let tabs: NewComposer.Tabs
+    let formFactor: NewComposer.FormFactor
     let icons: [String: String]
     /// An agent tab's icon colour (its own, else the contract default) by value.
     let iconColors: [String: String]
+    /// The styleguide: the grouped row's picker that opens on mount.
+    let opensPlace: NewComposer.TabKind?
     let showsTitle: Bool
     @Binding var title: String
     let action: Action
@@ -849,6 +861,8 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
     @State private var fieldsWidth: CGFloat = 0
     /// The room the tabs row leaves the Tabs (the row less `···`).
     @State private var tabsWidth: CGFloat = 0
+    /// Every tab at its natural width (0 = unmeasured).
+    @State private var tabsNatural: CGFloat = 0
     /// The full-screen box's room for the text.
     @State private var fieldRoomHeight: CGFloat = 0
     /// The sheet following the grabber's swipe down.
@@ -882,8 +896,10 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
 
     init(
         tabs: NewComposer.Tabs,
+        formFactor: NewComposer.FormFactor,
         icons: [String: String],
         iconColors: [String: String] = [:],
+        opensPlace: NewComposer.TabKind? = nil,
         showsTitle: Bool,
         title: Binding<String>,
         action: Action,
@@ -902,8 +918,10 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
         @ViewBuilder plus: @escaping () -> Plus
     ) {
         self.tabs = tabs
+        self.formFactor = formFactor
         self.icons = icons
         self.iconColors = iconColors
+        self.opensPlace = opensPlace
         self.showsTitle = showsTitle
         self._title = title
         self.action = action
@@ -1032,18 +1050,32 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
 
     // MARK: Tabs
 
+    /// `composerRow`: one tab per target, or the three fixed places.
+    private var topRow: NewComposer.Row {
+        NewComposer.composerRow(
+            tabs: tabs.tabs, selected: tabs.selected, state: tabs.state, formFactor: formFactor,
+            fits: tabsWidth <= 0 || tabsNatural <= tabsWidth + 0.5
+        )
+    }
+
     private var tabsRow: some View {
-        // ONE Tabs (`quiet`) over the visible tabs; the devices' divider is
-        // the first device tab's `separatorBefore`. It lays out in the row's
-        // own width and scrolls itself past it (a long device name).
-        HStack(alignment: .top, spacing: 6) {
+        // Flat: ONE Tabs (`quiet`); the devices' divider is the first device
+        // tab's `separatorBefore`. Grouped (#EXP-2974): the three places.
+        let row = topRow
+        return HStack(alignment: .top, spacing: 6) {
             // Mounted once the row's width is known: a first layout in too
             // little room would leave the row scrolled.
             ZStack(alignment: .topLeading) {
                 Color.clear.frame(height: 32)
-                if tabsWidth > 0 {
+                if tabsWidth > 0, row.grouped {
+                    ComposerPlaces(
+                        places: row.places, tabs: tabs.tabs, icons: icons, iconColors: iconColors,
+                        openOnMount: opensPlace, onPick: onPickTab
+                    )
+                    .frame(maxWidth: tabsWidth, alignment: .leading)
+                } else if tabsWidth > 0 {
                     ComposerTabsSurface(
-                        surfaceId: "composer-tabs", tabs: tabs.visible, icons: icons, iconColors: iconColors,
+                        surfaceId: "composer-tabs", tabs: tabs.tabs, icons: icons, iconColors: iconColors,
                         selected: tabs.selected, maxWidth: tabsWidth, onPick: onPickTab
                     )
                 }
@@ -1052,6 +1084,9 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
             .background {
                 Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabsWidth = $0 }
             }
+            .background(alignment: .topLeading) {
+                ComposerTabsProbe(tabs: tabs.tabs, icons: icons) { tabsNatural = $0 }
+            }
             moreMenu
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1059,12 +1094,10 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
         .accessibilityIdentifier(NewComposer.TestIds.tabs)
     }
 
-    /// `···`: the tabs that did not fit, the team filter and Discard draft.
+    /// `···`: draft actions only (#EXP-2974): the iPad's team filter and
+    /// Discard draft, never a target.
     private var moreMenu: some View {
         GlassMenu {
-            ForEach(tabs.overflow, id: \.value) { tab in
-                GlassMenuItem(tab.label, icon: icons[tab.value].flatMap(AppIcons.conceptOrName)) { onPickTab(tab.value) }
-            }
             // #EXP-2763: a phone's team filter is the + menu's first row.
             if let onTeams {
                 GlassMenuItem(NewComposer.Copy.teams, icon: AppIcons.conceptOrName("ui-team"), value: teamFilterLabel) { onTeams() }

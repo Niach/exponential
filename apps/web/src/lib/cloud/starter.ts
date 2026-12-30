@@ -7,9 +7,9 @@
 // failed: the launcher clones again on a session start) ends `repository`.
 // The step moves by the spec's `nextStep`; every write is guarded on the
 // step it read, so a racing register or completion never moves it twice.
-import { and, eq } from "drizzle-orm"
+import { and, eq, isNotNull } from "drizzle-orm"
 import { CLOUD_STARTER, nextStep } from "@exp/domain-contract/cloud-device"
-import { cloudDeviceEvents, cloudDevices, deviceCommands, repositories, teamMembers, teams } from "@/db/schema"
+import { cliInstallTokens, cloudDeviceEvents, cloudDevices, deviceCommands, repositories, teamMembers, teams } from "@/db/schema"
 import type { db as Database } from "@/db/connection"
 
 type Db = typeof Database | Parameters<Parameters<typeof Database.transaction>[0]>[0]
@@ -70,6 +70,17 @@ async function stepEvent(db: Db, cloudDeviceId: string, name: string, detail: Re
   await db.insert(cloudDeviceEvents).values({ cloudDeviceId, kind: `system`, name, detail, handledAt: new Date() })
 }
 
+/** Whether the device's current install token was redeemed (each create and
+ *  reset makes a new one and removes the older). */
+async function signedInAnew(db: Db, cloudDeviceId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: cliInstallTokens.id })
+    .from(cliInstallTokens)
+    .where(and(eq(cliInstallTokens.cloudDeviceId, cloudDeviceId), isNotNull(cliInstallTokens.usedAt)))
+    .limit(1)
+  return row !== undefined
+}
+
 /** The guest registered: `signingIn` → `repository` (+ the clone) or ready. */
 export async function cloudDeviceRegistered(
   db: Db,
@@ -82,7 +93,11 @@ export async function cloudDeviceRegistered(
     .where(eq(cloudDevices.id, cloudDeviceId))
     .limit(1)
   if (!device) return
-  const next = nextStep(device.step, `registered`, device.starterTeamId !== null)
+  // A guest that signed in with this start's token has booted, whether or not
+  // the host's answer is here yet (it may be lost). Before that it is the old
+  // guest, still running while its reset waits.
+  const step = (await signedInAnew(db, device.id)) ? nextStep(device.step, `booted`, device.starterTeamId !== null) : device.step
+  const next = nextStep(step, `registered`, device.starterTeamId !== null)
   if (next === device.step) return
   const guarded = and(eq(cloudDevices.id, device.id), eq(cloudDevices.step, device.step ?? ``))
   const repo = next === `repository` && device.starterTeamId ? await ensureStarterRepository(db, device.userId, device.starterTeamId) : null

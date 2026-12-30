@@ -716,6 +716,31 @@ const descriptors: Array<Descriptor> = [
     },
     calledWith: { teamId: WS, role: `member` },
   },
+  // The link comes back only when sharing it by hand is what is left.
+  {
+    tool: `exponential_invites_create`,
+    pick: () => caller.teamInvites.create,
+    args: { teamId: WS, role: `member`, email: `ada@example.com` },
+    resolved: { invite: { id: INV, token: `tok-abc` }, token: `tok-abc`, emailDelivered: true, memberUserId: null },
+    expected: { invite: { id: INV }, emailDelivered: true, memberUserId: null },
+    calledWith: { teamId: WS, role: `member`, email: `ada@example.com` },
+  },
+  {
+    tool: `exponential_invites_create`,
+    pick: () => caller.teamInvites.create,
+    args: { teamId: WS, role: `member`, email: `ada@example.com` },
+    resolved: { invite: { id: INV, token: `tok-abc` }, token: `tok-abc`, emailDelivered: false, memberUserId: null },
+    expected: { invite: { id: INV }, token: `tok-abc`, emailDelivered: false, memberUserId: null },
+    calledWith: { teamId: WS, role: `member`, email: `ada@example.com` },
+  },
+  {
+    tool: `exponential_invites_create`,
+    pick: () => caller.teamInvites.create,
+    args: { teamId: WS, role: `owner`, email: `ada@example.com` },
+    resolved: { invite: { id: INV, token: `tok-abc` }, token: `tok-abc`, emailDelivered: false, memberUserId: null },
+    expected: { invite: { id: INV }, emailDelivered: false, memberUserId: null, note: expect.stringContaining(`Send it again`) },
+    calledWith: { teamId: WS, role: `owner`, email: `ada@example.com` },
+  },
   // FEED-108: the member row comes back bare (the preview's `member@` ref
   // resolves to its id + name); txId stays server-side.
   {

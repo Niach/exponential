@@ -556,7 +556,8 @@ down; both wait on the worker's lock (`etalk::SpeechClient::remove_voice_data`,
 The built-in reference clips (`apps/desktop/crates/etalk-engine/assets/`, in the
 binary, ~0.9 MB) are our own output of Qwen3-TTS 0.6B CustomVoice
 (Apache-2.0), preset speaker `ryan`; no person's voice is in them (see the
-README there). A member's own reference clip never leaves the voice device.
+README there). A member's own reference clip is stored on their Exponential server and used on
+the voice device.
 
 ### Determination (2026-10-26)
 

@@ -483,6 +483,11 @@ final class AppMarkdownHost: HostPlugin {
         AnyView(content.imageActionsMenu(onTap: onTap, bytes: { try await target.bytes() }))
     }
 
+    /// image-actions.json `unavailableCases`: THE picture tile in its box.
+    func imageFailed(_ src: String, alt: String) -> AnyView? {
+        AnyView(PictureTile(text: ImageActions.unavailableText(alt)))
+    }
+
     func mediaRequest(_ src: String) -> URLRequest? {
         if let specimen = Self.specimen(src) { return specimen }
         // #EXP-1949: only our attachments, data images and local sources load.

@@ -8,6 +8,8 @@ import { boards, mcpGrants, mcpSignIns, teams, type McpSignIn } from "@/db/schem
 import { oauthAccessTokens, oauthRefreshTokens } from "@/db/auth-schema"
 import { hashOAuthToken } from "@/lib/auth/oauth-token-hash"
 import type { db as Database } from "@/db/connection"
+import { holdSignInInTx } from "@/lib/auth/device-sign-ins"
+import { TRPCError } from "@trpc/server"
 
 type Db = typeof Database
 
@@ -23,10 +25,13 @@ export function consentCodeId(redirectURI: string): string | null {
 
 /** Writes the sign-in a completed consent created. It must exist before the
  *  redirect leaves the server; a consent without a code writes nothing. */
-export async function writeSignIn(db: Db, userId: string, clientId: string, redirectURI: string, limits: SignInLimits): Promise<void> {
+export async function writeSignIn(db: Db, by: { userId: string; signInId: string }, clientId: string, redirectURI: string, limits: SignInLimits): Promise<void> {
+  const { userId } = by
   const authorizationCodeId = consentCodeId(redirectURI)
   if (!authorizationCodeId) return
   await db.transaction(async (tx) => {
+    // The browser's sign-in ended meanwhile: so does what it started.
+    if (!(await holdSignInInTx(tx, userId, by.signInId))) throw new TRPCError({ code: `UNAUTHORIZED` })
     await tx.insert(mcpSignIns).values({ userId, clientId, authorizationCodeId, ...limits })
     // The previous table's row is not needed once the client signs in here.
     await tx.delete(mcpGrants).where(and(eq(mcpGrants.userId, userId), eq(mcpGrants.clientId, clientId)))

@@ -10,7 +10,9 @@
 // converged to its VM's (`vm_state`, the host's last report) on every tick.
 // Only what a state cannot say comes from the action events: a restart (the
 // state stays `running`), a reset of a placed VM, a delete. create, wake and
-// suspend events are marked handled and the level rules do the rest. One
+// suspend events are marked handled and the level rules do the rest. A
+// command `reset` leaves its event open until the host answered: the command
+// may be lost, and a reset that never ran must go out again. One
 // command per device at a time (`inflight`); a backup runs beside it.
 import {
   CLOUD_DEVICE,
@@ -104,18 +106,24 @@ export type EventRow = {
   detail?: Record<string, unknown>
 }
 
+type SimpleCommand = `resume` | `suspend` | `backup` | `newPeriod`
+
 /** A command to send; the scheduler fills in the secrets (disk key,
  *  install token) and the image. `newKey` = a new disk under a new key. */
 export type PlannedCommand =
   | { type: `create`; deviceId: string; hostId: string }
-  | { type: `reset`; deviceId: string; hostId: string }
+  /** `eventId` = the request it answers: open until the host's result. */
+  | { type: `reset`; deviceId: string; hostId: string; eventId: string }
   | { type: `restoreBackup`; deviceId: string; hostId: string }
-  | { type: `resume` | `suspend` | `delete` | `backup` | `newPeriod`; deviceId: string; hostId: string }
+  | { type: SimpleCommand; deviceId: string; hostId: string }
 
 export type ReconcileOutput = {
   patches: Map<string, DevicePatch>
   events: EventRow[]
   handled: string[]
+  /** Devices their person deleted: recorded with the handled event, and
+   *  worked off (repeated until confirmed) by deletions.ts. */
+  deletions: string[]
   commands: PlannedCommand[]
   lostHosts: string[]
   fleet: { usedMb: number; totalMb: number; fraction: number; alert: boolean }
@@ -147,6 +155,7 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
     patches: new Map(),
     events: [],
     handled: [],
+    deletions: [],
     commands: [],
     lostHosts: [],
     fleet: { usedMb: 0, totalMb: 0, fraction: 0, alert: false },
@@ -189,8 +198,11 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
       return next !== null
     }
     let command: PlannedCommand | null = null
-    const send = (type: PlannedCommand[`type`], hostId: string) => {
-      command = { type, deviceId: device.id, hostId } as PlannedCommand
+    const send = (type: Exclude<PlannedCommand[`type`], `reset`>, hostId: string) => {
+      command = { type, deviceId: device.id, hostId }
+    }
+    const sendReset = (eventId: string, hostId: string) => {
+      command = { type: `reset`, deviceId: device.id, hostId, eventId }
     }
     const place = (): PlacementHost | null => firstFit(open, placed, device.tier)
     const fresh = (hostId: string): DevicePatch => ({
@@ -203,6 +215,13 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
     })
 
     tick: {
+      // ── deleted by its person: nothing else counts any more ──────────
+      const deleted = input.events.find((e) => e.deviceId === device.id && e.name === `delete`)
+      if (deleted) {
+        out.deletions.push(device.id)
+        out.handled.push(...input.events.filter((e) => e.deviceId === device.id).map((e) => e.id))
+        break tick
+      }
       // ── the host was lost ────────────────────────────────────────────
       if (device.hostId && lost.has(device.hostId)) {
         if (device.state === `running`) system(`hostLost`, { hostId: device.hostId })
@@ -235,41 +254,31 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
       // ── what only an action event can say ────────────────────────────
       const pending = firstEvent.get(device.id)
       if (pending) {
-        // Both take the disk and the backups away: a running backup ends
-        // first (the host would only wait for it).
-        if ((pending.name === `delete` || pending.name === `reset`) && device.hostId && input.backingUp.has(device.id)) break tick
-        if (pending.name === `delete`) {
-          if (device.hostId) {
-            if (!connected) break tick
-            send(`delete`, device.hostId)
-          } else if (device.lastBackupAt) {
-            // Only the backups are left (the host was lost): any host wipes them.
-            const any = input.hosts.find((h) => h.connected && !lost.has(h.id))
-            if (!any) break tick
-            send(`delete`, any.id)
-          } else {
-            setPatch({ diskKey: null })
-          }
-          out.handled.push(pending.id)
-          break tick
-        }
+        // It takes the disk and the backups away: a running backup ends first
+        // (the host would only wait for it).
+        if (pending.name === `reset` && device.hostId && input.backingUp.has(device.id)) break tick
         // A person's restart or reset starts the restore count over.
         if ((pending.name === `restart` || pending.name === `reset`) && device.restoreFailures > 0) {
           setPatch({ restoreFailures: 0, retryAt: null })
         }
         if (pending.name === `restart` && device.hostId) {
           if (!connected) break tick
+          // Failed: only a reset brings a failed VM back (the host cannot
+          // boot it again).
+          if (device.vmState === `failed`) {
+            sendReset(pending.id, device.hostId)
+            break tick
+          }
           out.handled.push(pending.id)
-          // Running: suspend, and the level rule resumes it. Failed: only a
-          // reset brings a failed VM back (the host cannot boot it again).
-          if (device.vmState === `running`) send(`suspend`, device.hostId)
-          else if (device.vmState === `failed`) send(`reset`, device.hostId)
-          if (command) break tick
+          // Running: suspend, and the level rule resumes it.
+          if (device.vmState === `running`) {
+            send(`suspend`, device.hostId)
+            break tick
+          }
         } else if (pending.name === `reset` && device.hostId && device.vmState) {
           if (!connected) break tick
-          out.handled.push(pending.id)
           setPatch({ restorePending: false })
-          send(`reset`, device.hostId)
+          sendReset(pending.id, device.hostId)
           break tick
         } else {
           // An unplaced reset is a create on a new disk (the level rule).

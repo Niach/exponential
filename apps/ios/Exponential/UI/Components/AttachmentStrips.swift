@@ -302,10 +302,17 @@ struct SteerFileLinkRow: View {
                 .appendingPathComponent(AttachmentFiles.sanitizedFilename(file.name))
             if !FileManager.default.fileExists(atPath: destination.path) {
                 // A failed download (401, offline, a full disk) says so
-                // instead of a silent no-op tap.
-                guard let data = try? await deps.attachmentsApi.download(
-                    accountId: accountId, relativeUrl: "/api/attachments/\(file.id)"
-                ) else {
+                // instead of a silent no-op tap; a file that is gone (404)
+                // says that.
+                let data: Data
+                do {
+                    data = try await deps.attachmentsApi.download(
+                        accountId: accountId, relativeUrl: "/api/attachments/\(file.id)"
+                    )
+                } catch AttachmentsError.httpError(404, _) {
+                    toaster.error(AttachmentFiles.goneMessage)
+                    return
+                } catch {
                     toaster.error(FeedbackStates.Errors.title(verb: "download", thing: "the file"))
                     return
                 }

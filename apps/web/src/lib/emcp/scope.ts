@@ -13,6 +13,7 @@ import type { TreeRootKind } from "@exp/emcp/access"
 import { db } from "@/db/connection"
 import { mcpSignIns, oauthAccessTokens, oauthRefreshTokens, boards } from "@/db/schema"
 import { boardVisible } from "@/lib/board-visibility"
+import { getUserTeamIds } from "@/lib/auth/membership"
 import { hashOAuthToken } from "@/lib/auth/oauth-token-hash"
 
 // What an /api/mcp request may touch. Session-cookie and UNSCOPED personal
@@ -181,7 +182,7 @@ export async function resolveMcpTokenAccess(
     clientId: token.clientId,
     signInId: signIn.id,
     // #VAPP-181: /api/mcp reads a builtin grant only.
-    access: await resolveMcpAccessForGrant(signIn.kind === `builtin` ? signIn : null),
+    access: await withinMemberTeams(await resolveMcpAccessForGrant(signIn.kind === `builtin` ? signIn : null), token.userId),
     resources: token.resources ?? null,
   }
 }
@@ -245,6 +246,16 @@ export async function resolveMcpAccessClampedToTeams(
     for (const row of rows) map.set(row.id, row.teamId)
   }
   return clampMcpAccessToTeams(access, teamIds, map, origin)
+}
+
+/** A grant or scoped key reaches the teams the person is in now: the one it
+ *  was given for may be gone, and is back with their membership. */
+export async function withinMemberTeams(access: McpAccess, userId: string): Promise<McpAccess> {
+  if (access.full || (access.visibleTeamIds.size === 0 && access.grantedBoardIds.size === 0)) return access
+  // With the personal team: an Assistant's key reaches it.
+  const mine = new Set(await getUserTeamIds(userId))
+  if (access.grantedBoardIds.size === 0 && [...access.visibleTeamIds].every((id) => mine.has(id))) return access
+  return resolveMcpAccessClampedToTeams(access, [...mine], access.origin ?? `oauth`)
 }
 
 /**

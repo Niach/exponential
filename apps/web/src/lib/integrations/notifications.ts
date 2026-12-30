@@ -1424,6 +1424,35 @@ export async function notifyTriggerPaused(args: { teamId: string; ownerId: strin
   }
 }
 
+/** A computer that worked for these teams was signed out with its member's
+ *  other sign-ins (lib/auth/end-access.ts): the teams' owners and the member
+ *  are told, one row per team. Best-effort, never throws. */
+export async function notifyComputerSignedOut(args: { memberId: string; deviceLabel: string; teamIds: string[] }): Promise<void> {
+  if (args.teamIds.length === 0) return
+  try {
+    const name = await actorName(args.memberId)
+    const rows = await db
+      .select({ id: teams.id, name: teams.name, slug: teams.slug, ownerId: teamMembers.userId })
+      .from(teams)
+      .innerJoin(teamMembers, and(eq(teamMembers.teamId, teams.id), eq(teamMembers.role, `owner`)))
+      .where(inArray(teams.id, args.teamIds))
+    for (const teamId of new Set(rows.map((row) => row.id))) {
+      const owners = rows.filter((row) => row.id === teamId)
+      const team = owners[0]!
+      await deliverToTeam({
+        teamId,
+        recipientIds: [args.memberId, ...owners.map((row) => row.ownerId)],
+        type: `agent_message`,
+        title: `${args.deviceLabel} was signed out`.slice(0, 500),
+        body: `It takes no work for ${team.name} until ${name} signs in on it again.`,
+        pushData: { teamId, teamSlug: team.slug },
+      })
+    }
+  } catch (err) {
+    console.error(`[notify] computer signed out failed:`, err)
+  }
+}
+
 /** #EXP-2945 / #EXP-2956: a computer became one device (`devices.merge`) and
  *  CI of these teams (`ci`), or its share with them (`share`), stayed on the
  *  app's former one: ONE `agent_message` per team to the owner, ever (the

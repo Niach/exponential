@@ -251,9 +251,9 @@ struct PlanPictureImage: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
             } else if src.hasPrefix(Self.pending) {
-                tile("\(PlanPage.Copy.picturePending): \(src.dropFirst(Self.pending.count))")
+                PictureTile(text: "\(PlanPage.Copy.picturePending): \(src.dropFirst(Self.pending.count))")
             } else if failed == src {
-                tile("\(PlanPage.Copy.pictureFailed): \(alt.isEmpty ? "unnamed" : alt)")
+                PictureTile(text: "\(PlanPage.Copy.pictureFailed): \(alt.isEmpty ? "unnamed" : alt)")
             } else {
                 // The muted fill while it loads (and on the specimen).
                 DesignTokens.Palette.muted
@@ -275,15 +275,20 @@ struct PlanPictureImage: View {
             if image == nil, !Task.isCancelled { failed = src }
         }
     }
+}
 
-    /// THE placeholder tile: the muted fill, the glyph, the line.
-    private func tile(_ line: String) -> some View {
+/// THE pending / failed picture tile: the muted fill, the `editor-image`
+/// glyph over its one line.
+struct PictureTile: View {
+    let text: String
+
+    var body: some View {
         ZStack {
             DesignTokens.Palette.muted
             VStack(spacing: 8) {
                 AppIcon(AppIcons.editorImage, size: 20)
                     .opacity(0.6)
-                Text(line)
+                Text(text)
                     .font(.expCaption)
                     .multilineTextAlignment(.center)
             }

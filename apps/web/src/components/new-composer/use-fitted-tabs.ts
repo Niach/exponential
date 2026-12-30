@@ -1,13 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import type { ComposerTab } from "@exp/domain-contract/new-composer"
 
-// #EXP-2696 (new-composer.json TOP ROW): at most `maxVisible` tabs show and
-// the rest sit in `···`; the row must also never CLIP a tab mid-label (a
-// floating card is narrower than seven long agent names). This keeps the
-// tabs that fit the row's width, the selected one always among them (it
-// takes the last place), and hands the others to `···`. Widths are measured
-// off the painted genUI tabs and kept per label; a tab never painted yet is
-// estimated from its label.
+// new-composer.json #EXP-2974: the measured half of the top row, `fits` for
+// `composerRow`: do ALL tabs fit the room beside `···`? Widths are measured
+// off the painted genUI tabs and kept per label (a grouped row paints none);
+// a tab never painted yet is estimated from its label, a little short, so a
+// close call paints once and is measured.
 
 /** The row's own room besides its tabs, as painted (`measureTabs`). */
 export interface TabsMetrics {
@@ -19,47 +17,29 @@ export interface TabsMetrics {
   divider: number
 }
 const DEFAULT_METRICS: TabsMetrics = { inset: 8, gap: 2, divider: 28 }
-const estimate = (tab: ComposerTab) => 44 + tab.label.length * 7.5
+const estimate = (tab: ComposerTab) => 40 + tab.label.length * 6.5
 
-/** The pure fit: the tabs of `visible` whose widths add up within `width`,
- *  the selected one kept (it takes the last place; alone when nothing fits
- *  beside it, like the desktop's `fit_tabs`). */
-export function fitTabs(
-  visible: readonly ComposerTab[],
-  selected: string,
+/** The pure fit: every tab at its natural width within `width`. Unmeasured
+ *  = it fits. */
+export function tabsFit(
+  tabs: readonly ComposerTab[],
   width: number | null,
   widthOf: (tab: ComposerTab) => number,
   metrics: TabsMetrics = DEFAULT_METRICS
-): { shown: ComposerTab[]; hidden: ComposerTab[] } {
-  if (width === null || width <= 0) return { shown: [...visible], hidden: [] }
-  const cost = (row: readonly ComposerTab[]) =>
-    row.reduce((sum, tab, index) => {
-      if (index === 0) return sum + widthOf(tab)
-      const divided = tab.kind === `device` && row[index - 1]!.kind !== `device`
-      return sum + widthOf(tab) + (divided ? metrics.divider : metrics.gap)
-    }, metrics.inset)
-  const shown: ComposerTab[] = []
-  for (const tab of visible) {
-    if (shown.length > 0 && cost([...shown, tab]) > width) break
-    shown.push(tab)
-  }
-  const pick = visible.find((tab) => tab.value === selected)
-  if (pick && !shown.includes(pick)) {
-    // Drop from the end until the selected one fits in the last place.
-    while (shown.length > 0 && cost([...shown, pick]) > width) shown.pop()
-    shown.push(pick)
-  }
-  const kept = new Set(shown.map((tab) => tab.value))
-  // A divider only before the first device the row actually shows.
-  let seenDevice = false
-  const ordered = visible
-    .filter((tab) => kept.has(tab.value))
-    .map((tab) => {
-      const first = tab.kind === `device` && !seenDevice
-      if (tab.kind === `device`) seenDevice = true
-      return { ...tab, separatorBefore: first && tab !== visible[0] }
-    })
-  return { shown: ordered, hidden: visible.filter((tab) => !kept.has(tab.value)) }
+): boolean {
+  if (width === null || width <= 0) return true
+  const used = tabs.reduce(
+    (sum, tab, index) => sum + widthOf(tab) + (index === 0 ? 0 : tab.separatorBefore ? metrics.divider : metrics.gap),
+    metrics.inset
+  )
+  return used <= width + 0.5
+}
+
+/** The room as the row's own width allows it, whatever the selected tab
+ *  shows beside it (the team filter): the smallest at the present `outer`
+ *  width, so a switch never flips the row back and forth. */
+export function steadyRoom(before: { outer: number; room: number } | null, outer: number, room: number): { outer: number; room: number } {
+  return before && Math.abs(before.outer - outer) < 1 ? { outer, room: Math.min(before.room, room) } : { outer, room }
 }
 
 /** The painted row: each tab's natural width by its label, the row's
@@ -78,7 +58,6 @@ export function measureTabs(box: HTMLElement): { widths: Map<string, number>; me
     const rect = el.getBoundingClientRect()
     const label = el.textContent
     if (!label || rect.width <= 0) continue
-    // A tab alone in a row too narrow for it is ellipsized: add what is cut.
     const text = el.querySelector<HTMLElement>(`.xui-Tabs-tab-body > span`)
     widths.set(label, unscaled(rect.width) + (text ? Math.max(0, text.scrollWidth - text.clientWidth) : 0))
     if (before) metrics[before.el.nextElementSibling === el ? `gap` : `divider`] = unscaled(rect.left - before.end)
@@ -88,12 +67,10 @@ export function measureTabs(box: HTMLElement): { widths: Map<string, number>; me
   return { widths, metrics }
 }
 
-export function useFittedTabs(
-  boxRef: RefObject<HTMLElement | null>,
-  visible: readonly ComposerTab[],
-  selected: string
-): { shown: ComposerTab[]; hidden: ComposerTab[] } {
+/** `boxRef` = the tabs' room, its parent = the whole row. */
+export function useTabsFit(boxRef: RefObject<HTMLElement | null>, tabs: readonly ComposerTab[]): boolean {
   const [width, setWidth] = useState<number | null>(null)
+  const room = useRef<{ outer: number; room: number } | null>(null)
   const widths = useRef(new Map<string, number>())
   const metrics = useRef(DEFAULT_METRICS)
   const [measured, setMeasured] = useState(0)
@@ -101,7 +78,8 @@ export function useFittedTabs(
     const box = boxRef.current
     if (!box || typeof ResizeObserver === `undefined`) return
     const measure = () => {
-      setWidth(box.clientWidth)
+      room.current = steadyRoom(room.current, box.parentElement?.clientWidth ?? box.clientWidth, box.clientWidth)
+      setWidth(room.current.room)
       const painted = measureTabs(box)
       let fresh = false
       for (const [label, size] of painted.widths) {
@@ -121,6 +99,7 @@ export function useFittedTabs(
     const watch = () => {
       sizes.disconnect()
       sizes.observe(box)
+      if (box.parentElement) sizes.observe(box.parentElement)
       for (const tab of box.querySelectorAll(`.xui-Tabs-tab`)) sizes.observe(tab)
     }
     // The surface paints its tabs on its own.
@@ -137,9 +116,9 @@ export function useFittedTabs(
     }
   }, [boxRef])
   return useMemo(
-    () => fitTabs(visible, selected, width, (tab) => widths.current.get(tab.label) ?? estimate(tab), metrics.current),
+    () => tabsFit(tabs, width, (tab) => widths.current.get(tab.label) ?? estimate(tab), metrics.current),
     // `measured`: the widths and the metrics moved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visible, selected, width, measured]
+    [tabs, width, measured]
   )
 }

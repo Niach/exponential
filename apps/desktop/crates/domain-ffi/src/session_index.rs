@@ -885,7 +885,10 @@ impl Held {
                 continue;
             }
             let mut out = all[i].clone();
-            out.time = c::chat_time_label_ms(fact.activity_ms, q.now_ms, q.utc_offset_minutes);
+            // #EXP-2973: a row without a message has no time.
+            if out.preview.kind != c::ChatPreviewKind::Empty {
+                out.time = c::chat_time_label_ms(fact.activity_ms, q.now_ms, q.utc_offset_minutes);
+            }
             rows.push(out);
         }
         self.derived = Some(derived);

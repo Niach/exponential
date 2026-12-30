@@ -66,6 +66,7 @@ function MarkdownImage({ host, src, alt, width, height, scope = `` }: { host: Ho
   // is the decoded one once the picture loads (one relayout to its real
   // aspect, remembered for the next mount); the placeholder box until then.
   const [loaded, setLoaded] = useState<{ src: string; size?: { width: number; height: number } }>()
+  const [broken, setBroken] = useState<string>()
   if (verdict.kind !== `load`) return <MarkdownImageStandIn host={host} verdict={verdict} scope={scope} />
   if (mediaRequestOf(host, src) === null) return alt ? <p {...mdPart(host, scope, `paragraph`)}>{alt}</p> : null
   // #VAPP-258: a host-sized image keeps its aspect, capped by the width and
@@ -74,6 +75,15 @@ function MarkdownImage({ host, src, alt, width, height, scope = `` }: { host: Ho
   const size = markdownImageSizeOf(width !== undefined && height !== undefined ? { width, height } : null, loaded?.src === src && loaded.size ? loaded.size : loadedImageSize(src))
   const css = markdownImageStyle(size?.width, size?.height, markdownImageCap(host.markdownOptions))
   const sized = css ? Object.fromEntries(Object.entries(css).map(([k, v]) => [k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()), v])) : undefined
+  const failed = media.error || broken === src ? (host.imageFailed?.(src, alt) ?? null) : null
+  if (failed) {
+    return (
+      <div {...mdPart(host, scope, `image`)} data-sized={sized ? `` : undefined} data-failed="" style={sized} role="img" aria-label={failed.text}>
+        {failed.icon ? <IconGlyph icons={host.icons} name={failed.icon} aria-hidden="true" /> : null}
+        <span>{failed.text}</span>
+      </div>
+    )
+  }
   const press = host.onImagePress
   const pressable = press
     ? {
@@ -90,7 +100,7 @@ function MarkdownImage({ host, src, alt, width, height, scope = `` }: { host: Ho
     : { role: `img` }
   return (
     <div {...mdPart(host, scope, `image`)} data-sized={sized ? `` : undefined} style={sized} aria-label={alt} {...pressable}>
-      {media.url && !media.error ? <img alt="" src={media.url} onLoad={(e) => setLoaded({ src, size: rememberImageSize(src, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight) })} /> : <span className="xui-Markdown-imageAlt">{alt}</span>}
+      {media.url && !media.error ? <img alt="" src={media.url} onLoad={(e) => setLoaded({ src, size: rememberImageSize(src, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight) })} onError={() => setBroken(src)} /> : <span className="xui-Markdown-imageAlt">{alt}</span>}
     </div>
   )
 }

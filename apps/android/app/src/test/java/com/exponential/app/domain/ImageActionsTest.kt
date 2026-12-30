@@ -31,11 +31,20 @@ class ImageActionsTest {
         assertEquals(ImageActions.Copy.COPY_FAILED, str(copy["copyFailed"]))
         assertEquals(ImageActions.Copy.SHARE_FAILED, str(copy["shareFailed"]))
         assertEquals(ImageActions.Copy.LINK_HOST, str(copy["linkHost"]))
+        assertEquals(ImageActions.Copy.UNAVAILABLE, str(copy["unavailable"]))
+        assertEquals(ImageActions.Copy.UNAVAILABLE_NAMED, str(copy["unavailableNamed"]))
         assertEquals(ImageActions.Icons.COPY_IMAGE, str(fixture["icons"]!!["copyImage"]))
         assertEquals(ImageActions.Icons.SHARE, str(fixture["icons"]!!["share"]))
         assertEquals(ImageActions.TestIds.COPY_IMAGE, str(fixture["testIds"]!!["copyImage"]))
         assertEquals(ImageActions.TestIds.SHARE, str(fixture["testIds"]!!["share"]))
         assertEquals(listOf("touch"), fixture["inputs"]!!["android"]!!.array!!.map { it.string })
+    }
+
+    @Test
+    fun unavailableCases() {
+        val cases = fixture["unavailableCases"]!!.array!!
+        assertTrue(cases.isNotEmpty())
+        for (c in cases) assertEquals(c.json, c["expected"]!!.string, ImageActions.unavailableText(c["alt"]!!.string!!))
     }
 
     @Test

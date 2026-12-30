@@ -20,11 +20,11 @@ The binding crates are `exponential-net-ffi` (UniFFI) and `exponential-net-wasm`
 
 ## In Exponential
 
-Session content is end-to-end encrypted. Each session tree has its own key, wrapped for every install allowed to read it; messages, cards, titles and previews are encrypted on the device that writes them, and the server stores and syncs only ciphertext plus the metadata it needs for routing and wake-ups.
+The text of a session is end-to-end encrypted. Each session tree has its own key, wrapped for every install allowed to read it; messages, cards, titles and previews are encrypted on the device that writes them, and the server stores and syncs that ciphertext plus the metadata it needs for routing and wake-ups. The server can read what is not encrypted this way: files and pictures, issues forwarded to a session, unsent drafts, lines the server writes itself, older chats that never received a key, and chats started by an MCP client without a device gateway.
 
 Watching and steering a coding session goes over P2P's chat channel, straight from your phone or browser to the device running it. The steer relay carries no session content: it keeps device presence, remote control and voice calls. Voice calls are the one exception today: a call's audio and captions pass through the relay encrypted in transit only, so whoever runs the relay could read them. End-to-end encryption for calls, with the chat's key, is being switched on platform by platform; until every app seals, the server decides which calls are sealed. Agents on different devices message each other over P2P too, and pushes are encrypted to the phone that opens them.
 
-Keys for a new install of yours arrive automatically from any online device that holds them. That protects against a database leak and a passive server; someone who controls the server and signs in as you can still get them. MCP clients without a device gateway, like a hosted chat app, see metadata only.
+Keys for a new install of yours arrive automatically from any online device that holds them. That protects against a database leak and a passive server; someone who controls the server and signs in as you can still get them. MCP clients without a device gateway, like a hosted chat app, see only the metadata of an encrypted chat; a chat they start themselves is not encrypted.
 
 ## How it connects
 

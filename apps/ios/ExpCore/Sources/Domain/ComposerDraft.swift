@@ -134,6 +134,8 @@ public enum ComposerDraft {
 
         /// A `new-composer.json` tab value (nil = the composer's default).
         public var tab: String?
+        /// The tab's target's name when written (#EXP-2974; older rows: nil).
+        public var tabName: String?
         /// nil = every team (`all`).
         public var teams: [String]?
         public var issue: Issue?
@@ -142,10 +144,11 @@ public enum ComposerDraft {
         public var expanded: Bool
 
         public init(
-            tab: String? = nil, teams: [String]? = nil, issue: Issue? = nil, picks: Picks = Picks(),
+            tab: String? = nil, tabName: String? = nil, teams: [String]? = nil, issue: Issue? = nil, picks: Picks = Picks(),
             attachmentIds: [String] = [], expanded: Bool = false
         ) {
             self.tab = tab
+            self.tabName = tabName
             self.teams = teams
             self.issue = issue
             self.picks = picks
@@ -174,6 +177,7 @@ public enum ComposerDraft {
             } ?? NSNull()
             return [
                 "tab": tab ?? NSNull(),
+                "tabName": tabName ?? NSNull(),
                 "teams": teams ?? "all",
                 "issue": issue,
                 "picks": picks,
@@ -191,13 +195,11 @@ public enum ComposerDraft {
 
     /// What the viewer has right now (a restore clamps to it).
     public struct Available: Equatable, Sendable {
-        public var tabs: [String]
         public var teamIds: [String]
         public var deviceIds: [String]
         public var repositoryIds: [String]
 
-        public init(tabs: [String], teamIds: [String], deviceIds: [String], repositoryIds: [String]) {
-            self.tabs = tabs
+        public init(teamIds: [String], deviceIds: [String], repositoryIds: [String]) {
             self.teamIds = teamIds
             self.deviceIds = deviceIds
             self.repositoryIds = repositoryIds
@@ -208,8 +210,8 @@ public enum ComposerDraft {
     public static let emptyState = State()
 
     /// A synced state (the row's parsed jsonb, any shape) clamped to what the
-    /// viewer has now (`restoreCases`): an unknown or vanished tab = nil,
-    /// lost teams drop (none left = all), a vanished device or repository
+    /// viewer has now (`restoreCases`): the tab is never clamped (#EXP-2974:
+    /// `composerTabs` says whether its target is there; malformed = nil), lost teams drop (none left = all), a vanished device or repository
     /// drops from the picks, anything malformed = the empty state.
     public static func restore(raw: Any?, available: Available) -> State {
         guard let raw = raw as? [String: Any] else { return emptyState }
@@ -217,7 +219,7 @@ public enum ComposerDraft {
             guard let value = value as? String, !value.isEmpty else { return nil }
             return value
         }
-        let tab = str(raw["tab"]).flatMap { available.tabs.contains($0) ? $0 : nil }
+        let tab = str(raw["tab"]).flatMap { NewComposer.kind($0) == nil ? nil : $0 }
         let teams = ((raw["teams"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { available.teamIds.contains($0) }
         let p = raw["picks"] as? [String: Any] ?? [:]
         var picks = State.Picks()
@@ -244,6 +246,7 @@ public enum ComposerDraft {
         }
         return State(
             tab: tab,
+            tabName: tab == nil ? nil : str(raw["tabName"]),
             teams: teams.isEmpty ? nil : teams,
             issue: issue,
             picks: picks,

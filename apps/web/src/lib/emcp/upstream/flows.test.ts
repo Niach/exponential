@@ -185,6 +185,29 @@ describe(`discovery`, () => {
     await expect(discover(MCP_URL)).resolves.toMatchObject({ issuer: AS_ISSUER })
   })
 
+  it(`takes a sign-in page of the issuer's site or of the token endpoint's, no third one`, async () => {
+    const found = (metadata: Record<string, unknown>) => {
+      vi.stubGlobal(`fetch`, fakeProvider({ metadata }).fetch)
+      return discover(MCP_URL)
+    }
+    // Issuer auth.example.com; the token endpoint may be elsewhere, or both.
+    await expect(found({ token_endpoint: `https://oauth2.example-apis.com/token` })).resolves.toBeTruthy()
+    await expect(found({ authorization_endpoint: `https://www.example.com/authorize` })).resolves.toBeTruthy()
+    await expect(
+      found({ authorization_endpoint: `https://login.other.co.uk/a`, token_endpoint: `https://api.other.co.uk/t` })
+    ).resolves.toBeTruthy()
+    for (const authorization_endpoint of [`https://login.other.com/authorize`, `https://example.com.other.com/authorize`]) {
+      await expect(found({ authorization_endpoint })).rejects.toThrow(/different providers/)
+    }
+    // Two customers of one host are two sites.
+    await expect(
+      found({ authorization_endpoint: `https://a.vercel.app/a`, token_endpoint: `https://b.vercel.app/t` })
+    ).rejects.toThrow(/different providers/)
+    await expect(
+      found({ authorization_endpoint: `https://a.co.uk/a`, token_endpoint: `https://b.co.uk/t` })
+    ).rejects.toThrow(/different providers/)
+  })
+
   it(`refuses non-https endpoints for an https server`, async () => {
     for (const [field, value] of [
       [`authorization_endpoint`, `javascript:alert(1)`],

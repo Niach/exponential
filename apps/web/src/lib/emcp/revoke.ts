@@ -26,7 +26,7 @@ type SignIn = Pick<McpSignIn, `id` | `userId` | `clientId` | `authorizationCodeI
 
 /** One revocation at a time per member: two that end a client's last two
  * sign-ins together would each still see the other one. */
-const lockSignIns = (tx: Writer, userId: string) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-sign-ins:${userId}`}, 0))`)
+export const lockSignIns = (tx: Writer, userId: string) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-sign-ins:${userId}`}, 0))`)
 
 /** End sign-ins: their rows and every access and refresh token issued from
  * them, so the next request answers 401 and the next refresh fails. The

@@ -11,6 +11,8 @@ export default defineConfig({
   plugins: [solid({ exclude: [/packages\/exponential-ui-react\//, /node_modules\/(react|react-dom|radix-ui|@radix-ui)\//] })],
   resolve: { conditions: [`development`, `browser`] },
   test: {
+    // #EXP-2979: as apps/web/vitest.config.ts.
+    maxWorkers: process.env.CI ? undefined : 4,
     environment: `jsdom`,
     globals: true,
     include: [`src/**/*.test.ts`, `src/**/*.test.tsx`],

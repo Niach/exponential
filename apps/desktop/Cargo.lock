@@ -407,6 +407,8 @@ dependencies = [
 name = "app-host"
 version = "0.14.222"
 dependencies = [
+ "arc-core",
+ "arc-display",
  "chrono",
  "dirs 6.0.0",
  "eengine-plan",

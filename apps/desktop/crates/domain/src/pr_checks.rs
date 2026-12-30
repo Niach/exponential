@@ -11,6 +11,8 @@ use crate::rows::PullRequestCheckRow;
 /// `copy.checks`: the `…` menu entry's label.
 pub const CHECKS_LABEL: &str = "Checks";
 /// `copy.summary.*`: the entry's value per aggregate.
+/// #EXP-2973: exactly one failing check, by name.
+pub const SUMMARY_FAILED: &str = "{name} failed";
 pub const SUMMARY_FAILING: &str = "{count} failing";
 pub const SUMMARY_RUNNING: &str = "{count} running";
 pub const SUMMARY_PASSED: &str = "{count} passed";
@@ -187,11 +189,18 @@ pub struct ChecksSummary {
 pub fn checks_summary(rows: &[PullRequestCheckRow]) -> Option<ChecksSummary> {
     let fill = |template: &str, count: usize| template.replace("{count}", &count.to_string());
     match aggregate_state(rows) {
-        contract::PR_CHECKS_STATE_FAILURE => Some(ChecksSummary {
-            glyph: CheckGlyph::Failed,
-            tone: CheckTone::Red,
-            value: fill(SUMMARY_FAILING, rows.iter().filter(|row| row_failing(row)).count()),
-        }),
+        contract::PR_CHECKS_STATE_FAILURE => {
+            // #EXP-2973: the ONE failing check by name, several as a count.
+            let failing: Vec<_> = rows.iter().filter(|row| row_failing(row)).collect();
+            Some(ChecksSummary {
+                glyph: CheckGlyph::Failed,
+                tone: CheckTone::Red,
+                value: match failing.as_slice() {
+                    [one] => SUMMARY_FAILED.replace("{name}", &one.name),
+                    many => fill(SUMMARY_FAILING, many.len()),
+                },
+            })
+        }
         contract::PR_CHECKS_STATE_PENDING => Some(ChecksSummary {
             glyph: CheckGlyph::Running,
             tone: CheckTone::Muted,
@@ -351,6 +360,7 @@ mod tests {
     fn the_copy_and_test_ids_are_the_fixtures() {
         let fixture = fixture();
         assert_eq!(fixture["copy"]["checks"], CHECKS_LABEL);
+        assert_eq!(fixture["copy"]["summary"]["failed"], SUMMARY_FAILED);
         assert_eq!(fixture["copy"]["summary"]["failing"], SUMMARY_FAILING);
         assert_eq!(fixture["copy"]["summary"]["running"], SUMMARY_RUNNING);
         assert_eq!(fixture["copy"]["summary"]["passed"], SUMMARY_PASSED);
