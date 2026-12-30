@@ -1,7 +1,7 @@
 //! The eNet relay envelope (phone ↔ runner, when the phone is not the
 //! endpoint): CBOR `{1: ARC ed25519_pk (bstr 32), 2: link kind (uint 2
 //! HANDSHAKE | 3 SEALED | 7 SEALED_AUDIO | 5 LOCAL | 6 DISPLAY), 3: bytes}`.
-//! The phone tags but can't read the sealed bytes; The phone's SEALED_AUDIO
+//! The phone tags but can't read the sealed bytes. The phone's SEALED_AUDIO
 //! goes on the `call` channel (datagrams), everything else on `chat`, also the
 //! runner's (#ARC-128: it has to arrive in order). Key 4 `true`
 //! (amendments 31) = the SEALED bytes are a screen.
