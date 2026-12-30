@@ -44,6 +44,7 @@ import {
   reconcile,
   type DevicePatch,
   type DeviceView,
+  type FailedRestore,
   type HostView,
   type PendingEvent,
   type PlannedCommand,
@@ -125,7 +126,7 @@ async function applyVmStates(database: Db, hostId: string, vms: Array<{ vmId: st
   for (const row of placed) {
     const next = reported.get(row.id) ?? null
     if (next !== row.vmState) {
-      await database.update(cloudDevices).set({ vmState: next }).where(eq(cloudDevices.id, row.id))
+      await database.update(cloudDevices).set({ vmState: next }).where(and(eq(cloudDevices.id, row.id), eq(cloudDevices.hostId, hostId)))
     }
   }
 }
@@ -205,7 +206,14 @@ async function restoreFailed(database: Db, pending: PendingCommand, error: strin
   const id = pending.deviceId
   const [row] = await database
     .update(cloudDevices)
-    .set({ restoreFailures: sql`${cloudDevices.restoreFailures} + 1`, hostId: null, vmState: null })
+    .set({
+      restoreFailures: sql`${cloudDevices.restoreFailures} + 1`,
+      hostId: null,
+      vmState: null,
+      // Still to restore, whatever a pass made of the host's older copy
+      // meanwhile: "nothing to restore" would clear the backups' key.
+      restorePending: true,
+    })
     .where(and(eq(cloudDevices.id, id), eq(cloudDevices.hostId, pending.hostId)))
     .returning({ failures: cloudDevices.restoreFailures })
   if (!row) return
@@ -223,11 +231,15 @@ async function restoreFailed(database: Db, pending: PendingCommand, error: strin
   }
   await hostEvent(database, id, `restoreBackupFailed`, { hostId: pending.hostId, error, failures: row.failures })
   await systemEvent(database, id, `restoreFailed`, { hostId: pending.hostId, error, failures: row.failures }, { retryAt: null })
-  console.error(`[cloud] device ${id}: restore failed ${row.failures} times (${error}): failed`)
+  alertRestoreFailed({ deviceId: id, hostId: pending.hostId, failures: row.failures, error })
+}
+
+function alertRestoreFailed(failed: FailedRestore): void {
+  console.error(`[cloud] device ${failed.deviceId}: restore failed ${failed.failures} times (${failed.error}): failed`)
   captureMessage(`cloud device restore failed`, {
     level: `error`,
-    fingerprint: [`cloud-restore-failed`, id],
-    extra: { deviceId: id, hostId: pending.hostId, failures: row.failures, error },
+    fingerprint: [`cloud-restore-failed`, failed.deviceId],
+    extra: failed,
   })
 }
 
@@ -354,11 +366,13 @@ export function sqlHubStore(database: Db = db): HubStore {
         .update(cloudHosts)
         .set({ capacity: frame.capacity, version: frame.version, lastSeenAt: now, connectedTo: processId })
         .where(eq(cloudHosts.id, hostId))
+      // What the host has now, BEFORE its lost commands are settled: a pass
+      // never judges a lost command by what the host said before it.
+      await applyVmStates(database, hostId, frame.vms)
       // An older connection's claimed commands never get their result.
       await settleOpen(database, and(eq(cloudHostCommands.hostId, hostId), isNotNull(cloudHostCommands.claimedBy)), now, `reconnected`)
       // The new connection hears every VM's sessionBusy again.
       await database.update(cloudDevices).set({ busySent: null }).where(eq(cloudDevices.hostId, hostId))
-      await applyVmStates(database, hostId, frame.vms)
       return staleVms(database, hostId, frame.vms)
     },
     async disconnect(hostId, processId, now) {
@@ -858,10 +872,16 @@ export async function reconcileCloud(
         )
       : undefined
   )
-  const { input, rows } = await loadSnapshot(database, now, scope)
+  // ONE moment of the database: a result that lands between two reads would
+  // show a device as it was before it, with no command in flight any more.
+  const { input, rows } = await database.transaction((tx) => loadSnapshot(tx, now, scope), {
+    isolationLevel: `repeatable read`,
+    accessMode: `read only`,
+  })
   if (input.devices.length === 0 && input.hosts.length === 0) return { commands: 0, patched: 0, lostHosts: 0, fleetRam: 0 }
   const out = reconcile(input)
   const raced = await writeOutput(database, out, new Map(input.devices.map((d) => [d.id, d])))
+  for (const failed of out.restoresFailed) if (!raced.has(failed.deviceId)) alertRestoreFailed(failed)
   const requests: CommandRequest[] = []
   for (const plan of out.commands) {
     if (raced.has(plan.deviceId)) continue

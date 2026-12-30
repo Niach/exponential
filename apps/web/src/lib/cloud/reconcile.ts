@@ -18,6 +18,7 @@ import {
   CLOUD_DEVICE,
   CLOUD_TIERS,
   periodEnd,
+  restoreRetry,
   suspendDue,
   transition,
   type CloudEvent,
@@ -117,6 +118,8 @@ export type PlannedCommand =
   | { type: `restoreBackup`; deviceId: string; hostId: string }
   | { type: SimpleCommand; deviceId: string; hostId: string }
 
+export type FailedRestore = { deviceId: string; hostId: string; failures: number; error: string }
+
 export type ReconcileOutput = {
   patches: Map<string, DevicePatch>
   events: EventRow[]
@@ -125,6 +128,8 @@ export type ReconcileOutput = {
    *  worked off (repeated until confirmed) by deletions.ts. */
   deletions: string[]
   commands: PlannedCommand[]
+  /** Devices whose last restore try failed without a result (an alert). */
+  restoresFailed: FailedRestore[]
   lostHosts: string[]
   fleet: { usedMb: number; totalMb: number; fraction: number; alert: boolean }
 }
@@ -157,6 +162,7 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
     handled: [],
     deletions: [],
     commands: [],
+    restoresFailed: [],
     lostHosts: [],
     fleet: { usedMb: 0, totalMb: 0, fraction: 0, alert: false },
   }
@@ -251,6 +257,15 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
       const host = device.hostId ? hosts.get(device.hostId) : undefined
       const connected = !!host?.connected
 
+      // ── a restore whose result never came ────────────────────────────
+      // Only `running` says it worked: a restore ends running. `suspended` is
+      // an older copy the host kept (it refused the restore), never to be
+      // taken for the device.
+      if (device.restorePending && connected && device.vmState === `running`) {
+        setPatch({ restorePending: false, restoreFailures: 0 })
+      }
+      const restoreLost = device.restorePending && (device.vmState === `failed` || device.vmState === `suspended`)
+
       // ── what only an action event can say ────────────────────────────
       const pending = firstEvent.get(device.id)
       if (pending) {
@@ -263,9 +278,13 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
         }
         if (pending.name === `restart` && device.hostId) {
           if (!connected) break tick
-          // Failed: only a reset brings a failed VM back (the host cannot
-          // boot it again).
-          if (device.vmState === `failed`) {
+          if (restoreLost) {
+            // What failed is a restore: the backup is all there is, and a
+            // reset would take it. Placed anew, it restores again (below).
+            setPatch({ hostId: null, vmState: null })
+          } else if (device.vmState === `failed`) {
+            // Only a reset brings a failed VM back (the host cannot boot it
+            // again).
             sendReset(pending.id, device.hostId)
             break tick
           }
@@ -332,6 +351,25 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
             break tick
           }
           if (!connected) break tick
+          if (restoreLost) {
+            // A failed restore whose result never came: counted and tried
+            // again like one that said so (scheduler.ts `restoreFailed`).
+            const failures = d.restoreFailures + 1
+            const failed = { hostId: d.hostId, error: `no result`, failures }
+            const verdict = restoreRetry(failures)
+            setPatch({ hostId: null, vmState: null, restoreFailures: failures })
+            if (verdict.verdict === `retry`) {
+              const retryAt = new Date(now.getTime() + verdict.afterMinutes * MIN)
+              setPatch({ retryAt })
+              event(`host`, `restoreBackupFailed`, null, { ...failed, retryAt: retryAt.toISOString() })
+            } else {
+              setPatch({ retryAt: null })
+              event(`host`, `restoreBackupFailed`, null, failed)
+              system(`restoreFailed`, failed)
+              out.restoresFailed.push({ deviceId: device.id, ...failed })
+            }
+            break tick
+          }
           if (d.vmState === `suspended`) {
             setPatch({ lastActiveAt: now })
             send(`resume`, d.hostId)
@@ -387,6 +425,8 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
         !command &&
         after.hostId &&
         connected &&
+        // (an older copy's backup would push out the ones to restore)
+        !after.restorePending &&
         !input.backingUp.has(device.id) &&
         (after.vmState === `running` || after.vmState === `suspended`) &&
         (backupsPerHost.get(after.hostId) ?? 0) === 0
