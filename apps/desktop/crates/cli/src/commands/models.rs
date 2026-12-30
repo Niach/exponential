@@ -6,6 +6,7 @@
 //! - `import <file.gguf> --id <id> --name <name> [--version v] [--quant q]`
 //! - `import <file.gguf> --id <id> --adapter`: our adapter for it (#AOS-4),
 //!   which stays on this machine
+//! - `download <id>`: a plain base model from its public pin (#AOS-4)
 //! - `list`
 //! - `remove <id>`
 //! - `generate <request> [--data <json>] [--current <block>]`: one
@@ -28,6 +29,7 @@ Commands:
                          Import a UI generation model into this machine's models
   import <file.gguf> --id <id> --adapter
                          Import our adapter for an imported model
+  download <id>          Download a base model (qwen3.5-4b, qwen3.5-2b)
   list                   The imported models
   remove <id>            Remove one
   generate <request> [--data <json>] [--current <block>]
@@ -62,6 +64,15 @@ pub fn run(args: &[String]) -> CommandResult {
             let manifest = store::import(&data_dir, &PathBuf::from(file), &spec, |_| {}).map_err(anyhow::Error::msg)?;
             println!("Imported {} ({}) · {} bytes · sha256 {}", manifest.name, manifest.id, manifest.bytes, manifest.sha256);
             println!("Your other devices can download it in Models while this one is online.");
+            Ok(ExitCode::SUCCESS)
+        }
+        "download" => {
+            reject_unknown_flags(&rest)?;
+            let [id] = rest.as_slice() else { bail!("Name one base model.\n\n{USAGE}") };
+            let Some(base) = genui_local::base::find(id) else { bail!("There is no base model {id}.\n\n{USAGE}") };
+            println!("Downloading {}…", base.name);
+            base.download(&data_dir).map_err(anyhow::Error::msg)?;
+            println!("Installed {} ({}).", base.name, base.id);
             Ok(ExitCode::SUCCESS)
         }
         "list" => {

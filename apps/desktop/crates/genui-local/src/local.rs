@@ -10,7 +10,7 @@ use std::time::Duration;
 use etalk::device_models::{ModelItem, Needs};
 use serde_json::Value;
 
-use crate::{runtime, server, store};
+use crate::{base, runtime, server, store};
 
 /// The training rows' system prompt (r6 to r8; stage A flavour: theme
 /// first, then root), word for word.
@@ -250,6 +250,22 @@ pub fn report_items(data_dir: &Path) -> Vec<ModelItem> {
     if !runtime::supported() {
         return items;
     }
+    // #AOS-4: the base models a person can download, after what is here.
+    for base in base::BASES {
+        if items.iter().any(|item| item.id == base.id) {
+            continue;
+        }
+        let manifest = base.manifest();
+        items.push(match base.state(data_dir) {
+            base::State::Absent => item_of(&manifest, "absent"),
+            // Whole percent steps, as the pulls'.
+            base::State::Downloading(received) => {
+                let total = manifest.bytes.max(1);
+                ModelItem { received: Some(received * 100 / total * total / 100), ..item_of(&manifest, "downloading") }
+            }
+            base::State::Failed(error) => ModelItem { error: Some(error), ..item_of(&manifest, "failed") },
+        });
+    }
     if installed.is_empty() {
         if runtime::dir(data_dir).exists() && !matches!(runtime_live(), RuntimeLive::Downloading { .. }) {
             runtime::remove(data_dir);
@@ -319,7 +335,14 @@ pub fn run(data_dir: &Path, action: &str, model_id: &str) -> Result<String, Stri
         }
         "retry" => {
             PULLS.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| p.manifest.id != model_id);
+            if let Some(base) = base::find(model_id) {
+                return base.start(data_dir).map(|()| format!("{} downloads again.", base.name));
+            }
             Err("Download it again from your other device in Models.".into())
+        }
+        "download" if base::find(model_id).is_some() => {
+            let base = base::find(model_id).expect("checked");
+            base.start(data_dir).map(|()| format!("{} is downloading.", base.name))
         }
         "download" => Err("Download it from your other device in Models.".into()),
         // Make active = the device's genUI model setting, saved by the client.
@@ -422,7 +445,8 @@ mod tests {
         let data = std::env::temp_dir().join(format!("genui-local-report-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         std::fs::create_dir_all(&data).unwrap();
-        assert!(report_items(&data).iter().all(|item| item.kind == "runtime"));
+        // Nothing installed: the runtime and the base models to download (#AOS-4).
+        assert!(report_items(&data).iter().all(|item| item.kind == "runtime" || (item.state == "absent" && crate::base::find(&item.id).is_some())));
         let source = data.join("in.gguf");
         std::fs::write(&source, b"GGUFweights").unwrap();
         store::import(&data, &source, &store::ImportSpec { id: "r6-2b".into(), name: "Express 2B".into(), ..Default::default() }, |_| {}).unwrap();

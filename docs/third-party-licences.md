@@ -852,3 +852,18 @@ PostgreSQL Global Development Group), built from the release tarball pinned by
 sha256, unmodified. Its `LICENSE` ships in the image at
 `/usr/local/share/doc/pgvector/LICENSE`. The image is a database server, not a
 client: it has no `NOTICES.txt`, like the stock Postgres image it extends.
+
+## Local AI: the Qwen3.5 base models (#AOS-4, 2026-12-30)
+
+Nothing of these is in a build. When a person presses Download under Local AI,
+their computer fetches the file from Hugging Face, one pinned revision, and
+checks size and sha256 before it is used
+(`apps/desktop/crates/genui-local/src/base.rs`).
+
+| what | version | licence | where from |
+|---|---|---|---|
+| Qwen3.5 4B (Qwen team, Alibaba Cloud), Q4_K_M GGUF | unsloth/Qwen3.5-4B-GGUF @ e87f176, 2.74 GB | Apache-2.0 | Hugging Face |
+| Qwen3.5 2B (Qwen team, Alibaba Cloud), Q4_K_M GGUF | unsloth/Qwen3.5-2B-GGUF @ f6d5376, 1.28 GB | Apache-2.0 | Hugging Face |
+
+Permitted: Apache-2.0 allows use; we change nothing and redistribute nothing.
+The desktop notices name both ("Qwen3.5 base models").

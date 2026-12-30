@@ -111,6 +111,11 @@ fn hex(digest: impl AsRef<[u8]>) -> String {
     digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+#[cfg(test)]
+pub(crate) fn tests_sha256(bytes: &[u8]) -> String {
+    hex(Sha256::digest(bytes))
+}
+
 /// Copy `reader` into `path`, hashing; returns (bytes, sha256).
 fn copy_hashed(reader: &mut impl Read, path: &Path, mut progress: impl FnMut(u64)) -> io::Result<(u64, String)> {
     let mut out = File::create(path)?;

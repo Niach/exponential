@@ -12045,6 +12045,7 @@ dependencies = [
  "etalk",
  "etalk-engine",
  "flume 0.11.1",
+ "genui-local",
  "history-index",
  "libc",
  "log",
