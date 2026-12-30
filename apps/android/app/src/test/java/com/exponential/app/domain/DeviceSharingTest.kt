@@ -188,6 +188,6 @@ class DeviceSharingTest {
     @Test
     fun `the unshare prompt fills the picker's label`() {
         val prompt = Prompts.UnshareDevice.prompt(DeviceSharing.label(teams, listOf("t1", "t2")))
-        assertEquals("Stop sharing with \"2 teams\"?", prompt.title)
+        assertEquals("Stop sharing with \"Exponential +1\"?", prompt.title)
     }
 }

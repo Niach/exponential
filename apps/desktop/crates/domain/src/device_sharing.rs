@@ -495,6 +495,6 @@ mod tests {
     fn the_unshare_prompt_reads_the_label() {
         let teams = teams();
         let prompt = crate::prompts::unshare_device(&device_teams_label(&teams, &["t1".to_string(), "t2".to_string()]));
-        assert_eq!(prompt.title, "Stop sharing with \"2 teams\"?");
+        assert_eq!(prompt.title, "Stop sharing with \"Exponential +1\"?");
     }
 }
