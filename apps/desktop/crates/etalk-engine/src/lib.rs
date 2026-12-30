@@ -1940,6 +1940,7 @@ mod tests {
                 }
                 Job::Speak { .. } => "speak",
                 Job::Warm => "warm",
+                Job::Again => "again",
                 Job::Retry => "retry",
             };
             (kind, choice.language)
@@ -1950,6 +1951,8 @@ mod tests {
         assert_eq!(run(vec![Job::Prepare(voice("a")), Job::Prepare(voice("b")), speak()]), ("speak", "b".into()));
         assert_eq!(run(vec![Job::Warm, speak()]), ("speak", "previous".into()));
         assert_eq!(run(vec![Job::Prepare(voice("a"))]), ("prepare", "a".into()));
+        assert_eq!(run(vec![Job::Again, Job::Prepare(voice("a"))]), ("prepare", "a".into()));
+        assert_eq!(run(vec![Job::Again, speak()]), ("speak", "previous".into()));
     }
 
     #[test]

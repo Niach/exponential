@@ -71,8 +71,8 @@ mod imp {
 
     pub fn taken() -> Option<String> {
         let pids = std::fs::read_dir("/proc").ok()?.flatten().filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok());
-        if let Some(game) = pids.into_iter().find(|pid| super::is_game(&proc(*pid, "environ"))) {
-            return Some(name(game));
+        if pids.into_iter().any(|pid| super::is_game(&proc(pid, "environ"))) {
+            return Some("a game".to_string());
         }
         nvidia()?.cards().into_iter().find_map(|(users, free)| {
             let users: Vec<User> = users
