@@ -1,4 +1,5 @@
 import { authClient } from "@/lib/auth/client"
+import { STEP_UP_NOT_FRESH } from "@exp/domain-contract/step-up"
 
 // SLOP-7: the client side of the ONE GitHub flow.
 //
@@ -90,21 +91,23 @@ export const POPUP_BLOCKED_MESSAGE = `Your browser blocked the GitHub window. Al
  * browser to GitHub's authorize screen and back to `callbackURL` (its own
  * `/api/auth/callback/github` in between). Resolves with an error message
  * when the start itself failed (misconfigured provider, 429); on success
- * the browser is already navigating away.
+ * the browser is already navigating away. `not-fresh` = GitHub is a way to
+ * sign in here, and this sign-in has to be confirmed first (lib/step-up.ts).
  */
 export async function startGithubLink(
   callbackURL: string,
   errorCallbackURL: string
-): Promise<string | null> {
+): Promise<{ error: string } | `not-fresh` | null> {
   try {
     const { error } = await authClient.linkSocial({
       provider: `github`,
       callbackURL,
       errorCallbackURL,
     })
-    if (error) return error.message ?? `Couldn't start connecting GitHub.`
+    if (error?.code === STEP_UP_NOT_FRESH) return `not-fresh`
+    if (error) return { error: error.message ?? `Couldn't start connecting GitHub.` }
     return null
   } catch {
-    return `Couldn't start connecting GitHub.`
+    return { error: `Couldn't start connecting GitHub.` }
   }
 }

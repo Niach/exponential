@@ -19,6 +19,7 @@ import {
 } from "@/lib/auth/sign-in-link-ticket"
 import { buildAuthConfig } from "@/lib/auth/config"
 import { auth } from "@/lib/auth"
+import { isFreshSignIn, linkNeedsFreshSignIn, NOT_FRESH_MESSAGE, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import { getReadableUserIdsInTeams } from "@/lib/team-membership"
 import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
@@ -427,6 +428,12 @@ export const usersRouter = router({
         })
       }
       const sessionId = ctx.session.session.id
+      if (
+        linkNeedsFreshSignIn(input.provider, config) &&
+        !(await isFreshSignIn((await auth.$context) as unknown as SignInStore, sessionId))
+      ) {
+        throw new TRPCError({ code: `FORBIDDEN`, message: NOT_FRESH_MESSAGE })
+      }
       return {
         ticket: mintSignInLinkTicket({ sessionId, provider: input.provider }),
         expiresInSeconds: SIGN_IN_LINK_TICKET_TTL_MS / 1000,

@@ -341,7 +341,7 @@ export async function sendSignInCodeEmail(args: {
   to: string
   code: string
 }): Promise<EmailSendResult> {
-  return await sendEmail({
+  const result = await sendEmail({
     to: args.to,
     subject: `${args.code} is your Exponential code`,
     html: codeEmailHtml({
@@ -351,6 +351,8 @@ export async function sendSignInCodeEmail(args: {
     }),
     text: `Your Exponential code is ${args.code}\n\nEnter it to continue. It expires in 10 minutes and works once. If you didn't request it, ignore this email.`,
   })
+  // What the delivery log keeps.
+  return { ...result, subject: `Your Exponential code` }
 }
 
 // EXP-1126: the code that confirms a NEW primary email (Better Auth's
@@ -360,7 +362,7 @@ export async function sendEmailChangeCodeEmail(args: {
   to: string
   code: string
 }): Promise<EmailSendResult> {
-  return await sendEmail({
+  const result = await sendEmail({
     to: args.to,
     subject: `${args.code} confirms your new Exponential email`,
     html: codeEmailHtml({
@@ -370,6 +372,8 @@ export async function sendEmailChangeCodeEmail(args: {
     }),
     text: `Your Exponential code is ${args.code}\n\nEnter it to make this address your sign-in email. It expires in 10 minutes and works once. If you didn't ask for this, ignore this email.`,
   })
+  // What the delivery log keeps.
+  return { ...result, subject: `Confirm your new Exponential email` }
 }
 
 // The notice the OLD primary address gets once the change above went through
