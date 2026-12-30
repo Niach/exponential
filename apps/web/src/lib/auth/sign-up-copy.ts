@@ -18,3 +18,7 @@ export const ASK_NAME_HEADER = `X-Exp-Ask-Name`
 
 /** The Better Auth error `code` a name-less first sign-in answers with. */
 export const NAME_REQUIRED_CODE = `NAME_REQUIRED`
+
+/** The error `code` while a mailbox already got several codes
+ *  (`lib/auth/code-limits.ts`): the latest one still signs in. */
+export const TOO_MANY_CODES_CODE = `TOO_MANY_CODES`

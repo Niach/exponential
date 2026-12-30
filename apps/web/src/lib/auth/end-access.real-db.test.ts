@@ -260,7 +260,8 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
   })
 
   it(`many password changes at once leave connections for everybody else`, async () => {
-    const [w, other] = [await world(), await world()]
+    // Several people: one sign-in may try its password ten times in a row.
+    const [other, ...people] = [await world(), await world(), await world(), await world()]
     const { password } = await auth.$context
     const verify = password.verify
     const N = 25
@@ -274,7 +275,10 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
       await all
       return right
     })
-    const changes = Promise.all(Array.from({ length: N }, () => post(`/change-password`, { currentPassword: w.password, newPassword: w.password }, w.here)))
+    const changes = Promise.all(Array.from({ length: N }, (_, i) => {
+      const w = people[i % people.length]!
+      return post(`/change-password`, { currentPassword: w.password, newPassword: w.password }, w.here)
+    }))
     await all
     const started = Date.now()
     expect(await other.signedIn({ cookie: other.here.cookie })).toBe(true)

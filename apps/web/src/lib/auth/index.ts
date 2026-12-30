@@ -4,6 +4,7 @@ import { withAccountTokenVault } from "@/lib/emcp/account-vault"
 import { openAccountToken } from "@/lib/emcp/vault"
 import { assertLinkStands, assertSignInStands, endAccessNow, endAccessPlugin } from "@/lib/auth/end-access-plugin"
 import { FRESH_SIGN_IN_SECONDS, noteDerivedSignIn, type SignInStore } from "@/lib/auth/fresh-sign-in"
+import { codeLimitsPlugin, countCodeTry, EMAIL_CODE_TRIES, longerCode } from "@/lib/auth/code-limits"
 import { withRefreshFamilies } from "@/lib/auth/refresh-family"
 import { presentedApiKey } from "@/lib/auth/api-key-kind"
 import { cookieCacheVersion } from "@/lib/auth/sign-in-row"
@@ -65,7 +66,7 @@ import { mintAppleClientSecret } from "./apple"
 import { oidcPkcePlugin } from "./oidc-pkce"
 import { githubOAuthClient } from "@/lib/integrations/github-app"
 import { withAuthDbFailureSignal } from "./db-failure-signal"
-import { askNameBeforeHook, fallbackUserName } from "./ask-name"
+import { askNameBeforeHook, fallbackUserName, hashOtp, SHORT_CODE_DIGITS } from "./ask-name"
 import {
   DISABLED_AUTH_PATHS,
   emailChangeNotice,
@@ -182,7 +183,7 @@ if (
 
 // EXP-857: a code burns after this many wrong tries (the plugin's
 // `allowedAttempts`; the EXP-1026 name gate reads the same bound).
-const EMAIL_OTP_ALLOWED_ATTEMPTS = 5
+const EMAIL_OTP_ALLOWED_ATTEMPTS = EMAIL_CODE_TRIES
 
 const clientMetadata = cimdOptions()
 
@@ -575,6 +576,7 @@ export const auth = betterAuth({
     before: askNameBeforeHook({
       signUpDisabled: isPasswordSignupDisabled(),
       allowedAttempts: EMAIL_OTP_ALLOWED_ATTEMPTS,
+      countTry: countCodeTry,
     }),
     after: createAuthMiddleware(async (ctx) => {
       // Re-evaluate admin status after every OIDC sign-in, so that group
@@ -628,7 +630,8 @@ export const auth = betterAuth({
   plugins: [
     bearer(),
     // EXP-857 passwordless "Continue with email": a 6-digit code mailed by the
-    // ONE transactional sender, valid 10 minutes, burned after 5 wrong tries.
+    // ONE transactional sender, valid 10 minutes, burned after a few wrong tries
+    // (lib/auth/code-limits.ts).
     // Sign-up through the code follows the same public-signup switch as the
     // password form (a closed instance mails nothing for unknown addresses).
     // Registered only when mail is configured — without a transport the
@@ -636,12 +639,13 @@ export const auth = betterAuth({
     ...(isEmailOtpEnabled()
       ? [
           emailOTP({
-            otpLength: 6,
+            otpLength: SHORT_CODE_DIGITS,
+            generateOTP: ({ email, type }) => longerCode(email, type),
             expiresIn: 60 * 10,
             allowedAttempts: EMAIL_OTP_ALLOWED_ATTEMPTS,
             // Stored hashed: a live sign-in code in `verifications.value` is
             // a 10-minute session for anyone with a database read.
-            storeOTP: `hashed`,
+            storeOTP: { hash: async (otp) => hashOtp(otp) },
             disableSignUp: isPasswordSignupDisabled(),
             // EXP-1126: the primary email is changeable — a code mailed to
             // the NEW address (`/email-otp/request-email-change` then
@@ -650,9 +654,8 @@ export const auth = betterAuth({
             changeEmail: { enabled: true },
             sendVerificationOTP: async ({ email, otp, type }) => {
               // Two codes are offered in the product: the sign-in code and
-              // the change-email code. The plugin's other flows
-              // (verification/reset by code) are never called by a client,
-              // so their mail stays unsent.
+              // the change-email code. The plugin's other flows are off
+              // (DISABLED_AUTH_PATHS).
               if (type === `sign-in`) {
                 const result = await sendSignInCodeEmail({ to: email, code: otp })
                 await recordEmailDelivery({
@@ -698,6 +701,8 @@ export const auth = betterAuth({
     // EXP-1126: "at least one way in remains" in front of /unlink-account and
     // /passkey/delete-passkey for direct API callers (clients use tRPC).
     signInMethodsGuardPlugin(),
+    // After the guard: a refused request takes nothing from an allowance.
+    codeLimitsPlugin(),
     // #EXP-1153: password sign-in only for AUTH_PASSWORD_ALLOWLIST's addresses.
     passwordAllowlistPlugin(),
     // #EXP-2143 follow-up: "Confirm it's you" — a SESSION_NOT_FRESH refusal
