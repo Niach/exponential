@@ -1072,7 +1072,7 @@ private struct TeamAgentsPage: View {
                     members: try Self.leadMembers(db, teamId: teamId),
                     teamUpdatedAt: try TeamEntity.fetchOne(db, key: teamId)?.updatedAt,
                     reportedLogins: Self.reportedLogins(devices),
-                    deviceLabels: Dictionary(devices.map { ($0.deviceId, $0.label) }, uniquingKeysWith: { first, _ in first }),
+                    deviceLabels: Dictionary(devices.map { ($0.deviceId, $0.deviceLabel) }, uniquingKeysWith: { first, _ in first }),
                     loaded: true
                 )
             }, apply: { data = $0 })
