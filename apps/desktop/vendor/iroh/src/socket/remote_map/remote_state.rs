@@ -17,14 +17,16 @@ use n0_future::{
 };
 use n0_watcher::Watcher;
 use noq::{Closed, PathStats, PathStatus, WeakConnectionHandle};
-use noq_proto::{PathError, PathEvent as NoqPathEvent, PathId, n0_nat_traversal};
+use noq_proto::{
+    PathAbandonReason, PathError, PathEvent as NoqPathEvent, PathId, n0_nat_traversal,
+};
 use rustc_hash::FxHashMap;
 use smallvec::{SmallVec, smallvec};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, Level, Span, debug, error, event, info_span, instrument, trace, warn};
 
-use self::path_state::RemotePathState;
+use self::path_state::{DialStage, RemotePathState};
 pub(crate) use self::path_watcher::PathStateReceiver;
 pub use self::{
     path_watcher::{Path, PathEvent, PathEventStream, PathList, PathListIter, PathListStream},
@@ -64,6 +66,16 @@ const GOOD_ENOUGH_LATENCY: Duration = Duration::from_millis(10);
 ///
 /// Even if we have some non-relay route that works.
 const UPGRADE_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Exponential patch (ARC-88): how often we look whether something came over the relay.
+const LISTEN_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Exponential patch (ARC-88): a longer break than this means we slept.
+const LISTEN_GAP: Duration = Duration::from_secs(3);
+
+/// Exponential patch (ARC-88): the relay path counts as heard this long. Its keep-alives come
+/// every 2 s (enet-core), a direct path times out after 6 s.
+const RELAY_HEARD: Duration = Duration::from_secs(4);
 
 /// The time after which an idle [`RemoteStateActor`] stops.
 ///
@@ -164,6 +176,11 @@ struct State {
     ///
     /// They failed to open because we did not have enough CIDs issued by the remote.
     pending_open_paths: VecDeque<transports::FourTuple>,
+    /// Exponential patch (ARC-88): when we last looked what came over the relay, and since when
+    /// we do so without a break.
+    listening: Option<(Instant, Instant)>,
+    /// Exponential patch (ARC-88): a direct path timed out: get one again.
+    direct_lost: bool,
 
     // Internal state - address lookup
     //
@@ -200,6 +217,8 @@ impl RemoteStateActor {
                 selected_path: Default::default(),
                 scheduled_holepunch: None,
                 scheduled_open_path: None,
+                listening: None,
+                direct_lost: false,
                 pending_open_paths: VecDeque::new(),
                 address_lookup_stream: None,
                 path_selector,
@@ -262,6 +281,11 @@ impl RemoteStateActor {
                 None => MaybeFuture::None,
             };
             n0_future::pin!(scheduled_hp);
+            let next_listen = match self.next_listen() {
+                Some(when) => MaybeFuture::Some(time::sleep_until(when)),
+                None => MaybeFuture::None,
+            };
+            n0_future::pin!(next_listen);
             if !self.is_idle(&inbox) {
                 idle_timeout
                     .as_mut()
@@ -316,6 +340,9 @@ impl RemoteStateActor {
                 }
                 Some(item) = maybe_next(self.state.address_lookup_stream.as_mut()), if self.state.address_lookup_stream.is_some() => {
                     self.state.handle_address_lookup_item(item);
+                }
+                _ = &mut next_listen => {
+                    self.listen_to_relay();
                 }
                 _ = check_connections.tick() => {
                     self.check_connections();
@@ -417,6 +444,9 @@ impl RemoteStateActor {
                 path_state: path_state_sender,
                 paths: Default::default(),
                 has_been_direct: false,
+                relay_datagrams: 0,
+                relay_heard: None,
+                unheard_since: None,
             })
             .into_mut();
 
@@ -446,6 +476,14 @@ impl RemoteStateActor {
                 }
             }
         }
+        if conn.side().is_client() {
+            let over_relay = conn
+                .path(PathId::ZERO)
+                .and_then(|path| path.network_path().ok())
+                .and_then(|path| self.state.mapped_addrs.to_transport_tuple(&path))
+                .is_some_and(|path| path.is_relay());
+            self.state.direct_lost |= self.state.paths.dial_succeeded(over_relay);
+        }
         self.trigger_holepunching();
         self.select_path();
         tx.send(path_state_receiver).ok();
@@ -468,6 +506,12 @@ impl RemoteStateActor {
         }
 
         if is_major {
+            // Exponential patch (ARC-88): another network, another chance.
+            self.state.paths.forget_silent();
+            for conn in self.connections.values_mut() {
+                conn.unheard_since = None;
+            }
+            self.state.scheduled_open_path = Some(Instant::now());
             self.trigger_holepunching();
         }
     }
@@ -607,8 +651,32 @@ impl RemoteStateActor {
                     return;
                 };
 
-                self.state
+                // Exponential patch (ARC-88): the direct path on which we just heard nothing is
+                // open again. That it answered once proves little: a stateful firewall or NAT
+                // (and the Android emulator's network) lets the first packets of a flow through
+                // and then drops one direction. Selected, it would swallow what the remote sends
+                // until it times out once more. So it waits out its hold, 30 s at first.
+                if self.state.relay_heard_meanwhile(conn_state)
+                    && let Ok(network_path) = path.network_path()
+                    && let Some(network_path) = self.state.mapped_addrs.to_transport_tuple(&network_path)
+                    && self.state.paths.is_silent(&network_path.remote())
+                {
+                    debug!(%path_id, %network_path, "closing a direct path that went silent before");
+                    if let Err(err) = path.close() {
+                        debug!(%path_id, %err, "could not close the silent path");
+                    } else {
+                        return;
+                    }
+                }
+
+                let opened = self
+                    .state
                     .register_and_configure_path(conn_id, conn_state, &path);
+                // Exponential patch (ARC-88): a connection made before we knew the remote's
+                // relay has no path to fall back to.
+                if let Some(relay) = opened.filter(|path| path.is_relay()) {
+                    self.open_path_on_all_conns(&relay);
+                }
                 self.select_path();
             }
             NoqPathEvent::Abandoned { id, reason, .. } => {
@@ -617,6 +685,20 @@ impl RemoteStateActor {
                     debug!(%id, "path not in path_id_map");
                     return;
                 };
+
+                // Exponential patch (ARC-88): nothing came on this direct path. Only if the relay
+                // path was heard meanwhile is it the path; else we slept, the remote did, or
+                // there was no network.
+                let mut silent = None;
+                if matches!(reason, PathAbandonReason::TimedOut) && network_path.is_ip() {
+                    self.state.direct_lost = true;
+                    if self.state.relay_heard_meanwhile(conn_state) {
+                        self.state.paths.went_silent(&network_path.remote());
+                        silent = Some(network_path.remote());
+                    } else {
+                        conn_state.unheard_since = Some(conn.stats().udp_rx.datagrams);
+                    }
+                }
 
                 // We track all known remote addresses for the peer in `State::paths`. The
                 // paths are tracked by remote address only (we ignore the local
@@ -639,6 +721,12 @@ impl RemoteStateActor {
                     %network_path,
                     ?reason
                 );
+
+                // Exponential patch (ARC-88): the other connections don't wait for their own
+                // time-out: until the last of them is off the path, it stays selected.
+                if let Some(addr) = silent {
+                    self.close_silent_path(&addr);
+                }
 
                 // If the remote closed our selected path, select a new one.
                 self.select_path();
@@ -754,6 +842,83 @@ impl RemoteStateActor {
         }
     }
 
+    /// Exponential patch (ARC-88): when to call [`Self::listen_to_relay`] next. `None`: there is
+    /// no direct path to compare with, and none to get back.
+    fn next_listen(&self) -> Option<Instant> {
+        let both = |c: &ConnectionState| {
+            c.paths.values().any(|p| p.is_relay()) && c.paths.values().any(|p| p.is_ip())
+        };
+        let unheard = |c: &ConnectionState| c.unheard_since.is_some();
+        if !self.connections.is_empty()
+            && (self.state.direct_lost
+                || self.connections.values().any(|c| both(c) || unheard(c)))
+        {
+            Some(self.state.listening.map_or_else(Instant::now, |(last, _)| last + LISTEN_INTERVAL))
+        } else {
+            None
+        }
+    }
+
+    /// Exponential patch (ARC-88): notes on which connections the relay path was heard, and gets
+    /// a lost direct path back once the remote is heard again.
+    fn listen_to_relay(&mut self) {
+        let now = Instant::now();
+        let since = match self.state.listening {
+            Some((last, since)) if now.duration_since(last) < LISTEN_GAP => since,
+            _ => now,
+        };
+        self.state.listening = Some((now, since));
+        let mut heard = false;
+        let mut open_again = false;
+        for conn_state in self.connections.values_mut() {
+            let Some(conn) = conn_state.handle.upgrade() else {
+                continue;
+            };
+            if conn_state.unheard_since.is_some_and(|then| conn.stats().udp_rx.datagrams != then) {
+                conn_state.unheard_since = None;
+                open_again = true;
+            }
+            let relay_paths = conn_state.paths.iter().filter(|(_, p)| p.is_relay());
+            let datagrams = relay_paths
+                .filter_map(|(id, _)| conn.path_stats(*id))
+                .map(|stats| stats.udp_rx.datagrams)
+                .sum();
+            if datagrams != conn_state.relay_datagrams {
+                conn_state.relay_datagrams = datagrams;
+                conn_state.relay_heard = Some(now);
+                heard = true;
+            }
+        }
+        if open_again {
+            self.state.scheduled_open_path = Some(now);
+            self.select_path();
+        }
+        if self.state.direct_lost && (heard || open_again) && !self.state.paths.any_silent() {
+            self.state.direct_lost = false;
+            self.trigger_holepunching();
+        }
+    }
+
+    /// Exponential patch (ARC-88): closes the paths to `addr` of every connection that has its
+    /// relay path to fall back to.
+    fn close_silent_path(&self, addr: &transports::Addr) {
+        for conn_state in self.connections.values() {
+            let Some(conn) = conn_state.handle.upgrade() else {
+                continue;
+            };
+            if !conn_state.paths.values().any(|p| p.is_relay()) {
+                continue;
+            }
+            for (path_id, _) in conn_state.paths.iter().filter(|(_, p)| p.remote() == *addr) {
+                if let Some(path) = conn.path(*path_id)
+                    && let Err(err) = path.close()
+                {
+                    debug!(%path_id, %err, "could not close the silent path");
+                }
+            }
+        }
+    }
+
     fn open_path_on_all_conns(&mut self, open_addr: &transports::FourTuple) {
         for (conn_id, conn_state) in self.connections.iter() {
             let Some(conn) = conn_state.handle.upgrade() else {
@@ -832,8 +997,20 @@ impl State {
                 warn!("Cannot send datagrams: No paths to remote endpoint known");
             }
 
+            // Exponential patch (ARC-88): the remote answers a handshake on the path whose
+            // copy came first; on a silent one we would never hear it.
+            let stage = self.paths.dial_stage();
             let mut targets = SmallVec::new();
             for addr in self.paths.addrs() {
+                let skip = match stage {
+                    DialStage::NotSilent => self.paths.is_silent(addr),
+                    DialStage::RelayAlone => !addr.is_relay(),
+                    DialStage::Everything => false,
+                };
+                if skip {
+                    trace!(?addr, ?stage, "not sending datagram to this path");
+                    continue;
+                }
                 // We never want to send to our local addresses.
                 // The local address set is updated in the main loop so we can use `peek` here.
                 if let transports::Addr::Ip(sockaddr) = addr
@@ -999,6 +1176,17 @@ impl State {
         }
     }
 
+    /// Exponential patch (ARC-88): whether we were awake and heard the remote over the relay
+    /// while a direct path of this connection was timing out.
+    fn relay_heard_meanwhile(&self, conn_state: &ConnectionState) -> bool {
+        let now = Instant::now();
+        self.listening.is_some_and(|(last, since)| {
+            now.duration_since(last) < LISTEN_GAP && now.duration_since(since) >= RELAY_HEARD
+        }) && conn_state
+            .relay_heard
+            .is_some_and(|heard| now.duration_since(heard) < RELAY_HEARD)
+    }
+
     /// Register a path with our state and configure path-specific settings.
     ///
     /// This inserts the path in the [`ConnectionState`] and [`Self::paths`].
@@ -1072,6 +1260,14 @@ impl State {
         // Only the client opens paths; the server receives them via
         // QUIC frames and reacts to PathOpened events.
         if conn.side().is_server() {
+            return;
+        }
+        // Exponential patch (ARC-88): a new path restarts the idle timer of the connection, so a
+        // remote that is gone would look alive for that much longer.
+        if conn_state.unheard_since.is_some() {
+            if !self.pending_open_paths.contains(open_4tuple) {
+                self.pending_open_paths.push_back(open_4tuple.clone());
+            }
             return;
         }
         // Already open on this connection; nothing to do.
@@ -1293,6 +1489,13 @@ struct ConnectionState {
     ///
     /// Used for recording metrics.
     has_been_direct: bool,
+    /// Exponential patch (ARC-88): the datagrams that came over the relay, and when that number
+    /// last grew.
+    relay_datagrams: u64,
+    relay_heard: Option<Instant>,
+    /// Exponential patch (ARC-88): a direct path timed out and nothing came over the relay
+    /// either: the datagrams received by then. Until there are more, no path is opened.
+    unheard_since: Option<u64>,
 }
 
 impl ConnectionState {
