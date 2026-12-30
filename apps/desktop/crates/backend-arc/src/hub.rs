@@ -1857,7 +1857,7 @@ impl Hub {
             self.seal_to(arc, msg);
         }
         if finished {
-            if let Some(s) = t.tts.as_ref().map(TtsOut::stats) {
+            if let Some((t, s)) = self.turn.as_ref().and_then(|t| Some((t, t.tts.as_ref()?.stats()))) {
                 log::info!(
                     "arc: turn {turn}: spoke {:.1} s in {} packets; {} gaps ({:.1} s), at most {:.1} s ahead; path {}, changed {}x",
                     s.audio.as_secs_f32(),
