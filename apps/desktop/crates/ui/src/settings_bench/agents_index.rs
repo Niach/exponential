@@ -20,6 +20,16 @@ fn agents() -> Vec<AgentRow> {
     ]
 }
 
+/// #EXP-2997: more than one trigger with a device, all paused, and a device
+/// the viewer does not see.
+fn starts() -> std::collections::HashMap<String, (serde_json::Value, Option<String>)> {
+    std::collections::HashMap::from([
+        ("a0".to_string(), (json!([{"kind": "schedule", "cron": "*/30 * * * *", "preset": "30m", "enabled": true}]), Some("Studio".to_string()))),
+        ("a1".to_string(), (json!([{"kind": "event", "name": "issue.created", "enabled": true}, {"kind": "event", "name": "pr.merged", "enabled": true}]), Some("buildbox".to_string()))),
+        ("a2".to_string(), (json!([{"kind": "event", "name": "pr.merged", "enabled": false}]), None)),
+    ])
+}
+
 /// `minutes` ago: the row's relative time stays the same across a run.
 fn ago(minutes: i64) -> String {
     (chrono::Utc::now() - chrono::Duration::minutes(minutes)).to_rfc3339()
@@ -51,6 +61,7 @@ pub(super) fn base() -> AgentsIndexShot {
         members: vec![("u1".into(), "Dennis Example".into()), ("u2".into(), "Robin Example".into())],
         agents: agents(),
         agents_ready: true,
+        starts: starts(),
         events: events(),
         events_ready: true,
         titles: map(&[("s1", "Fix the build"), ("s2", "A session whose title is much longer than the emitter column could ever hope to show in full")]),

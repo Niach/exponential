@@ -4,6 +4,7 @@ import fixture from "../fixtures/agent-settings.json" with { type: "json" }
 import contract from "../contract.json" with { type: "json" }
 import {
   triggerDetail,
+  listTriggers,
   agentMcpServersValue,
   agentsInTeam,
   assistantPickAgent,
@@ -79,6 +80,11 @@ describe(`agent settings fixtures (EXP-1291)`, () => {
   for (const entry of fixture.summaryCases) {
     test(`summary: ${entry.expected}`, () => {
       expect(triggerSummary(entry.trigger as never)).toBe(entry.expected)
+    })
+  }
+  for (const entry of fixture.listRow.cases) {
+    test(`list row: ${entry.name}`, () => {
+      expect(listTriggers(entry.triggers as never)).toEqual(entry.expected as never)
     })
   }
   for (const entry of fixture.detailCases) {

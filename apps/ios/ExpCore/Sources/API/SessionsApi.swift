@@ -561,19 +561,36 @@ public struct PullRequestFile: Decodable, Sendable, Equatable, Identifiable {
     public let additions: Int
     public let deletions: Int
     public let patch: String?
+    /// #EXP-2975: names this file's patch; nil = it can't be marked as viewed
+    /// (or the server is older).
+    public let viewKey: String?
+    /// This account marked exactly this patch as viewed.
+    public let viewed: Bool?
 
     public var id: String { path }
 
-    public init(path: String, additions: Int, deletions: Int, patch: String? = nil) {
+    public init(
+        path: String, additions: Int, deletions: Int, patch: String? = nil, viewKey: String? = nil, viewed: Bool? = nil
+    ) {
         self.path = path
         self.additions = additions
         self.deletions = deletions
         self.patch = patch
+        self.viewKey = viewKey
+        self.viewed = viewed
     }
 }
 
-private struct PullRequestFilesResult: Decodable {
-    let files: [PullRequestFile]
+public struct PullRequestFiles: Decodable, Sendable, Equatable {
+    public let files: [PullRequestFile]
+    /// Not true = the forge may have left files out.
+    public let complete: Bool?
+}
+
+private struct SetFileViewedInput: Encodable {
+    let pullRequestId: String
+    let viewKey: String
+    let viewed: Bool
 }
 
 /// Internal (not private) so the wire test can pin the omitted `stack`.
@@ -642,14 +659,23 @@ public final class PullRequestsApi: Sendable {
         )
     }
 
-    /// The PR's changed files.
-    public func files(accountId: String, pullRequestId: String) async throws -> [PullRequestFile] {
-        let result: PullRequestFilesResult = try await trpc.query(
+    /// The PR's changed files, with this account's viewed marks.
+    public func files(accountId: String, pullRequestId: String) async throws -> PullRequestFiles {
+        try await trpc.query(
             accountId: accountId,
             path: "pullRequests.files",
             input: PullRequestIdInput(pullRequestId: pullRequestId)
         )
-        return result.files
+    }
+
+    /// #EXP-2975: mark a file's patch as viewed for this account, or take the
+    /// mark back. It never touches the PR.
+    public func setFileViewed(accountId: String, pullRequestId: String, viewKey: String, viewed: Bool) async throws {
+        try await trpc.mutationVoid(
+            accountId: accountId,
+            path: "pullRequests.setFileViewed",
+            input: SetFileViewedInput(pullRequestId: pullRequestId, viewKey: viewKey, viewed: viewed)
+        )
     }
 }
 

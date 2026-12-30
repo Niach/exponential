@@ -41,12 +41,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.PullRequestIssueEntity
 import com.exponential.app.data.db.SessionEntity
 import com.exponential.app.domain.Diff
+import com.exponential.app.domain.DiffViewed
 import com.exponential.app.domain.EmptyStateCopy
 import com.exponential.app.domain.GuideChangeSet
 import com.exponential.app.domain.SessionTree
@@ -64,6 +66,8 @@ import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.issue.DiffCounts
 import com.exponential.app.ui.issue.DiffFileCard
 import com.exponential.app.ui.issue.DiffFileListSheet
+import com.exponential.app.ui.issue.DiffViewedFooter
+import com.exponential.app.ui.issue.DiffViewedMark
 import com.exponential.app.ui.issue.diffOpensByDefault
 import com.exponential.app.ui.issue.toDiffFile
 import com.exponential.app.ui.theme.GlassTokens
@@ -124,8 +128,8 @@ fun ChatResultsPage(
     val cardsById = remember(cards) { cards.associateBy { it.id } }
     var opened by remember { mutableStateOf<PictureViewerSet?>(null) }
 
-    if (review && files != null) {
-        ResultsReview(files = files, padding = padding, onBack = { review = false })
+    if (review && files != null && filesVm != null) {
+        ResultsReview(files = files, vm = filesVm, padding = padding, onBack = { review = false })
         return
     }
 
@@ -285,13 +289,52 @@ private fun ResultsChangesRow(changes: GuideChangeSet, onOpen: () -> Unit) {
  *  [DiffFileCard] per file; the files button opens THE files sheet. System
  *  Back returns to the tab. */
 @Composable
-private fun ResultsReview(files: List<Diff.File>, padding: PaddingValues, onBack: () -> Unit) {
+private fun ResultsReview(files: List<Diff.File>, vm: ChangesViewModel, padding: PaddingValues, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    val expanded = remember(files) { mutableStateMapOf<String, Boolean>() }
+    // The reader's own folds, by path; a refresh keeps them.
+    val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var sheetOpen by remember { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
+    // #EXP-2975 (fixtures/diff/viewed.json): the reader's viewed marks.
+    val marks by vm.marks.collectAsStateWithLifecycle()
+    val viewed = marks.viewed
+    // Read again on opening and on coming back: a push may have changed a
+    // patch, another device may have marked one.
+    LifecycleResumeEffect(vm) {
+        vm.refresh()
+        onPauseOrDispose {}
+    }
+    fun jumpTo(index: Int) {
+        expanded[files[index].path] = true
+        // The back row is the list's first item.
+        scope.launch { listState.animateScrollToItem(index + 1) }
+    }
+    // Coming back to a review: the first unread file, once, on opening.
+    var resumed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (resumed) return@LaunchedEffect
+        resumed = true
+        DiffViewed.resume(viewed)?.takeIf { it in files.indices }?.let(::jumpTo)
+    }
+    /** A mark changes the card's default, so the reader's fold gives way. */
+    fun mark(index: Int, on: Boolean) {
+        expanded.remove(files[index].path)
+        vm.setViewed(index, on)
+    }
+    val markError by vm.markError.collectAsStateWithLifecycle()
+    val toaster = LocalToaster.current
+    LaunchedEffect(markError) {
+        val error = markError ?: return@LaunchedEffect
+        toaster.failedAction(
+            "mark",
+            if (error.viewed) "the file as viewed" else "the file as unread",
+            error.message,
+            retry = { vm.setViewed(error.key, error.viewed) },
+        )
+        vm.markErrorShown()
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize().detailHazeSource().testTag("chat-results-review"),
         state = listState,
@@ -331,6 +374,21 @@ private fun ResultsReview(files: List<Diff.File>, padding: PaddingValues, onBack
                     modifier = Modifier.weight(1f),
                 )
                 DiffCounts(additions = files.sumOf { it.additions }, deletions = files.sumOf { it.deletions })
+                if (marks.available) {
+                    Row(
+                        Modifier.testTag("review-viewed-progress"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (marks.all) DiffViewedMark()
+                        Text(
+                            marks.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = muted,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 if (files.size > 1) {
                     Icon(
                         ExpIcons.navFiles,
@@ -351,11 +409,30 @@ private fun ResultsReview(files: List<Diff.File>, padding: PaddingValues, onBack
         }
         items(files.size, key = { "review_file_$it" }) { index ->
             val file = files[index]
-            val opens = diffOpensByDefault(file, defaultCollapsed = false)
+            val isViewed = viewed.getOrNull(index) == true
+            val opens = !isViewed && diffOpensByDefault(file, defaultCollapsed = false)
             DiffFileCard(
                 file = file,
                 expanded = expanded[file.path] ?: opens,
                 onToggle = { expanded[file.path] = !(expanded[file.path] ?: opens) },
+                viewed = isViewed,
+                onMarkUnread = { mark(index, false) },
+                footer = if (!isViewed && marks.files.getOrNull(index)?.key != null) {
+                    {
+                        val next = DiffViewed.next(viewed, index)
+                        DiffViewedFooter(
+                            position = DiffViewed.position(index, files.size),
+                            label = DiffViewed.action(viewed, index),
+                            moves = next != null,
+                            onClick = {
+                                mark(index, true)
+                                if (next != null && next in files.indices) jumpTo(next)
+                            },
+                        )
+                    }
+                } else {
+                    null
+                },
             )
         }
     }
@@ -364,11 +441,11 @@ private fun ResultsReview(files: List<Diff.File>, padding: PaddingValues, onBack
             files = files,
             onPick = { path ->
                 sheetOpen = false
-                expanded[path] = true
                 val index = files.indexOfFirst { it.path == path }
-                if (index >= 0) scope.launch { listState.animateScrollToItem(index + 1) }
+                if (index >= 0) jumpTo(index)
             },
             onDismiss = { sheetOpen = false },
+            viewed = viewed,
         )
     }
 }

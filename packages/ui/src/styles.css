@@ -1006,12 +1006,13 @@ main[data-fab-corner] .fab-foot {
 }
 
 /* #EXP-1876 look (b): THE mark button (genUI Button `variant: fab`,
-   `size: lg` of the exponential theme): the ground under the mark's gaps
-   and the theme's `shadow.lg` lift; the mark itself wears the sheen
+   `size: lg` of the exponential theme): the raised round ground, its hairline
+   and the theme's `shadow.lg` lift; the mark on it wears the sheen
    (`<ExponentialLogo sheen>`, `--sheen-from` → `--sheen-to`). */
 .fab-mark {
+  border: 1px solid var(--border);
   border-radius: 9999px;
-  background-color: var(--background);
+  background-color: var(--popover);
   box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.08);
 }
 .dark .fab-mark {

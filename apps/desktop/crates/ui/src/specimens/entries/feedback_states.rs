@@ -111,7 +111,7 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
     let mark = v_flex()
         .gap_3()
         .child(h_flex().gap_4().items_center().children(
-            MARK_PHASES.map(|phase| feedback::mark_at(feedback::MARK_STYLEGUIDE_PX, phase, ground, cx)),
+            MARK_PHASES.map(|phase| feedback::mark_at(feedback::MARK_STYLEGUIDE_PX, phase, cx)),
         ))
         .child(
             div()
@@ -124,7 +124,6 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
                     feedback::TEST_ID_STARTING,
                     "macbook",
                     Instant::now() - Duration::from_millis(1400),
-                    ground,
                     Some(STARTING_PHASE),
                     cx,
                 )),

@@ -50,11 +50,19 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-30-release-0-14-225",
+    id: "2026-12-30-release-0-14-227",
     date: "2026-12-30",
-    title: "Exponential 0.14.225 for Mac, Windows and Linux",
-    summary: "Claude sessions on Windows continue after a restart.",
-    body: r"- **Claude on Windows**: a session continues again after the background service restarted, for example after an update.",
+    title: "Exponential 0.14.227 for Mac, Windows and Linux, iPhone 0.14.165 and Android 0.14.192",
+    summary: "What waits for you comes first, on every device: in the inbox, on boards and in running chats.",
+    body: r"- **Inbox**: questions and plans that wait for you stand above the notifications.
+- **Boards and issues**: an issue with a waiting question or failing checks shows it, and one tap opens it.
+- **Running chats**: questions that arrive while you read further up collect in one row, and your place stays where it is.
+- **Getting started**: shows the next step first, and ends with your first issue or session.
+- **Missing pictures and files**: say that they are missing instead of leaving an empty space.
+- **New**: Issue, the agent and Device stay within reach when the tabs don't fit.
+- **Out of memory**: a session that was stopped because the computer ran out of memory says so in its chat.
+- **Git on Windows**: repositories hosted on Exponential can be cloned, fetched and pushed.
+- **Android**: an upload waits when the file store is slow, instead of failing.",
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

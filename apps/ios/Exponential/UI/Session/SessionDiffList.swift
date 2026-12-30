@@ -2,6 +2,15 @@ import ExpCore
 import ExpUI
 import SwiftUI
 
+/// #EXP-2975 (fixtures/diff/viewed.json): the reader's viewed marks, one entry
+/// per file.
+struct DiffReview {
+    let viewed: [Bool]
+    /// False = the file has no key to mark.
+    let markable: [Bool]
+    let onViewedChange: (Int, Bool) -> Void
+}
+
 /// EXP-895: the ONE diff view as a page — the summary over `DiffFileCard`s, the
 /// publisher's cut note under them. `DiffFileList` is what the run's Changes
 /// face (the live worktree diff) and the issue's PR files both draw; the file
@@ -25,6 +34,9 @@ struct DiffFileList<Header: View>: View {
     /// The 24pt top wash under a translucent nav bar. EXP-1162: off on the
     /// Work screen's faces, whose header band hangs its own edge strip.
     var headerFade = true
+    /// The reader's marks: a viewed card starts folded, an unread one ends in
+    /// `Viewed & next`, and the list opens at the first unread file.
+    var review: DiffReview?
     /// Anything the surface puts above the cards (the PR/branch header).
     @ViewBuilder var header: () -> Header
 
@@ -41,11 +53,14 @@ struct DiffFileList<Header: View>: View {
                     if files.isEmpty, let emptyLabel {
                         EmptyState(emptyLabel)
                     }
-                    ForEach(files) { file in
+                    ForEach(Array(files.enumerated()), id: \.element.id) { index, file in
                         DiffFileCard(
                             file: file,
-                            expanded: isExpanded(file),
-                            onToggle: { overrides[file.path] = !isExpanded(file) }
+                            expanded: isExpanded(file, at: index),
+                            viewed: isViewed(index),
+                            onMarkUnread: { mark(index, false) },
+                            footer: footer(index, proxy: proxy),
+                            onToggle: { overrides[file.path] = !isExpanded(file, at: index) }
                         )
                         .id(file.path)
                     }
@@ -68,10 +83,13 @@ struct DiffFileList<Header: View>: View {
             // already set, often before the files have loaded.
             .onChange(of: focusKey, initial: true) { _, key in
                 guard let path = key, !path.isEmpty else { return }
-                overrides[path] = true
-                Task { @MainActor in
-                    withAnimation(motion.standard) { proxy.scrollTo(path, anchor: .top) }
-                }
+                jump(to: path, proxy: proxy)
+            }
+            // Coming back to a review: the first unread file, once, on opening.
+            .onAppear {
+                guard let review, focusPath == nil, let index = DiffViewed.resume(review.viewed),
+                      files.indices.contains(index) else { return }
+                jump(to: files[index].path, proxy: proxy)
             }
         }
         .accessibilityElement(children: .contain)
@@ -84,11 +102,51 @@ struct DiffFileList<Header: View>: View {
         return focusPath
     }
 
+    private func jump(to path: String, proxy: ScrollViewProxy) {
+        overrides[path] = true
+        Task { @MainActor in
+            withAnimation(motion.standard) { proxy.scrollTo(path, anchor: .top) }
+        }
+    }
+
+    private func isViewed(_ index: Int) -> Bool {
+        guard let review, review.viewed.indices.contains(index) else { return false }
+        return review.viewed[index]
+    }
+
+    /// A mark changes the card's default, so the reader's fold gives way.
+    private func mark(_ index: Int, _ viewed: Bool) {
+        overrides[files[index].path] = nil
+        review?.onViewedChange(index, viewed)
+    }
+
+    private func footer(_ index: Int, proxy: ScrollViewProxy) -> DiffViewedFooter? {
+        guard let review, review.markable.indices.contains(index), review.markable[index], !isViewed(index) else {
+            return nil
+        }
+        let next = DiffViewed.next(review.viewed, from: index)
+        return DiffViewedFooter(
+            position: DiffViewed.position(index, total: files.count),
+            label: DiffViewed.action(review.viewed, from: index),
+            moves: next != nil
+        ) {
+            if let next, files.indices.contains(next) {
+                mark(index, true)
+                jump(to: files[next].path, proxy: proxy)
+            } else {
+                // To the card's top BEFORE it folds, and unanimated: folding a
+                // long last card under the reader left the list empty.
+                proxy.scrollTo(files[index].path, anchor: .top)
+                Task { @MainActor in mark(index, true) }
+            }
+        }
+    }
+
     /// EXP-916: a file opens by ITSELF unless it is huge — the ONE size rule,
     /// shared ×4. A reader's own tap still wins over it.
-    private func isExpanded(_ file: Diff.File) -> Bool {
+    private func isExpanded(_ file: Diff.File, at index: Int) -> Bool {
         overrides[file.path]
-            ?? DiffPresentation.diffOpensByDefault(file, defaultCollapsed: defaultCollapsed)
+            ?? !isViewed(index) && DiffPresentation.diffOpensByDefault(file, defaultCollapsed: defaultCollapsed)
     }
 }
 

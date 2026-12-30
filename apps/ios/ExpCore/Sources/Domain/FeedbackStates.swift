@@ -52,67 +52,46 @@ public enum FeedbackStates {
         public static let reducedOpacity = 0.6
     }
 
-    /// (4) THE MARK: the logo disc whose three cut stripes sweep in turn.
+    /// (4) THE MARK: the logo's two blades sweep in turn over a faint copy of it.
     public enum Mark {
         public static let loopMs = 1200
         public static let samples = 24
-        /// The cut's width on the logo's 100×100 grid.
-        public static let stripeWidth: Double = 6
+        /// The whole logo under the sweeping blades.
+        public static let trackOpacity: Double = 0.2
         public static let inlineSize: Double = 16
         public static let statusSize: Double = 16
         public static let styleguideSize: Double = 40
 
-        public struct Stripe: Equatable, Sendable {
-            /// The cubic's four points (start, control 1, control 2, end) on the
-            /// logo's 100×100 grid; the disc (r 50 at 50,50) clips it.
-            public let cubic: [(x: Double, y: Double)]
-            public let draw: (from: Double, to: Double)
-            public let erase: (from: Double, to: Double)
-
-            public static func == (a: Stripe, b: Stripe) -> Bool {
-                a.cubic.map(\.x) == b.cubic.map(\.x) && a.cubic.map(\.y) == b.cubic.map(\.y)
-                    && a.draw == b.draw && a.erase == b.erase
-            }
+        public struct Timing: Equatable, Sendable {
+            public let draw: ClosedRange<Double>
+            public let erase: ClosedRange<Double>
         }
 
-        /// The logo's three swept curves (`apps/desktop/assets/icons/logo.svg`)
-        /// — the ONE copy the brand mark (`ExpLogoMark`) and the feedback mark
-        /// both draw from. Index 0 = the lower-left stripe.
-        public static let stripes: [Stripe] = [
-            Stripe(
-                cubic: [(-5.87, 62.01), (39.09, 65.44), (48.72, 28.71), (49.03, -6.21)],
-                draw: (0, 0.3), erase: (0.55, 0.8)
-            ),
-            Stripe(
-                cubic: [(-5.07, 86), (53.78, 84.42), (71.13, 37.29), (73, -5.09)],
-                draw: (0.12, 0.42), erase: (0.65, 0.9)
-            ),
-            Stripe(
-                cubic: [(-4.27, 109.99), (68.46, 103.4), (93.55, 45.86), (96.98, -3.98)],
-                draw: (0.24, 0.54), erase: (0.75, 1)
-            ),
+        /// Per blade of `LogoMark.blades` (the small one first).
+        public static let timings: [Timing] = [
+            Timing(draw: 0...0.3, erase: 0.55...0.8),
+            Timing(draw: 0.15...0.5, erase: 0.7...1),
         ]
 
-        /// The visible part of stripe `index` at loop `phase` (0..1, wrapped),
-        /// in the cubic's parameter t: the cut DRAWS IN from t=0 over its
-        /// draw window, stays whole, ERASES from t=0 over its erase window,
-        /// and is absent outside them — the loop starts and ends on the plain
-        /// disc. Rounded to 4 decimals. nil = not drawn.
-        public static func stripeSpan(_ index: Int, phase: Double) -> ClosedRange<Double>? {
-            guard stripes.indices.contains(index) else { return nil }
-            let stripe = stripes[index]
+        /// The visible part of blade `index` at loop `phase` (0..1, wrapped), in
+        /// its edges' shared parameter t: it DRAWS IN from t=0 over its draw
+        /// window, stays whole, ERASES from t=0 over its erase window, and is
+        /// absent outside them. Rounded to 4 decimals. nil = not drawn.
+        public static func bladeSpan(_ index: Int, phase: Double) -> ClosedRange<Double>? {
+            guard timings.indices.contains(index) else { return nil }
+            let (draw, erase) = (timings[index].draw, timings[index].erase)
             let p = (phase.truncatingRemainder(dividingBy: 1) + 1).truncatingRemainder(dividingBy: 1)
-            if p < stripe.draw.from || p >= stripe.erase.to { return nil }
-            if p < stripe.draw.to {
-                return 0...round(ease((p - stripe.draw.from) / (stripe.draw.to - stripe.draw.from)))
+            if p < draw.lowerBound || p >= erase.upperBound { return nil }
+            if p < draw.upperBound {
+                return 0...round(ease((p - draw.lowerBound) / (draw.upperBound - draw.lowerBound)))
             }
-            if p < stripe.erase.from { return 0...1 }
-            return round(ease((p - stripe.erase.from) / (stripe.erase.to - stripe.erase.from)))...1
+            if p < erase.lowerBound { return 0...1 }
+            return round(ease((p - erase.lowerBound) / (erase.upperBound - erase.lowerBound)))...1
         }
 
-        /// A point on stripe `index`'s cubic at parameter t, on the 100×100 grid.
-        public static func stripePoint(_ index: Int, t: Double) -> (x: Double, y: Double) {
-            let p = stripes[index].cubic
+        /// A point on one edge (`LogoMark.Blade` `inner` or `outer`) at
+        /// parameter t, on the 100×100 grid.
+        public static func point(on p: [(x: Double, y: Double)], t: Double) -> (x: Double, y: Double) {
             let u = 1 - t
             let a = u * u * u
             let b = 3 * u * u * t
@@ -124,22 +103,32 @@ public enum FeedbackStates {
             )
         }
 
-        /// Every stripe's span at loop `phase`.
-        public static func spans(phase: Double) -> [ClosedRange<Double>?] {
-            stripes.indices.map { stripeSpan($0, phase: phase) }
+        /// The outline of blade `index` over `span`: out along its inner edge
+        /// and back along the outer one, `samples` steps each.
+        public static func outline(_ index: Int, span: ClosedRange<Double>) -> [(x: Double, y: Double)] {
+            let blade = LogoMark.blades[index]
+            let steps = (0...samples).map {
+                span.lowerBound + (span.upperBound - span.lowerBound) * Double($0) / Double(samples)
+            }
+            return steps.map { point(on: blade.inner, t: $0) } + steps.reversed().map { point(on: blade.outer, t: $0) }
         }
 
-        /// The static logo: all three cuts whole. What the mark draws whenever
+        /// Every blade's span at loop `phase`.
+        public static func spans(phase: Double) -> [ClosedRange<Double>?] {
+            timings.indices.map { bladeSpan($0, phase: phase) }
+        }
+
+        /// The static logo: both blades whole. What the mark draws whenever
         /// it does not animate (Reduce Motion, `animated: false`, a capture, a
         /// paused or slowed timeline) — never the loop's phase 0, which is the
-        /// plain disc and reads as a broken mark.
-        public static let staticSpans: [ClosedRange<Double>?] = stripes.map { _ in 0...1 }
+        /// faint track alone and reads as a disabled mark.
+        public static let staticSpans: [ClosedRange<Double>?] = timings.map { _ in 0...1 }
 
-        /// The middle of the window where every cut is whole (each drawn in,
+        /// The middle of the window where every blade is whole (each drawn in,
         /// none erasing yet): the loop at rest, identical to `staticSpans`.
         public static let restPhase: Double = {
-            let drawn = stripes.map(\.draw.to).max() ?? 0
-            let erasing = stripes.map(\.erase.from).min() ?? 0
+            let drawn = timings.map(\.draw.upperBound).max() ?? 0
+            let erasing = timings.map(\.erase.lowerBound).min() ?? 0
             return (drawn + erasing) / 2
         }()
 

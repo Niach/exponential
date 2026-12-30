@@ -22,6 +22,7 @@ import androidx.core.app.Person
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import com.exponential.app.AppFront
 import com.exponential.app.MainActivity
 import com.exponential.app.R
 import com.exponential.app.data.auth.AuthRepository
@@ -86,6 +87,8 @@ class DirectShareShortcuts @Inject constructor(
 
     fun start() {
         scope.launch {
+            // #ERR-59: nothing changed since the app was last open.
+            AppFront.awaitShown()
             // #EXP-2782 (no active account): every signed-in server's agents
             // and chats, each listed with that server's own viewer id, ranked
             // together ([mergeShareInputs]); a tap resolves the server holding

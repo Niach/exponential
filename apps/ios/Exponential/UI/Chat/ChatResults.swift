@@ -113,6 +113,7 @@ struct ChatResultsPage: View {
     @State private var lightbox: PictureViewerSet?
     @State private var prChanges: ChangesViewModel?
     @State private var review = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var focusPath: String?
     @State private var fileSheet = false
     @State private var mergeThrough: PullRequestStack.Confirm?
@@ -309,8 +310,16 @@ struct ChatResultsPage: View {
             focusPath: focusPath,
             accessibilityId: "chat-results-review",
             headerFade: false,
+            review: diffReview,
             header: { EmptyView() }
         )
+        // Read again on opening and on coming back: a push may have changed a
+        // patch, another device may have marked one.
+        .task { await prChanges?.refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, let prChanges else { return }
+            Task { await prChanges.refresh() }
+        }
         .safeAreaInset(edge: .top, spacing: 0) { reviewBackRow(files) }
         .safeAreaInset(edge: .bottom) {
             if files.count > 1 {
@@ -325,7 +334,31 @@ struct ChatResultsPage: View {
             }
         }
         .sheet(isPresented: $fileSheet) {
-            DiffFileListSheet(files: files, selected: focusPath, onSelect: { focusPath = $0 })
+            DiffFileListSheet(
+                files: files, selected: focusPath, viewed: diffReview?.viewed ?? [], onSelect: { focusPath = $0 }
+            )
+        }
+    }
+
+    /// #EXP-2975: the reader's marks; nil from a server that has none.
+    private var diffReview: DiffReview? {
+        guard let prChanges, prChanges.marks.available else { return nil }
+        return DiffReview(
+            viewed: prChanges.marks.viewed,
+            markable: prChanges.marks.files.map { $0.key != nil },
+            onViewedChange: setViewed
+        )
+    }
+
+    private func setViewed(_ index: Int, _ viewed: Bool) {
+        prChanges?.setViewed(index, viewed) { error, retry in
+            toaster.error(
+                FeedbackStates.Errors.title(
+                    verb: "mark", thing: viewed ? "the file as viewed" : "the file as unread"
+                ),
+                description: error.userFacingMessage,
+                action: ToastAction(label: FeedbackStates.Errors.retry) { Task { @MainActor in retry() } }
+            )
         }
     }
 
@@ -354,9 +387,23 @@ struct ChatResultsPage: View {
                 additions: files.reduce(0) { $0 + $1.additions },
                 deletions: files.reduce(0) { $0 + $1.deletions }
             )
+            if let marks = prChanges?.marks, marks.available {
+                HStack(spacing: 6) {
+                    if marks.all { DiffViewedMark() }
+                    Text(marks.label)
+                        .font(.expCaption)
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                }
+                .fixedSize()
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("review-viewed-progress")
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+        // The cards scroll under it.
+        .background(GlassTokens.backgroundTop)
         .accessibilityElement(children: .contain)
     }
 

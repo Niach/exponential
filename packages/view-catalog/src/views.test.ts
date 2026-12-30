@@ -93,6 +93,7 @@ const PINNED_RECIPES = [
   `openAddServer`,
   `openWidgetEditor`,
   `expandFirstDiffFile`,
+  `markFirstDiffFileViewed`,
   `openGettingStarted`,
   `openGettingStartedPhone`,
   `typeIssueRef`,

@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- The `brand-exponential` glyph is the new Exponential logo ×5 (#EXP-3002): two rising blades, no disc. Button `variant: "fab"` + `size: "lg"` therefore no longer IS its glyph: a 60 px `$color.popover` circle with a hairline and the `$shadow.lg` lift, its glyph 36 px with the sheen.
 - A Markdown block image whose load failed can show the host's words: the optional host hook `imageFailed` (`(src, alt) => {text, icon?} | null`, React and Solid; `image_failed` in gpui; a muted box, not pressable); without it nothing changes.
 - The `exponential` theme's light mode (#EXP-2976): built from the app's own light tokens like the dark one: white cards, black-alpha washes and hairlines (hover, selected and muted no longer share one grey), `mutedForeground` 4.5:1 on every surface, darker `success` / `warning` / `info` / `destructive`. Dark is unchanged.
 - An off Switch shows on a hovered row (#EXP-2941): new colour tokens `switchTrack` / `switchThumb`, in the `exponential` theme a solid grey under a white knob in light, dark unchanged; a chain that sets none takes `accent` / `foreground`.

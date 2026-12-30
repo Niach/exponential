@@ -23,6 +23,7 @@ fun DiffFileListSheet(
     files: List<Diff.File>,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
+    viewed: List<Boolean> = emptyList(),
 ) {
     GlassSheet(
         title = DomainContract.diffUiChangedFilesTitle,
@@ -30,6 +31,6 @@ fun DiffFileListSheet(
         height = SheetHeight.Fitted,
         modifier = Modifier.testTag("changes-file-list"),
     ) {
-        DiffFileTree(files = files, onPick = onPick)
+        DiffFileTree(files = files, onPick = onPick, viewed = viewed)
     }
 }

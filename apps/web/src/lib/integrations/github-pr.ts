@@ -1,3 +1,4 @@
+import { PULL_FILES_PAGE } from "@/lib/integrations/pull-files-page"
 import { createHash } from "node:crypto"
 import { githubFetch } from "@/lib/integrations/github-client"
 import {
@@ -20,6 +21,8 @@ export interface PullFile {
   additions: number
   deletions: number
   patch?: string
+  /** #EXP-2975: the head commit of this answer (off GitHub's `contents_url`). */
+  head_sha?: string
 }
 
 export interface CreatedPull {
@@ -571,6 +574,11 @@ export async function listOpenPulls(
 // transient failure never sticks. The TOKEN is deliberately not part of the
 // key (secrets don't belong in cache keys) — only whether one was present,
 // which is what changes the visibility of the answer.
+function headShaOf(contentsUrl: string | undefined): { head_sha?: string } {
+  const sha = contentsUrl?.match(/[?&]ref=([0-9a-f]{40,64})(?:&|$)/)?.[1]
+  return sha ? { head_sha: sha } : {}
+}
+
 const pullFilesCache = new TtlPromiseCache<PullFile[]>({
   ttlMs: 60_000,
   maxEntries: 200,
@@ -593,7 +601,7 @@ export async function fetchPullFiles(
   return pullFilesCache.get(key, async () => {
     const doFetch = fetchImpl ?? (githubFetch as unknown as GitHubFetch)
     const res = await doFetch(
-      `https://api.github.com/repos/${repo}/pulls/${prNumber}/files?per_page=100`,
+      `https://api.github.com/repos/${repo}/pulls/${prNumber}/files?per_page=${PULL_FILES_PAGE}`,
       { headers: githubApiHeaders(authToken) }
     )
     if (!res.ok) {
@@ -602,7 +610,7 @@ export async function fetchPullFiles(
           `GitHub returned ${res.status} for ${repo}#${prNumber}: ${await githubErrorMessage(res)}`
       )
     }
-    const data = (await res.json()) as PullFile[]
+    const data = (await res.json()) as (PullFile & { contents_url?: string })[]
     return data.map((f) => ({
       filename: f.filename,
       previous_filename: f.previous_filename,
@@ -610,6 +618,7 @@ export async function fetchPullFiles(
       additions: f.additions,
       deletions: f.deletions,
       patch: f.patch,
+      ...headShaOf(f.contents_url),
     }))
   })
 }

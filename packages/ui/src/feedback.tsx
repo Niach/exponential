@@ -1,17 +1,18 @@
 import type * as React from "react"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 import {
   FEEDBACK_STATES,
   MARK,
-  markStripePoint,
-  markStripeSpan,
+  markBladeEdges,
+  markBladeSpan,
   type MarkSpan,
 } from "@exp/domain-contract/feedback-mark"
 import { Spinner } from "@exponential_app/eui-react/primitives/spinner"
 
 import { cn } from "./cn"
+import { LOGO_PATH } from "./logo-mark.generated"
 import { toast } from "./toast"
 import { useMediaQuery } from "./use-media-query"
 
@@ -88,26 +89,27 @@ export function InlineStatus({
   )
 }
 
-/** The SVG path of one stripe's visible span, sampled over [t0, t1] at
- *  `mark.samples` steps (the logo's 100×100 grid); `` when nothing shows. */
-export function markStripePath(index: number, span: MarkSpan): string {
+/** The SVG path of one blade's visible span: out along its inner edge and back
+ *  along the outer one, `mark.samples` steps each; `` when nothing shows. */
+export function markBladePath(index: number, span: MarkSpan): string {
   if (!span) return ``
   const [t0, t1] = span
   if (t1 <= t0) return ``
   const steps = MARK.samples
-  const points: string[] = []
+  const inner: string[] = []
+  const outer: string[] = []
   for (let step = 0; step <= steps; step += 1) {
-    const [x, y] = markStripePoint(index, t0 + ((t1 - t0) * step) / steps)
-    points.push(`${x.toFixed(2)} ${y.toFixed(2)}`)
+    const edges = markBladeEdges(index, t0 + ((t1 - t0) * step) / steps)
+    inner.push(edges.inner.map((v) => v.toFixed(2)).join(` `))
+    outer.unshift(edges.outer.map((v) => v.toFixed(2)).join(` `))
   }
-  return `M ${points.join(` L `)}`
+  return `M ${[...inner, ...outer].join(` L `)} Z`
 }
 
-const STATIC_SPANS: MarkSpan[] = MARK.stripes.map(() => [0, 1])
-const spansAt = (phase: number): MarkSpan[] => MARK.stripes.map((_, index) => markStripeSpan(index, phase))
+const spansAt = (phase: number): MarkSpan[] => MARK.blades.map((_, index) => markBladeSpan(index, phase))
 
-/** D8.4 THE MARK: the logo disc (foreground) whose three cut stripes sweep in
- *  turn on a `mark.loopMs` loop; the cuts show the CALLER's ground (a mask).
+/** D8.4 THE MARK: the logo (foreground) whose two blades sweep in turn on a
+ *  `mark.loopMs` loop over a faint copy of the whole (`mark.trackOpacity`).
  *  Static logo under reduce motion. `phase` freezes one frame of the loop
  *  (the styleguide's specimens) instead of animating; `still` = the static
  *  logo (the contained blocking specimen, as the natives' captures draw it). */
@@ -122,13 +124,11 @@ export function FeedbackMark({
   still?: boolean
   className?: string
 }) {
-  const id = useId()
-  const clipId = `mark-clip-${id}`
-  const maskId = `mark-mask-${id}`
   const reduced = useMediaQuery(REDUCED_MOTION)
   const paths = useRef<(SVGPathElement | null)[]>([])
   const frozen = phase !== undefined || still
-  const initial = reduced || still ? STATIC_SPANS : spansAt(phase ?? 0)
+  const whole = reduced || still
+  const initial = spansAt(phase ?? 0)
 
   useEffect(() => {
     if (reduced || frozen || typeof requestAnimationFrame !== `function`) return
@@ -137,7 +137,7 @@ export function FeedbackMark({
     const tick = (now: number) => {
       const phase = ((now - started) % MARK.loopMs) / MARK.loopMs
       spansAt(phase).forEach((span, index) => {
-        paths.current[index]?.setAttribute(`d`, markStripePath(index, span))
+        paths.current[index]?.setAttribute(`d`, markBladePath(index, span))
       })
       frame = requestAnimationFrame(tick)
     }
@@ -155,31 +155,21 @@ export function FeedbackMark({
       width={size}
       height={size}
       viewBox="0 0 100 100"
+      fill="currentColor"
       className={cn(`shrink-0 text-foreground`, className)}
     >
-      <defs>
-        <clipPath id={clipId}>
-          <circle cx="50" cy="50" r="50" />
-        </clipPath>
-        <mask id={maskId}>
-          <rect width="100" height="100" fill="white" />
-          <g clipPath={`url(#${clipId})`}>
-            {MARK.stripes.map((_, index) => (
-              <path
-                key={index}
-                ref={(node) => {
-                  paths.current[index] = node
-                }}
-                d={markStripePath(index, initial[index])}
-                stroke="black"
-                strokeWidth={MARK.stripeWidth}
-                fill="none"
-              />
-            ))}
-          </g>
-        </mask>
-      </defs>
-      <circle cx="50" cy="50" r="50" fill="currentColor" mask={`url(#${maskId})`} />
+      <path data-part="logo" d={LOGO_PATH} opacity={whole ? undefined : MARK.trackOpacity} />
+      {!whole &&
+        MARK.blades.map((_, index) => (
+          <path
+            key={index}
+            data-part="blade"
+            ref={(node) => {
+              paths.current[index] = node
+            }}
+            d={markBladePath(index, initial[index]!)}
+          />
+        ))}
     </svg>
   )
 }

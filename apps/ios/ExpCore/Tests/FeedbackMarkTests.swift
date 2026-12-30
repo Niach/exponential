@@ -29,53 +29,55 @@ final class FeedbackMarkTests: XCTestCase {
         for c in cases {
             let phase = try XCTUnwrap((c["phase"] as? NSNumber)?.doubleValue)
             let spans = try XCTUnwrap(c["spans"] as? [Any])
-            XCTAssertEqual(spans.count, FeedbackStates.Mark.stripes.count)
+            XCTAssertEqual(spans.count, LogoMark.blades.count)
             for (index, raw) in spans.enumerated() {
-                let got = FeedbackStates.Mark.stripeSpan(index, phase: phase)
+                let got = FeedbackStates.Mark.bladeSpan(index, phase: phase)
                 if let pair = raw as? [NSNumber] {
                     let want = (pair[0].doubleValue, pair[1].doubleValue)
-                    let span = try XCTUnwrap(got, "phase \(phase) stripe \(index)")
-                    XCTAssertEqual(span.lowerBound, want.0, accuracy: 1e-9, "phase \(phase) stripe \(index)")
-                    XCTAssertEqual(span.upperBound, want.1, accuracy: 1e-9, "phase \(phase) stripe \(index)")
+                    let span = try XCTUnwrap(got, "phase \(phase) blade \(index)")
+                    XCTAssertEqual(span.lowerBound, want.0, accuracy: 1e-9, "phase \(phase) blade \(index)")
+                    XCTAssertEqual(span.upperBound, want.1, accuracy: 1e-9, "phase \(phase) blade \(index)")
                 } else {
-                    XCTAssertNil(got, "phase \(phase) stripe \(index)")
+                    XCTAssertNil(got, "phase \(phase) blade \(index)")
                 }
             }
         }
-        XCTAssertNil(FeedbackStates.Mark.stripeSpan(3, phase: 0.5))
+        XCTAssertNil(FeedbackStates.Mark.bladeSpan(2, phase: 0.5))
     }
 
-    func testTheStripesAndTimingAreTheFixtures() throws {
+    func testTheBladesAndTimingAreTheFixtures() throws {
         let mark = try block("mark")
         XCTAssertEqual(FeedbackStates.Mark.loopMs, mark["loopMs"] as? Int)
         XCTAssertEqual(FeedbackStates.Mark.samples, mark["samples"] as? Int)
-        XCTAssertEqual(FeedbackStates.Mark.stripeWidth, (mark["stripeWidth"] as? NSNumber)?.doubleValue)
+        XCTAssertEqual(FeedbackStates.Mark.trackOpacity, (mark["trackOpacity"] as? NSNumber)?.doubleValue)
         let sizes = try XCTUnwrap(mark["sizes"] as? [String: NSNumber])
         XCTAssertEqual(FeedbackStates.Mark.inlineSize, sizes["inline"]?.doubleValue)
         XCTAssertEqual(FeedbackStates.Mark.statusSize, sizes["status"]?.doubleValue)
         XCTAssertEqual(FeedbackStates.Mark.styleguideSize, sizes["styleguide"]?.doubleValue)
-        let stripes = try XCTUnwrap(mark["stripes"] as? [[String: Any]])
-        XCTAssertEqual(stripes.count, FeedbackStates.Mark.stripes.count)
-        for (mine, want) in zip(FeedbackStates.Mark.stripes, stripes) {
-            let cubic = try XCTUnwrap(want["cubic"] as? [[NSNumber]])
-            XCTAssertEqual(mine.cubic.map(\.x), cubic.map { $0[0].doubleValue })
-            XCTAssertEqual(mine.cubic.map(\.y), cubic.map { $0[1].doubleValue })
+        let blades = try XCTUnwrap(mark["blades"] as? [[String: Any]])
+        XCTAssertEqual(blades.count, LogoMark.blades.count)
+        XCTAssertEqual(blades.count, FeedbackStates.Mark.timings.count)
+        for (index, want) in blades.enumerated() {
+            for (edge, mine) in [("inner", LogoMark.blades[index].inner), ("outer", LogoMark.blades[index].outer)] {
+                let cubic = try XCTUnwrap(want[edge] as? [[NSNumber]])
+                XCTAssertEqual(mine.map(\.x), cubic.map { $0[0].doubleValue }, "\(index) \(edge)")
+                XCTAssertEqual(mine.map(\.y), cubic.map { $0[1].doubleValue }, "\(index) \(edge)")
+            }
+            let timing = FeedbackStates.Mark.timings[index]
             let draw = try XCTUnwrap(want["draw"] as? [NSNumber])
             let erase = try XCTUnwrap(want["erase"] as? [NSNumber])
-            XCTAssertEqual(mine.draw.from, draw[0].doubleValue)
-            XCTAssertEqual(mine.draw.to, draw[1].doubleValue)
-            XCTAssertEqual(mine.erase.from, erase[0].doubleValue)
-            XCTAssertEqual(mine.erase.to, erase[1].doubleValue)
+            XCTAssertEqual([timing.draw.lowerBound, timing.draw.upperBound], draw.map(\.doubleValue))
+            XCTAssertEqual([timing.erase.lowerBound, timing.erase.upperBound], erase.map(\.doubleValue))
         }
     }
 
-    /// The loop's phase 0 is the plain disc; the mark never shows it when it
+    /// The loop's phase 0 is the faint track alone; the mark never shows it when it
     /// does not move: a non-animating mark is the static logo, and the loop
-    /// is entered at its rest, where every cut is whole.
+    /// is entered at its rest, where both blades are whole.
     func testTheMarkRestsOnTheStaticLogo() {
         XCTAssertEqual(FeedbackStates.Mark.spans(phase: 0).compactMap { $0 }.filter { $0.upperBound > $0.lowerBound }, [])
-        XCTAssertEqual(FeedbackStates.Mark.staticSpans, [0...1, 0...1, 0...1])
-        XCTAssertEqual(FeedbackStates.Mark.restPhase, 0.545, accuracy: 1e-9)
+        XCTAssertEqual(FeedbackStates.Mark.staticSpans, [0...1, 0...1])
+        XCTAssertEqual(FeedbackStates.Mark.restPhase, 0.525, accuracy: 1e-9)
         XCTAssertEqual(FeedbackStates.Mark.spans(phase: FeedbackStates.Mark.restPhase), FeedbackStates.Mark.staticSpans)
         XCTAssertEqual(FeedbackStates.Mark.phase(sinceStart: 0), FeedbackStates.Mark.restPhase, accuracy: 1e-9)
         XCTAssertEqual(
@@ -90,13 +92,13 @@ final class FeedbackMarkTests: XCTestCase {
         )
     }
 
-    func testTheStripePointWalksTheCubic() {
-        let start = FeedbackStates.Mark.stripePoint(0, t: 0)
-        XCTAssertEqual(start.x, -5.87, accuracy: 1e-9)
-        XCTAssertEqual(start.y, 62.01, accuracy: 1e-9)
-        let end = FeedbackStates.Mark.stripePoint(2, t: 1)
-        XCTAssertEqual(end.x, 96.98, accuracy: 1e-9)
-        XCTAssertEqual(end.y, -3.98, accuracy: 1e-9)
+    func testTheOutlineWalksBothEdges() {
+        let outline = FeedbackStates.Mark.outline(0, span: 0...1)
+        XCTAssertEqual(outline.count, (FeedbackStates.Mark.samples + 1) * 2)
+        for (point, want) in [(outline[0], (4.0, 42.0)), (outline[FeedbackStates.Mark.samples], (31, 15)), (outline[outline.count - 1], (4, 62))] {
+            XCTAssertEqual(point.x, want.0, accuracy: 1e-9)
+            XCTAssertEqual(point.y, want.1, accuracy: 1e-9)
+        }
         XCTAssertEqual(FeedbackStates.Mark.phase(elapsed: 1.8), 0.5, accuracy: 1e-9)
     }
 
