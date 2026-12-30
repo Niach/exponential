@@ -173,9 +173,10 @@ function failureNode(failure: CiFailureSummary, job: string): NestedNode {
   return {
     id,
     component: `Card`,
+      // Not `.body`: that is the Card's own part id.
     children: [
       {
-        id: `${id}.body`,
+        id: `${id}.lines`,
         component: `Stack`,
         props: { direction: `vertical`, gap: `sm`, align: `stretch` },
         children: [
@@ -505,7 +506,7 @@ export function runnerInlineNotice(
     children: [
       { id: `${id}-icon`, component: `Icon`, props: { name: warning ? `ui-warning` : `ui-info`, size: `sm`, tone: warning ? `warning` : `info` } },
       {
-        id: `${id}-body`,
+        id: `${id}.lines`,
         component: `Box`,
         style: { display: `flex`, flexDirection: `column`, gap: `$spacing.xxs`, flexGrow: 1, minWidth: 0 },
         children: [

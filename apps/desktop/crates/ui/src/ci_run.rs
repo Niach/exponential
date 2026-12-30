@@ -318,7 +318,7 @@ fn failure_node(failure: &model::CiFailureSummary, job: &str) -> Value {
     json!({
         "id": id,
         "component": "Card",
-        "children": [{"id": format!("{id}.body"), "component": "Stack", "props": {"direction": "vertical", "gap": "sm", "align": "stretch"}, "children": children}],
+        "children": [{"id": format!("{id}.lines"), "component": "Stack", "props": {"direction": "vertical", "gap": "sm", "align": "stretch"}, "children": children}],
     })
 }
 

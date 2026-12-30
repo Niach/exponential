@@ -220,7 +220,7 @@ public enum CiRunView {
             "direction": .string("horizontal"), "gap": .string("sm"), "align": .string("center"), "justify": .string("between"),
         ], children: foot))
         return node(id, "Card", children: [
-            node("\(id).body", "Stack", props: ["direction": .string("vertical"), "gap": .string("sm"), "align": .string("stretch")], children: children),
+            node("\(id).lines", "Stack", props: ["direction": .string("vertical"), "gap": .string("sm"), "align": .string("stretch")], children: children),
         ])
     }
 
