@@ -39,10 +39,11 @@ start() {
   setsid env $env $exec </dev/null >>"$UNIT_PIDS/$unit.log" 2>&1 &
   echo $! > "$pidfile"
 }
+runs() { kill -0 "$(cat "$pidfile" 2>/dev/null || echo 0x)" 2>/dev/null; }
 link="$XDG_CONFIG_HOME/systemd/user/default.target.wants/$unit.service"
 case "$verb" in
-  enable) mkdir -p "${link%/*}"; ln -sf "$file" "$link"; if [ -n "$now" ]; then start; fi;;
-  start) kill -0 "$(cat "$pidfile" 2>/dev/null || echo 0x)" 2>/dev/null || start;;
+  enable) mkdir -p "${link%/*}"; ln -sf "$file" "$link"; if [ -n "$now" ]; then runs || start; fi;;
+  start) runs || start;;
   stop) stop;;
   restart) stop; start;;
   disable) rm -f "$link"; if [ -n "$now" ]; then stop; fi;;
@@ -261,6 +262,12 @@ fn text(output: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
 }
 
+/// The ARC's settings in the registry of `data`.
+fn config(data: &Path) -> Value {
+    let registry: Value = serde_json::from_slice(&std::fs::read(data.join("backends.json")).unwrap()).unwrap();
+    registry["backends"].as_array().unwrap().iter().find(|entry| entry["kind"] == "arc").unwrap()["config"].clone()
+}
+
 fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = vec![];
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -373,6 +380,160 @@ fn a_failed_migration_puts_the_older_arcd_back() {
     wait("the older arcd again", || machine.old_pid().is_some());
     assert!(machine.ids().is_empty() && machine.worker("arc").is_none());
     assert!(!machine.data().join("arcd-migration.json").exists());
+}
+
+/// The service moves an older arcd in by itself; one cut off half way goes
+/// back and moves again; a person's way back stays.
+#[test]
+fn the_service_moves_an_older_arcd_in_by_itself() {
+    let machine = Machine::new("itself");
+    machine.sign_in();
+    let device = machine.old_arcd();
+    let old_store = files(&machine.old().join("arc").join(&device));
+    let old_config = config(&machine.old());
+    // A migration killed after the older arcd stopped: nobody has the key.
+    machine.systemctl(&["--user", "disable", "--now", "arcd.service"]);
+    let old = machine.old();
+    std::fs::create_dir_all(machine.data().join("arc").join(&device)).unwrap();
+    let record = json!({
+        "moved": [], "legacy": old, "backends": [], "devices": [device.clone()], "root": null,
+        "link": null, "service": true, "installed": true, "unfinished": true,
+    });
+    std::fs::write(machine.data().join("arcd-migration.json"), record.to_string()).unwrap();
+
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    let whole = || {
+        let record = std::fs::read_to_string(machine.data().join("arcd-migration.json")).unwrap_or_default();
+        record.contains("\"unfinished\": false")
+    };
+    wait(&format!("the older arcd moved{}", machine.logs()), whole);
+    assert!(machine.old_pid().is_none() && !old.exists());
+    assert!(!machine.config().join("systemd/user/arcd.service").exists());
+    assert_eq!(machine.ids().len(), 2, "{:?}{}", machine.ids(), machine.logs());
+    // The same pairing with the same settings.
+    let store = machine.data().join("arc").join(&device);
+    let kept = || {
+        for name in ["identity", "cert", "registry", "voices/mine/voice.wav"] {
+            let before = old_store.iter().find(|(path, _)| path.ends_with(name)).unwrap();
+            assert_eq!(std::fs::read(store.join(name)).unwrap(), before.1, "{name}");
+        }
+        assert_eq!(config(&machine.data()), old_config);
+    };
+    let worker = machine.worker("arc").unwrap_or_else(|| panic!("no worker{}", machine.logs()));
+    kept();
+
+    // Started again, there is nothing left to do.
+    let done = || ["arcd-migration.json", "backends.json"].map(|name| std::fs::read(machine.data().join(name)).unwrap());
+    let before = done();
+    machine.systemctl(&["--user", "restart", "exponential-daemon"]);
+    wait("the ARC's worker again", || machine.worker("arc").is_some_and(|pid| pid != worker));
+    let worker = machine.worker("arc");
+    std::thread::sleep(Duration::from_secs(15));
+    assert!(done() == before && machine.worker("arc") == worker && machine.old_pid().is_none(), "a second start changes nothing{}", machine.logs());
+    kept();
+
+    let back = machine.run("exponential", &["arc", "migrate", "--rollback"]);
+    assert!(back.status.success(), "{}{}", text(&back), machine.logs());
+    wait("the older arcd again", || machine.old_pid().is_some());
+    machine.systemctl(&["--user", "restart", "exponential-daemon"]);
+    std::thread::sleep(Duration::from_secs(20));
+    assert!(machine.old_pid().is_some() && !machine.ids().contains(&"arc".to_string()), "a person put it back{}", machine.logs());
+}
+
+/// Files of an older arcd without its service: the service leaves them, and
+/// the pairing in use, alone.
+#[test]
+fn leftovers_of_an_older_arcd_stay_where_they_are() {
+    let machine = Machine::new("leftovers");
+    std::fs::create_dir_all(machine.old()).unwrap();
+    machine.pair(&machine.old());
+    let left = files(&machine.old());
+    std::fs::create_dir_all(machine.data()).unwrap();
+    add_pairing(&machine.data(), "arc", 1);
+    let settings = config(&machine.data());
+    let store = machine.data().join("arc").join(settings["device"].as_str().unwrap());
+    let key = || ["identity", "cert", "registry"].map(|name| std::fs::read(store.join(name)).unwrap());
+    let pairing = key();
+
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    wait("the ARC's worker", || machine.worker("arc").is_some());
+    // Past the service's first look (10 s).
+    std::thread::sleep(Duration::from_secs(20));
+    assert!(files(&machine.old()) == left, "the leftovers stay{}", machine.logs());
+    assert!(key() == pairing && config(&machine.data()) == settings, "the pairing in use stays{}", machine.logs());
+    assert_eq!(machine.ids(), ["arc"]);
+    assert_eq!(std::fs::read_dir(machine.data().join("arc")).unwrap().count(), 1);
+    for note in ["arcd-migration.json", "arcd-stays"] {
+        assert!(!machine.data().join(note).exists(), "{note}{}", machine.logs());
+    }
+}
+
+/// Cut off at any point, the way back has the older arcd running as it was.
+#[test]
+fn a_migration_cut_off_anywhere_leaves_the_older_arcd_usable() {
+    let next = std::sync::atomic::AtomicUsize::new(1);
+    let whole = std::sync::atomic::AtomicUsize::new(usize::MAX);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| loop {
+                let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if at >= whole.load(std::sync::atomic::Ordering::SeqCst) {
+                    return;
+                }
+                if !cut_off(at) {
+                    whole.fetch_min(at, std::sync::atomic::Ordering::SeqCst);
+                    return;
+                }
+            });
+        }
+    });
+    // Seven notes at least: each is a cut before and one after.
+    assert!(whole.into_inner() > 14, "the cuts reach the end");
+}
+
+/// `false` = the migration has no point `at`: it went through.
+fn cut_off(at: usize) -> bool {
+    let machine = Machine::new(&format!("cut-{at}"));
+    let device = machine.old_arcd();
+    let store = machine.old().join("arc").join(&device);
+    let (before, settings) = (files(&store), config(&machine.old()));
+    let moved = machine.command(&machine.bin().join("exponential")).args(["arc", "migrate"]).env("EXP_TEST_CUT", at.to_string()).output().unwrap();
+    if moved.status.success() {
+        return false;
+    }
+    assert_eq!(moved.status.code(), Some(99), "cut {at}: {}", text(&moved));
+    if machine.data().join("arcd-migration.json").exists() {
+        let back = machine.run("exponential", &["arc", "migrate", "--rollback"]);
+        assert!(back.status.success(), "cut {at}: {}{}", text(&back), machine.logs());
+    }
+    wait(&format!("the older arcd after cut {at}"), || machine.old_pid().is_some());
+    assert_eq!(files(&store), before, "cut {at}");
+    assert_eq!(config(&machine.old()), settings, "cut {at}");
+    assert!(std::fs::read_to_string(machine.bin().join("arcd")).unwrap().starts_with("#!"), "cut {at}: its own program");
+    // One holder of the key.
+    assert!(machine.ids().is_empty() && machine.worker("arc").is_none(), "cut {at}: {:?}", machine.ids());
+    assert!(!machine.data().join("arc").join(&device).exists(), "cut {at}");
+    true
+}
+
+/// The same person is paired with this runner already: the older arcd only
+/// goes away.
+#[test]
+fn an_older_arcd_of_a_person_paired_here_only_goes() {
+    let machine = Machine::new("known");
+    machine.old_arcd();
+    std::fs::create_dir_all(machine.data()).unwrap();
+    machine.pair(&machine.data());
+    let moved = machine.run("exponential", &["arc", "migrate"]);
+    assert!(moved.status.success(), "{}{}", text(&moved), machine.logs());
+    assert_eq!(machine.ids(), ["arc"]);
+    assert!(machine.old_pid().is_none() && !machine.old().exists());
+    let back = machine.run("exponential", &["arc", "migrate", "--rollback"]);
+    assert!(back.status.success(), "{}{}", text(&back), machine.logs());
+    wait("the older arcd again", || machine.old_pid().is_some());
+    assert_eq!(machine.ids(), ["arc"], "this runner's own pairing stays");
 }
 
 /// What `exponential arc pair` leaves behind for the phone `n`: its store

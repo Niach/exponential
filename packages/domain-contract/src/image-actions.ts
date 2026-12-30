@@ -121,6 +121,14 @@ export function imageSource(src: string, alt: string, origin: string): ImageSour
   return { kind: `link`, href, text: altText || IMAGE_ACTIONS_COPY.linkHost.replace(`{host}`, host) }
 }
 
+/** What a picture that failed to load reads: its name, unless the alt is none
+ *  (empty, or the `image` / `Image 2` the apps write for a sent picture). */
+export function unavailableText(alt: string): string {
+  const name = alt.replace(EDGE_SPACE, ``)
+  if (!name || /^image( [0-9]+)?$/i.test(name)) return IMAGE_ACTIONS_COPY.unavailable
+  return IMAGE_ACTIONS_COPY.unavailableNamed.replace(`{name}`, () => name)
+}
+
 /** True when the picture may be fetched at all. */
 export function imageSourceAllowed(src: string, origin: string): boolean {
   return imageSource(src, ``, origin).kind === `load`

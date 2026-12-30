@@ -205,6 +205,7 @@ pub mod device_computers;
 pub mod devices_list;
 pub mod diff;
 pub mod diff_tree;
+pub mod diff_viewed;
 // N-12: THE Dock (the cards over the composer, the pile, auto-open), fixture-locked ×4.
 pub mod dock;
 /// #EXP-2443: THE "Waiting on" view (waits.json).
@@ -237,6 +238,7 @@ pub mod instant;
 // #EXP-2278: the `#` issue ref menu over every member team, fixture-locked ×4.
 pub mod issue_ref_menu;
 pub mod issue_search;
+pub mod issue_signal;
 pub mod issue_search_phrase;
 // #NEW-136: the model fallback's pure half (wants, prompt, sanitizer).
 pub mod issue_search_translation;

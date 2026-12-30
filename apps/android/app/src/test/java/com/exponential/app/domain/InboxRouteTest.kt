@@ -123,4 +123,42 @@ class InboxRouteTest {
             )
         }
     }
+
+    // #EXP-2974 NEEDS YOU FIRST.
+    @Test
+    fun `the needs you section matches the fixture`() {
+        val spec = fixture.getValue("needsYou").jsonObject
+        val copy = spec.getValue("copy").jsonObject
+        val ids = spec.getValue("testIds").jsonObject
+        assertEquals(spec.str("max"), "${InboxRoute.NeedsYouSpec.MAX}")
+        assertEquals(copy.str("title"), InboxRoute.NeedsYouSpec.TITLE)
+        assertEquals(copy.str("viewAll"), InboxRoute.NeedsYouSpec.VIEW_ALL)
+        assertEquals(copy.str("updates"), InboxRoute.NeedsYouSpec.UPDATES)
+        assertEquals(ids.str("section"), InboxRoute.NeedsYouSpec.SECTION_ID)
+        assertEquals(ids.str("row"), InboxRoute.NeedsYouSpec.ROW_ID)
+        assertEquals(ids.str("viewAll"), InboxRoute.NeedsYouSpec.VIEW_ALL_ID)
+        assertEquals(ids.str("updates"), InboxRoute.NeedsYouSpec.UPDATES_ID)
+        val cases = fixture.getValue("needsYouCases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val teams = HashMap<String, String?>()
+            val rows = case.getValue("rows").jsonArray.map { it.jsonObject }.map { row ->
+                teams[row.str("messageId")!!] = row.str("teamId")
+                NeedsYou.Row(
+                    messageId = row.str("messageId")!!, sessionId = "s", rootId = "s",
+                    kind = NeedsYou.Kind.entries.first { it.wire == row.str("kind") }, opens = NeedsYou.Opens.Card,
+                    title = row.str("title")!!, chat = row.str("chat")!!, meta = "", age = row.str("age")!!, createdAt = "",
+                )
+            }
+            val expected = case["expected"]?.takeUnless { it is JsonNull }?.jsonObject?.let { e ->
+                InboxRoute.NeedsYouSection(
+                    count = e.str("count")!!.toInt(),
+                    rows = e.getValue("rows").jsonArray.map { it.jsonObject }.map {
+                        InboxRoute.NeedsYouRow(it.str("messageId")!!, it.str("icon")!!, it.str("label")!!, it.str("title")!!, it.str("age")!!)
+                    },
+                )
+            }
+            assertEquals(case.str("name"), expected, InboxRoute.inboxNeedsYou(rows, case.str("teamId")) { teams[it.messageId] })
+        }
+    }
 }

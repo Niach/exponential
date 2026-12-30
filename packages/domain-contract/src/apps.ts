@@ -14,6 +14,8 @@ export const APPS_TEST_IDS = fixture.testIds
 export const APPS_EDITOR_TABS = fixture.editorTabs
 /** VAPP-242: THE RUN VIEW's `…` menu + THE NEW MENU, in order. */
 export const APPS_RUN = fixture.run
+/** #EXP-2999: THE START of a blank app. */
+export const APPS_START = fixture.start
 
 /** VAPP-177: the editor's tabs (web ≥ md and desktop: Preview | Versions |
  *  Settings; phones: Chat | Preview + the `…` menu's sheets). */
@@ -80,6 +82,24 @@ export function canPublish(app: AppVersions): boolean {
 export function listPill(app: AppVersions): string {
   return versionLabel(app.publishedVersion)
 }
+
+/** #EXP-2999: the editor header's pill: the version the team runs. */
+export function editorPill(app: AppVersions): string {
+  return app.publishedVersion > 0 ? APPS_COPY.live.replace(`{n}`, String(app.publishedVersion)) : APPS_COPY.noVersion
+}
+
+/** #EXP-2999: the header's (phones: the menu's) Publish, naming the draft;
+ *  null = nothing to publish. */
+export function publishDraftLabel(app: AppVersions): string | null {
+  return canPublish(app) ? APPS_COPY.publishDraft.replace(`{n}`, String(app.headVersion)) : null
+}
+
+/** #EXP-2999: Publish on a Versions row, the viewing banner and the rollback prompt. */
+export const publishLabel = (n: number): string => APPS_COPY.publishVersion.replace(`{n}`, String(n))
+/** #EXP-2999: Restore = a new draft from version `n`. */
+export const restoreLabel = (n: number): string => APPS_COPY.restore.replace(`{n}`, String(n))
+/** #EXP-2999: the editor's preview of a version this client cannot paint. */
+export const needsUpdateLabel = (n: number): string => APPS_COPY.needsUpdateVersion.replace(`{n}`, String(n))
 
 /** The version a grant is made on and checked against (`apps.update
  *  {headVersion}` carries it): the published one, else the head. */
@@ -467,6 +487,23 @@ export const APPS_SCREENS = fixture.screens
 export function screenShell(screenCount: number, phone: boolean): `sidebar` | `bar` | null {
   if (screenCount <= 0) return null
   return phone ? `bar` : `sidebar`
+}
+
+/** A screen as shown or asked for: its template and params. */
+export interface AppScreenRef {
+  screen: string
+  params: Record<string, string>
+}
+
+/** #FEED-421: what an `app_navigate` in the run view does, given the screen
+ *  on show and the one Back returns to (`screenStepCases`). */
+export function screenStep(shown: AppScreenRef, previous: AppScreenRef | null, target: AppScreenRef): `stay` | `back` | `push` {
+  const same = (a: AppScreenRef) => {
+    const keys = Object.keys(a.params)
+    return a.screen === target.screen && keys.length === Object.keys(target.params).length && keys.every((k) => a.params[k] === target.params[k])
+  }
+  if (same(shown)) return `stay`
+  return previous && same(previous) ? `back` : `push`
 }
 
 /** The web deep link to an app screen: `/t/<team>/apps/<app>/<screen>`,

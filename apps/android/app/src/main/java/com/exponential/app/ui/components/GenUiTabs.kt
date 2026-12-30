@@ -1,13 +1,16 @@
 package com.exponential.app.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import com.exponential.app.ui.ci.CiSurface
+import com.exponential.app.ui.ci.CiSurfaceHandle
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -97,6 +100,8 @@ fun GenUiTabsBar(
     variant: String = GenUiTabsVariant.PILL,
     fill: Boolean = false,
     surfaceId: String = "app-tabs",
+    /** #EXP-2974: each painted tab's frame (dp, tab order) by its label. */
+    onPainted: ((List<Pair<String, androidx.compose.ui.geometry.Rect>>) -> Unit)? = null,
 ) {
     if (tabs.isEmpty()) return
     val sync = remember { TabsSync(selected, 0) }
@@ -109,9 +114,26 @@ fun GenUiTabsBar(
     val tree = remember(tabs, selected, variant, fill) { genUiTabsNode("tabs", tabs, selected, variant, fill) }
     val latestTabs = rememberUpdatedState(tabs)
     val pick = rememberUpdatedState(onSelect)
+    val surface = "$surfaceId-${sync.generation}-$refused"
+    val handle = remember { CiSurfaceHandle() }
+    if (onPainted != null) {
+        val painted = rememberUpdatedState(onPainted)
+        LaunchedEffect(surface, tabs) {
+            val model = handle.model ?: return@LaunchedEffect
+            // Read by the painted label, never by the host's list: a new tab
+            // list reaches the surface after its host.
+            snapshotFlow {
+                generateSequence(0) { it + 1 }.map { model.indexOf("tabs.tab.$it") }.takeWhile { it != null }.mapNotNull { index ->
+                    val label = model.node(index!!)?.props?.get("text")?.string ?: return@mapNotNull null
+                    (label to model.frame(index)).takeIf { it.second.width > 0f }
+                }.toList()
+            }.collect { frames -> if (frames.isNotEmpty()) painted.value(frames) }
+        }
+    }
     CiSurface(
-        surfaceId = "$surfaceId-${sync.generation}-$refused",
+        surfaceId = surface,
         tree = tree,
+        handle = handle,
         modifier = modifier,
         onAction = { name, _, payload ->
             if (name != TAB_CHANGE) return@CiSurface

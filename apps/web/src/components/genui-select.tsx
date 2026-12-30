@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { cn, type MenuAnchor } from "@exp/ui"
+import { cn, useColorMode, type MenuAnchor } from "@exp/ui"
 import { DEFAULT_THEME_ID, type NestedNode } from "@exponential_app/eui"
-import { ExponentialSurface, useSurface, type HostPlugin } from "@exponential_app/eui-react"
+import { ExponentialSurface, useSurface, type HostPlugin, type IconMap } from "@exponential_app/eui-react"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
 
 // #EXP-2628: THE app picker on the web = one genUI Select in its own surface
@@ -36,6 +36,8 @@ export interface GenuiSelectProps {
   onOpenChange?: (open: boolean) => void
   /** The popup closed (picked or dismissed). */
   onClose?: () => void
+  /** The options' glyphs (default: the app's icon registry). Stable. */
+  icons?: IconMap
   className?: string
 }
 
@@ -116,7 +118,8 @@ function SelectSurface({
   onOpened,
   onChange,
   onClose,
-}: Pick<GenuiSelectProps, `surfaceId` | `props` | `style` | `disabled` | `onChange` | `onClose`> & {
+  icons = exponentialUiIcons,
+}: Pick<GenuiSelectProps, `surfaceId` | `props` | `style` | `disabled` | `onChange` | `onClose` | `icons`> & {
   hidden: boolean
   requestOpen: boolean
   onOpened: () => void
@@ -159,7 +162,7 @@ function SelectSurface({
   closeRef.current = onClose
   const host = useMemo<HostPlugin>(
     () => ({
-      icons: exponentialUiIcons,
+      icons,
       onAction: (event) => {
         if (event.name !== CHANGE) return
         // The popup's open / close fires `change {open}` with no value.
@@ -170,21 +173,21 @@ function SelectSurface({
         changeRef.current(Array.isArray(raw) ? raw.map(String) : typeof raw === `string` ? raw : ``)
       },
     }),
-    []
+    [icons]
   )
   return (
     <ExponentialSurface
       surface={surface}
       host={host}
       theme={DEFAULT_THEME_ID}
-      mode="dark"
+      mode={useColorMode()}
       width="auto"
       {...(hidden ? { style: { width: `100%`, height: `100%` } } : {})}
     />
   )
 }
 
-export interface GenuiSelectAtProps extends Pick<GenuiSelectProps, `surfaceId` | `props` | `onChange` | `onClose`> {
+export interface GenuiSelectAtProps extends Pick<GenuiSelectProps, `surfaceId` | `props` | `onChange` | `onClose` | `icons`> {
   disabled?: boolean
   /** A host-drawn trigger (a chip, a row, an icon button): a press opens the
    *  Select at its box. Without one, the host drives `open` at `anchor`. */

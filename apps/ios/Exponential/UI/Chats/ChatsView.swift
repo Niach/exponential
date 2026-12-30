@@ -351,6 +351,7 @@ struct ChatsView: View {
             title: row.name,
             time: row.time,
             preview: row.preview.text,
+            empty: row.preview.kind == .empty,
             previewLabel: previewLabel(row.preview.kind),
             previewItalic: row.preview.kind == .working || row.preview.kind == .locked,
             needsYou: row.needsYou,
@@ -378,6 +379,7 @@ struct ChatsView: View {
             title: row.name,
             time: row.time,
             preview: row.preview.text,
+            empty: row.preview.kind == .empty,
             previewLabel: previewLabel(row.preview.kind),
             previewItalic: row.preview.kind == .working || row.preview.kind == .locked,
             needsYou: row.needsYou,
@@ -421,6 +423,7 @@ struct ChatsView: View {
             marks: marks(row.sessionId),
             time: row.time,
             preview: row.preview.text,
+            empty: row.preview.kind == .empty,
             previewLabel: previewLabel(row.preview.kind),
             previewItalic: row.preview.kind == .working || row.preview.kind == .locked,
             needsYou: row.needsYou,
@@ -625,7 +628,7 @@ struct ChatsView: View {
             case .linkIssue, .publish, .export, .separator:
                 break
             }
-        case .checks, .mergeNow, .hold, .resume, .closePr, .search:
+        case .publishDraft, .checks, .mergeNow, .hold, .resume, .closePr, .search:
             break
         }
     }

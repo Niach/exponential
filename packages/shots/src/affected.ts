@@ -203,7 +203,7 @@ const IGNORED: RegExp[] = [
   // Static assets no photographed screen renders: the service worker, the PWA
   // manifest, the licence dump, and the icons that live in a browser chrome the
   // capture crops away. (`logo-*.svg` is NOT here — the sidebar draws it.)
-  /^apps\/web\/public\/(sw\.js|manifest\.json|NOTICES\.txt|og-card\.png|favicon\.ico|apple-touch-icon\.png|icon-\d+\.(png|jpg))$/,
+  /^apps\/web\/public\/(sw\.js|manifest\.json|NOTICES\.txt|og-card\.png|favicon\.ico|apple-touch-icon\.png|favicon\.svg|icon-(maskable-)?\d+\.(png|jpg))$/,
   // Server surfaces with no photographed screen behind them: the MCP endpoint
   // and its scope machinery, the admin-only metrics, the GitHub/SES webhooks,
   // the unsubscribe link and the marketing contact form. None of them can move

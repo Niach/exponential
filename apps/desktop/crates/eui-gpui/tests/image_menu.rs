@@ -7,11 +7,11 @@
 //! host's `image_source` refuses paints as a link (opened through the host)
 //! or its alt, and is never fetched.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use eui_core::NestedNode;
-use eui_gpui::host::{HostPlugin, ImageSourceVerdict, ImageTarget};
+use eui_gpui::host::{HostPlugin, ImageFailed, ImageSourceVerdict, ImageTarget};
 use eui_gpui::view::{SurfaceView, SurfaceViewOptions};
 use gpui::{div, prelude::*, px, AnyElement, App, Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, Window};
 use serde_json::{json, Value};
@@ -25,6 +25,10 @@ struct Host {
     menus: Rc<RefCell<Vec<String>>>,
     opened: Rc<RefCell<Vec<String>>>,
     targets: Rc<RefCell<Vec<ImageTarget>>>,
+    /// The srcs of the block images pressed.
+    pressed: Rc<RefCell<Vec<String>>>,
+    /// Whether a failed picture shows the host's words.
+    names_failed: Rc<Cell<bool>>,
 }
 
 impl HostPlugin for Host {
@@ -42,6 +46,18 @@ impl HostPlugin for Host {
     /// A Markdown block image's box (the 1 × 1 picture drawn 200 × 100).
     fn image_size(&self, _src: &str, _cx: &App) -> Option<(f32, f32)> {
         Some((200.0, 100.0))
+    }
+
+    fn image_pressable(&self, _cx: &App) -> bool {
+        true
+    }
+
+    fn on_image_press(&self, src: &str, _window: &mut Window, _cx: &mut App) {
+        self.pressed.borrow_mut().push(src.to_string());
+    }
+
+    fn image_failed(&self, _src: &str, alt: &str) -> Option<ImageFailed> {
+        self.names_failed.get().then(|| ImageFailed { text: format!("Gone: {alt}"), icon: None })
     }
 
     fn has_image_menu(&self, _cx: &App) -> bool {
@@ -184,6 +200,26 @@ fn a_rendered_markdown_image_opens_the_image_menu(cx: &mut TestAppContext) {
     right_click(md.origin + gpui::point(px(20.0), px(20.0)), cx);
     assert_eq!(*host.menus.borrow(), vec![PNG.to_string()]);
     assert!(!menu_open(&view, cx));
+}
+
+/// The host's words for a picture whose load failed take the press; without
+/// them the box still presses, as a loaded picture does.
+#[gpui::test]
+fn a_failed_markdown_image_with_the_hosts_words_is_not_pressable(cx: &mut TestAppContext) {
+    let broken = "data:image/png;base64,AAAA";
+    let (view, host, cx) = surface(cx, json!([{"id": "md", "component": "Markdown", "props": {"text": format!("![Shot]({broken})\n\n![Fine]({PNG})")}}]));
+    let md = painted(&view, "md", cx);
+    let (failed, fine) = (md.origin + gpui::point(px(100.0), px(50.0)), md.origin + gpui::point(px(100.0), md.size.height - px(50.0)));
+    cx.simulate_click(failed, Modifiers::default());
+    assert_eq!(*host.pressed.borrow(), vec![broken.to_string()], "no words: as before");
+    host.names_failed.set(true);
+    view.update(cx, |_, cx| cx.notify());
+    draw(cx);
+    draw(cx);
+    cx.simulate_click(failed, Modifiers::default());
+    assert_eq!(host.pressed.borrow().len(), 1, "the words open nothing");
+    cx.simulate_click(fine, Modifiers::default());
+    assert_eq!(host.pressed.borrow().last().map(String::as_str), Some(PNG), "a loaded picture still presses");
 }
 
 #[test]

@@ -9,7 +9,17 @@ const data = vi.hoisted(() => ({
   notifications: [] as unknown[],
   teams: [] as unknown[],
   sessions: new Map<string, unknown>(),
+  waiting: [] as unknown[],
 }))
+const openNeedsYou = vi.hoisted(() => vi.fn())
+vi.mock(`@/hooks/use-needs-you`, () => ({
+  useCrossTeamNeedsYou: () => ({ rows: data.waiting, isReady: true }),
+  useOpenNeedsYouIn: () => openNeedsYou,
+}))
+vi.mock(`@/components/home/use-member-teams`, () => {
+  const teams = [{ id: `t1`, slug: `acme` }, { id: `t2`, slug: `beta` }]
+  return { useMemberTeams: () => ({ teams, teamIds: [`t1`, `t2`], byId: new Map(teams.map((team) => [team.id, team])) }) }
+})
 const navigate = vi.hoisted(() => vi.fn())
 
 vi.mock(`@tanstack/react-router`, () => ({
@@ -172,6 +182,60 @@ describe(`InboxView message rows`, () => {
     render(<InboxView compact from="inbox" />)
     fireEvent.click(screen.getByTestId(`inbox-row-agent_signed_out`))
     expect(navigate).not.toHaveBeenCalled()
+  })
+})
+
+// #EXP-2974 (inbox-route.json NEEDS YOU FIRST).
+describe(`InboxView needs you`, () => {
+  const waiting = (messageId: string, teamId: string | null) => ({
+    messageId,
+    sessionId: `s-${messageId}`,
+    rootId: `s-${messageId}`,
+    kind: `question`,
+    opens: `card`,
+    title: `Ship ${messageId}?`,
+    chat: `Assistant`,
+    meta: ``,
+    age: `2m`,
+    createdAt: `2026-10-03T10:00:00Z`,
+    teamId,
+  })
+  beforeEach(() => {
+    data.waiting = []
+    data.notifications = [blocked(`n1`, `s1`)]
+    navigate.mockClear()
+    openNeedsYou.mockClear()
+  })
+
+  it(`is not there while nothing waits`, () => {
+    render(<InboxView compact />)
+    expect(screen.queryByTestId(`inbox-needs-you`)).toBeNull()
+    expect(screen.queryByTestId(`inbox-updates`)).toBeNull()
+  })
+
+  it(`shows two of three, opens a row in its team and the rest on Needs you`, () => {
+    data.waiting = [waiting(`a`, `t2`), waiting(`b`, null), waiting(`c`, `t1`)]
+    const onRowOpen = vi.fn()
+    render(<InboxView compact onRowOpen={onRowOpen} />)
+    const rows = screen.getAllByTestId(`inbox-needs-you-row`)
+    expect(rows).toHaveLength(2)
+    expect(screen.getByTestId(`inbox-needs-you`).textContent).toContain(`3`)
+    fireEvent.click(rows[0]!)
+    expect(openNeedsYou).toHaveBeenCalledWith(data.waiting[0], `beta`)
+    fireEvent.click(screen.getByTestId(`inbox-needs-you-all`))
+    expect(navigate).toHaveBeenCalledWith({ to: `/needs-you` })
+    expect(onRowOpen).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId(`inbox-updates`)).toBeTruthy()
+    expect(screen.getByTestId(`inbox-row-session_blocked`)).toBeTruthy()
+  })
+
+  it(`a waiting row alone is no empty inbox`, () => {
+    data.waiting = [waiting(`a`, `t1`)]
+    data.notifications = []
+    const { container } = render(<InboxView />)
+    expect(screen.getAllByTestId(`inbox-needs-you-row`)).toHaveLength(1)
+    expect(screen.queryByTestId(`inbox-updates`)).toBeNull()
+    expect(container.textContent).not.toContain(`caught up`)
   })
 })
 

@@ -88,10 +88,10 @@ export function oauthErrorMessage(reason: unknown): string {
       return `Sign-in didn't complete on the server. Please try again.`
     // Better Auth refused to attach the provider login to an existing local
     // account with the same address (oauth2/link-account: "account not
-    // linked" — an unverified local row or a provider outside
-    // trustedProviders). EXP-630: the address may be an invited placeholder.
+    // linked" — an unverified local row or a provider that doesn't confirm
+    // the address, lib/auth/oidc-email.ts). EXP-630: the address may be an invited placeholder.
     case `account_not_linked`:
-      return `An account with this email already exists but couldn't be linked to that sign-in. Sign in with a sign-in code or your password instead, then add the provider under Account.`
+      return `An account with this email already exists but couldn't be linked to that sign-in. Sign in another way, for example with a sign-in code, and add it under Account, or ask your admin.`
     default:
       return `Couldn't complete sign-in. Please try again.`
   }

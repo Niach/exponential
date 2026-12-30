@@ -121,6 +121,7 @@ final class MarkdownParseTests: XCTestCase {
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: try Data(contentsOf: url)) as? [String: Any])
         let palette = try XCTUnwrap(json["palette"] as? [String])
         XCTAssertEqual(AvatarFallback.palette, palette.map { RGBA(hex: $0)! })
+        XCTAssertEqual(AvatarFallback.paletteLight, try XCTUnwrap(json["paletteLight"] as? [String]).map { RGBA(hex: $0)! })
         XCTAssertEqual(AvatarFallback.fillAlpha, try XCTUnwrap(json["fillAlpha"] as? Double))
         let hues = try XCTUnwrap(json["hues"] as? [[Any]])
         XCTAssertFalse(hues.isEmpty)

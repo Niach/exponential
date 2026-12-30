@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test"
 import { CORE_CATALOG_ID } from "./catalog"
 import { reduceNested } from "./reducer"
 import { RECIPE_KEYS, RECIPE_STATES, nativeRecipeProps, recipeParts } from "./recipes"
-import { THEME_SCHEMA_ID, ThemeError, glyphGradient, isFontText, loadTheme, nodeRecipeQuery, resolveNodeStyle, resolveRecipe, resolveToken, tryLoadTheme, validateTheme } from "./theme"
+import { MODES, THEME_SCHEMA_ID, ThemeError, glyphGradient, isFontText, loadTheme, nodeRecipeQuery, resolveNodeStyle, resolveRecipe, resolveToken, tryLoadTheme, validateTheme } from "./theme"
 import { BUILTIN_THEMES, BUILTIN_THEME_IDS, builtinTheme, builtinThemes } from "./themes"
 import { STYLE_VISUAL_KEYS } from "./style"
 import kitchenSink from "../fixtures/kitchen-sink.json" with { type: "json" }
@@ -277,11 +277,26 @@ describe(`errors`, () => {
   })
 })
 
+test(`#EXP-2941 switchTrack: a solid grey under a white knob in light, the active fill in dark; accent under foreground elsewhere`, () => {
+  const exp = builtinTheme(`exponential`)
+  expect(exp.modes.dark.color.switchTrack).toBe(exp.modes.dark.color.accent)
+  expect(exp.modes.dark.color.switchThumb).toBe(exp.modes.dark.color.foreground)
+  expect(exp.modes.light.color.switchTrack).toBe(`#8a8a90`)
+  expect(exp.modes.light.color.switchThumb).toBe(`#ffffff`)
+  for (const [id, modes] of [[`neutral`, MODES], [`playful`, MODES], [`orange`, [`dark`]]] as const) {
+    for (const mode of modes) {
+      const { color } = builtinTheme(id).modes[mode]
+      expect(color.switchTrack).toBe(color.accent)
+      expect(color.switchThumb).toBe(color.foreground)
+    }
+  }
+})
+
 describe(`#EDE-65 the IDE's chat bubble`, () => {
   test(`borderStrong: the IDE's STROKE_STRONG in exponential, border elsewhere`, () => {
     const exp = builtinTheme(`exponential`)
     expect(exp.modes.dark.color.borderStrong).toBe(`#ffffff1f`)
-    expect(exp.modes.light.color.borderStrong).toBe(`#d4d4d4`)
+    expect(exp.modes.light.color.borderStrong).toBe(`#0000002e`)
     for (const id of [`neutral`, `playful`])
       for (const mode of [`light`, `dark`] as const) expect(builtinTheme(id).modes[mode].color.borderStrong).toBe(builtinTheme(id).modes[mode].color.border)
     expect(builtinTheme(`orange`).modes.dark.color.borderStrong).toBe(`#ffffff1f`) // orange extends exponential
@@ -292,7 +307,7 @@ describe(`#EDE-65 the IDE's chat bubble`, () => {
   test(`#EXP-1629 ghostHover: gpui-component's ghost hover in exponential, accent elsewhere`, () => {
     const exp = builtinTheme(`exponential`)
     expect(exp.modes.dark.color.ghostHover).toBe(`#ffffff0e`)
-    expect(exp.modes.light.color.ghostHover).toBe(`#f5f5f5`)
+    expect(exp.modes.light.color.ghostHover).toBe(`#0000000a`)
     for (const id of [`neutral`, `playful`])
       for (const mode of [`light`, `dark`] as const) expect(builtinTheme(id).modes[mode].color.ghostHover).toBe(builtinTheme(id).modes[mode].color.accent)
     expect(builtinTheme(`orange`).modes.dark.color.ghostHover).toBe(`#ffffff0e`)
@@ -323,7 +338,7 @@ describe(`#EDE-65 the IDE's chat bubble`, () => {
   test(`strokeActive: the glass active stroke in exponential, ring elsewhere; a focused box Input takes it`, () => {
     const exp = builtinTheme(`exponential`)
     expect(exp.modes.dark.color.strokeActive).toBe(`#ffffff29`)
-    expect(exp.modes.light.color.strokeActive).toBe(exp.modes.light.color.ring)
+    expect(exp.modes.light.color.strokeActive).toBe(`#00000073`)
     for (const id of [`neutral`, `playful`])
       for (const mode of [`light`, `dark`] as const) expect(builtinTheme(id).modes[mode].color.strokeActive).toBe(builtinTheme(id).modes[mode].color.ring)
     const field = (states: string[]) => resolveRecipe(exp, { component: `Input`, part: `field`, props: { variant: `box` }, states }, `dark`)
@@ -358,12 +373,12 @@ describe(`#EDE-65 the IDE's chat bubble`, () => {
     expect(issues({ borderTopLeftRadius: `16%` })[0]).toMatch(/expected a number or a \$radius\|\$spacing token/)
   })
 
-  test(`#EXP-1876: the fab lg mark button = a 60 px circle, its glyph the sheen`, () => {
+  test(`#EXP-1876: the fab lg mark button = a 60 px raised circle, its glyph a 36 px mark with the sheen`, () => {
     for (const id of [`neutral`, `exponential`]) {
       const theme = builtinTheme(id)
       const q = (part: string, states: string[] = []) => resolveRecipe(theme, { component: `Button`, part, props: { variant: `fab`, size: `lg` }, states }, `dark`)
-      expect(q(`root`)).toMatchObject({ width: 60, height: 60, borderWidth: 0, borderRadius: 9999, backgroundColor: theme.modes.dark.color.background, color: theme.modes.dark.color.foreground, boxShadow: theme.modes.dark.shadow.lg })
-      expect(q(`icon`)).toMatchObject({ width: 72, height: 72, backgroundClip: `text` })
+      expect(q(`root`)).toMatchObject({ width: 60, height: 60, borderWidth: 1, borderRadius: 9999, backgroundColor: theme.modes.dark.color.popover, color: theme.modes.dark.color.foreground, boxShadow: theme.modes.dark.shadow.lg })
+      expect(q(`icon`)).toMatchObject({ width: 36, height: 36, backgroundClip: `text` })
       const dark = glyphGradient(q(`icon`))
       expect(dark).toEqual({ x1: 0.5, y1: 0, x2: 0.5, y2: 1, stops: [{ color: `#ffffff`, offset: 0 }, { color: `#c4c4cc`, offset: 1 }] })
       const light = glyphGradient(resolveRecipe(theme, { component: `Button`, part: `icon`, props: { variant: `fab`, size: `lg` } }, `light`))

@@ -23,12 +23,16 @@ object Apps {
         const val NO_NOTE = "No note"
         const val BY_AGENT = "the editor session"
         const val VIEWING = "Viewing v{n}"
-        const val RESTORE = "Restore"
+        // #EXP-2999: every version action names its version.
+        const val EXIT_PREVIEW = "Exit preview"
+        const val RESTORE = "Restore v{n} as draft"
         const val RESTORED = "Restored v{n} as v{m}"
         const val RESTORED_NOTE = "Restored v{n}"
         // eApps V1 (#VAPP-210): Publish, the published row's badge, its toast
         // and the server's refusal while nothing exists.
-        const val PUBLISH = "Publish"
+        const val LIVE = "Live v{n}"
+        const val PUBLISH_DRAFT = "Publish draft v{n}"
+        const val PUBLISH_VERSION = "Publish v{n}"
         const val PUBLISHED = "Published"
         const val PUBLISHED_TOAST = "Published v{n}"
         const val PUBLISH_NOTHING = "Nothing to publish yet"
@@ -64,6 +68,7 @@ object Apps {
         // VAPP-242: THE RUN VIEW of an app with nothing published.
         const val RUN_EMPTY = "Not published yet"
         const val NEEDS_UPDATE = "This app needs an update"
+        const val NEEDS_UPDATE_VERSION = "v{n} needs an update"
         const val TAB_CHAT = "Chat"
         const val TAB_PREVIEW = "Preview"
         // VAPP-178: the Data tab (app-records.json `dataTab`).
@@ -151,6 +156,11 @@ object Apps {
         const val SURFACE_ID = "app"
     }
 
+    /** #EXP-2999: THE START of a blank app (fixture `start`). */
+    object Start {
+        const val MAX_WIDTH = 560
+    }
+
     object TestIds {
         const val LIST = "apps-list"
         const val ROW = "apps-row"
@@ -211,6 +221,9 @@ object Apps {
         const val EVENTS_TAB = "app-events"
         const val RECENT_RUNS = "app-events-runs"
         const val RUN_ROW = "app-event-run"
+        // #EXP-2999: THE START and the viewing banner's way back.
+        const val START = "app-editor-start"
+        const val EXIT_PREVIEW = "app-editor-exit-preview"
     }
 
     /** #EXP-1850 (apps.json `eventsTab`): the Events tab's copy and limits. */
@@ -452,8 +465,25 @@ object Apps {
     /** Publish is offered while the head is not the published version. */
     fun canPublish(app: Versions): Boolean = app.headVersion > 0 && app.headVersion != app.publishedVersion
 
-    /** The list's and the header's version pill: the PUBLISHED version. */
+    /** The list's version pill: the PUBLISHED version. */
     fun listPill(app: Versions): String = versionLabel(app.publishedVersion)
+
+    /** #EXP-2999: the editor header's pill: the version the team runs. */
+    fun editorPill(app: Versions): String =
+        if (app.publishedVersion > 0) Copy.LIVE.replace("{n}", app.publishedVersion.toString()) else Copy.NO_VERSION
+
+    /** #EXP-2999: the menu's Publish, naming the draft; null = nothing to publish. */
+    fun publishDraftLabel(app: Versions): String? =
+        if (canPublish(app)) Copy.PUBLISH_DRAFT.replace("{n}", app.headVersion.toString()) else null
+
+    /** #EXP-2999: Publish on a Versions row, the viewing banner and the rollback prompt. */
+    fun publishLabel(n: Int): String = Copy.PUBLISH_VERSION.replace("{n}", n.toString())
+
+    /** #EXP-2999: Restore = a new draft from version [n]. */
+    fun restoreLabel(n: Int): String = Copy.RESTORE.replace("{n}", n.toString())
+
+    /** #EXP-2999: the editor's preview of a version this client cannot paint. */
+    fun needsUpdateLabel(n: Int): String = Copy.NEEDS_UPDATE_VERSION.replace("{n}", n.toString())
 
     /** The version a grant is made on and checked against (`apps.update
      *  {headVersion}` carries it): the published one, else the head. */
@@ -799,6 +829,21 @@ object Apps {
         screenCount <= 0 -> null
         phone -> ScreenShell.Bar
         else -> ScreenShell.Sidebar
+    }
+
+    /** What an `app_navigate` in the run view does ([screenStep]). */
+    enum class ScreenStep(val wire: String) { Stay("stay"), Back("back"), Push("push") }
+
+    /** #FEED-421 (`screenStepCases`): the screen on show stays, the one Back
+     *  returns to is gone back to, any other opens over the shown one. */
+    fun screenStep(
+        shown: Pair<String, Map<String, String>>,
+        previous: Pair<String, Map<String, String>>?,
+        target: Pair<String, Map<String, String>>,
+    ): ScreenStep = when (target) {
+        shown -> ScreenStep.Stay
+        previous -> ScreenStep.Back
+        else -> ScreenStep.Push
     }
 
     /** The web deep link to an app screen (`screenPathCases`):

@@ -13,8 +13,8 @@ import org.junit.runner.RunWith
 
 /**
  * The runner on a device: the template's bundle (assets/app) opens its first
- * screen inside the shell, a record written through the Engine shows in the
- * bound list, and the Permissions entry opens the manage sheet.
+ * screen inside the shell, and a record written through the Engine shows in
+ * the bound list.
  *   ../../../packages/exponential-ui-compose/gradlew -p . :app:connectedDebugAndroidTest
  */
 @RunWith(AndroidJUnit4::class)

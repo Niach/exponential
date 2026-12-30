@@ -276,6 +276,7 @@ import {
   buildSessionChat,
   keyMessageRows,
   sessionBanner,
+  messageTimes,
   toTreeMessage,
   toTreeSession,
   type SessionRow,
@@ -402,12 +403,15 @@ export function AgentSessionView({
   renderIssueRef,
   bandAsks,
   frontRequest = null,
+  askTimes,
 }: {
   /** #EXP-2293 (decision-card.json): the waiting plans/questions THE band
    *  holds (the chat: the tree's); absent = this session's own. */
   bandAsks?: readonly Extract<SessionChatRow, { type: `plan` | `question` }>[]
   /** #EXP-2293: bring this card to the band's front, unfolded. */
   frontRequest?: { id: string; nonce: number } | null
+  /** #EXP-2974: the band asks' creation times (absent = this session's own). */
+  askTimes?: ReadonlyMap<string, number>
   /** #EXP-1732 (the Chat tab = the ROOT's session view): every session of
    *  the tree (the suggested-tasks card's started children). */
   tree?: readonly SessionRow[]
@@ -578,6 +582,7 @@ export function AgentSessionView({
       ),
     [bandAsks, toolCards]
   )
+  const ownAskTimes = useMemo(() => messageTimes(sessionMessages), [sessionMessages])
   const bandIds = useMemo(() => new Set(askRows.map((row) => row.id)), [askRows])
   // #NEW-146: the posted elicitation cards, drawn for their live frames.
   // Keyed by the cards themselves: another message never re-renders the rows.
@@ -2024,6 +2029,8 @@ export function AgentSessionView({
             rows={suggestions ? [...suggestionRows, ...askRows] : askRows}
             asks
             frontRequest={frontRequest}
+            following={atBottom}
+            askTimes={askTimes ?? ownAskTimes}
             onDismiss={canAnswerCards ? (rowId) => void answerCard(rowId, { dismissed: true }) : undefined}
             onOpenPlan={(plan) => openPlan(plan.sessionId, plan.id)}
             suggestions={suggestions}

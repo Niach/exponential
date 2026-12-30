@@ -120,7 +120,8 @@ fn pid_is_runner(pid: u32) -> bool {
             .is_none_or(|name| name.to_str().is_some_and(is_runner_name))
     }
     // Every sign-out on Windows leaves a pidfile behind, so the identity
-    // counts. An update renames the running exe to `.exponential.….exe`.
+    // counts. An update renames the running exe to `.exponential.….exe`,
+    // ARC's setup and `install.ps1` to `exponential.exe.old-…`.
     #[cfg(windows)]
     {
         runner_service::win::image(pid).is_none_or(|path| {
@@ -201,12 +202,22 @@ mod tests {
 
     #[test]
     fn a_windows_runner_is_known_by_its_file_also_after_an_update() {
-        for name in ["exponential.exe", "Exponential.EXE", ".exponential.__relocated__x1.exe", "arcd.exe"] {
+        for name in ["exponential.exe", "Exponential.EXE", ".exponential.__relocated__x1.exe", "exponential.exe.old-nsl814E.tmp", "arcd.exe"] {
             assert!(is_windows_runner(name), "{name}");
         }
         for name in ["exponential-service.exe", "exponential-tray.exe", "svchost.exe"] {
             assert!(!is_windows_runner(name), "{name}");
         }
+    }
+
+    /// Its old workers run on under the name the setup gives their file: under
+    /// another one the new service starts a second worker beside each, and a
+    /// removal leaves the old ones running.
+    #[test]
+    fn arcs_setup_keeps_the_running_programs_name() {
+        let setup = include_str!("../../arc-tray/packaging/arc.nsi");
+        let renames: Vec<_> = setup.lines().map(str::trim).filter(|line| line.starts_with("Rename ")).collect();
+        assert_eq!(renames, [r#"Rename "$INSTDIR\${name}" "$INSTDIR\${name}.old-$4""#]);
     }
 
     #[test]

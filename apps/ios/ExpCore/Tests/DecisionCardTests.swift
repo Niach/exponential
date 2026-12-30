@@ -59,7 +59,7 @@ final class DecisionCardTests: XCTestCase {
             "fold": DecisionCard.Copy.fold, "openFull": DecisionCard.Copy.openFull,
             "openChat": DecisionCard.Copy.openChat,
             "attach": DecisionCard.Copy.attach,
-            "counts": ["pages": DecisionCard.Copy.pages, "questions": DecisionCard.Copy.questions],
+            "counts": ["pages": DecisionCard.Copy.pages, "questions": DecisionCard.Copy.questions, "plans": DecisionCard.Copy.plans],
         ]
         same(ours, copy, "copy")
         same([
@@ -84,7 +84,7 @@ final class DecisionCardTests: XCTestCase {
             "openFull": T.openFull, "back": T.back, "next": T.next, "approve": T.approve,
             "requestChanges": T.requestChanges, "answer": T.answer, "dismiss": T.dismiss, "notes": T.notes,
             "reviewRow": T.reviewRow, "option": T.option, "attach": T.attach, "attachments": T.attachments,
-            "answerField": T.answerField, "openChat": T.openChat,
+            "answerField": T.answerField, "openChat": T.openChat, "collected": T.collected,
         ], f["testIds"], "testIds")
     }
 
@@ -257,6 +257,50 @@ final class DecisionCardTests: XCTestCase {
             same([
                 "text": h.text, "lines": orNull(h.lines), "markdown": h.markdown, "maxHeight": orNull(h.maxHeight),
             ], c["expected"], name)
+        }
+    }
+
+    /// #EXP-2974 `arrivalCases`: what an ask arriving does, live and while reading.
+    func testArrivals() throws {
+        for c in try cases("arrivalCases") {
+            let name = c["name"] as? String ?? "?"
+            let input = try XCTUnwrap(c["input"] as? [String: Any], name)
+            let asks = try XCTUnwrap(input["asks"] as? [[String: Any]], name).map { ask in
+                DecisionCard.WaitingAsk(
+                    id: try XCTUnwrap(ask["id"] as? String, name),
+                    createdAt: try XCTUnwrap(ask["createdAt"] as? NSNumber, name).doubleValue
+                )
+            }
+            let next = DecisionCard.arrivals(
+                asks: asks,
+                openedAt: try XCTUnwrap(input["openedAt"] as? NSNumber, name).doubleValue,
+                previous: try XCTUnwrap(input["previous"] as? [String], name),
+                current: .init(
+                    collected: try XCTUnwrap(input["collected"] as? [String], name), front: input["front"] as? String
+                ),
+                following: try XCTUnwrap(input["following"] as? Bool, name),
+                editing: try XCTUnwrap(input["editing"] as? Bool, name),
+                open: input["open"] as? String,
+                review: try XCTUnwrap(input["review"] as? Bool, name)
+            )
+            same(["collected": next.collected, "front": orNull(next.front)] as [String: Any], c["expected"], name)
+        }
+    }
+
+    /// #EXP-2974 `collectedCases`: the collected row's words.
+    func testCollectedRow() throws {
+        for c in try cases("collectedCases") {
+            let name = c["name"] as? String ?? "?"
+            let asks = try XCTUnwrap(c["asks"] as? [[String: Any]], name).map {
+                DecisionCard.CollectedAsk(kind: kind($0["kind"]), title: $0["title"] as? String ?? "")
+            }
+            let row = DecisionCard.collectedRow(asks)
+            same(
+                orNull(row.map { ["icon": $0.icon, "label": $0.label, "title": $0.title] }), c["expected"], name
+            )
+            let dock = DecisionCard.collectedDockRow(asks)
+            XCTAssertEqual(dock?.label, row?.label, name)
+            XCTAssertEqual(dock?.action, row == nil ? nil : DecisionCard.Copy.review, name)
         }
     }
 }

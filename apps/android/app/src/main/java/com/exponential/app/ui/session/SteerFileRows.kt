@@ -15,8 +15,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.exponential.app.data.api.AttachmentsApi
+import com.exponential.app.data.api.TrpcException
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.domain.SteerFile
+import com.exponential.app.domain.markdownPreviewHttpError
 import com.exponential.app.domain.sanitizeFilename
 import com.exponential.app.ui.components.FileTile
 import com.exponential.app.ui.components.LocalToaster
@@ -26,6 +28,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import io.ktor.http.HttpStatusCode
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -76,8 +79,20 @@ internal fun SteerFileRows(
                     .clickable {
                         scope.launch {
                             // A failed download (401, offline) says so
-                            // instead of a silent no-op tap.
-                            val local = downloadSteerFile(context, file, screenAccount) ?: run {
+                            // instead of a silent no-op tap; a file that is
+                            // gone (404) says that.
+                            val local = try {
+                                downloadSteerFile(context, file, screenAccount)
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (t: Throwable) {
+                                if ((t as? TrpcException)?.status == HttpStatusCode.NotFound) {
+                                    toaster.error(markdownPreviewHttpError(404))
+                                    return@launch
+                                }
+                                null
+                            }
+                            if (local == null) {
                                 toaster.failedAction("download", "the file")
                                 return@launch
                             }
@@ -96,23 +111,16 @@ internal fun steerFileContentType(name: String): String {
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
 }
 
+/** The file in the attachment cache; null = signed out, a failed download throws. */
 private suspend fun downloadSteerFile(context: Context, file: SteerFile, screenAccount: String?): File? {
     val points = EntryPointAccessors.fromApplication(context.applicationContext, SteerFileEntryPoint::class.java)
     val accountId = screenAccount ?: points.authRepository().defaultAccountId.value ?: return null
     val target = File(File(File(context.cacheDir, "attachments"), file.id), sanitizeFilename(file.name))
-    return try {
-        withContext(Dispatchers.IO) { if (target.isFile && target.length() > 0) return@withContext target else null }
-            ?: run {
-                val bytes = points.attachmentsApi().download(accountId, "/api/attachments/${file.id}")
-                withContext(Dispatchers.IO) {
-                    target.parentFile?.mkdirs()
-                    target.writeBytes(bytes)
-                }
-                target
-            }
-    } catch (cancel: CancellationException) {
-        throw cancel
-    } catch (_: Throwable) {
-        null
+    if (withContext(Dispatchers.IO) { target.isFile && target.length() > 0 }) return target
+    val bytes = points.attachmentsApi().download(accountId, "/api/attachments/${file.id}")
+    withContext(Dispatchers.IO) {
+        target.parentFile?.mkdirs()
+        target.writeBytes(bytes)
     }
+    return target
 }

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import fixture from "../fixtures/apps.json" with { type: "json" }
 import { eventRunRow } from "./apps"
-import { accountCaption, accountRow, automationDropped, automationSponsor, upstreamPicker, policyCaption, type PolicyLevel, type PolicyOp, appMediaAllowed, appUploadPath, appUploadTarget, withUploadedUrl, automationRow, type AutomationRowInput, canPublish, editorBrief, editorDevice, editorHeader, editorTab, grantVersion, listPill, previewTemplate, previewTemplates, runAsOptions, shownVersion, slugify, sortApps, versionLabel, versionMigration, type VersionMigration, versionRow, webhookRow } from "./apps"
-import { screenParamsFromQuery, screenPath, screenShell, surfaceState } from "./apps"
+import { accountCaption, accountRow, automationDropped, automationSponsor, upstreamPicker, policyCaption, type PolicyLevel, type PolicyOp, appMediaAllowed, appUploadPath, appUploadTarget, withUploadedUrl, automationRow, type AutomationRowInput, canPublish, editorBrief, editorDevice, editorHeader, editorPill, editorTab, needsUpdateLabel, publishDraftLabel, publishLabel, restoreLabel, grantVersion, listPill, previewTemplate, previewTemplates, runAsOptions, shownVersion, slugify, sortApps, versionLabel, versionMigration, type VersionMigration, versionRow, webhookRow } from "./apps"
+import { screenParamsFromQuery, screenPath, screenShell, screenStep, surfaceState, type AppScreenRef } from "./apps"
 import { rollbackBody, rollbackTitle, rollbackWarns } from "./apps"
 
 describe(`apps (VAPP-110)`, () => {
@@ -18,6 +18,9 @@ describe(`apps (VAPP-110)`, () => {
   test.each(fixture.rollbackCases.cases)(`rollback warning (#VAPP-256) $name`, (c) => {
     expect(rollbackWarns(c.published, c.target, c.rows)).toBe(c.warns)
   })
+  test(`a version's actions name it (#EXP-2999)`, () => {
+    expect([publishLabel(1), restoreLabel(1), needsUpdateLabel(1)]).toEqual([`Publish v1`, `Restore v1 as draft`, `v1 needs an update`])
+  })
   test(`the rollback prompt names the target`, () => {
     expect(rollbackTitle(2)).toBe(`Roll back to v2?`)
     expect(rollbackBody(2)).toBe(`Rollback doesn't reverse migrated data. Records stay in the newer shape, and v2 can refuse edits to them.`)
@@ -27,6 +30,8 @@ describe(`apps (VAPP-110)`, () => {
     expect(canPublish(c.app)).toBe(c.canPublish)
     expect(grantVersion(c.app)).toBe(c.grant)
     expect(listPill(c.app)).toBe(c.pill)
+    expect(editorPill(c.app)).toBe(c.editorPill)
+    expect(publishDraftLabel(c.app)).toBe(c.publishLabel)
     expect(c.rows.map(([n]) => [n, versionRow(c.app, n as number)])).toEqual(c.rows)
   })
   test.each(fixture.editorDeviceCases)(`editorDevice (#FEED-204) $name`, (c) => {
@@ -99,6 +104,7 @@ describe(`appFiles (VAPP-221)`, () => {
 })
 // VAPP-218: the screens contract.
 test.each(fixture.screenShellCases)(`screenShell %j`, (c) => expect(screenShell(c.screens, c.phone)).toBe(c.shell as never))
+test.each(fixture.screenStepCases)(`screenStep $$why`, (c) => expect(screenStep(c.shown as AppScreenRef, c.previous as AppScreenRef | null, c.target as AppScreenRef)).toBe(c.step as never))
 test.each(fixture.screenPathCases)(`screenPath %j`, (c) => expect(screenPath(c.teamSlug, c.appSlug, c.screen, c.params as Record<string, string>)).toBe(c.path))
 test.each(fixture.screenQueryCases)(`screenParamsFromQuery %j`, (c) => expect(screenParamsFromQuery(c.query)).toEqual(c.params))
 

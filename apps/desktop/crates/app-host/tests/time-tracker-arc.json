@@ -1,0 +1,298 @@
+{
+  "$comment": "The `arc` screen of the time-tracker sample, laid over samples/apps/v7/time-tracker in the tests. It is not in the sample itself: every iPhone build so far refuses a package whose widget names `slots`.",
+  "queries": {
+    "today": {
+      "from": "Entry",
+      "mine": true,
+      "where": [
+        [
+          "date",
+          "eq",
+          "${today}"
+        ]
+      ],
+      "sum": "hours",
+      "sort": [
+        [
+          "createdAt",
+          "asc"
+        ]
+      ],
+      "limit": 1
+    },
+    "arcMonth": {
+      "from": "Entry",
+      "mine": true,
+      "month": {
+        "field": "date",
+        "key": "${month}"
+      },
+      "sum": "hours",
+      "limit": 1
+    }
+  },
+  "screens": [
+    {
+      "template": "month",
+      "title": "Time tracker",
+      "widget": {
+        "template": "arc",
+        "size": "s",
+        "slots": [
+          "arc"
+        ]
+      }
+    }
+  ],
+  "template": {
+    "data": {
+      "today": {
+        "rows": [],
+        "sum": 0
+      },
+      "month": {
+        "sum": 0,
+        "month": {
+          "today": ""
+        }
+      },
+      "settings": {
+        "rows": []
+      },
+      "draft": {
+        "hours": null
+      }
+    },
+    "bindings": [
+      {
+        "path": "/today",
+        "source": "records:Entry?query=today"
+      },
+      {
+        "path": "/month",
+        "source": "records:Entry?query=arcMonth"
+      },
+      {
+        "path": "/settings",
+        "source": "records:Settings?sort=createdAt&order=desc&limit=1"
+      }
+    ],
+    "components": [
+      {
+        "id": "root",
+        "component": "Stack",
+        "gap": "xs",
+        "align": "center",
+        "children": [
+          "hours",
+          "steps",
+          "left",
+          "save"
+        ]
+      },
+      {
+        "id": "hours",
+        "component": "Heading",
+        "level": "h2",
+        "text": {
+          "@call": "expr",
+          "args": {
+            "expr": "formatDuration((h != null ? h : orElse(s, 0)), 'h:mm') + ' h'",
+            "default": "0:00 h",
+            "vars": {
+              "h": {
+                "@path": "/draft/hours"
+              },
+              "s": {
+                "@path": "/today/sum"
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "steps",
+        "component": "Stack",
+        "direction": "horizontal",
+        "gap": "sm",
+        "align": "center",
+        "children": [
+          "minus",
+          "plus"
+        ]
+      },
+      {
+        "id": "minus",
+        "component": "Button",
+        "label": "−15 min",
+        "variant": "secondary",
+        "size": "sm",
+        "disabled": {
+          "@call": "expr",
+          "args": {
+            "expr": "(h != null ? h : orElse(s, 0)) <= 0",
+            "default": true,
+            "vars": {
+              "h": {
+                "@path": "/draft/hours"
+              },
+              "s": {
+                "@path": "/today/sum"
+              }
+            }
+          }
+        },
+        "on": {
+          "press": {
+            "functionCall": {
+              "@call": "set",
+              "args": {
+                "path": "/draft/hours",
+                "value": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "max((h != null ? h : orElse(s, 0)) - 0.25, 0)",
+                    "default": 0,
+                    "vars": {
+                      "h": {
+                        "@path": "/draft/hours"
+                      },
+                      "s": {
+                        "@path": "/today/sum"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "plus",
+        "component": "Button",
+        "label": "+15 min",
+        "variant": "secondary",
+        "size": "sm",
+        "disabled": {
+          "@call": "expr",
+          "args": {
+            "expr": "(h != null ? h : orElse(s, 0)) >= 24",
+            "default": true,
+            "vars": {
+              "h": {
+                "@path": "/draft/hours"
+              },
+              "s": {
+                "@path": "/today/sum"
+              }
+            }
+          }
+        },
+        "on": {
+          "press": {
+            "functionCall": {
+              "@call": "set",
+              "args": {
+                "path": "/draft/hours",
+                "value": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "min((h != null ? h : orElse(s, 0)) + 0.25, 24)",
+                    "default": 0,
+                    "vars": {
+                      "h": {
+                        "@path": "/draft/hours"
+                      },
+                      "s": {
+                        "@path": "/today/sum"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "left",
+        "component": "Text",
+        "variant": "caption",
+        "text": {
+          "@call": "expr",
+          "args": {
+            "expr": "formatDuration((size(t.rows) > 0 ? orElse(t.rows[0].hours_per_month, 160) : 160) - m, 'h:mm') + ' h left this month'",
+            "default": "",
+            "vars": {
+              "t": {
+                "@path": "/settings"
+              },
+              "m": {
+                "@path": "/month/sum"
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "save",
+        "component": "Button",
+        "label": "Save today",
+        "size": "sm",
+        "style": {
+          "backgroundColor": "$color.warning",
+          "color": "$color.background"
+        },
+        "disabled": {
+          "@call": "expr",
+          "args": {
+            "expr": "h == null || h == orElse(s, 0) || h <= 0",
+            "default": true,
+            "vars": {
+              "h": {
+                "@path": "/draft/hours"
+              },
+              "s": {
+                "@path": "/today/sum"
+              }
+            }
+          }
+        },
+        "on": {
+          "press": {
+            "functionCall": {
+              "@call": "actions_log",
+              "args": {
+                "date": {
+                  "@path": "/month/month/today"
+                },
+                "hours": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "(h != null ? h : orElse(s, 0)) - (orElse(s, 0) - (size(r) > 0 ? r[0].hours : 0))",
+                    "default": 0,
+                    "vars": {
+                      "r": {
+                        "@path": "/today/rows"
+                      },
+                      "h": {
+                        "@path": "/draft/hours"
+                      },
+                      "s": {
+                        "@path": "/today/sum"
+                      }
+                    }
+                  }
+                },
+                "entry": {
+                  "@path": "/today/rows/0/id"
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

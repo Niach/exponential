@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant, SystemTime};
 
 use arc_proto::frame::Kind;
+use arc_proto::noise::WaitsFor;
 use arc_proto::relay::Envelope;
 use arc_proto::sealed::{Command, Event, Sealed, State};
 use arc_voice::Lang;
@@ -98,6 +99,19 @@ impl Connected {
     }
 }
 
+impl Turn {
+    /// Everything was said, and the answer is still to come: the ARC isn't
+    /// needed for it.
+    fn goes_on(&self) -> bool {
+        self.turn != PREVIEW_TURN
+            && match self.phase {
+                Phase::Finishing { .. } => true,
+                Phase::Thinking => self.work.is_some(),
+                _ => false,
+            }
+    }
+}
+
 impl Hub {
     pub(super) fn is_here(&self, arc: &[u8; 32]) -> bool {
         self.arcs.get(arc).is_some_and(Connected::here)
@@ -110,6 +124,7 @@ impl Hub {
 
     /// `phone`'s connection closed: its ARCs' sessions are kept.
     pub(super) fn phone_away(&mut self, phone: &str, now: Instant) {
+        self.batteries.retain(|_, (via, _)| via != phone);
         for arc in self.arcs_via(phone) {
             let c = self.arcs.get_mut(&arc).expect("just listed");
             if c.session.is_sealed() {
@@ -124,24 +139,51 @@ impl Hub {
         }
     }
 
-    /// `arc` made a new handshake and still waits for `turn` (amendments 30,
-    /// #ARC-109): that turn goes on, or its answer goes out once more, since
-    /// only the way between phone and ARC may have died. All else that was
-    /// kept for it is over.
-    pub(super) fn only_turn(&mut self, arc: [u8; 32], turn: u32) {
-        match self.turn.as_ref().filter(|t| t.arc == arc) {
-            Some(t) if t.turn != turn => self.drop_turn(true),
-            Some(t) if !t.left => self.leave_turn(arc),
-            _ => {}
+    /// `arc` made a new handshake; `waits_for` = the turn it still waits for
+    /// (amendments 30, #ARC-109). An ARC that says so sends a lost cancel
+    /// again, so nothing else stops the agent: the turn at work goes on, and
+    /// an answer the ARC waits for goes out once more. `true` = it waits for
+    /// another turn than the one at work: that one is lost.
+    pub(super) fn new_session(&mut self, arc: [u8; 32], waits_for: WaitsFor, now: Instant) -> bool {
+        let mut lost = false;
+        if let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc) {
+            let awaited = waits_for == WaitsFor::Turn(t.turn);
+            if t.goes_on() && (t.left || waits_for != WaitsFor::Unsaid) {
+                t.left = true;
+                t.unawaited = waits_for != WaitsFor::Unsaid && !awaited;
+                lost = matches!(waits_for, WaitsFor::Turn(_)) && !awaited;
+                if lost {
+                    // It hears `idle` first, then that something still runs.
+                    match (&mut t.phase, t.work.as_mut()) {
+                        (Phase::Finishing { beat, .. }, _) => *beat = now,
+                        (_, Some(w)) => w.beat = now,
+                        _ => {}
+                    }
+                }
+            } else if awaited {
+                self.leave_turn(arc);
+            } else {
+                // Perhaps cancelled, and the cancel got lost.
+                self.drop_turn(true);
+            }
         }
-        self.answers_of.retain(|a| a.arc != arc || a.turn == turn);
-        self.answers_of.iter_mut().filter(|a| a.arc == arc).for_each(|a| a.sent = None);
-        // The agent waits for the person's word on a tap, too.
+        if let WaitsFor::Turn(turn) = waits_for {
+            // Of the rest, only what the ARC never got, and not spoken.
+            self.answers_of.retain(|a| a.arc != arc || a.turn == turn || a.sent.is_none());
+            for a in self.answers_of.iter_mut().filter(|a| a.arc == arc) {
+                a.sent = None;
+                if a.turn != turn {
+                    a.lang = None;
+                }
+            }
+        }
+        // The agent waits for the person's word, on a tap too.
         if self.tap_running == Some(arc) || self.turn.as_ref().is_some_and(|t| t.arc == arc) {
             self.questions.iter_mut().filter(|q| q.arc == arc).for_each(|q| q.sent = None);
-        } else {
+        } else if matches!(waits_for, WaitsFor::Turn(_)) {
             self.questions.retain(|q| q.arc != arc);
         }
+        lost
     }
 
     /// The running turn of an ARC whose phone just left.
@@ -149,15 +191,16 @@ impl Hub {
         let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc) else {
             return;
         };
+        if t.goes_on() {
+            t.left = true;
+            return;
+        }
         match t.phase {
             // The person was still speaking.
             Phase::Listening => self.drop_turn(false),
             _ if t.turn == PREVIEW_TURN => self.drop_turn(false),
-            // Everything was said: it works on.
-            Phase::Finishing { .. } => t.left = true,
-            Phase::Thinking if t.work.is_some() => t.left = true,
             // Cut off in the middle of the answer: all of it again.
-            Phase::Thinking | Phase::Speaking => {
+            _ => {
                 let (turn, lang) = (t.turn, t.lang);
                 if let Some(a) = self.answers_of.iter_mut().find(|a| a.arc == arc && a.turn == turn) {
                     (a.sent, a.lang) = (None, Some(lang));
@@ -172,7 +215,12 @@ impl Hub {
     pub(super) fn end_session(&mut self, arc: [u8; 32], why: &str) {
         log::warn!("arc: the session of ARC {} is over: {why}", &hex(&arc)[..8]);
         self.arcs.remove(&arc);
+        self.batteries.remove(&arc);
         self.display.away(&arc);
+        // Later words of the agent are for nobody.
+        if let Some(asked) = self.asked.as_mut().filter(|a| a.arc == arc) {
+            asked.over = true;
+        }
         self.answers_of.retain(|a| a.arc != arc);
         self.questions.retain(|q| q.arc != arc);
         self.taps.retain(|t| t.arc != arc);
@@ -238,6 +286,8 @@ impl Hub {
                 self.answers_of.iter_mut().for_each(|a| same(&mut a.sent));
                 self.questions.iter_mut().for_each(|q| same(&mut q.sent));
                 c.missed.modules = true;
+                // Sealed, a lost part of a screen looks like anything else.
+                c.missed.screen |= c.session.seals_screens();
             }
         }
     }
@@ -336,7 +386,10 @@ impl Hub {
             if age > KEEP_ANSWER {
                 continue;
             }
-            say = a.lang.filter(|_| !quiet && age <= SPEAK_WITHIN).map(|lang| (a.turn, a.text.clone(), lang));
+            // Later words that are only shown don't silence the answer.
+            if let Some(lang) = a.lang.filter(|_| !quiet && age <= SPEAK_WITHIN) {
+                say = Some((a.turn, a.text.clone(), lang));
+            }
             let (turn, text) = (a.turn, a.text.clone());
             a.sent = self.event_sent(arc, Event::Reply { turn, text });
             self.answers_of.push(a);
@@ -346,7 +399,7 @@ impl Hub {
         if let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc) {
             t.left = false;
             // Said and not understood yet looks the same on the ARC.
-            thinks = matches!(t.phase, Phase::Finishing { .. }) || t.phase == Phase::Thinking && t.work.is_some();
+            thinks = t.goes_on();
         }
         if thinks && !quiet {
             self.state(arc, State::Thinking);
@@ -389,13 +442,18 @@ impl Hub {
             began: Instant::now(),
             late: false,
             failed: false,
+            said_after: false,
+            flushed: false,
             tts: None,
             speaking_sent: false,
+            path: None,
+            path_changes: 0,
             spoken: false,
             voiced: None,
             work: None,
             preview: Some((text, None)),
             left: false,
+            unawaited: false,
         });
         true
     }

@@ -1061,6 +1061,10 @@ impl HostPlugin for TranscriptHost {
         self.md.image_source(src, alt)
     }
 
+    fn image_failed(&self, src: &str, alt: &str) -> Option<eui_gpui::host::ImageFailed> {
+        self.md.image_failed(src, alt)
+    }
+
     fn has_image_menu(&self, cx: &App) -> bool {
         self.md.has_image_menu(cx)
     }

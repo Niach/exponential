@@ -8,7 +8,7 @@
 //! [`ArcSession::trusted`] before it goes on.
 
 use arc_proto::frame::Kind;
-use arc_proto::noise::{HandshakePayload, Responder};
+use arc_proto::noise::{HandshakePayload, Responder, WaitsFor};
 use arc_proto::relay::Envelope;
 use arc_proto::sealed::Sealed;
 use arc_proto::transport::Transport;
@@ -42,9 +42,10 @@ impl Me {
     fn respond(&self, msg1: &[u8]) -> arc_proto::Result<(Responder, Vec<u8>)> {
         #[cfg(feature = "test-vectors")]
         if let Some(e) = &self.ephemeral {
+            // chain.json's msg2, from before amendments 31.
             return Responder::respond_with_ephemeral(&self.seed, self.cert.clone(), msg1, e);
         }
-        Responder::respond(&self.seed, self.cert.clone(), msg1)
+        Responder::respond_sealing_screens(&self.seed, self.cert.clone(), msg1)
     }
 }
 
@@ -69,6 +70,11 @@ pub trait Trust: Send + Sync {
     fn is_phone(&self, _endpoint: &str) -> bool {
         false
     }
+
+    /// How `endpoint` is reached now, for the log: `direct` or `relay`.
+    fn path(&self, _endpoint: &str) -> Option<&'static str> {
+        None
+    }
 }
 
 /// What an envelope from the relay did.
@@ -79,8 +85,7 @@ pub enum Step {
     /// Send this HANDSHAKE (msg2) back.
     Reply(Envelope),
     /// The handshake finished: the ARC is trusted and the session sealed.
-    /// `waits_for` = the turn it still waits for the answer to.
-    Established { handshake_hash: [u8; 64], waits_for: Option<u32> },
+    Established { handshake_hash: [u8; 64], waits_for: WaitsFor },
     /// A decrypted sealed message.
     Opened(Sealed),
 }
@@ -123,6 +128,12 @@ impl ArcSession {
         matches!(self.hs, Hs::Sealed(..))
     }
 
+    /// Whether this session's ARC takes its screens sealed (amendments 31):
+    /// then it gets no plain one.
+    pub fn seals_screens(&self) -> bool {
+        matches!(&self.hs, Hs::Sealed(_, peer) if peer.sealed_screens)
+    }
+
     /// Whether the ARC of a sealed session is still the user's; `Ok` without one.
     pub fn trusted(&self, trust: &dyn Trust) -> Result<(), String> {
         match &self.hs {
@@ -162,7 +173,7 @@ impl ArcSession {
                 let mut refused = None;
                 let est = r.read_msg3(body, |peer| {
                     if peer.ed25519_pk != self.arc_pk {
-                        refused = Some("handshake key is not the envelope's ARC".to_string());
+                        // Another device: it says nothing about this ARC.
                         return false;
                     }
                     match trust.check(peer) {
@@ -182,9 +193,10 @@ impl ArcSession {
                             waits_for,
                         })
                     }
-                    Err(arc_proto::Error::Untrusted) => {
-                        Err(SessionError::Untrusted(refused.unwrap_or_else(|| "untrusted".into())))
+                    Err(arc_proto::Error::Untrusted) if refused.is_some() => {
+                        Err(SessionError::Untrusted(refused.unwrap_or_default()))
                     }
+                    Err(e @ arc_proto::Error::Untrusted) => Err(e.into()),
                     // Not a msg3 (a new msg1 after a reconnect): start over.
                     Err(_) => self.on_msg1(me, body),
                 }
@@ -200,6 +212,7 @@ impl ArcSession {
             arc_pk: self.arc_pk,
             kind: Kind::Handshake,
             bytes: msg2,
+            screen: false,
         }))
     }
 
@@ -213,6 +226,7 @@ impl ArcSession {
             arc_pk: self.arc_pk,
             kind: msg.link_kind(),
             bytes,
+            screen: matches!(msg, Sealed::Screen(_)),
         })
     }
 }
@@ -238,7 +252,7 @@ mod tests {
     }
 
     fn env(arc_pk: [u8; 32], kind: Kind, bytes: Vec<u8>) -> Envelope {
-        Envelope { arc_pk, kind, bytes }
+        Envelope { arc_pk, kind, bytes, screen: false }
     }
 
     #[test]
@@ -265,6 +279,8 @@ mod tests {
                 s.on_envelope(&me, &trust, &env(arc_pk, Kind::Sealed, up)).unwrap(),
                 Step::Opened(Sealed::Command(Command::Ping))
             );
+            assert!(arc.peer.sealed_screens, "this computer says that it seals its screens");
+            assert!(!s.seals_screens(), "the ARC said nothing");
             let down = s.seal(&Sealed::Event(Event::State { s: State::Idle })).unwrap();
             assert_eq!(down.kind, Kind::Sealed);
             let plain = arc.transport.open(&down.bytes).unwrap();

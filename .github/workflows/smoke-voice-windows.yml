@@ -84,6 +84,10 @@ jobs:
 
       - name: Build the smoke test
         shell: bash
+        env:
+          # As the release: the program itself needs no Visual C++ runtime, so
+          # the step without it tests only what the speech libraries need.
+          RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --locked --manifest-path apps/desktop/Cargo.toml -p etalk-engine --example voice_smoke
 
       # What most people run: windows-latest ships a Vulkan loader, so the app
@@ -109,3 +113,32 @@ jobs:
           & apps\desktop\target\release\examples\voice_smoke.exe "$env:RUNNER_TEMP\voice" --worker $exe 2>&1 | Tee-Object -Variable log | Out-Host
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not ($log -match 'runtime: CrispASR \S+ Cpu ')) { Write-Host 'the CPU runtime was not picked'; exit 1 }
+
+      # A fresh Windows: Microsoft's Visual C++ runtime is not in System32.
+      # Without it the reason is said before anything downloads; with the four
+      # files beside the program (ARC-Setup.exe puts them there) it works.
+      - name: Without the Visual C++ runtime, then with it beside the program
+        shell: pwsh
+        run: |
+          $system = 'C:\Windows\System32'
+          $dir = 'apps\desktop\target\release\examples'
+          $names = 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll'
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\vc" | Out-Null
+          foreach ($name in $names) {
+            Copy-Item "$system\$name" "$env:RUNNER_TEMP\vc\$name" -ErrorAction Stop
+            takeown /F "$system\$name" | Out-Host
+            icacls "$system\$name" /grant 'Administrators:F' | Out-Host
+            Rename-Item "$system\$name" "$name.off" -ErrorAction Stop
+          }
+          # Windows searches it too, and the runner's tools bring copies.
+          $env:PATH = "$system;C:\Windows"
+          foreach ($name in $names) {
+            if (where.exe $name 2>$null) { Write-Host "$name is still found"; exit 1 }
+          }
+          $log = & "$dir\voice_smoke.exe" "$env:RUNNER_TEMP\voice" 2>&1
+          $code = $LASTEXITCODE
+          $log | Out-Host
+          if ($code -eq 0 -or -not ($log -match 'Visual C\+\+ runtime is missing')) { Write-Host 'the missing runtime was not named'; exit 1 }
+          Copy-Item "$env:RUNNER_TEMP\vc\*.dll" $dir
+          & "$dir\voice_smoke.exe" "$env:RUNNER_TEMP\voice" 2>&1 | Out-Host
+          exit $LASTEXITCODE

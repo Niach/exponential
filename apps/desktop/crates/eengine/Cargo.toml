@@ -1,9 +1,9 @@
 [package]
 name = "eengine"
-version = "0.1.1"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
-description = "Engine: the runtime that runs Apps in every host (Exponential, the softcoded app, eDE, Spezl, exported apps). App instances, lifecycle, sources, dispatch, the outbox, consent and the capability broker over host-provided storage, identity, vault and windows; replays packages/eengine."
+description = "Engine: the runtime that runs Apps in every host (Exponential, the softcoded app, eDE, Spezl, exported apps). App instances, lifecycle, sources, dispatch, the outbox and the device ports over host-provided storage, identity, vault and windows; replays packages/eengine."
 repository = "https://github.com/Niach/exponential"
 readme = "README.md"
 # VAPP-261: consumed as a GIT dependency on `eengine-v<version>`
@@ -25,8 +25,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
 sha2 = "0.10"
-# The package file's Ed25519 (genUI leaves the crypto to its host): the ring
-# rustls already builds, no new crate.
+# A webhook trigger's HMAC: the ring rustls already builds, no new crate.
 ring = "0.17"
 url = "2.5"
 # #LOGS-2: spans around the host calls (a host without a subscriber pays
@@ -38,15 +37,12 @@ chrono = { version = "0.4.38", default-features = false, features = ["std", "clo
 eengine-core = { git = "https://github.com/Niach/exponential", tag = "eengine-core-v0.2.0" }
 # `sqlite`: SqliteRecordStore (VAPP-261), the app-records table elocal owns (#EDE-55).
 rusqlite = { workspace = true, optional = true }
-# `hub` (E2, VAPP-262): capabilities as MCP tools on an in-process MCP Proxy hub.
-emcp = { git = "https://github.com/Niach/exponential", tag = "emcp-v0.2.0", optional = true }
 # `listener` (#VAPP-325): the loopback webhook listener a desktop host runs.
 tiny_http = { version = "0.12", default-features = false, optional = true }
 
 [features]
 default = []
 sqlite = ["dep:rusqlite"]
-hub = ["dep:emcp"]
 listener = ["dep:tiny_http"]
 
 [dev-dependencies]

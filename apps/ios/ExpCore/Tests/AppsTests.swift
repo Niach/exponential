@@ -38,9 +38,10 @@ final class AppsTests: XCTestCase {
             "untitled": Apps.Copy.untitled, "import": Apps.Copy.import,
             "version": Apps.Copy.version, "noVersion": Apps.Copy.noVersion,
             "versions": Apps.Copy.versions, "head": Apps.Copy.head, "noNote": Apps.Copy.noNote,
-            "byAgent": Apps.Copy.byAgent, "viewing": Apps.Copy.viewing, "restore": Apps.Copy.restore,
+            "byAgent": Apps.Copy.byAgent, "viewing": Apps.Copy.viewing, "exitPreview": Apps.Copy.exitPreview, "restore": Apps.Copy.restore,
             "restored": Apps.Copy.restored, "restoredNote": Apps.Copy.restoredNote,
-            "publish": Apps.Copy.publish, "published": Apps.Copy.published,
+            "live": Apps.Copy.live, "publishDraft": Apps.Copy.publishDraft, "publishVersion": Apps.Copy.publishVersion,
+            "published": Apps.Copy.published,
             "publishedToast": Apps.Copy.publishedToast, "publishNothing": Apps.Copy.publishNothing,
             "migrating": Apps.Copy.migrating, "migratingOf": Apps.Copy.migratingOf, "migrationFailed": Apps.Copy.migrationFailed,
             "rollbackTitle": Apps.Copy.rollbackTitle, "rollbackBody": Apps.Copy.rollbackBody,
@@ -57,7 +58,7 @@ final class AppsTests: XCTestCase {
             "recordsOne": Apps.Copy.recordsOne, "recordsOf": Apps.Copy.recordsOf,
             "recordsNone": Apps.Copy.recordsNone, "preview": Apps.Copy.preview,
             "runEmpty": Apps.Copy.runEmpty,
-            "needsUpdate": Apps.Copy.needsUpdate,
+            "needsUpdate": Apps.Copy.needsUpdate, "needsUpdateVersion": Apps.Copy.needsUpdateVersion,
         ]
         // Every string key of `copy`, both ways.
         let strings = copy.compactMapValues { $0 as? String }
@@ -92,6 +93,9 @@ final class AppsTests: XCTestCase {
             "copySecret": Apps.Copy.Webhooks.copySecret,
         ])
         XCTAssertEqual(Apps.Copy.viewing(2), "Viewing v2")
+        XCTAssertEqual(Apps.publishLabel(1), "Publish v1")
+        XCTAssertEqual(Apps.restoreLabel(1), "Restore v1 as draft")
+        XCTAssertEqual(Apps.needsUpdateLabel(1), "v1 needs an update")
         XCTAssertEqual(Apps.Copy.restored(1, as: 4), "Restored v1 as v4")
         XCTAssertEqual(Apps.Copy.publishedToast(3), "Published v3")
         XCTAssertEqual(Apps.Copy.deleteTitle("Team dashboard"), "Delete Team dashboard?")
@@ -105,6 +109,7 @@ final class AppsTests: XCTestCase {
             "chat": Apps.Panes.chat, "preview": Apps.Panes.preview,
             "chatMinWidth": Apps.Panes.chatMinWidth, "breakpoint": Apps.Panes.breakpoint,
         ])
+        XCTAssertEqual(fixture["start"] as? [String: Double], ["maxWidth": Apps.Start.maxWidth])
         let preview = try XCTUnwrap(fixture["preview"] as? [String: Any])
         XCTAssertEqual(preview["radius"] as? Double, Apps.Preview.radius)
         XCTAssertEqual(preview["padding"] as? Double, Apps.Preview.padding)
@@ -128,6 +133,7 @@ final class AppsTests: XCTestCase {
             "webhooks": Apps.TestIds.webhooks, "webhookRow": Apps.TestIds.webhookRow,
             "webhookSecret": Apps.TestIds.webhookSecret,
             "previewScreens": Apps.TestIds.previewScreens,
+            "start": Apps.TestIds.start, "exitPreview": Apps.TestIds.exitPreview,
             "run": Apps.TestIds.run, "runMenu": Apps.TestIds.runMenu, "newMenu": Apps.TestIds.newMenu,
             "accounts": Apps.TestIds.accounts, "importUpstreams": Apps.TestIds.importUpstreams, "importUpstream": Apps.TestIds.importUpstream,
             "accountRow": Apps.TestIds.accountRow,
@@ -208,7 +214,7 @@ final class AppsTests: XCTestCase {
     }
 
     // eApps V1 (#VAPP-210): `shownVersion`, `canPublish`, `grantVersion`,
-    // `listPill` and `versionRow` replay `publishCases`.
+    // `listPill`, `editorPill`, `publishDraftLabel` and `versionRow` replay `publishCases`.
     func testPublishCases() throws {
         let block = try XCTUnwrap(try fixture()["publishCases"] as? [String: Any])
         let list = try XCTUnwrap(block["cases"] as? [[String: Any]])
@@ -226,6 +232,9 @@ final class AppsTests: XCTestCase {
             XCTAssertEqual(Apps.canPublish(app), item["canPublish"] as? Bool, name)
             XCTAssertEqual(Apps.grantVersion(app), item["grant"] as? Int, name)
             XCTAssertEqual(Apps.listPill(app), item["pill"] as? String, name)
+            XCTAssertEqual(Apps.editorPill(app), try XCTUnwrap(item["editorPill"] as? String, name), name)
+            XCTAssertNotNil(item["publishLabel"], name)
+            XCTAssertEqual(Apps.publishDraftLabel(app), item["publishLabel"] as? String, name)
             let rows = try XCTUnwrap(item["rows"] as? [[Any]])
             for row in rows {
                 let number = try XCTUnwrap(row[0] as? Int)
@@ -589,6 +598,19 @@ final class AppsTests: XCTestCase {
             let count = try XCTUnwrap(item["screens"] as? Int)
             let phone = try XCTUnwrap(item["phone"] as? Bool)
             XCTAssertEqual(Apps.screenShell(screenCount: count, phone: phone)?.rawValue, item["shell"] as? String, "\(count) phone=\(phone)")
+        }
+    }
+
+    func testScreenStepCases() throws {
+        func at(_ value: Any?) throws -> Apps.ScreenRequest? {
+            guard let item = value as? [String: Any] else { return nil }
+            return Apps.ScreenRequest(screen: try XCTUnwrap(item["screen"] as? String), params: try XCTUnwrap(item["params"] as? [String: String]))
+        }
+        for item in try cases("screenStepCases") {
+            let step = Apps.screenStep(
+                shown: try XCTUnwrap(try at(item["shown"])), previous: try at(item["previous"]), target: try XCTUnwrap(try at(item["target"]))
+            )
+            XCTAssertEqual(step.rawValue, item["step"] as? String, "\(item["$why"] ?? "")")
         }
     }
 

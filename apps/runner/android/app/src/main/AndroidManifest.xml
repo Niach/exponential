@@ -3,11 +3,11 @@
   #VAPP-267: the Android runner's manifest (the template E7 patches per bundle).
   NO capability permissions here: the Engine's capabilities declare none either
   (eengine-ffi/README.md "Capabilities (Kotlin)"). E7 writes them from the
-  package's capability manifest at the marked spot; see ../../../README.md.
+  app's device ports at the marked spot; see ../../../README.md.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- An export declares only what its scopes ask for: genUI's video (media3)
+    <!-- An export declares only what its device ports ask for: genUI's video (media3)
          merges these in; the player works without them (no wake mode, the
          network type read is guarded). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />

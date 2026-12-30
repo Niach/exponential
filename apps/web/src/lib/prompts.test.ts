@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/prompts.json"
 import {
+  DELETE_ACCOUNT_CHATS,
   deleteAccountPrompt,
   deleteActionPrompt,
   deleteFilePrompt,
@@ -264,4 +265,9 @@ describe(`web-only prompts`, () => {
     )
     expect(WEB_PROMPTS.deleteStatus(`QA`, 0).body).toBeUndefined()
   })
+})
+
+it(`web's delete-account list ends with the body's words about chats`, () => {
+  expect(DELETE_ACCOUNT_CHATS).toMatch(/^Any chats you started on a teammate's shared computer /)
+  expect(deleteAccountPrompt().body?.endsWith(` ${DELETE_ACCOUNT_CHATS}`)).toBe(true)
 })

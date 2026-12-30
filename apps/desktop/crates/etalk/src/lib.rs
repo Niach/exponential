@@ -209,7 +209,8 @@ pub enum Request {
     /// Call `id` as a remote [`Self::Call`] that only listens for now: it
     /// neither brings the voice up nor waits for it (its models are far
     /// larger than the recognizer's). For a host that shows replies as text
-    /// until the voice is there.
+    /// until the voice is there. Its replies leave as fast as they are made
+    /// (#ARC-128): this host sends them on at its own pace.
     Hear { id: String, language: String },
     /// NEW-55: caller audio of remote call `id`: base64 of i16 little-endian
     /// mono [`CALL_RATE`] samples ([`encode_pcm`]). #EXP-1941: `lost_ms` =
@@ -221,6 +222,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "is_zero")]
         lost_ms: u32,
     },
+    /// Answered [`Event::CallFlushed`] once all of remote call `id`'s audio
+    /// sent before is heard: what was said of it came out as Said by then.
+    CallFlush { id: String },
     /// NEW-55: `muted` drops call `id`'s incoming audio (no Level, no
     /// utterances); replies still play.
     CallMute { id: String, muted: bool },
@@ -384,6 +388,8 @@ pub enum Event {
     /// intake (remote) is open. Once per call; its Level, SpeechStarted
     /// and Said only follow it.
     CallListening { id: String },
+    /// [`Request::CallFlush`]'s answer.
+    CallFlushed { id: String },
     /// NEW-55: reply `id`'s audio during a remote call (never played here):
     /// base64 of i16 LE mono samples at `rate` Hz (the voice's, 24000), at
     /// most [`SPEECH_AUDIO_CHUNK_MS`] per event, between Started and Finished.
@@ -1049,6 +1055,11 @@ impl SpeechClient {
         self.send_if_running(&Request::CallAudio { id: id.into(), pcm: String::new(), lost_ms: ms });
     }
 
+    /// Ask to be told once remote call `id`'s audio so far is heard.
+    pub fn call_flush(&self, id: impl Into<String>) {
+        self.send_if_running(&Request::CallFlush { id: id.into() });
+    }
+
     /// NEW-55: mute or unmute call `id`.
     pub fn call_mute(&self, id: impl Into<String>, muted: bool) {
         self.send_if_running(&Request::CallMute { id: id.into(), muted });
@@ -1636,6 +1647,7 @@ mod tests {
             (Request::CallAudio { id: "c1".into(), pcm: encode_pcm(&[1, -2, i16::MAX, i16::MIN]), lost_ms: 0 }, r#"{"t":"callAudio","id":"c1","pcm":"AQD+//9/AIA="}"#),
             // #EXP-1941: a loss rides the same request; zero is not written.
             (Request::CallAudio { id: "c1".into(), pcm: String::new(), lost_ms: 60 }, r#"{"t":"callAudio","id":"c1","pcm":"","lostMs":60}"#),
+            (Request::CallFlush { id: "c1".into() }, r#"{"t":"callFlush","id":"c1"}"#),
             (Request::CallMute { id: "c1".into(), muted: true }, r#"{"t":"callMute","id":"c1","muted":true}"#),
             (Request::Hangup { id: "c1".into() }, r#"{"t":"hangup","id":"c1"}"#),
         ];

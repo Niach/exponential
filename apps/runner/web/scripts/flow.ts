@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// VAPP-271: the Photobook flow end to end on an `exponential bundle --target web`
+// VAPP-271: the (format 7) Photobook flow end to end on an `exponential bundle --target web`
 // export, in Chromium at the web (1280×800) and web-mobile (390×844) sizes:
 // a new album → photos through the platform picker → pages with thumbnails →
 // Export PDF → a real PDF in the app's OPFS files (and Save's download).
@@ -135,15 +135,8 @@ for (const [factor, viewport] of [[`web`, { width: 1280, height: 800 }], [`web-m
     step(`albums: empty`)
     await shot(page, factor, `albums-empty`)
 
-    // The Permissions sheet (the shell's Row when wide, its icon Button when compact).
-    if (factor === `web`) await tap(page.getByText(`Permissions`, { exact: true }).first())
-    // runner.json's compact bar: an icon-only ghost Button, the shell's last button (it carries no label).
-    else await tap(page.locator(`button`).last())
-    await page.getByText(`Pick the photos for an album.`).waitFor({ timeout: 5000 })
-    step(`permissions sheet open`)
-    await shot(page, factor, `permissions`)
-    await page.keyboard.press(`Escape`)
-    await page.getByText(`Pick the photos for an album.`).waitFor({ state: `hidden`, timeout: 5000 })
+    // Installing the app allowed its device ports: no Permissions entry.
+    if (await page.getByText(`Permissions`, { exact: true }).count()) throw new Error(`a Permissions entry`)
 
     // A new album.
     await page.getByLabel(`New album`, { exact: true }).fill(`Summer 2026`)
@@ -152,23 +145,22 @@ for (const [factor, viewport] of [[`web`, { width: 1280, height: 800 }], [`web-m
     await page.getByText(`No pages yet`).waitFor({ timeout: 10_000 })
     step(`album open`)
 
-    // Photos through the platform picker: the consent sheet asks first (photos.read).
-    const addPage = async (files: string[], caption: string, asks: boolean) => {
+    // Without a page there is nothing to export: the app's own answer.
+    await tap(page.getByRole(`button`, { name: `Export PDF` }))
+    await page.getByText(`Add a page first`).waitFor({ timeout: 10_000 })
+    await page.getByText(`Add a page first`).waitFor({ state: `hidden`, timeout: 10_000 })
+    step(`export without a page: "Add a page first"`)
+
+    // Photos through the platform picker, which opens from the press itself.
+    const addPage = async (files: string[], caption: string) => {
       await page.getByLabel(`Caption`, { exact: true }).fill(caption)
       const chooser = page.waitForEvent(`filechooser`, { timeout: 10_000 })
       await tap(page.getByRole(`button`, { name: `Add photos` }).first())
-      if (asks) {
-        const consent = page.getByRole(`button`, { name: `Continue` })
-        await consent.waitFor({ timeout: 5000 })
-        step(`consent sheet: Allow → Continue`)
-        await shot(page, factor, `consent`)
-        await tap(consent)
-      }
       await (await chooser).setFiles(files)
     }
-    await addPage(photos.slice(0, 2), `At the lake`, true)
+    await addPage(photos.slice(0, 2), `At the lake`)
     await page.getByText(`At the lake`).waitFor({ timeout: 10_000 })
-    await addPage(photos.slice(2), `Evening`, false)
+    await addPage(photos.slice(2), `Evening`)
     await page.getByText(`Evening`, { exact: true }).waitFor({ timeout: 10_000 })
     // Thumbnails: every page image decoded from an app-file: src.
     await page.waitForFunction(() => {
@@ -182,6 +174,7 @@ for (const [factor, viewport] of [[`web`, { width: 1280, height: 800 }], [`web-m
     // Export PDF → the PDF in the app's files, then Save (a download, or the save picker).
     await tap(page.getByRole(`button`, { name: `Export PDF` }))
     await page.getByText(`Summer 2026.pdf`).waitFor({ timeout: 20_000 })
+    await shot(page, factor, `album-pdf`)
     const pdfs = await opfsPdfs(page)
     if (pdfs.length === 0) throw new Error(`no PDF in OPFS`)
     for (const p of pdfs) {

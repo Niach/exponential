@@ -614,6 +614,33 @@ pub fn listed_triggers(triggers: &[Value]) -> Vec<(usize, &Value)> {
         .collect()
 }
 
+/// #EXP-2997 (agent-settings.json `listRow`): what starts an agent, on its
+/// row in Settings › Agents.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ListRowCopy {
+    pub none: String,
+    pub paused: String,
+    /// `+{count}`.
+    pub more: String,
+}
+
+/// `listRow.copy` off the fixture.
+pub static LIST_ROW_COPY: LazyLock<ListRowCopy> = LazyLock::new(|| {
+    let fixture: Value = serde_json::from_str(AGENT_SETTINGS_JSON).expect("agent-settings.json parses");
+    serde_json::from_value(fixture["listRow"]["copy"].clone()).expect("agent-settings.json listRow.copy parses")
+});
+
+/// TS `listTriggers` (`listRow.cases`): the first enabled trigger's summary
+/// and how many more are enabled.
+pub fn list_triggers(triggers: &[Value]) -> (String, usize) {
+    let mut enabled = triggers.iter().filter(|trigger| trigger["enabled"] != Value::Bool(false));
+    match enabled.next() {
+        Some(first) => (trigger_summary(first), enabled.count()),
+        None if triggers.is_empty() => (LIST_ROW_COPY.none.clone(), 0),
+        None => (LIST_ROW_COPY.paused.clone(), 0),
+    }
+}
+
 /// TS `isAssistant`.
 pub fn is_assistant_role(role: Option<&str>) -> bool {
     role == Some(crate::contract::AGENT_ROLE_ASSISTANT)
@@ -631,8 +658,9 @@ pub fn visible_agent(role: Option<&str>, owner_id: Option<&str>, me: Option<&str
 pub struct AssistantFabSpec {
     pub copy: AssistantFabCopy,
     pub widget: AssistantWidgetSpec,
-    /// #EXP-1876: the FAB circle (the mark fills it, no padding).
+    /// The FAB circle, and the brand mark on it (#EXP-3002).
     pub size: f32,
+    pub mark: f32,
     /// The FAB's distance from the content card's bottom-right corner.
     pub inset: f32,
     /// #EXP-1860: the card's bottom-right square the FAB owns (inset + size +
@@ -2033,6 +2061,17 @@ mod tests {
     }
 
     #[test]
+    fn list_triggers_matches_the_fixture() {
+        let fixture = fixture();
+        let cases = fixture["listRow"]["cases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let (text, more) = list_triggers(case["triggers"].as_array().unwrap());
+            assert_eq!(serde_json::json!({"text": text, "more": more}), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
     fn trigger_detail_matches_the_fixture() {
         let fixture = fixture();
         let cases = fixture["detailCases"].as_array().unwrap();
@@ -2288,7 +2327,7 @@ mod tests {
         assert_eq!(fab.copy.maximize, "Open full chat");
         assert_eq!(fab.copy.minimize, "Minimize");
         assert_eq!((fab.widget.min.width, fab.widget.min.height, fab.widget.radius), (480., 560., 16.));
-        assert_eq!((fab.inset, fab.size, fab.toast_lift), (16., 60., 84.));
+        assert_eq!((fab.inset, fab.size, fab.mark, fab.toast_lift), (16., 60., 32., 84.));
         // #EXP-1860: the corner the FAB owns = inset + the circle + inset.
         assert_eq!(fab.clearance, fab.inset * 2. + fab.size);
         assert_eq!((fab.entrance.duration_ms, fab.entrance.rise_y, fab.entrance.reduced_motion.fade_ms), (700, 12., 150));

@@ -291,6 +291,10 @@
           "children": []
         },
         {
+          "id": "design-systems",
+          "children": []
+        },
+        {
           "id": "settings",
           "children": []
         }
@@ -309,6 +313,10 @@
         },
         {
           "id": "new-folder",
+          "children": []
+        },
+        {
+          "id": "design-systems",
           "children": []
         },
         {

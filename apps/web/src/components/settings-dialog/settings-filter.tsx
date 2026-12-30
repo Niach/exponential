@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react"
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from "react"
 import { SETTINGS_DIALOG_TEST_IDS, settingsRowMatches } from "@exp/domain-contract/settings-dialog"
 
 // #EXP-2549 (settings-nav.json `dialog` SEARCH): a page in FILTER MODE. The
@@ -7,6 +7,12 @@ import { SETTINGS_DIALOG_TEST_IDS, settingsRowMatches } from "@exp/domain-contra
 // row's text or the page's label, case- and diacritic-folded) and the bands
 // that still hold one, and hides everything else. Re-applied whenever the
 // page's DOM changes (data arriving, a control re-rendering).
+
+const Filtering = createContext(false)
+
+/** Whether the page renders in filter mode: folded rows open, so a match in
+ *  them shows (#EXP-2973). */
+export const useSettingsFiltering = (): boolean => useContext(Filtering)
 
 /** What counts as ONE settings row on web: the app's row primitives and
  *  the genUI SettingsRow / Row a page's surface paints. */
@@ -102,7 +108,7 @@ export function SettingsFilter({
   }, [key, pageLabel])
   return (
     <div ref={ref} className="settings-filter contents">
-      {children}
+      <Filtering.Provider value={true}>{children}</Filtering.Provider>
     </div>
   )
 }

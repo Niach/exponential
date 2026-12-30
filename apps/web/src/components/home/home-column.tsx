@@ -92,20 +92,18 @@ export function HomeColumn({
   )
 }
 
-/** FEED-100: the DAWN, the big brand mark's top HALF rising over the
- *  composer (a21db0ce4): a clip of half the mark's height with the logo at
- *  its top, FADING toward the card it stands on (EXP-1314: solid for its top
- *  third, no gap). The IDE's `dawn` on every client: 440px at most, ~69% of
- *  the column (the IDE's mark-to-card ratio), 2.5% ink; phones = the natives'
- *  240pt mark (iOS `HomeDawn`, Android `DAWN_MARK`). Decoration only. */
+/** FEED-100, #EXP-3002: the DAWN, the whole brand mark, faint (2.5% ink),
+ *  centred over the composer: 160px with 28px clear under it, in a 220px
+ *  band. A window too short for the band drops it, never clips it. The IDE's
+ *  `dawn` draws the same; phones have none. Decoration only. */
 export function HomeDawn() {
   return (
     <div
       aria-hidden
       data-testid={HOME_TEST_IDS.mark}
-      className="pointer-events-none mx-auto aspect-[2/1] w-[min(440px,69%)] max-md:w-[240px] shrink-0 overflow-hidden text-foreground opacity-[0.025] [mask-image:linear-gradient(black_33%,transparent)] select-none"
+      className="pointer-events-none flex h-[220px] shrink-0 items-end justify-center pb-7 text-foreground opacity-[0.025] select-none [@media(max-height:600px)]:hidden"
     >
-      <ExponentialLogo variant="light" size={440} className="h-auto w-full" />
+      <ExponentialLogo variant="light" size={160} />
     </div>
   )
 }
@@ -141,7 +139,6 @@ export function ComposerPane({
     seed,
     onSeedConsumed,
     seedTeam: home?.seedTeam ?? null,
-    formFactor: formFactorOf(isMobile),
   })
   // #EXP-2027: `@` lists the roster of the team the send lands in.
   const { users } = useTeamUsers(model.launch.teamId)

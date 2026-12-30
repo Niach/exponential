@@ -1,6 +1,7 @@
 import { identifierMatch } from "@/lib/identifier-aliases"
 import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
+import { approvalAfterRetarget } from "@/lib/merge-train/approval"
 import {
   boards,
   issueEvents,
@@ -1062,7 +1063,7 @@ export async function recordPullRequestOpened(
           ...(args.title ? { title: args.title } : {}),
           base: args.base,
           basePullRequestId: basePullRequestId === existing.id ? null : basePullRequestId,
-          ...baseChanged(existing.base, args.base),
+          ...(await baseChanged(tx, existing, args.base)),
           // A known row keeps its chat; a row the webhook created first
           // (it beat pr_open) learns it here.
           rootSessionId: existing.rootSessionId ?? args.rootSessionId,
@@ -1178,7 +1179,8 @@ export async function applyPullRequestMerged(opts: {
       .update(pullRequests)
       .set({
         state: `merged`,
-        ...(opts.trainLanding ? {} : { mergeState: `merged` as const }),
+        // #EXP-3000: what the train composed once says nothing about a merge elsewhere.
+        ...(opts.trainLanding ? {} : { mergeState: `merged` as const, mergeHeadSha: null }),
         mergedAt: opts.mergedAt ?? new Date(),
         updatedAt: new Date(),
       })
@@ -1414,9 +1416,10 @@ export async function applyPullRequestDraft(opts: {
 }
 
 /** #FEED-307 (merge-train.json READINESS): a new base voids the stack ask and
- *  every required check that started before it. */
-function baseChanged(from: string, to: string): { mergeBaseChangedAt?: Date; mergeWithStack?: boolean } {
-  return from === to ? {} : { mergeBaseChangedAt: new Date(), mergeWithStack: false }
+ *  every required check that started before it, and the approval
+ *  (`approvalAfterRetarget`). */
+async function baseChanged(tx: Tx, pr: Pick<PullRequestRow, `id` | `base`>, to: string): Promise<Partial<PullRequestRow>> {
+  return pr.base === to ? {} : { mergeBaseChangedAt: new Date(), mergeWithStack: false, ...(await approvalAfterRetarget(tx, pr.id, to)) }
 }
 
 /** Stores `base` and the live PR it sits on; returns that stack parent. */
@@ -1435,7 +1438,7 @@ async function writeBaseInTx(
   })
   await tx
     .update(pullRequests)
-    .set({ base, basePullRequestId, ...baseChanged(row.base, base), updatedAt: new Date() })
+    .set({ base, basePullRequestId, ...(await baseChanged(tx, row, base)), updatedAt: new Date() })
     .where(eq(pullRequests.id, row.id))
   return basePullRequestId
 }

@@ -601,6 +601,8 @@ ${REVEAL_CSS}
 .xui-Markdown-image>img:dir(rtl){object-position:100% 0}
 .xui-Markdown-imageAlt{color:var(--xui-color-mutedForeground)}
 .xui-Markdown-image[data-pressable]{cursor:pointer}
+.xui-Markdown-image[data-failed]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--xui-spacing-sm);box-sizing:border-box;padding:0 var(--xui-spacing-md);background:var(--xui-color-muted);color:var(--xui-color-mutedForeground);font-size:12px;line-height:16px;text-align:center}
+.xui-Markdown-image[data-failed]>svg{width:20px;height:20px;opacity:.6}
 .xui-md-chip{display:inline-flex;align-items:center;gap:var(--xui-spacing-xs);box-sizing:border-box;height:min(var(--xui-control-badge),1lh);max-width:100%;padding:0 var(--xui-spacing-sm);border-radius:var(--xui-radius-full);border-style:solid;border-width:0;vertical-align:middle;white-space:nowrap;text-decoration:none;color:inherit;cursor:pointer}
 .xui-md-glue{white-space:nowrap}
 .xui-md-glue>.xui-md-chip{max-width:calc(100% - var(--xui-md-glue,0ch))}

@@ -6,19 +6,20 @@
 //
 // - SHARED: the desktop app and the background service of one computer use
 //   one data dir and so one sign-in and one stored key (desktop
-//   `runner/src/computer.rs` `served_dir`). A sign-in another device of the
-//   account also registered with stays while that device is in use, so last
-//   seen no earlier than the removed one, give or take `STILL_USED_MS`
-//   (#EXP-2919: removing the leftover device never signs the remaining one
-//   out, and a leftover never keeps the removed computer signed in); a merge
-//   notes the app's sign-in on both devices.
+//   `runner/src/computer.rs` `served_dir`), and older builds listed them as
+//   two devices. Remove ends the sign-in all the same: the other entry signs
+//   in again. Only the sign-in that ASKS stays, when another device in use
+//   (last seen no earlier than the removed one, give or take
+//   `STILL_USED_MS`) has it too: clearing an old entry in the app never signs
+//   that app out (#EXP-2919). A merge notes the app's sign-in on both devices.
 // - INSTALLS go with the sign-in they registered on (`installs.sign_in_id`),
 //   a viewer app's too, which stands under no device row.
 // - UNKNOWN: a computer that was away since before the links is signed out,
 //   its installs too, when it next registers or beats.
 // - A CLOUD DEVICE is deleted, never removed: its machine would run on unseen.
 import { TRPCError } from "@trpc/server"
-import { and, desc, eq, gte, inArray, isNull, like, ne, sql, type SQL } from "drizzle-orm"
+import { and, desc, eq, gte, inArray, isNull, like, ne, or, sql, type SQL } from "drizzle-orm"
+import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { apikeys, authSessions } from "@/db/auth-schema"
 import { cloudDevices, deviceRemovals, devices, deviceSignIns, installs, sessions } from "@/db/schema"
 import { parseApiKeyMetadata } from "@/lib/auth/api-key-kind"
@@ -79,21 +80,52 @@ async function usedElsewhere(
   return new Set(rows.map((row) => row.id))
 }
 
-/** The sign-ins go first: a mint and an install's registration hold their
- *  sign-in's row (`holdSignInInTx`), so what they made meanwhile ends here or
- *  is never handed out. */
-async function endSignInsInTx(tx: Tx, userId: string, signInIds: readonly string[]): Promise<void> {
+/** `inArray` as ONE parameter: a computer may have made more keys than a query
+ *  takes parameters. */
+const oneOf = (column: AnyPgColumn, ids: readonly string[]) => sql`${column} = ANY(${sql.param([...ids])}::text[])`
+
+/** `ids` with every key made under them, at any depth. Each round locks what
+ *  it found: a mint and an install's registration hold their sign-in's row
+ *  (`holdSignInInTx`), so what they made meanwhile is in the next round or is
+ *  never handed out. */
+async function withKeysUnderInTx(tx: Tx, userId: string, ids: readonly string[]): Promise<string[]> {
+  await tx
+    .select({ id: authSessions.id })
+    .from(authSessions)
+    .where(and(eq(authSessions.userId, userId), oneOf(authSessions.id, ids)))
+    .for(`update`)
+  const all = new Set(ids)
+  let from = [...ids]
+  let first = true
+  while (from.length > 0) {
+    const under = or(oneOf(apikeys.mintedBySignInId, from), oneOf(apikeys.mintedByKeyId, from))
+    const rows = await tx
+      .select({ id: apikeys.id })
+      .from(apikeys)
+      .where(and(eq(apikeys.referenceId, userId), first ? or(oneOf(apikeys.id, from), under) : under))
+      .orderBy(apikeys.id)
+      .for(`update`)
+    // The first round's own keys go round again: what they were making.
+    from = rows.map((row) => row.id).filter((id) => first || !all.has(id))
+    for (const id of from) all.add(id)
+    first = false
+  }
+  return [...all]
+}
+
+/** Ends sign-ins with the keys made under them and what registered on any of
+ *  these. */
+export async function endSignInsInTx(tx: Tx, userId: string, signInIds: readonly string[]): Promise<void> {
   if (signInIds.length === 0) return
-  const ids = [...signInIds]
-  await tx.delete(authSessions).where(and(eq(authSessions.userId, userId), inArray(authSessions.id, ids)))
-  await tx.delete(apikeys).where(and(eq(apikeys.referenceId, userId), inArray(apikeys.id, ids)))
-  await tx.delete(apikeys).where(and(eq(apikeys.referenceId, userId), inArray(apikeys.mintedBySignInId, ids)))
-  await revokeInstallsInTx(tx, and(eq(installs.userId, userId), inArray(installs.signInId, ids)))
+  const ids = await withKeysUnderInTx(tx, userId, signInIds)
+  await tx.delete(authSessions).where(and(eq(authSessions.userId, userId), oneOf(authSessions.id, ids)))
+  await tx.delete(apikeys).where(and(eq(apikeys.referenceId, userId), oneOf(apikeys.id, ids)))
+  await revokeInstallsInTx(tx, and(eq(installs.userId, userId), oneOf(installs.signInId, ids)))
 }
 
 /** Peers reach a computer, and wrap tree keys for it, through its installs.
  *  A revoked one starts over with a new identity at the next sign-in. */
-async function revokeInstallsInTx(tx: Tx, which: SQL | undefined): Promise<void> {
+export async function revokeInstallsInTx(tx: Tx, which: SQL | undefined): Promise<void> {
   const live = await tx.select({ id: installs.id }).from(installs).where(and(which, isNull(installs.revokedAt)))
   const ids = live.map((row) => row.id)
   if (ids.length === 0) return
@@ -118,25 +150,24 @@ async function endSessionKeysOnInTx(tx: Tx, machine: Machine): Promise<void> {
     .where(and(inArray(sessions.id, [...new Set(bound.map((row) => row.sessionId))]), eq(sessions.deviceId, machine.deviceId)))
   const ids = new Set(here.map((row) => row.id))
   const doomed = bound.filter((row) => ids.has(row.sessionId)).map((row) => row.id)
-  if (doomed.length > 0) await tx.delete(apikeys).where(inArray(apikeys.id, doomed))
+  if (doomed.length > 0) await tx.delete(apikeys).where(oneOf(apikeys.id, doomed))
 }
 
-/** `devices.remove` takes this first: two devices on one sign-in removed at
- *  the same moment would each see the other and keep it. */
-export async function lockRemovals(tx: Tx, userId: string): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`device-removals:${userId}`}))`)
-}
+// `devices.remove` takes this first: two devices on one sign-in removed at
+// the same moment would each see the other and keep it.
+export { lockRemovals } from "@/lib/auth/access-ends"
 
 export const REMOVE_CLOUD_DEVICE_MESSAGE = `A cloud device is deleted, not removed`
 
 /**
  * `devices.remove`, in its transaction (`lockRemovals` and
  * `lockDeviceShares` held) and BEFORE the row goes: ends the machine's
- * sign-ins and revokes its keys and installs.
+ * sign-ins and revokes its keys and installs. `askingSignInId` = the caller's.
  */
 export async function cutOffDeviceInTx(
   tx: Tx,
-  machine: Machine & { rowId: string; lastSeenAt: Date | null }
+  machine: Machine & { rowId: string; lastSeenAt: Date | null },
+  askingSignInId: string | null
 ): Promise<void> {
   const [cloud] = await tx
     .select({ id: cloudDevices.id })
@@ -147,7 +178,7 @@ export async function cutOffDeviceInTx(
 
   const mine = and(eq(deviceSignIns.userId, machine.userId), eq(deviceSignIns.deviceId, machine.deviceId))
   const linked = (await tx.select({ id: deviceSignIns.signInId }).from(deviceSignIns).where(mine)).map((row) => row.id)
-  const kept = await usedElsewhere(tx, machine, linked, machine.lastSeenAt)
+  const kept = await usedElsewhere(tx, machine, linked.filter((id) => id === askingSignInId), machine.lastSeenAt)
   await endSignInsInTx(tx, machine.userId, linked.filter((id) => !kept.has(id)))
   await endSessionKeysOnInTx(tx, machine)
   // On a shared sign-in the install may be the remaining device's app.

@@ -40,6 +40,7 @@ pub mod net;
 pub mod outbox;
 pub mod pair;
 pub mod publisher;
+pub mod save_app;
 pub mod session;
 pub mod speech;
 pub mod store;

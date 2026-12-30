@@ -696,7 +696,7 @@ fn serve<H: listener::Hearing>(input: impl BufRead, data_dir: PathBuf, hearing: 
                 let _ = listen.send(listener::Job::Call { id, language, remote, turn });
             }
             Request::Hear { id, language } => {
-                listening.begin_call(&id, true);
+                listening.begin_hear(&id);
                 shared.stop_ring(None);
                 shared.keep_call_out(None);
                 let _ = listen.send(listener::Job::Hear { id, language });
@@ -714,6 +714,9 @@ fn serve<H: listener::Hearing>(input: impl BufRead, data_dir: PathBuf, hearing: 
                 }
                 Err(err) => eprintln!("unreadable call audio ({err})"),
             },
+            Request::CallFlush { id } => {
+                let _ = listen.send(listener::Job::Flush { id });
+            }
             Request::CallMute { id, muted } => {
                 let _ = listen.send(listener::Job::Mute { id, muted });
             }
@@ -1446,6 +1449,10 @@ pub struct StreamSink {
     stopped: Mutex<bool>,
     emit: Emitter,
     clock: Arc<dyn Clock>,
+    /// How far ahead of real time it may run; `None` = the host holds the
+    /// audio back itself (#ARC-128: the more of it is there, the longer a
+    /// break on the way to the ARC may be).
+    lead: Option<Duration>,
     /// When the audio sent so far started (on `clock`), and how many samples.
     sent: Mutex<Option<(Duration, u64)>>,
 }
@@ -1471,12 +1478,12 @@ impl Clock for WallClock {
 }
 
 impl StreamSink {
-    fn new(id: &str, rate: u32, emit: Emitter) -> Self {
-        Self::with_clock(id, rate, emit, Arc::new(WallClock(Instant::now())))
+    fn new(id: &str, rate: u32, paced: bool, emit: Emitter) -> Self {
+        Self::with_clock(id, rate, paced.then_some(REMOTE_LEAD), emit, Arc::new(WallClock(Instant::now())))
     }
 
-    fn with_clock(id: &str, rate: u32, emit: Emitter, clock: Arc<dyn Clock>) -> Self {
-        StreamSink { id: id.into(), rate, stopped: Mutex::new(false), emit, clock, sent: Mutex::new(None) }
+    fn with_clock(id: &str, rate: u32, lead: Option<Duration>, emit: Emitter, clock: Arc<dyn Clock>) -> Self {
+        StreamSink { id: id.into(), rate, stopped: Mutex::new(false), emit, clock, lead, sent: Mutex::new(None) }
     }
 
     fn is_stopped(&self) -> bool {
@@ -1516,7 +1523,9 @@ impl sink::Sink for StreamSink {
     fn push(&self, samples: &[f32]) -> Result<(), String> {
         let chunk = (self.rate * etalk::SPEECH_AUDIO_CHUNK_MS / 1000).max(1) as usize;
         for part in samples.chunks(chunk) {
-            self.wait_for_lead(REMOTE_LEAD);
+            if let Some(lead) = self.lead {
+                self.wait_for_lead(lead);
+            }
             let stopped = self.stopped.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if *stopped {
                 return Ok(());
@@ -1531,7 +1540,9 @@ impl sink::Sink for StreamSink {
     }
 
     fn finish(&self) {
-        self.wait_for_lead(Duration::ZERO);
+        if self.lead.is_some() {
+            self.wait_for_lead(Duration::ZERO);
+        }
     }
 
     fn stop(&self) {
@@ -1657,7 +1668,7 @@ fn speak(loaded: &mut Loaded, shared: &Arc<Shared>, id: &str, text: &str, genera
     // hear back as echo.
     let local_call = !remote && shared.listening.in_call();
     let opened = if remote {
-        Ok(Arc::new(StreamSink::new(id, loaded.sample_rate, shared.emit.clone())) as Arc<dyn sink::Sink>)
+        Ok(Arc::new(StreamSink::new(id, loaded.sample_rate, shared.listening.paced(), shared.emit.clone())) as Arc<dyn sink::Sink>)
     } else if local_call {
         shared.set_spoken(speech_chunks(text, true).into_iter().map(str::to_string).collect());
         // The call may have hung up since: then it plays like any reply.
@@ -2038,7 +2049,7 @@ mod tests {
     fn a_remote_reply_streams_100_ms_chunks_until_stopped() {
         use sink::Sink as _;
         let (emitter, events) = recording();
-        let stream = StreamSink::new("m1", 24_000, emitter);
+        let stream = StreamSink::new("m1", 24_000, true, emitter);
         let pcm: Vec<f32> = (0..6000).map(|index| (index as f32 / 10.0).sin() * 0.5).collect();
         stream.push(&pcm).unwrap();
         let chunks: Vec<Vec<i16>> = events
@@ -2116,7 +2127,7 @@ mod tests {
                 }
             })
         };
-        let stream = StreamSink::with_clock("m1", 24_000, emitter, clock.clone());
+        let stream = StreamSink::with_clock("m1", 24_000, Some(REMOTE_LEAD), emitter, clock.clone());
         // Thirty one-second sentences, each synthesised in no time.
         for _ in 0..30 {
             stream.push(&vec![0.1; 24_000]).unwrap();
@@ -2135,7 +2146,7 @@ mod tests {
         use sink::Sink as _;
         let clock = Arc::new(FakeClock::default());
         let (emitter, events) = recording();
-        let stream = StreamSink::with_clock("m1", 24_000, emitter, clock.clone());
+        let stream = StreamSink::with_clock("m1", 24_000, Some(REMOTE_LEAD), emitter, clock.clone());
         stream.push(&vec![0.1; 24_000]).unwrap();
         stream.stop();
         let before = clock.now();
@@ -2143,6 +2154,30 @@ mod tests {
         stream.finish();
         assert_eq!(clock.now(), before, "a stopped stream waits for nothing");
         assert_eq!(events.lock().unwrap().len(), 10);
+    }
+
+    /// #ARC-128: a host that paces the reply itself gets it as fast as it is
+    /// made (an ARC is sent speech 3 s ahead).
+    #[test]
+    fn an_unpaced_reply_leaves_at_once() {
+        use sink::Sink;
+        let sent = Arc::new(Mutex::new(0));
+        let count = sent.clone();
+        let emitter: Emitter = Arc::new(move |event: &Event| {
+            if matches!(event, Event::SpeechAudio { .. }) {
+                *count.lock().unwrap() += 1;
+            }
+        });
+        let clock = Arc::new(FakeClock::default());
+        let stream = StreamSink::with_clock("m1", 24_000, None, emitter, clock.clone());
+        stream.push(&vec![0.1; 24_000 * 30]).unwrap();
+        stream.finish();
+        assert_eq!((clock.now(), *sent.lock().unwrap()), (Duration::ZERO, 300));
+        let listening = listener::Listening::default();
+        listening.begin_call("c1", true);
+        assert!(listening.paced());
+        listening.begin_hear("c2");
+        assert!(listening.remote_call() && !listening.paced());
     }
 
     /// EXP-1930 (voice-engine-speak-2): a voice that will be tried again

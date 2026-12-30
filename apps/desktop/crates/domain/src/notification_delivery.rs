@@ -33,6 +33,11 @@ pub mod copy {
     pub const ASSISTANT: &str = "Personal Assistant";
     pub const TEMPORARY: &str = "Temporary sessions";
     pub const AGENTS_BAND: &str = "Team agents";
+    pub const EMAIL_UNAVAILABLE: &str = "Email notifications unavailable";
+    pub const EMAIL_UNAVAILABLE_HINT: &str = "Your server administrator needs to set up email delivery.";
+    pub const EMAIL_SETUP: &str = "Setup details";
+    pub const EMAIL_SETUP_BODY: &str = "Set AWS_SES_REGION or SMTP_HOST on the server.";
+    pub const EMAIL_SAVED: &str = "Saved preferences";
 }
 
 /// The fixture's `channels` (Android; mirrored for the ×4 replay).
@@ -448,6 +453,11 @@ mod tests {
         assert_eq!(c["assistant"], json!(copy::ASSISTANT));
         assert_eq!(c["temporary"], json!(copy::TEMPORARY));
         assert_eq!(c["agentsBand"], json!(copy::AGENTS_BAND));
+        assert_eq!(c["emailUnavailable"], json!(copy::EMAIL_UNAVAILABLE));
+        assert_eq!(c["emailUnavailableHint"], json!(copy::EMAIL_UNAVAILABLE_HINT));
+        assert_eq!(c["emailSetup"], json!(copy::EMAIL_SETUP));
+        assert_eq!(c["emailSetupBody"], json!(copy::EMAIL_SETUP_BODY));
+        assert_eq!(c["emailSaved"], json!(copy::EMAIL_SAVED));
         let ch = &f["channels"];
         assert_eq!(ch["assistant"], json!({"id": channels::ASSISTANT_ID, "name": channels::ASSISTANT_NAME}));
         assert_eq!(ch["temporary"], json!({"id": channels::TEMPORARY_ID, "name": channels::TEMPORARY_NAME}));

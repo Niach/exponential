@@ -9,11 +9,10 @@ import {
   sql,
 } from "drizzle-orm"
 import {
+  agents,
   attachments,
   comments,
-  conversations,
   messages,
-  sessionIssues,
   sessions,
   emailBounces,
   issueDrafts,
@@ -25,17 +24,20 @@ import {
   verifications,
 } from "@/db/schema"
 import type { db as Database } from "@/db/connection"
+import { lockTeamAgentsInTx } from "@/lib/agents/leaver"
+import { recordCloudDeviceDeletionsInTx } from "@/lib/cloud/deletions"
 import { closeAskMirrorsOf } from "@/lib/sessions/bus"
 import { hostedByCondition } from "@/lib/sessions/host"
 import { END_LINES, KILL_REASONS, postEndLinesInTx } from "@/lib/sessions/end-reasons"
 import type { Tx } from "@/lib/sessions/tx"
-import { inSessions } from "@/lib/sessions/messages"
+import { followStartersInTx } from "@/lib/sessions/messages"
 import { collectTeamStorageKeys } from "@/lib/storage/team-storage-keys"
 import { collectAttachmentStorageKeys } from "@/lib/storage/issue-attachments"
 import {
   findActiveSubscriptionsForTeams,
   type CancellableSubscription,
 } from "@/lib/billing/creem-subscriptions"
+import { deletePlaceholdersIfOrphaned, seatInvitedAsMembers } from "@/lib/placeholder-members"
 import {
   ANONYMIZED_MENTION_HANDLE,
   replaceMentionTokens,
@@ -50,6 +52,8 @@ export type MembershipRow = {
   teamId: string
   userId: string
   role: string
+  /** Nobody can sign in to it: an invited or imported person who never came. */
+  placeholder?: boolean
 }
 
 /**
@@ -64,7 +68,10 @@ export type MembershipRow = {
  * - `solo`: the user is the entire membership (their personal team +
  *   solo teams). These are deleted along with the account so no orphaned
  *   data survives — the privacy policy promises deletion of "all associated
- *   data".
+ *   data". Placeholders don't make a team shared: nobody could take it over,
+ *   and the refusal named "members" its owner never had. Only for its real
+ *   sole owner: where a placeholder was invited as an OWNER the team waits
+ *   for them, as before.
  */
 export function classifyTeamsForUserDeletion(
   memberships: MembershipRow[],
@@ -90,10 +97,59 @@ export function classifyTeamsForUserDeletion(
     const isOwner = mine.some((r) => r.role === `owner`)
     const otherOwnerExists = others.some((r) => r.role === `owner`)
     if (isOwner && !otherOwnerExists) {
-      stranded.push(teamId)
+      const alone = others.every((r) => r.placeholder) && !mine.some((r) => r.placeholder)
+      ;(alone ? solo : stranded).push(teamId)
     }
   }
   return { stranded, solo }
+}
+
+/** Everyone in the teams `userId` belongs to. A placeholder with a login or a
+ *  session is somebody already, whatever its flag still says (the claim
+ *  follows the sign-in, `claimPlaceholder`). */
+async function readMemberships(tx: Tx, userId: string): Promise<MembershipRow[]> {
+  const myTeamIds = tx
+    .select({ id: teamMembers.teamId })
+    .from(teamMembers)
+    .where(eq(teamMembers.userId, userId))
+  return tx
+    .select({
+      teamId: teamMembers.teamId,
+      userId: teamMembers.userId,
+      role: teamMembers.role,
+      placeholder: sql<boolean>`(users.placeholder_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.user_id = users.id)
+        AND NOT EXISTS (SELECT 1 FROM auth_sessions s WHERE s.user_id = users.id))`,
+    })
+    .from(teamMembers)
+    .innerJoin(users, eq(users.id, teamMembers.userId))
+    .where(inArray(teamMembers.teamId, myTeamIds))
+}
+
+/** The person's ownerships end one after the other with every other change of
+ *  a role or a leave there (`lockTeamMembers`, lib/trpc/team-members.ts), and
+ *  their own seat comes before anybody else's, as everywhere. */
+async function lockOwnerSeats(tx: Tx, userId: string): Promise<void> {
+  await tx.execute(sql`
+    SELECT pg_advisory_xact_lock(hashtext('team_members:' || owned.team_id))
+    FROM (SELECT team_id FROM team_members WHERE user_id = ${userId} AND role = 'owner' ORDER BY team_id) owned`)
+  await tx.execute(sql`SELECT id FROM team_members WHERE user_id = ${userId} AND role = 'owner' ORDER BY id FOR UPDATE`)
+}
+
+/** Until the transaction ends nobody can join `teamIds`, take over a
+ *  placeholder's seat there or sign in as one. Whoever was faster is read as
+ *  a real member afterwards; one statement per lock, so each sees what the
+ *  one before it waited for. The seats have their own: taking one over
+ *  (`mergePlaceholderIntoUser`) changes only `user_id`, which the team's lock
+ *  doesn't stop; today a trigger's lock on `users` happens to. */
+async function lockTeamsForDeletion(tx: Tx, teamIds: string[]): Promise<void> {
+  const ids = sql.join(teamIds.map((id) => sql`${id}::uuid`), sql`, `)
+  await tx.execute(sql`SELECT id FROM teams WHERE id IN (${ids}) ORDER BY id FOR UPDATE`)
+  await tx.execute(sql`SELECT id FROM team_members WHERE team_id IN (${ids}) ORDER BY id FOR UPDATE`)
+  await tx.execute(sql`
+    SELECT id FROM users
+    WHERE placeholder_at IS NOT NULL AND id IN (SELECT user_id FROM team_members WHERE team_id IN (${ids}))
+    ORDER BY id FOR UPDATE`)
 }
 
 /**
@@ -107,7 +163,8 @@ export function classifyTeamsForUserDeletion(
  * 2. Delete the GitHub repo grants this user proved (the FK would only null
  *    them out, leaving permanently unreachable rows that keep entitling the
  *    team to browse/connect the departed user's private repos).
- * 3. Delete teams whose entire membership is just this user.
+ * 3. Delete teams whose entire membership is just this user, or this user
+ *    and placeholders (whose `users` rows go too once nothing names them).
  *
  * 4. Anonymize `@<email>` mentions of the departing user in surviving issue
  *    descriptions and comment bodies (REV2-37), and delete the email residue
@@ -144,20 +201,21 @@ export async function guardAndCleanupTeamsForUserDeletion(
   /** #EXP-2335: each ended session's kill reason (the relay fan-out after commit). */
   endedKillReasons: Map<string, string>
 }> {
-  const myTeamIds = tx
-    .select({ id: teamMembers.teamId })
-    .from(teamMembers)
-    .where(eq(teamMembers.userId, userId))
-  const memberships = await tx
-    .select({
-      teamId: teamMembers.teamId,
-      userId: teamMembers.userId,
-      role: teamMembers.role,
-    })
-    .from(teamMembers)
-    .where(inArray(teamMembers.teamId, myTeamIds))
-
-  const { stranded, solo } = classifyTeamsForUserDeletion(memberships, userId)
+  await lockOwnerSeats(tx, userId)
+  let memberships = await readMemberships(tx, userId)
+  let { stranded, solo } = classifyTeamsForUserDeletion(memberships, userId)
+  // Only the teams about to go are locked (a shared one stays writable), and
+  // what is true is read again behind the locks.
+  const locked = new Set<string>()
+  while (stranded.length === 0 && solo.some((id) => !locked.has(id))) {
+    await lockTeamsForDeletion(tx, solo)
+    for (const id of solo) locked.add(id)
+    memberships = await readMemberships(tx, userId)
+    ;({ stranded, solo } = classifyTeamsForUserDeletion(memberships, userId))
+  }
+  const placeholderIds = [
+    ...new Set(memberships.filter((row) => row.placeholder && solo.includes(row.teamId)).map((row) => row.userId)),
+  ]
 
   if (stranded.length > 0) {
     const rows = await tx
@@ -174,6 +232,13 @@ export async function guardAndCleanupTeamsForUserDeletion(
       code: `BAD_REQUEST`,
       message: `${subject} the only owner of ${names}, which still ${rows.length === 1 ? `has` : `have`} other members. Transfer ownership or remove those members ${tail}.`,
     })
+  }
+
+  // Whom they invited as an owner and who has not joined stays as a member
+  // where another owner has; with none, the team is that person's to take over.
+  const joinedOwner = (teamId: string) => memberships.some((row) => row.teamId === teamId && row.userId !== userId && row.role === `owner` && !row.placeholder)
+  for (const row of memberships) {
+    if (row.userId === userId && row.role === `owner` && joinedOwner(row.teamId)) await seatInvitedAsMembers(tx, row.teamId, userId)
   }
 
   // EXP-445/1291: sessions that span TWO accounts — the requester who
@@ -196,40 +261,51 @@ export async function guardAndCleanupTeamsForUserDeletion(
   // the session's machine that shares the session's team
   // (`lib/sessions/host.ts`, FEED-148).
   const hostOfSession = sql`(SELECT d.user_id FROM devices d WHERE d.device_id = ${sessions.deviceId} AND d.user_id <> ${userId} AND ${sessions.teamId} = ANY(d.shared_team_ids) ORDER BY d.created_at, d.id LIMIT 1)`
+  const handedOver = and(
+    eq(sessions.userId, userId),
+    sql`NOT EXISTS (SELECT 1 FROM devices d WHERE d.device_id = ${sessions.deviceId} AND d.user_id = ${userId})`,
+    sql`EXISTS ${hostOfSession}`
+  )
+  const roots = await tx
+    .select({
+      id: sessions.id,
+      teamId: sessions.teamId,
+      talk: sql<boolean>`(${sessions.agentId} IS NOT NULL OR ${sessions.appId} IS NOT NULL)`,
+      sandboxed: sql<boolean>`EXISTS (SELECT 1 FROM sessions s WHERE s.root_id = ${sessions.id} AND s.sandboxed)`,
+    })
+    .from(sessions)
+    .where(and(handedOver, isNull(sessions.parentId)))
+  // Their chat with an agent or an app leaves it first (the host may have one
+  // of their own) and ends here; the next message opens a new one.
+  const talks = roots.filter((row) => row.talk).map((row) => row.id)
+  if (talks.length > 0) {
+    for (const teamId of [...new Set(roots.filter((row) => row.talk).map((row) => row.teamId))].sort()) await lockTeamAgentsInTx(tx, teamId)
+    await tx.update(agents).set({ groupChatId: null }).where(inArray(agents.groupChatId, talks))
+    await tx.update(sessions).set({ agentId: null, appId: null }).where(inArray(sessions.rootId, talks))
+  }
+  // What ran in the sandbox for them is over: kept to read, never gone on with.
+  const over = roots.filter((row) => row.sandboxed).map((row) => row.id)
   const requested = await tx
     .update(sessions)
     .set({ userId: hostOfSession, updatedAt: now })
-    .where(
-      and(
-        eq(sessions.userId, userId),
-        sql`NOT EXISTS (SELECT 1 FROM devices d WHERE d.device_id = ${sessions.deviceId} AND d.user_id = ${userId})`,
-        sql`EXISTS ${hostOfSession}`
-      )
-    )
+    .where(handedOver)
     .returning({ id: sessions.id })
   if (requested.length > 0) {
     const ids = requested.map((row) => row.id)
-    await tx
-      .update(messages)
-      .set({
-        ownerId: sql`(SELECT s.user_id FROM conversations c JOIN sessions s ON s.id = c.session_id WHERE c.id = ${messages.conversationId})`,
-      })
-      .where(inSessions(ids))
-    await tx
-      .update(sessionIssues)
-      .set({ ownerId: sql`(SELECT s.user_id FROM sessions s WHERE s.id = ${sessionIssues.sessionId})` })
-      .where(inArray(sessionIssues.sessionId, ids))
-    // The conversation row too: it cascades with its owner and takes every
-    // message with it.
-    await tx
-      .update(conversations)
-      .set({ ownerId: sql`(SELECT s.user_id FROM sessions s WHERE s.id = ${conversations.sessionId})` })
-      .where(inArray(conversations.sessionId, ids))
+    await followStartersInTx(tx, ids)
+    const trees = [...new Set([...talks, ...over])]
     const ended = await tx
       .update(sessions)
       .set({ status: `ended`, endedAt: now, endReason: `stopped`, busy: false, needsInput: false })
-      .where(and(inArray(sessions.id, ids), ne(sessions.status, `ended`), isNull(sessions.agentId)))
+      .where(
+        and(
+          or(inArray(sessions.id, ids), trees.length > 0 ? inArray(sessions.rootId, trees) : undefined),
+          ne(sessions.status, `ended`),
+          isNull(sessions.agentId)
+        )
+      )
       .returning({ id: sessions.id })
+    if (over.length > 0) await tx.update(sessions).set({ endReason: `handed_over` }).where(inArray(sessions.id, over))
     endedSessionIds.push(...ended.map((row) => row.id))
     // #EXP-2335: each says why it ended (it has no summary of its own).
     await postEndLinesInTx(tx, ended.map((row) => row.id), END_LINES.starterDeleted)
@@ -336,6 +412,8 @@ export async function guardAndCleanupTeamsForUserDeletion(
       .where(inArray(teams.id, soloToDelete))
       .returning({ id: teams.id })
     deletedTeamIds = deleted.map((d) => d.id)
+    // Their names and addresses came from this person (EXP-1132).
+    await deletePlaceholdersIfOrphaned(tx, placeholderIds)
   }
 
   if (email) {
@@ -351,6 +429,18 @@ export async function guardAndCleanupTeamsForUserDeletion(
     endedSessionIds,
     endedKillReasons,
   }
+}
+
+/**
+ * The LAST step of deleting a person: their `users` row, with what is left of
+ * their cloud device recorded for its host in the same transaction (the row's
+ * cascade takes `cloud_devices` along, and the host hears nothing of a
+ * cascade). Every deletion of a real account goes through here; call
+ * `kickCloudScheduler()` once it committed.
+ */
+export async function deleteUserRowInTx(tx: Tx, userId: string): Promise<void> {
+  await recordCloudDeviceDeletionsInTx(tx, userId)
+  await tx.delete(users).where(eq(users.id, userId))
 }
 
 /** Escape a LIKE/ILIKE pattern operand (emails may legally contain `_`). */

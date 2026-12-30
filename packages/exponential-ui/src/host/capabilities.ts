@@ -1,9 +1,7 @@
 // VAPP-260 (format version 5, docs/package-format.md "Capabilities", spec
-// docs/spec/apps.md §2.2.2): a package's CAPABILITY MANIFEST, the ceiling of
-// what its UI and agents may reach through the Engine's broker. Only the
-// declaration lives here; the catalog's tools and consent are the Engine's
-// (packages/eengine fixtures/capabilities.json). Pure; the Rust core mirrors
-// it (host::capabilities).
+// docs/spec/apps.md §2.2.2): a package's CAPABILITY MANIFEST. The converter
+// reads it (convert6to7.ts): a format 7 app declares ports instead. Pure; the
+// Rust core mirrors it (host::capabilities).
 
 import type { PackageIssue } from "./package"
 

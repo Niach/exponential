@@ -58,6 +58,9 @@ pub(crate) fn window_key(screen: &Screen, chat_root: impl Fn(&str) -> Option<Str
         Screen::Repository { repository_id } => format!("repository:{repository_id}"),
         // An app's run view and its editor are one page (one tab before).
         Screen::AppRun { app } | Screen::App { app } => format!("app:{app}"),
+        Screen::DesignSystems { team_id } => format!("design-systems:{team_id}"),
+        // #EXP-3001: a design system's page and its editor are one page.
+        Screen::DesignSystem { id } | Screen::DesignSystemEditor { id } => format!("design-system:{id}"),
         Screen::IssueDraft { draft_id, .. } => format!("draft:{draft_id}"),
         Screen::NewItem { team_id, kind } => format!("new-{}:{team_id}", new_item_word(*kind)),
         Screen::CiRun { run_id, .. } => format!("ci:{run_id}"),
@@ -101,6 +104,8 @@ pub(crate) fn screen_of_key(key: &str) -> Option<Screen> {
         "repository" => with_id(Screen::Repository { repository_id: id.clone() }),
         // The run view: reopening the editor would start its live session.
         "app" => with_id(Screen::AppRun { app: id.clone() }),
+        "design-systems" => with_id(Screen::DesignSystems { team_id: id.clone() }),
+        "design-system" => with_id(Screen::DesignSystem { id: id.clone() }),
         "draft" => with_id(Screen::IssueDraft { draft_id: id.clone(), board_id: String::new(), status_id: None }),
         "ci" => with_id(Screen::CiRun { run_id: id.clone(), job: None }),
         "home" => Some(Screen::Home),
@@ -129,6 +134,8 @@ pub(crate) fn kind_and_icon(screen: &Screen) -> (&'static str, &'static str) {
         Screen::DeviceSettings { .. } => ("device-settings", "nav-settings"),
         Screen::Repository { .. } => ("repository", "action-repository"),
         Screen::AppRun { .. } | Screen::App { .. } => ("app", "nav-apps"),
+        Screen::DesignSystems { .. } => ("design-systems", "settings-design-systems"),
+        Screen::DesignSystem { .. } | Screen::DesignSystemEditor { .. } => ("design-system", "settings-design-systems"),
         Screen::IssueDraft { .. } => ("draft", "nav-create-issue"),
         Screen::NewItem { .. } => ("new", "ui-add"),
         Screen::CiRun { .. } => ("ci", "ci-running"),
@@ -519,6 +526,7 @@ mod tests {
         assert_eq!(window_key(&Screen::Session { session_id: "lone".into() }, root).as_deref(), Some("session:lone"));
         // An app's run view and editor are one page.
         assert_eq!(window_key(&Screen::App { app: "a".into() }, no_chat), window_key(&Screen::AppRun { app: "a".into() }, no_chat));
+        assert_eq!(window_key(&Screen::DesignSystemEditor { id: "d".into() }, no_chat), window_key(&Screen::DesignSystem { id: "d".into() }, no_chat));
         assert_eq!(window_key(&Screen::ExponentialUiKitchenSink, no_chat), None);
         assert_eq!(window_key(&Screen::Home, no_chat).as_deref(), Some("home"));
     }
@@ -533,6 +541,8 @@ mod tests {
             Screen::Device { device_id: String::new() },
             Screen::Device { device_id: "d1".into() },
             Screen::AppRun { app: "slug".into() },
+            Screen::DesignSystems { team_id: "t1".into() },
+            Screen::DesignSystem { id: "d1".into() },
             Screen::CiRun { run_id: "r1".into(), job: None },
             Screen::Home,
             Screen::NeedsYou,
@@ -579,6 +589,8 @@ mod tests {
             Screen::AppRun { app: String::new() },
             Screen::IssueDraft { draft_id: String::new(), board_id: String::new(), status_id: None },
             Screen::NewItem { team_id: String::new(), kind: NewItemKind::Board },
+            Screen::DesignSystems { team_id: String::new() },
+            Screen::DesignSystem { id: String::new() },
             Screen::CiRun { run_id: String::new(), job: None },
             Screen::Home,
             Screen::NeedsYou,

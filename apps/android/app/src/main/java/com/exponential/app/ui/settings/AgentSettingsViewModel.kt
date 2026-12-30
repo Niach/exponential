@@ -130,6 +130,24 @@ class AgentSettingsViewModel @Inject constructor(
         }
     }.flowOn(Dispatchers.Default).stateIn<List<SessionTree.AgentRow>?>(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** #EXP-2997 (agent-settings.json `listRow`): what starts an agent and the
+     *  device it runs on; null device = none, or not the viewer's to see. */
+    data class AgentStart(val triggers: AgentSettings.ListedTriggers, val device: String?)
+
+    /** Each synced agent's [AgentStart], by id. */
+    val starts: StateFlow<Map<String, AgentStart>> = combine(
+        dbFlow.scopedQuery(emptyList<AgentDefinitionEntity>()) { it.agentDefinitionDao().observeAll() },
+        steerDeviceFlow(dbFlow, teamId, screenUserId),
+    ) { defs, devices ->
+        val labels = devices.orEmpty().associate { it.deviceId to it.deviceLabel }
+        defs.associate { def ->
+            def.id to AgentStart(
+                AgentSettings.listTriggers(parseAgentTriggers(def.triggers)),
+                (def.runnerDefaults.deviceId ?: def.deviceId).ifEmpty { null }?.let(labels::get)?.ifBlank { null },
+            )
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     /** #EXP-1735: the Lead Assistant row: its options (null id = None) and
      *  value (the lead's member, null = none). #EXP-1788: [known] = false
      *  until `agents.lead` answered (the row stays disabled, like the IDE). */

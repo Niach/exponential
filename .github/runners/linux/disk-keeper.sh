@@ -31,7 +31,12 @@
 #        removed by size (2026-12-15: the cap took the 22 GB hosted-repo cache
 #        fetched 2 h before and every CI job re-cloned it); the age rule above
 #        takes stale ones. Still over with nothing left to trim, it logs
-#        `cap: CI caches still over cap: N GB in git caches in use`;
+#        `cap: CI caches still over cap: N GB in git caches in use`.
+#        #ARC-57 (2026-12-29: the cap trimmed desktop-touched-target under the job
+#        building in it): a CI target whose job holds its `<target>.lock`, or that
+#        a process works in, is left out whole; each artifact goes only under that
+#        lock, so a job that starts after the list was made keeps its output too.
+#        Targets left that way are named in the `still over cap` line;
 #      - each shared target (CARGO_TARGET_DIR, every <repos>/<org>/<repo>.cargo-target)
 #        at DISK_KEEPER_SHARED_CAP_GB (45);
 #      - the lanes' own targets together (EXP_OWN_TARGET_ROOT, ~/.cache/exp-targets)
@@ -287,6 +292,16 @@ busy_now() {
   done
   return 1
 }
+# with_job_lock <target> <command…>: runs it while holding the job's own
+# `<target>.lock` (the lock busy_now looks at), 75 and nothing run when a job
+# holds it. A job that comes meanwhile waits for the command. No lock file = no
+# job ever took one: the command just runs. (#ARC-57)
+with_job_lock() {
+  local t="$1"
+  shift
+  [ -e "$t.lock" ] || { "$@"; return; }
+  ( flock -n 9 || exit 75; "$@" ) 9<"$t.lock"
+}
 # The CI jobs' cargo targets: a dir one or two levels under ~/.cache/*-ci/
 # holding a CACHEDIR.TAG cargo wrote or cargo's .rustc_info.json (exp-ci's
 # desktop-touched-target has no tag), NUL-separated.
@@ -311,7 +326,8 @@ ci_caps() {
     kb="$(kb_of "$d")"
     [ "$kb" -gt $((CI_TARGET_GB * 1048576)) ] || continue
     if busy_now "$d"; then log "skipped CI target $d ($(human "$kb")): a job works in it"; continue; fi
-    remove "$d"
+    with_job_lock "$d" remove "$d"
+    [ $? -eq 75 ] && log "skipped CI target $d ($(human "$kb")): a job works in it"
   done < <(ci_targets)
 }
 ci_caps
@@ -340,7 +356,7 @@ gb_kb() { awk -v g="$1" 'BEGIN { printf "%d", g * 1048576 }'; }
 profiles_of() {
   find "$1" -mindepth 2 -maxdepth 3 \( -type d -name deps -o -type f -name .cargo-lock \) -printf '%h\0' 2>/dev/null | sort -zu
 }
-# One line per artifact of <target>'s free profiles: "<newest mtime>\t<kb>\t<path>",
+# One line per artifact of <target>'s free profiles: "<newest mtime>\t<kb>\t<target>\t<path>",
 # nothing written in the last CAP_MIN_AGE_MIN minutes, no profile a build holds.
 cargo_units() {
   local t="$1" p cutoff
@@ -348,7 +364,7 @@ cargo_units() {
   while IFS= read -r -d '' p; do
     if building "$p"; then log "cap: skipped $p: a build holds its lock" >&2; continue; fi
     find "$p/deps" "$p/examples" "$p/build" "$p/incremental" -type f -printf '%T@\t%k\t%p\n' 2>/dev/null \
-      | awk -F'\t' -v p="$p" -v cutoff="$cutoff" '
+      | awk -F'\t' -v p="$p" -v target="$t" -v cutoff="$cutoff" '
         {
           rel = substr($3, length(p) + 2); n = split(rel, a, "/"); u = ""
           if (n < 2) next
@@ -357,7 +373,7 @@ cargo_units() {
           if (!(u in t) || $1 > t[u]) t[u] = $1
           k[u] += $2
         }
-        END { for (u in t) if (t[u] < cutoff) printf "%d\t%d\t%s\n", t[u], k[u], u }'
+        END { for (u in t) if (t[u] < cutoff) printf "%d\t%d\t%s\t%s\n", t[u], k[u], target, u }'
   done < <(profiles_of "$t")
 }
 # The own targets' artifacts (cargo_units), none of a target whose marker's
@@ -373,20 +389,35 @@ own_units() {
     cargo_units "$t"
   done < <(find "$OWN_ROOT" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{16}' -print0 2>/dev/null)
 }
-# cap_pool <label> <cap kb> <total kb> [<still over: what holds the rest>]:
+# The CI targets the size cap leaves to their jobs this run, newline-separated.
+CI_HELD=""
+ci_held() { case $'\n'"$CI_HELD" in *$'\n'"$1"$'\n'*) return 0 ;; esac; return 1; }
+hold_ci() { CI_HELD="$CI_HELD$1"$'\n'; log "cap: skipped CI target $1: a job works in it"; }
+# cap_pool <label> <cap kb> <total kb> [<still over: what holds the rest> [ci]]:
 # removes the units on stdin, oldest first, until the total is under the cap;
 # still over with nothing left to trim = said (with the 4th argument).
+# `ci`: each unit goes under its target's job lock; a target whose job holds it
+# by now (the list is older) is left for the next run.
 cap_pool() {
-  local label="$1" cap="$2" total="$3" rest="${4:-}" ts kb path n=0 freed=0
+  local label="$1" cap="$2" total="$3" rest="${4:-}" ci="${5:-}" ts kb t path n=0 freed=0
   if [ "$total" -le "$cap" ]; then return 0; fi
   log "cap: $label $(human "$total") over $(human "$cap"): oldest output first"
-  while IFS=$'\t' read -r ts kb path; do
+  while IFS=$'\t' read -r ts kb t path; do
     [ "$total" -le "$cap" ] && break
     [ -e "$path" ] || continue
-    remove "$path"
+    if [ -n "$ci" ]; then
+      ci_held "$t" && continue
+      with_job_lock "$t" remove "$path"
+      if [ $? -eq 75 ]; then hold_ci "$t"; continue; fi
+    else
+      remove "$path"
+    fi
     total=$((total - kb)); freed=$((freed + kb)); n=$((n + 1))
   done < <(sort -n)
   log "cap: $label $([ "$MODE" = dry-run ] && echo "would free" || echo freed) $(human "$freed") in $n artifacts, now $(human "$total")"
+  if [ -n "$ci" ] && [ -n "$CI_HELD" ]; then
+    rest="${rest:+$rest; }targets in use, left for the next run: $(printf '%s' "$CI_HELD" | paste -sd ' ')"
+  fi
   [ "$total" -gt "$cap" ] && log "cap: $label still over cap${rest:+: $rest}"
   return 0
 }
@@ -411,8 +442,14 @@ size_caps() {
       # before, every job re-cloned it); the age rule (step 0) takes stale ones.
       local git_kb=0
       [ -d "$HOME/.cache/exponential-ci" ] && git_kb="$(find "$HOME/.cache/exponential-ci/mirrors" "$HOME/.cache/exponential-ci/ecode" -mindepth 1 -maxdepth 1 -type d -name '*.git' -user "$ME" -print0 2>/dev/null | xargs -0 -r du -sk 2>/dev/null | awk '{ s += $1 } END { printf "%d", s }')"
-      while IFS= read -r -d '' t; do cargo_units "$t"; done < <(ci_targets) \
-        | cap_pool "CI caches" "$ci_cap" "$total" "$(human "${git_kb:-0}") in git caches in use"
+      # Not cargo's lock alone (cargo_units): it is free between two cargo
+      # commands of one job, the job's own `<target>.lock` is not (#ARC-57).
+      local -a free_targets=()
+      while IFS= read -r -d '' t; do
+        if busy_now "$t"; then hold_ci "$t"; else free_targets+=("$t"); fi
+      done < <(ci_targets)
+      for t in ${free_targets[@]+"${free_targets[@]}"}; do cargo_units "$t"; done \
+        | cap_pool "CI caches" "$ci_cap" "$total" "$(human "${git_kb:-0}") in git caches in use" ci
     fi
   fi
   # The lanes' own targets, one pool; a target its lane.sh works in is held.
@@ -578,7 +615,11 @@ for t in ${SCRATCH[@]+"${SCRATCH[@]}"}; do
   low || break
   [ "$t" = "$SHARED_TARGET" ] && continue
   grep -qs 'created by cargo' "$t/CACHEDIR.TAG" || continue
-  if untouched "$t" 2 && ! in_use "$t"; then remove "$t"; fi
+  # A CI job's target is among these (~/.cache/*-ci/<target>): never under its job.
+  if untouched "$t" 2 && ! in_use "$t"; then
+    with_job_lock "$t" remove "$t"
+    [ $? -eq 75 ] && log "skipped $t: a job holds its .lock"
+  fi
 done
 
 # 2b. #EXP-2570: whole session dirs ~/.cache/exp-<8 hex>[-…] of ended sessions.
@@ -643,7 +684,10 @@ ignored() { git -C "$1" check-ignore -q "${2#"$1"/}/" 2>/dev/null; }
 
 if low; then
   for t in ${SCRATCH[@]+"${SCRATCH[@]}"}; do
-    [ -d "$t" ] && [ "$t" != "$SHARED_TARGET" ] && grep -qs 'created by cargo' "$t/CACHEDIR.TAG" && clean_cargo_target "$t"
+    if [ -d "$t" ] && [ "$t" != "$SHARED_TARGET" ] && grep -qs 'created by cargo' "$t/CACHEDIR.TAG"; then
+      with_job_lock "$t" clean_cargo_target "$t"
+      [ $? -eq 75 ] && log "skipped $t: a job holds its .lock"
+    fi
     low || break
   done
 fi

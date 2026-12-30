@@ -956,13 +956,27 @@ pub struct CsvImportCopy {
     pub row_issue: String,
     /// `+{n} more`.
     pub more_issues: String,
-    /// `{n} of {total} rows ready`.
+    /// #EXP-2999: `{n} rows`, `1 row`, `{n} ready`, `{n} skipped`.
+    pub rows: String,
+    pub rows_one: String,
     pub ready: String,
+    pub skipped: String,
+    /// The folding band over the field selects.
+    pub mapping: String,
+    /// The skipped card: `Row {n}`, `Edit row`, `{n} of {total}` and the two
+    /// chevrons' names.
+    pub row: String,
+    pub edit_row: String,
+    pub step: String,
+    pub previous: String,
+    pub next: String,
     /// `Up to {max} rows per import`.
     pub too_many: String,
     pub no_rows: String,
     /// `Import {n}`.
     pub import_action: String,
+    /// `Import {n} of {total}` (some rows are skipped).
+    pub import_some: String,
     /// `{n} records imported`.
     pub imported: String,
 }
@@ -983,6 +997,7 @@ pub struct CsvImportIssues {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CsvImportTestIds {
     pub button: String,
     pub dialog: String,
@@ -991,6 +1006,10 @@ pub struct CsvImportTestIds {
     pub map: String,
     pub author: String,
     pub preview: String,
+    /// #EXP-2999: the skipped card, the count beside Import, Edit row.
+    pub skipped: String,
+    pub skipped_count: String,
+    pub edit_row: String,
     pub error: String,
     pub confirm: String,
 }
@@ -1020,6 +1039,9 @@ pub static APP_CSV_IMPORT: LazyLock<CsvImportSpec> = LazyLock::new(|| {
 pub struct CsvRow {
     pub row: usize,
     pub cells: Vec<String>,
+    /// #EXP-2999: where the record sits in the text as typed (UTF-8 bytes,
+    /// the line end excluded, a BOM counted).
+    pub source: std::ops::Range<usize>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1060,12 +1082,17 @@ fn csv_delimiter(text: &[char]) -> char {
 
 /// RFC 4180 → the header + the data rows (`parseCases`).
 pub fn csv_parse(input: &str) -> CsvTable {
-    let text: Vec<char> = input.strip_prefix('\u{feff}').unwrap_or(input).chars().collect();
+    let body = input.strip_prefix('\u{feff}').unwrap_or(input);
+    let bom = input.len() - body.len();
+    let text: Vec<char> = body.chars().collect();
+    // Every char's byte offset in `input`, then its end.
+    let bytes: Vec<usize> = body.char_indices().map(|(at, _)| bom + at).chain([input.len()]).collect();
     let delimiter = csv_delimiter(&text);
-    let mut records: Vec<Vec<String>> = Vec::new();
+    let mut records: Vec<(Vec<String>, std::ops::Range<usize>)> = Vec::new();
     let mut record: Vec<String> = Vec::new();
     let mut field = String::new();
     let mut quoted = false;
+    let mut start = 0;
     let mut i = 0;
     while i < text.len() {
         let ch = text[i];
@@ -1089,10 +1116,11 @@ pub fn csv_parse(input: &str) -> CsvTable {
             record.push(std::mem::take(&mut field));
         } else if ch == '\r' || ch == '\n' {
             record.push(std::mem::take(&mut field));
-            records.push(std::mem::take(&mut record));
+            records.push((std::mem::take(&mut record), bytes[start]..bytes[i]));
             if ch == '\r' && text.get(i + 1) == Some(&'\n') {
                 i += 1;
             }
+            start = i + 1;
         } else {
             field.push(ch);
         }
@@ -1100,12 +1128,12 @@ pub fn csv_parse(input: &str) -> CsvTable {
     }
     if !field.is_empty() || !record.is_empty() {
         record.push(field);
-        records.push(record);
+        records.push((record, bytes[start]..input.len()));
     }
     let mut numbered = records
         .into_iter()
         .enumerate()
-        .map(|(index, cells)| CsvRow { row: index + 1, cells })
+        .map(|(index, (cells, source))| CsvRow { row: index + 1, cells, source })
         .filter(|r| !(r.cells.len() == 1 && r.cells[0].is_empty()));
     let Some(first) = numbered.next() else {
         return CsvTable::default();
@@ -1352,7 +1380,7 @@ pub fn csv_records(
     let spec = &*APP_CSV_IMPORT;
     let columns = data_columns(schema);
     rows.iter()
-        .map(|CsvRow { row, cells }| {
+        .map(|CsvRow { row, cells, .. }| {
             let row_text = row.to_string();
             let at = |field: &str, message: &str| {
                 spec.copy.issue.replace("{row}", &row_text).replace("{field}", field).replace("{message}", message)
@@ -1398,10 +1426,56 @@ pub fn csv_records(
         .collect()
 }
 
-/// The preview's count line (`copy.ready`).
-pub fn csv_summary(records: &[CsvRecord]) -> String {
+/// #EXP-2999 (`countsCases`): the row counts and the Import button's words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CsvCounts {
+    pub rows: String,
+    pub ready: String,
+    /// `None` = nothing is skipped.
+    pub skipped: Option<String>,
+    pub action: String,
+}
+
+pub fn csv_counts(records: &[CsvRecord]) -> CsvCounts {
+    let copy = &APP_CSV_IMPORT.copy;
+    let total = records.len();
     let ready = records.iter().filter(|r| r.issues.is_empty()).count();
-    APP_CSV_IMPORT.copy.ready.replace("{n}", &ready.to_string()).replace("{total}", &records.len().to_string())
+    let skipped = total - ready;
+    let action = if skipped > 0 { &copy.import_some } else { &copy.import_action };
+    CsvCounts {
+        rows: if total == 1 { copy.rows_one.clone() } else { copy.rows.replace("{n}", &total.to_string()) },
+        ready: copy.ready.replace("{n}", &ready.to_string()),
+        skipped: (skipped > 0).then(|| copy.skipped.replace("{n}", &skipped.to_string())),
+        action: action.replace("{n}", &ready.to_string()).replace("{total}", &total.to_string()),
+    }
+}
+
+/// Every row the import leaves out, in file order.
+pub fn csv_skipped(records: &[CsvRecord]) -> Vec<&CsvRecord> {
+    records.iter().filter(|r| !r.issues.is_empty()).collect()
+}
+
+/// A skipped row's title (`rowTitleCases`): the first field's value, else the
+/// raw cell mapped to it (its value may be the very problem).
+pub fn csv_row_title(fields: &[String], data: &Map<String, Value>, cells: &[String], mapping: &BTreeMap<String, Option<usize>>) -> String {
+    let Some(first) = fields.first() else { return String::new() };
+    let title = cell_text(data.get(first));
+    if !title.is_empty() {
+        return title;
+    }
+    let cell = mapping.get(first).copied().flatten().and_then(|column| cells.get(column));
+    cell.map(|cell| js_trim(cell).to_string()).unwrap_or_default()
+}
+
+/// An issue without its `row {row}: ` (`issueTextCases`): the card names the row.
+pub fn csv_issue_text(row: usize, issue: &str) -> String {
+    let prefix = APP_CSV_IMPORT.copy.row_issue.replace("{row}", &row.to_string()).replace("{message}", "");
+    issue.strip_prefix(prefix.as_str()).unwrap_or(issue).to_string()
+}
+
+/// Whether the column mapping starts open (`mappingOpenCases`).
+pub fn csv_mapping_open(required: &[String], mapping: &BTreeMap<String, Option<usize>>) -> bool {
+    required.iter().any(|name| mapping.get(name).copied().flatten().is_none())
 }
 
 #[cfg(test)]
@@ -1865,7 +1939,7 @@ mod tests {
         v.as_array()
             .unwrap()
             .iter()
-            .map(|r| CsvRow { row: r["row"].as_u64().unwrap() as usize, cells: strings(&r["cells"]) })
+            .map(|r| CsvRow { row: r["row"].as_u64().unwrap() as usize, cells: strings(&r["cells"]), source: 0..0 })
             .collect()
     }
 
@@ -1884,7 +1958,8 @@ mod tests {
     fn csv_parse_cases_replay_the_fixture() {
         for case in csv_cases("parseCases") {
             let got = csv_parse(case["text"].as_str().unwrap());
-            let rows: Vec<Value> = got.rows.iter().map(|r| json!({"row": r.row, "cells": r.cells})).collect();
+            let text = case["text"].as_str().unwrap();
+            let rows: Vec<Value> = got.rows.iter().map(|r| json!({"row": r.row, "source": &text[r.source.clone()], "cells": r.cells})).collect();
             assert_eq!(json!(got.header), case["header"], "{}", case["name"]);
             assert_eq!(Value::Array(rows), case["rows"], "{}", case["name"]);
         }
@@ -1958,8 +2033,34 @@ mod tests {
     }
 
     #[test]
-    fn csv_summary_counts_the_rows_without_issues() {
-        let record = |issues: Vec<String>| CsvRecord { row: 2, data: Map::new(), author: None, issues };
-        assert_eq!(csv_summary(&[record(vec![]), record(vec!["x".into()]), record(vec![])]), "2 of 3 rows ready");
+    fn csv_counts_cases_replay_the_fixture() {
+        for case in csv_cases("countsCases") {
+            let records: Vec<CsvRecord> = case["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| CsvRecord { row: 2, data: Map::new(), author: None, issues: vec!["x".into(); n.as_u64().unwrap() as usize] })
+                .collect();
+            let got = csv_counts(&records);
+            assert_eq!(
+                json!({"name": case["name"], "issues": case["issues"], "rows": got.rows, "ready": got.ready, "skipped": got.skipped, "action": got.action}),
+                case
+            );
+            assert_eq!(csv_skipped(&records).len(), records.iter().filter(|r| !r.issues.is_empty()).count());
+        }
+    }
+
+    #[test]
+    fn csv_skipped_row_cases_replay_the_fixture() {
+        for case in csv_cases("rowTitleCases") {
+            let got = csv_row_title(&strings(&case["fields"]), case["data"].as_object().unwrap(), &strings(&case["cells"]), &mapping_of(&case["mapping"]));
+            assert_eq!(got, case["title"], "{}", case["name"]);
+        }
+        for case in csv_cases("issueTextCases") {
+            assert_eq!(csv_issue_text(case["row"].as_u64().unwrap() as usize, case["issue"].as_str().unwrap()), case["text"]);
+        }
+        for case in csv_cases("mappingOpenCases") {
+            assert_eq!(csv_mapping_open(&strings(&case["required"]), &mapping_of(&case["mapping"])), case["open"], "{}", case["name"]);
+        }
     }
 }

@@ -104,6 +104,8 @@ public enum DecisionCard {
         public static let attach = "Attach file or image"
         public static let pages = ["page", "pages"]
         public static let questions = ["question", "questions"]
+        /// #EXP-2974: the collected row's second count.
+        public static let plans = ["plan", "plans"]
 
         /// `Needs you · Plan` (`· <session>` for a child session's ask);
         /// `list` (#EXP-2779, THE Needs you list) drops `Needs you`: the page says it.
@@ -174,6 +176,8 @@ public enum DecisionCard {
         /// #EXP-2550: the card's inline answer field.
         public static let answerField = "decision-card-answer-field"
         public static let openChat = "decision-card-open-chat"
+        /// #EXP-2974: the collected row's Review.
+        public static let collected = "decision-card-collected"
     }
 
     // MARK: - Pages
@@ -354,5 +358,98 @@ public enum DecisionCard {
             return Headline(text: first.isEmpty ? whole : first, lines: 1, markdown: false, maxHeight: nil)
         }
         return Headline(text: whole, lines: nil, markdown: kind == .question, maxHeight: Layout.maxTitleHeight)
+    }
+
+    // MARK: - Arrivals while reading (#EXP-2974)
+
+    /// One of the band's waiting asks (`createdAt` = its message's time, epoch ms).
+    public struct WaitingAsk: Equatable, Sendable {
+        public let id: String
+        public let createdAt: Double
+
+        public init(id: String, createdAt: Double) {
+            self.id = id
+            self.createdAt = createdAt
+        }
+    }
+
+    public struct Arrivals: Equatable, Sendable {
+        /// The asks in the collected row, oldest first.
+        public var collected: [String]
+        /// The front ask; nil = the newest one outside `collected`.
+        public var front: String?
+
+        public init(collected: [String] = [], front: String? = nil) {
+            self.collected = collected
+            self.front = front
+        }
+    }
+
+    /// What an arriving ask does (TS `decisionArrivals`): it opens in front
+    /// while the feed follows its tail, and joins THE collected row while the
+    /// reader is off it. `asks` oldest first; `openedAt` = when this view
+    /// opened (an older ask was already waiting); `previous` = every ask the
+    /// last pass saw; `current` = its output; `editing` = the open card is
+    /// being filled in; `open` = the card a link, a push or a press asks for;
+    /// `review` = the collected row was pressed.
+    public static func arrivals(
+        asks: [WaitingAsk], openedAt: Double, previous: [String], current: Arrivals,
+        following: Bool, editing: Bool, open: String?, review: Bool
+    ) -> Arrivals {
+        let ids = asks.map(\.id)
+        let seen = Set(previous)
+        let held = Set(current.collected)
+        let fresh = Set(asks.filter { !seen.contains($0.id) && !held.contains($0.id) && $0.createdAt >= openedAt }.map(\.id))
+        let waiting = ids.filter { held.contains($0) || fresh.contains($0) }
+        let front = current.front.flatMap { ids.contains($0) ? $0 : nil }
+        if let open, ids.contains(open) {
+            return Arrivals(collected: following ? [] : waiting.filter { $0 != open }, front: open)
+        }
+        if review, let newest = waiting.last { return Arrivals(front: newest) }
+        if !following { return Arrivals(collected: waiting, front: front) }
+        if waiting.isEmpty { return Arrivals(front: front) }
+        let shown = front ?? ids.last { !waiting.contains($0) }
+        return Arrivals(front: editing && fresh.isEmpty ? shown : nil)
+    }
+
+    public struct CollectedAsk: Equatable, Sendable {
+        public let kind: Kind
+        public let title: String
+
+        public init(kind: Kind, title: String) {
+            self.kind = kind
+            self.title = title
+        }
+    }
+
+    public struct CollectedRow: Equatable, Sendable {
+        public let icon: String
+        public let label: String
+        public let title: String
+    }
+
+    /// THE collected row's words (`asks` oldest first), nil = no row.
+    public static func collectedRow(_ asks: [CollectedAsk]) -> CollectedRow? {
+        guard let newest = asks.last else { return nil }
+        let parts = [(Kind.question, Copy.questions), (Kind.plan, Copy.plans)].compactMap { kind, words in
+            let n = asks.filter { $0.kind == kind }.count
+            return n == 0 ? nil : counted(n, words)
+        }
+        return CollectedRow(
+            icon: newest.kind == .plan ? Dock.Icons.plan : Dock.Icons.question,
+            label: parts.joined(separator: Copy.separator),
+            title: headline(kind: newest.kind, title: newest.title, folded: true).text
+        )
+    }
+
+    public static let collectedRowId = "collected"
+
+    /// THE collected row as a banner DockCard, its action `Review`.
+    public static func collectedDockRow(_ asks: [CollectedAsk]) -> Dock.Row? {
+        guard let row = collectedRow(asks) else { return nil }
+        return Dock.Row(
+            id: collectedRowId, kind: .banner, tint: .warning, icon: row.icon, label: row.label,
+            caption: nil, meta: nil, title: row.title, expandable: false, action: Copy.review
+        )
     }
 }

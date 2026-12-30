@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, isNull } from "drizzle-orm"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { attachments, issueDrafts } from "@/db/schema"
 import { assertTeamMember, assertTeamOwner } from "@/lib/team-membership"
+import { assertSessionAttachmentReadable, getSessionAttachmentTeamContext } from "@/lib/auth/membership"
 import {
   collectAttachmentStorageKeys,
   isAcceptedImageContentType,
@@ -22,7 +23,8 @@ export const SWEEP_GRACE_MS = 24 * 60 * 60 * 1000
 export const attachmentsRouter = router({
   /**
    * Manual attachment deletion (EXP-297 replaced the automatic GC). Any team
-   * member may delete; every markdown reference to the row — in this team's
+   * member may delete an issue's file, a draft's author the draft's, and of the
+   * files they can read their uploader or a team owner the rest; every markdown reference to the row — in this team's
    * issue descriptions and comment bodies — is rewritten to a plain-text
    * placeholder in the SAME transaction, so no body is ever left pointing at
    * a dead attachment (which the issues.update round-trip guard would reject).
@@ -39,7 +41,7 @@ export const attachmentsRouter = router({
       // board join): listForTeam shows trashed-board rows, and owners must be
       // able to reclaim them instead of dead-ending on "not found".
       const [membershipRow] = await ctx.db
-        .select({ teamId: attachments.teamId, draftId: attachments.draftId })
+        .select({ teamId: attachments.teamId, draftId: attachments.draftId, issueId: attachments.issueId })
         .from(attachments)
         .where(eq(attachments.id, input.id))
         .limit(1)
@@ -72,6 +74,11 @@ export const attachmentsRouter = router({
             message: `Attachment not found`,
           })
         }
+      } else if (!membershipRow.issueId) {
+        // A conversation's or app's file, a voice clip, a team picture.
+        const file = await getSessionAttachmentTeamContext(input.id)
+        await assertSessionAttachmentReadable(file, ctx.session.user.id)
+        if (file.uploaderId !== ctx.session.user.id) await assertTeamOwner(ctx.session.user.id, membershipRow.teamId)
       }
 
       const origin = ctx.request.url

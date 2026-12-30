@@ -45,6 +45,9 @@ export interface SessionScreenInput {
   /** The item opened over the tab (an issue, a session, a plan, settings, details). */
   open: string | null | undefined
   counts: SessionScreenCounts
+  /** #EXP-2999: an app with no version yet (nothing to preview): its wide
+   *  Preview is the chat alone. */
+  blank?: boolean
 }
 
 export interface SessionScreen {
@@ -135,7 +138,7 @@ export function sessionScreen(input: SessionScreenInput): SessionScreen {
   ) as SessionScreenTab
   // #EXP-2295: ONE pane at every width; an app's Preview on wide is the one beside.
   const layout: SessionScreenLayout =
-    open !== null ? `item` : active === `chat` ? `chat` : input.wide && active === spec.besideTab ? `beside` : `tab`
+    open !== null ? `item` : active === `chat` ? `chat` : input.wide && active === spec.besideTab ? (input.blank ? `chat` : `beside`) : `tab`
   return { tabs, active, settings: spec.settings, details: spec.details, open, layout }
 }
 

@@ -20,6 +20,9 @@ const STRINGS = [
   spec.progress,
   spec.docs.label,
   spec.nextLabel,
+  spec.optionalLabel,
+  spec.completed,
+  ...Object.values(spec.workRows).flatMap((row) => [row.label, row.cta]),
   ...spec.steps.flatMap((step) => [step.title, step.why, step.cta]),
 ]
 
@@ -44,6 +47,7 @@ describe(`getting-started copy`, () => {
   it(`ships the steps in the agreed order, GitHub last and optional (#EXP-2175)`, () => {
     expect(spec.steps.map((step) => step.key)).toEqual([
       `board`,
+      `issue`,
       `repository`,
       `device`,
       `push`,

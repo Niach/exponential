@@ -11,7 +11,7 @@ import { convertPackage6, envelopeHash } from "@exponential_app/eui/host/package
 import { expressEngine, type ExpressWasm } from "@exp/eengine/express"
 import * as wasm from "@exp/eengine/wasm/eengine_express_wasm.js"
 import type { HostCall } from "@exp/eengine/express-host"
-import { expressApp, runExpressAction, type CommitWrite, type ExpressRunDeps } from "./express-run"
+import { expressApp, runExpressAction, type CommitWrite, type ExpressRunDeps } from "@exp/eengine/express-run"
 import { engineFindings } from "./express-migrate/engine-check"
 import { LINEAR_SYNC_6 } from "./express-linear-sync.fixture"
 

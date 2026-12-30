@@ -20,8 +20,16 @@ pub fn kinds() -> Kinds {
     Kinds::new(vec![
         Arc::new(runner::exponential_kind::ExponentialKind),
         Arc::new(super::arc::kind()),
-        Arc::new(runner::local_kind::LocalKind::default()),
+        Arc::new(runner::local_kind::LocalKind::default().with_tools(Arc::new(arcos_tools))),
     ])
+}
+
+/// #AOS-5: on arcOS a Local desktop's agent can save a screen as an app.
+fn arcos_tools() -> Option<elocal::runs::HostTools> {
+    backend_arc::save_app::on_arcos().then(|| elocal::runs::HostTools {
+        provider: Arc::new(backend_arc::save_app::SaveApp),
+        note: "Asked to keep or make a small screen as an app: save_app.".into(),
+    })
 }
 
 const USAGE: &str = "\

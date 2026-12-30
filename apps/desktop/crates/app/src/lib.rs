@@ -368,6 +368,7 @@ pub fn run(mode: Mode) -> ExitCode {
         // dials the per-account control socket). A no-op-friendly install:
         // when the relay is unconfigured the whole subsystem stays silent.
         ui::steer_wiring::install(cx);
+        ui::follow_expired_sign_ins(cx);
 
         // EXP-638: OS notifications off the synced `notifications` shape —
         // observes the store's collection (needs `Store::open` above) and

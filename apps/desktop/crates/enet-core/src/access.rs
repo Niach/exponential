@@ -17,7 +17,8 @@ type Hook = Arc<dyn Fn(EndpointId, &[u8]) -> bool + Send + Sync>;
 /// (`(peer, alpn) -> bool`) says yes. Everyone else is refused right after
 /// the TLS handshake (so the refusal is authenticated) and an
 /// [`crate::Event::PeerRefused`] is raised. Outgoing connections are not
-/// gated: dialing a peer is the app's own decision.
+/// gated: dialing a peer is the app's own decision, until
+/// [`crate::Node::cut_off`] ends both directions.
 ///
 /// Taking access away also ends what was already let in: [`Access::revoke`]
 /// and `set_open(false)` close every admitted connection whose peer is no
@@ -33,6 +34,8 @@ struct Inner {
     open: AtomicBool,
     allowed: RwLock<HashSet<EndpointId>>,
     hook: RwLock<Option<Hook>>,
+    /// Peers this node may not dial either, until they are allowed again.
+    cut_off: RwLock<HashSet<EndpointId>>,
     /// Incoming connections let in, per peer (pruned as they close).
     live: Mutex<HashMap<EndpointId, Vec<Connection>>>,
 }
@@ -48,11 +51,19 @@ impl std::fmt::Debug for Access {
 
 impl Access {
     pub fn allow(&self, peer: EndpointId) {
+        self.inner.cut_off.write().expect("access lock").remove(&peer);
         self.inner.allowed.write().expect("access lock").insert(peer);
     }
     pub fn revoke(&self, peer: &EndpointId) {
         self.inner.allowed.write().expect("access lock").remove(peer);
         self.enforce(Some(peer));
+    }
+    pub(crate) fn cut_off(&self, peer: &EndpointId) {
+        self.inner.cut_off.write().expect("access lock").insert(*peer);
+        self.revoke(peer);
+    }
+    pub(crate) fn is_cut_off(&self, peer: &EndpointId) -> bool {
+        self.inner.cut_off.read().expect("access lock").contains(peer)
     }
     pub fn allowed_peers(&self) -> Vec<EndpointId> {
         self.inner.allowed.read().expect("access lock").iter().copied().collect()

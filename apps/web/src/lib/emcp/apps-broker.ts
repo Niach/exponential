@@ -47,7 +47,7 @@ import {
 } from "@exp/emcp/exposes"
 import { UPSTREAM_DEVICE, UPSTREAM_ERRORS } from "@exp/emcp/upstream"
 import { db } from "@/db/connection"
-import { apps, mcpGrants, teamMembers, teams } from "@/db/schema"
+import { apps, mcpSignIns, teamMembers, teams } from "@/db/schema"
 import { teamAppLevels } from "@/lib/apps/app-access-level"
 import type { EmcpCaller, ServeOptions, ToolProvider } from "@/lib/emcp/gate"
 import { resolveMcpToolGates } from "@/lib/emcp/gates"
@@ -65,7 +65,7 @@ import { commitRecordBatch, getAppRecord, listRecords, queryIssuesText, readAppR
 import { actionTools, engineRunnable, publishedReader, readerExposes, readerPackage, readerUpstreams, type ActionTool } from "@/lib/apps/app-reader"
 import { hostArgs, type StoredRow } from "@exp/eengine/express-host"
 import type { Invocation } from "@exp/eengine/express"
-import { runExpressAction, type ExpressApp, type ExpressRunResult } from "@/lib/apps/express-run"
+import { runExpressAction, type ExpressApp, type ExpressRunResult } from "@exp/eengine/express-run"
 
 /** The short error codes a broker answer starts with (`<code>: <words>`),
  * and how the audit reads each (@exp/emcp audit.json `callStatus`). */
@@ -85,20 +85,20 @@ export const BROKER_ERRORS: Record<string, CallOutcome> = {
   agentMissing: { denied: true },
 }
 
-/** The `mcp_grants` row a request runs under, as @exp/emcp reads it. */
-export async function appsGrantFor(userId: string, clientId: string): Promise<Grant | null> {
+/** The `mcp_sign_ins` row a request runs under, as @exp/emcp reads it. */
+export async function appsGrantFor(signInId: string): Promise<Grant | null> {
   const [row] = await db
     .select({
-      kind: mcpGrants.kind,
-      allTeams: mcpGrants.allTeams,
-      teamIds: mcpGrants.teamIds,
-      boardIds: mcpGrants.boardIds,
-      allApps: mcpGrants.allApps,
-      appIds: mcpGrants.appIds,
-      access: mcpGrants.access,
+      kind: mcpSignIns.kind,
+      allTeams: mcpSignIns.allTeams,
+      teamIds: mcpSignIns.teamIds,
+      boardIds: mcpSignIns.boardIds,
+      allApps: mcpSignIns.allApps,
+      appIds: mcpSignIns.appIds,
+      access: mcpSignIns.access,
     })
-    .from(mcpGrants)
-    .where(and(eq(mcpGrants.userId, userId), eq(mcpGrants.clientId, clientId), eq(mcpGrants.kind, `apps`)))
+    .from(mcpSignIns)
+    .where(and(eq(mcpSignIns.id, signInId), eq(mcpSignIns.kind, `apps`)))
     .limit(1)
   return row ? { ...row, kind: row.kind as GrantKind, access: row.access as GrantAccess } : null
 }
@@ -125,7 +125,7 @@ async function firstPartyGrant(caller: EmcpCaller, request: Request): Promise<Gr
 /** The caller's apps grant, or null (a token without one, a first-party
  * credential without `?team=`). */
 export async function resolveAppsGrant(caller: EmcpCaller, request: Request): Promise<Grant | null> {
-  const grant = caller.clientId ? await appsGrantFor(caller.user.id, caller.clientId) : await firstPartyGrant(caller, request)
+  const grant = caller.clientId ? (caller.signInId ? await appsGrantFor(caller.signInId) : null) : await firstPartyGrant(caller, request)
   return grant && grantErrors(grant).length === 0 ? grant : null
 }
 

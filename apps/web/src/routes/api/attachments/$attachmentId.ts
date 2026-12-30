@@ -12,8 +12,8 @@ import { verifyAttachmentToken } from "@/lib/storage/attachment-token"
 import { db } from "@/db/connection"
 import { runInSpace } from "@/lib/spaces/context"
 import { attachmentInSpace } from "@/lib/spaces/shapes"
-import { appAccessLevel } from "@/lib/apps/records-service"
 import {
+  assertSessionAttachmentReadable,
   assertTeamMember,
   getAttachmentTeamContext,
   getDraftAttachmentTeamContext,
@@ -154,25 +154,7 @@ async function getAttachment({
         throw new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })
       }
     } else await member()
-    // EXP-1291: a private session's message files are its starter's alone
-    // (the ONE session visibility rule); NOT_FOUND, no existence oracle.
-    if (
-      `messageShared` in attachment &&
-      attachment.messageId &&
-      !attachment.messageShared &&
-      attachment.messageOwnerId !== session!.user.id
-    ) {
-      throw new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })
-    }
-    // #EDE-69: an Assistant's voice clip is its owner's voice: theirs alone.
-    if (`voiceOwnerId` in attachment && attachment.voiceOwnerId && attachment.voiceOwnerId !== session!.user.id) {
-      throw new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })
-    }
-    // VAPP-221: an app's record file follows its app's access (none = the
-    // app does not exist for this member).
-    if (`appId` in attachment && attachment.appId && (await appAccessLevel(db, attachment.appId, session!.user.id)) === `none`) {
-      throw new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })
-    }
+    if (!(`issueId` in attachment) && !(`draftId` in attachment)) await assertSessionAttachmentReadable(attachment, session!.user.id)
   }
 
   // #EXP-2115: a swept image somebody still reads is kept.

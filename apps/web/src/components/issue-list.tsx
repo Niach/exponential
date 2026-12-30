@@ -18,6 +18,7 @@ import {
   UserAvatar,
   useIsMobile,
   conceptIcon,
+  useInk,
 } from "@exp/ui"
 import { Collapsible as CollapsiblePrimitive } from "radix-ui"
 import { trpc } from "@/lib/trpc-client"
@@ -35,6 +36,9 @@ import { Empty } from "@/components/empty"
 import { emptyStateCopy } from "@/lib/empty-states"
 import { IssueRailLayer } from "@/components/issue-rail"
 import type { TeamIssueGraph } from "@/hooks/use-team-issue-graph"
+import type { IssueSignals } from "@/hooks/use-issue-signals"
+import type { IssueSignalKind } from "@exp/domain-contract/issue-signal"
+import { IssueSignalPill } from "@/components/issue-signal-pill"
 import {
   TREE_INDENT,
   TreeGuides,
@@ -149,6 +153,9 @@ interface IssueListProps {
   issueGraph?: TeamIssueGraph
   // The team the graph (and the mini-graph behind a node) belongs to.
   graphTeamId?: string
+  /** #EXP-2974 (issue-signal.json): what waits on each row, ONE map per list
+   *  (`useIssueSignals`). */
+  signals?: IssueSignals
   // Enables bulk selection (hover checkboxes on md+, shift-click ranges,
   // Cmd/Ctrl+A, Esc). Undefined = bulk select off. Selection also requires
   // canModerate.
@@ -282,6 +289,9 @@ interface IssueRowProps {
   blocking: number
   /** The badge's graph scope. An issue row carries no team id itself. */
   graphTeamId: string | undefined
+  /** #EXP-2974: the waiting decision or failing checks; undefined = none. */
+  signalKind: IssueSignalKind | undefined
+  onOpenSignal: (issue: Issue) => void
   /** EXP-998: the rail column's width; 0 = no rail in this list. */
   railWidth: number
 }
@@ -317,13 +327,21 @@ const IssueRow = memo(function IssueRow({
   blockedBy,
   blocking,
   graphTeamId,
+  signalKind,
+  onOpenSignal,
   railWidth: rail,
 }: IssueRowProps) {
+  const ink = useInk()
   const guide = useMemo(
     () => (guideKey ? (JSON.parse(guideKey) as TreeGuide) : null),
     [guideKey]
   )
   const indent = depth * TREE_INDENT
+  const labelPills = issueLabels.map((label) => (
+    <Pill key={label.id} dot={label.color}>
+      {label.name}
+    </Pill>
+  ))
   return (
       <div
         // EXP-620: below md the row is a native-style glass CARD in a flex
@@ -331,9 +349,9 @@ const IssueRow = memo(function IssueRow({
         // table grid it has always been. Flex on mobile is what lets the
         // mobile-only cells below appear without a second set of grid
         // templates. The mobile fill is chosen here rather than by class
-        // order: `bg-glass-active` and `bg-glass-row` are both `bg-*`
+        // order: `bg-glass-active` and `bg-glass-group` are both `bg-*`
         // utilities, so which one won would come down to stylesheet order.
-        className={`relative max-md:flex max-md:items-center max-md:gap-2 md:grid ${rowGridClass} items-center h-10 px-3 md:px-6 group/row cursor-pointer ${selectableRowClass({ selected: isSelected, rest: `max-md:bg-glass-row max-md:border-glass-stroke` })}`}
+        className={`relative max-md:flex max-md:items-center max-md:gap-2 md:grid ${rowGridClass} items-center h-10 px-3 md:px-6 group/row cursor-pointer ${selectableRowClass({ selected: isSelected, rest: `max-md:bg-glass-group max-md:border-glass-stroke` })}`}
         onClick={() => {
           // A macOS ctrl-click (a right-click that Firefox follows with a
           // click) is swallowed by the menu host itself (gestures.ts), so a
@@ -445,7 +463,11 @@ const IssueRow = memo(function IssueRow({
             disabled={!canMutateRow}
           />
         </div>
-        <span className="flex items-center gap-1.5 text-sm truncate md:ml-2 min-w-0 max-md:flex-1">
+        {/* #EXP-2974 ROOM: a row with a signal gives the title and the labels
+            one cell, where the labels shrink first. */}
+        <span
+          className={`flex items-center gap-1.5 text-sm truncate md:ml-2 min-w-0 max-md:flex-1 ${signalKind ? `md:col-span-2` : ``}`}
+        >
           <span className="truncate">
             {issue.title}
             {issue.viaAppId && <ViaAppTail appId={issue.viaAppId} />}
@@ -462,16 +484,29 @@ const IssueRow = memo(function IssueRow({
               className="md:hidden"
             />
           )}
+          {signalKind && (
+            <>
+              <IssueSignalPill
+                kind={signalKind}
+                onOpen={() => onOpenSignal(issue)}
+                className="hidden md:@[640px]/issues:inline-flex"
+              />
+              {/* One line high and wrapping: a label that no longer fits
+                  drops off whole; the empty first item lets even the first. */}
+              <span className="hidden md:flex h-6 min-w-0 flex-wrap items-center justify-end gap-x-1.5 overflow-hidden ml-auto shrink-[1000]">
+                <span aria-hidden className="h-6 w-0" />
+                {labelPills}
+              </span>
+            </>
+          )}
         </span>
         {/* Full pills at md+; below md the natives draw up to three bare
             colour dots instead, which is all a phone-width row can hold. */}
-        <div className="hidden md:flex items-center gap-1.5 ml-4 shrink-0">
-          {issueLabels.map((label) => (
-            <Pill key={label.id} dot={label.color}>
-              {label.name}
-            </Pill>
-          ))}
-        </div>
+        {!signalKind && (
+          <div className="hidden md:flex items-center gap-1.5 ml-4 shrink-0">
+            {labelPills}
+          </div>
+        )}
         {/* Phones ×3: up to three label dots and the due date at EVERY
             width, as the natives draw them. */}
         {issueLabels.length > 0 && (
@@ -480,7 +515,7 @@ const IssueRow = memo(function IssueRow({
               <div
                 key={label.id}
                 className="h-2 w-2 rounded-full shrink-0"
-                style={{ backgroundColor: label.color }}
+                style={{ backgroundColor: ink(label.color) }}
               />
             ))}
           </div>
@@ -555,6 +590,7 @@ export function IssueList({
   renderRowAction,
   issueGraph,
   graphTeamId,
+  signals,
   bulkTeamId,
   selectedIds = EMPTY_SELECTION,
   onSelectedIdsChange: setSelectedIds = noopSetSelectedIds,
@@ -689,6 +725,12 @@ export function IssueList({
     (issue: Issue) => onIssueClickRef.current(issue),
     []
   )
+  const signalsRef = useRef(signals)
+  signalsRef.current = signals
+  // An ambiguous link (or one whose target is gone) opens the issue.
+  const openSignal = useCallback((issue: Issue) => {
+    if (!signalsRef.current?.open(issue.id)) onIssueClickRef.current(issue)
+  }, [])
   const renderRowActionRef = useRef(renderRowAction)
   renderRowActionRef.current = renderRowAction
   const hasRowAction = Boolean(renderRowAction)
@@ -843,7 +885,7 @@ export function IssueList({
       ref={listRef}
       // EXP-998: the rail column's width is read by every row's grid
       // template.
-      className="max-md:flex max-md:flex-col max-md:gap-[3px] max-md:px-4 max-md:pt-1 max-md:[--issue-chunk-gap:3px]"
+      className="@container/issues max-md:flex max-md:flex-col max-md:gap-[3px] max-md:px-4 max-md:pt-1 max-md:[--issue-chunk-gap:3px]"
       style={
         {
           "--issue-rail": `${railW}px`,
@@ -963,6 +1005,8 @@ export function IssueList({
                     blockedBy={counts.get(issue.id)?.blockedBy ?? 0}
                     blocking={counts.get(issue.id)?.blocking ?? 0}
                     graphTeamId={graphTeamId}
+                    signalKind={signals?.byIssue[issue.id]?.kind}
+                    onOpenSignal={openSignal}
                     railWidth={railW}
                   />
                 )
@@ -974,7 +1018,7 @@ export function IssueList({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="w-full text-xs text-muted-foreground md:rounded-none max-md:rounded-md max-md:border max-md:border-glass-stroke max-md:bg-glass-row"
+                    className="w-full text-xs text-muted-foreground md:rounded-none max-md:rounded-md max-md:border max-md:border-glass-stroke max-md:bg-glass-group"
                     onClick={() =>
                       setExtraRows((prev) =>
                         new Map(prev).set(

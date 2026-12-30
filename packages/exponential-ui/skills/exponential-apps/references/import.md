@@ -62,6 +62,6 @@ The Data tab's toolbar has an "Import…" button (×4) next to Add record. It op
   - blank lines are skipped;
   - the first row is the header. An empty header reads `Column N`, and a repeated one gets ` 2`, ` 3` appended;
   - a row shorter than the header is padded with empty cells. Extra cells beyond the header are an issue.
-- **Mapping.** One labelled Select per field of the picked kind (the Data tab's kind, `dataColumns` order). Its options are the columns plus "Skip", and the first pick comes from §10.1. A team owner also gets an Author Select first, defaulting to "Me" (the importer).
-- **Preview.** The first rows, each with its issues inline. Below them, a count: `{n} of {total} rows ready`.
+- **Mapping.** One labelled Select per field of the picked kind (the Data tab's kind, `dataColumns` order). Its options are the columns plus "Skip", and the first pick comes from §10.1. A team owner also gets an Author Select under it, defaulting to "Me" (the importer).
+- **Preview.** The counts (`{n} rows`, `{n} ready`, `{n} skipped`), then a card with one skipped row at a time (over every row, not only the first ones), its issues and **Edit row**, which selects the row's line in the text. Below it, the first ready rows. The skipped count also stands beside Import (`Import {n} of {total}`).
 - **Import.** Writes the ready rows only (rows with issues are skipped). It is ONE `apps.records.batch` with `via: import`: one transaction, at most `csvImport.maxRows` rows, judged against the team's quota as a whole (over = the plan-limit toast). A success toasts the record count with the existing Undo action for 10 s (§3.5 undo: every created record deleted again).

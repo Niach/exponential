@@ -1,0 +1,19 @@
+{
+  "copy": {
+    "question": "Question",
+    "plan": "Plan",
+    "checks": "Checks failing",
+    "separator": " · "
+  },
+  "tones": {
+    "question": "attention",
+    "plan": "attention",
+    "checks": "danger"
+  },
+  "testIds": {
+    "pill": "issue-signal"
+  },
+  "layout": {
+    "minRowWidth": 640
+  }
+}

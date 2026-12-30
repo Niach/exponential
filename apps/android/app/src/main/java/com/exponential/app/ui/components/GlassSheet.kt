@@ -75,6 +75,9 @@ class SheetPrimaryAction(
     val icon: ImageVector? = null,
     /** The button's test tag (a fixture-pinned id, e.g. `agent-composer-implement`). */
     val testTag: String? = null,
+    /** #EXP-2999: a muted word beside the button (what it leaves out). */
+    val note: String? = null,
+    val noteTestTag: String? = null,
 )
 
 /**
@@ -220,37 +223,52 @@ fun GlassSheet(
             // FEED-79: a failed action's toast draws above this sheet.
             OverlayToastHost()
             if (primaryAction != null) {
-                GlassSubmitButton(
-                    label = primaryAction.label,
-                    onClick = primaryAction.onClick,
-                    enabled = primaryAction.enabled && !primaryAction.loading,
-                    modifier = Modifier.padding(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(
                         start = GlassSheetDefaults.HorizontalPadding,
                         end = GlassSheetDefaults.HorizontalPadding,
                         top = 12.dp,
                         bottom = 16.dp,
-                    ).then(primaryAction.testTag?.let { Modifier.testTag(it) } ?: Modifier),
-                    // EXP-694: both take the button's own content color — an
-                    // enabled submit is now a solid near-white fill, so a white
-                    // glyph would vanish on it.
-                    icon = when {
-                        primaryAction.loading -> ({
-                            InlineSpinner(
-                                size = 16.dp,
-                                strokeWidth = 2.dp,
-                                color = LocalContentColor.current,
-                            )
-                        })
-                        primaryAction.icon != null -> ({
-                            Icon(
-                                primaryAction.icon,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        })
-                        else -> null
-                    },
-                )
+                    ),
+                ) {
+                    if (primaryAction.note != null) {
+                        Text(
+                            primaryAction.note,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                            modifier = Modifier
+                                .padding(end = 12.dp)
+                                .then(primaryAction.noteTestTag?.let { Modifier.testTag(it) } ?: Modifier),
+                        )
+                    }
+                    GlassSubmitButton(
+                        label = primaryAction.label,
+                        onClick = primaryAction.onClick,
+                        enabled = primaryAction.enabled && !primaryAction.loading,
+                        modifier = Modifier.weight(1f).then(primaryAction.testTag?.let { Modifier.testTag(it) } ?: Modifier),
+                        // EXP-694: both take the button's own content color — an
+                        // enabled submit is now a solid near-white fill, so a white
+                        // glyph would vanish on it.
+                        icon = when {
+                            primaryAction.loading -> ({
+                                InlineSpinner(
+                                    size = 16.dp,
+                                    strokeWidth = 2.dp,
+                                    color = LocalContentColor.current,
+                                )
+                            })
+                            primaryAction.icon != null -> ({
+                                Icon(
+                                    primaryAction.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            })
+                            else -> null
+                        },
+                    )
+                }
             } else {
                 Spacer(Modifier.height(12.dp))
             }

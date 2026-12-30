@@ -2,22 +2,23 @@
 import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/feedback-states.json" with { type: "json" }
-import { markStripePoint, markStripeSpan } from "./feedback-mark"
+import { markBladeEdges, markBladeSpan } from "./feedback-mark"
 
-describe(`markStripeSpan`, () => {
-  test(`the loop starts and ends on the plain disc`, () => {
-    expect([0, 1, 2].map((i) => markStripeSpan(i, 0.9999))).toEqual([null, null, [1, 1]])
-    expect([1, 2].map((i) => markStripeSpan(i, 0))).toEqual([null, null])
+describe(`markBladeSpan`, () => {
+  test(`the loop starts and ends on the track alone`, () => {
+    expect([0, 1].map((i) => markBladeSpan(i, 0.9999))).toEqual([null, [1, 1]])
+    expect([0, 1].map((i) => markBladeSpan(i, 0))).toEqual([[0, 0], null])
+    expect(markBladeSpan(2, 0.5)).toBeNull()
   })
 
-  test(`the cubic ends where the logo's path does`, () => {
-    expect(markStripePoint(0, 0)).toEqual([-5.87, 62.01])
-    expect(markStripePoint(2, 1)).toEqual([96.98, -3.98])
+  test(`a blade runs from its foot to its tip`, () => {
+    expect(markBladeEdges(0, 0)).toEqual({ inner: [4, 42], outer: [4, 62] })
+    expect(markBladeEdges(1, 1)).toEqual({ inner: [66, 13], outer: [96, 3] })
   })
 
   for (const entry of fixture.mark.cases) {
     test(`phase ${entry.phase}`, () => {
-      expect([0, 1, 2].map((i) => markStripeSpan(i, entry.phase))).toEqual(entry.spans as never)
+      expect([0, 1].map((i) => markBladeSpan(i, entry.phase))).toEqual(entry.spans as never)
     })
   }
 })

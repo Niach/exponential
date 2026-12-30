@@ -34,7 +34,7 @@ import { appReactExtension } from "@exp/ui"
 import { createAppHost, createConsentGate } from "@/lib/exponential-ui-host"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
 import { APP_PACKAGE_MAX_BYTES } from "@exp/domain-contract/apps"
-import { expressApp } from "./express-run"
+import { expressApp } from "@exp/eengine/express-run"
 import { actionReaches, walkScreens } from "./express-walk"
 
 const V7 = resolve(__dirname, `../../../../../samples/apps/v7`)

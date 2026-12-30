@@ -1,3 +1,4 @@
+import { generateRefreshToken } from "./metadata-client-auth"
 import type { cimd } from "@better-auth/cimd"
 import { mcp, type McpOptions } from "@better-auth/mcp"
 import { oauthProvider } from "@better-auth/oauth-provider"
@@ -72,6 +73,7 @@ export function mcpOAuthOptions(env: NodeJS.ProcessEnv = process.env): McpOption
     disableJwtPlugin: true,
     accessTokenExpiresIn: MCP_ACCESS_TOKEN_TTL_SECONDS,
     refreshTokenExpiresIn: MCP_REFRESH_TOKEN_TTL_SECONDS,
+    generateRefreshToken,
     allowDynamicClientRegistration: true,
     allowUnauthenticatedClientRegistration: true,
     clientRegistrationDefaultApplicationType: `infer`,

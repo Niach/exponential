@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react"
+import { act, fireEvent, render } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Issue } from "@/db/schema"
 import type { IssueGroup } from "@/lib/board-view"
@@ -143,5 +143,56 @@ describe(`IssueList row chunks`, () => {
     const issues = Array.from({ length: 80 }, (_, i) => makeIssue(`i${i}`, null))
     const list = renderList(groupOf(...issues))
     expect(rowCount(list)).toBe(80)
+  })
+})
+
+// #EXP-2974 (issue-signal.json THE PILL).
+describe(`IssueList signals`, () => {
+  function renderSignals(open: (issueId: string) => boolean) {
+    const onIssueClick = vi.fn()
+    const { container } = render(
+      <IssueList
+        groups={groupOf(makeIssue(`a`, null), makeIssue(`b`, null), makeIssue(`c`, null))}
+        issueLabelMap={new Map([[`a`, [{ id: `l1`, name: `Bug`, color: `#f00` } as never]]])}
+        users={[]}
+        userMap={new Map()}
+        onNewIssue={() => {}}
+        onIssueClick={onIssueClick}
+        signals={{
+          byIssue: {
+            a: { kind: `question`, target: { kind: `card`, messageId: `m1` } },
+            b: { kind: `checks`, target: { kind: `pull`, pullRequestId: `p1` } },
+          },
+          open,
+        }}
+      />
+    )
+    const row = (id: string) => container.querySelector(`[data-testid="issue-row-${id}"]`) as HTMLElement
+    const pill = (id: string) => row(id).querySelector(`[data-testid="issue-signal"]`) as HTMLElement | null
+    return { onIssueClick, row, pill }
+  }
+
+  it(`draws one pill on the rows that wait, labels kept once`, () => {
+    const { row, pill } = renderSignals(() => true)
+    expect(pill(`A`)?.textContent).toBe(`Question`)
+    expect(pill(`B`)?.textContent).toBe(`Checks failing`)
+    expect(pill(`C`)).toBeNull()
+    expect(row(`A`).textContent?.match(/Bug/g)).toHaveLength(1)
+  })
+
+  it(`the pill opens its target, never the row; the title opens the issue`, () => {
+    const open = vi.fn(() => true)
+    const { onIssueClick, row, pill } = renderSignals(open)
+    fireEvent.click(pill(`A`)!)
+    expect(open).toHaveBeenCalledWith(`a`)
+    expect(onIssueClick).not.toHaveBeenCalled()
+    fireEvent.click(row(`A`))
+    expect(onIssueClick).toHaveBeenCalledTimes(1)
+  })
+
+  it(`an ambiguous link opens the issue`, () => {
+    const { onIssueClick, pill } = renderSignals(() => false)
+    fireEvent.click(pill(`B`)!)
+    expect(onIssueClick.mock.calls[0]![0].id).toBe(`b`)
   })
 })

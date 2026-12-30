@@ -438,7 +438,7 @@ struct ServerDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             GlassSectionBand("Danger zone", danger: true)
             HStack(spacing: 12) {
-                Text("Permanently delete your account and every team where you are the only member.")
+                Text("Permanently delete your account and every team where nobody else has joined.")
                     .font(.expSubheadline)
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -456,7 +456,7 @@ struct ServerDetailView: View {
             .glassSection()
             .settingsRow(
                 "Delete account",
-                description: "Permanently delete your account and every team where you are the only member."
+                description: "Permanently delete your account and every team where nobody else has joined."
             )
         }
     }

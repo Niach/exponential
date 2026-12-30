@@ -1,10 +1,10 @@
 // VAPP-260: what a host hands the Engine (`HostConfig`), the viewer each
 // identity kind yields, and the network policy. Locked by `fixtures/providers.json`.
 
+import { hubServerNameValid } from "@exp/emcp"
 import { recordRefusal, type RecordOp, type RecordOwnership, type RecordPolicy, type RecordViewer } from "@exponential_app/eui/host"
 
 import fixture from "../fixtures/providers.json" with { type: "json" }
-import { capabilityNameValid } from "./capabilities"
 
 export type ProviderKey = keyof typeof fixture.providers
 export type NetworkPolicy = `off` | `upstreamsOnly` | `any`
@@ -16,6 +16,22 @@ export const FORBIDDEN_HOST_KEYS: readonly string[] = fixture.forbidden
 export const NETWORK_POLICIES = fixture.networkPolicies as readonly NetworkPolicy[]
 export const IDENTITY_KINDS = fixture.identityKinds as readonly IdentityKind[]
 export const AGENT_PROVIDERS = fixture.agentProviders as readonly AgentProviderId[]
+
+/** May a capability be mounted under `name`? A hub server name that is not reserved. */
+export const capabilityNameValid = (name: string): boolean => hubServerNameValid(name) && !fixture.reservedCapabilities.includes(name)
+
+/** A refusal or a failure (eCore's shape: a code + a message). */
+export interface Failure {
+  code: string
+  message: string
+}
+
+/** Where secrets live (Keychain, Keystore, libsecret; the web: IndexedDB). */
+export interface Vault {
+  read(key: string): Promise<string | null>
+  write(key: string, value: string): Promise<void>
+  delete(key: string): Promise<void>
+}
 
 export interface HostConfigIssue {
   key: string

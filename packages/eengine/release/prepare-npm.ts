@@ -7,8 +7,7 @@
 // genUI stays a dependency, `@exponential_app/eui`, at the minor this
 // commit carries), the declarations (the private packages' ones carried
 // along under dist/types), the fixtures, LICENSE + NOTICE and a publishable
-// package.json (version from the tag). The audit hash uses `node:crypto`,
-// so the package runs on Node 18+, Bun and Deno.
+// package.json (version from the tag). Runs on Node 18+, Bun and Deno.
 //
 //   bun packages/eengine/release/prepare-npm.ts <version> <outDir>   (then `npm publish` there)
 
@@ -20,7 +19,7 @@ import { fixDeclarationSpecifiers } from "../../exponential-ui/release/build-npm
 const dir = resolve(import.meta.dir, `..`)
 const packages = resolve(dir, `..`)
 const repo = resolve(packages, `..`)
-const ENTRIES = [`index`, `capabilities`, `consent`, `lifecycle`, `providers`, `outbox`, `tools`, `pdf`, `runner`, `web/index`]
+const ENTRIES = [`index`, `lifecycle`, `providers`, `outbox`, `tools`, `pdf`, `runner`, `web/index`]
 // The private workspace packages the twin imports, inlined in the bundle and
 // carried along in the declarations: specifier → source file under packages/.
 const PRIVATE: Record<string, string> = {
@@ -70,7 +69,6 @@ export async function prepareNpm(version: string, outDir: string): Promise<strin
       compilerOptions: {
         rootDir: packages,
         outDir: types,
-        baseUrl: dir,
         paths: Object.fromEntries(Object.entries(PRIVATE).map(([spec, file]) => [spec, [join(packages, file)]])),
       },
     })

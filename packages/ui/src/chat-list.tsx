@@ -36,6 +36,7 @@ import { conceptIcon } from "./icons.generated"
 import { menuProps } from "./menu"
 import { SkeletonRows } from "./skeleton"
 import { WindowedList } from "@exponential_app/eui-react"
+import { useInk } from "./color-mode"
 
 /** #FEED-263: a row's wall as its word reads it (`chatRowWordText`). */
 export interface ChatWallWord {
@@ -259,17 +260,35 @@ function ChatRowText({
   const word = chatRowWordText(wordKey, waiting, wall)
   const row = { title, time, needsYou, unreadCount, preview, word: wordKey }
   const badge = rowBadge({ unreadCount, needsYou })
+  // #EXP-2973 (chats.json A CHAT WITHOUT MESSAGES): the title alone, centred
+  // in the height of a one-line preview; the word and badge trail beside it.
+  const empty = preview.kind === `empty`
+  const trailing = (
+    <>
+      {word && (
+        // #NEW-49: a long word ("waiting on …") truncates; it never takes the preview's half.
+        <span className="flex min-w-0 max-w-[45%] items-center gap-1 text-xs text-muted-foreground">
+          {row.word === `stack` && <PrStackIcon className="size-3.5 shrink-0" />}
+          <span className="truncate">{word}</span>
+        </span>
+      )}
+      {/* #FEED-232: THE count badge (nav-badges.json `rowBadge`). */}
+      <Badge count={badge.count} tone={badge.tone} data-slot="chat-unread" />
+    </>
+  )
   return (
       <span
+        data-empty={empty || undefined}
         className={cn(
           // EXP-1554: the natives' row metrics (iOS 12pt vertical padding,
           // 3pt between the lines).
           `flex min-w-0 flex-1 flex-col gap-[3px] border-b border-glass-stroke py-3`,
+          empty && `min-h-[70px] justify-center max-md:min-h-[68px]`,
           // Phones: no hairline inside the selected band (WhatsApp's).
           className
         )}
       >
-        <span className="flex min-w-0 items-baseline gap-2">
+        <span className={cn(`flex min-w-0 gap-2`, empty ? `items-center` : `items-baseline`)}>
           <span className="flex min-w-0 flex-1 items-center" style={{ gap: CHATS_SHELL.markGap }}>
             <span
               className={cn(
@@ -280,17 +299,22 @@ function ChatRowText({
               {row.title}
             </span>
             <ChatMarks marks={marks} />
+            {empty && <span className="sr-only">{preview.text}</span>}
           </span>
-          <span
-            className={cn(
-              `shrink-0 text-xs tabular-nums`,
-              row.needsYou ? `text-yellow-400` : unread ? `text-foreground` : `text-muted-foreground`
-            )}
-          >
-            {row.time}
-          </span>
+          {empty ? (
+            trailing
+          ) : (
+            <span
+              className={cn(
+                `shrink-0 text-xs tabular-nums`,
+                row.needsYou ? `text-yellow-400` : unread ? `text-foreground` : `text-muted-foreground`
+              )}
+            >
+              {row.time}
+            </span>
+          )}
         </span>
-        <span className="flex min-w-0 items-center gap-2">
+        {!empty && <span className="flex min-w-0 items-center gap-2">
           <span
             className={cn(
               `line-clamp-2 min-w-0 flex-1 text-sm leading-snug text-muted-foreground`,
@@ -300,16 +324,8 @@ function ChatRowText({
             {prefix && <span className="text-foreground/85">{prefix}</span>}
             {rest}
           </span>
-          {word && (
-            // #NEW-49: a long word ("waiting on …") truncates; it never takes the preview's half.
-            <span className="flex min-w-0 max-w-[45%] items-center gap-1 text-xs text-muted-foreground">
-              {row.word === `stack` && <PrStackIcon className="size-3.5 shrink-0" />}
-              <span className="truncate">{word}</span>
-            </span>
-          )}
-          {/* #FEED-232: THE count badge (nav-badges.json `rowBadge`). */}
-          <Badge count={badge.count} tone={badge.tone} data-slot="chat-unread" />
-        </span>
+          {trailing}
+        </span>}
       </span>
   )
 }
@@ -566,7 +582,8 @@ export function AgentChatRowButton({
 /** An app's glyph (the web apps sidebar's `AppIcon`): its icon in its colour. */
 function AppChatGlyph({ icon, color }: { icon: string | null; color: string | null }) {
   const Icon = getAppIcon({ icon })
-  return <Icon className="size-6 shrink-0" style={{ color: color ?? undefined }} />
+  const ink = useInk()
+  return <Icon className="size-6 shrink-0" style={{ color: ink(color) ?? undefined }} />
 }
 
 /** #EXP-1733: the app rows' test id (chats.json `testIds.appRow`). */

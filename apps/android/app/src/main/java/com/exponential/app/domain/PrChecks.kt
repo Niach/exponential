@@ -14,6 +14,8 @@ object PrChecks {
     /** pr-checks.json `copy`. */
     object Copy {
         const val CHECKS = "Checks"
+        /** #EXP-2973: exactly one failing check, by name. */
+        const val SUMMARY_FAILED = "{name} failed"
         const val SUMMARY_FAILING = "{count} failing"
         const val SUMMARY_RUNNING = "{count} running"
         const val SUMMARY_PASSED = "{count} passed"
@@ -140,7 +142,15 @@ object PrChecks {
         fun fill(template: String, count: Int) = template.replace("{count}", count.toString())
         return when (aggregate(checks)) {
             DomainContract.prChecksStateFailure ->
-                Summary(Glyph.Failed, Tone.Red, fill(Copy.SUMMARY_FAILING, checks.count(::isFailing)))
+                // #EXP-2973: the ONE failing check by name, several as a count.
+                checks.filter(::isFailing).let { failing ->
+                    Summary(
+                        Glyph.Failed,
+                        Tone.Red,
+                        failing.singleOrNull()?.let { Copy.SUMMARY_FAILED.replace("{name}", it.name) }
+                            ?: fill(Copy.SUMMARY_FAILING, failing.size),
+                    )
+                }
             DomainContract.prChecksStatePending -> Summary(
                 Glyph.Running,
                 Tone.Muted,

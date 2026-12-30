@@ -3,11 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use eengine::package::{package_of, validate, verify_package_file, Verification};
+use eengine::package::validate;
 use eengine::express_ports;
 use eengine::runner::{runner_config, RunnerConfig};
 use eui_core::host::convert::CAPABILITY_SCOPE_TOOLS;
-use eui_core::host::package7::{verify_envelope, Verification as Verified7};
+use eui_core::host::package7::{verify_envelope, Verification};
 use serde_json::{json, Map, Value};
 
 use crate::contract::strings;
@@ -17,21 +17,19 @@ use crate::contract::strings;
 pub struct Prepared {
     /// The package file as given: `app/package.app.json` byte for byte.
     pub file_bytes: Vec<u8>,
-    /// The screens' package (a format 7 envelope's view).
+    /// The app's screens (its envelope's view).
     pub package: Value,
     /// bundle.toml's runner keys = `app/runner.json`.
     pub config: RunnerConfig,
     /// The capability scopes the app declares (a device port's ops, by the
     /// scope that has them), sorted, de-duplicated.
     pub scopes: Vec<String>,
+    /// The functions its screens and actions may call (`package.functions`).
+    pub functions: Vec<String>,
     /// Each scope's `why` (the purpose strings).
     pub whys: BTreeMap<String, String>,
     /// bundle.toml's `[signing]` table (the author's keys), never written into the bundle.
     pub signing: Map<String, Value>,
-    /// The verified author's name, when signed (format 6).
-    pub author: Option<String>,
-    /// Which targets run it: a format 7 app's `ports.targets`, else all.
-    pub targets: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,13 +42,13 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let why = match self.code {
             "notJson" => "the package file is not JSON",
+            "format" => "the file is not a format 7 app. For an app in the old format: import it into Exponential, export it again and bundle that file's `package`",
             "signature" => "the package's signature does not verify",
             "unsigned" => "the package is unsigned (sign it, or pass --allow-unsigned)",
             "catalog" => "the package uses the Exponential-app catalog, which runs only inside Exponential",
             "invalid" => "genUI refuses the package",
             "port" => "the app needs something an exported app does not have",
             "engine" => "the engine refuses the app",
-            "capability" => "the package declares a capability scope an exported app cannot have",
             "config" => "bundle.toml has issues",
             _ => "refused",
         };
@@ -72,7 +70,10 @@ pub fn config_value(config: &RunnerConfig) -> Value {
 /// `prepare(file, bundleToml, options)`. `bundle_toml` is bundle.toml as JSON.
 pub fn prepare(file_bytes: &[u8], bundle_toml: &Value, allow_unsigned: bool) -> Result<Prepared, Refusal> {
     let file: Value = serde_json::from_slice(file_bytes).map_err(|e| refuse("notJson", e.to_string()))?;
-    let app = if file["format"] == "exponential-app" { app7(&file, allow_unsigned)? } else { app6(&file, allow_unsigned)? };
+    if file["format"] != "exponential-app" {
+        return Err(refuse("format", ""));
+    }
+    let app = declared(&file, allow_unsigned)?;
     let issues = validate(&app.package, &[]);
     if !issues.is_empty() {
         return Err(refuse("invalid", issues.iter().map(|i| format!("{} {}", i.path, i.message)).collect::<Vec<_>>().join("; ")));
@@ -80,17 +81,16 @@ pub fn prepare(file_bytes: &[u8], bundle_toml: &Value, allow_unsigned: bool) -> 
     let mut scopes = app.scopes;
     scopes.sort();
     scopes.dedup();
+    let functions = app.package["functions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
     let (config, signing) = read_config(bundle_toml)?;
-    Ok(Prepared { file_bytes: file_bytes.to_vec(), package: app.package, config, scopes, whys: app.whys, signing, author: app.author, targets: app.targets })
+    Ok(Prepared { file_bytes: file_bytes.to_vec(), package: app.package, config, scopes, functions, whys: app.whys, signing })
 }
 
-/// What a package file of either format declares, before genUI's check.
+/// What the app declares, before genUI's check.
 struct Declared {
     package: Value,
     scopes: Vec<String>,
     whys: BTreeMap<String, String>,
-    author: Option<String>,
-    targets: Vec<String>,
 }
 
 fn refuse_catalog(package: &Value) -> Result<(), Refusal> {
@@ -126,15 +126,15 @@ fn without_ports(mut body: Value, left_out: &[&str]) -> Value {
     body
 }
 
-/// A format 7 envelope: its address and signature, the ports an exported app
+/// The envelope: its address and signature, the ports an exported app
 /// has (bundle.json `ports.kinds` and device-ports.json `exported`), then the engine's own check.
-fn app7(envelope: &Value, allow_unsigned: bool) -> Result<Declared, Refusal> {
+fn declared(envelope: &Value, allow_unsigned: bool) -> Result<Declared, Refusal> {
     let ed25519 = |key: &[u8], msg: &[u8], sig: &[u8]| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(msg, sig).is_ok();
     match verify_envelope(envelope, None, true, &ed25519) {
-        Verified7::Valid { .. } => {}
-        Verified7::Invalid { code, .. } => return Err(refuse("signature", code)),
-        Verified7::Unsigned { .. } if allow_unsigned => {}
-        Verified7::Unsigned { .. } => return Err(refuse("unsigned", "")),
+        Verification::Valid { .. } => {}
+        Verification::Invalid { code, .. } => return Err(refuse("signature", code)),
+        Verification::Unsigned { .. } if allow_unsigned => {}
+        Verification::Unsigned { .. } => return Err(refuse("unsigned", "")),
     }
     let devices = express_ports::exported_devices();
     let kinds = [strings("/ports/kinds"), devices.clone()].concat();
@@ -171,33 +171,7 @@ fn app7(envelope: &Value, allow_unsigned: bool) -> Result<Declared, Refusal> {
     if let Some((call, _)) = express_ports::screen_calls(body, &devices).into_iter().find(|(_, served)| !served) {
         return Err(refuse("port", call));
     }
-    Ok(Declared { package: projected.view, scopes, whys, author: None, targets: strings("/ports/targets") })
-}
-
-/// A format 6 package file.
-fn app6(file: &Value, allow_unsigned: bool) -> Result<Declared, Refusal> {
-    let author = match verify_package_file(file) {
-        Verification::Valid { author } => Some(author.name),
-        Verification::Invalid { issues } => return Err(refuse("signature", issues.iter().map(|i| format!("{} {}", i.path, i.message)).collect::<Vec<_>>().join("; "))),
-        Verification::Unsigned if allow_unsigned => None,
-        Verification::Unsigned => return Err(refuse("unsigned", "")),
-    };
-    let package = package_of(file).clone();
-    refuse_catalog(&package)?;
-    let mut scopes = Vec::new();
-    let mut whys = BTreeMap::new();
-    for entry in package.get("capabilities").and_then(Value::as_array).into_iter().flatten() {
-        let id = entry.get("id").and_then(Value::as_str).unwrap_or_default();
-        match eengine::broker::scope_def(id) {
-            Some((_, scope)) if !scope.host_only => {}
-            _ => return Err(refuse("capability", id)),
-        }
-        if let Some(why) = entry.get("why").and_then(Value::as_str).filter(|w| !w.trim().is_empty()) {
-            whys.entry(id.to_string()).or_insert_with(|| why.to_string());
-        }
-        scopes.push(id.to_string());
-    }
-    Ok(Declared { package, scopes, whys, author, targets: targets() })
+    Ok(Declared { package: projected.view, scopes, whys })
 }
 
 /// bundle.toml → the runner config (runner.json's `runnerConfig`) + the `[signing]` table.

@@ -121,6 +121,7 @@
         "@aws-sdk/s3-request-presigner": "3.1045.0",
         "@better-auth/api-key": "1.7.15",
         "@better-auth/cimd": "1.7.15",
+        "@better-auth/core": "1.7.15",
         "@better-auth/mcp": "1.7.15",
         "@better-auth/oauth-provider": "1.7.15",
         "@better-auth/passkey": "1.7.15",
@@ -193,6 +194,7 @@
         "sonner": "^2.0.7",
         "tailwindcss": "^4.1.13",
         "tiptap-markdown": "^0.9.0",
+        "tldts": "^7.0.30",
         "zod": "^4.0.14",
       },
       "devDependencies": {
@@ -470,7 +472,9 @@
       "name": "@exp/icons",
       "version": "0.0.0",
       "devDependencies": {
+        "@resvg/resvg-js": "^2.6.2",
         "lucide-react": "^0.544.0",
+        "sharp": "^0.35.5",
       },
     },
     "packages/licenses": {

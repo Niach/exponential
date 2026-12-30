@@ -1453,6 +1453,15 @@ Records of every app live in one `SqliteRecordStore`
 overrides), their files next to it, each app's grants in the keyring (or
 its `vault.json` without one).
 
+- **Saved screens (#AOS-5):** an agent (the ARC's, or a Local desktop's on
+  arcOS) keeps a screen it drew with the tool `save_app` (crate `app-host`,
+  `save`): `saved-<name>.app.json` in that folder, with the data the screen
+  had, and the `arc` slot when it fits the ARC (the phone's Apps page then
+  lists it). A button that messages the
+  agent is refused; `set` and `openUrl` work. The shell watches the folder:
+  a package that comes, changes or goes is in the start menu, or out of it,
+  without a restart. An app with no records of its own runs whatever desktop
+  is open, on the login too; any other installed one on a Local desktop only.
 - **The login (#EXP-2782):** signed in, the apps are the published packages
   of EVERY team of the account at once (its `apps` shape); no team is ever
   current. One `SyncedRecordStore` serves the account (the synced
@@ -1495,7 +1504,9 @@ its `vault.json` without one).
   written as records, read only while a surface shows them. Such an app has
   no window; its other screens open as details above the widget. It runs
   for the shell's life, on every desktop. The port is arcOS's: a published
-  team app that declares it does not run here.
+  team app that declares it does not run here. The ARC battery (`arc`, from
+  the ARC backend's `here.json`) takes no room in the dock while no ARC is
+  connected.
 - **Format 7 only:** an app that exists in an older format alone stays in
   the start menu; opening it says it has to be published again.
   An action runs through the engine (crate `eengine-plan`, as in the IDE);

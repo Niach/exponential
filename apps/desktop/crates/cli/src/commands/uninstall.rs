@@ -42,7 +42,11 @@ pub fn run(args: &[String]) -> CommandResult {
     }
     // #EXP-2161: members' Assistants end with the host (saved by this binary).
     crate::members::teardown(&context::data_dir(), None);
+    // The ARC app's note that it brought this binary (arc-tray's `NOTE`):
+    // the next one may be somebody else's.
+    let _ = std::fs::remove_file(exe.with_file_name(".exponential-from-arc"));
     updater::delete_running_exe(&exe)?;
+    remove_second_name(&exe);
     #[cfg(windows)]
     daemon::remove_beside(&exe);
     println!("Deleted {}.", exe.display());
@@ -52,4 +56,37 @@ pub fn run(args: &[String]) -> CommandResult {
         println!("Reinstall any time: curl -fsSL https://exponential.at/install.sh | sh");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `arcd` beside it, when it is this program's other name (install.sh) and
+/// not a program of its own.
+fn remove_second_name(exe: &std::path::Path) {
+    let link = exe.with_file_name(super::arc::ARCD);
+    if std::fs::read_link(&link).is_ok_and(|to| link.with_file_name(to) == exe) {
+        let _ = std::fs::remove_file(&link);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    #[test]
+    fn only_our_own_second_name_goes() {
+        let dir = std::env::temp_dir().join(format!("exp-second-name-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (exe, link) = (dir.join("exponential"), dir.join("arcd"));
+        let there = || std::fs::symlink_metadata(&link).is_ok();
+        for ours in [exe.clone(), "exponential".into()] {
+            std::os::unix::fs::symlink(ours, &link).unwrap();
+            super::remove_second_name(&exe);
+            assert!(!there());
+        }
+        std::os::unix::fs::symlink("/opt/arcd", &link).unwrap();
+        super::remove_second_name(&exe);
+        assert!(there(), "another program's");
+        std::fs::remove_file(&link).unwrap();
+        std::fs::write(&link, "a program").unwrap();
+        super::remove_second_name(&exe);
+        assert!(there(), "an older arcd");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

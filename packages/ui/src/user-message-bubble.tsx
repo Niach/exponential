@@ -1,5 +1,7 @@
 import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import { imageMenuOwns, imageMenuProps, tailRules } from "@exponential_app/eui/web"
+import { unavailableText } from "@exp/domain-contract/image-actions"
+import { PictureTile } from "./picture-group"
 import type { DeliveryState } from "@exp/domain-contract/message-delivery"
 import { MESSAGE_DELIVERY_TEST_IDS } from "@exp/domain-contract/message-delivery"
 import type { TranscriptRowLayout, TranscriptSender } from "@exp/domain-contract/transcript-grouping"
@@ -136,6 +138,7 @@ export function MessageBubble({
   void variant
   const out = side === `out`
   const [menuOpen, setMenuOpen] = useState(false)
+  const [failedImage, setFailedImage] = useState<string | null>(null)
   const pressTimer = useRef<number | null>(null)
   const hasMenu = Boolean(menu && menu.length > 0)
   const mark = out && status ? status : null
@@ -175,12 +178,15 @@ export function MessageBubble({
       ) : text !== undefined ? (
         renderText ? renderText(text) : <p className="whitespace-pre-wrap">{text}</p>
       ) : null}
-      {imageSrc ? (
+      {imageSrc && failedImage === imageSrc ? (
+        <PictureTile text={unavailableText(``)} className="mt-2 h-20 w-40 rounded-md border border-glass-stroke-card" />
+      ) : imageSrc ? (
         <img
           src={imageSrc}
           alt=""
           loading="lazy"
           data-slot="user-message-thumb"
+          onError={() => setFailedImage(imageSrc)}
           {...imageMenuProps(imageSrc)}
           className="mt-2 h-20 w-auto rounded-md border border-glass-stroke-card object-cover"
         />

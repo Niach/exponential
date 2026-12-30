@@ -115,7 +115,7 @@ fn every_convert_case_equals_the_reference() {
 #[test]
 fn the_committed_format7_samples_are_the_converters_output() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../samples/apps");
-    for id in ["crm", "leave-planner", "photobook", "standup", "time-tracker"] {
+    for id in ["crm", "leave-planner", "standup", "time-tracker"] {
         let file: Value = serde_json::from_str(&std::fs::read_to_string(root.join(format!("{id}.app.json"))).unwrap()).unwrap();
         let converted = convert_package6(&json!({ "file": file }));
         let mut committed: Value = serde_json::from_str(&std::fs::read_to_string(root.join("v7").join(id).join("package.json")).unwrap()).unwrap();
@@ -134,17 +134,15 @@ fn the_committed_format7_samples_are_the_converters_output() {
 
 #[test]
 fn the_capability_tables_are_the_fixtures() {
-    let caps = eengine_fixture("capabilities.json");
-    let mut scopes = serde_json::Map::new();
-    for cap in caps["capabilities"].as_array().unwrap() {
-        for s in cap["scopes"].as_array().unwrap() {
-            scopes.insert(s["id"].as_str().unwrap().into(), s["tools"].clone());
-        }
-        let name = cap["name"].as_str().unwrap();
+    let tools = eengine_fixture("device-ports.json");
+    let ours: Vec<String> = CAPABILITY_SCOPE_TOOLS.iter().flat_map(|(scope, tools)| tools.iter().map(|t| format!("{}_{t}", scope.split('.').next().unwrap()))).collect();
+    for tool in tools["tools"].as_array().unwrap() {
+        assert!(ours.iter().any(|t| tool["name"] == t.as_str()), "{}", tool["name"]);
+    }
+    for (scope, _) in CAPABILITY_SCOPE_TOOLS {
+        let name = scope.split('.').next().unwrap();
         assert!(CAPABILITY_PORT_KINDS.iter().any(|(k, _)| *k == name) || CAPABILITY_UNMAPPED.iter().any(|(k, _)| *k == name), "{name}");
     }
-    let ours: serde_json::Map<String, Value> = CAPABILITY_SCOPE_TOOLS.iter().map(|(k, v)| ((*k).into(), json!(v))).collect();
-    assert_eq!(Value::Object(ours), Value::Object(scopes));
     let ports = eengine_fixture("ports.json");
     if let Some(mapped) = ports.get("capabilityPorts") {
         let kinds: serde_json::Map<String, Value> = CAPABILITY_PORT_KINDS.iter().map(|(k, v)| ((*k).into(), json!(v))).collect();

@@ -12,7 +12,7 @@
 //! - Windows: cpal's default input device. No permission asked here.
 //!   NEW-54: CrispASR's Windows CPU build links the MSVC OpenMP runtime
 //!   (VCOMP140.dll), which a clean machine lacks: with an input device but
-//!   no `System32\vcomp140.dll` the row reads [`Microphone::NeedsRuntime`].
+//!   no such file in System32 or beside the program the row reads [`Microphone::NeedsRuntime`].
 
 /// What this machine's microphone looks like to the doctor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,10 +202,15 @@ mod platform {
     }
 
     /// VCOMP140.dll in System32 (the Visual C++ Redistributable installs it
-    /// there; the worker never loads one from elsewhere).
+    /// there), or the four files ARC-Setup.exe puts beside the program, which
+    /// is the worker's too: the only places it loads one from
+    /// (`etalk_crispasr::windows_parts`).
     fn openmp_runtime_present() -> bool {
+        let beside = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "vcomp140.dll"];
         std::env::var_os("SystemRoot")
             .is_some_and(|root| std::path::Path::new(&root).join("System32").join("vcomp140.dll").is_file())
+            || std::env::current_exe()
+                .is_ok_and(|program| beside.iter().all(|name| program.with_file_name(name).is_file()))
     }
 
     pub(super) fn refused() -> bool {

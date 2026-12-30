@@ -3,6 +3,8 @@ import { authClient, invalidateSessionCache } from "@/lib/auth/client"
 import { authErrorMessage } from "@/lib/auth/error-messages"
 import { useSession } from "@/hooks/use-session"
 import { failedAction } from "@/lib/action-error"
+import { STEP_UP_NOT_FRESH, useStepUp } from "@/lib/step-up"
+import { StepUpDialog } from "@/components/account/step-up-dialog"
 import {
   Button,
   FEEDBACK_WORDS,
@@ -22,9 +24,12 @@ import {
 // EXP-1126: change the primary email. Two steps against Better Auth's
 // email-otp plugin: the new address gets a 6-digit code
 // (`/email-otp/request-email-change`), the code swaps the address and marks
-// it verified (`/email-otp/change-email`). The current mailbox is not
-// re-proven; the signed-in session is the ownership proof. Mirrors the login
+// it verified (`/email-otp/change-email`). Both need a fresh sign-in: an older
+// one confirms it in place first (lib/step-up.ts). Mirrors the login
 // page's code step so the two feel like one product.
+/** What the change ends (lib/auth/end-access.ts), said before it is confirmed. */
+export const CHANGE_ENDS = `All other devices, API keys and connected apps will be signed out. Computers that run agents have to be signed in again.`
+
 export function ChangeEmailDialog({
   open,
   currentEmail,
@@ -44,6 +49,8 @@ export function ChangeEmailDialog({
   // The typed address/code was refused: inline under its field. A thrown
   // (transport) failure is a toast.
   const [error, setError] = useState(``)
+
+  const stepUp = useStepUp(setError)
 
   const reset = () => {
     setStep(`address`)
@@ -65,12 +72,17 @@ export function ChangeEmailDialog({
       setError(`That is already your email.`)
       return
     }
+    await stepUp.run(() => requestCode(target))
+  }
+
+  const requestCode = async (target: string): Promise<`not-fresh` | void> => {
     setBusy(true)
     setError(``)
     try {
       const { error: sendError } = await authClient.emailOtp.requestEmailChange({
         newEmail: target,
       })
+      if (sendError?.code === STEP_UP_NOT_FRESH) return `not-fresh`
       if (sendError) {
         setError(authErrorMessage(sendError, `Couldn't send the code.`))
         return
@@ -87,6 +99,10 @@ export function ChangeEmailDialog({
 
   const confirm = async () => {
     if (code.trim().length < 6) return
+    await stepUp.run(redeemCode)
+  }
+
+  const redeemCode = async (): Promise<`not-fresh` | void> => {
     setBusy(true)
     setError(``)
     try {
@@ -94,6 +110,7 @@ export function ChangeEmailDialog({
         newEmail,
         otp: code.trim(),
       })
+      if (changeError?.code === STEP_UP_NOT_FRESH) return `not-fresh`
       if (changeError) {
         setError(authErrorMessage(changeError, `Couldn't change the email.`))
         return
@@ -113,6 +130,7 @@ export function ChangeEmailDialog({
   }
 
   return (
+    <>
     <Dialog
       open={open}
       onOpenChange={(next) => {
@@ -174,6 +192,7 @@ export function ChangeEmailDialog({
             }}
           >
             <DialogBody className="space-y-3">
+              <p className="text-sm">{CHANGE_ENDS}</p>
               <div className="space-y-2">
                 <Label htmlFor="email-change-code">Code</Label>
                 <Input
@@ -236,5 +255,7 @@ export function ChangeEmailDialog({
         )}
       </DialogContent>
     </Dialog>
+    <StepUpDialog stepUp={stepUp} />
+    </>
   )
 }

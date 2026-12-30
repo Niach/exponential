@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
-import { deleteAccountPrompt, promptActions } from "@/lib/prompts"
+import { DELETE_ACCOUNT_CHATS, deleteAccountPrompt, promptActions } from "@/lib/prompts"
 import { authClient } from "@/lib/auth/client"
 import { useSession } from "@/hooks/use-session"
 import {
@@ -58,8 +58,8 @@ export function DeleteAccountSection() {
         />
         <GlassRow className="justify-between gap-3">
           <span className="min-w-0 text-sm text-muted-foreground">
-            Permanently delete your account and every team where you are the
-            only member.
+            Permanently delete your account and every team where nobody
+            else has joined.
           </span>
           <Button
             variant="destructive"
@@ -88,7 +88,7 @@ export function DeleteAccountSection() {
         body={
           <ul className="list-disc space-y-1 pl-5">
             <li>
-              Teams where you are the only member are deleted with all their
+              Teams where nobody else has joined are deleted with all their
               boards, issues and files.
             </li>
             <li>
@@ -100,6 +100,7 @@ export function DeleteAccountSection() {
               comments are deleted and mentions of your email address are
               anonymized.
             </li>
+            <li>{DELETE_ACCOUNT_CHATS}</li>
           </ul>
         }
         actions={promptActions(deleteCopy, {

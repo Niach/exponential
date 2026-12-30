@@ -140,7 +140,7 @@ export const ICONS: CuratedEntry[] = [
 ]
 
 // ---------------------------------------------------------------------------
-// Bundled data — MIT
+// Bundled data — MIT, MPL-2.0
 // ---------------------------------------------------------------------------
 //
 // EXP-551: the emoji dataset is not a package on any client. packages/emoji
@@ -157,6 +157,17 @@ export const DATA: CuratedEntry[] = [
     ],
     reproduce: [
       { label: `MIT License — Emojibase`, path: `packages/emoji/LICENSE-emojibase.txt` },
+    ],
+  },
+  {
+    // The tldts package (MIT) carries it; its own licence file doesn't say so.
+    title: `Public Suffix List`,
+    clients: [`web`],
+    body: [
+      `The web application's server uses the Public Suffix List, compiled into the tldts package, to tell which site an address belongs to. The list is maintained by Mozilla and its contributors and is covered by the Mozilla Public License 2.0. Its Source Code Form is available at https://publicsuffix.org/list/public_suffix_list.dat and https://github.com/publicsuffix/list.`,
+    ],
+    reproduce: [
+      { label: `Mozilla Public License 2.0 — Public Suffix List`, path: `packages/licenses/texts/spdx/MPL-2.0.txt` },
     ],
   },
 ]
@@ -203,6 +214,25 @@ export const VENDORED: CuratedEntry[] = [
     reproduce: [
       { label: `MIT License — CrispASR (incl. ggml)`, path: `packages/licenses/texts/crispasr/LICENSE.txt` },
       { label: `CrispASR third-party notices`, path: `packages/licenses/texts/crispasr/THIRD_PARTY_NOTICES.txt` },
+    ],
+  },
+  // #AOS-4: the base models under Local AI. Not in the binary: downloaded when
+  // a person presses Download (apps/desktop/crates/genui-local/src/base.rs;
+  // docs/third-party-licences.md, AOS-4).
+  {
+    title: `Qwen3.5 base models (downloaded on request)`,
+    clients: [`desktop`],
+    body: [
+      `When a person presses Download under Local AI, their computer fetches Qwen3.5 4B (https://huggingface.co/Qwen/Qwen3.5-4B) or Qwen3.5 2B (https://huggingface.co/Qwen/Qwen3.5-2B) by the Qwen team at Alibaba Cloud, licensed under the Apache License 2.0, in the GGUF conversion quantised to Q4_K_M by Unsloth (https://huggingface.co/unsloth/Qwen3.5-4B-GGUF, https://huggingface.co/unsloth/Qwen3.5-2B-GGUF, Apache-2.0). The files are not modified and not redistributed by Exponential. The Apache License 2.0 is reproduced above.`,
+    ],
+  },
+  // #ARC-44: four files of Microsoft's in ARC-Setup.exe (arc.nsi,
+  // vc-runtime.ps1; docs/third-party-licences.md, ARC-44).
+  {
+    title: `Microsoft Visual C++ runtime (in ARC for Windows)`,
+    clients: [`desktop`],
+    body: [
+      `The installer of ARC for Windows (ARC-Setup.exe) puts msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll and vcomp140.dll beside the program, unmodified and signed by Microsoft: the speech runtime needs them. Copyright Microsoft Corporation. They are Distributable Code of Microsoft Visual Studio (https://aka.ms/vs/17/redistribution), not open source and not under Exponential's licence: they may be used only with this program and only under terms that protect them at least as much as the Microsoft Software License Terms for Visual Studio (https://visualstudio.microsoft.com/license-terms/), which forbid, among other things, to modify them, to reverse engineer them and to share them on their own.`,
     ],
   },
   // VAPP-87: the web app bundles the Exponential UI catalog package

@@ -31,8 +31,9 @@ const style = (name: string, css: string) => {
   document.head.appendChild(s)
 }
 
-/** Head styles + root attributes, then the stylesheet fetched and applied:
- *  resolves once the page is ready to render the specimen. */
+/** Head styles + root attributes, then the stylesheet fetched and applied
+ *  and every declared font loaded: resolves once the page is ready to
+ *  render the specimen. */
 export async function preparePrimitivesPage(params = new URLSearchParams(location.search)): Promise<PrimitivesPage> {
   const id = params.get(`id`) ?? ``
   const mode = params.get(`mode`) === `dark` ? `dark` : `light`
@@ -45,5 +46,10 @@ export async function preparePrimitivesPage(params = new URLSearchParams(locatio
   if (!r.ok) throw new Error(`primitives: ${PRIMITIVES_SHEET_URL} answered ${r.status}`)
   style(`sheet`, await r.text())
   style(`page`, PRIMITIVES_PAGE_CSS)
+  // The fonts BEFORE the specimen mounts (EXP-2960): an open item-aligned
+  // Select places itself once, at mount. A font landing a frame later, over a
+  // fallback with other metrics, moves its scroll by 1px; Radix takes that for
+  // the user's scroll and grows the popup for good, on whichever side lost.
+  await Promise.all(Array.from(document.fonts).map((f) => f.load().catch(() => undefined)))
   return { id, mode, container: document.getElementById(`app`)! }
 }

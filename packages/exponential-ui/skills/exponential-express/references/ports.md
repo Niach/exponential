@@ -18,7 +18,7 @@ Engine kinds (never registered by a host): `app`, `seq`, `ui`. Reserved kind nam
 - **`webhook`** (Webhooks): no ops (triggers only); scope `path` (required), `hmac`
 - **`kv`** (Storage): `get(key)` read → `Text?`, `set(key, value)` reserve, `delete(key)` reserve
 - **`vault`** (Secrets): `read(name)` read → `Text?`; scope `keys` (required)
-- **`system`** (This computer): `cpu(rows = false)` read → `Reading`, `memory(rows = false)` read → `Reading`, `temperature(sensor = "", rows = false)` read → `Reading`, `gpu(card = "", rows = false)` read → `Reading`, `weather(place, rows = false)` read → `Reading`, `places(query)` read → `List<Place>`, `color(placement)` read → `Reading`, `pickColor()` effect, `agent()` read → `Reading`, `ask()` effect, `devices()` read → `Reading`
+- **`system`** (This computer): `cpu(rows = false)` read → `Reading`, `memory(rows = false)` read → `Reading`, `temperature(sensor = "", rows = false)` read → `Reading`, `gpu(card = "", rows = false)` read → `Reading`, `weather(place, rows = false)` read → `Reading`, `places(query)` read → `List<Place>`, `color(placement)` read → `Reading`, `pickColor()` effect, `agent()` read → `Reading`, `ask()` effect, `devices()` read → `Reading`, `arc()` read → `Reading`
 
 ## Host profiles
 

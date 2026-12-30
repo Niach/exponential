@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // #EXP-1614: `repositories.credentials` hands a device the repo's git remote
@@ -214,5 +215,18 @@ describe(`repositories.credentials (#EXP-1614)`, () => {
     vi.mocked(resolveRepoDefaultBranch).mockResolvedValueOnce(null)
     h.selectQueue.push([row({ githubId: 5 })])
     await expect(caller.credentials({ repositoryId: REPO_ID })).resolves.toMatchObject({ token: expect.any(String) })
+  })
+})
+
+describe(`repositories.credentials by name`, () => {
+  it(`answers a missing repository and somebody else's alike`, async () => {
+    const remote = `exp://team/app`
+    const answers: unknown[] = []
+    ecodeRepositoryIdForRemote.mockRejectedValueOnce(new TRPCError({ code: `NOT_FOUND`, message: `missing` }))
+    await caller.credentials({ remote }).catch((e: TRPCError) => answers.push([e.code, e.message]))
+    h.selectQueue.push([row({ provider: `ecode` })])
+    ecodeCredentials.mockRejectedValueOnce(new TRPCError({ code: `FORBIDDEN`, message: `not a member` }))
+    await caller.credentials({ remote }).catch((e: TRPCError) => answers.push([e.code, e.message]))
+    expect(answers).toEqual(Array(2).fill([`NOT_FOUND`, `${remote} is not a repository you can use`]))
   })
 })

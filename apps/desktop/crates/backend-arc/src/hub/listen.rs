@@ -384,6 +384,7 @@ impl Hub {
             SpeechEvent::Heard { turn, .. }
             | SpeechEvent::Audio { turn, .. }
             | SpeechEvent::Open { turn }
+            | SpeechEvent::Flushed { turn }
             | SpeechEvent::Listening { turn }
             | SpeechEvent::Spoken { turn } => *turn,
         };

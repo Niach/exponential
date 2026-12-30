@@ -12,6 +12,7 @@
     "new-chat": "New chat",
     "new": "New",
     "new-folder": "New folder",
+    "design-systems": "Design systems",
     "new-issue": "New issue",
     "new-repo-chat": "New chat in this repository",
     "pull-requests": "Pull requests",
@@ -44,6 +45,7 @@
     "new-chat": "action-chat",
     "new": "ui-add",
     "new-folder": "ui-folder",
+    "design-systems": "settings-design-systems",
     "new-issue": "nav-create-issue",
     "new-repo-chat": "action-chat",
     "pull-requests": "pr-open",
@@ -183,7 +185,8 @@
       "open": [],
       "kind": [
         "new",
-        "new-folder"
+        "new-folder",
+        "design-systems"
       ],
       "arrange": [],
       "settings": [
@@ -265,7 +268,8 @@
     },
     "design-system": {
       "open": [
-        "open"
+        "open",
+        "open-new-tab"
       ],
       "kind": [
         "edit"
@@ -379,7 +383,8 @@
       "device",
       "board",
       "app",
-      "repository"
+      "repository",
+      "design-system"
     ],
     "background": true
   },

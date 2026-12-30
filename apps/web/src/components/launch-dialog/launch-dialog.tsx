@@ -244,7 +244,6 @@ function NewComposerBody({
 }) {
   const { data: authSession } = useSession()
   const me = authSession?.user?.id ?? null
-  const isMobile = useIsMobile()
   const { isMember } = useTeamPermissions(team)
   const steerConfig = useSteerConfig()
   const { devices } = useSteerDevices({
@@ -269,7 +268,7 @@ function NewComposerBody({
     // Sent or created: the composer gets out of the way (its chat / issue
     // opens).
     onDone: closeLaunchDialog,
-    formFactor: formFactorOf(isMobile),
+    steeringOff: steerConfig?.enabled === false,
   })
   const { users } = useTeamUsers(model.launch.teamId)
   const busy = model.busy

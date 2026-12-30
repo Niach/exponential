@@ -8,12 +8,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./pickable-svg": "./src/pickable-svg.generated.ts",
+    "./logo": "./scripts/logo.ts",
     "./icons.json": "./icons.json"
   },
   "scripts": {
     "generate": "bun run scripts/generate.ts"
   },
   "devDependencies": {
-    "lucide-react": "^0.544.0"
+    "@resvg/resvg-js": "^2.6.2",
+    "lucide-react": "^0.544.0",
+    "sharp": "^0.35.5"
   }
 }

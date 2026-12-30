@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/inbox-route.json" with { type: "json" }
-import { appPushData, inboxRowListed, inboxRowTarget, pushAppTarget, sessionTarget } from "./inbox-route"
+import { appPushData, inboxNeedsYou, inboxRowListed, inboxRowTarget, pushAppTarget, sessionTarget } from "./inbox-route"
 
 describe(`inbox row target (EXP-1456)`, () => {
   for (const entry of fixture.cases) {
@@ -37,6 +37,14 @@ describe(`inbox row listed (EXP-1987)`, () => {
   for (const entry of fixture.listCases) {
     test(entry.name, () => {
       expect(inboxRowListed(entry.row, entry.teamId, entry.teamIds)).toBe(entry.expected)
+    })
+  }
+})
+
+describe(`needs you first (#EXP-2974)`, () => {
+  for (const entry of fixture.needsYouCases) {
+    test(entry.name, () => {
+      expect(inboxNeedsYou(entry.rows as never, entry.teamId)).toEqual(entry.expected as never)
     })
   }
 })

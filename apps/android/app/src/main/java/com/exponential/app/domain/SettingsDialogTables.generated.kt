@@ -43,7 +43,6 @@ object SettingsDialogTables {
         Page("statuses", "Statuses", "settings-statuses", "The statuses {team}'s issues move through.", "all", null),
         Page("repositories", "Repositories", "settings-repositories", "The repositories {team} works in.", "all", null),
         Page("prompts", "Prompts", "nav-actions", "Saved prompts anyone in {team} can start.", "all", null),
-        Page("design-systems", "Design systems", "settings-design-systems", "{team}'s design systems for generated UI.", "all", null),
         Page("mcp", "MCP", "settings-mcp", "{team}'s MCP endpoint, servers and clients.", "all", null),
         Page("skills", "Skills", "ui-docs", "{team}'s skill library for agents.", "all", null),
         Page("widget", "Widget", "settings-widget", "The feedback widget for {team}'s sites.", "owner", null),
@@ -59,7 +58,7 @@ object SettingsDialogTables {
         Group("personal", null, null, false, listOf("account", "assistant", "notifications", "security")),
         Group("this-device", "This device · {device}", listOf("desktop"), false, listOf("device", "ci-runner", "models", "coding-clis", "tools", "worktrees", "sessions")),
         Group("devices", "Devices", null, false, listOf("@devices")),
-        Group("team", "Team", null, true, listOf("general", "members", "issues", "labels", "statuses", "repositories", "prompts", "design-systems", "mcp", "skills", "widget", "storage", "import", "all-boards")),
+        Group("team", "Team", null, true, listOf("general", "members", "issues", "labels", "statuses", "repositories", "prompts", "mcp", "skills", "widget", "storage", "import", "all-boards")),
         Group("about", null, null, false, listOf("about")),
     )
 
@@ -67,7 +66,7 @@ object SettingsDialogTables {
     val PHONE_GROUPS: List<Group> = listOf(
         Group("personal", null, null, false, listOf("account", "assistant", "notifications", "security")),
         Group("devices", "Devices", null, false, listOf("@devices")),
-        Group("team", "Team", null, true, listOf("general", "members", "labels", "repositories", "prompts", "design-systems", "boards", "agents", "mcp", "skills", "issues", "statuses", "widget", "storage", "import")),
+        Group("team", "Team", null, true, listOf("general", "members", "labels", "repositories", "prompts", "boards", "agents", "mcp", "skills", "issues", "statuses", "widget", "storage", "import")),
         Group("about", null, null, false, listOf("about")),
     )
     val PHONE_WEB_ONLY: List<String> = listOf("issues", "statuses", "widget", "storage", "import")
@@ -103,7 +102,7 @@ object SettingsDialogTables {
     }
 
     val INDEX: Map<String, List<IndexRow>> = mapOf(
-        "account" to listOf(IndexRow("Name", null), IndexRow("Email", null), IndexRow("Timezone", null), IndexRow("Sign-in methods", null), IndexRow("Email code", null), IndexRow("Change email", null), IndexRow("Add passkey", "Passkeys need an https instance address."), IndexRow("Send diagnostics", null), IndexRow("Delete account", "Permanently delete your account and every team where you are the only member.")),
+        "account" to listOf(IndexRow("Name", null), IndexRow("Email", null), IndexRow("Timezone", null), IndexRow("Sign-in methods", null), IndexRow("Email code", null), IndexRow("Change email", null), IndexRow("Add passkey", "Passkeys need an https instance address."), IndexRow("Send diagnostics", null), IndexRow("Delete account", "Permanently delete your account and every team where nobody else has joined.")),
         "assistant" to listOf(IndexRow("Name", null), IndexRow("Device", null), IndexRow("Account", null), IndexRow("Model", null), IndexRow("Skills", null), IndexRow("MCP servers", null), IndexRow("Check in", "Off · Every 15 minutes · Every 30 minutes · Every hour · Every day"), IndexRow("Language", null), IndexRow("Voice", "Upload a voice clip"), IndexRow("Transcript", "What the clip says"), IndexRow("Wake phrase", "Hey {agent}"), IndexRow("Wake word", null), IndexRow("Push to talk", null)),
         "notifications" to listOf(IndexRow("Personal Assistant", null), IndexRow("Temporary sessions", null), IndexRow("Email notifications", "Notifications still unread are bundled into one digest email."), IndexRow("Delivery", "Hourly digest · Daily digest"), IndexRow("Send time", null), IndexRow("New feedback", "A new issue is filed in your team via the feedback widget."), IndexRow("Assigned to you", "Someone assigns an issue to you."), IndexRow("Comments", "New comments on issues you're subscribed to."), IndexRow("Mentions", "Someone @mentions you in a description or comment."), IndexRow("Status changes", "An issue you're subscribed to changes status."), IndexRow("Pull request opened", "A PR is opened for an issue you follow."), IndexRow("Pull request merged", "A PR for an issue you follow is merged."), IndexRow("Reporter replies", "A widget reporter answered on an issue in your teams."), IndexRow("Messages from teammates' agents", "Let other members' agents send you a notification over MCP.")),
         "security" to listOf(IndexRow("Login sessions", "Signed in · last active"), IndexRow("API keys", null), IndexRow("Create key", null)),
@@ -121,7 +120,6 @@ object SettingsDialogTables {
         "statuses" to listOf(IndexRow("Add status", "A team can have at most a few started statuses.")),
         "repositories" to listOf(IndexRow("Add repository", null), IndexRow("Connect GitHub", "No GitHub account connected"), IndexRow("Install the app", "The Exponential app isn't installed on any of your GitHub accounts yet."), IndexRow("Configure", "Repositories come from these accounts. Configure one to grant more."), IndexRow("Disconnect GitHub", "This unlinks GitHub from your account."), IndexRow("Default branch", null)),
         "prompts" to listOf(IndexRow("New prompt", null)),
-        "design-systems" to listOf(IndexRow("New design system", null), IndexRow("Import CSS variables", null), IndexRow("Import Tailwind config", null), IndexRow("Import from an app", null), IndexRow("Import App Express package", null), IndexRow("Import a screenshot", null)),
         "mcp" to listOf(IndexRow("Endpoint", "MCP servers your team's sessions, agents and apps can call."), IndexRow("Add server", null), IndexRow("Exponential", "Built-in"), IndexRow("Team apps", "Built-in"), IndexRow("Everyone else", "None · Read only · Full"), IndexRow("Clients", "Mine · Everyone"), IndexRow("Activity", null)),
         "skills" to listOf(IndexRow("New skill", null), IndexRow("Pre-select in new sessions", null)),
         "widget" to listOf(IndexRow("New widget", null)),

@@ -22,6 +22,9 @@ public enum CiRun {
         public static let noJobMatches = text("noJobMatches")
         /// #EXP-2172: the ⋯ menu's label.
         public static let more = text("more")
+        /// #EXP-2997: the diagnostic's button and exit code.
+        public static let goToLine = text("failure.goToLine")
+        public static let exitCode = text("failure.exitCode")
 
         static func text(_ path: String) -> String { dc("") { try ciRunCopy(path: path) } }
     }
@@ -40,6 +43,7 @@ public enum CiRun {
         public static let more = id("more")
         public static let failure = id("failure")
         public static let jobCard = id("jobCard")
+        public static let goToLine = id("goToLine")
 
         private static func id(_ key: String) -> String { dc("") { try ciRunTestId(key: key) } }
     }
@@ -52,6 +56,8 @@ public enum CiRun {
     public static let logMaxLinesPhone = limits.map { Int($0.logMaxLinesPhone) } ?? 20
     /// #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs.
     public static let jobFilterAbove = limits.map { Int($0.jobFilterAbove) } ?? 8
+    /// #EXP-2997: the most lines a diagnostic's message takes.
+    public static let failureLines = limits.map { Int($0.failureLines) } ?? 6
 
     // MARK: - Rows
 
@@ -213,6 +219,21 @@ public enum CiRun {
     public struct FailureSummary: Equatable, Sendable {
         public let title: String
         public let message: String
+        /// #EXP-2997: only with a recognised diagnostic (`line` is set).
+        public let file: String?
+        public let test: String?
+        /// The message's line, numbered as LogView numbers it.
+        public let line: Int?
+        public let exitCode: String?
+
+        init(_ dc: DcCiFailureSummary) {
+            title = dc.title
+            message = dc.message
+            file = dc.file
+            test = dc.test
+            line = dc.line.map { Int($0) }
+            exitCode = dc.exitCode
+        }
     }
 
     public struct LogView: Equatable, Sendable {
@@ -310,10 +331,16 @@ public enum CiRun {
         }.map { Chip(id: $0.id, label: $0.label, icon: $0.icon, dot: $0.dot) }
     }
 
-    /// The failure summary above the jobs: `Failed in {job}` and the log's
-    /// first error line; nil until such a line is read.
+    /// The failure summary above the jobs (#EXP-2997): the failed step's
+    /// diagnostic, else the log's first error line; nil until such a line is read.
     public static func failureSummary(check: String?, log: String?) -> FailureSummary? {
-        dc(nil) { try ciRunFailureSummary(check: check, log: log) }.map { FailureSummary(title: $0.title, message: $0.message) }
+        dc(nil) { try ciRunFailureSummary(check: check, log: log) }.map { FailureSummary($0) }
+    }
+
+    /// #EXP-2997 `ciLineAnchor`: a log line as LogView's `selection`. The same
+    /// line again is spelled `L6-L6`, so LogView shows it again.
+    public static func lineAnchor(_ line: Int, current: String?) -> String {
+        current == "L\(line)" ? "L\(line)-L\(line)" : "L\(line)"
     }
 
     /// The jobs in planner order.
@@ -439,7 +466,7 @@ public enum CiRun {
             jobsCaption: made.jobsCaption,
             jobStatuses: made.jobStatuses.map { Status($0) },
             selectedSummary: made.selectedSummary,
-            failureSummary: made.failureSummary.map { FailureSummary(title: $0.title, message: $0.message) }
+            failureSummary: made.failureSummary.map { FailureSummary($0) }
         )
     }
 

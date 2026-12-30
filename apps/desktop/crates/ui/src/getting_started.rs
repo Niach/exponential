@@ -2,9 +2,11 @@
 //! block the contract `packages/domain-contract/fixtures/getting-started.json`
 //! specifies ×4: a header row (title, the muted `{done} of {total}`, a
 //! progress meter, a trailing Docs button) in the group band, over flat
-//! flat hairline-divided rows (the fixture's list; EXP-1557), one per visible step: done rows muted with a green
-//! check, the ONE next row expanded (its `why` + an outline `cta` button),
-//! later rows plain with a quiet chevron ([`GettingStartedList`]).
+//! hairline-divided rows (the fixture's list; EXP-1557). #EXP-2973: the work
+//! row (the team's first session or issue, once there is one), the open core
+//! steps, the ONE next of them expanded (its `why` + an outline `cta`
+//! button), the other open steps under the Optional setup band, then the
+//! done ones folded behind `{n} completed` ([`GettingStartedList`]).
 //!
 //! [`derive_getting_started`] is the pure model (web `deriveGettingStarted`),
 //! replayed against every fixture case below. The block shows under the empty
@@ -35,7 +37,7 @@ use gpui_component::{
 use sync::Store;
 use theme::tokens as t;
 
-use crate::controls::{ide_chrome, WebControl as _};
+use crate::controls::{disclosure_header, ide_chrome, ChevronSide, WebControl as _};
 use crate::icons::{registry, ExpIcon};
 use crate::navigation::{screen_team_id, nav_for_window, Navigation};
 use crate::native_dialog::{self, DialogContent, DialogSpec};
@@ -76,6 +78,13 @@ pub(crate) const DOCS_URL: &str = "https://exponential.at/docs/get-started/";
 pub(crate) const METER_W: f32 = 160.;
 /// The small label trailing the expanded next row.
 pub(crate) const NEXT_LABEL: &str = "Next";
+/// #EXP-2973: the band over the open steps that are not part of the path.
+pub(crate) const OPTIONAL_LABEL: &str = "Optional setup";
+
+/// `completed`: the fold over the done steps.
+pub(crate) fn completed_label(n: usize) -> String {
+    format!("{n} completed")
+}
 /// The block's max width; the dialog's content width.
 pub(crate) const MAX_W: f32 = 560.;
 /// `row`: the min row height, the step icon, the horizontal padding and the
@@ -89,6 +98,9 @@ pub(crate) const ROW_EXPANDED_PADDING: f32 = 14.;
 pub(crate) const TEST_ID_BLOCK: &str = "getting-started";
 pub(crate) const TEST_ID_DOCS: &str = "getting-started-docs";
 pub(crate) const TEST_ID_CTA: &str = "getting-started-cta";
+pub(crate) const TEST_ID_WORK: &str = "getting-started-work";
+pub(crate) const TEST_ID_OPTIONAL: &str = "getting-started-optional";
+pub(crate) const TEST_ID_COMPLETED: &str = "getting-started-completed";
 
 /// `testIds.row` for `key`.
 pub(crate) fn row_test_id(key: StepKey) -> String {
@@ -127,6 +139,7 @@ pub(crate) fn push_commands(team: &str, full_name: &str, branch: &str) -> String
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum StepKey {
     Board,
+    Issue,
     Repository,
     Device,
     Push,
@@ -143,6 +156,7 @@ impl StepKey {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             StepKey::Board => "board",
+            StepKey::Issue => "issue",
             StepKey::Repository => "repository",
             StepKey::Device => "device",
             StepKey::Push => "push",
@@ -161,6 +175,8 @@ impl StepKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     CreateBoard,
+    /// THE New composer on its Issue tab (#EXP-2973).
+    NewIssue,
     /// New › Repository (#EXP-2175).
     NewRepository,
     /// The Push your code dialog (#EXP-2175).
@@ -182,6 +198,7 @@ impl Target {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Target::CreateBoard => "create-board",
+            Target::NewIssue => "new-issue",
             Target::NewRepository => "new-repository",
             Target::Push => "push",
             Target::Ci => "ci",
@@ -224,7 +241,11 @@ pub(crate) struct Step {
     /// #EXP-2175: opens the device-setup block (its runner switch) while no
     /// device runs CI.
     pub needs_runner: bool,
-    /// #EXP-2175: listed, never next, never counted (GitHub).
+    /// #EXP-2973: opens Create a board for an owner, hidden for others.
+    pub needs_board: bool,
+    /// #EXP-2973: a step of the path (the only counted ones).
+    pub core: bool,
+    /// #EXP-2175: never counted in `complete` (GitHub).
     pub optional: bool,
     pub visible_when: Option<Permission>,
     pub phones: bool,
@@ -237,8 +258,8 @@ pub(crate) struct Step {
     pub cta: &'static str,
 }
 
-/// The 11 steps, in contract order.
-pub(crate) const STEPS: [Step; 11] = [
+/// The 12 steps, in contract order.
+pub(crate) const STEPS: [Step; 12] = [
     Step {
         key: StepKey::Board,
         title: "Create a board",
@@ -247,12 +268,31 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: false,
         needs_repository: false,
         needs_runner: false,
+        needs_board: false,
+        core: true,
         optional: false,
-        visible_when: None,
+        visible_when: Some(Permission::CanManageMembers),
         phones: true,
         done_when: "hasBoard",
         why: "A board holds the issues your agents work on.",
         cta: "Create a board",
+    },
+    Step {
+        key: StepKey::Issue,
+        title: "Create your first issue",
+        icon: "ui-add",
+        target: Target::NewIssue,
+        needs_device: false,
+        needs_repository: false,
+        needs_runner: false,
+        needs_board: true,
+        core: true,
+        optional: false,
+        visible_when: None,
+        phones: true,
+        done_when: "hasIssue || hasCodingSession",
+        why: "Describe what you want done. An agent or a teammate picks it up.",
+        cta: "New issue",
     },
     Step {
         key: StepKey::Repository,
@@ -262,6 +302,8 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: false,
         needs_repository: false,
         needs_runner: false,
+        needs_board: false,
+        core: false,
         optional: false,
         visible_when: None,
         phones: true,
@@ -277,6 +319,8 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: false,
         needs_repository: false,
         needs_runner: false,
+        needs_board: false,
+        core: false,
         optional: false,
         visible_when: None,
         phones: true,
@@ -292,6 +336,8 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: true,
         needs_repository: true,
         needs_runner: false,
+        needs_board: false,
+        core: false,
         optional: false,
         visible_when: None,
         phones: true,
@@ -307,6 +353,8 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: true,
         needs_repository: false,
         needs_runner: false,
+        needs_board: false,
+        core: false,
         optional: false,
         visible_when: None,
         phones: true,
@@ -322,6 +370,8 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: false,
         needs_repository: false,
         needs_runner: true,
+        needs_board: false,
+        core: false,
         optional: false,
         visible_when: None,
         phones: true,
@@ -337,6 +387,8 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: false,
         needs_repository: false,
         needs_runner: false,
+        needs_board: false,
+        core: false,
         optional: false,
         visible_when: Some(Permission::CanManageMembers),
         phones: true,
@@ -352,6 +404,8 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: false,
         needs_repository: false,
         needs_runner: false,
+        needs_board: false,
+        core: false,
         optional: false,
         visible_when: None,
         phones: true,
@@ -367,6 +421,8 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: false,
         needs_repository: false,
         needs_runner: false,
+        needs_board: false,
+        core: false,
         optional: false,
         visible_when: None,
         phones: false,
@@ -382,6 +438,8 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: false,
         needs_repository: false,
         needs_runner: false,
+        needs_board: false,
+        core: false,
         optional: false,
         visible_when: Some(Permission::CanManageWidgets),
         phones: false,
@@ -397,6 +455,8 @@ pub(crate) const STEPS: [Step; 11] = [
         needs_device: false,
         needs_repository: false,
         needs_runner: false,
+        needs_board: false,
+        core: false,
         optional: true,
         visible_when: None,
         phones: true,
@@ -423,6 +483,8 @@ pub(crate) fn step(key: StepKey) -> &'static Step {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Signals {
     pub has_board: bool,
+    /// #EXP-2973: the team has an issue.
+    pub has_issue: bool,
     /// #EXP-2175: the synced repositories shape has a row of the team.
     pub has_repository: bool,
     /// #EXP-2175: `repositories.hasCode`.
@@ -436,7 +498,8 @@ pub(crate) struct Signals {
     pub has_desktop_device: bool,
     /// The synced `devices` shape (own rows) has a server-kind device.
     pub has_server_device: bool,
-    /// Any session in the team (running or ended; agent roots excluded).
+    /// A chat in the team (running or ended; an agent's own conversation and
+    /// an app's editor are none).
     pub has_coding_session: bool,
     /// members ≥ 2 or any invite row — proof the team was shared.
     pub has_invited_team: bool,
@@ -480,6 +543,7 @@ impl Permissions {
 pub(crate) fn step_done(key: StepKey, signals: &Signals) -> bool {
     match key {
         StepKey::Board => signals.has_board,
+        StepKey::Issue => signals.has_issue || signals.has_coding_session,
         StepKey::Repository => signals.has_repository,
         StepKey::Device => signals.has_device(),
         StepKey::Push => signals.has_pushed_code,
@@ -500,13 +564,69 @@ pub(crate) struct Entry {
     /// The step's target, or `add-device` for a `needsDevice` step while no
     /// device exists.
     pub target: Target,
-    /// The first open step: the expanded row.
+    /// The first open core step: the expanded row.
     pub next: bool,
+    pub group: Group,
+}
+
+/// #EXP-2973: where a row sits: the path's open steps, the other open ones,
+/// or folded as done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Group {
+    Path,
+    Optional,
+    Done,
+}
+
+impl Group {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Group::Path => "path",
+            Group::Optional => "optional",
+            Group::Done => "done",
+        }
+    }
+}
+
+/// #EXP-2973: the real work that finished the path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Work {
+    Session,
+    Issue,
+}
+
+impl Work {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Work::Session => "session",
+            Work::Issue => "issue",
+        }
+    }
+
+    /// `workRows[work].label`.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Work::Session => "First session started",
+            Work::Issue => "First issue created",
+        }
+    }
+
+    /// `workRows[work].cta`.
+    pub(crate) fn cta(self) -> &'static str {
+        match self {
+            Work::Session => "Open chat",
+            Work::Issue => "Open issue",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Model {
+    /// In display order: path, optional, done.
     pub entries: Vec<Entry>,
+    /// What the block leads with once the path is finished.
+    pub work: Option<Work>,
     pub done: usize,
     pub total: usize,
     pub progress: String,
@@ -516,7 +636,9 @@ pub(crate) struct Model {
 /// Web `targetOf`: the device step first, then New repository, then the
 /// device step again for its runner switch.
 fn target_of(step: &Step, signals: &Signals) -> Target {
-    if step.needs_device && !signals.has_device() {
+    if step.needs_board && !signals.has_board {
+        Target::CreateBoard
+    } else if step.needs_device && !signals.has_device() {
         Target::AddDevice
     } else if step.needs_repository && !signals.has_repository {
         Target::NewRepository
@@ -527,44 +649,65 @@ fn target_of(step: &Step, signals: &Signals) -> Target {
     }
 }
 
-/// Web `deriveGettingStarted`: the visible steps in contract order (a
-/// `visibleWhen` permission the viewer lacks or a `phones: false` step on a
-/// phone drops out), each with its done flag and click target, the first
-/// open non-optional one marked `next`; optional steps never count.
+/// Web `deriveGettingStarted` (#EXP-2973): the visible steps grouped into the
+/// open path (`core`, the first one `next`), the open optional ones and the
+/// done ones, each with its click target. Only core steps count; a first
+/// issue or session finishes the path.
 pub(crate) fn derive_getting_started(
     signals: &Signals,
     permissions: Permissions,
     platform: Platform,
 ) -> Model {
+    let allowed = |step: &Step| step.visible_when.is_none_or(|p| permissions.allows(p));
+    let can_create_board = allowed(step(StepKey::Board));
     let visible: Vec<&Step> = STEPS
         .iter()
-        .filter(|step| step.visible_when.is_none_or(|p| permissions.allows(p)))
+        .filter(|step| allowed(step))
         .filter(|step| platform == Platform::Pointer || step.phones)
+        .filter(|step| !step.needs_board || signals.has_board || can_create_board)
         .collect();
-    let mut entries: Vec<Entry> = visible
-        .iter()
-        .map(|step| Entry {
-            key: step.key,
-            done: step_done(step.key, signals),
-            target: target_of(step, signals),
-            next: false,
-        })
-        .collect();
-    if let Some(next) = entries
-        .iter_mut()
-        .find(|entry| !entry.done && !step(entry.key).optional)
-    {
-        next.next = true;
+    let work = if signals.has_coding_session {
+        Some(Work::Session)
+    } else if signals.has_issue {
+        Some(Work::Issue)
+    } else {
+        None
+    };
+    let (mut path, mut optional, mut completed) = (Vec::new(), Vec::new(), Vec::new());
+    for step in &visible {
+        let done = step_done(step.key, signals);
+        // A session finished the path: there is no first issue to show.
+        if step.key == StepKey::Issue && done && !signals.has_issue {
+            continue;
+        }
+        let (list, group) = if done {
+            (&mut completed, Group::Done)
+        } else if step.core && work.is_none() {
+            (&mut path, Group::Path)
+        } else {
+            (&mut optional, Group::Optional)
+        };
+        let next = group == Group::Path && list.is_empty();
+        list.push(Entry { key: step.key, done, target: target_of(step, signals), next, group });
     }
-    let counted = entries.iter().filter(|entry| !step(entry.key).optional);
-    let done = counted.clone().filter(|entry| entry.done).count();
-    let total = counted.count();
+    let core = visible.iter().filter(|step| step.core);
+    let total = core.clone().count();
+    let done = if work.is_some() {
+        total
+    } else {
+        core.filter(|step| step_done(step.key, signals)).count()
+    };
+    let mut required = visible.iter().filter(|step| !step.optional).peekable();
+    let complete = required.peek().is_some() && required.all(|step| step_done(step.key, signals));
+    path.append(&mut optional);
+    path.append(&mut completed);
     Model {
-        entries,
+        entries: path,
+        work,
         done,
         total,
-        progress: progress_label(done, total),
-        complete: total > 0 && done == total,
+        progress: if total == 0 { String::new() } else { progress_label(done, total) },
+        complete,
     }
 }
 
@@ -849,7 +992,13 @@ impl GettingStartedProgress {
             .sessions
             .read(cx)
             .iter()
-            .any(|session| session.team_id.as_deref() == Some(team_id) && session.is_chat());
+            .any(|session| is_team_chat(session, team_id));
+        // The first hit ends the scan: no clone of the team's issues.
+        let has_issue = collections
+            .issues
+            .read(cx)
+            .iter()
+            .any(|issue| boards.iter().any(|board| board.id == issue.board_id));
         let members = collections
             .team_members
             .read(cx)
@@ -872,6 +1021,7 @@ impl GettingStartedProgress {
             .any(|run| run.team_id.as_deref() == Some(team_id) && run.state == "success");
         Signals {
             has_board,
+            has_issue,
             has_repository,
             has_pushed_code: answers.and_then(|a| a.has_code) == Some(true),
             has_runner,
@@ -901,7 +1051,9 @@ impl GettingStartedProgress {
         // lands).
         let membership_resolved = crate::settings::my_membership(cx, team_id).is_some();
         let repositories_ready = Store::global(cx).collections().repositories.read(cx).is_ready();
+        let issues_ready = Store::global(cx).collections().issues.read(cx).is_ready();
         let loading = !membership_resolved
+            || !issues_ready
             || !repositories_ready
             || Self::device_kinds(cx).is_none()
             || self.mcp_connected.is_none()
@@ -909,6 +1061,56 @@ impl GettingStartedProgress {
             || answers.and_then(|a| a.has_code).is_none()
             || (permissions.can_manage_widgets && answers.and_then(|a| a.has_widget).is_none());
         Snapshot { loading, model }
+    }
+}
+
+/// #EXP-2973: a root chat of the team (the fixture's `hasCodingSession`).
+fn is_team_chat(session: &domain::rows::SessionRow, team_id: &str) -> bool {
+    session.team_id.as_deref() == Some(team_id) && session.is_root() && session.is_chat() && !session.is_app_editor()
+}
+
+/// #EXP-2973: what the work row shows and opens: the team's first session or
+/// issue (its id and title), `None` while it has not synced.
+fn work_item(work: Work, team_id: &str, cx: &App) -> Option<(String, String)> {
+    let collections = Store::global(cx).collections();
+    match work {
+        Work::Session => {
+            let id = collections
+                .sessions
+                .read(cx)
+                .iter()
+                .filter(|session| is_team_chat(session, team_id))
+                .min_by(|a, b| (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id)))?
+                .id
+                .clone();
+            let title = crate::session_data::session_title_of(&id, cx).unwrap_or_default();
+            Some((id, title))
+        }
+        Work::Issue => {
+            let boards = collections.boards_in_team(team_id, cx);
+            let issues = collections.issues.read(cx);
+            let issue = issues
+                .iter()
+                .filter(|issue| boards.iter().any(|board| board.id == issue.board_id))
+                .min_by(|a, b| (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id)))?;
+            Some((issue.id.clone(), issue.title.clone()))
+        }
+    }
+}
+
+/// The work row's button (and the row): from inside the dialog the dialog
+/// closes first, like [`run_target`].
+fn open_work(work: Work, id: String, window: &mut Window, cx: &mut App) {
+    let open = move |window: &mut Window, cx: &mut App| match work {
+        Work::Session => crate::navigation::open_session_link(&id, window, cx),
+        Work::Issue => {
+            crate::navigation::navigate(window, cx, crate::navigation::Screen::IssueDetail { issue_id: id.clone() })
+        }
+    };
+    if native_dialog::has_open_dialog(window, cx) {
+        native_dialog::close_then(window, cx, open);
+    } else {
+        open(window, cx);
     }
 }
 
@@ -957,6 +1159,12 @@ fn run_target_here(target: Target, team_id: String, window: &mut Window, cx: &mu
     use crate::settings::SettingsSection;
     match target {
         Target::CreateBoard => crate::create_board_dialog::open(window, cx, team_id),
+        Target::NewIssue => {
+            let board = Store::global(cx).collections().boards_in_team(&team_id, cx).into_iter().next();
+            if let Some(board) = board {
+                crate::issue_draft_screen::open_new_from_rail(window, cx, board.id);
+            }
+        }
         Target::NewRepository => crate::navigation::navigate(
             window,
             cx,
@@ -1081,24 +1289,72 @@ impl GettingStartedList {
 }
 
 impl RenderOnce for GettingStartedList {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // EXP-1557: the fixture's hairline between rows (web `divide-y`);
         // the Next row's top and bottom hairlines are its neighbours'.
         let stroke = t::glass::STROKE_ROW.to_hsla();
-        let rows: Vec<gpui::AnyElement> = self
-            .model
-            .entries
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| {
+        let open = window.use_keyed_state(SharedString::from(TEST_ID_COMPLETED), cx, |_, _| false);
+        let is_open = *open.read(cx);
+        let team = self.team_id.as_deref();
+        let group = |group: Group| self.model.entries.iter().filter(move |entry| entry.group == group);
+        let mut rows: Vec<gpui::AnyElement> = Vec::new();
+        if let Some(work) = self.model.work {
+            rows.push(work_row(work, team, cx));
+        }
+        rows.extend(group(Group::Path).map(|entry| step_row(entry, team, cx)));
+        // The bands carry their own fill: no hairline over them.
+        let divide = |rows: Vec<gpui::AnyElement>| {
+            rows.into_iter().enumerate().map(move |(index, row)| {
                 div()
                     .w_full()
                     .min_w_0()
                     .when(index > 0, |this| this.border_t_1().border_color(stroke))
-                    .child(step_row(entry, self.team_id.as_deref(), cx))
+                    .child(row)
                     .into_any_element()
             })
-            .collect();
+        };
+        let mut rows: Vec<gpui::AnyElement> = divide(rows).collect();
+        let mut optional: Vec<gpui::AnyElement> =
+            group(Group::Optional).map(|entry| step_row(entry, team, cx)).collect();
+        let has_optional = !optional.is_empty();
+        let completed = group(Group::Done).count();
+        if completed > 0 {
+            optional.push(
+                disclosure_header(
+                    TEST_ID_COMPLETED,
+                    is_open,
+                    ChevronSide::Leading,
+                    div().text_sm().child(completed_label(completed)),
+                    cx,
+                )
+                .min_h(px(ROW_H))
+                // The 12 px chevron centred in the rows' icon column.
+                .pl(px(ROW_PADDING + 2.))
+                .pr(px(ROW_PADDING))
+                .gap(px(14.))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    open.update(cx, |open, cx| {
+                        *open = !*open;
+                        cx.notify();
+                    })
+                })
+                .into_any_element(),
+            );
+        }
+        if is_open {
+            optional.extend(group(Group::Done).map(|entry| step_row(entry, team, cx)));
+        }
+        if has_optional {
+            rows.push(
+                div()
+                    .id(TEST_ID_OPTIONAL)
+                    .w_full()
+                    .mt_1()
+                    .child(crate::surface::glass_section_header(OPTIONAL_LABEL, None, cx))
+                    .into_any_element(),
+            );
+        }
+        rows.extend(divide(optional));
         v_flex()
             .id(TEST_ID_BLOCK)
             .w_full()
@@ -1133,24 +1389,27 @@ fn band(model: &Model, cx: &App) -> gpui::AnyElement {
                 .whitespace_nowrap()
                 .child(TITLE),
         )
-        .child(
-            div()
-                .flex_none()
-                .text_sm()
-                .whitespace_nowrap()
-                .text_color(theme.muted_foreground)
-                .child(SharedString::from(model.progress.clone())),
-        )
-        .child(
-            // Shrinks before the title does on a narrow column.
-            div()
-                .min_w_0()
-                .h(px(4.))
-                .w(px(METER_W))
-                .rounded_full()
-                .bg(theme.border)
-                .child(div().h_full().w(relative(fill)).rounded_full().bg(theme.primary)),
-        )
+        // #EXP-2973: no count and no meter without a path.
+        .when(model.total > 0, |this| {
+            this.child(
+                div()
+                    .flex_none()
+                    .text_sm()
+                    .whitespace_nowrap()
+                    .text_color(theme.muted_foreground)
+                    .child(SharedString::from(model.progress.clone())),
+            )
+            .child(
+                // Shrinks before the title does on a narrow column.
+                div()
+                    .min_w_0()
+                    .h(px(4.))
+                    .w(px(METER_W))
+                    .rounded_full()
+                    .bg(theme.border)
+                    .child(div().h_full().w(relative(fill)).rounded_full().bg(theme.primary)),
+            )
+        })
         .child(div().flex_1())
         .child(
             Button::new(TEST_ID_DOCS)
@@ -1160,6 +1419,73 @@ fn band(model: &Model, cx: &App) -> gpui::AnyElement {
                 .label(DOCS_LABEL)
                 .on_click(|_, _, cx| crate::settings::open_url(cx, DOCS_URL.to_string())),
         )
+        .into_any_element()
+}
+
+/// #EXP-2973: the first session or issue: the green check, its title, the
+/// muted label and the ONE button that opens it (the expanded row's
+/// geometry). Without a synced row it is the label alone.
+fn work_row(work: Work, team_id: Option<&str>, cx: &App) -> gpui::AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let item = team_id.and_then(|team| work_item(work, team, cx));
+    let title = item.as_ref().map(|(_, title)| title.clone()).filter(|title| !title.is_empty());
+    let id = item.map(|(id, _)| id);
+    let cta_id = id.clone();
+    let name = SharedString::from(title.clone().unwrap_or_else(|| work.label().to_string()));
+    let cta = Button::new(TEST_ID_CTA)
+        .outline()
+        .web_sm()
+        .label(work.cta())
+        .when_some(cta_id, |this, id| {
+            this.on_click(move |_: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                open_work(work, id.clone(), window, cx);
+            })
+        });
+    v_flex()
+        .id(TEST_ID_WORK)
+        .role(gpui::Role::ListItem)
+        .aria_label(name.clone())
+        .w_full()
+        .min_w_0()
+        .px(px(ROW_PADDING))
+        .py(px(ROW_EXPANDED_PADDING))
+        .gap_1()
+        .child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .items_center()
+                .gap_3()
+                .child(Icon::new(registry::UI_CHECK).size(px(ROW_ICON)).flex_none().text_color(t::GREEN.to_hsla()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(name),
+                ),
+        )
+        .child(
+            v_flex()
+                .w_full()
+                .min_w_0()
+                .pl(px(ROW_ICON + 12.))
+                .items_start()
+                .gap_2p5()
+                .when(title.is_some(), |this| {
+                    this.child(div().text_size(px(13.)).text_color(muted).child(work.label()))
+                })
+                .child(cta),
+        )
+        .when_some(id, |this, id| {
+            this.cursor_pointer().on_click(move |_: &ClickEvent, window, cx| {
+                open_work(work, id.clone(), window, cx);
+            })
+        })
         .into_any_element()
 }
 
@@ -1308,12 +1634,26 @@ const EXPANDED_ROW_H: f32 = 2. * ROW_EXPANDED_PADDING + 20. + 4. + 18. + 10. + 2
 /// The band and its gap to the rows.
 const BAND_H: f32 = 44.;
 
-/// The dialog's content height for `entries` rows, one of them expanded
-/// while the list is not complete. The shell scrolls it vertically when the
-/// window is shorter.
-fn dialog_content_h(entries: usize, has_next: bool) -> f32 {
-    let collapsed = entries.saturating_sub(usize::from(has_next)) as f32;
-    BAND_H + collapsed * ROW_H + if has_next { EXPANDED_ROW_H } else { 0. }
+/// The Optional setup band with its gaps.
+const OPTIONAL_BAND_H: f32 = 40.;
+
+/// The dialog's opening height for `model` with the done rows folded; the
+/// painted block corrects it ([`GettingStartedDialog::fit`]) and the shell
+/// scrolls it when the window is shorter.
+fn dialog_content_h(model: &Model) -> f32 {
+    let count = |group: Group| model.entries.iter().filter(|entry| entry.group == group).count();
+    let (path, optional, done) = (count(Group::Path), count(Group::Optional), count(Group::Done));
+    let mut h = BAND_H + (path.saturating_sub(1) + optional) as f32 * ROW_H;
+    if model.work.is_some() || path > 0 {
+        h += EXPANDED_ROW_H;
+    }
+    if optional > 0 {
+        h += OPTIONAL_BAND_H;
+    }
+    if done > 0 {
+        h += ROW_H;
+    }
+    h
 }
 
 /// The rail entry's target: the block in a centred dialog over `window`,
@@ -1327,11 +1667,10 @@ pub(crate) fn open_dialog(window: &mut Window, cx: &mut App) {
         .read(cx)
         .snapshot(&team_id, cx)
         .model;
-    let has_next = model.entries.iter().any(|entry| entry.next);
     let viewport = window.viewport_size();
     // The shell pads the content by 16 on each side.
     let width = (MAX_W + 32.).min(f32::from(viewport.width) * 0.9);
-    let height = (dialog_content_h(model.entries.len(), has_next) + 32.)
+    let height = (dialog_content_h(&model) + 32.)
         .min(f32::from(viewport.height) * 0.9);
     // EXP-1651: web parity: no visible title row and no ✕ (web's title is
     // sr-only); the block's own header says "Getting started". Escape and a
@@ -1448,7 +1787,9 @@ mod tests {
                 "done": entry.done,
                 "target": entry.target.as_str(),
                 "next": entry.next,
+                "group": entry.group.as_str(),
             })).collect::<Vec<_>>(),
+            "work": model.work.map(Work::as_str),
             "done": model.done,
             "total": model.total,
             "progress": model.progress,
@@ -1467,6 +1808,7 @@ mod tests {
             let s = &case["signals"];
             let signals = Signals {
                 has_board: flag(s, "hasBoard"),
+                has_issue: flag(s, "hasIssue"),
                 has_repository: flag(s, "hasRepository"),
                 has_pushed_code: flag(s, "hasPushedCode"),
                 has_runner: flag(s, "hasRunner"),
@@ -1512,6 +1854,12 @@ mod tests {
         assert_eq!(fixture["docs"]["icon"], DOCS_ICON);
         assert!(registry::concept_by_name(DOCS_ICON).is_some());
         assert_eq!(fixture["nextLabel"], NEXT_LABEL);
+        assert_eq!(fixture["optionalLabel"], OPTIONAL_LABEL);
+        assert_eq!(fixture["completed"].as_str().unwrap().replace("{n}", "4"), completed_label(4));
+        for work in [Work::Session, Work::Issue] {
+            assert_eq!(fixture["workRows"][work.as_str()]["label"], work.label());
+            assert_eq!(fixture["workRows"][work.as_str()]["cta"], work.cta());
+        }
         assert_eq!(fixture["maxWidth"].as_f64().unwrap() as f32, MAX_W);
         let row = &fixture["row"];
         for (key, value) in [
@@ -1526,6 +1874,9 @@ mod tests {
         assert_eq!(ids["block"], TEST_ID_BLOCK);
         assert_eq!(ids["docs"], TEST_ID_DOCS);
         assert_eq!(ids["cta"], TEST_ID_CTA);
+        assert_eq!(ids["work"], TEST_ID_WORK);
+        assert_eq!(ids["optional"], TEST_ID_OPTIONAL);
+        assert_eq!(ids["completed"], TEST_ID_COMPLETED);
         for step in STEPS {
             assert_eq!(
                 ids["row"].as_str().unwrap().replace("{key}", step.key.as_str()),
@@ -1556,6 +1907,8 @@ mod tests {
                 step.needs_runner,
                 "{key}"
             );
+            assert_eq!(expected["needsBoard"].as_bool().unwrap_or(false), step.needs_board, "{key}");
+            assert_eq!(expected["core"].as_bool().unwrap_or(false), step.core, "{key}");
             assert_eq!(
                 expected["optional"].as_bool().unwrap_or(false),
                 step.optional,
@@ -1619,11 +1972,17 @@ mod tests {
         assert!(!step_done(StepKey::Server, &desktop));
     }
 
-    /// The dialog fits the band, the collapsed rows and the one expanded row.
+    /// The dialog opens at the band, the expanded row, the open rows and the
+    /// fold.
     #[test]
     fn dialog_fits_the_list() {
-        assert_eq!(dialog_content_h(8, true), BAND_H + 7. * ROW_H + EXPANDED_ROW_H);
-        assert_eq!(dialog_content_h(6, false), BAND_H + 6. * ROW_H);
+        let owner = Permissions::for_role(true);
+        let fresh = derive_getting_started(&Signals::default(), owner, Platform::Pointer);
+        assert_eq!(dialog_content_h(&fresh), BAND_H + EXPANDED_ROW_H + 11. * ROW_H + OPTIONAL_BAND_H);
+        let worked = Signals { has_board: true, has_issue: true, ..Signals::default() };
+        let worked = derive_getting_started(&worked, owner, Platform::Pointer);
+        // The work row, ten optional steps and the fold over two done ones.
+        assert_eq!(dialog_content_h(&worked), BAND_H + EXPANDED_ROW_H + 11. * ROW_H + OPTIONAL_BAND_H);
         assert!(EXPANDED_ROW_H > ROW_H);
     }
 }

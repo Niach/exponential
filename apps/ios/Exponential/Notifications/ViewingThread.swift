@@ -46,7 +46,7 @@ final class ViewingThread {
         switch route {
         case let .issue(_, id), let .issueComment(_, id, _): "issue:\(id)"
         case let .chat(_, chatId, _): "session:\(chatId)"
-        case let .appRun(_, appId, _): NotificationDelivery.appThread(appId)
+        case let .appRun(_, appId, _, _): NotificationDelivery.appThread(appId)
         case .myWork: NotificationDelivery.inboxThread
         default: nil
         }

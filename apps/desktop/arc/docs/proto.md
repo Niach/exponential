@@ -47,7 +47,7 @@ characteristic needed an LESC-bonded, encrypted, MITM-protected link.)
 | 03 | command | (removed in v1) | |
 | 04 | uplink | notify | link frames ARC → phone |
 | 05 | downlink | write, write-no-rsp | link frames phone → ARC |
-| 06 | display | write-no-rsp | link frames of kind DISPLAY only |
+| 06 | display | write-no-rsp | link frames of kind DISPLAY, and SEALED ones with a SCREEN (amendments 31) |
 
 The phone requests an ATT MTU of 247. Each GATT value carries MTU − 3 bytes.
 
@@ -89,7 +89,7 @@ One GATT value is one fragment: `hdr u8 | seq u8 | body…`.
 | 0x03 | SEALED | a transport message whose plaintext is not audio |
 | 0x04 | CLOSE | `code u8`: `0x10` pairing (amendments 11: the ARC shows a pairing code and drops a connection that isn't pairing; back off 30 s, retry only once the advert has no tag) |
 | 0x05 | LOCAL | plaintext CBOR, phone ↔ ARC only ([LOCAL](#local-messages)) |
-| 0x06 | DISPLAY | plaintext display list (#CHRM-4), display characteristic only |
+| 0x06 | DISPLAY | plaintext display list (#CHRM-4), display characteristic only; only for an ARC or an endpoint without [amendments 31](#screens-in-the-session) |
 | 0x07 | SEALED_AUDIO | a transport message whose plaintext is AUDIO or AUDIO_END |
 
 How the phone writes the downlink: SEALED_AUDIO fragments go out as write
@@ -114,20 +114,41 @@ each push (pending | message | gap | too_large).
 initiates on connect and whenever the endpoint changes.
 
 - msg1 → `e`, empty payload (a non-empty one is ignored)
-- msg2 ← `e, ee, s, es`, payload = CBOR `{1: endpoint ed25519_pk (bstr 32), 2: device cert (bstr, optional until #ARC-5)}`
-- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional), 3: waits_for (uint, optional)}`
+- msg2 ← `e, ee, s, es`, payload = CBOR `{1: endpoint ed25519_pk (bstr 32), 2: device cert (bstr, optional until #ARC-5), 4: can (uint, optional)}`
+- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional), 3: waits_for (uint or null, optional), 4: can (uint, optional)}`
+
+`can` = a bit field of what this side can; bit 0:
+[screens in the session](#screens-in-the-session). Unknown bits are ignored,
+and a value that is no uint counts as 0.
 
 Unknown keys are ignored. `waits_for` (amendments 30, #ARC-109) = the turn
-the ARC still waits for the answer to, when it makes a new handshake in the
-middle of one (the way between phone and ARC died, and nobody noticed).
+the ARC still waits for the answer to, `null` = for none. An ARC sends the key
+only if it repeats a `talk.cancel` that got no session, as the first message of
+the next one; and not in its first handshake after a restart, since it doesn't
+keep that cancel.
 
-- With it: that turn goes on, or its answer goes out once more under its
-  number, before the first `state`; spoken only if it is at most 60 s old.
-  Everything else kept for this ARC is thrown away. A number the endpoint
-  doesn't know: `state idle`.
-- Without it (also every older ARC): a turn that went on while the phone was
-  away still does, an answer kept for the phone goes out once, and nothing
-  that was sent is sent again.
+- With the key, the handshake never stops the agent's work. Only these do: the
+  person cancels or asks something new, the ARC or its phone is removed, the
+  endpoint stops, or the agent's own time limit.
+  - A number: that turn goes on, or its answer goes out once more under its
+    number, before the first `state`; spoken only if it is at most 60 s old. Of
+    the rest, only what never went out is given, and only shown. A number the
+    endpoint doesn't know: `state idle`; if another turn of this ARC is at
+    work, `thinking` follows within seconds.
+  - `null`: a turn at work goes on, also a question not understood yet, and
+    the first `state` is `thinking`.
+  - The answer to a turn that goes on and that the ARC doesn't wait for is
+    shown, not spoken, and then the `state` is `idle`.
+- Without it (every older ARC, or a restart) a turn without an answer ends: it
+  may have been cancelled, and the cancel lost. One that went on while the
+  phone was away still does.
+- With `null` or without the key, an answer that never went out goes out once,
+  and nothing that was sent is sent again. (An endpoint from before this rule
+  takes `null` for no key.)
+- What the agent says after its answer is a normal `reply` under the same
+  number, shown and not spoken; it waits up to 10 minutes for an ARC that is
+  away.
+- An open question of the agent is asked again while its turn goes on.
 - A new `talk.start` throws away what is kept under its number.
 - The first `state` is `thinking` also while a spoken question is not
   understood yet.
@@ -144,8 +165,9 @@ key:
 `noise::Responder::{respond, read_msg3}` take the trust callback. They
 return `Established { peer, handshake_hash, transport }`.
 
-Vector: `handshake.json` (`msg3_variants`: msg3 with `waits_for`, and with a
-key nobody knows). It has both identities, fixed ephemerals
+Vector: `handshake.json` (`msg3_variants`: msg3 with `waits_for`, with
+`null` in it, and with a key nobody knows; `sealed_screens`: msg2 and msg3 with
+key 4). It has both identities, fixed ephemerals
 (`*_with_ephemeral`, feature `test-vectors`, tests only), the three
 messages, both payloads, the 64-byte handshake hash and the split keys
 `k1` (ARC → endpoint) and `k2` (endpoint → ARC). The generator also checks
@@ -203,9 +225,33 @@ treated as errors.
 | 0x10 | COMMAND | CBOR map, ARC → endpoint |
 | 0x11 | EVENT | CBOR map, endpoint → ARC |
 | 0x12 | PAIR | `proof[32]`, phone → ARC: the first transport message of a session started from a scanned QR ([Scan to connect](#scan-to-connect)) |
+| 0x13 | SCREEN | one DISPLAY message, endpoint → ARC, at most 4071 B ([amendments 31](#screens-in-the-session)) |
 
 AUDIO and AUDIO_END travel in SEALED_AUDIO link frames; everything else
 travels in SEALED frames (`Sealed::link_kind`).
+
+### Screens in the session
+
+Amendments 31 (#ARC-115). A DISPLAY message in plain can be read by the phone
+that relays it and by anyone near enough to hear the radio, and a stranger there
+could send one. So the screens go inside the session, as SCREEN:
+
+- The ARC says in msg3 that it takes them (`can` bit 0), the endpoint in msg2
+  that it sends them. Both are said in the handshake, encrypted and bound to the
+  keys, so nobody on the way can take them out; `display.refresh`, which is
+  plain, decides nothing.
+- An endpoint that said it sends **every** screen of a session with such an ARC
+  as SCREEN. To an ARC that didn't say it, it sends DISPLAY as before.
+- An ARC takes **no** DISPLAY in a session whose endpoint said it. From one that
+  didn't, it takes them as before.
+- What a message says and how screens are asked for stays the same: a lost part,
+  or one that doesn't decode, is answered with `display.refresh`.
+  `display.clear` and `display.refresh` stay LOCAL. An endpoint that learns that
+  something it sent never reached the phone sends a keyframe.
+- The ARC takes the SEALED frame on 06 and on 05. The phone writes it on 06,
+  without response, so a screen doesn't hold up speech; one that relays knows it
+  by the envelope's key 4 ([Over eNet](#over-enet)). An older phone writes it on
+  05 like any SEALED.
 
 **COMMAND** `"t"`:
 
@@ -320,7 +366,12 @@ After both HELLOs the phone sends `time`, `cert`, `revoked`, `trust`
 
 ARC → phone:
 
-- `battery {pct: uint, charging: bool}`
+- `battery {pct: uint, charging: bool}`: once per connection, then when `pct`
+  moved by 2 or `charging` changed, else every 5 minutes; not for a new session
+  on a standing connection. From amendments 33 the endpoint gets it too: the
+  phone keeps each ARC's last one and sends it again on every new connection to
+  the endpoint, as it does with `settings`. The endpoint only shows it (the ARC
+  doesn't sign it) and forgets it with the phone.
 - `status {endpoint: bstr 32 | null, sealed: bool, reason?: text}`:
   `reason` only when `sealed` is false because the endpoint was refused:
   `cert_layout` | `cert_user` | `cert_key` | `cert_sig` | `cert_caps` |
@@ -429,10 +480,15 @@ Amendments 11 (#ARC-18). Vectors:
 
 When the phone is not the endpoint, it relays between the ARC and the
 runner. The envelope is CBOR
-`{1: ARC ed25519_pk (bstr 32), 2: link kind (2 HANDSHAKE | 3 SEALED | 5 LOCAL | 6 DISPLAY | 7 SEALED_AUDIO), 3: bytes}`,
-where `bytes` is the reassembled link message body. SEALED_AUDIO goes on
-eNet's `call` channel (datagrams); everything else goes on `chat`. The
-phone routes by link kind and never decrypts.
+`{1: ARC ed25519_pk (bstr 32), 2: link kind (2 HANDSHAKE | 3 SEALED | 5 LOCAL | 6 DISPLAY | 7 SEALED_AUDIO), 3: bytes, 4: screen (true, optional)}`,
+where `bytes` is the reassembled link message body. SEALED_AUDIO goes from
+the phone to the runner on eNet's `call` channel (datagrams); everything else
+goes on `chat`, also the runner's SEALED_AUDIO (#ARC-128): neither the phone
+nor the ARC puts speech back in order. A phone takes it on both. The
+phone routes by link kind and never decrypts. `screen` (amendments 31) = the
+SEALED bytes are a [SCREEN](#screens-in-the-session): the phone writes them on
+the display characteristic. It means nothing with another kind, and any value but
+`true` is as if left out.
 
 Amendments 7 (#ARC-6): the endpoint also lays out what the ARC shows.
 Envelope kinds 5 LOCAL and 6 DISPLAY are plain (unsealed) and go on `chat`
@@ -444,6 +500,7 @@ too, and the phone enforces their direction:
 | 5 LOCAL `display.clear` | forwarded | dropped |
 | 5 LOCAL `display.refresh` | dropped | forwarded unchanged, every key included (the ARC asks for a keyframe) |
 | 5 LOCAL `settings` | dropped | forwarded, and the app gets it too (amendments 13: the endpoint speaks in the ARC's `lang` and `voice`) |
+| 5 LOCAL `battery` | dropped | forwarded, and the app gets it too (amendments 33: the computer shows how full the ARC is) |
 | any other LOCAL | dropped | dropped |
 
 `relay::{Envelope, Channel, Direction, forwards, kind_forwards}`. Vectors:
@@ -648,7 +705,9 @@ under the computer's one device key (`key` in `agent.info`), and an API key
 the computer's agents use. It appears in the account's device list. The
 computer shows on its own screen which phone connected and which account it
 is, on every setup screen after the scan and later in its settings, with
-"Disconnect" beside the phone and "Sign out" beside the account. Pairing in a
+"Disconnect" beside the phone and "Sign out" beside the account. Only while it
+waits for the phone to confirm are they one press away, behind "Manage
+connected devices"; one phone is still named there. Pairing in a
 terminal prints both there, never in a log. **"Sign out" at the computer ends the access**: it revokes the
 keys and ends the session on the server. Without a server in reach it only
 forgets them, and says so. Removing the computer from the account's device
@@ -662,9 +721,9 @@ an attempt that runs (an approval that comes too late is signed out again),
 and the computer deletes its identity, certificate and device list. It can't
 send one phone away alone, because every approving phone holds the user key
 and could certify itself again under another device key. It doesn't sign the
-computer out by itself: it says that the account stays signed in, and offers
-"Disconnect and sign out" beside "Disconnect only", first when that phone's
-scan had signed the account in. A phone's name is untrusted text there too: cleaned and
+computer out by itself: "Also sign out of Exponential" is a box of its own
+with the account below, never ticked already, also when that phone's scan had
+signed the account in. A phone's name is untrusted text there too: cleaned and
 shortened.
 
 What the phone must do, because **it can't prove where a code came from**: a

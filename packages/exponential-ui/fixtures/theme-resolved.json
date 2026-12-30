@@ -61,6 +61,8 @@
             "destructiveBorder": "#e7000b80",
             "destructiveSubtle": "#e7000b1a",
             "strokeSection": "#e5e5e5",
+            "switchTrack": "#f5f5f5",
+            "switchThumb": "#0a0a0a",
             "dialog": "#ffffff"
           },
           "shadow": {
@@ -209,6 +211,8 @@
             "destructiveBorder": "#ff646780",
             "destructiveSubtle": "#ff64671a",
             "strokeSection": "#ffffff1a",
+            "switchTrack": "#262626",
+            "switchThumb": "#fafafa",
             "dialog": "#171717"
           },
           "shadow": {
@@ -1405,8 +1409,9 @@
                 "width": 60,
                 "paddingHorizontal": "$spacing.none",
                 "borderRadius": "$radius.full",
-                "borderWidth": "$border.none",
-                "backgroundColor": "$color.background",
+                "borderWidth": "$border.hairline",
+                "borderColor": "$color.border",
+                "backgroundColor": "$color.popover",
                 "color": "$color.foreground",
                 "boxShadow": "$shadow.lg"
               }
@@ -1418,7 +1423,7 @@
                 "state": "pressed"
               },
               "style": {
-                "backgroundColor": "$color.background",
+                "backgroundColor": "$color.popover",
                 "opacity": 0.85
               }
             },
@@ -1471,8 +1476,8 @@
                 "size": "lg"
               },
               "style": {
-                "width": 72,
-                "height": 72,
+                "width": 36,
+                "height": 36,
                 "backgroundGradient": {
                   "angle": 180,
                   "stops": [
@@ -10325,22 +10330,22 @@
             "popoverForeground": "#0a0a0a",
             "primary": "#171717",
             "primaryForeground": "#fafafa",
-            "secondary": "#f5f5f5",
+            "secondary": "#0000000a",
             "secondaryForeground": "#171717",
-            "muted": "#f5f5f5",
-            "mutedForeground": "#737373",
-            "accent": "#f5f5f5",
+            "muted": "#00000008",
+            "mutedForeground": "#636363",
+            "accent": "#00000014",
             "accentForeground": "#171717",
-            "destructive": "#e7000b",
+            "destructive": "#cb0314",
             "destructiveForeground": "#ffffff",
-            "success": "#22c55e",
+            "success": "#15803d",
             "successForeground": "#ffffff",
-            "warning": "#facc15",
-            "warningForeground": "#1c1917",
-            "info": "#3b82f6",
+            "warning": "#a16207",
+            "warningForeground": "#ffffff",
+            "info": "#2563eb",
             "infoForeground": "#ffffff",
-            "border": "#e5e5e5",
-            "input": "#e5e5e5",
+            "border": "#0000001f",
+            "input": "#d4d4d4",
             "ring": "#71717a",
             "chart1": "#f54900",
             "chart2": "#009689",
@@ -10354,21 +10359,23 @@
             "sheenTo": "#0a0a0a",
             "match": "#fef08a",
             "matchCurrent": "#fdba74",
-            "secondaryFill": "#f5f5f5",
-            "link": "#2b59c8",
-            "borderStrong": "#d4d4d4",
-            "ghostHover": "#f5f5f5",
-            "strokeActive": "#71717a",
+            "secondaryFill": "#f0f0f0",
+            "borderStrong": "#0000002e",
+            "strokeActive": "#00000073",
             "bubbleOwn": "#e7f0fe",
-            "destructiveFill": "#e7000b",
-            "strokeSection": "#e5e5e5",
-            "dialog": "#ffffffd9",
-            "destructiveHover": "#e7000b1a",
+            "strokeSection": "#0000001a",
+            "ghostHover": "#0000000a",
+            "switchTrack": "#8a8a90",
+            "switchThumb": "#ffffff",
+            "link": "#2b59c8",
+            "destructiveFill": "#cb0314",
+            "dialog": "#ffffff",
+            "destructiveHover": "#cb03141a",
             "primaryHover": "#171717e6",
-            "secondaryFillHover": "#f5f5f5cc",
-            "destructiveFillHover": "#e7000be6",
-            "destructiveBorder": "#e7000b80",
-            "destructiveSubtle": "#e7000b1a"
+            "secondaryFillHover": "#f0f0f0cc",
+            "destructiveFillHover": "#cb0314e6",
+            "destructiveBorder": "#cb031480",
+            "destructiveSubtle": "#cb03141a"
           },
           "shadow": {
             "none": [],
@@ -10489,20 +10496,22 @@
             "match": "#facc154d",
             "matchCurrent": "#f59e0b99",
             "secondaryFill": "#262626",
-            "link": "#5f8bea",
             "borderStrong": "#ffffff1f",
-            "ghostHover": "#ffffff0e",
             "strokeActive": "#ffffff29",
             "bubbleOwn": "#132034",
-            "destructiveFill": "#ff646799",
             "strokeSection": "#ffffff14",
+            "ghostHover": "#ffffff0e",
+            "link": "#5f8bea",
+            "destructiveFill": "#ff646799",
             "dialog": "#171717d9",
             "destructiveHover": "#ff646733",
             "primaryHover": "#e5e5e5e6",
             "secondaryFillHover": "#262626cc",
             "destructiveFillHover": "#ff64678a",
             "destructiveBorder": "#ff646780",
-            "destructiveSubtle": "#ff64671a"
+            "destructiveSubtle": "#ff64671a",
+            "switchTrack": "#ffffff1c",
+            "switchThumb": "#fafafa"
           },
           "shadow": {
             "none": [],
@@ -12029,8 +12038,9 @@
                 "width": 60,
                 "paddingHorizontal": "$spacing.none",
                 "borderRadius": "$radius.full",
-                "borderWidth": "$border.none",
-                "backgroundColor": "$color.background",
+                "borderWidth": "$border.hairline",
+                "borderColor": "$color.border",
+                "backgroundColor": "$color.popover",
                 "color": "$color.foreground",
                 "boxShadow": "$shadow.lg"
               }
@@ -12042,7 +12052,7 @@
                 "state": "pressed"
               },
               "style": {
-                "backgroundColor": "$color.background",
+                "backgroundColor": "$color.popover",
                 "opacity": 0.85
               }
             },
@@ -12193,8 +12203,8 @@
                 "size": "lg"
               },
               "style": {
-                "width": 72,
-                "height": 72,
+                "width": 36,
+                "height": 36,
                 "backgroundGradient": {
                   "angle": 180,
                   "stops": [
@@ -14975,7 +14985,7 @@
             {
               "style": {
                 "width": 36,
-                "backgroundColor": "$color.accent"
+                "backgroundColor": "$color.switchTrack"
               }
             }
           ],
@@ -15014,7 +15024,7 @@
             },
             {
               "style": {
-                "backgroundColor": "$color.foreground",
+                "backgroundColor": "$color.switchThumb",
                 "boxShadow": "$shadow.none"
               }
             }
@@ -23247,6 +23257,8 @@
             "destructiveBorder": "#e11d4880",
             "destructiveSubtle": "#e11d481a",
             "strokeSection": "#e9d5ff",
+            "switchTrack": "#ffe4e6",
+            "switchThumb": "#1f1235",
             "dialog": "#ffffff"
           },
           "shadow": {
@@ -23374,6 +23386,8 @@
             "destructiveBorder": "#fb718580",
             "destructiveSubtle": "#fb71851a",
             "strokeSection": "#4c3a7a",
+            "switchTrack": "#4c1d95",
+            "switchThumb": "#f5f3ff",
             "dialog": "#2a1b4d"
           },
           "shadow": {
@@ -24601,8 +24615,9 @@
                 "width": 60,
                 "paddingHorizontal": "$spacing.none",
                 "borderRadius": "$radius.full",
-                "borderWidth": "$border.none",
-                "backgroundColor": "$color.background",
+                "borderWidth": "$border.hairline",
+                "borderColor": "$color.border",
+                "backgroundColor": "$color.popover",
                 "color": "$color.foreground",
                 "boxShadow": "$shadow.lg"
               }
@@ -24614,7 +24629,7 @@
                 "state": "pressed"
               },
               "style": {
-                "backgroundColor": "$color.background",
+                "backgroundColor": "$color.popover",
                 "opacity": 0.85
               }
             },
@@ -24764,8 +24779,8 @@
                 "size": "lg"
               },
               "style": {
-                "width": 72,
-                "height": 72,
+                "width": 36,
+                "height": 36,
                 "backgroundGradient": {
                   "angle": 180,
                   "stops": [
@@ -34223,22 +34238,22 @@
             "popoverForeground": "#0a0a0a",
             "primary": "#c2410c",
             "primaryForeground": "#ffffff",
-            "secondary": "#f5f5f5",
+            "secondary": "#0000000a",
             "secondaryForeground": "#171717",
-            "muted": "#f5f5f5",
-            "mutedForeground": "#737373",
+            "muted": "#00000008",
+            "mutedForeground": "#636363",
             "accent": "#ffedd5",
             "accentForeground": "#7c2d12",
-            "destructive": "#e7000b",
+            "destructive": "#cb0314",
             "destructiveForeground": "#ffffff",
-            "success": "#22c55e",
+            "success": "#15803d",
             "successForeground": "#ffffff",
-            "warning": "#facc15",
-            "warningForeground": "#1c1917",
-            "info": "#3b82f6",
+            "warning": "#a16207",
+            "warningForeground": "#ffffff",
+            "info": "#2563eb",
             "infoForeground": "#ffffff",
-            "border": "#e5e5e5",
-            "input": "#e5e5e5",
+            "border": "#0000001f",
+            "input": "#d4d4d4",
             "ring": "#ea580c",
             "chart1": "#ea580c",
             "chart2": "#f59e0b",
@@ -34252,21 +34267,23 @@
             "sheenTo": "#0a0a0a",
             "match": "#fef08a",
             "matchCurrent": "#fdba74",
-            "secondaryFill": "#f5f5f5",
-            "link": "#2b59c8",
-            "borderStrong": "#d4d4d4",
-            "ghostHover": "#f5f5f5",
-            "strokeActive": "#71717a",
+            "secondaryFill": "#f0f0f0",
+            "borderStrong": "#0000002e",
+            "strokeActive": "#00000073",
             "bubbleOwn": "#e7f0fe",
-            "destructiveFill": "#e7000b",
-            "strokeSection": "#e5e5e5",
-            "dialog": "#ffffffd9",
-            "destructiveHover": "#e7000b1a",
+            "strokeSection": "#0000001a",
+            "ghostHover": "#0000000a",
+            "switchTrack": "#8a8a90",
+            "switchThumb": "#ffffff",
+            "link": "#2b59c8",
+            "destructiveFill": "#cb0314",
+            "dialog": "#ffffff",
+            "destructiveHover": "#cb03141a",
             "primaryHover": "#c2410ce6",
-            "secondaryFillHover": "#f5f5f5cc",
-            "destructiveFillHover": "#e7000be6",
-            "destructiveBorder": "#e7000b80",
-            "destructiveSubtle": "#e7000b1a"
+            "secondaryFillHover": "#f0f0f0cc",
+            "destructiveFillHover": "#cb0314e6",
+            "destructiveBorder": "#cb031480",
+            "destructiveSubtle": "#cb03141a"
           },
           "shadow": {
             "none": [],
@@ -34387,20 +34404,22 @@
             "match": "#facc154d",
             "matchCurrent": "#f59e0b99",
             "secondaryFill": "#262626",
-            "link": "#5f8bea",
             "borderStrong": "#ffffff1f",
-            "ghostHover": "#ffffff0e",
             "strokeActive": "#ffffff29",
             "bubbleOwn": "#132034",
-            "destructiveFill": "#ff646799",
             "strokeSection": "#ffffff14",
+            "ghostHover": "#ffffff0e",
+            "link": "#5f8bea",
+            "destructiveFill": "#ff646799",
             "dialog": "#171717d9",
             "destructiveHover": "#ff646733",
             "primaryHover": "#fb923ce6",
             "secondaryFillHover": "#262626cc",
             "destructiveFillHover": "#ff64678a",
             "destructiveBorder": "#ff646780",
-            "destructiveSubtle": "#ff64671a"
+            "destructiveSubtle": "#ff64671a",
+            "switchTrack": "#431407",
+            "switchThumb": "#fafafa"
           },
           "shadow": {
             "none": [],
@@ -35927,8 +35946,9 @@
                 "width": 60,
                 "paddingHorizontal": "$spacing.none",
                 "borderRadius": "$radius.full",
-                "borderWidth": "$border.none",
-                "backgroundColor": "$color.background",
+                "borderWidth": "$border.hairline",
+                "borderColor": "$color.border",
+                "backgroundColor": "$color.popover",
                 "color": "$color.foreground",
                 "boxShadow": "$shadow.lg"
               }
@@ -35940,7 +35960,7 @@
                 "state": "pressed"
               },
               "style": {
-                "backgroundColor": "$color.background",
+                "backgroundColor": "$color.popover",
                 "opacity": 0.85
               }
             },
@@ -36091,8 +36111,8 @@
                 "size": "lg"
               },
               "style": {
-                "width": 72,
-                "height": 72,
+                "width": 36,
+                "height": 36,
                 "backgroundGradient": {
                   "angle": 180,
                   "stops": [
@@ -38873,7 +38893,7 @@
             {
               "style": {
                 "width": 36,
-                "backgroundColor": "$color.accent"
+                "backgroundColor": "$color.switchTrack"
               }
             }
           ],
@@ -38912,7 +38932,7 @@
             },
             {
               "style": {
-                "backgroundColor": "$color.foreground",
+                "backgroundColor": "$color.switchThumb",
                 "boxShadow": "$shadow.none"
               }
             }

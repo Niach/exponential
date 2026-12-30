@@ -10,7 +10,7 @@ import { hashOAuthToken } from "@/lib/auth/oauth-token-hash"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { appAccess, apps, mcpGrants, teamMembers, teams } from "@/db/schema"
+import { appAccess, apps, mcpSignIns, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 import type { McpUser } from "./server"
 import { FULL_ACCESS } from "./scope"
@@ -99,11 +99,11 @@ async function brokerToken(userId: string, teamId: string): Promise<string> {
     VALUES (${clientId}, 'Test client', ${clientId}, ARRAY['http://localhost/cb'], 'none', false, now(), now())
   `)
   await db.execute(sql`
-    INSERT INTO oauth2_access_tokens (id, token, client_id, user_id, scopes, expires_at, created_at)
-    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
+    INSERT INTO oauth2_access_tokens (id, token, client_id, authorization_code_id, user_id, scopes, expires_at, created_at)
+    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
   `)
   made.clients.push(clientId)
-  await db.insert(mcpGrants).values({ userId, clientId, kind: `apps`, teamIds: [teamId], allApps: true, access: `full` })
+  await db.insert(mcpSignIns).values({ userId, clientId, authorizationCodeId: clientId, kind: `apps`, teamIds: [teamId], allApps: true, access: `full` })
   return token
 }
 
@@ -192,5 +192,22 @@ describe.skipIf(!ready.ok)(`app default access (real db, #FEED-242)`, () => {
 
     const unknown = await appsWrite(w.owner)({ op: `access`, slug: `ledger`, teamId: w.teamId, members: { "nobody@nowhere.test": `none` } })
     expect(unknown.isError).toBe(true)
+  })
+})
+
+describe.skipIf(!ready.ok)(`the MCP settings of a member at none`, () => {
+  it(`do not have the app, everyone else's do`, async () => {
+    const w = await world()
+    await db.insert(appAccess).values({ teamId: w.teamId, appId: w.appId, userId: w.mate.id, level: `none` })
+    const seen = async (u: McpUser) => {
+      const { apps: listed, rows } = await asUser(u).appAccess.list({ teamId: w.teamId })
+      return { apps: listed.map((a) => a.id), levels: rows.find((r) => r.userId === u.id)?.levels }
+    }
+    expect(await seen(w.mate)).toEqual({ apps: [], levels: {} })
+    expect(await seen(w.other)).toEqual({ apps: [w.appId], levels: { [w.appId]: `write` } })
+    const owner = await asUser(w.owner).appAccess.list({ teamId: w.teamId })
+    expect(owner.rows.find((r) => r.userId === w.mate.id)?.levels).toEqual({ [w.appId]: `none` })
+    await expect(asUser(w.mate).appAccess.appTools({ appId: w.appId })).rejects.toMatchObject({ code: `NOT_FOUND` })
+    expect((await asUser(w.other).appAccess.appTools({ appId: w.appId })).tools).toHaveLength(1)
   })
 })

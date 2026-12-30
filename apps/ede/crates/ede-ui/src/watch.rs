@@ -43,7 +43,26 @@ fn relevant(dir: &Path, path: &Path) -> bool {
 /// git broke) reports nothing and the last good state stays.
 pub fn watch(runtime: Arc<Mutex<Runtime>>, mut on_change: impl FnMut(Vec<Change>) + Send + 'static) -> io::Result<Watcher> {
     let dir = runtime.lock().unwrap_or_else(|p| p.into_inner()).dir().to_path_buf();
-    let dir = dir.canonicalize().unwrap_or(dir);
+    watch_dir(&dir, relevant, move || {
+        let mut changes = runtime.lock().unwrap_or_else(|p| p.into_inner()).reload();
+        let mut tries = 0;
+        while changes.is_err() && tries < RETRIES {
+            thread::sleep(RETRY);
+            tries += 1;
+            changes = runtime.lock().unwrap_or_else(|p| p.into_inner()).reload();
+        }
+        if let Ok(changes) = changes {
+            if !changes.is_empty() {
+                on_change(changes);
+            }
+        }
+    })
+}
+
+/// `on_change` (on a thread of its own) after the files of `dir` that are
+/// `relevant` settled ([`DEBOUNCE`]).
+pub fn watch_dir(dir: &Path, relevant: fn(&Path, &Path) -> bool, mut on_change: impl FnMut() + Send + 'static) -> io::Result<Watcher> {
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     let (tx, rx) = mpsc::channel::<()>();
     let filter_dir = dir.clone();
     let mut inner = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -64,18 +83,7 @@ pub fn watch(runtime: Arc<Mutex<Runtime>>, mut on_change: impl FnMut(Vec<Change>
         while rx.recv().is_ok() {
             let started = std::time::Instant::now();
             while rx.recv_timeout(DEBOUNCE).is_ok() && started.elapsed() < DEBOUNCE_MAX {}
-            let mut changes = runtime.lock().unwrap_or_else(|p| p.into_inner()).reload();
-            let mut tries = 0;
-            while changes.is_err() && tries < RETRIES {
-                thread::sleep(RETRY);
-                tries += 1;
-                changes = runtime.lock().unwrap_or_else(|p| p.into_inner()).reload();
-            }
-            if let Ok(changes) = changes {
-                if !changes.is_empty() {
-                    on_change(changes);
-                }
-            }
+            on_change();
         }
     })?;
     Ok(Watcher { _inner: inner })

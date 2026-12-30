@@ -102,7 +102,10 @@ export const appAccessRouter = router({
       ...m,
       levels: Object.fromEntries(toolApps.map((a) => [a.id, levelOf(a, m.userId, m.role, rowOf.get(`${a.id}:${m.userId}`))])),
     }))
-    return { canEdit: owner, apps: toolApps.map(({ createdBy: _c, ...a }) => a), rows }
+    // An app at None does not exist for the member.
+    const shown = toolApps.filter((a) => owner || rows[0]?.levels[a.id] !== `none`)
+    if (!owner) for (const row of rows) row.levels = Object.fromEntries(shown.map((a) => [a.id, row.levels[a.id]!]))
+    return { canEdit: owner, apps: shown.map(({ createdBy: _c, ...a }) => a), rows }
   }),
 
   /** eApps R3: the caller's OWN level for one app (no row = write): the
@@ -182,6 +185,7 @@ export const appAccessRouter = router({
       .limit(1)
     if (!app) throw new TRPCError({ code: `NOT_FOUND`, message: `App not found` })
     const me = await memberOrNotFound(ctx.session.user.id, app.teamId)
+    if ((await appAccessLevel(ctx.db, input.appId, ctx.session.user.id)) === `none`) throw new TRPCError({ code: `NOT_FOUND`, message: `App not found` })
     const names = upstreamsOf(publishedReader(app))
     const servers = names.length
       ? await ctx.db

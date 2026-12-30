@@ -73,6 +73,9 @@ public enum DockMetrics {
 /// the other cards pile above it; its fold glyph folds it back into the pile
 /// (THE folded DockCard), pressing a folded ask unfolds it as the front.
 /// Fold state is view state per card id; a newly arriving ask arrives open.
+/// #EXP-2974 (ARRIVALS WHILE READING): while the feed is off its tail
+/// (`following` false) an arriving ask joins THE collected row instead
+/// (`collectedRow` draws it, the pile's front card); Review opens the newest.
 public struct DockView<Composer: View>: View {
     let rows: [Dock.Row]
     @Binding var openId: String?
@@ -80,12 +83,16 @@ public struct DockView<Composer: View>: View {
     let renderAction: (Dock.Row) -> AnyView?
     let renderDecision: ((Dock.Row, @escaping () -> Void) -> AnyView?)?
     let focus: WaitingFocusRequest?
+    let following: Bool
+    let askTimes: [String: Double]
+    let isEditing: (String) -> Bool
+    let collectedRow: ([String]) -> Dock.Row?
     let composer: Composer
 
     @State private var expanded: Bool
     @State private var folded: Set<String> = []
-    @State private var promoted: String?
-    @State private var knownAsks: Set<String> = []
+    @State private var band = Band()
+    @State private var openedAt = Date().timeIntervalSince1970 * 1000
     @Environment(\.motion) private var motion
 
     public init(
@@ -96,6 +103,10 @@ public struct DockView<Composer: View>: View {
         renderAction: @escaping (Dock.Row) -> AnyView? = { _ in nil },
         renderDecision: ((Dock.Row, @escaping () -> Void) -> AnyView?)? = nil,
         focus: WaitingFocusRequest? = nil,
+        following: Bool = true,
+        askTimes: [String: Double] = [:],
+        isEditing: @escaping (String) -> Bool = { _ in false },
+        collectedRow: @escaping ([String]) -> Dock.Row? = { _ in nil },
         @ViewBuilder composer: () -> Composer
     ) {
         self.rows = rows
@@ -105,16 +116,64 @@ public struct DockView<Composer: View>: View {
         self.renderAction = renderAction
         self.renderDecision = renderDecision
         self.focus = focus
+        self.following = following
+        self.askTimes = askTimes
+        self.isEditing = isEditing
+        self.collectedRow = collectedRow
         self.composer = composer()
+    }
+
+    /// #EXP-2974: what the last pass over the asks settled on
+    /// (`DecisionCard.arrivals`), and the pick that waits for its card.
+    private struct Band: Equatable {
+        var arrivals = DecisionCard.Arrivals()
+        var previous: [String] = []
+        var request: WaitingFocusRequest?
+        /// `request` brought its card to the front.
+        var taken = false
+
+        /// This pass brought its pick's card to the front.
+        func took(after last: Band) -> Bool { taken && (!last.taken || last.request != request) }
     }
 
     private static func isAsk(_ row: Dock.Row) -> Bool { row.kind == .plan || row.kind == .question }
 
-    /// The rows with the pressed / focused ask moved to the front (last).
-    private var ordered: [Dock.Row] {
-        guard let promoted, let index = rows.firstIndex(where: { $0.id == promoted }) else { return rows }
-        var out = rows
-        out.append(out.remove(at: index))
+    /// The band as these inputs leave it: pure, so an ask arriving while the
+    /// reader is off the tail is collected before it ever paints open.
+    /// `band` keeps the result (`onChange`).
+    private func settled(open pressed: String? = nil, review: Bool = false) -> Band {
+        let ids = rows.filter(Self.isAsk).map(\.id)
+        var next = band
+        if let focus, focus != band.request {
+            next.request = focus
+            next.taken = false
+        }
+        // waiting-cards.json: a pick naming a waiting card (Needs you, a
+        // push, the inbox) waits until that card is here.
+        let wanted = next.taken ? nil : next.request.flatMap { ids.contains($0.id) ? $0.id : nil }
+        if wanted != nil { next.taken = true }
+        let collected = band.arrivals.collected
+        let shown = band.arrivals.front ?? ids.last { !collected.contains($0) }
+        next.arrivals = DecisionCard.arrivals(
+            asks: ids.map { .init(id: $0, createdAt: askTimes[$0] ?? openedAt) },
+            openedAt: openedAt,
+            previous: band.previous,
+            current: band.arrivals,
+            following: following,
+            editing: following && !collected.isEmpty && shown.map(isEditing) == true,
+            open: pressed ?? wanted,
+            review: review
+        )
+        next.previous = ids
+        return next
+    }
+
+    /// The rows outside the collected row, the front ask last.
+    private func ordered(_ arrivals: DecisionCard.Arrivals) -> [Dock.Row] {
+        var out = rows.filter { !arrivals.collected.contains($0.id) }
+        if let front = arrivals.front, let index = out.firstIndex(where: { $0.id == front }) {
+            out.append(out.remove(at: index))
+        }
         return out
     }
 
@@ -125,19 +184,30 @@ public struct DockView<Composer: View>: View {
     private func unfold(_ id: String) {
         withAnimation(motion.slow) {
             folded.remove(id)
-            promoted = id
+            band = settled(open: id)
+            expanded = false
+        }
+    }
+
+    private func review() {
+        withAnimation(motion.slow) {
+            band = settled(review: true)
             expanded = false
         }
     }
 
     public var body: some View {
-        let ordered = ordered
+        let settled = settled()
+        // A pick just taken unfolds its card.
+        let picked = settled.took(after: band) ? settled.arrivals.front : nil
+        let ordered = ordered(settled.arrivals)
         let front = ordered.last
         let decision: AnyView? = front.flatMap { row in
-            guard Self.isAsk(row), !folded.contains(row.id), let renderDecision else { return nil }
+            guard Self.isAsk(row), !folded.contains(row.id) || row.id == picked, let renderDecision else { return nil }
             return renderDecision(row, { fold(row.id) })
         }
-        let pileRows = decision != nil ? Array(ordered.dropLast()) : ordered
+        let collected = collectedRow(settled.arrivals.collected)
+        let pileRows = (decision != nil ? Array(ordered.dropLast()) : ordered) + [collected].compactMap { $0 }
         let view = Dock.view(rows: pileRows, expanded: expanded, openId: openId)
         VStack(spacing: DockMetrics.bandGap) {
             if view.mode != .none {
@@ -147,6 +217,12 @@ public struct DockView<Composer: View>: View {
                         withAnimation(motion.slow) { expanded = next }
                     }),
                     single: view.mode == .single,
+                    // #EXP-2974: the collected row is one press anywhere.
+                    onPress: { row in
+                        guard row.id == DecisionCard.collectedRowId else { return false }
+                        review()
+                        return true
+                    },
                     onOpen: { row in
                         // A folded ask unfolds as the front card; a card
                         // opens its sheet; a banner re-piles the fan.
@@ -157,7 +233,9 @@ public struct DockView<Composer: View>: View {
                         if row.expandable { openId = row.id }
                         withAnimation(motion.slow) { expanded = false }
                     },
-                    renderAction: renderAction
+                    renderAction: { row in
+                        row.id == DecisionCard.collectedRowId ? AnyView(CollectedReviewButton(onReview: review)) : renderAction(row)
+                    }
                 )
                 // The composer column: the transcript's gutter and cap.
                 .padding(.horizontal, DockMetrics.gutter)
@@ -180,26 +258,17 @@ public struct DockView<Composer: View>: View {
             composer
                 .layoutPriority(1)
         }
-        .animation(motion.standard, value: rows.map(\.id))
+        .animation(motion.standard, value: rows.map(\.id) + settled.arrivals.collected)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Dock.TestIds.dock)
-        .onAppear { knownAsks = Set(rows.filter(Self.isAsk).map(\.id)) }
-        .onChange(of: rows.filter(Self.isAsk).map(\.id)) { _, ids in
-            // A newly arriving ask is the newest: it takes the front, open.
-            let live = Set(ids)
-            if !live.subtracting(knownAsks).isEmpty { promoted = nil }
-            knownAsks = live
-            folded = folded.intersection(live)
-            if let promoted, !live.contains(promoted) { self.promoted = nil }
-        }
-        // waiting-cards.json: a pick naming a waiting card (Needs you, a
-        // push, the inbox) makes THAT card the band's front, unfolded.
-        .onChange(of: focus) { _, focus in
-            guard let id = focus?.id, rows.contains(where: { $0.id == id && Self.isAsk($0) }) else { return }
-            unfold(id)
-        }
-        .onAppear {
-            if let id = focus?.id, rows.contains(where: { $0.id == id && Self.isAsk($0) }) { unfold(id) }
+        .onChange(of: settled, initial: true) { _, next in
+            guard next != band else { return }
+            if next.took(after: band), let id = next.request?.id {
+                folded.remove(id)
+                expanded = false
+            }
+            band = next
+            folded = folded.intersection(next.previous)
         }
         // Release train 2026-10-23 (N-12 F2): the open card vanished (the
         // run ended, the ask was answered): forget its id, or a later row
@@ -217,6 +286,18 @@ public struct DockView<Composer: View>: View {
                 sheet
             }
         }
+    }
+}
+
+/// #EXP-2974: the collected row's action.
+public struct CollectedReviewButton: View {
+    let onReview: () -> Void
+
+    public init(onReview: @escaping () -> Void) { self.onReview = onReview }
+
+    public var body: some View {
+        GlassPill(DecisionCard.Copy.review, mode: .action(onReview))
+            .accessibilityIdentifier(DecisionCard.TestIds.collected)
     }
 }
 
@@ -240,6 +321,8 @@ public struct DockPile: View {
     let rows: [Dock.Row]
     @Binding var expanded: Bool
     var single = false
+    /// A press the host takes itself (true), the front card's only.
+    let onPress: (Dock.Row) -> Bool
     let onOpen: (Dock.Row) -> Void
     var renderAction: (Dock.Row) -> AnyView? = { _ in nil }
 
@@ -252,12 +335,14 @@ public struct DockPile: View {
         rows: [Dock.Row],
         expanded: Binding<Bool>,
         single: Bool = false,
+        onPress: @escaping (Dock.Row) -> Bool = { _ in false },
         onOpen: @escaping (Dock.Row) -> Void,
         renderAction: @escaping (Dock.Row) -> AnyView? = { _ in nil }
     ) {
         self.rows = rows
         _expanded = expanded
         self.single = single
+        self.onPress = onPress
         self.onOpen = onOpen
         self.renderAction = renderAction
     }
@@ -275,6 +360,7 @@ public struct DockPile: View {
                     hidden: !fanned && !front,
                     action: renderAction(row),
                     onOpen: {
+                        if front || fanned, onPress(row) { return }
                         // A touch fans the pile first; the next touch opens.
                         if !fanned {
                             expanded = true

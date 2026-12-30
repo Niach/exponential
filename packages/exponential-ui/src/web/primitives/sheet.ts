@@ -10,9 +10,9 @@ export const SHEET_CLASSES = {
   // is the opaque #18181B surface every client shares (EXP-687) — it
   // covers the screen edge to edge, so there is nothing to blur.
   sides: {
-    right: `inset-y-0 right-0 h-full w-3/4 rounded-l-3xl border-l bg-card/85 backdrop-blur-2xl data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm`,
-    left: `inset-y-0 left-0 h-full w-3/4 rounded-r-3xl border-r bg-card/85 backdrop-blur-2xl data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm`,
-    top: `inset-x-0 top-0 h-auto rounded-b-3xl border-b bg-card/85 backdrop-blur-2xl data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top`,
+    right: `inset-y-0 right-0 h-full w-3/4 rounded-l-3xl border-l bg-card dark:bg-card/85 backdrop-blur-2xl data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm`,
+    left: `inset-y-0 left-0 h-full w-3/4 rounded-r-3xl border-r bg-card dark:bg-card/85 backdrop-blur-2xl data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm`,
+    top: `inset-x-0 top-0 h-auto rounded-b-3xl border-b bg-card dark:bg-card/85 backdrop-blur-2xl data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top`,
     bottom: `inset-x-0 bottom-0 h-auto max-h-[90dvh] rounded-t-3xl border-t bg-glass-bottom data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom`,
   } satisfies Record<SheetSide, string>,
   /** The hidden Close a drag-to-dismiss clicks. */

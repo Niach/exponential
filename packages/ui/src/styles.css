@@ -51,9 +51,25 @@ html {
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
-  /* EXP-1676: `yellow-400` IS design-tokens semantic.yellow, the warning
-     colour ×4 (Tailwind's own #fdc700 is a shade off the natives'). */
-  --color-yellow-400: #facc15;
+  /* #EXP-2976: the named accents, per mode (:root = light, .dark). */
+  --color-yellow-400: var(--hue-yellow-400);
+  --color-yellow-500: var(--hue-yellow-500);
+  --color-amber-400: var(--hue-amber-400);
+  --color-orange-500: var(--hue-orange-500);
+  --color-emerald-400: var(--hue-emerald-400);
+  --color-emerald-500: var(--hue-emerald-500);
+  --color-green-500: var(--hue-green-500);
+  --color-red-500: var(--hue-red-500);
+  --color-rose-400: var(--hue-rose-400);
+  --color-sky-400: var(--hue-sky-400);
+  --color-sky-500: var(--hue-sky-500);
+  --color-blue-500: var(--hue-blue-500);
+  --color-violet-400: var(--hue-violet-400);
+  --color-purple-400: var(--hue-purple-400);
+  --color-cyan-300: var(--hue-cyan-300);
+  --color-cyan-400: var(--hue-cyan-400);
+  --color-zinc-500: var(--hue-zinc-500);
+  --color-switch-track: var(--switch-track);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -165,15 +181,15 @@ html {
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
+  --secondary: oklch(0.955 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.5 0 0);
+  --accent: oklch(0.94 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
+  --destructive: oklch(0.53 0.215 27.325);
+  --border: oklch(0.91 0 0);
+  --input: oklch(0.87 0 0);
   --ring: oklch(0.5517 0.0138 285.938);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
@@ -184,9 +200,9 @@ html {
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent: oklch(0.94 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-border: oklch(0.91 0 0);
   --sidebar-ring: oklch(0.5517 0.0138 285.938);
   /* Editor tokens without a shadcn equivalent (links + code-block syntax
      highlighting). Defined per theme so .tiptap-* CSS stays token-driven. */
@@ -196,55 +212,87 @@ html {
      `color.sheenFrom` / `sheenTo` (scripts/generate-themes.ts reads them). */
   --sheen-from: #52525b;
   --sheen-to: #0a0a0a;
-  --hljs-comment: oklch(0.55 0.02 250);
+  --hljs-comment: oklch(0.5 0.02 250);
   --hljs-keyword: oklch(0.5 0.2 350);
   --hljs-string: oklch(0.45 0.14 145);
-  --hljs-number: oklch(0.5 0.15 60);
+  --hljs-number: oklch(0.48 0.13 60);
   --hljs-title: oklch(0.45 0.18 270);
   --hljs-variable: oklch(0.4 0.08 220);
-  --hljs-tag: oklch(0.5 0.17 30);
+  --hljs-tag: oklch(0.48 0.16 30);
   --hljs-deletion: oklch(0.5 0.19 25);
-  --hljs-addition: oklch(0.5 0.15 145);
-  /* EXP-269 glass tokens (theme-invariant — the app is dark-only; kept
-     identical in :root and .dark). --glass-* mirror tokens.json verbatim.
+  --hljs-addition: oklch(0.45 0.13 150);
+  /* EXP-269 glass tokens. :root = light (tokens.json `light.glass`: a paper
+     ground, white cards, black-alpha washes and hairlines, #EXP-2976), .dark
+     = `glass`; design-tokens.test.ts guards both.
      EXP-594 retired the indigo --brand accent: solid accent fills use
      --primary, selections use the glass fills/strokes. */
-  --glass-background-top: #050507;
-  --glass-background-bottom: #111114;
-  --glass-fill-section: oklch(1 0 0 / 4%);
-  --glass-fill-row: oklch(1 0 0 / 6%);
-  --glass-fill-card: oklch(1 0 0 / 6%);
-  --glass-fill-panel: oklch(1 0 0 / 4%);
-  --glass-fill-active: oklch(1 0 0 / 11%);
-  --glass-stroke-row: oklch(1 0 0 / 6%);
-  --glass-stroke-section: oklch(1 0 0 / 8%);
-  --glass-stroke-card: oklch(1 0 0 / 10%);
-  --glass-stroke-strong: oklch(1 0 0 / 12%);
-  --glass-stroke-active: oklch(1 0 0 / 16%);
+  --glass-background-top: #FAFAFA;
+  --glass-background-bottom: #F4F4F5;
+  --glass-fill-section: oklch(0 0 0 / 3%);
+  --glass-fill-row: oklch(0 0 0 / 4%);
+  --glass-fill-card: oklch(1 0 0);
+  --glass-fill-panel: oklch(1 0 0);
+  --glass-fill-active: oklch(0 0 0 / 8%);
+  --glass-stroke-row: oklch(0 0 0 / 8%);
+  --glass-stroke-section: oklch(0 0 0 / 10%);
+  --glass-stroke-card: oklch(0 0 0 / 12%);
+  --glass-stroke-strong: oklch(0 0 0 / 18%);
+  --glass-stroke-active: oklch(0 0 0 / 45%);
   /* #EXP-1864: the viewer's own chat bubble (tokens.json glass.fillOwn). */
-  --glass-fill-own: #132034;
+  --glass-fill-own: #E7F0FE;
   /* EXP-698 r3: inline-code tint of the agent chat feeds — tokens.json `semantic.code*`. */
-  --code-text: #8AB4F8;
-  --code-fill: #8AB4F81F;
-  --code-stroke: #8AB4F833;
-  /* EXP-895: the ONE diff palette ×4 — tokens.json `diff`. Theme-invariant
-     like --glass-*, so the same values sit in :root and .dark. */
-  --diff-add-fg: #34D399;
-  --diff-add-bg: #10B9811A;
-  --diff-del-fg: #FB7185;
+  --code-text: #1D4ED8;
+  --code-fill: #1D4ED814;
+  --code-stroke: #1D4ED82E;
+  /* EXP-895: the ONE diff palette ×4 — tokens.json `light.diff` / `diff`. */
+  --diff-add-fg: #047857;
+  --diff-add-bg: #10B98124;
+  --diff-del-fg: #BE123C;
   --diff-del-bg: #F43F5E1A;
-  --diff-hunk-fg: oklch(0.708 0 0);
-  --diff-hunk-bg: oklch(1 0 0 / 4%);
-  --diff-gutter-fg: oklch(0.708 0 0 / 50%);
+  --diff-hunk-fg: oklch(0.5 0 0);
+  --diff-hunk-bg: oklch(0 0 0 / 4%);
+  --diff-gutter-fg: oklch(0.5 0 0 / 85%);
   /* EXP-698 r4: avatar fallback hues — tokens.json `avatar`, index = fnv1a32(userId) % 8 (avatar-color.ts). */
-  --avatar-0: #F87171;
-  --avatar-1: #FB923C;
-  --avatar-2: #FACC15;
-  --avatar-3: #4ADE80;
-  --avatar-4: #2DD4BF;
-  --avatar-5: #60A5FA;
-  --avatar-6: #A78BFA;
-  --avatar-7: #F472B6;
+  --avatar-0: #B91C1C;
+  --avatar-1: #9A3412;
+  --avatar-2: #854D0E;
+  --avatar-3: #166534;
+  --avatar-4: #115E59;
+  --avatar-5: #1D4ED8;
+  --avatar-6: #6D28D9;
+  --avatar-7: #9D174D;
+  /* #EXP-2976: the Tailwind accents the app and its primitives name
+     (`text-yellow-400`, `bg-emerald-500`), per mode: `@theme inline` points
+     each `--color-*` here, so one class reads on both grounds. Light = the
+     600/700 step, 4.5:1 as text on white and on the washes; dark =
+     Tailwind's own value (yellow-400 = design-tokens semantic.yellow). */
+  --hue-yellow-400: #A16207;
+  --hue-yellow-500: #A16207;
+  --hue-amber-400: #B45309;
+  --hue-orange-500: #C2410C;
+  --hue-emerald-400: #047857;
+  --hue-emerald-500: #047857;
+  --hue-green-500: #15803D;
+  --hue-red-500: #DC2626;
+  --hue-rose-400: #BE123C;
+  --hue-sky-400: #0369A1;
+  --hue-sky-500: #0369A1;
+  --hue-blue-500: #2563EB;
+  --hue-violet-400: #6D28D9;
+  --hue-purple-400: #7E22CE;
+  --hue-cyan-300: #0E7490;
+  --hue-cyan-400: #0E7490;
+  --hue-zinc-500: oklch(0.552 0.016 285.938);
+  /* #EXP-2941: an off Switch's track (genUI `switchTrack`). */
+  --switch-track: #8A8A90;
+  /* The soft drop and the inset top highlight of a floating glass layer. */
+  --glass-shadow: oklch(0 0 0 / 0.18);
+  --floating-shadow: oklch(0 0 0 / 0.2);
+  --glass-highlight: oklch(1 0 0 / 60%);
+  /* Scrollbar thumbs (rest, hover). */
+  --scrollbar-color: oklch(0 0 0 / 26%);
+  --scrollbar-thumb: oklch(0 0 0 / 22%);
+  --scrollbar-thumb-hover: oklch(0 0 0 / 36%);
   /* EXP-523 motion tokens. THEME-INVARIANT, so unlike --glass-* these
      live in :root ONLY and are never duplicated into .dark. Values mirror
      packages/design-tokens/tokens.json `motion` (the source the three native
@@ -432,8 +480,7 @@ html {
   --code-text: #8AB4F8;
   --code-fill: #8AB4F81F;
   --code-stroke: #8AB4F833;
-  /* EXP-895: the ONE diff palette ×4 — tokens.json `diff`. Theme-invariant
-     like --glass-*, so the same values sit in :root and .dark. */
+  /* EXP-895: the ONE diff palette ×4 — tokens.json `diff`. */
   --diff-add-fg: #34D399;
   --diff-add-bg: #10B9811A;
   --diff-del-fg: #FB7185;
@@ -450,6 +497,31 @@ html {
   --avatar-5: #60A5FA;
   --avatar-6: #A78BFA;
   --avatar-7: #F472B6;
+  /* #EXP-2976: the accents in dark (see :root). */
+  --hue-yellow-400: #facc15;
+  --hue-yellow-500: oklch(79.5% 0.184 86.047);
+  --hue-amber-400: oklch(82.8% 0.189 84.429);
+  --hue-orange-500: oklch(70.5% 0.213 47.604);
+  --hue-emerald-400: oklch(76.5% 0.177 163.223);
+  --hue-emerald-500: oklch(69.6% 0.17 162.48);
+  --hue-green-500: oklch(72.3% 0.219 149.579);
+  --hue-red-500: oklch(63.7% 0.237 25.331);
+  --hue-rose-400: oklch(71.2% 0.194 13.428);
+  --hue-sky-400: oklch(74.6% 0.16 232.661);
+  --hue-sky-500: oklch(68.5% 0.169 237.323);
+  --hue-blue-500: oklch(62.3% 0.214 259.815);
+  --hue-violet-400: oklch(70.2% 0.183 293.541);
+  --hue-purple-400: oklch(71.4% 0.203 305.504);
+  --hue-cyan-300: oklch(86.5% 0.127 207.078);
+  --hue-cyan-400: oklch(78.9% 0.154 211.53);
+  --hue-zinc-500: oklch(55.2% 0.016 285.938);
+  --switch-track: oklch(1 0 0 / 11%);
+  --glass-shadow: oklch(0 0 0 / 0.45);
+  --floating-shadow: oklch(0 0 0 / 0.42);
+  --glass-highlight: oklch(1 0 0 / 6%);
+  --scrollbar-color: oklch(1 0 0 / 18%);
+  --scrollbar-thumb: oklch(1 0 0 / 14%);
+  --scrollbar-thumb-hover: oklch(1 0 0 / 24%);
 }
 
 @layer base {
@@ -729,8 +801,8 @@ html {
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   box-shadow:
-    0 12px 32px -12px oklch(0 0 0 / 0.45),
-    inset 0 1px 0 oklch(1 0 0 / 6%);
+    0 12px 32px -12px var(--glass-shadow),
+    inset 0 1px 0 var(--glass-highlight);
 }
 
 /* EXP-698 — the OPAQUE card composite. Menus and the floating composer read
@@ -746,6 +818,16 @@ html {
     var(--glass-fill-card),
     var(--glass-fill-card)
   );
+}
+
+/* #EXP-2976: a group's or a card's fill: a white card in light, the row fill in
+   dark. Not `bg-glass-card`: inside a genUI surface (the settings dialog) the
+   two fills differ in dark too. `:where` keeps it as weak as any other `bg-*`. */
+@utility bg-glass-group {
+  background-color: var(--glass-fill-card);
+  &:where(.dark, .dark *) {
+    background-color: var(--glass-fill-row);
+  }
 }
 
 /* #EXP-1876 (agent-settings.json `assistant.fab.widget`): THE CONTENT CARD's
@@ -938,12 +1020,13 @@ main[data-fab-corner] .fab-foot {
 }
 
 /* #EXP-1876 look (b): THE mark button (genUI Button `variant: fab`,
-   `size: lg` of the exponential theme): the ground under the mark's gaps
-   and the theme's `shadow.lg` lift; the mark itself wears the sheen
+   `size: lg` of the exponential theme): the raised round ground, its hairline
+   and the theme's `shadow.lg` lift; the mark on it wears the sheen
    (`<ExponentialLogo sheen>`, `--sheen-from` → `--sheen-to`). */
 .fab-mark {
+  border: 1px solid var(--border);
   border-radius: 9999px;
-  background-color: var(--background);
+  background-color: var(--popover);
   box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.08);
 }
 .dark .fab-mark {

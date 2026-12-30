@@ -68,21 +68,33 @@ case "$os" in
 esac
 
 # --- Resolve the latest cli-v* release ---------------------------------------
-# per_page=100 (the GitHub max): the list is shared with the desktop/android/
-# ios release trains, which must not bury the newest cli-v* entry.
 say "Looking up the latest CLI release..."
-# Capture curl separately so an unreachable/rate-limited API (403 from a
-# shared-IP network is common unauthenticated) is not reported as "no release".
-releases=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100") ||
-  fail "could not reach api.github.com (rate limited or offline?) — try again later"
-tag=$(printf '%s\n' "$releases" |
-  grep -o '"tag_name": *"cli-v[^"]*"' |
-  head -n 1 |
-  sed 's/.*"\(cli-v[^"]*\)".*/\1/')
+releases_url="https://github.com/$REPO/releases/download"
+# Our own server names it. api.github.com allows 60 requests an hour per network,
+# too few for an office. GitHub's `releases/latest` is the desktop app's release.
+version=$(curl -fsSL --max-time 15 https://app.exponential.at/api/version 2>/dev/null |
+  sed -n 's/.*"cli": *{[^}]*"latest": *"\([0-9][0-9.]*\)".*/\1/p' | head -n 1) || version=""
+tag=""
+if [ -n "$version" ] && curl -fsSL "$releases_url/cli-v$version/SHA256SUMS.txt" 2>/dev/null |
+  grep " $BIN_NAME-$target\$" >/dev/null; then
+  tag="cli-v$version"
+fi
+if [ -z "$tag" ]; then
+  # per_page=100 (the GitHub max): the list is shared with the desktop/android/
+  # ios release trains, which must not bury the newest cli-v* entry.
+  # Capture curl separately so an unreachable/rate-limited API is not reported
+  # as "no release".
+  releases=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100") ||
+    fail "could not look up the latest version: asked app.exponential.at and api.github.com, got no usable answer. Nothing was installed. Check your connection and try again later."
+  tag=$(printf '%s\n' "$releases" |
+    grep -o '"tag_name": *"cli-v[^"]*"' |
+    head -n 1 |
+    sed 's/.*"\(cli-v[^"]*\)".*/\1/')
+fi
 [ -n "$tag" ] || fail "no cli-v* release found on github.com/$REPO"
 say "Installing exponential ${tag#cli-v} for $target"
 
-base="https://github.com/$REPO/releases/download/$tag"
+base="$releases_url/$tag"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -104,6 +116,8 @@ fi
 
 # --- Install -----------------------------------------------------------------
 mkdir -p "$INSTALL_DIR"
+# The ARC app notes that it brought the binary; from here on it is the person's.
+rm -f "$INSTALL_DIR/.exponential-from-arc"
 install -m 755 "$tmp/$BIN_NAME-$target" "$INSTALL_DIR/$BIN_NAME"
 say "Installed $INSTALL_DIR/$BIN_NAME"
 

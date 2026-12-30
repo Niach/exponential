@@ -492,11 +492,14 @@ pub fn leaf(shell: &SharedShell, widgets: &Shared, document: &str, component_id:
 }
 
 /// What a widget laid out from the left takes of its room: its content, and
-/// after it the space it left before it.
+/// after it the space it left before it; none while it shows nothing.
 fn own_width(view: &SurfaceView) -> Option<f32> {
     let frames = view.placed_nodes().iter().filter(|n| n.parent.is_some() && !n.hidden).filter_map(|n| view.frame(n.index)).filter(|f| f.w > 0.0);
     let (left, right) = frames.fold((f32::MAX, 0.0f32), |(left, right), f| (left.min(f.x), right.max(f.x + f.w)));
-    (right > 0.0).then(|| (right + left).ceil().min(DOCK_MAX))
+    if right > 0.0 {
+        return Some((right + left).ceil().min(DOCK_MAX));
+    }
+    (!view.placed_nodes().is_empty()).then_some(0.0)
 }
 
 /// A person's pick in the widget: `to`'s screen beside it; the params a

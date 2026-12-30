@@ -8,7 +8,7 @@
 
 import type { RecordRow } from "@exponential_app/eui/host"
 
-import type { Failure, Vault } from "./broker"
+import type { Failure, Vault } from "./providers"
 import type { BlobStore } from "./tools"
 
 /** One write of a batch (the store's spelling of the outbox writes). */

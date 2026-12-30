@@ -41,7 +41,7 @@ pub enum Got {
 
 impl Phone {
     async fn relays(&self, computer: EndpointId, kind: Kind, bytes: Vec<u8>) -> bool {
-        let envelope = Envelope { arc_pk: key(), kind, bytes }.encode().unwrap();
+        let envelope = Envelope { arc_pk: key(), kind, bytes, screen: false }.encode().unwrap();
         matches!(tokio::time::timeout(AGAIN, self.node.send_chat(computer, envelope)).await, Ok(Ok(_)))
     }
 
@@ -99,6 +99,25 @@ impl Phone {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Holds the key and says `sound` (16 kHz) as `turn`, at the pace of speech.
+    pub async fn speaks(&mut self, arc: &mut Arc, turn: u32, sound: &[i16]) {
+        let mut opus = etalk_codec::Encoder::new(16_000, 24_000, None).unwrap();
+        let mut says = vec![Sealed::Command(Command::TalkStart { turn })];
+        for (seq, frame) in sound.chunks_exact(320).enumerate() {
+            let mut packet = [0u8; 400];
+            let len = opus.encode(frame, &mut packet).unwrap();
+            says.push(Sealed::Audio { stream: 0, seq: seq as u16, opus: packet[..len].to_vec() });
+        }
+        let frames = says.len() as u16 - 1;
+        says.push(Sealed::Command(Command::TalkEnd { turn, frames: Some(frames) }));
+        let mut next = tokio::time::interval(Duration::from_millis(20));
+        for message in says {
+            next.tick().await;
+            let sealed = arc.transport.seal(&message.encode().unwrap()).unwrap();
+            assert!(self.relays(arc.computer, Kind::Sealed, sealed).await);
         }
     }
 

@@ -28,6 +28,9 @@ import { deviceRowIsOnline } from "@/lib/steer-devices"
 //   `carriedShares`): then `into` is the same computer under a new name, and
 //   its owner never had it unshared. The owner's decision about the sandbox
 //   goes along.
+// - NAME and ICON follow to a service the app brought, unless its owner named
+//   it or gave it one (`carriedLook`). The two SWAP names: nobody sees two
+//   devices of one name, and nothing is left to carry a second time.
 // - ACCESS never widens otherwise: what would only work through a share
 //   `into` lacks stays where it is: a shared session (its team may steer it), a team's
 //   agent with its conversations, an MCP server of a team the caller does
@@ -67,6 +70,10 @@ export type DeviceMergePlan = {
   agents: string[]
   mcpServers: string[]
   isDefault: boolean
+  /** The name `into` takes over, and the one it had (`from` has that now). */
+  label?: { was: string; now: string }
+  /** The icon it takes over; it had none. */
+  icon?: string
 }
 
 /** What stays on `from`, for its owner to decide. */
@@ -187,20 +194,98 @@ export async function mergeDevicesInTx(
   // Its app is still a device somewhere: nothing moves under a running one.
   if (deviceRowIsOnline(from.lastSeenAt, now)) return { status: `waiting`, reason: `busy` }
 
-  return movePlannedInTx(tx, userId, from, into, await carriedShares(tx, from, into), { now, dryRun: input.dryRun })
+  // The names this computer gives itself: the service's install and the app's.
+  const own = await tx
+    .select({ label: installs.label })
+    .from(installs)
+    .where(and(eq(installs.userId, userId), eq(installs.deviceId, into.id), eq(installs.kind, `daemon`), isNull(installs.revokedAt)))
+  const look = carriedLook(from, into, [install.label, ...own.map((row) => row.label)])
+  const result = await movePlannedInTx(tx, userId, from, into, await carriedShares(tx, from, into), { now, dryRun: input.dryRun })
+  if (!input.dryRun) await moveLookInTx(tx, from, into, look, now)
+  return { ...result, moved: { ...result.moved, ...look } }
 }
 
 type DeviceRow = typeof devices.$inferSelect
 
+/** The app brought the service, and was no device beside it since: `into` is
+ *  the same computer under a new name. */
+const broughtByApp = (from: DeviceRow, into: DeviceRow) => into.caps.includes(APP_SERVICE_CAP) && into.createdAt > from.lastSeenAt
+
+type DeviceLook = Pick<DeviceMergePlan, `label` | `icon`>
+
+/** An install's label is cut at 64 characters. */
+const installLabel = (label: string) => [...label].slice(0, 64).join(``)
+
+/** #EXP-2956: the name and the icon `into` takes over from `from`. It still
+ *  has the name it registered with when that is one of `machineNames`; any
+ *  other is its owner's choice and stays. */
+function carriedLook(from: DeviceRow, into: DeviceRow, machineNames: readonly (string | null)[]): DeviceLook {
+  if (!broughtByApp(from, into)) return {}
+  const unnamed = machineNames.some((name) => name !== null && installLabel(name) === installLabel(into.label))
+  return {
+    ...(unnamed && from.label !== into.label ? { label: { was: into.label, now: from.label } } : {}),
+    ...(from.icon && !into.icon ? { icon: from.icon } : {}),
+  }
+}
+
+async function moveLookInTx(tx: Tx, from: DeviceRow, into: DeviceRow, { label, icon }: DeviceLook, now: Date): Promise<void> {
+  if (!label && !icon) return
+  await tx
+    .update(devices)
+    .set({ ...(label ? { label: label.now } : {}), ...(icon ? { icon } : {}), updatedAt: now })
+    .where(eq(devices.id, into.id))
+  await tx
+    .update(devices)
+    .set({ ...(label ? { label: label.was } : {}), ...(icon ? { icon: null } : {}), updatedAt: now })
+    .where(eq(devices.id, from.id))
+  // The spaces a device hosts read as it (`devices.rename`).
+  if (label) await tx.update(devices).set({ label: label.now, updatedAt: now }).where(eq(devices.spaceHostId, into.id))
+}
+
+/**
+ * #EXP-2956: a service the app brought registers as `machineName`: the name
+ * and the icon follow that a merge from before this rule left on the app's
+ * former device. It must have merged (its app's install stands under no
+ * device any more), else the merge itself takes them.
+ */
+export async function followLookInTx(tx: Tx, userId: string, intoDeviceId: string, machineName: string, now: Date): Promise<DeviceLook & { from: string } | null> {
+  const former = await formerDevice(tx, userId, intoDeviceId, { shared: false })
+  if (!former) return null
+  for (const deviceId of [former.deviceId, intoDeviceId].sort()) await lockDeviceShares(tx, deviceId)
+  const rows = await tx
+    .select()
+    .from(devices)
+    .where(and(eq(devices.userId, userId), inArray(devices.deviceId, [former.deviceId, intoDeviceId])))
+    .orderBy(devices.id)
+    .for(`update`)
+  const from = rows.find((row) => row.deviceId === former.deviceId)
+  const into = rows.find((row) => row.deviceId === intoDeviceId)
+  if (!from || !into || into.kind !== `server` || into.spaceHostId || deviceRowIsOnline(from.lastSeenAt, now)) return null
+  if (await appStandsUnder(tx, from.id)) return null
+  const look = carriedLook(from, into, [machineName])
+  await moveLookInTx(tx, from, into, look, now)
+  return look.label || look.icon ? { from: from.deviceId, ...look } : null
+}
+
+/** Whether a desktop app's install still stands under that device's row:
+ *  once it merged, its app registers under none. */
+export async function appStandsUnder(tx: Tx | Db, deviceRowId: string): Promise<boolean> {
+  const [app] = await tx
+    .select({ id: installs.id })
+    .from(installs)
+    .where(and(eq(installs.deviceId, deviceRowId), eq(installs.kind, `desktop`), isNull(installs.revokedAt)))
+    .limit(1)
+  return !!app
+}
+
 /**
  * #EXP-2956: the teams whose share of `from` goes to `into`: only where the
- * app brought the service ({@link APP_SERVICE_CAP}), the app was no device
- * beside it since, and nobody ever decided about sharing it (the first share
+ * app brought the service ({@link broughtByApp}), and nobody ever decided about sharing it (the first share
  * stamps `sandbox_decided_at`, also this one).
  */
 async function carriedShares(tx: Tx, from: DeviceRow, into: DeviceRow): Promise<string[]> {
   const shares = from.sharedTeamIds ?? []
-  if (shares.length === 0 || !into.caps.includes(APP_SERVICE_CAP) || into.createdAt <= from.lastSeenAt) return []
+  if (shares.length === 0 || !broughtByApp(from, into)) return []
   if (into.sandboxDecidedAt || (into.sharedTeamIds ?? []).length > 0) return []
   // `devices.setShared`'s own rules: a team of the owner's, that no other
   // account shares this machine with.
@@ -218,12 +303,12 @@ const movesAnything = (moved: DeviceMergePlan) =>
 
 /**
  * #EXP-2956: the app's former device of the computer whose service is
- * `intoDeviceId`, while it still holds shares. There is no signature here:
+ * `intoDeviceId`; `shared` = only while it still holds shares. There is no signature here:
  * the two are one computer when both used one SIGN-IN that stands (a session
  * lives in one data dir; an API key can be put on many computers and proves
  * nothing).
  */
-export async function formerDevice(tx: Tx | Db, userId: string, intoDeviceId: string): Promise<{ id: string; deviceId: string; lastSeenAt: Date; sharedTeamIds: string[] } | null> {
+export async function formerDevice(tx: Tx | Db, userId: string, intoDeviceId: string, { shared }: { shared: boolean }): Promise<{ id: string; deviceId: string; lastSeenAt: Date; sharedTeamIds: string[] } | null> {
   const mine = await tx
     .select({ signInId: deviceSignIns.signInId })
     .from(deviceSignIns)
@@ -239,7 +324,7 @@ export async function formerDevice(tx: Tx | Db, userId: string, intoDeviceId: st
         eq(devices.userId, userId),
         eq(devices.kind, `desktop`),
         isNull(devices.spaceHostId),
-        sql`cardinality(${devices.sharedTeamIds}) > 0`,
+        shared ? sql`cardinality(${devices.sharedTeamIds}) > 0` : undefined,
         inArray(deviceSignIns.signInId, mine.map((row) => row.signInId))
       )
     )
@@ -261,7 +346,7 @@ export async function settleMergedInTx(
   added: readonly string[],
   now: Date
 ): Promise<{ from: string; moved: DeviceMergePlan; leftOut: DeviceMergeLeftOut } | null> {
-  const former = await formerDevice(tx, userId, intoDeviceId)
+  const former = await formerDevice(tx, userId, intoDeviceId, { shared: true })
   if (!former) return null
   const fromDeviceId = former.deviceId
   for (const deviceId of [fromDeviceId, intoDeviceId].sort()) await lockDeviceShares(tx, deviceId)

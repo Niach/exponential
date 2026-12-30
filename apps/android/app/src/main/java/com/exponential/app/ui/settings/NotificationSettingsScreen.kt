@@ -15,6 +15,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -32,7 +35,9 @@ import com.exponential.app.domain.NotificationDelivery
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.PickerValueRow
+import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.settingsFiltering
 import com.exponential.app.ui.components.SettingsChrome
 import com.exponential.app.ui.components.settingsBodyArrangement
 import com.exponential.app.ui.components.picker.Picker
@@ -47,6 +52,8 @@ import com.exponential.app.ui.components.SettingsPageLead
 import com.exponential.app.ui.components.SwitchRow
 import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.theme.AppBackground
+import com.exponential.app.ui.theme.TextEmphasis
+import at.exponential.ui.primitives.DisclosureHeader
 import com.exponential.app.ui.theme.glassGroup
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -290,89 +297,144 @@ fun NotificationSettingsBands(
 }
 
 /**
- * #EXP-2549 (web `EmailNotificationsCard`): the no-transport notice, ONE
- * group (Email notifications, the per-type switches, Messages from
- * teammates' agents), then the digest group (Delivery; Send time while daily).
+ * #EXP-2549 (web `EmailNotificationsCard`): ONE group (Email notifications,
+ * the per-type switches, Messages from teammates' agents), then the digest
+ * group (Delivery; Send time while daily). #EXP-2973
+ * (notification-delivery.json EMAIL UNAVAILABLE): without a mail transport
+ * Messages from teammates' agents stays, and one group says so once over the
+ * folded setup details and saved preferences.
  */
 @Composable
 fun EmailNotificationsBands(email: NotificationEmail.Prefs, actions: EmailActions) {
     Column(verticalArrangement = settingsBodyArrangement(12.dp)) {
         if (!email.transportConfigured) {
-            SettingsChrome {
+            SettingsBand(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) { AgentMessagesRow(email, actions) }
+            EmailUnavailableBand(email, actions)
+            return@Column
+        }
+        SettingsBand(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
+            EmailRows(email, actions)
+            AgentMessagesRow(email, actions)
+        }
+        SettingsBand(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) { DigestRows(email, actions) }
+    }
+}
+
+@Composable
+private fun EmailUnavailableBand(email: NotificationEmail.Prefs, actions: EmailActions) {
+    var setupOpen by rememberSaveable { mutableStateOf(false) }
+    var savedOpen by rememberSaveable { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
+    val copy = NotificationDelivery.Copy
+    SettingsBand(Modifier.fillMaxWidth().glassGroup().testTag("notifications-email-unavailable")) {
+        SettingsChrome {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(copy.EMAIL_UNAVAILABLE, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(copy.EMAIL_UNAVAILABLE_HINT, style = MaterialTheme.typography.bodySmall, color = muted)
+            }
+            GroupDivider()
+            EmailDisclosure(copy.EMAIL_SETUP, setupOpen, "notifications-email-setup") { setupOpen = !setupOpen }
+            if (setupOpen) {
                 Text(
-                    NotificationEmail.NO_TRANSPORT,
+                    copy.EMAIL_SETUP_BODY,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth().glassGroup().padding(horizontal = 12.dp, vertical = 10.dp).testTag("notifications-no-transport"),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 )
             }
+            GroupDivider()
+            EmailDisclosure(copy.EMAIL_SAVED, savedOpen, "notifications-email-saved") { savedOpen = !savedOpen }
         }
-        SettingsBand(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
-            SwitchRow(
-                title = NotificationEmail.EMAIL_LABEL,
-                description = NotificationEmail.EMAIL_HINT,
-                checked = email.emailEnabled,
-                enabled = !NotificationEmail.emailDisabled(email),
-                onCheckedChange = actions.onEmailEnabled,
-                modifier = Modifier.testTag("notifications-email-enabled"),
-            )
-            NotificationEmail.TYPE_ROWS.forEach { row ->
-                SwitchRow(
-                    title = row.label,
-                    description = row.hint,
-                    checked = NotificationEmail.typeOn(email, row.type),
-                    enabled = !NotificationEmail.emailDisabled(email),
-                    onCheckedChange = { on -> actions.onType(row.type, on) },
-                    modifier = Modifier.testTag("notifications-type-${row.type}"),
-                )
-            }
-            // EXP-801: a BLOCK, not a delivery mute: live whatever the transport.
-            SwitchRow(
-                title = NotificationEmail.AGENTS_LABEL,
-                description = NotificationEmail.AGENTS_HINT,
-                checked = email.allowAgentMessages,
-                onCheckedChange = actions.onAllowAgentMessages,
-                modifier = Modifier.testTag("notifications-allow-agent-messages"),
-            )
+        // A settings search looks into the folded rows too.
+        if (savedOpen || settingsFiltering()) {
+            EmailRows(email, actions)
+            DigestRows(email, actions)
         }
-        SettingsBand(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
-            val disabled = NotificationEmail.digestDisabled(email)
-            Picker(
-                items = NotificationEmail.DIGESTS.map { (value, label) -> PickerItem(value = value, label = label) },
-                mode = PickerMode.Single,
-                value = setOf(email.digest),
-                onChange = { picked -> picked.firstOrNull()?.takeIf { it != email.digest }?.let(actions.onDigest) },
-                title = NotificationEmail.DELIVERY_LABEL,
+    }
+}
+
+@Composable
+private fun EmailDisclosure(title: String, expanded: Boolean, tag: String, onToggle: () -> Unit) {
+    DisclosureHeader(
+        title = title,
+        expanded = expanded,
+        onToggle = onToggle,
+        height = 48.dp,
+        modifier = Modifier.testTag(tag).padding(horizontal = 16.dp),
+    )
+}
+
+@Composable
+private fun EmailRows(email: NotificationEmail.Prefs, actions: EmailActions) {
+    SwitchRow(
+        title = NotificationEmail.EMAIL_LABEL,
+        description = NotificationEmail.EMAIL_HINT,
+        checked = email.emailEnabled,
+        enabled = !NotificationEmail.emailDisabled(email),
+        onCheckedChange = actions.onEmailEnabled,
+        modifier = Modifier.testTag("notifications-email-enabled"),
+    )
+    NotificationEmail.TYPE_ROWS.forEach { row ->
+        SwitchRow(
+            title = row.label,
+            description = row.hint,
+            checked = NotificationEmail.typeOn(email, row.type),
+            enabled = !NotificationEmail.emailDisabled(email),
+            onCheckedChange = { on -> actions.onType(row.type, on) },
+            modifier = Modifier.testTag("notifications-type-${row.type}"),
+        )
+    }
+}
+
+/** EXP-801: a BLOCK, not a delivery mute: live whatever the transport. */
+@Composable
+private fun AgentMessagesRow(email: NotificationEmail.Prefs, actions: EmailActions) {
+    SwitchRow(
+        title = NotificationEmail.AGENTS_LABEL,
+        description = NotificationEmail.AGENTS_HINT,
+        checked = email.allowAgentMessages,
+        onCheckedChange = actions.onAllowAgentMessages,
+        modifier = Modifier.testTag("notifications-allow-agent-messages"),
+    )
+}
+
+@Composable
+private fun DigestRows(email: NotificationEmail.Prefs, actions: EmailActions) {
+    val disabled = NotificationEmail.digestDisabled(email)
+    Picker(
+        items = NotificationEmail.DIGESTS.map { (value, label) -> PickerItem(value = value, label = label) },
+        mode = PickerMode.Single,
+        value = setOf(email.digest),
+        onChange = { picked -> picked.firstOrNull()?.takeIf { it != email.digest }?.let(actions.onDigest) },
+        title = NotificationEmail.DELIVERY_LABEL,
+        enabled = !disabled,
+    ) { open ->
+        PickerValueRow(
+            label = NotificationEmail.DELIVERY_LABEL,
+            value = NotificationEmail.digestLabel(email.digest),
+            subtitle = NotificationEmail.DELIVERY_HINT,
+            onClick = open,
+            enabled = !disabled,
+            modifier = Modifier.testTag("notifications-delivery"),
+        )
+    }
+    if (NotificationEmail.showSendTime(email)) {
+        Picker(
+            items = NotificationEmail.HOURS.map { hour -> PickerItem(value = hour.toString(), label = NotificationEmail.hourLabel(hour)) },
+            mode = PickerMode.Single,
+            value = setOf(email.digestHour.toString()),
+            onChange = { picked -> picked.firstOrNull()?.toIntOrNull()?.takeIf { it != email.digestHour }?.let(actions.onDigestHour) },
+            title = NotificationEmail.SEND_TIME_LABEL,
+            enabled = !disabled,
+        ) { open ->
+            PickerValueRow(
+                label = NotificationEmail.SEND_TIME_LABEL,
+                value = NotificationEmail.hourLabel(email.digestHour),
+                subtitle = NotificationEmail.SEND_TIME_HINT,
+                onClick = open,
                 enabled = !disabled,
-            ) { open ->
-                PickerValueRow(
-                    label = NotificationEmail.DELIVERY_LABEL,
-                    value = NotificationEmail.digestLabel(email.digest),
-                    subtitle = NotificationEmail.DELIVERY_HINT,
-                    onClick = open,
-                    enabled = !disabled,
-                    modifier = Modifier.testTag("notifications-delivery"),
-                )
-            }
-            if (NotificationEmail.showSendTime(email)) {
-                Picker(
-                    items = NotificationEmail.HOURS.map { hour -> PickerItem(value = hour.toString(), label = NotificationEmail.hourLabel(hour)) },
-                    mode = PickerMode.Single,
-                    value = setOf(email.digestHour.toString()),
-                    onChange = { picked -> picked.firstOrNull()?.toIntOrNull()?.takeIf { it != email.digestHour }?.let(actions.onDigestHour) },
-                    title = NotificationEmail.SEND_TIME_LABEL,
-                    enabled = !disabled,
-                ) { open ->
-                    PickerValueRow(
-                        label = NotificationEmail.SEND_TIME_LABEL,
-                        value = NotificationEmail.hourLabel(email.digestHour),
-                        subtitle = NotificationEmail.SEND_TIME_HINT,
-                        onClick = open,
-                        enabled = !disabled,
-                        modifier = Modifier.testTag("notifications-send-time"),
-                    )
-                }
-            }
+                modifier = Modifier.testTag("notifications-send-time"),
+            )
         }
     }
 }

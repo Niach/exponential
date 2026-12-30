@@ -10,7 +10,6 @@ import {
   base64Decode,
   base64Encode,
   bridgeCall,
-  CAPABILITIES,
   CAPABILITY_TOOLS,
   newNotificationId,
   pdfNumber,
@@ -42,11 +41,9 @@ function fakeBlobs(seed: Record<string, string> = {}) {
 }
 
 describe(`tools`, () => {
-  test(`every v1 tool is a catalog tool, sorted; only engine tools lack a native schema`, () => {
+  test(`the tools are sorted; only engine tools lack a native schema`, () => {
     const names = CAPABILITY_TOOLS.map((t) => t.name)
     expect(names).toEqual([...names].sort())
-    const catalog = CAPABILITIES.flatMap((c) => c.scopes.filter((s) => !s.hostOnly).flatMap((s) => s.tools.map((t) => `${c.name}_${t}`)))
-    for (const name of names) expect(catalog).toContain(name)
     for (const t of CAPABILITY_TOOLS) expect(t.nativeOutputSchema === null).toBe(t.runs === `engine`)
   })
   test(`base64 is strict`, () => {

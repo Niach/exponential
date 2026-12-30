@@ -132,7 +132,7 @@ private fun PrChecksSpecimens() {
     }
     val now = com.exponential.app.domain.WireTimestamps.parseEpochMs(com.exponential.app.domain.PrChecks.SPECIMEN_NOW) ?: 0L
     val entry = com.exponential.app.ui.chat.prChecksMenuItem(com.exponential.app.domain.PrChecks.SPECIMEN, now) {} ?: return
-    // The `…` menu's Checks entry (`Checks · 1 failing`), then its pushed page.
+    // The `…` menu's Checks entry (`Checks · gate failed`), then its pushed page.
     com.exponential.app.ui.components.GlassMenuSurface(modifier = Modifier.width(280.dp)) {
         Column(modifier = Modifier.padding(vertical = 8.dp)) {
             com.exponential.app.ui.chat.ChatMenuPanel(

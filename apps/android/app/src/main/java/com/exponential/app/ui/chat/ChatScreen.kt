@@ -640,10 +640,13 @@ fun ChatScreen(
             onOpenFull = { sessionId, messageId -> openPlanHere.open(sessionId, messageId) },
         )
     }
+    val askTime: (String) -> Long? = remember(messagesById) {
+        { id -> messagesById[id]?.createdAt?.let(com.exponential.app.domain.WireTimestamps::parseEpochMs) }
+    }
     val askName: (String) -> String? = remember(treeNames) {
         { id -> if (id == viewModel.rootId) null else treeNames[id] }
     }
-    val band = remember { com.exponential.app.ui.components.DecisionBandState() }
+    val band = com.exponential.app.ui.components.rememberDecisionBandState()
     val rootDock: @Composable (com.exponential.app.ui.session.SessionDock) -> Unit = { sd ->
         val sessionDock = chatDock(sd)
         val rows = view?.rows.orEmpty()
@@ -657,6 +660,7 @@ fun ChatScreen(
             onOpenSession = openChatSession,
             decide = decide,
             sessionName = askName,
+            askTime = askTime,
             band = band,
         )
     }

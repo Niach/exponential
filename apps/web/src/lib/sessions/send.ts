@@ -50,11 +50,11 @@ import {
   resolveComputerUseAtStart,
 } from "@/lib/sessions/computer-use"
 import { assertSkillsInTeam } from "@/lib/skills-guard"
-import { assertSandboxComputerUse, hostSandbox, startSandboxed, treeUserIdOf, type HostSandbox } from "@/lib/sessions/sandbox"
+import { assertSandboxComputerUse, assertSandboxedTreeGoesOn, hostSandbox, startSandboxed, startSandboxedInTree, type HostSandbox } from "@/lib/sessions/sandbox"
 import { uniqueViolationConstraint } from "@/lib/trpc/db-errors"
 import { startDiskWarning } from "@/lib/device-disk"
 import { issueOverlapWarning } from "@/lib/sessions/issue-overlap"
-import { assertTeamMember, getMemberTeamIds, getTeamMember, getUserTeamIds } from "@/lib/auth/membership"
+import { assertTeamMember, getMemberTeamIds, getTeamMember, getUserTeamIds, isMemberInTx } from "@/lib/auth/membership"
 import { continuationRedirectText, continuedByText, rules as eagentRules, type EndActor } from "@exp/eagent/copy"
 import { maySpaceRun } from "@exp/domain-contract/member-space"
 import { isSpaceDeviceId } from "@/lib/spaces/grant"
@@ -96,6 +96,7 @@ import {
 import { personActor, relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
 import { KILL_REASONS } from "@/lib/sessions/end-reasons"
 import {
+  followStartersInTx,
   postMovedMessage,
   postPersonMessage,
   postSessionInput,
@@ -1495,7 +1496,7 @@ async function applyDirectMove(tx: Tx, session: Session, target: MoveTarget) {
   const device = await resolveSessionDeviceInTx(tx, session.userId, session.teamId, target.deviceId)
   if (target.shared !== session.shared && device.shared !== target.shared) moveRaced()
   // #EXP-2231: a move is a start on its new box: the sandbox is decided again.
-  const sandboxed = startSandboxed(device, await treeUserIdOf(tx, session))
+  const sandboxed = await startSandboxedInTree(tx, device, session)
   const from = deviceName(
     await loadDeviceRow(session.deviceId, await sessionDeviceOwner(session)),
     session.deviceId
@@ -2209,10 +2210,15 @@ async function reviveRoot(
   const { root, userId, input, caller, moveTarget } = args
   const now = new Date()
   // #EXP-2231: a revive starts it again: the sandbox is decided again.
-  const sandboxed = startSandboxed(args.device, root.userId)
+  await assertSandboxedTreeGoesOn(tx, root)
+  // Its starter is no longer in the team: who writes on in it starts it, as a
+  // plain chat (never the sender's own chat with that app).
+  const starterGone = !(await isMemberInTx(tx, root.userId, root.teamId))
+  const sandboxed = startSandboxed(args.device, starterGone ? userId : root.userId)
   const [revived] = await tx
     .update(sessions)
     .set({
+      ...(starterGone ? { userId, agentId: null, appId: null, designSystemId: null } : {}),
       status: `idle`,
       endedAt: null,
       busy: false,
@@ -2242,6 +2248,7 @@ async function reviveRoot(
     .where(and(eq(sessions.id, root.id), eq(sessions.status, `ended`)))
     .returning()
   if (!revived) moveRaced()
+  if (starterGone) await followStartersInTx(tx, [root.id])
   // #FEED-206: its starter (and the caller) hear it again.
   await rewatchRevived(tx, revived, caller)
   if (moveTarget) {
@@ -2312,6 +2319,7 @@ async function continueSession(
   const [root] = await tx.select().from(sessions).where(eq(sessions.id, ended.rootId)).limit(1)
   if (!root) throw new TRPCError({ code: `NOT_FOUND`, message: `Session not found` })
   // #EXP-2231: the tree's person (the root's), never the sender.
+  await assertSandboxedTreeGoesOn(tx, root)
   const sandboxed = startSandboxed(args.device, root.userId)
   const parentId = ended.parentId!
   const id = crypto.randomUUID()
@@ -2433,7 +2441,7 @@ async function startChild(
     const txid = await generateTxId(tx)
     const device = await resolveSessionDeviceInTx(tx, userId, teamId, deviceId, space)
     // #EXP-2231: the tree's person (the root's user_id) decides the sandbox.
-    const sandboxed = startSandboxed(device, await treeUserIdOf(tx, parent))
+    const sandboxed = await startSandboxedInTree(tx, device, parent)
     assertSandboxComputerUse({ sandboxed, pick: input.computerUse, viaMcp })
     // #EXP-1899: the parent's value unless the child opts out (a person may
     // also opt it back in; #FEED-302: over MCP the device owner's own tree).

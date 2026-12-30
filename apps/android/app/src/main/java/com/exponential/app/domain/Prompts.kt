@@ -450,8 +450,10 @@ object Prompts {
             mapOf(
                 "title" to "Delete your account?",
                 "titleOnServer" to "Delete your account on {server}?",
-                "body" to "Teams where you are the only member are deleted with all their issues. " +
-                    "In shared teams your issues stay and your comments are deleted.",
+                "body" to "Teams where nobody else has joined are deleted with all their issues. " +
+                    "In shared teams your issues stay and your comments are deleted. " +
+                    "Any chats you started on a teammate's shared computer will belong to that teammate. " +
+                    "You can delete them first, except chats with an agent.",
             ),
             listOf("server"),
             "delete",

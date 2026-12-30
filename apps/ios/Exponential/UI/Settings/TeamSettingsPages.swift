@@ -11,8 +11,6 @@ import UniformTypeIdentifiers
 /// (and the scroll-to inside it) is gone.
 enum TeamSettingsSection: String, Hashable, CaseIterable {
     case general, members, labels, boards, agents, repositories, prompts, mcp, skills
-    /// #EXP-2329 (design-system-pages.json `navRow`).
-    case designSystems = "design-systems"
 
     init?(_ id: SettingsNav.Id) { self.init(rawValue: id.rawValue) }
 
@@ -47,8 +45,6 @@ struct TeamSettingsPage: View {
         case .mcp: McpSettingsPage(teamId: teamId)
         // #EXP-1661: Settings › Skills (skills.json `list`), read-only.
         case .skills: SkillsSettingsPage(teamId: teamId)
-        // #EXP-2329: Settings › Design systems (THE LIST).
-        case .designSystems: DesignSystemsListPage(teamId: teamId)
         }
     }
 }
@@ -965,6 +961,8 @@ private struct TeamAgentsPage: View {
         /// #EXP-2593: the login names the synced devices report (own
         /// devices + devices shared with the team).
         var reportedLogins: [String] = []
+        /// #EXP-2997: those devices' labels, by steer id.
+        var deviceLabels: [String: String] = [:]
         /// #EXP-1788: false until the first local read lands (the bands
         /// draw skeleton rows, feedback-states.json `placeholder`).
         var loaded = false
@@ -1007,6 +1005,7 @@ private struct TeamAgentsPage: View {
             TeamAgentsSection(
                 agents: data.agents,
                 isOwner: data.isOwner,
+                deviceLabels: data.deviceLabels,
                 loading: !data.loaded,
                 onOpen: { agentTarget = AgentPageTarget(agentId: $0) }
             )
@@ -1051,6 +1050,9 @@ private struct TeamAgentsPage: View {
                     .filter(Column("deleted_at") == nil)
                     .fetchAll(db)
                     .map { $0.agentId }
+                let devices = DeviceQueries.compose(
+                    rows: try DeviceEntity.fetchAll(db), users: [], teamId: teamId, userId: userId
+                )
                 return Data(
                     // S-3: the team agents only (role agent); #EXP-1987: the
                     // viewer's own Assistant is Settings › Assistant.
@@ -1065,7 +1067,8 @@ private struct TeamAgentsPage: View {
                     users: try UserEntity.fetchAll(db),
                     members: try Self.leadMembers(db, teamId: teamId),
                     teamUpdatedAt: try TeamEntity.fetchOne(db, key: teamId)?.updatedAt,
-                    reportedLogins: try Self.reportedLogins(db, teamId: teamId, userId: userId),
+                    reportedLogins: Self.reportedLogins(devices),
+                    deviceLabels: Dictionary(devices.map { ($0.deviceId, $0.deviceLabel) }, uniquingKeysWith: { first, _ in first }),
                     loaded: true
                 )
             }, apply: { data = $0 })
@@ -1083,11 +1086,8 @@ private struct TeamAgentsPage: View {
     /// #EXP-2593: every login name the viewer's synced devices report for
     /// this team (its own, and those shared with the team): each profile's
     /// email and the account's.
-    private nonisolated static func reportedLogins(_ db: Database, teamId: String, userId: String?) throws -> [String] {
-        let devices = DeviceQueries.compose(
-            rows: try DeviceEntity.fetchAll(db), users: [], teamId: teamId, userId: userId
-        )
-        return devices.flatMap { device in
+    private nonisolated static func reportedLogins(_ devices: [SteerDevice]) -> [String] {
+        devices.flatMap { device in
             (device.agentAccounts ?? [:]).values.flatMap { account in
                 (account.profiles ?? []).compactMap(\.email) + [account.email].compactMap { $0 }
             }

@@ -72,6 +72,7 @@ class DecisionCardTest {
         val counts = copy.getValue("counts").jsonObject
         assertEquals(counts.getValue("pages").jsonArray.map { it.jsonPrimitive.content }, DecisionCard.Copy.COUNTS_PAGES)
         assertEquals(counts.getValue("questions").jsonArray.map { it.jsonPrimitive.content }, DecisionCard.Copy.COUNTS_QUESTIONS)
+        assertEquals(counts.getValue("plans").jsonArray.map { it.jsonPrimitive.content }, DecisionCard.Copy.COUNTS_PLANS)
         val icons = fixture.getValue("icons").jsonObject
         assertEquals(icons.str("fold"), DecisionCard.Icons.FOLD)
         assertEquals(icons.str("openFull"), DecisionCard.Icons.OPEN_FULL)
@@ -122,7 +123,52 @@ class DecisionCardTest {
         assertEquals(ids.str("attachments"), DecisionCard.TestIds.ATTACHMENTS)
         assertEquals(ids.str("answerField"), DecisionCard.TestIds.ANSWER_FIELD)
         assertEquals(ids.str("openChat"), DecisionCard.TestIds.OPEN_CHAT)
+        assertEquals(ids.str("collected"), DecisionCard.TestIds.COLLECTED)
         assertEquals(null, ids["answering"])
+    }
+
+    // ── #EXP-2974 ARRIVALS WHILE READING ──────────────────────────────────
+
+    @Test
+    fun arrivalCases() {
+        for (case in cases("arrivalCases")) {
+            val input = case.getValue("input").jsonObject
+            fun ids(key: String) = input.getValue(key).jsonArray.map { it.jsonPrimitive.content }
+            fun flag(key: String) = input.getValue(key).jsonPrimitive.boolean
+            val out = DecisionCard.decisionArrivals(
+                asks = input.getValue("asks").jsonArray.map { it.jsonObject }.map {
+                    DecisionCard.ArrivingAsk(it.str("id")!!, it.str("createdAt")!!.toLong())
+                },
+                openedAt = input.str("openedAt")!!.toLong(),
+                previous = ids("previous"),
+                collected = ids("collected"),
+                front = input.str("front"),
+                following = flag("following"),
+                editing = flag("editing"),
+                open = input.str("open"),
+                review = flag("review"),
+            )
+            val actual = buildJsonObject {
+                put("collected", JsonArray(out.collected.map(::JsonPrimitive)))
+                put("front", nullable(out.front))
+            }
+            assertEquals(case.str("name"), case["expected"], actual)
+        }
+    }
+
+    @Test
+    fun collectedCases() {
+        for (case in cases("collectedCases")) {
+            val row = DecisionCard.collectedRow(case.getValue("asks").jsonArray.map { it.jsonObject }.map { kind(it) to it.str("title")!! })
+            val actual: JsonElement = row?.let {
+                buildJsonObject {
+                    put("icon", it.icon)
+                    put("label", it.label)
+                    put("title", it.title)
+                }
+            } ?: JsonNull
+            assertEquals(case.str("name"), case["expected"], actual)
+        }
     }
 
     @Test

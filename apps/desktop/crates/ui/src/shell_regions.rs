@@ -95,6 +95,8 @@ fn screen_key(screen: Option<&Screen>, active_board: Option<&str>, cx: &App) -> 
         Some(Screen::Device { device_id }) => format!("device:{}", if device_id.is_empty() { crate::device_page::this_device_row_id(cx).unwrap_or_default() } else { device_id.clone() }),
         Some(Screen::DeviceSettings { device_id }) => format!("device-settings:{device_id}"),
         Some(Screen::Repository { repository_id }) => format!("repo:{repository_id}"),
+        // #EXP-3001: a design system's page and its editor light its row.
+        Some(Screen::DesignSystem { id } | Screen::DesignSystemEditor { id }) => format!("design-system:{id}"),
         Some(Screen::Drafts) => "drafts".into(),
         Some(Screen::Ci) => "ci".into(),
         Some(Screen::IssueDetail { issue_id }) => format!("issue:{issue_id}"),
@@ -108,8 +110,6 @@ fn screen_key(screen: Option<&Screen>, active_board: Option<&str>, cx: &App) -> 
         // that repo's row.
         Some(Screen::Settings) => match crate::sidebar::any_settings_section(cx) {
             Some(crate::settings::SettingsSection::Repository(id)) => format!("repo:{id}"),
-            // #EXP-2773: a design system's page and its editor light its row.
-            Some(crate::settings::SettingsSection::DesignSystem(id) | crate::settings::SettingsSection::DesignSystemEditor(id)) => format!("design-system:{id}"),
             _ => String::new(),
         },
         _ => String::new(),
@@ -1361,17 +1361,10 @@ fn open_row(kind: &str, id: String, window: &mut Window, cx: &mut App) {
         "active" => navigation::navigate_from_live_rail(window, cx, Screen::Chat { session_id: id }),
         "repository" => open_repository(&id, None, window, cx),
         // #EXP-2773: THE SPECIMEN PAGE.
-        "design-system" => open_design_system(id, false, window, cx),
+        "design-system" => navigate(window, cx, Screen::DesignSystem { id }),
         "settings" => navigation::open_settings(window, cx, None),
         _ => {}
     }
-}
-
-/// #EXP-2773: a design system's SPECIMEN PAGE, or (`edit`) its EDITOR.
-fn open_design_system(id: String, edit: bool, window: &mut Window, cx: &mut App) {
-    use crate::settings::SettingsSection;
-    let section = if edit { SettingsSection::DesignSystemEditor(id) } else { SettingsSection::DesignSystem(id) };
-    crate::settings::design_systems::open_section(window, cx, section);
 }
 
 /// #EXP-2171: a repository's page, its own work tab (`Screen::Repository`,
@@ -1407,11 +1400,13 @@ fn open_gear(kind: &str, id: String, window: &mut Window, cx: &mut App) {
 
 /// #EXP-2027: a team menu's pick: New › Board | Agent | App open their
 /// creation pages, New › Session Home with the team as its pick, New folder
-/// appends a folder and names it in place, Settings the team's settings.
+/// appends a folder and names it in place, Design systems the team's list
+/// (#EXP-3001), Settings the team's settings.
 fn team_menu(team_id: String, value: &str, region: gpui::WeakEntity<SidebarRegion>, window: &mut Window, cx: &mut App) {
     match value {
         "board" | "agent" | "app" | "session" | "repository" | "design-system" => new_in_team(team_id, value, window, cx),
         "settings" => navigation::open_settings(window, cx, Some(team_id)),
+        "design-systems" => navigate(window, cx, Screen::DesignSystems { team_id }),
         "new-folder" => {
             let entries = layout_entries(&team_id, cx);
             let writes = new_folder_writes(&entries, &uuid::Uuid::new_v4().to_string());
@@ -1506,6 +1501,8 @@ fn row_screen(kind: &str, id: &str, cx: &App) -> Option<Screen> {
         "active-session" => Screen::Chat { session_id: id.into() },
         // #EXP-2171: a repository's page is a work tab (`tabs.pages`).
         "repository" => Screen::Repository { repository_id: id.into() },
+        // #EXP-3001: so is a design system's.
+        "design-system" => Screen::DesignSystem { id: id.into() },
         _ => return None,
     })
 }
@@ -1528,7 +1525,8 @@ fn row_link(kind: &str, id: &str, cx: &App) -> Option<String> {
         // #EXP-2773: THE SPECIMEN PAGE.
         "design-system" => {
             let system = crate::settings::design_systems::system_row(cx, id)?;
-            format!("/t/{}/settings/design-systems/{id}", team_slug(system.team_id.as_deref()?)?)
+            let team_slug = team_slug(system.team_id.as_deref()?)?;
+            domain::app_link::route_link_path(&domain::app_link::AppLink::DesignSystem { team_slug, design_system_id: id.to_string() })?
         }
         "session" | "active-session" => {
             let session = crate::session_data::session(id, cx)?;
@@ -1546,7 +1544,6 @@ fn row_menu(kind: &str, id: String, team: String, value: &str, region: gpui::Wea
         "open" => match (kind, row_screen(kind, &id, cx)) {
             ("getting-started", _) => crate::getting_started::open_dialog(window, cx),
             ("repository", _) => open_repository(&id, None, window, cx),
-            ("design-system", _) => open_design_system(id, false, window, cx),
             ("board", _) => open_row("board", id, window, cx),
             ("active-session", _) => open_row("active", id, window, cx),
             (_, Some(screen)) => navigate(window, cx, screen),
@@ -1589,7 +1586,7 @@ fn row_menu(kind: &str, id: String, team: String, value: &str, region: gpui::Wea
         "new-issue" => crate::issue_draft_screen::open_new_from_rail(window, cx, id),
         // #EXP-2583: the board's Flow page.
         "flow" => navigate(window, cx, Screen::BoardFlow { board_id: id }),
-        "edit" if kind == "design-system" => open_design_system(id, true, window, cx),
+        "edit" if kind == "design-system" => navigate(window, cx, Screen::DesignSystemEditor { id }),
         "edit" => crate::app_screen::open_app_tab(window, cx, id, domain::apps::EditorTab::Chat, false),
         "settings" => match kind {
             "assistant" => {
@@ -2766,15 +2763,21 @@ mod tests {
 
     /// #EXP-2124: every menu the sidebar document spells out is its table
     /// row (sidebar-menus.json), item for item (the shortcut as Linux and
-    /// Windows write it).
-    #[cfg(not(target_os = "macos"))]
+    /// Windows write it; a Mac compares the rest).
     #[test]
     fn the_document_menus_are_the_table() {
+        let comparable = |items: &Value| -> Vec<Value> {
+            let mut items = items.as_array().cloned().unwrap_or_default();
+            if cfg!(target_os = "macos") {
+                items.iter_mut().filter_map(Value::as_object_mut).for_each(|item| drop(item.remove("shortcut")));
+            }
+            items
+        };
         let doc = uicore_docs::doc("sidebar").expect("the sidebar").json();
         for (node, kind, input, hidden) in menu_nodes() {
             let found = find_node(&doc["root"], &node).unwrap_or_else(|| panic!("{node} is in the document"));
             assert_eq!(found["component"], "Menu", "{node}");
-            assert_eq!(found["props"]["items"], Value::Array(table_menu_items(kind, input, hidden)), "{node} = the {kind} table row");
+            assert_eq!(comparable(&found["props"]["items"]), comparable(&Value::Array(table_menu_items(kind, input, hidden))), "{node} = the {kind} table row");
             if kind != "team" || node == "ide_team_menu" {
                 assert_eq!(found["props"]["openOn"], "contextmenu", "{node} opens on a right-click");
             }

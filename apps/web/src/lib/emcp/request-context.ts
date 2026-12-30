@@ -13,8 +13,12 @@ export const NO_CLIENT: ClientContext = clientContextOf(null)
 
 export interface Principal {
   userId: string
-  /** The credential: `oauth:<clientId>`, `key:<keyId>` or `member`. */
+  /** The credential: `oauth:<signInId>`, `key:<keyId>` or `member`. */
   grant: string
+  /** An OAuth token's client and sign-in; absent for the member's own credentials. */
+  oauth?: { clientId: string; signInId: string }
+  /** When the request came (unix ms). */
+  since?: number
 }
 
 export interface EmcpContext {
@@ -35,12 +39,22 @@ export type EmcpToolContext = EmcpContext & {
   }
 }
 
-/** The credential name of a caller. */
-export function grantOf(credential: { clientId: string | null; keyId?: string | null }): string {
-  if (credential.clientId) return `oauth:${credential.clientId}`
+/** The credential name of a caller: an OAuth token's is its sign-in, so two
+ *  connections of one client never share tasks or request states. */
+export function grantOf(credential: { clientId: string | null; signInId?: string | null; keyId?: string | null }): string {
+  if (credential.signInId) return `oauth:${credential.signInId}`
+  if (credential.clientId) throw new Error(`An OAuth caller without a sign-in`)
   if (credential.keyId) return `key:${credential.keyId}`
   return `member`
 }
+
+/** Whose request it is, as the tool handlers read it. */
+export const principalOf = (caller: { user: { id: string }; grant: string; clientId: string | null; signInId?: string | null; since?: number }): Principal => ({
+  userId: caller.user.id,
+  grant: caller.grant,
+  ...(caller.since === undefined ? {} : { since: caller.since }),
+  ...(caller.clientId && caller.signInId ? { oauth: { clientId: caller.clientId, signInId: caller.signInId } } : {}),
+})
 
 /** `extra` (the SDK's context, or whatever a test passed) with ours. */
 export function withEmcpContext(extra: unknown, ctx: EmcpContext): EmcpToolContext {

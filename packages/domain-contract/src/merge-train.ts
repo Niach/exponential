@@ -38,7 +38,8 @@ export interface ReadinessInput {
   /** Nothing of the opener's subtree holds it (`subtreeHolders`). */
   subtreeIdle: boolean
   mode: TeamMergeMode
-  /** A person pressed Needs approval (approval mode only). */
+  /** A person pressed Needs approval for the PR's head (approval mode only,
+   *  `approvalStands`). */
   approved: boolean
   /** #FEED-307: its base is a live PR's branch. */
   stacked?: boolean
@@ -59,6 +60,20 @@ export function mergeWait(input: ReadinessInput): MergeWait | null {
   if (input.stacked && !input.withStack) return `stack`
   return null
 }
+
+/** merge-train.json `approval` (#EXP-3000): an approval counts for the commit
+ *  it was given for, never for another head. */
+export function approvalStands(input: { approvedHead: string | null; head: string | null }): boolean {
+  return input.approvedHead !== null && input.approvedHead === input.head
+}
+
+/** The approve call named a commit that is no longer the PR's newest. */
+export const approvalMovedText = (number: number): string => `#${number} has new commits. Look at them, then approve again.`
+export const approvalUnreadText = (number: number): string => `#${number}'s newest commit could not be read. Try again.`
+
+/** An agent's `pr merge` in a team that merges after approval. */
+export const approvalAskText = (numbers: readonly number[]): string =>
+  `${numbers.map((number) => `#${number}`).join(`, `)} ${numbers.length === 1 ? `waits` : `wait`} for a person's approval: this team merges after approval, and an agent can't approve. A person presses Needs approval in the app; then it merges by itself. Don't call merge again and don't use force: tell the person, then end your turn.`
 
 export interface HolderSession {
   id: string
@@ -268,7 +283,9 @@ export function mergeStep(pr: MergePr, event: MergeEvent): MergeStepResult {
       return { pr: { ...pr, state: `held`, holdReason: `timeout` }, post: `held` }
     }
     case `hold`:
-      if (pr.state === `draft` || pr.state === `held`) return same
+      // #FEED-419: a draft is held too (the hold outlives leaving draft), and
+      // a limits hold becomes the person's: no push or check lifts it.
+      if (pr.state === `held` && pr.holdReason === `person`) return same
       return { pr: { ...pr, state: `held`, holdReason: `person`, mergeNow: false }, post: `held` }
     case `resume`:
       if (pr.state !== `held`) return same

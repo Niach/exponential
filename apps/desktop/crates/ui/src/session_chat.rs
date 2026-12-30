@@ -2649,7 +2649,9 @@ pub(crate) fn with_needs_you_dot(mark: impl IntoElement, needs_you: bool, badge:
 
 /// The issue page's `Chats` chip: a small glass pill — the root's mark
 /// and the chat title; a click opens the chat.
-fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
+/// #EXP-2974 (issue-signal.json THE CHATS CHIP): while a decision waits in it,
+/// that decision's dot and word, opening there.
+fn issue_chat_chip(index: usize, root: &SessionRow, waiting: &[domain::needs_you::NeedsYouRow], cx: &App) -> AnyElement {
     use crate::surface::{glass_pill, PillMode, PillSize};
     let tree = crate::session_data::tree_of_root(&root.id, cx);
     let live = tree.iter().filter(|session| !session.is_ended());
@@ -2657,9 +2659,19 @@ fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
         live.fold((false, false), |(busy, needs), session| (busy || session.busy, needs || session.needs_input));
     let title = crate::session_data::session_title_of(&root.id, cx).unwrap_or_else(|| SESSION_CHAT.copy.untitled.clone());
     let root_id = root.id.clone();
+    let ask = domain::issue_signal::issue_chat_ask(
+        waiting.iter().map(|row| (row.message_id.as_str(), row.kind, row.root_id.as_str())),
+        &root.id,
+        &title,
+    );
+    let ask_row = ask.as_ref().and_then(|ask| waiting.iter().find(|row| row.message_id == ask.message_id)).cloned();
+    let title = ask.map_or(title, |ask| ask.label);
     glass_pill(("issue-chat-chip", index), PillSize::Sm, PillMode::Action, cx)
         .max_w(px(260.))
-        .child(root_mark(root, busy, needs_you, CHIP_MARK_PX, CHIP_BADGE_PX))
+        .map(|chip| match &ask_row {
+            Some(_) => chip.child(crate::surface::pill_dot(theme::tokens::YELLOW.to_hsla())),
+            None => chip.child(root_mark(root, busy, needs_you, CHIP_MARK_PX, CHIP_BADGE_PX)),
+        })
         .child(
             div()
                 .min_w_0()
@@ -2669,6 +2681,10 @@ fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
                 .child(SharedString::from(title)),
         )
         .on_click(move |_, window, cx| {
+            if let Some(row) = &ask_row {
+                crate::needs_you::open_row(row, window, cx);
+                return;
+            }
             crate::navigation::navigate(
                 window,
                 cx,
@@ -2682,11 +2698,13 @@ fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
 
 /// The issue page's `Chats` row: the muted label (the list's own name)
 /// and one chip per chat root linking the issue. `None` while none does.
-pub(crate) fn issue_chats_row(issue_id: &str, cx: &App) -> Option<AnyElement> {
+pub(crate) fn issue_chats_row(issue_id: &str, cx: &mut App) -> Option<AnyElement> {
     let roots = crate::session_data::roots_of_issue(issue_id, cx);
     if roots.is_empty() {
         return None;
     }
+    let waiting = crate::needs_you::rows_in_all_teams(cx);
+    let cx: &App = cx;
     Some(
         h_flex()
             .id("issue-chats-row")
@@ -2703,7 +2721,7 @@ pub(crate) fn issue_chats_row(issue_id: &str, cx: &App) -> Option<AnyElement> {
                 roots
                     .iter()
                     .enumerate()
-                    .map(|(index, root)| issue_chat_chip(index, root, cx)),
+                    .map(|(index, root)| issue_chat_chip(index, root, &waiting, cx)),
             )
             .into_any_element(),
     )
@@ -3736,7 +3754,8 @@ impl SessionChatScreenView {
         };
         this.refresh(cx);
         // A capture (and a debug launch) can open a chat on its Results tab.
-        if std::env::var("EXP_DEV_CHAT_CHILD").ok().as_deref() == Some("results") {
+        // `review` (#EXP-2975) goes on to THE review pane.
+        if matches!(std::env::var("EXP_DEV_CHAT_CHILD").as_deref(), Ok("results" | "review")) {
             this.tab = SessionScreenTab::Results;
         }
         // #EXP-2295: a capture can open a chat on its session details page.
@@ -4360,29 +4379,39 @@ impl SessionChatScreenView {
 
     // ── the Results tab ──────────────────────────────────────────────────
 
-    /// The pull request's diff view, built (and fetched) once per PR.
+    /// The pull request's diff view, built once per PR; it reads the files
+    /// again when the PR moves (`revision`).
     fn pull_diff(
         &mut self,
         pull_request_id: &str,
+        revision: String,
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) -> Entity<crate::pr_diff::PrDiffView> {
         if let Some((id, view)) = &self.results.diff {
             if id == pull_request_id {
-                return view.clone();
+                let view = view.clone();
+                view.update(cx, |view, cx| view.set_revision(revision, cx));
+                return view;
             }
         }
         let view = cx.new(|cx| crate::pr_diff::PrDiffView::new(window, cx));
         cx.observe(&view, |_, _, cx| cx.notify()).detach();
         let id = pull_request_id.to_string();
-        view.update(cx, |view, cx| view.set_pull_request(id.clone(), cx));
+        view.update(cx, |view, cx| view.set_pull_request(id.clone(), revision, cx));
         self.results.diff = Some((id, view.clone()));
-        self.results.review = false;
+        self.results.review = crate::pr_diff::dev_review();
+        if self.results.review {
+            view.update(cx, |view, cx| view.set_open(true, cx));
+        }
         view
     }
 
     fn open_review(&mut self, open: bool, cx: &mut gpui::Context<Self>) {
         self.results.review = open;
+        if let Some((_, view)) = &self.results.diff {
+            view.clone().update(cx, |view, cx| view.set_open(open, cx));
+        }
         cx.notify();
     }
 
@@ -4391,16 +4420,22 @@ impl SessionChatScreenView {
     /// opens THE lightbox over its result's pictures.
     fn render_results_child(&mut self, model: &ChatModel, window: &mut Window, cx: &mut gpui::Context<Self>) -> AnyElement {
         let pull = model.pull().cloned();
-        let diff_view = pull.as_ref().map(|pull| self.pull_diff(&pull.id, window, cx));
+        let diff_view = pull.as_ref().map(|pull| {
+            let revision = format!("{:?} {:?} {:?}", pull.base, pull.state, pull.checks_state);
+            self.pull_diff(&pull.id, revision, window, cx)
+        });
         let files = diff_view.as_ref().map(|view| view.read(cx).pane_files(cx)).unwrap_or_default();
         let (additions, deletions) =
             files.iter().fold((0u32, 0u32), |(a, d), file| (a + file.additions, d + file.deletions));
         if let (true, Some(view)) = (self.results.review && !files.is_empty(), diff_view.as_ref()) {
             let this = cx.entity().downgrade();
+            let (progress, tree) = {
+                let view = view.read(cx);
+                (view.progress(), view.shows_tree(window))
+            };
             let back = crate::results_tab::review_header(
-                files.len(),
-                additions,
-                deletions,
+                (!tree).then_some((files.len(), additions, deletions)),
+                progress,
                 std::rc::Rc::new(move |_window, cx| {
                     let _ = this.update(cx, |this, cx| this.open_review(false, cx));
                 }),
@@ -4829,7 +4864,7 @@ impl SessionChatScreenView {
             sessions: model.tree.iter().filter(|session| session.id != model.root.id).count() as u64,
             results: crate::results_tab::results_of_root(&self.root_id, cx).len() as u64,
         };
-        session_screen(kind.as_str(), true, Some(self.tab.as_str()), open, counts)
+        session_screen(kind.as_str(), true, Some(self.tab.as_str()), open, counts, false)
     }
 }
 

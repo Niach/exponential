@@ -143,6 +143,13 @@ impl EngineApp {
             && !reaches_out(&body["queries"])
     }
 
+    /// Does the app run for the shell's life, whatever desktop is open? One
+    /// that reads this computer, or one with no records of its own (#AOS-5:
+    /// a saved screen).
+    pub fn lasts(&self) -> bool {
+        self.reads_system() || (self.served() && self.file["body"]["records"].as_object().is_none_or(|kinds| kinds.is_empty()))
+    }
+
     /// The app's page in the Exponential app, as its window key.
     pub fn holder_key(app: &str) -> String {
         format!("app:{app}")
@@ -270,12 +277,17 @@ pub fn scan_installed(factory: &Path, personal: &Path) -> Vec<EngineApp> {
     apps
 }
 
+/// Is it an app package's file (by name)?
+pub fn is_package_file(path: &Path) -> bool {
+    path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".app.json"))
+}
+
 /// Every `*.app.json` of `dir` with an id, by file name: a format 7 envelope
 /// (whether it VALIDATES is the Engine's call at boot: a refused one is
 /// logged and skipped, the others run), an older format as [`EngineApp::outdated`].
 pub fn scan(dir: &Path) -> Vec<EngineApp> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut files: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".app.json"))).collect();
+    let mut files: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| is_package_file(p)).collect();
     files.sort();
     let mut out = Vec::new();
     for path in files {
@@ -1176,6 +1188,34 @@ mod tests {
         let mut own = file.clone();
         *own.pointer_mut("/body/templates/notes/bindings").unwrap() = bound("records:Note?query=recent&limit=5");
         assert!(of(&own).served());
+    }
+
+    /// #AOS-5: a screen an agent saved is found, runs whatever desktop is
+    /// open and has a window; saved again it is replaced there.
+    #[gpui::test]
+    fn a_saved_screen_runs_as_an_app(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("apps");
+        let save = |temp: &str| {
+            let screen = json!({"name": "Weather", "data": {"temp": temp}, "components": [{"id": "root", "component": "Heading", "text": {"@path": "/temp"}}]});
+            app_host::save::save(&folder, &screen, |_, _| true).unwrap();
+            scan(&folder)
+        };
+        let mut stores = Stores::open(dir.path().join("data")).unwrap();
+        stores.vault = |_, _| Arc::new(eengine::MemoryVault::default());
+        let apps = save("12°");
+        assert!(apps.len() == 1 && apps[0].lasts() && !apps[0].reads_system());
+        assert_eq!(launcher_entry(&apps[0]).name, "Weather");
+        let engine = cx.update(|cx| boot(apps, &stores, cx));
+        assert_eq!(cx.update(|cx| open_app(&engine, "saved-weather", cx)), ["saved-weather"]);
+        let window = engine.borrow().running[0].window;
+        assert!(window.is_some());
+        assert!(cx.update(|cx| add(&engine, save("9°"), &stores, cx)));
+        assert_eq!(engine.borrow().running[0].window, window, "in the same window");
+        let notes = EngineApp::of(serde_json::from_str(SAMPLE).unwrap(), PathBuf::from("notes")).unwrap();
+        assert!(!notes.lasts(), "its records are the Local desktop's");
+        cx.update(|cx| shutdown(&engine, cx));
     }
 
     /// A team publishes a new version: the running app is replaced at once,

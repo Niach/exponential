@@ -95,6 +95,9 @@ class ScreenshotFlow(private val composeRule: ComposeTestRule) {
         /** Real-time pause between polls (and between [settle]'s pumps). */
         const val POLL_SLEEP_MS = 50L
 
+        /** Tries for one picture (see [screenshot]). */
+        const val SCREENSHOT_TRIES = 4
+
         /*
          * How long a step may take before the run FAILS (EXP-1267). A missing
          * node must cost seconds, not minutes; pick the class by what the node
@@ -260,7 +263,17 @@ class ScreenshotFlow(private val composeRule: ComposeTestRule) {
         }
         pump()
         if (popRects) PopRects.dump(composeRule, name)
-        Screengrab.screenshot(name)
+        // A loaded emulator sometimes hands back no bitmap: take it again.
+        for (attempt in 1..SCREENSHOT_TRIES) {
+            try {
+                Screengrab.screenshot(name)
+                return
+            } catch (failure: RuntimeException) {
+                if (attempt == SCREENSHOT_TRIES) throw failure
+                android.util.Log.w("EXP-642", "shots: $name came back empty (try $attempt)", failure)
+                Thread.sleep(3_000)
+            }
+        }
     }
 
     /**

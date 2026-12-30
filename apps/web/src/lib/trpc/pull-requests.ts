@@ -2,11 +2,11 @@ import { z } from "zod"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { isApiKeySession } from "@/lib/auth/api-key-kind"
-import { pullRequests } from "@/db/schema"
+import { assertSignedIn, isApiKeySession } from "@/lib/auth/api-key-kind"
+import { pullRequests, teams } from "@/db/schema"
 import { router, authedProcedure } from "@/lib/trpc"
 import { assertTeamMember, assertTeamOwner } from "@/lib/team-membership"
-import { closePullRequestTx, pullRequestFiles } from "@/lib/pull-requests"
+import { closePullRequestTx, reviewPullRequestFiles, setPullRequestFileViewed } from "@/lib/pull-requests"
 
 const uuid = z.string().uuid()
 
@@ -17,9 +17,11 @@ const uuid = z.string().uuid()
 export const pullRequestsRouter = router({
   /** EXP-1709: a person's Merge (approval mode's Needs approval) queues the
    *  PR; it never merges directly. `stack` = the stack confirm: the PR and
-   *  every PR beneath it (#FEED-307: never one above it). */
+   *  every PR beneath it (#FEED-307: never one above it). `headSha` = the
+   *  commit the person looked at: the full sha; another newest one is refused (#EXP-3000).
+   *  Where a person approves, an API key (an agent's too) never does. */
   merge: authedProcedure
-    .input(z.object({ pullRequestId: uuid, stack: z.boolean().optional() }))
+    .input(z.object({ pullRequestId: uuid, stack: z.boolean().optional(), headSha: z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/).optional() }))
     .mutation(
       async ({
         ctx,
@@ -27,8 +29,9 @@ export const pullRequestsRouter = router({
       }): Promise<{ merged: boolean; queued?: boolean; error?: string; txid?: number }> => {
         const pr = await prTeam(input.pullRequestId)
         await assertTeamMember(ctx.session.user.id, pr.teamId)
+        if (pr.mergeMode === `approval`) await assertSignedIn(ctx.db, ctx.session, `pullRequests.merge`)
         const { approvePullRequest } = await import(`@/lib/merge-train/worker`)
-        await approvePullRequest(input.pullRequestId, { stack: input.stack === true })
+        await approvePullRequest(input.pullRequestId, { stack: input.stack === true, headSha: input.headSha })
         return { merged: false, queued: true }
       }
     ),
@@ -63,21 +66,26 @@ export const pullRequestsRouter = router({
       closePullRequestTx({ userId: ctx.session.user.id, pullRequestId: input.pullRequestId })
     ),
 
-  /** The PR's changed files (the Guide's Changes rows). */
+  /** The PR's changed files (the Guide's Changes rows), with the caller's
+   *  own viewed marks. */
   files: authedProcedure
     .input(z.object({ pullRequestId: uuid }))
-    .query(
-      async ({
-        ctx,
-        input,
-      }): Promise<{
-        files: { path: string; additions: number; deletions: number; patch: string | null }[]
-      }> => pullRequestFiles({ userId: ctx.session.user.id, pullRequestId: input.pullRequestId })
+    .query(({ ctx, input }) =>
+      reviewPullRequestFiles({ userId: ctx.session.user.id, pullRequestId: input.pullRequestId })
     ),
+
+  /** #EXP-2975: the caller's private viewed mark on one file's patch
+   *  (`viewKey` off `files`). It never touches the PR. */
+  setFileViewed: authedProcedure
+    .input(z.object({ pullRequestId: uuid, viewKey: z.string().regex(/^[0-9a-f]{64}$/), viewed: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      await setPullRequestFileViewed({ userId: ctx.session.user.id, ...input })
+      return { ok: true as const }
+    }),
 })
 
-async function prTeam(pullRequestId: string): Promise<{ teamId: string }> {
-  const [pr] = await db.select({ teamId: pullRequests.teamId }).from(pullRequests).where(eq(pullRequests.id, pullRequestId)).limit(1)
+async function prTeam(pullRequestId: string): Promise<{ teamId: string; mergeMode: string }> {
+  const [pr] = await db.select({ teamId: pullRequests.teamId, mergeMode: teams.mergeMode }).from(pullRequests).innerJoin(teams, eq(teams.id, pullRequests.teamId)).where(eq(pullRequests.id, pullRequestId)).limit(1)
   if (!pr) throw new TRPCError({ code: `NOT_FOUND`, message: `Pull request not found` })
   return pr
 }

@@ -1,6 +1,7 @@
 import type { IconName } from "@exp/icons"
 import { ICON_COMPONENTS } from "./icons.generated"
 import { cn } from "./cn"
+import { useInk } from "./color-mode"
 
 // EXP-887 — the PURE half of a status glyph: a registry icon painted either
 // with a Tailwind token class (builtin statuses and priorities) or with an
@@ -26,10 +27,11 @@ export function StatusGlyph({
   className,
 }: StatusGlyphProps) {
   const Icon = ICON_COMPONENTS[icon]
+  const ink = useInk()
   return (
     <Icon
       className={cn(colorClass, className)}
-      style={colorHex ? { color: colorHex } : undefined}
+      style={colorHex ? { color: ink(colorHex) } : undefined}
     />
   )
 }

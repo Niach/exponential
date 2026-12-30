@@ -6,14 +6,16 @@
 //! waiting). The REAL section ([`crate::device_models::ModelsSection`]),
 //! writes kept local. #EXP-2302: the owner's private UI generation models
 //! pulled from their other devices (peer rows, the UI runtime), and the
-//! genUI picker listing them (genui-model.json).
+//! genUI picker listing them (genui-model.json). #AOS-4: first the base
+//! models a person can download.
 
 use gpui::{div, px, App, Div, ParentElement as _, SharedString, Styled as _, Window};
 
 pub(crate) const ID: &str = "device-models";
 pub(crate) const OWNER: &str = "EXP-2248";
 
-const CASES: [&str; 3] = [
+const CASES: [&str; 4] = [
+    "#AOS-4: the plain base models on the device itself: one downloads, the other waits for its Download",
     "private UI models on the owner's other devices: peer rows, Download from an online source",
     "the UI runtime downloading next to an imported model, on the device itself",
     "first download: speech downloading, speech to text waiting",

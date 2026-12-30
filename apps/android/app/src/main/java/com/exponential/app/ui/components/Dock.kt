@@ -140,6 +140,8 @@ fun DockCards(
     modifier: Modifier = Modifier,
     action: (@Composable (Dock.Row) -> Unit)? = null,
     initialExpanded: Boolean = false,
+    /** A whole-card press the host takes itself (true = taken): the front card. */
+    onPress: ((Dock.Row) -> Boolean)? = null,
     sheet: @Composable ColumnScope.(row: Dock.Row, scope: DockSheetScope, close: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(initialExpanded) }
@@ -179,6 +181,7 @@ fun DockCards(
                 }
             },
             action = action,
+            onPress = onPress,
             modifier = modifier,
         )
     }
@@ -207,6 +210,7 @@ fun DockPile(
     modifier: Modifier = Modifier,
     single: Boolean = false,
     action: (@Composable (Dock.Row) -> Unit)? = null,
+    onPress: ((Dock.Row) -> Boolean)? = null,
 ) {
     val density = LocalDensity.current
     val reduce = LocalReduceMotion.current
@@ -272,7 +276,9 @@ fun DockPile(
                     } else {
                         {
                             // A touch fans the pile first; the next touch opens.
-                            if (!fanned) onExpandedChange(true) else onOpen(row)
+                            if (!(front && onPress?.invoke(row) == true)) {
+                                if (!fanned) onExpandedChange(true) else onOpen(row)
+                            }
                         }
                     },
                 )

@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react"
 import type { ComponentType, ReactNode, SVGProps } from "react"
 
 import { cn } from "../cn"
+import { useInk } from "../color-mode"
 
 // EXP-1021 + the UI cleanup batch — THE one row shape every picker speaks.
 //
@@ -71,6 +72,7 @@ export function PickerItemBody<T extends string>({
 }: {
   item: PickerItem<T>
 }) {
+  const ink = useInk()
   const Glyph = item.icon
   return (
     <>
@@ -83,7 +85,7 @@ export function PickerItemBody<T extends string>({
           )}
           style={
             item.color && !isColorClass(item.color)
-              ? { color: item.color }
+              ? { color: ink(item.color) }
               : undefined
           }
         />
@@ -92,7 +94,7 @@ export function PickerItemBody<T extends string>({
           aria-hidden
           data-slot="picker-dot"
           className="size-2.5 shrink-0 rounded-full"
-          style={{ backgroundColor: item.color }}
+          style={{ backgroundColor: ink(item.color) }}
         />
       ) : null}
       {item.identifier !== undefined ? (

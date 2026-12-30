@@ -94,7 +94,7 @@ export function sidebarTeams(teams: readonly { id: string; name: string; kind: s
 }
 
 export interface SidebarMenuItem {
-  id: `new` | `new-folder` | `settings`
+  id: `new` | `new-folder` | `design-systems` | `settings`
   children: SidebarNewKind[]
 }
 
@@ -104,6 +104,7 @@ export function sidebarTeamMenu(input: { owner: boolean }): SidebarMenuItem[] {
   return [
     { id: `new`, children: sidebarNewKinds(input) },
     { id: `new-folder`, children: [] },
+    { id: `design-systems`, children: [] },
     { id: `settings`, children: [] },
   ]
 }

@@ -170,6 +170,12 @@ public enum DomainContract {
     public static let diffUiClosePr: String = "Close PR without merging"
     public static let diffUiOpenOnGithub: String = "Open PR on GitHub"
     public static let diffUiNoChanges: String = "No changes"
+    public static let diffUiViewed: String = "Viewed"
+    public static let diffUiViewedNext: String = "Viewed & next"
+    public static let diffUiMarkUnread: String = "Mark as unread"
+    public static let diffUiViewedProgress: String = "{n} of {total} viewed"
+    public static let diffUiViewedCount: String = "{n} viewed"
+    public static let diffUiFilePosition: String = "{n} of {total}"
     public static let diffUiCardPreviewFiles: Int = 5
     public static let diffUiCollapseThresholdLines: Int = 300
     public static let diffUiLineChunk: Int = 500
@@ -186,6 +192,8 @@ public enum DomainContract {
     public static let imageActionsCopyFailed: String = "Couldn't copy image"
     public static let imageActionsShareFailed: String = "Couldn't share image"
     public static let imageActionsLinkHost: String = "Image: {host}"
+    public static let imageActionsUnavailable: String = "Image unavailable"
+    public static let imageActionsUnavailableNamed: String = "Image unavailable: {name}"
 
     public static let issueStatusCategoryBacklog: String = "backlog"
     public static let issueStatusCategoryUnstarted: String = "unstarted"

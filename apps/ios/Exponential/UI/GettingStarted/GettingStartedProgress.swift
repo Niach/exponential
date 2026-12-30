@@ -27,6 +27,15 @@ final class GettingStartedProgress {
         /// The Push your code sheet's words: the team's slug and its first
         /// hosted repository (sidebar order) with its default branch.
         var push: PushTarget?
+        var work: WorkItem?
+        /// The board New issue opens on (the team's first).
+        var firstBoardId: String?
+    }
+
+    /// #EXP-2973: the team's first session or issue, what the work row opens.
+    struct WorkItem: Equatable {
+        let id: String
+        let title: String
     }
 
     /// What `GettingStarted.pushCommands` fills in.
@@ -47,6 +56,8 @@ final class GettingStartedProgress {
     var complete: Bool { state?.complete ?? false }
     /// The Push your code sheet's repository (nil = no hosted one yet).
     var push: PushTarget? { signals.push }
+    var work: WorkItem? { signals.work }
+    var firstBoardId: String? { signals.firstBoardId }
 
     private var signals = Signals()
     /// The one-shot `integrations.github.status` answer, kept apart from the
@@ -133,9 +144,27 @@ final class GettingStartedProgress {
             // team: the step is done for everyone, not only for whoever
             // linked it.
             next.model.githubInstalled = boards.contains { $0.repositoryId != nil }
-            next.model.hasCodingSession = try SessionEntity
-                .filter(Column("team_id") == teamId)
-                .fetchCount(db) > 0
+            next.firstBoardId = boards.min { ($0.sortOrder ?? .infinity, $0.id) < ($1.sortOrder ?? .infinity, $1.id) }?.id
+            // #EXP-2973: the first root chat (an agent's own conversation and
+            // an app's editor are none), else the first issue.
+            let issue = try IssueEntity
+                .filter(boards.map(\.id).contains(Column("board_id")))
+                .order(Column("created_at"), Column("id"))
+                .fetchOne(db)
+            next.model.hasIssue = issue != nil
+            let session = try SessionEntity
+                .filter(
+                    Column("team_id") == teamId && Column("parent_id") == nil
+                        && Column("agent_id") == nil && Column("app_id") == nil
+                )
+                .order(Column("created_at"), Column("id"))
+                .fetchOne(db)
+            next.model.hasCodingSession = session != nil
+            if let session {
+                next.work = WorkItem(id: session.id, title: try SessionTree.sessionTitle(db: db, session: session))
+            } else if let issue {
+                next.work = WorkItem(id: issue.id, title: issue.title)
+            }
             let members = try TeamMemberEntity.fetchAll(db).filter { $0.teamId == teamId }
             let invites = try TeamInviteEntity.fetchAll(db).filter { $0.teamId == teamId }
             next.model.hasInvitedTeam = members.count > 1 || !invites.isEmpty

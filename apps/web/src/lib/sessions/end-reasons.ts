@@ -34,6 +34,8 @@ export const KILL_REASONS = {
   assistantDetached: `assistant-detached`,
   /** #FEED-365: a team agent's conversation, ended as its repository changed. */
   agentRepository: `agent-repository`,
+  /** The person who started it left the team, or was removed from it. */
+  memberLeft: `member-left`,
 } as const
 
 /** `sessions.report` ended the row (its process is gone): why its device said, else `gone`. */
@@ -55,6 +57,9 @@ export const hostedKillReason = (cause: keyof typeof HOSTED_KILL_REASONS): strin
 export const spaceKillReason = (cause: SpaceEndCause, via?: `watchdog`): string =>
   `${via ? `${via}-` : ``}space-${cause}`
 
+/** Why something of theirs stopped: `<name> left the team`. */
+export const memberGone = (name: string, left: boolean): string => (left ? `${name} left the team` : `${name} is no longer in the team`)
+
 /** The server lines of the ends that raw-flip rows (no `endRowsInTx`). */
 export const END_LINES = {
   starterDeleted: `Ended: the account that started this session was deleted.`,
@@ -63,6 +68,8 @@ export const END_LINES = {
   spaceEnded: (device: string) => `Ended: your Assistant no longer runs on ${device}.`,
   assistantDetached: (device: string) => `Ended: your Assistant now runs on ${device}, where a new conversation starts.`,
   agentRepository: `Ended: this agent's repository changed. Its next conversation starts there; this one stays readable.`,
+  /** `left` = they left themselves; else removed, or gone since earlier. */
+  memberLeft: (name: string, left: boolean) => `Ended because ${memberGone(name, left)}. Work saved on its branch is still there.`,
 } as const
 
 /** Posts `line` (pre-consumed, server-authored) into each of these ended

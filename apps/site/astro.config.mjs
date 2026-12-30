@@ -23,7 +23,7 @@ export default defineConfig({
       title: `Exponential`,
       description: `The issue tracker where coding agents work in sessions.`,
       logo: { dark: `./public/logo-light.svg`, light: `./public/logo-dark.svg` },
-      favicon: `/favicon.ico`,
+      favicon: `/favicon.svg`,
       customCss: [`./src/styles/fonts.css`, `${KIT}/styles/theme.css`, `./src/styles/landing.css`, `${KIT}/styles/parts.css`, `${KIT}/styles/docs.css`, `${KIT}/styles/libraries.css`],
       components: {
         Header: `./src/components/Header.astro`,

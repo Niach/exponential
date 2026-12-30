@@ -68,6 +68,12 @@ final class PlanCardDraft {
     var feedback = ""
     @ObservationIgnored let surface = PlanCardSurfaceHandle()
 
+    /// No pick, no typed answer, no notes.
+    var isEmpty: Bool {
+        picks.values.allSatisfy(\.isEmpty)
+            && (custom.values + [feedback]).allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     /// A tap on an option: a single choice picks it (the typed text yields),
     /// a multiple one toggles it — the picks kept in OPTION order (`order` =
     /// the card's labels; `PlanCard.togglePick`, web `togglePick`).

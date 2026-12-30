@@ -410,6 +410,34 @@ pub(crate) fn signed_out_elsewhere(account_id: &str, cx: &mut App) {
     }
 }
 
+/// #EXP-2873: the server ended a sign-in of this app (a hard 401; the store
+/// shows the login screen, or drops the account beside): nobody reaches this
+/// computer for it any more, until the next sign-in.
+pub fn follow_expired_sign_ins(cx: &mut App) {
+    let events = AuthContext::global(cx).auth.events();
+    cx.spawn(async move |cx| {
+        while let Ok(event) = events.recv_async().await {
+            if let api::AuthEvent::Unauthorized { account_id } = event {
+                cx.update(|cx| expired(&account_id, cx));
+            }
+        }
+    })
+    .detach();
+}
+
+fn expired(account_id: &str, cx: &mut App) {
+    // Signed in again before this was heard.
+    if AuthContext::global(cx).auth.token(account_id).is_some() {
+        return;
+    }
+    if Store::global(cx).session(cx).account_id() == Some(account_id) {
+        crate::steer_viewer::StreamSlotMemo::clear(cx);
+        crate::chat_store::stop(cx);
+    }
+    crate::steer_wiring::stop_control_channel(account_id, cx);
+    crate::device_sync::stop_device_sync(account_id, cx);
+}
+
 /// EXP-367 "Reset IDE data" (Settings → Tools → Danger zone; built for
 /// testing fresh-install flows): sign everything out, delete ALL local IDE
 /// state, and relaunch onto the login screen.

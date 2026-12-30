@@ -41,6 +41,7 @@ import {
   treeGuides,
   type MenuEntry,
   type MenuSessionProps,
+  useInk,
 } from "@exp/ui"
 import type { Board, Team } from "@/db/schema"
 import type { ChatsListRow } from "@/lib/session-tree"
@@ -67,7 +68,7 @@ import { SidebarFolderRows, SidebarNameInput, useSidebarTreeDensity, type Sideba
 import { SidebarAgentRow } from "@/components/team/sidebar-agents"
 import { SidebarAppRow } from "@/components/team/sidebar-apps"
 import { SidebarDesignSystemRow, sidebarDesignSystemsOf, useSidebarDesignSystemsByTeam, type SidebarDesignSystem } from "@/components/team/sidebar-design-systems"
-import { designSystemEditorPath, designSystemPagePath } from "@/components/design-systems/create-design-system"
+import { designSystemEditorPath, designSystemPath, designSystemsPath } from "@exp/domain-contract/design-system-pages"
 import {
   sidebarRepositoriesOf,
   SidebarRepositoryRow,
@@ -141,7 +142,7 @@ export function sidebarActive(pathname: string) {
   const team = /^\/t\/([^/]+)\/(boards|agents|apps|app-editor|sessions|repos)\/([^/]+)/.exec(pathname)
   const device = /^\/devices\/([^/]+)/.exec(pathname)
   // #EXP-2773: a design system's specimen page and its editor.
-  const designSystem = /^\/t\/([^/]+)\/(?:settings\/design-systems|design-system-editor)\/([^/]+)/.exec(pathname)
+  const designSystem = /^\/t\/([^/]+)\/(?:design-systems|design-system-editor)\/([^/]+)/.exec(pathname)
   return {
     pathname,
     teamSlug: team?.[1] ?? null,
@@ -738,6 +739,7 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
         setOpen(true)
         folders.addFolder()
       },
+      "design-systems": () => go(designSystemsPath(team.slug)),
       settings: () => void navigate({ to: `/t/$teamSlug/settings`, params: { teamSlug: team.slug } }),
     })
 
@@ -812,13 +814,13 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
       case `design-system`: {
         const system = designSystemsById.get(id)
         if (!system) return null
-        const href = designSystemPagePath(team.slug, system.id)
+        const href = designSystemPath(team.slug, system.id)
         return (
           <SidebarPointerMenu
             session={session}
             title={system.name}
             entries={sidebarMenuEntries(`design-system`, { owner }, {
-              ...openHandlers(href, () => go(href), null),
+              ...openHandlers(href, () => go(href), { kind: `design-system`, designSystemId: system.id, from: null, ...tabTeam }),
               edit: () => go(designSystemEditorPath(team.slug, system.id)),
               move,
             })}
@@ -1088,12 +1090,13 @@ function SidebarBoardRow({
 }) {
   const density = useSidebarTreeDensity()
   const TypeIcon = getBoardIcon(board)
+  const ink = useInk()
   return (
     <SidebarMenuItem {...itemProps} data-testid="sidebar-board-row">
       {guides}
       <SidebarMenuButton asChild density={density} isActive={active}>
         <Link to="/t/$teamSlug/boards/$boardSlug" params={{ teamSlug, boardSlug: board.slug }} {...menu}>
-          <TypeIcon className="h-4 w-4 shrink-0" style={{ color: board.color }} />
+          <TypeIcon className="h-4 w-4 shrink-0" style={{ color: ink(board.color) }} />
           <span className="min-w-0 flex-1 truncate">{board.name}</span>
         </Link>
       </SidebarMenuButton>

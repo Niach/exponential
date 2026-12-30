@@ -7,6 +7,7 @@ import { ASSISTANT_COPY } from "@exp/domain-contract/agent-settings"
 import { EmptyState, GlassGroup, GlassSectionHeader, SkeletonRows, conceptIcon } from "@exp/ui"
 import type { Team } from "@/db/schema"
 import { AccountOverview } from "@/components/account/account-overview"
+import { AppearanceRow } from "@/components/account/appearance-row"
 import { DeleteAccountSection } from "@/components/account/delete-account-section"
 import { PasskeysSection } from "@/components/account/passkeys-section"
 import { PrivacySection } from "@/components/account/privacy-section"
@@ -63,6 +64,7 @@ export function AccountSettingsBody({
   return (
     <div className="space-y-6">
       <AccountOverview initialTimezone={timezone} />
+      <AppearanceRow />
       <SignInMethodsSection
         initialMethods={signInMethods}
         accountPath={accountPath}

@@ -6,7 +6,7 @@ import { HostSurface, useHostSurfaceIds, type HostPlugin, type IconMap } from "@
 
 import type { Runner } from "./runner"
 
-const OVERLAYS = [`consent`, `permissions`, `toast`]
+const OVERLAYS = [`toast`]
 
 /** `icons`: the export's glyphs (src/glyphs.ts). */
 export function App({ runner, icons }: { runner: Runner; icons: IconMap }) {

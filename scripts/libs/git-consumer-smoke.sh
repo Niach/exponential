@@ -48,12 +48,12 @@ for p in $peers; do
 done
 
 # EXP-1507: the optional parts a consumer turns on (emcp's code mode, the
-# Engine's SQLite store and hub, VAPP-263), so
+# Engine's SQLite store, VAPP-263), so
 # the smoke builds them from the checkout too.
 features_of() {
   case "$1" in
     emcp) printf ', features = ["codemode"]' ;;
-    eengine) printf ', features = ["sqlite", "hub"]' ;;
+    eengine) printf ', features = ["sqlite"]' ;;
   esac
 }
 

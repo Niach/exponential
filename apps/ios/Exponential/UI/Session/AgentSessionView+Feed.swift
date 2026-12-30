@@ -223,7 +223,7 @@ extension AgentSessionView {
                     // #EXP-1975: the sent inputs and the own tail paint find's marks.
                     .environment(\.findPaint, transcriptFind.paint)
                     .modifier(DeepLinkScroll(
-                        focus: waitingFocus, taken: $deepLinkTaken, link: $deepLink,
+                        focus: transcriptFocus, taken: $deepLinkTaken, link: $deepLink,
                         highlight: $highlightId, targetFrame: deepLinkFrame, proxy: proxy,
                         ready: cardsLoaded, found: { waitingIds.contains($0) }
                     ))

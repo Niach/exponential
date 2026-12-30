@@ -1,7 +1,7 @@
 name: check-photobook-bundle
 
 # #VAPP-271 (E8): "Photobook builds". The real linux and web runner kits
-# (scripts/runner-kits.sh), then the SIGNED samples/apps/photobook.app.json
+# (scripts/runner-kits.sh), then the SIGNED samples/apps/v7/photobook/package.json
 # with its committed icon + bundle.toml bundled for linux (.deb + AppImage) and
 # web (the PWA directory), without --allow-unsigned (eengine-bundle's
 # tests/photobook.rs; the gate runs the same test on stub kits). The outputs
@@ -14,12 +14,14 @@ on:
       - ".github/workflows/check-photobook-bundle.yml"
       - "apps/desktop/crates/eengine-bundle/**"
       - "apps/desktop/crates/eengine-runner/**"
+      - "apps/desktop/crates/eengine-plan/**"
       - "apps/desktop/crates/eengine-desktop/**"
       - "apps/runner/web/**"
       - "scripts/runner-kits.sh"
       - "scripts/runner-kits/linux.sh"
       - "scripts/runner-kits/web.sh"
       - "samples/apps/photobook*"
+      - "samples/apps/v7/photobook/**"
   workflow_dispatch:
 
 permissions:

@@ -118,6 +118,12 @@ export function toTreeMessage(row: MessageRow): TreeMessage {
   return openMessageWith(plainTreeMessage(row), row.rootId, currentKeySource())
 }
 
+/** #EXP-2974: the messages' creation times by id, epoch ms (`ChatDock`
+ *  `askTimes`). */
+export function messageTimes(rows: readonly { id: string; createdAt: Date | string }[]): Map<string, number> {
+  return new Map(rows.map((row) => [row.id, new Date(row.createdAt).getTime()]))
+}
+
 /** `toTreeMessage` over a list, with escalated origins this install cannot
  *  open stood in for by their mirror's sealed copy (`resolveSealedMirrors`). */
 export function toTreeMessages(rows: readonly MessageRow[]): TreeMessage[] {

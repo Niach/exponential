@@ -253,8 +253,8 @@ internal fun TeamSetupTopRow(progress: String?, onClose: (() -> Unit)?) {
 @Composable
 private fun NavRow(model: TeamSetupViewModel) = TeamSetupNavRow(
     canGoBack = model.canGoBack,
-    skippable = TeamSetup.isSkippable(model.step),
-    showPrimary = model.step != TeamSetup.Step.Join || !(model.inviteExpired || model.inviteUsed),
+    skippable = model.showSkip,
+    showPrimary = model.showPrimary,
     primaryLabel = model.primaryLabel,
     primaryEnabled = model.primaryEnabled,
     busy = model.busy,
@@ -279,8 +279,9 @@ internal fun TeamSetupNavRow(
     val ink = MaterialTheme.colorScheme.onSurface
     // #EXP-2766 (phones): ONE full-width primary, Back and Skip for now as
     // ghost buttons in the row above it; every target at least 48 dp.
+    // #EXP-2973: without a primary, Skip is that full-width button, outlined.
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (canGoBack || skippable) {
+        if (canGoBack || (skippable && showPrimary)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 if (canGoBack) {
                     Row(
@@ -298,7 +299,7 @@ internal fun TeamSetupNavRow(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                if (skippable) {
+                if (skippable && showPrimary) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -320,6 +321,14 @@ internal fun TeamSetupNavRow(
                 enabled = primaryEnabled,
                 loading = busy,
                 modifier = Modifier.fillMaxWidth().testTag(TeamSetup.TestIds.ADVANCE),
+            )
+        } else if (skippable) {
+            GlassSubmitButton(
+                label = Copy.SKIP,
+                onClick = onSkip,
+                enabled = !busy,
+                outline = true,
+                modifier = Modifier.fillMaxWidth().testTag(TeamSetup.TestIds.SKIP),
             )
         }
     }

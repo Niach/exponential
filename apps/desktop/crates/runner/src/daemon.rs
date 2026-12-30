@@ -255,18 +255,71 @@ enum AccountFollow {
     Restart,
 }
 
-/// A new token while signed in is read at call time; another account's
-/// changes are not the daemon's, until its own is signed out: the next
-/// sign-in, whoever's, is then the one it runs as.
-fn account_follow(signed_out: &mut bool, own: &str, event: &api::AuthEvent) -> AccountFollow {
-    match event {
-        api::AuthEvent::SignedIn { .. } if *signed_out => AccountFollow::Restart,
-        api::AuthEvent::SignedIn { .. } => AccountFollow::Nothing,
-        api::AuthEvent::SignedOut { account_id } | api::AuthEvent::Unauthorized { account_id } if account_id == own && !*signed_out => {
-            *signed_out = true;
-            AccountFollow::SignedOut
+/// #EXP-2873: how long heartbeats are refused, none accepted between, before
+/// the sign-in counts as ended (the sync's own grace; it may not run).
+const REFUSED_GRACE: Duration = Duration::from_secs(60);
+
+/// How long after its end a sign-in that heartbeats still work with is tried
+/// anew: only the shapes were refused.
+const ENDED_RETRY: Duration = Duration::from_secs(10 * 60);
+
+/// Whether the daemon's own sign-in still stands.
+#[derive(Debug, Default)]
+struct AccountState {
+    signed_out: bool,
+    /// When the server ended it; `None` = signed out on this machine.
+    ended_at: Option<Instant>,
+    /// Since when heartbeats are answered 401.
+    refused_since: Option<Instant>,
+}
+
+impl AccountState {
+    /// #EXP-2873: a new token of its own is a new sign-in: the server may have
+    /// ended the one before, and the install with it. Another account's
+    /// changes are not the daemon's, until its own is signed out: the next
+    /// sign-in, whoever's, is then the one it runs as.
+    fn follow(&mut self, own: &str, event: &api::AuthEvent) -> AccountFollow {
+        match event {
+            api::AuthEvent::SignedIn { .. } if self.signed_out => AccountFollow::Restart,
+            api::AuthEvent::SignedIn { account_id } if account_id == own => AccountFollow::Restart,
+            api::AuthEvent::SignedIn { .. } => AccountFollow::Nothing,
+            api::AuthEvent::SignedOut { account_id } | api::AuthEvent::Unauthorized { account_id } if account_id == own => self.sign_out(),
+            _ => AccountFollow::Nothing,
         }
-        _ => AccountFollow::Nothing,
+    }
+
+    /// #EXP-2873: the server refuses the sign-in: the sync gave up on it (and
+    /// never starts again by itself), or the heartbeats did.
+    fn ended(&mut self, now: Instant) -> AccountFollow {
+        if !self.signed_out {
+            self.ended_at = Some(now);
+        }
+        self.sign_out()
+    }
+
+    fn sign_out(&mut self) -> AccountFollow {
+        if std::mem::replace(&mut self.signed_out, true) {
+            return AccountFollow::Nothing;
+        }
+        AccountFollow::SignedOut
+    }
+
+    /// A heartbeat was answered: `accepted`, or 401. One accepted after a
+    /// refused one while signed out = the sign-in works (again).
+    fn beat(&mut self, accepted: bool, now: Instant) -> AccountFollow {
+        if !accepted {
+            let since = *self.refused_since.get_or_insert(now);
+            if now.saturating_duration_since(since) >= REFUSED_GRACE {
+                return self.ended(now);
+            }
+            return AccountFollow::Nothing;
+        }
+        let refused = self.refused_since.take().is_some();
+        let retry = self.ended_at.is_some_and(|at| now.saturating_duration_since(at) >= ENDED_RETRY);
+        if self.signed_out && (refused || retry) {
+            return AccountFollow::Restart;
+        }
+        AccountFollow::Nothing
     }
 }
 
@@ -509,7 +562,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     }
     // #EDE-226: sign-ins and sign-outs of the other processes.
     let account_changes = ctx.auth.watch(Duration::from_secs(2));
-    let mut signed_out = false;
+    let mut account_state = AccountState::default();
+    let sync_refused = Arc::new(AtomicBool::new(false));
     let personal_key = context::ensure_personal_key(&ctx).ok();
     let sessions: Sessions = Arc::new(Mutex::new(Vec::new()));
     // EXP-484: the collected agent status (accounts + usage windows), filled
@@ -557,7 +611,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // upgrade hook, the heartbeat) — the loop below turns it into an
     // immediate, throttle-free self-update attempt.
     let gated = Arc::new(AtomicBool::new(false));
-    let sync_manager = start_daemon_sync(&ctx, &gated);
+    let sync_manager = start_daemon_sync(&ctx, &gated, &sync_refused);
     let pickup = Arc::new(DaemonPickup {
         ctx: Arc::clone(&ctx),
         runtime: runtime.clone(),
@@ -624,6 +678,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let mut sent_models: Option<String> = None;
     // EXP-1099: warn-level failure logging + the optional-payload back-off
     // (a 4xx on a beat carrying accounts/usage → the next goes out bare).
+    // What the last heartbeat said of the sign-in (`None` = nothing).
+    let mut beat_accepted: Option<bool> = None;
     let mut heartbeat_health = coding::logging::HeartbeatHealth::new();
     // EXP-414: a failed register (network not up yet at boot) is retried on
     // the heartbeat cadence — otherwise the registry row goes stale (old
@@ -1245,6 +1301,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             match runner_core::backend::Presence::beat(&*ctx.backend, &beat) {
                 Ok(result) => {
                     heartbeat_health.on_ok("devices.heartbeat", carried_optional);
+                    beat_accepted = Some(true);
                     // #EXP-1858: the member's voice language (a call's default).
                     if let (Some(voice), Some(settings)) = (&voice, backend_exponential::presence::beat_voice(&result)) {
                         voice.settings(settings);
@@ -1356,7 +1413,12 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         log::warn!("devices.heartbeat: HTTP 426 — the server no longer accepts this build");
                     }
                 }
-                Err(err) => heartbeat_health.on_err("devices.heartbeat", &api::ApiError::from(err), carried_optional),
+                Err(err) => {
+                    if matches!(err, runner_core::WorkError::Unauthorized) {
+                        beat_accepted = Some(false);
+                    }
+                    heartbeat_health.on_err("devices.heartbeat", &api::ApiError::from(err), carried_optional)
+                }
             }
             // EXP-484: collect for the NEXT beat, off this loop (a codex
             // app-server probe blocks for seconds, and this loop also owns
@@ -1367,10 +1429,30 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
         // #EDE-226: the shell, the app and `exponential login` / `logout` share
         // this account: a sign-out empties the token under the loop, a
         // sign-in after one starts the daemon anew (its install was revoked).
+        let mut follows: Vec<AccountFollow> = Vec::new();
         while let Ok(event) = account_changes.try_recv() {
-            match account_follow(&mut signed_out, &ctx.account.id, &event) {
+            follows.push(account_state.follow(&ctx.account.id, &event));
+        }
+        // #EXP-2873: the server ended the sign-in.
+        if sync_refused.swap(false, Ordering::SeqCst) {
+            follows.push(account_state.ended(Instant::now()));
+        }
+        if let Some(accepted) = beat_accepted.take() {
+            follows.push(account_state.beat(accepted, Instant::now()));
+        }
+        for follow in follows {
+            match follow {
                 AccountFollow::Nothing => {}
-                AccountFollow::SignedOut => log::warn!("signed out on this machine; waiting for the next sign-in"),
+                AccountFollow::SignedOut => {
+                    log::warn!("signed out on this machine; waiting for the next sign-in");
+                    // Nobody steers this machine for a signed-out account.
+                    if let Some(enet) = &enet {
+                        enet.cut_off();
+                    }
+                    if let Some(handle) = control.take() {
+                        handle.stop();
+                    }
+                }
                 AccountFollow::Restart => {
                     log::info!("signed in again; restarting the daemon");
                     ci_runner_for(&ctx).stop_all(CI_STOP_WAIT);
@@ -1695,7 +1777,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         if let Some(handle) = control.take() {
                             handle.stop();
                         }
-                        control = runtime.as_ref().and_then(|runtime| {
+                        control = runtime.as_ref().filter(|_| !account_state.signed_out).and_then(|runtime| {
                             dial_control(
                                 runtime, &ctx, &device_id, &device_label, &advertised, &check_in, voice.as_ref(),
                             )
@@ -3095,7 +3177,7 @@ const SWITCH_BUSY_RETRY: Duration = Duration::from_secs(2);
 /// Open the daemon's shape store and start its pipeline. `None` (logged, not
 /// fatal) leaves the pickup dormant while every other daemon
 /// duty — heartbeat, worktree commands, history serving — keeps running.
-fn start_daemon_sync(ctx: &Ctx, gated: &Arc<AtomicBool>) -> Option<Arc<sync::SyncManager>> {
+fn start_daemon_sync(ctx: &Ctx, gated: &Arc<AtomicBool>, refused: &Arc<AtomicBool>) -> Option<Arc<sync::SyncManager>> {
     // NEVER `sync-v2.sqlite`: that file belongs to the desktop GUI, and two
     // pipelines writing one store would fight over shape offsets.
     let db_path = ctx
@@ -3118,7 +3200,12 @@ fn start_daemon_sync(ctx: &Ctx, gated: &Arc<AtomicBool>) -> Option<Arc<sync::Syn
             gated.store(true, Ordering::SeqCst);
         })
     };
-    let manager = Arc::new(sync::SyncManager::new().on_upgrade_required(on_upgrade_required));
+    // The stored token stays: a newer one of another process may be in it.
+    let on_unauthorized: sync::UnauthorizedFn = {
+        let refused = Arc::clone(refused);
+        Arc::new(move |_| refused.store(true, Ordering::SeqCst))
+    };
+    let manager = Arc::new(sync::SyncManager::new().on_upgrade_required(on_upgrade_required).on_unauthorized(on_unauthorized));
     let config = sync::AccountSyncConfig {
         account_id: ctx.account.id.clone(),
         base_url: ctx.account.instance_url.clone(),
@@ -4180,17 +4267,58 @@ mod tests {
         }
     }
 
-    /// #EDE-226: a sign-out is waited out, the next sign-in restarts; a
-    /// rotated token or another account's sign-out is neither.
+    /// #EDE-226: a sign-out is waited out, the next sign-in restarts;
+    /// another account's changes do neither.
     #[test]
     fn a_sign_in_after_a_sign_out_restarts_the_daemon() {
         use api::AuthEvent::{SignedIn, SignedOut};
         let id = |id: &str| id.to_string();
-        let mut out = false;
-        assert_eq!(account_follow(&mut out, "a", &SignedIn { account_id: id("a") }), AccountFollow::Nothing, "a new token");
-        assert_eq!(account_follow(&mut out, "a", &SignedOut { account_id: id("b") }), AccountFollow::Nothing);
-        assert_eq!(account_follow(&mut out, "a", &SignedOut { account_id: id("a") }), AccountFollow::SignedOut);
-        assert_eq!(account_follow(&mut out, "a", &SignedIn { account_id: id("a") }), AccountFollow::Restart);
+        let mut state = AccountState::default();
+        assert_eq!(state.follow("a", &SignedIn { account_id: id("b") }), AccountFollow::Nothing);
+        assert_eq!(state.follow("a", &SignedIn { account_id: id("a") }), AccountFollow::Restart, "a new token");
+        assert_eq!(state.follow("a", &SignedOut { account_id: id("b") }), AccountFollow::Nothing);
+        assert_eq!(state.follow("a", &SignedOut { account_id: id("a") }), AccountFollow::SignedOut);
+        assert_eq!(state.follow("a", &SignedIn { account_id: id("a") }), AccountFollow::Restart);
+    }
+
+    /// #EXP-2873: the server ended the sign-in; nothing on this machine did.
+    #[test]
+    fn a_sign_in_after_the_server_ended_one_restarts_the_daemon() {
+        use api::AuthEvent::SignedIn;
+        let signed_in = SignedIn { account_id: "a".to_string() };
+        let start = Instant::now();
+        let at = |secs: u64| start + Duration::from_secs(secs);
+        // The sync gave up, said once; the next sign-in restarts.
+        let mut state = AccountState::default();
+        assert_eq!(state.beat(false, at(0)), AccountFollow::Nothing);
+        assert_eq!(state.ended(at(1)), AccountFollow::SignedOut);
+        assert_eq!(state.ended(at(2)), AccountFollow::Nothing);
+        assert_eq!(state.follow("a", &signed_in), AccountFollow::Restart);
+        // No sync: refused heartbeats end it after the grace, said once.
+        let mut state = AccountState::default();
+        assert_eq!(state.beat(false, at(0)), AccountFollow::Nothing);
+        assert_eq!(state.beat(false, at(30)), AccountFollow::Nothing);
+        assert_eq!(state.beat(false, at(60)), AccountFollow::SignedOut);
+        assert_eq!(state.beat(false, at(90)), AccountFollow::Nothing);
+        // One accepted between starts the grace anew.
+        let mut state = AccountState::default();
+        state.beat(false, at(0));
+        assert_eq!(state.beat(true, at(30)), AccountFollow::Nothing);
+        assert_eq!(state.beat(false, at(60)), AccountFollow::Nothing);
+        // The server refused for a while and takes the same sign-in again.
+        let mut state = AccountState::default();
+        state.beat(false, at(0));
+        state.ended(at(1));
+        assert_eq!(state.beat(true, at(30)), AccountFollow::Restart);
+        // Only the shapes are refused: tried anew after a while, not at once.
+        let mut state = AccountState::default();
+        state.ended(at(0));
+        assert_eq!(state.beat(true, at(30)), AccountFollow::Nothing);
+        assert_eq!(state.beat(true, at(600)), AccountFollow::Restart);
+        // Signed out on this machine: only a sign-in brings it back.
+        let mut state = AccountState::default();
+        state.follow("a", &api::AuthEvent::SignedOut { account_id: "a".to_string() });
+        assert_eq!(state.beat(true, at(900)), AccountFollow::Nothing);
     }
 
     /// EXP-862 review nit: the accounts a live run is on come off ONE

@@ -36,6 +36,7 @@
     "node": ">=22.12.0 <26"
   },
   "scripts": {
+    "logo": "bun packages/icons/scripts/logo.ts && bun run --filter @exp/icons generate && bun run --filter @exp/domain-contract generate && bun run --filter @exponential_app/eui generate && bun packages/exponential-ui-swift/Example/scripts/generate-lucide.ts",
     "backend": "docker compose up -d && bun --filter @exp/web dev",
     "ios": "cd apps/ios && tuist generate",
     "ios:test": "cd apps/ios && tuist install && tuist generate --no-open && tuist test ExpCore && tuist test ExpUI",

@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn the_recommended_set_is_placed_once_each() {
         let set = Slots::recommended();
-        assert_eq!([START_MENU, DOCK_LEFT, DOCK_RIGHT, DESKTOP].map(|slot| set.of(slot).len()), [1, 1, 0, 1]);
+        assert_eq!([START_MENU, DOCK_LEFT, DOCK_RIGHT, DESKTOP].map(|slot| set.of(slot).len()), [1, 1, 1, 1]);
         assert!(set.same_as(&Slots::open(&set.saved(), true)) && !set.same_as(&Slots::default()));
     }
 

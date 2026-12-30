@@ -14,7 +14,7 @@ import type { Team } from "@/db/schema"
 const mocks = vi.hoisted(() => ({
   boards: [] as unknown[],
   isMobile: false,
-  calls: [] as { formFactor: string; seed: unknown }[],
+  calls: [] as { seed: unknown }[],
   kind: `agent` as string,
 }))
 
@@ -29,8 +29,8 @@ vi.mock(`@/components/getting-started/getting-started-section`, () => ({
 }))
 // The composer and its model have their own suites (new-composer/*).
 vi.mock(`@/components/new-composer/use-new-composer`, () => ({
-  useNewComposer: (args: { formFactor: string; seed: unknown }) => {
-    mocks.calls.push({ formFactor: args.formFactor, seed: args.seed })
+  useNewComposer: (args: { seed: unknown }) => {
+    mocks.calls.push({ seed: args.seed })
     return { launch: { teamId: `t1` }, target: { kind: mocks.kind } }
   },
 }))
@@ -71,7 +71,6 @@ describe(`the Agent home column (composer-home.json + new-composer.json)`, () =>
     expect(composer.getAttribute(`data-presentation`)).toBe(`inline`)
     // Inline: no close (nothing to dismiss to).
     expect(composer.getAttribute(`data-closable`)).toBe(`false`)
-    expect(mocks.calls[0]?.formFactor).toBe(`wide`)
     // The dawn leads the column; the composer follows it.
     expect(dawn.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByTestId(`recent-runs-toggle`)).toBeNull()
@@ -96,7 +95,6 @@ describe(`the Agent home column (composer-home.json + new-composer.json)`, () =>
     renderHome()
     expect(screen.queryByTestId(fixture.testIds.mark)).toBeNull()
     expect(screen.getByTestId(`new-composer`).getAttribute(`data-presentation`)).toBe(`sheet`)
-    expect(mocks.calls[0]?.formFactor).toBe(`phone`)
   })
 
   it(`phones: the Issue tab alone goes full screen`, () => {

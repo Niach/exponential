@@ -30,6 +30,11 @@ object NotificationDelivery {
         const val ASSISTANT = "Personal Assistant"
         const val TEMPORARY = "Temporary sessions"
         const val AGENTS_BAND = "Team agents"
+        const val EMAIL_UNAVAILABLE = "Email notifications unavailable"
+        const val EMAIL_UNAVAILABLE_HINT = "Your server administrator needs to set up email delivery."
+        const val EMAIL_SETUP = "Setup details"
+        const val EMAIL_SETUP_BODY = "Set AWS_SES_REGION or SMTP_HOST on the server."
+        const val EMAIL_SAVED = "Saved preferences"
     }
 
     object Channels {

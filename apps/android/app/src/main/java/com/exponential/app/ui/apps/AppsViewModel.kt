@@ -263,7 +263,7 @@ class AppEditorViewModel @Inject constructor(
     val initialTab: Apps.EditorTabPick = Apps.editorTab(savedStateHandle.get<String>(Apps.EditorTabs.SEARCH), phone = true)
 
     /** VAPP-218 (apps.json `screens`): the requested screen + params (an
-     *  `appScreen` link, a tab tap, `app_navigate`); null screen = the
+     *  `appScreen` link, a tab tap, `app_navigate` in the editor); null screen = the
      *  package's first. `Screens.resolve` picks what shows; kept in memory. */
     data class ScreenRequest(val screen: String?, val params: Map<String, String>)
 
@@ -827,13 +827,8 @@ class AppEditorViewModel @Inject constructor(
         }
     }
 
-    /** Restore the viewed version as a NEW head (`apps.restore`). */
-    fun restore() {
-        restoreVersion(_viewing.value?.number ?: return)
-    }
-
-    /** VAPP-177: Restore version [number] (a Versions row's button or the
-     *  viewing banner's) as a NEW head; the preview goes back to the head. */
+    /** VAPP-177: Restore version [number] (the viewing banner's, the one
+     *  its label names) as a NEW head; the preview goes back to the head. */
     fun restoreVersion(number: Int) {
         if (_restoring.value) return
         val accountId = screenAccountId.value ?: return

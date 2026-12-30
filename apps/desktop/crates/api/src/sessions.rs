@@ -669,17 +669,53 @@ pub struct PrFile {
     pub deletions: i64,
     #[serde(default)]
     pub patch: Option<String>,
+    /// #EXP-2975: names this file's patch; `None` = it can't be marked as
+    /// viewed (or the server is older).
+    #[serde(default)]
+    pub view_key: Option<String>,
+    /// This account marked exactly this patch as viewed.
+    #[serde(default)]
+    pub viewed: bool,
+}
+
+/// `pullRequests.files`' answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct PrFiles {
+    #[serde(default)]
+    pub files: Vec<PrFile>,
+    /// `false` = the forge may have left files out.
+    #[serde(default)]
+    pub complete: bool,
+}
+
+/// A pull request's changed files, with this account's viewed marks.
+pub fn pr_review_files(trpc: &TrpcClient, pull_request_id: &str) -> Result<PrFiles, ApiError> {
+    trpc.query_with_input("pullRequests.files", &PullRequestIdInput { pull_request_id })
 }
 
 /// A pull request's changed files.
 pub fn pr_files(trpc: &TrpcClient, pull_request_id: &str) -> Result<Vec<PrFile>, ApiError> {
-    #[derive(Deserialize)]
-    struct Output {
-        #[serde(default)]
-        files: Vec<PrFile>,
+    Ok(pr_review_files(trpc, pull_request_id)?.files)
+}
+
+/// #EXP-2975: mark a file's patch as viewed for this account, or take the
+/// mark back. It never touches the PR.
+pub fn pr_set_file_viewed(
+    trpc: &TrpcClient,
+    pull_request_id: &str,
+    view_key: &str,
+    viewed: bool,
+) -> Result<(), ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        pull_request_id: &'a str,
+        view_key: &'a str,
+        viewed: bool,
     }
-    let output: Output = trpc.query_with_input("pullRequests.files", &PullRequestIdInput { pull_request_id })?;
-    Ok(output.files)
+    let _: serde::de::IgnoredAny =
+        trpc.mutation("pullRequests.setFileViewed", &Input { pull_request_id, view_key, viewed })?;
+    Ok(())
 }
 
 /// #EXP-2138 (held-gone.json SERVER): `sessions.heldGone`: which of `ids` (at
@@ -1067,5 +1103,13 @@ mod tests {
         assert_eq!(files[0].additions, 3);
         assert_eq!(files[1].patch, None);
         assert!(request(&captured).starts_with("GET /api/trpc/pullRequests.files?input="));
+        // An older server names no keys and never claims a whole list.
+        assert!(files.iter().all(|file| file.view_key.is_none() && !file.viewed));
+
+        let (base, captured) = one_shot_server(200, r#"{"result":{"data":{"ok":true}}}"#);
+        pr_set_file_viewed(&client(&base), "pr-1", "k1", true).unwrap();
+        let request_text = request(&captured);
+        assert!(request_text.starts_with("POST /api/trpc/pullRequests.setFileViewed HTTP/1.1"));
+        assert!(request_text.ends_with(r#"{"pullRequestId":"pr-1","viewKey":"k1","viewed":true}"#));
     }
 }

@@ -243,7 +243,7 @@ pub fn bundle(job: &Job) -> Result<Output> {
         id: &c.id,
         name: &c.name,
         version: &c.version,
-        publisher: job.prepared.author.as_deref().unwrap_or(&c.name),
+        publisher: &c.name,
         exe: &exe,
         protocol_key: &protocol_key,
         runner: &runner,

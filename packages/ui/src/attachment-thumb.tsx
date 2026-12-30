@@ -3,6 +3,8 @@ import * as React from "react"
 import { cn } from "./cn"
 import { imageMenuProps } from "@exponential_app/eui/web"
 import { conceptIcon } from "./icons.generated"
+import { PictureTile } from "./picture-group"
+import { unavailableText } from "@exp/domain-contract/image-actions"
 
 // EXP-904 — the ONE attachment thumbnail.
 //
@@ -87,10 +89,18 @@ export function AttachmentThumb({
   disabled?: boolean
   className?: string
 }) {
+  const [failed, setFailed] = React.useState<string | null>(null)
+  // A posted picture whose file is gone says so, and opens nothing.
+  const unavailable = kind === `image` && size === `inline` && failed === src
   const intrinsic = width && height ? { width, height } : undefined
   const mediaClassName = MEDIA[size]
   const media =
-    kind === `video` ? (
+    unavailable ? (
+      <PictureTile
+        text={unavailableText(alt)}
+        className="h-40 w-60 max-w-full rounded-lg border border-glass-stroke-card"
+      />
+    ) : kind === `video` ? (
       <video
         src={src}
         muted
@@ -107,6 +117,7 @@ export function AttachmentThumb({
         // pending tile does not (image-actions.json `views.out`).
         {...(size === `inline` ? imageMenuProps(src, alt) : {})}
         loading={size === `inline` ? `lazy` : undefined}
+        onError={() => setFailed(src)}
         width={intrinsic?.width}
         height={intrinsic?.height}
         // `aspect-ratio` keeps the reservation correct once `max-h`/`max-w`
@@ -126,7 +137,7 @@ export function AttachmentThumb({
       data-size={size}
       className={cn(`relative`, size === `inline` && `max-w-full`, className)}
     >
-      {onOpen ? (
+      {onOpen && !unavailable ? (
         <button
           type="button"
           data-slot="attachment-open"

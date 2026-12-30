@@ -6,8 +6,8 @@
 //! genUI `{version: "1.0", root, data?}` on the core-micro catalog). The
 //! LATEST one is kept (and persisted) per backend, laid out by eui-micro at
 //! the size and shape the ARC reports (amendments 17; 466 × 466 round when it
-//! reports none) and sent as DISPLAY messages (≤ 4096 B each) through the
-//! phone, which writes them on the display characteristic:
+//! reports none) and sent as DISPLAY messages through the phone, inside the
+//! sealed session to an ARC that takes them so (amendments 31):
 //!
 //! - a keyframe when an ARC's session is established (a reconnect) and when
 //!   it asks with LOCAL `display.refresh`; with no surface the ask is
@@ -170,6 +170,8 @@ impl Display {
 
     fn screen_for(surface: &Surface) -> Result<MicroSurface, String> {
         let mut micro = MicroSurface::new(Assets::embedded());
+        // Room for the seal (amendments 31).
+        micro.set_max_message(arc_proto::sealed::MAX_SCREEN);
         // A bare Text or Heading as the root is laid out at its own width
         // and lands at the screen's left edge, cut off by the round glass:
         // it goes into a Stack, so it wraps inside the safe area, centred.
@@ -358,18 +360,24 @@ impl Display {
         let screen = self.screens.get_mut(arc).filter(|s| s.shown)?;
         match screen.micro.tap(surface, frame, el) {
             Tap::Stale => None,
-            Tap::Fired(events) => {
-                let failed = events.iter().find_map(|e| match e {
-                    OutEvent::ActionFailed { message, .. } => Some(message),
-                    _ => None,
-                });
-                if let Some(why) = failed {
-                    log::warn!("arc: a tap's action did not start: {why}");
-                    return None;
-                }
-                Some(events)
-            }
+            Tap::Fired(events) => started(events),
         }
+    }
+
+    /// The orange key on an app's screen (#AOS-5): presses its first button
+    /// that calls a function starting with `prefix`. `None` = it has none.
+    pub fn press_call(&mut self, arc: &[u8; 32], prefix: &str) -> Option<Vec<OutEvent>> {
+        let surface = self.screens.get_mut(arc).filter(|s| s.shown)?.micro.surface_mut();
+        let calls = |action: serde_json::Value| {
+            action["action"]["functionCall"]["@call"]
+                .as_str()
+                .is_some_and(|f| f.starts_with(prefix))
+        };
+        let node = surface
+            .nodes()
+            .into_iter()
+            .find(|n| surface.press_action(n.index).is_some_and(calls))?;
+        started(surface.event(node.index, "press", None))
     }
 
     /// What a tap changed on the screen.
@@ -484,6 +492,19 @@ impl Display {
     }
 }
 
+/// What a press did; `None` = its action could not start.
+fn started(events: Vec<OutEvent>) -> Option<Vec<OutEvent>> {
+    let failed = events.iter().find_map(|e| match e {
+        OutEvent::ActionFailed { message, .. } => Some(message),
+        _ => None,
+    });
+    if let Some(why) = failed {
+        log::warn!("arc: a tap's action did not start: {why}");
+        return None;
+    }
+    Some(events)
+}
+
 /// Where the ARCs' state is kept, beside the surface's file.
 fn kept_file(surface: &Path) -> PathBuf {
     surface.with_file_name("surface-arcs.json")
@@ -552,6 +573,35 @@ fn escape(key: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// #AOS-5: the orange key presses the first button that runs an action
+    /// and isn't off; an item of a template list has its own data.
+    #[test]
+    fn the_key_presses_the_first_button_that_runs_an_action() {
+        let call = |name: &str| json!({ "press": { "functionCall": { "@call": name, "args": { "id": { "@path": "id" } } } } });
+        let surface = arc_core::a2ui::surface_from_messages(&[json!({ "version": "1.0", "createSurface": {
+            "surfaceId": "app",
+            "components": [
+                { "id": "root", "component": "Stack", "children": ["other", "off", "rows"] },
+                { "id": "other", "component": "Button", "label": "Other", "on": { "press": { "event": { "name": "x" } } } },
+                { "id": "off", "component": "Button", "label": "Off", "disabled": true, "on": call("actions_off") },
+                { "id": "rows", "component": "Stack", "children": { "componentId": "row", "path": "/rows", "key": "id" } },
+                { "id": "row", "component": "Button", "size": "sm", "label": { "@path": "name" }, "on": call("actions_done") }
+            ],
+            "dataModel": { "rows": [{ "id": "a", "name": "First" }, { "id": "b", "name": "Second" }] }
+        } })])
+        .unwrap()
+        .unwrap();
+        let arc = [1; 32];
+        let mut d = Display::new(None);
+        d.show(surface, &[arc]).unwrap();
+        let events = d.press_call(&arc, "actions_").unwrap();
+        assert!(
+            matches!(&events[..], [OutEvent::FunctionCall { name, args, .. }] if name == "actions_done" && args["id"] == "a"),
+            "{events:?}"
+        );
+        assert!(d.press_call(&arc, "records_").is_none());
+    }
 
     pub(crate) fn sample() -> Surface {
         serde_json::from_value(json!({

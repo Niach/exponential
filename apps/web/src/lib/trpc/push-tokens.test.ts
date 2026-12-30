@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 // stores so sendToUsers can seal to it. A bare {token, platform} is refused:
 // the /send shim that served it is gone.
 
+vi.mock(`@/lib/auth/device-sign-ins`, () => ({ holdSignInInTx: async () => true }))
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 
 import { pushTokensRouter } from "@/lib/trpc/push-tokens"

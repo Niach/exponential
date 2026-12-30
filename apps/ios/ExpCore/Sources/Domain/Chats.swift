@@ -310,7 +310,7 @@ public enum Chats {
             public static let label: Double = 11
             public static let gap: Double = 4
             public static let disc: Double = 60
-            public static let mark: Double = 50
+            public static let mark: Double = 32
             public static let raise: Double = 16
             public static let ring: Double = 4
             public static let glow: Double = 26
@@ -1033,6 +1033,13 @@ public enum Chats {
 
     private static func pad2(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
 
+    /// #EXP-2973: a row without a message has no time (its creation date
+    /// read as a message's).
+    private static func rowTime(_ preview: ChatPreview, at: String?, now: String, utcOffsetMinutes: Int) -> String {
+        guard let at, preview.kind != .empty else { return "" }
+        return chatTimeLabel(at: at, now: now, utcOffsetMinutes: utcOffsetMinutes)
+    }
+
     /// The trailing time label (`timeCases`): the viewer's local day by
     /// `utcOffsetMinutes`.
     public static func chatTimeLabel(at: String, now: String, utcOffsetMinutes: Int) -> String {
@@ -1219,6 +1226,9 @@ public enum Chats {
                 }
             }
             let activityAt = newest ?? conversation?.createdAt
+            let preview = id.map {
+                chatPreview(rootId: $0, messages: messages, needsYou: agent.needsYou, busy: agent.busy, me: me, members: members)
+            } ?? ChatPreview(kind: .empty, text: Copy.Preview.empty)
             return AgentChatRow(
                 agentId: agent.agentId,
                 sessionId: id,
@@ -1226,10 +1236,8 @@ public enum Chats {
                 icon: agent.icon,
                 color: agent.color,
                 assistant: agent.assistant,
-                preview: id.map {
-                    chatPreview(rootId: $0, messages: messages, needsYou: agent.needsYou, busy: agent.busy, me: me, members: members)
-                } ?? ChatPreview(kind: .empty, text: Copy.Preview.empty),
-                time: activityAt.map { chatTimeLabel(at: $0, now: now, utcOffsetMinutes: utcOffsetMinutes) } ?? "",
+                preview: preview,
+                time: rowTime(preview, at: activityAt, now: now, utcOffsetMinutes: utcOffsetMinutes),
                 activityAt: activityAt,
                 unreadCount: id.map { unreadCount(rootId: $0, messages: messages, reads: reads) } ?? 0,
                 needsYou: agent.needsYou,
@@ -1274,6 +1282,9 @@ public enum Chats {
                 }
             }
             let activityAt = newest ?? session?.createdAt
+            let preview = id.map {
+                chatPreview(rootId: $0, messages: messages, needsYou: needsYou, busy: busy, me: me, members: members)
+            } ?? ChatPreview(kind: .empty, text: Copy.Preview.empty)
             return AppChatRow(
                 appId: app.appId,
                 slug: app.slug,
@@ -1281,10 +1292,8 @@ public enum Chats {
                 name: app.name,
                 icon: app.icon,
                 color: app.color,
-                preview: id.map {
-                    chatPreview(rootId: $0, messages: messages, needsYou: needsYou, busy: busy, me: me, members: members)
-                } ?? ChatPreview(kind: .empty, text: Copy.Preview.empty),
-                time: activityAt.map { chatTimeLabel(at: $0, now: now, utcOffsetMinutes: utcOffsetMinutes) } ?? "",
+                preview: preview,
+                time: rowTime(preview, at: activityAt, now: now, utcOffsetMinutes: utcOffsetMinutes),
                 activityAt: activityAt,
                 unreadCount: id.map { unreadCount(rootId: $0, messages: messages, reads: reads) } ?? 0,
                 needsYou: needsYou,

@@ -19,6 +19,7 @@ import { useBulkBarIconOnly } from "@/hooks/use-bulk-bar-fits"
 import { useOpenNewDraft } from "@/hooks/use-open-new-draft"
 import { useTeamPermissions } from "@/hooks/use-team-permissions"
 import { useAgentRows } from "@/hooks/use-agent-row"
+import { useIssueSignals } from "@/hooks/use-issue-signals"
 import type { StatusRowOption } from "@/lib/team-statuses"
 import { pageTitle, usePageTitle } from "@/lib/page-title"
 
@@ -79,6 +80,7 @@ function BoardPage() {
   // #FEED-191: md+ draws them too, without Drafts (its sidebar entry).
   // #EXP-1836: My issues + its count = mine on THIS board.
   const { data: authSession } = useSession()
+  const signals = useIssueSignals(team, authSession?.user?.id)
   const mine = useMyIssuesData({
     userId: authSession?.user?.id,
     teamSlug,
@@ -211,6 +213,7 @@ function BoardPage() {
           groups={visibleGroups}
           issueGraph={issueGraph}
           graphTeamId={team?.id}
+          signals={signals}
           issueLabelMap={issueLabelMap}
           users={users}
           userMap={userMap}

@@ -32,8 +32,8 @@ pub const CU_LEAF: &str = "cu_page";
 /// #AOS-2: the Agent step's host leaf, drawing [`AGENT_PAGE`].
 pub const AGENT_LEAF: &str = "agent_page";
 
-/// #AOS-2: the daemon's Agent page, Settings' own (the agents on this
-/// computer, Exponential and an ARC).
+/// #AOS-2: the daemon's Agent page: the agents on this computer, Exponential
+/// and an ARC.
 pub const AGENT_PAGE: &str = "settings:coding-clis";
 
 /// The daemon's page `step` shows in its host leaf, if any.

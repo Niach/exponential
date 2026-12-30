@@ -369,11 +369,11 @@ mod tests {
         w.offer();
         assert!(w.design().same_as(&Slots::recommended()));
         assert!(!w.change(true, remove_devices), "nothing to save yet");
-        assert_eq!((placed(&w.slots), placed(w.design()), w.slots.untouched()), (0, 2, true));
+        assert_eq!((placed(&w.slots), placed(w.design()), w.slots.untouched()), (0, 3, true));
         w.offer();
-        assert_eq!(placed(w.design()), 2, "back on the step: the draft as it was");
+        assert_eq!(placed(w.design()), 3, "back on the step: the draft as it was");
         assert!(w.take_draft());
-        assert_eq!((placed(&w.slots), w.slots.untouched()), (2, false));
+        assert_eq!((placed(&w.slots), w.slots.untouched()), (3, false));
         assert!(!w.take_draft());
         w.offer();
         assert!(w.designer.draft.is_none(), "a chosen setup is offered nothing");
@@ -399,10 +399,10 @@ mod tests {
         let mut w = widgets.borrow_mut();
         w.offer();
         assert!(w.change(false, remove_devices), "to be saved");
-        assert_eq!((placed(&w.slots), w.slots.untouched()), (2, false));
+        assert_eq!((placed(&w.slots), w.slots.untouched()), (3, false));
         assert!(w.designer.draft.is_none());
         assert!(!w.take_draft(), "Continue has nothing left to place");
-        assert_eq!(placed(&w.slots), 2);
+        assert_eq!(placed(&w.slots), 3);
     }
 
     /// Escape and Back: from the places to the list to the picture; a move

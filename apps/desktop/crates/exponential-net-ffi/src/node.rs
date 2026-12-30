@@ -88,6 +88,7 @@ impl EnetConfig {
                 .as_deref()
                 .map(|a| a.parse().map_err(|e| invalid(format!("bind addr {a}: {e}"))))
                 .transpose()?,
+            relay_only: false,
             blob_dir: self.blob_dir.clone().map(Into::into),
             allowed_peers: self.allowed_peers.iter().map(|p| peer_id(p)).collect::<Result<_, _>>()?,
             allow_all: self.allow_all,

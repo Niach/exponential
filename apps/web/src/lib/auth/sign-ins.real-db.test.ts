@@ -138,7 +138,7 @@ describe.skipIf(!ready.ok)(`an API key on the sign-in routes`, () => {
       const renewed = await post(`/update-user`, { name: `X` }, { cookie })
       expect(renewed.status).toBe(401)
       expect(cookiesOf(renewed)).not.toContain(`session_data=ey`)
-      expect((await get(`/list-sessions`, { cookie })).status).toBe(401)
+      expect((await get(`/passkey/list-user-passkeys`, { cookie })).status).toBe(401)
       // As a bearer beside its own cache cookie, encoded or not.
       const signed = cookie.match(/session_token=([^;]+)/)![1]!
       for (const bearer of [signed, decodeURIComponent(signed), signed.replace(`_`, `%5F`)]) {
@@ -253,15 +253,15 @@ describe.skipIf(!ready.ok)(`ordinary sign-ins`, () => {
     const old = earlier(cookie)
     expect(old).not.toBe(cookie)
     expect(await who({ cookie: old })).toBe(userId)
-    expect((await get(`/list-sessions`, { cookie: old })).status).toBe(200)
+    expect((await get(`/passkey/list-user-passkeys`, { cookie: old })).status).toBe(200)
     expect(cookiesOf(await get(`/get-session`, { cookie: old }))).toContain(`session_data=`)
 
     await db.execute(sql`DELETE FROM auth_sessions WHERE token = ${token}`)
     expect(await who({ cookie: old })).toBeNull()
-    for (const path of [`/list-sessions`, `/passkey/list-user-passkeys`, `/passkey/generate-register-options`]) {
+    for (const path of [`/passkey/list-user-passkeys`, `/passkey/generate-register-options`]) {
       expect((await get(path, { cookie: old })).status, path).toBe(401)
     }
-    for (const [path, json] of [[`/api-key/create`, { name: `k` }], [`/update-user`, { name: `Ida` }]] as const) {
+    for (const [path, json] of [[`/update-session`, {}], [`/update-user`, { name: `Ida` }]] as const) {
       const res = await post(path, json, { cookie: old })
       expect(res.status, path).toBe(401)
       expect(cookiesOf(res), path).not.toMatch(/session_(token|data)=[^;]/)

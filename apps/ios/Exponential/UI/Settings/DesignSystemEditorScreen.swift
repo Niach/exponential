@@ -33,7 +33,7 @@ struct DesignSystemEditorScreen: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
     @Environment(\.toaster) private var toaster
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.pushRoute) private var pushRoute
     @State private var model = DesignSystemEditorModel()
     @State private var tab: DesignSystems.EditorTab = .chat
     @State private var tabApplied = false
@@ -53,7 +53,7 @@ struct DesignSystemEditorScreen: View {
             if let system = model.system, let edited = model.edited {
                 pane(system, edited)
             } else if model.missing {
-                EmptyState(.chatNotFound)
+                EmptyState(title: "Design system not found", icon: AppIcons.settingsDesignSystems, size: .list)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 SkeletonRows()
@@ -325,7 +325,7 @@ struct DesignSystemEditorScreen: View {
             defer { deleting = false }
             do {
                 try await deps.designSystemsApi.delete(accountId: accountId, id: designSystemId)
-                dismiss()
+                pushRoute(.designSystems(accountId: accountId, teamId: teamId))
             } catch {
                 toaster.error(FeedbackStates.Errors.title(verb: "delete", thing: "the design system"), description: error.userFacingMessage)
             }

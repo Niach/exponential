@@ -338,6 +338,100 @@ describe.skipIf(!ready.ok)(`one computer, two installs (#EXP-2919)`, () => {
     expect(await toldOf(installed.teamId)).toHaveLength(1)
   })
 
+  /** The service's name and icon, then the app's former device's. */
+  const looks = async (pc: Shared[`pc`]) => {
+    const [into, from] = [await row(pc.intoRow.id), await row(pc.fromRow.id)]
+    return [into.label, into.icon, from.label, from.icon]
+  }
+  /** The service's install, named as the computer names itself. */
+  const named = (one: Shared, label = `niach-mint`) =>
+    db.insert(installs).values({ userId: one.owner, kind: `daemon`, deviceId: one.pc.intoRow.id, label, endpointId: keys().hex, x25519Public: `A`.repeat(43) })
+
+  it(`takes the name and the icon along to a service the app brought (#EXP-2956)`, async () => {
+    const one = await shared({ from: { label: `studio`, icon: `laptop` } })
+    await db.update(devices).set({ runnerTeamIds: [one.teamId] }).where(eq(devices.id, one.pc.fromRow.id))
+    await named(one)
+    const [space] = await db.insert(devices).values({ userId: one.owner, deviceId: `space:${id8()}`, label: `niach-mint`, kind: `server`, spaceHostId: one.pc.intoRow.id } as never).returning({ id: devices.id })
+    const look = { label: { was: `niach-mint`, now: `studio` }, icon: `laptop` }
+    expect(await one.pc.call({ dryRun: true })).toMatchObject({ status: `planned`, moved: look })
+    expect(await looks(one.pc)).toEqual([`niach-mint`, null, `studio`, `laptop`])
+
+    expect(await one.pc.call()).toMatchObject({ status: `merged`, moved: look })
+    expect(await looks(one.pc)).toEqual([`studio`, `laptop`, `niach-mint`, null])
+    expect((await row(space!.id)).label).toBe(`studio`)
+    // What its owner is told names the device they know.
+    await vi.waitFor(async () => expect(await toldOf(one.teamId)).toHaveLength(1), { timeout: 5000 })
+    expect((await toldOf(one.teamId))[0]!.title).toBe(`CI is off on studio`)
+
+    // Nothing to do twice, and what the owner chooses afterwards stays.
+    const again = await one.pc.call()
+    expect(again.status === `merged` && [again.moved.label, again.moved.icon]).toEqual([undefined, undefined])
+    const mine = devicesRouter.createCaller(ctx(one.owner))
+    await mine.rename({ deviceId: one.pc.into, label: `niach-mint` })
+    await mine.setIcon({ deviceId: one.pc.into, icon: null })
+    await signedIn(one)
+    await db.update(installs).set({ deviceId: null }).where(eq(installs.deviceId, one.pc.fromRow.id))
+    await one.pc.register(`desktop/0.14.222`)
+    expect(await looks(one.pc)).toEqual([`niach-mint`, null, `niach-mint`, null])
+    await settle()
+  })
+
+  it(`leaves a name and an icon their owner chose, and a service the app did not bring`, async () => {
+    const look = { label: `studio`, icon: `laptop` }
+    const renamed = await shared({ from: look, into: { label: `Büro` } })
+    const pictured = await shared({ from: look, into: { icon: `server` } })
+    const installed = await shared({ from: look, into: { caps: [`desktop-app`] } })
+    const beside = await shared({ from: look, into: { createdAt: new Date(Date.now() - 5 * HOUR) } })
+    for (const one of [renamed, pictured, installed, beside]) {
+      await named(one)
+      expect((await one.pc.call()).status).toBe(`merged`)
+    }
+    expect(await looks(renamed.pc)).toEqual([`Büro`, `laptop`, `studio`, null])
+    expect(await looks(pictured.pc)).toEqual([`studio`, `server`, `niach-mint`, `laptop`])
+    for (const one of [installed, beside]) expect(await looks(one.pc)).toEqual([`niach-mint`, null, `studio`, `laptop`])
+    await settle()
+  })
+
+  it(`a computer that merged before gets its name and icon at the service's next register`, async () => {
+    /** Merged by a server that did not carry them. */
+    const before = async (over: { into?: object } = {}, signIns?: [string, string]) => {
+      const one = await shared({ from: { sharedTeamIds: [] }, ...over })
+      await one.pc.call()
+      await db.update(devices).set({ label: `studio`, icon: `laptop` }).where(eq(devices.id, one.pc.fromRow.id))
+      await signedIn(one, ...(signIns ?? []))
+      return one
+    }
+    const merged = (one: Shared) => db.update(installs).set({ deviceId: null }).where(eq(installs.deviceId, one.pc.fromRow.id))
+    const kept = [`niach-mint`, null, `studio`, `laptop`]
+
+    const one = await before()
+    // Not merged yet, as far as anyone knows: the merge takes them.
+    await one.pc.register(`desktop/0.14.222`)
+    expect(await looks(one.pc)).toEqual(kept)
+    await merged(one)
+    await one.pc.register(`desktop/0.14.222`)
+    await one.pc.register(`desktop/0.14.222`)
+    expect(await looks(one.pc)).toEqual([`studio`, `laptop`, `niach-mint`, null])
+
+    const other = await before({}, [`a-${id8()}`, `b-${id8()}`])
+    const busy = await before()
+    await db.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, busy.pc.fromRow.id))
+    const two = await before()
+    await db.insert(devices).values({ userId: two.owner, deviceId: `second-${two.pc.from}`, label: `x`, kind: `desktop`, lastSeenAt: new Date(Date.now() - HOUR) })
+    await db.insert(deviceSignIns).values({ userId: two.owner, deviceId: `second-${two.pc.from}`, signInId: `s-${two.pc.into}` })
+    const installed = await before({ into: { caps: [`desktop-app`] } })
+    for (const each of [other, busy, two, installed]) {
+      await merged(each)
+      await each.pc.register(`desktop/0.14.222`)
+      expect(await looks(each.pc)).toEqual(kept)
+    }
+    const renamed = await before({ into: { label: `Büro` } })
+    await merged(renamed)
+    await renamed.pc.register(`desktop/0.14.222`)
+    expect(await looks(renamed.pc)).toEqual([`Büro`, null, `studio`, `laptop`])
+    await settle()
+  })
+
   it(`carries no share of a team its owner left, nor one another account holds on that machine`, async () => {
     const gone = await shared()
     await db.delete(teamMembers).where(eq(teamMembers.userId, gone.owner))

@@ -10,7 +10,7 @@ import fixture from "@exp/emcp/fixtures/exposes.json" with { type: "json" }
 | fixture | covers |
 |---|---|
 | `exposes.json` | the binding format, validation, template resolution, tool naming + collisions, `_meta` provenance |
-| `access.json` | `mcp_grants` (`kind`, `all_apps`, `app_ids`, `access`), the member policy, effective access, visibility, revocation |
+| `access.json` | `mcp_sign_ins` (`kind`, `all_apps`, `app_ids`, `access`), the member policy, effective access, visibility, revocation |
 | `audit.json` | the `mcp_calls` row, canonical JSON + the args hash, statuses, 90-day retention |
 | `vault.json` | `VAULT_KEY` keyrings, `ev1.<kid>.<iv>.<body>` AES-256-GCM, the row-binding AAD, rotation, exact vectors |
 | `upstream.json` | one member's upstream connection: states, transitions, callable, the consent page's missing upstreams; `binding` = `upstream:<server>/<tool>` read bindings (parse, declare, read-only, cache key, value, banners) |

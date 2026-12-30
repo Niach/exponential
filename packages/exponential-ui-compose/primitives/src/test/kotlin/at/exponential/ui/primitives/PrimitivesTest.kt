@@ -25,6 +25,7 @@ class PrimitivesTest {
     fun avatarPaletteIsTheFixtures() {
         val f = avatarFixture()
         assertEquals(f["palette"], AvatarFallback.PALETTE)
+        assertEquals(f["paletteLight"], AvatarFallback.PALETTE_LIGHT)
         assertEquals((f["fillAlpha"] as Number).toFloat(), AvatarFallback.FILL_ALPHA, 0f)
         assertEquals(parseHexColor("#F87171"), AvatarFallback.palette[0])
     }

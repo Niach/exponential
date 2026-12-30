@@ -18,6 +18,12 @@ pub const APP_ID: &str = "at.exponential.settings";
 /// The grid's categories, in `settings.express`'s `grid` List order.
 pub const GRID_CATEGORIES: [&str; 5] = ["appearance", "preferences", "hardware", "exponential", "administration"];
 
+/// The page key of a module without tabs, or of a tab. Coding CLIs under its
+/// own name is the setup's, which lists the ARC too (#EXP-2939).
+fn page_key(page: &str) -> String {
+    format!("settings:{}", if page == "coding-clis" { "clis" } else { page })
+}
+
 /// The window's place and the tools found on this machine.
 #[derive(Debug, Clone, Default)]
 pub struct Nav {
@@ -30,12 +36,14 @@ pub struct Nav {
     /// #EDE-275: an Exponential account is signed in (the app's pages can
     /// open); #AOS-1: the daemon's pages open without one.
     pub signed_in: bool,
+    /// #AOS-4: this computer has a local model to show (Local AI is there).
+    pub local_ai: bool,
 }
 
 /// #AOS-1: a holder module one of whose pages is the daemon's
 /// ([`api::bus::DAEMON_PAGES`]): it opens with no Exponential account.
 fn has_daemon_page(module: &uicore_model::settings::SettingsModule) -> bool {
-    let key = |page: &str| api::bus::DAEMON_PAGES.contains(&format!("settings:{page}").as_str());
+    let key = |page: &str| api::bus::DAEMON_PAGES.contains(&page_key(page).as_str());
     key(&module.id) || module.tabs.iter().any(|tab| key(&tab.value))
 }
 
@@ -61,9 +69,9 @@ impl Nav {
         // #AOS-1: the daemon's pages open before the holder has said
         // anything (it starts later, or keeps dying): `set_holder` follows.
         if !demo {
-            installed.extend(settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder && has_daemon_page(m)).map(|m| m.id.clone()));
+            installed.extend(settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder && has_daemon_page(m) && !m.when_installed).map(|m| m.id.clone()));
         }
-        Self { state: SettingsState::default(), installed, doc_stack: Vec::new(), signed_in: demo && !signed_out }
+        Self { state: SettingsState::default(), installed, doc_stack: Vec::new(), signed_in: demo && !signed_out, local_ai: false }
     }
 
     /// One step; the new place is kept, a command to launch handed back.
@@ -97,7 +105,7 @@ impl Nav {
         }
         let key = match self.doc_stack.last() {
             Some(key) => key.clone(),
-            None => format!("settings:{}", if self.state.tab.is_empty() { &open.id } else { &self.state.tab }),
+            None => page_key(if self.state.tab.is_empty() { &open.id } else { &self.state.tab }),
         };
         // #AOS-1: signed out, only the daemon's pages open.
         (self.signed_in || api::bus::DAEMON_PAGES.contains(&key.as_str())).then_some(key)
@@ -126,7 +134,15 @@ impl Nav {
         self.signed_in = signed_in;
         let holders: Vec<&uicore_model::settings::SettingsModule> = settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder).collect();
         self.installed.retain(|id| !holders.iter().any(|m| &m.id == id));
-        self.installed.extend(holders.iter().filter(|m| signed_in || has_daemon_page(m)).map(|m| m.id.clone()));
+        self.installed.extend(holders.iter().filter(|m| if m.when_installed { self.local_ai } else { signed_in || has_daemon_page(m) }).map(|m| m.id.clone()));
+    }
+
+    /// #AOS-4: whether Local AI is there now (looked up at each feed).
+    pub fn set_local_ai(&mut self, offered: bool) {
+        if self.local_ai != offered {
+            self.local_ai = offered;
+            self.set_holder(self.signed_in);
+        }
     }
 
     /// #EDE-301: the picked category's row in the grid's List (its five
@@ -252,9 +268,27 @@ mod tests {
         let mut nav = Nav::probe(false);
         nav.step(&SettingsEvent::Open { id: "agents".into() });
         nav.step(&SettingsEvent::Tab { value: "coding-clis".into() });
-        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:coding-clis")));
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:clis")));
+        nav.step(&SettingsEvent::Open { id: "arc".into() });
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:arc")));
         nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
         assert_eq!(nav.doc_key().as_deref(), Some("settings:computer-use"));
+    }
+
+    /// #AOS-4: Local AI is there while this computer has a model to show.
+    #[test]
+    fn local_ai_comes_and_goes_with_its_models() {
+        let mut nav = Nav::probe(false);
+        let link = SettingsEvent::Link { target: "~/settings/local-ai".into() };
+        for (offered, key) in [(false, None), (true, Some("settings:local-ai")), (false, None)] {
+            nav.set_local_ai(offered);
+            nav.set_holder(true);
+            nav.set_holder(false);
+            nav.step(&link);
+            assert_eq!(nav.doc_key().as_deref(), key);
+            nav.step(&SettingsEvent::Back);
+            assert_eq!(nav.feed().to_string().contains("local-ai"), offered);
+        }
     }
 
     /// #EDE-301: the jump list (All + each category with its hits) and the
@@ -293,7 +327,7 @@ mod tests {
         nav.step(&SettingsEvent::Back);
         assert_eq!((nav.doc_key().as_deref(), nav.state.module.as_str()), (Some("settings:agents"), "agents"), "back returns to the index first");
         nav.step(&SettingsEvent::Tab { value: "coding-clis".into() });
-        assert_eq!(nav.doc_key().as_deref(), Some("settings:coding-clis"));
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:clis"));
         nav.go("settings:agent:a1");
         nav.step(&SettingsEvent::Tab { value: "agents".into() });
         assert_eq!(nav.doc_key().as_deref(), Some("settings:agents"), "a tab drops the pages opened inside");

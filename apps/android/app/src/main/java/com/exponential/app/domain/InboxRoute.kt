@@ -30,6 +30,49 @@ object InboxRoute {
         data object None : RowTarget
     }
 
+    /** #EXP-2974 NEEDS YOU FIRST (`needsYou`): the waiting questions and plans
+     *  over the notifications. */
+    object NeedsYouSpec {
+        const val MAX = 2
+        const val TITLE = "Needs you"
+        const val VIEW_ALL = "View all"
+        const val UPDATES = "Updates"
+        const val PLAN = "Plan"
+        const val QUESTION = "Question"
+        const val SEPARATOR = " · "
+        const val SECTION_ID = "inbox-needs-you"
+        const val ROW_ID = "inbox-needs-you-row"
+        const val VIEW_ALL_ID = "inbox-needs-you-all"
+        const val UPDATES_ID = "inbox-updates"
+    }
+
+    data class NeedsYouRow(val messageId: String, val icon: String, val label: String, val title: String, val age: String)
+
+    /** [count] = every listed waiting row, [rows] = the newest of them. */
+    data class NeedsYouSection(val count: Int, val rows: List<NeedsYouRow>)
+
+    /** The section of team [teamId]'s inbox (null = every team), null = none.
+     *  [rows] = THE needs-you fold's, newest first; [teamOf] null = the
+     *  Assistant's, listed in every team. */
+    fun inboxNeedsYou(rows: List<NeedsYou.Row>, teamId: String?, teamOf: (NeedsYou.Row) -> String?): NeedsYouSection? {
+        val listed = rows.filter { row -> teamId == null || teamOf(row).let { it == null || it == teamId } }
+        if (listed.isEmpty()) return null
+        return NeedsYouSection(
+            count = listed.size,
+            rows = listed.take(NeedsYouSpec.MAX).map { row ->
+                val plan = row.kind == NeedsYou.Kind.Plan
+                NeedsYouRow(
+                    messageId = row.messageId,
+                    icon = if (plan) Dock.Icons.PLAN else Dock.Icons.QUESTION,
+                    label = listOf(if (plan) NeedsYouSpec.PLAN else NeedsYouSpec.QUESTION, row.chat.trim())
+                        .filter { it.isNotEmpty() }.joinToString(NeedsYouSpec.SEPARATOR),
+                    title = row.title,
+                    age = row.age,
+                )
+            },
+        )
+    }
+
     /** The issue-less types an inbox lists. */
     private val SESSION_ROW_TYPES = setOf(
         DomainContract.notificationTypeAgentMessage,

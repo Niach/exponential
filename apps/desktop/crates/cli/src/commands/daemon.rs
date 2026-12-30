@@ -44,12 +44,16 @@ fn run_daemon(args: &[String]) -> CommandResult {
     let kinds = super::backends::kinds();
     // #AOS-2: the Agent page pairs an ARC through the tray's pairing.
     #[cfg(unix)]
-    runner::pages::set_arc_pairing(std::sync::Arc::new(super::tray::PagesArc));
+    runner::pages::set_arc_pairing(std::sync::Arc::new(super::tray::PagesArc::default()));
     match backend {
         Some(id) => runner::machine::worker(&kinds, &id, label_flag),
         // #EXP-2751: the machine's backends as `backends.json` lists them,
         // and (#AOS-1) the local backend every machine runs.
-        None => runner::machine::host(&kinds, label_flag),
+        None => {
+            // #EXP-2807: an older, separate arcd moves in by itself.
+            super::arc_migrate::watch(&context::data_dir());
+            runner::machine::host(&kinds, label_flag)
+        }
     }
 }
 
@@ -581,17 +585,24 @@ mod windows {
         win::start_service(&launcher, log, &args).with_context(|| format!("start {}", launcher.display()))
     }
 
-    /// Ends the launcher and the daemon, whoever started it, and waits.
+    /// Ends every launcher and the daemon, whoever started it, and waits. A
+    /// launcher that waited for the first one's place is asked as well.
     fn stop() -> anyhow::Result<()> {
         let data_dir = context::data_dir();
-        let service = win::stop_service();
         let until = Instant::now() + STOP_WAIT;
-        while let Some(pid) = super::daemon_pid(&data_dir) {
-            if !service {
-                win::request_stop(pid);
+        loop {
+            let service = win::stop_service();
+            let daemon = super::daemon_pid(&data_dir);
+            match daemon {
+                Some(pid) if !service => drop(win::request_stop(pid)),
+                None if !win::launcher_runs() => break,
+                _ => {}
             }
             if Instant::now() >= until {
-                bail!("the running daemon (pid {pid}) does not stop");
+                match daemon {
+                    Some(pid) => bail!("the running daemon (pid {pid}) does not stop"),
+                    None => bail!("the service does not stop"),
+                }
             }
             std::thread::sleep(Duration::from_millis(500));
         }
@@ -625,7 +636,13 @@ mod windows {
 
     /// The installer's other files beside `exe` (`exponential uninstall`).
     pub fn remove_beside(exe: &Path) {
-        for name in [runner_service::EXE, "arcd.cmd"] {
+        let mut names = vec![runner_service::EXE, "arcd.cmd"];
+        if exe.parent().is_some_and(is_installers) {
+            // Microsoft's, which ARC's installer brings for the speech
+            // (arc.nsi). In any other folder they may be another program's.
+            names.extend(["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll"]);
+        }
+        for name in names {
             let path = exe.with_file_name(name);
             if path.exists() {
                 if let Err(err) = std::fs::remove_file(&path) {
@@ -635,8 +652,27 @@ mod windows {
         }
     }
 
+    /// Whether `dir` is where ARC-Setup.exe installs, which holds only ours.
+    fn is_installers(dir: &Path) -> bool {
+        let Some(installs) = dirs::data_local_dir().map(|local| local.join(r"Programs\Exponential CLI")) else { return false };
+        matches!((dir.canonicalize(), installs.canonicalize()), (Ok(dir), Ok(installs)) if dir == installs)
+    }
+
     #[cfg(test)]
     mod tests {
+        /// `EXP_INSTALL_DIR`, or a download started from a shared folder.
+        #[test]
+        fn another_folders_runtime_files_stay() {
+            let dir = std::env::temp_dir().join(format!("exp-beside-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            for name in ["arcd.cmd", "vcruntime140.dll"] {
+                std::fs::write(dir.join(name), "").unwrap();
+            }
+            super::remove_beside(&dir.join("exponential.exe"));
+            assert!(!dir.join("arcd.cmd").exists() && dir.join("vcruntime140.dll").exists());
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
         #[test]
         fn the_start_entry_reads_back_as_written() {
             let line = super::command_line(

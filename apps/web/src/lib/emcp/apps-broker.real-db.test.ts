@@ -9,7 +9,7 @@ import { hashOAuthToken } from "@/lib/auth/oauth-token-hash"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { and, eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { appAccess, apps, appRecords, comments, devices, events, issues, mcpCalls, mcpGrants, mcpServers, sessions, teamMembers, teams } from "@/db/schema"
+import { appAccess, apps, appRecords, comments, devices, events, issues, mcpCalls, mcpSignIns, mcpServers, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 import { createTestBoard } from "@/test/factories"
 import { VIA_APP_RECORDS_FUNCTION, type ViaAppCall } from "@exp/domain-contract/via-app"
@@ -29,7 +29,7 @@ vi.mock(`@/lib/conversion/events`, () => ({ recordConversionEvent: async () => {
 
 const ready = await probeRealDb(`
   SELECT EXISTS (SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'mcp_grants' AND column_name = 'all_apps') AS ok
+    WHERE table_name = 'mcp_sign_ins' AND column_name = 'all_apps') AS ok
 `)
 if (!ready.ok) console.info(`[apps-broker.real-db] skipped: ${ready.reason}`)
 
@@ -58,8 +58,8 @@ async function client(userId: string): Promise<{ clientId: string; token: string
     VALUES (${clientId}, 'Test client', ${clientId}, ARRAY['http://localhost/cb'], 'none', false, now(), now())
   `)
   await db.execute(sql`
-    INSERT INTO oauth2_access_tokens (id, token, client_id, user_id, scopes, expires_at, created_at)
-    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
+    INSERT INTO oauth2_access_tokens (id, token, client_id, authorization_code_id, user_id, scopes, expires_at, created_at)
+    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
   `)
   made.clients.push(clientId)
   return { clientId, token }
@@ -128,7 +128,7 @@ async function world(opts: { grantComments?: boolean } = {}) {
 }
 
 async function grant(userId: string, clientId: string, teamId: string, access: `read` | `full`) {
-  await db.insert(mcpGrants).values({ userId, clientId, kind: `apps`, teamIds: [teamId], allApps: true, access })
+  await db.insert(mcpSignIns).values({ userId, clientId, authorizationCodeId: clientId, kind: `apps`, teamIds: [teamId], allApps: true, access })
 }
 
 let rpcId = 0
@@ -169,7 +169,8 @@ afterAll(async () => {
 describe.skipIf(!ready.ok)(`/api/mcp/apps end to end (real db)`, () => {
   it(`a token without an apps grant gets 403; no token gets 401`, async () => {
     const w = await world()
-    const { token } = await client(w.owner)
+    const { clientId, token } = await client(w.owner)
+    await db.insert(mcpSignIns).values({ userId: w.owner, clientId, authorizationCodeId: clientId, kind: `builtin`, allTeams: true })
     const refused = await rpc(token, `tools/list`)
     expect(refused.status).toBe(403)
     expect(refused.body.error?.message).toContain(`no apps grant`)
@@ -432,7 +433,7 @@ describe.skipIf(!ready.ok)(`/api/mcp/apps end to end (real db)`, () => {
 
 describe.skipIf(!ready.ok)(`the apps consent (real db, VAPP-182)`, () => {
   it(`offers the member's apps with tool counts and upstream states, clamps and writes the grant`, async () => {
-    const { appsConsentTree, clampAppsSelection, writeAppsGrant } = await import(`./apps-consent`)
+    const { appsConsentTree, appsLimits, clampAppsSelection } = await import(`./apps-consent`)
     const w = await world()
     const tree = await appsConsentTree(w.owner)
     const team = tree.find((t) => t.id === w.teamId)!
@@ -449,11 +450,11 @@ describe.skipIf(!ready.ok)(`the apps consent (real db, VAPP-182)`, () => {
 
     // The grant is what the endpoint reads: a read grant lists read tools only.
     const { clientId, token } = await client(w.owner)
-    await writeAppsGrant(w.owner, clientId, selection!)
+    await db.insert(mcpSignIns).values({ userId: w.owner, clientId, authorizationCodeId: clientId, ...appsLimits(selection!) })
     expect(toolNames((await rpc(token, `tools/list`)).body)).toEqual([`timesheet__find_customer`, `timesheet__list_entries`])
-    await writeAppsGrant(w.owner, clientId, { ...selection!, access: `full` })
-    expect(toolNames((await rpc(token, `tools/list`)).body)).toHaveLength(4)
-    expect(await db.select().from(mcpGrants).where(eq(mcpGrants.clientId, clientId))).toHaveLength(1)
+    // Another sign-in of the same client at Full changes nothing here.
+    await db.insert(mcpSignIns).values({ userId: w.owner, clientId, authorizationCodeId: `${clientId}-2`, ...appsLimits({ ...selection!, access: `full` }) })
+    expect(toolNames((await rpc(token, `tools/list`)).body)).toHaveLength(2)
   })
 })
 

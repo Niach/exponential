@@ -252,6 +252,24 @@ public enum TeamSetup {
         }
     }
 
+    /// The people step's buttons (`peopleNavCases`, #EXP-2973).
+    public struct PeopleNav: Equatable, Sendable {
+        public let primary: String?
+        public let skip: Bool
+
+        public init(primary: String?, skip: Bool) {
+            self.primary = primary
+            self.skip = skip
+        }
+    }
+
+    /// The empty form only skips; a copied link counts as inviting, so it
+    /// just continues.
+    public static func peopleNav(count: Int, linkCopied: Bool) -> PeopleNav {
+        if count == 0, !linkCopied { return PeopleNav(primary: nil, skip: true) }
+        return PeopleNav(primary: primaryLabel(.people, count: count), skip: count > 0)
+    }
+
     // MARK: - Devices step
 
     public struct Device: Equatable, Sendable {

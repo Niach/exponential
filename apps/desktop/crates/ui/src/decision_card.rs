@@ -90,6 +90,110 @@ pub(crate) fn open_front(asks: &[&str], cx: &App) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
+// Arrivals while reading (#EXP-2974, decision-card.json)
+// ---------------------------------------------------------------------------
+
+/// THE collected row's id in the band (a banner DockCard).
+pub(crate) const COLLECTED_ROW_ID: &str = "collected";
+
+/// One open chat view's arrivals (never synced): the asks that landed while
+/// its reader was off the tail.
+pub(crate) struct BandArrivals {
+    opened_at: i64,
+    previous: Vec<String>,
+    collected: Vec<String>,
+}
+
+impl BandArrivals {
+    pub(crate) fn new(opened_at: i64) -> Self {
+        Self { opened_at, previous: Vec::new(), collected: Vec::new() }
+    }
+
+    /// Settles the band's waiting `asks` (id, created at; oldest first) for
+    /// this frame and returns the collected ones. The front stays the
+    /// band's own ([`bring_front`]); a front that is collected was asked for
+    /// (a link, Needs you, a press) and opens.
+    pub(crate) fn settle(&mut self, asks: &[(String, i64)], following: bool, window: &Window, cx: &mut App) -> Vec<String> {
+        let front = cx.try_global::<DecisionBand>().and_then(|band| band.front.clone());
+        let ids: Vec<domain::decision_card::ArrivingAsk> =
+            asks.iter().map(|(id, created_at)| domain::decision_card::ArrivingAsk { id, created_at: *created_at }).collect();
+        // Asked for: the front names a card that is collected or lands now.
+        let open = front.as_deref().filter(|id| self.collected.iter().any(|one| one == id) || !self.previous.iter().any(|one| one == id));
+        let shown = front
+            .as_deref()
+            .filter(|id| asks.iter().any(|(one, _)| one == id))
+            .or_else(|| asks.iter().rev().map(|(id, _)| id.as_str()).find(|id| !self.collected.iter().any(|one| one == id)));
+        let editing = following && !self.collected.is_empty() && shown.is_some_and(|id| card::editing(id, window, cx));
+        let next = domain::decision_card::decision_arrivals(domain::decision_card::DecisionArrivalsInput {
+            asks: &ids,
+            opened_at: self.opened_at,
+            previous: &self.previous,
+            collected: &self.collected,
+            front: front.as_deref(),
+            following,
+            editing,
+            open,
+            review: false,
+        });
+        // Back at the tail with collected asks: the newest opens, or the
+        // card being filled in stays.
+        let released = following && self.collected.iter().any(|id| asks.iter().any(|(one, _)| one == id));
+        if released && next.front != front {
+            cx.default_global::<DecisionBand>().front = next.front;
+        }
+        self.previous = asks.iter().map(|(id, _)| id.clone()).collect();
+        self.collected = next.collected;
+        self.collected.clone()
+    }
+
+    /// The collected row was pressed: its newest ask is the front card.
+    pub(crate) fn review(&mut self, cx: &mut App) {
+        if let Some(newest) = std::mem::take(&mut self.collected).pop() {
+            bring_front(&newest, cx);
+        }
+    }
+}
+
+/// THE collected row of `asks` (oldest first): a banner DockCard whose
+/// `Review` ([`collected_review_button`]) opens the newest.
+pub(crate) fn collected_dock_row(asks: &[&SessionChatRow], cx: &App) -> Option<DockRow> {
+    let words: Vec<(DecisionKind, String)> = asks
+        .iter()
+        .map(|row| {
+            let model = model_of(row, cx);
+            (model.kind, model.title)
+        })
+        .collect();
+    let row = domain::decision_card::collected_row(&words)?;
+    Some(DockRow {
+        id: COLLECTED_ROW_ID.to_string(),
+        kind: DockKind::Banner,
+        tint: DockTint::Warning,
+        icon: row.icon,
+        label: row.label,
+        caption: None,
+        meta: None,
+        title: row.title,
+        expandable: false,
+        action: Some(DECISION_CARD.copy.review.clone()),
+    })
+}
+
+/// The collected row's action, as every banner's.
+pub(crate) fn collected_review_button(on_review: impl Fn(&mut App) + 'static) -> AnyElement {
+    Button::new(SharedString::from(DECISION_CARD.test_ids.collected.clone()))
+        .outline()
+        .small()
+        .cursor_pointer()
+        .label(DECISION_CARD.copy.review.clone())
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            on_review(cx);
+        })
+        .into_any_element()
+}
+
+// ---------------------------------------------------------------------------
 // The model off a row
 // ---------------------------------------------------------------------------
 
@@ -1463,6 +1567,36 @@ mod tests {
         }
         // The headless app's leak check would fail the views still alive.
         std::mem::forget(cx);
+    }
+
+    /// #EXP-2974: reading collects; Review, a link and the tail open.
+    #[gpui::test]
+    fn arrivals_collect_while_reading(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let asks = |ids: &[&str]| -> Vec<(String, i64)> { ids.iter().map(|id| (id.to_string(), 2_000)).collect() };
+            let mut band = BandArrivals::new(1_000);
+            assert!(band.settle(&asks(&["a"]), true, window, cx).is_empty());
+            assert_eq!(band.settle(&asks(&["a", "b"]), false, window, cx), ["b"]);
+            assert_eq!(band.settle(&asks(&["a", "b", "c"]), false, window, cx), ["b", "c"]);
+            // A link to a collected ask opens that one.
+            bring_front("b", cx);
+            assert_eq!(band.settle(&asks(&["a", "b", "c"]), false, window, cx), ["c"]);
+            assert_eq!(open_front(&["a", "b"], cx).as_deref(), Some("b"));
+            // Review opens the newest.
+            band.review(cx);
+            assert!(band.settle(&asks(&["a", "b", "c"]), false, window, cx).is_empty());
+            assert_eq!(open_front(&["a", "b", "c"], cx).as_deref(), Some("c"));
+            // Back at the tail: the newest opens.
+            assert_eq!(band.settle(&asks(&["a", "b", "c", "d"]), false, window, cx), ["d"]);
+            assert!(band.settle(&asks(&["a", "b", "c", "d"]), true, window, cx).is_empty());
+            assert_eq!(open_front(&["a", "b", "c", "d"], cx).as_deref(), Some("d"));
+            // A card being filled in keeps its place.
+            assert_eq!(band.settle(&asks(&["a", "b", "c", "d", "e"]), false, window, cx), ["e"]);
+            card::seed_draft("d", 0, &[(card::QUESTION_KEY, &["Yes"])], cx);
+            assert!(band.settle(&asks(&["a", "b", "c", "d", "e"]), true, window, cx).is_empty());
+            assert_eq!(open_front(&["a", "b", "c", "d", "e"], cx).as_deref(), Some("d"));
+        });
     }
 
     #[gpui::test]

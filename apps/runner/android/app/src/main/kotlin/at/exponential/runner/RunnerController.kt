@@ -2,10 +2,8 @@ package at.exponential.runner
 
 import at.exponential.engine.ffi.AppInstance
 import at.exponential.engine.ffi.CallResult
-import at.exponential.engine.ffi.ConsentAnswer
 import at.exponential.engine.ffi.Engine
 import at.exponential.engine.ffi.EngineException
-import at.exponential.engine.ffi.GrantValue
 import at.exponential.engine.ffi.Presentation
 import at.exponential.engine.ffi.RunnerFormFactor
 import at.exponential.engine.ffi.Vault
@@ -13,19 +11,19 @@ import at.exponential.engine.ffi.WindowHost
 import at.exponential.engine.ffi.runnerFailure
 import at.exponential.engine.ffi.runnerPackage
 import at.exponential.engine.ffi.runnerToast
+import at.exponential.ui.host.ExpressActionPlan
 import at.exponential.ui.json.JsonValue
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.util.UUID
 
 /** The runner's surfaces (runner.json `SURFACES`). */
 object RunnerSurfaces {
     const val APP = "app"
-    const val CONSENT = "consent"
-    const val PERMISSIONS = "permissions"
     const val TOAST = "toast"
 }
 
@@ -40,17 +38,15 @@ interface RunnerPainter {
     /** Surface `app` = the package's template [screen] with the data `{params}`. */
     fun open(packageId: String, screen: String, params: Map<String, String>)
 
-    /** One of the runner's own surfaces from its components (+ data model). */
-    fun paint(surface: String, componentsJson: String, dataJson: String? = null)
-
-    fun close(surface: String)
+    /** One of the runner's own surfaces from its components. */
+    fun paint(surface: String, componentsJson: String)
 }
 
 /**
  * The runner's glue (runner.json "HOW A RUNNER WORKS"): ONE Engine
  * `AppInstance` for the bundled package, its lifecycle driven by the
- * activity, every app call through the instance, the consent / permissions /
- * toast surfaces, and the form factor the shell is derived for. Engine calls
+ * activity, every app call through the instance, the toast
+ * surface, and the form factor the shell is derived for. Engine calls
  * run on [worker] (capabilities block and refuse the main thread); painting
  * hops to the main thread through [main].
  */
@@ -79,7 +75,6 @@ class RunnerController(
     @Volatile private var current: Pair<String, Map<String, String>>? = null
     @Volatile private var formFactor: RunnerFormFactor? = null
     @Volatile private var derived: JsonValue? = null
-    private var pendingConsent: CompletableDeferred<ConsentAnswer>? = null
     private val sources = ArrayList<Pair<String, (JsonValue?) -> Unit>>()
 
     /** VAPP-271: the app's files (the store the Engine was handed) + its app id. */
@@ -103,7 +98,7 @@ class RunnerController(
             is BundleLoad.Ready -> bundle
         }
         val app = try {
-            engine(ready.config).load(ready.packageFile)
+            engine(ready.config).loadApp(ready.packageFile, ready.config.id)
         } catch (e: EngineException.Load) {
             return fail(if (e.kind == "signature") "signature" else "invalid")
         } catch (e: EngineException) {
@@ -173,26 +168,12 @@ class RunnerController(
 
     /**
      * Step 4: one of the app's function calls through the instance:
-     * `records_*`, `app_navigate`, capabilities through the broker. `Ask`
-     * paints `consent` and waits for its `consent.answer`; `Refused` paints
-     * `toast`. The value, or null when refused.
+     * `records_*`, `app_navigate`, the device calls its ports allow.
+     * `Refused` paints `toast`. The value, or null when refused.
      */
     suspend fun call(name: String, args: JsonValue.Obj): JsonValue? {
         val app = instance ?: return null
-        val argsJson = args.json
-        var result = withContext(worker) { app.call(name, argsJson, newIds(name, args)) }
-        while (result is CallResult.Ask) {
-            val ask = result
-            val answer = CompletableDeferred<ConsentAnswer>()
-            synchronized(this) {
-                pendingConsent?.complete(ConsentAnswer.DISMISS)
-                pendingConsent = answer
-            }
-            main { painter.paint(RunnerSurfaces.CONSENT, ask.sheet.componentsJson, ask.sheet.dataJson) }
-            val picked = answer.await()
-            main { painter.close(RunnerSurfaces.CONSENT) }
-            result = withContext(worker) { app.answerConsent(name, argsJson, ask.verdictJson, picked) }
-        }
+        val result = withContext(worker) { app.call(name, args.json, newIds(name, args)) }
         return when (result) {
             is CallResult.Value -> {
                 if (name.startsWith("records_")) withContext(worker) { refreshSources() }
@@ -202,8 +183,48 @@ class RunnerController(
                 toast(result.message)
                 null
             }
-            is CallResult.Ask -> null
         }
+    }
+
+    /**
+     * A press of an action: the Engine runs it on [worker] (its
+     * device reads, then its records as one batch), so what is left for genUI
+     * is the surface's data; its device calls, toasts and screen follow. A
+     * failure is a toast; the picker the person closed says nothing.
+     */
+    suspend fun action(name: String, args: Map<String, JsonValue>): Result<ExpressActionPlan> {
+        val app = instance ?: return Result.failure(IllegalStateException("no action $name"))
+        val landed = try {
+            withContext(worker) { app.action(name, JsonValue.Obj(args).json, LocalDate.now().toString()).also { refreshSources() } }
+        } catch (e: Exception) {
+            return Result.failure(refused(e))
+        }
+        return Result.success(
+            ExpressActionPlan(sets = landed.sets.map { it.path to JsonValue.parse(it.valueJson) }) {
+                scope.launch {
+                    val end = try {
+                        withContext(worker) { app.finishAction(landed.afterJson) }
+                    } catch (e: Exception) {
+                        refused(e)
+                        return@launch
+                    }
+                    for (components in end.toasts) main { painter.paint(RunnerSurfaces.TOAST, components) }
+                    end.navigate?.let { call("app_navigate", JsonValue.Obj(mapOf("screen" to JsonValue.Str(it.screen), "params" to JsonValue.parse(it.paramsJson)))) }
+                }
+            },
+        )
+    }
+
+    /** The toast of a failed action: the Engine's reason, or its plain words for anything else (a Rust panic). */
+    private fun refused(e: Exception): Exception {
+        if (e is CancellationException) throw e
+        val reason = when (e) {
+            is EngineException.Failure -> e.reason
+            is EngineException -> e.message.orEmpty()
+            else -> "failed"
+        }
+        toast(reason)
+        return IllegalStateException(reason)
     }
 
     /** The uuids a call's creates take: one for an upsert without an id, one per write of a batch. */
@@ -215,55 +236,18 @@ class RunnerController(
 
     /**
      * Step 5: the events the runner handles itself (true = handled):
-     * `runner.navigate {screen, params?}`, `runner.permissions`, `consent.toggle
-     * {scope}`, `consent.answer {answer}`.
+     * `runner.navigate {screen, params?}`.
      */
     fun onEvent(name: String, context: JsonValue): Boolean {
-        when (name) {
-            "runner.navigate" -> {
-                val screen = context["screen"]?.string ?: return true
-                // genUI's `app_navigate {screen, params}` arrives here too: the params open the screen.
-                val args = buildMap {
-                    put("screen", JsonValue.Str(screen))
-                    context["params"]?.obj?.let { put("params", JsonValue.Obj(it)) }
-                }
-                scope.launch { call("app_navigate", JsonValue.Obj(args)) }
-            }
-            "runner.permissions" -> scope.launch { withContext(worker) { paintPermissions() } }
-            "consent.toggle" -> {
-                val scopeId = context["scope"]?.string ?: return true
-                scope.launch { withContext(worker) { toggle(scopeId) } }
-            }
-            "consent.answer" -> {
-                val answer = when (context["answer"]?.string) {
-                    "allow" -> ConsentAnswer.ALLOW
-                    "once" -> ConsentAnswer.ONCE
-                    "deny" -> ConsentAnswer.DENY
-                    else -> ConsentAnswer.DISMISS
-                }
-                synchronized(this) {
-                    pendingConsent?.complete(answer)
-                    pendingConsent = null
-                }
-            }
-            else -> return false
+        if (name != "runner.navigate") return false
+        val screen = context["screen"]?.string ?: return true
+        // genUI's `app_navigate {screen, params}` arrives here too: the params open the screen.
+        val args = buildMap {
+            put("screen", JsonValue.Str(screen))
+            context["params"]?.obj?.let { put("params", JsonValue.Obj(it)) }
         }
+        scope.launch { call("app_navigate", JsonValue.Obj(args)) }
         return true
-    }
-
-    private fun paintPermissions() {
-        val app = instance ?: return
-        val sheet = app.permissionsSheetJson()
-        main { painter.paint(RunnerSurfaces.PERMISSIONS, sheet) }
-    }
-
-    /** The Switch's gesture: granted → revoke, else granted (the ConsentUi write), then repaint. */
-    private fun toggle(scopeId: String) {
-        val app = instance ?: return
-        val granted = JsonValue.parse(app.grantsJson())[scopeId]?.string == "granted"
-        runCatching { app.setGrant(scopeId, if (granted) null else GrantValue.GRANTED) }
-            .onFailure { toast(it.message ?: "") }
-        paintPermissions()
     }
 
     private fun toast(message: String) {

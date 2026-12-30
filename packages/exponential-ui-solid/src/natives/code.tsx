@@ -186,7 +186,7 @@ export function CodeBlockNative(props: NativeProps): JSX.Element {
                         <Show when={who()}>
                           <span {...part.at(`blameAvatar`, i)} role="img" aria-label={str(who()!.author) || undefined}>
                             <span class="xui-codeblock-avatar" style={(() => {
-                              const tint = avatarTint(str(who()!.seed), str(who()!.author))
+                              const tint = avatarTint(ctx.mode, str(who()!.seed), str(who()!.author))
                               return tint ? css(tint) : undefined
                             })()}>
                               {avatarInitials(str(who()!.author))}

@@ -14,11 +14,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.Dock
 import com.exponential.app.domain.SessionTree
+import com.exponential.app.ui.components.CollectedReviewButton
 import com.exponential.app.ui.components.DecisionActions
 import com.exponential.app.ui.components.DecisionAsk
 import com.exponential.app.ui.components.DecisionCardView
 import com.exponential.app.ui.components.DecisionDrafts
 import com.exponential.app.ui.components.DockPile
+import com.exponential.app.ui.components.collectedDockRow
 import com.exponential.app.ui.components.foldedRow
 import com.exponential.app.ui.theme.AppBackground
 import kotlinx.serialization.json.Json
@@ -159,4 +161,11 @@ internal fun SpecimenFoldedPile() {
         ),
     ) + foldedRow(DecisionAsk(SPECIMEN_FOLDED))
     DockPile(rows = rows, expanded = true, onExpandedChange = {}, onOpen = {})
+}
+
+/** #EXP-2974: a plan and a question that arrived while reading, one row. */
+@Composable
+internal fun SpecimenCollectedRow() {
+    val rows = listOfNotNull(collectedDockRow(listOf(DecisionAsk(SPECIMEN_FOLDED), DecisionAsk(QUESTION))))
+    DockPile(rows = rows, expanded = true, onExpandedChange = {}, onOpen = {}, action = { CollectedReviewButton {} })
 }

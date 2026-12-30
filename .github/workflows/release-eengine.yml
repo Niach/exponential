@@ -68,7 +68,7 @@ jobs:
           restore: 'false'
       - name: Cargo tests (the Engine, every feature)
         working-directory: apps/desktop
-        run: cargo test --no-fail-fast --locked -p eengine -p eengine-ffi --features eengine/sqlite,eengine/hub,eengine-ffi/hub
+        run: cargo test --no-fail-fast --locked -p eengine -p eengine-ffi --features eengine/sqlite
       - name: A git consumer builds (docs/libraries.md, the git-tag policy)
         run: scripts/libs/git-consumer-smoke.sh eengine "$GITHUB_SHA"
       - name: eengine-ffi's committed bindings match the generator

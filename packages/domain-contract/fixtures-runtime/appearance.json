@@ -1,0 +1,38 @@
+{
+  "storageKey": "exp.appearance",
+  "label": "Appearance",
+  "description": "On this device.",
+  "options": [
+    {
+      "value": "light",
+      "label": "Light"
+    },
+    {
+      "value": "dark",
+      "label": "Dark"
+    },
+    {
+      "value": "system",
+      "label": "System"
+    }
+  ],
+  "default": "dark",
+  "available": {
+    "web": false,
+    "desktop": false,
+    "ios": false,
+    "android": false
+  },
+  "testIds": {
+    "row": "appearance",
+    "option": "appearance-{value}"
+  },
+  "ink": {
+    "contrast": 3,
+    "stepPercent": 2,
+    "nearWhite": {
+      "min": 240,
+      "spread": 8
+    }
+  }
+}

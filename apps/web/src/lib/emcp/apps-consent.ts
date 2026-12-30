@@ -3,13 +3,14 @@
 // member's, the apps whose head version exposes tools this member could
 // see at Full, each with its tool count and the upstreams it declares (the
 // member's own connection to each), plus the member's cap from the access
-// policy. `grantApps` writes the `apps` row of `mcp_grants`.
+// policy. `appsLimits` = what the sign-in's `mcp_sign_ins` row holds.
 import { and, asc, eq, inArray } from "drizzle-orm"
 import { type GrantAccess, type Level } from "@exp/emcp/access"
 import { resolveUpstreamServer, type UpstreamState } from "@exp/emcp/upstream"
 import { db } from "@/db/connection"
-import { appUpstreamBindings, mcpCredentials, mcpGrants, mcpServers, teamMembers, teams } from "@/db/schema"
+import { appUpstreamBindings, mcpCredentials, mcpServers, teamMembers, teams } from "@/db/schema"
 import { brokerTools } from "@/lib/emcp/apps-broker"
+import type { SignInLimits } from "@/lib/emcp/sign-ins"
 import { connectionFor, type McpConnectionStatus } from "@/lib/emcp/upstream/credentials"
 
 /** A member's stored connection as an upstream.json state (`callable` =
@@ -139,21 +140,11 @@ export async function clampAppsSelection(userId: string, input: AppsSelection): 
   return appIds.length ? { teamId: team.id, allApps: false, appIds, access: input.access } : null
 }
 
-/** Write (or replace) the client's `apps` grant. */
-export async function writeAppsGrant(userId: string, clientId: string, selection: AppsSelection): Promise<void> {
-  const values = {
-    allTeams: false,
-    teamIds: [selection.teamId],
-    boardIds: [],
-    allApps: selection.allApps,
-    appIds: selection.appIds,
-    access: selection.access,
-  }
-  await db
-    .insert(mcpGrants)
-    .values({ userId, clientId, kind: `apps`, ...values })
-    .onConflictDoUpdate({
-      target: [mcpGrants.userId, mcpGrants.clientId, mcpGrants.kind],
-      set: { ...values, updatedAt: new Date() },
-    })
-}
+/** The `mcp_sign_ins` limits of an apps selection. */
+export const appsLimits = (selection: AppsSelection): SignInLimits => ({
+  kind: `apps`,
+  teamIds: [selection.teamId],
+  allApps: selection.allApps,
+  appIds: selection.appIds,
+  access: selection.access,
+})

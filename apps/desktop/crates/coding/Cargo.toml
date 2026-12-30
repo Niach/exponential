@@ -128,6 +128,12 @@ harness = false
 name = "exp_remote_sandbox"
 harness = false
 
+# #EXP-2932: the helper `install_git_helper` leaves on Windows, found by the
+# git of the app, its children and its sessions (the binary is the helper too).
+[[test]]
+name = "git_helper_windows"
+harness = false
+
 # #EXP-2820: a host's spawn policy as installed (its own main runs
 # `run_env::install` first, as the app's and the CLI's do).
 [[test]]

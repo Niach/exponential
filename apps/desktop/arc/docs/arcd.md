@@ -49,10 +49,16 @@ brings its pairing over, so the phone and the ARC keep working unpaired:
 4. The pairing joins `backends.json`, beside the account the daemon serves
    already. The daemon restarts into one worker per backend.
 
-It runs only when asked for. While the daemon hosts sessions it refuses
-(`--now` overrides: they continue after the restart). When a step fails it puts
-everything back.
-`--rollback` does that later, with the voices and device list of today. What
+The installed service does this by itself, soon after it starts and once no
+session runs in it, when the older arcd's own service is installed; files
+alone stay where they are. A move that fails is tried again with the next version;
+one that was cut off is put back at the next start and then done again. By
+hand, `arcd migrate` refuses while the daemon hosts sessions (`--now`
+overrides: they continue after the restart). When a step fails it puts
+everything back. A pairing with a person this runner is paired with already is
+not copied: it goes away with the older arcd.
+`--rollback` does that later, with the voices and device list of today, and
+the service leaves the older arcd alone from then on. What
 a drop-in of the old unit set no longer applies; the dry run lists them.
 
 ## Agent login
@@ -134,7 +140,7 @@ The agent gets an MCP server `arc` (emcp, local, a bearer token per run):
 
 | Tool | What |
 | --- | --- |
-| `show` | `target: "arc"` (`"charm"` too): keeps the latest surface and lays it out through eui-micro into DISPLAY messages; `surface: null` clears it (LOCAL `display.clear`). The ARC gets a keyframe on every new session and on LOCAL `display.refresh` |
+| `show` | `target: "arc"` (`"charm"` too): keeps the latest surface and lays it out through eui-micro into DISPLAY messages, sent inside the session (amendments 31); `surface: null` clears it (LOCAL `display.clear`). The ARC gets a keyframe on every new session and on LOCAL `display.refresh` |
 | `tasks_list`, `tasks_add`, `tasks_update` | The ARC's task list (until #ARC-7); changes go out as a `tasks` glance |
 | `ci_report` | A CI run's state, shown as the `ci` glance |
 | `generate_ui` | #ARC-27: an `<a2ui>` Express block, checked by eui-core's compiler (genui-model.json `tool`). Not listed while Interface is Off |

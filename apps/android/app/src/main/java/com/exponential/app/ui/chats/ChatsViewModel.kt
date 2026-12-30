@@ -645,7 +645,7 @@ internal fun needsYouEntries(
             ?: return@mapNotNull NeedsYouEntry(row, ask = null, loading = row.messageId !in read)
         if (message.answeredAt != null) return@mapNotNull null
         val card = if (message.locked == null) SessionTree.askRow(message) else null
-        NeedsYouEntry(row, waitingDecisionAsks(listOfNotNull(card)) { row.chat }.firstOrNull())
+        NeedsYouEntry(row, waitingDecisionAsks(listOfNotNull(card), sessionName = { row.chat }).firstOrNull())
     }
 }
 

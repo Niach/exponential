@@ -11,7 +11,7 @@ import { sql } from "drizzle-orm"
 import protocol from "@exp/emcp/fixtures/protocol.json" with { type: "json" }
 import { EVENTS_ERRORS, EVENTS_EXTENSION, SUBSCRIPTION_ID_META } from "@exp/emcp/events"
 import { db } from "@/db/connection"
-import { boards, mcpGrants, teamMembers, teams } from "@/db/schema"
+import { boards, mcpSignIns, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 
 vi.mock(`@/lib/conversion/events`, () => ({ recordConversionEvent: async () => {} }))
@@ -55,10 +55,10 @@ async function world() {
   made.clients.push(clientId)
   const token = `tok-${crypto.randomUUID()}`
   await db.execute(sql`
-    INSERT INTO oauth2_access_tokens (id, token, client_id, user_id, scopes, expires_at, created_at)
-    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
+    INSERT INTO oauth2_access_tokens (id, token, client_id, authorization_code_id, user_id, scopes, expires_at, created_at)
+    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
   `)
-  await db.insert(mcpGrants).values({ userId, clientId, kind: `builtin`, teamIds: [team!.id] })
+  await db.insert(mcpSignIns).values({ userId, clientId, authorizationCodeId: clientId, kind: `builtin`, teamIds: [team!.id] })
   const [board] = await db.insert(boards).values({ teamId: team!.id, name: `Core`, slug: `core-${id8()}`, prefix: `EV` }).returning({ id: boards.id })
   return { token, userId, clientId, teamId: team!.id, slug, boardId: board!.id }
 }

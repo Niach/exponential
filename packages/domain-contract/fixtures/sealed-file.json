@@ -1,0 +1,3012 @@
+{
+  "$comment": "#EXP-2969: SEALED FILES, the files and pictures of an encrypted chat. Reference: src/sealed-file.ts; nothing uses it yet. WHO SEALS: the sender's device, before the upload, whenever the message itself is sealed (sealed-content.json). THE FILE: `sealed = header ‖ block 0 ‖ … ‖ block n-1`. Header, 25 bytes: `EXPF` ‖ version 0x01 ‖ block size u32 BE (only 65536 is valid) ‖ fileId[16] random. Every block = ChaCha20-Poly1305(key, nonce, aad = the whole header, up to 65536 bytes of the file), so 16 bytes longer than its plaintext; nonce = block number u64 BE ‖ 00 00 00 ‖ 01 on the last block, else 00. There is always at least one block: an empty file is one empty last block, and a file of an exact multiple of the block size ends with a full last block. Sealed length = 25 + size + 16 * max(1, ceil(size / 65536)). KEYS: a new random 32-byte key and a new fileId for EVERY encryption; a retry sends the identical bytes or seals again under a new key, and a poster is a file of its own. OPENING checks in this order and stops at the first failure: the magic (`malformed`), the version (`unsupported`), the whole header and its block size (`malformed`), the listed fileId (`wrongFile`), the length the listed size gives (`length`), then each block (`refused`). A key or id of the wrong length = `malformed`. The bytes reach a download, an agent or the screen only after the LAST block opened; the stored bytes are never shown as they are. `fileCases`: byte i of the content is `(i * 31 + (i >> 8) + 7) & 255`; `sealedSha256` hashes the whole sealed file, `sealed` (hex) is there for short ones; key and fileId are base64url without padding. `refusedCases`: take the sealed bytes of `file` (or of `stored`; `replace` = these bytes, hex), apply `swap` / `repeat` ([a, b]: blocks a and b change places / a copy of block a takes the place of block b), `truncate` (keep so many bytes), `append` (hex) and `flip` (XOR 0x03 on the byte at that offset), and open them with the entry of `file`, with `key` and `size` replaced where given. A MESSAGE WITH FILES is `messages.body` = `exp-sealed:v2:<epoch>:<b64url seal>`, the grammar of sealed-content.json with another version. The seal is `push_seal` to the tree's public key with the HKDF info `message.info` in place of `exp/enet/push/1`; its plaintext is JSON `{rootId, sender, text, files: [{attachmentId, fileId, key, size, name, type, width?, height?, durationMs?, poster?: {attachmentId, fileId, key, size}}]}`. Text and files are one piece: neither can be exchanged or removed without the other. `sender` = who wrote it: a person's `author_id`, or for a session (an agent) `message.sessionSender` and its id; a message of only files has an empty `text`. Only a message with files is v2, all others stay v1; a title is never v2. A CARD or an answer with files is `{...clear, sealed: \"v2:<epoch>:<b64url seal>\"}` with the info `message.cardInfo` and the plaintext JSON `{rootId, card, files, answerFiles?}`, `card` = the full card. `answerFiles` = the attachment ids of the files that came with the ANSWER, beside `files` and never inside `card`; every other file is the card's own, and without the field all are. A reader takes the ids that are among the files, once each, in the order of `files`, and nothing else. Whoever answers keeps the card's files and pictures. THE CLEAR PART (`clearCases`) is sealed-content.json's, but `pictures` is in it only on a result (kind `surface`, `result`, else the older `story`, not false): a pull request's picture check reads those labels. The writer refuses a picture or an answer's file that is not among the files. A READER lays only `message.cardOverlay` of the clear part over the opened card, the `stamps` as in sealed-content.json, and a `decision` only when it is one of `message.cardClosings`: that a plan was approved or rejected only the sealed card says, and that it starts fresh too; a clear `fresh: false` counts (the device could not). No other clear field reaches the reader, an `attachmentId` least of all, and a picture that is not among the files is left out. PICTURES IN TEXTS: the writer leaves `](upload:<label>)` as it is, and the READER points it at `/api/attachments/<id>` of the first picture with that label it kept, in the texts sealed-content.json names (a plan's `plan` and each page's `text`, any other card's `text`); a label without one stays unresolved. Every kind of content has its own info, so none opens as another, whatever version stands in front. OPENING (`messageCases`, `cardCases`; tree keys = sealed-content.json `keys`): the statuses of sealed-content.json (a version other than v1 and v2 = `unsupported`; not an object, or no `rootId`, `sender`, `text` / `card` of the right type = `refused`), plus `wrongMessage`: the row names another tree or, for a message, another author. Compared are `author_kind` and the id: under `user` the sender is `author_id` and never a session, under `agent` it is `message.sessionSender` and `author_session_id`, any other kind is wrong. An id that is null (a deleted account or session, a session's own reply) is not compared, the kind always is. The server's copies inside a chat keep both. Neither shows any text. An import that gives messages new user ids (a team import does) would turn sealed ones into `wrongMessage`, so it needs a solution before it may carry any. FILES: at least one, at most `message.maxFiles` (posters do not count); a name of at most `message.maxNameLength` code points; an attachment id is a lower-case uuid; no two objects, posters included, share an attachment, a fileId or a key. One entry that is not valid refuses ALL files (`files: null`): the text still shows, with the line `copy.filesRefused`, for a person and for an agent. NUMBERS are read by value: `640.0` and `1e3` are 640 and 1000. A size is whole and 0 to `maxFileBytes`, else the files are refused; a width, height or duration that is not whole or not 1 to `message.maxMeasure` is left out. Unknown fields are ignored. THE WRITER replaces every half of a surrogate pair with U+FFFD in every string it seals, names and card included, before it writes the JSON (`writtenCases`: `units` = the UTF-16 code units; a language whose strings cannot hold a half has nothing to do); a half written as an escape would make other readers refuse the whole message. It seals only the fields named here for a file. It adds no attachment lines to the text and the server writes none. THE SENDER keeps key and original until the message or card that came BACK opens and holds exactly the files it sealed, all named by the row (`forgetCases`, `cardForgetCases`: `files` of the first message case were sealed). SHOWING (`shownCases`): a message shows exactly the files inside it; one whose attachment the row no longer names is `gone` (no longer available); an attachment only the row names is not shown. `displayTypes`: the type is a claim of the sender. Only these exact strings are shown in place, inside an image, video or audio element and under that very type; anything else, PDF and text included, is only ever a download as `downloadType` (`typeCases`), never a page, a frame or a new tab. NAMES (`nameCases`): the name is a claim too; what a person sees and what a device writes is the cleaned one: the part after the last `/` or `\\`; without U+0000-001F, 007F-009F, 061C, 200E, 200F, 2028-202E, 2066-2069, FEFF; `: * ? \" < > |` become `_`; spaces at the start and spaces and dots at the end go; empty = `fileName.fallback`; a `_` in front when the part before the first dot (without spaces at its end) is con, prn, aux, nul, or com / lpt with one of 0-9 ¹ ² ³, in any case; longer than `fileName.maxBytes` UTF-8 bytes = whole code points cut before the extension (from the last dot, kept when at most `fileName.maxExtensionBytes` bytes), then the end trimmed again.",
+  "format": {
+    "magic": "EXPF",
+    "version": 1,
+    "headerBytes": 25,
+    "blockBytes": 65536,
+    "tagBytes": 16
+  },
+  "maxFileBytes": 52428800,
+  "message": {
+    "version": "v2",
+    "info": "exp/sealed-message/2",
+    "cardInfo": "exp/sealed-card/2",
+    "maxFiles": 25,
+    "maxNameLength": 500,
+    "maxMeasure": 2147483647,
+    "sessionSender": "session:",
+    "cardOverlay": [
+      "messageId",
+      "sessionId",
+      "issueId",
+      "pullRequestId",
+      "event",
+      "status",
+      "final",
+      "answered",
+      "answeredBy",
+      "dismissed",
+      "withdrawn",
+      "designSystem",
+      "story",
+      "result"
+    ],
+    "cardClosings": [
+      "dismissed",
+      "superseded"
+    ]
+  },
+  "fileName": {
+    "maxBytes": 200,
+    "maxExtensionBytes": 20,
+    "fallback": "file"
+  },
+  "copy": {
+    "filesRefused": "The files of this message can't be opened."
+  },
+  "displayTypes": {
+    "picture": [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+      "image/avif"
+    ],
+    "video": [
+      "video/mp4",
+      "video/quicktime",
+      "video/webm"
+    ],
+    "audio": [
+      "audio/mpeg",
+      "audio/mp4",
+      "audio/x-m4a",
+      "audio/aac",
+      "audio/ogg",
+      "audio/wav",
+      "audio/webm",
+      "audio/flac"
+    ]
+  },
+  "downloadType": "application/octet-stream",
+  "lengthCases": [
+    {
+      "size": 0,
+      "sealed": 41
+    },
+    {
+      "size": 1,
+      "sealed": 42
+    },
+    {
+      "size": 65536,
+      "sealed": 65577
+    },
+    {
+      "size": 65537,
+      "sealed": 65594
+    },
+    {
+      "size": 52428800,
+      "sealed": 52441625
+    }
+  ],
+  "fileCases": [
+    {
+      "name": "empty",
+      "size": 0,
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "fileId": "oKGio6SlpqeoqaqrrK2urw",
+      "sealedBytes": 41,
+      "sealedSha256": "36485351a3d2e882a79b190258945235d3f4bd45511f4c0f8490b4486b9f85dc",
+      "sealed": "455850460100010000a0a1a2a3a4a5a6a7a8a9aaabacadaeafba53874aadf33c8bbb575a1582481620"
+    },
+    {
+      "name": "one byte",
+      "size": 1,
+      "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+      "fileId": "p6ipqqusra6vsLGys7S1tg",
+      "sealedBytes": 42,
+      "sealedSha256": "2d34926a1c7bc31693194800b868256dd4d7155dd95776127cfa35252252008f",
+      "sealed": "455850460100010000a7a8a9aaabacadaeafb0b1b2b3b4b5b66c4f700d477836e293d54e1f9054a760ef"
+    },
+    {
+      "name": "a short text",
+      "size": 40,
+      "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+      "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+      "sealedBytes": 81,
+      "sealedSha256": "5d046586e1e406537c881d8045532485bb91c951925444e676ce9442ad24ba3c",
+      "sealed": "455850460100010000aeafb0b1b2b3b4b5b6b7b8b9babbbcbd54719fd295a706ee451ec982573db6402738b49e8b2cd71f30a28c93c68aa025b5cf2fa1cb7da7daae1f9031b7742caeb9609b48a02900c4"
+    },
+    {
+      "name": "one byte below a block",
+      "size": 65535,
+      "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+      "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+      "sealedBytes": 65576,
+      "sealedSha256": "ce738ec4966ee7418f1932b50d07d54d8fbded94249e4c963bd2c20005151cd9"
+    },
+    {
+      "name": "exactly one block",
+      "size": 65536,
+      "key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "fileId": "vL2-v8DBwsPExcbHyMnKyw",
+      "sealedBytes": 65577,
+      "sealedSha256": "2161046b853e03d21eb2576cb7adc3acdad91c392fd15f210063d3f26034896d"
+    },
+    {
+      "name": "one byte above a block",
+      "size": 65537,
+      "key": "UFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8",
+      "fileId": "w8TFxsfIycrLzM3Oz9DR0g",
+      "sealedBytes": 65594,
+      "sealedSha256": "f57639e391f17af122a51b2ea9fcd154c68f40d90e879545f4547952b3666b4f"
+    },
+    {
+      "name": "exactly two blocks",
+      "size": 131072,
+      "key": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8",
+      "fileId": "ysvMzc7P0NHS09TV1tfY2Q",
+      "sealedBytes": 131129,
+      "sealedSha256": "0b82f22fd652966aa7aa84263b69c16bc5291490aeb80cdf1dc741fdf2fb0149"
+    },
+    {
+      "name": "three blocks",
+      "size": 131073,
+      "key": "cHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo8",
+      "fileId": "0dLT1NXW19jZ2tvc3d7f4A",
+      "sealedBytes": 131146,
+      "sealedSha256": "7f9cad36f889836ff66bcf262d5867fbfabfbba84348ec035b4e844b386b142a"
+    }
+  ],
+  "refusedCases": [
+    {
+      "name": "nothing stored",
+      "file": "three blocks",
+      "truncate": 0,
+      "status": "malformed"
+    },
+    {
+      "name": "a readable file in its place",
+      "file": "three blocks",
+      "replace": "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489",
+      "status": "malformed"
+    },
+    {
+      "name": "another magic",
+      "file": "three blocks",
+      "flip": 0,
+      "status": "malformed"
+    },
+    {
+      "name": "a newer version",
+      "file": "three blocks",
+      "flip": 4,
+      "status": "unsupported"
+    },
+    {
+      "name": "a newer version with a shorter header",
+      "file": "three blocks",
+      "replace": "4558504602",
+      "status": "unsupported"
+    },
+    {
+      "name": "a cut header",
+      "file": "three blocks",
+      "truncate": 24,
+      "status": "malformed"
+    },
+    {
+      "name": "another block size",
+      "file": "three blocks",
+      "flip": 8,
+      "status": "malformed"
+    },
+    {
+      "name": "another file id in the header",
+      "file": "three blocks",
+      "flip": 9,
+      "status": "wrongFile"
+    },
+    {
+      "name": "another file's bytes",
+      "file": "three blocks",
+      "stored": "exactly two blocks",
+      "status": "wrongFile"
+    },
+    {
+      "name": "one byte short",
+      "file": "three blocks",
+      "truncate": 131145,
+      "status": "length"
+    },
+    {
+      "name": "one byte more",
+      "file": "three blocks",
+      "append": "00",
+      "status": "length"
+    },
+    {
+      "name": "the last block cut off",
+      "file": "three blocks",
+      "truncate": 131129,
+      "status": "length"
+    },
+    {
+      "name": "the last block cut off and the size changed to match",
+      "file": "three blocks",
+      "truncate": 131129,
+      "size": 131072,
+      "status": "refused"
+    },
+    {
+      "name": "another size with the same number of blocks",
+      "file": "three blocks",
+      "size": 131074,
+      "status": "length"
+    },
+    {
+      "name": "a size above the limit",
+      "file": "three blocks",
+      "size": 52428801,
+      "status": "length"
+    },
+    {
+      "name": "a changed byte in the first block",
+      "file": "three blocks",
+      "flip": 25,
+      "status": "refused"
+    },
+    {
+      "name": "a changed byte in the last block",
+      "file": "three blocks",
+      "flip": 131129,
+      "status": "refused"
+    },
+    {
+      "name": "a changed check value",
+      "file": "three blocks",
+      "flip": 131145,
+      "status": "refused"
+    },
+    {
+      "name": "two blocks swapped",
+      "file": "three blocks",
+      "swap": [
+        0,
+        1
+      ],
+      "status": "refused"
+    },
+    {
+      "name": "a block repeated",
+      "file": "three blocks",
+      "repeat": [
+        0,
+        1
+      ],
+      "status": "refused"
+    },
+    {
+      "name": "another key",
+      "file": "three blocks",
+      "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+      "status": "refused"
+    },
+    {
+      "name": "a key that is too short",
+      "file": "three blocks",
+      "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLg",
+      "status": "malformed"
+    },
+    {
+      "name": "an empty file with a changed check value",
+      "file": "empty",
+      "flip": 40,
+      "status": "refused"
+    }
+  ],
+  "messageCases": [
+    {
+      "name": "text and files",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ]
+    },
+    {
+      "name": "only files",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJrGwod4hT1rQIJyr9R20l2Kt6PX8qaGo8f3OO0hOJTgywQxwYETuoM7FP_fc9kBVLiXmU-XrUNgIDTR_fbwQ7sBlq5NXf0Gjo7neIgGZWF1zHDi9CaZDH8muS5Ya9ky8DgrMwcrGQ4khTzLIecfVOyLg9D9aMsBnVph4lt1yHTunSaR9F1HBQcTbi6zMFeNG_4Jj72NF1D_u5DVIYBwiCcuRQWtdk_rNHadviXaUwO4pqwtEMIEsIZXdwe7hUiDKF6Q72fY7_e21KnZBsSiRh5wHYV-2kRL04DLtMm5RrKEdpRh_EInuLhIr8g0bj4D105GLnbomQW_a6nZHbV5nfKJzVni1sL-UeUPJ1a7_TGHO2cmtQe_3-d0149KW8hxm3qTgTsXbJPbxXYC9K-FxKWj2DlThFGqsrUiPQOXavfM570BC5N9BrTbNDMf6WBHQ2U-gzwAtBj73ItEgKuxe3xMWdeO5tIxJhE-WHUbqR2kIbkhCiVKlyhLT0sLBG-josj5_j1Ni8PTy5r1mVw_muEpAusaxSVT2X-JFaoH7Jc_qjWjradlQw61lsw1FDUQw3C4z1oZVofOsFucVC7I6r0dovgmFk8B43-rgsEpdjNlCtIROQhJ-fE4uVaaShWLBlYTU0N_Z9piWA7dMinHPPJswcmR5Aa-4BpRQItTradZFe8Iw_6NZiFBO-AJPgSfcHSOCf_9hZFNUw2_SVpgx9S-i9F8HSDcOACxoBvBbA6K8N8jj0msQsem1nncZjBwxTymGtoPy9DfExI18ypa72BSoon2m-eFtGYB6CQVpJmhph2v6gmBde",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ]
+    },
+    {
+      "name": "the author has left",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": null,
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ]
+    },
+    {
+      "name": "unknown fields are ignored",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBFrW3nYTfCIvVbN6Nz2ABM-pKAbYgNK3ZGT7CVii1tdMqAZhXFBZqfz4n",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "width written as 640.0",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNux2wek5ixU5yipbtLFAqemoY3SU37ZWyrVCY4Fwniiw3vm",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "width written as 1e3",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDOldizyUPj5y5V9GLneNDBR8qmd5Py6wnj5TMJMqBqMhfcYw",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 1000,
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "width written as 2147483647",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDNwd-o3xO1uH0KrGK1KYGWUuP5xsSCStSyZRIJJ_pGGu5WfHxsJDj3IGs",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 2147483647,
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "width written as 2147483648",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDNwd-o3xO1uH0FrGK1KYGWUuP5xsSCStSyZWIrCBzTiQDVc35HaFbNwCc",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "width written as 0",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDP3Mn3jkLh5j0funTlfJWsRyeZHyBgyy8ZLfg5hJfuWpg",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "width written as -5",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDSxce9g07v6SFJonrpdNiMZ-pQ6LUHQ6A6aMRLBWp59Fsf",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "width written as 12.5",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDOwsWqxwnu6yBa6DT_dtzJCuqGgSch5qL2ZRwTMxnQxXQtJt8",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "width written as \"640\"",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDdxt-vyQek5ixU5yipbtLFAqemoY2dYgtFuWyRXLEtXTdeGZp6",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "width written as null",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiCRhYfzxwnu6yBa6DT_dtzJCuqGgRtC8840N8MseC9fXV9_G-Y",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "size written as 1.0",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0kaPSxuf_cLiGHKyqovIJGxLWEW0YAnAnJ9vEuLQeeqD7g8ArkLn9g2PlN7TFrbdHLdyt2r2wek5ixU5yipbtLFAqemoY2rATUYZity2WaMOX9QeXjX",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "as many files as allowed",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2sBK9Pdpn63zpqHwF4I1JVTH9K6xnAwt9EacvFczIEtGNGlkgGw2FMsmmeVEYPqaTZN_Hx6eiT6xDkHUuG12K7O1fkMbJbaP3ojI2v5AokzdfdI2tA8Cthgw_t9aNI-151RM0sIf29te7hUiGvG_BHncNKzaDYW2sU_DCRsvU_BE7HpD7t_GPBfzdclaB46U17abm62lMmlyUrn7yhc4SG8YdjBCqf2yMCKSoTXKJzIhy1sL_gWUPJ1dr7TGWGqYD0JJ6iHIU1u9IKErj6_nF9r0lX9Uop1RyZx3VVfKRiW0C9bDacxHlCzRBGGWOYcqHOhMddDVY9QHOW6JVosRcUA3Q0zu6D3t3EWlBjG29SGCvBsaggMGvvEZPKTyUIbjxi1VKlykrX25qZTtXMswcTw3ZP2MSWs4w-WkeG2C5su9qJfHjiG499UuCeOMayOS2qBIFw-5HV-gAoTSQw3F56o-tYsKbQfs45QoMrvgIl33zQ6tGZj6qAiUZBrO1SFJFCHlu7IauXgPt3SNO8cEkR-ToUM8VzznIQwgGGXYZkcxVVtae4mxkljghncD6dT-vMJnsgSISCGCKfCYvo8SKX6nvJbJLRLnvCSohJ5E5WuKsLLXK7uVQFzlkeA3b11kluxoPkKDRsNuvp_KX1ZkFucs7CwUb8jI0t1-ri7En5v3nWgTUs7gAqOfuvtap87lZkdflCyK5yxTVT1iBdsMOrT83W1Jgj5IP6nQrU-_xw-piXHX6dbVtWuotp528baxxkNXm9fY-gzlwnnIG7SptIzRa9S5ov8lbHVChRO0IL-XOqzNZUw03uj4GJZDWj0QS1irLBCKzexleaPCwB38TZ9rbZmOSnScpbbw0sLubI7Dm7zpzNsqyZQeO8gKgvX7lfjf5BYDdY7ApVU12D3mJU-Q_34lRVbCI1GgipSKgv9h8t7Nxl7sxG-lrajtCp5gRI2shm1NDCEIVzbnbVaX_GXvEIJzAxh6NxGuEVj3ei-zP7C5AqhuSy5h1fWDjkrXg8gj-bFpYdtRvZdxgVnzxc6rcG9SwzSlR1TmWg-C5zinNeDLvsreCAVqzO26LOFfQNRYAfIbFstQvwuo5MJq8GkEo8rIhONzQwkkEuwV8jO-vwtsNW_7CdCHdtb5CxZZWXP1n6RVjrhM36LIG7X3n0rcaUYdZsv90Rmhw4egJpvyeYuvkgkWBoln2oE0T9PU8BDVKLDqG0iLzw5onHbICu6GQFP7QhJ9qAMBme_BelulgmjdkzBVtTsrBh1TTB1ekdx8HEXDDRZVj3M4FgHl8UW_wEAaNb-3lrvhxpX0kLyAJjsEwTxySatBFS6cM-ksxiMirhIA3jH8GJmgTql9Z56wnrFhdwpjF1KgTzH5OvlrOYxgv3XhyVDfuMcYfFUS1CuqCeU9VDKFJf9pm8Skb7cbhS_cA39QbH3McC7NM8PW19lptYpIL4-D4Ii83-Rb3AIOUn0ALiQmetiH5t4ALu7nqOxlqFJdtk0e9RvpXke_nTDXM3htQFXSMwzCiopV0b4GGBLCL2IUtLY6_vs6fZEZkQcI5UEEP3XldgWZzyAgXTlBAPAbYcGWNKI92qqYJ6sGqwrw9GdukcYjGZnMDAtirTynXGRA3oNfUNaeiQBjizWzi33x_my5ORIvYzv_RsyRQJ4teYCPhfO70G-BFrnjvHQvxkMKYkrg5-jQc6GTOMb3844ENwlGVqASyknQkSdidkEUKPoVVPy7Hp7ObaTsnPf5t07B_Twdy3KlgcjtQkX8Mg8mxkvEHSenCqyOu9SXON0Lj0WjhM-P9jNQVA8kUqve4mXTXD_qe1iHyOYoM-23NaMHZCoMXFuvUGfpht0ZOT4khLU7xlHVcYrumgd4MLULl4zQBPZ9iH5jAxuSb6mlhd95BP5asZ8TlkAHb3SvWeecudn0y90o-Zh0XnPpwVyxvNwFwov4khx2wUEpnYGlhpUqk6Uklz8Hf3Bm4Vn8XawY-NpSzJuCvZikGdm6lgYX8WdJF9G76k44vjNXyUjT4dT1K3TwzxZXmhTG51Taz7yoCscOyxMFBfVX33NpM0LrjqYnrmqUXcsQPRAcXtgFThQnKqja40OB94A_7XVgcd6wxzOHbrOpgCexdy2XDIE2p5LAwaZQshDtnbmPsZ2YIBPqjawXrv-tbPaSi3ymtCFQNoWXRFnEhyk0rHeOZesmlaecjRlSKbrb2m3mnek-RbEsT7AYEAQJAnV3ko-24bEe2NWm7EfRvElvdujtmwr7UMxwEzaagmT5Ez05L5ZyoWvEGz_0dIapuHgxXLrisBYqhHOR1kMSSyCywvCMLRvwPcpiGHRfdbJOZqaTqzCE5ukHwBp-W_RmDWuS7IODpSYeF1lBUcdibnAvmNoBghiFWyZfl1qaJAhE5UR-OKOv9Bxu-TXbAIoIOVV3mhHjVdjB7PxM4s3QKWLFYJDf7c-Bb7-V23D4WYv5TfueDUbOEC5eM6Q027BJjmx8d6-qPEJaPOMnxr5jWnYGF8Hm6JqmRi4y3lBsRKkF04rs406z2w4kg8Ma_6PVF_dnudSyNZGu9ykTRXksADtQo-OCrXANqdK9wifLNE03St2fChublhJOf2UPtMAo40TIqWG_mV6GAyyStlEwIMksWM4tlsW1l2ppADADVVuXT2ZVo3F3Qm9SrVSki6i1fT0WmyY1rhbk_Qt1E_ETh3z8XAYckXMAARZZAI7z-u4YgpOJCz6B6S2iRbL4ud_2eTT50qeiR8lqIb1gVBbM8M8C-dbkLO_o-gAHF-0KxZVZV9LjsLYfEaMsIogXLLt4oHgATdfNnt0VLAF1pNb6OimAbPGloxAvPJIgNt8UGmG9s7UCmwiiSE4WwuArkNEOKtztfCfO9VQeOR_7QZOn-ItW5q2E5ThcKT71KUWewpOoOhnmCO1cTHXSIFS1MwVcxa7vkAKPEDtKnvZkE1-urRNUuCbmJJ9gosla6-mmJgeBLDWbNS0uKtnOI3ZxpOnoZDJASbR0R6RMjRBhLJWu-JFp9aA74n6TyeXDW5rGqNPqW9mA8iE-8rK9t6TFJlSPBGM3lQtiiZvx5Fzj4kKRQic5VNBCjEFgCQPHWVPiEe8y43guTo2W0uE8Uokh3PSOt-KcFG0NSYWQoCBO2vArnjsV_vNQDEDvB8FXQbSJpn9oKWrF3iY4rksFfnesZ05zh3bjPrtYRIsxKh2TTLuXGAuYisK_L0cDARO7PVlKunQxZ_JcR70JxFJ0bJ_BH_rXnfPNY8Gtr3PHffvxyyzFSj6V_nURtFUtxSaOPJc7k-NVhrTyJuNNgzzDWEiHOYsrUkKD3Sj8UiQWYERDZ2COIT-Ct13uwFGkaf1WZ0-Ug3og0L6EQrRsANIvMtNHo7lx2FwPrnFSKdmnH_KwZQbIO4TsPserZ15ZqkU1XzdFBHeoQXUt8zTLEPW1ebetQZ-21zY_S13vOB2cjvWCQXoV3yE6gzx1jnMlLOolNiQ9SQexdkFs_XBf5asRhRaUcT8DD02B_LpQLc74oJnhXFqRqi9TOAFTlzCDSzQMqADz8-ssWdMFFGScb9upmLe_5lXg1VQNB3urzfjNUUAYgWzYgP1OMWeRPwjVzuvttGf4ojO0zwCa2Li0w_JRT4iWnl1uEFeqyt3Jww0xjdxf45MxaiJCvQpHIxVHJdi2lwqQvW2_aWewec-2gbONFh4zolk3wCVcLr0644VnvOCv7_rZYn7pbKF8_z2ucRqsR2KXQFfAB1Y4bpTDwATQXnj8dB7ehMhOF89N3ysPsArljCXNJmdQW3U8SAH4xheLEEEja8I_ZgPMb4ciIn0JjSGGf1QK7ZS978wRk8Jj2Ly8C5lJD4gef7dWMsXC1G5B1g0zJf5K48M5GLdA5miUQ9rYQjo25yAIpQRtTjpUFhxy2KW10-yS_dSxT-ox_p3Q0Z4BmovEgF3WXlS3rztS201HCVQR37YELIoMvd1itG_t9LOMwfRfUk6kKy_mJ-cSfGvh0Uss1Q5aJMg1-Gj9nxREgH0fPlcYYiEW7zCGHe6D8QEdmG3zo55sLonuTV37CgSl7e_sVZSRfPvaL7XyOAJWZYYFKaf1MblDjANDk6eZKM9zCHt8E-srswTOMWZwcIl-z0Fykzoa_H73UCJSJQstboF25BB4IploNhXKi5DIeISWNNATEdTjH3RwztpS0mfNsJ9oDw5IMGFYqYZZOi8fSuP4FPS2tamCB-zQn_Ru5Lk7wy46kluzTixYgmCB5S4ILP5jX2CAolI7186E964AMcyrMrLepQHalPKSpKkV85gkW1byAkCg3DVqTHkf_rXAnyPeZpjHmPVnB95RheqPvnDSEpFqtEMO16-qTxla0ger1eqf5zSiyoN2iYhvw8cUVUL1oyUM47kBLxfji0EUVDLJ0jEhS-LsWVdq1umozhCFmC4U7Sq6vMXJkDzIFuzZwa8ECLJsZAnO-vCSAjtFD0U2BenqFZmUtKVhcEapF00FjF6mq5ov-_VbmlIagc4Jid-X_Wy9cwCnwRXdBd2aLWkXzQuSzss_HZV0O80CRNh2Sn7Gh_NdiDq-1wnCZ99v5ebyE4bx-Tg_uFm7h4807X3U5MNtGeqtjGGkxvjmp681qcQU_bYZDNxv3WAcT3cUGDvRyWlSNUEY4_mC1bHL1hUGCHVW6Jg0nt4YdN_RJWkYZ_ds8J4UGusxleHn7MkoCuuMeGPvKSm2opSNoXn9zKB7BVAtFxQM3Evi6EspG74fkeRCJxY7l5iQL2-YLfTFqveAU70pKscWvtAvA9KhJLTwvAGf2asDB-f9MnQKtrs_tGY8um1w053FHmJqDnwayAZZgZx4W7lvr0_OcCOmTb_upa7Y-IODN7ouAPxbGqtPMG92cxQT6gmjhjc-ZGvcRrW96cDHWMD_qZ9oHrIxOTlAZrXDBEMf-pl0LPZ0SIauU1NuSCEsL-hzbFZN7q4LENfj6NZJF7fVQ0e5PIqGWSxmcJRx4T8pNfIlOsnYWMr84nlthaqs5K3adX1ERu_zSeV3_oXs8ZAhQi237L9cXVRXpT1krC6USSfH26yh-5zMMxTtyMry6lWBT7F5z6LhTMnKrl7EZfktHu1eiXECq0OXtX9Oonhop0hlI9Neizjet3fQ6B-L8iMq7IWIc-aNqKZiImAGj7PD4VEf04He4NxKSqQr4RNvUQft6drUFNpCJXJmwEWDuwZ_sQTkwOTF45Tb4sBBRMl-8Y0L73PAbuadvdnOGNZaaVMuncSEOtMj8JbypoNIUs8i-WzVUa2iFkmb8LVmYHaXXmM5Gs4rKA9ohW_so4BJuu_j0kR60Vhai1PoUET3JjcUre_rxuo8DuoaLhffapYu0VcgdfTJU7owutMcLP6zcAgMbSHZ2VuF5UUbIk4Nvj6ZMH5cdHYUFGvXOwkE5u1tJH2E-AQf7BIe6EJ7q9bZ2YzA8IyC8U9KCNGgKdaEK4g0udHkUKcBSpDInaImArDtlfz13970ayobRVOBtLuHUuUpV1K4JySdyHZK3weuZeDwH0z-P95mDMwtlETo1V1ODDMwFP5EYHJDfI1MIPwQdejcDxJTk_lc2IUVDNbZIQXN9iCEBRYlDZ28ErtSB6R7zwPbR82PbMYd4KXhlJxJYSWXLL7FfAPFFbManQfbKHIaVwvfFkgqU2kCBQD6zCmorxLGwTCe_ZI8E7K12SmWHcCwGfNcA2qDsOK-m9emHJ91wcMD7UEPnRnE9t0RJo3bAr9d290xvPIBDvj9ABkrMMSaoEJk6UVAfAxSXPRyWn4xfV9QsCkIozdQ56Iedo-x6x2t9Al3z2d7N05cEhJ0eT6UmKRR5_hCGLuxHfoBlXG020IRQ3ncs-4tWPOb11HVNebzjlsm86PJyETqBrpe9G1QCUYGTME25ryuZ2Gws9yh1Ug7ByO2C72vpFtGmz5miiaqRf9a_mx89-QX3kRO8xY1-8hQH4eeJu-yRAp2HzsbyJ_9_EgRVIl94Ir_HdRmQd8tWvZFtCBsRiwYUCBa4tq-2FfLo_7di_34T1Gk0_NHJw22ILVqfypjmUB7mpoeipGAOVdkBMA9Y68AsXPPlrUnqBZ0M0VJj_sGVcd-EqqGybhraNsQuxq6mR1bqqj1j2SYspSD8EdSF2iS-p1uZjxCTHVROVsxo5zP0SH3hV381_GHQ",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000100",
+          "fileId": "AAAAAAAAAAAAAAAAAAAAAA",
+          "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "size": 1,
+          "name": "0.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000101",
+          "fileId": "AQEBAQEBAQEBAQEBAQEBAQ",
+          "key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "size": 1,
+          "name": "1.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000102",
+          "fileId": "AgICAgICAgICAgICAgICAg",
+          "key": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+          "size": 1,
+          "name": "2.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000103",
+          "fileId": "AwMDAwMDAwMDAwMDAwMDAw",
+          "key": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "size": 1,
+          "name": "3.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000104",
+          "fileId": "BAQEBAQEBAQEBAQEBAQEBA",
+          "key": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
+          "size": 1,
+          "name": "4.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000105",
+          "fileId": "BQUFBQUFBQUFBQUFBQUFBQ",
+          "key": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+          "size": 1,
+          "name": "5.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000106",
+          "fileId": "BgYGBgYGBgYGBgYGBgYGBg",
+          "key": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY",
+          "size": 1,
+          "name": "6.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000107",
+          "fileId": "BwcHBwcHBwcHBwcHBwcHBw",
+          "key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+          "size": 1,
+          "name": "7.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000108",
+          "fileId": "CAgICAgICAgICAgICAgICA",
+          "key": "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg",
+          "size": 1,
+          "name": "8.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000109",
+          "fileId": "CQkJCQkJCQkJCQkJCQkJCQ",
+          "key": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+          "size": 1,
+          "name": "9.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000110",
+          "fileId": "CgoKCgoKCgoKCgoKCgoKCg",
+          "key": "CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgo",
+          "size": 1,
+          "name": "10.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000111",
+          "fileId": "CwsLCwsLCwsLCwsLCwsLCw",
+          "key": "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws",
+          "size": 1,
+          "name": "11.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000112",
+          "fileId": "DAwMDAwMDAwMDAwMDAwMDA",
+          "key": "DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw",
+          "size": 1,
+          "name": "12.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000113",
+          "fileId": "DQ0NDQ0NDQ0NDQ0NDQ0NDQ",
+          "key": "DQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0",
+          "size": 1,
+          "name": "13.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000114",
+          "fileId": "Dg4ODg4ODg4ODg4ODg4ODg",
+          "key": "Dg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4",
+          "size": 1,
+          "name": "14.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000115",
+          "fileId": "Dw8PDw8PDw8PDw8PDw8PDw",
+          "key": "Dw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8",
+          "size": 1,
+          "name": "15.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000116",
+          "fileId": "EBAQEBAQEBAQEBAQEBAQEA",
+          "key": "EBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBA",
+          "size": 1,
+          "name": "16.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000117",
+          "fileId": "EREREREREREREREREREREQ",
+          "key": "ERERERERERERERERERERERERERERERERERERERERERE",
+          "size": 1,
+          "name": "17.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000118",
+          "fileId": "EhISEhISEhISEhISEhISEg",
+          "key": "EhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhI",
+          "size": 1,
+          "name": "18.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000119",
+          "fileId": "ExMTExMTExMTExMTExMTEw",
+          "key": "ExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExM",
+          "size": 1,
+          "name": "19.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000120",
+          "fileId": "FBQUFBQUFBQUFBQUFBQUFA",
+          "key": "FBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQ",
+          "size": 1,
+          "name": "20.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000121",
+          "fileId": "FRUVFRUVFRUVFRUVFRUVFQ",
+          "key": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU",
+          "size": 1,
+          "name": "21.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000122",
+          "fileId": "FhYWFhYWFhYWFhYWFhYWFg",
+          "key": "FhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhY",
+          "size": 1,
+          "name": "22.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000123",
+          "fileId": "FxcXFxcXFxcXFxcXFxcXFw",
+          "key": "FxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxc",
+          "size": 1,
+          "name": "23.txt",
+          "type": "text/plain"
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000124",
+          "fileId": "GBgYGBgYGBgYGBgYGBgYGA",
+          "key": "GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBg",
+          "size": 1,
+          "name": "24.txt",
+          "type": "text/plain"
+        }
+      ]
+    },
+    {
+      "name": "a name as long as allowed",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiKt3EOljzWYR7ND-PxeattD5WqNuk0IQ5iXC_VzUcC7R7ODBu8MgmJoPb3MfG7QeDrmiGMAt03BxyghDfAAl4ikfhzR4WoLEnzi5-EK12Rdj2Nwewqv_000-2vfUJlxNa4xhVZrZDJw44FS8gpSvFJDt99E0DJKo6C6MvPICisxE6SjBasJv7BXym1KSrStn5-vimAexE9DxCm4qdcDYSdp3FQlEuz6xyNSx8RJOnkgpCPGhYYlHqQu4LxxYYkG_F6-RLT1wJylM485RG4smeQ0n_W2MexG8vKltDz7HT9Jrr0dfr7gkmr2vGoyfEfTq5MyYvy51UX6c6Qa_A07_FXovLyHHH5uSBKfMQAL-7G6Cp65UwIIiLC9fvD4hqQsJ9XjKyYXpmF7NZoooXRONNMMMm3i-D-i0jlf6H67aXsA7tnuKHUrVRy-r_flhsXsbhUPgkUJDQiu8nWiSeUlOe_XAriEMqTQpuXxL_K2hZ75tSADXMJkATAGOsK-vPhyXzK_8Kq8JVFwf0UzaytXIHxQwr4ebWotbpdbBdv43hVFXuGHCdAjjh7EjmTQBjftAPNfDmEcbXN0F-6dRkD4I6gX-ULWOZZhz_TGtojAXWWDDCRg1Cq3TsaLrvQf-I9cI7doMSR-Hm0DwOjYPcDhoqLb_OFc67QJm8STYBr8SCLedvIAhhZyKeXTzw-J1JA5az7GfJPLMRWOiiMEH0EpmKKKBQwiBz91JSaKeVoSaxUSOruw7TItek2nY92yB0H6pL-RHcHmvtQtaGKa4qhytbsvB3f4YGSCq08veCfAvaE9CJdSALNKZGqlon5g04e57LXX16kFXE-q5DKPJWB3pFOe_YBZXUAQTANgEA-4ISYoUv_f2nL7uUiR0a1qv9ziABLTae7WhVyAfgbEIVLyJQ6mf0UYjPQ1Z71rxouG0cel3SWlfvKKLusZptoHs4yb0YjLTcQAFrzuJoeVvKN6BOedipjEjb0GPEhEOAN_GoG_5YMqxgLdqbIoEsdZOs41yyfBqO9GgzFzs8WXUH9mccfqneyDVGxjXX9naofu0LcK0EZD65wDs_A8LB8WS8pORErF0iJt6tqj_KLX9VDb68oIG_lPURNRqo_ocnwFacdGg--28r_GsOaSh0f37ioA_BdG6NWekMczG2hgzGOghStzlHI80slYh1bY_BOAfypl8wgFpdapCR376zbUBQqyrI-YYHnfwOMB_RG-TYsy4fJ4NWUZLKAHdICFqa9zDhFmmsxqps9QeQMsFA6ZomSQeBP75fV9PmeFa7uYspWNSiyEqyjbuyqGcCxaGiA7jpCqSM80x37CnjPk0rxAgWUTKr1rXrhlnI11YCluYkguRwRb4Y6bcabIcnlonasPAjhPxnez2ldFFrMLQ8lwqmG8CDFI0MxHtvp77ik3e91QPTz-_v-ZnKKw_46oYt2CvgAhvXrJwhzd0wEuCfmU_ObH6abTCmZz_e00fCMwzoby8kbvex5CjCso-K_9SfQ0nAwjnPX8WFIWPoK7zCB_2uuk1B9xE8q5edUtqbef1yBjVen4y82Y2jEyuaw6XuHHttvIwloaP8oQyIWnE_wpYku5GTuyNzVMqScllNADU5EwtmM5yS-jADdT4E3DhdPqXzZs8QJdB32bv_kHGxsbePPvF92olupiOebFnyWFshcIXUiXQ99hQEidNFGRk5lga2YqmD6lkBMfJjw1yaKhuLqr9u1fZR8rXXW16qrnf4s9kGth5drbUm1VbbpPNDP9onDDew-rjvyw5UYYNhRKCTcSlRzTEa5heWfyTVw2JusqASviscK20ZsSmJtr7H_5UPfRM3VJpK0TIUdRs3h2A18i_7iTHKqTXEonb7j1M5-6-PmqJGikO7t3yjDbuYA9IOd37lNWI2gqFsP9ldvDdrPqX1YADhLxachbKOexDXy58ira7li-B5q271K-GR2s01jmshCjiGmdwKGuoMuUjiAdsBMgvKSQy4YamXnij5tQ8-DzWUZpJvjWPiR7yT5o740IKMU0horAIbCQ8u2Csj--e841aK1BPiz8cWvkrxvTK4AsjwMEHR9gMSdZrGY4Az-mg7bRhfNzIL2N9gNnsSW3WrUv5dDAZaqXAV5_4K_YGo-IpOIVWOAOqLwwSss5MHyHQFS8TD8EleQrrZOIE9Jf_g59MOMFx_kelcznaQtIfjhx692lQ_WIxsUcZ9OnjA9VrWYYUpSP88zZSxfzLgaDxK2V9Upro_LLYx4dkhtnagHyw5WOzdVFtHUGaVwVEm_fNvg6EOrriN7by-UoQonXO7WUkvTKe1B-OxQxe561sVNbvSp9euJqziIEX0GxMbpAousNgFQwbEjKemCBPCOoqTv4oy5yQa3GpDuhrCO78BbA_7a-JeTDhKPPsSeiTvyVoy4sGeXiGEzHZbwdD0sE_V585mWgR3m4nqXOREJdL9zarYJ_U_96Mi4rskFFGzyrtNjCxgGQpSJHy87YemDKlMBaZE8G8TLviCbJdRZkxt6iyuYd40mY8PpFPt1vWRNIAH0kNu_1mL1nKbUGdFOBs49lcWcDF1e18wLbx1MKUZ1t4zaL_5YJAq3ZPePpeNBvdE1kIEMlNUuime10CAoOAxEDv0BDYQ2hIcVu698pSkayHubC4Mh43j_pQX3mcgF0ejO61BgJsJCoCNa4b-7dJtNSLEeKm94xalMVX0cNmRirDrsOTWTpm321jAlaS6TwI1V5k78DBPakfioZbqfq6OQ",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ]
+    },
+    {
+      "name": "a plain body",
+      "body": "Hello",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "plain",
+      "text": "Hello",
+      "files": []
+    },
+    {
+      "name": "a v1 body",
+      "body": "exp-sealed:v1:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttNyqOEjMNAtMFDK7E68FCst0okDnS",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Hello",
+      "files": []
+    },
+    {
+      "name": "text without its files: no files",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaMX1eyVthtrWh6WjT3rpWJIew",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: files that are no list",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFRasXyhMp5ylutsG2AGxVfue5gU",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: one file too many",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2sBK9Pdpn63zpqHwF4I1JVTH9K6xnAwt9EacvFczIEtGNGlkgGw2FMsmmeVEYPqaTZN_Hx6eiT6xDkHUuG12K7O1fkMbJbaP3ojI2v5AokzdfdI2tA8Cthgw_t9aNI-151RM0sIf29te7hUiGvG_BHncNKzaDYW2sU_DCRsvU_BE7HpD7t_GPBfzdclaB46U17abm62lMmlyUrn7yhc4SG8YdjBCqf2yMCKSoTXKJzIhy1sL_gWUPJ1dr7TGWGqYD0JJ6iHIU1u9IKErj6_nF9r0lX9Uop1RyZx3VVfKRiW0C9bDacxHlCzRBGGWOYcqHOhMddDVY9QHOW6JVosRcUA3Q0zu6D3t3EWlBjG29SGCvBsaggMGvvEZPKTyUIbjxi1VKlykrX25qZTtXMswcTw3ZP2MSWs4w-WkeG2C5su9qJfHjiG499UuCeOMayOS2qBIFw-5HV-gAoTSQw3F56o-tYsKbQfs45QoMrvgIl33zQ6tGZj6qAiUZBrO1SFJFCHlu7IauXgPt3SNO8cEkR-ToUM8VzznIQwgGGXYZkcxVVtae4mxkljghncD6dT-vMJnsgSISCGCKfCYvo8SKX6nvJbJLRLnvCSohJ5E5WuKsLLXK7uVQFzlkeA3b11kluxoPkKDRsNuvp_KX1ZkFucs7CwUb8jI0t1-ri7En5v3nWgTUs7gAqOfuvtap87lZkdflCyK5yxTVT1iBdsMOrT83W1Jgj5IP6nQrU-_xw-piXHX6dbVtWuotp528baxxkNXm9fY-gzlwnnIG7SptIzRa9S5ov8lbHVChRO0IL-XOqzNZUw03uj4GJZDWj0QS1irLBCKzexleaPCwB38TZ9rbZmOSnScpbbw0sLubI7Dm7zpzNsqyZQeO8gKgvX7lfjf5BYDdY7ApVU12D3mJU-Q_34lRVbCI1GgipSKgv9h8t7Nxl7sxG-lrajtCp5gRI2shm1NDCEIVzbnbVaX_GXvEIJzAxh6NxGuEVj3ei-zP7C5AqhuSy5h1fWDjkrXg8gj-bFpYdtRvZdxgVnzxc6rcG9SwzSlR1TmWg-C5zinNeDLvsreCAVqzO26LOFfQNRYAfIbFstQvwuo5MJq8GkEo8rIhONzQwkkEuwV8jO-vwtsNW_7CdCHdtb5CxZZWXP1n6RVjrhM36LIG7X3n0rcaUYdZsv90Rmhw4egJpvyeYuvkgkWBoln2oE0T9PU8BDVKLDqG0iLzw5onHbICu6GQFP7QhJ9qAMBme_BelulgmjdkzBVtTsrBh1TTB1ekdx8HEXDDRZVj3M4FgHl8UW_wEAaNb-3lrvhxpX0kLyAJjsEwTxySatBFS6cM-ksxiMirhIA3jH8GJmgTql9Z56wnrFhdwpjF1KgTzH5OvlrOYxgv3XhyVDfuMcYfFUS1CuqCeU9VDKFJf9pm8Skb7cbhS_cA39QbH3McC7NM8PW19lptYpIL4-D4Ii83-Rb3AIOUn0ALiQmetiH5t4ALu7nqOxlqFJdtk0e9RvpXke_nTDXM3htQFXSMwzCiopV0b4GGBLCL2IUtLY6_vs6fZEZkQcI5UEEP3XldgWZzyAgXTlBAPAbYcGWNKI92qqYJ6sGqwrw9GdukcYjGZnMDAtirTynXGRA3oNfUNaeiQBjizWzi33x_my5ORIvYzv_RsyRQJ4teYCPhfO70G-BFrnjvHQvxkMKYkrg5-jQc6GTOMb3844ENwlGVqASyknQkSdidkEUKPoVVPy7Hp7ObaTsnPf5t07B_Twdy3KlgcjtQkX8Mg8mxkvEHSenCqyOu9SXON0Lj0WjhM-P9jNQVA8kUqve4mXTXD_qe1iHyOYoM-23NaMHZCoMXFuvUGfpht0ZOT4khLU7xlHVcYrumgd4MLULl4zQBPZ9iH5jAxuSb6mlhd95BP5asZ8TlkAHb3SvWeecudn0y90o-Zh0XnPpwVyxvNwFwov4khx2wUEpnYGlhpUqk6Uklz8Hf3Bm4Vn8XawY-NpSzJuCvZikGdm6lgYX8WdJF9G76k44vjNXyUjT4dT1K3TwzxZXmhTG51Taz7yoCscOyxMFBfVX33NpM0LrjqYnrmqUXcsQPRAcXtgFThQnKqja40OB94A_7XVgcd6wxzOHbrOpgCexdy2XDIE2p5LAwaZQshDtnbmPsZ2YIBPqjawXrv-tbPaSi3ymtCFQNoWXRFnEhyk0rHeOZesmlaecjRlSKbrb2m3mnek-RbEsT7AYEAQJAnV3ko-24bEe2NWm7EfRvElvdujtmwr7UMxwEzaagmT5Ez05L5ZyoWvEGz_0dIapuHgxXLrisBYqhHOR1kMSSyCywvCMLRvwPcpiGHRfdbJOZqaTqzCE5ukHwBp-W_RmDWuS7IODpSYeF1lBUcdibnAvmNoBghiFWyZfl1qaJAhE5UR-OKOv9Bxu-TXbAIoIOVV3mhHjVdjB7PxM4s3QKWLFYJDf7c-Bb7-V23D4WYv5TfueDUbOEC5eM6Q027BJjmx8d6-qPEJaPOMnxr5jWnYGF8Hm6JqmRi4y3lBsRKkF04rs406z2w4kg8Ma_6PVF_dnudSyNZGu9ykTRXksADtQo-OCrXANqdK9wifLNE03St2fChublhJOf2UPtMAo40TIqWG_mV6GAyyStlEwIMksWM4tlsW1l2ppADADVVuXT2ZVo3F3Qm9SrVSki6i1fT0WmyY1rhbk_Qt1E_ETh3z8XAYckXMAARZZAI7z-u4YgpOJCz6B6S2iRbL4ud_2eTT50qeiR8lqIb1gVBbM8M8C-dbkLO_o-gAHF-0KxZVZV9LjsLYfEaMsIogXLLt4oHgATdfNnt0VLAF1pNb6OimAbPGloxAvPJIgNt8UGmG9s7UCmwiiSE4WwuArkNEOKtztfCfO9VQeOR_7QZOn-ItW5q2E5ThcKT71KUWewpOoOhnmCO1cTHXSIFS1MwVcxa7vkAKPEDtKnvZkE1-urRNUuCbmJJ9gosla6-mmJgeBLDWbNS0uKtnOI3ZxpOnoZDJASbR0R6RMjRBhLJWu-JFp9aA74n6TyeXDW5rGqNPqW9mA8iE-8rK9t6TFJlSPBGM3lQtiiZvx5Fzj4kKRQic5VNBCjEFgCQPHWVPiEe8y43guTo2W0uE8Uokh3PSOt-KcFG0NSYWQoCBO2vArnjsV_vNQDEDvB8FXQbSJpn9oKWrF3iY4rksFfnesZ05zh3bjPrtYRIsxKh2TTLuXGAuYisK_L0cDARO7PVlKunQxZ_JcR70JxFJ0bJ_BH_rXnfPNY8Gtr3PHffvxyyzFSj6V_nURtFUtxSaOPJc7k-NVhrTyJuNNgzzDWEiHOYsrUkKD3Sj8UiQWYERDZ2COIT-Ct13uwFGkaf1WZ0-Ug3og0L6EQrRsANIvMtNHo7lx2FwPrnFSKdmnH_KwZQbIO4TsPserZ15ZqkU1XzdFBHeoQXUt8zTLEPW1ebetQZ-21zY_S13vOB2cjvWCQXoV3yE6gzx1jnMlLOolNiQ9SQexdkFs_XBf5asRhRaUcT8DD02B_LpQLc74oJnhXFqRqi9TOAFTlzCDSzQMqADz8-ssWdMFFGScb9upmLe_5lXg1VQNB3urzfjNUUAYgWzYgP1OMWeRPwjVzuvttGf4ojO0zwCa2Li0w_JRT4iWnl1uEFeqyt3Jww0xjdxf45MxaiJCvQpHIxVHJdi2lwqQvW2_aWewec-2gbONFh4zolk3wCVcLr0644VnvOCv7_rZYn7pbKF8_z2ucRqsR2KXQFfAB1Y4bpTDwATQXnj8dB7ehMhOF89N3ysPsArljCXNJmdQW3U8SAH4xheLEEEja8I_ZgPMb4ciIn0JjSGGf1QK7ZS978wRk8Jj2Ly8C5lJD4gef7dWMsXC1G5B1g0zJf5K48M5GLdA5miUQ9rYQjo25yAIpQRtTjpUFhxy2KW10-yS_dSxT-ox_p3Q0Z4BmovEgF3WXlS3rztS201HCVQR37YELIoMvd1itG_t9LOMwfRfUk6kKy_mJ-cSfGvh0Uss1Q5aJMg1-Gj9nxREgH0fPlcYYiEW7zCGHe6D8QEdmG3zo55sLonuTV37CgSl7e_sVZSRfPvaL7XyOAJWZYYFKaf1MblDjANDk6eZKM9zCHt8E-srswTOMWZwcIl-z0Fykzoa_H73UCJSJQstboF25BB4IploNhXKi5DIeISWNNATEdTjH3RwztpS0mfNsJ9oDw5IMGFYqYZZOi8fSuP4FPS2tamCB-zQn_Ru5Lk7wy46kluzTixYgmCB5S4ILP5jX2CAolI7186E964AMcyrMrLepQHalPKSpKkV85gkW1byAkCg3DVqTHkf_rXAnyPeZpjHmPVnB95RheqPvnDSEpFqtEMO16-qTxla0ger1eqf5zSiyoN2iYhvw8cUVUL1oyUM47kBLxfji0EUVDLJ0jEhS-LsWVdq1umozhCFmC4U7Sq6vMXJkDzIFuzZwa8ECLJsZAnO-vCSAjtFD0U2BenqFZmUtKVhcEapF00FjF6mq5ov-_VbmlIagc4Jid-X_Wy9cwCnwRXdBd2aLWkXzQuSzss_HZV0O80CRNh2Sn7Gh_NdiDq-1wnCZ99v5ebyE4bx-Tg_uFm7h4807X3U5MNtGeqtjGGkxvjmp681qcQU_bYZDNxv3WAcT3cUGDvRyWlSNUEY4_mC1bHL1hUGCHVW6Jg0nt4YdN_RJWkYZ_ds8J4UGusxleHn7MkoCuuMeGPvKSm2opSNoXn9zKB7BVAtFxQM3Evi6EspG74fkeRCJxY7l5iQL2-YLfTFqveAU70pKscWvtAvA9KhJLTwvAGf2asDB-f9MnQKtrs_tGY8um1w053FHmJqDnwayAZZgZx4W7lvr0_OcCOmTb_upa7Y-IODN7ouAPxbGqtPMG92cxQT6gmjhjc-ZGvcRrW96cDHWMD_qZ9oHrIxOTlAZrXDBEMf-pl0LPZ0SIauU1NuSCEsL-hzbFZN7q4LENfj6NZJF7fVQ0e5PIqGWSxmcJRx4T8pNfIlOsnYWMr84nlthaqs5K3adX1ERu_zSeV3_oXs8ZAhQi237L9cXVRXpT1krC6USSfH26yh-5zMMxTtyMry6lWBT7F5z6LhTMnKrl7EZfktHu1eiXECq0OXtX9Oonhop0hlI9Neizjet3fQ6B-L8iMq7IWIc-aNqKZiImAGj7PD4VEf04He4NxKSqQr4RNvUQft6drUFNpCJXJmwEWDuwZ_sQTkwOTF45Tb4sBBRMl-8Y0L73PAbuadvdnOGNZaaVMuncSEOtMj8JbypoNIUs8i-WzVUa2iFkmb8LVmYHaXXmM5Gs4rKA9ohW_so4BJuu_j0kR60Vhai1PoUET3JjcUre_rxuo8DuoaLhffapYu0VcgdfTJU7owutMcLP6zcAgMbSHZ2VuF5UUbIk4Nvj6ZMH5cdHYUFGvXOwkE5u1tJH2E-AQf7BIe6EJ7q9bZ2YzA8IyC8U9KCNGgKdaEK4g0udHkUKcBSpDInaImArDtlfz13970ayobRVOBtLuHUuUpV1K4JySdyHZK3weuZeDwH0z-P95mDMwtlETo1V1ODDMwFP5EYHJDfI1MIPwQdejcDxJTk_lc2IUVDNbZIQXN9iCEBRYlDZ28ErtSB6R7zwPbR82PbMYd4KXhlJxJYSWXLL7FfAPFFbManQfbKHIaVwvfFkgqU2kCBQD6zCmorxLGwTCe_ZI8E7K12SmWHcCwGfNcA2qDsOK-m9emHJ91wcMD7UEPnRnE9t0RJo3bAr9d290xvPIBDvj9ABkrMMSaoEJk6UVAfAxSXPRyWn4xfV9QsCkIozdQ56Iedo-x6x2t9Al3z2d7N05cEhJ0eT6UmKRR5_hCGLuxHfoBlXG020IRQ3ncs-4tWPOb11HVNebzjlsm86PJyETqBrpe9G1QCUYGTME25ryuZ2Gws9yh1Ug7ByO2C72vpFtGmz5miiaqRf9a_mx89-QX3kRO8xY1-8hQH4eeJu-yRAp2HzsbyJ_9_EgRVIl94Ir_HdRmQd8tWvZFtCBsRiwYUCBa4tq-2FfLo_7di_34T1Gk0_NHJw22ILVqfypjmUB7mpoeipGAOVdkBMA9Y68AsXPPlrUnqBZ0M0VJj_sGVcd-EqqGybhraNsQuxq6mR1bqqj1j2SYspSD8EdSF2iS-p1uZjxCUDTz-Mw4wzIpxlr3BsxEn462yD8CU-6Uml-oKbsWUAA5Uf1tOoSCVH89Z85CGinJnvFWGm5dz6pMLzL-wsaVBcM66So0rlB4O08IVqrbcQweA9lWze4eHHdczFLnBsOQVeG9Y-7kDKOLby480TC87Txpy-KrBfEW-WA-HYRbo0FssVElKltz2yNCTBg36tyybv3-9kzP6ehitEuaP1FlcMGYXB_Z4YXPuku2grGBEfsbq8ye7gyCJbUJ-ytfNsFwk8xrDuELlaOFVYCZhk",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: a name that is too long",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiKt3EOljzWYR7ND-PxeattD5WqNuk0IQ5iXC_VzUcC7R7ODBu8MgmJoPb3MfG7QeDrmiGMAt03BxyghDfAAl4ikfhzR4WoLEnzi5-EK12Rdj2Nwewqv_000-2vfUJlxNa4xhVZrZDJw44FS8gpSvFJDt99E0DJKo6C6MvPICisxE6SjBasJv7BXym1KSrStn5-vimAexE9DxCm4qdcDYSdp3FQlEuz6xyNSx8RJOnkgpCPGhYYlHqQu4LxxYYkG_F6-RLT1wJylM485RG4smeQ0n_W2MexG8vKltDz7HT9Jrr0dfr7gkmr2vGoyfEfTq5MyYvy51UX6c6Qa_A07_FXovLyHHH5uSBKfMQAL-7G6Cp65UwIIiLC9fvD4hqQsJ9XjKyYXpmF7NZoooXRONNMMMm3i-D-i0jlf6H67aXsA7tnuKHUrVRy-r_flhsXsbhUPgkUJDQiu8nWiSeUlOe_XAriEMqTQpuXxL_K2hZ75tSADXMJkATAGOsK-vPhyXzK_8Kq8JVFwf0UzaytXIHxQwr4ebWotbpdbBdv43hVFXuGHCdAjjh7EjmTQBjftAPNfDmEcbXN0F-6dRkD4I6gX-ULWOZZhz_TGtojAXWWDDCRg1Cq3TsaLrvQf-I9cI7doMSR-Hm0DwOjYPcDhoqLb_OFc67QJm8STYBr8SCLedvIAhhZyKeXTzw-J1JA5az7GfJPLMRWOiiMEH0EpmKKKBQwiBz91JSaKeVoSaxUSOruw7TItek2nY92yB0H6pL-RHcHmvtQtaGKa4qhytbsvB3f4YGSCq08veCfAvaE9CJdSALNKZGqlon5g04e57LXX16kFXE-q5DKPJWB3pFOe_YBZXUAQTANgEA-4ISYoUv_f2nL7uUiR0a1qv9ziABLTae7WhVyAfgbEIVLyJQ6mf0UYjPQ1Z71rxouG0cel3SWlfvKKLusZptoHs4yb0YjLTcQAFrzuJoeVvKN6BOedipjEjb0GPEhEOAN_GoG_5YMqxgLdqbIoEsdZOs41yyfBqO9GgzFzs8WXUH9mccfqneyDVGxjXX9naofu0LcK0EZD65wDs_A8LB8WS8pORErF0iJt6tqj_KLX9VDb68oIG_lPURNRqo_ocnwFacdGg--28r_GsOaSh0f37ioA_BdG6NWekMczG2hgzGOghStzlHI80slYh1bY_BOAfypl8wgFpdapCR376zbUBQqyrI-YYHnfwOMB_RG-TYsy4fJ4NWUZLKAHdICFqa9zDhFmmsxqps9QeQMsFA6ZomSQeBP75fV9PmeFa7uYspWNSiyEqyjbuyqGcCxaGiA7jpCqSM80x37CnjPk0rxAgWUTKr1rXrhlnI11YCluYkguRwRb4Y6bcabIcnlonasPAjhPxnez2ldFFrMLQ8lwqmG8CDFI0MxHtvp77ik3e91QPTz-_v-ZnKKw_46oYt2CvgAhvXrJwhzd0wEuCfmU_ObH6abTCmZz_e00fCMwzoby8kbvex5CjCso-K_9SfQ0nAwjnPX8WFIWPoK7zCB_2uuk1B9xE8q5edUtqbef1yBjVen4y82Y2jEyuaw6XuHHttvIwloaP8oQyIWnE_wpYku5GTuyNzVMqScllNADU5EwtmM5yS-jADdT4E3DhdPqXzZs8QJdB32bv_kHGxsbePPvF92olupiOebFnyWFshcIXUiXQ99hQEidNFGRk5lga2YqmD6lkBMfJjw1yaKhuLqr9u1fZR8rXXW16qrnf4s9kGth5drbUm1VbbpPNDP9onDDew-rjvyw5UYYNhRKCTcSlRzTEa5heWfyTVw2JusqASviscK20ZsSmJtr7H_5UPfRM3VJpK0TIUdRs3h2A18i_7iTHKqTXEonb7j1M5-6-PmqJGikO7t3yjDbuYA9IOd37lNWI2gqFsP9ldvDdrPqX1YADhLxachbKOexDXy58ira7li-B5q271K-GR2s01jmshCjiGmdwKGuoMuUjiAdsBMgvKSQy4YamXnij5tQ8-DzWUZpJvjWPiR7yT5o740IKMU0horAIbCQ8u2Csj--e841aK1BPiz8cWvkrxvTK4AsjwMEHR9gMSdZrGY4Az-mg7bRhfNzIL2N9gNnsSW3WrUv5dDAZaqXAV5_4K_YGo-IpOIVWOAOqLwwSss5MHyHQFS8TD8EleQrrZOIE9Jf_g59MOMFx_kelcznaQtIfjhx692lQ_WIxsUcZ9OnjA9VrWYYUpSP88zZSxfzLgaDxK2V9Upro_LLYx4dkhtnagHyw5WOzdVFtHUGaVwVEm_fNvg6EOrriN7by-UoQonXO7WUkvTKe1B-OxQxe561sVNbvSp9euJqziIEX0GxMbpAousNgFQwbEjKemCBPCOoqTv4oy5yQa3GpDuhrCO78BbA_7a-JeTDhKPPsSeiTvyVoy4sGeXiGEzHZbwdD0sE_V585mWgR3m4nqXOREJdL9zarYJ_U_96Mi4rskFFGzyrtNjCxgGQpSJHy87YemDKlMBaZE8G8TLviCbJdRZkxt6iyuYd40mY8PpFPt1vWRNIAH0kNu_1mL1nKbUGdFOBs49lcWcDF1e18wLbx1MKUZ1t4zaL_5YJAq3ZPePpeNBvdE1kIEMlNUuime10CAoOAxEDv0BDYQ2hIcVu698pSkayHubC4Mh43j_pQX3mcgF0eXl0P8lkwY3xBZ6JUoPJF9sWCE-_6u5wR3JNImp0kGjjVup_GHH9mziY-XhqArlVNOfhasBzdmPxXYgpwKceAHUQ0B7Q",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: two files with one key",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP3t3UUlCLW3NesKPhuGktMIdCOZJjQuQZwiDSze9gR3s-b-a9s7ih6-dS4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlPRwhfqjM0BhFeISeTJc1-",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: two files with one file id",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgLEfCS1aMIqmFPGAuZOQ7NhaufOE3xfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBn4kWMuydi0Q8ZofRi9OldJ",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: one attachment twice",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvTIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBmnUGRgCLYbAV8TWiDUdaBx",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: a poster with the key of its video",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKdPdpn63zpqHwF4I1KZjc-SI5XoLgtwMAcQq5PUZK-XcpRGw2FMsmmeVEYPiazJl9ERqVy_S5hcNQM-G1ay_4fQ3bK_WFHZSLH7hcIc2X4BG4eZEG_MZw_t9aNI-151RNlcGM2Bhc_9MkHmL5ADjfJPhKG1KnZN8XjUr_xmYCrntCfowFegGw5Q1aQ04T1rQbleM0tGu3hu2omtN7zOpKZrTAOz5nYTOG8qHdcmW3lQ4PfIEAaMkJ-6CSSKrcmtQe-D6dV9k-_vl20zT_SoZozSIIPsUMlQDrjw_DiDYmURUSuQxUBCTJiGIdIEs3UvJAuddRb1xEfCHJjlRIuwk9WpL2LjxsFkOqAvrwPinJOp6J1ZiKqLLTarogCNTrEmWZdJ7_8CzpJFd4GZe34WilJO_eiusuUGP1LjkV4hx1vOZob9ue_AfLAapwYfvHO7-",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: a poster that is not valid",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKdPdpn63zpqHwF4I1KZjc-SI5XoLgtwMAcQq5PUZK-XcpRGw2FMsmmeVEYPiazJl9ERqVy_S5hcNQM-G1ay_4fQ3bK_WFHZSLH7hcIc2X4BG4eZEG_MZw_t9aNI-151RNlcGM2Bhc_9MkHmL5ADjfJPhKG1KnZN8XjUr_xmYCrntCfowFegGw5Q1aQ04T1rQbleM0tGu3hu2omtN7zOpKZrTAOymga3HJxW7ZLO-lj8boknzWHICxA",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: an attachment id that is a path",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJm2eK-2TKKVdHHg3DfVJi7V4PopGMnn2X4yXD02MTDE2ACSl9XIiCs0vv1pjsiF5Zk60wZLG-xXQis-gKZfZ17pkrC_-GmwKikTk-vnb-QuzAYiRV03Z4UBTw_A8yX8nMu8Ot59E3SPWhTxdADEvVJupIFvTKJ-MSa6gPkbk4OZdmxsYbZ0UQM2dtf_0LhSuG70u_cIn4eDsOnd0zGmAl51OLCrrgEvdnUeQUkussR4SyHHaYFMgNJnVAuP2Dow",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: an attachment id with a line break after it",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKq2fpjT8xJaiwTVW1O4wLqWS90AAg-MpUoZr_owrIOPTgHHmk1Nr3XXSUoORCjJO-G5-QzTtwxAlSuem9o3H1ogoZa7aFnILL0HyEJEcf_Vi6toEPO1tiO99N5k328UOIF0bPSxuf_cLiGHKyqovIJGxLWEW0YAnAnJ9vEuLQeeqD7g8ArkLn9g2PlN7TFrbdHLdyt2r2wek5ixU5yipbtLFAqemoY1ony7lCbwextWdwNwg9h53",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: a size above the limit",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RN1UeIzY4LqtCiDWJ5QyxaNzT3_MU0Mc0ACBnohnCQanxFrB_X_5Ngtc2eVApVVSdLDiImY_rgwm8uH0NrGK1KYGWUuP5xsSCStSyZcjnG_J0m0DRDCTPqyfYGLQ",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: a size that is not whole",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0kfPSxuf_cLiGHKyqovIJGxLWEW0YAnAnJ9vEuLQeeqD7g8ArkLn9g2PlN7TFrbdHLdyt2r2wek5ixU5yipbtLFAqemoY0ZhbqMY0eIrj4ss-DIUAhS",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: a file without a key",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FM0lmTSCZuaBFVi3FBeGV-Zx7v6Yc_UqMH_-t9vAfXvB0sHQBCaKqUTU9Mm6_8aabUDlr47b9NmiIlfMksIeWtpefIaiGHcsFnuD4MBRo2R_u3J06nUb006W7fg",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: one good and one bad file",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QIF1--sGBnuE_tpSv2WGL-zlA2rfd08-8X1wjyYBRgY2Ep614sRsdupT5sxCt4H90c0zjmdi6TI9rMtqUcwgNlCtIRPc1c6CE5aRabmlRbhlfD0pN_ZgpiWA7dMinHPMNNAN3VsOaM4J4mdO42KZMoZzrs8GspkuVRjYN5bcRMQcRYbLnJEQT5xvgJvrwTh0dMDBI_qAd-a3UGIFlxG9_K9i4FndltAVYXJ9m9lHHxoP-XzJs4rLSutgZgck7u6lEiUtnyHwEFsjswPlUZ8WHHX60cWftJ7X4yZH",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "text without its files: the field is missing",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JGP6AFX3tefmWKZJP3YbrDSW",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": null
+    },
+    {
+      "name": "in another chat",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "22222222-2222-4222-8222-222222222222",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "wrongMessage",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "under another author",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_2",
+        "authorSessionId": null
+      },
+      "status": "wrongMessage",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a person's message sent through a session",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": "33333333-3333-4333-8333-333333333333"
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ]
+    },
+    {
+      "name": "a session's message",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobcYBzVJVddvkEwMl8u9YBMYo3M5ItISh_QZLly-Vj9igfkqZiF8NS1GKGKHw1DEDRm0WglbBinQZvMH6aZ_xRgH0SyEpCOHckdBGFzNcxZt6FcjtZGM53aD6yHGw3UIE0nYCxNVOcvT5Xm_w56vxR0fxuQibr7PtwFB26hrA4AwvfBcaaDU43CixEF23TKVTcjHTT5onwcZS1PS9Qk3ZtOG-Nn55_QKVKSsLQoWBQiUYaMXTZQzudQ_DspkmYYJXdMn6_g5bQViUz5lVuMvwhKBxQLZAaf_VwwNzqx8WSRFrAPMT__7D684R-YVw5Q_fRI8GQmdQtlDgoS_2gX24C4frGKpNZiUGK35lZ3bHczAaMKfiDF-aKFCFKpnfLnXGG-kKj4JLKW6Z1Vg7vOoxwfcrG5d8mfQfa5Kdi1Urio_CSjVnWxRCb8-FELCJXnwKYdpxwrARKUvNPoibYTPVytNMLdzrmRTnJjekHkj82Cl-ODpPNJLA15aJcWMdefAzRtLlEGuYKlkku-96_wdtRZN8NTJweCgWTiq9DDqjv-bIcV5x_RlRBSY2o55hBPYEJysGQfBdQQP7yw9zUkBDUZiBZSx_so-d_hK5pxar5mz2clpgnQ-pntxrPt-FtQ4dUelJBfSm8LfF4SNe_DkB-khOGp3SrVvrCSF7dM-jjOTd5RbjVUWdYUE81pLojDWI4pm1N5o5Y06AwCAIIXiZJ5POfKD8IcMXccnwYnh01gAAYm8aZuBCbzkVB5z1ASL0fMq-Q297qMKTVYcu89ieipUyxaPuZveVrAODl0WpbjiW3piiC7haGIblzO9S_iZIp1uu6wTKGGXNoHRTSaa7UwSRZW-mQ3WTlSCQ_7vPNFl9w8it3SCB6QQAIbS88t2hPrw97PBQC5Z2KilT9DXpz18skI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "agent",
+        "authorId": null,
+        "authorSessionId": "33333333-3333-4333-8333-333333333333"
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ]
+    },
+    {
+      "name": "the session is gone, or it is its own reply",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobcYBzVJVddvkEwMl8u9YBMYo3M5ItISh_QZLly-Vj9igfkqZiF8NS1GKGKHw1DEDRm0WglbBinQZvMH6aZ_xRgH0SyEpCOHckdBGFzNcxZt6FcjtZGM53aD6yHGw3UIE0nYCxNVOcvT5Xm_w56vxR0fxuQibr7PtwFB26hrA4AwvfBcaaDU43CixEF23TKVTcjHTT5onwcZS1PS9Qk3ZtOG-Nn55_QKVKSsLQoWBQiUYaMXTZQzudQ_DspkmYYJXdMn6_g5bQViUz5lVuMvwhKBxQLZAaf_VwwNzqx8WSRFrAPMT__7D684R-YVw5Q_fRI8GQmdQtlDgoS_2gX24C4frGKpNZiUGK35lZ3bHczAaMKfiDF-aKFCFKpnfLnXGG-kKj4JLKW6Z1Vg7vOoxwfcrG5d8mfQfa5Kdi1Urio_CSjVnWxRCb8-FELCJXnwKYdpxwrARKUvNPoibYTPVytNMLdzrmRTnJjekHkj82Cl-ODpPNJLA15aJcWMdefAzRtLlEGuYKlkku-96_wdtRZN8NTJweCgWTiq9DDqjv-bIcV5x_RlRBSY2o55hBPYEJysGQfBdQQP7yw9zUkBDUZiBZSx_so-d_hK5pxar5mz2clpgnQ-pntxrPt-FtQ4dUelJBfSm8LfF4SNe_DkB-khOGp3SrVvrCSF7dM-jjOTd5RbjVUWdYUE81pLojDWI4pm1N5o5Y06AwCAIIXiZJ5POfKD8IcMXccnwYnh01gAAYm8aZuBCbzkVB5z1ASL0fMq-Q297qMKTVYcu89ieipUyxaPuZveVrAODl0WpbjiW3piiC7haGIblzO9S_iZIp1uu6wTKGGXNoHRTSaa7UwSRZW-mQ3WTlSCQ_7vPNFl9w8it3SCB6QQAIbS88t2hPrw97PBQC5Z2KilT9DXpz18skI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "agent",
+        "authorId": null,
+        "authorSessionId": null
+      },
+      "status": "opened",
+      "text": "Here are the pictures",
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ]
+    },
+    {
+      "name": "under another session",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobcYBzVJVddvkEwMl8u9YBMYo3M5ItISh_QZLly-Vj9igfkqZiF8NS1GKGKHw1DEDRm0WglbBinQZvMH6aZ_xRgH0SyEpCOHckdBGFzNcxZt6FcjtZGM53aD6yHGw3UIE0nYCxNVOcvT5Xm_w56vxR0fxuQibr7PtwFB26hrA4AwvfBcaaDU43CixEF23TKVTcjHTT5onwcZS1PS9Qk3ZtOG-Nn55_QKVKSsLQoWBQiUYaMXTZQzudQ_DspkmYYJXdMn6_g5bQViUz5lVuMvwhKBxQLZAaf_VwwNzqx8WSRFrAPMT__7D684R-YVw5Q_fRI8GQmdQtlDgoS_2gX24C4frGKpNZiUGK35lZ3bHczAaMKfiDF-aKFCFKpnfLnXGG-kKj4JLKW6Z1Vg7vOoxwfcrG5d8mfQfa5Kdi1Urio_CSjVnWxRCb8-FELCJXnwKYdpxwrARKUvNPoibYTPVytNMLdzrmRTnJjekHkj82Cl-ODpPNJLA15aJcWMdefAzRtLlEGuYKlkku-96_wdtRZN8NTJweCgWTiq9DDqjv-bIcV5x_RlRBSY2o55hBPYEJysGQfBdQQP7yw9zUkBDUZiBZSx_so-d_hK5pxar5mz2clpgnQ-pntxrPt-FtQ4dUelJBfSm8LfF4SNe_DkB-khOGp3SrVvrCSF7dM-jjOTd5RbjVUWdYUE81pLojDWI4pm1N5o5Y06AwCAIIXiZJ5POfKD8IcMXccnwYnh01gAAYm8aZuBCbzkVB5z1ASL0fMq-Q297qMKTVYcu89ieipUyxaPuZveVrAODl0WpbjiW3piiC7haGIblzO9S_iZIp1uu6wTKGGXNoHRTSaa7UwSRZW-mQ3WTlSCQ_7vPNFl9w8it3SCB6QQAIbS88t2hPrw97PBQC5Z2KilT9DXpz18skI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "agent",
+        "authorId": null,
+        "authorSessionId": "44444444-4444-4444-8444-444444444444"
+      },
+      "status": "wrongMessage",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a person's message as a session's",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "agent",
+        "authorId": null,
+        "authorSessionId": "33333333-3333-4333-8333-333333333333"
+      },
+      "status": "wrongMessage",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a person's message as a session's, no session named",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "agent",
+        "authorId": null,
+        "authorSessionId": null
+      },
+      "status": "wrongMessage",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a session's message as a person's",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobcYBzVJVddvkEwMl8u9YBMYo3M5ItISh_QZLly-Vj9igfkqZiF8NS1GKGKHw1DEDRm0WglbBinQZvMH6aZ_xRgH0SyEpCOHckdBGFzNcxZt6FcjtZGM53aD6yHGw3UIE0nYCxNVOcvT5Xm_w56vxR0fxuQibr7PtwFB26hrA4AwvfBcaaDU43CixEF23TKVTcjHTT5onwcZS1PS9Qk3ZtOG-Nn55_QKVKSsLQoWBQiUYaMXTZQzudQ_DspkmYYJXdMn6_g5bQViUz5lVuMvwhKBxQLZAaf_VwwNzqx8WSRFrAPMT__7D684R-YVw5Q_fRI8GQmdQtlDgoS_2gX24C4frGKpNZiUGK35lZ3bHczAaMKfiDF-aKFCFKpnfLnXGG-kKj4JLKW6Z1Vg7vOoxwfcrG5d8mfQfa5Kdi1Urio_CSjVnWxRCb8-FELCJXnwKYdpxwrARKUvNPoibYTPVytNMLdzrmRTnJjekHkj82Cl-ODpPNJLA15aJcWMdefAzRtLlEGuYKlkku-96_wdtRZN8NTJweCgWTiq9DDqjv-bIcV5x_RlRBSY2o55hBPYEJysGQfBdQQP7yw9zUkBDUZiBZSx_so-d_hK5pxar5mz2clpgnQ-pntxrPt-FtQ4dUelJBfSm8LfF4SNe_DkB-khOGp3SrVvrCSF7dM-jjOTd5RbjVUWdYUE81pLojDWI4pm1N5o5Y06AwCAIIXiZJ5POfKD8IcMXccnwYnh01gAAYm8aZuBCbzkVB5z1ASL0fMq-Q297qMKTVYcu89ieipUyxaPuZveVrAODl0WpbjiW3piiC7haGIblzO9S_iZIp1uu6wTKGGXNoHRTSaa7UwSRZW-mQ3WTlSCQ_7vPNFl9w8it3SCB6QQAIbS88t2hPrw97PBQC5Z2KilT9DXpz18skI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": "33333333-3333-4333-8333-333333333333"
+      },
+      "status": "wrongMessage",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a session's message as a person's who has left",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobcYBzVJVddvkEwMl8u9YBMYo3M5ItISh_QZLly-Vj9igfkqZiF8NS1GKGKHw1DEDRm0WglbBinQZvMH6aZ_xRgH0SyEpCOHckdBGFzNcxZt6FcjtZGM53aD6yHGw3UIE0nYCxNVOcvT5Xm_w56vxR0fxuQibr7PtwFB26hrA4AwvfBcaaDU43CixEF23TKVTcjHTT5onwcZS1PS9Qk3ZtOG-Nn55_QKVKSsLQoWBQiUYaMXTZQzudQ_DspkmYYJXdMn6_g5bQViUz5lVuMvwhKBxQLZAaf_VwwNzqx8WSRFrAPMT__7D684R-YVw5Q_fRI8GQmdQtlDgoS_2gX24C4frGKpNZiUGK35lZ3bHczAaMKfiDF-aKFCFKpnfLnXGG-kKj4JLKW6Z1Vg7vOoxwfcrG5d8mfQfa5Kdi1Urio_CSjVnWxRCb8-FELCJXnwKYdpxwrARKUvNPoibYTPVytNMLdzrmRTnJjekHkj82Cl-ODpPNJLA15aJcWMdefAzRtLlEGuYKlkku-96_wdtRZN8NTJweCgWTiq9DDqjv-bIcV5x_RlRBSY2o55hBPYEJysGQfBdQQP7yw9zUkBDUZiBZSx_so-d_hK5pxar5mz2clpgnQ-pntxrPt-FtQ4dUelJBfSm8LfF4SNe_DkB-khOGp3SrVvrCSF7dM-jjOTd5RbjVUWdYUE81pLojDWI4pm1N5o5Y06AwCAIIXiZJ5POfKD8IcMXccnwYnh01gAAYm8aZuBCbzkVB5z1ASL0fMq-Q297qMKTVYcu89ieipUyxaPuZveVrAODl0WpbjiW3piiC7haGIblzO9S_iZIp1uu6wTKGGXNoHRTSaa7UwSRZW-mQ3WTlSCQ_7vPNFl9w8it3SCB6QQAIbS88t2hPrw97PBQC5Z2KilT9DXpz18skI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": null,
+        "authorSessionId": "33333333-3333-4333-8333-333333333333"
+      },
+      "status": "wrongMessage",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a person's message as the system's",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "system",
+        "authorId": null,
+        "authorSessionId": null
+      },
+      "status": "wrongMessage",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a sender that is a bare session id",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobdYUXUJD4symVIMl8u9fhQYvXMnKdIMgOoZLkK1Vj9in_kqZiFtKjwBfinA0kjKZwijR10YTm64d-kH6bdkw0wGyyzX9mbGYFtfGFzNZW9wo1oystLV1GDE5CH7xjRaXE3XHjtQepCQqSjuks_jkEwCxvkqbqPLqgFBxqBrA4AtvfBcaLLI8Sb7mBQOmzyNCdGdQQd9zEhISQSN8wsKVNmHrry-4N9vAfXwG0JAWAj9AY0hcc5YzdcVKMBms7g9U_l01_cSQw9jeENrVMk3xBCr4xjYK4nlUCZencsnXTlzoBnUUvGqCLQwAP4ezfSSoA02GwKRcHSY0se9n1L262sHoimwLY-UFee1m9KWWN6GfNiQiCdqK_gKQqogL-iLXGG8dmNQNuG1Zw4goqK2gxGbo25g9yaCMqpFYwVR7XF8RXmEzD0dXO4jFF_KJWT0NIdp2gLARKUyNPoib5bTRX0UbOII6GpL2IPD2Ec0sxH9_t2TedUeIRFbG-eGd4GL1ExShAD6C6kB88Gx26d2-xVn1tLL696-XxL57jfDoPWaCLg8xdp9Dxa2_Ih4qj3SD7L_DWSZcVQl4DYl1VteRlJmSsun9MR_dfBXrdMQudjzks0-n2EovnUlseZrHNlvJwXubFDZwd3OV8_ON9niV7JkZDUpK-Q9-WbEuJEwljjeZZRKnhREY8IL82dO42KZJ4Vz_Nsrvs52UlHRccm3NYNPJPqD7YMRXcc6yYnh00UAAYm_e4eTX-W4AWQ12hzPzP0ugxzTubcLGE4WuPFQDSgA_muBiuazA7gnMwdtpdmEdWZW0EXya0w92jGTdf6HDM53pMg-XWC4SOnTKD6Q72IwS5TbuwvRYADrPOzkG_9r7Rc4oDLYSLxPZ82lItXLz64C7NGqolYJVvMX",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "agent",
+        "authorId": null,
+        "authorSessionId": "33333333-3333-4333-8333-333333333333"
+      },
+      "status": "wrongMessage",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "no key for its epoch",
+      "body": "exp-sealed:v2:77:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "noKey",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a newer version",
+      "body": "exp-sealed:v3:x",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "unsupported",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a version that only starts like v2",
+      "body": "exp-sealed:v22:1:abc",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "unsupported",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "not an envelope",
+      "body": "exp-sealed:v2:1:abc",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "malformed",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "v2 and nothing else",
+      "body": "exp-sealed:v2",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "malformed",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "renamed to v1",
+      "body": "exp-sealed:v1:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "refused",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a v1 text renamed to v2",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttNyqOEjMNAtMFDK7E68FCst0okDnS",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "refused",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a changed byte",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUdAla8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "refused",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "not JSON",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttK7WdyqrBQuns17wze81cheivc6QI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "refused",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a list instead of an object",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttGKvT1KpHea2sFFUBnetQnC5PHVLw_tjXVTKgwL0PZJGxcX5ZuCG5L-Qz3O92m6eCMJ0vFnrujFCKua9JFzVfTucwiFMd0J32JwIRrAhvY4Qf0rVPPQXuACwhxaltIGAqdTxZOTfdnBebDVeKWV8YSH_5YOkPrKl56VxRg2vFtSuFZ1NSHALfbwQ7rA929oObhD2RuniCkiZQThyGT2oBK8DTqDq4y5Or7RgQzPZiaPqL9kAEheI6BcZuwYcVKqe34jT11l1llHvOCZuJbTVJ7nhDajP97RsfVPKb-6fNpN0FVJbzN1IvCWDrGqY5d9140OgKP9VI2fVzOcgtyNpJOFYGM2Bhc_9MkHmqS9XhPd6gMj8I2MUpDCRwtV7MWf_hC7Q6APNUgdFzMF0uUlfLaDjFxt-vxwnu6yBa6DT_dtzJCur3h9LbDt2Oe8SVz3MoVqwEWuAkJ-6CSSLnI3ZQe_3-aFtk5vP400zO_TcZozSIIPsUMlQAvCI_RGvSlWFVIboxHlCAZHmzatUSkEa8I6d2M6MnKMaKX20sIqtj5y0I2MuQvHMCuBP-2_2OIsJGA3dBG979MaXlgi9BrBOVAcUc6beX1rUR2CV5jO3qgJPgMSKg4R6b27nnTtdi6uNBHmPQ9NJeoGSGL-zlA2rPe006py49lwIWAVMoSt6x7Mo-fexV4soJ4pSSw5t93jE6tHtxqO19B5NwdQu3YhPJwM7MS8vEN-DYEapvc2R4Zqcs93TR8NMinHPRMNAOz1oUPpdVqh4a8WiLdtQirYp67I13QAeILYHKYZFFK7bRvIBJIZo8jI6o2gNCbvj7Ouf1Qc32SA86nV_Pgr0C9CzmmfsvHnlFrbdAGDBU4mvJ5pSvY5ETIWsS1cGaeExexl-QFV4QuhX_OOX1O5cgkdpGKQTmNZn8ADml4f1pz-L1jlFNnEwlWBzbYWk",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "refused",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "no text",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1ZzZTrIAIR1TsocJVL0qRCcBToEUU1jvA7NHMuZ38UejCZwELYH0DlEk1JETOoM7FP-fc9kAhDiXmU5HrVJB4RG0aDOn1vowFktoXfzHzQ_ybAwyAWDWDxBikGSMCF4zrygJSr3V4I1JFQG8C-_2AnsPg4avdP4qIkG6CBmznTnDgusnX9ePjFYzRnzHZCTBH37EBkP4KH8JXqtoJ8AfX1H1YHQBCaAQvORtkpqr8NJf4DzfUrYsshkIVJawpLdmsvbvQJiHfK_wD3JpazJnlSj8snRjVgolOaQee8XuUgSacGjsIlfRwxVlbRdFOb0tG9ikrn7yhc4SHwfNjBCrrvzMCKV5HfKJzVmi1sL_gWUPJ1dr_RCm-kJDIMLoSqZ1V2pLL4nA-chmBd31OKZPxNNxFC-ShrOWuY3mZVEfwpBjuxUD2NYOY1oFuTG95Ra7heHoSKK2E8eMorwXg_rqiBunQs5xX9_aiUIZkLZAZdAOjbI-qdyEIbjxi1VKlykue0-64J-i86l5GizMi8dnPzuQ3Qhei4TZh8v6wIHj2H5d9DuSWFEqvlFXmOMg1zp2Rwkh8XFh49XIzkupJ9evFK5tAUxJ79ipsmjmVr5TYyua8-Q8YyegX8cEKQjJ-fE4uRaaShRbhlYTUpN_VvujfWtI935SfePsJKnRYfe-sIsVsduGHNNLtT6tkGm9caQE3DKoH6J4ldRIb2pP5GPMZEk9rlrCFfBunIaYbhCc6WNUYfvXS44tcc9QXUh7EGYWNE9qEjbiwKyErb8fKqFOB3N1gK-gnV5lcKS2oXitP_qkKHaqk",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "refused",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a card with files as a text",
+      "body": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb_05bzYfu-m2CU7iScf_Mh2-wg",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "refused",
+      "text": null,
+      "files": null
+    },
+    {
+      "name": "a card with files as a v1 text",
+      "body": "exp-sealed:v1:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb_05bzYfu-m2CU7iScf_Mh2-wg",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "status": "refused",
+      "text": null,
+      "files": null
+    }
+  ],
+  "cardCases": [
+    {
+      "name": "a card with files",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb_05bzYfu-m2CU7iScf_Mh2-wg"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "question",
+        "text": "Which one?",
+        "answer": "This one",
+        "answered": true
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "a v1 card",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v1:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttBG2JFzKGsfx0DNiQ46Js1MXO8KKnQIMB9x2FMNag6KG3L2T3XEM1GHdDl6jlaevV3_P_xZwe9LTIhiX0smBXLUbn_lTGfrqz7XN3"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "question",
+        "text": "Which one?",
+        "answer": "This one",
+        "answered": true
+      },
+      "files": [],
+      "answerFiles": []
+    },
+    {
+      "name": "a card without its files: one is not valid",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpcYqXCMPtaet8TOcffJXyrVhe9CN4Kuxf5JhCi6IVvr-FOzyBIpbBKe4KFDxcINL4Y9zWL0pylZtCoR3so77M73XkKvOcN_ANjO8Sj1INS5R0CELw2TxMSVRk0"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "question",
+        "text": "Which one?",
+        "answer": "This one",
+        "answered": true
+      },
+      "files": null,
+      "answerFiles": []
+    },
+    {
+      "name": "in another chat",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb_05bzYfu-m2CU7iScf_Mh2-wg"
+      },
+      "rootId": "22222222-2222-4222-8222-222222222222",
+      "status": "wrongMessage",
+      "opened": {
+        "kind": "question",
+        "answered": true
+      },
+      "files": null,
+      "answerFiles": []
+    },
+    {
+      "name": "under another kind",
+      "card": {
+        "kind": "plan",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb_05bzYfu-m2CU7iScf_Mh2-wg"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "refused",
+      "opened": {
+        "kind": "plan",
+        "answered": true
+      },
+      "files": null,
+      "answerFiles": []
+    },
+    {
+      "name": "renamed to v1",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v1:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb_05bzYfu-m2CU7iScf_Mh2-wg"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "refused",
+      "opened": {
+        "kind": "question",
+        "answered": true
+      },
+      "files": null,
+      "answerFiles": []
+    },
+    {
+      "name": "a v1 card renamed to v2",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttBG2JFzKGsfx0DNiQ46Js1MXO8KKnQIMB9x2FMNag6KG3L2T3XEM1GHdDl6jlaevV3_P_xZwe9LTIhiX0smBXLUbn_lTGfrqz7XN3"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "refused",
+      "opened": {
+        "kind": "question",
+        "answered": true
+      },
+      "files": null,
+      "answerFiles": []
+    },
+    {
+      "name": "a message as a card",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "refused",
+      "opened": {
+        "kind": "question",
+        "answered": true
+      },
+      "files": null,
+      "answerFiles": []
+    },
+    {
+      "name": "no card inside",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h4DGagWPEshc_M_s7Zaue7aD2Gfbc5JiPkJihPAlnoWblL5V0hRz_Narwcv33eRVCruEGFDXCMQiKDbA2YbvfxMPB5ig6BiwsO6i_eR_6YRR8TSqguIzXoupMPnbhGOHEcS5ghHr-x0PiiItySj7BEoyZYT0gYyWHswny4PRUfzsylDONZC93F2ptECH460R7GvOY5p4DSJHBAFzqxfkCbQ9NdJsINSRwbYK5LZ9MNNs2YK2T9baRkWIsI41ToLxKvtMl89L0JmnMOuLUJJtGeT1VNfvdT5zSbhM6zZNbhKiolKzggbFkZMgZcheEUSPHL"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "refused",
+      "opened": {
+        "kind": "question",
+        "answered": true
+      },
+      "files": null,
+      "answerFiles": []
+    },
+    {
+      "name": "no key for its epoch",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:77:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb_05bzYfu-m2CU7iScf_Mh2-wg"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "noKey",
+      "opened": {
+        "kind": "question",
+        "answered": true
+      },
+      "files": null,
+      "answerFiles": []
+    },
+    {
+      "name": "one file of the card's, one of the answer's",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb4w_ZKNpeGd6mBMhvrBeJZvT8lNSWY096G-ok6AuZirvTaOp8b2q7_wGlPgh3ChULCCDKALTGA9SEOgq3oRXqIYj1E8VkvDitIV5Ib449kCkNW257JBx4yLgSv_3hR8m8UswuiCyTFDuGyJ1iLSxQQjwdPiaQhAoGqYTfFOFfv7cvz2keNSgb3nOJhRxgvP5zix0ADLVvJJg_3yCbivvts80Kdd415KdG6z4QbV9Dy9DPuRVu-un0xD6Z_spBNHZPhdjInwX8Q7t7aOyowpwDl9hfejXf_zG6cb2i5QkKemnWZpCuihSs28uppfE6S14Uuva8chAEvRKpeDbAgeIU1bpCmu0es-F__E-anH7qJ5YIbZXOFKGZ08U6c3Y-Ghx7IW_CU2iwsnyPF0SavXTrL78Lgi44BRWVYLSzSv43X2UA8EX0tDWFoAipkTEqvUfUYn7yCrxeefPs7xwdqJbBKGVcfDg6fG1F9mlF08PucD58YjhT01USb4syyCUaY9cuXmiz8PtlqUo9L3EGcFWyhipkJ-moJKfhlNkDVj6H78dctc0zStlCpSgbDOJdSaAdhjA-Q8mqIkgnkmZmg"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "question",
+        "text": "Which one?",
+        "answer": "This one",
+        "answered": true
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ],
+      "answerFiles": [
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ]
+    },
+    {
+      "name": "answer files: unknown, a poster's and twice",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb4w_ZKNpeGd6mBMhvrBeJZvT8lNSWY096G-ok6AuZirvTaOp8b2q7_wGlPgh3ChULCCDKALTGA9SEOgq3oRXqIYj1E8VkvDitIV5Ib449kCkNW257JBx4yLgSv_3hR8m8UswuiCyTFDuGyJ1iLSxQQjwdPiaQhAoGqYTfFOFfv7cvz2keNSgb3nOJhRxgvP5zix0ADLVvJJg_3yCbivvts80Kdd415KdG6z4QbV9Dy9DPuRVu-un0xD6Z_spBNHZPhdjInwX8Q7t7aOyowpwDl9hfejXf_zG6cb2i5QkKemnWZpCuihSs28uppfE6S14Uuva8chAEvRKpeDbAgeIU1bpCmu0es-F__E-anH7qJ5YIbZXOFKGZ08U6c3Y-Ghx7IW_CU2iwsnyPF0SavXTrL78Lgi44BRWVYLSzSv43X2UA8EX0tDWFoAipkTEqvUfUYn7yCrxeefPs7xwdqJbBKGVcfDg6fG1F9mlF08PucD58YjhT01USb4syyCUaY9cuXmiz8PtlqUo9L3EGcFWyhipkJ-moJKfhlNkDVj6H78dctc0zStlCpSrbELWdUBAD82lvoG2gGlXWzh4CDSTaKf9GaadE9qcfrWZyaEaBldL-0yhgT2UezTuJ9jrQA3ei6lKn1kr_7Qt3DXlwUXxj8kn_7VkTrSylQD742XWd8880P1Fi43a7oztJ2WE1XaSh5kTnA7ndsVuvTM2LEKxyz8Yn211s3U1l5nj1u9Lhkzn8tK6"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "question",
+        "text": "Which one?",
+        "answer": "This one",
+        "answered": true
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ],
+      "answerFiles": [
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ]
+    },
+    {
+      "name": "answer files that are no list",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb4w_ZKNpeGd6mBMhvrBeJZvT8lNSWY096G-ok6AuZirvTaOp8b2q7_wGlPgh3ChULCCDKALTGA9SEOgq3oRXqIYj1E8VkvDitIV5Ib449kCkNW257JBx4yLgSv_3hR8m8UswuiCyTFDuGyJ1iLSxQQjwdPiaQhAoGqYTfFOFfv7cvz2keNSgb3nOJhRxgvP5zix0ADLVvJJg_3yCbivvts80Kdd415KdG6z4QbV9Dy9DPuRVu-un0xD6Z_spBNHZPhdjInwX8Q7t7aOyowpwDl9hfejXf_zG6cb2i5QkKemnWZpCuihSs28uppfE6S14Uuva8chAEvRKpeDbAgeIU1bpCmu0es-F__E-anH7qJ5YIbZXOFKGZ08U6c3Y-Ghx7IW_CU2iwsnyPF0SavXTrL78Lgi44BRWVYLSzSv43X2UA8EX0tDWFoAipkTEqvUfUYn7yCrxeefPs7xwdqJbBKGVcfDg6fG1F9mlF08PucD58YjhT01USb4syyCUaY9cuXmiz7qulqUo9L3EGY1LyhipjYaioJKCk1tkDUXnH78dctc0zStlCpawM8BEfD_NDWNGXwLzO4cYIhA"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "question",
+        "text": "Which one?",
+        "answer": "This one",
+        "answered": true
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "answer files, but the files are not valid",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpcYqXCMPtaet8TOcffJXyrVhe9CN4Kuxf5JhCi6IVvr-FOzyBIpbBKe4KFDxcINL4Y9zWL0pylZtCoR3so77M73XkKvOcN_ANjO5VlMy8Rh-1M0H9898NLUaHLWmM1Li7p4pjD2uc6j0-U9Uf7PmdL7ZGXtyp-O7e5TDqLIpB1ZJ9gpYme5Fu8IR-ACoszUFJTjw"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "question",
+        "text": "Which one?",
+        "answer": "This one",
+        "answered": true
+      },
+      "files": null,
+      "answerFiles": []
+    },
+    {
+      "name": "answer files in the clear part",
+      "card": {
+        "kind": "question",
+        "answered": true,
+        "answerFiles": [
+          "aaaaaaaa-0000-4000-8000-000000000001"
+        ],
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb4w_ZKNpeGd6mBMhvrBeJZvT8lNSWY096G-ok6AuZirvTaOp8b2q7_wGlPgh3ChULCCDKALTGA9SEOgq3oRXqIYj1E8VkvDitIV5Ib449kCkNW257JBx4yLgSv_3hR8m8UswuiCyTFDuGyJ1iLSxQQjwdPiaQhAoGqYTfFOFfv7cvz2keNSgb3nOJhRxgvP5zix0ADLVvJJg_3yCbivvts80Kdd415KdG6z4QbV9Dy9DPuRVu-un0xD6Z_spBNHZPhdjInwX8Q7t7aOyowpwDl9hfejXf_zG6cb2i5QkKemnWZpCuihSs28uppfE6S14Uuva8chAEvRKpeDbAgeIU1bpCmu0es-F__E-anH7qJ5YIbZXOFKGZ08U6c3Y-Ghx7IW_CU2iwsnyPF0SavXTrL78Lgi44BRWVYLSzSv43X2UA8EX0tDWFoAipkTEqvUfUYn7yCrxeefPs7xwdqJbBKGVcfDg6fG1F9mlF08PucD58YjhT01USb4syyCUaY9cuXmiz8PtlqUo9L3EGcFWyhipkJ-moJKfhlNkDVj6H78dctc0zStlCpSgbDOJdSaAdhjA-Q8mqIkgnkmZmg"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "question",
+        "text": "Which one?",
+        "answer": "This one",
+        "answered": true
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ],
+      "answerFiles": [
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ]
+    },
+    {
+      "name": "only pictures among the files",
+      "card": {
+        "kind": "surface",
+        "result": true,
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001"
+          }
+        ],
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaagcCqOaJ04JjXkMyBaD12rAvoksAt-BXfZO-JIsiSIAQX0ql2XTyXPB37HfgfdPq62ertlhiSR3ENJ6TuNbPTLXA0DTvJ6alvYpoIVr6sefTJEHZInD_DunMmpA63t1YBzhC9ad24rizOUsHzwQVxulqj0cbgjdbSboegfSQVzllq65Pw3qcHAPX5MWm6iaEC3R9hXdp0NdvPcMK0KNJgRepCYcCPrObYjVpNL_k3oKx_toclvn_UJ1zgLrbxKfYbLHlRfJqIKrWjflsSqZNasR3o6t-ZiiiFOru0J9Ao8G5U8cC0Dku1StCwy5dULRpnLRl8pY23u6pWLmfUw5BmCpAO_cjwTsMTU81MqKb2rHWvac8ElJ6MwPDYpwFNw4PQnbIHZ4AIeCNxsuT75jqAuZirzW7-7p_n-uoVSm_IznC4NbGHCbUGRSxsIQcIEy5Ipn5VtkR9Inez0r-w5d7ctgWfWJAma2I0qzDSQCb_UolZhgxA4kSyySEL1JDFyoJiRYyz7T8_mXmRwd_wtf2TQEpC0oFCOco-KNzTVNL310rD7jGt-C3fNpIA4pGKGIXTv5YA2ItsniZGKDaL2FKhgCyJDPvAX4qPg1Fr-cKd_CsmJc1V_C2gSSEUgGdM3n3_iXBRloQNs"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "surface",
+        "title": "Before and after",
+        "result": true,
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+            "caption": "Before"
+          }
+        ]
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "a picture is never taken from the clear part",
+      "card": {
+        "kind": "surface",
+        "result": true,
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000009"
+          },
+          {
+            "label": "web-c",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000009"
+          },
+          {
+            "label": "web-d",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000009"
+          }
+        ],
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaagcCqOaJ04JjXkMyBaD12rAvoksAt-BXfZO-JIsiSIAQX0ql2XTyXPB37HfgfdPq62ertlhiSR3ENJ6TuNbPTLXA0DTvJ6alvYpoIVr6sefTJEHZInD_DunMmpA63t1YBzhC9ad24rizOUsHzwQVxulqj0cbgjdbSboegfSQVzllq65Pw3qcHAPX5MWm6iaEC3R9hXdp0NdvPcMK0KNJgRepCYcCPrObYjVpNL_k3oKx_toclvn_UJ1zgLrbxKfYbLHlRfJqIKrWjflsSqZNasR3o6t-ZiiiFOru0J9Ao8G5U8cC0Dku1StCwy5dULRpnLRl8pY23u6pWLmfUw5BmCpAO_cjwTsMTU81MqKb2rHWvac8ElJ6MwPDYpwFNw4PQnbIHZ4AIeCNxsuT75jqAuZirzW7-7p_n-uoVSm_IznC4NbGHCbUGRSxsIQcIEy5Ipn5VtkR9Inez0r-w5d7ctgWfWJAma2I0qzDSQCb_UolZhgxA4kSyySEL1JDFyoJiRYyz7T8_mXmRwd_wtf2TQEpC0oFCOco-KNzTVNL310rD7jGt-C3fNpIA4pGKGIXTv5YA2ItsniZGKDaL2FKhgCyJDPvAX4qPg1Fr-cKd_CsmJc1V_C2gSSEUgGdM3n3_iXBRloQNs"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "surface",
+        "title": "Before and after",
+        "result": true,
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+            "caption": "Before"
+          }
+        ]
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "no pictures when the files are not valid",
+      "card": {
+        "kind": "surface",
+        "result": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaagcCqOaJ04JjXkMyBaD12rAvoksAt-BXfZO-JIsiSIAQX0ql2XTyXPB37HfgfdPq62ertlhiSR3ENJ6TuNbPTLXA0DTvJ6alvYpoIVr6sefTJEHZInD_DunMmpA63t1YBzhC9ad24rizOUsHzwQVxulqj0cbgjdbSboegfSQVzllq65Pw3qcHAPX5MWm6iaEC3R9hXdp0NdvPcMK0KNJgRepCYcCPrObYjVpNL_k3oKx_toclvn_UJ1zgLrbxKfYbLHlRfJqIKrWjflsSqZNasR3o6t-ZiiiFOru0J9Ao8G5U8cC0Dku1StCwy5dULRpnLRl8pY23u6pWLmfUw5BmCpAO_cjwTsMTU81MqKb2rHWvac8ElJ6MwPDYpwFNw4PQnbIHZ4AIeCNxsuT75jqAuZirzW7-7p_n-uoVSm_IznC4NbGHCbUGRSxsIQcIEy5Ipn5VtkR9InfT4rKshb8ND5lryMT3upMcLVs-wCf2tzhZqrEtV2xGidUydTUp1hrqdd0jyVtyIG34lMroqfjyPBp61oFCIdouIfXrVTEpxkKKGwNbp6wwOdk3HzQUXiYHcBZo"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "surface",
+        "title": "Before and after",
+        "result": true,
+        "pictures": []
+      },
+      "files": null,
+      "answerFiles": []
+    },
+    {
+      "name": "clear fields the server does not decide",
+      "card": {
+        "kind": "plan",
+        "title": "Other",
+        "pages": [],
+        "answer": "Yes",
+        "answers": [
+          "Yes"
+        ],
+        "feedback": "go",
+        "answerAttachments": [
+          {
+            "id": "aaaaaaaa-0000-4000-8000-000000000009",
+            "name": "x",
+            "image": true
+          }
+        ],
+        "withdrawnReason": "x",
+        "fresh": true,
+        "later": 1,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaajaTmGK9J_cHCyKywMWRrZVLkI90EzB3OeP_8OqB6VVxTj8AWXB2L4HTLaKB_UEab_dP98gyKWiwt34TvWQ_uIUwQMTvAsGR2N-cJZr-hTPjJRCN50V62734nQV7_6z9Ei1WMLJj96ljOUsHztRV18iqeqKOR2EeCJq_pfT1wz1xv_pqx6vdTSAU1cRjfTYxaSAJIab51WKeWFV4MuBbgFCfz8byXQU4ZuGPloulzBMTbojc5Wvdt4tHQhj7ZaV57dCzUGLrAWoi-G3JGlZtewVTlr6rNwgDM8XWFLqxMvSMkpNWNO0vxH5nMyqJIABpuOXi0kISiqr9uZg7N-10Ca80P7P30TuMjd725sMbOxTHfmb-GzHYA69hVbv_rUYQXagCs"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "plan",
+        "title": "Plan",
+        "pages": [
+          {
+            "text": "Do it"
+          }
+        ]
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "an approval in the clear part alone",
+      "card": {
+        "kind": "plan",
+        "decision": "approved",
+        "fresh": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaajaTmGK9J_cHCyKywMWRrZVLkI90EzB3OeP_8OqB6VVxTj8AWXB2L4HTLaKB_UEab_dP98gyKWiwt34TvWQ_uIUwQMTvAsGR2N-cJZr-hTPjJRCN50V62734nQV7_6z9Ei1WMLJj96ljOUsHztRV18iqeqKOR2EeCJq_pfT1wz1xv_pqx6vdTSAU1cRjfTYxaSAJIab51WKeWFV4MuBbgFCfz8byXQU4ZuGPloulzBMTbojc5Wvdt4tHQhj7ZaV57dCzUGLrAWoi-G3JGlZtewVTlr6rNwgDM8XWFLqxMvSMkpNWNO0vxH5nMyqJIABpuOXi0kISiqr9uZg7N-10Ca80P7P30TuMjd725sMbOxTHfmb-GzHYA69hVbv_rUYQXagCs"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "plan",
+        "title": "Plan",
+        "pages": [
+          {
+            "text": "Do it"
+          }
+        ]
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "a rejected plan the clear part calls approved",
+      "card": {
+        "kind": "plan",
+        "decision": "approved",
+        "answeredBy": "user_1",
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaajaTmGK9J_cHCyKywMWRrZVLkI90EzB3OeP_8OqB6VVxTj8AWXB2L4HTLaKB_UEffxMvx2hjSMxl8OoDvFUuWMUxgET7wlfFvJqoxdvasIBCgSCIcwBv7jn9iOE8az1dswhC9ad24rx2KJsHztRUFqlrX8bLAjaLSGoegfSQVzllq65e4qqY6DK2NJUEnkcFjXUohRdIlefqzVc_cdJbE6IdmNVHf9c_YtWNpP8xuzajLCgfRersB9q3IJlZp5c4XiPUkKXut76BWG65_ND7_yPBRh9p0rzWUy9-Ub6BFtD8MicHtT3KpQ93t1sIpLKTlVSW10fmH47Z7MxvV-xhLF503pejIausSV93QpKaurC2PfZshmfPQpPCo7mBstt6xjY4Pd6AJOZZHXIN93rkNA3LH7BDhuPbeN"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "plan",
+        "title": "Plan",
+        "pages": [
+          {
+            "text": "Do it"
+          }
+        ],
+        "decision": "rejected",
+        "answeredBy": "user_1"
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "the server closes a plan",
+      "card": {
+        "kind": "plan",
+        "decision": "dismissed",
+        "dismissed": true,
+        "withdrawn": true,
+        "answered": true,
+        "designSystem": {
+          "id": "d",
+          "name": "Look",
+          "version": 2
+        },
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaajaTmGK9J_cHCyKywMWRrZVLkI90EzB3OeP_8OqB6VVxTj8AWXB2L4HTLaKB_UEab_dP98gyKWiwt34TvWQ_uIUwQMTvAsGR2N-cJZr-hTPjJRCN50V62734nQV7_6z9Ei1WMLJj96ljOUsHztRV18iqeqKOR2EeCJq_pfT1wz1xv_pqx6vdTSAU1cRjfTYxaSAJIab51WKeWFV4MuBbgFCfz8byXQU4ZuGPloulzBMTbojc5Wvdt4tHQhj7ZaV57dCzUGLrAWoi-G3JGlZtewVTlr6rNwgDM8XWFLqxMvSMkpNWNO0vxH5nMyqJIABpuOXi0kISiqr9uZg7N-10Ca80P7P30TuMjd725sMbOxTHfmb-GzHYA69hVbv_rUYQXagCs"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "plan",
+        "title": "Plan",
+        "pages": [
+          {
+            "text": "Do it"
+          }
+        ],
+        "decision": "dismissed",
+        "dismissed": true,
+        "withdrawn": true,
+        "answered": true,
+        "designSystem": {
+          "id": "d",
+          "name": "Look",
+          "version": 2
+        }
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "a newer plan takes its place",
+      "card": {
+        "kind": "plan",
+        "decision": "superseded",
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaajaTmGK9J_cHCyKywMWRrZVLkI90EzB3OeP_8OqB6VVxTj8AWXB2L4HTLaKB_UEab_dP98gyKWiwt34TvWQ_uIUwQMTvAsGR2N-cJZr-hTPjJRCN50V62734nQV7_6z9Ei1WMLJj96ljOUsHztRV18iqeqKOR2EeCJq_pfT1wz1xv_pqx6vdTSAU1cRjfTYxaSAJIab51WKeWFV4MuBbgFCfz8byXQU4ZuGPloulzBMTbojc5Wvdt4tHQhj7ZaV57dCzUGLrAWoi-G3JGlZtewVTlr6rNwgDM8XWFLqxMvSMkpNWNO0vxH5nMyqJIABpuOXi0kISiqr9uZg7N-10Ca80P7P30TuMjd725sMbOxTHfmb-GzHYA69hVbv_rUYQXagCs"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "plan",
+        "title": "Plan",
+        "pages": [
+          {
+            "text": "Do it"
+          }
+        ],
+        "decision": "superseded"
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "the device could not start fresh",
+      "card": {
+        "kind": "plan",
+        "decision": "approved",
+        "fresh": false,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaajaTmGK9J_cHCyKywMWRrZVLkI90EzB3OeP_8OqB6VVxTj8AWXB2L4HTLaKB_UEffxMvx2hjSMxl8OoDvWR_-bXxoET7x0ch_dppNQ7LNGLSZVFN9mAfTnl87CXdSs1YBmkS9YfmIvyHft5G7nVw0_x-StIOlydbSboegCTQVzlkey5e4rppKRfToVBTCwYlLFE5wUJp5GZ7ruduNRdI1LMdrLdjP6ZrU3DMJmzUD6fySxsMA5-rNAiGNI9v9uXqL5OgE-QNRS4wWo9JvlFKSsEh9zxr4b01wV1I5gqnhdDcgMKzYWvOEGtDoy4dkTDtjTCi52IS7l5tvUyJXJAxDP5UblYzEc_42Y82M-bqWzXmPWc8chabJzayQ10gkttLB_Y4Pf5AIfGoQ54GmhyrIkYiLyBM7kRIHuB4ZdziLK_Eadn4rp8Q"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "plan",
+        "title": "Plan",
+        "pages": [
+          {
+            "text": "Do it"
+          }
+        ],
+        "decision": "approved",
+        "fresh": false
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "a clear fresh that is not a boolean",
+      "card": {
+        "kind": "plan",
+        "decision": "approved",
+        "fresh": 0,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaajaTmGK9J_cHCyKywMWRrZVLkI90EzB3OeP_8OqB6VVxTj8AWXB2L4HTLaKB_UEffxMvx2hjSMxl8OoDvWR_-bXxoET7x0ch_dppNQ7LNGLSZVFN9mAfTnl87CXdSs1YBmkS9YfmIvyHft5G7nVw0_x-StIOlydbSboegCTQVzlkey5e4rppKRfToVBTCwYlLFE5wUJp5GZ7ruduNRdI1LMdrLdjP6ZrU3DMJmzUD6fySxsMA5-rNAiGNI9v9uXqL5OgE-QNRS4wWo9JvlFKSsEh9zxr4b01wV1I5gqnhdDcgMKzYWvOEGtDoy4dkTDtjTCi52IS7l5tvUyJXJAxDP5UblYzEc_42Y82M-bqWzXmPWc8chabJzayQ10gkttLB_Y4Pf5AIfGoQ54GmhyrIkYiLyBM7kRIHuB4ZdziLK_Eadn4rp8Q"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "plan",
+        "title": "Plan",
+        "pages": [
+          {
+            "text": "Do it"
+          }
+        ],
+        "decision": "approved",
+        "fresh": true
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "pictures inside the texts",
+      "card": {
+        "kind": "plan",
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000009"
+          },
+          {
+            "label": "web-b",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000009"
+          },
+          {
+            "label": "web-c",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000009"
+          },
+          {
+            "label": "web-d",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000009"
+          }
+        ],
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaajaTmGK9J_dHWnKWsUQRnSWYVOoB19GHOdYPtJ8GiPXECn0xPoFTXMHn3SOAfeKbn-NLA3w2WVyFZJ6TuNbPTLRAkZX7xiclj0or0Qu_leMDJUU4QhBbDq253BPOyK35RiiSFacjU9w2GJ42X9VDc6-625MeR8OeCR5r1NVFFqhBfX-fxr4sHVOHhARiK6CRnXTt9aYZQNMf3Qd6NGN99ResvOcyfqfLlkFMVj7huzahbhpcZ6t_BKwCpa_O0GKNeaT1RXJqIKrWzflsS3bNasR2c6tvQvlmpc8rxboV88XJswNyNPkaoStHdk5tEKA5eMVXYdK22yoZiPi7Zr3gPB6Ef7I29W6ZGKtzd2O7e5UTqLIpB0dvItPDYpwlw5_L81LdiLtV4RAs4r7Gzk3LIydHu2DfL6qf33sbh_3eorznkFfXHSeVOCBx1OAr5uhtEu_Ikhxg1Ukreh5v4zZcJf9ASjZXqxsp5r-RKgA7G-2kRzrgtUmkemWFSTVQ51h76JMF3ZQ5nLQygzOLYzc3DBec6ntlCBcoOOdG-WF1N5kO_rkHE-VSDCsJJ87T_TM379vN1ndY44yc7PA6yyCq1hNi5DPuRT5OayzU7iZL1qHoXOByJ7JSIrrjf57bWh_V85AEczV9nmScucguuSgoMJD9igVrdu_gR-6BRkjp_o4wZKauS8gpMBaaAJ4ZyCFx2UQRWtQD6mcM6Z7a9vNyTqsJA4hGNJMjvTawVY-o2V6WlE8dboBBby2drKGAUBSNaJwb6nZQep8RRWQfumpHDdwkXCJd9W3Ku6ScpemVaIjrE8cLD94wHXZdml2tt9XJAKHY6ge-Xy9eP2U5fwBUUUtMX69NisIlFGGOBvjHXWH9QS8CjmnPSqvqBrr_7XCY0MiUrS2sbex5DbnAJhSBqiF_l8YMsmln4sGJ6wBy2xfWhYP8COtoP0-woIGVkPCHHvP961ZPz9E6T4F7bmvfoceR0P4DDp2H7ZOCbmPNzkSgnel6YQzgR-8LY_j2mhgVusz80146cgB_TllRb79G3Tc8Fy3OxcmZHIutSrdiHdlyDvxIsEnQvndtl8_Wx1aBfxyylU4HGER0T0rqrvKOM3aLSvsLB1cEx3Yu3xwoEkthlU8OWAdfqVJoxKqbniU8AK44chlj1Q4YyPDuYkO74KnGsfnHcSwfMX16fJJosfta1gg3Ngk1j9g4WBIr-jSbdB8hSY2QfqRDtly_STr39oVyNJan2DlSAhFddC4IPLZWjAeTHXRhyu_xE6KMQZXUd5Qol7AYF_ltCuP7KBEFiJ965HC1LUJru0_ogQfcEEwQ"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "plan",
+        "plan": "![a](/api/attachments/aaaaaaaa-0000-4000-8000-000000000001) ![b](upload:web-b)",
+        "pages": [
+          {
+            "text": "![a](/api/attachments/aaaaaaaa-0000-4000-8000-000000000001) ![c](upload:web-c) ![d](upload:web-d)"
+          }
+        ],
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001"
+          },
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "fileId": "rq-wsbKztLW2t7i5uru8vQ",
+          "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "size": 40,
+          "name": "clip.mp4",
+          "type": "video/mp4",
+          "durationMs": 1500,
+          "poster": {
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000003",
+            "fileId": "tba3uLm6u7y9vr_AwcLDxA",
+            "key": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+            "size": 65535
+          }
+        }
+      ],
+      "answerFiles": []
+    },
+    {
+      "name": "a picture inside a question's text",
+      "card": {
+        "kind": "question",
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvpHjgxMX2eJNuNN9n-ZEAKr6ViXEWLMG3HHKU_MP_npDeI3gyaHzF0OoDvAUu3EUU5NCf8sJBjMq41doP17O3EKS5IlBvzqk9yBSr_nx9E_0X4LJiJyljOUrXztRVxulrX8cbgjaabWzKUDW1Mqyg_59-RA8IDAOX5EVmjtNwyBa9oaPtpOar7Gc6AKN9BNaJqKKnK5JOQsQoEauhS5eEew9Jcr5qEb3StI4P9NdYvPNh1NLLBKtjWf14XyL5T9QSF5y5ErySYtr6le5h88Ddw-cHtAtcp7xVNow-YvA5mwfFA7LQfKs5ymk5Zi9gvtrj2YSjEwnsrLzGM5f8vgRCiXMNMtPKc_Njc10hAlvaE1e5urE45BV8xtp36n2bIydG67Cfa7-7L7sq1R3Odhgn9GMDLEcVaXQg9EBLpznsN2qc1-nklGhbOp5rNeKMgNuTf-NEQQ56R_uL1x27Q"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "status": "opened",
+      "opened": {
+        "kind": "question",
+        "text": "![a](/api/attachments/aaaaaaaa-0000-4000-8000-000000000001)",
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001"
+          }
+        ]
+      },
+      "files": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "fileId": "p6ipqqusra6vsLGys7S1tg",
+          "key": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "size": 1,
+          "name": "Büro 1.png",
+          "type": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "answerFiles": []
+    }
+  ],
+  "clearCases": [
+    {
+      "name": "a result names its pictures",
+      "card": {
+        "kind": "surface",
+        "title": "Before and after",
+        "result": true,
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+            "caption": "Before"
+          },
+          {
+            "label": "web-b",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000009"
+          }
+        ]
+      },
+      "clear": {
+        "kind": "surface",
+        "result": true,
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001"
+          },
+          {
+            "label": "web-b",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000009"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pictures for the chat alone",
+      "card": {
+        "kind": "surface",
+        "title": "Before and after",
+        "result": false,
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001"
+          }
+        ]
+      },
+      "clear": {
+        "kind": "surface",
+        "result": false
+      }
+    },
+    {
+      "name": "an older flag for the chat alone",
+      "card": {
+        "kind": "surface",
+        "story": false,
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001"
+          }
+        ]
+      },
+      "clear": {
+        "kind": "surface",
+        "story": false
+      }
+    },
+    {
+      "name": "a question",
+      "card": {
+        "kind": "question",
+        "question": "?",
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001"
+          }
+        ]
+      },
+      "clear": {
+        "kind": "question"
+      }
+    },
+    {
+      "name": "a plan",
+      "card": {
+        "kind": "plan",
+        "title": "Plan",
+        "pages": [
+          {
+            "text": "Do it"
+          }
+        ],
+        "decision": "approved",
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001"
+          }
+        ]
+      },
+      "clear": {
+        "kind": "plan",
+        "decision": "approved"
+      }
+    }
+  ],
+  "forgetCases": [
+    {
+      "name": "all files are in it",
+      "returned": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "forget": true
+    },
+    {
+      "name": "the row lost an attachment",
+      "returned": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001"
+      ],
+      "forget": false
+    },
+    {
+      "name": "a file is missing",
+      "returned": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR8qm5i3E1Zot3Vxz0A3MkLqpiw",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "forget": false
+    },
+    {
+      "name": "another key",
+      "returned": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPAYjBf1ghobQnL4CErSdGW96W98dZ7br_0D3QJEkvZLbk5Wcd4regJOegZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBnnDCg0YKUNPQwiOmPVg8hg",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "forget": false
+    },
+    {
+      "name": "another poster",
+      "returned": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6-QougdfMuNIomaR_nTMEiWWK4g",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "forget": false
+    },
+    {
+      "name": "it does not open",
+      "returned": "exp-sealed:v1:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "11111111-1111-4111-8111-111111111111",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "forget": false
+    },
+    {
+      "name": "it came back in another chat",
+      "returned": "exp-sealed:v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttOPKDyapcRIDqDE0SnetQnC5PHU7s_tjXSSulwL0TcZixcWJFuCG5L-Qz3O92m6eRPpN-AHHkjUfaobceESNIY4kjhl1LwYD6cRoJxiV4dMFewaIKaRnjRXw4z75sJ3c8JDJXfTjYlQHKFTaqABwNSGr7a-wHp7NExBpJmyjFtSuFZ1NSUB_fbwQmtQt29p6OjD2Rp2WCkiZQThyGT2oBKtPdpn63zpqHwF4I1KQkN-OK9kQChPFtRcNRyrkfbsPVpyew2FMsmmeVEYPuajJf-EVqbSPT5iEBQc-W0a2_8fA0bL_SF3YJKHnhLYMxX8dC4uYJB_AZw_t9aNI-151RM0sIf29te7hUiBkrNBv8cs-_bCEBncsnWil5oBnUQbTlB7I4SqxKiJR9PggwX0fXIiDJxNuzyUPj5y5V9GLneNDBR7ug3pHODsiMcMGdxGkVe-ocQqMkJ-6CSSLnb2tQe_3jcV9k5u7t20zO4CoZozSIIPsUMlQAvjIxSi_dkGh5DPwpBgCDOCO3e_wjnn6nRuE1bf9nL8HHEUpfLKUq6TFTwNP7tnUumCPW5tutKM5iG0tcJdGOdJzTuRZ0izTof98Rg8uc-eho7Sg35de4mp3uYDiz_lmD1b37QJtt5usGBnuR-9dH_ieba_rrDTzCclh9vzZpiA8XCxNqV5qn4sR4bOtG99cP47eskoN22jQ6qHUjt_F6FoQgbUruIQbJ1czHTsPPLd31V7J3MGR4Zqcs93Sd7dMinG7INNAO0k8cPpdItx4a8WiLdtQirYp5_YN5BAiNJK3nJ4ldfaDS7sZwAMF_zsDolQdvcM7vFe_JeK74RkY0gQTXmtIL9RDSrtBPYV1M-sxbI2gz9h_Um_TdY4IpBGAF0s6IY1p34UfzXWgKhUblNuukIYQ_1sJKKgTgM9H8IBlpxMo61mlvezBKUd_la8qI",
+      "row": {
+        "rootId": "22222222-2222-4222-8222-222222222222",
+        "authorKind": "user",
+        "authorId": "user_1",
+        "authorSessionId": null
+      },
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "forget": false
+    }
+  ],
+  "cardForgetCases": [
+    {
+      "name": "all files are in it",
+      "returned": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb4w_ZKNpeGd6mBMhvrBeJZvT8lNSWY096G-ok6AuZirvTaOp8b2q7_wGlPgh3ChULCCDKALTGA9SEOgq3oRXqIYj1E8VkvDitIV5Ib449kCkNW257JBx4yLgSv_3hR8m8UswuiCyTFDuGyJ1iLSxQQjwdPiaQhAoGqYTfFOFfv7cvz2keNSgb3nOJhRxgvP5zix0ADLVvJJg_3yCbivvts80Kdd415KdG6z4QbV9Dy9DPuRVu-un0xD6Z_spBNHZPhdjInwX8Q7t7aOyowpwDl9hfejXf_zG6cb2i5QkKemnWZpCuihSs28uppfE6S14Uuva8chAEvRKpeDbAgeIU1bpCmu0es-F__E-anH7qJ5YIbZXOFKGZ08U6c3Y-Ghx7IW_CU2iwsnyPF0SavXTrL78Lgi44BRWVYLSzSv43X2UA8EX0tDWFoAipkTEqvUfUYn7yCrxeefPs7xwdqJbBKGVcfDg6fG1F9mlF08PucD58YjhTxyT2LgxWvicaEzY6aj_RaP1"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "forget": true
+    },
+    {
+      "name": "a file is missing",
+      "returned": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb_05bzYfu-m2CU7iScf_Mh2-wg"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "forget": false
+    },
+    {
+      "name": "the row lost an attachment",
+      "returned": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v2:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb4w_ZKNpeGd6mBMhvrBeJZvT8lNSWY096G-ok6AuZirvTaOp8b2q7_wGlPgh3ChULCCDKALTGA9SEOgq3oRXqIYj1E8VkvDitIV5Ib449kCkNW257JBx4yLgSv_3hR8m8UswuiCyTFDuGyJ1iLSxQQjwdPiaQhAoGqYTfFOFfv7cvz2keNSgb3nOJhRxgvP5zix0ADLVvJJg_3yCbivvts80Kdd415KdG6z4QbV9Dy9DPuRVu-un0xD6Z_spBNHZPhdjInwX8Q7t7aOyowpwDl9hfejXf_zG6cb2i5QkKemnWZpCuihSs28uppfE6S14Uuva8chAEvRKpeDbAgeIU1bpCmu0es-F__E-anH7qJ5YIbZXOFKGZ08U6c3Y-Ghx7IW_CU2iwsnyPF0SavXTrL78Lgi44BRWVYLSzSv43X2UA8EX0tDWFoAipkTEqvUfUYn7yCrxeefPs7xwdqJbBKGVcfDg6fG1F9mlF08PucD58YjhTxyT2LgxWvicaEzY6aj_RaP1"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "forget": false
+    },
+    {
+      "name": "it does not open",
+      "returned": {
+        "kind": "question",
+        "answered": true,
+        "sealed": "v1:1:ARO-T-rq8gTH_TNY_JwAchiB0XQngSgifsZ0839_6XttwpqFxqd3bLPdRDukxH4e65Af9ouRZn27tutfU7gLre51VC57zhkimbW3yN0OutPvV0h9BHihCelt_N-H8d6PMaaicD2bfZcyajvqZT1LG0yrAvoxvQRyHzKWNOkTsGnMFA71_xTHH3qeJnraLx3GIr7xK7U3iS6JzEIOoELMFe6dRA0CQ_M9Pg3mp8IC7OhTPjJRCJIlSq27wo3NU7_nx8wq1X4LOz96ljOUsHztRVxul6fgY-56NOHi9foVW0V1zxr7pKto-cOXO3lpcnnzZTHEVtkaKNpEbqaFKOMuFLguHdLrUQDhd41GKN5Iwnu5LT_5hc9Sv9xAp0kzopZod5bhBg4bWvsConDN1Z39OcSmRnso6bc_3zNEvJ_6eEFxRohpIi8F0qQc4m9g95JTSZOEWmUxYD_m5NvCyKBj2xbI5039J29X_8nf7n0mf6WzSDKLb_05bzYfu-m2CU7iScf_Mh2-wg"
+      },
+      "rootId": "11111111-1111-4111-8111-111111111111",
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "forget": false
+    }
+  ],
+  "writtenCases": [
+    {
+      "name": "a whole emoji",
+      "units": [
+        72,
+        105,
+        32,
+        55357,
+        56832
+      ],
+      "written": "Hi 😀"
+    },
+    {
+      "name": "cut after its first half",
+      "units": [
+        72,
+        105,
+        32,
+        55357
+      ],
+      "written": "Hi �"
+    },
+    {
+      "name": "cut before its second half",
+      "units": [
+        56832,
+        33
+      ],
+      "written": "�!"
+    },
+    {
+      "name": "two first halves",
+      "units": [
+        55357,
+        55357,
+        56832
+      ],
+      "written": "�😀"
+    },
+    {
+      "name": "the letters of an escape",
+      "units": [
+        92,
+        117,
+        100,
+        56,
+        51,
+        100
+      ],
+      "written": "\\ud83d"
+    }
+  ],
+  "shownCases": [
+    {
+      "name": "both stored",
+      "files": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000002",
+        "aaaaaaaa-0000-4000-8000-000000000001"
+      ],
+      "shown": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "gone": false
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "gone": false
+        }
+      ]
+    },
+    {
+      "name": "one deleted",
+      "files": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000002"
+      ],
+      "shown": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "gone": true
+        },
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000002",
+          "gone": false
+        }
+      ]
+    },
+    {
+      "name": "an attachment the list does not name",
+      "files": [
+        "aaaaaaaa-0000-4000-8000-000000000001"
+      ],
+      "attachmentIds": [
+        "aaaaaaaa-0000-4000-8000-000000000001",
+        "aaaaaaaa-0000-4000-8000-000000000009"
+      ],
+      "shown": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "gone": false
+        }
+      ]
+    },
+    {
+      "name": "no attachments on the row",
+      "files": [
+        "aaaaaaaa-0000-4000-8000-000000000001"
+      ],
+      "attachmentIds": null,
+      "shown": [
+        {
+          "attachmentId": "aaaaaaaa-0000-4000-8000-000000000001",
+          "gone": true
+        }
+      ]
+    }
+  ],
+  "typeCases": [
+    {
+      "type": "image/png",
+      "display": "picture",
+      "shownAs": "image/png"
+    },
+    {
+      "type": "video/quicktime",
+      "display": "video",
+      "shownAs": "video/quicktime"
+    },
+    {
+      "type": "audio/mpeg",
+      "display": "audio",
+      "shownAs": "audio/mpeg"
+    },
+    {
+      "type": "image/svg+xml",
+      "display": "download",
+      "shownAs": "application/octet-stream"
+    },
+    {
+      "type": "text/html",
+      "display": "download",
+      "shownAs": "application/octet-stream"
+    },
+    {
+      "type": "application/pdf",
+      "display": "download",
+      "shownAs": "application/octet-stream"
+    },
+    {
+      "type": "text/plain",
+      "display": "download",
+      "shownAs": "application/octet-stream"
+    },
+    {
+      "type": "application/xhtml+xml",
+      "display": "download",
+      "shownAs": "application/octet-stream"
+    },
+    {
+      "type": "video/x-evil+xml",
+      "display": "download",
+      "shownAs": "application/octet-stream"
+    },
+    {
+      "type": "image/PNG",
+      "display": "download",
+      "shownAs": "application/octet-stream"
+    },
+    {
+      "type": "image/png; charset=utf-8",
+      "display": "download",
+      "shownAs": "application/octet-stream"
+    },
+    {
+      "type": "constructor",
+      "display": "download",
+      "shownAs": "application/octet-stream"
+    },
+    {
+      "type": "",
+      "display": "download",
+      "shownAs": "application/octet-stream"
+    }
+  ],
+  "nameCases": [
+    {
+      "name": "notes.pdf",
+      "clean": "notes.pdf"
+    },
+    {
+      "name": "Büro 😀.png",
+      "clean": "Büro 😀.png"
+    },
+    {
+      "name": ".env",
+      "clean": ".env"
+    },
+    {
+      "name": "../../etc/passwd",
+      "clean": "passwd"
+    },
+    {
+      "name": "a\\b\\c.txt",
+      "clean": "c.txt"
+    },
+    {
+      "name": "folder/",
+      "clean": "file"
+    },
+    {
+      "name": "",
+      "clean": "file"
+    },
+    {
+      "name": "..",
+      "clean": "file"
+    },
+    {
+      "name": "...",
+      "clean": "file"
+    },
+    {
+      "name": "   ",
+      "clean": "file"
+    },
+    {
+      "name": "  a.txt  ",
+      "clean": "a.txt"
+    },
+    {
+      "name": "a.txt. .",
+      "clean": "a.txt"
+    },
+    {
+      "name": "a\nb\u0000.txt",
+      "clean": "ab.txt"
+    },
+    {
+      "name": "invoice‮fdp.exe",
+      "clean": "invoicefdp.exe"
+    },
+    {
+      "name": "a‏⁦b⁩﻿.txt",
+      "clean": "ab.txt"
+    },
+    {
+      "name": "a b.txt",
+      "clean": "ab.txt"
+    },
+    {
+      "name": "C:report?.txt",
+      "clean": "C_report_.txt"
+    },
+    {
+      "name": "a<b>|\"c*.txt",
+      "clean": "a_b___c_.txt"
+    },
+    {
+      "name": "CON",
+      "clean": "_CON"
+    },
+    {
+      "name": "nul.txt",
+      "clean": "_nul.txt"
+    },
+    {
+      "name": "com1.tar.gz",
+      "clean": "_com1.tar.gz"
+    },
+    {
+      "name": "console.txt",
+      "clean": "console.txt"
+    },
+    {
+      "name": "COM¹.txt",
+      "clean": "_COM¹.txt"
+    },
+    {
+      "name": "CON .txt",
+      "clean": "_CON .txt"
+    },
+    {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "clean": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "clean": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.pdf",
+      "clean": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.pdf"
+    },
+    {
+      "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀.png",
+      "clean": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀.png"
+    },
+    {
+      "name": "a.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "clean": "a.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyy",
+      "clean": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  ]
+}

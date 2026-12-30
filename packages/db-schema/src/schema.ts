@@ -1933,6 +1933,23 @@ export const deviceRemovals = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.deviceId] })]
 )
 
+// #EXP-2970: when all access of a person was last ended, and whether that is
+// still due (lib/auth/access-ends.ts). Server-only.
+export const accessEnds = pgTable(
+  `access_ends`,
+  {
+    userId: text(`user_id`)
+      .primaryKey()
+      .references(() => users.id, { onDelete: `cascade` }),
+    endedAt: timestamp(`ended_at`, { withTimezone: true }),
+    // Set = to be ended; the retry looks for these.
+    dueAt: timestamp(`due_at`, { withTimezone: true }),
+    // The sign-in that stays (no FK: it may end by itself).
+    keepSignInId: text(`keep_sign_in_id`),
+  },
+  (table) => [index(`access_ends_due_at_idx`).on(table.dueAt).where(sql`${table.dueAt} IS NOT NULL`)]
+)
+
 // #EXP-2934: the sign-ins (`auth_sessions.id`, or the API key's id) each
 // machine registered with, so Remove ends them and the keys they made
 // (lib/auth/device-sign-ins.ts). A history without FKs on purpose: a key
@@ -2390,6 +2407,35 @@ export const cloudHostCommands = pgTable(
       .on(table.hostId, table.deviceId)
       .where(sql`${table.handledAt} IS NULL AND ${table.stale}`),
     index(`idx_cloud_host_commands_handled`).on(table.handledAt),
+  ]
+)
+
+// SERVER-ONLY: what is left to delete of the cloud devices whose account was
+// deleted (lib/cloud/deletions.ts). Written in the account deletion's own
+// transaction, names no person and has no FK to the device, so it outlives
+// both. One row per host that may hold the disk, plus one with `host_id` null:
+// the backups, which any host can wipe. The scheduler sends the host's
+// `delete` until it confirms; then the row goes. ONLY such a row deletes a VM
+// whose device the server doesn't know: an unknown VM by itself never is.
+export const cloudDeviceDeletions = pgTable(
+  `cloud_device_deletions`,
+  {
+    id: uuidPk(),
+    deviceId: uuid(`device_id`).notNull(),
+    // A host taken out of service takes its row along; the backups' row stays.
+    hostId: uuid(`host_id`).references(() => cloudHosts.id, { onDelete: `cascade` }),
+    // Refusals of a host in a row, and when the next try is due.
+    attempts: integer().notNull().default(0),
+    retryAt: timestamp(`retry_at`, { withTimezone: true }),
+    lastError: text(`last_error`),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex(`uniq_cloud_device_deletions_host`).on(table.deviceId, table.hostId),
+    uniqueIndex(`uniq_cloud_device_deletions_backups`)
+      .on(table.deviceId)
+      .where(sql`${table.hostId} IS NULL`),
+    index(`idx_cloud_device_deletions_host`).on(table.hostId),
   ]
 )
 
@@ -3249,6 +3295,9 @@ export const eventWebhookSubscriptions = pgTable(
       .references(() => users.id, { onDelete: `cascade` }),
     /** The OAuth client that subscribed (its grant is rechecked per pass). */
     clientId: text(`client_id`),
+    /** The `mcp_sign_ins` row that subscribed (null = the member's own
+     *  credential); no FK, a revoked sign-in's subscription is terminated. */
+    signInId: uuid(`sign_in_id`),
     name: varchar({ length: 128 }).notNull(),
     arguments: jsonb().$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
     argumentsKey: text(`arguments_key`).notNull(),
@@ -3278,7 +3327,7 @@ export const eventWebhookSubscriptions = pgTable(
     ...timestamps,
   },
   (table) => [
-    unique(`uniq_event_webhook_subscriptions_key`).on(table.userId, table.url, table.name, table.argumentsKey),
+    unique(`uniq_event_webhook_subscriptions_key`).on(table.userId, table.url, table.name, table.argumentsKey, table.clientId, table.signInId).nullsNotDistinct(),
     uniqueIndex(`uniq_event_webhook_subscriptions_public_id`).on(table.publicId),
     index(`idx_event_webhook_subscriptions_expires`).on(table.expiresAt).where(sql`expires_at IS NOT NULL`),
   ]
@@ -4066,7 +4115,10 @@ export const pullRequests = pgTable(
     // `merge_position` = the unit's 1-based queue place (`Queued · 2nd`);
     // `merge_train_id` = the run testing it (`Testing with N` = the other
     // PRs sharing it). `merge_approved_at` (server-only) = a person pressed
-    // Needs approval (approval mode).
+    // Needs approval (approval mode), for the commit `merge_approved_head`
+    // (#EXP-3000, server-only): another head asks again;
+    // `merge_approved_parent_head` (server-only) = the head its stack parent
+    // had then: only a parent that landed with it lets the approval follow.
     mergeState: prMergeStateEnum(`merge_state`).notNull().default(`checks`),
     mergeWait: varchar(`merge_wait`, { length: 16 }),
     mergeAttempts: integer(`merge_attempts`).notNull().default(0),
@@ -4079,6 +4131,8 @@ export const pullRequests = pgTable(
       onDelete: `set null`,
     }),
     mergeApprovedAt: timestamp(`merge_approved_at`, { withTimezone: true }),
+    mergeApprovedHead: varchar(`merge_approved_head`, { length: 64 }),
+    mergeApprovedParentHead: varchar(`merge_approved_parent_head`, { length: 64 }),
     // #FEED-307 (merge-train.json READINESS, SERVER-ONLY): its stack was
     // asked for (`stack: true`), so it may ride on its live parent; and the
     // last change of `base` (a required check that started before it says
@@ -5356,6 +5410,30 @@ export const userVoiceSettings = pgTable(`user_voice_settings`, {
   ),
 ])
 
+// #EXP-2975 (fixtures/diff/viewed.json): the files of a pull request one
+// person marked as viewed. SERVER-ONLY and private: read with
+// `pullRequests.files`, written with `pullRequests.setFileViewed`, only ever
+// the caller's own rows. `file_key` is the hash of the file's patch
+// (lib/pr-viewed-files.ts), so a patch that changed has no row and reads as
+// unread. Never consulted by approvals, checks or the merge train.
+export const pullRequestViewedFiles = pgTable(
+  `pull_request_viewed_files`,
+  {
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    pullRequestId: uuid(`pull_request_id`)
+      .notNull()
+      .references(() => pullRequests.id, { onDelete: `cascade` }),
+    fileKey: varchar(`file_key`, { length: 64 }).notNull(),
+    viewedAt: timestamp(`viewed_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.pullRequestId, table.fileKey] }),
+    index(`idx_pull_request_viewed_files_pr`).on(table.pullRequestId),
+  ]
+)
+
 // #AOS-4: the person's ONE model per job (`fixtures/model-jobs.json`),
 // SERVER-ONLY like the voice settings: read with `modelJobs.get`, written
 // with `modelJobs.update`, handed to the person's computers on every
@@ -5739,22 +5817,64 @@ export const widgetSubmissions = pgTable(
   (table) => [index(`idx_widget_submissions_config`).on(table.widgetConfigId)]
 )
 
-// What an OAuth-authenticated MCP client may touch (SERVER-ONLY, written by
-// the /auth/consent page). One row per (user, oauth client); re-consenting
-// replaces the selection. `teamIds` grants whole teams (including
-// boards created later); `boardIds` grants individual boards. A token
-// whose (user, client) pair has NO row gets no access — the holder must
-// re-authenticate through the consent page. Session-cookie and UNSCOPED
+// What one MCP sign-in may touch (SERVER-ONLY, written by the /auth/consent
+// page). One row per SIGN-IN: `authorization_code_id` is the hash of the code
+// that consent minted, and oauth-provider carries it on every access and
+// refresh token issued from it, rotations included. Many installations share
+// one OAuth client id (metadata documents), so a client id never identifies a
+// connection. A row is written once and never changed by another sign-in.
+// `teamIds` grants whole teams (including boards created later); `boardIds`
+// grants individual boards. A token whose sign-in has NO row gets no access:
+// the holder must re-authenticate through the consent page. Session-cookie and UNSCOPED
 // personal api-key access to /api/mcp is never grant-scoped (the user's own
 // credentials keep full membership access); a personal key minted with the
 // same team/board selection (FEED-76) carries it in `apikeys.metadata.scope`
 // and is confined the same way, on /api/mcp only.
-// #VAPP-181 (@exp/emcp fixtures/access.json): one row per (user, client,
-// KIND). `builtin` = the /api/mcp grant above (every row written before);
-// `apps` = a /api/mcp/apps grant: exactly ONE team in `team_ids`, no boards,
+// #VAPP-181 (@exp/emcp fixtures/access.json), `kind`: `builtin` = the
+// /api/mcp grant above; `apps` = a /api/mcp/apps grant: exactly ONE team in `team_ids`, no boards,
 // `all_apps` (apps created later included) XOR a non-empty `app_ids`, and
 // `access` read | full (a builtin grant is always full). A malformed row
 // grants nothing.
+export const mcpSignIns = pgTable(
+  `mcp_sign_ins`,
+  {
+    id: uuidPk(),
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    clientId: text(`client_id`)
+      .notNull()
+      .references(() => oauthClients.clientId, { onDelete: `cascade` }),
+    authorizationCodeId: text(`authorization_code_id`).notNull().unique(),
+    allTeams: boolean(`all_teams`).notNull().default(false),
+    teamIds: jsonb(`team_ids`)
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    boardIds: jsonb(`board_ids`)
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // Documented varchar (@exp/emcp GRANT_KINDS): builtin | apps.
+    kind: varchar({ length: 16 }).notNull().default(`builtin`),
+    allApps: boolean(`all_apps`).notNull().default(false),
+    appIds: jsonb(`app_ids`)
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // Documented varchar (@exp/emcp GRANT_ACCESS): read | full.
+    access: varchar({ length: 8 }).notNull().default(`full`),
+    /** Its last audited call, to the minute (audit.ts): the list never reads
+     *  the large `mcp_calls`. Null = none since sign-ins have rows. */
+    lastUsedAt: timestamp(`last_used_at`, { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [index(`idx_mcp_sign_ins_user_client`).on(table.userId, table.clientId)]
+)
+
+// The table before `mcp_sign_ins`. No request reads it: it stays for a
+// previous release still serving during a deploy (or a rollback), and a
+// sign-in or revocation deletes the pair's rows.
 export const mcpGrants = pgTable(
   `mcp_grants`,
   {
@@ -5976,6 +6096,8 @@ export const mcpCalls = pgTable(
     teamId: uuid(`team_id`),
     userId: text(`user_id`).notNull(),
     clientId: text(`client_id`),
+    // The `mcp_sign_ins` row the call ran under (null: no OAuth token).
+    signInId: uuid(`sign_in_id`),
     appId: uuid(`app_id`),
     tool: varchar({ length: 128 }).notNull(),
     // #NEW-147: the JSON-RPC method (`tools/call`, `skills/list`,
@@ -6315,7 +6437,7 @@ export type SteerConnectionEventRow = InferSelectModel<
 export type UserClientPlatformRow = InferSelectModel<typeof userClientPlatforms>
 export type WidgetConfig = InferSelectModel<typeof widgetConfigs>
 export type WidgetSubmission = InferSelectModel<typeof widgetSubmissions>
-export type McpGrant = InferSelectModel<typeof mcpGrants>
+export type McpSignIn = InferSelectModel<typeof mcpSignIns>
 export type Device = InferSelectModel<typeof devices>
 export type Install = InferSelectModel<typeof installs>
 export type DeviceWorktree = InferSelectModel<typeof deviceWorktrees>

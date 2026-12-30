@@ -3,5 +3,22 @@
     "appId": "appId",
     "screen": "appScreen",
     "params": "appParams"
+  },
+  "needsYou": {
+    "max": 2,
+    "copy": {
+      "title": "Needs you",
+      "viewAll": "View all",
+      "updates": "Updates",
+      "plan": "Plan",
+      "question": "Question",
+      "separator": " · "
+    },
+    "testIds": {
+      "section": "inbox-needs-you",
+      "row": "inbox-needs-you-row",
+      "viewAll": "inbox-needs-you-all",
+      "updates": "inbox-updates"
+    }
   }
 }

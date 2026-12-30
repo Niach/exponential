@@ -8,6 +8,18 @@
     "url": "https://exponential.at/docs/get-started/"
   },
   "nextLabel": "Next",
+  "optionalLabel": "Optional setup",
+  "completed": "{n} completed",
+  "workRows": {
+    "session": {
+      "label": "First session started",
+      "cta": "Open chat"
+    },
+    "issue": {
+      "label": "First issue created",
+      "cta": "Open issue"
+    }
+  },
   "maxWidth": 560,
   "row": {
     "height": 44,
@@ -21,7 +33,10 @@
     "docs": "getting-started-docs",
     "entry": "getting-started-entry",
     "row": "getting-started-row-{key}",
-    "cta": "getting-started-cta"
+    "cta": "getting-started-cta",
+    "work": "getting-started-work",
+    "optional": "getting-started-optional",
+    "completed": "getting-started-completed"
   },
   "steps": [
     {
@@ -32,7 +47,21 @@
       "phones": true,
       "doneWhen": "hasBoard",
       "why": "A board holds the issues your agents work on.",
-      "cta": "Create a board"
+      "cta": "Create a board",
+      "visibleWhen": "canManageMembers",
+      "core": true
+    },
+    {
+      "key": "issue",
+      "title": "Create your first issue",
+      "icon": "ui-add",
+      "target": "new-issue",
+      "needsBoard": true,
+      "phones": true,
+      "doneWhen": "hasIssue || hasCodingSession",
+      "why": "Describe what you want done. An agent or a teammate picks it up.",
+      "cta": "New issue",
+      "core": true
     },
     {
       "key": "repository",

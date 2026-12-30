@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import runViewFixture from "@exp/domain-contract/fixtures-runtime/ci-run-view.json"
 import { pullRequestCollection } from "@/lib/collections"
 import type { SurfaceActionEvent } from "@exponential_app/eui-react"
-import { CI_RUN_SPECIMEN, CI_RUN_TEST_IDS, ciDefaultJob } from "@exp/domain-contract/ci-run"
+import { CI_RUN_SPECIMEN, CI_RUN_TEST_IDS, ciDefaultJob, ciLineAnchor } from "@exp/domain-contract/ci-run"
 import { useIsMobile } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
 import { useNow } from "@/hooks/use-now"
@@ -46,10 +46,22 @@ export function CiRunView({
   const selected = ciDefaultJob(model.jobs, requestedJob)
   // #EXP-2439: the jobs filter field's text.
   const [filter, setFilter] = useState(``)
+  // #EXP-2997: the log line asked for, of one job.
+  const [asked, setAsked] = useState<{ job: string; anchor: string } | null>(null)
+  const anchor = asked && asked.job === selected ? asked.anchor : null
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!anchor || !selected) return
+    root.current?.querySelector(`[data-xui-id="${CI_RUN_TEST_IDS.log}.${selected}"]`)?.scrollIntoView({ block: `nearest` })
+  }, [anchor, selected])
   const tree = useMemo(
-    () => ciRunTree(model, { selected, log, now, phone, busy, jobOpen: phone && jobOpen, filter }),
-    [model, selected, log, now, phone, busy, jobOpen, filter]
+    () => ciRunTree(model, { selected, log, now, phone, busy, jobOpen: phone && jobOpen, filter, anchor }),
+    [model, selected, log, now, phone, busy, jobOpen, filter, anchor]
   )
+  const pick = (job: string) => {
+    setAsked(null)
+    onSelectJob(job)
+  }
   const onAction = (event: SurfaceActionEvent) => {
     if (event.name === CI_RUN_EVENTS.filter) {
       const value = event.payload?.value
@@ -57,10 +69,15 @@ export function CiRunView({
     } else if (event.name === CI_RUN_EVENTS.graph) {
       // #EXP-2665: a JobGraph node picks its job.
       const job = event.payload?.id
-      if (typeof job === `string` && (phone || job !== selected)) onSelectJob(job)
+      if (typeof job === `string` && (phone || job !== selected)) pick(job)
+    } else if (event.name === CI_RUN_EVENTS.goToLine) {
+      const { job, line } = event.context
+      if (typeof job !== `string` || typeof line !== `number`) return
+      setAsked({ job, anchor: ciLineAnchor(line, anchor) })
+      if (phone) onSelectJob(job)
     } else if (event.name === CI_RUN_EVENTS.select) {
       const job = event.context.job
-      if (typeof job === `string` && (phone || job !== selected)) onSelectJob(job)
+      if (typeof job === `string` && (phone || job !== selected)) pick(job)
     } else if (event.name === CI_RUN_EVENTS.menu) {
       const value = event.payload?.value
       if (value === `rerunAll`) onRerunAll()
@@ -76,7 +93,7 @@ export function CiRunView({
     }
   }
   return (
-    <div data-testid={CI_RUN_TEST_IDS.page} className="w-full min-w-0">
+    <div ref={root} data-testid={CI_RUN_TEST_IDS.page} className="w-full min-w-0">
       <CiSurface surfaceId={`ci-run-${model.run.id}`} tree={tree} onAction={onAction} />
     </div>
   )

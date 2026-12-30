@@ -12,10 +12,13 @@
     "noNote": "No note",
     "byAgent": "the editor session",
     "viewing": "Viewing v{n}",
-    "restore": "Restore",
+    "exitPreview": "Exit preview",
+    "restore": "Restore v{n} as draft",
     "restored": "Restored v{n} as v{m}",
     "restoredNote": "Restored v{n}",
-    "publish": "Publish",
+    "live": "Live v{n}",
+    "publishDraft": "Publish draft v{n}",
+    "publishVersion": "Publish v{n}",
     "published": "Published",
     "publishedToast": "Published v{n}",
     "publishNothing": "Nothing to publish yet",
@@ -113,6 +116,7 @@
     },
     "runEmpty": "Not published yet",
     "needsUpdate": "This app needs an update",
+    "needsUpdateVersion": "v{n} needs an update",
     "accounts": {
       "title": "Accounts",
       "connect": "Connect",
@@ -158,6 +162,9 @@
     ],
     "defaultFrame": "desktop",
     "phoneWidth": 390
+  },
+  "start": {
+    "maxWidth": 560
   },
   "editorTabs": {
     "wide": [
@@ -225,6 +232,8 @@
     "webhookRow": "app-webhook-row",
     "webhookSecret": "app-webhook-secret",
     "previewScreens": "app-editor-preview-screens",
+    "start": "app-editor-start",
+    "exitPreview": "app-editor-exit-preview",
     "run": "app-run",
     "runMenu": "app-run-menu",
     "newMenu": "apps-new-menu",

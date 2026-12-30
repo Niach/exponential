@@ -10,9 +10,9 @@
 //!    idle width as a minimum, and changes nothing for the first 150 ms.
 //! 3. PLACEHOLDER — [`skeleton_rows`]: rows in the real row geometry, a
 //!    dot and bars pulsing opacity.
-//! 4. THE MARK — [`mark`]: the logo disc whose three cut stripes sweep in
-//!    turn ([`mark_stripe_span`], a port of `src/feedback-mark.ts`), painted
-//!    with gpui paths, the cut in the caller's ground colour.
+//! 4. THE MARK — [`mark`]: the logo's two blades sweep in turn over a faint
+//!    copy of the whole ([`mark_blade_span`], a port of
+//!    `src/feedback-mark.ts`), painted with gpui paths.
 //! 5. BLOCKING — [`blocking_overlay`] + [`Blocking`]: window backdrop + the
 //!    mark + one line, only for switching team, switching account and
 //!    signing out.
@@ -40,6 +40,10 @@ use eui_gpui::controls::{SteppedAnimationExt as _, SMOOTH_STEP};
 use gpui_component::button::Button;
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, ElementExt as _, Icon};
 
+
+#[path = "logo_mark.generated.rs"]
+mod logo_mark;
+use logo_mark::BLADES;
 
 // ---------------------------------------------------------------------------
 // The fixture's numbers and copy (locked by the tests below)
@@ -82,34 +86,21 @@ const SKELETON_OPACITY: (f32, f32) =
 /// `mark.*`.
 pub(crate) const MARK_LOOP: Duration = Duration::from_millis(1200);
 const MARK_SAMPLES: usize = 24;
-const MARK_STRIPE_WIDTH: f32 = 6.;
+/// The whole logo under the sweeping blades.
+const MARK_TRACK_OPACITY: f32 = 0.2;
 pub(crate) const MARK_INLINE_PX: f32 = 16.;
 pub(crate) const MARK_STATUS_PX: f32 = 16.;
 pub(crate) const MARK_STYLEGUIDE_PX: f32 = 40.;
 
-struct Stripe {
-    cubic: [[f64; 2]; 4],
+/// When one blade of [`BLADES`] sweeps, in the loop's phase.
+struct Timing {
     draw: [f64; 2],
     erase: [f64; 2],
 }
 
-const STRIPES: [Stripe; 3] = [
-    Stripe {
-        cubic: [[-5.87, 62.01], [39.09, 65.44], [48.72, 28.71], [49.03, -6.21]],
-        draw: [0., 0.3],
-        erase: [0.55, 0.8],
-    },
-    Stripe {
-        cubic: [[-5.07, 86.], [53.78, 84.42], [71.13, 37.29], [73., -5.09]],
-        draw: [0.12, 0.42],
-        erase: [0.65, 0.9],
-    },
-    Stripe {
-        cubic: [[-4.27, 109.99], [68.46, 103.4], [93.55, 45.86], [96.98, -3.98]],
-        draw: [0.24, 0.54],
-        erase: [0.75, 1.],
-    },
-];
+/// Per blade of [`BLADES`], the small one first.
+const TIMINGS: [Timing; BLADES.len()] =
+    [Timing { draw: [0., 0.3], erase: [0.55, 0.8] }, Timing { draw: [0.15, 0.5], erase: [0.7, 1.] }];
 
 /// `blocking.*`.
 const BLOCKING_BACKDROP_OPACITY: f32 = 0.85;
@@ -524,15 +515,15 @@ fn round4(value: f64) -> f64 {
     (value * 10_000.).round() / 10_000.
 }
 
-/// The visible span `[t0, t1]` of stripe `index` (0 = lower-left) at loop
-/// `phase`: the cut draws in from t=0 during its draw window, stays whole,
+/// The visible span `[t0, t1]` of blade `index` (0 = the small one) at loop
+/// `phase`: it draws in from t=0 during its draw window, stays whole,
 /// then erases from t=0 during its erase window, and is absent outside them.
-/// Rounded to 4 decimals (`markStripeSpan`).
-pub(crate) fn mark_stripe_span(index: usize, phase: f64) -> Option<(f64, f64)> {
-    let stripe = STRIPES.get(index)?;
+/// Rounded to 4 decimals (`markBladeSpan`).
+pub(crate) fn mark_blade_span(index: usize, phase: f64) -> Option<(f64, f64)> {
+    let timing = TIMINGS.get(index)?;
     let p = ((phase % 1.) + 1.) % 1.;
-    let [draw_from, draw_to] = stripe.draw;
-    let [erase_from, erase_to] = stripe.erase;
+    let [draw_from, draw_to] = timing.draw;
+    let [erase_from, erase_to] = timing.erase;
     if p < draw_from || p >= erase_to {
         return None;
     }
@@ -545,85 +536,84 @@ pub(crate) fn mark_stripe_span(index: usize, phase: f64) -> Option<(f64, f64)> {
     Some((round4(ease_in_out_cubic((p - erase_from) / (erase_to - erase_from))), 1.))
 }
 
-/// A point on stripe `index`'s cubic at `t`, in the logo's 100×100 grid
-/// (`markStripePoint`).
-pub(crate) fn mark_stripe_point(index: usize, t: f64) -> (f64, f64) {
-    let [p0, p1, p2, p3] = STRIPES[index].cubic;
+/// A point on one edge of a blade at `t`, in the logo's 100×100 grid.
+fn edge_point(edge: &[[f64; 2]; 4], t: f64) -> (f64, f64) {
+    let [p0, p1, p2, p3] = edge;
     let u = 1. - t;
     let (a, b, c, d) = (u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t);
-    (
-        a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0],
-        a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1],
-    )
+    (a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1])
 }
 
-/// Paint the mark into `bounds`: the disc in `ink`, each stripe's visible
-/// span (`None` phase = the static logo, every span whole) stroked in
-/// `ground`, clipped to the square.
-fn paint_mark(bounds: Bounds<Pixels>, ink: Hsla, ground: Hsla, phase: Option<f64>, window: &mut Window) {
-    let side = bounds.size.width.min(bounds.size.height);
-    let scale = f32::from(side) / 100.;
-    window.with_content_mask(Some(ContentMask { bounds }), |window| {
-        window.paint_quad(gpui::fill(bounds, ink).corner_radii(side / 2.));
-        for index in 0..STRIPES.len() {
-            let span = match phase {
-                Some(phase) => mark_stripe_span(index, phase),
-                None => Some((0., 1.)),
-            };
-            let Some((t0, t1)) = span else { continue };
-            if t1 <= t0 {
-                continue;
-            }
-            let steps = ((MARK_SAMPLES as f64) * (t1 - t0)).ceil().max(1.) as usize;
-            let at = |t: f64| {
-                let (x, y) = mark_stripe_point(index, t);
-                point(
-                    bounds.origin.x + px(x as f32 * scale),
-                    bounds.origin.y + px(y as f32 * scale),
-                )
-            };
-            let mut path = gpui::PathBuilder::stroke(px(MARK_STRIPE_WIDTH * scale));
-            path.move_to(at(t0));
-            for step in 1..=steps {
-                path.line_to(at(t0 + (t1 - t0) * step as f64 / steps as f64));
-            }
-            if let Ok(path) = path.build() {
-                window.paint_path(path, ground);
-            }
+/// Blade `index`'s outline over `span`: out along its inner edge, back along
+/// the outer one.
+fn blade_outline(index: usize, (t0, t1): (f64, f64)) -> Vec<(f64, f64)> {
+    let blade = &BLADES[index];
+    let steps: Vec<f64> = (0..=MARK_SAMPLES).map(|step| t0 + (t1 - t0) * step as f64 / MARK_SAMPLES as f64).collect();
+    let inner = steps.iter().map(|t| edge_point(&blade.inner, *t));
+    let outer = steps.iter().rev().map(|t| edge_point(&blade.outer, *t));
+    inner.chain(outer).collect()
+}
+
+/// Paint the mark into `bounds` in `ink`: each blade's visible span (`None`
+/// phase = the static logo, both whole) over the faint whole.
+fn paint_mark(bounds: Bounds<Pixels>, ink: Hsla, phase: Option<f64>, window: &mut Window) {
+    let scale = f32::from(bounds.size.width.min(bounds.size.height)) / 100.;
+    let mut fill = |index: usize, span: (f64, f64), color: Hsla| {
+        let mut points = blade_outline(index, span)
+            .into_iter()
+            .map(|(x, y)| point(bounds.origin.x + px(x as f32 * scale), bounds.origin.y + px(y as f32 * scale)));
+        let mut path = gpui::PathBuilder::fill();
+        if let Some(first) = points.next() {
+            path.move_to(first);
         }
-    });
+        for at in points {
+            path.line_to(at);
+        }
+        path.close();
+        if let Ok(path) = path.build() {
+            window.paint_path(path, color);
+        }
+    };
+    for index in 0..BLADES.len() {
+        let span = phase.map_or(Some((0., 1.)), |phase| mark_blade_span(index, phase));
+        if span != Some((0., 1.)) {
+            fill(index, (0., 1.), ink.opacity(MARK_TRACK_OPACITY));
+        }
+        if let Some(span) = span.filter(|(t0, t1)| t1 > t0) {
+            fill(index, span, ink);
+        }
+    }
 }
 
-fn mark_canvas(size: f32, ink: Hsla, ground: Hsla, phase: Option<f64>) -> impl IntoElement {
-    canvas(|_, _, _| (), move |bounds, _, window, _| paint_mark(bounds, ink, ground, phase, window))
+fn mark_canvas(size: f32, ink: Hsla, phase: Option<f64>) -> impl IntoElement {
+    canvas(|_, _, _| (), move |bounds, _, window, _| paint_mark(bounds, ink, phase, window))
         .size(px(size))
         .flex_none()
 }
 
-/// THE MARK, animated: the disc in the foreground, its three stripes
-/// sweeping on a [`MARK_LOOP`] linear loop, cut in `ground` (the surface
-/// it sits on).
-pub(crate) fn mark(id: impl Into<ElementId>, size: f32, ground: Hsla, cx: &App) -> AnyElement {
+/// THE MARK, animated: the logo in the foreground, its two blades sweeping
+/// on a [`MARK_LOOP`] linear loop.
+pub(crate) fn mark(id: impl Into<ElementId>, size: f32, cx: &App) -> AnyElement {
     let ink = cx.theme().foreground;
     div()
         .flex_none()
         .size(px(size))
         .child(eui_gpui::controls::stepped_glyph(id, gpui::size(px(size), px(size)), Animation::new(MARK_LOOP).repeat(), SMOOTH_STEP, move |delta, _, _| {
-            mark_canvas(size, ink, ground, Some(delta as f64)).into_any_element()
+            mark_canvas(size, ink, Some(delta as f64)).into_any_element()
         }))
         .into_any_element()
 }
 
-/// The mark at rest (the reduce-motion face, and the home's headline disc):
-/// the logo, every stripe whole.
-pub(crate) fn mark_static(size: f32, ground: Hsla, cx: &App) -> AnyElement {
-    mark_canvas(size, cx.theme().foreground, ground, None).into_any_element()
+/// The mark at rest (the reduce-motion face, and the home's headline):
+/// the logo, both blades whole.
+pub(crate) fn mark_static(size: f32, cx: &App) -> AnyElement {
+    mark_canvas(size, cx.theme().foreground, None).into_any_element()
 }
 
 /// The mark frozen at one `phase` of its loop (the styleguide's specimens,
 /// web `FeedbackMark phase`).
-pub(crate) fn mark_at(size: f32, phase: f64, ground: Hsla, cx: &App) -> AnyElement {
-    mark_canvas(size, cx.theme().foreground, ground, Some(phase)).into_any_element()
+pub(crate) fn mark_at(size: f32, phase: f64, cx: &App) -> AnyElement {
+    mark_canvas(size, cx.theme().foreground, Some(phase)).into_any_element()
 }
 
 /// The STARTING row (composer + run status before the first turn): the
@@ -632,10 +622,9 @@ pub(crate) fn starting_row(
     id: impl Into<ElementId>,
     device: &str,
     since: Instant,
-    ground: Hsla,
     cx: &App,
 ) -> Div {
-    starting_row_frozen(id, device, since, ground, None, cx)
+    starting_row_frozen(id, device, since, None, cx)
 }
 
 /// [`starting_row`] with its mark frozen at `phase` (None = the live loop;
@@ -644,15 +633,14 @@ pub(crate) fn starting_row_frozen(
     id: impl Into<ElementId>,
     device: &str,
     since: Instant,
-    ground: Hsla,
     phase: Option<f64>,
     cx: &App,
 ) -> Div {
     let id: ElementId = id.into();
     let muted = cx.theme().muted_foreground;
     let glyph = match phase {
-        Some(phase) => mark_at(MARK_INLINE_PX, phase, ground, cx),
-        None => mark(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "mark".into()), MARK_INLINE_PX, ground, cx),
+        Some(phase) => mark_at(MARK_INLINE_PX, phase, cx),
+        None => mark(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "mark".into()), MARK_INLINE_PX, cx),
     };
     h_flex()
         .w_full()
@@ -740,7 +728,7 @@ pub(crate) fn blocking_overlay(line: impl Into<SharedString>, cx: &App) -> AnyEl
 pub(crate) fn blocking_overlay_face(line: impl Into<SharedString>, still: bool, cx: &App) -> AnyElement {
     let ground = cx.theme().background;
     let glyph =
-        if still { mark_static(BLOCKING_MARK_PX, ground, cx) } else { mark("feedback-blocking-mark", BLOCKING_MARK_PX, ground, cx) };
+        if still { mark_static(BLOCKING_MARK_PX, cx) } else { mark("feedback-blocking-mark", BLOCKING_MARK_PX, cx) };
     v_flex()
         .id("feedback-blocking")
         .absolute()
@@ -786,43 +774,44 @@ mod tests {
         for case in f["mark"]["cases"].as_array().expect("cases") {
             let phase = num(&case["phase"]);
             for (index, want) in case["spans"].as_array().unwrap().iter().enumerate() {
-                let have = mark_stripe_span(index, phase);
+                let have = mark_blade_span(index, phase);
                 match (want.as_array(), have) {
                     (None, None) => {}
                     (Some(want), Some((t0, t1))) => {
-                        assert!((num(&want[0]) - t0).abs() < 1e-9, "phase {phase} stripe {index}: {t0}");
-                        assert!((num(&want[1]) - t1).abs() < 1e-9, "phase {phase} stripe {index}: {t1}");
+                        assert!((num(&want[0]) - t0).abs() < 1e-9, "phase {phase} blade {index}: {t0}");
+                        assert!((num(&want[1]) - t1).abs() < 1e-9, "phase {phase} blade {index}: {t1}");
                     }
-                    (want, have) => panic!("phase {phase} stripe {index}: want {want:?}, have {have:?}"),
+                    (want, have) => panic!("phase {phase} blade {index}: want {want:?}, have {have:?}"),
                 }
             }
         }
-        assert_eq!(mark_stripe_span(3, 0.5), None);
+        assert_eq!(mark_blade_span(2, 0.5), None);
     }
 
     #[test]
-    fn the_stripes_are_the_fixture_stripes() {
+    fn the_blades_are_the_fixture_blades() {
         let f = fixture();
         let mark = &f["mark"];
         assert_eq!(num(&mark["loopMs"]) as u128, MARK_LOOP.as_millis());
         assert_eq!(num(&mark["samples"]) as usize, MARK_SAMPLES);
-        assert_eq!(num(&mark["stripeWidth"]) as f32, MARK_STRIPE_WIDTH);
+        assert_eq!(num(&mark["trackOpacity"]) as f32, MARK_TRACK_OPACITY);
         assert_eq!(num(&mark["sizes"]["inline"]) as f32, MARK_INLINE_PX);
         assert_eq!(num(&mark["sizes"]["status"]) as f32, MARK_STATUS_PX);
         assert_eq!(num(&mark["sizes"]["styleguide"]) as f32, MARK_STYLEGUIDE_PX);
-        let stripes = mark["stripes"].as_array().unwrap();
-        assert_eq!(stripes.len(), STRIPES.len());
-        for (want, have) in stripes.iter().zip(STRIPES.iter()) {
-            for (k, p) in want["cubic"].as_array().unwrap().iter().enumerate() {
-                assert_eq!(num(&p[0]), have.cubic[k][0]);
-                assert_eq!(num(&p[1]), have.cubic[k][1]);
+        let blades = mark["blades"].as_array().unwrap();
+        assert_eq!(blades.len(), BLADES.len());
+        for (index, want) in blades.iter().enumerate() {
+            for (edge, have) in [("inner", BLADES[index].inner), ("outer", BLADES[index].outer)] {
+                for (k, p) in want[edge].as_array().unwrap().iter().enumerate() {
+                    assert_eq!([num(&p[0]), num(&p[1])], have[k], "{index} {edge}");
+                }
             }
-            assert_eq!([num(&want["draw"][0]), num(&want["draw"][1])], have.draw);
-            assert_eq!([num(&want["erase"][0]), num(&want["erase"][1])], have.erase);
+            assert_eq!([num(&want["draw"][0]), num(&want["draw"][1])], TIMINGS[index].draw);
+            assert_eq!([num(&want["erase"][0]), num(&want["erase"][1])], TIMINGS[index].erase);
         }
-        // The cubic's ends are its first and last control points.
-        assert_eq!(mark_stripe_point(0, 0.), (-5.87, 62.01));
-        assert_eq!(mark_stripe_point(2, 1.), (96.98, -3.98));
+        let outline = blade_outline(0, (0., 1.));
+        assert_eq!(outline.len(), (MARK_SAMPLES + 1) * 2);
+        assert_eq!((outline[0], outline[outline.len() - 1]), ((4., 42.), (4., 62.)));
     }
 
     #[test]
