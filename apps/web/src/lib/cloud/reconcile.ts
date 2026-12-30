@@ -10,7 +10,9 @@
 // converged to its VM's (`vm_state`, the host's last report) on every tick.
 // Only what a state cannot say comes from the action events: a restart (the
 // state stays `running`), a reset of a placed VM, a delete. create, wake and
-// suspend events are marked handled and the level rules do the rest. One
+// suspend events are marked handled and the level rules do the rest. A
+// command `reset` leaves its event open until the host answered: the command
+// may be lost, and a reset that never ran must go out again. One
 // command per device at a time (`inflight`); a backup runs beside it.
 import {
   CLOUD_DEVICE,
@@ -104,13 +106,16 @@ export type EventRow = {
   detail?: Record<string, unknown>
 }
 
+type SimpleCommand = `resume` | `suspend` | `backup` | `newPeriod`
+
 /** A command to send; the scheduler fills in the secrets (disk key,
  *  install token) and the image. `newKey` = a new disk under a new key. */
 export type PlannedCommand =
   | { type: `create`; deviceId: string; hostId: string }
-  | { type: `reset`; deviceId: string; hostId: string }
+  /** `eventId` = the request it answers: open until the host's result. */
+  | { type: `reset`; deviceId: string; hostId: string; eventId: string }
   | { type: `restoreBackup`; deviceId: string; hostId: string }
-  | { type: `resume` | `suspend` | `backup` | `newPeriod`; deviceId: string; hostId: string }
+  | { type: SimpleCommand; deviceId: string; hostId: string }
 
 export type ReconcileOutput = {
   patches: Map<string, DevicePatch>
@@ -193,8 +198,11 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
       return next !== null
     }
     let command: PlannedCommand | null = null
-    const send = (type: PlannedCommand[`type`], hostId: string) => {
-      command = { type, deviceId: device.id, hostId } as PlannedCommand
+    const send = (type: Exclude<PlannedCommand[`type`], `reset`>, hostId: string) => {
+      command = { type, deviceId: device.id, hostId }
+    }
+    const sendReset = (eventId: string, hostId: string) => {
+      command = { type: `reset`, deviceId: device.id, hostId, eventId }
     }
     const place = (): PlacementHost | null => firstFit(open, placed, device.tier)
     const fresh = (hostId: string): DevicePatch => ({
@@ -255,17 +263,22 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
         }
         if (pending.name === `restart` && device.hostId) {
           if (!connected) break tick
+          // Failed: only a reset brings a failed VM back (the host cannot
+          // boot it again).
+          if (device.vmState === `failed`) {
+            sendReset(pending.id, device.hostId)
+            break tick
+          }
           out.handled.push(pending.id)
-          // Running: suspend, and the level rule resumes it. Failed: only a
-          // reset brings a failed VM back (the host cannot boot it again).
-          if (device.vmState === `running`) send(`suspend`, device.hostId)
-          else if (device.vmState === `failed`) send(`reset`, device.hostId)
-          if (command) break tick
+          // Running: suspend, and the level rule resumes it.
+          if (device.vmState === `running`) {
+            send(`suspend`, device.hostId)
+            break tick
+          }
         } else if (pending.name === `reset` && device.hostId && device.vmState) {
           if (!connected) break tick
-          out.handled.push(pending.id)
           setPatch({ restorePending: false })
-          send(`reset`, device.hostId)
+          sendReset(pending.id, device.hostId)
           break tick
         } else {
           // An unplaced reset is a create on a new disk (the level rule).

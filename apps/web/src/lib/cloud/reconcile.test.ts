@@ -259,14 +259,14 @@ describe(`action events`, () => {
 
   it(`restart suspends a running VM (the level rule resumes it), resets a failed one`, () => {
     expect(run({ events: ev(`restart`) }).commands).toEqual([{ type: `suspend`, deviceId: `d1`, hostId: `h1` }])
-    expect(run({ events: ev(`restart`), devices: [device({ vmState: `failed` })] }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1` }])
+    expect(run({ events: ev(`restart`), devices: [device({ vmState: `failed` })] }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
     expect(run({ events: ev(`restart`), devices: [device({ vmState: `suspended` })] }).commands).toEqual([{ type: `resume`, deviceId: `d1`, hostId: `h1` }])
   })
 
   it(`reset of a placed VM resets it there; unplaced, it is created on a new disk`, () => {
     const placed = run({ events: ev(`reset`), devices: [device({ state: `resetting` })] })
-    expect(placed.commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1` }])
-    expect(placed.handled).toEqual([`e1`])
+    expect(placed.commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
+    expect(placed.handled).toEqual([]) // open until the host answered
     const unplaced = run({ events: ev(`reset`), devices: [device({ state: `resetting`, hostId: null, vmState: null, restorePending: true })] })
     expect(unplaced.commands).toEqual([{ type: `create`, deviceId: `d1`, hostId: `h1` }])
     expect(unplaced.patches.get(`d1`)).toMatchObject({ diskKey: null, restorePending: false })
@@ -276,7 +276,7 @@ describe(`action events`, () => {
     const over = { events: ev(`reset`), devices: [device({ state: `resetting` })] }
     const waits = run({ ...over, backingUp: new Set([`d1`]) })
     expect([waits.commands, waits.handled]).toEqual([[], []])
-    expect(run({ ...over, backingUp: new Set([`d2`]) }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1` }])
+    expect(run({ ...over, backingUp: new Set([`d2`]) }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
   })
 
   it(`a delete is recorded at once, whatever the host or an older request; nothing else happens`, () => {
