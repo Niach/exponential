@@ -159,7 +159,7 @@ const { Route: MobileReturn } = await import(`@/routes/api/mobile-oauth-return`)
 const { mcpGrantsRouter } = await import(`@/lib/trpc/mcp-grants`)
 const { authorizationServerMetadata } = await import(`@/lib/auth/mcp-metadata`)
 const { resolveMcpTokenAccess } = await import(`@/lib/emcp/scope`)
-const { revokeClient } = await import(`@/lib/emcp/revoke`)
+const { revokeSignIn } = await import(`@/lib/emcp/revoke`)
 const { oauthResumeUrlFor } = await import(`./oauth-resume`)
 const { UNSIGNED_REFRESH } = await import(`./metadata-client-auth`)
 const { hashOAuthToken } = await import(`./oauth-token-hash`)
@@ -212,7 +212,7 @@ async function call(
   return res
 }
 
-const made = { emails: [] as string[], clients: [] as string[] }
+const made = { emails: [] as string[], clients: [] as string[], teams: [] as string[] }
 
 async function signedUp(): Promise<{ jar: Jar; email: string; password: string; userId: string; token: string }> {
   const email = `flows-${id8()}@auth-flows.test`
@@ -237,6 +237,7 @@ afterAll(async () => {
   for (const email of [...made.emails, idp.profile.email, pkceIdp.profile.email]) {
     await db.execute(sql`DELETE FROM users WHERE email = ${email}`)
   }
+  for (const id of made.teams) await db.execute(sql`DELETE FROM teams WHERE id = ${id}`)
   for (const clientId of made.clients) {
     await db.execute(sql`DELETE FROM oauth2_clients WHERE client_id = ${clientId}`)
     await db.execute(sql`DELETE FROM oauth_applications WHERE client_id = ${clientId}`)
@@ -349,11 +350,11 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     return consentUrl
   }
 
-  async function consentAs(jar: Jar, consentUrl: URL, clientId: string): Promise<URL> {
+  async function consentAs(jar: Jar, consentUrl: URL, clientId: string, limits: { allTeams?: boolean; teamIds?: string[]; boardIds?: string[] } = { allTeams: true }): Promise<URL> {
     const headers = new Headers({ cookie: jar.header, origin: BASE })
     const session = await auth.api.getSession({ headers })
     const caller = mcpGrantsRouter.createCaller({ session, db, request: new Request(BASE, { headers }) } as never)
-    const { redirectURI } = await caller.grantAndConsent({ clientId, oauthQuery: consentUrl.search, accept: true, allTeams: true })
+    const { redirectURI } = await caller.grantAndConsent({ clientId, oauthQuery: consentUrl.search, accept: true, ...limits })
     return new URL(redirectURI)
   }
 
@@ -398,7 +399,7 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     expect(second.access_token).not.toBe(first.access_token)
     expect(await resolveMcpTokenAccess(second.access_token)).toMatchObject({ userId, clientId })
 
-    expect(await revokeClient(db, userId, clientId)).toBeGreaterThan(0)
+    expect(await revokeSignIn(db, userId, access!.signInId!)).toBe(true)
     expect(await resolveMcpTokenAccess(second.access_token)).toBeNull()
     const dead = await token({ grant_type: `refresh_token`, refresh_token: second.refresh_token, client_id: clientId })
     expect(dead.ok).toBe(false)
@@ -427,7 +428,6 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     expect(refreshed.status).toBe(200)
     // One fetch for the whole flow.
     expect(cimdFetches).toEqual([CIMD_CLIENT])
-    expect(await revokeClient(db, userId, CIMD_CLIENT)).toBeGreaterThan(0)
 
     // A callback the document does not name is refused, on no redirect.
     const evil = await call(`GET`, `/api/auth/oauth2/authorize?client_id=${encodeURIComponent(CIMD_CLIENT)}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=${encodeURIComponent(`https://evil.test/cb`)}`)
@@ -437,6 +437,93 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     await call(`GET`, `/api/auth/oauth2/authorize?client_id=${encodeURIComponent(missing)}&response_type=code&redirect_uri=${encodeURIComponent(REDIRECT)}`)
     const rows = await db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM oauth2_clients WHERE client_id = ${missing}`)
     expect(rows.rows[0]!.n).toBe(0)
+  })
+
+  describe(`sign-ins of one client id`, () => {
+    async function world() {
+      const { jar, userId } = await signedUp()
+      if (!made.clients.includes(CIMD_CLIENT)) made.clients.push(CIMD_CLIENT)
+      const team = async (name: string) => {
+        const slug = `flows-${id8()}`
+        const { rows } = await db.execute<{ id: string }>(sql`INSERT INTO teams (name, slug) VALUES (${name}, ${slug}) RETURNING id`)
+        made.teams.push(rows[0]!.id)
+        await db.execute(sql`INSERT INTO team_members (team_id, user_id, role) VALUES (${rows[0]!.id}, ${userId}, 'owner')`)
+        return rows[0]!.id
+      }
+      const [core, beta] = [await team(`Core`), await team(`Beta`)]
+      const { rows } = await db.execute<{ id: string }>(sql`INSERT INTO boards (team_id, name, slug, prefix) VALUES (${core}, 'Web', ${`web-${id8()}`}, 'WEB') RETURNING id`)
+      const signIn = async (limits: Parameters<typeof consentAs>[3]) => {
+        const { verifier, challenge } = pkce()
+        const callback = await consentAs(jar, await toConsent(jar, CIMD_CLIENT, challenge), CIMD_CLIENT, limits)
+        const res = await token({ grant_type: `authorization_code`, code: callback.searchParams.get(`code`)!, redirect_uri: REDIRECT, client_id: CIMD_CLIENT, code_verifier: verifier })
+        expect(res.status).toBe(200)
+        return (await res.json()) as Tokens
+      }
+      return { userId, core, beta, web: rows[0]!.id, signIn }
+    }
+    type Tokens = { access_token: string; refresh_token: string }
+    const refresh = (refresh_token: string) => token({ grant_type: `refresh_token`, refresh_token, client_id: CIMD_CLIENT })
+    const refreshed = async (tokens: Tokens) => {
+      const res = await refresh(tokens.refresh_token)
+      expect(res.status).toBe(200)
+      return (await res.json()) as Tokens
+    }
+    const reach = async (tokens: Tokens) => {
+      const access = (await resolveMcpTokenAccess(tokens.access_token))?.access
+      return access ? { full: access.full, teams: [...access.fullTeamIds], boards: [...access.grantedBoardIds] } : null
+    }
+
+    it(`each keeps the limit its own consent chose, through every refresh`, async () => {
+      const w = await world()
+      let onBoard = await w.signIn({ boardIds: [w.web] })
+      let onTeam = await w.signIn({ teamIds: [w.beta] })
+      let onAll = await w.signIn({ allTeams: true })
+      for (let round = 0; round < 3; round++) {
+        expect(await reach(onBoard)).toEqual({ full: false, teams: [], boards: [w.web] })
+        expect(await reach(onTeam)).toEqual({ full: false, teams: [w.beta], boards: [] })
+        expect(await reach(onAll)).toMatchObject({ full: true })
+        ;[onBoard, onTeam, onAll] = [await refreshed(onBoard), await refreshed(onTeam), await refreshed(onAll)]
+      }
+    })
+
+    it(`revoking one, or the client dropping its own token, leaves the other working`, async () => {
+      const w = await world()
+      const [first, second, third] = [await w.signIn({ boardIds: [w.web] }), await w.signIn({ teamIds: [w.beta] }), await w.signIn({ allTeams: true })]
+      expect(await revokeSignIn(db, w.userId, (await resolveMcpTokenAccess(first.access_token))!.signInId!)).toBe(true)
+      expect(await reach(first)).toBeNull()
+      expect((await refresh(first.refresh_token)).ok).toBe(false)
+      const dropped = await call(`POST`, `/api/auth/oauth2/revoke`, { form: { token: second.refresh_token, token_type_hint: `refresh_token`, client_id: CIMD_CLIENT } })
+      expect(dropped.status).toBe(200)
+      expect(await reach(second)).toBeNull()
+      expect(await reach(await refreshed(third))).toMatchObject({ full: true })
+    })
+
+    it.each([`/api/auth/oauth2/token`, `/api/auth/oauth2/revoke`])(`a replayed refresh token at %s ends its own sign-in only`, async (path) => {
+      const w = await world()
+      const [first, second] = [await w.signIn({ boardIds: [w.web] }), await w.signIn({ teamIds: [w.beta] })]
+      const renewed = await refreshed(first)
+      // Past the provider's reuse window.
+      await db.execute(sql`UPDATE oauth2_refresh_tokens SET rotation_replay_expires_at = now() - interval '1 day' WHERE user_id = ${w.userId} AND revoked IS NOT NULL`)
+      const form: Record<string, string> = path.endsWith(`token`) ? { grant_type: `refresh_token`, refresh_token: first.refresh_token } : { token: first.refresh_token, token_type_hint: `refresh_token` }
+      await call(`POST`, path, { form: { ...form, client_id: CIMD_CLIENT } })
+      expect(await reach(renewed)).toBeNull()
+      expect((await refresh(renewed.refresh_token)).ok).toBe(false)
+      expect(await reach(second)).toEqual({ full: false, teams: [w.beta], boards: [] })
+      expect(await reach(await refreshed(second))).toEqual({ full: false, teams: [w.beta], boards: [] })
+    })
+
+    it(`a token whose sign-in is gone answers like an unknown one, and its refresh token ends with it`, async () => {
+      const w = await world()
+      const tokens = await w.signIn({ allTeams: true })
+      await db.execute(sql`DELETE FROM mcp_sign_ins WHERE user_id = ${w.userId}`)
+      await db.execute(sql`INSERT INTO mcp_grants (user_id, client_id, kind, all_teams) VALUES (${w.userId}, ${CIMD_CLIENT}, 'builtin', true)`)
+      const other = await w.signIn({ boardIds: [w.web] })
+      expect(await reach(tokens)).toBeNull()
+      // No endless 401 + refresh: the client has to sign in again.
+      const res = await refresh(tokens.refresh_token)
+      expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([400, `invalid_grant`])
+      expect(await reach(await refreshed(other))).toEqual({ full: false, teams: [], boards: [w.web] })
+    })
   })
 
   describe(`#EXP-1153: a metadata client that prefers a signature`, () => {
@@ -613,6 +700,7 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     await db.execute(sql`
       INSERT INTO mcp_grants (user_id, client_id, kind, all_teams) VALUES (${userId}, ${pub}, 'builtin', true), (${userId}, ${conf}, 'builtin', true)
     `)
+    await adoptGrants(userId)
 
     const { rows } = await db.execute<{ token: string }>(sql`SELECT token FROM oauth2_refresh_tokens WHERE client_id = ${pub}`)
     expect(rows[0]!.token).toBe(hashOAuthToken(rt))
@@ -697,6 +785,15 @@ describe.skipIf(!ready.ok)(`generic OIDC sign-in (the 1.6 callback URI kept, PKC
     })
   }
 })
+
+/** What migration 0366 does for a pair with one consent, for `userId` alone
+ *  (the whole of it is replayed in mcp-sign-ins-migration.real-db.test.ts). */
+async function adoptGrants(userId: string) {
+  for (const table of [`oauth2_refresh_tokens`, `oauth2_access_tokens`]) {
+    await db.execute(sql`UPDATE ${sql.identifier(table)} t SET authorization_code_id = 'imported-' || g.id FROM mcp_grants g WHERE g.user_id = ${userId} AND t.user_id = g.user_id AND t.client_id = g.client_id`)
+  }
+  await db.execute(sql`INSERT INTO mcp_sign_ins (user_id, client_id, authorization_code_id, all_teams) SELECT user_id, client_id, 'imported-' || id, all_teams FROM mcp_grants WHERE user_id = ${userId}`)
+}
 
 /** Migration 0267's statements that copy the 1.6 clients, consents and tokens. */
 function legacyCopyStatements(): string[] {

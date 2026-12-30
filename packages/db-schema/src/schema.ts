@@ -3278,6 +3278,9 @@ export const eventWebhookSubscriptions = pgTable(
       .references(() => users.id, { onDelete: `cascade` }),
     /** The OAuth client that subscribed (its grant is rechecked per pass). */
     clientId: text(`client_id`),
+    /** The `mcp_sign_ins` row that subscribed (null = the member's own
+     *  credential); no FK, a revoked sign-in's subscription is terminated. */
+    signInId: uuid(`sign_in_id`),
     name: varchar({ length: 128 }).notNull(),
     arguments: jsonb().$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
     argumentsKey: text(`arguments_key`).notNull(),
@@ -3307,7 +3310,7 @@ export const eventWebhookSubscriptions = pgTable(
     ...timestamps,
   },
   (table) => [
-    unique(`uniq_event_webhook_subscriptions_key`).on(table.userId, table.url, table.name, table.argumentsKey),
+    unique(`uniq_event_webhook_subscriptions_key`).on(table.userId, table.url, table.name, table.argumentsKey, table.clientId, table.signInId).nullsNotDistinct(),
     uniqueIndex(`uniq_event_webhook_subscriptions_public_id`).on(table.publicId),
     index(`idx_event_webhook_subscriptions_expires`).on(table.expiresAt).where(sql`expires_at IS NOT NULL`),
   ]
@@ -5768,22 +5771,64 @@ export const widgetSubmissions = pgTable(
   (table) => [index(`idx_widget_submissions_config`).on(table.widgetConfigId)]
 )
 
-// What an OAuth-authenticated MCP client may touch (SERVER-ONLY, written by
-// the /auth/consent page). One row per (user, oauth client); re-consenting
-// replaces the selection. `teamIds` grants whole teams (including
-// boards created later); `boardIds` grants individual boards. A token
-// whose (user, client) pair has NO row gets no access — the holder must
-// re-authenticate through the consent page. Session-cookie and UNSCOPED
+// What one MCP sign-in may touch (SERVER-ONLY, written by the /auth/consent
+// page). One row per SIGN-IN: `authorization_code_id` is the hash of the code
+// that consent minted, and oauth-provider carries it on every access and
+// refresh token issued from it, rotations included. Many installations share
+// one OAuth client id (metadata documents), so a client id never identifies a
+// connection. A row is written once and never changed by another sign-in.
+// `teamIds` grants whole teams (including boards created later); `boardIds`
+// grants individual boards. A token whose sign-in has NO row gets no access:
+// the holder must re-authenticate through the consent page. Session-cookie and UNSCOPED
 // personal api-key access to /api/mcp is never grant-scoped (the user's own
 // credentials keep full membership access); a personal key minted with the
 // same team/board selection (FEED-76) carries it in `apikeys.metadata.scope`
 // and is confined the same way, on /api/mcp only.
-// #VAPP-181 (@exp/emcp fixtures/access.json): one row per (user, client,
-// KIND). `builtin` = the /api/mcp grant above (every row written before);
-// `apps` = a /api/mcp/apps grant: exactly ONE team in `team_ids`, no boards,
+// #VAPP-181 (@exp/emcp fixtures/access.json), `kind`: `builtin` = the
+// /api/mcp grant above; `apps` = a /api/mcp/apps grant: exactly ONE team in `team_ids`, no boards,
 // `all_apps` (apps created later included) XOR a non-empty `app_ids`, and
 // `access` read | full (a builtin grant is always full). A malformed row
 // grants nothing.
+export const mcpSignIns = pgTable(
+  `mcp_sign_ins`,
+  {
+    id: uuidPk(),
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    clientId: text(`client_id`)
+      .notNull()
+      .references(() => oauthClients.clientId, { onDelete: `cascade` }),
+    authorizationCodeId: text(`authorization_code_id`).notNull().unique(),
+    allTeams: boolean(`all_teams`).notNull().default(false),
+    teamIds: jsonb(`team_ids`)
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    boardIds: jsonb(`board_ids`)
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // Documented varchar (@exp/emcp GRANT_KINDS): builtin | apps.
+    kind: varchar({ length: 16 }).notNull().default(`builtin`),
+    allApps: boolean(`all_apps`).notNull().default(false),
+    appIds: jsonb(`app_ids`)
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // Documented varchar (@exp/emcp GRANT_ACCESS): read | full.
+    access: varchar({ length: 8 }).notNull().default(`full`),
+    /** Its last audited call, to the minute (audit.ts): the list never reads
+     *  the large `mcp_calls`. Null = none since sign-ins have rows. */
+    lastUsedAt: timestamp(`last_used_at`, { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [index(`idx_mcp_sign_ins_user_client`).on(table.userId, table.clientId)]
+)
+
+// The table before `mcp_sign_ins`. No request reads it: it stays for a
+// previous release still serving during a deploy (or a rollback), and a
+// sign-in or revocation deletes the pair's rows.
 export const mcpGrants = pgTable(
   `mcp_grants`,
   {
@@ -6005,6 +6050,8 @@ export const mcpCalls = pgTable(
     teamId: uuid(`team_id`),
     userId: text(`user_id`).notNull(),
     clientId: text(`client_id`),
+    // The `mcp_sign_ins` row the call ran under (null: no OAuth token).
+    signInId: uuid(`sign_in_id`),
     appId: uuid(`app_id`),
     tool: varchar({ length: 128 }).notNull(),
     // #NEW-147: the JSON-RPC method (`tools/call`, `skills/list`,
@@ -6344,7 +6391,7 @@ export type SteerConnectionEventRow = InferSelectModel<
 export type UserClientPlatformRow = InferSelectModel<typeof userClientPlatforms>
 export type WidgetConfig = InferSelectModel<typeof widgetConfigs>
 export type WidgetSubmission = InferSelectModel<typeof widgetSubmissions>
-export type McpGrant = InferSelectModel<typeof mcpGrants>
+export type McpSignIn = InferSelectModel<typeof mcpSignIns>
 export type Device = InferSelectModel<typeof devices>
 export type Install = InferSelectModel<typeof installs>
 export type DeviceWorktree = InferSelectModel<typeof deviceWorktrees>

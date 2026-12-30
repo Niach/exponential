@@ -15,7 +15,7 @@ pub enum Level {
     Write,
 }
 
-/// The `mcp_grants` columns this contract reads. `kind` and `access` stay
+/// The `mcp_sign_ins` columns this contract reads. `kind` and `access` stay
 /// strings: an unknown value is a malformed row, not a parse failure.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

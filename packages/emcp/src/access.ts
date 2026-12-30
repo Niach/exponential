@@ -1,6 +1,6 @@
 // EXP-1490: who sees and calls which app tool. Pure and byte-locked by
 // `fixtures/access.json` (its `$comment` is the spec): the grant model of
-// `mcp_grants`, the member × app policy and the access rule.
+// `mcp_sign_ins`, the member × app policy and the access rule.
 
 import fixture from "../fixtures/access.json" with { type: "json" }
 import type { ToolAccess } from "./exposes"
@@ -14,7 +14,7 @@ export type GrantKind = `builtin` | `apps`
 export type GrantAccess = `read` | `full`
 export type Level = `none` | `read` | `write`
 
-/** The `mcp_grants` columns this contract reads. */
+/** The `mcp_sign_ins` columns this contract reads. */
 export interface Grant {
   kind: GrantKind
   allTeams: boolean

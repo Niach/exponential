@@ -5,11 +5,11 @@
 // insert is logged and the call has already answered. The arguments are
 // never stored, only their canonical hash; `error` is a short code, never
 // the message.
-import { lte } from "drizzle-orm"
+import { and, inArray, isNull, lt, lte, or, sql } from "drizzle-orm"
 import { argsHash, AUDIT_RETENTION_DAYS, callStatus, UNAUDITED_METHODS, type CallOutcome, type CallStatus } from "@exp/emcp/audit"
 import { DELETE_BURST_AUDIT_ERROR, destructiveTarget } from "@exp/emcp/deletes"
 import { db } from "@/db/connection"
-import { mcpCalls } from "@/db/schema"
+import { mcpCalls, mcpSignIns } from "@/db/schema"
 import { reportSchedulerRun } from "@/lib/metrics/registry"
 
 /** One `tools/call` the client sent. */
@@ -141,6 +141,7 @@ export function classifyToolResponse(response: unknown): { outcome: CallOutcome;
 export interface AuditCaller {
   userId: string
   clientId: string | null
+  signInId?: string | null
   teamId: string | null
   appId: string | null
   /** #EXP-1798: the caller's own verified session, if any. */
@@ -151,6 +152,7 @@ export interface McpCallRow {
   teamId: string | null
   userId: string
   clientId: string | null
+  signInId?: string | null
   appId: string | null
   tool: string
   /** #NEW-147: the JSON-RPC method (`tools/call`, `skills/list`, `tasks/get`…). */
@@ -199,6 +201,7 @@ export function auditRows(
       teamId: caller.teamId,
       userId: caller.userId,
       clientId: caller.clientId,
+      signInId: caller.signInId ?? null,
       appId: (tool ? options.appIdOf?.(call.tool) : null) ?? caller.appId,
       tool: call.tool,
       method: call.method,
@@ -217,6 +220,14 @@ export async function recordMcpCalls(rows: McpCallRow[]): Promise<void> {
   if (rows.length === 0) return
   try {
     await db.insert(mcpCalls).values(rows)
+    // Once a minute is enough for a list, and keeps parallel calls off one row.
+    const signInIds = [...new Set(rows.flatMap((row) => row.signInId ?? []))]
+    if (signInIds.length > 0) {
+      await db
+        .update(mcpSignIns)
+        .set({ lastUsedAt: sql`now()` })
+        .where(and(inArray(mcpSignIns.id, signInIds), or(isNull(mcpSignIns.lastUsedAt), lt(mcpSignIns.lastUsedAt, sql`now() - interval '1 minute'`))))
+    }
   } catch (err) {
     console.error(`[emcp-audit] could not record ${rows.length} call(s):`, err)
   }

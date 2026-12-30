@@ -2556,6 +2556,13 @@
       "when": 1798570549733,
       "tag": "0365_cloud_device_deletions",
       "breakpoints": true
+    },
+    {
+      "idx": 365,
+      "version": "7",
+      "when": 1798578481940,
+      "tag": "0366_exp2967_mcp_sign_ins",
+      "breakpoints": true
     }
   ]
 }

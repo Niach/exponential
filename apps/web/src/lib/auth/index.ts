@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { withAccountTokenVault } from "@/lib/emcp/account-vault"
 import { openAccountToken } from "@/lib/emcp/vault"
+import { withRefreshFamilies } from "@/lib/auth/refresh-family"
 import { presentedApiKey } from "@/lib/auth/api-key-kind"
 import { cookieCacheVersion } from "@/lib/auth/sign-in-row"
 import { authLogLine } from "@/lib/auth/auth-log"
@@ -198,11 +199,13 @@ export const auth = betterAuth({
   // adapter (lib/emcp/account-vault.ts); better-auth reads plaintext.
   database: withAuthDbFailureSignal(
     withAccountTokenVault(
-      drizzleAdapter(db, {
-        provider: `pg`,
-        usePlural: true,
-        schema,
-      })
+      withRefreshFamilies(
+        drizzleAdapter(db, {
+          provider: `pg`,
+          usePlural: true,
+          schema,
+        })
+      )
     )
   ),
   emailAndPassword: {

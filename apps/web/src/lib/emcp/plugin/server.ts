@@ -7,7 +7,7 @@ import { McpServer } from "@modelcontextprotocol/server"
 import { idResolver, resolveIdArgs } from "@/lib/emcp/id-resolve"
 import type { ToolProvider } from "@/lib/emcp/gate"
 import { collectLegacyTools } from "@/lib/emcp/nouns"
-import { NO_CLIENT, withEmcpContext, type EmcpContext } from "@/lib/emcp/request-context"
+import { NO_CLIENT, principalOf, withEmcpContext, type EmcpContext } from "@/lib/emcp/request-context"
 import type { McpToolGates } from "@/lib/emcp/gates"
 import type { McpAccess } from "@/lib/emcp/scope"
 import type { McpUser } from "@/lib/emcp/server"
@@ -91,6 +91,6 @@ export function registerPluginTools(
 export const pluginToolProvider: ToolProvider = (caller, request) =>
   createPluginMcpServer(caller.user, request, caller.access, {
     client: caller.client ?? NO_CLIENT,
-    principal: { userId: caller.user.id, grant: caller.grant },
+    principal: principalOf(caller),
     ...(caller.call ? { call: caller.call } : {}),
   })

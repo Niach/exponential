@@ -34,7 +34,7 @@ import { deviceHistoryOn, resolveMcpToolGates, type McpToolGates } from "@/lib/e
 import { MCP_SESSION_HEADER, parseMcpSessionHeader } from "@/lib/emcp/session-header"
 import { actingSession } from "@exp/emcp/access"
 import { createExponentialMcpServer, type McpUser } from "@/lib/emcp/server"
-import { grantOf, NO_CLIENT, type ClientContext } from "@/lib/emcp/request-context"
+import { grantOf, NO_CLIENT, principalOf, type ClientContext } from "@/lib/emcp/request-context"
 import { callOf, type McpCall } from "@/lib/emcp/mrtr"
 import {
   FULL_ACCESS,
@@ -61,12 +61,14 @@ export interface EmcpCaller {
   /** The OAuth client of a token; null for a cookie, a session bearer or an
    * `expu_` key. */
   clientId: string | null
+  /** The token's sign-in (`mcp_sign_ins`); null without one. */
+  signInId?: string | null
   /** The X-Exp-Session-Id row this request runs inside (unverified: tools
    * check ownership; `gates.inSession` says whether it is the caller's). */
   sessionId: string | null
   gates: McpToolGates
   /** #NEW-144: the credential an MRTR requestState is sealed to
-   *  (`oauth:<clientId>`, `key:<keyId>` or `member`). */
+   *  (`oauth:<signInId>`, `key:<keyId>` or `member`). */
   grant: string
   /** #NEW-144: what this request's client declared, read once off its
    *  body (2026-07-28: the per-request `_meta` envelope; set by `serveMcp`). */
@@ -103,7 +105,7 @@ export const exponentialToolProvider: ToolProvider = async (caller, request) =>
     caller.gates,
     {
       client: caller.client ?? NO_CLIENT,
-      principal: { userId: caller.user.id, grant: caller.grant },
+      principal: principalOf(caller),
       ...(caller.call ? { call: caller.call } : {}),
     }
   )
@@ -130,6 +132,7 @@ async function resolveCredential(
 ): Promise<{
   userId: string
   clientId: string | null
+  signInId?: string | null
   access: McpAccess
   keySessionId?: string | null
   /** #EXP-2161: the member space the agent key was minted through. */
@@ -180,7 +183,7 @@ async function resolveCredential(
 
   const token = await resolveMcpTokenAccess(bearer)
   if (!token) return null
-  return { userId: token.userId, clientId: token.clientId, access: token.access, resources: token.resources }
+  return { userId: token.userId, clientId: token.clientId, signInId: token.signInId, access: token.access, resources: token.resources }
 }
 
 /** #EXP-1153: the ChatGPT/Codex plugin's endpoint (plugin/server.ts). */
@@ -334,8 +337,8 @@ export async function authenticateMcpRequest(
   // EXP-660: which conditional tool families this caller gets to see.
   // #EXP-2341: + whether the device gateway reports a history index.
   const gates = { ...(await inSpace(() => resolveMcpToolGates(user.id, access, sessionId))), deviceHistory: deviceHistoryOn(request) }
-  const grant = grantOf({ clientId: resolved.clientId, keyId: resolved.key?.id ?? null })
-  return { caller: { user, access, clientId: resolved.clientId, sessionId, gates, grant }, request, ...(space ? { space } : {}) }
+  const grant = grantOf({ clientId: resolved.clientId, signInId: resolved.signInId, keyId: resolved.key?.id ?? null })
+  return { caller: { user, access, clientId: resolved.clientId, signInId: resolved.signInId ?? null, sessionId, gates, grant }, request, ...(space ? { space } : {}) }
 }
 
 /** The access of a request speaking for `sessionId`: the credential's,
@@ -511,6 +514,7 @@ async function serveGated(gatedCaller: EmcpCaller, request: Request, provider: T
               {
                 userId: caller.user.id,
                 clientId: caller.clientId,
+                signInId: caller.signInId ?? null,
                 teamId: audit.teamId !== undefined ? audit.teamId : (auditTeamId(caller.access) ?? actingTeam),
                 appId: null,
                 // #EXP-1798: the session only when it is the caller's own.

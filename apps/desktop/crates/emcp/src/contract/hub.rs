@@ -161,6 +161,8 @@ impl AuditRow {
             "team_id": self.team_id,
             "user_id": self.user_id,
             "client_id": self.client_id,
+            // An OAuth token's sign-in on the server; the hub has none.
+            "sign_in_id": Value::Null,
             "app_id": self.app_id,
             "tool": self.tool,
             // #NEW-147: the JSON-RPC method; a hub row is always a tool call.

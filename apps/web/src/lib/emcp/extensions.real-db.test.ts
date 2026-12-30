@@ -14,7 +14,7 @@ import protocol from "@exp/emcp/fixtures/protocol.json" with { type: "json" }
 import tasksFixture from "@exp/emcp/fixtures/tasks.json" with { type: "json" }
 import elicitation from "@exp/emcp/fixtures/elicitation.json" with { type: "json" }
 import { db } from "@/db/connection"
-import { devices, labels, mcpCalls, mcpGrants, mcpTasks, messages, sessions, sessionWatches, skills, teamMembers, teams } from "@/db/schema"
+import { devices, labels, mcpCalls, mcpSignIns, mcpTasks, messages, sessions, sessionWatches, skills, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 
 vi.mock(`@/lib/conversion/events`, () => ({ recordConversionEvent: async () => {} }))
@@ -66,10 +66,10 @@ async function world() {
   made.clients.push(clientId)
   const token = `tok-${crypto.randomUUID()}`
   await db.execute(sql`
-    INSERT INTO oauth2_access_tokens (id, token, client_id, user_id, scopes, expires_at, created_at)
-    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
+    INSERT INTO oauth2_access_tokens (id, token, client_id, authorization_code_id, user_id, scopes, expires_at, created_at)
+    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
   `)
-  await db.insert(mcpGrants).values({ userId, clientId, kind: `builtin`, teamIds: [team!.id] })
+  await db.insert(mcpSignIns).values({ userId, clientId, authorizationCodeId: clientId, kind: `builtin`, teamIds: [team!.id] })
   return { token, userId, clientId, teamId: team!.id, slug }
 }
 
@@ -323,7 +323,7 @@ describe.skipIf(!ready.ok)(`/api/mcp: a start (real db, #NEW-147)`, () => {
     const [second] = await db.insert(teams).values({ name: `Another`, slug: `ext-${id8()}` }).returning({ id: teams.id })
     made.teams.push(second!.id)
     await db.insert(teamMembers).values({ teamId: second!.id, userId: w.userId, role: `owner` })
-    await db.update(mcpGrants).set({ teamIds: [w.teamId, second!.id] }).where(eq(mcpGrants.clientId, w.clientId))
+    await db.update(mcpSignIns).set({ teamIds: [w.teamId, second!.id] }).where(eq(mcpSignIns.clientId, w.clientId))
     invalidateMembershipCaches()
     const deviceId = `dev-${id8()}`
     await db.insert(devices).values({ userId: w.userId, deviceId, label: `mac`, kind: `desktop` })

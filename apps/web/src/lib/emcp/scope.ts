@@ -11,7 +11,7 @@ import {
 import { fill, rules as eagentRules } from "@exp/eagent/copy"
 import type { TreeRootKind } from "@exp/emcp/access"
 import { db } from "@/db/connection"
-import { mcpGrants, oauthAccessTokens, boards } from "@/db/schema"
+import { mcpSignIns, oauthAccessTokens, oauthRefreshTokens, boards } from "@/db/schema"
 import { boardVisible } from "@/lib/board-visibility"
 import { hashOAuthToken } from "@/lib/auth/oauth-token-hash"
 
@@ -20,7 +20,7 @@ import { hashOAuthToken } from "@/lib/auth/oauth-token-hash"
 // access; an OAuth access token (a human MCP client like Claude) is confined
 // to the teams/boards its consent grant selected, and so is a SCOPED personal
 // key (FEED-76: the same selection, stored at mint in `apikeys.metadata`). A
-// token whose (user, client) pair has no grant row gets NOTHING — the holder
+// token whose sign-in has no row (mcp_sign_ins) gets NOTHING — the holder
 // must re-run the consent flow. The scope is enforced in the MCP tool layer;
 // neither OAuth tokens nor scoped keys are accepted anywhere else (see
 // resolveSession), so the tool layer is the complete surface.
@@ -120,11 +120,12 @@ export async function resolveMcpAccessForGrant(
 // the token's hash (better-auth 1.7 oauth-provider, opaque tokens).
 export async function resolveMcpTokenAccess(
   bearerToken: string
-): Promise<{ userId: string; clientId: string; access: McpAccess; resources: string[] | null } | null> {
+): Promise<{ userId: string; clientId: string; signInId: string; access: McpAccess; resources: string[] | null } | null> {
   const [token] = await db
     .select({
       userId: oauthAccessTokens.userId,
       clientId: oauthAccessTokens.clientId,
+      authorizationCodeId: oauthAccessTokens.authorizationCodeId,
       // #EXP-1153: the RFC 8707 resources it was minted for (the gate holds
       // a plugin-only token to the plugin's endpoint).
       resources: oauthAccessTokens.resources,
@@ -140,27 +141,47 @@ export async function resolveMcpTokenAccess(
     .limit(1)
   if (!token?.userId) return null
 
-  const [grant] = await db
-    .select({
-      allTeams: mcpGrants.allTeams,
-      teamIds: mcpGrants.teamIds,
-      boardIds: mcpGrants.boardIds,
+  // The sign-in this token came from, never another one of the same client.
+  const [signIn] = token.authorizationCodeId
+    ? await db
+        .select({
+          id: mcpSignIns.id,
+          kind: mcpSignIns.kind,
+          allTeams: mcpSignIns.allTeams,
+          teamIds: mcpSignIns.teamIds,
+          boardIds: mcpSignIns.boardIds,
+        })
+        .from(mcpSignIns)
+        .where(
+          and(
+            eq(mcpSignIns.authorizationCodeId, token.authorizationCodeId),
+            eq(mcpSignIns.userId, token.userId),
+            eq(mcpSignIns.clientId, token.clientId)
+          )
+        )
+        .limit(1)
+    : []
+  if (!signIn) {
+    // A consent writes its sign-in before the client gets the code, so this
+    // token's is gone for good. Its refresh token goes too: the client is
+    // told to sign in again instead of refreshing towards the same 401.
+    const { userId, clientId, authorizationCodeId: code } = token
+    await db.transaction(async (tx) => {
+      for (const table of [oauthAccessTokens, oauthRefreshTokens]) {
+        await tx.delete(table).where(
+          and(eq(table.userId, userId), eq(table.clientId, clientId), code ? eq(table.authorizationCodeId, code) : isNull(table.authorizationCodeId))
+        )
+      }
     })
-    .from(mcpGrants)
-    .where(
-      and(
-        eq(mcpGrants.userId, token.userId),
-        eq(mcpGrants.clientId, token.clientId),
-        // #VAPP-181: /api/mcp reads the client's builtin grant only.
-        eq(mcpGrants.kind, `builtin`)
-      )
-    )
-    .limit(1)
+    return null
+  }
 
   return {
     userId: token.userId,
     clientId: token.clientId,
-    access: await resolveMcpAccessForGrant(grant),
+    signInId: signIn.id,
+    // #VAPP-181: /api/mcp reads a builtin grant only.
+    access: await resolveMcpAccessForGrant(signIn.kind === `builtin` ? signIn : null),
     resources: token.resources ?? null,
   }
 }

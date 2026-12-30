@@ -36,7 +36,7 @@ import {
   readableTeamIds,
 } from "@/lib/events-feed"
 import { subscribeWebhook, unsubscribeWebhook } from "@/lib/events-webhooks"
-import type { EmcpContext } from "./request-context"
+import type { EmcpContext, Principal } from "./request-context"
 import type { McpAccess } from "./scope"
 
 const looseParams = z.looseObject({})
@@ -93,9 +93,8 @@ export function parseSubscriptionParams(params: Record<string, unknown>): Parsed
   }
 }
 
-
-/** The OAuth client of a principal's credential (`oauth:<clientId>`). */
-const clientOf = (grant: string): string | null => (grant.startsWith(`oauth:`) ? grant.slice(`oauth:`.length) : null)
+/** Who subscribes: the member, through one OAuth sign-in or their own credential. */
+const subscriberOf = ({ userId, oauth }: Principal) => ({ userId, clientId: oauth?.clientId ?? null, signInId: oauth?.signInId ?? null })
 
 /** events/list + events/poll on the SDK server (external callers, 2026-07-28);
  *  #EXP-2679: + events/subscribe and events/unsubscribe (§Webhook-Based
@@ -135,7 +134,7 @@ export function registerEvents(server: McpServer, access: McpAccess, ctx: EmcpCo
   server.server.setRequestHandler(`events/subscribe`, { params: looseParams }, async (params: Record<string, unknown>) => {
     modernOnly()
     try {
-      const caller = { userId: ctx.principal.userId, clientId: clientOf(ctx.principal.grant), access }
+      const caller = { ...subscriberOf(ctx.principal), access }
       return { ...(await subscribeWebhook(caller, params)) }
     } catch (error) {
       throw eventsProtocolError(error)
@@ -144,7 +143,7 @@ export function registerEvents(server: McpServer, access: McpAccess, ctx: EmcpCo
   server.server.setRequestHandler(`events/unsubscribe`, { params: looseParams }, async (params: Record<string, unknown>) => {
     modernOnly()
     try {
-      return { resultType: `complete`, ...(await unsubscribeWebhook({ userId: ctx.principal.userId }, params)) }
+      return { resultType: `complete`, ...(await unsubscribeWebhook(subscriberOf(ctx.principal), params)) }
     } catch (error) {
       throw eventsProtocolError(error)
     }

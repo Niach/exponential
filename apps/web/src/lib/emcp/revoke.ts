@@ -1,19 +1,19 @@
 // #VAPP-184: eMCP's revocation flows (@exp/emcp access.json "REVOCATION
 // CASCADES", upstream.json `disconnect`):
-// - a member revokes their own MCP client (an owner: anyone's in their
-//   team): the client's grants for that member and its access + refresh
-//   tokens go in one transaction, so the next request answers 401;
+// - a member revokes one of their own MCP connections (an owner: anyone's
+//   that reaches their team): that sign-in and its access + refresh tokens go
+//   in one transaction, so the next request answers 401;
 // - a member unlinks an upstream account: RFC 7009 revocation at the
 //   provider (best effort), then the credential row goes;
-// - a member leaving a team takes their apps grants for it, their access
-//   policy rows and (when no grant is left) those clients' tokens with them
+// - a member leaving a team takes their apps sign-ins for it, those
+//   sign-ins' tokens and their access policy rows with them
 //   (their MCP credentials for the team's servers already go,
 //   team-members.ts);
 // - a trashed app drops its tools on the next tools/list (apps-broker.ts,
 //   the GET stream's list_changed).
 // A rotated VAULT_KEY re-seals lazily: the vault sweep (vault-sweep.ts).
 import { and, eq, sql } from "drizzle-orm"
-import { appAccess, mcpCredentials, mcpGrants, type McpCredential, type McpServer } from "@/db/schema"
+import { appAccess, mcpCredentials, mcpGrants, mcpSignIns, type McpCredential, type McpServer, type McpSignIn } from "@/db/schema"
 import { legacyOauthAccessTokens, legacyOauthConsents, oauthAccessTokens, oauthConsents, oauthRefreshTokens } from "@/db/auth-schema"
 import { decryptCredential } from "@/lib/emcp/upstream/crypto"
 import { clientForRefresh, discover, revokeToken, type Db } from "@/lib/emcp/upstream/oauth-client"
@@ -22,53 +22,55 @@ import { hostedCallbackUrl } from "@/lib/emcp/upstream/urls"
 type Tx = Parameters<Parameters<Db[`transaction`]>[0]>[0]
 type Writer = Db | Tx
 
-/** Every access and refresh token of one (member, client) pair: the next
- * request answers 401 and the next refresh fails. The 1.6 rows go too, so a
- * rollback to a 1.6 image cannot revive a revoked client. */
-async function deleteClientTokens(tx: Writer, userId: string, clientId: string): Promise<void> {
-  await tx.delete(oauthAccessTokens).where(and(eq(oauthAccessTokens.userId, userId), eq(oauthAccessTokens.clientId, clientId)))
-  await tx.delete(oauthRefreshTokens).where(and(eq(oauthRefreshTokens.userId, userId), eq(oauthRefreshTokens.clientId, clientId)))
-  await tx.delete(legacyOauthAccessTokens).where(and(eq(legacyOauthAccessTokens.userId, userId), eq(legacyOauthAccessTokens.clientId, clientId)))
+type SignIn = Pick<McpSignIn, `id` | `userId` | `clientId` | `authorizationCodeId`>
+
+/** One revocation at a time per member: two that end a client's last two
+ * sign-ins together would each still see the other one. */
+const lockSignIns = (tx: Writer, userId: string) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-sign-ins:${userId}`}, 0))`)
+
+/** End sign-ins: their rows and every access and refresh token issued from
+ * them, so the next request answers 401 and the next refresh fails. The
+ * client's other sign-ins stay. The consent, the previous table's row and the
+ * 1.6 rows belong to the client: they go with its last sign-in, so a rollback
+ * cannot revive a revoked client. */
+async function endSignIns(tx: Writer, signIns: SignIn[]): Promise<void> {
+  for (const { id, userId, clientId, authorizationCodeId } of signIns) {
+    await tx.delete(mcpSignIns).where(eq(mcpSignIns.id, id))
+    await tx.delete(oauthAccessTokens).where(and(eq(oauthAccessTokens.userId, userId), eq(oauthAccessTokens.authorizationCodeId, authorizationCodeId)))
+    await tx.delete(oauthRefreshTokens).where(and(eq(oauthRefreshTokens.userId, userId), eq(oauthRefreshTokens.authorizationCodeId, authorizationCodeId)))
+    await tx.delete(mcpGrants).where(and(eq(mcpGrants.userId, userId), eq(mcpGrants.clientId, clientId)))
+    const [left] = await tx
+      .select({ id: mcpSignIns.id })
+      .from(mcpSignIns)
+      .where(and(eq(mcpSignIns.userId, userId), eq(mcpSignIns.clientId, clientId)))
+      .limit(1)
+    if (left) continue
+    await tx.delete(oauthConsents).where(and(eq(oauthConsents.userId, userId), eq(oauthConsents.clientId, clientId)))
+    await tx.delete(legacyOauthAccessTokens).where(and(eq(legacyOauthAccessTokens.userId, userId), eq(legacyOauthAccessTokens.clientId, clientId)))
+    await tx.delete(legacyOauthConsents).where(and(eq(legacyOauthConsents.userId, userId), eq(legacyOauthConsents.clientId, clientId)))
+  }
 }
 
-/** Revoke one member's MCP client: every grant (both kinds), the consent
- * and the tokens of that (member, client) pair. Returns how many grants
- * went. */
-export async function revokeClient(db: Db, userId: string, clientId: string): Promise<number> {
+/** Revoke one connection of a member. False when it is already gone. */
+export async function revokeSignIn(db: Db, userId: string, signInId: string): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const gone = await tx
-      .delete(mcpGrants)
-      .where(and(eq(mcpGrants.userId, userId), eq(mcpGrants.clientId, clientId)))
-      .returning({ id: mcpGrants.id })
-    await deleteClientTokens(tx, userId, clientId)
-    await tx.delete(oauthConsents).where(and(eq(oauthConsents.userId, userId), eq(oauthConsents.clientId, clientId)))
-    await tx.delete(legacyOauthConsents).where(and(eq(legacyOauthConsents.userId, userId), eq(legacyOauthConsents.clientId, clientId)))
-    return gone.length
+    await lockSignIns(tx, userId)
+    const rows = await tx.select().from(mcpSignIns).where(and(eq(mcpSignIns.id, signInId), eq(mcpSignIns.userId, userId)))
+    await endSignIns(tx, rows)
+    return rows.length > 0
   })
 }
 
-/** A member leaves `teamId`: their apps grants naming it, their access
- * policy rows in it, and the tokens of every client left without a grant.
- * Runs inside the removal's transaction. */
+/** A member leaves `teamId`: their apps sign-ins naming it with their
+ * tokens, and their access policy rows in it. Runs inside the removal's
+ * transaction. */
 export async function revokeMemberMcpInTx(tx: Writer, teamId: string, userId: string): Promise<void> {
-  const gone = await tx
-    .delete(mcpGrants)
-    .where(
-      and(
-        eq(mcpGrants.userId, userId),
-        eq(mcpGrants.kind, `apps`),
-        sql`${mcpGrants.teamIds} @> ${JSON.stringify([teamId])}::jsonb`
-      )
-    )
-    .returning({ clientId: mcpGrants.clientId })
-  for (const { clientId } of gone) {
-    const [left] = await tx
-      .select({ id: mcpGrants.id })
-      .from(mcpGrants)
-      .where(and(eq(mcpGrants.userId, userId), eq(mcpGrants.clientId, clientId)))
-      .limit(1)
-    if (!left) await deleteClientTokens(tx, userId, clientId)
-  }
+  await lockSignIns(tx, userId)
+  const rows = await tx
+    .select()
+    .from(mcpSignIns)
+    .where(and(eq(mcpSignIns.userId, userId), eq(mcpSignIns.kind, `apps`), sql`${mcpSignIns.teamIds} @> ${JSON.stringify([teamId])}::jsonb`))
+  await endSignIns(tx, rows)
   await tx.delete(appAccess).where(and(eq(appAccess.teamId, teamId), eq(appAccess.userId, userId)))
 }
 

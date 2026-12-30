@@ -51,7 +51,7 @@ import {
   type WebhookErrorCategory,
 } from "@exp/emcp/events"
 import { db } from "@/db/connection"
-import { events, eventWebhookDeliveries, eventWebhookSubscriptions, mcpGrants, type EventWebhookSubscription } from "@/db/schema"
+import { events, eventWebhookDeliveries, eventWebhookSubscriptions, mcpSignIns, type EventWebhookSubscription } from "@/db/schema"
 import { getUserTeamIds } from "@/lib/auth/membership"
 import { eventWebhookSecretSlot, openSecret, sealSecret } from "@/lib/emcp/vault"
 import { resolveMcpAccessForGrant, type McpAccess } from "@/lib/emcp/scope"
@@ -69,6 +69,7 @@ import {
   readSubscriptionBetween,
   resolveStart,
 } from "@/lib/events-feed"
+import { signInIsLive } from "@/lib/emcp/sign-ins"
 import { listenChannel } from "@/lib/pg-listen"
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -86,6 +87,8 @@ const callbackError = (reason: WebhookErrorCategory) =>
 export interface WebhookCaller {
   userId: string
   clientId: string | null
+  /** The OAuth sign-in it subscribes through; null = the member's own credential. */
+  signInId: string | null
   access: McpAccess
 }
 
@@ -258,9 +261,15 @@ export interface WebhookSubscribeResult {
   }
 }
 
-const keyWhere = (userId: string, key: WebhookKeyParams) =>
+type Subscriber = Pick<WebhookCaller, `userId` | `clientId` | `signInId`>
+
+/** §Subscription identity: the principal is the connection, so two sign-ins
+ *  of one member never refresh or end each other's subscriptions. */
+const keyWhere = (caller: Subscriber, key: WebhookKeyParams) =>
   and(
-    eq(eventWebhookSubscriptions.userId, userId),
+    eq(eventWebhookSubscriptions.userId, caller.userId),
+    caller.signInId ? eq(eventWebhookSubscriptions.signInId, caller.signInId) : isNull(eventWebhookSubscriptions.signInId),
+    caller.clientId ? eq(eventWebhookSubscriptions.clientId, caller.clientId) : isNull(eventWebhookSubscriptions.clientId),
     eq(eventWebhookSubscriptions.url, key.url),
     eq(eventWebhookSubscriptions.name, key.name),
     eq(eventWebhookSubscriptions.argumentsKey, canonicalJson(key.filter))
@@ -336,8 +345,8 @@ export async function subscribeWebhook(
   await assertEventNames([key.name], teamIds)
   if (!(await webhookUrlAllowed(key.url))) throw invalid(`delivery.url is not a public address`)
 
-  const publicId = webhookSubscriptionId(caller.userId, key.url, key.name, key.filter)
-  let existing: EventWebhookSubscription | undefined = (await db.select().from(eventWebhookSubscriptions).where(keyWhere(caller.userId, key)).limit(1))[0]
+  const publicId = webhookSubscriptionId(`${caller.userId}|${caller.signInId ?? `member`}`, key.url, key.name, key.filter)
+  let existing: EventWebhookSubscription | undefined = (await db.select().from(eventWebhookSubscriptions).where(keyWhere(caller, key)).limit(1))[0]
   // A lapsed or terminated row is gone: this is a fresh subscribe (§Subscribing).
   if (existing && (existing.terminatedAt || (existing.expiresAt && existing.expiresAt <= now))) {
     await db.delete(eventWebhookSubscriptions).where(eq(eventWebhookSubscriptions.id, existing.id))
@@ -359,7 +368,7 @@ export async function subscribeWebhook(
     .limit(1)
   let verifiedAt = verified?.at ?? null
   if (!verifiedAt) {
-    await verifyWebhookEndpoint(key.url, publicId, secret)
+    await verifyWebhookEndpoint(key.url, existing?.publicId ?? publicId, secret)
     verifiedAt = now
   }
 
@@ -389,7 +398,6 @@ export async function subscribeWebhook(
           ...(moved ? { positionTxId: moved.txId, positionSeq: moved.seq, positionAt: now } : {}),
           expiresAt: expiresAt === null ? null : new Date(expiresAt),
           verifiedAt,
-          clientId: caller.clientId,
           // §Subscription identity `active`: a refresh reactivates delivery.
           active: true,
           ...(sub.active ? {} : { windowStartedAt: null, windowAttempts: 0, windowFailures: 0 }),
@@ -446,6 +454,7 @@ export async function subscribeWebhook(
       publicId,
       userId: caller.userId,
       clientId: caller.clientId,
+      signInId: caller.signInId,
       name: key.name,
       arguments: key.filter as Record<string, string>,
       argumentsKey: canonicalJson(key.filter),
@@ -477,9 +486,9 @@ export async function subscribeWebhook(
 }
 
 /** SEP-3415 §Unsubscribing: delete by key; the empty Result either way. */
-export async function unsubscribeWebhook(caller: { userId: string }, params: Record<string, unknown>): Promise<Record<string, never>> {
+export async function unsubscribeWebhook(caller: Subscriber, params: Record<string, unknown>): Promise<Record<string, never>> {
   const key = parseKey(params)
-  await db.delete(eventWebhookSubscriptions).where(keyWhere(caller.userId, key))
+  await db.delete(eventWebhookSubscriptions).where(keyWhere(caller, key))
   return {}
 }
 
@@ -487,15 +496,17 @@ export async function unsubscribeWebhook(caller: { userId: string }, params: Rec
 
 const PAGE = 500
 
-/** The teams a subscription's principal reads now, through the OAuth client
- *  that subscribed (a revoked grant reads nothing). */
+/** The teams a subscription's principal reads now, through the
+ *  sign-in that subscribed (one that is revoked or ran out reads nothing:
+ *  no list shows it, so nobody could end what it still receives). */
 async function currentReach(sub: EventWebhookSubscription): Promise<string[]> {
   const mine = await getUserTeamIds(sub.userId)
   if (!sub.clientId) return mine
+  if (!sub.signInId) return []
   const [grant] = await db
-    .select({ allTeams: mcpGrants.allTeams, teamIds: mcpGrants.teamIds, boardIds: mcpGrants.boardIds })
-    .from(mcpGrants)
-    .where(and(eq(mcpGrants.userId, sub.userId), eq(mcpGrants.clientId, sub.clientId), eq(mcpGrants.kind, `builtin`)))
+    .select({ allTeams: mcpSignIns.allTeams, teamIds: mcpSignIns.teamIds, boardIds: mcpSignIns.boardIds })
+    .from(mcpSignIns)
+    .where(and(eq(mcpSignIns.id, sub.signInId), eq(mcpSignIns.userId, sub.userId), eq(mcpSignIns.kind, `builtin`), signInIsLive(db)))
     .limit(1)
   if (!grant) return []
   return eventReach(mine, await resolveMcpAccessForGrant(grant), sub.arguments as EventFilter)

@@ -4,6 +4,7 @@ import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
   mcpGrants,
+  mcpSignIns,
   oauthClients,
   boards,
   teamMembers,
@@ -11,6 +12,7 @@ import {
 } from "@/db/schema"
 import { assertSignedIn } from "@/lib/auth/api-key-kind"
 import { auth } from "@/lib/auth"
+import { writeSignIn } from "@/lib/emcp/sign-ins"
 import { boardVisible } from "@/lib/board-visibility"
 import {
   assertScopeSelectionNonEmpty,
@@ -20,7 +22,7 @@ import {
 import {
   appsConsentTree,
   clampAppsSelection,
-  writeAppsGrant,
+  appsLimits,
 } from "@/lib/emcp/apps-consent"
 import { authedProcedure, router, type Context, standingProcedure } from "@/lib/trpc"
 import { metadataClientHost } from "@/lib/auth/mcp-oauth-config"
@@ -28,14 +30,11 @@ import { metadataClientHost } from "@/lib/auth/mcp-oauth-config"
 
 // Backs the /auth/consent page of the MCP OAuth flow: what the client is,
 // what the user can grant, and the accept/deny action that both persists the
-// team/board selection (mcp_grants) and completes the better-auth
-// consent hop. Consent completion — which mints the authorization code — runs
-// FIRST; the grant upsert runs only after it succeeds, so a failed consent
-// never rewrites an existing grant. This stays race-free: the code value
-// reaches the MCP client only through the redirectURI this mutation returns,
-// and the upsert completes before the mutation returns, so nothing can exchange
-// the code before the grant row exists. A token whose (user, client) pair has
-// no grant row resolves to no access anyway (see lib/emcp/scope.ts).
+// team/board selection (one mcp_sign_ins row per consent) and completes the
+// better-auth consent hop. Consent completion mints the authorization code and
+// runs FIRST; the row is bound to that code and written before the redirectURI
+// carrying it leaves the server. An earlier sign-in is never read or changed.
+// A token whose sign-in has no row resolves to no access (lib/emcp/scope.ts).
 
 async function getMemberTeams(userId: string) {
   return db
@@ -115,9 +114,15 @@ async function assertKnownClient(clientId: string) {
 
 export const mcpGrantsRouter = router({
   // Whether the calling user has EVER completed an MCP OAuth consent (any
-  // grant row, any client). Powers the getting-started checklist's MCP entry
+  // sign-in, or a row of the table before). Powers the getting-started checklist's MCP entry
   // (EXP-141) — a pure existence check, no scope details.
   hasAny: authedProcedure.query(async ({ ctx }) => {
+    const [signIn] = await db
+      .select({ id: mcpSignIns.id })
+      .from(mcpSignIns)
+      .where(eq(mcpSignIns.userId, ctx.session.user.id))
+      .limit(1)
+    if (signIn) return { hasAny: true }
     const [row] = await db
       .select({ id: mcpGrants.id })
       .from(mcpGrants)
@@ -188,9 +193,8 @@ export const mcpGrantsRouter = router({
 
   // Accept: validate the selection, complete the better-auth consent (mints the
   // code, throws on an expired/replayed consent code), and only then persist the
-  // selection — the redirect carrying the code is returned after the grant row
-  // is written. Deny: complete the consent negatively — no grant is written or
-  // changed.
+  // selection: the redirect carrying the code is returned after the sign-in is
+  // written. Deny: complete the consent negatively, nothing is written.
   grantAndConsent: standingProcedure
     .input(
       scopeSelectionInput.extend({
@@ -226,35 +230,13 @@ export const mcpGrantsRouter = router({
       )
 
       // Consent first: this mints the authorization code and throws when the
-      // signed consent request is expired, forged or already redeemed, in which case the existing
-      // grant must stay untouched. The code is handed to the client only via
-      // the returned redirectURI, so writing the grant before returning still
-      // closes the mint→grant gap. If this upsert somehow fails after a
-      // successful consent, the code is consumed but never delivered and the
-      // user re-runs the flow; the old (or absent) grant keeps governing any
-      // token — do not "fix" this by reordering.
+      // signed consent request is expired, forged or already redeemed. The
+      // sign-in is bound to that code, so it can only be written after it; the
+      // code reaches the client only via the returned redirectURI, so nothing
+      // can exchange it before the row exists. If the write fails, the code is
+      // never delivered and the user re-runs the flow.
       const consent = await completeConsentOnce()
-
-      await db
-        .insert(mcpGrants)
-        .values({
-          userId,
-          clientId: input.clientId,
-          kind: `builtin`,
-          allTeams,
-          teamIds,
-          boardIds,
-        })
-        .onConflictDoUpdate({
-          target: [mcpGrants.userId, mcpGrants.clientId, mcpGrants.kind],
-          set: {
-            allTeams,
-            teamIds,
-            boardIds,
-            updatedAt: new Date(),
-          },
-        })
-
+      await writeSignIn(db, userId, input.clientId, consent.redirectURI, { kind: `builtin`, allTeams, teamIds, boardIds })
       return consent
     }),
 
@@ -265,7 +247,7 @@ export const mcpGrantsRouter = router({
     teams: await appsConsentTree(ctx.session.user.id),
   })),
 
-  // #VAPP-182: Allow writes the client's `apps` grant (one team, all apps or
+  // #VAPP-182: Allow writes an `apps` sign-in (one team, all apps or
   // a list, Read only | Full) after the consent hop, exactly like the
   // builtin grant above; Deny writes nothing.
   grantAppsAndConsent: standingProcedure
@@ -297,9 +279,9 @@ export const mcpGrantsRouter = router({
       if (!selection) {
         throw new TRPCError({ code: `BAD_REQUEST`, message: `Choose a team and at least one app.` })
       }
-      // Consent first (see grantAndConsent): a failed hop never rewrites a grant.
+      // Consent first (see grantAndConsent): a failed hop writes nothing.
       const consent = await completeConsent(ctx, true, input.oauthQuery, input.clientId)
-      await writeAppsGrant(ctx.session.user.id, input.clientId, selection)
+      await writeSignIn(db, ctx.session.user.id, input.clientId, consent.redirectURI, appsLimits(selection))
       return consent
     }),
 })

@@ -4,9 +4,9 @@ import { TRPCError } from "@trpc/server"
 // The mcp-grants router reads the MODULE-LEVEL `db` from @/db/connection (not
 // ctx.db), so the fake db is installed through the mock rather than the caller
 // ctx. `select()` shifts pre-seeded rows off a FIFO queue; `insert().values()
-// .onConflictDoUpdate()` records the upserted values and stamps `upsert` on a
+// ` records the written values and stamps `write` on a
 // shared call log; `oauth2Consent` stamps `consent`. The call log is the
-// invariant under test — consent must complete before the grant upsert.
+// invariant under test — consent must complete before the sign-in is written.
 const h = vi.hoisted(() => {
   const selectQueue: unknown[][] = []
   const upserts: Record<string, unknown>[] = []
@@ -34,13 +34,15 @@ const h = vi.hoisted(() => {
     select: () => selectChain(),
     insert: () => ({
       values: (v: Record<string, unknown>) => ({
-        onConflictDoUpdate: () => {
+        then: (resolve: (v: unknown) => unknown) => {
           upserts.push(v)
-          callLog.push(`upsert`)
-          return Promise.resolve()
+          callLog.push(`write`)
+          return Promise.resolve().then(resolve)
         },
       }),
     }),
+    delete: () => ({ where: () => Promise.resolve() }),
+    transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(fakeDb),
   }
 
   return { selectQueue, upserts, callLog, whereArgs, oauth2Consent, fakeDb }
@@ -51,6 +53,7 @@ vi.mock(`@/lib/auth`, () => ({
   auth: { api: { oauth2Consent: h.oauth2Consent } },
 }))
 
+import { hashOAuthToken } from "@/lib/auth/oauth-token-hash"
 import { mcpGrantsRouter } from "@/lib/trpc/mcp-grants"
 
 // The callers here have no sign-in row.
@@ -116,10 +119,10 @@ describe(`mcpGrants.hasAny — user-level MCP-connected existence check (EXP-141
     // The fake db can't evaluate SQL, so "another user's row only" is asserted
     // structurally: the recorded where clause must bind the CALLER's id — the
     // filter that keeps foreign rows out of the real query.
-    h.selectQueue.push([{ id: `grant-of-someone-else` }])
+    h.selectQueue.push([], [{ id: `grant-of-someone-else` }])
     await caller().hasAny()
-    expect(h.whereArgs).toHaveLength(1)
-    expect(findParamValues(h.whereArgs[0])).toContain(`actor`)
+    expect(h.whereArgs).toHaveLength(2)
+    for (const where of h.whereArgs) expect(findParamValues(where)).toContain(`actor`)
   })
 })
 
@@ -199,16 +202,24 @@ describe(`mcpGrants.grantAndConsent — consent completes before the grant upser
     })
 
     expect(result).toEqual({ redirectURI: REDIRECT })
-    // Order is the invariant: consent (which mints the code) then the upsert.
-    expect(h.callLog).toEqual([`consent`, `upsert`])
+    // Order is the invariant: consent (which mints the code) then the sign-in it is bound to.
+    expect(h.callLog).toEqual([`consent`, `write`])
     expect(h.upserts).toHaveLength(1)
     expect(h.upserts[0]).toMatchObject({
       userId: `actor`,
       clientId: `client-1`,
+      authorizationCodeId: hashOAuthToken(`x`),
       allTeams: false,
       teamIds: [WS1],
       boardIds: [PROJ1],
     })
+  })
+
+  it(`a consent that answers without a code (a fresh login is due) writes nothing`, async () => {
+    h.selectQueue.push([{ clientId: `client-1` }], [])
+    h.oauth2Consent.mockImplementation(async () => ({ redirect: true, url: `https://app.example/auth/login?sig=s` }))
+    await caller().grantAndConsent({ clientId: `client-1`, oauthQuery: QUERY, accept: true, allTeams: true })
+    expect(h.upserts).toHaveLength(0)
   })
 
   it(`deny completes consent negatively, writes no grant, and reads no db`, async () => {

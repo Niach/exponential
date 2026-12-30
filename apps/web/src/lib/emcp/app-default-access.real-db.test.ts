@@ -10,7 +10,7 @@ import { hashOAuthToken } from "@/lib/auth/oauth-token-hash"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { appAccess, apps, mcpGrants, teamMembers, teams } from "@/db/schema"
+import { appAccess, apps, mcpSignIns, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 import type { McpUser } from "./server"
 import { FULL_ACCESS } from "./scope"
@@ -99,11 +99,11 @@ async function brokerToken(userId: string, teamId: string): Promise<string> {
     VALUES (${clientId}, 'Test client', ${clientId}, ARRAY['http://localhost/cb'], 'none', false, now(), now())
   `)
   await db.execute(sql`
-    INSERT INTO oauth2_access_tokens (id, token, client_id, user_id, scopes, expires_at, created_at)
-    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
+    INSERT INTO oauth2_access_tokens (id, token, client_id, authorization_code_id, user_id, scopes, expires_at, created_at)
+    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
   `)
   made.clients.push(clientId)
-  await db.insert(mcpGrants).values({ userId, clientId, kind: `apps`, teamIds: [teamId], allApps: true, access: `full` })
+  await db.insert(mcpSignIns).values({ userId, clientId, authorizationCodeId: clientId, kind: `apps`, teamIds: [teamId], allApps: true, access: `full` })
   return token
 }
 
