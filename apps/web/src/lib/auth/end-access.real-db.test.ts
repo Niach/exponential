@@ -220,9 +220,11 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
     restore()
     expect(dueAtEnd).toEqual([1, 1, 1])
     expect((await w.stands()).ownKey).toBe(200)
-    await runEndAccessRetry(new Date())
+    await runEndAccessRetry()
     expect(await due(w.userId)).toBe(1)
-    await runEndAccessRetry(new Date(Date.now() + 61_000))
+    // Only this one is old enough: other test files share the database.
+    await db.execute(sql`UPDATE access_ends SET due_at = due_at - interval '61 seconds' WHERE user_id = ${w.userId}`)
+    await runEndAccessRetry()
     expect(await w.stands()).toEqual(NOTHING)
     expect(await due(w.userId)).toBe(0)
   })
@@ -447,6 +449,26 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
     const stood = await assertSignInStands(db, session!, start).then(() => true, () => false)
     await ending
     expect(stood && (await count(sql`SELECT count(*) AS n FROM auth_sessions WHERE id = ${session!.id}`)) > 0).toBe(false)
+  })
+
+  it(`a key asked for while the access ends waits for it`, async () => {
+    const w = await world()
+    let ending: Promise<unknown> = Promise.resolve()
+    let asked: Promise<{ status: number }> | undefined
+    await db.transaction(async (tx) => {
+      // The end is held up in its middle, past the moment it notes.
+      await tx.execute(sql`SELECT 1 FROM apikeys WHERE reference_id = ${w.userId} FOR UPDATE`)
+      ending = endAccessModule.endAccess(db, w.userId)
+      await vi.waitFor(async () => {
+        const waits = await count(sql`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE 'delete from "apikeys"%'`)
+        expect(waits).toBeGreaterThan(0)
+      }, 3000)
+      asked = mutate(`users.mintPersonalApiKey`, { name: `Late` }, w.here)
+      await new Promise((done) => setTimeout(done, 300))
+    })
+    await ending
+    expect((await asked!).status).toBe(401)
+    expect(await count(sql`SELECT count(*) AS n FROM apikeys WHERE reference_id = ${w.userId}`)).toBe(0)
   })
 
   it(`a git token from before the end is refused, one from after it works`, async () => {

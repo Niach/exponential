@@ -9,7 +9,7 @@ import { APIError } from "better-auth/api"
 import { tryGetCurrentAuthEndpointContext } from "@better-auth/core/context"
 import { and, eq, sql } from "drizzle-orm"
 import type { db as Database } from "@/db/connection"
-import { accounts } from "@/db/auth-schema"
+import { accounts, authSessions } from "@/db/auth-schema"
 import { accessEnds } from "@/db/schema"
 import type { Tx } from "@/lib/sessions/tx"
 
@@ -58,12 +58,15 @@ export async function hasEndedSince(db: Pick<Db, `select`>, userId: string, sinc
 
 /** Whether the person's access ended after `since`. Waits for an end that is
  *  running: call it once your own row is committed, then either that end saw
- *  the row or this says true. */
-export async function endedSince(db: Db, userId: string, since: number | undefined): Promise<boolean> {
+ *  the row or this says true. `signInId` = the sign-in that asked: a request
+ *  that began while an end ran is younger than that end, but its sign-in is gone. */
+export async function endedSince(db: Db, userId: string, since: number | undefined, signInId?: string): Promise<boolean> {
   if (since === undefined) return false
   return db.transaction(async (tx) => {
     await lockRemovals(tx, userId)
-    return hasEndedSince(tx, userId, since)
+    if (await hasEndedSince(tx, userId, since)) return true
+    if (!signInId) return false
+    return (await tx.select({ id: authSessions.id }).from(authSessions).where(eq(authSessions.id, signInId)).limit(1)).length === 0
   })
 }
 
@@ -80,7 +83,8 @@ export const startOf = (ctx: RequestCtx): number | undefined => (ctx?.headers ? 
 const RESETS = new Set([`/reset-password`, `/email-otp/reset-password`])
 /** Writes of the account itself that a request from before an end must not
  *  finish: `account` (a password), `user` (the email). */
-const GUARDED = { "/change-password": `account`, "/set-password": `account`, "/email-otp/change-email": `user` } as const
+const CHANGE_EMAIL = `/email-otp/change-email`
+const GUARDED = { "/change-password": `account`, "/set-password": `account`, [CHANGE_EMAIL]: `user` } as const
 
 type Write = { model: string; where?: { field: string; value?: unknown }[]; update?: Record<string, unknown>; data?: Record<string, unknown> }
 type Adapter = Record<string, unknown>
@@ -109,7 +113,7 @@ function assertNotOvertaken(row: Row, since: number | undefined, mine?: Date): v
 const rowOf = async (db: Pick<Db, `select`>, userId: string): Promise<Row> =>
   (await db.select().from(accessEnds).where(eq(accessEnds.userId, userId)).limit(1))[0]
 
-type AuthCtx = { path?: string; headers?: Headers; body?: { revokeOtherSessions?: unknown } }
+type AuthCtx = { path?: string; headers?: Headers; body?: { revokeOtherSessions?: unknown }; context?: { session?: { session?: { id?: string } } | null } }
 const authCtx = () => (tryGetCurrentAuthEndpointContext() ?? {}) as AuthCtx
 
 /** `write` runs on the adapter it is given. Never two connections at once: a
@@ -130,14 +134,16 @@ async function guardedWrite(db: Db, arg: Write, write: (on: Tx | null) => Promis
     return write(null)
   }
   const since = startOf(ctx)
-  let mark: { at: Date; alone: boolean } | null = null
-  if (path === `/change-password` && ctx.body?.revokeOtherSessions === true) {
-    // Committed by itself: it stands before the password does.
+  let mark: { at: Date; before: Row } | null = null
+  if (path === CHANGE_EMAIL || (path === `/change-password` && ctx.body?.revokeOtherSessions === true)) {
+    // The sign-in that changes the email stays; a new password makes a new one.
+    const keep = path === CHANGE_EMAIL ? (ctx.context?.session?.session?.id ?? null) : null
+    // Committed by itself: it stands before the password or the email does.
     mark = await db.transaction(async (tx) => {
       await lockRemovals(tx, userId)
       const row = await rowOf(tx, userId)
       assertNotOvertaken(row, since)
-      return { at: await markDueInTx(tx, userId, null), alone: !row?.dueAt }
+      return { at: await markDueInTx(tx, userId, keep), before: row }
     })
   }
   try {
@@ -148,9 +154,11 @@ async function guardedWrite(db: Db, arg: Write, write: (on: Tx | null) => Promis
       return write(tx)
     })
   } catch (err) {
-    // No new password: nothing is due for it.
-    if (mark?.alone) {
-      await db.update(accessEnds).set({ dueAt: null }).where(and(eq(accessEnds.userId, userId), eq(accessEnds.dueAt, mark.at)))
+    // Nothing was written: nothing is due for it. An end that was due before
+    // still is, and keeps whom it kept.
+    if (mark) {
+      const set = mark.before?.dueAt ? { keepSignInId: mark.before.keepSignInId } : { dueAt: null, keepSignInId: null }
+      await db.update(accessEnds).set(set).where(and(eq(accessEnds.userId, userId), eq(accessEnds.dueAt, mark.at)))
     }
     throw err
   }

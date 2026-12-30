@@ -4,8 +4,9 @@
 // - after a password reset, by link or by code (`onPasswordReset`);
 // - with a password change that ends the other sign-ins, and with
 //   `/revoke-sessions` and `/revoke-other-sessions` (end-access-plugin.ts). The
-//   sign-in that asked stays where the endpoint keeps it.
-// It is due before the new password is written, and retried until it went
+//   sign-in that asked stays where the endpoint keeps it;
+// - with a change of the account's email, all but the sign-in that asked.
+// It is due before the new password or email is written, and retried until it went
 // through (access-ends.ts, end-access-retry.ts).
 // A plain password change ends nothing. Passkeys and linked providers are
 // ways to sign in, not something signed in: not ended here. Removing one

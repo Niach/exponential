@@ -548,11 +548,15 @@ export const auth = betterAuth({
         before: async (data, ctx) => {
           await beforeFirstProof(db, data, ctx)
           if (typeof data.email !== `string`) return
+          return { data: { ...data, emailChangedAt: new Date() } }
+        },
+        after: async (user, ctx) => {
+          if (ctx?.path !== `/email-otp/change-email`) return
           // Tell the OLD address (the requester's session still carries it)
-          // that the account moved. Fire-and-forget: a mail failure never
-          // blocks the change, and without a transport it is a no-op like
-          // every other send.
-          const notice = emailChangeNotice(data, ctx?.context.session)
+          // that the account moved, once it has. Fire-and-forget: a mail
+          // failure never blocks the change, and without a transport it is a
+          // no-op like every other send.
+          const notice = emailChangeNotice(user, ctx?.context.session)
           if (notice) {
             void sendEmailChangedNoticeEmail(notice)
               .then((result) =>
@@ -567,7 +571,6 @@ export const auth = betterAuth({
                 console.error(`[auth] email-changed notice failed:`, err)
               })
           }
-          return { data: { ...data, emailChangedAt: new Date() } }
         },
       },
     },
