@@ -1438,3 +1438,65 @@ describe(`sealed tunnels`, () => {
     expect(new Set(ids).size).toBe(2)
   })
 })
+
+describe(`ending an account's sockets`, () => {
+  const now = () => Math.floor(Date.now() / 1000)
+  function setup() {
+    const hub = new Hub()
+    const device = new FakeSocket()
+    hub.onOpen(device, claims({ sub: `host` }))
+    hub.onMessage(device, JSON.stringify({ t: `online`, deviceId: `dev-1`, tunnel: 1 }))
+    const tunnel = (team: string, sub = `viewer`, iat = now()) => {
+      const sock = new FakeSocket()
+      hub.onOpen(sock, claims({ role: `tunnel`, sub, team, iat, sessionId: `s-${team}`, deviceId: `dev-1`, deviceOwnerId: `host` }))
+      return sock
+    }
+    return { hub, device, tunnel }
+  }
+
+  test(`with a team: that person's tunnels to it, on both ends, nothing else`, () => {
+    const { hub, device, tunnel } = setup()
+    const own = connectDevice(hub, `viewer`, `laptop`)
+    const [left, other, mate] = [tunnel(`a`), tunnel(`b`), tunnel(`a`, `mate`)]
+    const tunnelId = device.framesOf(`tunnel_open`)[0]!.tunnelId
+    expect(hub.disconnect({ userId: `viewer`, teamId: `a`, issuedBy: now() })).toBe(1)
+    expect(left.closed).not.toBeNull()
+    expect(device.framesOf(`tunnel_close`)).toEqual([{ t: `tunnel_close`, tunnelId }])
+    for (const sock of [other, mate, own, device]) expect(sock.closed).toBeNull()
+    expect(hub.stats().tunnels).toBe(2)
+  })
+
+  test(`an older ticket opens nothing any more, a newer one does`, () => {
+    const { hub, tunnel } = setup()
+    hub.disconnect({ userId: `viewer`, teamId: `a`, issuedBy: now() })
+    expect(tunnel(`a`).closed).not.toBeNull()
+    expect(tunnel(`b`).closed).toBeNull()
+    expect(tunnel(`a`, `viewer`, now() + 1).closed).toBeNull()
+    // A late, older ask takes nothing back.
+    hub.disconnect({ userId: `viewer`, teamId: `a`, issuedBy: now() - 30 })
+    expect(tunnel(`a`).closed).not.toBeNull()
+  })
+
+  test(`without a team: every socket of the account, its presence too`, () => {
+    const { hub, device, tunnel } = setup()
+    const [first, second] = [connectDevice(hub, `viewer`, `laptop`), connectDevice(hub, `viewer`, `studio`)]
+    const view = tunnel(`a`)
+    expect(hub.disconnect({ userId: `viewer`, issuedBy: now() })).toBe(3)
+    for (const sock of [first, second, view]) expect(sock.closed).not.toBeNull()
+    expect(device.closed).toBeNull()
+    const late = new FakeSocket()
+    hub.onOpen(late, claims({ sub: `viewer` }))
+    hub.onMessage(late, JSON.stringify({ t: `online`, deviceId: `laptop` }))
+    expect(late.closed).not.toBeNull()
+    expect(late.framesOf(`check_in`)).toEqual([])
+  })
+
+  test(`a device's own socket ends the tunnels it served`, () => {
+    const { hub, device, tunnel } = setup()
+    const view = tunnel(`a`)
+    hub.disconnect({ userId: `host`, issuedBy: now() })
+    hub.onClose(device)
+    expect(view.closed).not.toBeNull()
+    expect(hub.stats().tunnels).toBe(0)
+  })
+})

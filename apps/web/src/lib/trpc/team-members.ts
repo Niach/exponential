@@ -16,6 +16,7 @@ import { and, arrayContains, eq, gt, isNull, ne, sql } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
 import { assertTeamMember } from "@/lib/team-membership"
 import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
+import { relayDisconnect } from "@/lib/steer"
 import { endHostedSessions, foreignHostedSessionIds } from "@/lib/sessions/lifecycle"
 import { dropReaderKeysInTx } from "@/lib/sessions/tree-keys"
 import { lockDeviceShares } from "@/lib/sessions/host"
@@ -459,6 +460,7 @@ export const teamMembersRouter = router({
       await tellOwnersOfPaused(paused)
       await endHostedSessions(ending, { actorId: target.userId, deviceLabel: ``, cause: `left` })
       await finishEndedSpaces(endedSpaces)
+      void relayDisconnect(target.userId, target.teamId)
       // #EXP-1935: their Assistant in this team is no longer theirs to talk
       // to: voice moves to one of a team they are still in, or clears.
       await syncVoiceMirror(ctx.db, target.userId).catch((error: unknown) =>

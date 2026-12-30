@@ -1192,12 +1192,35 @@ async fn refresh_allowlist(inner: &Arc<Inner>, node: &Arc<Node>, relay: Option<&
     *lock(&inner.entries) = entries;
     // A failed team keeps its last list (never locks a teammate out); a
     // complete pass forgets the teams the user left.
+    let before = team_entries.clone();
     if complete {
         *team_entries = by_team;
     } else {
         team_entries.extend(by_team);
     }
+    let lost = lost_endpoints(&before, &team_entries);
+    // `drop_lost_viewers` takes other locks: never under this one.
+    drop(team_entries);
+    if !lost.is_empty() {
+        let stored = lock(&inner.stored).clone();
+        crate::enet_steer::drop_lost_viewers(&lost, stored.as_ref());
+    }
     allowed
+}
+
+/// The endpoints a team's list had before and has no more. The link itself
+/// may stay (the peer shares another team).
+fn lost_endpoints(
+    before: &HashMap<String, Vec<InstallEntry>>,
+    now: &HashMap<String, Vec<InstallEntry>>,
+) -> Vec<(String, EndpointId)> {
+    let has = |team: &str, id: &str| now.get(team).is_some_and(|rows| rows.iter().any(|row| row.endpoint_id == id));
+    before
+        .iter()
+        .flat_map(|(team, rows)| rows.iter().map(move |row| (team, &row.endpoint_id)))
+        .filter(|(team, id)| !has(team, id))
+        .filter_map(|(team, id)| Some((team.clone(), parse_endpoint(id)?)))
+        .collect()
 }
 
 async fn ping_peers(node: &Arc<Node>) {

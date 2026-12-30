@@ -117,7 +117,7 @@ import { notifyAgentSignOuts, notifyDeviceShareRemoved, notifyMergeLeftTeams } f
 import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
-import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
+import { getSteerRelayConfig, relayDisconnect, relayPostNudge } from "@/lib/steer"
 import { admitDeviceInTx, cutOffDeviceInTx, holdSignInInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { deviceRowIsOnline } from "@/lib/steer-devices"
@@ -3042,6 +3042,8 @@ export const devicesRouter = router({
       invalidateSessionCache()
       await finishEndedSpaces(spaces)
       await endHostedSessions(ending, { actorId: userId, deviceLabel: label, cause: `removed` })
+      // After the kills, which go down its socket. The others redial.
+      void relayDisconnect(userId)
       return { ok: true, txid }
     }),
 
