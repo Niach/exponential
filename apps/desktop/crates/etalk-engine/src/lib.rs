@@ -123,8 +123,21 @@ const MAX_WARMUP_RTF: f64 = 0.6;
 const SLOW_WARMUPS_TO_CACHE: u32 = 3;
 /// The slow warm-ups in a row so far.
 static SLOW_WARMUPS: AtomicU32 = AtomicU32::new(0);
-/// A GPU needs this much memory for the F16 model (measured peak 3.7 GB).
-const MIN_GPU_BYTES: u64 = 4_000_000_000;
+/// A graphics card needs this much memory of its own for the F16 model: what
+/// it must have free ([`gpu_memory`]).
+pub(crate) const MIN_CARD_BYTES: u64 = gpu_memory::VOICE + gpu_memory::RESERVE;
+/// One that shares the computer's memory, as every Mac's does: not measured
+/// since, as before.
+pub(crate) const MIN_SHARED_GPU_BYTES: u64 = 4_000_000_000;
+
+/// Whether `gpu` uses the computer's own memory. (Metal does not say so.)
+fn shares_memory(gpu: &etalk_crispasr::Gpu) -> bool {
+    cfg!(target_os = "macos") || gpu.integrated
+}
+
+fn voice_needs(gpu: &etalk_crispasr::Gpu) -> u64 {
+    if shares_memory(gpu) { MIN_SHARED_GPU_BYTES } else { MIN_CARD_BYTES }
+}
 
 /// Run the worker to completion and exit the process. Call it from `main`
 /// when [`etalk::requested`] answers; it never returns.
@@ -1196,7 +1209,7 @@ fn bring_up(data_dir: &Path, again: bool, progress: &mut dyn FnMut(u64, u64)) ->
     // ONE runtime of the worker, shared with the transcriber.
     let runtime = runtime::get(data_dir, Build::Gpu, |received, _| report(received))?;
     let gpus = runtime.gpus();
-    let Some(gpu) = gpus.iter().filter(|gpu| gpu.total_bytes >= MIN_GPU_BYTES).max_by_key(|gpu| gpu.free_bytes) else {
+    let Some(gpu) = gpus.iter().filter(|gpu| gpu.total_bytes >= voice_needs(gpu)).max_by_key(|gpu| gpu.free_bytes) else {
         if let Some(biggest) = gpus.iter().max_by_key(|gpu| gpu.total_bytes) {
             device_models::remember_gpu(data_dir, &biggest.description, biggest.total_bytes);
         }
@@ -1207,7 +1220,7 @@ fn bring_up(data_dir: &Path, again: bool, progress: &mut dyn FnMut(u64, u64)) ->
     eprintln!("voice GPU: {} ({} MB, {} MB free)", gpu.description, gpu.total_bytes / 1_000_000, gpu.free_bytes / 1_000_000);
     // #EXP-2248: the Models section's hardware line.
     device_models::remember_gpu(data_dir, &gpu.description, gpu.total_bytes);
-    if !gpu.integrated {
+    if !shares_memory(gpu) {
         // Also for a card only the runtime can ask.
         gpu_memory::check(gpu_memory::VOICE, Some(gpu.free_bytes)).map_err(NotUp::Busy)?;
     }
@@ -1345,7 +1358,7 @@ fn too_small_reason(gpus: &[etalk_crispasr::Gpu], backend: &str) -> String {
             "{} has {}: the voice needs {} of GPU memory",
             gpu.description,
             gigabytes(gpu.total_bytes),
-            gigabytes(MIN_GPU_BYTES)
+            gigabytes(voice_needs(gpu))
         ),
     }
 }
@@ -2149,8 +2162,9 @@ mod tests {
         assert_eq!(too_small_reason(&[], "vulkan"), "Vulkan found no GPU");
         assert_eq!(
             too_small_reason(&[gpu("NVIDIA GeForce GTX 1050", 2_147_483_648), gpu("Intel UHD", 1_000_000_000)], "cuda"),
-            "NVIDIA GeForce GTX 1050 has 2.1 GB: the voice needs 4.0 GB of GPU memory"
+            format!("NVIDIA GeForce GTX 1050 has 2.1 GB: the voice needs {} of GPU memory", if cfg!(target_os = "macos") { "4.0 GB" } else { "4.7 GB" })
         );
+        assert_eq!(voice_needs(&etalk_crispasr::Gpu { integrated: true, ..gpu("Intel UHD", 0) }), 4_000_000_000);
         assert_eq!(too_slow_reason("NVIDIA GeForce GT 1030", 2.137), "NVIDIA GeForce GT 1030 speaks slower than real time (2.14×)");
         assert_eq!(gigabytes(25_243_000_000), "25 GB");
     }

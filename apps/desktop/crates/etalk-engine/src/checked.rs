@@ -40,7 +40,7 @@ impl Checked {
     }
 }
 
-/// Each file's path, size, time of its last change and pinned hash.
+/// Each file's path, size, times of its last change, number and pinned hash.
 fn state(dir: &Path, models: &[Artifact], with: &str) -> Option<String> {
     let mut state = format!("{with}\n");
     for model in models {
@@ -51,7 +51,15 @@ fn state(dir: &Path, models: &[Artifact], with: &str) -> Option<String> {
             let path = dir.join(name);
             let about = std::fs::symlink_metadata(&path).ok().filter(|about| about.is_file())?;
             let changed = about.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
-            state += &format!("{} | {} | {changed} | {}\n", path.display(), about.len(), model.sha256);
+            // The time of a file's change can be set; the system's own can't.
+            #[cfg(unix)]
+            let (file, known) = {
+                use std::os::unix::fs::MetadataExt;
+                (about.ino(), format!("{}.{:09}", about.ctime(), about.ctime_nsec()))
+            };
+            #[cfg(not(unix))]
+            let (file, known) = (0, "-");
+            state += &format!("{} | {} | {changed} | {known} | {file} | {}\n", path.display(), about.len(), model.sha256);
         }
     }
     Some(state)

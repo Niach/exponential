@@ -10,7 +10,7 @@ pub(crate) const VOICE: u64 = 4_220_000_000;
 /// Both together: 4520 MiB over the same 36 s.
 pub(crate) const RECOGNIZER: u64 = 1_760_000_000;
 /// What another program may take after this one looked.
-const RESERVE: u64 = 500_000_000;
+pub(crate) const RESERVE: u64 = 500_000_000;
 
 /// Whether the card has room for `most` bytes: `Err` = what to tell the
 /// person. A card that can't be asked has (its driver says no by itself).
