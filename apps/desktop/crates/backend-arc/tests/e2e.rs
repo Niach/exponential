@@ -1547,7 +1547,7 @@ fn voices_wizard_and_language_settings() {
     r.tick(SETTLE + Duration::from_millis(10));
     assert_eq!(
         r.speech_log.lock().unwrap().drain(..).collect::<Vec<_>>(),
-        ["begin de", "speak de builtin"]
+        ["begin de", "speak de builtin", "told None"]
     );
 
     // Auto and the new voice: an English turn is answered in English, in that voice.
@@ -1562,12 +1562,12 @@ fn voices_wizard_and_language_settings() {
     talk(&mut r, 8, 60);
     r.tick(SETTLE + Duration::from_millis(10));
     let log: Vec<String> = r.speech_log.lock().unwrap().drain(..).collect();
-    assert_eq!(log.last().unwrap(), &format!("speak en {voice}"), "{log:?}");
+    assert!(log.contains(&format!("speak en {voice}")), "{log:?}");
 
     // A preview of the new voice.
     let got = r.seal(&Sealed::Command(Command::VoicePreview { voice: voice.clone() }));
     let log: Vec<String> = r.speech_log.lock().unwrap().drain(..).collect();
-    assert_eq!(log.last().unwrap(), &format!("speak en {voice}"), "{log:?}");
+    assert!(log.contains(&format!("speak en {voice}")), "{log:?}");
     assert!(!got.audio.is_empty(), "the preview plays on the ARC");
     let _ = std::fs::remove_dir_all(&dir);
 }

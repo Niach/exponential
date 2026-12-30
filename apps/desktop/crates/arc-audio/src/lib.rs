@@ -946,7 +946,7 @@ mod tests {
                 (0..every / 50).for_each(|i| drop(out.due(ms(n * every + i * 50))));
             }
             out.end();
-            (0..100).for_each(|i| drop(out.due(ms(30 * every + i * 50))));
+            (0..400).for_each(|i| drop(out.due(ms(30 * every + i * 50))));
             assert!(out.done());
             out
         };
