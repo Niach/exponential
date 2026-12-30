@@ -70,6 +70,8 @@ import {
   type AgentFormError,
   type AgentRow,
 } from "@/lib/session-tree"
+import { DEVICE_TAG_CLASS } from "@/components/devices/device-sandbox"
+import { cn } from "@/lib/utils"
 import { useSession } from "@/hooks/use-session"
 import { useNow } from "@/hooks/use-now"
 import { BoardIdentityRow } from "@/components/board-form-fields"
@@ -100,8 +102,10 @@ import {
   ROTATION_ACCOUNTS_COPY,
   rotationAccountOptions,
   assistantModelValue,
+  AGENT_LIST_ROW,
   AGENT_REPOSITORY,
   AGENT_REPOSITORY_COPY,
+  listTriggers,
 } from "@exp/domain-contract/agent-settings"
 import { modelChoices } from "@/components/launch-dialog/launch-options-pane"
 import {
@@ -1316,6 +1320,9 @@ function AgentVoiceRows({
   )
 }
 
+/** A row's height: the name over what starts it (20 + 16) + `py-2`. */
+const AGENT_ROW_HEIGHT = 52
+
 /** The Agents band: "New agent" as its trailing pill (owners) over the
  *  team's agents as Settings rows (icon + colour + name, like boards), or
  *  the list-size empty state while there are none. #FEED-239
@@ -1338,6 +1345,9 @@ export function AgentsListBand({
     () => sidebarAgents(allAgents, apps.map((app) => ({ agentId: app.row?.agentId ?? null }))),
     [allAgents, apps]
   )
+  const definitions = useAllAgentRows()
+  const devices = useAgentDevices(team.id)
+  const phone = useIsMobile()
   return (
     <div>
       <GlassSectionHeader
@@ -1360,35 +1370,71 @@ export function AgentsListBand({
         }
       />
       {agents.length === 0 && loading ? (
-        <SkeletonRows className="py-1" />
+        <SkeletonRows className="py-1" rowHeight={AGENT_ROW_HEIGHT} />
       ) : agents.length === 0 ? (
         <EmptyState icon={SettingsAgentsIcon} title="No agents yet" size="list" />
       ) : (
         <div className={SETTINGS_LIST_CLASS}>
-          {agents.map((agent) => (
-            <ListRow
-              key={agent.agentId}
-              interactive
-              onClick={() =>
-                // S-3: the viewer's Assistant (first) opens the Assistant page.
-                void (agent.assistant
-                  ? navigate({ to: `/t/$teamSlug/settings/assistant`, params: { teamSlug: team.slug } })
-                  : navigate({
-                      to: `/t/$teamSlug/settings/agents/$agentId`,
-                      params: { teamSlug: team.slug, agentId: agent.agentId },
-                    }))
-              }
-              className="gap-3 px-3 py-2 text-sm"
-              data-testid={`agents-list-row-${agent.agentId}`}
-            >
-              {agent.assistant ? (
-                <AssistantMark />
-              ) : (
-                <BoardGlyph board={agentGlyph(agent)} />
-              )}
-              <span className="min-w-0 flex-1 truncate font-medium">{agent.name}</span>
-            </ListRow>
-          ))}
+          {agents.map((agent) => {
+            // #EXP-2997 (agent-settings.json `listRow`): what starts it, and
+            // the device it runs on when the viewer's list holds that device.
+            const definition = definitions.find((row) => row.id === agent.agentId)
+            const starts = listTriggers(definition?.triggers ?? [])
+            const deviceId = definition?.defaults?.deviceId
+            const device = deviceId && devices?.find((row) => row.deviceId === deviceId)?.deviceLabel
+            const deviceLine = device && (
+              <span
+                className={cn(`truncate text-muted-foreground`, phone ? `text-xs` : `max-w-[40%] shrink-0`)}
+                data-testid={AGENT_LIST_ROW.testIds.device}
+              >
+                {device}
+              </span>
+            )
+            return (
+              <ListRow
+                key={agent.agentId}
+                interactive
+                onClick={() =>
+                  // S-3: the viewer's Assistant (first) opens the Assistant page.
+                  void (agent.assistant
+                    ? navigate({ to: `/t/$teamSlug/settings/assistant`, params: { teamSlug: team.slug } })
+                    : navigate({
+                        to: `/t/$teamSlug/settings/agents/$agentId`,
+                        params: { teamSlug: team.slug, agentId: agent.agentId },
+                      }))
+                }
+                className="gap-3 px-3 py-2 text-sm"
+                data-testid={`agents-list-row-${agent.agentId}`}
+              >
+                {agent.assistant ? (
+                  <AssistantMark />
+                ) : (
+                  <BoardGlyph board={agentGlyph(agent)} />
+                )}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-medium">{agent.name}</span>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className="truncate text-xs text-muted-foreground"
+                      data-testid={AGENT_LIST_ROW.testIds.trigger}
+                    >
+                      {starts.text}
+                    </span>
+                    {starts.more > 0 && (
+                      <span
+                        className={cn(DEVICE_TAG_CLASS, `h-4 border-border/60 px-1 text-muted-foreground`)}
+                        data-testid={AGENT_LIST_ROW.testIds.more}
+                      >
+                        {AGENT_LIST_ROW.copy.more.replace(`{count}`, String(starts.more))}
+                      </span>
+                    )}
+                  </span>
+                  {phone && deviceLine}
+                </span>
+                {!phone && deviceLine}
+              </ListRow>
+            )
+          })}
         </div>
       )}
     </div>
