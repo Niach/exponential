@@ -9,7 +9,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import { eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { cloudDeviceDeletions, cloudDeviceEvents, cloudDevices, cloudHostCommands, cloudHosts, users } from "@/db/schema"
-import { probeRealDb } from "@/test/real-db"
+import { filesOneAtATime, probeRealDb } from "@/test/real-db"
 import { FakeHost, serveHub, TEST_SIGNER, until, type FakeVm } from "@/test/cloud-fake-host"
 
 vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
@@ -20,6 +20,7 @@ vi.mock(`@/lib/steer`, async (importOriginal) => ({
 
 const ready = await probeRealDb(`SELECT to_regclass('cloud_device_deletions') IS NOT NULL AS ok`)
 if (!ready.ok) console.info(`[cloud deletions.real-db] skipped: ${ready.reason}`)
+if (ready.ok) filesOneAtATime(`cloud-hosts`)
 
 const { CloudHostHub } = await import(`@/lib/cloud/hub`)
 const { reconcileCloud, sqlHubStore } = await import(`@/lib/cloud/scheduler`)

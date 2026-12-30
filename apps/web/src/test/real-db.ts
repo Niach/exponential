@@ -11,7 +11,7 @@
 // about why. #NEW-90: with REAL_DB_REQUIRED set (the release suite) a database
 // that is not ready FAILS the suite instead, so a green run means they ran.
 import pg, { Pool } from "pg"
-import { afterAll } from "vitest"
+import { afterAll, beforeAll } from "vitest"
 import { sql, type SQL } from "drizzle-orm"
 import { db } from "@/db/connection"
 
@@ -127,6 +127,21 @@ export async function shadowTables(tx: RealDbTx, tables: readonly string[], wher
  *  deadlocking (two long transactions inserting into one HNSW index do). */
 export async function oneAtATime(tx: RealDbTx, name: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${name}))`)
+}
+
+/** #EXP-3021: the files that call this with the same `name` run one after the
+ *  other, from their first case until their own `afterAll`s are done. For
+ *  suites whose committed rows ARE the neighbour's input (the cloud
+ *  scheduler places devices on any connected host of the database). Call it
+ *  before the file's other hooks: `afterAll`s run last to first. */
+export function filesOneAtATime(name: string): void {
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  beforeAll(async () => {
+    await client.connect()
+    await client.query(`select pg_advisory_lock(hashtext($1))`, [name])
+  }, 180_000)
+  // The lock goes with its connection, also when the worker dies.
+  afterAll(() => client.end())
 }
 
 /** #VAPP-351: waits until the event log's visibility horizon (events-feed.ts
