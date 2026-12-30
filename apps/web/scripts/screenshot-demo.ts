@@ -539,7 +539,7 @@ export const DEMO_GUIDE_CHAT_ID = DEMO_CHAT_IDS.batchLabels
 export const DEMO_AWAY_SESSION_ID = DEMO_CHAT_IDS.sortReports
 
 /** The chat whose PR carries the REAL GitHub diff (APP-14's, stacked on
- *  batchLabels): the `review-diff` and `guide-section` pages under its Guide
+ *  batchLabels): the `review-diff` page under its Results
  *  (EXP-1308: APP-15's Guide draws no Changes row, as on iOS + Android). */
 export const DEMO_DIFF_CHAT_ID = DEMO_CHAT_IDS.groupByAssignee
 

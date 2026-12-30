@@ -2577,6 +2577,13 @@
       "when": 1798604481596,
       "tag": "0368_exp3000_merge_approved_head",
       "breakpoints": true
+    },
+    {
+      "idx": 368,
+      "version": "7",
+      "when": 1798616626086,
+      "tag": "0369_exp2975_viewed_files",
+      "breakpoints": true
     }
   ]
 }

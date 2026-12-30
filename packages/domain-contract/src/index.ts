@@ -173,6 +173,12 @@ export interface DomainContract {
     closePr: string
     openOnGithub: string
     noChanges: string
+    viewed: string
+    viewedNext: string
+    markUnread: string
+    viewedProgress: string
+    viewedCount: string
+    filePosition: string
     cardPreviewFiles: number
     collapseThresholdLines: number
     lineChunk: number

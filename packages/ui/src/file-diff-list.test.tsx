@@ -186,3 +186,65 @@ describe(`focusPath`, () => {
     raf.mockRestore()
   })
 })
+
+// #EXP-2975 (fixtures/diff/viewed.json).
+describe(`FileDiffList review`, () => {
+  const file = (path: string): DiffFile => ({ ...smallFile, path })
+  const files = [file(`a.ts`), file(`b.ts`), file(`c.ts`)]
+  const setup = (viewed: boolean[], markable = [true, true, true]) => {
+    const onViewedChange = vi.fn()
+    const onSelect = vi.fn()
+    const review = { viewed, markable, onViewedChange }
+    const view = render(<FileDiffList files={files} review={review} onSelect={onSelect} nav="none" />)
+    return { onViewedChange, onSelect, view, review }
+  }
+  const isOpen = (index: number) =>
+    screen.getAllByTestId(`file-diff-card`)[index]!.getAttribute(`data-state`) === `open`
+
+  it(`opening and folding a file never marks it`, () => {
+    const { onViewedChange } = setup([false, false, false])
+    const trigger = screen.getAllByTestId(`file-diff-card`)[0]!.querySelector(`button`)!
+    fireEvent.click(trigger)
+    expect(isOpen(0)).toBe(false)
+    fireEvent.click(trigger)
+    expect(onViewedChange).not.toHaveBeenCalled()
+  })
+
+  it(`Viewed & next marks the file and goes to the next unread one`, () => {
+    const { onViewedChange, onSelect } = setup([false, true, false])
+    expect(screen.getByText(`1 of 3`)).toBeTruthy()
+    const buttons = screen.getAllByTestId(`file-diff-mark-viewed`)
+    expect(buttons.map((button) => button.textContent)).toEqual([`Viewed & next`, `Viewed & next`])
+    fireEvent.click(buttons[0]!)
+    expect(onViewedChange).toHaveBeenCalledWith(0, true)
+    expect(onSelect).toHaveBeenCalledWith(`c.ts`)
+  })
+
+  it(`the last unread file says Viewed and stays put`, () => {
+    const { onViewedChange, onSelect } = setup([true, true, false])
+    const button = screen.getByTestId(`file-diff-mark-viewed`)
+    expect(button.textContent).toBe(`Viewed`)
+    fireEvent.click(button)
+    expect(onViewedChange).toHaveBeenCalledWith(2, true)
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it(`a viewed card starts folded and its mark can be taken back`, () => {
+    const { onViewedChange } = setup([true, false, false])
+    expect(isOpen(0)).toBe(false)
+    fireEvent.click(screen.getByTestId(`file-diff-viewed`))
+    expect(onViewedChange).toHaveBeenCalledWith(0, false)
+    expect(isOpen(0)).toBe(false)
+  })
+
+  it(`a card whose patch changed opens again`, () => {
+    const { view, review } = setup([true, false, false])
+    view.rerender(<FileDiffList files={files} review={{ ...review, viewed: [false, false, false] }} nav="none" />)
+    expect(isOpen(0)).toBe(true)
+  })
+
+  it(`a file without a key has no button`, () => {
+    setup([false, false, false], [false, true, true])
+    expect(screen.getAllByTestId(`file-diff-mark-viewed`)).toHaveLength(2)
+  })
+})

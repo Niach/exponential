@@ -33,7 +33,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    div, point, px, size, AnyElement, App, Bounds, FocusHandle, Focusable, HighlightStyle,
+    div, point, prelude::FluentBuilder as _, px, size, AnyElement, App, Bounds, FocusHandle, Focusable, HighlightStyle,
     InteractiveElement as _, IntoElement, ParentElement, Pixels, Point, Render, ScrollStrategy,
     ScrollEvent, SharedString, Size, Styled, StyledText, Window,
 };
@@ -73,6 +73,8 @@ const FILE_HEADER_H_COMPACT: f32 = 29.0;
 const HEADER_TEXT_SIZE: f32 = 12.0;
 const NOTE_ROW_H: f32 = 22.0;
 const FILE_GAP_H: f32 = 8.0;
+/// `py-2` around the small button.
+const VIEWED_FOOTER_H: f32 = 44.0;
 /// Line-number gutter width = web's `FileDiffCard` grid (`3rem`; #EXP-1789),
 /// right-aligned with web's `pr-2`.
 const GUTTER_W: f32 = 48.0;
@@ -116,6 +118,8 @@ pub struct DiffOptions {
     /// corners to the card's inner radius — gpui clips children to a plain
     /// rectangle, so a square fill would poke past the card's rounded corner.
     pub flush_round_bottom: bool,
+    /// #EXP-2975: an open unread file ends in its `Viewed & next` row.
+    pub viewed_footer: bool,
 }
 
 impl DiffOptions {
@@ -131,7 +135,14 @@ impl DiffOptions {
             highlight: true,
             flush: false,
             flush_round_bottom: false,
+            viewed_footer: false,
         }
+    }
+
+    /// #EXP-2975 (fixtures/diff/viewed.json): the review whose files the
+    /// reader marks as viewed ([`crate::pr_diff`]).
+    pub fn pull_request() -> Self {
+        Self { viewed_footer: true, ..Self::review() }
     }
 
     /// The shared Changes pane ([`crate::diff_pane`]): the same cards, OPEN —
@@ -144,6 +155,7 @@ impl DiffOptions {
             highlight: true,
             flush: false,
             flush_round_bottom: false,
+            viewed_footer: false,
         }
     }
 
@@ -157,6 +169,7 @@ impl DiffOptions {
             highlight: true,
             flush: false,
             flush_round_bottom: false,
+            viewed_footer: false,
         }
     }
 
@@ -172,6 +185,7 @@ impl DiffOptions {
             highlight: false,
             flush: true,
             flush_round_bottom: false,
+            viewed_footer: false,
         }
     }
 
@@ -268,6 +282,9 @@ pub(crate) enum RenderRow {
         text: SharedString,
         highlights: Vec<(Range<usize>, HighlightStyle)>,
     },
+    /// #EXP-2975: `2 of 3` and the `Viewed & next` button, an unread file's
+    /// last row (only [`DiffView`] paints it).
+    ViewedFooter { file: usize },
     /// Spacer between two files' cards.
     FileGap,
 }
@@ -279,6 +296,7 @@ impl RenderRow {
             RenderRow::Note { .. } => px(NOTE_ROW_H),
             RenderRow::HunkHeader { .. } | RenderRow::Unchanged { .. } => px(options.band_h()),
             RenderRow::Line { .. } => px(options.line_h()),
+            RenderRow::ViewedFooter { .. } => px(VIEWED_FOOTER_H),
             RenderRow::FileGap => px(FILE_GAP_H),
         }
     }
@@ -419,6 +437,7 @@ pub(crate) const FLUSH_INNER_RADIUS: f32 = theme::tokens::radius::XL - 1.;
 pub(crate) fn rows_height(rows: &[RenderRow], options: &DiffOptions) -> f32 {
     rows.iter()
         .map(|row| match row {
+            RenderRow::ViewedFooter { .. } => VIEWED_FOOTER_H,
             RenderRow::FileGap => FILE_GAP_H,
             RenderRow::FileHeader { .. } => options.header_h(),
             RenderRow::Note { .. } => NOTE_ROW_H,
@@ -714,6 +733,9 @@ fn build_rows(
             row_range: rows.len()..rows.len(),
         });
         rows.extend(file_rows(file, theme, options));
+        if options.viewed_footer {
+            rows.push(RenderRow::ViewedFooter { file: file_ix });
+        }
     }
     // Each file spans from its own header up to the NEXT file's header, so the
     // gap emitted before that header is this file's trailing row.
@@ -1000,6 +1022,7 @@ pub(crate) fn render_diff_row(
     let text_size = px(options.text_size());
     match row {
         RenderRow::FileGap => div().w_full().h(px(FILE_GAP_H)).into_any_element(),
+        RenderRow::ViewedFooter { .. } => card_row(shape, options).h(px(VIEWED_FOOTER_H)).into_any_element(),
         RenderRow::FileHeader { .. } => {
             let expanded = shape != RowShape::Only;
             let chevron = gpui_component::Icon::new(crate::icons::registry::UI_CHEVRON_DOWN)
@@ -1014,7 +1037,7 @@ pub(crate) fn render_diff_row(
             } else {
                 chevron.into_any_element()
             };
-            file_header_row(row, shape, options, chevron, cx).into_any_element()
+            file_header_row(row, shape, options, None, chevron, cx).into_any_element()
         }
         RenderRow::Note { message } => card_row(shape, options)
             .flex()
@@ -1152,13 +1175,35 @@ pub(crate) fn render_diff_row(
     }
 }
 
+/// #EXP-2975: the check a viewed file wears in place of its status letter.
+pub(crate) fn viewed_mark() -> gpui::Div {
+    div().flex_shrink_0().size(px(12.)).child(
+        gpui_component::Icon::new(crate::icons::registry::UI_SUCCESS)
+            .size(px(12.))
+            .text_color(theme::tokens::diff::ADD_FG.to_hsla()),
+    )
+}
+
+/// The reader pressed `Viewed` / `Viewed & next` (`true`) or took a mark back.
+pub(crate) type OnViewed = Rc<dyn Fn(usize, bool, &mut App)>;
+
+/// #EXP-2975: the reader's marks as [`DiffView`] paints them.
+struct ViewedMarks {
+    viewed: Vec<bool>,
+    markable: Vec<bool>,
+    on_viewed: OnViewed,
+}
+
 /// The file card's header, with the caller's chevron (static in
 /// [`render_diff_row`], animated in the view). Returns a `Div` so the view can
-/// hang an id, a hover and a click on it.
+/// hang an id, a hover and a click on it. `viewed` = the reader marked the
+/// file (#EXP-2975): the check leads the row and this button takes the counts'
+/// place.
 fn file_header_row(
     row: &RenderRow,
     shape: RowShape,
     options: &DiffOptions,
+    viewed: Option<AnyElement>,
     chevron: AnyElement,
     cx: &App,
 ) -> gpui::Div {
@@ -1193,15 +1238,18 @@ fn file_header_row(
         .gap_2()
         .text_size(text_size)
         .font_family(mono)
-        .child(
+        .child(if viewed.is_some() {
+            viewed_mark().into_any_element()
+        } else {
             div()
                 .flex_shrink_0()
                 .w(px(12.))
                 .text_center()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(status_color(*status, cx))
-                .child(status_letter(*status)),
-        )
+                .child(status_letter(*status))
+                .into_any_element()
+        })
         .child(
             // #EXP-1789: the DIRECTORY gives way, cut in the middle by the
             // genUI Text `truncate: "middle"` rule; the file name keeps its
@@ -1220,6 +1268,9 @@ fn file_header_row(
                 .text_color(muted)
                 .child(SharedString::from(format!("\u{2190} {previous}"))),
         );
+    }
+    if let Some(viewed) = viewed {
+        return header.child(viewed).child(div().flex_shrink_0().child(chevron));
     }
     let add = theme::tokens::diff::ADD_FG.to_hsla();
     let del = theme::tokens::diff::DEL_FG.to_hsla();
@@ -1286,6 +1337,8 @@ pub struct DiffView {
     /// EXP-1251: the files on show (a Guide section's diff page); `None` =
     /// every file. Kept across a re-install so a live diff stays filtered.
     only: Option<std::collections::HashSet<usize>>,
+    /// #EXP-2975: the reader's viewed marks; `None` = this diff has none.
+    marks: Option<ViewedMarks>,
     /// The last toggled file + a replay counter: only the file the user just
     /// clicked animates its chevron.
     chevron_anim: Option<(usize, u64)>,
@@ -1316,6 +1369,7 @@ impl DiffView {
             expanded: std::collections::HashSet::new(),
             visible: Vec::new(),
             only: None,
+            marks: None,
             chevron_anim: None,
             chevron_seq: 0,
             text_w: 0.,
@@ -1364,6 +1418,7 @@ impl DiffView {
         self.files.clear();
         self.visible.clear();
         self.expanded.clear();
+        self.marks = None;
         self.chevron_anim = None;
     }
 
@@ -1373,6 +1428,138 @@ impl DiffView {
     pub fn set_prepared(&mut self, prepared: PreparedDiff, cx: &mut gpui::Context<Self>) {
         self.options = prepared.options;
         self.set_rows(prepared.rows, prepared.summaries, cx);
+    }
+
+    /// #EXP-2975 — a re-read of the same pull request: `same(new)` = the file
+    /// this one was before, when its patch did not change; it stays as folded
+    /// or open as the reader left it.
+    pub(crate) fn refresh_prepared(
+        &mut self,
+        prepared: PreparedDiff,
+        same: impl Fn(usize) -> Option<usize>,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let before = std::mem::take(&mut self.expanded);
+        let marks = self.marks.take();
+        self.set_prepared(prepared, cx);
+        // An unchanged file keeps its mark until the next `set_viewed`, so
+        // only a real change of the mark folds or opens it.
+        self.marks = marks.map(|marks| {
+            let of = |list: &[bool], ix| same(ix).and_then(|old| list.get(old).copied()).unwrap_or(false);
+            ViewedMarks {
+                viewed: (0..self.files.len()).map(|ix| of(&marks.viewed, ix)).collect(),
+                markable: (0..self.files.len()).map(|ix| of(&marks.markable, ix)).collect(),
+                on_viewed: marks.on_viewed,
+            }
+        });
+        for ix in 0..self.files.len() {
+            match same(ix) {
+                Some(old) if before.contains(&old) => self.expanded.insert(ix),
+                Some(_) => self.expanded.remove(&ix),
+                None => false,
+            };
+        }
+        self.rebuild_projection();
+    }
+
+    /// #EXP-2975 — install the reader's marks, one per file. A file that
+    /// turns viewed folds, one that turns unread opens again; the others stay
+    /// as they are.
+    pub(crate) fn set_viewed(
+        &mut self,
+        viewed: Vec<bool>,
+        markable: Vec<bool>,
+        on_viewed: OnViewed,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        for (ix, &now) in viewed.iter().enumerate() {
+            let before = self.is_viewed(ix);
+            if now && !before {
+                self.expanded.remove(&ix);
+            } else if before && !now && self.files.get(ix).is_some_and(|file| opens_by_default(file.lines)) {
+                self.expanded.insert(ix);
+            }
+        }
+        self.marks = Some(ViewedMarks { viewed, markable, on_viewed });
+        self.rebuild_projection();
+        cx.notify();
+    }
+
+    fn is_viewed(&self, file_ix: usize) -> bool {
+        self.marks.as_ref().is_some_and(|marks| marks.viewed.get(file_ix) == Some(&true))
+    }
+
+    /// Whether the file ends in its `Viewed & next` row.
+    fn has_viewed_footer(&self, file_ix: usize) -> bool {
+        self.marks.as_ref().is_some_and(|marks| marks.markable.get(file_ix) == Some(&true)) && !self.is_viewed(file_ix)
+    }
+
+    fn render_viewed_footer(&self, file_ix: usize, shape: RowShape, cx: &App) -> AnyElement {
+        use gpui_component::button::{Button, ButtonVariants as _};
+        use gpui_component::Icon;
+
+        let Some(marks) = &self.marks else {
+            return div().into_any_element();
+        };
+        let moves = domain::diff_viewed::next_unread(&marks.viewed, Some(file_ix)).is_some();
+        let on_viewed = marks.on_viewed.clone();
+        let label = domain::diff_viewed::viewed_action(&marks.viewed, Some(file_ix));
+        let button = Button::new(SharedString::from(format!("diff-mark-viewed-{file_ix}")))
+            .secondary()
+            .small()
+            .cursor_pointer()
+            .accessibility_label(label)
+            .child(Icon::new(crate::icons::registry::UI_CHECK).size(px(14.)))
+            .child(label)
+            .when(moves, |button| {
+                button.child(Icon::new(crate::icons::registry::UI_ARROW_DOWN).size(px(14.)))
+            })
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                on_viewed(file_ix, true, cx);
+            });
+        card_row(shape, &self.options)
+            .h(px(VIEWED_FOOTER_H))
+            .flex()
+            .items_center()
+            .justify_between()
+            .px_3()
+            .border_t_1()
+            .border_color(theme::tokens::glass::STROKE_ROW.to_hsla())
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(domain::diff_viewed::file_position(file_ix, self.files.len())),
+            )
+            .child(button)
+            .into_any_element()
+    }
+
+    /// The `Viewed` of a viewed file's header: a press takes the mark back.
+    fn viewed_button(&self, file_ix: usize, cx: &App) -> Option<AnyElement> {
+        use gpui_component::button::{Button, ButtonVariants as _};
+
+        let marks = self.marks.as_ref().filter(|_| self.is_viewed(file_ix))?;
+        let on_viewed = marks.on_viewed.clone();
+        // The header around it is mono and bright; this reads as web's.
+        let (ui_font, muted) = (cx.theme().font_family.clone(), cx.theme().muted_foreground);
+        Some(
+            Button::new(SharedString::from(format!("diff-viewed-{file_ix}")))
+                .ghost()
+                .xsmall()
+                .font_family(ui_font)
+                .text_color(muted)
+                .cursor_pointer()
+                .accessibility_label(domain::contract::DIFF_UI_MARK_UNREAD)
+                .tooltip(domain::contract::DIFF_UI_MARK_UNREAD)
+                .label(domain::contract::DIFF_UI_VIEWED)
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    on_viewed(file_ix, false, cx);
+                })
+                .into_any_element(),
+        )
     }
 
     fn set_rows(
@@ -1407,7 +1594,14 @@ impl DiffView {
     }
 
     fn rebuild_projection(&mut self) {
-        self.visible = project_rows_only(&self.rows, &self.files, &self.expanded, self.only.as_ref());
+        let mut visible = project_rows_only(&self.rows, &self.files, &self.expanded, self.only.as_ref());
+        if self.options.viewed_footer {
+            visible.retain(|&ix| match self.rows.get(ix) {
+                Some(RenderRow::ViewedFooter { file }) => self.has_viewed_footer(*file),
+                _ => true,
+            });
+        }
+        self.visible = visible;
         let options = self.options;
         self.sizes = Rc::new(
             self.visible
@@ -1506,6 +1700,9 @@ impl DiffView {
                 return self.render_file_card(row, shape, file_ix, cx);
             }
         }
+        if let RenderRow::ViewedFooter { file } = row {
+            return self.render_viewed_footer(*file, shape, cx);
+        }
         render_diff_row(row, shape, self.h_scroll.shift(), &self.options, cx)
     }
 
@@ -1552,7 +1749,7 @@ impl DiffView {
             _ => chevron.into_any_element(),
         };
 
-        let header = file_header_row(row, shape, &self.options, chevron, cx);
+        let header = file_header_row(row, shape, &self.options, self.viewed_button(file_ix, cx), chevron, cx);
         if !self.options.collapsible {
             return header.into_any_element();
         }
@@ -2121,6 +2318,7 @@ mod tests {
             RenderRow::Unchanged { .. } => "unchanged",
             RenderRow::Line { .. } => "line",
             RenderRow::FileGap => "gap",
+            RenderRow::ViewedFooter { .. } => "viewed-footer",
         }
     }
 
@@ -2351,5 +2549,20 @@ mod tests {
             split_path("README.md"),
             (String::new(), "README.md".to_string())
         );
+    }
+
+    /// #EXP-2975: the `Viewed & next` row ends an open file, inside its card.
+    #[test]
+    fn a_pull_requests_open_file_ends_in_its_viewed_row() {
+        let files = [ts_file(), rs_file()];
+        let (rows, summaries) = build(&files, DiffOptions::pull_request());
+        assert!(matches!(rows.last(), Some(RenderRow::ViewedFooter { file: 1 })));
+        assert!(matches!(rows[summaries[0].row_range.end - 2], RenderRow::ViewedFooter { file: 0 }));
+        let visible = project_rows(&rows, &summaries, &all_expanded(&summaries));
+        assert_eq!(row_shape(&rows, &visible, visible.len() - 1), RowShape::Bottom);
+        let folded = project_rows(&rows, &summaries, &Default::default());
+        assert!(!folded.iter().any(|&ix| matches!(rows[ix], RenderRow::ViewedFooter { .. })));
+        let (plain, _) = build(&files, DiffOptions::review());
+        assert!(!plain.iter().any(|row| matches!(row, RenderRow::ViewedFooter { .. })));
     }
 }

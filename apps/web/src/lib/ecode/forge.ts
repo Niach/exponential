@@ -83,6 +83,8 @@ export interface ForgeFile {
   additions: number
   deletions: number
   patch: string | null
+  /** #EXP-2975: the head commit this answer was read at (absent = unknown). */
+  headSha?: string
 }
 
 /** How a device reaches the repo's git remote (`repositories.credentials`):
