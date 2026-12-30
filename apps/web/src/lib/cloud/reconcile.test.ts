@@ -272,25 +272,28 @@ describe(`action events`, () => {
     expect(unplaced.patches.get(`d1`)).toMatchObject({ diskKey: null, restorePending: false })
   })
 
-  it(`delete and reset wait for the device's running backup`, () => {
-    for (const [name, state] of [[`delete`, `deleted`], [`reset`, `resetting`]] as const) {
-      const over = { events: ev(name), devices: [device({ state })] }
-      const waits = run({ ...over, backingUp: new Set([`d1`]) })
-      expect([waits.commands, waits.handled]).toEqual([[], []])
-      expect(run({ ...over, backingUp: new Set([`d2`]) }).commands).toEqual([{ type: name, deviceId: `d1`, hostId: `h1` }])
-    }
+  it(`a reset waits for the device's running backup`, () => {
+    const over = { events: ev(`reset`), devices: [device({ state: `resetting` })] }
+    const waits = run({ ...over, backingUp: new Set([`d1`]) })
+    expect([waits.commands, waits.handled]).toEqual([[], []])
+    expect(run({ ...over, backingUp: new Set([`d2`]) }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1` }])
   })
 
-  it(`delete goes to its host; a lost host's backups to any host; nothing left = only the key`, () => {
-    expect(run({ events: ev(`delete`), devices: [device({ state: `deleted` })] }).commands).toEqual([{ type: `delete`, deviceId: `d1`, hostId: `h1` }])
-    const backups = run({ events: ev(`delete`), devices: [device({ state: `deleted`, hostId: null, vmState: null })] })
-    expect(backups.commands).toEqual([{ type: `delete`, deviceId: `d1`, hostId: `h1` }])
-    const none = run({ events: ev(`delete`), devices: [device({ state: `deleted`, hostId: null, vmState: null, lastBackupAt: null })] })
-    expect(none.commands).toEqual([])
-    expect(none.patches.get(`d1`)).toEqual({ diskKey: null })
-    expect(none.handled).toEqual([`e1`])
-    const waits = run({ events: ev(`delete`), hosts: [host({ connected: false })], devices: [device({ state: `deleted` })] })
-    expect(waits.handled).toEqual([])
+  it(`a delete is recorded at once, whatever the host or an older request; nothing else happens`, () => {
+    const cases: Array<Partial<ReconcileInput>> = [
+      { devices: [device({ state: `deleted` })] },
+      { devices: [device({ state: `deleted`, hostId: null, vmState: null })] },
+      { devices: [device({ state: `deleted` })], hosts: [host({ connected: false })] },
+      { devices: [device({ state: `deleted` })], hosts: [host({ lastSeenAt: null })] },
+      { devices: [device({ state: `deleted` })], inflight: new Set([`d1`]), backingUp: new Set([`d1`]) },
+    ]
+    for (const over of cases) {
+      const events = [...ev(`reset`).map((e) => ({ ...e, id: `e0` })), ...ev(`delete`)]
+      const out = run({ ...over, events })
+      expect(out.deletions).toEqual([`d1`])
+      expect(out.handled).toEqual([`e0`, `e1`])
+      expect([out.commands, out.events, [...out.patches]]).toEqual([[], [], []])
+    }
   })
 })
 

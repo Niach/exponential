@@ -110,12 +110,15 @@ export type PlannedCommand =
   | { type: `create`; deviceId: string; hostId: string }
   | { type: `reset`; deviceId: string; hostId: string }
   | { type: `restoreBackup`; deviceId: string; hostId: string }
-  | { type: `resume` | `suspend` | `delete` | `backup` | `newPeriod`; deviceId: string; hostId: string }
+  | { type: `resume` | `suspend` | `backup` | `newPeriod`; deviceId: string; hostId: string }
 
 export type ReconcileOutput = {
   patches: Map<string, DevicePatch>
   events: EventRow[]
   handled: string[]
+  /** Devices their person deleted: recorded with the handled event, and
+   *  worked off (repeated until confirmed) by deletions.ts. */
+  deletions: string[]
   commands: PlannedCommand[]
   lostHosts: string[]
   fleet: { usedMb: number; totalMb: number; fraction: number; alert: boolean }
@@ -147,6 +150,7 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
     patches: new Map(),
     events: [],
     handled: [],
+    deletions: [],
     commands: [],
     lostHosts: [],
     fleet: { usedMb: 0, totalMb: 0, fraction: 0, alert: false },
@@ -203,6 +207,13 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
     })
 
     tick: {
+      // ── deleted by its person: nothing else counts any more ──────────
+      const deleted = input.events.find((e) => e.deviceId === device.id && e.name === `delete`)
+      if (deleted) {
+        out.deletions.push(device.id)
+        out.handled.push(...input.events.filter((e) => e.deviceId === device.id).map((e) => e.id))
+        break tick
+      }
       // ── the host was lost ────────────────────────────────────────────
       if (device.hostId && lost.has(device.hostId)) {
         if (device.state === `running`) system(`hostLost`, { hostId: device.hostId })
@@ -235,24 +246,9 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
       // ── what only an action event can say ────────────────────────────
       const pending = firstEvent.get(device.id)
       if (pending) {
-        // Both take the disk and the backups away: a running backup ends
-        // first (the host would only wait for it).
-        if ((pending.name === `delete` || pending.name === `reset`) && device.hostId && input.backingUp.has(device.id)) break tick
-        if (pending.name === `delete`) {
-          if (device.hostId) {
-            if (!connected) break tick
-            send(`delete`, device.hostId)
-          } else if (device.lastBackupAt) {
-            // Only the backups are left (the host was lost): any host wipes them.
-            const any = input.hosts.find((h) => h.connected && !lost.has(h.id))
-            if (!any) break tick
-            send(`delete`, any.id)
-          } else {
-            setPatch({ diskKey: null })
-          }
-          out.handled.push(pending.id)
-          break tick
-        }
+        // It takes the disk and the backups away: a running backup ends first
+        // (the host would only wait for it).
+        if (pending.name === `reset` && device.hostId && input.backingUp.has(device.id)) break tick
         // A person's restart or reset starts the restore count over.
         if ((pending.name === `restart` || pending.name === `reset`) && device.restoreFailures > 0) {
           setPatch({ restoreFailures: 0, retryAt: null })

@@ -26,7 +26,7 @@ import { db } from "@/db/connection"
 import { cloudDeviceEvents, cloudDevices, cloudHostCommands, cloudHosts, cloudImages } from "@/db/schema"
 import { mintCloudInstallToken } from "@/lib/auth/cli-install-token"
 import { cloudDiskKeySlot, openSecret, sealSecret } from "@/lib/emcp/vault"
-import { deletionRecorded, noteReportedCopies, planDeletions, settleDeletion } from "./deletions"
+import { deletionRecorded, noteReportedCopies, planDeletions, recordDeviceDeletionInTx, settleDeletion } from "./deletions"
 import {
   CloudHostHub,
   COMMAND_TIMEOUT_MS,
@@ -97,18 +97,20 @@ async function staleVms(database: Db, hostId: string, vms: Array<{ vmId: string;
     .from(cloudDevices)
     .where(inArray(cloudDevices.id, ids))
   const byId = new Map(rows.map((r) => [r.id, r]))
-  // A device whose account was deleted: its recorded deletion covers this
-  // copy too (the tick sends it).
-  const leaving = await noteReportedCopies(database, hostId, ids.filter((id) => !byId.has(id)))
+  // A deleted device's copy, or one of a deleted account's device: recorded
+  // for this host too, and the tick sends the delete.
+  const leaving = await noteReportedCopies(database, hostId, {
+    deleted: rows.filter((r) => r.state === `deleted`).map((r) => r.id),
+    unknown: ids.filter((id) => !byId.has(id)),
+  })
   const stale: StaleVm[] = []
   for (const vm of vms) {
     const row = byId.get(vm.vmId)
     if (row?.hostId === hostId || leaving.has(vm.vmId)) continue
-    // A deleted device's leftover goes; a copy of a device that moved on
-    // (its host was lost and came back) is stopped, never deleted: a host's
-    // delete wipes the device's backups too, which the live copy needs.
-    if (row?.state === `deleted`) stale.push({ vmId: vm.vmId, command: `delete` })
-    else if (vm.state === `running`) stale.push({ vmId: vm.vmId, command: `suspend` })
+    // A copy of a device that moved on (its host was lost and came back) is
+    // stopped, never deleted: a host's delete wipes the device's backups too,
+    // which the live copy needs.
+    if (vm.state === `running`) stale.push({ vmId: vm.vmId, command: `suspend` })
   }
   return stale
 }
@@ -277,12 +279,6 @@ async function applyResult(database: Db, pending: PendingCommand, frame: ResultF
     case `suspend`:
       await database.update(cloudDevices).set({ vmState }).where(own)
       return
-    case `delete`:
-      await database
-        .update(cloudDevices)
-        .set({ hostId: null, vmState: null, diskKeyCiphertext: null })
-        .where(eq(cloudDevices.id, id))
-      return
     case `newPeriod`:
       await database
         .update(cloudDevices)
@@ -328,12 +324,13 @@ async function settleResult(database: Db, hostId: string, processId: string, fra
     if (!frame.ok) await database.update(cloudDevices).set({ busySent: null }).where(eq(cloudDevices.id, pending.deviceId))
     return pending
   }
-  // A stale copy (a VM that moved away while its host was lost, or a
-  // deleted device's): nothing of the device's to write.
-  if (pending.stale) {
-    if (pending.type === `delete`) await settleDeletion(database, pending, frame, now)
+  if (pending.type === `delete`) {
+    await settleDeletion(database, pending, frame, now)
     return pending
   }
+  // A stale copy (a VM that moved away while its host was lost): nothing of
+  // the device's to write.
+  if (pending.stale) return pending
   await applyResult(database, pending, frame, now)
   return pending
 }
@@ -694,6 +691,7 @@ async function writeOutput(database: Db, out: ReconcileOutput, read: Map<string,
     }
     if (out.handled.length > 0) {
       await tx.update(cloudDeviceEvents).set({ handledAt: new Date() }).where(inArray(cloudDeviceEvents.id, out.handled))
+      for (const id of out.deletions) await recordDeviceDeletionInTx(tx, id)
     }
   })
   return raced
@@ -747,7 +745,8 @@ async function commandBody(database: Db, cmd: PendingCommand, now: Date): Promis
     return meant ? { type: `delete`, vmId } : null
   }
   if (cmd.stale) return null
-  if (!row) return null
+  // Deleted since it was queued: nothing comes back to life.
+  if (!row || row.state === `deleted`) return null
   const tier = row.tier as CloudTier
   const image = row.imageVersion ?? (await defaultImage(database))
   switch (cmd.type) {
@@ -826,7 +825,7 @@ export async function reconcileCloud(
   // clean-up that fails (their events are handled already); the next pass
   // plans it again.
   try {
-    const deletions = await planDeletions(database, now, input.hosts, scope ? (scope.deletedDeviceIds ?? []) : undefined)
+    const deletions = await planDeletions(database, now, input.hosts, scope ? [...(scope.deletedDeviceIds ?? []), ...out.deletions] : undefined)
     sent += await hub.enqueue(deletions)
   } catch (err) {
     console.error(`[cloud] deletions of closed accounts not planned`, err)
