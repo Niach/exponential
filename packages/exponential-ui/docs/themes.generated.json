@@ -363,7 +363,7 @@
             "dark": "#262626"
           },
           "exponential": {
-            "light": "#f5f5f5",
+            "light": "#0000000a",
             "dark": "#ffffff0f"
           },
           "playful": {
@@ -371,7 +371,7 @@
             "dark": "#134e4a"
           },
           "orange": {
-            "light": "#f5f5f5",
+            "light": "#0000000a",
             "dark": "#ffffff0f"
           }
         }
@@ -407,7 +407,7 @@
             "dark": "#262626"
           },
           "exponential": {
-            "light": "#f5f5f5",
+            "light": "#00000008",
             "dark": "#ffffff0a"
           },
           "playful": {
@@ -415,7 +415,7 @@
             "dark": "#3b2a63"
           },
           "orange": {
-            "light": "#f5f5f5",
+            "light": "#00000008",
             "dark": "#ffffff0a"
           }
         }
@@ -429,7 +429,7 @@
             "dark": "#a1a1a1"
           },
           "exponential": {
-            "light": "#737373",
+            "light": "#636363",
             "dark": "#a1a1a1"
           },
           "playful": {
@@ -437,7 +437,7 @@
             "dark": "#c4b5fd"
           },
           "orange": {
-            "light": "#737373",
+            "light": "#636363",
             "dark": "#a1a1a1"
           }
         }
@@ -451,7 +451,7 @@
             "dark": "#262626"
           },
           "exponential": {
-            "light": "#f5f5f5",
+            "light": "#00000014",
             "dark": "#ffffff1c"
           },
           "playful": {
@@ -495,7 +495,7 @@
             "dark": "#ff6467"
           },
           "exponential": {
-            "light": "#e7000b",
+            "light": "#cb0314",
             "dark": "#ff6467"
           },
           "playful": {
@@ -503,7 +503,7 @@
             "dark": "#fb7185"
           },
           "orange": {
-            "light": "#e7000b",
+            "light": "#cb0314",
             "dark": "#ff6467"
           }
         }
@@ -539,7 +539,7 @@
             "dark": "#22c55e"
           },
           "exponential": {
-            "light": "#22c55e",
+            "light": "#15803d",
             "dark": "#22c55e"
           },
           "playful": {
@@ -547,7 +547,7 @@
             "dark": "#34d399"
           },
           "orange": {
-            "light": "#22c55e",
+            "light": "#15803d",
             "dark": "#22c55e"
           }
         }
@@ -583,7 +583,7 @@
             "dark": "#f59e0b"
           },
           "exponential": {
-            "light": "#facc15",
+            "light": "#a16207",
             "dark": "#facc15"
           },
           "playful": {
@@ -591,7 +591,7 @@
             "dark": "#fbbf24"
           },
           "orange": {
-            "light": "#facc15",
+            "light": "#a16207",
             "dark": "#facc15"
           }
         }
@@ -605,7 +605,7 @@
             "dark": "#1c1917"
           },
           "exponential": {
-            "light": "#1c1917",
+            "light": "#ffffff",
             "dark": "#1c1917"
           },
           "playful": {
@@ -613,7 +613,7 @@
             "dark": "#451a03"
           },
           "orange": {
-            "light": "#1c1917",
+            "light": "#ffffff",
             "dark": "#1c1917"
           }
         }
@@ -627,7 +627,7 @@
             "dark": "#3b82f6"
           },
           "exponential": {
-            "light": "#3b82f6",
+            "light": "#2563eb",
             "dark": "#3b82f6"
           },
           "playful": {
@@ -635,7 +635,7 @@
             "dark": "#38bdf8"
           },
           "orange": {
-            "light": "#3b82f6",
+            "light": "#2563eb",
             "dark": "#3b82f6"
           }
         }
@@ -671,7 +671,7 @@
             "dark": "#ffffff1a"
           },
           "exponential": {
-            "light": "#e5e5e5",
+            "light": "#0000001f",
             "dark": "#ffffff1a"
           },
           "playful": {
@@ -679,7 +679,7 @@
             "dark": "#4c3a7a"
           },
           "orange": {
-            "light": "#e5e5e5",
+            "light": "#0000001f",
             "dark": "#ffffff1a"
           }
         }
@@ -693,7 +693,7 @@
             "dark": "#ffffff26"
           },
           "exponential": {
-            "light": "#e5e5e5",
+            "light": "#d4d4d4",
             "dark": "#ffffff26"
           },
           "playful": {
@@ -701,7 +701,7 @@
             "dark": "#5b4a8a"
           },
           "orange": {
-            "light": "#e5e5e5",
+            "light": "#d4d4d4",
             "dark": "#ffffff26"
           }
         }
@@ -935,7 +935,7 @@
             "dark": "#ffffff1a"
           },
           "exponential": {
-            "light": "#d4d4d4",
+            "light": "#0000002e",
             "dark": "#ffffff1f"
           },
           "playful": {
@@ -943,7 +943,7 @@
             "dark": "#4c3a7a"
           },
           "orange": {
-            "light": "#d4d4d4",
+            "light": "#0000002e",
             "dark": "#ffffff1f"
           }
         }
@@ -957,7 +957,7 @@
             "dark": "#262626"
           },
           "exponential": {
-            "light": "#f5f5f5",
+            "light": "#0000000a",
             "dark": "#ffffff0e"
           },
           "playful": {
@@ -965,7 +965,7 @@
             "dark": "#4c1d95"
           },
           "orange": {
-            "light": "#f5f5f5",
+            "light": "#0000000a",
             "dark": "#ffffff0e"
           }
         }
@@ -979,7 +979,7 @@
             "dark": "#a3a3a3"
           },
           "exponential": {
-            "light": "#71717a",
+            "light": "#00000073",
             "dark": "#ffffff29"
           },
           "playful": {
@@ -987,7 +987,7 @@
             "dark": "#a78bfa"
           },
           "orange": {
-            "light": "#71717a",
+            "light": "#00000073",
             "dark": "#ffffff29"
           }
         }
@@ -1001,7 +1001,7 @@
             "dark": "#ff646733"
           },
           "exponential": {
-            "light": "#e7000b1a",
+            "light": "#cb03141a",
             "dark": "#ff646733"
           },
           "playful": {
@@ -1009,7 +1009,7 @@
             "dark": "#fb718533"
           },
           "orange": {
-            "light": "#e7000b1a",
+            "light": "#cb03141a",
             "dark": "#ff646733"
           }
         }
@@ -1133,7 +1133,7 @@
             "dark": "#262626"
           },
           "exponential": {
-            "light": "#f5f5f5",
+            "light": "#f0f0f0",
             "dark": "#262626"
           },
           "playful": {
@@ -1141,7 +1141,7 @@
             "dark": "#134e4a"
           },
           "orange": {
-            "light": "#f5f5f5",
+            "light": "#f0f0f0",
             "dark": "#262626"
           }
         }
@@ -1155,7 +1155,7 @@
             "dark": "#ff6467"
           },
           "exponential": {
-            "light": "#e7000b",
+            "light": "#cb0314",
             "dark": "#ff646799"
           },
           "playful": {
@@ -1163,7 +1163,7 @@
             "dark": "#fb7185"
           },
           "orange": {
-            "light": "#e7000b",
+            "light": "#cb0314",
             "dark": "#ff646799"
           }
         }
@@ -1177,7 +1177,7 @@
             "dark": "#ffffff1a"
           },
           "exponential": {
-            "light": "#e5e5e5",
+            "light": "#0000001a",
             "dark": "#ffffff14"
           },
           "playful": {
@@ -1185,7 +1185,7 @@
             "dark": "#4c3a7a"
           },
           "orange": {
-            "light": "#e5e5e5",
+            "light": "#0000001a",
             "dark": "#ffffff14"
           }
         }
@@ -1199,7 +1199,7 @@
             "dark": "#ff646780"
           },
           "exponential": {
-            "light": "#e7000b80",
+            "light": "#cb031480",
             "dark": "#ff646780"
           },
           "playful": {
@@ -1207,7 +1207,7 @@
             "dark": "#fb718580"
           },
           "orange": {
-            "light": "#e7000b80",
+            "light": "#cb031480",
             "dark": "#ff646780"
           }
         }
@@ -1221,7 +1221,7 @@
             "dark": "#ff64671a"
           },
           "exponential": {
-            "light": "#e7000b1a",
+            "light": "#cb03141a",
             "dark": "#ff64671a"
           },
           "playful": {
@@ -1229,7 +1229,7 @@
             "dark": "#fb71851a"
           },
           "orange": {
-            "light": "#e7000b1a",
+            "light": "#cb03141a",
             "dark": "#ff64671a"
           }
         }
@@ -1265,7 +1265,7 @@
             "dark": "#262626cc"
           },
           "exponential": {
-            "light": "#f5f5f5cc",
+            "light": "#f0f0f0cc",
             "dark": "#262626cc"
           },
           "playful": {
@@ -1273,7 +1273,7 @@
             "dark": "#134e4acc"
           },
           "orange": {
-            "light": "#f5f5f5cc",
+            "light": "#f0f0f0cc",
             "dark": "#262626cc"
           }
         }
@@ -1287,7 +1287,7 @@
             "dark": "#ff6467e6"
           },
           "exponential": {
-            "light": "#e7000be6",
+            "light": "#cb0314e6",
             "dark": "#ff64678a"
           },
           "playful": {
@@ -1295,7 +1295,7 @@
             "dark": "#fb7185e6"
           },
           "orange": {
-            "light": "#e7000be6",
+            "light": "#cb0314e6",
             "dark": "#ff64678a"
           }
         }
@@ -1309,7 +1309,7 @@
             "dark": "#171717"
           },
           "exponential": {
-            "light": "#ffffffd9",
+            "light": "#ffffff",
             "dark": "#171717d9"
           },
           "playful": {
@@ -1317,8 +1317,52 @@
             "dark": "#2a1b4d"
           },
           "orange": {
-            "light": "#ffffffd9",
+            "light": "#ffffff",
             "dark": "#171717d9"
+          }
+        }
+      },
+      {
+        "name": "switchTrack",
+        "ref": "$color.switchTrack",
+        "values": {
+          "neutral": {
+            "light": "#f5f5f5",
+            "dark": "#262626"
+          },
+          "exponential": {
+            "light": "#8a8a90",
+            "dark": "#ffffff1c"
+          },
+          "playful": {
+            "light": "#ffe4e6",
+            "dark": "#4c1d95"
+          },
+          "orange": {
+            "light": "#8a8a90",
+            "dark": "#431407"
+          }
+        }
+      },
+      {
+        "name": "switchThumb",
+        "ref": "$color.switchThumb",
+        "values": {
+          "neutral": {
+            "light": "#0a0a0a",
+            "dark": "#fafafa"
+          },
+          "exponential": {
+            "light": "#ffffff",
+            "dark": "#fafafa"
+          },
+          "playful": {
+            "light": "#1f1235",
+            "dark": "#f5f3ff"
+          },
+          "orange": {
+            "light": "#ffffff",
+            "dark": "#fafafa"
           }
         }
       }

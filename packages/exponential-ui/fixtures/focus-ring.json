@@ -758,8 +758,8 @@
     "exponential": {
       "light": {
         "contrast": {
-          "min": 4.43,
-          "surface": "muted"
+          "min": 4.05,
+          "surface": "accent"
         },
         "cases": {
           "Button keyboard": {
@@ -788,7 +788,7 @@
               "radius": 10,
               "strokeWidth": 1,
               "token": "destructive",
-              "color": "#e7000b"
+              "color": "#cb0314"
             },
             "marker": null
           },
@@ -898,8 +898,8 @@
       },
       "light-contrast": {
         "contrast": {
-          "min": 19.26,
-          "surface": "muted"
+          "min": 17.62,
+          "surface": "accent"
         },
         "cases": {
           "Button keyboard": {
@@ -1912,7 +1912,7 @@
               "radius": 10,
               "strokeWidth": 1,
               "token": "destructive",
-              "color": "#e7000b"
+              "color": "#cb0314"
             },
             "marker": null
           },

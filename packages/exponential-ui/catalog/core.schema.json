@@ -26510,7 +26510,9 @@
               "primaryHover",
               "secondaryFillHover",
               "destructiveFillHover",
-              "dialog"
+              "dialog",
+              "switchTrack",
+              "switchThumb"
             ]
           }
         },

@@ -50,7 +50,7 @@
         },
         "visuals": {
           "inp.field": {
-            "borderColor": "#71717a",
+            "borderColor": "#00000073",
             "backgroundColor": "#ffffff"
           }
         },
@@ -110,7 +110,7 @@
         },
         "visuals": {
           "btn": {
-            "backgroundColor": "#f5f5f5",
+            "backgroundColor": "#0000000a",
             "color": "#171717"
           },
           "pri": {
@@ -176,7 +176,7 @@
         },
         "visuals": {
           "tabs.tab.1": {
-            "color": "#737373"
+            "color": "#636363"
           },
           "tabs.tab.2": {
             "color": "#0a0a0a"
@@ -248,7 +248,7 @@
         },
         "visuals": {
           "btn": {
-            "backgroundColor": "#f5f5f5",
+            "backgroundColor": "#0000000a",
             "borderColor": "#71717a"
           }
         },
@@ -313,8 +313,8 @@
         },
         "visuals": {
           "copy": {
-            "backgroundColor": "#f5f5f5",
-            "borderColor": "#e5e5e5"
+            "backgroundColor": "#0000000a",
+            "borderColor": "#0000001f"
           }
         },
         "layers": 0,
@@ -429,7 +429,7 @@
         },
         "visuals": {
           "inp.field": {
-            "borderColor": "#e5e5e5"
+            "borderColor": "#0000001f"
           },
           "btn": {
             "backgroundColor": "#00000000",
