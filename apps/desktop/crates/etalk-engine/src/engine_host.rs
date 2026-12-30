@@ -627,7 +627,8 @@ mod tests {
     /// own, and no file says where either is.
     #[test]
     fn unshared_a_worker_only_uses_what_it_started() {
-        let computer = Computer { shared: false, ..Computer::new("unshared", Limits { idle: Duration::from_secs(60), ..QUICK }) };
+        let mut computer = Computer::new("unshared", Limits { idle: Duration::from_secs(60), ..QUICK });
+        computer.shared = false;
         let path = meeting_path(&computer.dir);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         // Somebody who would like to be asked.
