@@ -341,14 +341,19 @@ export function resolveClearPictures(card: Card, clear: unknown): Card {
     resolved.push([label as string, id])
     return { ...(picture as Card), attachmentId: id }
   })
-  if (resolved.length === 0) return card
-  const next: Card = { ...card, pictures }
+  return resolved.length === 0 ? card : embedUploads({ ...card, pictures }, resolved)
+}
+
+/** Every `](upload:<label>)` embed of the card's texts pointed at the
+ *  attachment `resolved` names for the label; any other stays as it is. */
+export function embedUploads(card: Card, resolved: ReadonlyArray<readonly [label: string, attachmentId: string]>): Card {
+  const next: Card = { ...card }
   // #EXP-2374: EVERY text that may embed `upload:<label>` (plan-card.ts
   // `resolveUpload`): a plan's `plan` AND each page's `text`, a question
   // card's `text`. Only `plan` resolved before, so a sealed paged plan kept
   // its page pictures pending forever.
   const embed = (text: string) =>
-    resolved.reduce((out, [label, id]) => out.split(`](upload:${label})`).join(`](/api/attachments/${id})`), text)
+    resolved.reduce<string>((out, [label, id]) => out.split(`](upload:${label})`).join(`](/api/attachments/${id})`), text)
   if (card.kind === `plan`) {
     if (typeof card.plan === `string`) next.plan = embed(card.plan)
     if (Array.isArray(card.pages)) {
