@@ -2160,6 +2160,7 @@ mod tests {
     /// made (an ARC is sent speech 3 s ahead).
     #[test]
     fn an_unpaced_reply_leaves_at_once() {
+        use sink::Sink;
         let sent = Arc::new(Mutex::new(0));
         let count = sent.clone();
         let emitter: Emitter = Arc::new(move |event: &Event| {
