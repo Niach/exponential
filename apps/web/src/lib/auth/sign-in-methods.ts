@@ -365,8 +365,8 @@ const IDENTITY_PATHS = new Set([
 // `getSessionFromCtx` only) turn a key into a full CLI session token. No
 // client calls any of them with a key: every key operation rides tRPC
 // `users.*` and a device code is approved from the browser page
-// (`/auth/device`), so a key credential is refused outright while cookie and
-// bearer-SESSION requests pass untouched. `/api-key/verify` and
+// (`/auth/device`), so a key credential is refused outright; the
+// `/api-key/*` routes are off for everyone (`API_KEY_PATHS`). `/api-key/verify` and
 // `/api-key/delete-all-expired` have no HTTP path (server-only endpoints).
 // The list is EXACT and asserted by tests: a new plugin route is a decision.
 export const API_KEY_MANAGEMENT_PATHS = [
@@ -380,6 +380,11 @@ export const API_KEY_MANAGEMENT_PATHS = [
 ] as const
 const API_KEY_MANAGEMENT_PATH_SET: ReadonlySet<string> = new Set(API_KEY_MANAGEMENT_PATHS)
 
+/** Keys are made and listed over tRPC (`users.*`), which ties them to their
+ *  sign-in and keeps their scope; over HTTP these are not there. The server's
+ *  own `auth.api.createApiKey` keeps working. */
+export const API_KEY_PATHS = [`/api-key/create`, `/api-key/get`, `/api-key/list`, `/api-key/update`, `/api-key/delete`]
+
 // Better Auth endpoints that hand a linked provider's tokens to the caller.
 // SLOP-7 keeps the member's GitHub App user token (Contents write on every
 // installed repo) on the `accounts` row, and the api-key plugin mocks a
@@ -387,7 +392,7 @@ const API_KEY_MANAGEMENT_PATH_SET: ReadonlySet<string> = new Set(API_KEY_MANAGEM
 // client calls them; `disabledPaths` 404s the HTTP route while the server-side
 // `auth.api.getAccessToken` (lib/integrations/github-user.ts) keeps working.
 // No client calls `/list-sessions`.
-export const DISABLED_AUTH_PATHS = [`/get-access-token`, `/refresh-token`, `/list-sessions`]
+export const DISABLED_AUTH_PATHS = [`/get-access-token`, `/refresh-token`, `/list-sessions`, ...API_KEY_PATHS]
 
 export const PROVIDER_LOGIN_DISABLED_CODE = `PROVIDER_LOGIN_DISABLED`
 

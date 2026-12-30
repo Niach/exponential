@@ -595,9 +595,10 @@ export const usersRouter = router({
   // Play data-deletion, and billing is web-only so a mobile caller could not
   // resolve a gate): the only subscription it cancels is one funding a solo
   // team it destroys. See lib/billing/billing-handover.ts.
-  deleteAccount: authedProcedure
+  deleteAccount: standingProcedure
     .input(z.object({ confirm: z.literal(true) }))
     .mutation(async ({ ctx }) => {
+      await assertSignedIn(ctx.db, ctx.session, `users.deleteAccount`)
       const userId = ctx.session.user.id
 
       const [me] = await ctx.db

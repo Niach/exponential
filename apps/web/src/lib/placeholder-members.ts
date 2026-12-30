@@ -109,6 +109,22 @@ export async function createPlaceholderMember(
   return { userId }
 }
 
+/** The unclaimed people `inviterId` invited into the team as owners stay as
+ *  members: the inviter's ownership ended before they joined. */
+export async function seatInvitedAsMembers(tx: DbOrTx, teamId: string, inviterId: string): Promise<void> {
+  await tx
+    .update(teamMembers)
+    .set({ role: `member` })
+    .where(
+      and(
+        eq(teamMembers.teamId, teamId),
+        eq(teamMembers.role, `owner`),
+        sql`EXISTS (SELECT 1 FROM users u WHERE u.id = ${teamMembers.userId} AND u.placeholder_at IS NOT NULL)`,
+        sql`EXISTS (SELECT 1 FROM team_invites i WHERE i.team_id = ${teamId} AND i.invited_by_id = ${inviterId} AND i.placeholder_user_id = ${teamMembers.userId} AND i.accepted_at IS NULL)`
+      )
+    )
+}
+
 /**
  * EXP-1076: the roster row WITHOUT an invitation. The Linear import seats
  * everyone it found so issues and comments are attributed from day one, but

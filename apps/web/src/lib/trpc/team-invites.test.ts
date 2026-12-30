@@ -24,7 +24,7 @@ function selectChain(): Promise<unknown[]> & Record<string, () => unknown> {
   const p = Promise.resolve(
     selectQueue.shift() ?? []
   ) as Promise<unknown[]> & Record<string, () => unknown>
-  for (const m of [`from`, `where`, `innerJoin`, `orderBy`, `limit`]) {
+  for (const m of [`from`, `where`, `innerJoin`, `orderBy`, `limit`, `for`]) {
     p[m] = () => p
   }
   return p
@@ -760,6 +760,8 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
     selectQueue.push([placeholderInvite])
     selectQueue.push([])
     selectQueue.push([{ id: WS, name: `Acme` }])
+    // The invite's maker still owns the team.
+    selectQueue.push([{ id: `maker-row` }])
     updateReturningQueue.push([{ id: INVITE_ID }])
 
     const result = await caller().accept({ token: `tok` })
@@ -794,6 +796,8 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
     selectQueue.push([{ ...placeholderInvite, placeholderUserId: `ph-1` }])
     selectQueue.push([])
     selectQueue.push([{ id: WS, name: `Acme` }])
+    // The invite's maker still owns the team.
+    selectQueue.push([{ id: `maker-row` }])
     selectQueue.push([{ id: `member-row` }])
     updateReturningQueue.push([{ id: INVITE_ID }])
 
@@ -808,6 +812,8 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
     selectQueue.push([{ ...placeholderInvite, placeholderUserId: `ph-1`, role: `owner` }])
     selectQueue.push([])
     selectQueue.push([{ id: WS, name: `Acme` }])
+    // The invite's maker still owns the team.
+    selectQueue.push([{ id: `maker-row` }])
     // The placeholder still holds its seat → no seat gate.
     selectQueue.push([{ id: `member-row` }])
     updateReturningQueue.push([{ id: INVITE_ID }])
@@ -830,6 +836,8 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
     selectQueue.push([{ ...placeholderInvite, placeholderUserId: `ph-1` }])
     selectQueue.push([])
     selectQueue.push([{ id: WS, name: `Acme` }])
+    // The invite's maker still owns the team.
+    selectQueue.push([{ id: `maker-row` }])
     selectQueue.push([])
     updateReturningQueue.push([{ id: INVITE_ID }])
 
@@ -841,6 +849,8 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
     selectQueue.push([{ ...placeholderInvite, placeholderUserId: `ph-1` }])
     selectQueue.push([])
     selectQueue.push([{ id: WS, name: `Acme` }])
+    // The invite's maker still owns the team.
+    selectQueue.push([{ id: `maker-row` }])
     updateReturningQueue.push([])
 
     await expect(caller().accept({ token: `tok` })).rejects.toThrow(/already been used/)
@@ -852,6 +862,8 @@ describe(`teamInvites.accept — placeholder invites (EXP-630)`, () => {
     ])
     selectQueue.push([])
     selectQueue.push([{ id: WS, name: `Acme` }])
+    // The invite's maker still owns the team.
+    selectQueue.push([{ id: `maker-row` }])
     await expect(caller().accept({ token: `tok` })).rejects.toThrow(/already been used/)
   })
 })
@@ -930,6 +942,8 @@ describe(`teamInvites.accept — onboarding stamp (EXP-188)`, () => {
     selectQueue.push([validInvite])
     selectQueue.push([])
     selectQueue.push([{ id: WS, name: `Acme` }])
+    // The invite's maker still owns the team.
+    selectQueue.push([{ id: `maker-row` }])
     // Consuming the single-use invite succeeds.
     updateReturningQueue.push([{ id: INVITE_ID }])
 

@@ -37,7 +37,7 @@ import {
   findActiveSubscriptionsForTeams,
   type CancellableSubscription,
 } from "@/lib/billing/creem-subscriptions"
-import { deletePlaceholdersIfOrphaned } from "@/lib/placeholder-members"
+import { deletePlaceholdersIfOrphaned, seatInvitedAsMembers } from "@/lib/placeholder-members"
 import {
   ANONYMIZED_MENTION_HANDLE,
   replaceMentionTokens,
@@ -126,6 +126,16 @@ async function readMemberships(tx: Tx, userId: string): Promise<MembershipRow[]>
     .where(inArray(teamMembers.teamId, myTeamIds))
 }
 
+/** The person's ownerships end one after the other with every other change of
+ *  a role or a leave there (`lockTeamMembers`, lib/trpc/team-members.ts), and
+ *  their own seat comes before anybody else's, as everywhere. */
+async function lockOwnerSeats(tx: Tx, userId: string): Promise<void> {
+  await tx.execute(sql`
+    SELECT pg_advisory_xact_lock(hashtext('team_members:' || owned.team_id))
+    FROM (SELECT team_id FROM team_members WHERE user_id = ${userId} AND role = 'owner' ORDER BY team_id) owned`)
+  await tx.execute(sql`SELECT id FROM team_members WHERE user_id = ${userId} AND role = 'owner' ORDER BY id FOR UPDATE`)
+}
+
 /** Until the transaction ends nobody can join `teamIds`, take over a
  *  placeholder's seat there or sign in as one. Whoever was faster is read as
  *  a real member afterwards; one statement per lock, so each sees what the
@@ -191,6 +201,7 @@ export async function guardAndCleanupTeamsForUserDeletion(
   /** #EXP-2335: each ended session's kill reason (the relay fan-out after commit). */
   endedKillReasons: Map<string, string>
 }> {
+  await lockOwnerSeats(tx, userId)
   let memberships = await readMemberships(tx, userId)
   let { stranded, solo } = classifyTeamsForUserDeletion(memberships, userId)
   // Only the teams about to go are locked (a shared one stays writable), and
@@ -221,6 +232,13 @@ export async function guardAndCleanupTeamsForUserDeletion(
       code: `BAD_REQUEST`,
       message: `${subject} the only owner of ${names}, which still ${rows.length === 1 ? `has` : `have`} other members. Transfer ownership or remove those members ${tail}.`,
     })
+  }
+
+  // Whom they invited as an owner and who has not joined stays as a member
+  // where another owner has; with none, the team is that person's to take over.
+  const joinedOwner = (teamId: string) => memberships.some((row) => row.teamId === teamId && row.userId !== userId && row.role === `owner` && !row.placeholder)
+  for (const row of memberships) {
+    if (row.userId === userId && row.role === `owner` && joinedOwner(row.teamId)) await seatInvitedAsMembers(tx, row.teamId, userId)
   }
 
   // EXP-445/1291: sessions that span TWO accounts — the requester who

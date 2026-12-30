@@ -61,6 +61,9 @@ async function assertCanManageMembers(userId: string, teamId: string) {
   await assertTeamMember(userId, teamId, [`owner`])
 }
 
+const ownerSeat = (teamId: string, userId: string) =>
+  and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, userId), eq(teamMembers.role, `owner`))
+
 // The invite `token` is a single-use BEARER SECRET: accept() is not
 // recipient-bound and grants membership at the invite's role, so whoever
 // reads a pending token can join (or escalate, for owner invites). It is
@@ -533,6 +536,18 @@ export const teamInvitesRouter = router({
           return { team, alreadyMember: true }
         }
 
+        // The link stands as long as its maker owns the team. The row stays
+        // locked, so a removal at the same moment comes before or after.
+        const [maker] = await tx
+          .select({ id: teamMembers.id })
+          .from(teamMembers)
+          .where(ownerSeat(invite.teamId, invite.invitedById))
+          .limit(1)
+          .for(`share`)
+        if (!maker) {
+          throw new TRPCError({ code: `BAD_REQUEST`, message: `Invite has expired` })
+        }
+
         // EXP-630: an invite bound to a placeholder member is CLAIMED, not
         // joined — the roster row exists already. From another account the
         // placeholder's attributions and seat move here; the placeholder
@@ -711,6 +726,7 @@ export const teamInvitesRouter = router({
           role: teamInvites.role,
           acceptedAt: teamInvites.acceptedAt,
           expiresAt: teamInvites.expiresAt,
+          createdAt: teamInvites.createdAt,
           teamName: teams.name,
           // #EXP-2277 (team-setup.json JOIN): the preview card's mark,
           // invited-by line and members' AvatarGroup. The token is already a
@@ -728,16 +744,19 @@ export const teamInvitesRouter = router({
       }
 
       const roster = await ctx.db
-        .select({ id: users.id, name: users.name, image: users.image })
+        .select({ id: users.id, name: users.name, image: users.image, role: teamMembers.role })
         .from(teamMembers)
         .innerJoin(users, eq(users.id, teamMembers.userId))
         .where(and(eq(teamMembers.teamId, invite.teamId), isNull(users.placeholderAt)))
         .orderBy(asc(users.name))
-      const { invitedById, ...rest } = invite
+      const { invitedById, createdAt, ...rest } = invite
+      const maker = roster.find((m) => m.id === invitedById)
       return {
         invite: {
           ...rest,
-          inviterName: roster.find((m) => m.id === invitedById)?.name ?? null,
+          // As `accept` reads it: the link ended with its maker's ownership.
+          expiresAt: rest.acceptedAt || maker?.role === `owner` ? rest.expiresAt : createdAt,
+          inviterName: maker?.name ?? null,
           memberCount: roster.length,
           members: roster.slice(0, 5).map((m) => ({ name: m.name, image: m.image })),
         },
