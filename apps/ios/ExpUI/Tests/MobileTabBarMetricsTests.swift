@@ -14,7 +14,7 @@ final class MobileTabBarMetricsTests: XCTestCase {
         XCTAssertEqual(PhoneDockMetrics.label, 11)
         XCTAssertEqual(PhoneDockMetrics.gap, 4)
         XCTAssertEqual(PhoneDockMetrics.disc, 60)
-        XCTAssertEqual(PhoneDockMetrics.mark, 50)
+        XCTAssertEqual(PhoneDockMetrics.mark, 32)
         XCTAssertEqual(PhoneDockMetrics.raise, 16)
         XCTAssertEqual(PhoneDockMetrics.ring, 4)
         XCTAssertEqual(PhoneDockMetrics.glow, 26)

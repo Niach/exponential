@@ -149,9 +149,8 @@ pub(crate) fn scrim_band(flush_top: bool) -> Div {
         .bg(scrim_ground())
 }
 
-/// EXP-1271 — the panel's own ground mid-page (opaque): what the mark's
-/// cut stripes paint in where it sits on the page itself (the composer's
-/// STARTING row).
+/// The panel's own ground mid-page (opaque): what the composer's bottom row
+/// fades into.
 pub(crate) fn page_ground() -> Hsla {
     panel_fill_at(0.5)
 }

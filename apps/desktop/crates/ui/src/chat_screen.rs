@@ -3277,7 +3277,6 @@ impl ChatScreenView {
                     crate::feedback::TEST_ID_STARTING,
                     &starting.device,
                     starting.since,
-                    crate::surface::page_ground(),
                     cx,
                 ))
                 .into_any_element()),

@@ -249,6 +249,7 @@ let shareExtensionSources: SourceFilesList = [
     "ExpCore/Sources/Domain/AgentComposerPrompt.swift",
     "ExpCore/Sources/Domain/HomeGreeting.swift",
     "ExpCore/Sources/Domain/FeedbackStates.swift",
+    "ExpCore/Sources/Domain/LogoMark.generated.swift",
     "ExpCore/Sources/SteerImageMessage.swift",
     // #EXP-1841: SteerImageMessage's marker edits forward to THE strip logic.
     "ExpCore/Sources/Domain/ComposerAttachments.swift",

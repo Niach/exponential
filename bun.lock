@@ -471,7 +471,9 @@
       "name": "@exp/icons",
       "version": "0.0.0",
       "devDependencies": {
+        "@resvg/resvg-js": "^2.6.2",
         "lucide-react": "^0.544.0",
+        "sharp": "^0.35.5",
       },
     },
     "packages/licenses": {

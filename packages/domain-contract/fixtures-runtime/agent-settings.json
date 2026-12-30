@@ -390,6 +390,7 @@
       },
       "inset": 16,
       "size": 60,
+      "mark": 32,
       "entrance": {
         "durationMs": 700,
         "riseY": 12,

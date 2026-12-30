@@ -631,8 +631,9 @@ pub fn visible_agent(role: Option<&str>, owner_id: Option<&str>, me: Option<&str
 pub struct AssistantFabSpec {
     pub copy: AssistantFabCopy,
     pub widget: AssistantWidgetSpec,
-    /// #EXP-1876: the FAB circle (the mark fills it, no padding).
+    /// The FAB circle, and the brand mark on it (#EXP-3002).
     pub size: f32,
+    pub mark: f32,
     /// The FAB's distance from the content card's bottom-right corner.
     pub inset: f32,
     /// #EXP-1860: the card's bottom-right square the FAB owns (inset + size +
@@ -2288,7 +2289,7 @@ mod tests {
         assert_eq!(fab.copy.maximize, "Open full chat");
         assert_eq!(fab.copy.minimize, "Minimize");
         assert_eq!((fab.widget.min.width, fab.widget.min.height, fab.widget.radius), (480., 560., 16.));
-        assert_eq!((fab.inset, fab.size, fab.toast_lift), (16., 60., 84.));
+        assert_eq!((fab.inset, fab.size, fab.mark, fab.toast_lift), (16., 60., 32., 84.));
         // #EXP-1860: the corner the FAB owns = inset + the circle + inset.
         assert_eq!(fab.clearance, fab.inset * 2. + fab.size);
         assert_eq!((fab.entrance.duration_ms, fab.entrance.rise_y, fab.entrance.reduced_motion.fade_ms), (700, 12., 150));

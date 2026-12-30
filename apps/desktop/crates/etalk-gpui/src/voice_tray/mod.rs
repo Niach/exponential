@@ -1160,14 +1160,14 @@ mod tests {
     }
 
     #[test]
-    fn the_windows_icon_carries_a_dark_ring() {
-        let svg = etalk::tray_svg::ringed(&String::from_utf8_lossy(ICON_SVG));
+    fn the_windows_icon_carries_a_dark_plate() {
+        let svg = etalk::tray_svg::plated(&String::from_utf8_lossy(ICON_SVG));
         let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).unwrap();
         let mut pixmap = resvg::tiny_skia::Pixmap::new(64, 64).unwrap();
         let scale = 64.0 / tree.size().width();
         resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
         let dark = pixmap.pixels().iter().filter(|pixel| pixel.alpha() > 200 && pixel.red() < 80).count();
-        assert!(dark > 50, "the ring reads on a light taskbar ({dark} dark pixels)");
+        assert!(dark > 50, "the plate reads on a light taskbar ({dark} dark pixels)");
     }
 
     #[test]

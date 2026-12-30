@@ -3,32 +3,26 @@ import SwiftUI
 import XCTest
 @testable import ExpUI
 
-// EXP-1259 D8.4: the mark's pixels. The loop's phase 0 is a plain disc, so a
+// EXP-1259 D8.4: the mark's pixels. The loop's phase 0 is the faint logo alone, so a
 // mark that does not move (Reduce Motion, `animated: false`, a capture, a
 // timeline frozen on its first frame) must paint the static logo instead.
 @MainActor
 final class FeedbackMarkRenderTests: XCTestCase {
     private static let size: CGFloat = 100
 
-    /// Inside a radius of 40 of the 50 disc: the antialiased rim never counts.
-    private static let probeRadius: Double = 40
-
-    /// Pixels inside the disc that a cut cleared, rendered at 1x. ImageRenderer
-    /// now and then hands back a blank image for a Canvas (release-suite run
-    /// 47663299703: the reference logo came back 5024 = every probed pixel
-    /// clear), and no mark under test is ever the empty disc, so a blank
-    /// render is drawn again, up to three times.
-    private func clearedPixels(_ view: some View) throws -> Int {
-        let blank = Int((Double.pi * Self.probeRadius * Self.probeRadius).rounded(.down)) - 30
-        var cleared = 0
+    /// Solid pixels of a view, rendered at 1x. ImageRenderer now and then
+    /// hands back a blank image for a Canvas (release-suite run 47663299703);
+    /// a blank render is drawn again, up to three times.
+    private func solidPixels(_ view: some View) throws -> Int {
+        var solid = 0
         for _ in 0..<3 {
-            cleared = try renderClearedPixels(view)
-            if cleared < blank { break }
+            solid = try renderSolidPixels(view)
+            if solid > 0 { break }
         }
-        return cleared
+        return solid
     }
 
-    private func renderClearedPixels(_ view: some View) throws -> Int {
+    private func renderSolidPixels(_ view: some View) throws -> Int {
         let renderer = ImageRenderer(content: view.frame(width: Self.size, height: Self.size))
         renderer.scale = 1
         let image = try XCTUnwrap(renderer.cgImage)
@@ -40,36 +34,25 @@ final class FeedbackMarkRenderTests: XCTestCase {
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ))
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        var cleared = 0
-        let center = Double(width) / 2
-        for y in 0..<height {
-            for x in 0..<width {
-                let dx = Double(x) + 0.5 - center
-                let dy = Double(y) + 0.5 - center
-                guard dx * dx + dy * dy < Self.probeRadius * Self.probeRadius else { continue }
-                if bytes[(y * width + x) * 4 + 3] < 128 { cleared += 1 }
-            }
-        }
-        return cleared
+        return stride(from: 3, to: bytes.count, by: 4).filter { bytes[$0] >= 128 }.count
     }
 
-    func testPhaseZeroIsThePlainDisc() throws {
-        XCTAssertEqual(try clearedPixels(MarkCanvas(color: .white, spans: FeedbackStates.Mark.spans(phase: 0))), 0)
+    func testPhaseZeroIsTheFaintLogoAlone() throws {
+        XCTAssertEqual(try solidPixels(MarkCanvas(color: .white, spans: FeedbackStates.Mark.spans(phase: 0))), 0)
     }
 
     func testANonAnimatingMarkIsTheStaticLogo() throws {
-        let logo = try clearedPixels(MarkCanvas(color: .white, spans: FeedbackStates.Mark.staticSpans))
-        // Three whole cuts, each ~6 wide across most of the disc.
-        XCTAssertGreaterThan(logo, 900)
-        // ...and never the whole disc (a blank render).
-        XCTAssertLessThan(logo, 2500)
-        XCTAssertEqual(try clearedPixels(FeedbackMark(size: Self.size, animated: false)), logo)
+        let logo = try solidPixels(MarkCanvas(color: .white))
+        // Both blades: about a third of the square.
+        XCTAssertGreaterThan(logo, 2500)
+        XCTAssertLessThan(logo, 4500)
+        XCTAssertEqual(try solidPixels(FeedbackMark(size: Self.size, animated: false)), logo)
     }
 
     /// A snapshot of an animating mark is its first frame, which is the loop
-    /// at rest: the static logo, never the plain disc.
+    /// at rest: the static logo, never the faint track alone.
     func testTheAnimatedMarksFirstFrameIsTheStaticLogo() throws {
-        let logo = try clearedPixels(MarkCanvas(color: .white, spans: FeedbackStates.Mark.staticSpans))
-        XCTAssertEqual(try clearedPixels(FeedbackMark(size: Self.size)), logo)
+        let logo = try solidPixels(MarkCanvas(color: .white))
+        XCTAssertEqual(try solidPixels(FeedbackMark(size: Self.size)), logo)
     }
 }
