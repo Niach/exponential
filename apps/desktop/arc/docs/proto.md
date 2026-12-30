@@ -476,8 +476,10 @@ Amendments 11 (#ARC-18). Vectors:
 When the phone is not the endpoint, it relays between the ARC and the
 runner. The envelope is CBOR
 `{1: ARC ed25519_pk (bstr 32), 2: link kind (2 HANDSHAKE | 3 SEALED | 5 LOCAL | 6 DISPLAY | 7 SEALED_AUDIO), 3: bytes, 4: screen (true, optional)}`,
-where `bytes` is the reassembled link message body. SEALED_AUDIO goes on
-eNet's `call` channel (datagrams); everything else goes on `chat`. The
+where `bytes` is the reassembled link message body. SEALED_AUDIO goes from
+the phone to the runner on eNet's `call` channel (datagrams); everything else
+goes on `chat`, also the runner's SEALED_AUDIO (#ARC-128): neither the phone
+nor the ARC puts speech back in order. A phone takes it on both. The
 phone routes by link kind and never decrypts. `screen` (amendments 31) = the
 SEALED bytes are a [SCREEN](#screens-in-the-session): the phone writes them on
 the display characteristic. It means nothing with another kind, and any value but
