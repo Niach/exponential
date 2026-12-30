@@ -368,9 +368,10 @@ pub fn owns(model_id: &str, report_kind: Option<&str>) -> bool {
     model_id == runtime::ITEM_ID || report_kind == Some("ui")
 }
 
-/// ONE completion of the imported model `id` as it is ([`crate::weights`]).
+/// ONE completion of the model `id` ([`crate::weights`]): a base with our
+/// adapter for it, as it is listed; any other model as it is.
 pub fn complete(data_dir: &Path, id: &str, arguments: &Value, pass: Pass<'_>, timeout: Duration, warm: Duration) -> Result<String, String> {
-    crate::weights::complete(data_dir, id, false, arguments, pass, timeout, warm)
+    crate::weights::complete(data_dir, id, base::find(id).is_some(), arguments, pass, timeout, warm)
 }
 
 /// The request of one pass (prompt, grammar, sampling).
@@ -487,6 +488,8 @@ mod tests {
         let spec = store::ImportSpec { id: "qwen3.5-4b".into(), name: "Qwen3.5 4B".into(), ..Default::default() };
         store::import(&data, &model, &spec, |_| {}).unwrap();
         assert_eq!((ui(&data), offered(&data), availability(&data).0), (vec![], false, vec![]), "the base alone is not shown");
+        let ask = || complete(&data, "qwen3.5-4b", &serde_json::json!({"request": "A login form"}), Pass::Draft { attempt: 0 }, Duration::from_secs(1), Duration::ZERO);
+        assert!(ask().unwrap_err().contains("no adapter"), "never drawn with the base alone");
         store::remove(&data, "qwen3.5-4b").unwrap();
         assert!(!store::model_dir(&data, "qwen3.5-4b").unwrap().exists());
 
@@ -500,6 +503,7 @@ mod tests {
         store::import(&data, &model, &spec, |_| {}).unwrap();
         assert_eq!(ui(&data), [("qwen3.5-4b".to_string(), "installed".to_string(), None)], "no other device pulls it from here");
         assert_eq!((crate::weights::list(&data), availability(&data).0), (vec![("qwen3.5-4b".to_string(), true)], vec!["qwen3.5-4b".to_string()]));
+        assert!(ask().unwrap_err().contains("no local runtime"), "with the adapter only the runtime is missing here");
         store::remove(&data, "qwen3.5-4b").unwrap();
         assert_eq!(ui(&data), waits, "the adapter stays, the Download is back");
         set_runtime_live(RuntimeLive::Idle);
