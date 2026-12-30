@@ -366,7 +366,12 @@ After both HELLOs the phone sends `time`, `cert`, `revoked`, `trust`
 
 ARC → phone:
 
-- `battery {pct: uint, charging: bool}`
+- `battery {pct: uint, charging: bool}`: once per connection, then when `pct`
+  moved by 2 or `charging` changed, else every 5 minutes; not for a new session
+  on a standing connection. From amendments 33 the endpoint gets it too: the
+  phone keeps each ARC's last one and sends it again on every new connection to
+  the endpoint, as it does with `settings`. The endpoint only shows it (the ARC
+  doesn't sign it) and forgets it with the phone.
 - `status {endpoint: bstr 32 | null, sealed: bool, reason?: text}`:
   `reason` only when `sealed` is false because the endpoint was refused:
   `cert_layout` | `cert_user` | `cert_key` | `cert_sig` | `cert_caps` |
@@ -476,8 +481,10 @@ Amendments 11 (#ARC-18). Vectors:
 When the phone is not the endpoint, it relays between the ARC and the
 runner. The envelope is CBOR
 `{1: ARC ed25519_pk (bstr 32), 2: link kind (2 HANDSHAKE | 3 SEALED | 5 LOCAL | 6 DISPLAY | 7 SEALED_AUDIO), 3: bytes, 4: screen (true, optional)}`,
-where `bytes` is the reassembled link message body. SEALED_AUDIO goes on
-eNet's `call` channel (datagrams); everything else goes on `chat`. The
+where `bytes` is the reassembled link message body. SEALED_AUDIO goes from
+the phone to the runner on eNet's `call` channel (datagrams); everything else
+goes on `chat`, also the runner's SEALED_AUDIO (#ARC-128): neither the phone
+nor the ARC puts speech back in order. A phone takes it on both. The
 phone routes by link kind and never decrypts. `screen` (amendments 31) = the
 SEALED bytes are a [SCREEN](#screens-in-the-session): the phone writes them on
 the display characteristic. It means nothing with another kind, and any value but
@@ -493,6 +500,7 @@ too, and the phone enforces their direction:
 | 5 LOCAL `display.clear` | forwarded | dropped |
 | 5 LOCAL `display.refresh` | dropped | forwarded unchanged, every key included (the ARC asks for a keyframe) |
 | 5 LOCAL `settings` | dropped | forwarded, and the app gets it too (amendments 13: the endpoint speaks in the ARC's `lang` and `voice`) |
+| 5 LOCAL `battery` | dropped | forwarded, and the app gets it too (amendments 33: the computer shows how full the ARC is) |
 | any other LOCAL | dropped | dropped |
 
 `relay::{Envelope, Channel, Direction, forwards, kind_forwards}`. Vectors:

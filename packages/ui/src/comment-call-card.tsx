@@ -66,7 +66,7 @@ export function CommentCallCard({
     <div
       data-testid="comment-call-card"
       className={cn(
-        `min-w-0 overflow-clip rounded-lg border border-glass-stroke-card bg-glass-row p-3 text-xs`,
+        `min-w-0 overflow-clip rounded-lg border border-glass-stroke-card bg-glass-group p-3 text-xs`,
         className
       )}
     >

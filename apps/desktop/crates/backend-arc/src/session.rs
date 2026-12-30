@@ -70,6 +70,11 @@ pub trait Trust: Send + Sync {
     fn is_phone(&self, _endpoint: &str) -> bool {
         false
     }
+
+    /// How `endpoint` is reached now, for the log: `direct` or `relay`.
+    fn path(&self, _endpoint: &str) -> Option<&'static str> {
+        None
+    }
 }
 
 /// What an envelope from the relay did.

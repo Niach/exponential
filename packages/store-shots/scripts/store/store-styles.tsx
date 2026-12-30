@@ -311,7 +311,7 @@ function Headline({
 function Wordmark({ logo, size, label, fg, muted }: { logo: string; size: number; label?: string; fg: string; muted?: string }) {
   return (
     <div style={{ display: `flex`, alignItems: `center`, gap: `${Math.round(size * 0.34)}px` }}>
-      <img src={logo} style={{ width: `${size}px`, height: `${size}px`, borderRadius: `9999px`, display: `block` }} />
+      <img src={logo} style={{ width: `${size}px`, height: `${size}px`, display: `block` }} />
       {label ? (
         <span
           style={{

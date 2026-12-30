@@ -226,10 +226,11 @@ object SessionScreen {
 
     /** The ×4 ALGORITHM (`$comment`); [kind] / [requested] / [open] are wire
      *  values (anything unknown falls back as the fixture says). */
-    fun screen(kind: String?, wide: Boolean, requested: String?, open: String?, counts: Counts): Screen =
-        screen(Kind.of(kind), wide, requested, open, counts)
+    fun screen(kind: String?, wide: Boolean, requested: String?, open: String?, counts: Counts, blank: Boolean = false): Screen =
+        screen(Kind.of(kind), wide, requested, open, counts, blank)
 
-    fun screen(kind: Kind, wide: Boolean, requested: String?, open: String?, counts: Counts): Screen {
+    /** [blank] (#EXP-2999) = an app with no version yet: its wide Preview is the chat alone. */
+    fun screen(kind: Kind, wide: Boolean, requested: String?, open: String?, counts: Counts, blank: Boolean = false): Screen {
         val spec = KINDS.getValue(kind)
         // #EXP-1834: a counted tab with nothing in it is disabled, never opened.
         fun empty(tab: Tab): Boolean = tab in COUNTED && when (tab) {
@@ -267,7 +268,7 @@ object SessionScreen {
         val layout = when {
             opened != null -> Layout.Item
             active == Tab.Chat -> Layout.Chat
-            wide && active == spec.besideTab -> Layout.Beside
+            wide && active == spec.besideTab -> if (blank) Layout.Chat else Layout.Beside
             else -> Layout.Tab
         }
         return Screen(tabs, active, spec.settings, spec.details, opened, layout)

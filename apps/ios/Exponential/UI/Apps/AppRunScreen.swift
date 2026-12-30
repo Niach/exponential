@@ -196,7 +196,7 @@ struct AppRunScreen: View {
         case .export: exportOpen = model.app.map { $0.publishedVersion > 0 } ?? false
         case .delete: deleteOpen = model.canManage(userId: deps.auth.userId(forAccountId: accountId))
         // The editor's menu only.
-        case .publish, .versions, .settings: break
+        case .versions, .settings: break
         }
     }
 

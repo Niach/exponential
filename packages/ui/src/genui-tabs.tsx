@@ -17,6 +17,7 @@ import { BOARD_ICON_COMPONENTS } from "./board-icons"
 import { cn } from "./cn"
 import { ExponentialLogo } from "./exponential-logo"
 import { ICON_COMPONENTS } from "./icons.generated"
+import { useColorMode } from "./color-mode"
 
 // #EXP-2696: THE genUI Tabs on the web, hosted like the app's
 // `genui-select.tsx` hosts the Select: the host hands in the headers and the value and gets the
@@ -340,5 +341,5 @@ function TabsSurface({
     }),
     []
   )
-  return <ExponentialSurface key={epoch} surface={surface} host={host} theme={DEFAULT_THEME_ID} mode="dark" width="auto" />
+  return <ExponentialSurface key={epoch} surface={surface} host={host} theme={DEFAULT_THEME_ID} mode={useColorMode()} width="auto" />
 }

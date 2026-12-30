@@ -2935,7 +2935,7 @@ export const devicesRouter = router({
       const result = await ctx.db.transaction(async (tx) => {
         const merged = await mergeDevicesInTx(tx, userId, input, now)
         // #EXP-2934: the caller is the app, a viewer from now on: its sign-in
-        // stays when the leftover goes and ends with the computer.
+        // ends with the computer, and stays when the app removes the leftover.
         if (merged.status === `merged`) {
           await noteMergedSignInInTx(tx, userId, [input.from, input.into], ctx.session.session?.id)
         }
@@ -3008,7 +3008,7 @@ export const devicesRouter = router({
         // delete unbinds them), flagged once the row is gone.
         const read = await rootsHeldBy(tx, { deviceRowIds: [row.id] })
         // #EXP-2934: its sign-ins, keys and installs end with it.
-        await cutOffDeviceInTx(tx, { userId, deviceId: input.deviceId, rowId: row.id, lastSeenAt: row.lastSeenAt })
+        await cutOffDeviceInTx(tx, { userId, deviceId: input.deviceId, rowId: row.id, lastSeenAt: row.lastSeenAt }, ctx.session.session?.id ?? null)
         await tx.delete(devices).where(eq(devices.id, row.id))
         await dropNonReaderKeysInTx(tx, read)
         await tx

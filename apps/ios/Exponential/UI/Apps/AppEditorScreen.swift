@@ -25,11 +25,14 @@ import SwiftUI
 ///   template (`AppPreview`; eApps V1 #VAPP-210: the head while my editor
 ///   session is live or nothing is published, else the published one); a
 ///   version previewed from the Versions sheet re-renders with the
-///   `Viewing v{n}` banner + Publish (not on the published version) +
-///   Restore (not on the head; a NEW head, toast `copy.restored`) + Current.
+///   `Viewing v{n}` banner: Exit preview at its end, under it Publish (not
+///   on the published version) + Restore (not on the head; a NEW head, toast
+///   `copy.restored`).
 ///
 /// eApps V1: Publish is the menu's FIRST item while `Apps.canPublish` and I
 /// may write the app: `apps.publish {id, number}`, toast `copy.publishedToast`.
+/// #EXP-2999: every Publish names its version, and the number a press sends
+/// is the one its label shows (`ChatMenuSheet.Entry.publishDraft`).
 /// * Data (VAPP-178, app-records.json `dataTab`) = the app's records
 ///   (`AppDataTab`): the kind picker + Add record, one grouped list, the
 ///   form as a sheet.
@@ -41,10 +44,11 @@ import SwiftUI
 ///   `…`'s page (`AppSettingsPage`).
 ///
 /// VAPP-176 a DRAFT (no version yet, New app's "Untitled app") opens on
-/// Chat; while its chat is empty the page-size empty state
-/// `copy.starterTitle` offers one pill per `copy.starters` entry, a tap
-/// SENDS that text as the first message (the composer's own first-send
-/// path), and the composer opens focused with `copy.draftPlaceholder`.
+/// Chat; while its chat is empty the pane is THE START (#EXP-2999): one
+/// column of `copy.starterTitle`, the composer (focused, with
+/// `copy.draftPlaceholder`), one pill per `copy.starters` entry (a tap SENDS
+/// that text as the first message, the composer's own first-send path) and
+/// the template pill.
 /// The editor keys the app by ID, so a draft's slug change (the agent
 /// naming it) changes nothing here.
 ///
@@ -78,9 +82,10 @@ struct AppEditorScreen: View {
     @State private var menuOpen = false
     /// The menu's pick, run once its sheet has dismissed.
     @State private var pendingMenu: SessionScreen.MenuEntry?
-    /// #VAPP-256: the rollback the prompt asks about.
-    @State private var rollbackOpen = false
-    @State private var rollbackTarget = 0
+    /// The menu's Publish: the version its row named when it was tapped.
+    @State private var pendingPublish: Int?
+    /// #VAPP-256: the version the rollback prompt asks about.
+    @State private var rollbackTarget: Int?
     /// #EXP-1732: the `…`'s settings page on an editor with no session yet.
     @State private var settingsOpen = false
     /// VAPP-121: the Export sheet.
@@ -176,7 +181,11 @@ struct AppEditorScreen: View {
                 .sheet(isPresented: $menuOpen, onDismiss: runPendingMenu) {
                     if let app = model.app {
                         ChatMenuSheet(title: app.name, entries: shellMenuEntries(app)) { entry in
-                            if case let .screen(picked, _) = entry { pendingMenu = picked }
+                            switch entry {
+                            case let .publishDraft(number): pendingPublish = number
+                            case let .screen(picked, _): pendingMenu = picked
+                            default: break
+                            }
                             menuOpen = false
                         }
                     }
@@ -204,14 +213,14 @@ struct AppEditorScreen: View {
             Color.clear
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
-                .glassAlert(isPresented: $rollbackOpen) {
+                .glassAlert(item: $rollbackTarget) { target in
                     GlassAlert(
-                        title: Apps.Copy.rollbackTitle(rollbackTarget),
-                        message: Apps.Copy.rollbackBody(rollbackTarget),
+                        title: Apps.Copy.rollbackTitle(target),
+                        message: Apps.Copy.rollbackBody(target),
                         actions: [
                             GlassAlertAction("Cancel", role: .outline, isDefault: true, isCancel: true, id: "cancel") {},
-                            GlassAlertAction(Apps.Copy.publish, role: .primary, isDefault: false, id: "app-rollback-confirm") {
-                                if let app = model.app { publish(app, number: rollbackTarget) }
+                            GlassAlertAction(Apps.publishLabel(target), role: .primary, isDefault: false, id: "app-rollback-confirm") {
+                                if let app = model.app { publish(app, number: target) }
                             },
                         ]
                     )
@@ -247,9 +256,10 @@ struct AppEditorScreen: View {
             trailing: AnyView(AppOutboxPendingGlyph(appId: app.id)),
             menu: ChatEditorMenu(
                 title: app.name,
-                publish: canPublishHead(app),
+                publish: publishableHead(app),
                 export: app.headVersion > 0,
                 delete: model.canManage(userId: deps.auth.userId(forAccountId: accountId)),
+                onPublish: { number in publishDraft(number) },
                 onPick: { entry in
                     pendingMenu = entry
                     runPendingMenu()
@@ -259,9 +269,16 @@ struct AppEditorScreen: View {
         )
     }
 
-    /// eApps V1: Publish while the head is ahead and I may write the app.
-    private func canPublishHead(_ app: AppListEntry) -> Bool {
-        model.canWrite && Apps.canPublish(app.versions)
+    /// eApps V1: the head while it is ahead of the published version and I
+    /// may write the app; nil = no Publish.
+    private func publishableHead(_ app: AppListEntry) -> Int? {
+        model.canWrite && Apps.canPublish(app.versions) ? app.headVersion : nil
+    }
+
+    /// The menu's Publish, of the version its row named.
+    private func publishDraft(_ number: Int) {
+        guard let app = model.app, model.canWrite else { return }
+        requestPublish(app, number: number)
     }
 
     /// #FEED-239: THE session screen menu before the first message (no
@@ -270,10 +287,11 @@ struct AppEditorScreen: View {
         ChatMenuSheet.screenEntries(
             SessionScreen.menu(
                 kind: .app, phone: true, member: false, linkIssue: false, settings: true,
-                publish: canPublishHead(app), export: app.headVersion > 0,
+                publish: publishableHead(app) != nil, export: app.headVersion > 0,
                 delete: model.canManage(userId: deps.auth.userId(forAccountId: accountId))
             ),
-            kind: .app
+            kind: .app,
+            publishing: publishableHead(app)
         )
     }
 
@@ -330,7 +348,7 @@ struct AppEditorScreen: View {
             subtitleTone: tone,
             agentIcon: BoardTypeDisplay.iconName(for: app.glyph) ?? SessionTree.ListCopy.agentDefaultIcon,
             agentColor: app.color ?? AppGlyph.neutralColor,
-            titleAccessory: AnyView(AppVersionPill(app: app)),
+            titleAccessory: AnyView(AppVersionPill(app: app, editor: true)),
             onSubtitle: onSubtitle
         )
     }
@@ -368,85 +386,97 @@ struct AppEditorScreen: View {
     /// With an editor session the screen runs Compact / New conversation and
     /// App settings itself; before it, settings is this screen's page.
     private func runPendingMenu() {
+        if let number = pendingPublish {
+            pendingPublish = nil
+            publishDraft(number)
+        }
         guard let entry = pendingMenu else { return }
         pendingMenu = nil
         switch entry {
-        case .publish:
-            if let app = model.app, canPublishHead(app) { publish(app, number: app.headVersion) }
         case .settings:
             UIApplication.endEditing()
             settingsOpen = true
         case .export: exportOpen = model.app.map { $0.headVersion > 0 } ?? false
         case .delete: deleteOpen = model.canManage(userId: deps.auth.userId(forAccountId: accountId))
-        case .linkIssue, .compact, .newConversation, .details, .separator: break
+        // Publish rides `pendingPublish` with its version.
+        case .publish, .linkIssue, .compact, .newConversation, .details, .separator: break
         }
     }
 
     // MARK: - Chat
 
-    /// No session yet: the empty chat and THE floating composer whose send
-    /// opens the editor session. VAPP-176: a DRAFT's empty chat = the
-    /// page-size starter state, its composer focused.
+    /// No session yet: a DRAFT's THE START, else the empty chat over THE
+    /// floating composer; the first send opens the editor session.
     private func chatEmpty(_ app: AppListEntry) -> some View {
-        let draft = Apps.isDraft(headVersion: app.headVersion)
-        return ZStack {
+        ZStack {
             AppBackground()
-            if draft {
-                starters(app)
+            if Apps.isDraft(headVersion: app.headVersion) {
+                start(app)
             } else {
                 EmptyState(title: Apps.Copy.chatEmpty, icon: AppIcons.navApps, size: .list)
                     .padding(.horizontal, 24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .onTapGesture { UIApplication.endEditing() }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { firstComposer(app, isDraftApp: false) }
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            AppFirstMessageComposer(
-                draft: firstDraft,
-                deviceId: model.deviceId,
-                deviceMenu: model.deviceMenu,
-                picks: picks,
-                teamId: app.teamId,
-                isDraftApp: draft
-            )
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Apps.TestIds.chat)
     }
 
-    /// VAPP-176: `copy.starterTitle` with one action pill per starter; a
-    /// tap sends its text as the first message (disabled without a device,
-    /// like the composer). Scrolls when the keyboard leaves it no room.
-    private func starters(_ app: AppListEntry) -> some View {
+    private func firstComposer(_ app: AppListEntry, isDraftApp: Bool) -> some View {
+        AppFirstMessageComposer(
+            draft: firstDraft,
+            deviceId: model.deviceId,
+            deviceMenu: model.deviceMenu,
+            picks: picks,
+            teamId: app.teamId,
+            isDraftApp: isDraftApp
+        )
+    }
+
+    /// #EXP-2999 (apps.json THE START): a blank app before its first message:
+    /// ONE column, centred while it fits: `copy.starterTitle`, THE composer
+    /// under it, one action pill per starter (a tap sends its text as the
+    /// first message; disabled without a device, like the composer), then the
+    /// template pill on its own line. Scrolls when the keyboard leaves it no
+    /// room.
+    private func start(_ app: AppListEntry) -> some View {
         let sending = firstDraft?.steerSending ?? false
         let enabled = model.deviceId != nil && firstDraft != nil && !sending
-        let pills = Apps.Copy.starters.map { text in
-            GlassPill(text, size: .md, mode: .action { sendStarter(text) }, enabled: enabled)
-                .accessibilityIdentifier(Apps.TestIds.starter)
-        }
-        // VAPP-234: never disabled (an import needs no device).
-        let fromTemplate = GlassPill(AppTemplates.Copy.fromTemplate, size: .md, mode: .action {
-            UIApplication.endEditing()
-            importing = true
-        })
-        .accessibilityIdentifier(AppTemplates.TestIds.fromTemplate)
         return GeometryReader { geometry in
             ScrollView {
-                EmptyState(title: Apps.Copy.starterTitle, icon: AppIcons.navApps, size: .page) {
-                    ViewThatFits(in: .horizontal) {
-                        VStack(spacing: 8) {
-                            HStack(spacing: 8) { pills[0]; pills[1] }
-                            HStack(spacing: 8) { pills[2]; pills[3] }
-                            fromTemplate
-                        }
-                        VStack(spacing: 8) {
-                            ForEach(pills.indices, id: \.self) { pills[$0] }
-                            fromTemplate
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(Apps.Copy.starterTitle)
+                        .font(.expTitle2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .accessibilityAddTraits(.isHeader)
+                    firstComposer(app, isDraftApp: true)
+                    FlowLayout(spacing: 8, lineSpacing: 8) {
+                        ForEach(Apps.Copy.starters, id: \.self) { text in
+                            GlassPill(text, size: .md, mode: .action { sendStarter(text) }, enabled: enabled)
+                                .accessibilityIdentifier(Apps.TestIds.starter)
                         }
                     }
+                    // VAPP-234: never disabled (an import needs no device).
+                    GlassPill(AppTemplates.Copy.fromTemplate, size: .md, mode: .action {
+                        UIApplication.endEditing()
+                        importing = true
+                    })
+                    .accessibilityIdentifier(AppTemplates.TestIds.fromTemplate)
                 }
+                .frame(maxWidth: Apps.Start.maxWidth, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 24)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(Apps.TestIds.start)
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { UIApplication.endEditing() }
+                }
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -492,22 +522,47 @@ struct AppEditorScreen: View {
             AppBackground()
             VStack(spacing: 12) {
                 if let viewing {
-                    HStack(spacing: 8) {
-                        Text(Apps.Copy.viewing(viewing))
-                            .font(.expSubheadline.weight(.medium))
-                            .foregroundStyle(.white)
-                        Spacer(minLength: 8)
-                        if canWrite, viewing != app.publishedVersion {
-                            // #EXP-2429: not primary; the screen's one primary is the header's Publish (×4).
-                            GlassPill(Apps.Copy.publish, mode: .action { requestPublish(app, number: viewing) }, enabled: publishing == nil)
-                                .accessibilityIdentifier("app-editor-viewing-publish")
+                    // #EXP-2999: which version, the way back, then what can be done with it.
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            AppIcon(AppIcons.uiHistory, size: AppIcon.Size.small)
+                                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                            Text(Apps.Copy.viewing(viewing))
+                                .font(.expSubheadline.weight(.medium))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button { self.viewing = nil } label: {
+                                Text(Apps.Copy.exitPreview)
+                                    .font(.expSubheadline.weight(.medium))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, GlassPillTokens.horizontalPaddingMd)
+                                    .frame(height: GlassPillTokens.heightMd)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier(Apps.TestIds.exitPreview)
                         }
-                        if canWrite, viewing != app.headVersion {
-                            GlassPill(Apps.Copy.restore, mode: .action { restore(app, number: viewing) }, enabled: !restoring)
-                                .accessibilityIdentifier("app-editor-restore")
+                        if canWrite, viewing != app.publishedVersion || viewing != app.headVersion {
+                            FlowLayout(spacing: 8, lineSpacing: 8) {
+                                if viewing != app.publishedVersion {
+                                    // #EXP-2429: outline; the screen's one primary is the header's Publish (×4).
+                                    GlassSubmitButton(
+                                        Apps.publishLabel(viewing), enabled: publishing == nil || publishing == viewing,
+                                        loading: publishing == viewing, small: true, outline: true
+                                    ) { requestPublish(app, number: viewing) }
+                                        .accessibilityIdentifier("app-editor-viewing-publish")
+                                }
+                                if viewing != app.headVersion {
+                                    GlassSubmitButton(
+                                        Apps.restoreLabel(viewing), loading: restoring, small: true, outline: true
+                                    ) { restore(app, number: viewing) }
+                                        .accessibilityIdentifier("app-editor-restore")
+                                }
+                            }
                         }
-                        GlassPill(Apps.Copy.head, mode: .action { self.viewing = nil })
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .glassRow()
@@ -516,7 +571,7 @@ struct AppEditorScreen: View {
                 }
                 // A grant is about the version it was made on (`grantVersion`):
                 // any other previews asking for everything.
-                AppPreview(envelopeJSON: shownEnvelope(app), appId: app.id, teamId: app.teamId, grants: number == Apps.grantVersion(app.versions), readOnly: access == "read", migrateFrom: migrateFrom(app, shown: number), screen: $screenRequest, glyph: app.glyph)
+                AppPreview(envelopeJSON: shownEnvelope(app), appId: app.id, teamId: app.teamId, grants: number == Apps.grantVersion(app.versions), readOnly: access == "read", migrateFrom: migrateFrom(app, shown: number), screen: $screenRequest, glyph: app.glyph, needsUpdate: Apps.needsUpdateLabel(number))
             }
             .padding(16)
         }
@@ -575,7 +630,6 @@ struct AppEditorScreen: View {
             return
         }
         rollbackTarget = number
-        rollbackOpen = true
     }
 
     /// eApps V1 `apps.publish` of version `number` (the menu's head, a
@@ -718,7 +772,7 @@ struct AppVersionsList: View {
                     .accessibilityIdentifier(Apps.TestIds.versionPreview)
                 }
                 if canWrite {
-                    GlassPill(Apps.Copy.publish, mode: .action { onPublish(version.number) }, enabled: publishing == nil)
+                    GlassPill(Apps.publishLabel(version.number), mode: .action { onPublish(version.number) }, enabled: publishing == nil)
                         .accessibilityIdentifier(Apps.TestIds.versionPublish)
                 }
             }
@@ -1391,6 +1445,7 @@ struct AppFirstMessageComposer: View {
     /// The team whose issues the "+" Issue page searches.
     let teamId: String?
     /// VAPP-176: a DRAFT app: `copy.draftPlaceholder`, opened focused.
+    /// #EXP-2999: THE START's card, in its column (never the capsule).
     var isDraftApp = false
     /// #EXP-2329: another editor's copy (nil = the app editor's).
     var noDevice: String? = nil
@@ -1410,27 +1465,24 @@ struct AppFirstMessageComposer: View {
     var body: some View {
         Group {
             if let draft {
-                // apps.json: a DRAFT app's composer is the open card (web),
-                // never folded to the capsule, keyboard up or down.
-                let open = deviceId != nil && (isDraftApp || expanded || draft.hasContent || attach.busy)
-                FloatingComposer(
-                    placeholder: placeholder,
-                    open: open,
-                    collapsedLabel: placeholder,
-                    collapsedIdentifier: "app-composer-collapsed",
-                    onExpand: expand
-                ) {
-                    SessionComposerCard(
-                        draft: draft,
-                        placeholder: placeholder,
-                        controls: controls,
-                        attach: $attach,
-                        sendEnabled: deviceId != nil && !draft.steerSending,
-                        onSend: { Task { await draft.sendDraft() } },
-                        fieldIdentifier: "app-composer-field"
-                    )
+                let open = deviceId != nil && (expanded || draft.hasContent || attach.busy)
+                Group {
+                    if isDraftApp {
+                        card(draft)
+                            .disabled(deviceId == nil)
+                    } else {
+                        FloatingComposer(
+                            placeholder: placeholder,
+                            open: open,
+                            collapsedLabel: placeholder,
+                            collapsedIdentifier: "app-composer-collapsed",
+                            onExpand: expand
+                        ) {
+                            card(draft)
+                        }
+                        .animation(motion.standard, value: open)
+                    }
                 }
-                .animation(motion.standard, value: open)
                 // #FEED-219: the app editor's draft before its first session.
                 .composerDraft(
                     draft.designSystemId == nil ? .app(draft.appId) : nil,
@@ -1453,7 +1505,7 @@ struct AppFirstMessageComposer: View {
         }
         .frame(maxWidth: DesignTokens.Transcript.maxWidth)
         .frame(maxWidth: .infinity)
-        .floatingBarEdge(!((isDraftApp && deviceId != nil) || expanded || draft?.hasContent == true))
+        .floatingBarEdge(!(isDraftApp || expanded || draft?.hasContent == true))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Apps.TestIds.composer)
         .onChange(of: deviceId, initial: true) { _, next in
@@ -1464,6 +1516,18 @@ struct AppFirstMessageComposer: View {
             draft?.deviceId = deviceId
             focusDraftApp()
         }
+    }
+
+    private func card(_ draft: AppFirstMessageDraft) -> some View {
+        SessionComposerCard(
+            draft: draft,
+            placeholder: placeholder,
+            controls: controls,
+            attach: $attach,
+            sendEnabled: deviceId != nil && !draft.steerSending,
+            onSend: { Task { await draft.sendDraft() } },
+            fieldIdentifier: "app-composer-field"
+        )
     }
 
     /// #FEED-204 / #EXP-1729: THE "+" sheet before the session exists:

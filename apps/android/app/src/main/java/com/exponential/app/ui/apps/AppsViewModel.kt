@@ -827,13 +827,8 @@ class AppEditorViewModel @Inject constructor(
         }
     }
 
-    /** Restore the viewed version as a NEW head (`apps.restore`). */
-    fun restore() {
-        restoreVersion(_viewing.value?.number ?: return)
-    }
-
-    /** VAPP-177: Restore version [number] (a Versions row's button or the
-     *  viewing banner's) as a NEW head; the preview goes back to the head. */
+    /** VAPP-177: Restore version [number] (the viewing banner's, the one
+     *  its label names) as a NEW head; the preview goes back to the head. */
     fun restoreVersion(number: Int) {
         if (_restoring.value) return
         val accountId = screenAccountId.value ?: return

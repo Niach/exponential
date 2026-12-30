@@ -117,10 +117,12 @@ class ComposerDraftBinding(
             shown(next.id).collect { text ->
                 if (first && typed != null && text != typed && !edited) {
                     edited = true
-                    writer.write(next.id, next.teamId, field.value, state = stateOf?.invoke(field.value))
+                    val teamId = bound?.takeIf { it.id == next.id }?.teamId ?: next.teamId
+                    writer.write(next.id, teamId, field.value, state = stateOf?.invoke(field.value))
                 }
                 first = false
-                if (!edited && bound == next) adopt(text)
+                // By key: the team may resolve before the draft is read (#ERR-59).
+                if (!edited && bound?.id == next.id) adopt(text)
             }
         }
     }

@@ -999,6 +999,7 @@ dependencies = [
  "genui-local",
  "getrandom 0.4.3",
  "hex",
+ "libc",
  "log",
  "qrcode",
  "runner-core",
@@ -4318,6 +4319,7 @@ dependencies = [
  "unicode-linebreak",
  "unicode-segmentation",
  "url",
+ "wgpu",
 ]
 
 [[package]]

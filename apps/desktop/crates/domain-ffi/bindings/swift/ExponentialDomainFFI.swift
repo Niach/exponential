@@ -3137,12 +3137,26 @@ public func FfiConverterTypeDcChildStream_lower(_ value: DcChildStream) -> RustB
 public struct DcCiFailureSummary: Equatable, Hashable {
     public var title: String
     public var message: String
+    /**
+     * #EXP-2997: only with a recognised diagnostic (`line` is some).
+     */
+    public var file: String?
+    public var test: String?
+    public var line: Int64?
+    public var exitCode: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(title: String, message: String) {
+    public init(title: String, message: String, 
+        /**
+         * #EXP-2997: only with a recognised diagnostic (`line` is some).
+         */file: String?, test: String?, line: Int64?, exitCode: String?) {
         self.title = title
         self.message = message
+        self.file = file
+        self.test = test
+        self.line = line
+        self.exitCode = exitCode
     }
 
     
@@ -3162,13 +3176,21 @@ public struct FfiConverterTypeDcCiFailureSummary: FfiConverterRustBuffer {
         return
             try DcCiFailureSummary(
                 title: FfiConverterString.read(from: &buf), 
-                message: FfiConverterString.read(from: &buf)
+                message: FfiConverterString.read(from: &buf), 
+                file: FfiConverterOptionString.read(from: &buf), 
+                test: FfiConverterOptionString.read(from: &buf), 
+                line: FfiConverterOptionInt64.read(from: &buf), 
+                exitCode: FfiConverterOptionString.read(from: &buf)
         )
     }
 
     public static func write(_ value: DcCiFailureSummary, into buf: inout [UInt8]) {
         FfiConverterString.write(value.title, into: &buf)
         FfiConverterString.write(value.message, into: &buf)
+        FfiConverterOptionString.write(value.file, into: &buf)
+        FfiConverterOptionString.write(value.test, into: &buf)
+        FfiConverterOptionInt64.write(value.line, into: &buf)
+        FfiConverterOptionString.write(value.exitCode, into: &buf)
     }
 }
 
@@ -5063,17 +5085,25 @@ public struct DcCiRunLimits: Equatable, Hashable {
      * #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
      */
     public var jobFilterAbove: Int64
+    /**
+     * #EXP-2997: the most lines a diagnostic's message takes.
+     */
+    public var failureLines: Int64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(liveTailMs: Int64, logMaxLinesWide: Int64, logMaxLinesPhone: Int64, 
         /**
          * #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
-         */jobFilterAbove: Int64) {
+         */jobFilterAbove: Int64, 
+        /**
+         * #EXP-2997: the most lines a diagnostic's message takes.
+         */failureLines: Int64) {
         self.liveTailMs = liveTailMs
         self.logMaxLinesWide = logMaxLinesWide
         self.logMaxLinesPhone = logMaxLinesPhone
         self.jobFilterAbove = jobFilterAbove
+        self.failureLines = failureLines
     }
 
     
@@ -5095,7 +5125,8 @@ public struct FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer {
                 liveTailMs: FfiConverterInt64.read(from: &buf), 
                 logMaxLinesWide: FfiConverterInt64.read(from: &buf), 
                 logMaxLinesPhone: FfiConverterInt64.read(from: &buf), 
-                jobFilterAbove: FfiConverterInt64.read(from: &buf)
+                jobFilterAbove: FfiConverterInt64.read(from: &buf), 
+                failureLines: FfiConverterInt64.read(from: &buf)
         )
     }
 
@@ -5104,6 +5135,7 @@ public struct FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer {
         FfiConverterInt64.write(value.logMaxLinesWide, into: &buf)
         FfiConverterInt64.write(value.logMaxLinesPhone, into: &buf)
         FfiConverterInt64.write(value.jobFilterAbove, into: &buf)
+        FfiConverterInt64.write(value.failureLines, into: &buf)
     }
 }
 
@@ -16460,7 +16492,7 @@ public func ciRunDefaultJob(jobs: [DcCiJob], requested: String?)throws  -> Strin
 })
 }
 /**
- * `failureSummary`: `Failed in {job}` and the log's first error line.
+ * `failureSummary`: the failed step's diagnostic, else its first error line.
  */
 public func ciRunFailureSummary(check: String?, log: String?)throws  -> DcCiFailureSummary?  {
     return try  FfiConverterOptionTypeDcCiFailureSummary.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
@@ -17657,7 +17689,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_ci_run_default_job() != 21532) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_func_ci_run_failure_summary() != 9988) {
+    if (uniffi_domain_ffi_checksum_func_ci_run_failure_summary() != 42121) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_run_job_graph() != 55051) {

@@ -1,0 +1,163 @@
+{
+  "$comment": "#EXP-2976 (Danny 2026-12-29): THE APPEARANCE SETTING ×4 (web incl. mobile web, desktop IDE, iOS, Android). TS reference `src/appearance.ts`. One choice of `options`, kept PER DEVICE and never synced: web = localStorage `storageKey` (every tab of the browser follows), desktop = the app's own settings file, iOS = UserDefaults, Android = preferences, each under `storageKey`. Nothing stored or an unknown value = `default` (dark). `system` follows the OS while the app is open. NO FLASH: a client knows its mode before it draws the first frame (web: an inline script in <head>). `available` = where the setting is SHOWN; false hides the row, the stored choice still counts (the light pictures are taken that way). WHERE: Settings → Account, the row `label` with one option control (`testIds`). WHAT NEVER CHANGES WITH THE MODE: people's pictures, screenshots and videos, the picture viewer and annotator and a running call (dark in both), an app with its own design system beyond the mode that system defines, the ARC apps and arcOS. INK (`inkOnLight`, `inkCases`): a colour somebody picked (custom status, board, label, app) is stored for the dark look; in light it is drawn as `light`: unchanged when it has `ink.contrast` on white; null = the text colour, for a near-white grey (every channel ≥ `nearWhite.min`, spread ≤ `nearWhite.spread`); else every channel is scaled to floor((c × percent + 50) / 100) with percent going down from 100 by `stepPercent` until it has the contrast (WCAG). Dark draws the stored colour. A colour picker's swatches show the stored colour in both.",
+  "storageKey": "exp.appearance",
+  "label": "Appearance",
+  "description": "On this device.",
+  "options": [
+    {
+      "value": "light",
+      "label": "Light"
+    },
+    {
+      "value": "dark",
+      "label": "Dark"
+    },
+    {
+      "value": "system",
+      "label": "System"
+    }
+  ],
+  "default": "dark",
+  "available": {
+    "web": false,
+    "desktop": false,
+    "ios": false,
+    "android": false
+  },
+  "testIds": {
+    "row": "appearance",
+    "option": "appearance-{value}"
+  },
+  "ink": {
+    "contrast": 3,
+    "stepPercent": 2,
+    "nearWhite": {
+      "min": 240,
+      "spread": 8
+    }
+  },
+  "modeCases": [
+    {
+      "stored": null,
+      "systemDark": true,
+      "choice": "dark",
+      "mode": "dark"
+    },
+    {
+      "stored": null,
+      "systemDark": false,
+      "choice": "dark",
+      "mode": "dark"
+    },
+    {
+      "stored": "light",
+      "systemDark": true,
+      "choice": "light",
+      "mode": "light"
+    },
+    {
+      "stored": "light",
+      "systemDark": false,
+      "choice": "light",
+      "mode": "light"
+    },
+    {
+      "stored": "dark",
+      "systemDark": true,
+      "choice": "dark",
+      "mode": "dark"
+    },
+    {
+      "stored": "dark",
+      "systemDark": false,
+      "choice": "dark",
+      "mode": "dark"
+    },
+    {
+      "stored": "system",
+      "systemDark": true,
+      "choice": "system",
+      "mode": "dark"
+    },
+    {
+      "stored": "system",
+      "systemDark": false,
+      "choice": "system",
+      "mode": "light"
+    },
+    {
+      "stored": "sepia",
+      "systemDark": true,
+      "choice": "dark",
+      "mode": "dark"
+    },
+    {
+      "stored": "sepia",
+      "systemDark": false,
+      "choice": "dark",
+      "mode": "dark"
+    }
+  ],
+  "inkCases": [
+    {
+      "hex": "#fafafa",
+      "light": null
+    },
+    {
+      "hex": "#ffffff",
+      "light": null
+    },
+    {
+      "hex": "#f0f0f8",
+      "light": null
+    },
+    {
+      "hex": "#fef3c7",
+      "light": "#989277"
+    },
+    {
+      "hex": "#facc15",
+      "light": "#af8f0f"
+    },
+    {
+      "hex": "#eab308",
+      "light": "#b78c06"
+    },
+    {
+      "hex": "#22c55e",
+      "light": "#1da951"
+    },
+    {
+      "hex": "#3b82f6",
+      "light": "#3b82f6"
+    },
+    {
+      "hex": "#ef4444",
+      "light": "#ef4444"
+    },
+    {
+      "hex": "#a1a1aa",
+      "light": "#94949c"
+    },
+    {
+      "hex": "#a78bfa",
+      "light": "#9d83eb"
+    },
+    {
+      "hex": "#ffff00",
+      "light": "#999900"
+    },
+    {
+      "hex": "#18181b",
+      "light": "#18181b"
+    },
+    {
+      "hex": "#000000",
+      "light": "#000000"
+    },
+    {
+      "hex": "transparent",
+      "light": "transparent"
+    }
+  ]
+}

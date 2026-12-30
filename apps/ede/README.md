@@ -1504,7 +1504,9 @@ its `vault.json` without one).
   written as records, read only while a surface shows them. Such an app has
   no window; its other screens open as details above the widget. It runs
   for the shell's life, on every desktop. The port is arcOS's: a published
-  team app that declares it does not run here.
+  team app that declares it does not run here. The ARC battery (`arc`, from
+  the ARC backend's `here.json`) takes no room in the dock while no ARC is
+  connected.
 - **Format 7 only:** an app that exists in an older format alone stays in
   the start menu; opening it says it has to be published again.
   An action runs through the engine (crate `eengine-plan`, as in the IDE);

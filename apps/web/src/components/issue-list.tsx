@@ -18,6 +18,7 @@ import {
   UserAvatar,
   useIsMobile,
   conceptIcon,
+  useInk,
 } from "@exp/ui"
 import { Collapsible as CollapsiblePrimitive } from "radix-ui"
 import { trpc } from "@/lib/trpc-client"
@@ -330,6 +331,7 @@ const IssueRow = memo(function IssueRow({
   onOpenSignal,
   railWidth: rail,
 }: IssueRowProps) {
+  const ink = useInk()
   const guide = useMemo(
     () => (guideKey ? (JSON.parse(guideKey) as TreeGuide) : null),
     [guideKey]
@@ -347,9 +349,9 @@ const IssueRow = memo(function IssueRow({
         // table grid it has always been. Flex on mobile is what lets the
         // mobile-only cells below appear without a second set of grid
         // templates. The mobile fill is chosen here rather than by class
-        // order: `bg-glass-active` and `bg-glass-row` are both `bg-*`
+        // order: `bg-glass-active` and `bg-glass-group` are both `bg-*`
         // utilities, so which one won would come down to stylesheet order.
-        className={`relative max-md:flex max-md:items-center max-md:gap-2 md:grid ${rowGridClass} items-center h-10 px-3 md:px-6 group/row cursor-pointer ${selectableRowClass({ selected: isSelected, rest: `max-md:bg-glass-row max-md:border-glass-stroke` })}`}
+        className={`relative max-md:flex max-md:items-center max-md:gap-2 md:grid ${rowGridClass} items-center h-10 px-3 md:px-6 group/row cursor-pointer ${selectableRowClass({ selected: isSelected, rest: `max-md:bg-glass-group max-md:border-glass-stroke` })}`}
         onClick={() => {
           // A macOS ctrl-click (a right-click that Firefox follows with a
           // click) is swallowed by the menu host itself (gestures.ts), so a
@@ -513,7 +515,7 @@ const IssueRow = memo(function IssueRow({
               <div
                 key={label.id}
                 className="h-2 w-2 rounded-full shrink-0"
-                style={{ backgroundColor: label.color }}
+                style={{ backgroundColor: ink(label.color) }}
               />
             ))}
           </div>
@@ -1016,7 +1018,7 @@ export function IssueList({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="w-full text-xs text-muted-foreground md:rounded-none max-md:rounded-md max-md:border max-md:border-glass-stroke max-md:bg-glass-row"
+                    className="w-full text-xs text-muted-foreground md:rounded-none max-md:rounded-md max-md:border max-md:border-glass-stroke max-md:bg-glass-group"
                     onClick={() =>
                       setExtraRows((prev) =>
                         new Map(prev).set(

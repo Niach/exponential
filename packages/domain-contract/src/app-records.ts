@@ -550,9 +550,16 @@ export interface CsvRow {
   cells: string[]
 }
 
+/** #EXP-2999: a parsed row + where its record sits in the text as typed
+ *  (the line end excluded). */
+export interface CsvSourceRow extends CsvRow {
+  start: number
+  end: number
+}
+
 export interface CsvTable {
   header: string[]
-  rows: CsvRow[]
+  rows: CsvSourceRow[]
 }
 
 /** The delimiter: the most frequent of `,` `;` TAB in the first line outside quotes. */
@@ -577,14 +584,16 @@ function csvDelimiter(text: string): string {
 export function csvParse(input: string): CsvTable {
   const text = input.startsWith(`﻿`) ? input.slice(1) : input
   const delimiter = csvDelimiter(text)
-  const records: string[][] = []
+  const offset = input.length - text.length
+  const records: { cells: string[]; start: number; end: number }[] = []
+  let start = 0
   let record: string[] = []
   let field = ``
   let quoted = false
   let i = 0
   const endRecord = () => {
     record.push(field)
-    records.push(record)
+    records.push({ cells: record, start: offset + start, end: offset + i })
     record = []
     field = ``
   }
@@ -609,11 +618,12 @@ export function csvParse(input: string): CsvTable {
     } else if (ch === `\r` || ch === `\n`) {
       endRecord()
       if (ch === `\r` && text[i + 1] === `\n`) i++
+      start = i + 1
     } else field += ch
     i++
   }
   if (field !== `` || record.length > 0) endRecord()
-  const numbered = records.map((cells, index) => ({ row: index + 1, cells })).filter((r) => !(r.cells.length === 1 && r.cells[0] === ``))
+  const numbered = records.map((r, index) => ({ row: index + 1, ...r })).filter((r) => !(r.cells.length === 1 && r.cells[0] === ``))
   const [first, ...rest] = numbered
   if (!first) return { header: [], rows: [] }
   const seen = new Map<string, number>()
@@ -623,7 +633,7 @@ export function csvParse(input: string): CsvTable {
     seen.set(name, n)
     return n === 1 ? name : `${name} ${n}`
   })
-  const rows = rest.map((r) => ({ row: r.row, cells: r.cells.length < header.length ? [...r.cells, ...Array<string>(header.length - r.cells.length).fill(``)] : r.cells }))
+  const rows = rest.map((r) => ({ ...r, cells: r.cells.length < header.length ? [...r.cells, ...Array<string>(header.length - r.cells.length).fill(``)] : r.cells }))
   return { header, rows }
 }
 
@@ -791,7 +801,48 @@ export function csvRecords(schema: DataSchema, header: readonly string[], rows: 
   })
 }
 
-/** The preview's count line (`copy.ready`). */
-export function csvSummary(records: readonly { issues: readonly string[] }[]): string {
-  return APP_CSV_COPY.ready.replace(`{n}`, String(records.filter((r) => r.issues.length === 0).length)).replace(`{total}`, String(records.length))
+/** #EXP-2999 (`countsCases`): the row counts and the Import button's words. */
+export interface CsvCounts {
+  rows: string
+  ready: string
+  /** null = nothing is skipped. */
+  skipped: string | null
+  action: string
+}
+
+export function csvCounts(records: readonly { issues: readonly string[] }[]): CsvCounts {
+  const total = records.length
+  const ready = records.filter((r) => r.issues.length === 0).length
+  const skipped = total - ready
+  return {
+    rows: total === 1 ? APP_CSV_COPY.rowsOne : APP_CSV_COPY.rows.replace(`{n}`, String(total)),
+    ready: APP_CSV_COPY.ready.replace(`{n}`, String(ready)),
+    skipped: skipped > 0 ? APP_CSV_COPY.skipped.replace(`{n}`, String(skipped)) : null,
+    action: (skipped > 0 ? APP_CSV_COPY.importSome : APP_CSV_COPY.importAction).replace(`{n}`, String(ready)).replace(`{total}`, String(total)),
+  }
+}
+
+/** Every row the import leaves out, in file order. */
+export function csvSkipped<T extends { issues: readonly string[] }>(records: readonly T[]): T[] {
+  return records.filter((r) => r.issues.length > 0)
+}
+
+/** A skipped row's title (`rowTitleCases`): the first field's value, else the
+ *  raw cell mapped to it (its value may be the very problem). */
+export function csvRowTitle(fields: readonly string[], data: Readonly<Record<string, unknown>>, cells: readonly string[], mapping: Readonly<Record<string, number | null>>): string {
+  const first = fields[0]
+  if (first === undefined) return ``
+  const column = mapping[first]
+  return cellText(data[first]) || (column === null || column === undefined ? `` : (cells[column] ?? ``).trim())
+}
+
+/** An issue without its `row {row}: ` (`issueTextCases`): the card names the row. */
+export function csvIssueText(row: number, issue: string): string {
+  const prefix = APP_CSV_COPY.rowIssue.replace(`{row}`, String(row)).replace(`{message}`, ``)
+  return issue.startsWith(prefix) ? issue.slice(prefix.length) : issue
+}
+
+/** Whether the column mapping starts open (`mappingOpenCases`). */
+export function csvMappingOpen(required: readonly string[], mapping: Readonly<Record<string, number | null>>): boolean {
+  return required.some((name) => (mapping[name] ?? null) === null)
 }

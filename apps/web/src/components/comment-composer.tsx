@@ -356,7 +356,7 @@ export function CommentComposer({
         return (
           <div
             key={item.key}
-            className="relative flex max-w-48 items-center gap-1.5 rounded-md border border-glass-stroke-card bg-glass-row px-2 py-1.5"
+            className="relative flex max-w-48 items-center gap-1.5 rounded-md border border-glass-stroke-card bg-glass-group px-2 py-1.5"
           >
             <Icon className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 truncate text-xs">{filename}</span>

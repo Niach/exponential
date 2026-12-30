@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import fixture from "../fixtures/app-records.json" with { type: "json" }
-import { eventLabel, eventState, historyRows, inverseWrite, outboxFlush, outboxOutcome, outboxPendingLabel, outboxPrune, outboxRequest, outboxRows, outboxWrites, APP_RECORD_ROW_KEYS, appRecordPurgeDue, authorOptions, canChangeRecord, formAuthor, importAuthor, recordAuthor, recordByline, writeAsVerdict, cellText, dataColumns, dataKinds, dataRows, formData, formFields, formInput, recordsCountLabel, csvAuthorColumn, csvAutoMap, csvCell, csvParse, csvRecords, csvSummary, type CsvAuthor, type CsvRecord, type DataField, type DataSchema } from "./app-records"
+import { eventLabel, eventState, historyRows, inverseWrite, outboxFlush, outboxOutcome, outboxPendingLabel, outboxPrune, outboxRequest, outboxRows, outboxWrites, APP_RECORD_ROW_KEYS, appRecordPurgeDue, authorOptions, canChangeRecord, formAuthor, importAuthor, recordAuthor, recordByline, writeAsVerdict, cellText, dataColumns, dataKinds, dataRows, formData, formFields, formInput, recordsCountLabel, csvAuthorColumn, csvAutoMap, csvCell, csvParse, csvRecords, csvCounts, csvIssueText, csvMappingOpen, csvRowTitle, csvSkipped, type CsvAuthor, type CsvRecord, type DataField, type DataSchema } from "./app-records"
 
 // VAPP-189: the query and its value are eUI's (packages/exponential-ui
 // fixtures/records-query.json); what stays here is Exponential's own.
@@ -112,7 +112,8 @@ describe(`record outbox (VAPP-235)`, () => {
 describe(`spreadsheet import (VAPP-228, fixture csvImport)`, () => {
   const c = fixture.csvImport
   test.each(c.parseCases)(`csvParse: $name`, (k) => {
-    expect(csvParse(k.text)).toEqual({ header: k.header, rows: k.rows })
+    const table = csvParse(k.text)
+    expect({ header: table.header, rows: table.rows.map(({ row, cells, start, end }) => ({ row, source: k.text.slice(start, end), cells })) }).toEqual({ header: k.header, rows: k.rows })
   })
   test.each(c.mapCases)(`csvAutoMap: $name`, (k) => {
     expect(csvAutoMap(k.fields, k.header)).toEqual(k.mapping as Record<string, number | null>)
@@ -127,7 +128,18 @@ describe(`spreadsheet import (VAPP-228, fixture csvImport)`, () => {
     const author = `author` in k ? (k.author as CsvAuthor) : undefined
     expect(csvRecords(k.schema as DataSchema, k.header, k.rows, k.mapping as Record<string, number | null>, author)).toEqual(k.records as CsvRecord[])
   })
-  test(`csvSummary counts the rows without issues`, () => {
-    expect(csvSummary([{ issues: [] }, { issues: [`x`] }, { issues: [] }])).toBe(`2 of 3 rows ready`)
+  test.each(c.countsCases)(`csvCounts: $name`, (k) => {
+    const records = k.issues.map((n) => ({ issues: Array<string>(n).fill(`x`) }))
+    expect(csvCounts(records)).toEqual({ rows: k.rows, ready: k.ready, skipped: k.skipped, action: k.action })
+    expect(csvSkipped(records)).toHaveLength(k.issues.filter((n) => n > 0).length)
+  })
+  test.each(c.rowTitleCases)(`csvRowTitle: $name`, (k) => {
+    expect(csvRowTitle(k.fields, k.data, k.cells, k.mapping as Record<string, number | null>)).toBe(k.title)
+  })
+  test.each(c.issueTextCases)(`csvIssueText %#`, (k) => {
+    expect(csvIssueText(k.row, k.issue)).toBe(k.text)
+  })
+  test.each(c.mappingOpenCases)(`csvMappingOpen: $name`, (k) => {
+    expect(csvMappingOpen(k.required, k.mapping as unknown as Record<string, number | null>)).toBe(k.open)
   })
 })

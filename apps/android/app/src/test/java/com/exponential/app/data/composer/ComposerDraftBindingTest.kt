@@ -160,4 +160,20 @@ class ComposerDraftBindingTest {
         delay(120)
         assertEquals("typed early", fake.synced.value[comment.key])
     }
+
+    @Test
+    fun `a draft read after the team resolved still shows, and typing never replaces it unseen`() = rig {
+        binding.bind("acc", comment, null)
+        settle()
+        binding.bind("acc", comment, "team")
+        settle()
+        fake.synced.value = mapOf(comment.key to "half a thought")
+        settle()
+        assertEquals("half a thought", field.value)
+        field.value += " more"
+        settle()
+        binding.flush()
+        settle()
+        assertEquals("half a thought more", fake.synced.value[comment.key])
+    }
 }

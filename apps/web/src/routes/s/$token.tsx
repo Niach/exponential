@@ -4,7 +4,7 @@ import { ExponentialHost, type AppPackage } from "@exponential_app/eui"
 import { HostSurface } from "@exponential_app/eui-react"
 import { APP_SHARE_COPY } from "@exp/domain-contract/app-share"
 import { surfaceState } from "@exp/domain-contract/apps"
-import { Alert, AlertDescription, SkeletonRows } from "@exp/ui"
+import { Alert, AlertDescription, SkeletonRows, useColorMode } from "@exp/ui"
 import { AppSurfaceBoundary } from "@/components/apps/app-surface-boundary"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
 import { pageTitle } from "@/lib/page-title"
@@ -57,7 +57,7 @@ function GuestSurface({ token, page, honeypot, onDone, onError }: { token: strin
   }, [host, page.package.id])
   const hasSurface = useSyncExternalStore(useCallback((cb: () => void) => host.subscribe(cb), [host]), () => host.surface(SURFACE) !== undefined)
   if (surfaceState(true, appliedHost === host, hasSurface) === `needsUpdate`) throw new Error(`the guest page of ${page.package.id} made no surface`)
-  return <HostSurface host={host} surfaceId={SURFACE} plugin={plugin} theme="exponential" mode="dark" readOnly={page.mode === `view`} />
+  return <HostSurface host={host} surfaceId={SURFACE} plugin={plugin} theme="exponential" mode={useColorMode()} readOnly={page.mode === `view`} />
 }
 
 const gone = (

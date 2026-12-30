@@ -266,6 +266,9 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool,
                         here = now_here;
                         here.save(&here_dir);
                     }
+                    for phone in hub.take_quiet() {
+                        outbox.quiet(&phone);
+                    }
                     for o in outs {
                         outbox.send(o);
                     }

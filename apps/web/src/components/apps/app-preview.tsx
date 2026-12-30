@@ -5,7 +5,7 @@ import { A2UI_VERSION, DEFAULT_THEME_ID, navScreens, resolveScreen, screenData, 
 import { HostSurface, type ThemeInput } from "@exponential_app/eui-react"
 import { swipeBlocked } from "@exponential_app/eui/web"
 import { APPS_COPY, APPS_PREVIEW, APPS_SCREENS, APPS_TEST_IDS, previewTemplate, screenShell, surfaceState } from "@exp/domain-contract/apps"
-import { FAB_CLEARANCE_CLASS, FAB_FOOT_CLASS, appReactExtension, conceptIcon, EmptyState, PhoneTab, PhoneTabBar, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@exp/ui"
+import { FAB_CLEARANCE_CLASS, FAB_FOOT_CLASS, appReactExtension, conceptIcon, EmptyState, PhoneTab, PhoneTabBar, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useColorMode } from "@exp/ui"
 import { AppSurfaceBoundary } from "@/components/apps/app-surface-boundary"
 import { ConsentCard, HostBanner, createAppHost, createConsentGate, type AppHostOptions } from "@/lib/exponential-ui-host"
 import { useIssueRefs } from "@/components/issue-ref-provider"
@@ -178,10 +178,12 @@ type AppPreviewProps = {
   variant?: `frame` | `run`
   /** #VAPP-251: the app's glyph (`copy.needsUpdate`). */
   glyph?: LucideIcon
+  /** #EXP-2999: the editor names the version it could not paint. */
+  needsUpdate?: string
 }
 
 export function AppPreview(props: AppPreviewProps) {
-  const { pkg = null, envelope, template = null, screen = null, frame = `desktop`, variant = `frame`, phone = false, className, glyph = NavAppsIcon } = props
+  const { pkg = null, envelope, template = null, screen = null, frame = `desktop`, variant = `frame`, phone = false, className, glyph = NavAppsIcon, needsUpdate = APPS_COPY.needsUpdate } = props
   const resetKey = useMemo(() => JSON.stringify([envelope ?? pkg, template, screen]), [envelope, pkg, template, screen])
   const { frameClass, frameStyle, testId, outer } = previewFrame(variant, frame, className, phone)
   return (
@@ -189,7 +191,7 @@ export function AppPreview(props: AppPreviewProps) {
       resetKey={resetKey}
       fallback={outer(
         <div className={`${frameClass} flex items-center justify-center`} style={frameStyle} data-testid={testId}>
-          <EmptyState icon={glyph} title={APPS_COPY.needsUpdate} size="page" />
+          <EmptyState icon={glyph} title={needsUpdate} size="page" />
         </div>
       )}
     >
@@ -211,7 +213,7 @@ function PreviewFrame({
   express,
   template = null,
   frame = `desktop`,
-  mode = `dark`,
+  mode: fixedMode,
   className,
   appId = null,
   teamId = null,
@@ -230,6 +232,8 @@ function PreviewFrame({
   // #EXP-1674: the shell paints the navigation's; `nav: false` opens by link.
   const screens = useMemo(() => (pkg ? navScreens(pkg) : []), [pkg])
   const resolved = pkg && screens.length ? resolveScreen(pkg, screen?.screen ?? null, screen?.params ?? null) : null
+  const appMode = useColorMode()
+  const mode = fixedMode ?? appMode
   const shell = screenShell(screens.length, phone || frame === `phone`)
   const templateId = resolved ? resolved.screen : previewTemplate(pkg as { templates?: Record<string, unknown> } | null, template)
   // The key = the package's identity: a new one mounts a fresh host; a new template or screen re-opens the surface on it.

@@ -59,7 +59,7 @@ export function PhoneComposerStage({
           // #EXP-2425: the `/` and `@` menus open above the field, past the
           // sheet's top edge: the sheet must not clip one while it is open.
           `has-[[data-slot=typeahead-menu]]:overflow-visible`,
-          full ? `rounded-t-none` : `rounded-t-2xl border-t border-glass-stroke-card shadow-[0_-8px_32px_rgba(0,0,0,0.45)]`,
+          full ? `rounded-t-none` : `rounded-t-2xl border-t border-glass-stroke-card shadow-[0_-8px_32px_var(--glass-shadow)]`,
           panelClassName
         )}
         style={{
