@@ -353,8 +353,8 @@
         "file": "shots/app-consent/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 17812,
-        "sha256": "c0ba2eff16e78ec39328a6651850df27b151365eac1725d865b6b54f5e68d40e"
+        "bytes": 21592,
+        "sha256": "5b972119f07497b127d6443fdf8be53d5075ec9b96b1fbf5a5c7d1c4962266bc"
       },
       "web-mobile": {
         "file": "shots/app-consent/web-mobile.webp",
@@ -538,8 +538,8 @@
         "file": "shots/app-export/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 13474,
-        "sha256": "33300713beb6f584cf900235ca19c6ccf92c9f9826cf262de722d7a4af733c22"
+        "bytes": 13002,
+        "sha256": "d044a35b30b03c39ef157be94500283942f5162b053710b7f78413c103b442f0"
       },
       "web-mobile": {
         "file": "shots/app-export/web-mobile.webp",
@@ -718,8 +718,8 @@
         "file": "shots/app-record-history/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 16548,
-        "sha256": "c4f5560dab7e9fbe05fc1797bc2c47c4cabe681ee463e3c3da371cf2ba462c6a"
+        "bytes": 23328,
+        "sha256": "052c11e2e4dfefa449871536b3de2a8a5db77a1aeefadaad097e55017da6a5c7"
       },
       "web-mobile": {
         "file": "shots/app-record-history/web-mobile.webp",
@@ -1659,8 +1659,8 @@
         "file": "shots/chat-results/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 77966,
-        "sha256": "11d650ba8a292002ba3be9710870f42b1ceb0ad64b67f6630207b6dd42a6b327"
+        "bytes": 87972,
+        "sha256": "653e478c12c23acc333d453770ccc9c0356efba75cdf77d81d052308da0639b5"
       },
       "web-mobile": {
         "file": "shots/chat-results/web-mobile.webp",
@@ -2197,8 +2197,8 @@
         "file": "shots/composer-teams-menu/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 39204,
-        "sha256": "1b5b33a3b85601a6d3868d617b8e5b196b2839ebe5284523d362b962d8af3758"
+        "bytes": 43048,
+        "sha256": "9626d3941bc2f6cf498fb8e875ac329b88cc4e871aa54a125968ea8521f0b277"
       },
       "web-mobile": {
         "file": "shots/composer-teams-menu/web-mobile.webp",
@@ -8013,8 +8013,8 @@
         "file": "shots/review-diff/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 88936,
-        "sha256": "feabe978effadb12185a59777a7eabc07e2aa8cd543cab8bb74e5fec7a30e082"
+        "bytes": 101496,
+        "sha256": "f59cc1f707a8996b3953dff02069924a38d917a161bccf8142514be671cbd5e8"
       },
       "web-mobile": {
         "file": "shots/review-diff/web-mobile.webp",
@@ -9356,8 +9356,8 @@
         "file": "shots/share-targets/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 17098,
-        "sha256": "29e459f09b806259561346a3c2e196f1562ef0cc88352224befe722453bf12ad"
+        "bytes": 17026,
+        "sha256": "529f782bfab842c78efe193b2dc3b5b455d8545f9522708501f780148d9bf399"
       },
       "web-mobile": {
         "file": "shots/share-targets/web-mobile.webp",
@@ -9473,15 +9473,15 @@
         "file": "shots/sign-in/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 16332,
-        "sha256": "020c724b51e8e0cf750e3888e9bb18e6e8fa578016649db7a2f638e28742dcb5"
+        "bytes": 17880,
+        "sha256": "12789d23bbdc288c742f5778695b011a84bd88f34bd5cf81a2244db9c26c3058"
       },
       "web-mobile": {
         "file": "shots/sign-in/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 19900,
-        "sha256": "c1fd92c318a796f899db92d721be94cd30d2c825bddeef719672f185f74cd4e9"
+        "bytes": 22124,
+        "sha256": "36067edb036eb06f965ff98a4ae570189f917bd21b6394798f5844538c00afe3"
       }
     },
     "source-control": {
