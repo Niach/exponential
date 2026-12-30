@@ -37,7 +37,7 @@ pub fn templated(icon: TrayIcon) -> bool {
 /// The icon with the microphone dot in its lower right corner: the
 /// design tokens' `destructive` red, set off by a dark ring.
 fn dotted(svg: &str) -> String {
-    svg.replace("</svg>", &format!("  <circle cx=\"86\" cy=\"86\" r=\"21\" fill=\"{RED}\" stroke=\"{CUT}\" stroke-width=\"7\"></circle>\n</svg>"))
+    svg.replace("</svg>", &format!("  <circle cx=\"81\" cy=\"81\" r=\"16\" fill=\"{RED}\" stroke=\"{CUT}\" stroke-width=\"6\"></circle>\n</svg>"))
 }
 
 /// #FEED-163: the icon with the record dot in the same corner, distinct
@@ -47,7 +47,7 @@ fn recording(svg: &str) -> String {
     svg.replace(
         "</svg>",
         &format!(
-            "  <circle cx=\"84\" cy=\"84\" r=\"28\" fill=\"{CUT}\"></circle>\n  <circle cx=\"84\" cy=\"84\" r=\"21\" fill=\"none\" stroke=\"{RED}\" stroke-width=\"6\"></circle>\n  <circle cx=\"84\" cy=\"84\" r=\"12\" fill=\"{RED}\"></circle>\n</svg>"
+            "  <circle cx=\"79\" cy=\"79\" r=\"25\" fill=\"{CUT}\"></circle>\n  <circle cx=\"79\" cy=\"79\" r=\"18\" fill=\"none\" stroke=\"{RED}\" stroke-width=\"5\"></circle>\n  <circle cx=\"79\" cy=\"79\" r=\"10\" fill=\"{RED}\"></circle>\n</svg>"
         ),
     )
 }
