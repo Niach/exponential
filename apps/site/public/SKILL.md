@@ -93,7 +93,7 @@ notifications).
   finalize call; returns the embeddable markdown), `delete`.
 - **pr**: reads `files`; writes `open` (links the session's issues; a stacked base is inferred),
   `merge` (queues it in the merge train, which tests and lands it by
-  itself; `force: true` = Merge now, owners and team agents), `close`, `retarget`, `update`,
+  itself; `force: true` = Merge now, team owners and their agents), `close`, `retarget`, `update`,
   `unlink`. A PR is named by `pullRequestId`, `issueId` or
   `repositoryId` + `prNumber`.
 - **boards** (`list`, `get`, `create`, `update`, `delete` = the 48-hour

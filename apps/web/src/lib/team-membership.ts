@@ -20,6 +20,7 @@ export {
   getAttachmentTeamContext,
   getDraftAttachmentTeamContext,
   getSessionAttachmentTeamContext,
+  assertSessionAttachmentReadable,
   getTeamById,
 } from "@/lib/auth/membership"
 

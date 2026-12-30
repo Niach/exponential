@@ -25,6 +25,7 @@ function fakeStore(known = true) {
   const store: Store = {
     findDevice: async (id) => (known && id === DEVICE ? { userId: USER, steerDeviceId: STEER } : null),
     countSince: async (deviceId, digest, since) => rows.filter((r) => r.deviceId === deviceId && r.tokenDigest === digest && r.createdAt > since).length,
+    taken: async (deviceId, digest, since) => rows.some((r) => r.deviceId === deviceId && r.tokenDigest === digest && r.createdAt > since && r.status !== null && r.status < 300),
     begin: async (row) => {
       const id = `row-${rows.length}`
       rows.push({ id, ...row, status: null, code: null })
@@ -169,5 +170,23 @@ describe(`handleDeviceHookDelivery`, () => {
     const later = () => new Date(Date.now() + 61_000)
     expect((await handleDeviceHookDelivery(post(`{}`), `${DEVICE}.${TOKEN}`, `x`, { store, relay, now: later })).status).toBe(200)
     expect(rows).toHaveLength(DEVICE_HOOK.callsPerMinute + 2)
+  })
+
+  it(`429 rateLimited past newCallsPerMinute for the tokens a device took nothing for; one it took keeps going`, async () => {
+    const { store, rows } = fakeStore()
+    const start = Date.now() + 3_600_000
+    const at = (ms: number) => () => new Date(start + ms)
+    const relay = async (): Promise<RelayHookOutcome> => ({ delivered: true, status: 200 })
+    const unknown = async (): Promise<RelayHookOutcome> => ({ delivered: true, status: 404, code: `unknown` })
+    expect((await handleDeviceHookDelivery(post(`{}`), `${DEVICE}.${TOKEN}`, `x`, { store, relay, now: at(0) })).status).toBe(200)
+    const before = rows.length
+    const other = (i: number) => i.toString(16).padStart(48, `0`)
+    const answers = await Promise.all(Array.from({ length: 200 }, (_, i) => handleDeviceHookDelivery(post(`{}`), `${DEVICE}.${other(i)}`, `x`, { store, relay: unknown, now: at(60_000) })))
+    expect(answers.filter((res) => res.status === 404)).toHaveLength(DEVICE_HOOK.newCallsPerMinute)
+    expect(answers.filter((res) => res.status === 429)).toHaveLength(200 - DEVICE_HOOK.newCallsPerMinute)
+    expect(rows).toHaveLength(before + DEVICE_HOOK.newCallsPerMinute)
+    expect((await handleDeviceHookDelivery(post(`{}`), `${DEVICE}.${TOKEN}`, `x`, { store, relay, now: at(60_000) })).status).toBe(200)
+    // A minute later a new one gets through again.
+    expect((await handleDeviceHookDelivery(post(`{}`), `${DEVICE}.${other(999)}`, `x`, { store, relay, now: at(121_000) })).status).toBe(200)
   })
 })
