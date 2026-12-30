@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -177,6 +178,8 @@ fun AppCsvImportSheet(
             noteTestTag = CsvTestIds.SKIPPED_COUNT,
         ),
     ) {
+        // Read in here: the sheet is its own window.
+        val keyboard = LocalSoftwareKeyboardController.current
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
@@ -305,6 +308,8 @@ fun AppCsvImportSheet(
                                 if (source != null) {
                                     field = field.copy(selection = TextRange(source.start, source.end))
                                     focus.requestFocus()
+                                    // A field that kept its focus brings no keyboard by itself.
+                                    keyboard?.show()
                                     scope.launch { scroll.animateScrollTo(0) }
                                 }
                             },

@@ -369,8 +369,8 @@
         "file": "shots/app-csv-import/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 31834,
-        "sha256": "c2da897d1848e46ddc738d4e56207398958b0fca9b83fe0a5168c58d5dbf2731"
+        "bytes": 32136,
+        "sha256": "65287de6c07332b1c753a521c80e19e764b8d8d86ab452924b0f7ef9967736b1"
       },
       "desktop": {
         "file": "shots/app-csv-import/desktop.webp",
@@ -644,8 +644,8 @@
         "file": "shots/app-publish/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 53318,
-        "sha256": "6bbf30951ee3aeb5b17148b8e4c4b7c7342d4b620720e10bc508c92d04adb8b4"
+        "bytes": 55278,
+        "sha256": "6c8fc821ad5bc4db88ea69ba18f54a98d7ec2d55d81b1d1cc4e2bfab55daf559"
       },
       "web-mobile": {
         "file": "shots/app-publish/web-mobile.webp",
@@ -993,8 +993,8 @@
         "file": "shots/app-version-preview/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 21208,
-        "sha256": "2c70c0ae45241f93b0d20f79d3b72c7903b088593826d04bbfdd3fa83a7111b9"
+        "bytes": 19736,
+        "sha256": "e28fef8110c5f46f5ceaa21e21407229f34de7942c3ef37d2a73ca59cbb07d8a"
       },
       "desktop": {
         "file": "shots/app-version-preview/desktop.webp",
@@ -1014,8 +1014,8 @@
         "file": "shots/app-version-preview/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 49464,
-        "sha256": "1aff99d98ff43215e905128b56d37ec699de3672a79acdd4301913a45c0e0ebd"
+        "bytes": 49196,
+        "sha256": "285a9a865c63129c9a254fe9d4fe44e451e5d82cdfe88403069b234eb928705b"
       },
       "web-mobile": {
         "file": "shots/app-version-preview/web-mobile.webp",
@@ -1067,8 +1067,8 @@
         "file": "shots/app-versions-sweep/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 41532,
-        "sha256": "dba4aab5a2b537c3135b0341aa4d3f9ffe069b1839a84d340a4da6e933eba1e1"
+        "bytes": 41562,
+        "sha256": "74f64063ee610364fb14608f7676a7b494f60699c87406c4f1c830ee9eab4774"
       },
       "desktop": {
         "file": "shots/app-versions-sweep/desktop.webp",
@@ -1088,8 +1088,8 @@
         "file": "shots/app-versions-sweep/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 59996,
-        "sha256": "b4f1f412ffd01fdfcdb497bd413012499cb31b7a2f02d3636d700f1321e33bdf"
+        "bytes": 60230,
+        "sha256": "2e8f622ccdcf16757a42125d8f6ee54c93712bcf3e64d3ef0a3f43ff77c5ee6d"
       },
       "web-mobile": {
         "file": "shots/app-versions-sweep/web-mobile.webp",
