@@ -8,21 +8,33 @@ import {
   issueSubscribers,
   mcpCredentials,
   mcpOauthFlows,
+  teamInvites,
   teamMembers,
   users,
 } from "@/db/schema"
-import { and, arrayContains, eq, sql } from "drizzle-orm"
+import { and, arrayContains, eq, gt, isNull, ne, sql } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
 import { assertTeamMember } from "@/lib/team-membership"
 import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
+import { relayDisconnect } from "@/lib/steer"
 import { endHostedSessions, foreignHostedSessionIds } from "@/lib/sessions/lifecycle"
 import { dropReaderKeysInTx } from "@/lib/sessions/tree-keys"
 import { lockDeviceShares } from "@/lib/sessions/host"
+import {
+  endLeaverSessionsInTx,
+  lockTeamAgentsInTx,
+  finishLeaverSessions,
+  pauseOwnerlessAgentsInTx,
+  tellOwnersOfPaused,
+  type EndedOfLeaver,
+  type PausedAgent,
+} from "@/lib/agents/leaver"
 import { syncVoiceMirror } from "@/lib/agents/assistant"
 import {
   addPlaceholderToRoster,
   deletePlaceholderIfOrphaned,
   normalizeInviteEmail,
+  seatInvitedAsMembers,
 } from "@/lib/placeholder-members"
 import { assertWebForProtectingTeam } from "@/lib/ecode/protected-branch"
 import { isUniqueViolation } from "@/lib/trpc/db-errors"
@@ -65,16 +77,34 @@ type Tx = Parameters<
 // row locks here: demote and remove would otherwise lock target-row-then-
 // owner-rows in opposite member order and deadlock. xact-scoped — released
 // at commit.
-async function lockTeamMembers(tx: Tx, teamId: string): Promise<void> {
+export async function lockTeamMembers(tx: Tx, teamId: string): Promise<void> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext(${`team_members:${teamId}`}))`
   )
 }
 
+/** An invite link stands as long as its maker owns the team; whom they invited
+ *  as an owner and who has not joined yet stays in the list as a member. */
+async function endInvitesBy(tx: Tx, teamId: string, userId: string): Promise<void> {
+  const now = new Date()
+  await seatInvitedAsMembers(tx, teamId, userId)
+  await tx
+    .update(teamInvites)
+    .set({ expiresAt: now })
+    .where(
+      and(
+        eq(teamInvites.teamId, teamId),
+        eq(teamInvites.invitedById, userId),
+        isNull(teamInvites.acceptedAt),
+        gt(teamInvites.expiresAt, now)
+      )
+    )
+}
+
 /**
  * Under the team lock: re-read the target row (the pre-lock snapshot may be
  * stale by the time the lock is granted) and, when the write would end an
- * ownership, verify another owner remains. Returns the fresh target row.
+ * ownership, verify another owner who has joined remains. Returns the fresh target row.
  */
 async function assertNotLastOwner(
   tx: Tx,
@@ -91,16 +121,18 @@ async function assertNotLastOwner(
     throw new TRPCError({ code: `NOT_FOUND`, message: `Member not found` })
   }
   if (endsOwnership(fresh.role)) {
-    const owners = await tx
-      .select()
+    const others = await tx
+      .select({ id: teamMembers.id })
       .from(teamMembers)
       .where(
         and(
           eq(teamMembers.teamId, fresh.teamId),
-          eq(teamMembers.role, `owner`)
+          eq(teamMembers.role, `owner`),
+          ne(teamMembers.id, memberId),
+          sql`EXISTS (SELECT 1 FROM users u WHERE u.id = ${teamMembers.userId} AND u.placeholder_at IS NULL)`
         )
       )
-    if (owners.length <= 1) {
+    if (others.length === 0) {
       throw new TRPCError({ code: `BAD_REQUEST`, message })
     }
   }
@@ -247,6 +279,7 @@ export const teamMembersRouter = router({
           .set({ role: input.role })
           .where(eq(teamMembers.id, input.memberId))
           .returning()
+        if (row && row.role !== `owner`) await endInvitesBy(tx, target.teamId, target.userId)
         return row
       })
 
@@ -292,9 +325,12 @@ export const teamMembersRouter = router({
       // assignee_changed events: this is bulk offboarding hygiene, not an
       // editorial change by the remover.
       let ending: string[] = []
+      let own: EndedOfLeaver = { ids: [], rootIds: [] }
+      let paused: PausedAgent[] = []
       let endedSpaces: EndedSpace[] = []
       await ctx.db.transaction(async (tx) => {
         await lockTeamMembers(tx, target.teamId)
+        await lockTeamAgentsInTx(tx, target.teamId)
         // Prevent removing the last owner — inside the team-locked
         // transaction (REV-23), so a concurrent remove/demote of the other
         // owner serializes and the loser fails this count.
@@ -305,6 +341,7 @@ export const teamMembersRouter = router({
           `Cannot remove the last owner of a team`
         )
         await tx.delete(teamMembers).where(eq(teamMembers.id, input.memberId))
+        await endInvitesBy(tx, target.teamId, target.userId)
         await tx
           .delete(issueSubscribers)
           .where(
@@ -371,6 +408,9 @@ export const teamMembersRouter = router({
           )
         const deviceIds = sharing.map((row) => row.deviceId).sort()
         for (const deviceId of deviceIds) await lockDeviceShares(tx, deviceId)
+        // What runs in their name ends, their agents pause (lib/agents/leaver.ts).
+        own = await endLeaverSessionsInTx(tx, target.userId, target.teamId, isSelfRemove)
+        paused = await pauseOwnerlessAgentsInTx(tx, { ownerIds: [target.userId], teamId: target.teamId, left: isSelfRemove })
         ending = await foreignHostedSessionIds(tx, target.userId, target.teamId, deviceIds)
         await tx
           .update(devices)
@@ -416,8 +456,11 @@ export const teamMembersRouter = router({
       // The share was the consent that let teammates run sessions on the
       // ex-member's box — end the still-live foreign-hosted runs read above.
       // #EXP-2335: each run says why it ended (its host left the team).
+      await finishLeaverSessions(own)
+      await tellOwnersOfPaused(paused)
       await endHostedSessions(ending, { actorId: target.userId, deviceLabel: ``, cause: `left` })
       await finishEndedSpaces(endedSpaces)
+      void relayDisconnect(target.userId, target.teamId)
       // #EXP-1935: their Assistant in this team is no longer theirs to talk
       // to: voice moves to one of a team they are still in, or clears.
       await syncVoiceMirror(ctx.db, target.userId).catch((error: unknown) =>

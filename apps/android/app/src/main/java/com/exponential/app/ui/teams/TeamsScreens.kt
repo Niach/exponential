@@ -152,6 +152,8 @@ fun TeamsScreen(
     onOpenDesignSystem: (designSystemId: String) -> Unit = {},
     /** #EXP-2773: a design system's editor (Edit; New › Design system opens it). */
     onEditDesignSystem: (designSystemId: String) -> Unit = {},
+    /** #EXP-3001: a team's design systems page (its menu). */
+    onOpenDesignSystems: (teamId: String) -> Unit = {},
     /** #EXP-2277: the team setup flow (New team, from = copy-from source; Join a team). */
     onTeamSetup: (entry: com.exponential.app.domain.TeamSetup.Entry, from: String?) -> Unit = { _, _ -> },
     chats: ChatsModel,
@@ -187,6 +189,7 @@ fun TeamsScreen(
         onNewRepository = onNewRepository,
         onOpenDesignSystem = onOpenDesignSystem,
         onEditDesignSystem = onEditDesignSystem,
+        onOpenDesignSystems = onOpenDesignSystems,
         onSendToAgent = chats::sendToAgent,
     )
 
@@ -315,6 +318,7 @@ internal data class TeamsNav(
     val onNewRepository: (teamId: String) -> Unit,
     val onOpenDesignSystem: (designSystemId: String) -> Unit,
     val onEditDesignSystem: (designSystemId: String) -> Unit,
+    val onOpenDesignSystems: (teamId: String) -> Unit,
     val onSendToAgent: (agentId: String, text: String) -> Unit,
 ) {
     /** Every screen it opens shows [accountId]'s server. */
@@ -337,6 +341,7 @@ internal data class TeamsNav(
             onNewRepository = { go { onNewRepository(it) } },
             onOpenDesignSystem = { go { onOpenDesignSystem(it) } },
             onEditDesignSystem = { go { onEditDesignSystem(it) } },
+            onOpenDesignSystems = { go { onOpenDesignSystems(it) } },
             // A send from another server's row goes through that server's
             // composer: open its agent instead of sending on the default.
             onSendToAgent = { a, _ -> go { onOpenAgent(a, null) } },
@@ -419,6 +424,7 @@ private fun TeamsAccountTree(
         onCopyCloneUrl = rememberCopyCloneUrl(viewModel),
         onOpenFlow = nav.onOpenBoardFlow,
         onEditDesignSystem = nav.onEditDesignSystem,
+        onOpenDesignSystems = nav.onOpenDesignSystems,
     )
 
     TeamsTree(

@@ -32,11 +32,14 @@ final class NewComposerModel {
     /// The Issue tab's model, made the first time the tab (or a restored
     /// issue) needs it.
     private(set) var issue: IssueDraftViewModel?
-    /// The tab picked (by hand, a seed or a restore); nil = the default.
-    private(set) var pickedTab: String?
-    /// A play button's subject with no tab of its own: its device tab once
-    /// the devices are known (a launch, like the old Temporary session).
-    @ObservationIgnored private var wantsDeviceTab: Bool
+    /// #EXP-2974: the tab picked (by hand, a seed or a restore), kept
+    /// whatever happens to its target; `seeking` = a play button's subject
+    /// with no tab of its own: its device tab once the devices are known.
+    private(set) var target: NewComposer.Pick
+    var pickedTab: String? { target.value }
+    /// A restored device tab's model and effort until ITS device is here
+    /// (its own defaults seed first).
+    @ObservationIgnored private var pendingPicks: ComposerDraft.State.Picks?
     var teamFilter: NewComposer.TeamFilter = .all {
         didSet { if teamFilter != oldValue { followTeams() } }
     }
@@ -73,8 +76,7 @@ final class NewComposerModel {
         self.devicesModel = devicesModel
         self.seed = seed
         let start = seed.tab ?? seed.deviceId.map(NewComposer.deviceValue)
-        pickedTab = start
-        wantsDeviceTab = start == nil && seed.hasSubject
+        target = NewComposer.Pick(start, name: moved?.tabName, seeking: seed.hasSubject)
         defaultBoardId = seed.boardId
         chat = Self.makeChat(
             teamId: seed.teamId ?? TeamGroups.ordered(teamState.teams).first?.id,
@@ -82,7 +84,7 @@ final class NewComposerModel {
             seed: AgentComposerSeed(promptId: seed.promptId, deviceId: seed.deviceId, text: seed.text, repositoryId: seed.repositoryId)
         )
         if let filter = moved?.filter { teamFilter = filter }
-        if NewComposer.kind(pickedTab ?? "") == .issue { ensureIssue() }
+        if NewComposer.kind(start ?? "") == .issue { ensureIssue() }
         if let title = moved?.title, !title.isEmpty { ensureIssue(); issue?.title = title }
     }
 
@@ -108,24 +110,28 @@ final class NewComposerModel {
 
     // MARK: - Tabs
 
-    /// The online coding devices (the composer's machine pool).
+    /// Every listed device; the startable ones (`candidateDevices`) are targets.
     private var devices: [NewComposer.Device] {
-        chat.candidateDevices.map {
-            NewComposer.Device(id: $0.deviceId, name: LaunchVocabulary.deviceName($0), online: true, coding: true)
+        (devicesModel.devices ?? []).map {
+            NewComposer.Device(
+                id: $0.deviceId, name: LaunchVocabulary.deviceName($0),
+                online: devicesModel.presence($0).pickable, coding: $0.hasRunnableAgent
+            )
         }
     }
 
-    func tabs(_ formFactor: NewComposer.FormFactor) -> NewComposer.Tabs {
-        var picked = pickedTab
-        if picked == nil, wantsDeviceTab, let device = chat.device {
-            picked = NewComposer.deviceValue(device.deviceId)
-        }
-        return NewComposer.composerTabs(agents: chat.agents, me: me, devices: devices, picked: picked, formFactor: formFactor)
+    private var devicesLoaded: Bool { devicesModel.devices != nil }
+
+    /// Every target, the selected one and whether it can be sent to.
+    var tabs: NewComposer.Tabs {
+        target.tabs(
+            agents: chat.agents, me: me, devices: devices, seekedDevice: chat.device?.deviceId,
+            agentsLoaded: chat.agentsLoaded, devicesLoaded: devicesLoaded
+        )
     }
 
-    /// The selected tab's value (the phone's row decides; the kind does not
-    /// depend on the form factor).
-    var selected: String { tabs(.wide).selected }
+    /// The selected tab's value.
+    var selected: String { tabs.selected }
 
     var kind: NewComposer.TabKind { NewComposer.kind(selected) ?? .issue }
 
@@ -156,15 +162,16 @@ final class NewComposerModel {
     var placeholder: String {
         switch kind {
         case .issue: NewComposer.Copy.descriptionPlaceholder
-        case .agent: NewComposer.Copy.agentPlaceholder(selectedAgent?.name ?? "")
-        case .device: NewComposer.Copy.devicePlaceholder(selectedDevice.map(LaunchVocabulary.deviceName) ?? "")
+        // The tab's own label: a target that is gone keeps its name.
+        case .agent: NewComposer.Copy.agentPlaceholder(tabs.current?.label ?? "")
+        case .device: NewComposer.Copy.devicePlaceholder(tabs.current?.label ?? "")
         }
     }
 
     func pick(_ tab: String) {
-        guard tab != selected else { return }
-        pickedTab = tab
-        wantsDeviceTab = false
+        guard tab != pickedTab else { return }
+        target.pick(tab)
+        pendingPicks = nil
         if NewComposer.kind(tab) == .issue { ensureIssue() }
         followTab()
     }
@@ -173,16 +180,43 @@ final class NewComposerModel {
     /// Temporary session there; the Issue tab leaves it as it is.
     func followTab() {
         guard !chat.sending else { return }
+        settleTarget()
         rebindIfNeeded()
         switch kind {
         case .agent:
             if let id = NewComposer.targetId(selected), chat.agentId != id { chat.pickAgent(id) }
         case .device:
             if chat.agentId != nil { chat.clearAgent() }
-            if let id = NewComposer.targetId(selected), chat.device?.deviceId != id { chat.selectDevice(id) }
+            if let id = NewComposer.targetId(selected), chat.deviceId != id { chat.selectDevice(id) }
         case .issue:
             break
         }
+    }
+
+    /// #EXP-2974 (`NewComposer.Pick.follow`): the shown default becomes the
+    /// pick once the draft has content, a play button's device once it
+    /// resolves. Never before the restore: the draft's own tab goes first.
+    private func settleTarget() {
+        guard restored || target.seeking || target.value != nil else { return }
+        var next = target
+        next.follow(tabs, agentsLoaded: chat.agentsLoaded, hasContent: hasContent)
+        guard next != target else { return }
+        target = next
+        if kind == .issue { ensureIssue() }
+    }
+
+    /// The resolved device moved: its options, then a restored draft's picks.
+    func deviceChanged() {
+        chat.reconcileDevice()
+        applyPendingPicks()
+    }
+
+    private func applyPendingPicks() {
+        guard let picks = pendingPicks, kind == .device, let id = NewComposer.targetId(selected),
+              chat.deviceId == id, chat.device != nil else { return }
+        pendingPicks = nil
+        if let model = picks.model { chat.launch.model = model }
+        if let effort = picks.effort { chat.launch.effort = effort }
     }
 
     // MARK: - Teams
@@ -192,6 +226,8 @@ final class NewComposerModel {
     var composerTeamId: String? {
         let synced = Set(teamState.teams.map(\.id))
         if let teamId = seed.teamId, synced.contains(teamId) { return teamId }
+        // An agent that is gone or still loading moves nothing (#EXP-2974).
+        if kind == .agent, tabs.state != .ready, let teamId = chat.teamId, synced.contains(teamId) { return teamId }
         if let agent = selectedAgent, !agent.isAssistant, synced.contains(agent.teamId) { return agent.teamId }
         if let first = teamFilter.teamIds?.first { return first }
         if let defaultTeamId, synced.contains(defaultTeamId) { return defaultTeamId }
@@ -321,15 +357,16 @@ final class NewComposerModel {
             )
         }
         return ComposerDraft.State(
-            tab: pickedTab == nil ? nil : selected,
+            tab: target.value,
+            tabName: target.name,
             teams: teamFilter.teamIds,
             issue: issueState,
             picks: ComposerDraft.State.Picks(
                 deviceId: kind == .device ? NewComposer.targetId(selected) : nil,
                 // #EXP-2746: a phone's local agent has no login, effort or repository.
                 account: launch.account.isEmpty || isLocal ? nil : launch.account,
-                model: kind == .agent ? agentModelPick : launch.model,
-                effort: kind == .agent ? agentEffortPick
+                model: kind == .agent ? agentModelPick : pendingPicks?.model ?? launch.model,
+                effort: kind == .agent ? agentEffortPick : pendingPicks?.effort != nil ? pendingPicks?.effort
                     : launch.effort == LaunchVocabulary.cliDefault || isLocal ? nil : launch.effort,
                 repositoryId: isLocal ? nil : chat.repoPick
             ),
@@ -370,10 +407,13 @@ final class NewComposerModel {
     /// read once as the text, then dropped.
     func restore() async {
         guard !restored else { return }
-        defer { restored = true }
+        defer {
+            restored = true
+            followTab()
+        }
         guard let key = draftKey else { return }
-        // The pools first: a restored tab, team, device or repository is
-        // clamped to what the viewer has NOW.
+        // The pools first: a restored team, device or repository is clamped
+        // to what the viewer has NOW (the tab never is, #EXP-2974).
         for _ in 0..<20 where chat.agents.isEmpty {
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -396,15 +436,18 @@ final class NewComposerModel {
         }
         if let text, chat.draftText.isEmpty { chat.draftText = text }
         let available = ComposerDraft.Available(
-            tabs: tabs(.wide).visible.map(\.value) + tabs(.wide).overflow.map(\.value),
             teamIds: teams.map(\.id),
             deviceIds: chat.candidateDevices.map(\.deviceId),
             repositoryIds: chat.repos.map(\.id)
         )
         let state = ComposerDraft.restore(json: stateJSON, available: available)
-        if seed.tab == nil, seed.deviceId == nil, !seed.hasSubject, let tab = state.tab {
-            pickedTab = tab
-            wantsDeviceTab = false
+        if let tab = state.tab {
+            if target.value == nil, !seed.hasSubject {
+                target.pick(tab, name: state.tabName)
+            } else if target.value == tab, target.name == nil {
+                // Reopen names the tab alone: its last known name is the draft's.
+                target.pick(tab, name: state.tabName)
+            }
         }
         teamFilter = startFilter ?? state.teams.map(NewComposer.TeamFilter.teams) ?? .all
         if let issueState = state.issue {
@@ -414,15 +457,20 @@ final class NewComposerModel {
                 issue.title = issueState.title
             }
         }
-        if let model = state.picks.model {
-            if kind == .agent { agentModelPick = model } else { chat.launch.model = model }
-        }
-        if let effort = state.picks.effort {
-            if kind == .agent { agentEffortPick = effort } else { chat.launch.effort = effort }
+        if kind == .issue { ensureIssue() }
+        // The tab first: a device's own defaults go under the draft's picks.
+        followTab()
+        if kind == .agent {
+            if let model = state.picks.model { agentModelPick = model }
+            if let effort = state.picks.effort { agentEffortPick = effort }
+        } else if kind == .device {
+            pendingPicks = state.picks
+            applyPendingPicks()
+        } else {
+            if let model = state.picks.model { chat.launch.model = model }
+            if let effort = state.picks.effort { chat.launch.effort = effort }
         }
         if let repositoryId = state.picks.repositoryId { chat.repoPick = repositoryId }
-        if NewComposer.kind(selected) == .issue { ensureIssue() }
-        followTab()
     }
 
     // MARK: - Leaving
@@ -465,7 +513,7 @@ final class NewComposerModel {
     var canAct: Bool {
         switch kind {
         case .issue: issue?.canCreate == true && !creating
-        case .agent, .device: chat.canSubmit
+        case .agent, .device: tabs.state == .ready && chat.canSubmit
         }
     }
 
@@ -476,6 +524,8 @@ final class NewComposerModel {
         switch kind {
         case .agent, .device:
             followTab()
+            // What is lit is what Send uses: there or nowhere (#EXP-2974).
+            guard tabs.state == .ready else { return }
             // #EXP-2696: only a pickable model rides (a pinned agent's is read-only).
             let pickable = kind == .agent && bottomRow.fields.contains { $0.id == .model && $0.mode == .pick }
             chat.agentModel = pickable ? agentModelPick : nil
@@ -522,4 +572,6 @@ struct NewComposerMove: Equatable {
     let filter: NewComposer.TeamFilter
     let seed: AgentComposerSeed
     let title: String
+    /// The tab's target's name (its device may not be on that server).
+    var tabName: String?
 }

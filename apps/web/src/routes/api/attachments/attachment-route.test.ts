@@ -21,7 +21,9 @@ vi.mock(`@/lib/auth/resolve-bearer`, () => ({
   SessionResolveError: class SessionResolveError extends Error {},
 }))
 
-vi.mock(`@/lib/team-membership`, () => ({
+vi.mock(`@/lib/team-membership`, async () => ({
+  // The real read rule.
+  assertSessionAttachmentReadable: (await vi.importActual<typeof import("@/lib/auth/membership")>(`@/lib/auth/membership`)).assertSessionAttachmentReadable,
   getAttachmentTeamContext: h.getAttachmentTeamContext,
   getDraftAttachmentTeamContext: h.getDraftAttachmentTeamContext,
   getSessionAttachmentTeamContext: h.getSessionAttachmentTeamContext,

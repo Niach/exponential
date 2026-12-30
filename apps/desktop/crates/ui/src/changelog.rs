@@ -50,11 +50,11 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-29-android-0-14-191",
-    date: "2026-12-29",
-    title: "Android 0.14.191",
-    summary: "The chats list on Android loads again when a chat is waiting with a question or a plan.",
-    body: r"- **Chats list**: the list loads again when a chat is waiting with a question or a plan.",
+    id: "2026-12-30-release-0-14-225",
+    date: "2026-12-30",
+    title: "Exponential 0.14.225 for Mac, Windows and Linux",
+    summary: "Claude sessions on Windows continue after a restart.",
+    body: r"- **Claude on Windows**: a session continues again after the background service restarted, for example after an update.",
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

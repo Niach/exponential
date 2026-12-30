@@ -11,8 +11,6 @@ import UniformTypeIdentifiers
 /// (and the scroll-to inside it) is gone.
 enum TeamSettingsSection: String, Hashable, CaseIterable {
     case general, members, labels, boards, agents, repositories, prompts, mcp, skills
-    /// #EXP-2329 (design-system-pages.json `navRow`).
-    case designSystems = "design-systems"
 
     init?(_ id: SettingsNav.Id) { self.init(rawValue: id.rawValue) }
 
@@ -47,8 +45,6 @@ struct TeamSettingsPage: View {
         case .mcp: McpSettingsPage(teamId: teamId)
         // #EXP-1661: Settings › Skills (skills.json `list`), read-only.
         case .skills: SkillsSettingsPage(teamId: teamId)
-        // #EXP-2329: Settings › Design systems (THE LIST).
-        case .designSystems: DesignSystemsListPage(teamId: teamId)
         }
     }
 }

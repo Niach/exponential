@@ -16,11 +16,3 @@ export async function createDesignSystem(teamId: string): Promise<string | null>
     return null
   }
 }
-
-/** THE EDITOR's path (`/t/$teamSlug/design-system-editor/$designSystemId`). */
-export const designSystemEditorPath = (teamSlug: string, designSystemId: string) =>
-  `/t/${encodeURIComponent(teamSlug)}/design-system-editor/${encodeURIComponent(designSystemId)}`
-
-/** THE SPECIMEN PAGE's path. */
-export const designSystemPagePath = (teamSlug: string, designSystemId: string) =>
-  `/t/${encodeURIComponent(teamSlug)}/settings/design-systems/${encodeURIComponent(designSystemId)}`

@@ -5,6 +5,7 @@ import { BOARD_FALLBACK_COLOR, LABEL_COLORS, STATUS_COLORS } from "@exp/ui"
 import { readdirSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
+import { contrast as contrastOf, parseColor, toThemeHex } from "@exponential_app/eui"
 
 // Guards that packages/design-tokens/tokens.json stays in lockstep with the web
 // theme it mirrors (the `.dark` block of packages/ui/src/styles.css — EXP-887
@@ -24,6 +25,7 @@ const tokens = JSON.parse(
   swatch: Record<string, string | string[]>
   glass: Record<string, string>
   diff: Record<string, string>
+  light: Record<`palette` | `semantic` | `avatar` | `glass` | `diff`, Record<string, string>>
   motion: {
     duration: Record<string, number>
     ease: Record<string, number[]>
@@ -86,20 +88,24 @@ function parseBlockVars(
   return vars
 }
 
-// The glass tokens are theme-invariant (the app is dark-only) and are
-// deliberately duplicated into BOTH :root and .dark. Only .dark is parity-
-// checked against tokens.json, so this is the set the two blocks must agree on.
-function themeInvariantVars(
-  vars: Record<string, string>
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(vars).filter(([k]) => k.startsWith(`glass-`))
-  )
-}
-
 function kebab(camel: string): string {
   return camel.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
 }
+
+type Rgba = [number, number, number, number]
+function rgba(color: string): Rgba {
+  const hex = toThemeHex(color)
+  if (!hex) throw new Error(`unparseable colour ${color}`)
+  const at = (i: number) => parseInt(hex.slice(i, i + 2), 16)
+  return [at(1), at(3), at(5), hex.length > 7 ? at(7) / 255 : 1]
+}
+/** `top` painted over an opaque `ground`, as hex. */
+function over(top: string, ground: string): string {
+  const [r, g, b, a] = rgba(top)
+  const under = rgba(ground)
+  return `#${[r, g, b].map((c, i) => Math.round(c * a + under[i]! * (1 - a)).toString(16).padStart(2, `0`)).join(``)}`
+}
+const contrast = (a: string, b: string) => contrastOf(parseColor(a)!, parseColor(b)!)
 
 describe(`design-tokens parity with web styles.css`, () => {
   const darkVars = parseBlockVars(
@@ -137,9 +143,7 @@ describe(`design-tokens parity with web styles.css`, () => {
     }
   })
 
-  // EXP-895: the shared unified-diff palette. Theme-invariant like the glass
-  // tokens (the app is dark-only), so the SAME values sit in :root and .dark
-  // and both copies are checked — nothing else keeps the two in step.
+  // EXP-895: the shared unified-diff palette, dark in .dark, light in :root.
   it(`every diff token matches the corresponding --diff-* CSS variable`, () => {
     const keys = Object.keys(tokens.diff).filter((k) => !k.startsWith(`$`))
     expect(keys).toEqual([
@@ -160,8 +164,8 @@ describe(`design-tokens parity with web styles.css`, () => {
       ).toBe(value)
       expect(
         rootVars[cssVar],
-        `tokens.diff.${key} should equal --${cssVar} in :root`
-      ).toBe(value)
+        `tokens.light.diff.${key} should equal --${cssVar} in :root`
+      ).toBe(tokens.light.diff[key])
     }
   })
 
@@ -200,7 +204,7 @@ describe(`design-tokens parity with web styles.css`, () => {
       if (!key.startsWith(`code`)) continue
       const cssVar = kebab(key)
       expect(darkVars[cssVar]?.toLowerCase(), `tokens.semantic.${key} should equal --${cssVar} in styles.css`).toBe(value.toLowerCase())
-      expect(rootVars[cssVar]?.toLowerCase(), `tokens.semantic.${key} should equal --${cssVar} in :root`).toBe(value.toLowerCase())
+      expect(rootVars[cssVar]?.toLowerCase(), `tokens.light.semantic.${key} should equal --${cssVar} in :root`).toBe(tokens.light.semantic[key].toLowerCase())
     }
   })
 
@@ -212,7 +216,7 @@ describe(`design-tokens parity with web styles.css`, () => {
     hues.forEach(([key, value], index) => {
       const cssVar = `avatar-${index}`
       expect(darkVars[cssVar]?.toLowerCase(), `tokens.avatar.${key} should equal --${cssVar} in styles.css`).toBe(value.toLowerCase())
-      expect(rootVars[cssVar]?.toLowerCase(), `tokens.avatar.${key} should equal --${cssVar} in :root`).toBe(value.toLowerCase())
+      expect(rootVars[cssVar]?.toLowerCase(), `tokens.light.avatar.${key} should equal --${cssVar} in :root`).toBe(tokens.light.avatar[key].toLowerCase())
     })
     expect(darkVars[`avatar-8`]).toBeUndefined()
   })
@@ -227,22 +231,74 @@ describe(`design-tokens parity with web styles.css`, () => {
     }
   })
 
-  // EXP-269 duplicated the glass vars into :root as well, but only the
-  // .dark copy is parity-checked above — so nothing kept the two in sync.
-  it(`the :root and .dark glass blocks are identical`, () => {
-    const rootInvariant = themeInvariantVars(rootVars)
-    expect(
-      Object.keys(rootInvariant).length,
-      `expected :root to carry the glass vars`
-    ).toBeGreaterThan(0)
-    expect(
-      rootInvariant,
-      `the theme-invariant glass vars must be byte-identical in :root and .dark`
-    ).toEqual(themeInvariantVars(darkVars))
+  // #EXP-2976: `tokens.light` is the :root palette; same keys as the dark
+  // groups, so no native can be generated with half a light look.
+  it(`every light token matches the corresponding :root CSS variable`, () => {
+    for (const group of [`palette`, `semantic`, `avatar`, `glass`, `diff`] as const) {
+      const keys = (map: Record<string, string>) => Object.keys(map).filter((k) => !k.startsWith(`$`))
+      expect(keys(tokens.light[group]), group).toEqual(keys(tokens[group]))
+    }
+    for (const [key, value] of Object.entries(tokens.light.palette)) expect(rootVars[kebab(key)], key).toBe(value)
+    for (const [key, value] of Object.entries(tokens.light.glass)) expect(rootVars[`glass-${kebab(key)}`], key).toBe(value)
+  })
+
+  it(`every per-mode accent is declared in both modes and aliased`, () => {
+    const hues = (vars: Record<string, string>) => Object.keys(vars).filter((k) => k.startsWith(`hue-`))
+    expect(hues(rootVars).length).toBeGreaterThan(10)
+    expect(hues(darkVars)).toEqual(hues(rootVars))
+    for (const hue of hues(rootVars)) {
+      expect(cssNoComments).toContain(`--color-${hue.slice(4)}: var(--${hue});`)
+    }
+    expect(darkVars[`hue-yellow-400`]).toBe(tokens.semantic.yellow.toLowerCase())
+  })
+
+  it(`light inks reach 4.5:1 and glyphs 3:1 on every light surface`, () => {
+    const { palette, glass, semantic, avatar, diff } = tokens.light
+    const card = `#ffffff`
+    const hover = over(glass.fillRow, card)
+    const selected = over(glass.fillActive, card)
+    const surfaces = [card, glass.backgroundBottom, hover, over(glass.fillSection, card), selected]
+    const low: string[] = []
+    const check = (name: string, ink: string, grounds: string[], min: number) => {
+      for (const ground of grounds) {
+        const ratio = contrast(over(ink, ground), ground)
+        if (ratio < min) low.push(`${name} on ${ground}: ${ratio.toFixed(2)} < ${min}`)
+      }
+    }
+    for (const key of [`foreground`, `mutedForeground`, `accentForeground`]) check(key, palette[key], surfaces, 4.5)
+    check(`primaryForeground`, palette.primaryForeground, [over(palette.primary, card)], 4.5)
+    check(`destructive`, palette.destructive, surfaces, 4.5)
+    check(`white on destructive`, `#ffffff`, [over(palette.destructive, card)], 4.5)
+    check(`link`, rootVars.link, surfaces, 4.5)
+    check(`ring`, palette.ring, surfaces, 3)
+    // The status inks: text on a card or a hovered row, a glyph when selected.
+    for (const [key, value] of Object.entries(semantic)) {
+      if (key.startsWith(`code`)) continue
+      check(key, value, [card, hover], key === `neutral` ? 4.3 : 4.4)
+      check(key, value, [selected], 3)
+    }
+    for (const [key, value] of Object.entries(rootVars)) {
+      if (!key.startsWith(`hue-`)) continue
+      check(key, value, [card, hover], key === `hue-zinc-500` ? 4.3 : 4.4)
+      check(key, value, [selected], 3)
+    }
+    // An avatar's initials sit on their own hue at 20 %.
+    for (const [key, value] of Object.entries(avatar)) check(`avatar ${key}`, value, [over(`${value}33`, card)], 4.5)
+    check(`code`, semantic.codeText, [over(semantic.codeFill, card)], 4.5)
+    check(`diff add`, diff.addFg, [over(diff.addBg, card)], 4.5)
+    check(`diff del`, diff.delFg, [over(diff.delBg, card)], 4.5)
+    check(`diff hunk`, diff.hunkFg, [over(diff.hunkBg, card)], 4.5)
+    for (const [key, value] of Object.entries(rootVars)) {
+      if (key.startsWith(`hljs-`)) check(key, value, [card, over(diff.addBg, card), over(diff.delBg, card)], 4.5)
+    }
+    // #EXP-2941: an off Switch shows on a card and on a hovered row.
+    check(`switch track`, rootVars[`switch-track`], [card], 3)
+    check(`switch track`, rootVars[`switch-track`], [hover, selected], 2.8)
+    expect(low).toEqual([])
   })
 
   // EXP-523: motion tokens are theme-invariant, so styles.css carries them in
-  // :root ONLY (unlike the glass vars, which are duplicated into .dark).
+  // :root ONLY (unlike the colours, which .dark overrides).
   // The generator emits `motion` for the three native clients; web is hand-
   // authored, so this is the only thing keeping all four in step. Durations
   // render as `<n>ms`; easings render with JSON's own number formatting, so

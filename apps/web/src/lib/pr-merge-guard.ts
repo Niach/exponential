@@ -23,6 +23,7 @@ import {
   repositories,
 } from "@/db/schema"
 import type { Context } from "@/lib/trpc"
+import { approvalAfterRetarget } from "@/lib/merge-train/approval"
 import { forgeFor, type ForgePullRequest } from "@/lib/ecode/forge"
 import { forgeRepoOf } from "@/lib/ecode/provider-config"
 
@@ -375,7 +376,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
  * show us.
  */
 export async function awaitRebaseOffMergedBranch(
-  db: Pick<Context[`db`], `update`>,
+  db: Pick<Context[`db`], `select` | `update`>,
   opts: {
     pullRequestId: string
     repoFullName: string
@@ -412,7 +413,7 @@ export async function awaitRebaseOffMergedBranch(
   if (pull.baseRef && pull.baseRef !== opts.base) {
     await db
       .update(pullRequests)
-      .set({ base: pull.baseRef, basePullRequestId: null, mergeBaseChangedAt: new Date(), mergeWithStack: false, updatedAt: new Date() })
+      .set({ base: pull.baseRef, basePullRequestId: null, mergeBaseChangedAt: new Date(), mergeWithStack: false, ...(await approvalAfterRetarget(db, opts.pullRequestId, pull.baseRef)), updatedAt: new Date() })
       .where(eq(pullRequests.id, opts.pullRequestId))
   }
 }

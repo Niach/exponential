@@ -62,6 +62,7 @@ import { checkedAgentTriggers, ensureAssistant, syncVoiceMirror } from "@/lib/ag
 import { AGENT_REPOSITORY_COPY } from "@exp/domain-contract/agent-settings"
 import { clearFailuresSql, reenabledTriggerIds } from "@/lib/agents/trigger-failures"
 import { endPrivateConversationsInTx } from "@/lib/agents/group-chat"
+import { ownerlessInTx } from "@/lib/agents/leaver"
 import { KILL_REASONS } from "@/lib/sessions/end-reasons"
 import { foldRetiredModel } from "@/lib/coding-launch-prefs"
 
@@ -593,9 +594,12 @@ export const agentsRouter = router({
         if (repositoryChange && input.repositoryId) await assertAgentRepository(tx, agent.teamId, input.repositoryId)
         // #FEED-365: a trigger switched back on starts with a clean count.
         const reenabled = triggers ? reenabledTriggerIds(agent.triggers ?? [], triggers) : []
+        // Its owner is no longer in the team: who leaves a trigger on owns it.
+        const takesOver = !!triggers?.some((trigger) => trigger.enabled !== false) && (await ownerlessInTx(tx, agent))
         const [updated] = await tx
           .update(agents)
           .set({
+            ...(takesOver ? { ownerId: userId } : {}),
             ...(input.name !== undefined ? { name: input.name } : {}),
             ...(input.icon !== undefined ? { icon: input.icon } : {}),
             ...(input.color !== undefined ? { color: input.color } : {}),

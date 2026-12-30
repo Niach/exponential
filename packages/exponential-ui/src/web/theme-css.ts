@@ -403,6 +403,7 @@ const SHADCN_ALIASES: [string, string][] = [
   [`--glass-stroke-card`, `border`],
   [`--glass-stroke-strong`, `input`],
   [`--glass-stroke-active`, `ring`],
+  [`--switch-track`, `switchTrack`],
   [`--glass-background-top`, `background`],
   [`--glass-background-bottom`, `background`],
 ]

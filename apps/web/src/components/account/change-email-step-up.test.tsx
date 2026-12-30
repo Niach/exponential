@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/step-up.json"
-import { ChangeEmailDialog } from "@/components/account/change-email-dialog"
+import { CHANGE_ENDS, ChangeEmailDialog } from "@/components/account/change-email-dialog"
 
 // fixtures/step-up.json on the web's email change: a sign-in older than a day
 // confirms it in place, and the typed address goes out by itself afterwards.
@@ -44,6 +44,7 @@ describe(`changing the email on an older sign-in`, () => {
     await waitFor(() => expect(mock.request).toHaveBeenCalledTimes(2))
     expect(mock.request.mock.calls[1]![0]).toEqual({ newEmail: `new@example.com` })
     expect(await screen.findByText(/code we sent to new@example.com/)).toBeTruthy()
+    expect(screen.getByText(CHANGE_ENDS)).toBeTruthy()
   })
 
   it(`with nothing to confirm with, says so under the address`, async () => {

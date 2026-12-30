@@ -247,6 +247,40 @@ export async function relayPostKill(
   }
 }
 
+const RELAY_DISCONNECT_TIMEOUT_MS = 3_000
+
+/**
+ * POST /disconnect `{userId, issuedBy, teamId?}`: end the account's sockets on
+ * the relay, or with `teamId` its tunnels to that team's sessions. A socket
+ * lives on after its ticket, so whatever takes access away asks for this
+ * AFTER its commit; whoever may still connect redials with a new ticket.
+ * Best-effort, tried twice, never throws (a relay without the route: false).
+ */
+export async function relayDisconnect(
+  userId: string,
+  teamId?: string,
+  config: SteerRelayConfig | null = getSteerRelayConfig(),
+  fetchImpl: RelayFetch = globalThis.fetch
+): Promise<boolean> {
+  if (!config) return false
+  const issuedBy = Math.floor(Date.now() / 1000)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetchImpl(`${steerServerHttpBase(config)}/disconnect`, {
+        method: `POST`,
+        headers: { "content-type": `application/json`, "x-relay-secret": config.secret },
+        body: JSON.stringify({ userId, issuedBy, ...(teamId ? { teamId } : {}) }),
+        signal: AbortSignal.timeout(RELAY_DISCONNECT_TIMEOUT_MS),
+      })
+      if (res.ok) return true
+      if (res.status === 404) return false
+    } catch {
+      // The second try.
+    }
+  }
+  return false
+}
+
 const RELAY_INTERRUPT_TIMEOUT_MS = 3_000
 
 /**

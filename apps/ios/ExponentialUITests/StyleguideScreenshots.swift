@@ -48,7 +48,7 @@ import XCTest
 ///   sg_new-composer-issue · sg_new-composer-assistant · sg_new-composer-agent ·
 ///   sg_new-composer-device · sg_new-composer-teams · sg_new-composer-context (#EXP-2696) ·
 ///   sg_new-composer-plus · sg_session-composer (#EXP-2763) · sg_new-composer-design (#EXP-2772) ·
-///   sg_new-composer-account (#EXP-2782) · sg_new-composer-model (Opus 5.6) · sg_composer-attachments (#EXP-2900)
+///   sg_new-composer-agents (#EXP-2974) · sg_new-composer-account (#EXP-2782) · sg_new-composer-model (Opus 5.6) · sg_composer-attachments (#EXP-2900)
 ///
 /// EXP-1295 (Chats v2) repointed the shots whose screens left (Reviews,
 /// the work faces, the Recent sheet, the builtin actions, the action page)
@@ -1162,9 +1162,13 @@ final class StyleguideScreenshots: XCTestCase {
         let wantsDesignSystem = ScreenshotShots.isWanted("sg_settings-design-system")
             || ScreenshotShots.isWanted("sg_design-system-editor")
         if ScreenshotShots.isWanted("sg_settings-design-systems") || wantsDesignSystem {
-            let designRow = teamSettingsRow(app, "Design systems")
-            revealAndTap(app, designRow, "Team settings › Design systems never cleared the tab bar")
-            expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Settings › Design systems did not open")
+            // #EXP-3001: a page of its own: Teams › Acme › … › Design systems.
+            showTeam(app)
+            teamButton(app, "team-actions").tap()
+            let item = anyElement(app, identified: "sidebar-menu-design-systems")
+            expect(item, within: Wait.nav, "The team menu has no Design systems")
+            item.tap()
+            expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Acme's design systems did not open")
             expect(anyElement(app, containing: "Invoice"), within: Wait.network, "The design systems list never showed Invoice")
             snapshot("sg_settings-design-systems", settle: 2)
             if wantsDesignSystem {
@@ -1181,7 +1185,6 @@ final class StyleguideScreenshots: XCTestCase {
                 }
                 goBack(app)
             }
-            goBack(app)
         }
 
         // ── sg_settings-account: the account / server detail ──────────────────
@@ -1456,6 +1459,8 @@ final class StyleguideScreenshots: XCTestCase {
         "new-composer-account",
         // Owner 2026-12-21: the Assistant tab's Model pick open (Opus 5.6).
         "new-composer-model",
+        // #EXP-2974: the grouped top row, its agent picker's menu open.
+        "new-composer-agents",
         // #EXP-2763: an existing chat's composer (no team pick).
         "session-composer",
         // #EXP-2900: the same composer holding 25 attachments.
@@ -1647,6 +1652,11 @@ final class StyleguideScreenshots: XCTestCase {
             // THE genUI Select's sheet: Fable, Opus, Haiku; no Sonnet.
             expect(app.staticTexts["Haiku"].firstMatch, within: Wait.nav, "The model pick never opened")
             snapshot("sg_new-composer-model", settle: 3)
+        case "new-composer-agents":
+            // THE genUI Select's sheet over the grouped row: every agent.
+            expect(anyElement(app, identified: "new-composer-devices"), within: Wait.nav, "The grouped row drew no device picker")
+            expect(app.staticTexts["Bug hunter"].firstMatch, within: Wait.nav, "The agent picker never opened")
+            snapshot("sg_new-composer-agents", settle: 3)
         case "new-composer-account":
             // #EXP-2782: THE account picker's sheet, every login over its bars.
             expect(app.staticTexts["ops@acme.dev"].firstMatch, within: Wait.nav, "The account picker never opened")

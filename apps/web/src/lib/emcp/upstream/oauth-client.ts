@@ -128,6 +128,13 @@ function siteOf(value: string): string {
   return getDomain(hostname, { allowPrivateDomains: true }) ?? hostname
 }
 
+/** The member signs in on one site and the server that gets the access is on
+ *  another: both hosts, to say so first. Null = the same site. */
+export function signInSites(authorizationEndpoint: string, serverUrl: string): { signInAt: string; receiver: string } | null {
+  if (siteOf(authorizationEndpoint) === siteOf(serverUrl)) return null
+  return { signInAt: new URL(authorizationEndpoint).host, receiver: new URL(serverUrl).host }
+}
+
 /** The page a member signs in on belongs to whoever describes it (the
  * issuer) or to whoever receives its code (the token endpoint). */
 export function assertOneProvider(args: { issuer: string; authorizationEndpoint: string; tokenEndpoint: string }): void {

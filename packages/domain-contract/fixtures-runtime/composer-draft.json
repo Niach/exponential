@@ -163,6 +163,7 @@
   ],
   "emptyState": {
     "tab": null,
+    "tabName": null,
     "teams": "all",
     "issue": null,
     "picks": {},

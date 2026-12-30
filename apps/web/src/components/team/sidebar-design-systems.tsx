@@ -82,7 +82,7 @@ export function SidebarDesignSystemRow({
       {guides}
       <SidebarMenuButton asChild density={density} isActive={active}>
         <Link
-          to="/t/$teamSlug/settings/design-systems/$designSystemId"
+          to="/t/$teamSlug/design-systems/$designSystemId"
           params={{ teamSlug, designSystemId: system.id }}
           {...menu}
         >

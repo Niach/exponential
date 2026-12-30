@@ -680,7 +680,7 @@ public final class SyncManager: @unchecked Sendable {
         ))
         // #EXP-2329: the team's design systems (draft included), their
         // published versions (no document) and the defaults, member-only by
-        // team: Settings › Design systems and its editor.
+        // team: the Design systems pages and the editor.
         tasks.append(makeShapeTask(
             name: "design-systems", path: "/api/shapes/design-systems", table: "design_systems",
             type: DesignSystemEntity.self, accountId: accountId, pool: pool, baseUrl: baseUrl, token: token,

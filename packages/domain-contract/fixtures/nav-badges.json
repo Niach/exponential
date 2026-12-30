@@ -4,7 +4,9 @@
   "tones": {
     "attention": {
       "fill": "#FACC15",
-      "ink": "#000000"
+      "ink": "#000000",
+      "lightFill": "#A16207",
+      "lightInk": "#FFFFFF"
     },
     "muted": {
       "fill": "muted",

@@ -49,6 +49,7 @@ import {
 import { deleteUserRowInTx, guardAndCleanupTeamsForUserDeletion } from "@/lib/account-deletion"
 import { kickCloudScheduler } from "@/lib/cloud/scheduler"
 import { relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
+import { relayDisconnect } from "@/lib/steer"
 import { dropAccountKeysInTx } from "@/lib/sessions/tree-keys"
 import {
   captureOAuthTokens,
@@ -595,9 +596,10 @@ export const usersRouter = router({
   // Play data-deletion, and billing is web-only so a mobile caller could not
   // resolve a gate): the only subscription it cancels is one funding a solo
   // team it destroys. See lib/billing/billing-handover.ts.
-  deleteAccount: authedProcedure
+  deleteAccount: standingProcedure
     .input(z.object({ confirm: z.literal(true) }))
     .mutation(async ({ ctx }) => {
+      await assertSignedIn(ctx.db, ctx.session, `users.deleteAccount`)
       const userId = ctx.session.user.id
 
       const [me] = await ctx.db
@@ -678,6 +680,7 @@ export const usersRouter = router({
       // `ended` rows above are the durable signal either way.
       await relayKillSessionsBestEffort(endedSessionIds, endedKillReasons)
       await finishEndedSpaces(endedSpaces)
+      void relayDisconnect(userId)
 
       return { ok: true }
     }),

@@ -2,7 +2,7 @@
 // server as the row flips. The fixture is the contract.
 import fixture from "../fixtures/end-reasons.json" with { type: "json" }
 
-export type SessionEndReason = `done` | `usage` | `login` | `offline` | `watchdog` | `stopped` | `gone`
+export type SessionEndReason = `done` | `usage` | `login` | `offline` | `watchdog` | `stopped` | `gone` | `handed_over`
 export type SessionEndBase = Extract<SessionEndReason, `done` | `stopped` | `watchdog` | `gone`>
 export const SESSION_END_REASONS = fixture.values as readonly SessionEndReason[]
 

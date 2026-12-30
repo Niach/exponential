@@ -49,6 +49,8 @@ interface DesignTokens {
   palette: Record<string, string>
   semantic: Record<string, string>
   glass: Record<string, string>
+  /** #EXP-2976: the light appearance, the same keys. */
+  light: { semantic: Record<string, string>; glass: Record<string, string> }
   radius: Record<string, number>
   size: Record<string, number>
   motion: { duration: Record<string, number>; ease: Record<string, [number, number, number, number]>; scale: Record<string, number> }
@@ -96,11 +98,34 @@ export function composeExponential(): ThemeSource {
   // glass row wash below (rows', chips' and menus' hover).
   light.secondaryFill = hex(light.secondary!)
   dark.secondaryFill = hex(dark.secondary!)
-  dark.card = hex(design.glass.fillCard)
-  dark.muted = hex(design.glass.fillSection)
-  dark.secondary = hex(design.glass.fillRow)
-  dark.accent = hex(design.glass.fillActive)
-  dark.border = hex(design.glass.strokeCard)
+  // #EXP-2976: light takes the same derivation from `light.glass` (white
+  // cards, black-alpha washes), so hover, selected and card stay apart.
+  for (const [table, glass] of [[light, design.light.glass], [dark, design.glass]] as const) {
+    table.card = hex(glass.fillCard!)
+    table.muted = hex(glass.fillSection!)
+    table.secondary = hex(glass.fillRow!)
+    table.accent = hex(glass.fillActive!)
+    table.border = hex(glass.strokeCard!)
+    // #EDE-65: the stronger stroke (an outgoing bubble's edge) = STROKE_STRONG.
+    table.borderStrong = hex(glass.strokeStrong!)
+    // A focused box field's stroke (web's FIELD_CHROME_CLASS
+    // `focus-visible:border-glass-stroke-active`, the IDE's `glass_input`).
+    table.strokeActive = hex(glass.strokeActive!)
+    // #EXP-1864: the viewer's own chat bubble.
+    table.bubbleOwn = hex(glass.fillOwn!)
+    // #EXP-2420: a segmented capsule's hairline (`border-glass-stroke-section`).
+    table.strokeSection = hex(glass.strokeSection!)
+    // #EXP-1629: a ghost button's hover = gpui-component's: half the active fill.
+    const active = hex(glass.fillActive!)
+    table.ghostHover = `${active.slice(0, 7)}${Math.round(parseInt(active.slice(7, 9) || `ff`, 16) / 2).toString(16).padStart(2, `0`)}` as `#${string}`
+  }
+  // #EXP-2941: an off Switch in light = a solid grey (the app's
+  // `--switch-track`, 3:1 on a card) under a white knob. Dark sets none: the
+  // chain's own `accent` / `foreground`, so a brand theme keeps its track.
+  const track = /--switch-track:\s*([^;]+);/.exec(css)
+  if (!track) throw new Error(`styles.css lacks the light --switch-track`)
+  light.switchTrack = hex(track[1]!.trim())
+  light.switchThumb = light.background!
   // #EXP-1629: every floating surface is the app's `--color-card-opaque`
   // (the glass card over the opaque popover; the IDE theme's `popover`).
   dark.popover = over(hex(dark.popover!), hex(design.glass.fillCard))
@@ -111,27 +136,6 @@ export function composeExponential(): ThemeSource {
   if (links.length < 2) throw new Error(`styles.css lacks the light + dark --link`)
   light.link = links[0]!
   dark.link = links[1]!
-  // #EDE-65: the stronger stroke (an outgoing bubble's edge) is the IDE's
-  // glass STROKE_STRONG in dark; light takes the next neutral step past
-  // `border` (#e5e5e5 → neutral-300), as the dark pair steps 10% → 12%.
-  dark.borderStrong = hex(design.glass.strokeStrong)
-  light.borderStrong = `#d4d4d4`
-  // #EXP-1629: a ghost button's hover (the picker row's value button) is
-  // gpui-component's ghost hover: the accent at half in dark (the glass
-  // active fill's alpha halved), the light accent (neutral-100) in light.
-  const active = hex(design.glass.fillActive)
-  dark.ghostHover = `${active.slice(0, 7)}${Math.round(parseInt(active.slice(7, 9) || `ff`, 16) / 2).toString(16).padStart(2, `0`)}` as `#${string}`
-  light.ghostHover = `#f5f5f5`
-  // A focused box field's stroke (web's FIELD_CHROME_CLASS
-  // `focus-visible:border-glass-stroke-active`, the IDE's `glass_input`
-  // `chrome.stroke_active`): the glass active stroke in dark; light has no
-  // glass ramp, so it takes the light focus colour (`ring`, neutral-400).
-  dark.strokeActive = hex(design.glass.strokeActive)
-  light.strokeActive = light.ring!
-  // #EXP-1864: the viewer's own chat bubble: the glass `fillOwn` in dark
-  // (the info blue at 18% over the ground), the info blue at 12% over white.
-  dark.bubbleOwn = hex(design.glass.fillOwn)
-  light.bubbleOwn = `#e7f0fe`
   // #EXP-1876: the glassy sheen of a filled glyph (the Assistant's mark
   // button), top → bottom: the app's `--sheen-from` / `--sheen-to` (white →
   // zinc-300 over the dark ground, zinc-600 → the near-black foreground over
@@ -150,14 +154,15 @@ export function composeExponential(): ThemeSource {
   light.matchCurrent = `#fdba74`
   dark.match = `#facc154d`
   dark.matchCurrent = `#f59e0b99`
-  // Status semantics are fixed hues on every client (design-tokens `semantic`).
-  for (const table of [light, dark]) {
-    table.success = hex(design.semantic.green)
-    table.warning = hex(design.semantic.yellow)
-    table.info = hex(design.semantic.blue)
-    table.warningForeground = `#1c1917`
+  // Status semantics are the clients' own (design-tokens `semantic`, per mode).
+  for (const [table, semantic] of [[light, design.light.semantic], [dark, design.semantic]] as const) {
+    table.success = hex(semantic.green!)
+    table.warning = hex(semantic.yellow!)
+    table.info = hex(semantic.blue!)
     table.infoForeground = `#ffffff`
   }
+  light.warningForeground = `#ffffff`
+  dark.warningForeground = `#1c1917`
   light.successForeground = `#ffffff`
   dark.successForeground = `#052e16`
   // #EXP-2419: the app's destructive Button (`web/primitives/button.ts`):
@@ -166,14 +171,11 @@ export function composeExponential(): ThemeSource {
   dark.destructiveForeground ??= `#ffffff`
   light.destructiveFill = hex(light.destructive!)
   dark.destructiveFill = `${hex(dark.destructive!).slice(0, 7)}99` as `#${string}`
-  // #EXP-2420: a segmented capsule's hairline (web `border-glass-stroke-section`);
-  // light has no glass ramp, so it takes `border`.
-  dark.strokeSection = hex(design.glass.strokeSection)
-  light.strokeSection = light.border!
   // #EXP-2549: a Dialog's panel is the app's DialogContent fill,
   // `sm:bg-card/85` over the `backdrop-blur-2xl` scrim: the OPAQUE shadcn
-  // card (#171717 dark, #ffffff light) at 85 %, not the floating `popover`.
-  light.dialog = `${hex(imported.modes.light!.color!.card!).slice(0, 7)}d9` as `#${string}`
+  // card at 85 % in dark (#171717), not the floating `popover`. Light is the
+  // whole white: a scrim showing through it only makes the panel grey.
+  light.dialog = hex(imported.modes.light!.color!.card!)
   dark.dialog = `${hex(imported.modes.dark!.color!.card!).slice(0, 7)}d9` as `#${string}`
   const shadow = (a: string, ring: `#${string}`) => ({
     none: [],

@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 vi.mock(`@/lib/auth`, () => ({ auth: {} }))
 vi.mock(`@/lib/steer`, () => ({
+  relayDisconnect: async () => true,
   getSteerRelayConfig: h.getSteerRelayConfig,
   mintSteerTicket: h.mintSteerTicket,
 }))

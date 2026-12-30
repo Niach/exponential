@@ -74,7 +74,7 @@ final class AppDependencies: @unchecked Sendable {
     let promptsApi: PromptsApi
     /// #EXP-1661: a skill's SKILL.md body (`skills.get`); the rest syncs.
     let skillsApi: SkillsApi
-    /// #EXP-2329: Settings › Design systems.
+    /// #EXP-2329: the Design systems pages.
     let designSystemsApi: DesignSystemsApi
     /// VAPP-110: the team's apps (create, rename, delete, restore, a version's package).
     let appsApi: AppsApi

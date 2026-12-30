@@ -7,6 +7,7 @@
  * Android `AppLink.kt`, locked by `fixtures/app-link.json`.
  */
 
+import { designSystemPath, designSystemsPath } from "@exp/domain-contract/design-system-pages"
 import { screenPath } from "@exp/domain-contract/apps"
 import { crossAppTarget } from "@exponential_app/eui/host"
 
@@ -28,6 +29,8 @@ export type AppLink =
   | { kind: `pull`; teamSlug: string; repo: string; number: number }
   | { kind: `branch`; teamSlug: string; repo: string; ref: string }
   | { kind: `commit`; teamSlug: string; repo: string; sha: string }
+  | { kind: `designSystems`; teamSlug: string }
+  | { kind: `designSystem`; teamSlug: string; designSystemId: string }
   | { kind: `ciRun`; teamSlug: string; runId: string; jobId: string | null }
   | { kind: `app`; path: string }
   | { kind: `external`; url: string }
@@ -105,6 +108,11 @@ function classifyPath(path: string): AppLink {
     if (kind === `inbox` && n === 3) return { kind: `inbox`, teamSlug }
     if (kind === `devices` && n === 3) return { kind: `devices`, teamSlug }
     if (kind === `settings` && a === `devices` && n === 4) return { kind: `devices`, teamSlug }
+    // #EXP-3001: the design systems' own pages, their old settings links too.
+    if (kind === `design-systems` && n === 3) return { kind: `designSystems`, teamSlug }
+    if (kind === `design-systems` && a && n === 4) return { kind: `designSystem`, teamSlug, designSystemId: a }
+    if (kind === `settings` && a === `design-systems` && n === 4) return { kind: `designSystems`, teamSlug }
+    if (kind === `settings` && a === `design-systems` && b && n === 5) return { kind: `designSystem`, teamSlug, designSystemId: b }
     if (kind === `settings` && a && n === 4) return { kind: `settings`, teamSlug, section: a }
     if (kind === `settings` && n === 3) return { kind: `settings`, teamSlug, section: `` }
     // VAPP-218: an app screen, its query = the screen's params.
@@ -292,6 +300,10 @@ export function appLinkPath(link: AppLink): string | null {
       return `${t}/repos/${e(link.repo)}/tree/${link.ref.split(`/`).map(e).join(`/`)}`
     case `commit`:
       return `${t}/repos/${e(link.repo)}/commits/${e(link.sha)}`
+    case `designSystems`:
+      return designSystemsPath(link.teamSlug)
+    case `designSystem`:
+      return designSystemPath(link.teamSlug, link.designSystemId)
     case `ciRun`:
       return `${t}/ci/${e(link.runId)}${link.jobId ? `?job=${e(link.jobId)}` : ``}`
     case `app`:

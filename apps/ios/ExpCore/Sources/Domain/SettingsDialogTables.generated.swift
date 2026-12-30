@@ -45,7 +45,6 @@ public enum SettingsDialogTables {
         Page(id: "statuses", label: "Statuses", icon: "settings-statuses", description: "The statuses {team}'s issues move through.", visible: "all", platforms: nil),
         Page(id: "repositories", label: "Repositories", icon: "settings-repositories", description: "The repositories {team} works in.", visible: "all", platforms: nil),
         Page(id: "prompts", label: "Prompts", icon: "nav-actions", description: "Saved prompts anyone in {team} can start.", visible: "all", platforms: nil),
-        Page(id: "design-systems", label: "Design systems", icon: "settings-design-systems", description: "{team}'s design systems for generated UI.", visible: "all", platforms: nil),
         Page(id: "mcp", label: "MCP", icon: "settings-mcp", description: "{team}'s MCP endpoint, servers and clients.", visible: "all", platforms: nil),
         Page(id: "skills", label: "Skills", icon: "ui-docs", description: "{team}'s skill library for agents.", visible: "all", platforms: nil),
         Page(id: "widget", label: "Widget", icon: "settings-widget", description: "The feedback widget for {team}'s sites.", visible: "owner", platforms: nil),
@@ -61,7 +60,7 @@ public enum SettingsDialogTables {
         Group(id: "personal", label: nil, platforms: nil, switcher: false, items: ["account", "assistant", "notifications", "security"]),
         Group(id: "this-device", label: "This device · {device}", platforms: ["desktop"], switcher: false, items: ["device", "ci-runner", "models", "coding-clis", "tools", "worktrees", "sessions"]),
         Group(id: "devices", label: "Devices", platforms: nil, switcher: false, items: ["@devices"]),
-        Group(id: "team", label: "Team", platforms: nil, switcher: true, items: ["general", "members", "issues", "labels", "statuses", "repositories", "prompts", "design-systems", "mcp", "skills", "widget", "storage", "import", "all-boards"]),
+        Group(id: "team", label: "Team", platforms: nil, switcher: true, items: ["general", "members", "issues", "labels", "statuses", "repositories", "prompts", "mcp", "skills", "widget", "storage", "import", "all-boards"]),
         Group(id: "about", label: nil, platforms: nil, switcher: false, items: ["about"]),
     ]
 
@@ -69,7 +68,7 @@ public enum SettingsDialogTables {
     public static let phoneGroups: [Group] = [
         Group(id: "personal", label: nil, platforms: nil, switcher: false, items: ["account", "assistant", "notifications", "security"]),
         Group(id: "devices", label: "Devices", platforms: nil, switcher: false, items: ["@devices"]),
-        Group(id: "team", label: "Team", platforms: nil, switcher: true, items: ["general", "members", "labels", "repositories", "prompts", "design-systems", "boards", "agents", "mcp", "skills", "issues", "statuses", "widget", "storage", "import"]),
+        Group(id: "team", label: "Team", platforms: nil, switcher: true, items: ["general", "members", "labels", "repositories", "prompts", "boards", "agents", "mcp", "skills", "issues", "statuses", "widget", "storage", "import"]),
         Group(id: "about", label: nil, platforms: nil, switcher: false, items: ["about"]),
     ]
     public static let phoneWebOnly: [String] = ["issues", "statuses", "widget", "storage", "import"]
@@ -123,7 +122,6 @@ public enum SettingsDialogTables {
         "statuses": [IndexRow(label: "Add status", description: "A team can have at most a few started statuses.")],
         "repositories": [IndexRow(label: "Add repository", description: nil), IndexRow(label: "Connect GitHub", description: "No GitHub account connected"), IndexRow(label: "Install the app", description: "The Exponential app isn't installed on any of your GitHub accounts yet."), IndexRow(label: "Configure", description: "Repositories come from these accounts. Configure one to grant more."), IndexRow(label: "Disconnect GitHub", description: "This unlinks GitHub from your account."), IndexRow(label: "Default branch", description: nil)],
         "prompts": [IndexRow(label: "New prompt", description: nil)],
-        "design-systems": [IndexRow(label: "New design system", description: nil), IndexRow(label: "Import CSS variables", description: nil), IndexRow(label: "Import Tailwind config", description: nil), IndexRow(label: "Import from an app", description: nil), IndexRow(label: "Import App Express package", description: nil), IndexRow(label: "Import a screenshot", description: nil)],
         "mcp": [IndexRow(label: "Endpoint", description: "MCP servers your team's sessions, agents and apps can call."), IndexRow(label: "Add server", description: nil), IndexRow(label: "Exponential", description: "Built-in"), IndexRow(label: "Team apps", description: "Built-in"), IndexRow(label: "Everyone else", description: "None · Read only · Full"), IndexRow(label: "Clients", description: "Mine · Everyone"), IndexRow(label: "Activity", description: nil)],
         "skills": [IndexRow(label: "New skill", description: nil), IndexRow(label: "Pre-select in new sessions", description: nil)],
         "widget": [IndexRow(label: "New widget", description: nil)],

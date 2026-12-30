@@ -21,7 +21,7 @@
 // `trigger`, as the owner, its calls behind the app's grants); any other
 // run trigger runs its own binding through the broker, checked against the
 // envelope's kinds and upstreams.
-import { and, eq, gt, inArray, isNull, like, sql } from "drizzle-orm"
+import { and, eq, gt, inArray, isNull, like, not, sql } from "drizzle-orm"
 import {
   automationClientId,
   automationExpose,
@@ -56,6 +56,7 @@ import { publishedReader, readerPackage, readerUpstreams, type AppReader } from 
 import { recordMcpCalls } from "@/lib/emcp/audit"
 import { loadRoutedServer } from "@/lib/emcp/upstream/device-call"
 import { notifyAutomationPaused } from "@/lib/integrations/notifications"
+import { ownerlessInTx } from "@/lib/agents/leaver"
 import { noteTriggerFailure, noteTriggerSuccess, noteWakeFired } from "@/lib/agents/trigger-failures"
 import { triggerCardHint } from "@exp/domain-contract/agent-settings"
 import { appBaseUrl } from "@/lib/notification-email-policy"
@@ -170,6 +171,10 @@ export async function auditAutomation(app: AutomationApp, automation: Automation
   await auditFiring(app, automation.name, await runTool(app, automation), userId, status, error, startedAt, input)
 }
 
+/** The row of a webhook delivery that was refused (signature, window, replay,
+ *  size, JSON) and so ran nothing; a run's own refusal names its tool. */
+export const refusedDelivery = () => sql`(${mcpCalls.status} = 'denied' AND ${mcpCalls.tool} LIKE 'webhook:%')`
+
 /** Runs of the app's triggers in the last minute (the rate cap).
  *  #VAPP-257: only runs that RAN count; the cap's own `rateLimited`
  *  refusal rows never keep the window full. */
@@ -182,7 +187,8 @@ export async function runsLastMinute(appId: string): Promise<number> {
         eq(mcpCalls.appId, appId),
         like(mcpCalls.clientId, `automation:%`),
         gt(mcpCalls.createdAt, new Date(Date.now() - 60_000)),
-        sql`${mcpCalls.error} IS DISTINCT FROM 'rateLimited'`
+        sql`${mcpCalls.error} IS DISTINCT FROM 'rateLimited'`,
+        not(refusedDelivery())
       )
     )
   return row?.n ?? 0
@@ -377,8 +383,13 @@ export async function wakeAppAgent(app: AutomationApp, trigger: AgentTrigger, in
     const host = await db.transaction(async (tx) => {
       const [agent] = await tx.select().from(agents).where(eq(agents.id, app.agentId)).limit(1)
       if (!agent) return null
+      if (await ownerlessInTx(tx, agent)) return `ownerless` as const
       return postAgentInputInTx(tx, agent, agent.ownerId, wakeBody(trigger, input), { triggerId: trigger.id, eventId: null, name: null })
     })
+    if (host === `ownerless`) {
+      await auditFiring(app, name, tool, app.ownerId, `denied`, `sponsorGone`, startedAt, input)
+      return `denied`
+    }
     nudgeAgentHost(host)
     await auditFiring(app, name, tool, app.ownerId, `ok`, null, startedAt, input)
     // #FEED-365: a wake after one that reported nothing resets its count.

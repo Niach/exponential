@@ -27,6 +27,9 @@ import {
 // it verified (`/email-otp/change-email`). Both need a fresh sign-in: an older
 // one confirms it in place first (lib/step-up.ts). Mirrors the login
 // page's code step so the two feel like one product.
+/** What the change ends (lib/auth/end-access.ts), said before it is confirmed. */
+export const CHANGE_ENDS = `All other devices, API keys and connected apps will be signed out. Computers that run agents have to be signed in again.`
+
 export function ChangeEmailDialog({
   open,
   currentEmail,
@@ -189,6 +192,7 @@ export function ChangeEmailDialog({
             }}
           >
             <DialogBody className="space-y-3">
+              <p className="text-sm">{CHANGE_ENDS}</p>
               <div className="space-y-2">
                 <Label htmlFor="email-change-code">Code</Label>
                 <Input

@@ -5,7 +5,7 @@
 // password, everyone else gets the answer of an instance without password
 // sign-in, and nobody signs up with a password.
 import { randomBytes } from "node:crypto"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, describe, expect, it, vi } from "vitest"
 import { probeRealDb } from "@/test/real-db"
 
 const BASE = `http://localhost:3000`
@@ -20,6 +20,12 @@ process.env.AUTH_RATE_LIMIT_ENABLED = `true`
 
 const ready = await probeRealDb(`SELECT 1 AS ok`)
 if (!ready.ok) console.info(`[password-allowlist.real-db] skipped: ${ready.reason}`)
+
+const resets = vi.hoisted(() => [] as string[])
+vi.mock(`@/lib/email`, async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  sendPasswordResetEmail: async ({ to }: { to: string }) => (resets.push(to), { delivered: true, suppressed: false, provider: `smtp`, messageId: null, subject: `` }),
+}))
 
 const { db } = await import(`@/db/connection`)
 const { eq, inArray, sql } = await import(`drizzle-orm`)
@@ -123,5 +129,25 @@ describe.skipIf(!ready.ok)(`password sign-in with AUTH_PASSWORD_ALLOWLIST`, () =
     expect(statuses[10]).toBe(429)
     // The right password from the same address waits like everyone else.
     expect((await post(`/sign-in/email`, { email: emails.at(-1), password }, {}, ip)).status).toBe(429)
+  })
+
+  it(`a reset link goes to a listed address only; the answers read the same`, async () => {
+    const other = `other-${randomBytes(4).toString(`hex`)}@allowlist.test`
+    await withPassword(LISTED)
+    await withPassword(other)
+    const ask = async (email: string) => answer(await post(`/request-password-reset`, { email, redirectTo: `/auth/reset-password` }))
+    const said = await ask(LISTED)
+    expect(said.status).toBe(200)
+    expect(await ask(other)).toEqual(said)
+    expect(await ask(`nobody-${other}`)).toEqual(said)
+    await vi.waitFor(() => expect(resets).toEqual([LISTED]))
+    const listed = process.env.AUTH_PASSWORD_ALLOWLIST
+    process.env.AUTH_PASSWORD_ALLOWLIST = ``
+    try {
+      expect(await ask(LISTED)).toEqual(said)
+    } finally {
+      process.env.AUTH_PASSWORD_ALLOWLIST = listed
+    }
+    expect(resets).toEqual([LISTED])
   })
 })
