@@ -114,7 +114,6 @@ object Routes {
                     section == "prompts" -> if (sub == "new") promptNew(teamId) else promptSettings(sub)
                     section == "agents" -> if (sub == "new") agentNew(teamId) else agentSettings(sub)
                     section == "skills" && sub != "new" -> skillSettings(sub)
-                    section == "design-systems" && sub != "new" -> designSystem(sub)
                     section == "mcp" && sub == "activity" -> mcpActivity(teamId)
                     else -> teamSettings(teamId, section)
                 }
@@ -182,10 +181,13 @@ object Routes {
     /** #EXP-1661: one skill's read-only page (Settings › Skills). */
     const val SKILL_SETTINGS_PATTERN = "settings/skill/{skillId}"
     fun skillSettings(skillId: String): String = "settings/skill/$skillId"
-    /** #EXP-2329 (design-system-pages.json): one design system's SPECIMEN
-     *  PAGE (Settings › Design systems) and its EDITOR (`tab` = editorTab). */
-    const val DESIGN_SYSTEM_PATTERN = "settings/design-system/{designSystemId}"
-    fun designSystem(designSystemId: String): String = "settings/design-system/$designSystemId"
+    /** #EXP-2329, #EXP-3001 (design-system-pages.json): a team's design
+     *  systems (THE LIST), one system's SPECIMEN PAGE and its EDITOR (`tab` =
+     *  editorTab): pushed pages of their own, like a repository's. */
+    const val DESIGN_SYSTEMS_PATTERN = "team/{teamId}/design-systems"
+    fun designSystems(teamId: String): String = "team/$teamId/design-systems"
+    const val DESIGN_SYSTEM_PATTERN = "design-system/{designSystemId}"
+    fun designSystem(designSystemId: String): String = "design-system/$designSystemId"
     const val DESIGN_SYSTEM_EDITOR_PATTERN = "design-system-editor/{designSystemId}?tab={tab}"
     fun designSystemEditor(designSystemId: String, tab: String? = null): String =
         "design-system-editor/$designSystemId" + (tab?.let { "?tab=$it" } ?: "")

@@ -31,7 +31,8 @@ import type { WorkTab } from "@/lib/work-tabs"
 import { openWorkTabInBackground } from "@/hooks/use-work-tabs"
 import { useSidebarTreeDensity } from "@/components/team/sidebar-folders"
 import { AssistantMark } from "@/components/team/assistant-mark"
-import { createDesignSystem, designSystemEditorPath } from "@/components/design-systems/create-design-system"
+import { designSystemEditorPath } from "@exp/domain-contract/design-system-pages"
+import { createDesignSystem } from "@/components/design-systems/create-design-system"
 
 // #EXP-2124 (fixtures/sidebar-menus.json, its `$comment` is the spec): every
 // sidebar row's right-click / long-press menu, built from THE table

@@ -21,8 +21,6 @@ import { SettingsNewPrompt } from "./team-prompt-new"
 import { SettingsSkillsIndex } from "./team-skills"
 import { SettingsSkill } from "./team-skill"
 import { SettingsNewSkill } from "./team-skill-new"
-import { SettingsDesignSystems } from "./team-design-systems"
-import { SettingsDesignSystem } from "./team-design-system"
 import { SettingsBoardsIndex } from "./team-boards"
 import { SettingsBoard } from "./team-board"
 import { SettingsAgentsIndex } from "./team-agents"
@@ -48,7 +46,6 @@ const PAGES: Record<string, Entry> = {
   statuses: { page: SettingsStatuses },
   repositories: { page: SettingsRepositories },
   prompts: { page: SettingsPromptsIndex, subs: { new: SettingsNewPrompt }, sub: SettingsPrompt },
-  "design-systems": { page: SettingsDesignSystems, sub: SettingsDesignSystem },
   mcp: { page: SettingsMcp, subs: { activity: McpActivity } },
   skills: { page: SettingsSkillsIndex, subs: { new: SettingsNewSkill }, sub: SettingsSkill },
   widget: { page: SettingsWidget },

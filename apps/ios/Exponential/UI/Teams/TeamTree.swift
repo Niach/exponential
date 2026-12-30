@@ -424,6 +424,7 @@ struct TeamTreeList: View {
         switch action {
         case .open: onOpen(row)
         case .newFolder: addFolder(row.teamId)
+        case .designSystems: pushRoute(.designSystems(accountId: accountId, teamId: row.teamId))
         case .rename: tree.editingFolder = row.id
         case .ungroup: layout(row.teamId) { SidebarFolders.ungroup(items: $0, entries: $1, folderId: row.id) }
         case .newIssue: pushRoute(.issueDraft(accountId: accountId, draftId: newId(), boardId: row.id))
@@ -531,7 +532,7 @@ struct TeamTreeList: View {
         let path: String? = switch row.kind {
         case .item(.board): teamState.boards.first { $0.id == row.id }.map { "boards/\($0.slug)" }
         case .item(.app): tree.app(row.id).map { "apps/\($0.slug)" }
-        case .item(.designSystem): "settings/design-systems/\(row.id)"
+        case .item(.designSystem): "design-systems/\(row.id)"
         case .item(.session): "sessions/\(row.id)"
         default: nil
         }

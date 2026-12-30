@@ -31,7 +31,7 @@
 // rules: Needs you, Chats and Drafts (`page`, team-less), a device page
 // (`device`, team-less), a board page and an app (`board`, `app`, each with
 // its team). #EXP-2171: a repository's page (`repository`, with its team;
-// sidebar-menus.json `tabs.pages`). Home and the New session tab are ONE tab (key `new`): visiting
+// sidebar-menus.json `tabs.pages`), #EXP-3001 and a design system's. Home and the New session tab are ONE tab (key `new`): visiting
 // Home opens or activates it, and its chip is Home's. A row's "Open in new
 // tab" adds a tab in the BACKGROUND (`openTabInBackground`), never twice.
 //
@@ -109,6 +109,17 @@ export type WorkTab =
       repositoryId: string
       from: null
     } & TabTeam)
+  | ({
+      /** #EXP-3001: a team's design systems list, one per team. */
+      kind: `design-systems`
+      from: null
+    } & TabTeam)
+  | ({
+      /** #EXP-3001: a design system's page (not its editor). */
+      kind: `design-system`
+      designSystemId: string
+      from: null
+    } & TabTeam)
 
 /** #EXP-2124: the team-less list pages a tab holds. */
 export const WORK_TAB_PAGES = [`needs-you`, `chats`, `drafts`, `ci`] as const
@@ -159,6 +170,10 @@ export function tabKey(tab: WorkTab): string {
       return `app:${tab.appId}`
     case `repository`:
       return `repository:${tab.repositoryId}`
+    case `design-systems`:
+      return `design-systems:${tab.teamId}`
+    case `design-system`:
+      return `design-system:${tab.designSystemId}`
   }
 }
 
@@ -190,6 +205,9 @@ export type RoutePath =
   | { kind: `app`; teamSlug: string; appSlug: string; from: null }
   // #EXP-2171: a repository's page.
   | { kind: `repository`; teamSlug: string; repoSlug: string; from: null }
+  // #EXP-3001: a team's design systems list and one system's page.
+  | { kind: `design-systems`; teamSlug: string; from: null }
+  | { kind: `design-system`; teamSlug: string; designSystemId: string; from: null }
 
 /** The work item or page a pathname shows — `null` for every other screen
  * (settings, creation pages, the app editor, Home: `isNewRunPath`).
@@ -242,6 +260,12 @@ export function routePathFromLocation(
   if (repo) {
     const repoSlug = decode(repo[1])
     return repoSlug === null ? null : { kind: `repository`, teamSlug, repoSlug, from: null }
+  }
+  if (rest === `/design-systems`) return { kind: `design-systems`, teamSlug, from: null }
+  const system = rest.match(/^\/design-systems\/([^/]+)$/)
+  if (system) {
+    const designSystemId = decode(system[1])
+    return designSystemId === null ? null : { kind: `design-system`, teamSlug, designSystemId, from: null }
   }
   const app = rest.match(/^\/apps\/([^/]+)(?:\/[^/]+)?$/)
   if (app) {
@@ -446,6 +470,10 @@ export function tabHref(
       if (!repoSlug) return null
       return { to: `/t/$teamSlug/repos/$name`, params: { teamSlug, name: repoSlug }, search: {} }
     }
+    case `design-systems`:
+      return { to: `/t/$teamSlug/design-systems`, params: { teamSlug }, search: {} }
+    case `design-system`:
+      return { to: `/t/$teamSlug/design-systems/$designSystemId`, params: { teamSlug, designSystemId: tab.designSystemId }, search: {} }
     case `issue`: {
       const issue = resolveIssue(tab.issueId)
       if (!issue) return null
@@ -531,6 +559,12 @@ function parseTab(value: unknown): WorkTab | null {
     case `repository`:
       return str(raw.repositoryId)
         ? { kind: `repository`, repositoryId: raw.repositoryId, from: null, ...owner }
+        : null
+    case `design-systems`:
+      return { kind: `design-systems`, from: null, ...owner }
+    case `design-system`:
+      return str(raw.designSystemId)
+        ? { kind: `design-system`, designSystemId: raw.designSystemId, from: null, ...owner }
         : null
     default:
       return null

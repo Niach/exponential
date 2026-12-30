@@ -65,13 +65,17 @@ sealed interface LinkDestination {
         val focus: com.exponential.app.domain.RepoPage.Focus? = null,
     ) : LinkDestination
 
+    /** #EXP-3001: a team's design systems, and one system's page. */
+    data class DesignSystems(val teamId: String) : LinkDestination
+    data class DesignSystem(val id: String) : LinkDestination
+
     /** #EXP-2172 (ci-page.json): THE CI page (`/ci`, no team). */
     data object CiPage : LinkDestination
 }
 
 /**
  * #EXP-1674: the facts `linkOpenOutcome` decides on. [destination] on a miss =
- * a screen with its own not-found state (the plan page, an agent's chat);
+ * a screen with its own not-found state (the plan page, an agent's chat, a design system);
  * [accountId] + [teamId] = where the link's team lives for the viewer.
  */
 data class LinkResolution(
@@ -165,6 +169,7 @@ class WebLinkResolver @Inject constructor(
         val notFoundScreen = when (link) {
             is AppLink.Plan -> LinkDestination.Plan(link.sessionId, link.messageId)
             is AppLink.Agent -> LinkDestination.AgentDm(link.agentId)
+            is AppLink.DesignSystem -> LinkDestination.DesignSystem(link.designSystemId)
             else -> null
         }
         return LinkResolution(true, found = false, webOnly = false, accountId = memberAccountId, teamId = memberTeamId, destination = notFoundScreen)
@@ -290,6 +295,9 @@ class WebLinkResolver @Inject constructor(
         is AppLink.Pull -> repoDestination(db, teamId, link.teamSlug, link.repo, byFullName = true, tab = null, focus = com.exponential.app.domain.RepoPage.Focus.Pull(link.number))
         is AppLink.Branch -> repoDestination(db, teamId, link.teamSlug, link.repo, byFullName = false, tab = null, focus = com.exponential.app.domain.RepoPage.Focus.Branch(link.ref))
         is AppLink.Commit -> repoDestination(db, teamId, link.teamSlug, link.repo, byFullName = false, tab = null, focus = com.exponential.app.domain.RepoPage.Focus.Commit(link.sha))
+        is AppLink.DesignSystems -> LinkDestination.DesignSystems(teamId)
+        is AppLink.DesignSystem -> db.designSystemDao().observeById(link.designSystemId).first()
+            ?.takeIf { it.teamId == teamId }?.let { LinkDestination.DesignSystem(it.id) }
         // #EXP-1804 (ci-run.json): THE run page, the job selected.
         is AppLink.CiRun -> db.ciRunDao().getById(link.runId)?.takeIf { it.teamId == teamId }?.let { LinkDestination.CiRun(it.id, link.jobId) }
         // #EXP-2549: a settings sub-page path (`/t/<team>/settings/<id>/<sub>`).
