@@ -178,10 +178,12 @@ type AppPreviewProps = {
   variant?: `frame` | `run`
   /** #VAPP-251: the app's glyph (`copy.needsUpdate`). */
   glyph?: LucideIcon
+  /** #EXP-2999: the editor names the version it could not paint. */
+  needsUpdate?: string
 }
 
 export function AppPreview(props: AppPreviewProps) {
-  const { pkg = null, envelope, template = null, screen = null, frame = `desktop`, variant = `frame`, phone = false, className, glyph = NavAppsIcon } = props
+  const { pkg = null, envelope, template = null, screen = null, frame = `desktop`, variant = `frame`, phone = false, className, glyph = NavAppsIcon, needsUpdate = APPS_COPY.needsUpdate } = props
   const resetKey = useMemo(() => JSON.stringify([envelope ?? pkg, template, screen]), [envelope, pkg, template, screen])
   const { frameClass, frameStyle, testId, outer } = previewFrame(variant, frame, className, phone)
   return (
@@ -189,7 +191,7 @@ export function AppPreview(props: AppPreviewProps) {
       resetKey={resetKey}
       fallback={outer(
         <div className={`${frameClass} flex items-center justify-center`} style={frameStyle} data-testid={testId}>
-          <EmptyState icon={glyph} title={APPS_COPY.needsUpdate} size="page" />
+          <EmptyState icon={glyph} title={needsUpdate} size="page" />
         </div>
       )}
     >

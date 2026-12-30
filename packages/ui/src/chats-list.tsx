@@ -85,7 +85,9 @@ export function sessionScreenMenuRows(
   run: (entry: SessionMenuItem) => void,
   /** #EXP-1834: the `linkIssue` entry's submenu rows (THE link menu:
    *  Link an issue ›, New issue). */
-  linkIssue?: readonly MenuEntry[]
+  linkIssue?: readonly MenuEntry[],
+  /** #EXP-2999: words of the host's own (an app's Publish names its draft). */
+  labels?: Partial<Record<SessionMenuItem, string>>
 ): MenuEntry[] {
   return entries.map((entry, index): MenuEntry =>
     entry === `separator`
@@ -102,7 +104,7 @@ export function sessionScreenMenuRows(
         : {
           kind: `item`,
           id: entry,
-          label: sessionScreenMenuLabel(kind, entry),
+          label: labels?.[entry] ?? sessionScreenMenuLabel(kind, entry),
           icon: SESSION_MENU_ICONS[entry],
           destructive: entry === `delete`,
           "data-testid": `${SESSION_SCREEN_TEST_IDS.menu}-${entry}`,

@@ -211,3 +211,31 @@ describe(`phones (one pane)`, () => {
     expect(onCloseItem).toHaveBeenCalled()
   })
 })
+
+describe(`a blank app (#EXP-2999)`, () => {
+  const frame = (blank: boolean) => (
+    <SessionScreenFrame
+      screen={sessionScreen({ kind: `app`, wide: true, requested: null, open: null, counts, blank })}
+      testId="app-editor"
+      avatar={null}
+      title="Release checklist"
+      subtitle=""
+      onTab={() => {}}
+      chat={<textarea data-testid="composer" />}
+      pane={<div data-testid="tab-body" />}
+    />
+  )
+  it(`shows the chat alone; the first version adds the preview and the composer keeps text, caret and focus`, () => {
+    const view = render(frame(true))
+    expect(screen.queryByTestId(`tab-body`)).toBeNull()
+    const composer = screen.getByTestId(`composer`) as HTMLTextAreaElement
+    composer.value = `add a filter`
+    composer.focus()
+    composer.setSelectionRange(3, 3)
+    view.rerender(frame(false))
+    expect(screen.getByTestId(`tab-body`)).toBeTruthy()
+    expect(screen.getByTestId(`composer`)).toBe(composer)
+    expect(document.activeElement).toBe(composer)
+    expect([composer.value, composer.selectionStart]).toEqual([`add a filter`, 3])
+  })
+})

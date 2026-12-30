@@ -172,33 +172,35 @@ export function SessionScreenFrame({
   ) : null
   const paneBody = opened ?? <div className="flex min-h-0 min-w-0 flex-1 flex-col">{pane}</div>
 
+  const beside = screen.layout === `beside`
   let body: ReactNode
-  if (screen.layout === `beside`) {
-    // #EXP-2295: the ONE beside left: an app's Preview on wide.
+  if (screen.layout === `item` || screen.layout === `tab`) {
+    body = <div data-testid={SESSION_SCREEN_TEST_IDS.pane} className="flex min-h-0 min-w-0 flex-1 flex-col">{paneBody}</div>
+  } else {
+    // #EXP-2295: the ONE beside left: an app's Preview on wide. #EXP-2999:
+    // the chat keeps its place in the tree when the pane arrives (a blank
+    // app's first version), so its composer keeps text, caret and focus.
     body = (
       <div
-        data-testid={SESSION_SCREEN_TEST_IDS.beside}
-        className="grid min-h-0 flex-1"
-        style={{
-          gridTemplateColumns: `minmax(${SESSION_SCREEN_BESIDE.chatMinWidth}px, ${SESSION_SCREEN_BESIDE.chat}fr) ${SESSION_SCREEN_BESIDE.pane}fr`,
-        }}
+        data-testid={beside ? SESSION_SCREEN_TEST_IDS.beside : undefined}
+        className={beside ? `grid min-h-0 flex-1` : `flex min-h-0 min-w-0 flex-1 flex-col`}
+        style={
+          beside
+            ? {
+                gridTemplateColumns: `minmax(${SESSION_SCREEN_BESIDE.chatMinWidth}px, ${SESSION_SCREEN_BESIDE.chat}fr) ${SESSION_SCREEN_BESIDE.pane}fr`,
+              }
+            : undefined
+        }
       >
-        <div className="flex min-h-0 min-w-0 flex-col border-r border-border">
+        <div className={cn(`flex min-h-0 min-w-0 flex-col`, beside ? `border-r border-border` : `flex-1`)}>
           {findBand}
           {chat}
         </div>
-        <div data-testid={SESSION_SCREEN_TEST_IDS.pane} className="flex min-h-0 min-w-0 flex-col">
-          {paneBody}
-        </div>
-      </div>
-    )
-  } else if (screen.layout === `item` || screen.layout === `tab`) {
-    body = <div data-testid={SESSION_SCREEN_TEST_IDS.pane} className="flex min-h-0 min-w-0 flex-1 flex-col">{paneBody}</div>
-  } else {
-    body = (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {findBand}
-        {chat}
+        {beside && (
+          <div data-testid={SESSION_SCREEN_TEST_IDS.pane} className="flex min-h-0 min-w-0 flex-col">
+            {paneBody}
+          </div>
+        )}
       </div>
     )
   }
