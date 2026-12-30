@@ -64,6 +64,8 @@ class NotificationDeliveryTest {
             mapOf(
                 "toastAction" to ND.Copy.TOAST_ACTION, "sessionsBand" to ND.Copy.SESSIONS_BAND,
                 "assistant" to ND.Copy.ASSISTANT, "temporary" to ND.Copy.TEMPORARY, "agentsBand" to ND.Copy.AGENTS_BAND,
+                "emailUnavailable" to ND.Copy.EMAIL_UNAVAILABLE, "emailUnavailableHint" to ND.Copy.EMAIL_UNAVAILABLE_HINT,
+                "emailSetup" to ND.Copy.EMAIL_SETUP, "emailSetupBody" to ND.Copy.EMAIL_SETUP_BODY, "emailSaved" to ND.Copy.EMAIL_SAVED,
             ),
         )
         val channels = fixture.getValue("channels").jsonObject

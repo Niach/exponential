@@ -6,7 +6,8 @@ package com.exponential.app.domain
  * email-notifications-card.tsx`) and the IDE's `notifications_prefs.rs`:
  * ONE group (Email notifications, the per-type switches, Messages from
  * teammates' agents), then the digest group (Delivery, and Send time while
- * the digest is daily). The fields are `notifications.emailPrefs` /
+ * the digest is daily). Without a mail transport the email rows fold into
+ * one group (#EXP-2973, notification-delivery.json EMAIL UNAVAILABLE). The fields are `notifications.emailPrefs` /
  * `updateEmailPrefs`'s.
  */
 object NotificationEmail {
@@ -20,7 +21,6 @@ object NotificationEmail {
     const val DELIVERY_HINT = "How often the digest goes out."
     const val SEND_TIME_LABEL = "Send time"
     const val SEND_TIME_HINT = "Full hours only, in your timezone."
-    const val NO_TRANSPORT = "Email sending is not configured on this server. Set AWS_SES_REGION or SMTP_HOST to enable it."
 
     const val DIGEST_OFF = "off"
     const val DIGEST_DAILY = "daily"

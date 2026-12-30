@@ -5,6 +5,7 @@ import {
   doneRows,
   offersCopyFrom,
   parseInviteEmails,
+  peopleNav,
   primaryLabel,
   resumeStep,
   setupEntry,
@@ -27,6 +28,8 @@ describe(`team-setup.json`, () => {
   for (const c of teamSetupFixture.emailCases) it(`emails: ${c.name}`, () => expect(parseInviteEmails(c.input, c.existing)).toEqual(c.expected))
   for (const c of teamSetupFixture.labelCases)
     it(`label: ${c.name}`, () => expect(primaryLabel(c.step as SetupStep, c.count)).toBe(c.expected))
+  for (const c of teamSetupFixture.peopleNavCases)
+    it(`people nav: ${c.name}`, () => expect(peopleNav(c.count, c.linkCopied)).toEqual(c.expected))
   for (const c of teamSetupFixture.deviceCases)
     it(`devices: ${c.name}`, () =>
       expect(
