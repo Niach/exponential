@@ -270,16 +270,173 @@ export function ciRunChips(input: {
   return chips
 }
 
-/** The failure summary above the jobs, from the failed job's log as read:
- *  `Failed in {job}` and its first error line. Null until such a line is
- *  read (logs are read on demand; no test counting). */
-export function ciFailureSummary(job: { check: string } | null, log: string | null): { title: string; message: string } | null {
+// ── #EXP-2997 THE DIAGNOSTIC OF A FAILED JOB ─────────────────────────────
+// ci-run.json `diagnostics` holds the patterns (one source for this file and
+// the Rust mirror the phones call); the engine below only applies them.
+
+interface DiagnosticRule {
+  pattern: RegExp
+  file?: number
+  test?: number
+  message?: number
+  needsMarker?: boolean
+  nextLine?: boolean
+  location?: boolean
+  closed?: boolean
+}
+const DIAGNOSTICS = fixture.diagnostics
+/** The most lines the message takes on the page. */
+export const CI_RUN_FAILURE_LINES: number = DIAGNOSTICS.messageLines
+const compiled = (rules: readonly (Omit<DiagnosticRule, `pattern`> & { pattern: string })[]): DiagnosticRule[] =>
+  rules.map((rule) => ({ ...rule, pattern: new RegExp(rule.pattern, `u`) }))
+const FILE_HEAD = new RegExp(DIAGNOSTICS.fileHead, `u`)
+const LOCATION = new RegExp(DIAGNOSTICS.location, `u`)
+const CLOSING = new RegExp(DIAGNOSTICS.closing, `u`)
+const EXIT_CODE = new RegExp(DIAGNOSTICS.exitCode, `u`)
+const MARKERS = compiled(DIAGNOSTICS.markers)
+const MESSAGES = compiled(DIAGNOSTICS.messages)
+
+const LOG_STAMP = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2}) /
+// eslint-disable-next-line no-control-regex
+const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]/g
+
+interface PlainLogLine {
+  text: string
+  error: boolean
+  /** The `##[group]` it is in, -1 outside. */
+  section: number
+}
+
+/** The log's content lines, numbered as LogView numbers them (index + 1:
+ *  the group markers get no number), escapes and timestamps removed. */
+function plainLogLines(text: string): { lines: PlainLogLine[]; titles: string[] } {
+  const lines: PlainLogLine[] = []
+  const titles: string[] = []
+  let section = -1
+  for (const raw of ciLogLines(text)) {
+    let line = raw.replace(LOG_STAMP, ``)
+    if (line.includes(`\u001b`)) line = line.replace(ANSI, ``)
+    if (line.startsWith(`##[group]`)) {
+      section = titles.length
+      titles.push(line.slice(`##[group]`.length).trim())
+    } else if (line.startsWith(`##[endgroup]`)) section = -1
+    else {
+      const error = line.startsWith(`##[error]`)
+      lines.push({ text: (error ? line.slice(`##[error]`.length) : line).replace(/[ \t\r]+$/, ``), error, section })
+    }
+  }
+  return { lines, titles }
+}
+
+export interface CiFailureSummary {
+  title: string
+  message: string
+  /** The rest only with a recognised diagnostic (`line` !== null). */
+  file: string | null
+  test: string | null
+  /** The message's line, numbered as LogView numbers it. */
+  line: number | null
+  exitCode: string | null
+}
+
+interface Diagnostic {
+  message: string
+  file: string | null
+  test: string | null
+  line: number
+}
+
+/** The first line of `scope` a rule recognises; null = none (never a guess). */
+function findDiagnostic(lines: readonly PlainLogLine[], from: number, to: number): Diagnostic | null {
+  let fileHead: string | null = null
+  let marker: { file: string | null; test: string | null; at: number } | null = null
+  const at = (m: RegExpExecArray, group: number | undefined): string | null => (group === undefined ? null : (m[group] ?? null))
+  for (let i = from; i <= to; i++) {
+    const { text } = lines[i]!
+    if (text === ``) continue
+    const head = FILE_HEAD.exec(text)
+    if (head) {
+      fileHead = head[1]!
+      continue
+    }
+    let marked = false
+    for (const rule of MARKERS) {
+      const m = rule.pattern.exec(text)
+      if (!m) continue
+      marker = { file: at(m, rule.file) ?? fileHead, test: at(m, rule.test), at: i }
+      marked = true
+      break
+    }
+    if (marked) continue
+    for (const rule of MESSAGES) {
+      const m = rule.pattern.exec(text)
+      if (!m) continue
+      const near = marker && i - marker.at <= DIAGNOSTICS.markerReach ? marker : null
+      if (rule.needsMarker && !near) continue
+      let file = at(m, rule.file) ?? near?.file ?? null
+      let test = near?.test ?? null
+      let line = i
+      let message = at(m, rule.message)
+      if (rule.nextLine) {
+        line = i + 1
+        while (line <= to && lines[line]!.text === ``) line++
+        if (line > to) continue
+        message = lines[line]!.text
+      }
+      if (rule.location) {
+        let found: string | null = null
+        for (let k = i + 1; k <= Math.min(to, i + DIAGNOSTICS.locationReach) && !found; k++) found = LOCATION.exec(lines[k]!.text)?.[1] ?? null
+        if (!found) continue
+        file = found
+      }
+      if (rule.closed) {
+        let found: string | null = null
+        for (let k = i + 1; k <= Math.min(to, i + DIAGNOSTICS.closingReach) && !found; k++) found = CLOSING.exec(lines[k]!.text)?.[1] ?? null
+        if (!found) continue
+        test = found
+        file = fileHead
+      }
+      if (message === null) continue
+      const chars = Array.from(message.trim())
+      const shown = chars.length > DIAGNOSTICS.messageMax ? `${chars.slice(0, DIAGNOSTICS.messageMax).join(``)}…` : chars.join(``)
+      return { message: shown, file, test, line: line + 1 }
+    }
+  }
+  return null
+}
+
+/** The failure summary above the jobs, from the failed job's log as read.
+ *  #EXP-2997: the first assertion or compiler diagnostic of the step that
+ *  failed (`{job} · {step}`, its file, test and LogView line); without a
+ *  recognised one `Failed in {job}` and the first error line. Null until an
+ *  error line is read (logs are read on demand; no test counting). */
+export function ciFailureSummary(job: { check: string } | null, log: string | null): CiFailureSummary | null {
   if (!job || !log) return null
-  const view = ciLogView(log)
-  const first = view.highlight[0]
-  if (first === undefined) return null
-  const line = view.code.split(`\n`)[first - 1] ?? ``
-  return { title: CI_RUN_COPY.failure.title.replace(`{job}`, job.check), message: line.replace(/^Error: /, ``) }
+  const { lines, titles } = plainLogLines(log)
+  const first = lines.findIndex((line) => line.error)
+  if (first < 0) return null
+  // The step that failed: the lines of the first error's group up to it
+  // (GitHub writes a step's output after its group: the lines since then).
+  const { section } = lines[first]!
+  let from = first
+  while (from > 0 && lines[from - 1]!.section === section) from--
+  const exit = lines.slice(first).find((line) => line.error && EXIT_CODE.test(line.text))
+  const exitCode = exit ? EXIT_CODE.exec(exit.text)![1]! : null
+  const found = findDiagnostic(lines, from, first)
+  if (!found) {
+    return { title: CI_RUN_COPY.failure.title.replace(`{job}`, job.check), message: lines[first]!.text, file: null, test: null, line: null, exitCode }
+  }
+  const step = section >= 0 ? titles[section]! : ``
+  const title = step
+    ? CI_RUN_COPY.failure.step.replace(`{job}`, () => job.check).replace(`{step}`, () => step)
+    : CI_RUN_COPY.failure.title.replace(`{job}`, () => job.check)
+  return { title, ...found, exitCode }
+}
+
+/** `Go to line {line}` as LogView's `selection`. The same line again is
+ *  spelled `L6-L6`, so LogView sees a new selection and shows it again. */
+export function ciLineAnchor(line: number, current: string | null): string {
+  return current === `L${line}` ? `L${line}-L${line}` : `L${line}`
 }
 
 /** The specimen every platform's shot renders. */

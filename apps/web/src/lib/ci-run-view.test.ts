@@ -5,6 +5,7 @@ import runnerFixture from "@exp/domain-contract/fixtures/runner-settings.json"
 import { CI_RUN_SPECIMEN, ciLogLines } from "@exp/domain-contract/ci-run"
 import {
   appendLogChunk,
+  CI_RUN_EVENTS,
   ciRunTree,
   EMPTY_LOG,
   runnerLabelsFrom,
@@ -40,7 +41,7 @@ function all(node: NestedNode, component: string): NestedNode[] {
 const opts = { selected: `j2`, log: CI_RUN_SPECIMEN.log, now: CI_RUN_SPECIMEN.now, phone: false }
 
 describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
-  it(`wide: no breadcrumb (#EXP-2169), the commit title, the chip strip, Re-run failed + ⋯, the failure, the job list beside the job (#EXP-2439: no Card anywhere)`, () => {
+  it(`wide: no breadcrumb (#EXP-2169), the commit title, the chip strip, Re-run failed + ⋯, the failure, the job list beside the job (#EXP-2439: no Card around the job)`, () => {
     const tree = ciRunTree(specimen(), opts)
     expect(tree.id).toBe(ciFixture.testIds.page)
     expect(all(tree, `Breadcrumb`)).toHaveLength(0)
@@ -52,7 +53,22 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
     // #EXP-2665: no Fix with an agent (Danny: "Remove it").
     expect(find(tree, `ci-run-fix`)).toBeUndefined()
     expect(find(tree, ciFixture.testIds.more)?.props?.items).toEqual([{ label: ciFixture.copy.rerunAll, value: `rerunAll` }])
-    expect(find(tree, ciFixture.testIds.failure)?.props).toMatchObject({ type: `error`, title: `Failed in test (linux)` })
+    // #EXP-2997: the assertion itself, with its file, test and log line.
+    const failure = find(tree, ciFixture.testIds.failure)!
+    expect(failure.component).toBe(`Card`)
+    expect(all(failure, `Text`).map((t) => t.props?.text)).toEqual([
+      `test (linux) · Unit tests`,
+      `src/lib/ci/train.test.ts`,
+      `squashes each PR in order`,
+      `AssertionError: expected 'conflict' to be 'composed'`,
+      `Exit code 1`,
+    ])
+    const go = find(failure, ciFixture.testIds.goToLine)!
+    expect(go.props?.label).toBe(`Go to line 6`)
+    expect(go.on?.press).toEqual({ event: { name: CI_RUN_EVENTS.goToLine, context: { job: `j2`, line: 6 } } })
+    expect(find(tree, `${ciFixture.testIds.log}.j2`)?.props?.selection).toBeUndefined()
+    const asked = ciRunTree(specimen(), { ...opts, anchor: `L6` })
+    expect(find(asked, `${ciFixture.testIds.log}.j2`)?.props?.selection).toBe(`L6`)
     const rows = all(find(tree, `ci-run-jobs-section`)!, `Row`)
     expect(rows.map((r) => r.props?.title)).toEqual([`build`, `test (linux)`, `deploy`])
     expect(rows.map((r) => r.props?.selected)).toEqual([false, true, false])
@@ -60,7 +76,7 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
     const card = find(tree, `${ciFixture.testIds.jobCard}.j2`)!
     expect(card.component).toBe(`Stack`)
     expect(find(card, `${ciFixture.testIds.jobCard}.j2.title`)?.props?.text).toBe(`test (linux)`)
-    expect(all(tree, `Card`)).toHaveLength(0)
+    expect(all(tree, `Card`).map((c) => c.id)).toEqual([ciFixture.testIds.failure])
     // #EXP-2665: ONE LogView, its sections the steps; the JobGraph above.
     expect(all(card, `TraceItem`)).toHaveLength(0)
     const logs = all(card, `LogView`)
@@ -76,11 +92,19 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
     const tree = ciRunTree(specimen(), { ...opts, phone: true })
     expect(find(tree, ciFixture.testIds.breadcrumb)).toBeUndefined()
     expect(all(tree, `Row`).every((r) => r.props?.chevron === `right`)).toBe(true)
-    expect(all(tree, `Card`)).toHaveLength(0)
+    expect(all(tree, `Card`).map((c) => c.id)).toEqual([ciFixture.testIds.failure])
     const drilled = ciRunTree(specimen(), { ...opts, phone: true, jobOpen: true })
     expect(drilled.children?.map((c) => c.id)).toEqual([`${ciFixture.testIds.jobCard}.j2`])
     expect(all(drilled, `Card`)).toHaveLength(0)
     expect(find(drilled, `${ciFixture.testIds.log}.j2`)?.props?.maxLines).toBe(ciFixture.logMaxLines.phone)
+  })
+
+  it(`#EXP-2997: a log that names no cause keeps the plain Alert`, () => {
+    const tree = ciRunTree(specimen(), { ...opts, log: `##[group]Unit tests\n##[error]exited with code 1\n##[endgroup]\n` })
+    const failure = find(tree, ciFixture.testIds.failure)!
+    expect(failure.component).toBe(`Alert`)
+    expect(failure.props).toMatchObject({ type: `error`, title: `Failed in test (linux)`, message: `exited with code 1` })
+    expect(find(tree, ciFixture.testIds.goToLine)).toBeUndefined()
   })
 
   it(`a pipeline error replaces the jobs with an Alert`, () => {

@@ -3,6 +3,7 @@ import { CI_PAGE_COPY, type CiRunContext } from "@exp/domain-contract/ci-page"
 import {
   CI_RUN_COPY,
   CI_RUN_LOG_MAX_LINES,
+  CI_RUN_FAILURE_LINES,
   CI_RUN_JOB_FILTER_ABOVE,
   CI_RUN_TEST_IDS,
   RUNNER_DEFAULTS,
@@ -11,6 +12,7 @@ import {
   RUNNER_SETTINGS_TEST_IDS,
   RUNNER_MEMORY_OPTIONS,
   RUNNER_TIMEOUT_OPTIONS,
+  CI_STATUS_TONES,
   ciDefaultJob,
   ciFailureSummary,
   ciJobRows,
@@ -26,6 +28,7 @@ import {
   RUNNER_ONBOARDING_LABEL,
   runnerOsLabel,
   runnerUnsupported,
+  type CiFailureSummary,
   type CiJobRow,
   type RunnerOnboardingRow,
   type CiStepLike,
@@ -105,6 +108,8 @@ export const CI_RUN_EVENTS = {
   filter: `ci-filter-jobs`,
   /** #EXP-2665: a JobGraph node was picked (payload `id`). */
   graph: `ci-graph-select`,
+  /** #EXP-2997: show the diagnostic's log line (context `job`, `line`). */
+  goToLine: `ci-go-to-line`,
 } as const
 
 /** A busy action (its button spins, the others wait). */
@@ -122,7 +127,7 @@ export function ciRunHeader(model: CiRunModel): { title: string; subtitle: strin
 
 /** One job: its head (check name, summary line) over its log, ONE LogView
  *  whose folding sections are the steps. #EXP-2439: no Card. */
-function jobCard(model: CiRunModel, jobId: string, log: string | null, now: Date | string, phone: boolean): NestedNode {
+function jobCard(model: CiRunModel, jobId: string, log: string | null, now: Date | string, phone: boolean, anchor: string | null | undefined): NestedNode {
   const job = model.jobs.find((j) => j.id === jobId)!
   const running = job.status !== `completed`
   const text = log ?? ``
@@ -138,6 +143,7 @@ function jobCard(model: CiRunModel, jobId: string, log: string | null, now: Date
             lines: ciLogLines(text),
             sections: ciLogSections(text, job.steps, running, now),
             follow: running,
+            ...(anchor ? { selection: anchor } : {}),
             maxLines: phone ? CI_RUN_LOG_MAX_LINES.phone : CI_RUN_LOG_MAX_LINES.wide,
           },
         }
@@ -159,6 +165,55 @@ function jobCard(model: CiRunModel, jobId: string, log: string | null, now: Date
   }
 }
 
+/** #EXP-2997: the diagnostic (where, which test, what it says) over Go to
+ *  line; the plain Alert when the log names none. */
+function failureNode(failure: CiFailureSummary, job: string): NestedNode {
+  const id = CI_RUN_TEST_IDS.failure
+  if (failure.line === null) return { id, component: `Alert`, props: { type: `error`, title: failure.title, message: failure.message } }
+  return {
+    id,
+    component: `Card`,
+    children: [
+      {
+        // Not `.body`: that is the Card's own part id.
+        id: `${id}.lines`,
+        component: `Stack`,
+        props: { direction: `vertical`, gap: `sm`, align: `stretch` },
+        children: [
+          {
+            id: `${id}.head`,
+            component: `Stack`,
+            props: { direction: `horizontal`, gap: `sm`, align: `center` },
+            children: [
+              { id: `${id}.glyph`, component: `Icon`, props: { name: CI_STATUS_TONES.failed.glyph, tone: `danger`, size: `sm` } },
+              { id: `${id}.title`, component: `Text`, props: { text: failure.title, variant: `label`, tone: `danger` } },
+            ],
+          },
+          ...(failure.file ? [{ id: `${id}.file`, component: `Text`, props: { text: failure.file, variant: `code` } } satisfies NestedNode] : []),
+          ...(failure.test ? [{ id: `${id}.test`, component: `Text`, props: { text: failure.test, variant: `label` } } satisfies NestedNode] : []),
+          { id: `${id}.message`, component: `Text`, props: { text: failure.message, variant: `code`, lines: CI_RUN_FAILURE_LINES } },
+          {
+            id: `${id}.foot`,
+            component: `Stack`,
+            props: { direction: `horizontal`, gap: `sm`, align: `center`, justify: `between` },
+            children: [
+              {
+                id: CI_RUN_TEST_IDS.goToLine,
+                component: `Button`,
+                props: { label: CI_RUN_COPY.failure.goToLine.replace(`{line}`, String(failure.line)), icon: `arrow-down`, variant: `outline`, size: `sm` },
+                on: { press: { event: { name: CI_RUN_EVENTS.goToLine, context: { job, line: failure.line } } } },
+              },
+              ...(failure.exitCode
+                ? [{ id: `${id}.exit`, component: `Text`, props: { text: CI_RUN_COPY.failure.exitCode.replace(`{code}`, failure.exitCode), variant: `muted` } } satisfies NestedNode]
+                : []),
+            ],
+          },
+        ],
+      },
+    ],
+  }
+}
+
 /** #EXP-2439: where the jobs filter field keeps its text (renderer data). */
 export const CI_RUN_JOB_FILTER_PATH = `/jobFilter`
 /** #EXP-2439: the wide job list's own scroll height. */
@@ -173,16 +228,17 @@ export function ciJobMatches(title: string, filter: string | null | undefined): 
 
 /** The run page (ci-run.json LAYOUT). `log` = the SELECTED job's log as read
  *  so far (null = not read yet). Phones: `jobOpen` = drilled into the
- *  selected job (the tree is its Card alone). */
+ *  selected job (the tree is its Card alone). #EXP-2997: `anchor` = the log
+ *  line asked for (`ciLineAnchor`). */
 export function ciRunTree(
   model: CiRunModel,
-  options: { selected: string | null; log: string | null; now: Date | string; phone: boolean; busy?: CiRunBusy; jobOpen?: boolean; filter?: string | null }
+  options: { selected: string | null; log: string | null; now: Date | string; phone: boolean; busy?: CiRunBusy; jobOpen?: boolean; filter?: string | null; anchor?: string | null }
 ): NestedNode {
   const { log, now, phone } = options
   const { run } = model
   const selected = options.selected ?? ciDefaultJob(model.jobs, null)
   if (phone && options.jobOpen && selected) {
-    return { id: CI_RUN_TEST_IDS.page, component: `Stack`, props: { direction: `vertical`, gap: `lg`, align: `stretch` }, children: [jobCard(model, selected, log, now, phone)] }
+    return { id: CI_RUN_TEST_IDS.page, component: `Stack`, props: { direction: `vertical`, gap: `lg`, align: `stretch` }, children: [jobCard(model, selected, log, now, phone, options.anchor)] }
   }
   const head: NestedNode[] = []
   head.push({ id: `ci-run-heading`, component: `Heading`, props: { text: ciRunTitle(model), level: phone ? `h3` : `h2` } })
@@ -278,7 +334,7 @@ export function ciRunTree(
   }
   const failedJob = model.jobs.find((job) => job.id === selected && ciJobRows([job], now)[0]?.status === `failed`) ?? null
   const failure = ciFailureSummary(failedJob, failedJob ? log : null)
-  if (failure) children.push({ id: CI_RUN_TEST_IDS.failure, component: `Alert`, props: { type: `error`, title: failure.title, message: failure.message } })
+  if (failure && failedJob) children.push(failureNode(failure, failedJob.id))
   if (model.jobs.length === 0) return { id: CI_RUN_TEST_IDS.page, component: `Stack`, props: { direction: `vertical`, gap: `lg`, align: `stretch` }, children }
   const rows = ciJobRows(model.jobs, now)
   // #EXP-2439: the list's head (its counts wrap in full), a filter field
@@ -349,7 +405,7 @@ export function ciRunTree(
           children: [jobsHead, ...(filterable ? [filter] : []), { id: `ci-run-jobs-scroll`, component: `ScrollArea`, props: { maxHeight: CI_RUN_JOBS_MAX_HEIGHT }, children: [list] }],
         },
         ...(selected
-          ? [{ id: `ci-run-detail`, component: `Box`, style: { minWidth: 0, flexDirection: `column` }, children: [jobCard(model, selected, log, now, phone)] } satisfies NestedNode]
+          ? [{ id: `ci-run-detail`, component: `Box`, style: { minWidth: 0, flexDirection: `column` }, children: [jobCard(model, selected, log, now, phone, options.anchor)] } satisfies NestedNode]
           : []),
       ],
     })
