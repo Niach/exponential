@@ -1875,15 +1875,19 @@ class StyleguideScreenshotsTest {
         }
 
         // --- sg_settings-design-systems / sg_settings-design-system /
-        // sg_design-system-editor (#EXP-2329, design-system-pages.json): the
-        // Team page's Design systems row (THE LIST), the seeded Invoice's
+        // sg_design-system-editor (#EXP-2329, design-system-pages.json): THE
+        // LIST through the team's `…` menu (#EXP-3001), the seeded Invoice's
         // SPECIMEN PAGE (gated on its themed specimen), then Edit: THE EDITOR
         // on its Preview tab (the phone opens on Chat; the preview shows the
         // look). Nothing is saved.
         step("settings-design-systems") {
             if (ScreenshotFlow.anyRequested("sg_settings-design-systems", "sg_settings-design-system", "sg_design-system-editor")) {
-                openTeamRoot()
-                tapClearOfBar(teamSettingsRow(DesignSystemPages.Copy.TITLE))
+                openTeamPage()
+                composeRule.onAllNodes(hasTestTag(TeamsTestIds.TEAM_ROW) and hasText(TEAM_NAME)).onFirst().performScrollTo()
+                flow.settle()
+                composeRule.onNode(hasContentDescription("${SidebarTree.Copy.TEAM_ACTIONS}, $TEAM_NAME")).performClick()
+                flow.waitFor(hasTestTag("team-menu-design-systems"), NAV_TIMEOUT)
+                composeRule.onNode(hasTestTag("team-menu-design-systems")).performClick()
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.LIST), NAV_TIMEOUT)
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.ROW), SYNC_TIMEOUT)
                 flow.settle()
@@ -1906,7 +1910,7 @@ class StyleguideScreenshotsTest {
                 Espresso.pressBack()
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.LIST), NAV_TIMEOUT)
                 Espresso.pressBack()
-                flow.waitFor(hasTestTag(SettingsNav.ROW_TEST_ID), NAV_TIMEOUT)
+                flow.waitFor(hasTestTag(TeamsTestIds.TEAM_ROW), NAV_TIMEOUT)
                 flow.settle()
             }
         }

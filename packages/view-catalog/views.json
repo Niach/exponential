@@ -201,6 +201,14 @@
       "reason": "S-3: Personal → Voice is gone; the route redirects to the Assistant page, whose Voice section settings-assistant photographs."
     },
     {
+      "route": "/t/$teamSlug/settings/design-systems",
+      "reason": "#EXP-3001: the old settings link; the route redirects to /t/$teamSlug/design-systems, which settings-design-systems photographs."
+    },
+    {
+      "route": "/t/$teamSlug/settings/design-systems/$designSystemId",
+      "reason": "#EXP-3001: the old settings link of one system; it redirects to /t/$teamSlug/design-systems/$designSystemId, which settings-design-system photographs."
+    },
+    {
       "route": "/t/$teamSlug/settings/mcp-servers",
       "reason": "#VAPP-185: the MCP servers page merged into Settings › MCP; the route redirects to /settings/mcp (keeping its query), which settings-mcp photographs."
     },
@@ -2830,11 +2838,11 @@
     {
       "id": "settings-design-systems",
       "group": "settings",
-      "title": "Settings · Design systems",
-      "blurb": "#EXP-2329 (fixtures/design-system-pages.json THE LIST): the team's design systems in the Team group after Prompts: the band with New (new + the imports), one row per system (the palette glyph, its name, the Default pill for the team default, the version meta, the description as the caption).",
+      "title": "Design systems",
+      "blurb": "#EXP-2329 (fixtures/design-system-pages.json THE LIST): the team's design systems, a page of their own (#EXP-3001): the title with New (new + the imports), one row per system (the palette glyph, its name, the Default pill for the team default, the version meta, the description as the caption).",
       "order": 27,
       "web": {
-        "route": "/t/$teamSlug/settings/design-systems",
+        "route": "/t/$teamSlug/design-systems",
         "anchor": {
           "testId": "design-systems-list",
           "timeoutMs": 20000
@@ -2863,11 +2871,11 @@
     {
       "id": "settings-design-system",
       "group": "settings",
-      "title": "Settings · Design system",
+      "title": "Design system",
       "blurb": "#EXP-2329 (THE SPECIMEN PAGE): one design system's specimen: Edit and the … menu, the version Select + Light/Dark, the component specimen and two screen specimens rendered by the genUI renderer with the version's theme, the sources with their warnings, the extensions.",
       "order": 39,
       "web": {
-        "route": "/t/$teamSlug/settings/design-systems/$designSystemId",
+        "route": "/t/$teamSlug/design-systems/$designSystemId",
         "anchor": {
           "testId": "design-system-specimen",
           "timeoutMs": 20000
@@ -11301,7 +11309,7 @@
       "id": "sidebar-design-system-menu",
       "group": "coding",
       "title": "Sidebar · design system menu",
-      "blurb": "#EXP-2773: a design system row in its team's list (the palette glyph + its name, after the apps) right-clicked: THE sidebar menu table's `design-system`: Open, Edit, Copy link, Move to folder ›.",
+      "blurb": "#EXP-2773: a design system row in its team's list (the palette glyph + its name, after the apps) right-clicked: THE sidebar menu table's `design-system`: Open, Open in new tab, Edit, Copy link, Move to folder ›.",
       "order": 124,
       "web": {
         "route": "/home",

@@ -38,16 +38,20 @@ async function unlessEnded(db: Db, userId: string, since: number | undefined, ta
 
 const OAUTH_STATE_MS = 10 * 60_000
 
+type LinkCtx = { path?: string; headers?: Headers; context?: { session?: { session: { id: string } } | null } } | null | undefined
+
 /** The auth config's `databaseHooks.account.create.after`: a login that a
  *  request from before the end links is taken back. */
-export async function assertLinkStands(db: Db, account: { id: string; userId: string }, ctx: { path?: string; headers?: Headers } | null | undefined): Promise<void> {
+export async function assertLinkStands(db: Db, account: { id: string; userId: string }, ctx: LinkCtx): Promise<void> {
   let since = startOf(ctx)
+  let signInId = ctx?.context?.session?.session.id
   if (ctx?.path?.startsWith(`/callback/`)) {
-    // The link was asked for when its state was made.
+    // The link was asked for when its state was made, by a sign-in checked then.
+    signInId = undefined
     const state = await getOAuthState().catch(() => null)
     if (state?.link && typeof state.expiresAt === `number`) since = state.expiresAt - OAUTH_STATE_MS
   }
-  await unlessEnded(db, account.userId, since, () => db.delete(accounts).where(eq(accounts.id, account.id)))
+  await unlessEnded(db, account.userId, since, () => db.delete(accounts).where(eq(accounts.id, account.id)), signInId)
 }
 
 /** A session made by a request from before the end is taken back. */
@@ -62,7 +66,17 @@ export function endAccessPlugin(db: Db): BetterAuthPlugin {
   return {
     id: `end-access`,
     hooks: {
-      before: [{ matcher: () => true, handler: createAuthMiddleware(async (ctx) => noteStart(ctx)) }],
+      before: [
+        { matcher: () => true, handler: createAuthMiddleware(async (ctx) => noteStart(ctx)) },
+        {
+          // Before it, not after: the computer that waits signs in at once.
+          matcher: (ctx) => ctx.path === `/device/approve`,
+          handler: createAuthMiddleware(async (ctx) => {
+            const who = ctx.context.session
+            if (!who || (await endedSince(db, who.user.id, startOf(ctx), who.session.id))) throw refusedAsEnded()
+          }),
+        },
+      ],
       after: [
         {
           matcher: (ctx) =>

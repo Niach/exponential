@@ -239,8 +239,7 @@ pub(crate) fn select_file(window: &mut Window, cx: &mut App, path: Option<String
 
 /// DEV-ONLY `EXP_DEV_SETTINGS` values: the [`crate::settings::SettingsSection`]
 /// variants in kebab form, plus `board:<uuid>` / `agent:<id>` /
-/// `prompt:<id>` for one board's / agent's / prompt's pane,
-/// `design-system:<id>` / `design-system-editor:<id>` (#EXP-2329), `agents` = the
+/// `prompt:<id>` for one board's / agent's / prompt's pane, `agents` = the
 /// Agents index and `agent` = the team's first agent (resolved by the
 /// settings screen once synced). The
 /// settings screen clamps a section the signed-in user cannot see
@@ -276,12 +275,6 @@ fn parse_dev_settings_section(spec: &str) -> Option<crate::settings::SettingsSec
         "new-prompt" => Some(S::NewPrompt),
         "skills" => Some(S::Skills),
         "new-skill" => Some(S::NewSkill),
-        // #EXP-2329: the Design systems list; `design-system` = the team's
-        // first system's specimen page, `design-system:<id>` that one's,
-        // `design-system-editor[:<id>]` its editor.
-        "design-systems" => Some(S::DesignSystems),
-        "design-system" => Some(S::DesignSystem(String::new())),
-        "design-system-editor" => Some(S::DesignSystemEditor(String::new())),
         "local-repos" => Some(S::LocalRepos),
         "sessions" => Some(S::Sessions),
         "models" => Some(S::Models),
@@ -308,8 +301,6 @@ fn parse_dev_settings_section(spec: &str) -> Option<crate::settings::SettingsSec
             .or_else(|| spec.strip_prefix("device:").map(|id| S::Device(id.to_string())))
             .or_else(|| spec.strip_prefix("prompt:").map(|id| S::Prompt(id.to_string())))
             .or_else(|| spec.strip_prefix("skill:").map(|id| S::Skill(id.to_string())))
-            .or_else(|| spec.strip_prefix("design-system-editor:").map(|id| S::DesignSystemEditor(id.to_string())))
-            .or_else(|| spec.strip_prefix("design-system:").map(|id| S::DesignSystem(id.to_string())))
             // #EXP-1616: the repo page of the repo whose full name ends in `/<name>`.
             .or_else(|| spec.strip_prefix("repo:").map(|name| S::Repository(format!("{}{name}", crate::settings::repo_page::BY_NAME)))),
     }

@@ -171,10 +171,6 @@ internal fun SettingsPageBody(
                 )
             }
             SettingsNav.MCP -> if (team != null) McpSettingsBody(onOpenActivity = { onNavigate(Routes.mcpActivity(team)) })
-            SettingsNav.DESIGN_SYSTEMS -> com.exponential.app.ui.designsystems.DesignSystemsSettingsBody(
-                onOpen = { id -> onNavigate(Routes.designSystem(id)) },
-                onOpenEditor = { id, tab -> onNavigate(Routes.designSystemEditor(id, tab)) },
-            )
             SettingsNav.SKILLS -> SkillsSettingsBody(onOpenSkill = { id -> onNavigate(Routes.skillSettings(id)) })
             SettingsNav.GENERAL, SettingsNav.MEMBERS, SettingsNav.LABELS, SettingsNav.REPOSITORIES, SettingsNav.BOARDS, "all-boards" ->
                 if (team != null) {

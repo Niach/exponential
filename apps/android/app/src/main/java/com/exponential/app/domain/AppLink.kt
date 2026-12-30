@@ -63,6 +63,13 @@ sealed interface AppLink {
     /** #EXP-2742: the Commits tab from a commit (7 to 64 hex characters). */
     data class Commit(val teamSlug: String, val repo: String, val sha: String) : AppLink
 
+    /** #EXP-3001: the team's design systems, `/t/{team}/design-systems` (or
+     *  the old `/t/{team}/settings/design-systems`). */
+    data class DesignSystems(val teamSlug: String) : AppLink
+
+    /** #EXP-3001: one design system's page, `…/design-systems/{id}`. */
+    data class DesignSystem(val teamSlug: String, val designSystemId: String) : AppLink
+
     /** #EXP-2742: THE CI run page, [jobId] = the query's `job`. */
     data class CiRun(val teamSlug: String, val runId: String, val jobId: String?) : AppLink
 
@@ -159,6 +166,8 @@ fun appLinkTeam(link: AppLink): String? = when (link) {
     is AppLink.Pull -> link.teamSlug
     is AppLink.Branch -> link.teamSlug
     is AppLink.Commit -> link.teamSlug
+    is AppLink.DesignSystems -> link.teamSlug
+    is AppLink.DesignSystem -> link.teamSlug
     is AppLink.CiRun -> link.teamSlug
     is AppLink.App -> pathSegments(link.path).takeIf { it.size >= 2 && it[0] == "t" }?.get(1)
     is AppLink.External, AppLink.Ignore -> null
@@ -249,6 +258,11 @@ private fun inAppLink(path: String): AppLink {
         if (kind == "inbox" && n == 3) return AppLink.Inbox(teamSlug)
         if (kind == "devices" && n == 3) return AppLink.Devices(teamSlug)
         if (kind == "settings" && a == "devices" && n == 4) return AppLink.Devices(teamSlug)
+        // #EXP-3001: the design systems' own pages, their old settings links too.
+        if (kind == "design-systems" && n == 3) return AppLink.DesignSystems(teamSlug)
+        if (kind == "design-systems" && a != null && n == 4) return AppLink.DesignSystem(teamSlug, a)
+        if (kind == "settings" && a == "design-systems" && n == 4) return AppLink.DesignSystems(teamSlug)
+        if (kind == "settings" && a == "design-systems" && b != null && n == 5) return AppLink.DesignSystem(teamSlug, b)
         if (kind == "settings" && a != null && n == 4) return AppLink.Settings(teamSlug, a)
         if (kind == "settings" && n == 3) return AppLink.Settings(teamSlug, "")
         // VAPP-218: an app screen, its query = the screen's params.

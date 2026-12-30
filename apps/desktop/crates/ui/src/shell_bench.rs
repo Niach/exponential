@@ -624,6 +624,67 @@ fn shell_tab_placement() {
     std::mem::forget(root);
 }
 
+/// #EXP-3001: the whole IDE window on a team's design systems: the list, a
+/// system's page and its editor, at the desktop capture size, no window on
+/// screen:
+/// `EXP_SKIP_ONBOARDING=1 EXP_SHELL_SHOTS=<dir> cargo test -p ui --lib -- --ignored shell_design_systems`.
+#[test]
+#[ignore]
+fn shell_design_systems() {
+    use crate::navigation::Screen;
+    let Some(dir) = std::env::var_os("EXP_SHELL_SHOTS") else { return };
+    let mut cx = headless();
+    let root = crate::test_home::tempdir().unwrap();
+    let data = root.path().to_path_buf();
+    std::fs::write(data.join("accounts.json"), json!({"accounts": [{"id": "acc", "instanceUrl": "https://app.exponential.at", "userId": "u1", "email": "demo@exponential.at", "name": "Alex", "onboardingCompletedAt": "2026-01-01T00:00:00Z"}]}).to_string()).unwrap();
+    let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();
+    cx.update(|cx| {
+        crate::init(cx);
+        let auth = api::AuthStore::load_with_token_store(data.clone(), api::TokenStore::file_only(data.clone()));
+        cx.set_global(crate::AuthContext { auth, client: Arc::new(api::AuthClient::new()), data_dir: data.clone() });
+        let store = sync::Store::open(cx, None, None);
+        cx.set_global(store);
+        sync::Store::global(cx).clone().connect_local("acc", &data.join("sync.sqlite"), rx, cx).expect("the store");
+        let c = sync::Store::global(cx).collections().clone();
+        seed(&c.teams, json!([{"id": "t1", "name": "Acme", "slug": "acme"}]), cx);
+        seed(&c.boards, json!([{"id": "b1", "team_id": "t1", "name": "Mobile App", "slug": "mobile-app", "prefix": "APP", "color": "#22c55e", "sort_order": 1}]), cx);
+        let draft = json!({"format": 1, "density": "compact", "icons": {"set": "lucide", "style": "outline", "stroke": 1.5}, "guidance": "Totals right-aligned.",
+            "theme": {"extends": "neutral", "modes": {"dark": {"color": {"primary": "#fb923c", "primaryForeground": "#1c0a00", "accent": "#431407", "ring": "#fb923c"}}}, "tokens": {"radius": {"sm": 8, "md": 12, "lg": 16}}},
+            "extensions": [], "sources": [{"kind": "screenshot", "ref": "invoice-mock.png", "linked": false, "warnings": [{"path": "theme.tokens.radius.lg", "message": "Measured on a scaled picture"}]}]});
+        seed(&c.design_systems, json!([
+            {"id": "ds1", "team_id": "t1", "name": "Exponential", "description": "The product's own look", "draft": null, "revision": 4, "published_version": 2},
+            {"id": "ds2", "team_id": "t1", "name": "Invoice", "description": "Billing screens and the invoice apps", "draft": draft, "revision": 5, "published_version": 1},
+            {"id": "ds3", "team_id": "t1", "name": "Marketing site", "description": "", "draft": draft, "revision": 1, "published_version": 0}
+        ]), cx);
+        seed(&c.design_system_defaults, json!([{"id": "dd1", "team_id": "t1", "repository_id": null, "state": "team", "design_system_id": "ds1"}]), cx);
+    });
+    let handle = cx
+        .open_window(size(px(1440.), px(900.)), |window: &mut Window, cx| {
+            let shell = cx.new(|cx| crate::Shell::new(0, window, cx));
+            cx.new(|cx| gpui_component::Root::new(shell, window, cx))
+        })
+        .expect("a headless window");
+    let window: gpui::AnyWindowHandle = handle.into();
+    for (name, screen) in [
+        ("settings-design-systems", Screen::DesignSystems { team_id: "t1".into() }),
+        ("settings-design-system", Screen::DesignSystem { id: "ds2".into() }),
+        ("design-system-editor", Screen::DesignSystemEditor { id: "ds2".into() }),
+    ] {
+        cx.update_window(window, |_, window, cx| crate::navigation::navigate(window, cx, screen)).unwrap();
+        // The motions' two clocks: the executor's (simulated) and the wall's.
+        for _ in 0..16 {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            cx.advance_clock(std::time::Duration::from_millis(60));
+            draw(window, &mut cx);
+            cx.run_until_parked();
+        }
+        let shot = cx.capture_screenshot(window).expect("the frame");
+        shot.save(std::path::Path::new(&dir).join(format!("{name}.png"))).expect("the PNG");
+    }
+    std::mem::forget(cx);
+    std::mem::forget(root);
+}
+
 /// #EXP-1837: the whole IDE window with the viewer's Assistant FAB and a
 /// toast: the stack rides `toastLift` above the FAB. `EXP_SKIP_ONBOARDING=1`.
 #[test]
@@ -892,7 +953,7 @@ fn the_team_more_menu_stays_open_after_its_click() {
     assert!(open_menu(&mut cx), "the menu stays open after its click");
     // The pointer leaves the row for the menu: the menu stays.
     let owner = cx.update(|cx| surface.read(cx).layers().iter().find(|l| l.owner.starts_with("ide_team_more")).map(|l| l.owner.clone())).unwrap();
-    let settings = bounds(&mut cx, &format!("{owner}.item.2")).center();
+    let settings = bounds(&mut cx, &format!("{owner}.item.3")).center();
     input(&mut cx, PlatformInput::MouseMove(MouseMoveEvent { position: settings, pressed_button: None, modifiers: Modifiers::default() }));
     assert!(open_menu(&mut cx), "the menu stays open while the pointer moves into it");
     if let Some(dir) = std::env::var_os("EXP_SHELL_SHOTS") {

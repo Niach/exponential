@@ -1162,9 +1162,13 @@ final class StyleguideScreenshots: XCTestCase {
         let wantsDesignSystem = ScreenshotShots.isWanted("sg_settings-design-system")
             || ScreenshotShots.isWanted("sg_design-system-editor")
         if ScreenshotShots.isWanted("sg_settings-design-systems") || wantsDesignSystem {
-            let designRow = teamSettingsRow(app, "Design systems")
-            revealAndTap(app, designRow, "Team settings › Design systems never cleared the tab bar")
-            expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Settings › Design systems did not open")
+            // #EXP-3001: a page of its own: Teams › Acme › … › Design systems.
+            showTeam(app)
+            teamButton(app, "team-actions").tap()
+            let item = anyElement(app, identified: "sidebar-menu-design-systems")
+            expect(item, within: Wait.nav, "The team menu has no Design systems")
+            item.tap()
+            expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Acme's design systems did not open")
             expect(anyElement(app, containing: "Invoice"), within: Wait.network, "The design systems list never showed Invoice")
             snapshot("sg_settings-design-systems", settle: 2)
             if wantsDesignSystem {
@@ -1181,7 +1185,6 @@ final class StyleguideScreenshots: XCTestCase {
                 }
                 goBack(app)
             }
-            goBack(app)
         }
 
         // ── sg_settings-account: the account / server detail ──────────────────

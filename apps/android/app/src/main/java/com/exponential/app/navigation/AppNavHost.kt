@@ -895,7 +895,8 @@ private fun AuthenticatedNav(
                 },
                 onNewRepository = { teamId -> navController.navigate(Routes.newRepository(teamId)) },
                 onOpenDesignSystem = { id -> navController.navigate(Routes.designSystem(id)) },
-                onEditDesignSystem = { id -> navController.navigate(Routes.designSystemEditor(id)) },
+                onEditDesignSystem = { id -> navController.openDesignSystemEditor(id) },
+                onOpenDesignSystems = { teamId -> navController.navigate(Routes.designSystems(teamId)) },
                 onTeamSetup = { entry, from -> navController.navigate(Routes.teamSetup(entry, from)) },
                 chats = chatsVm,
                 viewModel = teamsVm,
@@ -1280,12 +1281,6 @@ private fun AuthenticatedNav(
                     onBack = back,
                     onOpenActivity = { navController.navigate(Routes.mcpActivity(teamId)) },
                 )
-                // #EXP-2329: Settings › Design systems (every member writes).
-                SettingsNav.DESIGN_SYSTEMS -> com.exponential.app.ui.designsystems.DesignSystemsSettingsScreen(
-                    onBack = back,
-                    onOpen = { id -> navController.navigate(Routes.designSystem(id)) },
-                    onOpenEditor = { id, tab -> navController.navigate(Routes.designSystemEditor(id, tab)) },
-                )
                 // #EXP-1661: Settings › Skills, read only on phones.
                 SettingsNav.SKILLS -> SkillsSettingsScreen(
                     onBack = back,
@@ -1579,10 +1574,19 @@ private fun AuthenticatedNav(
                 onDeleted = { navController.popBackStack() },
             )
         }
+        // #EXP-3001: the design systems' own pages.
+        composable(Routes.DESIGN_SYSTEMS_PATTERN) {
+            com.exponential.app.ui.designsystems.DesignSystemsScreen(
+                onBack = { navController.popBackStack() },
+                onOpen = { id -> navController.navigate(Routes.designSystem(id)) },
+                onOpenEditor = { id, tab -> navController.openDesignSystemEditor(id, tab) },
+            )
+        }
         composable(Routes.DESIGN_SYSTEM_PATTERN) {
             com.exponential.app.ui.designsystems.DesignSystemPageScreen(
                 onBack = { navController.popBackStack() },
-                onEdit = { id -> navController.navigate(Routes.designSystemEditor(id)) },
+                onEdit = { id -> navController.openDesignSystemEditor(id) },
+                onDeleted = { teamId -> navController.leaveDeletedDesignSystem(teamId) },
             )
         }
         composable(
@@ -1597,6 +1601,7 @@ private fun AuthenticatedNav(
         ) {
             com.exponential.app.ui.designsystems.DesignSystemEditorScreen(
                 onBack = { navController.popBackStack() },
+                onDeleted = { teamId -> navController.leaveDeletedDesignSystem(teamId) },
                 onOpenSession = { id -> navController.navigate(Routes.session(id)) },
             )
         }
