@@ -18,10 +18,17 @@ const startBridge = vi.fn(async (_host: unknown, _repo: unknown, _run: unknown):
 const mirrorTargetOf = vi.fn(async (_id: string): Promise<string | null> => null)
 vi.mock(`@/lib/ci/train-bridge`, () => ({ startBridge, mirrorTargetOf }))
 
+// #EXP-2866: the server's chain check (compose-check.ts, tested on real git there), faked here.
+const checkCompose = vi.fn(async (_reader: unknown, _input: unknown): Promise<unknown> => ({ ok: true, commits: 1, both: [], generated: [] }))
+vi.mock(`@/lib/ecode/compose-check`, () => ({ checkCompose }))
+const entryAtCommit = vi.fn(async (..._args: unknown[]): Promise<unknown> => null)
+vi.mock(`@/lib/ecode/code/object-reader`, async (original) => ({ ...(await original<object>()), entryAtCommit }))
+
+const { PackTooLarge } = await import(`@/lib/ecode/code/object-store`)
 const { COMPOSE_LOST_MS, compose, dispatchEcodeTrain, readEcodeTrain, releaseEcodeTrains } = await import(`@/lib/ci/train`)
 
 const BASE = `b`.repeat(40)
-const HEAD = `h`.repeat(40)
+const HEAD = `e`.repeat(40)
 const repo = { id: `repo-1`, fullName: `team/app`, provider: `ecode` as const }
 
 type Answer = { ok: true; result: { outcome: TrainPipelineOutcome; dispatch: string[] } } | { ok: false; reason: string; message: string }
@@ -58,7 +65,7 @@ const engine = (checks: TrainChecksMode, units: TrainUnitOutcome[], head: string
   ok: true,
   result: {
     outcome: { train: `t1`, base_sha: BASE, head, checks, units, error: null },
-    dispatch: checks === `dispatched` ? [`ci.json`] : [],
+    dispatch: checks === `dispatched` ? [`.exponential/ci.json`] : [],
   },
 })
 
@@ -208,6 +215,10 @@ describe(`the ecode merge train`, () => {
         result: { outcome: { train: `t1`, base_sha: BASE, head: HEAD, checks: `dispatched`, units: [COMPOSED[0]!], error: null }, dispatch: [`test.yml`] },
       }),
     })
+    // The base's own train policy names the mirror's workflow.
+    const config = new TextEncoder().encode(JSON.stringify({ ci: { workflows: [`test.yml`] } }))
+    entryAtCommit.mockResolvedValueOnce({ mode: `100644`, name: `merge-train.json`, sha: `cfg` })
+    Object.assign(fake, { objects: async () => ({ read: async () => ({ type: `blob`, data: config }) }) })
     const outcome = await compose(fake, repo, inputs([{ prs: [pr(1), pr(2)] }]), [`.exponential/ci.json`])
     expect(startBridge).toHaveBeenCalledWith(fake, repo, { trainId: `t1`, head: HEAD, baseSha: BASE, dispatch: [`test.yml`] })
     expect(outcome).toMatchObject({ checks: `dispatched`, error: null, bridge: `Niach/app`, bridgeRuns: [`7`] })
@@ -227,5 +238,88 @@ describe(`the ecode merge train`, () => {
     expect(await dispatchEcodeTrain(host({ pipeline: null, answer: engine(`none`, []) }).fake, repo, inputs([]))).toEqual({ ok: true, runRef: expect.stringMatching(/^ecode:composing:\d+$/) })
     await new Promise((resolve) => setTimeout(resolve, 0))
     quiet.mockRestore()
+  })
+
+  it(`#EXP-2866: whether a train has CI is the base's word, never the device's`, async () => {
+    const run = async (checks: TrainChecksMode, workflows: string[], config: string | null, mode: `test` | `untested` = `test`) => {
+      const h = host({ answer: engine(checks, [COMPOSED[0]!]) })
+      entryAtCommit.mockResolvedValue(config === null ? null : { mode: `100644`, name: `merge-train.json`, sha: `cfg` })
+      Object.assign(h.fake, { objects: async () => ({ read: async () => ({ type: `blob`, data: new TextEncoder().encode(config ?? ``) }) }) })
+      const outcome = await compose(h.fake, repo, inputs([{ prs: [pr(1), pr(2)] }], mode), workflows)
+      return { error: outcome.error, moved: h.moves.length }
+    }
+    const refused = (name: string) => ({ error: `the device started no CI for ${name}, which the base's trains run`, moved: 0 })
+    // Our pipeline, or the workflows a mirrored base names.
+    expect(await run(`none`, [`.exponential/ci.json`], null)).toEqual(refused(`.exponential/ci.json`))
+    const named = JSON.stringify({ ci: { workflows: [`test.yml`] } })
+    expect(await run(`none`, [], named)).toEqual(refused(`test.yml`))
+    // The engine helper starts our pipeline only: the named one is left out.
+    expect(await run(`dispatched`, [], named)).toEqual(refused(`test.yml`))
+    // A base without train CI, and a base that says so, land as before.
+    expect(await run(`none`, [], null)).toEqual({ error: null, moved: 1 })
+    expect(await run(`none`, [`.exponential/ci.json`], JSON.stringify({ ci: { workflows: [] } }))).toEqual({ error: null, moved: 1 })
+    expect(await run(`skipped`, [`.exponential/ci.json`], null, `untested`)).toEqual({ error: null, moved: 1 })
+    // A mode the contract doesn't know never lands as if it were fine.
+    expect(await run(`x` as TrainChecksMode, [], null)).toEqual({ error: `the device named no checks mode the server knows`, moved: 0 })
+    expect(await run(undefined as unknown as TrainChecksMode, [], null)).toEqual({ error: `the device named no checks mode the server knows`, moved: 0 })
+    entryAtCommit.mockResolvedValue(null)
+  })
+
+  it(`#EXP-2866: a composed train without a commit is an error, and nothing moves`, async () => {
+    for (const head of [null, ``, `main`]) {
+      const h = host({ answer: engine(`none`, [COMPOSED[0]!], head as string) })
+      expect(await compose(h.fake, repo, inputs([{ prs: [pr(1), pr(2)] }]))).toMatchObject({ head: null, error: `the compose named no commit` })
+      expect(h.moves).toEqual([])
+    }
+  })
+
+  it(`#EXP-2866: a repository too large to read goes by the pipeline sent; any other failed read is an error`, async () => {
+    const warn = vi.spyOn(console, `warn`).mockImplementation(() => {})
+    const run = async (checks: TrainChecksMode, workflows: string[], err: Error) => {
+      const h = host({ answer: engine(checks, [COMPOSED[0]!]) })
+      Object.assign(h.fake, { objects: async () => Promise.reject(err) })
+      const outcome = await compose(h.fake, repo, inputs([{ prs: [pr(1), pr(2)] }]), workflows)
+      return { error: outcome.error, moved: h.moves.length }
+    }
+    const large = new PackTooLarge(`pack too large to browse`)
+    expect(await run(`none`, [], large)).toEqual({ error: null, moved: 1 })
+    expect(await run(`dispatched`, [`.exponential/ci.json`], large)).toEqual({ error: null, moved: 1 })
+    expect(await run(`none`, [`.exponential/ci.json`], large)).toEqual({ error: `the device started no CI for .exponential/ci.json`, moved: 0 })
+    expect(await run(`none`, [], new Error(`the bucket is away`))).toEqual({ error: `the bucket is away`, moved: 0 })
+    warn.mockRestore()
+  })
+
+  it(`#EXP-2866: the composed chain is checked; logged, and in enforce a failure is the run's error`, async () => {
+    const notes: unknown[] = []
+    const checked = (mode: `off` | `log` | `enforce`) => {
+      const h = host({ answer: engine(`skipped`, COMPOSED) })
+      Object.assign(h.fake, {
+        landingCheck: async () => mode,
+        objects: async () => ({ read: async () => null, stat: async () => null, expand: async () => [] }),
+        noteCompose: async (_repo: unknown, note: unknown) => void notes.push(note),
+      })
+      return h
+    }
+    const units = [{ prs: [pr(1), pr(2)] }, { prs: [pr(3)] }]
+    checkCompose.mockClear()
+    checkCompose.mockResolvedValue({ ok: false, reason: `#2: 1 path(s) are neither the pull request's nor the train's`, paths: [`x`] })
+    const off = checked(`off`)
+    expect((await compose(off.fake, repo, inputs(units))).error).toBeNull()
+    expect(checkCompose).not.toHaveBeenCalled()
+    const log = checked(`log`)
+    expect((await compose(log.fake, repo, inputs(units))).error).toBeNull()
+    expect(log.moves).toHaveLength(1)
+    // The base's policy is read at the dispatched base (none here: null).
+    expect(checkCompose).toHaveBeenLastCalledWith(expect.anything(), { baseSha: BASE, head: HEAD, units, outcome: COMPOSED, policy: null })
+    expect(notes).toEqual([expect.objectContaining({ trainId: `t1`, head: HEAD, base: BASE, device: null, ms: expect.any(Number), check: expect.objectContaining({ ok: false }) })])
+    const enforce = checked(`enforce`)
+    const refused = await compose(enforce.fake, repo, inputs(units))
+    expect(refused.error).toContain(`the composed train is not the queue on main`)
+    expect(enforce.moves).toEqual([])
+    checkCompose.mockResolvedValue({ ok: true, commits: 2, both: [], generated: [] })
+    notes.length = 0
+    expect((await compose(checked(`enforce`).fake, repo, inputs(units))).error).toBeNull()
+    // A passed check is logged too: a clean day is provable.
+    expect(notes).toEqual([expect.objectContaining({ check: expect.objectContaining({ ok: true }) })])
   })
 })

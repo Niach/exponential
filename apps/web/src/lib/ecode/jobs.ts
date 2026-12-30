@@ -169,7 +169,7 @@ export async function runJob<K extends EcodeJob[`op`]>(
       .where(and(eq(deviceCommands.id, id), eq(deviceCommands.status, `pending`)))
     throw new ForgeError(503, `The team device did not answer the ${job.op} job in time`, `runner`)
   }
-  return parseJobAnswer<K>(outcome.status, outcome.result)
+  return { ...parseJobAnswer<K>(outcome.status, outcome.result), device: device.deviceId }
 }
 
 /** #EXP-2795: the `compose` job queued for train `trainId`: its command
@@ -180,8 +180,9 @@ export async function queuedCompose(
   trainId: string
 ): Promise<{ job: Extract<EcodeJob, { op: `compose` }>; answer: () => Promise<EcodeJobOutcome<`compose`>> } | null> {
   const rows = await db
-    .select({ id: deviceCommands.id, status: deviceCommands.status, payload: deviceCommands.payload, createdAt: deviceCommands.createdAt })
+    .select({ id: deviceCommands.id, status: deviceCommands.status, payload: deviceCommands.payload, createdAt: deviceCommands.createdAt, device: devices.deviceId })
     .from(deviceCommands)
+    .leftJoin(devices, eq(devices.id, deviceCommands.deviceRowId))
     .where(
       and(
         eq(deviceCommands.kind, ECODE_JOB_KIND),
@@ -202,7 +203,7 @@ export async function queuedCompose(
         const left = row.createdAt.getTime() + WAIT_MS.compose - Date.now()
         const outcome = await awaitDeviceCommand(db, row.id, Math.max(0, left))
         if (!outcome) throw new ForgeError(503, `The team device did not answer the compose job in time`, `runner`)
-        return parseJobAnswer<`compose`>(outcome.status, outcome.result)
+        return { ...parseJobAnswer<`compose`>(outcome.status, outcome.result), ...(row.device ? { device: row.device } : {}) }
       },
     }
   }

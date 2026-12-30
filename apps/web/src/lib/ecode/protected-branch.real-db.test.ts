@@ -112,6 +112,28 @@ describe.skipIf(!ready.ok)(`a protected default branch (#EXP-2860)`, () => {
     expect(await listRefs(repositoryId)).toEqual({ [MAIN]: A })
   })
 
+  it(`a merge's commit is refused by the server only here, and only where the server enforces (#EXP-2866)`, async () => {
+    const modes = async (id: string) => {
+      const target = { id, fullName: `t/x`, provider: `ecode` as const }
+      return [await pgEcodeHost.landingCheck!(target, `landing`), await pgEcodeHost.landingCheck!(target, `compose`)]
+    }
+    const open = await repo(false)
+    try {
+      expect(await modes(repositoryId)).toEqual([`log`, `log`])
+      vi.stubEnv(`ECODE_LANDING_CHECK`, `enforce`)
+      expect(await modes(repositoryId)).toEqual([`enforce`, `log`])
+      expect(await modes(open)).toEqual([`log`, `log`])
+      vi.stubEnv(`ECODE_LANDING_CHECK`, `off`)
+      vi.stubEnv(`ECODE_COMPOSE_CHECK`, `on`)
+      const warn = vi.spyOn(console, `warn`).mockImplementation(() => {})
+      expect(await modes(repositoryId)).toEqual([`off`, `log`])
+      expect(warn).toHaveBeenCalledOnce()
+      warn.mockRestore()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it(`every other branch, tag and snapshot is pushed as before`, async () => {
     const updates = [`refs/heads/topic`, `refs/heads/Main`, `refs/tags/main`, `refs/exp-wip/topic`].map((ref) => ({ ref, old: null, new: B }))
     expect((await push(updates)).status).toBe(200)
@@ -155,6 +177,14 @@ describe.skipIf(!ready.ok)(`a protected default branch (#EXP-2860)`, () => {
   it(`the server's own merge moves it`, async () => {
     expect(await pgEcodeHost.moveBranches({ id: repositoryId, fullName: `t/r`, provider: `ecode` }, [{ branch: `main`, expected: A, sha: B }])).toBe(true)
     expect((await listRefs(repositoryId))[MAIN]).toBe(B)
+  })
+
+  it(`#EXP-2866: a branch moves to a full commit id only`, async () => {
+    const at = { id: repositoryId, fullName: `t/r`, provider: `ecode` as const }
+    for (const sha of [``, `main`, B.slice(1), undefined as unknown as string]) {
+      await expect(pgEcodeHost.moveBranches(at, [{ branch: `main`, expected: A, sha }])).rejects.toThrow(`only move to a commit`)
+    }
+    expect((await listRefs(repositoryId))[MAIN]).toBe(A)
   })
 
   it(`#EXP-2866: a device's work moves it only when it began under the rule in force, a switch in flight included`, async () => {

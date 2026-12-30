@@ -20,6 +20,9 @@ import { buildIndex, ByteLru, parseIndex, serializeIndex, PackError, type ByteSo
  *  whole repo: past this the Code tab says the repo is too large). */
 export const PACK_INDEX_MAX_BYTES = 2 * 1024 * 1024 * 1024
 
+/** A pack past `PACK_INDEX_MAX_BYTES`: the server never reads this repo. */
+export class PackTooLarge extends PackError {}
+
 /** Parsed indexes by pack id (a few MB each for big packs). */
 const parsed = new Map<string, PackIndex>()
 const PARSED_KEPT = 64
@@ -126,7 +129,7 @@ export async function ensurePackIndex(repositoryId: string, pack: PackRow): Prom
   const job = (async () => {
     const [row] = await db.select({ data: repoPackIndexes.data }).from(repoPackIndexes).where(eq(repoPackIndexes.packId, pack.id)).limit(1)
     if (row) return remember(pack.id, parseIndex(row.data))
-    if (pack.bytes > PACK_INDEX_MAX_BYTES) throw new PackError(`pack too large to browse (${pack.bytes} bytes)`)
+    if (pack.bytes > PACK_INDEX_MAX_BYTES) throw new PackTooLarge(`pack too large to browse (${pack.bytes} bytes)`)
     const index = await indexFromBucket(pack.key)
     await db
       .insert(repoPackIndexes)

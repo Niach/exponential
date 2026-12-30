@@ -9,13 +9,56 @@ import { and, eq, sql } from "drizzle-orm"
 import type { TrainCheck } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
 import { commitChecks, pullRequests, repositories, type RepositorySync } from "@/db/schema"
-import type { ForgeCredentials, ForgeRepo } from "@/lib/ecode/forge"
+import { ForgeError, type ForgeCredentials, type ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeEvent, EcodeHost, EcodePr } from "@/lib/ecode/forge-ecode"
 import { ownersOnlySince } from "@/lib/ci/owner-devices"
 import { HEADS, compareAndSwapRefs, listRefs } from "@/lib/ecode/git-store"
 import { queueMaintenance, queuedCompose, runJob } from "@/lib/ecode/jobs"
 import { noteRefChangeLater } from "@/lib/ecode/sync"
+import { repoObjects } from "@/lib/ecode/code/object-store"
+import { defaultBranchProtected } from "@/lib/ecode/protection"
+import type { WrongPath } from "@/lib/ecode/landing-check"
+import { emitEventInTx } from "@/lib/events"
 import { appBaseUrl } from "@/lib/notification-email-policy"
+
+/** #EXP-2866: a landing the server checked and logged (names and ids only). */
+export const LANDING_CHECK_EVENT = `repository.landing_check`
+/** #EXP-2866: a merge train's composed chain, checked. */
+export const COMPOSE_CHECK_EVENT = `repository.compose_check`
+
+const CHECK_ENV = { landing: `ECODE_LANDING_CHECK`, compose: `ECODE_COMPOSE_CHECK` } as const
+const warned = new Set<string>()
+
+/** A check's mode from its env (`off` | `log` | `enforce`; unset = `log`;
+ *  anything else = `log`, with one warning). */
+export function checkModeFromEnv(check: keyof typeof CHECK_ENV): `off` | `log` | `enforce` {
+  const name = CHECK_ENV[check]
+  const value = process.env[name]?.trim()
+  if (value === `off` || value === `log` || value === `enforce`) return value
+  if (value && !warned.has(name)) {
+    warned.add(name)
+    console.warn(`[ecode] ${name}=${JSON.stringify(value)} is not off, log or enforce: the ${check} check only logs`)
+  }
+  return `log`
+}
+
+/** What a device wrote is cut to size: every member's client holds the events. */
+const cut = (text: string) => text.slice(0, 300)
+
+const failure = (check: { reason: string; paths?: string[]; wrong?: WrongPath[]; timeout?: true }) => ({
+  reason: cut(check.reason),
+  paths: (check.paths ?? []).map(cut),
+  ...(check.wrong ? { wrong: check.wrong.map((w) => ({ ...w, path: cut(w.path) })) } : {}),
+  ...(check.timeout ? { timeout: true } : {}),
+})
+
+/** One event per check, passed or not: ids, oids, paths and reasons; never contents. */
+async function emitCheck(repo: ForgeRepo, name: string, fields: Record<string, unknown>, note: { base: string; device: string | null; ms: number; check: { ok: boolean } }): Promise<void> {
+  const [row] = await db.select({ teamId: repositories.teamId }).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
+  if (!row) return
+  const payload = { repositoryId: repo.id, ok: note.check.ok, base: note.base, device: note.device, ms: note.ms, ...fields }
+  await db.transaction((tx) => emitEventInTx(tx, { teamId: row.teamId, name, payload, emittedBy: { server: true } }))
+}
 
 interface RepoFacts {
   id: string
@@ -59,6 +102,8 @@ async function rowId(repo: ForgeRepo, number: number): Promise<string | null> {
   return row?.id ?? null
 }
 
+const COMMIT_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/
+
 export const pgEcodeHost: EcodeHost = {
   async branches(repo) {
     const refs = await listRefs(repo.id)
@@ -68,6 +113,9 @@ export const pgEcodeHost: EcodeHost = {
   },
 
   async moveBranches(repo, moves, madeAt) {
+    // null deletes; anything else is a full commit id.
+    const wrong = moves.find((m) => m.sha !== null && !(typeof m.sha === `string` && COMMIT_SHA.test(m.sha)))
+    if (wrong) throw new ForgeError(422, `${wrong.branch} can only move to a commit`, `commit`)
     const refs = moves.map((m) => `${HEADS}${m.branch}`)
     const moved = await compareAndSwapRefs(
       repo.id,
@@ -223,6 +271,40 @@ export const pgEcodeHost: EcodeHost = {
   },
 
   composeJob: (repo, trainId) => queuedCompose(repo.id, trainId),
+
+  // #EXP-2866: checked and logged everywhere; refused only where an owner
+  // protects the default branch and the server enforces that check.
+  async landingCheck(repo, check) {
+    const mode = checkModeFromEnv(check)
+    if (mode !== `enforce`) return mode
+    const [row] = await db.select({ ciConfig: repositories.ciConfig }).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
+    return defaultBranchProtected({ ciConfig: row?.ciConfig ?? null }) ? `enforce` : `log`
+  },
+
+  objects(repo) {
+    return repoObjects(repo.id)
+  },
+
+  async noteLanding(repo, note) {
+    const { check } = note
+    if (!check.ok) console.error(`[ecode] ${repo.fullName} #${note.number}: landing check failed: ${(`threw` in check && check.threw) || check.reason}`)
+    await emitCheck(repo, LANDING_CHECK_EVENT, {
+      number: note.number,
+      method: note.method,
+      sha: cut(note.sha),
+      ...(check.ok ? { upToDate: check.upToDate, both: check.both.slice(0, 50).map(cut) } : failure(check)),
+    }, note)
+  },
+
+  async noteCompose(repo, note) {
+    const { check } = note
+    if (!check.ok) console.error(`[ecode] ${repo.fullName} train ${note.trainId}: compose check failed: ${(`threw` in check && check.threw) || check.reason}`)
+    await emitCheck(repo, COMPOSE_CHECK_EVENT, {
+      trainId: note.trainId,
+      head: cut(note.head),
+      ...(check.ok ? { commits: check.commits, both: check.both.slice(0, 50).map(cut), generated: check.generated.slice(0, 50).map(cut) } : failure(check)),
+    }, note)
+  },
 
   landed(repo) {
     // A bundle snapshot per landing (best effort; a device runs it when one
