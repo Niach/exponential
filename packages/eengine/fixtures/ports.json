@@ -450,6 +450,13 @@
           "verb": "see your devices",
           "params": [],
           "result": "Reading"
+        },
+        {
+          "name": "arc",
+          "class": "read",
+          "verb": "see your ARC's battery",
+          "params": [],
+          "result": "Reading"
         }
       ],
       "types": {

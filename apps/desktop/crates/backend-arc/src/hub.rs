@@ -411,6 +411,9 @@ pub struct Hub {
     apps: Option<flume::Sender<crate::apps::Ask>>,
     /// The ARCs an app shows on: their taps, orange and blue keys go to it.
     app_on: std::collections::HashSet<[u8; 32]>,
+    /// What each ARC last said of its battery (#AOS-5), and the phone that
+    /// relayed it: forgotten with either. Only shown, the ARC doesn't sign it.
+    batteries: HashMap<[u8; 32], (String, crate::here::Battery)>,
     /// The latest answers, until they are too old to give again.
     answers_of: Vec<Answer>,
     /// The agent's open questions.
@@ -456,6 +459,7 @@ impl Hub {
             link_shown: None,
             apps: None,
             app_on: Default::default(),
+            batteries: HashMap::new(),
             answers_of: Vec::new(),
             questions: Vec::new(),
         }
@@ -583,6 +587,7 @@ impl Hub {
     pub fn here(&self) -> crate::here::Here {
         let sealed = self.arcs.iter().filter(|(_, c)| c.here());
         crate::here::Here {
+            batteries: sealed.clone().filter_map(|(arc, _)| Some((crate::session::hex(arc), self.batteries.get(arc)?.1))).collect(),
             arcs: sealed.map(|(arc, c)| (crate::session::hex(arc), c.via.clone())).collect(),
             link: self.link_shown,
             answered: self.answered,
@@ -768,10 +773,14 @@ impl Hub {
         let arc = env.arc_pk;
         if env.kind == Kind::Local {
             // Amendments 7: `display.refresh` comes this way; #ARC-19: and
-            // the ARC's `settings`, from the phone that relays it.
+            // the ARC's `settings`, #AOS-5: and its `battery`, from the phone
+            // that relays it.
             match Local::decode(&env.bytes) {
                 Ok(Local::Settings(s)) if self.arcs.get(&arc).is_none_or(|c| c.via == from) => {
                     self.on_settings(arc, &s)
+                }
+                Ok(Local::Battery { pct, charging }) if self.arcs.get(&arc).is_none_or(|c| c.via == from) => {
+                    self.batteries.insert(arc, (from, crate::here::Battery { pct: pct.min(100), charging }));
                 }
                 Ok(Local::DisplayRefresh { input, screen, icons })
                     if self

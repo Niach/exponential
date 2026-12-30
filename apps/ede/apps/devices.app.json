@@ -8,8 +8,11 @@
   "name": "Devices",
   "description": "This computer, your ARC and your other devices.",
   "body": {
-    "ports": { "computer": {"kind": "system", "ops": ["devices"]} },
-    "screens": [{"template": "devices", "title": "Devices", "icon": "nav-devices", "widget": {"size": "m", "slots": ["desktop"]}}],
+    "ports": { "computer": {"kind": "system", "ops": ["devices", "arc"]} },
+    "screens": [
+      {"template": "devices", "title": "Devices", "icon": "nav-devices", "widget": {"size": "m", "slots": ["desktop"]}},
+      {"template": "arc", "title": "ARC battery", "icon": "ede-battery", "widget": {"size": "s", "slots": ["start-menu", "dock-left", "dock-right"]}}
+    ],
     "templates": {
       "devices": {
         "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": false} },
@@ -70,6 +73,23 @@
             "variant": "caption",
             "style": { "color": "$color.mutedForeground", "flexShrink": 0 }
           }
+        ]
+      },
+      "arc": {
+        "data": { "reading": {"title": "", "icon": "", "value": "–", "values": [], "rows": [], "empty": true} },
+        "bindings": [{"path": "/reading", "source": "system:arc"}],
+        "components": [
+          { "id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "height": "100%"}, "children": ["level"] },
+          {
+            "id": "level",
+            "component": "Box",
+            "style": { "display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "paddingLeft": 6, "paddingRight": 6 },
+            "visible": { "@call": "not", "args": {"value": {"@path": "/reading/empty"}} },
+            "children": ["icon", "name", "value"]
+          },
+          { "id": "icon", "component": "Icon", "name": {"@path": "/reading/icon"}, "size": "sm" },
+          { "id": "name", "component": "Text", "text": "ARC", "variant": "caption" },
+          { "id": "value", "component": "Text", "text": {"@path": "/reading/value"}, "variant": "caption", "style": {"fontVariantNumeric": "tabular-nums"} }
         ]
       }
     },

@@ -11047,7 +11047,7 @@
       "id": "ede-first-run-desktop",
       "group": "ede",
       "title": "Exponential Desktop · First run · Desktop",
-      "blurb": "The first-run wizard's Desktop step (#AOS-3, apps/ede/ui/designer.express in first-run.express): the desktop's picture with the recommended widgets a new setup is offered (Ask Claude in the start menu and at the dock's left, Devices on the desktop), Add widget, and Continue, which places them.",
+      "blurb": "The first-run wizard's Desktop step (#AOS-3, apps/ede/ui/designer.express in first-run.express): the desktop's picture with the recommended widgets a new setup is offered (Ask Claude in the start menu and at the dock's left, ARC battery at its right, Devices on the desktop), Add widget, and Continue, which places them.",
       "order": 62,
       "ede": {
         "size": "1280x720",

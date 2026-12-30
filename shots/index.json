@@ -2673,8 +2673,8 @@
         "file": "shots/ede-first-run-desktop/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 17510,
-        "sha256": "7b1d1579236b6d3915c9c829aa9bd8615b379774703d0d1193ad4a8cf2866004"
+        "bytes": 17640,
+        "sha256": "d755399bbba10b8cdbf7ea7e0e42e86d08f57b04c925a8f4ab5bc2e510d91ec4"
       }
     },
     "ede-first-run-done": {
@@ -2862,8 +2862,8 @@
         "file": "shots/ede-settings-desktop-add/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 18694,
-        "sha256": "7641c7e22cdfc2bc4b91612ff85cd1cb8574a6552d53b4ce47cd923626795ef9"
+        "bytes": 19746,
+        "sha256": "a1bd8d66ba3fa6483a40163390985979d7082ce012fa88280e9b6e10c3668044"
       }
     },
     "ede-settings-desktop-place": {
