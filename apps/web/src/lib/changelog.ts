@@ -25,6 +25,27 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-30-desktop-0-14-229`,
+    date: `2026-12-30`,
+    title: `Exponential 0.14.229 for Mac, Windows and Linux`,
+    summary: `Spoken answers on your ARC no longer stutter.`,
+    body: `- **ARC**: spoken answers from your computer no longer stutter.`,
+  },
+  {
+    id: `2026-12-30-android-0-14-193`,
+    date: `2026-12-30`,
+    title: `Exponential 0.14.193 for Android`,
+    summary: `A chat always shows the text you had started typing there.`,
+    body: `- **Chats**: a chat always shows the text you had started typing there.`,
+  },
+  {
+    id: `2026-12-30-desktop-0-14-228`,
+    date: `2026-12-30`,
+    title: `Exponential 0.14.228 for Mac, Windows and Linux`,
+    summary: `Computer use works again on Windows.`,
+    body: `- **Computer use on Windows**: works again. The banner that says it is in progress now also shows when sessions run in the background service.`,
+  },
+  {
     id: `2026-12-30-release-0-14-227`,
     date: `2026-12-30`,
     title: `Exponential 0.14.227 for Mac, Windows and Linux, iPhone 0.14.165 and Android 0.14.192`,
