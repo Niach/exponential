@@ -95,7 +95,8 @@ async function endAccessInTx(tx: Tx, userId: string, keepSignInId: string | null
   await tx.delete(verifications).where(and(eq(verifications.value, userId), like(verifications.identifier, `reset-password:%`)))
   // A phone registers again when it signs in.
   await tx.delete(fcmTokens).where(eq(fcmTokens.userId, userId))
-  await noteAccessEndedInTx(tx, userId, now)
+  // Its time comes last: what used up a code before it went here is older.
+  await noteAccessEndedInTx(tx, userId, new Date())
   return { spaces, computers }
 }
 
