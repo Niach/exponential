@@ -181,7 +181,7 @@ object CiRunView {
             text("message", failure.message, "code") { put("lines", CiRun.FAILURE_LINES) },
             node("$id.foot", "Stack", { put("direction", "horizontal"); put("gap", "sm"); put("align", "center"); put("justify", "between") }, foot),
         )
-        return node(id, "Card", children = listOf(stack("$id.body", "vertical", "sm", "stretch", body)))
+        return node(id, "Card", children = listOf(stack("$id.lines", "vertical", "sm", "stretch", body)))
     }
 
     /** The run page (ci-run.json LAYOUT). [log] = the SELECTED job's log

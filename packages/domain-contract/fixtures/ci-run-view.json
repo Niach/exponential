@@ -1583,7 +1583,7 @@
       "component": "Card",
       "children": [
        {
-        "id": "ci-run-failure.body",
+        "id": "ci-run-failure.lines",
         "component": "Stack",
         "props": {
          "direction": "vertical",
@@ -2145,7 +2145,7 @@
       "component": "Card",
       "children": [
        {
-        "id": "ci-run-failure.body",
+        "id": "ci-run-failure.lines",
         "component": "Stack",
         "props": {
          "direction": "vertical",
@@ -4287,7 +4287,7 @@
       "component": "Card",
       "children": [
        {
-        "id": "ci-run-failure.body",
+        "id": "ci-run-failure.lines",
         "component": "Stack",
         "props": {
          "direction": "vertical",
@@ -5058,7 +5058,7 @@
       "component": "Card",
       "children": [
        {
-        "id": "ci-run-failure.body",
+        "id": "ci-run-failure.lines",
         "component": "Stack",
         "props": {
          "direction": "vertical",

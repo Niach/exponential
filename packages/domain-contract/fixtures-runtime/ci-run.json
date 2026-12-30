@@ -179,8 +179,8 @@
       "conclusion": "cancelled",
       "jobs": [],
       "expected": {
-        "status": "failed",
-        "tone": "danger"
+        "status": "cancelled",
+        "tone": "neutral"
       }
     },
     {
@@ -204,8 +204,8 @@
         }
       ],
       "expected": {
-        "status": "cancelled",
-        "tone": "neutral"
+        "status": "failed",
+        "tone": "danger"
       }
     },
     {
