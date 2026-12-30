@@ -33,10 +33,10 @@ The worker is the host's own executable re-run as
 `<exe> __speech-worker --data-dir <dir>`, so an ONNX crash or a stuck audio
 device never takes the app down. The models are not in it: all workers of a
 computer share one more process, `<exe> __speech-engine`, which the first
-worker that needs them starts. It ends after 10 minutes without speech, sooner
-while a game or another big program needs the graphics card (then listening
-runs on the processor and replies stay text), and starts again with the next
-word. `etalk::requested()` answers for both. Route it first thing in `main`:
+worker that needs them starts. It ends after 10 minutes without speech and
+starts again with the next word. A game beside it changes nothing while the
+card has room; when it hasn't, listening runs on the processor, replies stay
+text, and the voice comes back once there is room again. `etalk::requested()` answers for both. Route it first thing in `main`:
 
 ```rust
 fn main() {

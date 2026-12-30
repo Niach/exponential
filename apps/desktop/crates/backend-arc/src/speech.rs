@@ -56,6 +56,9 @@ pub trait Speech: Send {
     fn begin(&mut self, turn: u32, hint: Lang);
     /// 16 kHz mono mic PCM of `turn`.
     fn audio(&mut self, turn: u32, pcm: &[i16]);
+    /// Whether the last answer was spoken, for `arcd doctor`: why not, or
+    /// `None` = to its end.
+    fn told(&mut self, _unspoken: Option<&str>) {}
     /// Speech listens to `turn` now ([`SpeechEvent::Listening`]): it gets
     /// the sound it could not take before.
     fn listening(&mut self, _turn: u32) {}
@@ -63,7 +66,8 @@ pub trait Speech: Send {
     /// [`SpeechEvent::Flushed`].
     fn finish(&mut self, turn: u32);
     /// Say `text` for `turn` (into its call) as `how`; audio comes as
-    /// [`SpeechEvent::Audio`], then [`SpeechEvent::Spoken`].
+    /// [`SpeechEvent::Audio`], then [`SpeechEvent::Spoken`] or
+    /// [`SpeechEvent::Unspoken`].
     fn speak(&mut self, turn: u32, text: &str, how: &SpeakAs);
     /// Drop `turn`: no more events for it (a cancel, a barge-in).
     fn end(&mut self, turn: u32);
@@ -107,6 +111,9 @@ pub enum SpeechEvent {
     /// text only; `reason` goes to the doctor. `deaf` = it can't hear
     /// either (the recognizer failed, the worker ended).
     Unavailable { reason: String, deaf: bool },
+    /// #ARC-46: `turn`'s reply was not spoken, or broke off, and why. The ARC
+    /// has it as text.
+    Unspoken { turn: u32, why: String },
 }
 
 /// Delivers speech (and agent) events to the hub, from any thread.
@@ -121,6 +128,8 @@ pub struct EtalkSpeech {
     emit: Emit<SpeechEvent>,
     /// The voice to warm up with.
     first: etalk::VoiceChoice,
+    /// [`UNSPOKEN_FILE`].
+    unspoken: PathBuf,
     /// The voice prepared last (a new one is prepared before a reply);
     /// `None` = not yet: a first download is the recognizer's, the voice's
     /// follows once it hears.
@@ -215,6 +224,8 @@ impl EtalkSpeech {
     pub fn new(exe: PathBuf, data_dir: PathBuf, progress: &std::path::Path, first: &SpeakAs, emit: Emit<SpeechEvent>) -> Self {
         let calls: Arc<Mutex<HashMap<String, u32>>> = Arc::default();
         let deaf = progress.join(DEAF_FILE);
+        let unspoken = progress.join(UNSPOKEN_FILE);
+        let _ = std::fs::remove_file(&unspoken);
         // What an earlier start found out is not this one's.
         let _ = std::fs::remove_file(&deaf);
         let machine_dir = data_dir.clone();
@@ -263,6 +274,7 @@ impl EtalkSpeech {
             held: None,
             machine_dir,
             deaf,
+            unspoken,
             told: false,
             lacks: false,
         };
@@ -304,6 +316,10 @@ pub const ROOM_FILE: &str = "room.json";
 /// `<store>/deaf.json` = `{why}` while this computer can't hear: what it
 /// needs could not be fetched or loaded. Removing it asks to try again.
 pub const DEAF_FILE: &str = "deaf.json";
+
+/// `<store>/unspoken.json` = `{why}` while the last answer was only text, or
+/// broke off.
+pub const UNSPOKEN_FILE: &str = "unspoken.json";
 
 struct DownloadProgress {
     path: PathBuf,
@@ -386,7 +402,8 @@ fn map_event(event: etalk::Event) -> Option<SpeechEvent> {
             pcm: etalk::decode_pcm(&pcm).ok()?,
             rate,
         },
-        E::Finished { id, .. } | E::Failed { id, .. } => SpeechEvent::Spoken { turn: turn_of(&id)? },
+        E::Finished { id, .. } => SpeechEvent::Spoken { turn: turn_of(&id)? },
+        E::Failed { id, error } => SpeechEvent::Unspoken { turn: turn_of(&id)?, why: error },
         E::SpeechStarted { id } | E::Partial { id, .. } => SpeechEvent::Open { turn: call_turn(&id)? },
         E::CallFlushed { id } => SpeechEvent::Flushed { turn: call_turn(&id)? },
         E::CallListening { id } => SpeechEvent::Listening { turn: call_turn(&id)? },
@@ -488,6 +505,17 @@ impl Speech for EtalkSpeech {
         match done {
             Ok(()) => self.told = why.is_some(),
             Err(e) => log::warn!("arc: {}: {e}", self.deaf.display()),
+        }
+    }
+
+    fn told(&mut self, unspoken: Option<&str>) {
+        let done = match unspoken {
+            Some(why) => std::fs::write(&self.unspoken, serde_json::json!({ "why": why }).to_string()),
+            None if self.unspoken.exists() => std::fs::remove_file(&self.unspoken),
+            None => Ok(()),
+        };
+        if let Err(e) = done {
+            log::warn!("arc: {}: {e}", self.unspoken.display());
         }
     }
 

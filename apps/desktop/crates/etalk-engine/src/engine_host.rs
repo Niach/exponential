@@ -3,12 +3,14 @@
 //! first asked for.
 //!
 //! Its memory on the graphics card is freed by ending it: [`Limits::idle`]
-//! after the last request, sooner while a game or another big program needs
-//! the card ([`crate::gpu_load`]), and with the worker that started it. A
-//! request that was taken is always answered first.
+//! after the last request, and with the worker that started it. A request
+//! that was taken is always answered first.
 //!
-//! While the card is taken the recognizer loads on the processor. The voice
-//! can't keep up there, so replies stay text ([`Answer::Busy`]).
+//! A game beside it is fine. Only while the card has too little room
+//! ([`crate::gpu_memory`]) the recognizer loads on the processor. The voice
+//! can't keep up there, so replies stay text ([`Answer::Busy`]). When the
+//! memory runs out in the middle of a reply, what these models hold is given
+//! back and the voice loads once more, to go on where it broke off.
 
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
@@ -22,29 +24,25 @@ use etalk_crispasr::Device;
 use crate::engine_link::{decode, encode, meeting_path, Answer, Ask, Conn, Meeting};
 use crate::listen::Transcriber as _;
 use crate::listener::Engines;
-use crate::{bring_up, install_voice, retry_after, Loaded, NotUp, TOO_SLOW_RETEST};
+use crate::{bring_up, install_voice, retry_after, Loaded, NotUp, MIN_GPU_BYTES, TOO_SLOW_RETEST, VOICE_MODELS};
 
 /// Answers requests: [`Loads`] here, a fake in the tests.
 pub(crate) trait Models: Send + Sync {
     /// `say` takes what comes before the last answer.
     fn answer(&self, ask: Ask, say: &mut dyn FnMut(Answer)) -> Answer;
-    /// Who needs the graphics card now.
-    fn taken(&self) -> Option<String>;
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
-    /// The models go this long after the last request,
+    /// The models go this long after the last request.
     pub idle: Duration,
-    /// and this long after it while the card is taken.
-    pub idle_taken: Duration,
     /// How long the starter's end waits for what is being answered.
     pub grace: Duration,
     pub look: Duration,
 }
 
 const LIMITS: Limits =
-    Limits { idle: Duration::from_secs(600), idle_taken: Duration::from_secs(15), grace: Duration::from_secs(10), look: Duration::from_secs(3) };
+    Limits { idle: Duration::from_secs(600), grace: Duration::from_secs(10), look: Duration::from_secs(3) };
 
 /// What is being answered, and whether anything more is taken.
 struct Work {
@@ -71,7 +69,7 @@ impl Desk {
     }
 
     /// Whether it is time to leave; from then on nothing is taken.
-    fn leaves(&self, limits: &Limits, starter_gone: bool, taken: &dyn Fn() -> Option<String>) -> Option<String> {
+    fn leaves(&self, limits: &Limits, starter_gone: bool) -> Option<String> {
         let (running, idle) = {
             let work = lock(&self.0);
             (work.running, work.last.elapsed())
@@ -82,8 +80,6 @@ impl Desk {
             "its starter ended".to_string()
         } else if idle >= limits.idle {
             format!("nobody spoke for {} s", limits.idle.as_secs())
-        } else if idle >= limits.idle_taken {
-            format!("{} needs the graphics card", taken()?)
         } else {
             return None;
         };
@@ -163,13 +159,13 @@ pub(crate) fn serve(data_dir: &Path, models: Arc<dyn Models>, limits: Limits, st
     let mut gone_since = None;
     let why = loop {
         let gone = starter_gone.load(Ordering::SeqCst);
-        if let Some(why) = desk.leaves(&limits, gone, &|| models.taken()) {
+        if let Some(why) = desk.leaves(&limits, gone) {
             break why;
         }
         if gone && gone_since.get_or_insert_with(Instant::now).elapsed() >= limits.grace {
             break "its starter ended while it was busy".into();
         }
-        // The starter's end is seen at once, the other programs now and then.
+        // The starter's end is seen at once.
         let next = Instant::now() + limits.look;
         loop {
             std::thread::sleep(Duration::from_millis(50));
@@ -215,8 +211,8 @@ pub(crate) fn run(data_dir: PathBuf) -> ! {
     std::process::exit(code)
 }
 
-/// The recognizer, and whether it is on the processor only because the card
-/// was taken.
+/// The recognizer, and whether it is on the processor only for lack of room on
+/// the card.
 struct Recognizer {
     engines: Engines,
     made_do: bool,
@@ -267,7 +263,7 @@ impl Voice {
     fn failed(&mut self, why: NotUp, before: u32, now: Instant) -> Answer {
         self.failures = self.failures.max(before);
         let (answer, wait) = match why {
-            NotUp::Busy(by) => return Answer::Busy { by },
+            NotUp::Busy(why) => return Answer::Busy { why },
             NotUp::NoGpu(reason) => (Answer::NoGpu { reason, retry_ms: None }, None),
             NotUp::TooSlow(reason) => (Answer::NoGpu { reason, retry_ms: Some(millis(TOO_SLOW_RETEST)) }, Some(TOO_SLOW_RETEST)),
             NotUp::Slow(why) => (self.later(why, true), Some(retry_after(self.failures))),
@@ -291,27 +287,27 @@ impl Loads {
     fn hear<T>(&self, then: impl FnOnce(&mut Engines) -> Result<T, String>) -> Result<T, String> {
         let mut recognizer = lock(&self.recognizer);
         if recognizer.is_none() {
-            let taken = crate::gpu_load::taken();
-            if let Some(by) = &taken {
-                eprintln!("{by} needs the graphics card: listening on the processor");
+            let short = crate::gpu_memory::room_for(RECOGNIZER);
+            if let Err(why) = &short {
+                eprintln!("listening on the processor: {why}");
             }
-            let engines = Engines::load(&self.data_dir, taken.is_some())?;
-            let made_do = taken.is_some() && engines.device() == Device::Cpu;
+            let engines = Engines::load(&self.data_dir, short.is_err())?;
+            let made_do = short.is_err() && engines.device() == Device::Cpu;
             *recognizer = Some(Recognizer { engines, made_do });
         }
         then(&mut recognizer.as_mut().expect("loaded above").engines)
     }
 
-    /// The voice, brought up when it is not; `Err` = why it isn't.
-    fn voice<'a>(&self, voice: &'a mut Voice, before: u32, now: bool, say: &mut dyn FnMut(Answer)) -> Result<&'a mut Loaded, Answer> {
+    /// The voice, brought up when it is not; `Err` = why it isn't. `again` =
+    /// a reply broke off and waits for it.
+    fn voice<'a>(&self, voice: &'a mut Voice, before: u32, now: bool, again: bool, say: &mut dyn FnMut(Answer)) -> Result<&'a mut Loaded, Answer> {
         if voice.loaded.is_none() {
-            if let Some(stands) = voice.stands(Instant::now()).filter(|_| !now) {
+            if let Some(stands) = voice.stands(Instant::now()).filter(|_| !now && !again) {
                 return Err(stands);
             }
-            let up = match crate::gpu_load::taken() {
-                Some(by) => Err(NotUp::Busy(by)),
-                None => bring_up(&self.data_dir, &mut |received, total| say(Answer::Progress { received, total })),
-            };
+            let up = crate::gpu_memory::room_for(VOICE_MODELS.iter().map(|model| model.size).sum())
+                .map_err(NotUp::Busy)
+                .and_then(|()| bring_up(&self.data_dir, again, &mut |received, total| say(Answer::Progress { received, total })));
             match up {
                 Ok(loaded) => *voice = Voice { loaded: Some(loaded), ..Default::default() },
                 Err(why) => return Err(voice.failed(why, before, Instant::now())),
@@ -322,18 +318,54 @@ impl Loads {
 
     fn say(&self, choice: &VoiceChoice, text: &str, say: &mut dyn FnMut(Answer)) -> Result<(), Answer> {
         let mut voice = lock(&self.voice);
-        let loaded = self.voice(&mut voice, 0, false, say)?;
-        if loaded.voice.as_ref() != Some(choice) {
-            if let Err(err) = install_voice(&self.data_dir, loaded, choice) {
-                eprintln!("{err}");
+        twice(uuid::Uuid::new_v4().as_u64_pair().0, say, &mut |again, seed, say| {
+            if again {
+                // All these models hold goes back first.
+                voice.loaded = None;
+                lock(&self.recognizer).take_if(|there| there.engines.device() != Device::Cpu);
             }
-        }
-        loaded
-            .session
-            .synthesize(text, &mut |pcm| say(Answer::Audio { pcm: encode(pcm) }))
-            .map_err(|error| Answer::Failed { error })
+            let loaded = self.voice(&mut voice, 0, false, again, say)?;
+            if loaded.voice.as_ref() != Some(choice) {
+                if let Err(err) = install_voice(&self.data_dir, loaded, choice) {
+                    eprintln!("{err}");
+                }
+            }
+            loaded.session.synthesize(text, seed, &mut |pcm| say(Answer::Audio { pcm: encode(pcm) })).map_err(|error| Answer::Failed { error })
+        })
     }
 }
+
+/// What the recognizer takes on the card.
+const RECOGNIZER: u64 = etalk_crispasr::models::PARAKEET_TDT_0_6B_V3.size;
+
+/// One reply's sentence, and once more when it fails (the graphics memory ran
+/// out, say): with the same seed it is said the same way, so what was heard is
+/// left out and it goes on where it broke off.
+fn twice(seed: u64, say: &mut dyn FnMut(Answer), synthesize: &mut Synthesis<'_>) -> Result<(), Answer> {
+    let mut heard = 0;
+    for again in [false, true] {
+        let mut at = 0;
+        let made = synthesize(again, seed, &mut |answer| match answer {
+            Answer::Audio { pcm } => {
+                let Ok(pcm) = decode(&pcm) else { return };
+                let known = heard.saturating_sub(at).min(pcm.len());
+                at += pcm.len();
+                if known < pcm.len() {
+                    heard = at;
+                    say(Answer::Audio { pcm: encode(&pcm[known..]) });
+                }
+            }
+            answer => say(answer),
+        });
+        match made {
+            Err(Answer::Failed { error }) if !again => eprintln!("a sentence broke off, once more: {error}"),
+            made => return made,
+        }
+    }
+    unreachable!("the second time returns")
+}
+
+type Synthesis<'a> = dyn FnMut(bool, u64, &mut dyn FnMut(Answer)) -> Result<(), Answer> + 'a;
 
 impl Models for Loads {
     fn answer(&self, ask: Ask, say: &mut dyn FnMut(Answer)) -> Answer {
@@ -342,9 +374,9 @@ impl Models for Loads {
             Ask::Fetch => Engines::download(&self.data_dir, |received, total| say(Answer::Progress { received, total })).map_or_else(failed, |()| Answer::Done),
             Ask::Hear => {
                 {
-                    // The card is free again: off the processor.
+                    // There is room again: off the processor.
                     let mut recognizer = lock(&self.recognizer);
-                    if recognizer.as_ref().is_some_and(|there| there.made_do) && crate::gpu_load::taken().is_none() {
+                    if recognizer.as_ref().is_some_and(|there| there.made_do) && crate::gpu_memory::room_for(MIN_GPU_BYTES).is_ok() {
                         *recognizer = None;
                     }
                 }
@@ -356,17 +388,13 @@ impl Models for Loads {
             },
             Ask::Voice { failures, now } => {
                 let mut voice = lock(&self.voice);
-                match self.voice(&mut voice, failures, now, say) {
+                match self.voice(&mut voice, failures, now, false, say) {
                     Ok(loaded) => Answer::Speaks { rate: loaded.sample_rate, streams: loaded.session.streams() },
                     Err(why) => why,
                 }
             }
             Ask::Say { voice, text } => self.say(&voice, &text, say).map_or_else(|why| why, |()| Answer::Done),
         }
-    }
-
-    fn taken(&self) -> Option<String> {
-        crate::gpu_load::taken()
     }
 }
 
@@ -379,14 +407,12 @@ mod tests {
 
     const QUICK: Limits = Limits {
         idle: Duration::from_millis(400),
-        idle_taken: Duration::from_millis(100),
         grace: Duration::from_secs(5),
         look: Duration::from_millis(50),
     };
 
     #[derive(Default)]
     struct Fake {
-        taken: AtomicBool,
         asked: AtomicU32,
         together: AtomicU32,
     }
@@ -406,10 +432,6 @@ mod tests {
                 }
                 _ => Answer::Hears { partials: true },
             }
-        }
-
-        fn taken(&self) -> Option<String> {
-            self.taken.load(Ordering::SeqCst).then(|| "a game".to_string())
         }
     }
 
@@ -491,12 +513,11 @@ mod tests {
     }
 
     #[test]
-    fn it_leaves_sooner_for_a_game_but_never_in_the_middle() {
-        let computer = Computer::new("game", Limits { idle: Duration::from_secs(60), ..QUICK });
-        computer.models.taken.store(true, Ordering::SeqCst);
+    fn it_never_leaves_in_the_middle() {
+        let computer = Computer::new("middle", Limits { idle: Duration::from_millis(100), ..QUICK });
         let mut audio = Vec::new();
         let ask = Ask::Say { voice: VoiceChoice::default(), text: "long".into() };
-        // Longer than `idle_taken`.
+        // Longer than `idle`.
         let last = computer.link().ask(&ask, &mut |answer| {
             if let Answer::Audio { pcm } = answer {
                 audio.extend(decode(&pcm).unwrap());
@@ -504,7 +525,7 @@ mod tests {
         });
         assert_eq!(last, Ok(Answer::Done));
         assert_eq!(audio, [0.5, -0.25].repeat(3));
-        assert_eq!(computer.wait_until_left(1), ["a game needs the graphics card"]);
+        assert_eq!(computer.wait_until_left(1), ["nobody spoke for 0 s"]);
     }
 
     #[test]
@@ -547,6 +568,38 @@ mod tests {
         assert_eq!(computer.starts.load(Ordering::SeqCst), 2);
     }
 
+    /// The memory runs out in the middle of a sentence: it goes on where it
+    /// broke off. Twice, and the reply fails.
+    #[test]
+    fn a_sentence_that_breaks_off_goes_on_once() {
+        let say = |fails: usize| {
+            let (mut heard, mut seeds) = (Vec::new(), Vec::new());
+            let made = twice(
+                7,
+                &mut |answer| match answer {
+                    Answer::Audio { pcm } => heard.extend(decode(&pcm).unwrap()),
+                    other => panic!("{other:?}"),
+                },
+                &mut |again, seed, say| {
+                    seeds.push((again, seed));
+                    // Pieces of another size the second time.
+                    let all: Vec<f32> = (0..10).map(|n| n as f32).collect();
+                    let breaks = seeds.len() <= fails;
+                    for piece in all[..if breaks { 6 } else { 10 }].chunks(if again { 4 } else { 3 }) {
+                        say(Answer::Audio { pcm: encode(piece) });
+                    }
+                    if breaks { Err(Answer::Failed { error: "out of memory".into() }) } else { Ok(()) }
+                },
+            );
+            (made, heard, seeds)
+        };
+        let all: Vec<f32> = (0..10).map(|n| n as f32).collect();
+        assert_eq!(say(0), (Ok(()), all.clone(), vec![(false, 7)]));
+        assert_eq!(say(1), (Ok(()), all.clone(), vec![(false, 7), (true, 7)]));
+        let (made, heard, seeds) = say(2);
+        assert_eq!((made, heard, seeds.len()), (Err(Answer::Failed { error: "out of memory".into() }), all[..6].to_vec(), 2));
+    }
+
     #[test]
     fn a_failed_voice_is_not_tried_again_by_every_worker() {
         let now = Instant::now();
@@ -556,8 +609,8 @@ mod tests {
         assert_eq!(voice.stands(now + Duration::from_secs(60)), None);
         // A new process hears from the worker how often it failed before.
         let Answer::Later { in_ms: 480_000, failures: 4, .. } = Voice::default().failed(NotUp::Slow("x".into()), 3, now) else { panic!() };
-        // A game is no failure: tried again whenever somebody asks.
-        assert_eq!(voice.failed(NotUp::Busy("a game".into()), 0, now), Answer::Busy { by: "a game".into() });
+        // Too little room is no failure: tried again whenever somebody asks.
+        assert_eq!(voice.failed(NotUp::Busy("full".into()), 0, now), Answer::Busy { why: "full".into() });
         assert_eq!(voice.failures, 1);
         let mut none = Voice::default();
         none.failed(NotUp::NoGpu("none".into()), 0, now);

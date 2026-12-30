@@ -152,6 +152,9 @@ impl Speech for ScriptedSpeech {
         }));
         q.push_back(Input::Speech(SpeechEvent::Spoken { turn }));
     }
+    fn told(&mut self, unspoken: Option<&str>) {
+        self.log.lock().unwrap().push(format!("told {unspoken:?}"));
+    }
     fn end(&mut self, _turn: u32) {}
 }
 
@@ -1688,6 +1691,35 @@ fn a_reply_without_sound_still_ends() {
     assert_eq!(r.tick(Duration::ZERO).events, vec![]);
     assert_eq!(r.tick(SPEECH_STALL - Duration::from_millis(1)).events, vec![]);
     assert_eq!(r.tick(Duration::from_millis(1)).events, vec![idle]);
+}
+
+/// #ARC-46: no memory for the voice, before an answer or in the middle of it.
+/// The text is there either way, and the reason goes to the doctor.
+#[test]
+fn an_answer_without_its_voice_is_text_and_says_why() {
+    let (_, mut r, _) = sealed_rig(json!({"tts_ms": 0}));
+    let why = || "too little graphics memory".to_string();
+    let told = |r: &Rig| r.speech_log.lock().unwrap().iter().rfind(|l| l.starts_with("told")).cloned();
+    for (turn, sound) in [(8, false), (9, true)] {
+        let got = talk(&mut r, turn, 60);
+        assert!(got.events.iter().any(|e| matches!(e, Event::Reply { turn: of, .. } if *of == turn)), "{:?}", got.events);
+        if sound {
+            let pcm = vec![4000; 24_000];
+            let got = r.run(Input::Speech(SpeechEvent::Audio { turn, pcm, rate: 24_000 }));
+            assert!(!got.audio.iter().any(|a| matches!(a, Sealed::AudioEnd { .. })));
+        }
+        let got = r.run(Input::Speech(SpeechEvent::Unspoken { turn, why: why() }));
+        assert_eq!(matches!(got.audio.last(), Some(Sealed::AudioEnd { .. })), sound);
+        assert_eq!(told(&r), Some(format!("told {:?}", Some(why()))));
+        r.tick(Duration::from_secs(5));
+        assert!(!r.hub.busy());
+    }
+    // The next one is spoken again.
+    talk(&mut r, 10, 60);
+    let pcm = vec![4000; 24_000];
+    r.run(Input::Speech(SpeechEvent::Audio { turn: 10, pcm, rate: 24_000 }));
+    r.run(Input::Speech(SpeechEvent::Spoken { turn: 10 }));
+    assert_eq!(told(&r).as_deref(), Some("told None"));
 }
 
 /// The `idle` right behind a burst of speech waits, so that it can't overtake

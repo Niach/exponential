@@ -63,8 +63,9 @@ pub(crate) enum Answer {
     /// The voice is not up, tried again in `in_ms`; `slow` = nothing failed,
     /// the warm-up was too slow.
     Later { why: String, in_ms: u64, failures: u32, slow: bool },
-    /// Another program needs the graphics card ([`crate::gpu_load`]).
-    Busy { by: String },
+    /// Other programs leave too little room on the graphics card
+    /// ([`crate::gpu_memory`]).
+    Busy { why: String },
     Failed { error: String },
 }
 

@@ -72,7 +72,7 @@ pub mod device_models;
 pub mod echo;
 mod engine_host;
 mod engine_link;
-mod gpu_load;
+mod gpu_memory;
 pub mod listen;
 pub mod listener;
 pub mod meeting;
@@ -890,8 +890,12 @@ impl Speaker {
         }
     }
 
-    /// Synthesize `text`, handing its audio to `on_audio` as it comes.
-    fn synthesize(&mut self, text: &str, on_audio: &mut dyn FnMut(&[f32])) -> Result<(), String> {
+    /// Synthesize `text`, handing its audio to `on_audio` as it comes. The same
+    /// `seed` says it the same way.
+    fn synthesize(&mut self, text: &str, seed: u64, on_audio: &mut dyn FnMut(&[f32])) -> Result<(), String> {
+        if let Speaker::Stream(tts) = self {
+            tts.set_seed(seed);
+        }
         match self {
             Speaker::Stream(tts) => tts.synthesize(text, FIRST_AUDIO_FRAMES, on_audio),
             Speaker::Session(tts) => tts.synthesize(text).map(|pcm| on_audio(&pcm)),
@@ -935,7 +939,7 @@ impl Synth for Speaking {
         match (last, unreadable) {
             (Answer::Done, None) => Ok(()),
             (_, Some(err)) | (Answer::Failed { error: err } | Answer::Later { why: err, .. } | Answer::NoGpu { reason: err, .. }, _) => Err(err),
-            (Answer::Busy { by }, _) => Err(format!("{by} needs the graphics card")),
+            (Answer::Busy { why }, _) => Err(why),
             (other, _) => Err(format!("an unexpected answer: {other:?}")),
         }
     }
@@ -945,21 +949,13 @@ impl Synth for Speaking {
     }
 }
 
-/// How long a voice waits that found the graphics card taken.
+/// How long a voice waits that found too little room on the graphics card.
 const TAKEN_RETRY: Duration = Duration::from_secs(60);
 
 /// Have the voice brought up in the models process: its rate and whether it
 /// streams, else the state until the next try.
 fn ask_voice(link: &mut engine_link::Link, failures: u32, now: bool) -> Result<(u32, bool), State> {
     let wait = |ms: u64| Some(backoff_now() + Duration::from_millis(ms));
-    let taken = |by: &str| {
-        eprintln!("the voice waits: {by} needs the graphics card");
-        State::Idle { failures, retry_at: Some(backoff_now() + TAKEN_RETRY) }
-    };
-    // No process only to hear that.
-    if let Some(by) = gpu_load::taken() {
-        return Err(taken(&by));
-    }
     let answer = link.ask(&Ask::Voice { failures, now }, &mut |answer| {
         if let Answer::Progress { received, total } = answer {
             emit(&Event::Downloading { received, total });
@@ -967,7 +963,10 @@ fn ask_voice(link: &mut engine_link::Link, failures: u32, now: bool) -> Result<(
     });
     Err(match answer {
         Ok(Answer::Speaks { rate, streams }) => return Ok((rate, streams)),
-        Ok(Answer::Busy { by }) => taken(&by),
+        Ok(Answer::Busy { why }) => {
+            eprintln!("the voice waits: {why}");
+            State::Idle { failures, retry_at: Some(backoff_now() + TAKEN_RETRY), why }
+        }
         Ok(Answer::NoGpu { reason, retry_ms }) => {
             eprintln!("no usable GPU{}: {reason}", if retry_ms.is_some() { " for now" } else { "" });
             State::NoGpu { reason, retry_at: retry_ms.and_then(wait) }
@@ -975,7 +974,7 @@ fn ask_voice(link: &mut engine_link::Link, failures: u32, now: bool) -> Result<(
         // Never a download toast: the voice is only not up yet.
         Ok(Answer::Later { why, in_ms, failures, slow: true }) => {
             eprintln!("voice not up (attempt {failures}, next in {} s): {why}", in_ms / 1000);
-            State::Idle { failures, retry_at: wait(in_ms) }
+            State::Idle { failures, retry_at: wait(in_ms), why }
         }
         other => {
             let (failures, in_ms, why) = match other {
@@ -984,15 +983,15 @@ fn ask_voice(link: &mut engine_link::Link, failures: u32, now: bool) -> Result<(
                 Err(err) => (failures + 1, retry_after(failures + 1).as_millis() as u64, err),
             };
             eprintln!("voice unavailable (attempt {failures}, next in {} s): {why}", in_ms / 1000);
-            emit(&Event::DownloadFailed { error: why });
-            State::Idle { failures, retry_at: wait(in_ms) }
+            emit(&Event::DownloadFailed { error: why.clone() });
+            State::Idle { failures, retry_at: wait(in_ms), why }
         }
     })
 }
 
 enum State {
-    /// Not tried yet, or backing off until `retry_at`.
-    Idle { failures: u32, retry_at: Option<Instant> },
+    /// Not tried yet, or backing off until `retry_at`, and why.
+    Idle { failures: u32, retry_at: Option<Instant>, why: String },
     /// No usable GPU on this machine: nothing is spoken. #EXP-2308: what was
     /// found and why it can't speak. #ARC-106: a GPU that was only too slow
     /// is tested again at `retry_at`; without one, not until a restart.
@@ -1029,7 +1028,7 @@ fn to_bring_up(state: &State, now: Instant) -> Option<u32> {
 }
 
 fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
-    let mut state = State::Idle { failures: 0, retry_at: None };
+    let mut state = State::Idle { failures: 0, retry_at: None, why: String::new() };
     let mut choice = VoiceChoice { language: "en".into(), ..Default::default() };
     // The host asked for the voice: a failed bring-up is retried unasked.
     let mut wanted = false;
@@ -1069,7 +1068,8 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
                     emit(&event);
                 }
                 if let Job::Speak { id, .. } = job {
-                    emit(&Event::Failed { id, error: "the voice is unavailable for now".into() });
+                    let State::Idle { why, .. } = &state else { continue };
+                    emit(&Event::Failed { id, error: format!("the voice is unavailable for now: {why}") });
                 }
                 continue;
             }
@@ -1092,7 +1092,11 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
                 emit(&event);
             }
             if let Job::Speak { id, .. } = job {
-                emit(&Event::Failed { id, error: "no usable GPU for the voice".into() });
+                let error = match &state {
+                    State::Idle { why, .. } => format!("the voice is unavailable for now: {why}"),
+                    _ => "no usable GPU for the voice".into(),
+                };
+                emit(&Event::Failed { id, error });
             }
             continue;
         };
@@ -1102,14 +1106,14 @@ fn engine_loop(data_dir: &Path, rx: Receiver<Job>, shared: &Arc<Shared>) {
             Job::Prepare(_) => emit(&Event::Voices { voices: builtin::languages() }),
             // #ARC-46: loaded again if it was freed since. What goes wrong
             // now is the reply's to tell.
-            Job::Warm | Job::Again if gpu_load::taken().is_none() => {
+            Job::Warm | Job::Again => {
                 shared.voice_settled.store(false, Ordering::SeqCst);
                 if let Err(err) = speaking.link.ask(&Ask::Voice { failures: 0, now: false }, &mut |_| {}) {
                     eprintln!("the voice did not load: {err}");
                 }
                 shared.voice_settled.store(true, Ordering::SeqCst);
             }
-            Job::Warm | Job::Again | Job::Retry => {}
+            Job::Retry => {}
             Job::Speak { id, text, generation } => speak(speaking, shared, &id, &text, generation),
         }
     }
@@ -1147,7 +1151,7 @@ enum NotUp {
     /// #ARC-106: slower than real time so far, and why (the doctor's detail):
     /// tested again after [`TOO_SLOW_RETEST`].
     TooSlow(String),
-    /// #ARC-46: this program needs the graphics card.
+    /// #ARC-46: other programs leave too little room on the graphics card.
     Busy(String),
     /// A download, verify or load failed (`DownloadFailed`).
     Failed(String),
@@ -1164,7 +1168,10 @@ impl From<String> for NotUp {
 
 /// Probe, download, verify, load and warm up. `NotUp::NoGpu` = no usable
 /// GPU (permanent for this worker); any other `Err` = worth retrying later.
-fn bring_up(data_dir: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<Loaded, NotUp> {
+///
+/// `again` = it was up in this process a moment ago, and a reply waits for it:
+/// neither checked nor tested once more.
+fn bring_up(data_dir: &Path, again: bool, progress: &mut dyn FnMut(u64, u64)) -> Result<Loaded, NotUp> {
     if !etalk_crispasr::platform::supported() {
         return Err(NotUp::NoGpu(etalk_crispasr::platform::unsupported_reason()));
     }
@@ -1202,9 +1209,13 @@ fn bring_up(data_dir: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<Loade
     eprintln!("voice GPU: {} ({} MB, {} MB free)", gpu.description, gpu.total_bytes / 1_000_000, gpu.free_bytes / 1_000_000);
     // #EXP-2248: the Models section's hardware line.
     device_models::remember_gpu(data_dir, &gpu.description, gpu.total_bytes);
-    // #ARC-46: other programs left less than the model's files take.
-    if !gpu.integrated && gpu.free_bytes < VOICE_MODELS.iter().map(|model| model.size).sum() {
-        return Err(NotUp::Busy("other programs".into()));
+    let models_size = VOICE_MODELS.iter().map(|model| model.size).sum();
+    if !gpu.integrated {
+        // Also for a card only the runtime can ask.
+        gpu_memory::check(models_size, Some(gpu.free_bytes)).map_err(NotUp::Busy)?;
+    }
+    if again {
+        return load_voice(data_dir, runtime, &models_dir);
     }
     let fingerprint = gpu_fingerprint(gpu, etalk_crispasr::platform::driver_version().as_deref());
     let cache = no_gpu_cache_path(data_dir);
@@ -1237,25 +1248,14 @@ fn bring_up(data_dir: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<Loade
         SLOW_WARMUPS.fetch_max(SLOW_WARMUPS_TO_CACHE - 1, Ordering::SeqCst);
     }
     let started = Instant::now();
-    let model = models_dir.join(models::QWEN3_TTS_0_6B_BASE.keep[0].1);
-    let codec = models_dir.join(models::QWEN3_TTS_CODEC.keep[0].1);
-    let (session, sample_rate) = if runtime.streams_tts() {
-        (Speaker::Stream(runtime.open_streaming_tts(&model, &codec, Device::Gpu)?), etalk_crispasr::QWEN3_TTS_RATE)
-    } else {
-        let session = runtime.open_tts(BACKEND, &model, &codec, Device::Gpu)?;
-        let rate = session.sample_rate();
-        (Speaker::Session(session), rate)
-    };
-    let mut loaded = Loaded { session, sample_rate, voice: None };
-    let english = VoiceChoice { language: "en".into(), ..Default::default() };
-    install_voice(data_dir, &mut loaded, &english)?;
+    let mut loaded = load_voice(data_dir, runtime, &models_dir)?;
     eprintln!("voice loaded in {} ms", started.elapsed().as_millis());
     // Two tries: the first call of a cold GPU pipeline compiles its shaders.
     let mut best = f64::MAX;
     for _ in 0..2 {
         let started = Instant::now();
         let mut samples = 0;
-        loaded.session.synthesize("Hello, this is a quick voice check.", &mut |pcm| samples += pcm.len())?;
+        loaded.session.synthesize("Hello, this is a quick voice check.", 1, &mut |pcm| samples += pcm.len())?;
         let audio = samples as f64 / f64::from(sample_rate);
         let rtf = if audio > 0.0 { started.elapsed().as_secs_f64() / audio } else { f64::MAX };
         best = best.min(rtf);
@@ -1488,6 +1488,23 @@ fn install_voice(data_dir: &Path, loaded: &mut Loaded, choice: &VoiceChoice) -> 
     Ok(())
 }
 
+/// Load the voice's models, which are on disk and verified.
+fn load_voice(data_dir: &Path, runtime: &'static etalk_crispasr::Runtime, models_dir: &Path) -> Result<Loaded, NotUp> {
+    let model = models_dir.join(models::QWEN3_TTS_0_6B_BASE.keep[0].1);
+    let codec = models_dir.join(models::QWEN3_TTS_CODEC.keep[0].1);
+    let (session, sample_rate) = if runtime.streams_tts() {
+        (Speaker::Stream(runtime.open_streaming_tts(&model, &codec, Device::Gpu)?), etalk_crispasr::QWEN3_TTS_RATE)
+    } else {
+        let session = runtime.open_tts(BACKEND, &model, &codec, Device::Gpu)?;
+        let rate = session.sample_rate();
+        (Speaker::Session(session), rate)
+    };
+    let mut loaded = Loaded { session, sample_rate, voice: None };
+    let english = VoiceChoice { language: "en".into(), ..Default::default() };
+    install_voice(data_dir, &mut loaded, &english)?;
+    Ok(loaded)
+}
+
 /// Split spoken text into sentences (each is one synthesis call, so the
 /// first audio arrives after the first sentence and Stop lands between).
 fn sentences(text: &str) -> Vec<&str> {
@@ -1677,8 +1694,8 @@ const SPEECH_MAX_SECONDS: f64 = 60.0;
 /// `current`; `started` once audio goes out (a remote call's before its
 /// first push). #EXP-2016: a sentence past its [`speech_budget`] is cut
 /// there and the next one goes on, so a reply the model cannot finish
-/// never runs it to its ceiling. The error a reply failed with, if none
-/// of it went out.
+/// never runs it to its ceiling. The error a reply failed with, and
+/// whether some of it went out before.
 fn speak_parts(
     synth: &mut dyn Synth,
     text: &str,
@@ -1687,7 +1704,7 @@ fn speak_parts(
     current: &dyn Fn() -> bool,
     started_now: &mut dyn FnMut(),
     push: &mut dyn FnMut(&[f32]) -> Result<(), String>,
-) -> Option<String> {
+) -> Option<(String, bool)> {
     let mut started = false;
     let mut failed = None;
     for part in speech_chunks(text, synth.streams()) {
@@ -1718,9 +1735,7 @@ fn speak_parts(
             // PipeWire session) fails the reply, never reports it played.
             if let Err(err) = push(pcm) {
                 eprintln!("audio output failed: {err}");
-                if !started {
-                    failed = Some(err);
-                }
+                failed = Some((err, started));
                 broken = true;
                 return;
             }
@@ -1738,13 +1753,48 @@ fn speak_parts(
         if let Err(err) = result {
             let err = scrub(&err, text);
             eprintln!("synthesis failed: {err}");
-            if !started {
-                failed = Some(err);
-            }
+            failed = Some((err, started));
             break;
         }
     }
     failed
+}
+
+/// #ARC-46: how a reply was made, one line for the log (never its words).
+struct Told {
+    began: Instant,
+    free: String,
+    first: Option<Duration>,
+    samples: usize,
+    /// Time the audio's way out took: not the voice's.
+    out: Duration,
+}
+
+impl Told {
+    fn new() -> Self {
+        Told { began: Instant::now(), free: gpu_memory::free(), first: None, samples: 0, out: Duration::ZERO }
+    }
+
+    fn push(&mut self, samples: usize, push: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let now = Instant::now();
+        self.first.get_or_insert(now - self.began);
+        self.samples += samples;
+        let pushed = push();
+        self.out += now.elapsed();
+        pushed
+    }
+
+    fn say(&self, rate: u32) {
+        let audio = self.samples as f64 / f64::from(rate.max(1));
+        let made = self.began.elapsed().saturating_sub(self.out).as_secs_f64();
+        eprintln!(
+            "a reply: {audio:.1} s of speech, the first after {} ms, {:.1} s made per second; graphics memory free: {} before, {} after",
+            self.first.map_or("no".into(), |first| first.as_millis().to_string()),
+            if made > 0.0 { audio / made } else { 0.0 },
+            self.free,
+            gpu_memory::free()
+        );
+    }
 }
 
 fn speak(speaking: &mut Speaking, shared: &Arc<Shared>, id: &str, text: &str, generation: u64) {
@@ -1800,6 +1850,7 @@ fn speak(speaking: &mut Speaking, shared: &Arc<Shared>, id: &str, text: &str, ge
         }
         *speaking = Some(id.to_string());
     }
+    let mut told = Told::new();
     let failed = speak_parts(
         speaking,
         text,
@@ -1807,8 +1858,12 @@ fn speak(speaking: &mut Speaking, shared: &Arc<Shared>, id: &str, text: &str, ge
         remote,
         &|| current(shared),
         &mut || emit(Event::Started { id: id.into() }),
-        &mut |pcm| sink.push(pcm),
+        &mut |pcm| told.push(pcm.len(), || sink.push(pcm)),
     );
+    told.say(sample_rate);
+    // A host that holds the replies itself is told of one that broke off too:
+    // it makes a decent end of it. Elsewhere what was heard counts.
+    let failed = failed.filter(|(_, heard)| !heard || (remote && !shared.listening.paced())).map(|(error, _)| error);
     if let Some(error) = failed {
         sink.stop();
         clear_current(shared, &sink);
@@ -2017,7 +2072,7 @@ mod tests {
         assert!(TOO_SLOW_RETEST <= Duration::from_secs(24 * 3600));
         let missing = State::NoGpu { reason: "none".into(), retry_at: None };
         assert_eq!(to_bring_up(&missing, now + 10 * TOO_SLOW_RETEST), None);
-        assert_eq!(to_bring_up(&State::Idle { failures: 2, retry_at: None }, now), Some(2));
+        assert_eq!(to_bring_up(&State::Idle { failures: 2, retry_at: None, why: String::new() }, now), Some(2));
     }
 
     /// #ARC-106: mint's three workers tested at the same moment and read 0.87
@@ -2282,7 +2337,7 @@ mod tests {
     #[test]
     fn a_voice_not_up_yet_is_told_apart_from_no_gpu() {
         let now = Instant::now();
-        let slow = State::Idle { failures: 1, retry_at: Some(now + Duration::from_secs(60)) };
+        let slow = State::Idle { failures: 1, retry_at: Some(now + Duration::from_secs(60)), why: String::new() };
         assert_eq!(not_up(&slow, now), vec![Event::VoiceRetry { in_ms: 60_000 }, Event::Voices { voices: Vec::new() }]);
         let no_gpu = State::NoGpu { reason: "CUDA found no GPU".into(), retry_at: None };
         assert_eq!(not_up(&no_gpu, now), vec![Event::NoGpu { reason: "CUDA found no GPU".into() }, Event::Voices { voices: Vec::new() }]);
