@@ -72,7 +72,7 @@ fn forced_states_restyle_paint_only(cx: &mut TestAppContext) {
     assert_eq!(dropped, vec!["seg.item.1:open".to_string()]);
     draw(vcx);
     draw(vcx);
-    assert_eq!(bg(&view, vcx, "btn").as_deref(), Some("#f5f5f5"), "the ghost hover fill");
+    assert_eq!(bg(&view, vcx, "btn").as_deref(), Some("#0000000a"), "the ghost hover fill");
     view.read_with(vcx, |v, _| {
         assert_eq!(v.surface().forced_states_of("seg.item.1"), vec!["hover".to_string()], "the painter-drawn item's own forced state");
     });

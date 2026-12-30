@@ -4115,7 +4115,10 @@ export const pullRequests = pgTable(
     // `merge_position` = the unit's 1-based queue place (`Queued · 2nd`);
     // `merge_train_id` = the run testing it (`Testing with N` = the other
     // PRs sharing it). `merge_approved_at` (server-only) = a person pressed
-    // Needs approval (approval mode).
+    // Needs approval (approval mode), for the commit `merge_approved_head`
+    // (#EXP-3000, server-only): another head asks again;
+    // `merge_approved_parent_head` (server-only) = the head its stack parent
+    // had then: only a parent that landed with it lets the approval follow.
     mergeState: prMergeStateEnum(`merge_state`).notNull().default(`checks`),
     mergeWait: varchar(`merge_wait`, { length: 16 }),
     mergeAttempts: integer(`merge_attempts`).notNull().default(0),
@@ -4128,6 +4131,8 @@ export const pullRequests = pgTable(
       onDelete: `set null`,
     }),
     mergeApprovedAt: timestamp(`merge_approved_at`, { withTimezone: true }),
+    mergeApprovedHead: varchar(`merge_approved_head`, { length: 64 }),
+    mergeApprovedParentHead: varchar(`merge_approved_parent_head`, { length: 64 }),
     // #FEED-307 (merge-train.json READINESS, SERVER-ONLY): its stack was
     // asked for (`stack: true`), so it may ride on its live parent; and the
     // last change of `base` (a required check that started before it says

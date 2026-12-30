@@ -421,8 +421,8 @@ export async function mergePlaceholderIntoUser(
     userId: string
     teamId: string
     userEmail: string
-    // The invite's role — only used when the placeholder's own membership is
-    // gone (removed meanwhile) and the accepter has none yet.
+    // The invite's role: the accepter never gets more than it says, whatever
+    // seat the placeholder holds (only its own mailbox takes that one over).
     role: `owner` | `member`
   }
 ): Promise<{ merged: boolean; deletedPlaceholder: boolean }> {
@@ -520,7 +520,7 @@ export async function mergePlaceholderIntoUser(
   } else {
     const moved = await tx
       .update(teamMembers)
-      .set({ userId })
+      .set({ userId, ...(input.role === `owner` ? {} : { role: input.role }) })
       .where(
         and(
           eq(teamMembers.teamId, teamId),

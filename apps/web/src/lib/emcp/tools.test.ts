@@ -330,7 +330,7 @@ vi.mock(`@/lib/integrations/pr-checks`, () => prChecks)
 // EXP-1709: the merge train's worker (the only merge).
 const train = vi.hoisted(() => ({
   approvePullRequest: vi.fn(async () => {}),
-  queuePullRequest: vi.fn(async () => {}),
+  queuePullRequest: vi.fn(async (): Promise<number[]> => []),
   runRepository: vi.fn(async () => {}),
   queueReport: vi.fn(async () => ({ state: `queued`, wait: null, position: 2, testingWith: 0, behind: [] as number[], holdReason: null, attempts: 0 })),
   holdPullRequest: vi.fn(async (): Promise<{ post: string | null; assistant: null; state: string; holdReason: string | null } | null> => ({ post: `held`, assistant: null, state: `held`, holdReason: `person` })),
@@ -733,14 +733,6 @@ const descriptors: Array<Descriptor> = [
     expected: { invite: { id: INV }, token: `tok-abc`, emailDelivered: false, memberUserId: null },
     calledWith: { teamId: WS, role: `member`, email: `ada@example.com` },
   },
-  {
-    tool: `exponential_invites_create`,
-    pick: () => caller.teamInvites.create,
-    args: { teamId: WS, role: `owner`, email: `ada@example.com` },
-    resolved: { invite: { id: INV, token: `tok-abc` }, token: `tok-abc`, emailDelivered: false, memberUserId: null },
-    expected: { invite: { id: INV }, emailDelivered: false, memberUserId: null, note: expect.stringContaining(`Send it again`) },
-    calledWith: { teamId: WS, role: `owner`, email: `ada@example.com` },
-  },
   // FEED-108: the member row comes back bare (the preview's `member@` ref
   // resolves to its id + name); txId stays server-side.
   {
@@ -884,6 +876,17 @@ describe.each(descriptors)(
     })
   }
 )
+
+describe(`exponential_invites_create`, () => {
+  it(`invites nobody as an owner and says where owners are made`, async () => {
+    for (const email of [undefined, `ada@example.com`]) {
+      const result = await tool(`exponential_invites_create`)({ teamId: WS, role: `owner`, ...(email ? { email } : {}) })
+      expect(result.isError).toBe(true)
+      expect(result.content[0].text).toContain(`an owner makes them an owner in the team's settings under Members`)
+    }
+    expect(caller.teamInvites.create).not.toHaveBeenCalled()
+  })
+})
 
 // ── EXP-1657: agents get ────────────────────────────────────────────────────
 
@@ -3550,6 +3553,14 @@ describe(`pull request tools (EXP-1291)`, () => {
     await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({})
     expect(train.queuePullRequest).toHaveBeenLastCalledWith(PR_ID, { stack: false })
     expect(train.runRepository).toHaveBeenCalled()
+  })
+
+  it(`#EXP-3000: where the team merges after approval the reply says a person approves, never to retry`, async () => {
+    dbRows.current = [callerRow()]
+    train.queuePullRequest.mockResolvedValueOnce([7])
+    const result = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({}))
+    expect(result).toMatchObject({ merged: false, queued: false, needsApproval: [7] })
+    expect((result as { note: string }).note).toMatch(/^#7 waits for a person's approval: .*can't approve.*Don't call merge again and don't use force/)
   })
 
   // EXP-1610: CI rides along; the train, not pr_merge, waits for it.
