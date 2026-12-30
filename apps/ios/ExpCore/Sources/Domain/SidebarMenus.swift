@@ -11,6 +11,8 @@ public enum SidebarMenus {
         case newChat = "new-chat"
         case new = "new"
         case newFolder = "new-folder"
+        /// #EXP-3001: the team's Design systems page.
+        case designSystems = "design-systems"
         case newIssue = "new-issue"
         case newRepoChat = "new-repo-chat"
         case pullRequests = "pull-requests"
@@ -55,6 +57,7 @@ public enum SidebarMenus {
         .newChat: "New chat",
         .new: "New",
         .newFolder: "New folder",
+        .designSystems: "Design systems",
         .newIssue: "New issue",
         .newRepoChat: "New chat in this repository",
         .pullRequests: "Pull requests",
@@ -88,6 +91,7 @@ public enum SidebarMenus {
         .newChat: "action-chat",
         .new: "ui-add",
         .newFolder: "ui-folder",
+        .designSystems: "settings-design-systems",
         .newIssue: "nav-create-issue",
         .newRepoChat: "action-chat",
         .pullRequests: "pr-open",
@@ -217,7 +221,7 @@ public enum SidebarMenus {
         ],
         .team: [
             [],
-            [.init(action: .new), .init(action: .newFolder)],
+            [.init(action: .new), .init(action: .newFolder), .init(action: .designSystems)],
             [],
             [.init(action: .settings)],
             [],
@@ -253,7 +257,7 @@ public enum SidebarMenus {
         ],
         // #EXP-2773: owner and member alike.
         .designSystem: [
-            [.init(action: .open)],
+            [.init(action: .open), .init(action: .openNewTab)],
             [.init(action: .edit)],
             [.init(action: .copyLink), .init(action: .move)],
             [],

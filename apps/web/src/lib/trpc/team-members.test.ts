@@ -127,6 +127,14 @@ vi.mock(`@/lib/sessions/lifecycle`, () => ({
 // #EXP-1935: the removed member's voice mirror is re-derived after commit.
 // #EXP-2161: its own real-DB suite (lib/spaces).
 vi.mock(`@/lib/spaces/end`, () => ({ endLeaverSpacesInTx: vi.fn(async () => []), finishEndedSpaces: vi.fn(async () => {}) }))
+// Its own real-DB suite (lib/agents/leaver.real-db.test.ts).
+vi.mock(`@/lib/agents/leaver`, () => ({
+  lockTeamAgentsInTx: vi.fn(async () => {}),
+  endLeaverSessionsInTx: vi.fn(async () => ({ ids: [], rootIds: [] })),
+  finishLeaverSessions: vi.fn(async () => {}),
+  pauseOwnerlessAgentsInTx: vi.fn(async () => []),
+  tellOwnersOfPaused: vi.fn(async () => {}),
+}))
 vi.mock(`@/lib/agents/assistant`, () => ({ syncVoiceMirror: vi.fn(async () => {}) }))
 vi.mock(`@/lib/sessions/host`, () => ({
   lockDeviceShares: vi.fn(async () => {}),

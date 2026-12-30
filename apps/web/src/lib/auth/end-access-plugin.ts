@@ -4,7 +4,7 @@ import type { BetterAuthPlugin } from "better-auth"
 import { APIError, createAuthMiddleware, getOAuthState } from "better-auth/api"
 import { and, eq, gte } from "drizzle-orm"
 import type { db as Database } from "@/db/connection"
-import { accounts, apikeys, authSessions, passkeys } from "@/db/auth-schema"
+import { accounts, authSessions, passkeys } from "@/db/auth-schema"
 import { endedSince, markAccessEndDue, noteStart, refusedAsEnded, startOf } from "@/lib/auth/access-ends"
 
 type Db = typeof Database
@@ -25,9 +25,9 @@ export async function endAccessNow(db: Db, userId: string, keepSignInId: string 
 }
 
 /** What was just made stays only when no end is known to have come between. */
-async function unlessEnded(db: Db, userId: string, since: number | undefined, takeBack: () => Promise<unknown>): Promise<void> {
+async function unlessEnded(db: Db, userId: string, since: number | undefined, takeBack: () => Promise<unknown>, signInId?: string): Promise<void> {
   try {
-    if (!(await endedSince(db, userId, since))) return
+    if (!(await endedSince(db, userId, since, signInId))) return
   } catch (err) {
     await takeBack()
     throw err
@@ -38,16 +38,20 @@ async function unlessEnded(db: Db, userId: string, since: number | undefined, ta
 
 const OAUTH_STATE_MS = 10 * 60_000
 
+type LinkCtx = { path?: string; headers?: Headers; context?: { session?: { session: { id: string } } | null } } | null | undefined
+
 /** The auth config's `databaseHooks.account.create.after`: a login that a
  *  request from before the end links is taken back. */
-export async function assertLinkStands(db: Db, account: { id: string; userId: string }, ctx: { path?: string; headers?: Headers } | null | undefined): Promise<void> {
+export async function assertLinkStands(db: Db, account: { id: string; userId: string }, ctx: LinkCtx): Promise<void> {
   let since = startOf(ctx)
+  let signInId = ctx?.context?.session?.session.id
   if (ctx?.path?.startsWith(`/callback/`)) {
-    // The link was asked for when its state was made.
+    // The link was asked for when its state was made, by a sign-in checked then.
+    signInId = undefined
     const state = await getOAuthState().catch(() => null)
     if (state?.link && typeof state.expiresAt === `number`) since = state.expiresAt - OAUTH_STATE_MS
   }
-  await unlessEnded(db, account.userId, since, () => db.delete(accounts).where(eq(accounts.id, account.id)))
+  await unlessEnded(db, account.userId, since, () => db.delete(accounts).where(eq(accounts.id, account.id)), signInId)
 }
 
 /** A session made by a request from before the end is taken back. */
@@ -55,14 +59,24 @@ export async function assertSignInStands(db: Db, session: { id: string; userId: 
   await unlessEnded(db, session.userId, since, () => db.delete(authSessions).where(eq(authSessions.id, session.id)))
 }
 
-const ENDS_OTHERS = new Set([`/change-password`, `/revoke-sessions`, `/revoke-other-sessions`])
+const ENDS_OTHERS = new Set([`/change-password`, `/revoke-sessions`, `/revoke-other-sessions`, `/email-otp/change-email`])
 
 /** Beside what Better Auth does on these paths. */
 export function endAccessPlugin(db: Db): BetterAuthPlugin {
   return {
     id: `end-access`,
     hooks: {
-      before: [{ matcher: () => true, handler: createAuthMiddleware(async (ctx) => noteStart(ctx)) }],
+      before: [
+        { matcher: () => true, handler: createAuthMiddleware(async (ctx) => noteStart(ctx)) },
+        {
+          // Before it, not after: the computer that waits signs in at once.
+          matcher: (ctx) => ctx.path === `/device/approve`,
+          handler: createAuthMiddleware(async (ctx) => {
+            const who = ctx.context.session
+            if (!who || (await endedSince(db, who.user.id, startOf(ctx), who.session.id))) throw refusedAsEnded()
+          }),
+        },
+      ],
       after: [
         {
           matcher: (ctx) =>
@@ -79,22 +93,13 @@ export function endAccessPlugin(db: Db): BetterAuthPlugin {
           }),
         },
         {
-          matcher: (ctx) => ctx.path === `/api-key/create`,
-          handler: createAuthMiddleware(async (ctx) => {
-            const made = ctx.context.returned as { id?: unknown; referenceId?: unknown } | undefined
-            if (made instanceof APIError || typeof made?.id !== `string` || typeof made.referenceId !== `string`) return
-            const id = made.id
-            await unlessEnded(db, made.referenceId, startOf(ctx), () => db.delete(apikeys).where(eq(apikeys.id, id)))
-          }),
-        },
-        {
           // Refused too: the passkey is stored before the session it may make.
           matcher: (ctx) => ctx.path === `/passkey/verify-registration`,
           handler: createAuthMiddleware(async (ctx) => {
             const since = startOf(ctx)
             const userId = (ctx.context.returned as { userId?: unknown } | undefined)?.userId ?? ctx.context.session?.user.id
             if (typeof userId !== `string` || since === undefined) return
-            await unlessEnded(db, userId, since, () => db.delete(passkeys).where(and(eq(passkeys.userId, userId), gte(passkeys.createdAt, new Date(since)))))
+            await unlessEnded(db, userId, since, () => db.delete(passkeys).where(and(eq(passkeys.userId, userId), gte(passkeys.createdAt, new Date(since)))), ctx.context.session?.session.id)
           }),
         },
         {
@@ -102,7 +107,7 @@ export function endAccessPlugin(db: Db): BetterAuthPlugin {
           matcher: (ctx) => ctx.path === `/link-social`,
           handler: createAuthMiddleware(async (ctx) => {
             const userId = ctx.context.session?.user.id
-            if (userId && !(ctx.context.returned instanceof APIError)) await unlessEnded(db, userId, startOf(ctx), async () => {})
+            if (userId && !(ctx.context.returned instanceof APIError)) await unlessEnded(db, userId, startOf(ctx), async () => {}, ctx.context.session?.session.id)
           }),
         },
       ],

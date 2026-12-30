@@ -32,10 +32,14 @@ export function signInOtpIdentifier(email: string): string {
   return `sign-in-otp-${email}`
 }
 
-/** The plugin's `storeOTP: "hashed"` digest: sha256, base64url, unpadded. */
+/** What is stored of a code (the plugin's `storeOTP.hash`): sha256, base64url,
+ *  unpadded, and whether it is one of the longer ones (code-limits.ts). */
 export function hashOtp(otp: string): string {
-  return createHash(`sha256`).update(otp).digest(`base64url`)
+  const digest = createHash(`sha256`).update(otp).digest(`base64url`)
+  return otp.length > SHORT_CODE_DIGITS ? `${LONG_CODE_MARK}${digest}` : digest
 }
+export const SHORT_CODE_DIGITS = 6
+export const LONG_CODE_MARK = `long.`
 
 function sameString(a: string, b: string): boolean {
   const left = Buffer.from(a)
@@ -104,9 +108,12 @@ export function normalizeSignUpName(name: string): string {
 export function askNameBeforeHook(options: {
   signUpDisabled: boolean
   allowedAttempts: number
+  /** Counts the try (lib/auth/code-limits.ts), before the code is looked at. */
+  countTry?: (body: unknown, headers: Headers | undefined, adapter: AskNameAdapter, signUpDisabled: boolean) => Promise<void>
 }) {
   return createAuthMiddleware(async (ctx) => {
     if (ctx.path !== EMAIL_OTP_SIGN_IN_PATH) return
+    await options.countTry?.(ctx.body, ctx.headers ?? ctx.request?.headers, ctx.context.internalAdapter, options.signUpDisabled)
     const required = await nameRequiredForOtpSignIn(
       {
         headers: ctx.headers ?? ctx.request?.headers,

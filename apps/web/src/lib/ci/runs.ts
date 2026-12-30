@@ -19,7 +19,7 @@
 import { linkedTrainId } from "@/lib/merge-train/commit-checks"
 import { createHash, randomBytes } from "node:crypto"
 import { TRPCError } from "@trpc/server"
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm"
 import { ciEnabled } from "@/lib/ci/enabled"
 import { WAITING_JOB_KEY } from "@/lib/ci/waiting-job"
 import { isOwnersDevice, keepsSecrets, ownersDevice, secretsOf } from "@/lib/ci/owner-devices"
@@ -1376,23 +1376,68 @@ function startDispatch(teamId: string, now: Date): Promise<number> {
   return result
 }
 
+/** What `claimRank` gives at most to a required job or an optional one whose
+ *  turn it is. */
+const RANK_REQUIRED = 1
+
+/** Hands out jobs of the team and of every team its runners also serve: a
+ *  runner's slot is one for all of them. Asked for its own team only, the
+ *  team whose job just ended refilled the slot each time, and the others'
+ *  jobs never ran. The teams take turns, required jobs before optional ones. */
 async function handOutReady(teamId: string, now: Date): Promise<number> {
   let dispatched = 0
-  // #EXP-2866: what waits for an owner's device never fills the list.
-  const forOwners = (await runnerStanding(teamId, now, true)).state === `online` ? [] : await jobsWithSecrets(teamId)
-  const ready = readyJobs(teamId, forOwners, new Date(now.getTime() - CI_DISPATCH_STALE_MS))
-  if ((await db.select({ id: ciJobs.id }).from(ciJobs).where(ready).limit(1)).length === 0) return 0
+  const teams = await teamsInTurn(teamId, now)
+  if (teams.length === 0) return 0
   const { nudgeDevice, queueDeviceCommand } = await import(`@/lib/trpc/devices`)
   // One job per transaction: holding several jobs' rows could deadlock with a
   // change to their whole run, and the device is nudged once it can read the command.
-  let last: RunnerRow | null = null
-  for (;;) {
-    const runner: RunnerRow | null = await db.transaction((tx) => handOutOne(tx, { teamId, ready, now, lastId: last?.id, queueDeviceCommand }))
-    if (!runner) return dispatched
-    nudgeDevice(runner.userId, runner.deviceId)
-    last = runner
-    dispatched++
+  let lastId: string | undefined
+  const handOutNext = async (): Promise<boolean> => {
+    let candidates = teams.slice()
+    for (const maxRank of [RANK_REQUIRED, Infinity]) {
+      const later: typeof teams = []
+      for (const team of candidates) {
+        const given = await db.transaction((tx) => handOutOne(tx, { ...team, now, lastId, maxRank, queueDeviceCommand }))
+        if (given === `later`) later.push(team)
+        if (given === null || given === `later`) continue
+        nudgeDevice(given.userId, given.deviceId)
+        lastId = given.id
+        // Its turn is over: the others go first now.
+        teams.splice(teams.indexOf(team), 1)
+        teams.push(team)
+        return true
+      }
+      candidates = later
+    }
+    return false
   }
+  while (await handOutNext()) dispatched++
+  return dispatched
+}
+
+/** The teams with ready jobs among `teamId` and those that share a runner
+ *  with it, the one served longest ago first. */
+async function teamsInTurn(teamId: string, now: Date): Promise<{ teamId: string; ready: ReturnType<typeof readyJobs> }[]> {
+  const sharing = await db
+    .select({ teamIds: devices.runnerTeamIds })
+    .from(devices)
+    .where(and(servesTeam(teamId), sql`${devices.caps} ? ${CI_RUNNER_CAP}`, gt(devices.lastSeenAt, new Date(now.getTime() - RUNNER_LOST_MS))))
+  const ids = [...new Set([teamId, ...sharing.flatMap((device) => device.teamIds)])]
+  const teams: { teamId: string; ready: ReturnType<typeof readyJobs> }[] = []
+  for (const id of ids) {
+    // #EXP-2866: what waits for an owner's device never fills the list.
+    const forOwners = (await runnerStanding(id, now, true)).state === `online` ? [] : await jobsWithSecrets(id)
+    const ready = readyJobs(id, forOwners, new Date(now.getTime() - CI_DISPATCH_STALE_MS))
+    if ((await db.select({ id: ciJobs.id }).from(ciJobs).where(ready).limit(1)).length > 0) teams.push({ teamId: id, ready })
+  }
+  if (teams.length < 2) return teams
+  const served = await db
+    .select({ teamId: ciJobs.teamId, at: sql<number>`(extract(epoch from max(${ciJobs.dispatchedAt})) * 1000)::float8` })
+    .from(ciJobs)
+    .where(and(inArray(ciJobs.teamId, teams.map((team) => team.teamId)), isNotNull(ciJobs.dispatchedAt)))
+    .groupBy(ciJobs.teamId)
+  const last = new Map(served.map((row) => [row.teamId, Number(row.at)]))
+  return teams.sort((a, b) => (last.get(a.teamId) ?? 0) - (last.get(b.teamId) ?? 0))
 }
 
 /** The team's queued jobs nobody was handed (or not claimed in time). */
@@ -1410,7 +1455,8 @@ function readyJobs(teamId: string, forOwners: readonly string[], staleBefore: Da
 /** Hands the next job to a runner with a free slot, counted and written under
  *  the runners' locks. Every read goes through `tx`: one through the pool could
  *  wait for a connection that calls waiting for these locks hold.
- *  → the runner it went to; null = nothing more to hand out. */
+ *  → the runner it went to; `later` = only jobs that rank after `maxRank`;
+ *  null = nothing more to hand out. */
 async function handOutOne(
   tx: Tx,
   args: {
@@ -1419,10 +1465,13 @@ async function handOutOne(
     now: Date
     /** The runner the last job went to: it is filled up first. */
     lastId: string | undefined
+    /** Jobs that `claimRank` puts after this one wait for another team's turn. */
+    maxRank: number
     queueDeviceCommand: (typeof import("@/lib/trpc/devices"))[`queueDeviceCommand`]
   }
-): Promise<RunnerRow | null> {
-  const { teamId, ready, now, lastId } = args
+): Promise<RunnerRow | `later` | null> {
+  const { teamId, ready, now, lastId, maxRank } = args
+  let later = false
   const staleBefore = new Date(now.getTime() - CI_DISPATCH_STALE_MS)
   const runners = (await tx
     .select({
@@ -1554,6 +1603,10 @@ async function handOutOne(
         }
       }
       if (!best) break
+      if (bestRank > maxRank) {
+        later = true
+        break
+      }
       const jobId = best.id
       const [moved] = await tx
         .update(ciJobs)
@@ -1576,7 +1629,7 @@ async function handOutOne(
       return runner
     }
   }
-  return null
+  return later ? `later` : null
 }
 
 /** #EXP-2377: a job expected to run at least this long is "long". */

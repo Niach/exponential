@@ -169,6 +169,12 @@ object DomainContract {
     const val diffUiClosePr: String = "Close PR without merging"
     const val diffUiOpenOnGithub: String = "Open PR on GitHub"
     const val diffUiNoChanges: String = "No changes"
+    const val diffUiViewed: String = "Viewed"
+    const val diffUiViewedNext: String = "Viewed & next"
+    const val diffUiMarkUnread: String = "Mark as unread"
+    const val diffUiViewedProgress: String = "{n} of {total} viewed"
+    const val diffUiViewedCount: String = "{n} viewed"
+    const val diffUiFilePosition: String = "{n} of {total}"
     const val diffUiCardPreviewFiles: Int = 5
     const val diffUiCollapseThresholdLines: Int = 300
     const val diffUiLineChunk: Int = 500

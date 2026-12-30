@@ -1,0 +1,64 @@
+{
+  "$comment": "#EXP-2975. VIEWED FILES ×4: a person's private reading marks on a pull request's complete diff. Never an approval: nothing about the PR, its checks or the merge train reads them. WIRE: `pullRequests.files` answers each file's `viewKey` (a hash of its patch; null = it can't be marked) and `viewed` (the CALLER marked exactly this patch), plus `complete` (false = the forge may have left files out). `pullRequests.setFileViewed {pullRequestId, viewKey, viewed}` marks and unmarks. A patch that changed has another key, so it is unread again; a patch the forge did not send whole is keyed by the head commit too, so the next push makes it unread. MODEL (every mirror replays `cases`): `overrides` = the reader's marks still on their way, by viewKey (they win over the row's `viewed`; a key no file has any more does nothing). `viewed[i]` = the override, else the row; a null key is never viewed. `label` = `diffUi.viewedProgress`; with `complete` false it is `diffUi.viewedCount`, never a total. `all` = complete, at least one file, every file viewed. `next` = the first unread file after `from` in list order, wrapping round to the start, never `from` itself (null = none). `action` = the button of the file `from`: `diffUi.viewedNext` while `next` exists, else `diffUi.viewed`. `resume` = the first unread file once some file is viewed, else null: where the page opens. UI: the page's header shows `label` (with the `ui-success` check once `all`). A viewed file's card starts folded with the `ui-success` check in place of its status letter and `diffUi.viewed` before the chevron, a button that takes the mark back (`diffUi.markUnread`); the file tree draws the same check. An open unread card ends in a footer: `diffUi.filePosition` and the `action` button (`ui-check`, plus `ui-arrow-down` while it moves on). It marks the file, folds it, then opens and scrolls to `next`. Opening, folding and scrolling never mark a file. No file with a key (an older server) = the page has no viewed UI at all.",
+  "cases": [
+    {
+      "name": "nothing viewed yet: the page opens at the top",
+      "files": [{ "key": "a", "viewed": false }, { "key": "b", "viewed": false }, { "key": "c", "viewed": false }],
+      "overrides": {}, "complete": true, "from": 0,
+      "expected": { "viewed": [false, false, false], "label": "0 of 3 viewed", "all": false, "next": 1, "action": "Viewed & next", "resume": null }
+    },
+    {
+      "name": "coming back: the first unread file",
+      "files": [{ "key": "a", "viewed": true }, { "key": "b", "viewed": false }, { "key": "c", "viewed": false }],
+      "overrides": {}, "complete": true, "from": 1,
+      "expected": { "viewed": [true, false, false], "label": "1 of 3 viewed", "all": false, "next": 2, "action": "Viewed & next", "resume": 1 }
+    },
+    {
+      "name": "the last row wraps round to a file that was skipped",
+      "files": [{ "key": "a", "viewed": false }, { "key": "b", "viewed": true }, { "key": "c", "viewed": false }],
+      "overrides": {}, "complete": true, "from": 2,
+      "expected": { "viewed": [false, true, false], "label": "1 of 3 viewed", "all": false, "next": 0, "action": "Viewed & next", "resume": 0 }
+    },
+    {
+      "name": "the last unread file",
+      "files": [{ "key": "a", "viewed": true }, { "key": "b", "viewed": false }, { "key": "c", "viewed": true }],
+      "overrides": {}, "complete": true, "from": 1,
+      "expected": { "viewed": [true, false, true], "label": "2 of 3 viewed", "all": false, "next": null, "action": "Viewed", "resume": 1 }
+    },
+    {
+      "name": "every file viewed",
+      "files": [{ "key": "a", "viewed": true }, { "key": "b", "viewed": true }],
+      "overrides": {}, "complete": true, "from": 1,
+      "expected": { "viewed": [true, true], "label": "2 of 2 viewed", "all": true, "next": null, "action": "Viewed", "resume": null }
+    },
+    {
+      "name": "an incomplete file list never claims a total",
+      "files": [{ "key": "a", "viewed": true }, { "key": "b", "viewed": true }],
+      "overrides": {}, "complete": false, "from": 1,
+      "expected": { "viewed": [true, true], "label": "2 viewed", "all": false, "next": null, "action": "Viewed", "resume": null }
+    },
+    {
+      "name": "a mark on its way counts at once, and so does taking one back",
+      "files": [{ "key": "a", "viewed": true }, { "key": "b", "viewed": false }, { "key": "c", "viewed": false }],
+      "overrides": { "a": false, "b": true }, "complete": true, "from": 1,
+      "expected": { "viewed": [false, true, false], "label": "1 of 3 viewed", "all": false, "next": 2, "action": "Viewed & next", "resume": 0 }
+    },
+    {
+      "name": "a new commit changed a viewed file: it is unread again, the other mark stays",
+      "files": [{ "key": "a2", "viewed": false }, { "key": "b", "viewed": true }],
+      "overrides": { "a": true }, "complete": true, "from": null,
+      "expected": { "viewed": [false, true], "label": "1 of 2 viewed", "all": false, "next": 0, "action": "Viewed & next", "resume": 0 }
+    },
+    {
+      "name": "a file without a key is never viewed",
+      "files": [{ "key": null, "viewed": true }, { "key": "b", "viewed": true }],
+      "overrides": {}, "complete": true, "from": 1,
+      "expected": { "viewed": [false, true], "label": "1 of 2 viewed", "all": false, "next": 0, "action": "Viewed & next", "resume": 0 }
+    },
+    {
+      "name": "no files",
+      "files": [], "overrides": {}, "complete": true, "from": null,
+      "expected": { "viewed": [], "label": "0 of 0 viewed", "all": false, "next": null, "action": "Viewed", "resume": null }
+    }
+  ]
+}

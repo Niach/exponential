@@ -1641,7 +1641,7 @@ interface RepositoryDao {
     suspend fun clear()
 }
 
-// #EXP-2329: the team design systems (Settings › Design systems), their
+// #EXP-2329: the team design systems (their own pages), their
 // published versions (document-less) and the team / repository defaults.
 @Dao
 interface DesignSystemDao {

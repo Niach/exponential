@@ -852,6 +852,13 @@ final class StyleguideScreenshots: XCTestCase {
             settle(1)
         }
 
+        // ── sg_review-diff: APP-14's complete diff, one file viewed ─────
+        if ScreenshotShots.isWanted("sg_review-diff") {
+            walkReviewDiff(app)
+            showBoard(app)
+            settle(1)
+        }
+
         // ── sg_session-details: APP-14's chat › … › Session details ────
         // #EXP-2295 (session-screen.json DETAILS): THE session details page,
         // a pushed settings-style page (its device, model, branch, PR and
@@ -1162,9 +1169,13 @@ final class StyleguideScreenshots: XCTestCase {
         let wantsDesignSystem = ScreenshotShots.isWanted("sg_settings-design-system")
             || ScreenshotShots.isWanted("sg_design-system-editor")
         if ScreenshotShots.isWanted("sg_settings-design-systems") || wantsDesignSystem {
-            let designRow = teamSettingsRow(app, "Design systems")
-            revealAndTap(app, designRow, "Team settings › Design systems never cleared the tab bar")
-            expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Settings › Design systems did not open")
+            // #EXP-3001: a page of its own: Teams › Acme › … › Design systems.
+            showTeam(app)
+            teamButton(app, "team-actions").tap()
+            let item = anyElement(app, identified: "sidebar-menu-design-systems")
+            expect(item, within: Wait.nav, "The team menu has no Design systems")
+            item.tap()
+            expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Acme's design systems did not open")
             expect(anyElement(app, containing: "Invoice"), within: Wait.network, "The design systems list never showed Invoice")
             snapshot("sg_settings-design-systems", settle: 2)
             if wantsDesignSystem {
@@ -1181,7 +1192,6 @@ final class StyleguideScreenshots: XCTestCase {
                 }
                 goBack(app)
             }
-            goBack(app)
         }
 
         // ── sg_settings-account: the account / server detail ──────────────────
@@ -2171,6 +2181,47 @@ final class StyleguideScreenshots: XCTestCase {
         )
         expect(anyElement(app, identified: "result-section"), within: Wait.sync, "The Results tab drew no result")
         snapshot("sg_chat-results", settle: 3)
+        goBack(app)
+        settle(1)
+    }
+
+    /// #EXP-2975: Chats → APP-14's chat → Results → the Changes row → THE
+    /// review page with its first file marked as viewed (a rerun finds it so);
+    /// ends back on the Chats list.
+    @MainActor
+    private func walkReviewDiff(_ app: XCUIApplication) {
+        let chatsTab = app.buttons["tab-chats"]
+        expect(chatsTab, within: Wait.nav, "Chats tab missing")
+        chatsTab.tap()
+        let row = chatRow(app, containing: Self.guideTitle)
+        expect(row, within: Wait.sync, "The Chats list has no \"\(Self.guideTitle)\" chat — reseed with `bun run seed:screenshots`")
+        row.tap()
+        let tab = anyElement(app, identified: "session-tabs-results")
+        expect(tab, within: Wait.sync, "The session screen drew no Results tab")
+        tab.tap()
+        let changes = anyElement(app, identified: "chat-results-changes")
+        expect(changes, within: Wait.network, "The Results tab drew no Changes row — are the seeded PR's files reachable on GitHub?")
+        changes.tap()
+        expect(anyElement(app, identified: "review-viewed-progress"), within: Wait.network, "The review page shows no viewed files")
+        settle(2)
+        let viewed = app.buttons.matching(identifier: "file-diff-viewed").firstMatch
+        if !viewed.exists {
+            let mark = app.buttons.matching(identifier: "file-diff-mark-viewed").firstMatch
+            expect(mark, within: Wait.nav, "The first file has no Viewed & next button")
+            var swipes = 0
+            while !mark.isHittable, swipes < 8 {
+                app.swipeUp()
+                swipes += 1
+            }
+            mark.tap()
+            settle(1)
+        }
+        for _ in 0..<4 { app.swipeDown() }
+        expect(viewed, within: Wait.nav, "The first file isn't marked as viewed")
+        snapshot("sg_review-diff", settle: 3)
+        let back = anyElement(app, identified: "chat-results-review-back")
+        expect(back, within: Wait.nav, "The review page has no way back")
+        back.tap()
         goBack(app)
         settle(1)
     }

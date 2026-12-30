@@ -733,6 +733,20 @@
     {"trigger": {"kind": "record", "record": "task", "op": "delete", "enabled": false}, "expected": "When a task is deleted · Paused"},
     {"trigger": {"kind": "webhook", "name": "stripe", "enabled": true}, "expected": "When webhook stripe is called"}
   ],
+  "listRow": {
+    "$comment": "#EXP-2997 (round 3 of #EXP-2972, item 6): WHAT STARTS EACH AGENT, on its row in Settings → Agents ×4. Under the name: `listTriggers(triggers)` (`cases`) = the FIRST enabled trigger's `triggerSummary` in stored order (a Check in is a stored trigger like the others: counted once) and `more` = how many further ones are enabled, a small `copy.more` Badge beside it; every trigger paused = `copy.paused`; none at all = `copy.none`. It says what is configured, never that a run happened or that the device is online. The DEVICE the agent runs on (its label, muted) stands at the row's end, on a phone in a line of its own under the trigger; it shows only when the viewer's synced `devices` hold it (else nothing: another person's device is never named). The viewer's Assistant row reads the same way. The toggles stay on the agent's page.",
+    "copy": {"none": "No triggers", "paused": "Triggers paused", "more": "+{count}"},
+    "testIds": {"trigger": "agent-row-trigger", "more": "agent-row-more", "device": "agent-row-device"},
+    "cases": [
+      {"name": "none", "triggers": [], "expected": {"text": "No triggers", "more": 0}},
+      {"name": "one schedule", "triggers": [{"kind": "schedule", "cron": "0 9 * * *", "tz": "Europe/Vienna", "enabled": true}], "expected": {"text": "Every day at 09:00 (Europe/Vienna)", "more": 0}},
+      {"name": "the first enabled one, and how many more", "triggers": [{"kind": "event", "name": "pr.merged", "enabled": false}, {"kind": "schedule", "cron": "0 9 * * *", "tz": "Europe/Vienna", "enabled": true}, {"kind": "event", "name": "issue.created", "enabled": true}, {"kind": "event", "name": "ui-changed", "enabled": true}], "expected": {"text": "Every day at 09:00 (Europe/Vienna)", "more": 2}},
+      {"name": "a paused one is not counted", "triggers": [{"kind": "event", "name": "pr.merged", "enabled": true}, {"kind": "event", "name": "issue.created", "enabled": false}], "expected": {"text": "When a pull request merges", "more": 0}},
+      {"name": "all paused is not none", "triggers": [{"kind": "schedule", "cron": "0 9 * * *", "enabled": false}, {"kind": "event", "name": "pr.merged", "enabled": false}], "expected": {"text": "Triggers paused", "more": 0}},
+      {"name": "a Check in counts once", "triggers": [{"kind": "schedule", "cron": "*/30 * * * *", "preset": "30m", "enabled": true}, {"kind": "event", "name": "pr.merged", "enabled": true}], "expected": {"text": "Every 30 minutes", "more": 1}},
+      {"name": "a custom event keeps its exact name", "triggers": [{"kind": "event", "name": "deploy:prod", "enabled": true}], "expected": {"text": "On deploy:prod", "more": 0}}
+    ]
+  },
   "detailCases": [
     {"trigger": {"kind": "schedule", "cron": "0 9 * * *", "enabled": true}, "expected": null},
     {"trigger": {"kind": "record", "record": "request", "op": "create", "enabled": true, "run": {"records": {"op": "upsert", "kind": "log", "data": {}}}}, "expected": "Runs records.upsert log"},

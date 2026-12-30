@@ -129,7 +129,7 @@ impl TerminalManager {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<TabId> {
         let shell = resolve_shell(shell_override);
-        let cwd = cwd.or_else(home_dir);
+        let cwd = cwd.or_else(dirs::home_dir);
         // v4 §4.6: shell tab headers show the cwd directory name (the trunk
         // clone dir / `$HOME`), not the shell basename. OSC titles still
         // override at runtime.
@@ -353,12 +353,6 @@ fn dir_title(cwd: &std::path::Path) -> Option<String> {
     cwd.file_name()
         .and_then(|name| name.to_str())
         .map(str::to_owned)
-}
-
-fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .map(PathBuf::from)
 }
 
 /// Active index after removing `closed` from a strip now `new_len` long:

@@ -78,6 +78,7 @@ internal fun appLinkAnnotation(
         is AppLink.Devices, is AppLink.Settings, is AppLink.AppHome, is AppLink.AppScreen,
         // #EXP-2742: the native repo page and CI run page, never GitHub.
         is AppLink.Repo, is AppLink.Pull, is AppLink.Branch, is AppLink.Commit, is AppLink.CiRun,
+        is AppLink.DesignSystems, is AppLink.DesignSystem,
         // EXP-1188: another instance page and a web source open in the
         // in-app browser (a Custom Tab), like iOS's Safari sheet; mailto
         // keeps the system handler.

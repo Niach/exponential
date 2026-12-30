@@ -205,6 +205,7 @@ pub mod device_computers;
 pub mod devices_list;
 pub mod diff;
 pub mod diff_tree;
+pub mod diff_viewed;
 // N-12: THE Dock (the cards over the composer, the pile, auto-open), fixture-locked ×4.
 pub mod dock;
 /// #EXP-2443: THE "Waiting on" view (waits.json).

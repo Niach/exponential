@@ -32,6 +32,13 @@ struct DiffFileCard: View {
     /// contract's `diffUi.inlineDiffMaxHeight`, used by the ONE row an
     /// edited-files card opens while its call runs.
     var maxBodyHeight: CGFloat?
+    /// #EXP-2975 (fixtures/diff/viewed.json): the reader marked this patch as
+    /// viewed: the check leads the header and `Viewed` takes the counts' place;
+    /// a tap on it takes the mark back.
+    var viewed = false
+    var onMarkUnread: () -> Void = {}
+    /// The open unread card's last row (`2 of 3`, `Viewed & next`).
+    var footer: DiffViewedFooter?
     let onToggle: () -> Void
 
     @Environment(\.motion) private var motion
@@ -58,12 +65,16 @@ struct DiffFileCard: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(expanded ? "Collapse \(file.path)" : "Expand \(file.path)")
                 .accessibilityIdentifier("changes-file-row")
+                .overlay(alignment: .trailing) {
+                    if viewed { viewedButton }
+                }
             } else {
                 header.accessibilityIdentifier("changes-file-row")
             }
 
             if expanded, openable {
                 patchBlock
+                footer
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -89,8 +100,12 @@ struct DiffFileCard: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            DiffStatusLetter(status: file.status, compact: compact)
-                .opacity(state == .failed ? 0 : 1)
+            if viewed {
+                DiffViewedMark()
+            } else {
+                DiffStatusLetter(status: file.status, compact: compact)
+                    .opacity(state == .failed ? 0 : 1)
+            }
             DiffPathLabel(path: file.path, compact: compact, failed: state == .failed)
             // A rename names where it came from, exactly as the web card does.
             if let previous = file.previousPath, !previous.isEmpty, state == .ready {
@@ -103,9 +118,14 @@ struct DiffFileCard: View {
             Spacer(minLength: 8)
             switch state {
             case .ready:
-                DiffCountsLabel(
-                    additions: file.additions, deletions: file.deletions, compact: compact
-                )
+                if viewed {
+                    // The room of `viewedButton`: a button can't sit in a button.
+                    Text(DomainContract.diffUiViewed).font(.expCaption).hidden()
+                } else {
+                    DiffCountsLabel(
+                        additions: file.additions, deletions: file.deletions, compact: compact
+                    )
+                }
                 // EXP-706: ONE chevron that turns over, not two glyphs
                 // swapping — the rotation reads as the section opening.
                 chevron(opacity: TextOpacity.tertiary)
@@ -134,11 +154,69 @@ struct DiffFileCard: View {
         .contentShape(Rectangle())
     }
 
+    private var viewedButton: some View {
+        Button(action: onMarkUnread) {
+            Text(DomainContract.diffUiViewed)
+                .font(.expCaption)
+                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // Before the chevron: the header's 12, its 11 and the 8 between.
+        .padding(.trailing, 31)
+        .accessibilityLabel(DomainContract.diffUiMarkUnread)
+        .accessibilityIdentifier("file-diff-viewed")
+    }
+
     private func chevron(opacity: Double) -> some View {
         AppIcon(AppIcons.uiChevronDown, size: 11)
             .foregroundStyle(.white.opacity(opacity))
             .rotationEffect(.degrees(expanded ? 180 : 0))
             .animation(motion.standard, value: expanded)
+    }
+}
+
+/// #EXP-2975: the check a viewed file wears in place of its status letter.
+struct DiffViewedMark: View {
+    var body: some View {
+        AppIcon(AppIcons.uiSuccess, size: 12)
+            .foregroundStyle(DesignTokens.Diff.addFg)
+            .accessibilityLabel(DomainContract.diffUiViewed)
+    }
+}
+
+/// #EXP-2975: an open unread card's last row: `2 of 3` and the button that
+/// marks it and moves on.
+struct DiffViewedFooter: View {
+    let position: String
+    let label: String
+    /// Another unread file follows.
+    let moves: Bool
+    let action: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GlassDivider()
+            HStack {
+                Text(position)
+                    .font(.expCaption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                Spacer(minLength: 8)
+                GlassPill(
+                    label,
+                    mode: .action(action),
+                    leading: { AppIcon(AppIcons.uiCheck, size: 12) },
+                    trailing: {
+                        if moves { AppIcon(AppIcons.uiArrowDown, size: 12) }
+                    }
+                )
+                .accessibilityIdentifier("file-diff-mark-viewed")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
     }
 }
 

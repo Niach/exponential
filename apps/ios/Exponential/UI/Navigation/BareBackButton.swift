@@ -22,6 +22,8 @@ struct PushedTitleKey: PreferenceKey {
     struct Title: Equatable {
         let text: String
         var glyph: PageHeaderGlyphKind?
+        /// Caps the text (`pageHeader(titleWidth:)`); nil = its own width.
+        var maxWidth: CGFloat?
         /// `detailHeaderTitle`'s own view.
         var custom: Custom?
     }

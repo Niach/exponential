@@ -178,7 +178,7 @@
         },
         {
           "name": "GlitchTip retention",
-          "run": "python3 .github/hetzner/test_glitchtip_maintenance.py"
+          "run": "python3 .github/hetzner/test_glitchtip_maintenance.py && python3 .github/hetzner/test_backup_check.py"
         },
         {
           "name": "bun install retry",

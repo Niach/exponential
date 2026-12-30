@@ -53,6 +53,28 @@ class AgentSettingsTest {
     }
 
     @Test
+    fun `every list row case matches the fixture`() {
+        val row = fixture.getValue("listRow").jsonObject
+        val copy = row.getValue("copy").jsonObject
+        assertEquals(copy.str("none"), AgentSettings.ListRow.NONE)
+        assertEquals(copy.str("paused"), AgentSettings.ListRow.PAUSED)
+        assertEquals(copy.str("more"), AgentSettings.ListRow.MORE)
+        val ids = row.getValue("testIds").jsonObject
+        assertEquals(ids.str("trigger"), AgentSettings.ListRow.TEST_ID_TRIGGER)
+        assertEquals(ids.str("more"), AgentSettings.ListRow.TEST_ID_MORE)
+        assertEquals(ids.str("device"), AgentSettings.ListRow.TEST_ID_DEVICE)
+        val cases = row.getValue("cases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val triggers = parseAgentTriggers(case.getValue("triggers").toString())
+            val expected = case.getValue("expected").jsonObject
+            val listed = AgentSettings.listTriggers(triggers)
+            assertEquals(case.str("name"), expected.str("text"), listed.text)
+            assertEquals(case.str("name"), expected.str("more"), listed.more.toString())
+        }
+    }
+
+    @Test
     fun `every validation case matches the fixture`() {
         val cases = fixture.getValue("validationCases").jsonArray.map { it.jsonObject }
         assertTrue(cases.isNotEmpty())

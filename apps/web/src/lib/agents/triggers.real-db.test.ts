@@ -10,6 +10,7 @@ import { probeRealDb } from "@/test/real-db"
 import { inSession } from "@/lib/sessions/messages"
 
 vi.mock(`@/lib/steer`, () => ({
+  relayDisconnect: async () => true,
   getSteerRelayConfig: () => null,
   relayPostNudge: async () => {},
   relayPostKill: async () => {},

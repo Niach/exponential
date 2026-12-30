@@ -49,6 +49,7 @@ import {
 import { deleteUserRowInTx, guardAndCleanupTeamsForUserDeletion } from "@/lib/account-deletion"
 import { kickCloudScheduler } from "@/lib/cloud/scheduler"
 import { relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
+import { relayDisconnect } from "@/lib/steer"
 import { dropAccountKeysInTx } from "@/lib/sessions/tree-keys"
 import {
   captureOAuthTokens,
@@ -679,6 +680,7 @@ export const usersRouter = router({
       // `ended` rows above are the durable signal either way.
       await relayKillSessionsBestEffort(endedSessionIds, endedKillReasons)
       await finishEndedSpaces(endedSpaces)
+      void relayDisconnect(userId)
 
       return { ok: true }
     }),

@@ -220,9 +220,11 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
     restore()
     expect(dueAtEnd).toEqual([1, 1, 1])
     expect((await w.stands()).ownKey).toBe(200)
-    await runEndAccessRetry(new Date())
+    await runEndAccessRetry()
     expect(await due(w.userId)).toBe(1)
-    await runEndAccessRetry(new Date(Date.now() + 61_000))
+    // Only this one is old enough: other test files share the database.
+    await db.execute(sql`UPDATE access_ends SET due_at = due_at - interval '61 seconds' WHERE user_id = ${w.userId}`)
+    await runEndAccessRetry()
     expect(await w.stands()).toEqual(NOTHING)
     expect(await due(w.userId)).toBe(0)
   })
@@ -260,7 +262,8 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
   })
 
   it(`many password changes at once leave connections for everybody else`, async () => {
-    const [w, other] = [await world(), await world()]
+    // Several people: one sign-in may try its password ten times in a row.
+    const [other, ...people] = [await world(), await world(), await world(), await world()]
     const { password } = await auth.$context
     const verify = password.verify
     const N = 25
@@ -274,7 +277,10 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
       await all
       return right
     })
-    const changes = Promise.all(Array.from({ length: N }, () => post(`/change-password`, { currentPassword: w.password, newPassword: w.password }, w.here)))
+    const changes = Promise.all(Array.from({ length: N }, (_, i) => {
+      const w = people[i % people.length]!
+      return post(`/change-password`, { currentPassword: w.password, newPassword: w.password }, w.here)
+    }))
     await all
     const started = Date.now()
     expect(await other.signedIn({ cookie: other.here.cookie })).toBe(true)
@@ -405,6 +411,20 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
     }
   })
 
+  it(`a login linked by a sign-in that is gone is taken back`, async () => {
+    const w = await world()
+    const { noteStart } = await import(`./access-ends`)
+    const session = (await (await auth.$context).internalAdapter.createSession(w.userId))!
+    for (const [id, stays] of [[session.id, true], [`gone`, false]] as const) {
+      const link = { id: crypto.randomUUID(), userId: w.userId }
+      await db.execute(sql`INSERT INTO accounts (id, account_id, provider_id, user_id, created_at, updated_at) VALUES (${link.id}, ${link.id}, 'google', ${w.userId}, now(), now())`)
+      const ctx = { path: `/link-social`, headers: new Headers(), context: { session: { session: { id } } } }
+      noteStart(ctx)
+      expect(await assertLinkStands(db, link, ctx).then(() => true, () => false)).toBe(stays)
+      expect(await count(sql`SELECT count(*) AS n FROM accounts WHERE id = ${link.id}`)).toBe(stays ? 1 : 0)
+    }
+  })
+
   it(`a login whose linking began before the end is not linked, one that began after is`, async () => {
     const w = await world()
     const real = globalThis.fetch
@@ -443,6 +463,71 @@ describe.skipIf(!ready.ok)(`what stands for a person ends together`, () => {
     const stood = await assertSignInStands(db, session!, start).then(() => true, () => false)
     await ending
     expect(stood && (await count(sql`SELECT count(*) AS n FROM auth_sessions WHERE id = ${session!.id}`)) > 0).toBe(false)
+  })
+
+  /** Runs `during` while an end is held up where it deletes from `table`. */
+  async function whileEnding(userId: string, table: `apikeys` | `fcm_tokens`, during: () => Promise<void>) {
+    let ending: Promise<unknown> = Promise.resolve()
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM ${sql.identifier(table)} WHERE ${sql.identifier(table === `apikeys` ? `reference_id` : `user_id`)} = ${userId} FOR UPDATE`)
+      ending = endAccessModule.endAccess(db, userId)
+      await vi.waitFor(async () => {
+        const waits = await count(sql`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE ${`delete from "${table}"%`}`)
+        expect(waits).toBeGreaterThan(0)
+      }, 10_000)
+      await during()
+    })
+    await ending
+  }
+
+  it(`a key asked for while the access ends waits for it`, async () => {
+    const w = await world()
+    let asked: Promise<{ status: number }> | undefined
+    await whileEnding(w.userId, `apikeys`, async () => {
+      asked = mutate(`users.mintPersonalApiKey`, { name: `Late` }, w.here)
+      await new Promise((done) => setTimeout(done, 300))
+    })
+    expect((await asked!).status).toBe(401)
+    expect(await count(sql`SELECT count(*) AS n FROM apikeys WHERE reference_id = ${w.userId}`)).toBe(0)
+  })
+
+  it(`a computer approved, or signing in, while the access ends waits for it`, async () => {
+    const grant_type = `urn:ietf:params:oauth:grant-type:device_code`
+    const get = (AuthRoute as unknown as { options: { server: { handlers: { GET: (ctx: { request: Request }) => Promise<Response> } } } }).options.server.handlers.GET
+    const begin = async (cookie: string) => {
+      const code = (await (await post(`/device/code`, { client_id: `exponential-cli` })).json()) as { device_code: string; user_code: string }
+      const claim = () => get({ request: new Request(`${BASE}/api/auth/device?user_code=${code.user_code}`, { headers: { cookie } }) })
+      const token = () => post(`/device/token`, { grant_type, device_code: code.device_code, client_id: `exponential-cli` })
+      return { claim, approve: () => post(`/device/approve`, { userCode: code.user_code }, { cookie }), token }
+    }
+    const signIns = (userId: string) => count(sql`SELECT count(*) AS n FROM auth_sessions WHERE user_id = ${userId}`)
+
+    // Its codes are gone already, this one is claimed after that.
+    const w = await world()
+    const late = await begin(w.here.cookie)
+    let approved: Promise<Response> | undefined
+    await whileEnding(w.userId, `fcm_tokens`, async () => {
+      expect((await late.claim()).status).toBe(200)
+      approved = late.approve()
+      await new Promise((done) => setTimeout(done, 300))
+    })
+    expect((await approved!).status).toBe(401)
+    expect((await late.token()).ok).toBe(false)
+    expect(await signIns(w.userId)).toBe(0)
+
+    // Approved before the end, used up while it runs.
+    const v = await world()
+    const early = await begin(v.here.cookie)
+    await early.claim()
+    expect((await early.approve()).status).toBe(200)
+    let token: Promise<Response> | undefined
+    await whileEnding(v.userId, `apikeys`, async () => {
+      token = early.token()
+      await vi.waitFor(async () => expect(await count(sql`SELECT count(*) AS n FROM device_codes WHERE user_id = ${v.userId}`)).toBe(0), 10_000)
+      await new Promise((done) => setTimeout(done, 300))
+    })
+    expect((await token!).ok).toBe(false)
+    expect(await signIns(v.userId)).toBe(0)
   })
 
   it(`a git token from before the end is refused, one from after it works`, async () => {

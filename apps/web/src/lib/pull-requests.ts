@@ -21,6 +21,8 @@ import { expandTeamLinksInMarkdown } from "@/lib/app-link"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { compareCommitMessages, linkedIssuesOfPullRequest, loadPrPictures, chatUrlFor } from "@/lib/pr-pictures"
 import { logicalSessionIds } from "@/lib/sessions/guide-entries"
+import { PULL_FILES_PAGE } from "@/lib/integrations/pull-files-page"
+import { viewedFileKey, viewedFileKeys, writeViewedFile } from "@/lib/pr-viewed-files"
 import { prDefaultIssueIds } from "@/lib/sessions/pr-issues"
 import {
   compareChangedFiles,
@@ -29,7 +31,7 @@ import {
   type ChangedFile,
   type UiPlatform,
 } from "@/lib/pr-ui-guard"
-import { ForgeError, forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
+import { ForgeError, forgeFor, type Forge, type ForgeFile, type ForgeRepo } from "@/lib/ecode/forge"
 import {
   claimPrOpen,
   releasePrOpenClaim,
@@ -812,16 +814,16 @@ export async function closePullRequestTx(args: {
   return txid != null ? { txid } : {}
 }
 
-/** The PR's changed files (the Guide's Changes rows), from GitHub. */
-export async function pullRequestFiles(args: {
-  userId: string
-  pullRequestId: string
-}): Promise<{ files: { path: string; additions: number; deletions: number; patch: string | null }[] }> {
+type PullRequestFile = { path: string; additions: number; deletions: number; patch: string | null }
+
+/** What the forge lists for the PR. `complete: false` = it may have left
+ *  files out. */
+async function forgeFilesOf(args: { userId: string; pullRequestId: string }) {
   const pr = await resolvePullRequest({ userId: args.userId, pullRequestId: args.pullRequestId })
   // The repo comes from the PR's URL (no PR row without one); the diff
   // view's read is cached per PR, so no token is resolved here.
   const fullName = repoFromPrUrl(pr.url)
-  if (!fullName) return { files: [] }
+  if (!fullName) return { pr, files: [], complete: false }
   // #EXP-2170: a hosted repo's PR reads its files from eCode's forge.
   const { provider } = await loadRepository(pr.repositoryId)
   const at: ForgeRepo = { id: pr.repositoryId, fullName, ...(provider ? { provider } : {}) }
@@ -832,14 +834,53 @@ export async function pullRequestFiles(args: {
     if (err instanceof TRPCError) throw err
     return fail(`BAD_GATEWAY`, err instanceof Error ? err.message : `Failed to load the changes`)
   }
+  return { pr, files, complete: provider === `ecode` || files.length < PULL_FILES_PAGE }
+}
+
+const pullRequestFileOf = (file: ForgeFile): PullRequestFile => ({
+  path: file.path,
+  additions: file.additions,
+  deletions: file.deletions,
+  patch: file.patch ?? null,
+})
+
+/** The PR's changed files, from its forge. */
+export async function pullRequestFiles(args: {
+  userId: string
+  pullRequestId: string
+}): Promise<{ files: PullRequestFile[] }> {
+  const { files } = await forgeFilesOf(args)
+  return { files: files.map(pullRequestFileOf) }
+}
+
+/** #EXP-2975: the same for the review page, with the CALLER's own viewed
+ *  marks. `viewKey` names the file's patch (null = it can't be marked). */
+export async function reviewPullRequestFiles(args: { userId: string; pullRequestId: string }): Promise<{
+  files: (PullRequestFile & { viewKey: string | null; viewed: boolean })[]
+  complete: boolean
+}> {
+  const { pr, files, complete } = await forgeFilesOf(args)
+  const keys = files.map((file) => viewedFileKey(file, pr.base))
+  const viewed = await viewedFileKeys({ userId: args.userId, pullRequestId: pr.id }, keys)
   return {
-    files: files.map((file) => ({
-      path: file.path,
-      additions: file.additions,
-      deletions: file.deletions,
-      patch: file.patch ?? null,
-    })),
+    files: files.map((file, index) => {
+      const viewKey = keys[index] ?? null
+      return { ...pullRequestFileOf(file), viewKey, viewed: viewKey !== null && viewed.has(viewKey) }
+    }),
+    complete,
   }
+}
+
+/** #EXP-2975: mark a file's patch as viewed, or take the mark back. Only the
+ *  caller's own reading aid: nothing about the PR changes. */
+export async function setPullRequestFileViewed(args: {
+  userId: string
+  pullRequestId: string
+  viewKey: string
+  viewed: boolean
+}): Promise<void> {
+  const pr = await resolvePullRequest({ userId: args.userId, pullRequestId: args.pullRequestId })
+  await writeViewedFile({ ...args, pullRequestId: pr.id })
 }
 
 // One chain per chat: overlapping picture uploads PATCH in call order, and

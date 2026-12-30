@@ -145,6 +145,7 @@ export function forgeFileOf(file: PullFile): ForgeFile {
     additions: file.additions,
     deletions: file.deletions,
     patch: file.patch ?? null,
+    ...(file.head_sha ? { headSha: file.head_sha } : {}),
   }
 }
 

@@ -82,6 +82,9 @@ pub trait Platform: Send + Sync {
     fn api(&self, sock: &Path, method: &str, path: &str, body: Option<&Value>) -> Result<Value>;
     /// SIGKILL one of OUR VMM pids (recorded at spawn; never by name).
     fn kill(&self, pid: u32) -> Result<()>;
+    /// Which process has this pid now: the box's boot and the process's start
+    /// in it. A pid alone is reused; None = no such process.
+    fn process_mark(&self, pid: u32) -> Option<String>;
     /// Host-initiated vsock exchange: connect, send, read one reply line.
     fn vsock_exchange(&self, uds: &Path, port: u32, msg: &VsockMessage, timeout: Duration) -> Result<VsockMessage>;
     fn read_to_string(&self, path: &Path) -> Result<String>;
@@ -96,6 +99,12 @@ pub trait Platform: Send + Sync {
 }
 
 pub struct SystemPlatform;
+
+/// `starttime` of `/proc/<pid>/stat` (field 22; the name in field 2 may hold
+/// spaces and brackets, so count after its last one).
+fn start_ticks(stat: &str) -> Option<u64> {
+    stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()
+}
 
 impl Platform for SystemPlatform {
     fn exec(&self, cmd: &Cmd) -> Result<String> {
@@ -165,6 +174,12 @@ impl Platform for SystemPlatform {
         Ok(())
     }
 
+    fn process_mark(&self, pid: u32) -> Option<String> {
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        Some(format!("{}/{}", boot.trim(), start_ticks(&stat)?))
+    }
+
     fn vsock_exchange(&self, uds: &Path, port: u32, msg: &VsockMessage, timeout: Duration) -> Result<VsockMessage> {
         let mut s = UnixStream::connect(uds).with_context(|| format!("connect {}", uds.display()))?;
         s.set_read_timeout(Some(timeout))?;
@@ -206,5 +221,23 @@ impl Platform for SystemPlatform {
 
     fn now_unix_ms(&self) -> u64 {
         SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_process_mark_names_one_process() {
+        assert_eq!(start_ticks("7 (a ) b) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4711 20"), Some(4711));
+        let p = SystemPlatform;
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let mark = p.process_mark(child.id()).unwrap();
+        assert_eq!(p.process_mark(child.id()), Some(mark.clone()), "stable");
+        assert!(mark.len() > 37 && Some(mark) != p.process_mark(1), "boot id and start");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(p.process_mark(child.id()), None);
     }
 }

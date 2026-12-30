@@ -99,6 +99,19 @@ object HomeWidgetPrefs {
         prefs(context).edit().putString("app:$id", placed).apply()
     }
 
+    /** #ERR-59: the sessions [accountId]'s Needs you rows came from at the last read ([waitingSessionIds]); null = never read. */
+    fun waiting(context: Context, accountId: String): Set<String>? = prefs(context).getStringSet("waiting:$accountId", null)?.toSet()
+
+    fun setWaiting(context: Context, accountId: String, ids: Set<String>) {
+        if (waiting(context, accountId) != ids) prefs(context).edit().putStringSet("waiting:$accountId", ids).apply()
+    }
+
+    fun forgetWaiting(context: Context) {
+        val prefs = prefs(context)
+        val kept = prefs.all.keys.filter { it.startsWith("waiting:") }
+        if (kept.isNotEmpty()) prefs.edit().apply { kept.forEach(::remove) }.apply()
+    }
+
     fun clear(context: Context, id: Int) {
         prefs(context).edit().remove("app:$id").remove("board:$id").remove("teams:$id").apply()
     }

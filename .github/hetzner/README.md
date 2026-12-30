@@ -121,6 +121,7 @@ Storage, so it can be restored to any second of the last 14 days.
 | Base backup + prune (`delete before FIND_FULL <now-21d>`; that also drops the base just before the cut, so 21 days keep the last 14 always restorable and nothing older than 28 days) | `pitr-cron.sh base` (this dir; on the host at `/data/walg/pitr-cron.sh`), root crontab `0 1 * * 0`, log `/var/log/walg-pitr.log` | weekly, Sun 01:00 UTC |
 | Nightly `pg_dump` | Coolify's scheduled backup (daily 00:00 UTC): the newest kept locally, every one also uploaded to the bucket `exponential-db-backup` (`save_s3`), where Coolify deletes those older than 30 days (`database_backup_retention_days_s3`) | daily |
 | Copies made by hand before a change | ONLY in a folder `/data/coolify/backups/databases/root-team-0/manual-<what>/` (or `pre-<what>/`); `pitr-cron.sh manual` deletes each file after 14 days, root crontab `30 1 * * *` | daily |
+| Check of all of it | `backup-check.sh` (this dir; on the host in `/data/backup-check/`), root crontab `30 * * * *`, log `/data/backup-check/log` | hourly |
 
 Storage: bucket `exponential-pitr`, prefix `prod/` (`basebackups_005/`,
 `wal_005/`), endpoint `https://nbg1.your-objectstorage.com` (same region as
@@ -151,6 +152,31 @@ Health: `docker exec <pg> psql -U exponential -Atc 'select archived_count,
 failed_count, last_failed_wal from pg_stat_archiver'` must show
 `failed_count` not growing (a failing archive_command makes `pg_wal` grow on
 the host disk). `docker exec -u postgres <pg> /walg/walg-env backup-list`.
+
+## The backup check
+
+`backup-check.sh` sends an error to GlitchTip when the newest nightly copy is 25
+hours old or more, or less than half the size of the last good one; when the
+database has archived no WAL for 30 minutes; or when the newest base backup is 8
+days old. It looks at the copy on the server, not at the one in the bucket. Each
+complete run pings a GlitchTip heartbeat monitor, so a check that no longer runs,
+or can't deliver its error, raises the alarm too. GlitchTip runs on the same
+server: with the whole server down, neither speaks up.
+
+Setting it up:
+
+1. GlitchTip: a project `backups` with an alert "1 event in 5 minutes", uptime
+   alerts on, email to the team; in it an uptime monitor of type Heartbeat,
+   interval 7200 s (missing for 2 to 4 hours = the alarm).
+2. Server: `/data/backup-check/` (0700) with the script and `env` (0600):
+   `GLITCHTIP_DSN='http://<key>@<host>/<project>'`,
+   `HEARTBEAT_URL='<the monitor's endpoint, with http>'` and
+   `GLITCHTIP_CONTAINER='web-<glitchtip>'`. With the container named, both go
+   straight to it (port 8000): the public address answers with Cloudflare's login
+   page. Run it once by hand, look for the ping in the monitor, then add the
+   crontab line.
+
+A copy that is rightly much smaller: delete `/data/backup-check/last-good-size`.
 
 ## Restoring to a point in time
 

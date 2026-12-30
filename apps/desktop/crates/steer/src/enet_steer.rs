@@ -1057,6 +1057,30 @@ pub(crate) fn drop_feeds(peer: EndpointId) {
     }
 }
 
+/// The access rule is asked when a viewer writes; a joined one only listens.
+/// So an endpoint that left a team's list (`lost`) leaves the feeds of that
+/// team's sessions here. A viewer still allowed joins again.
+pub(crate) fn drop_lost_viewers(lost: &[(String, EndpointId)], stored: Option<&StoredJournals>) {
+    let live: Vec<_> = lock(rooms())
+        .values()
+        .filter_map(|room| Some((room.audience.team_id.clone(), room.cmd_tx.upgrade()?)))
+        .collect();
+    for (team, tx) in live {
+        for (_, endpoint) in lost.iter().filter(|(of, _)| *of == team) {
+            let _ = tx.send(PublisherCmd::Leave(PeerId::Enet(*endpoint)));
+        }
+    }
+    let sessions: Vec<String> = lock(stored_viewers()).keys().cloned().collect();
+    for session_id in sessions {
+        let team = stored.and_then(|stored| (stored.session)(&session_id)).map(|session| session.audience.team_id);
+        if let Some(viewers) = lock(stored_viewers()).get_mut(&session_id) {
+            for (_, endpoint) in lost.iter().filter(|(of, _)| team.as_ref().is_none_or(|team| team == of)) {
+                viewers.remove(&PeerId::Enet(*endpoint));
+            }
+        }
+    }
+}
+
 type StoredViewers = HashMap<String, HashMap<PeerId, (FeedPeer, flume::Sender<String>)>>;
 
 /// The viewers joined to an idle session's journal, until its run comes back
@@ -1392,6 +1416,19 @@ mod tests {
         deliver_to_viewer(device, Envelope { session_id: "sess-exp-1531".into(), frames: vec![serde_json::json!({"t":"keepalive"})] });
         assert_eq!(again.frames.try_recv().unwrap(), r#"{"t":"keepalive"}"#);
         node.shutdown().await.unwrap();
+    }
+
+    #[test]
+    fn a_viewer_off_the_teams_list_leaves_that_teams_feeds_only() {
+        let gone = enet_core::SecretKey::from_bytes(&[9; 32]).public();
+        let audience = |team: &str| SteerAudience { team_id: team.into(), starter_user_id: "u1".into(), shared: true };
+        let (a_tx, a_rx) = flume::unbounded();
+        let (b_tx, b_rx) = flume::unbounded();
+        let _a = register_room("sess-lost-a", audience("lost-a"), a_tx.downgrade());
+        let _b = register_room("sess-lost-b", audience("lost-b"), b_tx.downgrade());
+        drop_lost_viewers(&[("lost-a".into(), gone)], None);
+        assert!(matches!(a_rx.try_recv(), Ok(PublisherCmd::Leave(id)) if id == PeerId::Enet(gone)));
+        assert!(a_rx.is_empty() && b_rx.is_empty());
     }
 
     /// EXP-1487 (SUBSCRIPTIONS): two viewers of one session share the

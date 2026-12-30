@@ -33,7 +33,7 @@ import { resolveTeamAccess } from "@/lib/auth/access"
 import { emitEventInTx } from "@/lib/events"
 import { HEADS, listRefs } from "@/lib/ecode/git-store"
 import { repoGithubId, repoInstallationId } from "@/lib/ecode/provider-config"
-import { ECODE_JOB_KIND, pendingMaintenance, queueMaintenance, type EcodeMaintenanceJob } from "@/lib/ecode/jobs"
+import { ECODE_JOB_KIND, noDeviceText, pendingMaintenance, pickJobDevice, queueMaintenance, type EcodeMaintenanceJob } from "@/lib/ecode/jobs"
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
 import { openSecret, sealSecret, syncTokenSlot } from "@/lib/emcp/vault"
 import { TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
@@ -246,7 +246,10 @@ async function queueSync(row: SyncRow, op: SyncOp): Promise<string | null> {
     await failSync(row, await syncRefusal(row, url))
     return null
   }
-  return queueMaintenance(row, job)
+  const queued = await queueMaintenance(row, job)
+  // A stored token waits for an owner's device: say so while others are there.
+  if (!queued && row.syncTokenCiphertext && (await pickJobDevice(row.teamId))) await failSync(row, await noDeviceText(row))
+  return queued
 }
 
 /** A sync that cannot start: its failure into the status (a new one is an

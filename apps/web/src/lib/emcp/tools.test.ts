@@ -3583,19 +3583,37 @@ describe(`pull request tools (EXP-1291)`, () => {
     train.mergeNowPullRequest.mockClear()
     dbRows.current = [callerRow()]
     const member = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true }))
-    expect(member).toMatchObject({ queued: true })
+    expect(member).toMatchObject({ queued: true, note: `Only a team owner can use Merge now, so #7 is queued normally.` })
     expect((member as { mergeNow?: boolean }).mergeNow).toBeUndefined()
     expect(train.mergeNowPullRequest).not.toHaveBeenCalled()
     expect(train.queuePullRequest).toHaveBeenCalled()
   })
 
-  it(`#EXP-1711: force from a team agent's session is Merge now`, async () => {
-    dbRows.current = [callerRow({ rootAgentId: `agent-1`, teamId: `ws-1` }), callerRow({ rootAgentId: `agent-1`, teamId: `ws-1` })]
+  it(`#EXP-1711: force from an owner's agent is Merge now; from a member's agent it only queues`, async () => {
+    const agentRow = () => callerRow({ rootAgentId: `agent-1`, teamId: `ws-1` })
+    dbRows.current = [agentRow(), agentRow()]
+    membership.getTeamMember.mockResolvedValueOnce({ role: `owner` })
     const result = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true }))
     expect(result).toMatchObject({ mergeNow: true })
     // #FEED-283: an agent's force never lifts a person's Hold.
     // #FEED-293: the force records who passed it.
     expect(train.mergeNowPullRequest).toHaveBeenCalledWith(expect.any(String), { keepPersonHolds: true, by: USER.id, stack: false })
+    train.mergeNowPullRequest.mockClear()
+    dbRows.current = [agentRow(), agentRow()]
+    const member = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true }))
+    expect(member).toMatchObject({ queued: true, note: `Only a team owner can use Merge now, so #7 is queued normally.` })
+    expect(train.mergeNowPullRequest).not.toHaveBeenCalled()
+    expect(train.queuePullRequest).toHaveBeenCalled()
+  })
+
+  it(`force from a teammate's session on an owner's computer only queues`, async () => {
+    dbRows.current = [callerRow({ userId: `teammate`, hostUserId: USER.id })]
+    membership.getTeamMember.mockImplementation((async (id: string) => ({ role: id === USER.id ? `owner` : `member` })) as never)
+    const result = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true }))
+    membership.getTeamMember.mockReset()
+    membership.getTeamMember.mockResolvedValue({ role: `member` })
+    expect((result as { mergeNow?: boolean }).mergeNow).toBeUndefined()
+    expect(train.mergeNowPullRequest).not.toHaveBeenCalled()
   })
 
   it(`#FEED-293: force says plainly it lands past red checks and behind which run; a refusal is no queue`, async () => {

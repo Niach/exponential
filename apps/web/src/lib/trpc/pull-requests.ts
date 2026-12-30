@@ -6,7 +6,7 @@ import { assertSignedIn, isApiKeySession } from "@/lib/auth/api-key-kind"
 import { pullRequests, teams } from "@/db/schema"
 import { router, authedProcedure } from "@/lib/trpc"
 import { assertTeamMember, assertTeamOwner } from "@/lib/team-membership"
-import { closePullRequestTx, pullRequestFiles } from "@/lib/pull-requests"
+import { closePullRequestTx, reviewPullRequestFiles, setPullRequestFileViewed } from "@/lib/pull-requests"
 
 const uuid = z.string().uuid()
 
@@ -66,17 +66,22 @@ export const pullRequestsRouter = router({
       closePullRequestTx({ userId: ctx.session.user.id, pullRequestId: input.pullRequestId })
     ),
 
-  /** The PR's changed files (the Guide's Changes rows). */
+  /** The PR's changed files (the Guide's Changes rows), with the caller's
+   *  own viewed marks. */
   files: authedProcedure
     .input(z.object({ pullRequestId: uuid }))
-    .query(
-      async ({
-        ctx,
-        input,
-      }): Promise<{
-        files: { path: string; additions: number; deletions: number; patch: string | null }[]
-      }> => pullRequestFiles({ userId: ctx.session.user.id, pullRequestId: input.pullRequestId })
+    .query(({ ctx, input }) =>
+      reviewPullRequestFiles({ userId: ctx.session.user.id, pullRequestId: input.pullRequestId })
     ),
+
+  /** #EXP-2975: the caller's private viewed mark on one file's patch
+   *  (`viewKey` off `files`). It never touches the PR. */
+  setFileViewed: authedProcedure
+    .input(z.object({ pullRequestId: uuid, viewKey: z.string().regex(/^[0-9a-f]{64}$/), viewed: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      await setPullRequestFileViewed({ userId: ctx.session.user.id, ...input })
+      return { ok: true as const }
+    }),
 })
 
 async function prTeam(pullRequestId: string): Promise<{ teamId: string; mergeMode: string }> {

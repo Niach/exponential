@@ -623,6 +623,22 @@ async function recipeExpandFirstDiffFile(page: Page): Promise<void> {
     .waitFor({ timeout: 30_000 })
 }
 
+/** #EXP-2975: a review under way: the first file viewed (a rerun finds it so),
+ *  the page back at its top. */
+async function recipeMarkFirstDiffFileViewed(page: Page): Promise<void> {
+  const cards = page.locator(`[data-testid="file-diff-card"]`)
+  await cards.first().waitFor({ timeout: 60_000 })
+  await page.getByTestId(`review-viewed-progress`).waitFor({ timeout: 30_000 })
+  if ((await page.getByTestId(`file-diff-viewed`).count()) === 0) {
+    await page.getByTestId(`file-diff-mark-viewed`).first().click()
+  }
+  await page.getByTestId(`file-diff-viewed`).first().waitFor({ timeout: 15_000 })
+  await cards.locator(`[data-diff-row="hunk"]`).first().waitFor({ timeout: 30_000 })
+  // The jump to the next unread file scrolls smoothly: let it end first.
+  await page.waitForTimeout(800)
+  await page.getByTestId(`chat-results-review-back`).scrollIntoViewIfNeeded()
+}
+
 // ------------------------------------------------------------------ agent
 
 /** The Agent composer's field, focused (the page autofocuses it on a pointer,
@@ -1344,6 +1360,7 @@ export const RECIPES: Record<string, Recipe> = {
   openFirstBoardSettings: recipeOpenFirstBoardSettings,
   openIssuePropertiesMobile: recipeOpenIssuePropertiesMobile,
   expandFirstDiffFile: recipeExpandFirstDiffFile,
+  markFirstDiffFileViewed: recipeMarkFirstDiffFileViewed,
   openMachineSettings: recipeOpenMachineSettings,
   previewDeviceLimits: recipePreviewDeviceLimits,
   openAddServer: recipeOpenAddServer,

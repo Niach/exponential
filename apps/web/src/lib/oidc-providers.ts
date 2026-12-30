@@ -12,6 +12,16 @@ export type OidcProviderConfig = {
   scopes?: string[]
   adminGroups?: string[]
   groupsClaim?: string
+  /** Every address this provider sends counts as confirmed, also without
+   *  `email_verified` (lib/auth/oidc-email.ts). Off by default. */
+  trustEmail?: boolean
+}
+
+/** The setting as the admin writes it for this provider. */
+export function trustEmailSetting(id: string): string {
+  return process.env.OIDC_PROVIDERS?.trim()
+    ? `"trustEmail": true in the "${id}" entry of OIDC_PROVIDERS`
+    : `OIDC_TRUST_EMAIL=true`
 }
 
 export function parseOidcProviders(): OidcProviderConfig[] {
@@ -37,6 +47,7 @@ export function parseOidcProviders(): OidcProviderConfig[] {
             : undefined,
           groupsClaim:
             typeof p.groupsClaim === `string` ? p.groupsClaim : undefined,
+          trustEmail: p.trustEmail === true,
         }))
     } catch (err) {
       console.error(`Failed to parse OIDC_PROVIDERS env var:`, err)
@@ -58,6 +69,7 @@ export function parseOidcProviders(): OidcProviderConfig[] {
         clientId: process.env.OIDC_CLIENT_ID,
         clientSecret: process.env.OIDC_CLIENT_SECRET,
         discoveryUrl: process.env.OIDC_DISCOVERY_URL,
+        trustEmail: process.env.OIDC_TRUST_EMAIL === `true`,
       },
     ]
   }

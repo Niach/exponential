@@ -1,6 +1,6 @@
 import { and, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql, type AnyColumn, type SQL } from "drizzle-orm"
 import type { MessageAuthorKind, MessageCard } from "@exp/db-schema/domain"
-import { conversations, messages, sessions, type Session } from "@/db/schema"
+import { conversations, messages, sessionIssues, sessions, type Session } from "@/db/schema"
 import type { Tx } from "@/lib/sessions/tx"
 import { isSealedBody, SEALED_BODY_LIKE } from "@/lib/sessions/sealed"
 
@@ -63,6 +63,20 @@ export function inSessions(sessionIds: readonly string[]): SQL {
     messages.conversationId,
     sql`(SELECT ${conversations.id} FROM ${conversations} WHERE ${inArray(conversations.sessionId, [...sessionIds])})`
   )
+}
+
+/** These sessions' starter just changed: the `owner_id` mirrors follow, or the
+ *  conversation, its messages and the issue links would cascade away with the
+ *  former starter's account. */
+export async function followStartersInTx(tx: Pick<Tx, `update`>, sessionIds: readonly string[]): Promise<void> {
+  if (sessionIds.length === 0) return
+  const starter = (sessionId: AnyColumn) => sql<string>`(SELECT s.user_id FROM sessions s WHERE s.id = ${sessionId})`
+  await tx
+    .update(messages)
+    .set({ ownerId: sql`(SELECT s.user_id FROM conversations c JOIN sessions s ON s.id = c.session_id WHERE c.id = ${messages.conversationId})` })
+    .where(inSessions(sessionIds))
+  await tx.update(sessionIssues).set({ ownerId: starter(sessionIssues.sessionId) }).where(inArray(sessionIssues.sessionId, [...sessionIds]))
+  await tx.update(conversations).set({ ownerId: starter(conversations.sessionId) }).where(inArray(conversations.sessionId, [...sessionIds]))
 }
 
 /** A message's session (its conversation's; NULL only in a sessionless

@@ -31,6 +31,8 @@ const PLATFORM_ROOTS: readonly [string, UiPlatform][] = [
 const DRAWS_NOTHING = [
   /(^|\/)(tests?|Tests|androidTest|testFixtures)\//,
   /\.test\.[a-z]+$/,
+  // #FEED-428: the test runner's config (`vitest.config.ts`, `vitest.browser.config.ts`).
+  /(^|\/)vitest(\.[a-z]+)?\.config\.[a-z]+$/,
   /Tests\.swift$/,
   // #FEED-389: the desktop's `#[cfg(test)]` test and bench modules.
   /^apps\/desktop\/crates\/(ui|eui-gpui)\/src\/(.+\/)?[a-z0-9_]+_(tests?|bench)\.rs$/,

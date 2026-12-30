@@ -52,6 +52,16 @@ export function triggerSummary(trigger: AgentTriggerLike): string {
   return trigger.enabled === false ? `${text} · ${copy.paused}` : text
 }
 
+export const AGENT_LIST_ROW = fixture.listRow
+
+/** #EXP-2997 (`listRow.cases`): what starts an agent, for its list row: the
+ *  first enabled trigger's summary and how many more are enabled. */
+export function listTriggers(triggers: readonly AgentTriggerLike[]): { text: string; more: number } {
+  const [first, ...rest] = triggers.filter((trigger) => trigger.enabled !== false)
+  if (first) return { text: triggerSummary(first), more: rest.length }
+  return { text: triggers.length > 0 ? AGENT_LIST_ROW.copy.paused : AGENT_LIST_ROW.copy.none, more: 0 }
+}
+
 /** #EXP-1850: an app binding in a few words (`detailCases`). */
 export function runLabel(run: Record<string, unknown>): string {
   const records = run.records as { op?: string; kind?: string } | undefined

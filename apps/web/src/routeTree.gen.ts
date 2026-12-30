@@ -162,6 +162,8 @@ import { Route as TTeamSlugAppsAppSlugRouteImport } from './routes/t/$teamSlug/a
 import { Route as TTeamSlugChatsIndexRouteImport } from './routes/t/$teamSlug/chats/index'
 import { Route as TTeamSlugCiRunIdRouteImport } from './routes/t/$teamSlug/ci/$runId'
 import { Route as TTeamSlugDesignSystemEditorDesignSystemIdRouteImport } from './routes/t/$teamSlug/design-system-editor/$designSystemId'
+import { Route as TTeamSlugDesignSystemsIndexRouteImport } from './routes/t/$teamSlug/design-systems/index'
+import { Route as TTeamSlugDesignSystemsDesignSystemIdRouteImport } from './routes/t/$teamSlug/design-systems/$designSystemId'
 import { Route as TTeamSlugDraftsIndexRouteImport } from './routes/t/$teamSlug/drafts/index'
 import { Route as TTeamSlugDraftsDraftIdRouteImport } from './routes/t/$teamSlug/drafts/$draftId'
 import { Route as TTeamSlugInboxIndexRouteImport } from './routes/t/$teamSlug/inbox/index'
@@ -201,8 +203,6 @@ import { Route as TTeamSlugSettingsAgentsAgentIdRouteImport } from './routes/t/$
 import { Route as TTeamSlugSettingsAgentsNewRouteImport } from './routes/t/$teamSlug/settings/agents/new'
 import { Route as TTeamSlugSettingsBoardsIndexRouteImport } from './routes/t/$teamSlug/settings/boards/index'
 import { Route as TTeamSlugSettingsBoardsBoardIdRouteImport } from './routes/t/$teamSlug/settings/boards/$boardId'
-import { Route as TTeamSlugSettingsDesignSystemsIndexRouteImport } from './routes/t/$teamSlug/settings/design-systems/index'
-import { Route as TTeamSlugSettingsDesignSystemsDesignSystemIdRouteImport } from './routes/t/$teamSlug/settings/design-systems/$designSystemId'
 import { Route as TTeamSlugSettingsMcpActivityRouteImport } from './routes/t/$teamSlug/settings/mcp_.activity'
 import { Route as TTeamSlugSettingsPromptsIndexRouteImport } from './routes/t/$teamSlug/settings/prompts/index'
 import { Route as TTeamSlugSettingsPromptsPromptIdRouteImport } from './routes/t/$teamSlug/settings/prompts/$promptId'
@@ -210,6 +210,8 @@ import { Route as TTeamSlugSettingsPromptsNewRouteImport } from './routes/t/$tea
 import { Route as TTeamSlugSettingsSkillsIndexRouteImport } from './routes/t/$teamSlug/settings/skills/index'
 import { Route as TTeamSlugSettingsSkillsSkillIdRouteImport } from './routes/t/$teamSlug/settings/skills/$skillId'
 import { Route as TTeamSlugSettingsSkillsNewRouteImport } from './routes/t/$teamSlug/settings/skills/new'
+import { Route as TTeamSlugSettingsDesignSystemsIndexRouteImport } from './routes/t/$teamSlug/settings_.design-systems/index'
+import { Route as TTeamSlugSettingsDesignSystemsDesignSystemIdRouteImport } from './routes/t/$teamSlug/settings_.design-systems/$designSystemId'
 import { Route as ApiAppsHooksDeviceHookSplatRouteImport } from './routes/api/apps/hooks/device/$hook/$'
 import { Route as ApiReposRepositoryIdRawRefSplatRouteImport } from './routes/api/repos/$repositoryId/raw/$ref/$'
 import { Route as TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRouteImport } from './routes/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
@@ -1016,6 +1018,18 @@ const TTeamSlugDesignSystemEditorDesignSystemIdRoute =
     path: '/design-system-editor/$designSystemId',
     getParentRoute: () => TTeamSlugRouteRoute,
   } as any)
+const TTeamSlugDesignSystemsIndexRoute =
+  TTeamSlugDesignSystemsIndexRouteImport.update({
+    id: '/design-systems/',
+    path: '/design-systems/',
+    getParentRoute: () => TTeamSlugRouteRoute,
+  } as any)
+const TTeamSlugDesignSystemsDesignSystemIdRoute =
+  TTeamSlugDesignSystemsDesignSystemIdRouteImport.update({
+    id: '/design-systems/$designSystemId',
+    path: '/design-systems/$designSystemId',
+    getParentRoute: () => TTeamSlugRouteRoute,
+  } as any)
 const TTeamSlugDraftsIndexRoute = TTeamSlugDraftsIndexRouteImport.update({
   id: '/drafts/',
   path: '/drafts/',
@@ -1234,18 +1248,6 @@ const TTeamSlugSettingsBoardsBoardIdRoute =
     path: '/boards/$boardId',
     getParentRoute: () => TTeamSlugSettingsRouteRoute,
   } as any)
-const TTeamSlugSettingsDesignSystemsIndexRoute =
-  TTeamSlugSettingsDesignSystemsIndexRouteImport.update({
-    id: '/design-systems/',
-    path: '/design-systems/',
-    getParentRoute: () => TTeamSlugSettingsRouteRoute,
-  } as any)
-const TTeamSlugSettingsDesignSystemsDesignSystemIdRoute =
-  TTeamSlugSettingsDesignSystemsDesignSystemIdRouteImport.update({
-    id: '/design-systems/$designSystemId',
-    path: '/design-systems/$designSystemId',
-    getParentRoute: () => TTeamSlugSettingsRouteRoute,
-  } as any)
 const TTeamSlugSettingsMcpActivityRoute =
   TTeamSlugSettingsMcpActivityRouteImport.update({
     id: '/mcp_/activity',
@@ -1287,6 +1289,18 @@ const TTeamSlugSettingsSkillsNewRoute =
     id: '/skills/new',
     path: '/skills/new',
     getParentRoute: () => TTeamSlugSettingsRouteRoute,
+  } as any)
+const TTeamSlugSettingsDesignSystemsIndexRoute =
+  TTeamSlugSettingsDesignSystemsIndexRouteImport.update({
+    id: '/settings_/design-systems/',
+    path: '/settings/design-systems/',
+    getParentRoute: () => TTeamSlugRouteRoute,
+  } as any)
+const TTeamSlugSettingsDesignSystemsDesignSystemIdRoute =
+  TTeamSlugSettingsDesignSystemsDesignSystemIdRouteImport.update({
+    id: '/settings_/design-systems/$designSystemId',
+    path: '/settings/design-systems/$designSystemId',
+    getParentRoute: () => TTeamSlugRouteRoute,
   } as any)
 const ApiAppsHooksDeviceHookSplatRoute =
   ApiAppsHooksDeviceHookSplatRouteImport.update({
@@ -1498,6 +1512,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/apps/$appSlug': typeof TTeamSlugAppsAppSlugRouteWithChildren
   '/t/$teamSlug/ci/$runId': typeof TTeamSlugCiRunIdRoute
   '/t/$teamSlug/design-system-editor/$designSystemId': typeof TTeamSlugDesignSystemEditorDesignSystemIdRoute
+  '/t/$teamSlug/design-systems/$designSystemId': typeof TTeamSlugDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/drafts/$draftId': typeof TTeamSlugDraftsDraftIdRoute
   '/t/$teamSlug/issues/$identifier': typeof TTeamSlugIssuesIdentifierRoute
   '/t/$teamSlug/new/agent': typeof TTeamSlugNewAgentRoute
@@ -1526,6 +1541,7 @@ export interface FileRoutesByFullPath {
   '/devices/$deviceId/': typeof AppDevicesDeviceIdIndexRoute
   '/t/$teamSlug/apps/': typeof TTeamSlugAppsIndexRoute
   '/t/$teamSlug/chats/': typeof TTeamSlugChatsIndexRoute
+  '/t/$teamSlug/design-systems/': typeof TTeamSlugDesignSystemsIndexRoute
   '/t/$teamSlug/drafts/': typeof TTeamSlugDraftsIndexRoute
   '/t/$teamSlug/inbox/': typeof TTeamSlugInboxIndexRoute
   '/t/$teamSlug/settings/': typeof TTeamSlugSettingsIndexRoute
@@ -1537,18 +1553,18 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/settings/agents/$agentId': typeof TTeamSlugSettingsAgentsAgentIdRoute
   '/t/$teamSlug/settings/agents/new': typeof TTeamSlugSettingsAgentsNewRoute
   '/t/$teamSlug/settings/boards/$boardId': typeof TTeamSlugSettingsBoardsBoardIdRoute
-  '/t/$teamSlug/settings/design-systems/$designSystemId': typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/settings/mcp/activity': typeof TTeamSlugSettingsMcpActivityRoute
   '/t/$teamSlug/settings/prompts/$promptId': typeof TTeamSlugSettingsPromptsPromptIdRoute
   '/t/$teamSlug/settings/prompts/new': typeof TTeamSlugSettingsPromptsNewRoute
   '/t/$teamSlug/settings/skills/$skillId': typeof TTeamSlugSettingsSkillsSkillIdRoute
   '/t/$teamSlug/settings/skills/new': typeof TTeamSlugSettingsSkillsNewRoute
+  '/t/$teamSlug/settings/design-systems/$designSystemId': typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/boards/$boardSlug/': typeof TTeamSlugBoardsBoardSlugIndexRoute
   '/t/$teamSlug/settings/agents/': typeof TTeamSlugSettingsAgentsIndexRoute
   '/t/$teamSlug/settings/boards/': typeof TTeamSlugSettingsBoardsIndexRoute
-  '/t/$teamSlug/settings/design-systems/': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/t/$teamSlug/settings/prompts/': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/t/$teamSlug/settings/design-systems/': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/api/apps/hooks/device/$hook/$': typeof ApiAppsHooksDeviceHookSplatRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
@@ -1705,6 +1721,7 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/apps/$appSlug': typeof TTeamSlugAppsAppSlugRouteWithChildren
   '/t/$teamSlug/ci/$runId': typeof TTeamSlugCiRunIdRoute
   '/t/$teamSlug/design-system-editor/$designSystemId': typeof TTeamSlugDesignSystemEditorDesignSystemIdRoute
+  '/t/$teamSlug/design-systems/$designSystemId': typeof TTeamSlugDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/drafts/$draftId': typeof TTeamSlugDraftsDraftIdRoute
   '/t/$teamSlug/issues/$identifier': typeof TTeamSlugIssuesIdentifierRoute
   '/t/$teamSlug/new/agent': typeof TTeamSlugNewAgentRoute
@@ -1733,6 +1750,7 @@ export interface FileRoutesByTo {
   '/devices/$deviceId': typeof AppDevicesDeviceIdIndexRoute
   '/t/$teamSlug/apps': typeof TTeamSlugAppsIndexRoute
   '/t/$teamSlug/chats': typeof TTeamSlugChatsIndexRoute
+  '/t/$teamSlug/design-systems': typeof TTeamSlugDesignSystemsIndexRoute
   '/t/$teamSlug/drafts': typeof TTeamSlugDraftsIndexRoute
   '/t/$teamSlug/inbox': typeof TTeamSlugInboxIndexRoute
   '/t/$teamSlug/settings': typeof TTeamSlugSettingsIndexRoute
@@ -1744,18 +1762,18 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/settings/agents/$agentId': typeof TTeamSlugSettingsAgentsAgentIdRoute
   '/t/$teamSlug/settings/agents/new': typeof TTeamSlugSettingsAgentsNewRoute
   '/t/$teamSlug/settings/boards/$boardId': typeof TTeamSlugSettingsBoardsBoardIdRoute
-  '/t/$teamSlug/settings/design-systems/$designSystemId': typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/settings/mcp/activity': typeof TTeamSlugSettingsMcpActivityRoute
   '/t/$teamSlug/settings/prompts/$promptId': typeof TTeamSlugSettingsPromptsPromptIdRoute
   '/t/$teamSlug/settings/prompts/new': typeof TTeamSlugSettingsPromptsNewRoute
   '/t/$teamSlug/settings/skills/$skillId': typeof TTeamSlugSettingsSkillsSkillIdRoute
   '/t/$teamSlug/settings/skills/new': typeof TTeamSlugSettingsSkillsNewRoute
+  '/t/$teamSlug/settings/design-systems/$designSystemId': typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/boards/$boardSlug': typeof TTeamSlugBoardsBoardSlugIndexRoute
   '/t/$teamSlug/settings/agents': typeof TTeamSlugSettingsAgentsIndexRoute
   '/t/$teamSlug/settings/boards': typeof TTeamSlugSettingsBoardsIndexRoute
-  '/t/$teamSlug/settings/design-systems': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/t/$teamSlug/settings/prompts': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/t/$teamSlug/settings/design-systems': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/api/apps/hooks/device/$hook/$': typeof ApiAppsHooksDeviceHookSplatRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
@@ -1919,6 +1937,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/apps/$appSlug': typeof TTeamSlugAppsAppSlugRouteWithChildren
   '/t/$teamSlug/ci/$runId': typeof TTeamSlugCiRunIdRoute
   '/t/$teamSlug/design-system-editor/$designSystemId': typeof TTeamSlugDesignSystemEditorDesignSystemIdRoute
+  '/t/$teamSlug/design-systems/$designSystemId': typeof TTeamSlugDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/drafts/$draftId': typeof TTeamSlugDraftsDraftIdRoute
   '/t/$teamSlug/issues/$identifier': typeof TTeamSlugIssuesIdentifierRoute
   '/t/$teamSlug/new/agent': typeof TTeamSlugNewAgentRoute
@@ -1947,6 +1966,7 @@ export interface FileRoutesById {
   '/_app/devices/$deviceId/': typeof AppDevicesDeviceIdIndexRoute
   '/t/$teamSlug/apps/': typeof TTeamSlugAppsIndexRoute
   '/t/$teamSlug/chats/': typeof TTeamSlugChatsIndexRoute
+  '/t/$teamSlug/design-systems/': typeof TTeamSlugDesignSystemsIndexRoute
   '/t/$teamSlug/drafts/': typeof TTeamSlugDraftsIndexRoute
   '/t/$teamSlug/inbox/': typeof TTeamSlugInboxIndexRoute
   '/t/$teamSlug/settings/': typeof TTeamSlugSettingsIndexRoute
@@ -1958,18 +1978,18 @@ export interface FileRoutesById {
   '/t/$teamSlug/settings/agents/$agentId': typeof TTeamSlugSettingsAgentsAgentIdRoute
   '/t/$teamSlug/settings/agents/new': typeof TTeamSlugSettingsAgentsNewRoute
   '/t/$teamSlug/settings/boards/$boardId': typeof TTeamSlugSettingsBoardsBoardIdRoute
-  '/t/$teamSlug/settings/design-systems/$designSystemId': typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/settings/mcp_/activity': typeof TTeamSlugSettingsMcpActivityRoute
   '/t/$teamSlug/settings/prompts/$promptId': typeof TTeamSlugSettingsPromptsPromptIdRoute
   '/t/$teamSlug/settings/prompts/new': typeof TTeamSlugSettingsPromptsNewRoute
   '/t/$teamSlug/settings/skills/$skillId': typeof TTeamSlugSettingsSkillsSkillIdRoute
   '/t/$teamSlug/settings/skills/new': typeof TTeamSlugSettingsSkillsNewRoute
+  '/t/$teamSlug/settings_/design-systems/$designSystemId': typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/boards/$boardSlug/': typeof TTeamSlugBoardsBoardSlugIndexRoute
   '/t/$teamSlug/settings/agents/': typeof TTeamSlugSettingsAgentsIndexRoute
   '/t/$teamSlug/settings/boards/': typeof TTeamSlugSettingsBoardsIndexRoute
-  '/t/$teamSlug/settings/design-systems/': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/t/$teamSlug/settings/prompts/': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/t/$teamSlug/settings_/design-systems/': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/api/apps/hooks/device/$hook/$': typeof ApiAppsHooksDeviceHookSplatRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
@@ -2132,6 +2152,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/apps/$appSlug'
     | '/t/$teamSlug/ci/$runId'
     | '/t/$teamSlug/design-system-editor/$designSystemId'
+    | '/t/$teamSlug/design-systems/$designSystemId'
     | '/t/$teamSlug/drafts/$draftId'
     | '/t/$teamSlug/issues/$identifier'
     | '/t/$teamSlug/new/agent'
@@ -2160,6 +2181,7 @@ export interface FileRouteTypes {
     | '/devices/$deviceId/'
     | '/t/$teamSlug/apps/'
     | '/t/$teamSlug/chats/'
+    | '/t/$teamSlug/design-systems/'
     | '/t/$teamSlug/drafts/'
     | '/t/$teamSlug/inbox/'
     | '/t/$teamSlug/settings/'
@@ -2171,18 +2193,18 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/agents/$agentId'
     | '/t/$teamSlug/settings/agents/new'
     | '/t/$teamSlug/settings/boards/$boardId'
-    | '/t/$teamSlug/settings/design-systems/$designSystemId'
     | '/t/$teamSlug/settings/mcp/activity'
     | '/t/$teamSlug/settings/prompts/$promptId'
     | '/t/$teamSlug/settings/prompts/new'
     | '/t/$teamSlug/settings/skills/$skillId'
     | '/t/$teamSlug/settings/skills/new'
+    | '/t/$teamSlug/settings/design-systems/$designSystemId'
     | '/t/$teamSlug/boards/$boardSlug/'
     | '/t/$teamSlug/settings/agents/'
     | '/t/$teamSlug/settings/boards/'
-    | '/t/$teamSlug/settings/design-systems/'
     | '/t/$teamSlug/settings/prompts/'
     | '/t/$teamSlug/settings/skills/'
+    | '/t/$teamSlug/settings/design-systems/'
     | '/api/apps/hooks/device/$hook/$'
     | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
@@ -2339,6 +2361,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/apps/$appSlug'
     | '/t/$teamSlug/ci/$runId'
     | '/t/$teamSlug/design-system-editor/$designSystemId'
+    | '/t/$teamSlug/design-systems/$designSystemId'
     | '/t/$teamSlug/drafts/$draftId'
     | '/t/$teamSlug/issues/$identifier'
     | '/t/$teamSlug/new/agent'
@@ -2367,6 +2390,7 @@ export interface FileRouteTypes {
     | '/devices/$deviceId'
     | '/t/$teamSlug/apps'
     | '/t/$teamSlug/chats'
+    | '/t/$teamSlug/design-systems'
     | '/t/$teamSlug/drafts'
     | '/t/$teamSlug/inbox'
     | '/t/$teamSlug/settings'
@@ -2378,18 +2402,18 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/agents/$agentId'
     | '/t/$teamSlug/settings/agents/new'
     | '/t/$teamSlug/settings/boards/$boardId'
-    | '/t/$teamSlug/settings/design-systems/$designSystemId'
     | '/t/$teamSlug/settings/mcp/activity'
     | '/t/$teamSlug/settings/prompts/$promptId'
     | '/t/$teamSlug/settings/prompts/new'
     | '/t/$teamSlug/settings/skills/$skillId'
     | '/t/$teamSlug/settings/skills/new'
+    | '/t/$teamSlug/settings/design-systems/$designSystemId'
     | '/t/$teamSlug/boards/$boardSlug'
     | '/t/$teamSlug/settings/agents'
     | '/t/$teamSlug/settings/boards'
-    | '/t/$teamSlug/settings/design-systems'
     | '/t/$teamSlug/settings/prompts'
     | '/t/$teamSlug/settings/skills'
+    | '/t/$teamSlug/settings/design-systems'
     | '/api/apps/hooks/device/$hook/$'
     | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
@@ -2552,6 +2576,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/apps/$appSlug'
     | '/t/$teamSlug/ci/$runId'
     | '/t/$teamSlug/design-system-editor/$designSystemId'
+    | '/t/$teamSlug/design-systems/$designSystemId'
     | '/t/$teamSlug/drafts/$draftId'
     | '/t/$teamSlug/issues/$identifier'
     | '/t/$teamSlug/new/agent'
@@ -2580,6 +2605,7 @@ export interface FileRouteTypes {
     | '/_app/devices/$deviceId/'
     | '/t/$teamSlug/apps/'
     | '/t/$teamSlug/chats/'
+    | '/t/$teamSlug/design-systems/'
     | '/t/$teamSlug/drafts/'
     | '/t/$teamSlug/inbox/'
     | '/t/$teamSlug/settings/'
@@ -2591,18 +2617,18 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/agents/$agentId'
     | '/t/$teamSlug/settings/agents/new'
     | '/t/$teamSlug/settings/boards/$boardId'
-    | '/t/$teamSlug/settings/design-systems/$designSystemId'
     | '/t/$teamSlug/settings/mcp_/activity'
     | '/t/$teamSlug/settings/prompts/$promptId'
     | '/t/$teamSlug/settings/prompts/new'
     | '/t/$teamSlug/settings/skills/$skillId'
     | '/t/$teamSlug/settings/skills/new'
+    | '/t/$teamSlug/settings_/design-systems/$designSystemId'
     | '/t/$teamSlug/boards/$boardSlug/'
     | '/t/$teamSlug/settings/agents/'
     | '/t/$teamSlug/settings/boards/'
-    | '/t/$teamSlug/settings/design-systems/'
     | '/t/$teamSlug/settings/prompts/'
     | '/t/$teamSlug/settings/skills/'
+    | '/t/$teamSlug/settings_/design-systems/'
     | '/api/apps/hooks/device/$hook/$'
     | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
@@ -3806,6 +3832,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugDesignSystemEditorDesignSystemIdRouteImport
       parentRoute: typeof TTeamSlugRouteRoute
     }
+    '/t/$teamSlug/design-systems/': {
+      id: '/t/$teamSlug/design-systems/'
+      path: '/design-systems'
+      fullPath: '/t/$teamSlug/design-systems/'
+      preLoaderRoute: typeof TTeamSlugDesignSystemsIndexRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
+    '/t/$teamSlug/design-systems/$designSystemId': {
+      id: '/t/$teamSlug/design-systems/$designSystemId'
+      path: '/design-systems/$designSystemId'
+      fullPath: '/t/$teamSlug/design-systems/$designSystemId'
+      preLoaderRoute: typeof TTeamSlugDesignSystemsDesignSystemIdRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
     '/t/$teamSlug/drafts/': {
       id: '/t/$teamSlug/drafts/'
       path: '/drafts'
@@ -4079,20 +4119,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugSettingsBoardsBoardIdRouteImport
       parentRoute: typeof TTeamSlugSettingsRouteRoute
     }
-    '/t/$teamSlug/settings/design-systems/': {
-      id: '/t/$teamSlug/settings/design-systems/'
-      path: '/design-systems'
-      fullPath: '/t/$teamSlug/settings/design-systems/'
-      preLoaderRoute: typeof TTeamSlugSettingsDesignSystemsIndexRouteImport
-      parentRoute: typeof TTeamSlugSettingsRouteRoute
-    }
-    '/t/$teamSlug/settings/design-systems/$designSystemId': {
-      id: '/t/$teamSlug/settings/design-systems/$designSystemId'
-      path: '/design-systems/$designSystemId'
-      fullPath: '/t/$teamSlug/settings/design-systems/$designSystemId'
-      preLoaderRoute: typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRouteImport
-      parentRoute: typeof TTeamSlugSettingsRouteRoute
-    }
     '/t/$teamSlug/settings/mcp_/activity': {
       id: '/t/$teamSlug/settings/mcp_/activity'
       path: '/mcp/activity'
@@ -4141,6 +4167,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/t/$teamSlug/settings/skills/new'
       preLoaderRoute: typeof TTeamSlugSettingsSkillsNewRouteImport
       parentRoute: typeof TTeamSlugSettingsRouteRoute
+    }
+    '/t/$teamSlug/settings_/design-systems/': {
+      id: '/t/$teamSlug/settings_/design-systems/'
+      path: '/settings/design-systems'
+      fullPath: '/t/$teamSlug/settings/design-systems/'
+      preLoaderRoute: typeof TTeamSlugSettingsDesignSystemsIndexRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
+    '/t/$teamSlug/settings_/design-systems/$designSystemId': {
+      id: '/t/$teamSlug/settings_/design-systems/$designSystemId'
+      path: '/settings/design-systems/$designSystemId'
+      fullPath: '/t/$teamSlug/settings/design-systems/$designSystemId'
+      preLoaderRoute: typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
     }
     '/api/apps/hooks/device/$hook/$': {
       id: '/api/apps/hooks/device/$hook/$'
@@ -4337,7 +4377,6 @@ interface TTeamSlugSettingsRouteRouteChildren {
   TTeamSlugSettingsAgentsAgentIdRoute: typeof TTeamSlugSettingsAgentsAgentIdRoute
   TTeamSlugSettingsAgentsNewRoute: typeof TTeamSlugSettingsAgentsNewRoute
   TTeamSlugSettingsBoardsBoardIdRoute: typeof TTeamSlugSettingsBoardsBoardIdRoute
-  TTeamSlugSettingsDesignSystemsDesignSystemIdRoute: typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   TTeamSlugSettingsMcpActivityRoute: typeof TTeamSlugSettingsMcpActivityRoute
   TTeamSlugSettingsPromptsPromptIdRoute: typeof TTeamSlugSettingsPromptsPromptIdRoute
   TTeamSlugSettingsPromptsNewRoute: typeof TTeamSlugSettingsPromptsNewRoute
@@ -4345,7 +4384,6 @@ interface TTeamSlugSettingsRouteRouteChildren {
   TTeamSlugSettingsSkillsNewRoute: typeof TTeamSlugSettingsSkillsNewRoute
   TTeamSlugSettingsAgentsIndexRoute: typeof TTeamSlugSettingsAgentsIndexRoute
   TTeamSlugSettingsBoardsIndexRoute: typeof TTeamSlugSettingsBoardsIndexRoute
-  TTeamSlugSettingsDesignSystemsIndexRoute: typeof TTeamSlugSettingsDesignSystemsIndexRoute
   TTeamSlugSettingsPromptsIndexRoute: typeof TTeamSlugSettingsPromptsIndexRoute
   TTeamSlugSettingsSkillsIndexRoute: typeof TTeamSlugSettingsSkillsIndexRoute
 }
@@ -4373,8 +4411,6 @@ const TTeamSlugSettingsRouteRouteChildren: TTeamSlugSettingsRouteRouteChildren =
     TTeamSlugSettingsAgentsAgentIdRoute: TTeamSlugSettingsAgentsAgentIdRoute,
     TTeamSlugSettingsAgentsNewRoute: TTeamSlugSettingsAgentsNewRoute,
     TTeamSlugSettingsBoardsBoardIdRoute: TTeamSlugSettingsBoardsBoardIdRoute,
-    TTeamSlugSettingsDesignSystemsDesignSystemIdRoute:
-      TTeamSlugSettingsDesignSystemsDesignSystemIdRoute,
     TTeamSlugSettingsMcpActivityRoute: TTeamSlugSettingsMcpActivityRoute,
     TTeamSlugSettingsPromptsPromptIdRoute:
       TTeamSlugSettingsPromptsPromptIdRoute,
@@ -4383,8 +4419,6 @@ const TTeamSlugSettingsRouteRouteChildren: TTeamSlugSettingsRouteRouteChildren =
     TTeamSlugSettingsSkillsNewRoute: TTeamSlugSettingsSkillsNewRoute,
     TTeamSlugSettingsAgentsIndexRoute: TTeamSlugSettingsAgentsIndexRoute,
     TTeamSlugSettingsBoardsIndexRoute: TTeamSlugSettingsBoardsIndexRoute,
-    TTeamSlugSettingsDesignSystemsIndexRoute:
-      TTeamSlugSettingsDesignSystemsIndexRoute,
     TTeamSlugSettingsPromptsIndexRoute: TTeamSlugSettingsPromptsIndexRoute,
     TTeamSlugSettingsSkillsIndexRoute: TTeamSlugSettingsSkillsIndexRoute,
   }
@@ -4417,6 +4451,7 @@ interface TTeamSlugRouteRouteChildren {
   TTeamSlugAppsAppSlugRoute: typeof TTeamSlugAppsAppSlugRouteWithChildren
   TTeamSlugCiRunIdRoute: typeof TTeamSlugCiRunIdRoute
   TTeamSlugDesignSystemEditorDesignSystemIdRoute: typeof TTeamSlugDesignSystemEditorDesignSystemIdRoute
+  TTeamSlugDesignSystemsDesignSystemIdRoute: typeof TTeamSlugDesignSystemsDesignSystemIdRoute
   TTeamSlugDraftsDraftIdRoute: typeof TTeamSlugDraftsDraftIdRoute
   TTeamSlugIssuesIdentifierRoute: typeof TTeamSlugIssuesIdentifierRoute
   TTeamSlugNewAgentRoute: typeof TTeamSlugNewAgentRoute
@@ -4427,10 +4462,13 @@ interface TTeamSlugRouteRouteChildren {
   TTeamSlugSessionsSessionIdRoute: typeof TTeamSlugSessionsSessionIdRoute
   TTeamSlugAppsIndexRoute: typeof TTeamSlugAppsIndexRoute
   TTeamSlugChatsIndexRoute: typeof TTeamSlugChatsIndexRoute
+  TTeamSlugDesignSystemsIndexRoute: typeof TTeamSlugDesignSystemsIndexRoute
   TTeamSlugDraftsIndexRoute: typeof TTeamSlugDraftsIndexRoute
   TTeamSlugInboxIndexRoute: typeof TTeamSlugInboxIndexRoute
   TTeamSlugBoardsBoardSlugFlowRoute: typeof TTeamSlugBoardsBoardSlugFlowRoute
+  TTeamSlugSettingsDesignSystemsDesignSystemIdRoute: typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   TTeamSlugBoardsBoardSlugIndexRoute: typeof TTeamSlugBoardsBoardSlugIndexRoute
+  TTeamSlugSettingsDesignSystemsIndexRoute: typeof TTeamSlugSettingsDesignSystemsIndexRoute
   TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute: typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   TTeamSlugReposNameBlameSplatRoute: typeof TTeamSlugReposNameBlameSplatRoute
   TTeamSlugReposNameBlobSplatRoute: typeof TTeamSlugReposNameBlobSplatRoute
@@ -4454,6 +4492,8 @@ const TTeamSlugRouteRouteChildren: TTeamSlugRouteRouteChildren = {
   TTeamSlugCiRunIdRoute: TTeamSlugCiRunIdRoute,
   TTeamSlugDesignSystemEditorDesignSystemIdRoute:
     TTeamSlugDesignSystemEditorDesignSystemIdRoute,
+  TTeamSlugDesignSystemsDesignSystemIdRoute:
+    TTeamSlugDesignSystemsDesignSystemIdRoute,
   TTeamSlugDraftsDraftIdRoute: TTeamSlugDraftsDraftIdRoute,
   TTeamSlugIssuesIdentifierRoute: TTeamSlugIssuesIdentifierRoute,
   TTeamSlugNewAgentRoute: TTeamSlugNewAgentRoute,
@@ -4464,10 +4504,15 @@ const TTeamSlugRouteRouteChildren: TTeamSlugRouteRouteChildren = {
   TTeamSlugSessionsSessionIdRoute: TTeamSlugSessionsSessionIdRoute,
   TTeamSlugAppsIndexRoute: TTeamSlugAppsIndexRoute,
   TTeamSlugChatsIndexRoute: TTeamSlugChatsIndexRoute,
+  TTeamSlugDesignSystemsIndexRoute: TTeamSlugDesignSystemsIndexRoute,
   TTeamSlugDraftsIndexRoute: TTeamSlugDraftsIndexRoute,
   TTeamSlugInboxIndexRoute: TTeamSlugInboxIndexRoute,
   TTeamSlugBoardsBoardSlugFlowRoute: TTeamSlugBoardsBoardSlugFlowRoute,
+  TTeamSlugSettingsDesignSystemsDesignSystemIdRoute:
+    TTeamSlugSettingsDesignSystemsDesignSystemIdRoute,
   TTeamSlugBoardsBoardSlugIndexRoute: TTeamSlugBoardsBoardSlugIndexRoute,
+  TTeamSlugSettingsDesignSystemsIndexRoute:
+    TTeamSlugSettingsDesignSystemsIndexRoute,
   TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute:
     TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute,
   TTeamSlugReposNameBlameSplatRoute: TTeamSlugReposNameBlameSplatRoute,

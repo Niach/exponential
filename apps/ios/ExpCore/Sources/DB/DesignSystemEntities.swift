@@ -29,7 +29,7 @@ extension DesignSystemEntity {
     }
 }
 
-/// The store's design system reads (Settings › Design systems).
+/// The store's design system reads (a team's Design systems).
 public enum DesignSystemQueries {
     /// The team's systems (any order; THE LIST sorts) and the team default's id.
     public static func list(_ db: Database, teamId: String) throws -> (systems: [DesignSystemEntity], teamDefaultId: String?) {

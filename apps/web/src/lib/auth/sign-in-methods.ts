@@ -391,8 +391,21 @@ export const API_KEY_PATHS = [`/api-key/create`, `/api-key/get`, `/api-key/list`
 // session for every endpoint, so an `expu_` key could read it over HTTP. No
 // client calls them; `disabledPaths` 404s the HTTP route while the server-side
 // `auth.api.getAccessToken` (lib/integrations/github-user.ts) keeps working.
-// No client calls `/list-sessions`.
-export const DISABLED_AUTH_PATHS = [`/get-access-token`, `/refresh-token`, `/list-sessions`, ...API_KEY_PATHS]
+export const DISABLED_AUTH_PATHS = [
+  `/get-access-token`,
+  `/refresh-token`,
+  // No client calls these.
+  `/list-sessions`,
+  `/verify-password`,
+  // The email-code plugin's flows the product does not have: a password is
+  // reset by link, an address verified by link.
+  `/email-otp/request-password-reset`,
+  `/forget-password/email-otp`,
+  `/email-otp/reset-password`,
+  `/email-otp/verify-email`,
+  `/email-otp/check-verification-otp`,
+  ...API_KEY_PATHS,
+]
 
 export const PROVIDER_LOGIN_DISABLED_CODE = `PROVIDER_LOGIN_DISABLED`
 
@@ -549,6 +562,9 @@ export function signInMethodsGuardPlugin(): BetterAuthPlugin {
               throw ctx.redirect(`${errorURL}?error=state_mismatch`)
             }
             if (!flow.link && isRefusedSocialSignIn({ provider }, buildAuthConfig())) throw providerLoginDisabled()
+            // A signed-in person links any provider, whatever it says about
+            // the address. The list is this request's own copy.
+            if (flow.link) ctx.context.trustedProviders.push(provider as string)
           }),
         },
         {

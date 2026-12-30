@@ -787,10 +787,19 @@ data class PullRequestFile(
     val additions: Int = 0,
     val deletions: Int = 0,
     val patch: String? = null,
+    /** #EXP-2975: names this file's patch; null = it can't be marked as viewed
+     *  (or the server is older). */
+    val viewKey: String? = null,
+    /** This account marked exactly this patch as viewed. */
+    val viewed: Boolean = false,
 )
 
+/** [complete] false = the forge may have left files out. */
 @Serializable
-data class PullRequestFilesResult(val files: List<PullRequestFile> = emptyList())
+data class PullRequestFilesResult(val files: List<PullRequestFile> = emptyList(), val complete: Boolean = false)
+
+@Serializable
+data class SetFileViewedInput(val pullRequestId: String, val viewKey: String, val viewed: Boolean)
 
 @Singleton
 class PullRequestsApi @Inject constructor(private val trpc: TrpcClient) {
@@ -837,13 +846,24 @@ class PullRequestsApi @Inject constructor(private val trpc: TrpcClient) {
         )
     }
 
-    /** The PR's changed files (the Guide's Changes rows). */
-    suspend fun files(accountId: String, pullRequestId: String): List<PullRequestFile> =
+    /** The PR's changed files, with this account's viewed marks. */
+    suspend fun files(accountId: String, pullRequestId: String): PullRequestFilesResult =
         trpc.query(
             accountId,
             path = "pullRequests.files",
             input = PullRequestIdInput(pullRequestId),
             inputSerializer = PullRequestIdInput.serializer(),
             outputSerializer = PullRequestFilesResult.serializer(),
-        ).files
+        )
+
+    /** #EXP-2975: mark a file's patch as viewed for this account, or take the
+     *  mark back. It never touches the PR. */
+    suspend fun setFileViewed(accountId: String, pullRequestId: String, viewKey: String, viewed: Boolean) {
+        trpc.mutationUnit(
+            accountId,
+            path = "pullRequests.setFileViewed",
+            input = SetFileViewedInput(pullRequestId, viewKey, viewed),
+            inputSerializer = SetFileViewedInput.serializer(),
+        )
+    }
 }
