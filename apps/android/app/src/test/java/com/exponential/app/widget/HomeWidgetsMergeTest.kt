@@ -102,7 +102,7 @@ class HomeWidgetsMergeTest {
             message("4", "answered", """{"kind":"question","question":"Old?","options":[]}""", answered = "2026-12-15T09:00:00Z"),
             message("5", "quiet", null),
         )
-        val team = TeamEntity(id = "t", name = "Team", slug = "team")
+        val team = TeamEntity(id = "t", name = "Team", slug = "team", createdAt = "2026-12-15T08:00:00Z", updatedAt = "2026-12-15T08:00:00Z")
         fun rows(kept: Set<String>?) = needsYouRead(
             sessions = sessions.filter { kept == null || it.id in kept },
             links = emptyList(), issues = emptyList(),
