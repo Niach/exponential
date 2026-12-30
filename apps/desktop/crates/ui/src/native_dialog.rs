@@ -834,6 +834,12 @@ impl AlertSpec {
         spec
     }
 
+    /// #EXP-2999: the OK answer in the caller's words (a rollback names its version).
+    pub(crate) fn ok_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.ok_text = label.into();
+        self
+    }
+
     /// EXP-1212: hand Enter to another footer answer (see [`AlertEnter`]).
     pub(crate) fn enter(mut self, enter: AlertEnter) -> Self {
         self.enter = enter;

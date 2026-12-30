@@ -53,12 +53,18 @@ pub struct AppsCopy {
     pub by_agent: String,
     /// `Viewing v{n}`.
     pub viewing: String,
+    /// #EXP-2999: the viewing banner's way back.
+    pub exit_preview: String,
+    /// `Restore v{n} as draft`.
     pub restore: String,
     /// `Restored v{n} as v{m}`.
     pub restored: String,
     pub restored_note: String,
     /// eApps V1 (#VAPP-210): Publish, the published badge, its toast.
-    pub publish: String,
+    /// #EXP-2999: `Live v{n}`, `Publish draft v{n}`, `Publish v{n}`.
+    pub live: String,
+    pub publish_draft: String,
+    pub publish_version: String,
     pub published: String,
     /// `Published v{n}`.
     pub published_toast: String,
@@ -78,6 +84,8 @@ pub struct AppsCopy {
     /// VAPP-242: THE RUN VIEW of an app never published (page-size EmptyState).
     pub run_empty: String,
     pub needs_update: String,
+    /// `v{n} needs an update` (the editor's preview, #EXP-2999).
+    pub needs_update_version: String,
     /// VAPP-176: the versions drawer with no version yet.
     pub versions_empty: String,
     pub composer_placeholder: String,
@@ -232,6 +240,13 @@ pub struct AppsPanes {
     pub breakpoint: f32,
 }
 
+/// #EXP-2999: THE START's column (`start`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppsStart {
+    pub max_width: f32,
+}
+
 /// The preview frame.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -339,6 +354,9 @@ pub struct AppsTestIds {
     pub import_app: String,
     /// VAPP-176: a draft's starter pills.
     pub starter: String,
+    /// #EXP-2999: THE START's column, the viewing banner's way back.
+    pub start: String,
+    pub exit_preview: String,
     /// VAPP-177: the phones' `…` menu.
     pub menu: String,
     /// VAPP-177: the Settings tab.
@@ -389,6 +407,8 @@ pub struct AppsSpec {
     pub panes: AppsPanes,
     pub preview: AppsPreview,
     pub test_ids: AppsTestIds,
+    /// #EXP-2999: THE START of a blank app.
+    pub start: AppsStart,
     pub editor_tabs: AppsEditorTabs,
     /// VAPP-218: the screens shell (`screens`).
     pub screens: AppsScreens,
@@ -643,6 +663,31 @@ pub fn version_label(head_version: i64) -> String {
     } else {
         copy.no_version.clone()
     }
+}
+
+/// #EXP-2999: the editor header's pill: the version the team runs.
+pub fn editor_pill(app: AppVersions) -> String {
+    if app.published > 0 { APPS.copy.live.replace("{n}", &app.published.to_string()) } else { APPS.copy.no_version.clone() }
+}
+
+/// #EXP-2999: the header's Publish, naming the draft; `None` = nothing to publish.
+pub fn publish_draft_label(app: AppVersions) -> Option<String> {
+    can_publish(app).then(|| APPS.copy.publish_draft.replace("{n}", &app.head.to_string()))
+}
+
+/// #EXP-2999: Publish on a Versions row, the viewing banner, the rollback prompt.
+pub fn publish_label(number: i64) -> String {
+    APPS.copy.publish_version.replace("{n}", &number.to_string())
+}
+
+/// #EXP-2999: Restore = a new draft from version `number`.
+pub fn restore_label(number: i64) -> String {
+    APPS.copy.restore.replace("{n}", &number.to_string())
+}
+
+/// #EXP-2999: the editor's preview of a version this app cannot paint.
+pub fn needs_update_label(number: i64) -> String {
+    APPS.copy.needs_update_version.replace("{n}", &number.to_string())
 }
 
 /// `Viewing v{n}`.
@@ -1451,6 +1496,7 @@ mod tests {
         assert_eq!(delete_title("Team dashboard"), "Delete Team dashboard?");
         assert_eq!(viewing_label(2), "Viewing v2");
         assert_eq!(restored_label(1, 4), "Restored v1 as v4");
+        assert_eq!([publish_label(1), restore_label(1), needs_update_label(1)], ["Publish v1", "Restore v1 as draft", "v1 needs an update"]);
     }
 
     #[test]
@@ -1727,6 +1773,8 @@ mod tests {
             assert_eq!(shown_version(app, editing, case["viewing"].as_i64()), case["shown"].as_i64().unwrap(), "{name}");
             assert_eq!(can_publish(app), case["canPublish"].as_bool().unwrap(), "{name}");
             assert_eq!(list_pill(app), case["pill"].as_str().unwrap(), "{name}");
+            assert_eq!(editor_pill(app), case["editorPill"].as_str().unwrap(), "{name}");
+            assert_eq!(publish_draft_label(app).as_deref(), case["publishLabel"].as_str(), "{name}");
             assert_eq!(grant_version(app), case["grant"].as_i64().unwrap(), "{name}");
             for row in case["rows"].as_array().unwrap() {
                 let number = row[0].as_i64().unwrap();

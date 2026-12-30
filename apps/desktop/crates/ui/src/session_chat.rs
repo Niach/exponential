@@ -4829,7 +4829,7 @@ impl SessionChatScreenView {
             sessions: model.tree.iter().filter(|session| session.id != model.root.id).count() as u64,
             results: crate::results_tab::results_of_root(&self.root_id, cx).len() as u64,
         };
-        session_screen(kind.as_str(), true, Some(self.tab.as_str()), open, counts)
+        session_screen(kind.as_str(), true, Some(self.tab.as_str()), open, counts, false)
     }
 }
 
