@@ -15193,7 +15193,6 @@ dependencies = [
  "main-wait",
  "objc",
  "observability",
- "png 0.18.1",
  "raw-window-handle",
  "reqwest",
  "resvg 0.46.0",

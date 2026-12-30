@@ -38,7 +38,7 @@ fi
 rm -rf "$stage"; mkdir -p "$stage"; chmod 755 "$stage"
 install -Dm755 "$target/$profile/exponential-app" "$stage/usr/bin/exponential-app"
 install -Dm644 "$here/applications/at.exponential.desktop" "$stage/usr/share/applications/at.exponential.desktop"
-install -Dm644 "$desktop/assets/icons/logo-white.svg" "$stage/usr/share/icons/hicolor/scalable/apps/at.exponential.svg"
+install -Dm644 "$desktop/assets/icons/logo-app.svg" "$stage/usr/share/icons/hicolor/scalable/apps/at.exponential.svg"
 install -Dm755 "$here/app/exponential-app-upgrade" "$stage/usr/libexec/exponential-app-upgrade"
 install -Dm644 "$here/app/exponential-app-upgrade.service" "$stage/usr/lib/systemd/system/exponential-app-upgrade.service"
 install -Dm644 "$here/app/exponential-app-upgrade.timer" "$stage/usr/lib/systemd/system/exponential-app-upgrade.timer"

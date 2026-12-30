@@ -1,7 +1,7 @@
 import feedbackStatesFixture from "@exp/domain-contract/fixtures/feedback-states.json" with { type: "json" }
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { FEEDBACK_STATES, markStripeSpan } from "@exp/domain-contract/feedback-mark"
+import { FEEDBACK_STATES, markBladeSpan } from "@exp/domain-contract/feedback-mark"
 
 import { Button } from "./button"
 import {
@@ -14,7 +14,7 @@ import {
   blockWindow,
   FeedbackMark,
   InlineStatus,
-  markStripePath,
+  markBladePath,
   Spinner,
   useDelayedFlag,
 } from "./feedback"
@@ -169,35 +169,32 @@ describe(`SkeletonRows`, () => {
 })
 
 describe(`FeedbackMark`, () => {
-  it(`samples a span of the stripe's cubic and draws nothing for an empty one`, () => {
-    expect(markStripePath(0, null)).toBe(``)
-    expect(markStripePath(0, [0.5, 0.5])).toBe(``)
-    const path = markStripePath(0, [0, 1])
-    expect(path.startsWith(`M -5.87 62.01`)).toBe(true)
-    expect(path.endsWith(`49.03 -6.21`)).toBe(true)
-    expect(path.split(` L `)).toHaveLength(FEEDBACK_STATES.mark.samples + 1)
+  const blades = (container: HTMLElement) =>
+    [...container.querySelectorAll(`[data-part=blade]`)].map((p) => p.getAttribute(`d`))
+  const at = (phase: number) => [0, 1].map((index) => markBladePath(index, markBladeSpan(index, phase)))
+
+  it(`samples a blade's visible span along both edges and draws nothing for an empty one`, () => {
+    expect(markBladePath(0, null)).toBe(``)
+    expect(markBladePath(0, [0.5, 0.5])).toBe(``)
+    const path = markBladePath(0, [0, 1])
+    expect(path.startsWith(`M 4.00 42.00`)).toBe(true)
+    expect(path.endsWith(`4.00 62.00 Z`)).toBe(true)
+    expect(path.split(` L `)).toHaveLength((FEEDBACK_STATES.mark.samples + 1) * 2)
   })
 
-  it(`starts on the plain disc and cuts at the fixture's stripe width`, () => {
+  it(`starts on the faint logo alone`, () => {
     mockReducedMotion(false)
     const { container } = render(<FeedbackMark size={40} />)
     const svg = container.querySelector(`[data-slot=feedback-mark]`)!
     expect(svg.getAttribute(`width`)).toBe(`40`)
-    const paths = [...svg.querySelectorAll(`mask path`)]
-    expect(paths).toHaveLength(3)
-    expect(paths.map((p) => p.getAttribute(`d`))).toEqual(
-      [0, 1, 2].map((index) => markStripePath(index, markStripeSpan(index, 0)))
-    )
-    expect(paths[0]!.getAttribute(`stroke-width`)).toBe(String(FEEDBACK_STATES.mark.stripeWidth))
+    expect(svg.querySelector(`[data-part=logo]`)!.getAttribute(`opacity`)).toBe(String(FEEDBACK_STATES.mark.trackOpacity))
+    expect(blades(container)).toEqual([``, ``])
   })
 
   it(`freezes one frame of the loop at a given phase`, () => {
     mockReducedMotion(false)
     const { container } = render(<FeedbackMark phase={0.3} />)
-    const paths = [...container.querySelectorAll(`mask path`)]
-    expect(paths.map((p) => p.getAttribute(`d`))).toEqual(
-      [0, 1, 2].map((index) => markStripePath(index, markStripeSpan(index, 0.3)))
-    )
+    expect(blades(container)).toEqual(at(0.3))
   })
 
   it(`is the static logo under reduce motion`, () => {
@@ -205,10 +202,8 @@ describe(`FeedbackMark`, () => {
     const { container } = render(<FeedbackMark />)
     const svg = container.querySelector(`[data-slot=feedback-mark]`)!
     expect(svg.getAttribute(`data-static`)).toBe(`true`)
-    const paths = [...svg.querySelectorAll(`mask path`)]
-    expect(paths.map((p) => p.getAttribute(`d`))).toEqual(
-      [0, 1, 2].map((index) => markStripePath(index, [0, 1]))
-    )
+    expect(svg.querySelector(`[data-part=logo]`)!.getAttribute(`opacity`)).toBeNull()
+    expect(blades(container)).toEqual([])
   })
 })
 
