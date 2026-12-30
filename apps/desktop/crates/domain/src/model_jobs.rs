@@ -363,6 +363,39 @@ pub fn view(ctx: &Context) -> Vec<ModelJobRow> {
         .collect()
 }
 
+/// The event a row's Select fires: `{job}`, the option's key as its value.
+pub const EVENT_PICK: &str = "modelJob";
+
+/// A row as genUI: the job, its picker at the end. Its value is bound at
+/// `/jobs/<job>`.
+pub fn row_node(row: &ModelJobRow) -> Value {
+    let id = row.job.id();
+    let options: Vec<Value> = row
+        .options
+        .iter()
+        .map(|option| {
+            let mut node = serde_json::json!({ "label": option.label, "value": option.key });
+            if let Some(description) = &option.description {
+                node["description"] = description.as_str().into();
+                node["selectedLabel"] = format!("{} · {description}", option.label).into();
+            }
+            node
+        })
+        .collect();
+    let mut props = serde_json::json!({ "title": row.title, "icon": row.icon });
+    if let Some(subtitle) = &row.subtitle {
+        props["subtitle"] = subtitle.as_str().into();
+    }
+    serde_json::json!({
+        "id": format!("model_job_{id}"), "component": "Row", "props": props,
+        "slots": { "trailing": {
+            "id": format!("model_job_{id}_pick"), "component": "Select", "style": { "width": 280 },
+            "props": { "name": format!("model_job_{id}"), "value": { "@path": format!("/jobs/{id}") }, "options": options },
+            "on": { "change": { "event": { "name": EVENT_PICK, "context": { "job": id } } } },
+        } },
+    })
+}
+
 // ---- what a job runs on ---------------------------------------------------
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]

@@ -1,17 +1,16 @@
 //! #AOS-1: `settings:computer-use`, this computer's one Computer use switch
-//! (settings.json `computer_use`, no device row: it works with no account),
-//! the model its screen-driving runs use and the work screen. With
+//! (settings.json `computer_use`, no device row: it works with no account)
+//! and the work screen; its model is the Models page's. With
 //! Exponential connected, the daemon's beat carries the change to the
 //! person's devices (`launch_defaults::reconcile_local`).
 
 use std::path::{Path, PathBuf};
 
 use api::bus::DocEvent;
-use coding::{choices, CodingAgent};
 use domain::work_screen;
 use serde_json::{json, Value};
 
-use super::{edit_settings, options, picked, Page, Shared};
+use super::{edit_settings, picked, Page, Shared};
 
 pub const KEY: &str = "settings:computer-use";
 pub const SURFACE: &str = "settings-computer-use";
@@ -63,8 +62,6 @@ impl Page for ComputerUse {
         let stored = settings.computer_use_display_id.as_deref();
         let data = json!({
             "on": settings.computer_use,
-            "model": settings.computer_use_model,
-            "models": options(choices::model_choices_for(CodingAgent::Claude)),
             "screen": work_screen::work_screen_picker_key(stored),
             "screens": screens(shared, stored),
         });
@@ -73,9 +70,6 @@ impl Page for ComputerUse {
             {"id": "computer_use_row", "component": "Row", "props": {"title": "Computer use"}, "slots": {"trailing":
                 {"id": "computer_use", "component": "Switch", "props": {"label": "", "name": "computerUse", "checked": {"@path": "/on"}},
                     "on": {"change": {"event": {"name": "computerUse"}}}}}},
-            {"id": "computer_use_model", "component": "Select", "visible": {"@path": "/on"},
-                "props": {"label": "Model", "name": "computerUseModel", "triggerVariant": "row", "value": {"@path": "/model"}, "options": {"@path": "/models"}},
-                "on": {"change": {"event": {"name": "computerUseModel"}}}},
             {"id": "work_screen", "component": "Select", "visible": {"@path": "/on"},
                 "props": {"label": "Work screen", "name": "workScreen", "triggerVariant": "row", "value": {"@path": "/screen"}, "options": {"@path": "/screens"}},
                 "on": {"change": {"event": {"name": "workScreen"}}}},
@@ -89,10 +83,6 @@ impl Page for ComputerUse {
             ("computerUse", Value::Bool(on)) => {
                 let on = *on;
                 edit_settings(&self.dir, |settings| settings.computer_use = on)
-            }
-            ("computerUseModel", Value::String(model)) if choices::model_choices_for(CodingAgent::Claude).iter().any(|(_, choice)| choice == model) => {
-                let model = model.clone();
-                edit_settings(&self.dir, |settings| settings.computer_use_model = model)
             }
             // Only a screen the page offers (a stale or forged pick is dropped).
             ("workScreen", Value::String(key)) if offered(shared, &self.dir, key) => {

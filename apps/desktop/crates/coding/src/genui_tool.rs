@@ -226,11 +226,16 @@ pub fn logins(report: &DoctorReport, settings: &Settings, data_dir: &Path) -> Ve
         .collect()
 }
 
+/// The local models this computer has our adapter for.
+pub fn locals(data_dir: &Path) -> Vec<LocalHere> {
+    genui_local::weights::list(data_dir).into_iter().map(|(id, installed)| LocalHere { id, installed }).collect()
+}
+
 /// What this computer can draw with: `accounts` and the local models.
 pub fn availability(accounts: Vec<AgentLogin>, data_dir: &Path) -> Availability {
     Availability {
         accounts,
-        locals: genui_local::weights::list(data_dir).into_iter().map(|(id, installed)| LocalHere { id, installed }).collect(),
+        locals: locals(data_dir),
         local_runtime: genui_local::runtime::is_ready(data_dir),
         ram_mb: genui_local::local::ram_mb(),
     }

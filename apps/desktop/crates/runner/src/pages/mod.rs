@@ -3,17 +3,18 @@
 //! ([`api::bus::daemon_socket_path`]) with the protocol it asks the app for
 //! its pages ([`api::bus::Request::Doc`] / [`api::bus::Request::DocEvent`]),
 //! so they work with no app and no Exponential account: the agents found on
-//! this computer ([`clis`]), Computer use ([`computer_use`]) and Local AI
-//! ([`local_ai`]).
+//! this computer ([`clis`]), Computer use ([`computer_use`]), Models
+//! ([`models`]) and Local AI ([`local_ai`]).
 //!
 //! A document is `{surfaceId, root, data, go, toast, dialog}` like the app's
 //! (`ui::ede_docs`): `root` = a genUI tree of catalogue components, `data` =
-//! what it binds, `toast` = the last failed write. Gpui-free: each page
+//! what it binds, `go` = the page it opens, `toast` = the last failed write. Gpui-free: each page
 //! reads its files when built and writes them on an event.
 
 pub mod clis;
 pub mod computer_use;
 pub mod local_ai;
+pub mod models;
 
 use std::{
     collections::HashMap,
@@ -37,6 +38,10 @@ pub trait Page: Send {
     /// #AOS-2: an action that failed off the host loop (a sign-in, a
     /// pairing), raised once as a toast `(title, detail)`.
     fn toast(&mut self) -> Option<(String, String)> {
+        None
+    }
+    /// The page this one opens (`settings:…`), raised once.
+    fn go(&mut self) -> Option<String> {
         None
     }
     /// The confirm the page asks for (`{seq, title, message, ok, danger}`,
@@ -115,6 +120,12 @@ pub struct Shared {
     pub doctor: Mutex<Option<coding::device_doctor::DeviceDoctor>>,
 }
 
+/// The first `seq`: above every one an earlier daemon gave out, so a shell
+/// that outlived it takes the next toast and `go`.
+fn started() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
 /// The shell asks again right after each answer: silent this long, the page
 /// is closed.
 const GONE: std::time::Duration = std::time::Duration::from_secs(api::bus::DOC_WAIT.as_secs() + 5);
@@ -122,6 +133,7 @@ const GONE: std::time::Duration = std::time::Duration::from_secs(api::bus::DOC_W
 struct Shown {
     page: Box<dyn Page>,
     asked: std::time::Instant,
+    go: Value,
     toast: Value,
 }
 
@@ -138,7 +150,7 @@ pub struct Pages {
 impl Pages {
     /// `kinds` = the host's: a sign-in registers its backend under them.
     pub fn new(dir: &Path, kinds: Kinds) -> Arc<Pages> {
-        Arc::new(Pages { dir: dir.to_path_buf(), kinds, board: DocBoard::default(), shown: Mutex::default(), seq: Mutex::new(0), shared: Arc::default() })
+        Arc::new(Pages { dir: dir.to_path_buf(), kinds, board: DocBoard::default(), shown: Mutex::default(), seq: Mutex::new(started()), shared: Arc::default() })
     }
 
     /// Answers the daemon's socket (unix; the shell is Linux-only).
@@ -152,6 +164,7 @@ impl Pages {
             clis::KEY | clis::SETTINGS_KEY | clis::ARC_KEY => Some(Box::new(clis::Clis::new(&self.dir).showing(key).with_kinds(self.kinds.clone()))),
             computer_use::KEY => Some(Box::new(computer_use::ComputerUse::new(&self.dir))),
             local_ai::KEY => Some(Box::new(local_ai::LocalAi::new(&self.dir))),
+            models::KEY => Some(Box::new(models::Models::new(&self.dir))),
             _ => None,
         }
     }
@@ -160,8 +173,11 @@ impl Pages {
         if let Some((title, detail)) = shown.page.toast() {
             shown.toast = json!({"title": title, "detail": detail, "seq": self.next_seq()});
         }
+        if let Some(go) = shown.page.go() {
+            shown.go = json!({"key": go, "seq": self.next_seq()});
+        }
         let (root, data) = shown.page.build(&self.shared);
-        let doc = json!({"surfaceId": shown.page.surface(), "root": root, "data": data, "go": null, "toast": shown.toast, "dialog": shown.page.dialog()});
+        let doc = json!({"surfaceId": shown.page.surface(), "root": root, "data": data, "go": shown.go, "toast": shown.toast, "dialog": shown.page.dialog()});
         self.board.set(key, doc);
     }
 
@@ -214,7 +230,7 @@ impl Pages {
             return true;
         }
         let Some(page) = self.open(key) else { return false };
-        let mut page = Shown { page, asked: std::time::Instant::now(), toast: Value::Null };
+        let mut page = Shown { page, asked: std::time::Instant::now(), go: Value::Null, toast: Value::Null };
         self.publish(key, &mut page);
         shown.insert(key.to_string(), page);
         true
@@ -246,13 +262,21 @@ pub fn demo_doc(key: &str) -> Value {
     let _ = eagent::accounts::profiles::link_found(store.dir(), coding::CodingAgent::Claude, Some("alex@example.com"), "now");
     let _ = edit_settings(&dir, |settings| {
         settings.computer_use = true;
-        settings.computer_use_model = "haiku".into();
     });
     let shared = Shared::default();
     let mut page: Box<dyn Page> = match key {
         clis::KEY | clis::SETTINGS_KEY | clis::ARC_KEY => Box::new(clis::Clis::new(&dir).showing(key).with_installed(vec![true, true]).with_pairing(Arc::new(DemoArc))),
         computer_use::KEY => Box::new(computer_use::ComputerUse::new(&dir)),
         local_ai::KEY => Box::new(local_ai::LocalAi::demo(&dir)),
+        models::KEY => {
+            let jobs = models::demo_jobs();
+            for job in domain::model_jobs::ModelJob::ALL {
+                if let Some(pick) = jobs.get(job) {
+                    let _ = coding::model_jobs::set(&dir, job, pick.clone());
+                }
+            }
+            Box::new(models::Models::demo(&dir))
+        }
         _ => return Value::Null,
     };
     let (root, data) = page.build(&shared);
