@@ -501,10 +501,16 @@ pub fn watch_stalls() {
     report_stalls(&crashes);
     // The environment is read here: the watchdog thread never takes its lock.
     let opted_out = config::env_opt_out();
-    let home = std::env::var("HOME").ok().filter(|home| home.len() > 1);
+    let home = home();
     let watch = stall::Watch::new(crashes, release, stall::SystemClock::new(), stall::PlatformSampler, stall::beats())
         .on_stall(Box::new(move |report| keep_stall_event(&data_dir, opted_out, home.as_deref(), report)));
     let _ = std::thread::Builder::new().name("exp-stall-watchdog".into()).spawn(move || watch.run());
+}
+
+/// The person's home directory, as a stall event shortens it to `~`. Not
+/// `$HOME`: Windows has none.
+pub fn home() -> Option<String> {
+    dirs::home_dir().and_then(|home| home.into_os_string().into_string().ok()).filter(|home| home.len() > 1)
 }
 
 /// The next start's log line for every stall file no start reported yet;

@@ -10150,6 +10150,7 @@ version = "0.14.225"
 dependencies = [
  "backtrace",
  "crash-monitor",
+ "dirs 6.0.0",
  "exp-http",
  "framehop",
  "libc",
@@ -13944,6 +13945,7 @@ name = "terminal"
 version = "0.14.225"
 dependencies = [
  "anyhow",
+ "dirs 6.0.0",
  "eagent",
  "flume 0.11.1",
  "gpui-pre",
