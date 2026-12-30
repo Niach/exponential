@@ -713,6 +713,237 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(fake.dispatches).toEqual([])
   })
 
+  // #EXP-3000 (merge-train.json `approval`).
+  describe(`an approval is for one commit`, () => {
+    const push = async (id: string, number: number, sha: string) => {
+      fake.prs.get(number)!.headSha = sha
+      await db.update(pullRequestChecks).set({ headSha: sha, status: `completed`, conclusion: `success` }).where(eq(pullRequestChecks.pullRequestId, id))
+    }
+    const ask = async (mergeMode: `approval` | `auto` = `approval`) => {
+      const w = await world()
+      await db.update(teams).set({ mergeMode }).where(eq(teams.id, w.teamId))
+      const a = await w.pr(212)
+      await w.idle()
+      return { ...w, a }
+    }
+    const waits = { mergeState: `checks`, mergeWait: `approval` }
+
+    it(`the approved commit is tested; a push before that asks again, and a new approval goes on`, async () => {
+      const w = await ask()
+      await gateRunning(w.a)
+      await worker.approvePullRequest(w.a)
+      await worker.drainMergeTrainEdges()
+      await push(w.a, 212, `pushed`)
+      await pass(w.repoId)
+      expect(fake.dispatches).toEqual([])
+      expect(await prRow(w.a)).toMatchObject(waits)
+      await worker.approvePullRequest(w.a)
+      await worker.drainMergeTrainEdges()
+      await pass(w.repoId)
+      expect(fake.dispatches.flatMap((d) => d.units.flatMap((u) => u.prs.map((p) => p.head_sha)))).toEqual([`pushed`])
+    })
+
+    it(`a push while the train tests it asks again and never lands`, async () => {
+      const w = await ask()
+      await worker.approvePullRequest(w.a)
+      await worker.drainMergeTrainEdges()
+      expect(await prRow(w.a)).toMatchObject({ mergeState: `testing` })
+      await push(w.a, 212, `pushed`)
+      await worker.onPullRequestPush(w.a)
+      await worker.drainMergeTrainEdges()
+      await pass(w.repoId)
+      expect(fake.dispatches).toHaveLength(1)
+      expect(await prRow(w.a)).toMatchObject({ ...waits, state: `open` })
+    })
+
+    it(`a push between the pass's own reads is not composed`, async () => {
+      const w = await ask()
+      await worker.approvePullRequest(w.a)
+      await worker.drainMergeTrainEdges()
+      await db.update(pullRequests).set({ mergeState: `checks` }).where(eq(pullRequests.id, w.a))
+      fake.dispatches.length = 0
+      // Readiness sees the approved commit, the composing read the new one.
+      const real = fake.prs.get(212)!
+      let reads = 0
+      fake.prs.set(212, new Proxy(real, { get: (pr, key) => (key === `headSha` ? (++reads > 1 ? `pushed` : pr.headSha) : pr[key as keyof typeof pr]) }))
+      await db.update(pullRequests).set({ mergeState: `queued`, mergeTrainId: null }).where(eq(pullRequests.id, w.a))
+      await db.delete(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+      await pass(w.repoId)
+      expect(reads).toBeGreaterThan(1)
+      expect(fake.dispatches).toEqual([])
+      expect((await prRow(w.a)).mergeState).not.toBe(`testing`)
+    })
+
+    it(`the person may name the commit they saw; another newest one is refused`, async () => {
+      const w = await ask()
+      await push(w.a, 212, `pushed`)
+      await expect(worker.approvePullRequest(w.a, { headSha: `head-212` })).rejects.toMatchObject({ code: `CONFLICT`, message: `#212 has new commits. Look at them, then approve again.` })
+      expect(await prRow(w.a)).toMatchObject({ mergeApprovedAt: null, mergeApprovedHead: null })
+      await worker.approvePullRequest(w.a, { headSha: `pushed` })
+      expect(await prRow(w.a)).toMatchObject({ mergeApprovedHead: `pushed` })
+    })
+
+    it(`an agent's merge never approves, and goes on once a person did`, async () => {
+      const w = await ask()
+      expect(await worker.queuePullRequest(w.a)).toEqual([212])
+      await worker.drainMergeTrainEdges()
+      await pass(w.repoId)
+      expect(await prRow(w.a)).toMatchObject({ ...waits, mergeApprovedAt: null })
+      await worker.approvePullRequest(w.a)
+      expect(await worker.queuePullRequest(w.a)).toEqual([])
+      await push(w.a, 212, `pushed`)
+      expect(await worker.queuePullRequest(w.a)).toEqual([212])
+    })
+
+    it(`a new base voids it; following a landed parent keeps it`, async () => {
+      const w = await ask()
+      const top = await w.pr(213, { base: `exp/212` })
+      await db.update(pullRequests).set({ basePullRequestId: w.a }).where(eq(pullRequests.id, top))
+      await w.idle()
+      await worker.approvePullRequest(top)
+      await worker.drainMergeTrainEdges()
+      await applyPullRequestBase({ pullRequestId: top, base: `main` })
+      expect(await prRow(top)).toMatchObject({ mergeApprovedAt: null, mergeApprovedHead: null })
+      await pass(w.repoId, 2)
+      expect(fake.dispatches).toEqual([])
+      await applyPullRequestBase({ pullRequestId: top, base: `exp/212` })
+      await worker.approvePullRequest(top)
+      await db.update(pullRequests).set({ state: `merged`, mergeState: `merged`, mergedAt: new Date(), headSha: `head-212` }).where(eq(pullRequests.id, w.a))
+      await applyPullRequestBase({ pullRequestId: top, base: `main` })
+      expect(await prRow(top)).toMatchObject({ mergeApprovedHead: `head-213`, mergeApprovedParentHead: `head-212` })
+    })
+
+    it.each([
+      [`the parent landed with another commit`, { state: `merged`, headSha: `other` }],
+      [`the train composed another commit of the parent`, { state: `merged`, headSha: `head-212`, mergeHeadSha: `other` }],
+      [`the parent landed on another base`, { state: `merged`, headSha: `head-212`, base: `dev` }],
+      [`the parent was closed`, { state: `closed`, headSha: `head-212` }],
+      [`nobody knows what the parent landed`, { state: `merged`, headSha: null }],
+    ] as const)(`a new base voids it when %s, also after an older landing of that branch`, async (_name, parent) => {
+      const w = await ask()
+      const old = await w.pr(200)
+      await db.update(pullRequests).set({ head: `exp/212`, state: `merged`, mergeState: `merged`, headSha: `head-212`, mergedAt: new Date() }).where(eq(pullRequests.id, old))
+      const top = await w.pr(213, { base: `exp/212` })
+      await db.update(pullRequests).set({ basePullRequestId: w.a }).where(eq(pullRequests.id, top))
+      await w.idle()
+      await worker.approvePullRequest(top)
+      expect(await prRow(top)).toMatchObject({ mergeApprovedParentHead: `head-212` })
+      await db.update(pullRequests).set(parent).where(eq(pullRequests.id, w.a))
+      await applyPullRequestBase({ pullRequestId: top, base: `main` })
+      expect(await prRow(top)).toMatchObject({ mergeApprovedAt: null, mergeApprovedHead: null, mergeApprovedParentHead: null })
+    })
+
+    it(`a parent merged outside the train, or landed before the approval, lets nothing follow`, async () => {
+      const { applyPullRequestMerged } = await import(`@/lib/integrations/pr-sync`)
+      const w = await ask()
+      const top = await w.pr(213, { base: `exp/212` })
+      const under = { base: `exp/212`, basePullRequestId: w.a }
+      await db.update(pullRequests).set(under).where(eq(pullRequests.id, top))
+      await w.idle()
+      await worker.approvePullRequest(top)
+      expect(await prRow(top)).toMatchObject({ mergeApprovedParentHead: `head-212` })
+      // Composed once at that head, rewritten since, merged on the forge.
+      await db.update(pullRequests).set({ mergeHeadSha: `head-212`, headSha: null }).where(eq(pullRequests.id, w.a))
+      await applyPullRequestMerged({ pullRequestId: w.a })
+      await applyPullRequestBase({ pullRequestId: top, base: `main` })
+      expect(await prRow(top)).toMatchObject({ mergeApprovedAt: null, mergeApprovedHead: null })
+      // Approved while it still sits on the landed branch.
+      await db.update(pullRequests).set(under).where(eq(pullRequests.id, top))
+      await db.update(pullRequests).set({ headSha: `head-212` }).where(eq(pullRequests.id, w.a))
+      Object.assign(fake.prs.get(212)!, { state: `closed`, merged: true })
+      await worker.approvePullRequest(top)
+      expect(await prRow(top)).toMatchObject({ mergeApprovedHead: `head-213`, mergeApprovedParentHead: null })
+      await applyPullRequestBase({ pullRequestId: top, base: `main` })
+      expect(await prRow(top)).toMatchObject({ mergeApprovedAt: null, mergeApprovedHead: null })
+    })
+
+    it(`an API key never approves where a person has to; a signed-in app does`, async () => {
+      const { pullRequestsRouter } = await import(`@/lib/trpc/pull-requests`)
+      const w = await ask()
+      const as = (token: string) =>
+        pullRequestsRouter.createCaller({ session: { user: { id: w.owner }, session: { id: token, token } }, db, request: new Request(`http://x.test`) } as never)
+      await expect(as(`expu_${id8()}`).merge({ pullRequestId: w.a })).rejects.toMatchObject({ code: `FORBIDDEN` })
+      expect(await prRow(w.a)).toMatchObject({ mergeApprovedAt: null, mergeApprovedHead: null })
+      await as(id8()).merge({ pullRequestId: w.a })
+      expect(await prRow(w.a)).toMatchObject({ mergeApprovedHead: `head-212` })
+      await db.update(teams).set({ mergeMode: `auto` }).where(eq(teams.id, w.teamId))
+      await expect(as(`expu_${id8()}`).merge({ pullRequestId: w.a })).resolves.toMatchObject({ queued: true })
+    })
+
+    it(`a stack approved as a whole lands as a whole`, async () => {
+      const w = await ask()
+      const mid = await w.pr(213, { base: `exp/212` })
+      const top = await w.pr(214, { base: `exp/213` })
+      await db.update(pullRequests).set({ basePullRequestId: w.a }).where(eq(pullRequests.id, mid))
+      await db.update(pullRequests).set({ basePullRequestId: mid }).where(eq(pullRequests.id, top))
+      await w.idle()
+      await worker.approvePullRequest(top, { stack: true })
+      // The bottom lands first, then each one that moves onto its base.
+      for (const [id, child] of [[w.a, mid], [mid, top]] as const) {
+        const head = (await prRow(id)).mergeApprovedHead
+        await db.update(pullRequests).set({ state: `merged`, mergeState: `merged`, mergeHeadSha: head, mergedAt: new Date() }).where(eq(pullRequests.id, id))
+        await applyPullRequestBase({ pullRequestId: child, base: `main` })
+        expect((await prRow(child)).mergeApprovedHead).toBeTruthy()
+      }
+    })
+
+    it(`a Merge now is for the commit it was asked for, also when that could not be read`, async () => {
+      const w = await ask()
+      const pr = fake.prs.get(212)!
+      await gateRunning(w.a)
+      fake.prs.delete(212)
+      await worker.mergeNowPullRequest(w.a, { by: w.owner })
+      fake.prs.set(212, pr)
+      await push(w.a, 212, `pushed`)
+      await worker.drainMergeTrainEdges()
+      await pass(w.repoId, 3)
+      expect(fake.dispatches).toEqual([])
+      expect(await prRow(w.a)).toMatchObject({ ...waits, mergeNow: false })
+      // Asked for the commit that is there: it lands.
+      await worker.mergeNowPullRequest(w.a, { by: w.owner })
+      await worker.drainMergeTrainEdges()
+      await pass(w.repoId, 2)
+      expect((await prRow(w.a)).mergeState).toBe(`merged`)
+    })
+
+    it(`a team that asks for approvals from now on is asked for what is testing too`, async () => {
+      const w = await ask(`auto`)
+      await pass(w.repoId)
+      expect((await prRow(w.a)).mergeState).toBe(`testing`)
+      await db.update(teams).set({ mergeMode: `approval` }).where(eq(teams.id, w.teamId))
+      await pass(w.repoId, 3)
+      expect(await prRow(w.a)).toMatchObject({ ...waits, state: `open` })
+      expect(fake.closed).toEqual([])
+    })
+
+    it(`a queued PR pushed since gives up its place while its opener still works`, async () => {
+      const w = await ask()
+      await worker.approvePullRequest(w.a)
+      await worker.drainMergeTrainEdges()
+      await db.update(pullRequests).set({ mergeState: `queued`, mergeTrainId: null }).where(eq(pullRequests.id, w.a))
+      await db.delete(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+      fake.dispatches.length = 0
+      await push(w.a, 212, `pushed`)
+      await db.update(sessions).set({ status: `running`, busy: true }).where(eq(sessions.id, w.children[212]!))
+      await pass(w.repoId)
+      expect((await prRow(w.a)).mergeState).toBe(`checks`)
+      expect(fake.dispatches).toEqual([])
+    })
+
+    it(`an unreadable commit is never approved, and an automatic team notices nothing`, async () => {
+      const w = await ask()
+      const pr = fake.prs.get(212)!
+      fake.prs.delete(212)
+      await expect(worker.approvePullRequest(w.a)).rejects.toMatchObject({ code: `BAD_GATEWAY` })
+      fake.prs.set(212, pr)
+      await db.update(teams).set({ mergeMode: `auto` }).where(eq(teams.id, w.teamId))
+      await push(w.a, 212, `pushed`)
+      await pass(w.repoId)
+      expect(fake.dispatches).toHaveLength(1)
+      expect(await prRow(w.a)).toMatchObject({ mergeState: `testing`, mergeApprovedHead: null })
+    })
+  })
+
   // merge-train.json HELD WAKE (Danny: PRs never need a person): a Hold is a
   // waking line for its agent; no card, nothing under Needs you.
   it(`a hold wakes its opener with the note and never posts a card`, async () => {

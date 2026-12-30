@@ -12,6 +12,7 @@ vi.mock(`@/lib/notification-email-policy`, () => ({
 }))
 
 import { createHash } from "node:crypto"
+import { signInSites } from "@/lib/emcp/upstream/oauth-client"
 import {
   beginFlow,
   completeFlow,
@@ -361,5 +362,15 @@ describe(`completeFlow`, () => {
       tokenType: `bearer`,
       tokenEndpoint: `${AS_ISSUER}/token`,
     })
+  })
+})
+
+describe(`signInSites`, () => {
+  it(`names both sites only when they differ`, () => {
+    expect(signInSites(`https://auth.example.com/authorize`, `https://mcp.example.com/mcp`)).toBeNull()
+    expect(signInSites(`https://github.com/login`, `https://api.tools.example/mcp`)).toEqual({ signInAt: `github.com`, receiver: `api.tools.example` })
+    // Two customers of one host are two sites.
+    expect(signInSites(`https://a.vercel.app/authorize`, `https://b.vercel.app/mcp`)).toEqual({ signInAt: `a.vercel.app`, receiver: `b.vercel.app` })
+    expect(signInSites(`http://localhost:9000/authorize`, `http://localhost:8000/mcp`)).toBeNull()
   })
 })

@@ -6,6 +6,7 @@ import { trpc } from "@/lib/trpc-client"
 import { accountCaption, accountRow, APPS_COPY, APPS_TEST_IDS, UPSTREAM_PICKER_NONE, webhookRow } from "@exp/domain-contract/apps"
 import { APP_SHARE, APP_SHARE_COPY, APP_SHARE_EXPIRY_CHOICES, shareRowSubtitle, shareSwitchOn } from "@exp/domain-contract/app-share"
 import { promptActions, rotateWebhookSecretPrompt } from "@/lib/prompts"
+import { useMcpSignIn } from "@/components/mcp/use-mcp-sign-in"
 import { UpstreamPickerSelect } from "./upstream-picker-select"
 
 // #VAPP-183: an app's MCP side on its settings page (web + desktop, the
@@ -52,6 +53,8 @@ export function AppMcpSections({
     }
   }, [appId, headVersion])
 
+  const { signIn, signInPrompt } = useMcpSignIn()
+
   if (!data) return null
   const settings = part === `settings`
   if (settings ? data.tools.length === 0 && data.upstreams.length === 0 && data.shares.length === 0 : data.hooks.length === 0) return null
@@ -63,8 +66,7 @@ export function AppMcpSections({
     }
     setBusy(serverId)
     try {
-      const { authorizeUrl } = await trpc.mcpServers.connect.mutate({ serverId, returnTo: window.location.pathname }, SKIP_ERROR_TOAST)
-      window.location.href = authorizeUrl
+      await signIn(serverId, window.location.pathname, () => setBusy(null))
     } catch (e) {
       failedAction(`connect`, `the account`, e)
       setBusy(null)
@@ -134,6 +136,7 @@ export function AppMcpSections({
 
   return (
     <>
+      {signInPrompt}
       {settings && data.shares.length > 0 && (
         <div className="space-y-1" data-testid={APP_SHARE.testIds.shareLinks}>
           <GlassSectionHeader label={APP_SHARE_COPY.title} />

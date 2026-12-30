@@ -243,6 +243,8 @@ describe(`sessions allowlist`, () => {
     )
     expect(PULL_REQUEST_COLUMNS).not.toContain(`merge_ready_at`)
     expect(PULL_REQUEST_COLUMNS).not.toContain(`merge_approved_at`)
+    expect(PULL_REQUEST_COLUMNS).not.toContain(`merge_approved_head`)
+    expect(PULL_REQUEST_COLUMNS).not.toContain(`merge_approved_parent_head`)
     expect(PULL_REQUEST_COLUMNS).not.toContain(`merge_now_by`)
     expect(PULL_REQUEST_COLUMNS).not.toContain(`merge_now_red`)
   })

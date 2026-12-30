@@ -67,7 +67,7 @@ type Tx = Parameters<
 // row locks here: demote and remove would otherwise lock target-row-then-
 // owner-rows in opposite member order and deadlock. xact-scoped — released
 // at commit.
-async function lockTeamMembers(tx: Tx, teamId: string): Promise<void> {
+export async function lockTeamMembers(tx: Tx, teamId: string): Promise<void> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext(${`team_members:${teamId}`}))`
   )
