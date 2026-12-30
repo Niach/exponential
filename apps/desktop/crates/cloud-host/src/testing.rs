@@ -23,7 +23,9 @@ pub struct FakePlatform {
     fail_api: Mutex<Option<String>>,
     fail_exec: Mutex<Option<(String, String)>>,
     next_pid: Mutex<u32>,
-    /// Commands starting with this block until it is released.
+    /// How often the box was rebooted.
+    boots: Mutex<u32>,
+    /// Commands and API calls starting with this block until it is released.
     hold: Mutex<Option<String>>,
     released: Condvar,
     held: AtomicBool,
@@ -54,6 +56,10 @@ impl FakePlatform {
     pub fn fail_exec(&self, prefix: &str, err: &str) {
         *self.fail_exec.lock().unwrap() = Some((prefix.into(), err.into()));
     }
+    /// Every pid is another process from now on.
+    pub fn reboot(&self) {
+        *self.boots.lock().unwrap() += 1;
+    }
     pub fn hold_exec(&self, prefix: &str) {
         self.held.store(false, Ordering::SeqCst);
         *self.hold.lock().unwrap() = Some(prefix.into());
@@ -65,12 +71,22 @@ impl FakePlatform {
     /// Until a command is blocked by [`FakePlatform::hold_exec`].
     pub async fn wait_held(&self) {
         for _ in 0..1000 {
-            if self.held.load(Ordering::SeqCst) {
+            if self.is_held() {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("no command reached the hold");
+    }
+    pub fn is_held(&self) -> bool {
+        self.held.load(Ordering::SeqCst)
+    }
+    fn block_on_hold(&self, line: &str) {
+        let mut hold = self.hold.lock().unwrap();
+        while hold.as_ref().is_some_and(|p| line.starts_with(p.as_str())) {
+            self.held.store(true, Ordering::SeqCst);
+            hold = self.released.wait(hold).unwrap();
+        }
     }
     fn push(&self, line: String) {
         self.log.lock().unwrap().push(line);
@@ -81,12 +97,7 @@ impl Platform for FakePlatform {
     fn exec(&self, cmd: &Cmd) -> Result<String> {
         let line = cmd.to_string();
         self.push(line.clone());
-        let mut hold = self.hold.lock().unwrap();
-        while hold.as_ref().is_some_and(|p| line.starts_with(p.as_str())) {
-            self.held.store(true, Ordering::SeqCst);
-            hold = self.released.wait(hold).unwrap();
-        }
-        drop(hold);
+        self.block_on_hold(&line);
         if let Some((prefix, err)) = &*self.fail_exec.lock().unwrap() {
             if line.starts_with(prefix.as_str()) {
                 bail!("{err}");
@@ -127,6 +138,7 @@ impl Platform for FakePlatform {
             Some(b) => format!("{method} {path} {b}"),
             None => format!("{method} {path}"),
         });
+        self.block_on_hold(&format!("{method} {path}"));
         if self.fail_api.lock().unwrap().as_deref() == Some(path) {
             bail!("firecracker {method} {path}: 400 fake failure");
         }
@@ -142,6 +154,10 @@ impl Platform for FakePlatform {
     fn kill(&self, pid: u32) -> Result<()> {
         self.push(format!("kill {pid}"));
         Ok(())
+    }
+
+    fn process_mark(&self, pid: u32) -> Option<String> {
+        Some(format!("boot{}/{pid}", self.boots.lock().unwrap()))
     }
 
     fn vsock_exchange(&self, _uds: &Path, port: u32, msg: &VsockMessage, _timeout: Duration) -> Result<VsockMessage> {
