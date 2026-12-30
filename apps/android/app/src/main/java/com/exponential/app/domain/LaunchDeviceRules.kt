@@ -50,12 +50,14 @@ object LaunchDeviceRules {
      * The machine a launcher is on: an explicit [requested] one while it is
      * still a candidate, else the person's [picked] one, else their default
      * (EXP-622), else the first candidate. Null when [devices] is empty.
+     * #EXP-2974: [only] (a device tab's own) = that candidate or none.
      */
     fun resolve(
         devices: List<SteerDevice>,
         requested: String?,
         picked: String?,
-    ): SteerDevice? = devices.firstOrNull { it.deviceId == requested }
+        only: String? = null,
+    ): SteerDevice? = if (only != null) devices.firstOrNull { it.deviceId == only } else devices.firstOrNull { it.deviceId == requested }
         ?: devices.firstOrNull { it.deviceId == picked }
         ?: devices.firstOrNull { it.isDefault }
         ?: devices.firstOrNull()

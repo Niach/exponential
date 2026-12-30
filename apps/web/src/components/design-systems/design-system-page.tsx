@@ -8,11 +8,14 @@ import {
   type DesignSystemMode,
   type DesignSystemVersionPick,
 } from "@exp/domain-contract/design-system-pages"
-import { Button, EmptyState, GlassSectionHeader, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SkeletonRows, conceptIcon } from "@exp/ui"
-import { useDesignSystemDocument, useTeamDefaultDesignSystem, type DesignSystemRow } from "@/hooks/use-design-systems"
+import { Button, EmptyState, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SkeletonRows, conceptIcon } from "@exp/ui"
+import { useDesignSystem, useDesignSystemDocument, useTeamDefaultDesignSystem, type DesignSystemRow } from "@/hooks/use-design-systems"
+import { useTeamBySlug } from "@/hooks/use-team-data"
 import { failedAction } from "@/lib/action-error"
-import { DesignSystemIcon, DesignSystemMenu } from "./design-systems-list"
+import { DesignSystemFrame, DesignSystemIcon } from "./design-system-frame"
+import { DesignSystemMenu } from "./design-systems-list"
 import { DesignSystemProvenance, DesignSystemSpecimens, ModeSwitch } from "./specimen"
+import { pageTitle, usePageTitle } from "@/lib/page-title"
 
 // #EXP-2329 (fixtures/design-system-pages.json SPECIMEN PAGE): one design
 // system: Edit + the `…`, the version Select and Light/Dark, the component
@@ -21,7 +24,28 @@ import { DesignSystemProvenance, DesignSystemSpecimens, ModeSwitch } from "./spe
 
 const EditIcon = conceptIcon(`ui-edit`)
 
-export function DesignSystemPage({ system, teamId, teamSlug }: { system: DesignSystemRow; teamId: string; teamSlug: string }) {
+/** The route's page: the synced system, its skeleton, or not found (deleted
+ *  or not readable). */
+export function DesignSystemRoutePage({ teamSlug, designSystemId }: { teamSlug: string; designSystemId: string }) {
+  const navigate = useNavigate()
+  const team = useTeamBySlug(teamSlug)
+  const { system: row, isReady } = useDesignSystem(designSystemId)
+  const system = row && team && row.teamId === team.id ? row : null
+  usePageTitle(system ? pageTitle(system.name, COPY.title) : undefined)
+  const toList = () => void navigate({ to: `/t/$teamSlug/design-systems`, params: { teamSlug } })
+  if (team && system) return <DesignSystemPage system={system} teamId={team.id} teamSlug={teamSlug} onBackFallback={toList} />
+  return (
+    <DesignSystemFrame title={COPY.title} onBackFallback={toList} testId={TEST_IDS.page}>
+      {team && isReady ? (
+        <EmptyState icon={DesignSystemIcon} title="Design system not found" size="list" />
+      ) : (
+        <SkeletonRows rowHeight={52} />
+      )}
+    </DesignSystemFrame>
+  )
+}
+
+export function DesignSystemPage({ system, teamId, teamSlug, onBackFallback }: { system: DesignSystemRow; teamId: string; teamSlug: string; onBackFallback: () => void }) {
   const navigate = useNavigate()
   const teamDefaultId = useTeamDefaultDesignSystem(teamId)
   const options = useMemo(() => versionOptions(system.publishedVersion, system.draft !== null), [system.publishedVersion, system.draft])
@@ -36,10 +60,11 @@ export function DesignSystemPage({ system, teamId, teamSlug }: { system: DesignS
   const openEditor = () =>
     void navigate({ to: `/t/$teamSlug/design-system-editor/$designSystemId`, params: { teamSlug, designSystemId: system.id } })
   return (
-    <div className="flex flex-col gap-4" data-testid={TEST_IDS.page}>
-      <GlassSectionHeader
-        label={system.name}
-        trailing={
+    <DesignSystemFrame
+      title={system.name}
+      onBackFallback={onBackFallback}
+      testId={TEST_IDS.page}
+      trailing={
           <div className="flex items-center gap-1.5">
             <Button size="sm" onClick={openEditor} data-testid={TEST_IDS.edit}>
               <EditIcon />
@@ -50,12 +75,12 @@ export function DesignSystemPage({ system, teamId, teamSlug }: { system: DesignS
               teamId={teamId}
               isDefault={teamDefaultId === system.id}
               editor={false}
-              onDeleted={() => void navigate({ to: `/t/$teamSlug/settings/design-systems`, params: { teamSlug }, replace: true })}
+              onDeleted={() => void navigate({ to: `/t/$teamSlug/design-systems`, params: { teamSlug }, replace: true })}
             />
           </div>
-        }
-      />
-      <div className="flex flex-wrap items-center gap-3">
+      }
+    >
+      <div className="flex flex-wrap items-center gap-3 max-md:justify-between">
         {options.length > 0 && version !== null && (
           <Select value={String(version)} onValueChange={(value) => setPicked(value === `draft` ? `draft` : Number(value))}>
             <SelectTrigger className="min-w-28" data-testid={TEST_IDS.version}>
@@ -82,6 +107,6 @@ export function DesignSystemPage({ system, teamId, teamSlug }: { system: DesignS
       ) : (
         <EmptyState icon={DesignSystemIcon} title={COPY.empty} size="list" />
       )}
-    </div>
+    </DesignSystemFrame>
   )
 }

@@ -35,7 +35,6 @@ export type SettingsSectionPath =
   | `/t/$teamSlug/settings/import`
   | `/t/$teamSlug/settings/repositories`
   | `/t/$teamSlug/settings/prompts`
-  | `/t/$teamSlug/settings/design-systems`
   | `/t/$teamSlug/settings/widget`
   | `/t/$teamSlug/settings/mcp`
   | `/t/$teamSlug/settings/skills`
@@ -121,14 +120,6 @@ const SETTINGS_PAGES: Record<string, Omit<SettingsNavItem, `visible` | `children
     label: `Prompts`,
     to: `/t/$teamSlug/settings/prompts`,
     icon: conceptIcon(`nav-actions`),
-  },
-  // #EXP-2329: the team's design systems (design-system-pages.json); every
-  // member lists, edits, publishes and sets the default.
-  "design-systems": {
-    id: `design-systems`,
-    label: `Design systems`,
-    to: `/t/$teamSlug/settings/design-systems`,
-    icon: conceptIcon(`settings-design-systems`),
   },
   widget: {
     id: `widget`,
@@ -337,7 +328,7 @@ export function settingsRouteOf(pathname: string): { section: string | null; sub
 }
 
 /** The pages under a section that list rows (their sub-pages go back to them). */
-export const SETTINGS_LIST_SECTIONS = [`boards`, `agents`, `prompts`, `design-systems`, `skills`, `apps`] as const
+export const SETTINGS_LIST_SECTIONS = [`boards`, `agents`, `prompts`, `skills`, `apps`] as const
 
 /** A section's label: the settings-nav.json row's (the phones' row title AND
  *  page title) where the fixture has it, else SETTINGS_NAV's (the group label

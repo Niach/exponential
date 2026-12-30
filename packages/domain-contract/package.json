@@ -21,6 +21,7 @@
     "./exp-tool-group": "./src/exp-tool-group.ts",
     "./entity-preview": "./src/entity-preview.ts",
     "./diff-tree": "./src/diff-tree.ts",
+    "./diff-viewed": "./src/diff-viewed.ts",
     "./work-card": "./src/work-card.ts",
     "./pr-checks": "./src/pr-checks.ts",
     "./check-name": "./src/check-name.ts",

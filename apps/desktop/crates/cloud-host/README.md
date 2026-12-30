@@ -53,7 +53,11 @@ VM's commands run in the order they came, up to four VMs side by side. A VM
 that is busy with a long job is reported with its last saved state and meters.
 A command that had not started when its connection ended is dropped. The
 scheduler asks again for what follows from the device's state (create, suspend,
-resume, the regular jobs), but not for a person's reset, delete or restart.
+resume, the regular jobs).
+
+A create, restore or reset that ends in an error, or that a restart of the
+daemon cut off, leaves the VM `failed`. The daemon does nothing with it by
+itself: its disk and backups stay until the server sends the next command.
 
 ## Abuse controls (#EXP-2367)
 

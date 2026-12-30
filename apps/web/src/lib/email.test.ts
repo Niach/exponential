@@ -204,7 +204,7 @@ describe(`sendEmail over the SES transport (mocked)`, () => {
 
 describe(`sendEmailChangedNoticeEmail (the OLD address hears of the change)`, () => {
   it(`mails the old address a plain notice naming the new one`, async () => {
-    const email = await importEmail({ AWS_SES_REGION: `eu-central-1` })
+    const email = await importEmail({ AWS_SES_REGION: `eu-central-1`, EMAIL_REPLY_TO: `support@example.com` })
     const result = await email.sendEmailChangedNoticeEmail({
       to: `old@example.com`,
       newEmail: `new@example.com`,
@@ -212,13 +212,22 @@ describe(`sendEmailChangedNoticeEmail (the OLD address hears of the change)`, ()
     expect(result.delivered).toBe(true)
     const input = sesCallInput()
     expect(input.Destination.ToAddresses).toEqual([`old@example.com`])
-    expect(input.Content.Simple.Subject.Data).toBe(`Your Exponential sign-in email changed`)
+    expect(input.Content.Simple.Subject.Data).toBe(`Your sign-in email changed`)
     expect(input.Content.Simple.Body.Text.Data).toBe(
-      `Your Exponential sign-in email changed to new@example.com. If this was not you, contact support.`
+      `You now sign in to Exponential with new@example.com. All other devices were signed out.\n\nIf this wasn't you, contact support@example.com.`
     )
     expect(input.Content.Simple.Body.Html.Data).toContain(`new@example.com`)
     // No link: a session leak cannot turn the notice into a phishing hook.
     expect(input.Content.Simple.Body.Html.Data).not.toContain(`href=`)
+  })
+
+  it.each([
+    [{ CLOUD_INSTANCE: `true` }, `contact support@exponential.at.`],
+    [{}, `contact the person who runs your server.`],
+  ])(`names whom to ask without a reply address: %j`, async (env, whom) => {
+    const email = await importEmail({ AWS_SES_REGION: `eu-central-1`, ...env })
+    await email.sendEmailChangedNoticeEmail({ to: `old@example.com`, newEmail: `new@example.com` })
+    expect(sesCallInput().Content.Simple.Body.Text.Data).toContain(whom)
   })
 
   it(`is a no-op without a transport`, async () => {

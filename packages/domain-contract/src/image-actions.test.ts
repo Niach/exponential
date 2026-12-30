@@ -8,6 +8,7 @@ import {
   imageSourceAllowed,
   pressMenu,
   shareFileName,
+  unavailableText,
   type ImageInput,
 } from "./image-actions"
 
@@ -41,6 +42,14 @@ describe(`shareFileName`, () => {
   for (const c of fixture.shareNameCases) {
     it(`${JSON.stringify(c.name)}: ${c.$why}`, () => {
       expect(shareFileName(c.name)).toBe(c.expected)
+    })
+  }
+})
+
+describe(`unavailableText`, () => {
+  for (const c of fixture.unavailableCases) {
+    it(`${JSON.stringify(c.alt)}: ${c.$why}`, () => {
+      expect(unavailableText(c.alt)).toBe(c.expected)
     })
   }
 })

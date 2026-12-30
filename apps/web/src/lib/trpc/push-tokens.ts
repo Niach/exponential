@@ -1,5 +1,7 @@
 import { z } from "zod"
+import { TRPCError } from "@trpc/server"
 import { and, eq } from "drizzle-orm"
+import { holdSignInInTx } from "@/lib/auth/device-sign-ins"
 import { router, authedProcedure, standingProcedure } from "@/lib/trpc"
 import { fcmTokens, liveActivityFollows, sessions } from "@/db/schema"
 import { kickLiveActivities } from "@/lib/integrations/live-activities"
@@ -52,28 +54,32 @@ export const pushTokensRouter = router({
       // is gone are swept by the send path, and rows that stop being re-registered age out via the
       // staleness sweep (lib/fcm-token-sweep.ts) so a departed account's
       // pushes can never leak to the device indefinitely.
-      await ctx.db
-        .insert(fcmTokens)
-        .values({
-          userId,
-          token: input.token,
-          platform: input.platform,
-          relayCapability: input.capability,
-          pushPublicKey: input.pushPublicKey,
-          liveActivities: Boolean(input.liveActivities),
-        })
-        .onConflictDoUpdate({
-          target: [fcmTokens.token, fcmTokens.userId],
-          // The registration describes what the running build can open, so a
-          // re-register replaces the capability, key and Live Activities flag.
-          set: {
+      const signInId = ctx.session.session?.id
+      await ctx.db.transaction(async (tx) => {
+        if (signInId && !(await holdSignInInTx(tx, userId, signInId))) throw new TRPCError({ code: `UNAUTHORIZED` })
+        await tx
+          .insert(fcmTokens)
+          .values({
+            userId,
+            token: input.token,
             platform: input.platform,
             relayCapability: input.capability,
             pushPublicKey: input.pushPublicKey,
             liveActivities: Boolean(input.liveActivities),
-            updatedAt: new Date(),
-          },
-        })
+          })
+          .onConflictDoUpdate({
+            target: [fcmTokens.token, fcmTokens.userId],
+            // The registration describes what the running build can open, so a
+            // re-register replaces the capability, key and Live Activities flag.
+            set: {
+              platform: input.platform,
+              relayCapability: input.capability,
+              pushPublicKey: input.pushPublicKey,
+              liveActivities: Boolean(input.liveActivities),
+              updatedAt: new Date(),
+            },
+          })
+      })
       if (input.liveActivities) kickLiveActivities([userId])
       return { ok: true }
     }),

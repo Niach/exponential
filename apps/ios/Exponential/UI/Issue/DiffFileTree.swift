@@ -19,6 +19,8 @@ struct DiffFileTree: View {
     /// The sheet's filter, already bound to its search field.
     var query: String = ""
     var selected: String?
+    /// #EXP-2975: the reader's viewed marks, one per file.
+    var viewed: [Bool] = []
     let onSelect: (String) -> Void
 
     /// Folders the reader FOLDED away — everything else is open.
@@ -90,7 +92,9 @@ struct DiffFileTree: View {
             onSelect(row.node.path)
         } label: {
             HStack(spacing: 8) {
-                if let status = files[safe: row.node.index]?.status {
+                if viewed[safe: row.node.index] == true {
+                    DiffViewedMark()
+                } else if let status = files[safe: row.node.index]?.status {
                     DiffStatusLetter(status: status)
                 }
                 Text(row.node.name)

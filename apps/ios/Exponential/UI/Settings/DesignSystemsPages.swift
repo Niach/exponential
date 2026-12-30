@@ -4,14 +4,15 @@ import GRDB
 import PhotosUI
 import SwiftUI
 
-// #EXP-2329 (fixtures/design-system-pages.json): Settings › Design systems on
-// a phone: THE LIST, THE SPECIMEN PAGE and THE IMPORT SHEET (the editor is
-// `DesignSystemEditorScreen`). Every member lists, opens, creates, edits,
-// publishes, sets the team default and deletes (no owner rule).
+// #EXP-2329 (fixtures/design-system-pages.json): the design systems on a
+// phone, pages of their own (#EXP-3001): THE LIST, THE SPECIMEN PAGE and THE
+// IMPORT SHEET (the editor is `DesignSystemEditorScreen`). Every member lists,
+// opens, creates, edits, publishes, sets the team default and deletes (no
+// owner rule).
 
 // MARK: - The list
 
-/// THE LIST (view `settings-design-systems`): ONE band `copy.title` whose
+/// THE LIST (view `settings-design-systems`): the header `copy.title` whose
 /// `copy.new` pill opens THE Menu `newMenu` (New = `designSystems.create`
 /// then its editor; the imports open THE IMPORT SHEET; a screenshot creates,
 /// sends the picture with `imports.screenshotPrompt` and opens the chat),
@@ -38,44 +39,38 @@ struct DesignSystemsListPage: View {
     @State private var busy = false
 
     var body: some View {
-        TeamSettingsPageChrome(section: .designSystems) {
-            VStack(alignment: .leading, spacing: 0) {
-                GlassSectionBand(DesignSystems.Copy.title, loading: busy) {
-                    GlassPill(DesignSystems.Copy.new, icon: AppIcons.uiAdd, mode: .action {
-                        menuOpen = true
-                    })
-                    .accessibilityIdentifier(DesignSystems.TestIds.new)
-                    // #EXP-2549: the pill opens THE New menu, so a search
-                    // for any of its entries finds it.
-                    .settingsRow(
-                        DesignSystems.Copy.newMenu["new"] ?? DesignSystems.Copy.new,
-                        description: DesignSystems.newMenu.dropFirst()
-                            .compactMap { DesignSystems.Copy.newMenu[$0] }
-                            .joined(separator: " · ")
-                    )
-                }
-                if let data {
-                    let rows = DesignSystems.listRows(data.systems.map(\.listInput), teamDefaultId: data.teamDefaultId)
-                    if rows.isEmpty {
-                        EmptyState(title: DesignSystems.Copy.empty, icon: AppIcons.settingsDesignSystems, size: .list)
-                            .padding(.vertical, 8)
-                            .settingsChrome()
-                    }
-                    ForEach(rows) { row in
-                        DesignSystemListRowView(row: row) {
-                            pushRoute(.designSystem(accountId: accountId, teamId: teamId, id: row.id))
+        ZStack {
+            AppBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let data {
+                        let rows = DesignSystems.listRows(data.systems.map(\.listInput), teamDefaultId: data.teamDefaultId)
+                        if rows.isEmpty {
+                            EmptyState(title: DesignSystems.Copy.empty, icon: AppIcons.settingsDesignSystems, size: .list)
+                                .frame(maxWidth: .infinity)
                         }
-                        .settingsRow(row.title, description: row.caption)
+                        ForEach(rows) { row in
+                            DesignSystemListRowView(row: row) {
+                                pushRoute(.designSystem(accountId: accountId, teamId: teamId, id: row.id))
+                            }
+                            if row.id != rows.last?.id { GlassDivider() }
+                        }
+                    } else {
+                        SkeletonRows(rows: 2, rowHeight: 52)
                     }
-                } else {
-                    SkeletonRows(rows: 2, rowHeight: 52)
-                        .settingsChrome()
                 }
+                .padding(16)
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(DesignSystems.TestIds.list)
-            .settingsBand()
         }
+        .pageHeader(
+            DesignSystems.Copy.title, pushed: true, glyph: .icon(AppIcons.settingsDesignSystems, color: nil)
+        ) {
+            GlassPill(DesignSystems.Copy.new, icon: AppIcons.uiAdd, size: .md, mode: .action { menuOpen = true }, enabled: !busy)
+                .fixedSize()
+                .accessibilityIdentifier(DesignSystems.TestIds.new)
+        } more: {}
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(DesignSystems.TestIds.list)
         .task(id: "\(accountId)/\(teamId)") {
             guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
             let teamId = teamId
@@ -283,8 +278,8 @@ struct DesignSystemMenuSheet: View {
 
 // MARK: - The specimen page
 
-/// THE SPECIMEN PAGE (view `settings-design-system`): the settings-style page
-/// titled by the name; trailing `copy.edit` (THE one default button, opens
+/// THE SPECIMEN PAGE (view `settings-design-system`): the page titled by the
+/// name after the palette glyph; trailing `copy.edit` (THE one default button, opens
 /// THE EDITOR) and the `…` (`detailMenu`). Body: the version Select + the
 /// mode Segmented, then the specimens (`DesignSystemSpecimenSections`) with
 /// the version's stamped theme, Sources and Extensions.
@@ -296,7 +291,6 @@ struct DesignSystemPage: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.toaster) private var toaster
-    @Environment(\.dismiss) private var dismiss
     @State private var system: DesignSystemEntity?
     @State private var isDefault = false
     @State private var missing = false
@@ -309,6 +303,8 @@ struct DesignSystemPage: View {
     @State private var pendingPick: String?
     @State private var deleteOpen = false
     @State private var deleting = false
+    /// What the header leaves the name beside back, glyph, Edit and `…`.
+    @State private var titleWidth: CGFloat = 100
 
     private var options: [DesignSystems.VersionOption] {
         guard let system else { return [] }
@@ -352,7 +348,8 @@ struct DesignSystemPage: View {
                             SkeletonRows(rows: 4, rowHeight: 52)
                         }
                     } else if missing {
-                        EmptyState(.chatNotFound)
+                        EmptyState(title: "Design system not found", icon: AppIcons.settingsDesignSystems, size: .list)
+                            .frame(maxWidth: .infinity)
                     } else {
                         SkeletonRows(rows: 4, rowHeight: 52)
                     }
@@ -360,9 +357,13 @@ struct DesignSystemPage: View {
                 .padding(16)
             }
         }
-        .pageHeader(system?.name ?? DesignSystems.Copy.title, pushed: true, glyph: nil) {
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = max(80, $0 - 276) }
+        .pageHeader(
+            system?.name ?? DesignSystems.Copy.title, pushed: true,
+            glyph: .icon(AppIcons.settingsDesignSystems, color: nil), titleWidth: titleWidth
+        ) {
             if system != nil {
-                GlassPill(DesignSystems.Copy.edit, size: .md, mode: .action {
+                GlassPill(DesignSystems.Copy.edit, icon: AppIcons.uiEdit, size: .md, mode: .action {
                     pushRoute(.designSystemEditor(accountId: accountId, teamId: teamId, id: designSystemId, tab: nil))
                 }, primary: true)
                 .fixedSize()
@@ -457,7 +458,7 @@ struct DesignSystemPage: View {
             defer { deleting = false }
             do {
                 try await deps.designSystemsApi.delete(accountId: accountId, id: designSystemId)
-                dismiss()
+                pushRoute(.designSystems(accountId: accountId, teamId: teamId))
             } catch {
                 toaster.error(FeedbackStates.Errors.title(verb: "delete", thing: "the design system"), description: error.userFacingMessage)
             }

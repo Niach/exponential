@@ -83,6 +83,9 @@ export interface WatchdogRun {
   recordsMigrated: number
   /** #VAPP-220: app automation schedules run this tick. */
   hookNoncesPruned: number
+  /** Team agents paused because their owner is no longer in the team. */
+  ownerlessPaused: number
+  orphansEnded: number
   /** #VAPP-347: app handler and record trigger runs the catch-up made. */
   appEventsCaughtUp: number
   /** EXP-2110: voice call records written from the relay's reports, or closed without one. */
@@ -1056,9 +1059,22 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
       console.error(`[watchdog] member spaces failed`, err)
       return 0
     }),
+    // A team agent whose owner is no longer in the team is paused.
+    ownerlessPaused: await import(`@/lib/agents/leaver`).then((m) => m.pauseOwnerlessAgents()).catch((err) => {
+      console.error(`[watchdog] ownerless agents failed`, err)
+      return 0
+    }),
+    // And what still runs for somebody who is not in its team any more ends.
+    orphansEnded: await import(`@/lib/agents/leaver`).then((m) => m.endOrphanedSessions()).catch((err) => {
+      console.error(`[watchdog] orphaned sessions failed`, err)
+      return 0
+    }),
     // NEW-2: the same tick fires the agents' schedules (a missed tick is
     // caught up here) and sweeps the event stream.
-    fired: await fireScheduledTriggers(now),
+    fired: await fireScheduledTriggers(now).catch((err) => {
+      console.error(`[watchdog] schedules failed`, err)
+      return 0
+    }),
     pruned: await pruneEvents(now),
     meetingPruned: await pruneExpiredMessages(now),
     meetingsStopped: await stopExpiredMeetings(now),

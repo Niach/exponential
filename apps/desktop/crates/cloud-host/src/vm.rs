@@ -57,6 +57,10 @@ pub struct VmRecord {
     pub state: VmState,
     /// The VMM's pid (ours; killed by pid only).
     pub pid: Option<u32>,
+    /// The process that pid was ([`Platform::process_mark`]): after a reboot
+    /// of the box the number may be somebody else's.
+    #[serde(default)]
+    pub pid_mark: Option<String>,
     /// The MMDS document WITHOUT the install token (never persisted).
     pub mmds: MmdsDocument,
     pub meter: Meter,
@@ -146,6 +150,9 @@ fn valid_id(id: &str) -> bool {
 
 impl Host {
     /// Load the records of a previous run (a VMM that outlived us keeps running).
+    /// A create, restore or reset it did not finish has nobody working on it
+    /// any more: `Failed`, like one that ended in an error, so the server can
+    /// ask again. Nothing else happens here; disk and backups stay as they are.
     pub fn open(cfg: HostConfig, p: Arc<dyn Platform>) -> Result<Self> {
         cfg.validate()?;
         let mut vms = BTreeMap::new();
@@ -154,7 +161,11 @@ impl Host {
             for e in std::fs::read_dir(&dir)? {
                 let path = e?.path().join("record.json");
                 if let Ok(text) = std::fs::read_to_string(&path) {
-                    let rec: VmRecord = serde_json::from_str(&text).with_context(|| format!("{}", path.display()))?;
+                    let mut rec: VmRecord = serde_json::from_str(&text).with_context(|| format!("{}", path.display()))?;
+                    if matches!(rec.state, VmState::Creating | VmState::Resetting) {
+                        log::warn!("vm {}: {:?} when the daemon stopped, now failed", rec.id, rec.state);
+                        rec.state = VmState::Failed;
+                    }
                     vms.insert(rec.id.clone(), Entry { slot: rec.slot, seen: rec.clone(), cpu_usec: None, rec: Arc::new(Mutex::new(rec)) });
                 }
             }
@@ -269,13 +280,14 @@ impl Host {
         if !self.cfg.image_dir(image_version).join("rootfs.ext4").exists() {
             bail!("image {image_version} is not on this host");
         }
-        let new_record = |slot: u32| VmRecord {
+        let record = VmRecord {
             id: id.to_string(),
             tier,
             image_version: image_version.to_string(),
-            slot,
+            slot: 0, // chosen below
             state: VmState::Creating,
             pid: None,
+            pid_mark: None,
             mmds: MmdsDocument {
                 v: CONTRACT_VERSION,
                 install_token: None,
@@ -295,8 +307,11 @@ impl Host {
             backup_at_ms: None,
         };
         // The slot is taken in the same step it is chosen in: VMs are placed
-        // side by side.
-        let (mut rec, cell) = {
+        // side by side. The record stays locked until the VM is placed: a
+        // meter tick must not save its older state over ours.
+        let cell = Arc::new(Mutex::new(record));
+        let mut rec = cell.lock().unwrap();
+        {
             let mut vms = self.vms.lock().unwrap();
             if vms.contains_key(id) {
                 bail!("vm {id} exists");
@@ -304,11 +319,9 @@ impl Host {
             let slot = (0..self.cfg.max_vms)
                 .find(|s| vms.values().all(|e| e.slot != *s))
                 .ok_or_else(|| anyhow!("no free VM slot on this host"))?;
-            let rec = new_record(slot);
-            let cell = Arc::new(Mutex::new(rec.clone()));
+            rec.slot = slot;
             vms.insert(id.to_string(), Entry { slot, rec: cell.clone(), seen: rec.clone(), cpu_usec: None });
-            (rec, cell)
-        };
+        }
         std::fs::create_dir_all(self.cfg.layout(id).vm_dir)?;
         self.save(&rec)?;
         let result = (|| -> Result<()> {
@@ -319,14 +332,12 @@ impl Host {
         if let Err(e) = result {
             rec.state = VmState::Failed;
             let _ = self.save(&rec);
-            *cell.lock().unwrap() = rec;
             return Err(e);
         }
         rec.state = VmState::Running;
         self.start_meter(&mut rec);
         self.save(&rec)?;
-        *cell.lock().unwrap() = rec.clone();
-        Ok(rec)
+        Ok(rec.clone())
     }
 
     fn new_disk(&self, rec: &VmRecord, key: Option<&Secret>) -> Result<()> {
@@ -348,8 +359,8 @@ impl Host {
         Ok(())
     }
 
-    /// Start the VMM process in a freshly staged root; returns its pid.
-    fn start_vmm(&self, rec: &VmRecord, with_snapshot: bool) -> Result<u32> {
+    /// Start the VMM process in a freshly staged root and note its pid.
+    fn start_vmm(&self, rec: &mut VmRecord, with_snapshot: bool) -> Result<()> {
         let layout = self.cfg.layout(&rec.id);
         let dev = storage::overlay_device(self.cfg.encryption, &rec.id, &layout.overlay_file());
         let numbers = match self.cfg.encryption {
@@ -361,19 +372,35 @@ impl Host {
         self.run(cmds)?;
         let rules = self.netns_rules_path(&rec.id);
         let spawn = jail::spawn(&self.cfg, &layout, Slot(rec.slot), &rec.id, &rec.tier.limits(), Some(&rules));
-        let pid = self.p.spawn(&spawn)?;
+        let mut pid = self.p.spawn(&spawn)?;
         self.p.wait_api(&layout.host(rel::API_SOCK), Duration::from_secs(10))?;
         if let Launch::Jailer { .. } = self.cfg.launch {
             // --new-pid-ns: the jailer forked; the VMM wrote its host pid here.
             let text = self.p.read_to_string(&layout.host("firecracker.pid"))?;
-            return text.trim().parse().context("firecracker.pid");
+            pid = text.trim().parse().context("firecracker.pid")?;
         }
-        Ok(pid)
+        rec.pid = Some(pid);
+        rec.pid_mark = self.p.process_mark(pid);
+        Ok(())
+    }
+
+    /// End the VMM the record names. A pid that is another process by now is
+    /// a VMM that is gone already.
+    fn end_vmm(&self, rec: &mut VmRecord) -> Result<()> {
+        if let Some(pid) = rec.pid {
+            if rec.pid_mark.is_some() && self.p.process_mark(pid) == rec.pid_mark {
+                self.p.kill(pid)?;
+            }
+        }
+        rec.pid = None;
+        rec.pid_mark = None;
+        Ok(())
     }
 
     fn cold_boot(&self, rec: &mut VmRecord, install_token: Option<&str>) -> Result<()> {
-        let pid = self.start_vmm(rec, false)?;
-        rec.pid = Some(pid);
+        self.start_vmm(rec, false)?;
+        // Known from here on, also to a daemon that starts after us.
+        self.save(rec)?;
         let layout = self.cfg.layout(&rec.id);
         let sock = layout.host(rel::API_SOCK);
         let fc = Fc { platform: &*self.p, sock: &sock };
@@ -413,9 +440,7 @@ impl Host {
         fc.set_balloon(0)?;
         fc.pause()?;
         fc.snapshot_create(&layout.vmm(rel::SNAP_STATE), &layout.vmm(rel::SNAP_MEM))?;
-        if let Some(pid) = rec.pid.take() {
-            self.p.kill(pid)?;
-        }
+        self.end_vmm(&mut rec)?;
         std::fs::create_dir_all(layout.snapshot_dir())?;
         for (from, to) in [(rel::SNAP_STATE, layout.snapshot_state()), (rel::SNAP_MEM, layout.snapshot_mem())] {
             let src = layout.host(from);
@@ -457,9 +482,7 @@ impl Host {
                 Ok(()) => true,
                 Err(e) => {
                     log::warn!("vm {id}: snapshot restore failed, cold boot: {e:#}");
-                    if let Some(pid) = rec.pid.take() {
-                        let _ = self.p.kill(pid);
-                    }
+                    let _ = self.end_vmm(&mut rec);
                     false
                 }
             }
@@ -480,8 +503,7 @@ impl Host {
 
     fn restore(&self, rec: &mut VmRecord) -> Result<()> {
         let layout = self.cfg.layout(&rec.id);
-        let pid = self.start_vmm(rec, true)?;
-        rec.pid = Some(pid);
+        self.start_vmm(rec, true)?;
         let sock = layout.host(rel::API_SOCK);
         let fc = Fc { platform: &*self.p, sock: &sock };
         match self.cfg.restore {
@@ -516,13 +538,28 @@ impl Host {
 
     /// Reset to a clean image: a new disk (new key), nothing kept.
     /// The device's backups go too: they hold the old disk, under the old key.
+    /// On an error the VM is `Failed` (as in `place`) and can be reset again.
     pub fn reset(&self, id: &str, key: Option<Secret>, image_version: &str, install_token: &str) -> Result<VmRecord> {
         let _gate = self.vm_gate(id);
         let cell = self.vm(id)?;
         let mut rec = cell.lock().unwrap();
+        let result = self.reset_locked(&mut rec, key, image_version, install_token);
+        if result.is_err() {
+            rec.state = VmState::Failed;
+            let _ = self.save(&rec);
+        }
+        result.map(|()| rec.clone())
+    }
+
+    fn reset_locked(&self, rec: &mut VmRecord, key: Option<Secret>, image_version: &str, install_token: &str) -> Result<()> {
+        let id = &rec.id.clone();
         rec.state = VmState::Resetting;
-        self.save(&rec)?;
-        self.stop_vm(&mut rec)?;
+        // Before the save: a record left behind must not count hours.
+        self.stop_meter(rec);
+        self.save(rec)?;
+        self.stop_vm(rec)?;
+        // The old VMM's pid is not kept past its end.
+        self.save(rec)?;
         self.wipe_backups(id)?;
         rec.backup_at_ms = None;
         let layout = self.cfg.layout(id);
@@ -531,18 +568,15 @@ impl Host {
         rec.snapshot_at_ms = None;
         rec.image_version = image_version.to_string();
         rec.mmds.image_version = image_version.to_string();
-        self.new_disk(&rec, key.as_ref())?;
-        self.cold_boot(&mut rec, Some(install_token))?;
+        self.new_disk(rec, key.as_ref())?;
+        self.cold_boot(rec, Some(install_token))?;
         rec.state = VmState::Running;
-        self.start_meter(&mut rec);
-        self.save(&rec)?;
-        Ok(rec.clone())
+        self.start_meter(rec);
+        self.save(rec)
     }
 
     fn stop_vm(&self, rec: &mut VmRecord) -> Result<()> {
-        if let Some(pid) = rec.pid.take() {
-            self.p.kill(pid)?;
-        }
+        self.end_vmm(rec)?;
         self.stop_meter(rec);
         // Whatever the state says: a resume that failed after opening the disk
         // leaves the VM on `Suspended`.
@@ -1169,6 +1203,145 @@ mod tests {
         drop(h);
         let h = Host::open(cfg, p).unwrap();
         assert_eq!(h.get("vm1").unwrap().state, VmState::Suspended);
+    }
+
+    /// A daemon that ends in the middle of `job`, at the command `at`, and the
+    /// next one on the same files.
+    fn restarted_at(h: Host, p: &FakePlatform, at: &str, job: impl FnOnce(&Host) + Send + 'static) -> (Arc<FakePlatform>, Host) {
+        let cfg = h.cfg.clone();
+        p.hold_exec(at);
+        // Never released: this daemon does nothing more.
+        std::thread::spawn(move || job(&h));
+        for _ in 0..1000 {
+            if p.is_held() {
+                let p = Arc::new(FakePlatform::default());
+                return (p.clone(), Host::open(cfg, p).unwrap());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the job never reached {at}");
+    }
+
+    fn restore_req() -> crate::backup::RestoreVm {
+        let key = Some(Secret::new(b"device-key".to_vec()));
+        crate::backup::RestoreVm { id: "vm1".into(), tier: Tier::S, image_version: "v1".into(), device_name: "Cloud S".into(), key }
+    }
+
+    fn wiped(p: &FakePlatform) -> bool {
+        p.log().iter().any(|l| l.ends_with("rm -rf /exp-cloud/vm1"))
+    }
+
+    #[test]
+    fn a_restore_the_daemon_did_not_finish_is_failed_and_restores_again() {
+        // While the backup downloads, and once the VMM is up.
+        for (at, vmm) in [("/usr/local/bin/restic", false), ("PUT /actions", true)] {
+            let (_d, p, h) = host(true);
+            let (p, h) = restarted_at(h, &p, at, |h| drop(h.restore_backup(restore_req())));
+            assert_eq!(h.states(), [("vm1".to_string(), VmState::Failed)], "{at}");
+            assert!(p.log().is_empty(), "a start touches nothing: {:?}", p.log());
+            assert_eq!(h.restore_backup(restore_req()).unwrap().state, VmState::Running);
+            let log = p.log();
+            assert_eq!(log.iter().any(|l| l == "kill 4242"), vmm, "{at}: {log:#?}");
+            assert!(!wiped(&p), "the backups stay");
+        }
+    }
+
+    #[test]
+    fn a_tick_during_a_restore_never_saves_an_older_record() {
+        let (_d, p, h) = host(true);
+        let h = Arc::new(h);
+        p.hold_exec("PUT /actions");
+        let job = std::thread::spawn({
+            let h = h.clone();
+            move || h.restore_backup(restore_req()).unwrap()
+        });
+        while !p.is_held() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        h.watch_all();
+        assert!(h.vm("vm1").unwrap().try_lock().is_err(), "the restore holds the record");
+        let saved = || Host::open(h.cfg.clone(), p.clone()).unwrap().get("vm1").unwrap();
+        assert_eq!(saved().pid, Some(4242));
+        p.release_exec();
+        assert_eq!(job.join().unwrap().state, VmState::Running);
+        assert_eq!((saved().state, saved().pid), (VmState::Running, Some(4242)));
+        h.watch_all();
+        assert_eq!(saved().state, VmState::Running);
+    }
+
+    #[test]
+    fn a_pid_of_another_boot_is_never_killed() {
+        let killed = |p: &FakePlatform| p.log().iter().any(|l| l.starts_with("kill "));
+        let (_d, p, h) = host(true);
+        let (p, h) = restarted_at(h, &p, "PUT /actions", |h| drop(h.restore_backup(restore_req())));
+        p.reboot();
+        h.restore_backup(restore_req()).unwrap();
+        assert!(!killed(&p), "{:#?}", p.log());
+        // A VM of this boot is still ended.
+        h.delete("vm1").unwrap();
+        assert!(killed(&p));
+
+        p.clear();
+        h.create(req("vm2")).unwrap();
+        p.reboot();
+        h.delete("vm2").unwrap();
+        assert!(!killed(&p));
+    }
+
+    #[test]
+    fn a_create_the_daemon_did_not_finish_is_failed() {
+        let (_d, p, h) = host(true);
+        let (p, h) = restarted_at(h, &p, "cryptsetup luksFormat", |h| drop(h.create(req("vm1"))));
+        assert_eq!(h.get("vm1").unwrap().state, VmState::Failed);
+        assert!(p.log().is_empty());
+        h.delete("vm1").unwrap();
+    }
+
+    #[test]
+    fn a_reset_the_daemon_did_not_finish_is_failed_and_only_a_command_goes_on() {
+        // Before the backups are wiped, while they are, and on the new disk.
+        for at in ["cryptsetup close", "ssh", "cryptsetup luksFormat"] {
+            let (_d, p, h) = host(true);
+            h.create(req("vm1")).unwrap();
+            p.advance(60_000);
+            let (p, h) = restarted_at(h, &p, at, |h| drop(h.reset("vm1", Some(Secret::new(b"new-key".to_vec())), "v1", "expi_again")));
+            assert_eq!(h.states(), [("vm1".to_string(), VmState::Failed)], "{at}");
+            p.advance(3_600_000);
+            assert_eq!(h.meter("vm1").unwrap().running_seconds, 60, "{at}: the hours stopped with the VM");
+            h.watch_all();
+            assert!(p.log().is_empty(), "{at}: nothing is wiped by itself: {:?}", p.log());
+            let rec = h.reset("vm1", Some(Secret::new(b"newer-key".to_vec())), "v1", "expi_third").unwrap();
+            assert_eq!(rec.state, VmState::Running, "{at}");
+        }
+    }
+
+    #[test]
+    fn a_failed_reset_is_failed_and_can_be_repeated() {
+        let again = |h: &Host| h.reset("vm1", Some(Secret::new(b"new-key".to_vec())), "v1", "expi_again");
+        for (at, backups_left) in [("cryptsetup close", true), ("ssh", false), ("cryptsetup luksFormat", false)] {
+            let (_d, p, h) = host(true);
+            h.create(req("vm1")).unwrap();
+            p.clear();
+            p.fail_exec(at, "fake failure");
+            assert!(again(&h).is_err(), "{at}");
+            assert_eq!(h.states(), [("vm1".to_string(), VmState::Failed)], "{at}");
+            assert_eq!(wiped(&p), !backups_left, "{at}: a disk that stays open keeps its backups");
+            assert!(h.cfg.layout("vm1").overlay_file().exists(), "{at}");
+            // The same after a restart of the daemon.
+            let h = Host::open(h.cfg.clone(), p.clone()).unwrap();
+            assert_eq!(h.get("vm1").unwrap().state, VmState::Failed);
+            p.fail_exec("no such command", "");
+            assert_eq!(again(&h).unwrap().state, VmState::Running, "{at}");
+        }
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        p.fail_api("/actions");
+        assert!(again(&h).is_err());
+        assert_eq!(h.get("vm1").unwrap().pid, Some(4242), "its VMM is still known, to be ended");
+        p.ok_api();
+        p.clear();
+        again(&h).unwrap();
+        assert_eq!(p.log()[0], "kill 4242");
     }
 
     #[test]

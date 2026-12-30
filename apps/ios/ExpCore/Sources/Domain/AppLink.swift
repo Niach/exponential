@@ -39,6 +39,10 @@ public enum AppLink: Equatable, Sendable {
     case commit(teamSlug: String, repo: String, sha: String)
     /// #EXP-2742: THE CI run page, `jobId` = the query's `job`.
     case ciRun(teamSlug: String, runId: String, jobId: String?)
+    /// #EXP-3001: the team's design systems (`/t/<team>/design-systems`).
+    case designSystems(teamSlug: String)
+    /// #EXP-3001: one design system (`/t/<team>/design-systems/<id>`).
+    case designSystem(teamSlug: String, designSystemId: String)
     /// Another page on this instance, the path as written (query + hash kept).
     case app(path: String)
     /// Open as given (another origin, `mailto:`).
@@ -170,7 +174,8 @@ public enum AppLink: Equatable, Sendable {
              let .inbox(team), let .devices(team), let .settings(team, _),
              let .appHome(team, _), let .appScreen(team, _, _, _),
              let .repo(team, _, _), let .pull(team, _, _), let .branch(team, _, _),
-             let .commit(team, _, _), let .ciRun(team, _, _):
+             let .commit(team, _, _), let .ciRun(team, _, _),
+             let .designSystems(team), let .designSystem(team, _):
             return team
         case let .app(path):
             let parts = Self.segments(path)
@@ -247,6 +252,15 @@ public enum AppLink: Equatable, Sendable {
             return .devices(teamSlug: team)
         case "settings" where count == 4 && parts[3] == "devices":
             return .devices(teamSlug: team)
+        // #EXP-3001: the design systems' own pages, their old settings links too.
+        case "design-systems" where count == 3:
+            return .designSystems(teamSlug: team)
+        case "design-systems" where count == 4:
+            return .designSystem(teamSlug: team, designSystemId: parts[3])
+        case "settings" where count == 4 && parts[3] == "design-systems":
+            return .designSystems(teamSlug: team)
+        case "settings" where count == 5 && parts[3] == "design-systems":
+            return .designSystem(teamSlug: team, designSystemId: parts[4])
         case "settings" where count == 4:
             return .settings(teamSlug: team, section: parts[3])
         case "settings" where count == 3:

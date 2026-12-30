@@ -13,6 +13,8 @@ public enum ImageActions {
         public static let copyFailed = DomainContract.imageActionsCopyFailed
         public static let shareFailed = DomainContract.imageActionsShareFailed
         public static let linkHost = DomainContract.imageActionsLinkHost
+        public static let unavailable = DomainContract.imageActionsUnavailable
+        public static let unavailableNamed = DomainContract.imageActionsUnavailableNamed
     }
 
     public enum Icons {
@@ -145,6 +147,16 @@ public enum ImageActions {
         let host = linkHost(rest)
         if host.isEmpty { return plain }
         return .link(href: href, text: altText.isEmpty ? Copy.linkHost.replacingOccurrences(of: "{host}", with: host) : altText)
+    }
+
+    /// What a picture that failed to load reads: its name, unless the alt is
+    /// none (empty, or the `image` / `Image 2` the apps write for a sent one).
+    public static func unavailableText(_ alt: String) -> String {
+        let name = trimAscii(alt)
+        if name.isEmpty || name.range(of: "^image( [0-9]+)?$", options: [.regularExpression, .caseInsensitive]) != nil {
+            return Copy.unavailable
+        }
+        return Copy.unavailableNamed.replacingOccurrences(of: "{name}", with: name)
     }
 
     /// True when the picture may be fetched at all.

@@ -19,7 +19,7 @@ process.env.GOOGLE_LOGIN_ENABLED = `true`
 const ready = await probeRealDb(`SELECT 1 AS ok`)
 if (!ready.ok) console.info(`[fresh-sign-in.real-db] skipped: ${ready.reason}`)
 
-const codes = vi.hoisted(() => ({ current: [] as { to: string; code: string }[] }))
+const codes = vi.hoisted(() => ({ current: [] as { to: string; code: string }[], notices: [] as string[] }))
 vi.mock(`@/lib/email`, async (original) => {
   const sent = { delivered: true, suppressed: false, provider: `smtp`, messageId: null, subject: `` }
   const take = async (mail: { to: string; code: string }) => (codes.current.push(mail), sent)
@@ -27,7 +27,7 @@ vi.mock(`@/lib/email`, async (original) => {
     ...(await original<Record<string, unknown>>()),
     sendSignInCodeEmail: take,
     sendEmailChangeCodeEmail: take,
-    sendEmailChangedNoticeEmail: async () => sent,
+    sendEmailChangedNoticeEmail: async (mail: { to: string }) => (codes.notices.push(mail.to), sent),
     sendPasswordResetEmail: async () => sent,
   }
 })
@@ -37,6 +37,8 @@ const { and, eq, like, sql } = await import(`drizzle-orm`)
 const { authSessions, users, verifications } = await import(`@/db/auth-schema`)
 const { auth } = await import(`@/lib/auth`)
 const { startedFlow } = await import(`@/lib/auth/fresh-sign-in`)
+const endAccessModule = await import(`./end-access`)
+const { runEndAccessRetry } = await import(`./end-access-retry`)
 const { usersRouter } = await import(`@/lib/trpc/users`)
 const { createInstallToken } = await import(`@/lib/auth/cli-install-token`)
 const { redeemInstallTokenRequest } = await import(`@/lib/auth/cli-install-token-redeem`)
@@ -112,6 +114,7 @@ describe.skipIf(!ready.ok)(`a fresh sign-in where a way in is added or changed`,
     await confirm(token)
     expect((await call(`POST`, `/email-otp/change-email`, token, { newEmail, otp: code })).status).toBe(200)
     expect(await emailOf(userId)).toBe(newEmail)
+    expect(codes.notices).toEqual([email])
   })
 
   it(`the sign-in that counts is the one the endpoint acts for: a token before a cookie, a row before a cached cookie`, async () => {
@@ -159,6 +162,50 @@ describe.skipIf(!ready.ok)(`a fresh sign-in where a way in is added or changed`,
     expect((await call(`POST`, `/email-otp/change-email`, me.token, { newEmail, otp: codes.current.at(-1)!.code })).status).toBe(200)
     expect(await db.select().from(verifications).where(link(me.userId))).toEqual([])
     expect(await db.select().from(verifications).where(link(other.userId))).toHaveLength(1)
+  })
+
+  it(`a change of the email ends every other sign-in and key, now or by the retry; a wrong code ends none`, async () => {
+    for (const broken of [false, true]) {
+      const { userId, email, signInId, token } = await person()
+      await (await auth.$context).internalAdapter.createSession(userId)
+      await db.execute(sql`INSERT INTO apikeys (id, config_id, reference_id, key, enabled, rate_limit_enabled, request_count, created_at, updated_at) VALUES (${`key-${signInId}`}, 'default', ${userId}, ${signInId}, true, false, 0, now(), now())`)
+      const stands = async () =>
+        (await db.execute(sql`SELECT (SELECT array_agg(id) FROM auth_sessions WHERE user_id = ${userId}) AS sign_ins, (SELECT count(*)::int FROM apikeys WHERE reference_id = ${userId}) AS keys, (SELECT count(*)::int FROM access_ends WHERE user_id = ${userId} AND due_at IS NOT NULL) AS due`)).rows[0]
+      const newEmail = `new-${email}`
+      await call(`POST`, `/email-otp/request-email-change`, token, { newEmail })
+      const { code } = codes.current.at(-1)!
+      expect((await call(`POST`, `/email-otp/change-email`, token, { newEmail, otp: code === `000000` ? `111111` : `000000` })).status).toBe(400)
+      expect(await stands()).toMatchObject({ sign_ins: { length: 2 }, keys: 1, due: 0 })
+      const spy = broken ? vi.spyOn(endAccessModule, `endAccess`).mockRejectedValue(new Error(`down`)) : null
+      expect((await call(`POST`, `/email-otp/change-email`, token, { newEmail, otp: code })).status).toBe(200)
+      spy?.mockRestore()
+      expect(await emailOf(userId)).toBe(newEmail)
+      if (broken) {
+        expect(await stands()).toMatchObject({ sign_ins: { length: 2 }, keys: 1, due: 1 })
+        // Only this one is old enough: other test files share the database.
+        await db.execute(sql`UPDATE access_ends SET due_at = due_at - interval '61 seconds' WHERE user_id = ${userId}`)
+        await runEndAccessRetry()
+      }
+      expect(await stands()).toEqual({ sign_ins: [signInId], keys: 0, due: 0 })
+      expect(await idOf(token)).toBe(signInId)
+    }
+  })
+
+  it(`a change that could not be written tells nobody, and an end that was due keeps whom it kept`, async () => {
+    const { userId, email, token } = await person()
+    const other = (await (await auth.$context).internalAdapter.createSession(userId)).id
+    const newEmail = `new-${email}`
+    await call(`POST`, `/email-otp/request-email-change`, token, { newEmail })
+    await db.execute(sql`INSERT INTO access_ends (user_id, due_at, keep_sign_in_id) VALUES (${userId}, now(), ${other})`)
+    const real = db.transaction.bind(db)
+    const spy = vi.spyOn(db, `transaction`).mockImplementation(((run: Parameters<typeof real>[0], opts: Parameters<typeof real>[1]) =>
+      String(run).includes(`write(tx)`) ? Promise.reject(new Error(`connection lost`)) : real(run, opts)) as typeof real)
+    const res = await call(`POST`, `/email-otp/change-email`, token, { newEmail, otp: codes.current.at(-1)!.code })
+    spy.mockRestore()
+    expect(res.status).toBeGreaterThanOrEqual(500)
+    expect(await emailOf(userId)).toBe(email)
+    expect(codes.notices).not.toContain(email)
+    expect((await db.execute(sql`SELECT keep_sign_in_id AS keep, due_at IS NOT NULL AS due FROM access_ends WHERE user_id = ${userId}`)).rows).toEqual([{ keep: other, due: true }])
   })
 
   it(`a sign-in approved from another one is not fresh until it is confirmed`, async () => {

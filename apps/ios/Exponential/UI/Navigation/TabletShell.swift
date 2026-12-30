@@ -15,6 +15,9 @@ enum SidebarItem: Hashable {
     case agentChannel(String)
     case app(String)
     case board(String)
+    /// #EXP-3001: a team's design systems, and one of them.
+    case designSystems(teamId: String)
+    case designSystem(teamId: String, id: String)
     case chat(String)
 
     /// The phone root this entry stands for (the navigator's deep links land
@@ -23,7 +26,7 @@ enum SidebarItem: Hashable {
         switch self {
         case .agent, .needsYou, .chats, .chat, .drafts: .chats
         case .agentChannel: .chats
-        case .app, .board: .teams
+        case .app, .board, .designSystems, .designSystem: .teams
         case .devices: .devices
         case .settings: .settings
         case .ci: .devices
@@ -253,9 +256,6 @@ struct TabletSidebar: View {
                                 onOpen: { node in
                                     if let item = item(node) {
                                         onSelect(item)
-                                    } else if node.kind == .item(.designSystem) {
-                                        // #EXP-2773: the specimen page, in the detail.
-                                        pushRoute(.designSystem(accountId: accountId, teamId: node.teamId, id: node.id))
                                     } else if node.kind == .item(.repository) {
                                         // #EXP-2171: the repository page, in the detail.
                                         pushRoute(.repo(
@@ -365,8 +365,9 @@ struct TabletSidebar: View {
     /// The entry a tree leaf selects.
     private func item(_ node: SidebarTree.PhoneRow) -> SidebarItem? {
         switch node.kind {
-        case .team, .folder, .item(.repository), .item(.designSystem): nil
+        case .team, .folder, .item(.repository): nil
         case .item(.board): .board(node.id)
+        case .item(.designSystem): .designSystem(teamId: node.teamId, id: node.id)
         case .item(.agent): .agentChannel(node.id)
         case .item(.app): .app(node.id)
         case .item(.session): .chat(node.id)
@@ -422,7 +423,7 @@ struct TabletSidebar: View {
         case .devices: .devices
         case .ci: .ci
         case .agentChannel: .assistant
-        case .settings, .app, .board, .chat: nil
+        case .settings, .app, .board, .chat, .designSystems, .designSystem: nil
         }
     }
 
@@ -498,6 +499,8 @@ struct TabletSidebar: View {
         case let .agentChannel(id): lists.assistant?.agentId == id ? Chats.TestIds.tabAssistant : "sidebar-agent-\(id)"
         case let .app(id): "sidebar-app-\(id)"
         case let .chat(id): "sidebar-chat-\(id)"
+        case .designSystems: "sidebar-design-systems"
+        case let .designSystem(_, id): "sidebar-design-system-\(id)"
         }
     }
 

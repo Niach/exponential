@@ -44,7 +44,8 @@ import { deviceIsOnline } from "@/lib/steer-devices"
 import { uploadTeamSessionImageFile } from "@/lib/storage/issue-image-upload"
 import { trpc } from "@/lib/trpc-client"
 import { cn } from "@/lib/utils"
-import { DesignSystemIcon, DesignSystemMenu, publishDesignSystem } from "./design-systems-list"
+import { DesignSystemIcon } from "./design-system-frame"
+import { DesignSystemMenu, publishDesignSystem } from "./design-systems-list"
 import { takePendingScreenshot } from "./pending-screenshot"
 import { DesignSystemProvenance, DesignSystemSpecimens, ModeSwitch } from "./specimen"
 import { TokenEditor } from "./token-editor"
@@ -295,7 +296,7 @@ export function DesignSystemEditor({
         variant="ghost"
         size="icon-sm"
         aria-label="Back"
-        onClick={() => void navigate({ to: `/t/$teamSlug/settings/design-systems/$designSystemId`, params: { teamSlug, designSystemId: system.id } })}
+        onClick={() => void navigate({ to: `/t/$teamSlug/design-systems/$designSystemId`, params: { teamSlug, designSystemId: system.id } })}
       >
         <BackIcon />
       </Button>
@@ -318,7 +319,7 @@ export function DesignSystemEditor({
         teamId={teamId}
         isDefault={teamDefaultId === system.id}
         editor
-        onDeleted={() => void navigate({ to: `/t/$teamSlug/settings/design-systems`, params: { teamSlug }, replace: true })}
+        onDeleted={() => void navigate({ to: `/t/$teamSlug/design-systems`, params: { teamSlug }, replace: true })}
       />
     </div>
   )

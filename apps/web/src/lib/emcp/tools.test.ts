@@ -330,7 +330,7 @@ vi.mock(`@/lib/integrations/pr-checks`, () => prChecks)
 // EXP-1709: the merge train's worker (the only merge).
 const train = vi.hoisted(() => ({
   approvePullRequest: vi.fn(async () => {}),
-  queuePullRequest: vi.fn(async () => {}),
+  queuePullRequest: vi.fn(async (): Promise<number[]> => []),
   runRepository: vi.fn(async () => {}),
   queueReport: vi.fn(async () => ({ state: `queued`, wait: null, position: 2, testingWith: 0, behind: [] as number[], holdReason: null, attempts: 0 })),
   holdPullRequest: vi.fn(async (): Promise<{ post: string | null; assistant: null; state: string; holdReason: string | null } | null> => ({ post: `held`, assistant: null, state: `held`, holdReason: `person` })),
@@ -716,6 +716,23 @@ const descriptors: Array<Descriptor> = [
     },
     calledWith: { teamId: WS, role: `member` },
   },
+  // The link comes back only when sharing it by hand is what is left.
+  {
+    tool: `exponential_invites_create`,
+    pick: () => caller.teamInvites.create,
+    args: { teamId: WS, role: `member`, email: `ada@example.com` },
+    resolved: { invite: { id: INV, token: `tok-abc` }, token: `tok-abc`, emailDelivered: true, memberUserId: null },
+    expected: { invite: { id: INV }, emailDelivered: true, memberUserId: null },
+    calledWith: { teamId: WS, role: `member`, email: `ada@example.com` },
+  },
+  {
+    tool: `exponential_invites_create`,
+    pick: () => caller.teamInvites.create,
+    args: { teamId: WS, role: `member`, email: `ada@example.com` },
+    resolved: { invite: { id: INV, token: `tok-abc` }, token: `tok-abc`, emailDelivered: false, memberUserId: null },
+    expected: { invite: { id: INV }, token: `tok-abc`, emailDelivered: false, memberUserId: null },
+    calledWith: { teamId: WS, role: `member`, email: `ada@example.com` },
+  },
   // FEED-108: the member row comes back bare (the preview's `member@` ref
   // resolves to its id + name); txId stays server-side.
   {
@@ -859,6 +876,17 @@ describe.each(descriptors)(
     })
   }
 )
+
+describe(`exponential_invites_create`, () => {
+  it(`invites nobody as an owner and says where owners are made`, async () => {
+    for (const email of [undefined, `ada@example.com`]) {
+      const result = await tool(`exponential_invites_create`)({ teamId: WS, role: `owner`, ...(email ? { email } : {}) })
+      expect(result.isError).toBe(true)
+      expect(result.content[0].text).toContain(`an owner makes them an owner in the team's settings under Members`)
+    }
+    expect(caller.teamInvites.create).not.toHaveBeenCalled()
+  })
+})
 
 // ── EXP-1657: agents get ────────────────────────────────────────────────────
 
@@ -3527,6 +3555,14 @@ describe(`pull request tools (EXP-1291)`, () => {
     expect(train.runRepository).toHaveBeenCalled()
   })
 
+  it(`#EXP-3000: where the team merges after approval the reply says a person approves, never to retry`, async () => {
+    dbRows.current = [callerRow()]
+    train.queuePullRequest.mockResolvedValueOnce([7])
+    const result = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({}))
+    expect(result).toMatchObject({ merged: false, queued: false, needsApproval: [7] })
+    expect((result as { note: string }).note).toMatch(/^#7 waits for a person's approval: .*can't approve.*Don't call merge again and don't use force/)
+  })
+
   // EXP-1610: CI rides along; the train, not pr_merge, waits for it.
   it(`a red check only rides along in the reply`, async () => {
     dbRows.current = [callerRow()]
@@ -3547,19 +3583,37 @@ describe(`pull request tools (EXP-1291)`, () => {
     train.mergeNowPullRequest.mockClear()
     dbRows.current = [callerRow()]
     const member = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true }))
-    expect(member).toMatchObject({ queued: true })
+    expect(member).toMatchObject({ queued: true, note: `Only a team owner can use Merge now, so #7 is queued normally.` })
     expect((member as { mergeNow?: boolean }).mergeNow).toBeUndefined()
     expect(train.mergeNowPullRequest).not.toHaveBeenCalled()
     expect(train.queuePullRequest).toHaveBeenCalled()
   })
 
-  it(`#EXP-1711: force from a team agent's session is Merge now`, async () => {
-    dbRows.current = [callerRow({ rootAgentId: `agent-1`, teamId: `ws-1` }), callerRow({ rootAgentId: `agent-1`, teamId: `ws-1` })]
+  it(`#EXP-1711: force from an owner's agent is Merge now; from a member's agent it only queues`, async () => {
+    const agentRow = () => callerRow({ rootAgentId: `agent-1`, teamId: `ws-1` })
+    dbRows.current = [agentRow(), agentRow()]
+    membership.getTeamMember.mockResolvedValueOnce({ role: `owner` })
     const result = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true }))
     expect(result).toMatchObject({ mergeNow: true })
     // #FEED-283: an agent's force never lifts a person's Hold.
     // #FEED-293: the force records who passed it.
     expect(train.mergeNowPullRequest).toHaveBeenCalledWith(expect.any(String), { keepPersonHolds: true, by: USER.id, stack: false })
+    train.mergeNowPullRequest.mockClear()
+    dbRows.current = [agentRow(), agentRow()]
+    const member = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true }))
+    expect(member).toMatchObject({ queued: true, note: `Only a team owner can use Merge now, so #7 is queued normally.` })
+    expect(train.mergeNowPullRequest).not.toHaveBeenCalled()
+    expect(train.queuePullRequest).toHaveBeenCalled()
+  })
+
+  it(`force from a teammate's session on an owner's computer only queues`, async () => {
+    dbRows.current = [callerRow({ userId: `teammate`, hostUserId: USER.id })]
+    membership.getTeamMember.mockImplementation((async (id: string) => ({ role: id === USER.id ? `owner` : `member` })) as never)
+    const result = parseOk(await collectTools(USER, SESSION).get(`exponential_pr_merge`)!({ force: true }))
+    membership.getTeamMember.mockReset()
+    membership.getTeamMember.mockResolvedValue({ role: `member` })
+    expect((result as { mergeNow?: boolean }).mergeNow).toBeUndefined()
+    expect(train.mergeNowPullRequest).not.toHaveBeenCalled()
   })
 
   it(`#FEED-293: force says plainly it lands past red checks and behind which run; a refusal is no queue`, async () => {

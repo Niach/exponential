@@ -20,6 +20,7 @@ import {
   exchangeCode,
   generatePkce,
   scopeFor,
+  signInSites,
   type Db,
 } from "@/lib/emcp/upstream/oauth-client"
 import { storeOauthTokens } from "@/lib/emcp/upstream/credentials"
@@ -65,7 +66,7 @@ export async function beginFlow(
     returnTo: string | null
     appBase?: string
   }
-): Promise<{ authorizeUrl: string; flowId: string }> {
+): Promise<{ authorizeUrl: string; flowId: string; sites: ReturnType<typeof signInSites> }> {
   const base = args.appBase ?? appBaseUrl()
   const resource = args.server.url!
   const redirectUri = hostedCallbackUrl(base)
@@ -115,7 +116,7 @@ export async function beginFlow(
       status: `pending`,
     })
     .returning({ id: mcpOauthFlows.id })
-  return { flowId: flow!.id, authorizeUrl: url }
+  return { flowId: flow!.id, authorizeUrl: url, sites: signInSites(discovery.authorizationEndpoint, resource) }
 }
 
 /** Claim a pending flow for this callback: the ONE transition out of

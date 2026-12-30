@@ -187,6 +187,19 @@ app.post(`/devices/:userId/:deviceId/nudge`, (c) =>
   })
 )
 
+// End an account's sockets: `{userId, issuedBy, teamId?}` (hub.ts
+// `DisconnectAsk`). The web server asks once somebody left a team or a
+// computer was removed; whoever may still connect redials with a new ticket.
+app.post(`/disconnect`, async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
+  const { userId, teamId, issuedBy } = body ?? {}
+  const isId = (value: unknown): value is string => typeof value === `string` && value.length > 0 && value.length <= ID_MAX_CHARS
+  if (!isId(userId) || (teamId !== undefined && !isId(teamId)) || typeof issuedBy !== `number` || !Number.isFinite(issuedBy)) {
+    return c.json({ error: `Bad request` }, 400)
+  }
+  return c.json({ ok: true, closed: hub.disconnect({ userId, issuedBy, ...(teamId ? { teamId } : {}) }) })
+})
+
 // VAPP-43: the session control routes name the DEVICE running the session in
 // their JSON body — `{ userId, deviceId }`, userId being the account the
 // device is registered under (the session's host) — and the relay sends the

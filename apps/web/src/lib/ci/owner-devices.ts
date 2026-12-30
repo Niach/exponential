@@ -1,7 +1,7 @@
 // #EXP-2866: a hosted repository whose default branch is protected, or any that
-// keeps CI secrets, has its repository jobs (the pipeline file's read included)
+// keeps CI secrets or a sync's deploy token, has its repository jobs (the pipeline file's read included)
 // and its jobs with secrets run on a team owner's own devices only.
-import { and, asc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { ciSecrets, devices, repositories } from "@/db/schema"
 import { defaultBranchProtected } from "@/lib/ecode/protection"
@@ -43,7 +43,17 @@ async function lockedRepo(repositoryId: string, from: Reads) {
 
 /** Whether the repository's own jobs run on owners' devices only. */
 export async function ownersOnly(repositoryId: string): Promise<boolean> {
-  return (await lockedRepo(repositoryId, db)) !== null || (await keepsSecrets(repositoryId))
+  return (await lockedRepo(repositoryId, db)) !== null || (await keepsSecrets(repositoryId)) || (await keepsDeployToken(repositoryId))
+}
+
+/** Whether an owner stored a deploy token for its sync: the sync's jobs carry it. */
+async function keepsDeployToken(repositoryId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: repositories.id })
+    .from(repositories)
+    .where(and(eq(repositories.id, repositoryId), isNotNull(repositories.syncTokenCiphertext)))
+    .limit(1)
+  return row !== undefined
 }
 
 /** Since when; null = they do not, or it was never written down. A train, a

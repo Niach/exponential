@@ -14,7 +14,7 @@ import type { AgentTrigger } from "@exp/db-schema/domain"
 import { newWebhookSecret, verifyWebhook, WEBHOOK, webhookEvent, webhookPath, webhookStatus } from "@exp/emcp/webhooks"
 import { db } from "@/db/connection"
 import { appHookNonces, appHooks, mcpCalls, teamMembers } from "@/db/schema"
-import { appRunTriggers, auditFiring, loadAutomationApp, runAutomation, wakeAppAgent, type AutomationApp } from "@/lib/apps/automations"
+import { appRunTriggers, auditFiring, loadAutomationApp, refusedDelivery, runAutomation, wakeAppAgent, type AutomationApp } from "@/lib/apps/automations"
 import { triggerAutomationName, wakeTriggers } from "@/lib/agents/app-triggers"
 import { openSecret, sealSecret } from "@/lib/emcp/vault"
 import { hookSlot } from "@/lib/apps/hook-slot"
@@ -111,13 +111,17 @@ const json = (status: number, body: Record<string, unknown>) =>
 const refuse = (error: Parameters<typeof webhookStatus>[0]) => json(webhookStatus(error), { ok: false, error })
 
 /** Deliveries of the hook in the last minute (its first automation's rows:
- *  every delivery under the cap leaves exactly one there). */
-async function deliveriesLastMinute(appId: string, clientId: string, now: Date): Promise<number> {
+ *  every delivery under its cap leaves exactly one there), the refused ones
+ *  counted apart: only deliveries that verified use up the cap. */
+async function deliveriesLastMinute(appId: string, clientId: string, now: Date): Promise<{ taken: number; refused: number }> {
   const [row] = await db
-    .select({ n: sql<number>`count(*)::int` })
+    .select({
+      taken: sql<number>`(count(*) FILTER (WHERE NOT ${refusedDelivery()}))::int`,
+      refused: sql<number>`(count(*) FILTER (WHERE ${refusedDelivery()}))::int`,
+    })
     .from(mcpCalls)
     .where(and(eq(mcpCalls.appId, appId), eq(mcpCalls.clientId, clientId), gt(mcpCalls.createdAt, new Date(now.getTime() - 60_000))))
-  return row?.n ?? 0
+  return { taken: row?.taken ?? 0, refused: row?.refused ?? 0 }
 }
 
 const replayWindowMs = () => 2 * WEBHOOK.toleranceSeconds * 1000
@@ -141,10 +145,12 @@ export async function handleWebhookDelivery(request: Request, appId: string, nam
   // The hook's first trigger carries its rows: every delivery under the cap leaves exactly one there.
   const first = runs[0]?.trigger ?? wakes[0]
   const firstName = first ? triggerAutomationName(first.id) : `on_${handlers[0]!.handler}`
-  if ((await deliveriesLastMinute(app.id, automationClientId(firstName), now)) >= WEBHOOK.callsPerMinute) return refuse(`rateLimited`)
+  const last = await deliveriesLastMinute(app.id, automationClientId(firstName), now)
+  if (last.taken >= WEBHOOK.callsPerMinute) return refuse(`rateLimited`)
 
   const startedAt = Date.now()
-  const auditRefusal = (error: string) => auditFiring(app, firstName, `webhook:${name}`, app.ownerId, `denied`, error, startedAt, { hook: name })
+  const auditRefusal = async (error: string) =>
+    last.refused >= WEBHOOK.callsPerMinute ? undefined : auditFiring(app, firstName, `webhook:${name}`, app.ownerId, `denied`, error, startedAt, { hook: name })
   const declared = Number(request.headers.get(`content-length`) ?? `0`)
   let body = ``
   let bytes = declared

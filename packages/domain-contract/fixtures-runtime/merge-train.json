@@ -1611,6 +1611,40 @@
       }
     }
   ],
+  "approval": [
+    {
+      "name": "the commit it was given for",
+      "input": {
+        "approvedHead": "a1",
+        "head": "a1"
+      },
+      "expected": true
+    },
+    {
+      "name": "a push after it",
+      "input": {
+        "approvedHead": "a1",
+        "head": "b2"
+      },
+      "expected": false
+    },
+    {
+      "name": "nobody approved",
+      "input": {
+        "approvedHead": null,
+        "head": "a1"
+      },
+      "expected": false
+    },
+    {
+      "name": "neither known",
+      "input": {
+        "approvedHead": null,
+        "head": null
+      },
+      "expected": false
+    }
+  ],
   "noChecks": [
     {
       "name": "a repo without required checks lands as before",

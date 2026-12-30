@@ -7,14 +7,25 @@ import { conceptIcon } from "./icons.generated"
 const PendingPictureIcon = conceptIcon(`editor-image`)
 const PENDING = `upload:`
 
+/** THE pending / failed picture tile: the muted fill, the `editor-image`
+ *  glyph over its one line. */
+export function PictureTile({ text, className }: { text: string; className?: string }) {
+  return (
+    <span data-slot="picture-tile" className={cn(`flex flex-col items-center justify-center gap-2 bg-muted px-3 text-center text-xs text-muted-foreground`, className)}>
+      <PendingPictureIcon aria-hidden="true" className="size-5 opacity-60" />
+      <span>{text}</span>
+    </span>
+  )
+}
+
 /** #EXP-2322 (plan-page.json): a picture whose upload never landed = THE
  *  placeholder tile (glyph + `copy.picturePending: <label>`), never fetched. */
 function PendingPicture({ src, failed }: { src: string; failed?: string }) {
   return (
-    <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted px-3 text-center text-xs text-muted-foreground">
-      <PendingPictureIcon aria-hidden="true" className="size-5 opacity-60" />
-      <span>{failed !== undefined ? `${PLAN_PAGE_COPY.pictureFailed}: ${failed || `unnamed`}` : `${PLAN_PAGE_COPY.picturePending}: ${src.slice(PENDING.length)}`}</span>
-    </span>
+    <PictureTile
+      className="absolute inset-0"
+      text={failed !== undefined ? `${PLAN_PAGE_COPY.pictureFailed}: ${failed || `unnamed`}` : `${PLAN_PAGE_COPY.picturePending}: ${src.slice(PENDING.length)}`}
+    />
   )
 }
 

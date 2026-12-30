@@ -169,6 +169,12 @@ object DomainContract {
     const val diffUiClosePr: String = "Close PR without merging"
     const val diffUiOpenOnGithub: String = "Open PR on GitHub"
     const val diffUiNoChanges: String = "No changes"
+    const val diffUiViewed: String = "Viewed"
+    const val diffUiViewedNext: String = "Viewed & next"
+    const val diffUiMarkUnread: String = "Mark as unread"
+    const val diffUiViewedProgress: String = "{n} of {total} viewed"
+    const val diffUiViewedCount: String = "{n} viewed"
+    const val diffUiFilePosition: String = "{n} of {total}"
     const val diffUiCardPreviewFiles: Int = 5
     const val diffUiCollapseThresholdLines: Int = 300
     const val diffUiLineChunk: Int = 500
@@ -185,6 +191,8 @@ object DomainContract {
     const val imageActionsCopyFailed: String = "Couldn't copy image"
     const val imageActionsShareFailed: String = "Couldn't share image"
     const val imageActionsLinkHost: String = "Image: {host}"
+    const val imageActionsUnavailable: String = "Image unavailable"
+    const val imageActionsUnavailableNamed: String = "Image unavailable: {name}"
 
     const val issueStatusCategoryBacklog: String = "backlog"
     const val issueStatusCategoryUnstarted: String = "unstarted"

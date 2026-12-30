@@ -752,6 +752,50 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(handed.map((row) => row.check)).toEqual([`gate`])
   })
 
+  it(`#EXP-2979: no job starves: a repository without required checks, and an optional job after 30 minutes`, async () => {
+    const f = await fixture()
+    await db.update(devices).set({ lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 1, timeoutMin: 120 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`gate`] } }).where(eq(repositories.id, f.repositoryId))
+    const [plain] = await db.insert(repositories).values({ teamId: f.teamId, fullName: `org/${f.slug}-plain`, provider: `github`, defaultBranch: `main`, ciConfig: { enabled: true } }).returning({ id: repositories.id })
+    const job = (timeoutMin: number) => ({ runsOn: [`linux`], timeoutMin, steps: [{ name: `s`, run: `true` }] })
+    const start = async (sha: string, jobs: object, repositoryId = f.repositoryId, trigger: `push` | `merge_train` = `push`) =>
+      ((await runs.startRun({ repositoryId, sha: sha.repeat(20), trigger, ref: trigger === `push` ? `main` : `exp-train/t-${sha}`, file: { ...PIPELINE, on: { ...PIPELINE.on, merge_train: {} }, jobs } })) as { runId: string }).runId
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000)
+    /** Which of these runs' jobs the free slot goes to; the others wait again. */
+    const next = async (runIds: string[]) => {
+      await db.update(ciJobs).set({ dispatchedDeviceId: null, dispatchedAt: null }).where(inArray(ciJobs.runId, runIds))
+      await runs.dispatchQueued({ teamId: f.teamId })
+      const rows = await db.select({ check: ciJobs.check }).from(ciJobs).where(and(inArray(ciJobs.runId, runIds), sql`${ciJobs.dispatchedDeviceId} IS NOT NULL`))
+      return rows.map((row) => row.check)
+    }
+    const done = (runId: string, at: Date) =>
+      db.update(ciJobs).set({ status: `completed`, conclusion: `success`, dispatchedDeviceId: f.deviceRowId, dispatchedAt: at, startedAt: at, completedAt: at }).where(eq(ciJobs.runId, runId))
+
+    // The other repository names no required check: its shorter job is not optional.
+    const gate = await start(`a1`, { gate: job(20) })
+    const rust = await start(`b1`, { rust: job(5) }, plain!.id)
+    expect(await next([gate, rust])).toEqual([`rust`])
+    await done(rust, new Date())
+
+    // An optional job waits behind a required one, until it has waited 30 minutes.
+    const extra = await start(`c1`, { extra: job(5) })
+    expect(await next([gate, extra])).toEqual([`gate`])
+    await db.update(ciJobs).set({ queuedAt: ago(31) }).where(eq(ciJobs.runId, extra))
+    expect(await next([gate, extra])).toEqual([`extra`])
+    // A merge train's required job still goes first.
+    const train = await start(`d1`, { gate: job(20) }, f.repositoryId, `merge_train`)
+    expect(await next([gate, extra, train])).toEqual([`gate`])
+    expect((await jobsOf(train))[0]!.dispatchedDeviceId).toBe(f.deviceRowId)
+    await done(train, new Date())
+    // One turn per 30 minutes: an optional job that just ended keeps the next one waiting.
+    const before = await start(`e1`, { extra: job(5) })
+    await done(before, ago(5))
+    expect(await next([gate, extra])).toEqual([`gate`])
+    await done(before, ago(31))
+    expect(await next([gate, extra])).toEqual([`extra`])
+    expect([runs.claimRank(false, false, true), runs.claimRank(true, false, true)]).toEqual([0.5, 1])
+  })
+
   it(`secrets reach only the protected default branch; pull request and merge-train runs on an owner's word in the web app (#EXP-2861)`, async () => {
     const { ciRouter } = await import(`@/lib/trpc/ci`)
     const f = await fixture()

@@ -8,6 +8,8 @@
 // 404-status responses), bar the per-IP ceiling's 429.
 import { db } from "@/db/connection"
 import { auth } from "@/lib/auth"
+import { APIError } from "better-auth/api"
+import { assertSignInStands } from "@/lib/auth/end-access-plugin"
 import { noteDerivedSignIn, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import { logSignInEvent } from "@/lib/auth/sign-in-log"
 import { clientIpFromRequest } from "@/lib/widget/rate-limit"
@@ -24,7 +26,8 @@ export interface RedeemDeps {
   claim: (token: unknown) => Promise<InstallTokenClaim | null>
   createSession: (
     userId: string,
-    meta: { ipAddress: string; userAgent: string }
+    meta: { ipAddress: string; userAgent: string },
+    startedAt: number
   ) => Promise<{ token: string; id: string } | null>
   /** #EXP-2363: a cloud device's token binds the new session to the device. */
   bindCloud: (cloudDeviceId: string, sessionId: string) => Promise<void>
@@ -33,9 +36,10 @@ export interface RedeemDeps {
 
 const defaultDeps: RedeemDeps = {
   claim: (token) => claimInstallToken(db, token),
-  createSession: async (userId, meta) => {
+  createSession: async (userId, meta, startedAt) => {
     const ctx = await auth.$context
     const session = await ctx.internalAdapter.createSession(userId, false, meta)
+    if (session) await assertSignInStands(db, session, startedAt)
     if (session) await noteDerivedSignIn(ctx as unknown as SignInStore, session.id)
     return session
   },
@@ -54,6 +58,7 @@ export async function redeemInstallTokenRequest(
   request: Request,
   deps: RedeemDeps = defaultDeps
 ): Promise<Response> {
+  const startedAt = Date.now()
   const ip = clientIpFromRequest(request)
   if (!deps.allow(ip)) {
     return Response.json(
@@ -70,10 +75,14 @@ export async function redeemInstallTokenRequest(
   const token = (body as { token?: unknown } | null)?.token
   const claim = await deps.claim(token)
   if (!claim) return invalidToken()
-  const session = await deps.createSession(claim.userId, {
-    ipAddress: ip === `unknown` ? `` : ip,
-    userAgent: request.headers.get(`user-agent`) ?? ``,
-  })
+  const meta = { ipAddress: ip === `unknown` ? `` : ip, userAgent: request.headers.get(`user-agent`) ?? `` }
+  let session: Awaited<ReturnType<RedeemDeps[`createSession`]>>
+  try {
+    session = await deps.createSession(claim.userId, meta, startedAt)
+  } catch (err) {
+    if (err instanceof APIError) return invalidToken()
+    throw err
+  }
   if (!session) {
     return Response.json(
       { error: `server_error` },

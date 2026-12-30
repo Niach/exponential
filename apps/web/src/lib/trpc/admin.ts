@@ -64,6 +64,7 @@ import {
   type KillTarget,
 } from "@/lib/sessions/lifecycle"
 import { dropAccountKeysInTx } from "@/lib/sessions/tree-keys"
+import { relayDisconnect } from "@/lib/steer"
 import {
   captureOAuthTokens,
   revokeOAuthTokensBestEffort,
@@ -361,6 +362,7 @@ export const adminRouter = router({
       // `ended` rows above are the durable signal either way.
       await relayKillSessionsBestEffort(endedSessionIds, endedKillReasons)
       await finishEndedSpaces(endedSpaces)
+      void relayDisconnect(input.userId)
 
       return { ok: true }
     }),

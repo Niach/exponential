@@ -1,10 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { contract } from "@exp/domain-contract"
 import type { DiffFile } from "@exp/domain-contract/diff"
+import { filePosition, nextUnread, resumeFile } from "@exp/domain-contract/diff-viewed"
 
+import { Button } from "./button"
 import { cn } from "./cn"
 import { ListEmpty } from "./empty-state"
 import { diffOpensByDefault, FileDiffCard, type DiffDensity } from "./file-diff-card"
 import { FileDiffTree } from "./file-diff-tree"
+import { conceptIcon } from "./icons.generated"
+
+const CheckGlyph = conceptIcon(`ui-check`)
+const ArrowDownGlyph = conceptIcon(`ui-arrow-down`)
+
+/** #EXP-2975 (fixtures/diff/viewed.json): the reader's private viewed marks,
+ *  one entry per file. */
+export interface FileDiffReview {
+  viewed: readonly boolean[]
+  /** False = the file has no key to mark. */
+  markable: readonly boolean[]
+  onViewedChange: (index: number, viewed: boolean) => void
+}
 
 // EXP-895 — the ONE diff view. `DiffFile[]` in, the file column beside the
 // cards, nothing else: the review page, the run's Changes face, an issue's
@@ -31,6 +47,7 @@ export function FileDiffList({
   density = `comfortable`,
   focusPath = null,
   onSelect,
+  review,
   truncatedLines,
   emptyLabel,
   className,
@@ -50,6 +67,9 @@ export function FileDiffList({
    *  (the run's Changes face) stays in step. The list always jumps on its own;
    *  this is notification, not permission. */
   onSelect?: (path: string) => void
+  /** The reader's viewed marks: a viewed card starts folded, an unread one
+   *  ends in `Viewed & next`, and the list opens at the first unread file. */
+  review?: FileDiffReview
   /** The publisher's own dropped-line count (`Diff.truncatedLines`). */
   truncatedLines?: number | null
   /** What an EMPTY file set says. Absent = nothing is drawn. */
@@ -65,11 +85,14 @@ export function FileDiffList({
 
   const defaults = useMemo(() => {
     const map = new Map<string, boolean>()
-    for (const file of files) {
-      map.set(file.path, diffOpensByDefault(file, defaultCollapsed))
-    }
+    files.forEach((file, index) => {
+      map.set(
+        file.path,
+        !review?.viewed[index] && diffOpensByDefault(file, defaultCollapsed)
+      )
+    })
     return map
-  }, [files, defaultCollapsed])
+  }, [files, defaultCollapsed, review?.viewed])
 
   const jumpTo = (path: string) => {
     setOverrides((prev) => ({ ...prev, [path]: true }))
@@ -89,6 +112,29 @@ export function FileDiffList({
     jumpRef.current(focusPath)
   }, [focusPath])
 
+  // Coming back to a review: the first unread file, once, on opening.
+  const [resume] = useState(() => (review && !focusPath ? resumeFile(review.viewed) : null))
+  useEffect(() => {
+    const path = resume === null ? undefined : files[resume]?.path
+    if (path) jumpRef.current(path)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /** A mark changes the card's default, so the reader's fold gives way. */
+  const mark = (index: number, viewed: boolean) => {
+    const path = files[index]!.path
+    setOverrides(({ [path]: _, ...rest }) => rest)
+    review?.onViewedChange(index, viewed)
+  }
+  const markAndMoveOn = (index: number) => {
+    const next = nextUnread(review?.viewed ?? [], index)
+    mark(index, true)
+    if (next === null) return
+    const path = files[next]!.path
+    jumpTo(path)
+    onSelect?.(path)
+  }
+
   const showNav = nav === `auto` && files.length > 1
 
   return (
@@ -101,6 +147,7 @@ export function FileDiffList({
           <FileDiffTree
             files={files}
             selected={focusPath}
+            viewed={review?.viewed}
             onSelect={(path) => {
               jumpTo(path)
               onSelect?.(path)
@@ -112,7 +159,7 @@ export function FileDiffList({
         {files.length === 0 && emptyLabel ? (
           <ListEmpty>{emptyLabel}</ListEmpty>
         ) : null}
-        {files.map((file) => (
+        {files.map((file, index) => (
           <div
             key={file.path}
             ref={(el) => {
@@ -128,6 +175,21 @@ export function FileDiffList({
               onOpenChange={(open) =>
                 setOverrides((prev) => ({ ...prev, [file.path]: open }))
               }
+              viewed={review?.viewed[index]}
+              onMarkUnread={() => mark(index, false)}
+              footer={
+                review && review.markable[index] && !review.viewed[index] ? (
+                  <div className="flex items-center justify-between border-t border-glass-stroke px-3 py-2">
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {filePosition(index, files.length)}
+                    </span>
+                    <ViewedButton
+                      moves={nextUnread(review.viewed, index) !== null}
+                      onClick={() => markAndMoveOn(index)}
+                    />
+                  </div>
+                ) : null
+              }
             />
           </div>
         ))}
@@ -141,5 +203,15 @@ export function FileDiffList({
         )}
       </div>
     </div>
+  )
+}
+
+function ViewedButton({ moves, onClick }: { moves: boolean; onClick: () => void }) {
+  return (
+    <Button variant="secondary" size="sm" onClick={onClick} data-testid="file-diff-mark-viewed">
+      <CheckGlyph className="size-3.5" />
+      {moves ? contract.diffUi.viewedNext : contract.diffUi.viewed}
+      {moves && <ArrowDownGlyph className="size-3.5" />}
+    </Button>
   )
 }

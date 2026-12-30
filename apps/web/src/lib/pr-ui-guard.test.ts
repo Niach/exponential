@@ -58,6 +58,13 @@ describe(`uiPlatformsOfPaths`, () => {
 describe(`missingPlatformPictures`, () => {
   const picture = (label: string) => ({ label, attachmentId: `a-${label}` })
 
+  it(`#FEED-428: a test runner's config draws nothing; a change beside it still does`, () => {
+    const configs = [`packages/ui/vitest.config.ts`, `packages/exponential-ui-react/vitest.config.ts`, `packages/exponential-ui-react/vitest.browser.config.ts`]
+    expect(uiPlatformsOfPaths(configs)).toEqual([])
+    expect(uiPlatformsOfPaths([...configs, `packages/ui/src/button.tsx`])).toEqual([`web`])
+    expect(uiPlatformsOfPaths([`packages/ui/src/vitest-config.tsx`])).toEqual([`web`])
+  })
+
   it(`a picture labelled with the platform word covers it; web-mobile counts for web`, () => {
     expect(missingPlatformPictures([`web`, `ios`], [picture(`web-mobile chat`), picture(`iOS chat`)])).toEqual([])
   })

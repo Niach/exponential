@@ -156,6 +156,25 @@ describe.skipIf(!ready.ok)(`#EXP-2866: secrets on owners' devices`, { timeout: 3
     expect((await repositoryStanding({ id: w.repositoryId, teamId: w.teamId })).state).toBe(`online`)
   })
 
+  it(`a stored deploy token counts like a secret: the repository's jobs go to an owner's device`, async () => {
+    const w = await fixture()
+    await db.update(repositories).set({ ciConfig: { enabled: true } }).where(eq(repositories.id, w.repositoryId))
+    await w.owner.seen(ago(60_000))
+    const repo = { id: w.repositoryId, teamId: w.teamId }
+    const pick = async () => (await pickJobDevice(w.teamId, new Date(), w.repositoryId))?.rowId ?? null
+    const stored = (syncTokenCiphertext: string | null) => db.update(repositories).set({ syncTokenCiphertext }).where(eq(repositories.id, w.repositoryId))
+    expect(await pick()).toBe(w.member.rowId)
+    await stored(`sealed`)
+    expect(await pick()).toBe(w.owner.rowId)
+    await w.owner.seen(ago(3_600_000))
+    expect(await pick()).toBeNull()
+    // The trains wait for an owner's device too.
+    expect(await repositoryStanding(repo)).toMatchObject({ state: `away`, owner: true })
+    await stored(null)
+    expect(await pick()).toBe(w.member.rowId)
+    expect((await repositoryStanding(repo)).state).toBe(`online`)
+  })
+
   it(`with no owner's device online the job says it waits, and starts when one is back`, async () => {
     const w = await fixture()
     await w.secret()

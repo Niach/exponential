@@ -76,8 +76,6 @@ import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import {
   draftFromServer,
   EMPTY_MCP_SERVER_DRAFT,
-  isNavigableAuthorizeUrl,
-  UNSAFE_AUTHORIZE_URL_MESSAGE,
   MCP_AUTH_LABELS,
   MCP_TRANSPORT_LABELS,
   MCP_VARIABLE_NAME_RE,
@@ -107,6 +105,7 @@ import { listedDevices } from "@/lib/steer-devices"
 import { useSession } from "@/hooks/use-session"
 import type { Device } from "@/db/schema"
 import { useMcpServers } from "@/hooks/use-mcp-servers"
+import { useMcpSignIn } from "@/components/mcp/use-mcp-sign-in"
 import { Empty } from "@/components/empty"
 import { cn } from "@/lib/utils"
 
@@ -193,6 +192,7 @@ export function TeamMcpServersSection({
   // The one row action in flight (a connect navigates away, so it never
   // clears on success).
   const [pending, setPending] = useState<string | null>(null)
+  const { signIn, signInPrompt } = useMcpSignIn()
 
   const connect = async (server: McpServerRow) => {
     if (server.auth === `secret`) {
@@ -202,16 +202,7 @@ export function TeamMcpServersSection({
     if (server.auth !== `oauth`) return
     setPending(server.id)
     try {
-      const { authorizeUrl } = await trpc.mcpServers.connect.mutate(
-        { serverId: server.id, returnTo: window.location.pathname },
-        SKIP_ERROR_TOAST
-      )
-      if (!isNavigableAuthorizeUrl(authorizeUrl)) {
-        setPending(null)
-        failedAction(`connect to`, server.name, UNSAFE_AUTHORIZE_URL_MESSAGE)
-        return
-      }
-      window.location.assign(authorizeUrl)
+      await signIn(server.id, window.location.pathname, () => setPending(null))
     } catch (err) {
       setPending(null)
       failedAction(`connect to`, server.name, err, { retry: () => void connect(server) })
@@ -357,18 +348,7 @@ export function TeamMcpServersSection({
         if (row.auth === `oauth`) {
           setPending(row.id)
           try {
-            const { authorizeUrl } = await trpc.mcpServers.connect.mutate(
-              { serverId: row.id, returnTo: window.location.pathname },
-              SKIP_ERROR_TOAST
-            )
-            if (!isNavigableAuthorizeUrl(authorizeUrl)) {
-              setPending(null)
-              toast.error(`Added ${row.name}, but could not start the sign-in`, {
-                description: UNSAFE_AUTHORIZE_URL_MESSAGE,
-              })
-              return
-            }
-            window.location.assign(authorizeUrl)
+            await signIn(row.id, window.location.pathname, () => setPending(null))
           } catch (err) {
             setPending(null)
             toast.error(`Added ${row.name}, but could not start the sign-in`, {
@@ -554,6 +534,7 @@ export function TeamMcpServersSection({
           remove: { busy, onSelect: remove },
         })}
       />
+      {signInPrompt}
     </div>
   )
 }

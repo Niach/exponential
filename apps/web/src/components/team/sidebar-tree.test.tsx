@@ -418,10 +418,10 @@ describe(`#EXP-2124 the root rows' menus`, () => {
 })
 
 describe(`#EXP-2124 a team's menus`, () => {
-  it(`the team row's right-click: New › (THE New list), New folder, Settings`, () => {
+  it(`the team row's right-click: New › (THE New list), New folder, Design systems, Settings`, () => {
     renderTeams()
     const row = within(screen.getByTestId(`sidebar-team-row`)).getByText(`Acme`)
-    expect(openMenu(row)).toEqual([`New`, `New folder`, `—`, `Settings`])
+    expect(openMenu(row)).toEqual([`New`, `New folder`, `Design systems`, `—`, `Settings`])
     fireEvent.click(within(screen.getByRole(`menu`)).getByText(`New`))
     const subs = document.querySelectorAll<HTMLElement>(`[data-slot="dropdown-menu-sub-content"]`)
     expect(menuLabels(subs[subs.length - 1]!)).toEqual([`Chat`, `Agent`, `App`, `Board`, `Repository`, `Design system`])
@@ -473,9 +473,9 @@ describe(`#EXP-2124 a team's menus`, () => {
     const keys = [...list.querySelectorAll(`[data-reorder-key]`)].map((el) => el.getAttribute(`data-reorder-key`))
     expect(keys).toEqual([`t-acme`, `b-1`, `a-1`, `p-1`, `y-1`, `y-2`])
     const row = screen.getAllByTestId(`sidebar-design-system-row`)[0]!.querySelector(`a`)!
-    expect(row.getAttribute(`href`)).toBe(`/t/acme/settings/design-systems/y-1`)
+    expect(row.getAttribute(`href`)).toBe(`/t/acme/design-systems/y-1`)
     expect(row.textContent).toBe(`ARC`)
-    expect(openMenu(row)).toEqual([`Open`, `—`, `Edit`, `—`, `Copy link`, `Move to folder`])
+    expect(openMenu(row)).toEqual([`Open`, `Open in new tab`, `—`, `Edit`, `—`, `Copy link`, `Move to folder`])
     pick(`Edit`)
     expect(h.navigate).toHaveBeenCalledWith({ href: `/t/acme/design-system-editor/y-1` })
     h.designSystems = []

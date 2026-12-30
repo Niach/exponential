@@ -46,6 +46,17 @@ describe(`AttachmentThumb`, () => {
     expect(img.getAttribute(`alt`)).toBe(`shot.png`)
   })
 
+  it(`says a posted image whose file is gone is unavailable, and opens nothing`, () => {
+    const { container, rerender } = render(<AttachmentThumb src={SRC} size="inline" alt="Image 1" onOpen={vi.fn()} />)
+    fireEvent.error(container.querySelector(`img`)!)
+    expect(container.textContent).toBe(`Image unavailable`)
+    expect(container.querySelector(`[data-slot="attachment-open"]`)).toBeNull()
+    rerender(<AttachmentThumb src={SRC} size="inline" alt="shot.png" onOpen={vi.fn()} />)
+    expect(container.textContent).toBe(`Image unavailable: shot.png`)
+    rerender(<AttachmentThumb src="/api/attachments/a2" size="inline" alt="shot.png" />)
+    expect(container.querySelector(`img`)).not.toBeNull()
+  })
+
   it(`wraps the media in a zoom button with onOpen, beside the badge`, () => {
     const onOpen = vi.fn()
     const onRemove = vi.fn()

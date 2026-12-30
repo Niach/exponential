@@ -1358,10 +1358,16 @@ export const repositoriesRouter = router({
         .refine((v) => Boolean(v.repositoryId) !== Boolean(v.remote), `Pass repositoryId or remote`)
     )
     .mutation(async ({ ctx, input }) => {
+      // By name: one answer for a repository that isn't there and one the
+      // caller is no member for.
+      const unknown = (e: unknown): never => {
+        const hidden = input.remote && e instanceof TRPCError && (e.code === `NOT_FOUND` || e.code === `FORBIDDEN`)
+        throw hidden ? new TRPCError({ code: `NOT_FOUND`, message: `${input.remote} is not a repository you can use` }) : e
+      }
       const repositoryId =
         input.repositoryId ??
-        (await (await import(`@/lib/ecode/repos`)).ecodeRepositoryIdForRemote(input.remote!))
-      const minted = await mintRepoCredentials(ctx.db, ctx.session.user.id, { repositoryId, boardId: input.boardId })
+        (await (await import(`@/lib/ecode/repos`)).ecodeRepositoryIdForRemote(input.remote!).catch(unknown))
+      const minted = await mintRepoCredentials(ctx.db, ctx.session.user.id, { repositoryId, boardId: input.boardId }).catch(unknown)
       return {
         remoteUrl: minted.remoteUrl,
         username: minted.username,

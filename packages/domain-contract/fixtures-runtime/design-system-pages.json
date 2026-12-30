@@ -1,13 +1,9 @@
 {
   "title": "Design systems",
-  "navRow": {
-    "id": "design-systems",
-    "label": "Design systems",
-    "icon": "settings-design-systems",
-    "group": "team",
-    "after": "prompts",
-    "visible": "all",
-    "phone": true
+  "routes": {
+    "list": "/t/{team}/design-systems",
+    "page": "/t/{team}/design-systems/{id}",
+    "editor": "/t/{team}/design-system-editor/{id}"
   },
   "copy": {
     "title": "Design systems",
@@ -122,6 +118,7 @@
   },
   "newMenu": [
     "new",
+    "separator",
     "css",
     "tailwind",
     "app",

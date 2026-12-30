@@ -101,6 +101,12 @@ interface Contract {
     closePr: string
     openOnGithub: string
     noChanges: string
+    viewed: string
+    viewedNext: string
+    markUnread: string
+    viewedProgress: string
+    viewedCount: string
+    filePosition: string
     cardPreviewFiles: number
     collapseThresholdLines: number
     lineChunk: number
@@ -280,6 +286,12 @@ const diffUiStrings: [string, string][] = [
   ["closePr", diffUi.closePr],
   ["openOnGithub", diffUi.openOnGithub],
   ["noChanges", diffUi.noChanges],
+  ["viewed", diffUi.viewed],
+  ["viewedNext", diffUi.viewedNext],
+  ["markUnread", diffUi.markUnread],
+  ["viewedProgress", diffUi.viewedProgress],
+  ["viewedCount", diffUi.viewedCount],
+  ["filePosition", diffUi.filePosition],
 ]
 const diffUiInts: [string, number][] = [
   ["cardPreviewFiles", diffUi.cardPreviewFiles],

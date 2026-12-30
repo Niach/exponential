@@ -201,6 +201,14 @@
       "reason": "S-3: Personal → Voice is gone; the route redirects to the Assistant page, whose Voice section settings-assistant photographs."
     },
     {
+      "route": "/t/$teamSlug/settings/design-systems",
+      "reason": "#EXP-3001: the old settings link; the route redirects to /t/$teamSlug/design-systems, which settings-design-systems photographs."
+    },
+    {
+      "route": "/t/$teamSlug/settings/design-systems/$designSystemId",
+      "reason": "#EXP-3001: the old settings link of one system; it redirects to /t/$teamSlug/design-systems/$designSystemId, which settings-design-system photographs."
+    },
+    {
       "route": "/t/$teamSlug/settings/mcp-servers",
       "reason": "#VAPP-185: the MCP servers page merged into Settings › MCP; the route redirects to /settings/mcp (keeping its query), which settings-mcp photographs."
     },
@@ -1433,7 +1441,7 @@
       "webMobile": {
         "route": "/t/$teamSlug/devices",
         "anchor": {
-          "text": "Device settings",
+          "text": "Default device",
           "timeoutMs": 30000
         },
         "recipe": "openMachineSettings",
@@ -1448,7 +1456,7 @@
         "lane": "styleguide"
       },
       "notes": {
-        "web": "#EXP-2027: the device settings PAGE (sidebar-tree.json: a device row's hover gear), the old dialog's body; web-mobile keeps the dialog over the Devices page."
+        "web": "#EXP-2027: the device settings PAGE (sidebar-tree.json: a device row's hover gear), the old dialog's body; web-mobile keeps the dialog over the Devices page, titled with the device's icon and name (#EXP-2998)."
       }
     },
     {
@@ -1617,23 +1625,42 @@
       "id": "review-diff",
       "group": "reviews",
       "title": "Complete diff",
-      "blurb": "A PR's whole diff as the chat Guide's Show complete diff page (`?tab=guide&section=all`): the file TREE beside the file cards, every card open.",
+      "blurb": "A PR's whole diff as the Results tab's review page (`?tab=results&section=all`): the file TREE beside the file cards, one file marked as viewed (diff/viewed.json).",
       "order": 2,
       "web": {
-        "route": "/t/$teamSlug/sessions/$diffChatId?tab=guide&section=all",
+        "route": "/t/$teamSlug/sessions/$diffChatId?tab=results&section=all",
         "anchor": {
-          "text": "Unable to load topic",
+          "testId": "chat-results-review",
           "timeoutMs": 60000
         },
-        "recipe": "expandFirstDiffFile",
+        "recipe": "markFirstDiffFileViewed",
         "settleMs": 1200
       },
       "webMobile": "inherit",
+      "ios": {
+        "shot": "sg_review-diff",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_review-diff",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat:$diffChat"
+        },
+        "env": {
+          "EXP_DEV_CHAT_CHILD": "review"
+        },
+        "anchorDelayMs": 4000
+      },
       "notes": {
-        "web": "The diff is fetched live from GitHub, so this view is the slowest in the catalog and the most network-flaky. Keep the generous anchor timeout. EXP-916: every file card starts OPEN (only a file past contract.diffUi.collapseThresholdLines folds itself), so the recipe only WAITS for the first hunk row of the first card and clicks its header just in case; the anchor is a line of the first card's own patch (strings.xml's added feature_topic_api_error string). EXP-1251: the page sits under the Guide (a back row to it); on md+ the file tree is the column beside the cards, the phone lists the files in the bar's sheet beside the white Merge capsule.",
-        "desktop": "EXP-1251: the issue tab's Guide owns the diff pages (`steer_viewer` guide_page) and nothing deep-links straight to the complete diff any more, so `issue:<id>?face=guide` lands on the Guide; the desktop half of this view is the `guide` drive until a page deep link exists.",
-        "ios": "S-3: no iOS capture; the diff was reached through the Guide tab, which is gone (the Results tab replaces it).",
-        "android": "S-3: no Android capture; the diff was reached through the Guide tab, which is gone (the Results tab replaces it)."
+        "web": "The diff is fetched live from GitHub, so this view is the slowest in the catalog and the most network-flaky. Keep the generous anchor timeout. #EXP-2975: the recipe marks the first file as viewed (a rerun finds it so) and scrolls back to the top. On md+ the file tree is the column beside the cards.",
+        "web-mobile": "Inherits web: the cards alone.",
+        "ios": "The LIVE walk: APP-14's chat from Chats, its Results tab, the Changes row, then the first file's button.",
+        "android": "See ios.",
+        "desktop": "`chat:$diffChat` + `EXP_DEV_CHAT_CHILD=review`: the review pane, its first file marked as viewed."
       }
     },
     {
@@ -2830,11 +2857,11 @@
     {
       "id": "settings-design-systems",
       "group": "settings",
-      "title": "Settings · Design systems",
-      "blurb": "#EXP-2329 (fixtures/design-system-pages.json THE LIST): the team's design systems in the Team group after Prompts: the band with New (new + the imports), one row per system (the palette glyph, its name, the Default pill for the team default, the version meta, the description as the caption).",
+      "title": "Design systems",
+      "blurb": "#EXP-2329 (fixtures/design-system-pages.json THE LIST): the team's design systems, a page of their own (#EXP-3001): the title with New (new + the imports), one row per system (the palette glyph, its name, the Default pill for the team default, the version meta, the description as the caption).",
       "order": 27,
       "web": {
-        "route": "/t/$teamSlug/settings/design-systems",
+        "route": "/t/$teamSlug/design-systems",
         "anchor": {
           "testId": "design-systems-list",
           "timeoutMs": 20000
@@ -2863,11 +2890,11 @@
     {
       "id": "settings-design-system",
       "group": "settings",
-      "title": "Settings · Design system",
+      "title": "Design system",
       "blurb": "#EXP-2329 (THE SPECIMEN PAGE): one design system's specimen: Edit and the … menu, the version Select + Light/Dark, the component specimen and two screen specimens rendered by the genUI renderer with the version's theme, the sources with their warnings, the extensions.",
       "order": 39,
       "web": {
-        "route": "/t/$teamSlug/settings/design-systems/$designSystemId",
+        "route": "/t/$teamSlug/design-systems/$designSystemId",
         "anchor": {
           "testId": "design-system-specimen",
           "timeoutMs": 20000
@@ -11301,7 +11328,7 @@
       "id": "sidebar-design-system-menu",
       "group": "coding",
       "title": "Sidebar · design system menu",
-      "blurb": "#EXP-2773: a design system row in its team's list (the palette glyph + its name, after the apps) right-clicked: THE sidebar menu table's `design-system`: Open, Edit, Copy link, Move to folder ›.",
+      "blurb": "#EXP-2773: a design system row in its team's list (the palette glyph + its name, after the apps) right-clicked: THE sidebar menu table's `design-system`: Open, Open in new tab, Edit, Copy link, Move to folder ›.",
       "order": 124,
       "web": {
         "route": "/home",
@@ -11922,6 +11949,50 @@
         "env": {
           "EXP_DEV_NEW_COMPOSER_TAB": "assistant",
           "EXP_DEV_COMPOSER_MODEL_OPEN": "1"
+        }
+      }
+    },
+    {
+      "id": "new-composer-agents",
+      "group": "coding",
+      "title": "New composer · Grouped targets",
+      "blurb": "#EXP-2974: THE New composer whose targets no longer fit as tabs: Issue, the picked agent and Device as three fixed places, the agent picker's menu open with the recipient ticked.",
+      "order": 126,
+      "web": {
+        "route": "/home",
+        "anchor": {
+          "testId": "new-composer-agents",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerAgents",
+        "settleMs": 600
+      },
+      "webMobile": {
+        "route": "/home",
+        "anchor": {
+          "testId": "new-composer-agents",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerAgents",
+        "settleMs": 600
+      },
+      "ios": {
+        "shot": "sg_new-composer-agents",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-agents",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "agent",
+          "EXP_DEV_COMPOSER_MENU": "agents"
         }
       }
     },

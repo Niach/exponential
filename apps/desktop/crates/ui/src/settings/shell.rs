@@ -166,18 +166,20 @@ pub(crate) struct DetailShell {
     slot: Rc<PaneSlot>,
     head: Entity<SurfaceView>,
     view: Entity<SurfaceView>,
-    binding: Entity<Binding<Value>>,
+    bindings: [Entity<Binding<Value>>; 2],
 }
 
 impl DetailShell {
     pub(crate) fn new(window: &mut Window, cx: &mut App) -> Self {
         let slot = Rc::new(PaneSlot::default());
-        let binding = cx.new(|_| Binding::new("/shell", PageHead::default().state(), |state: &Value, _| state.clone()));
+        // One binding per document: a binding writes into the ONE view it was
+        // attached to last.
+        let [head_binding, binding] = [(); 2].map(|()| cx.new(|_| Binding::new("/shell", PageHead::default().state(), |state: &Value, _| state.clone())));
         let tree = detail_document();
         let plugin: Rc<dyn HostPlugin> = Rc::new(ShellPlugin { inner: super::doc::ide_plugin(), slot: slot.clone() });
-        let head = super::doc::mount_with("settings-head", head_document(), &binding, Rc::new(super::doc::ide_plugin()), false, window, cx);
+        let head = super::doc::mount_with("settings-head", head_document(), &head_binding, Rc::new(super::doc::ide_plugin()), false, window, cx);
         let view = super::doc::mount_with("settings-detail", tree, &binding, plugin, false, window, cx);
-        Self { scroll: gpui::ScrollHandle::new(), dev_parked_end: Default::default(), slot, head, view, binding }
+        Self { scroll: gpui::ScrollHandle::new(), dev_parked_end: Default::default(), slot, head, view, bindings: [head_binding, binding] }
     }
 
     /// The detail column's scroller (#EXP-2234: a page scrolls a deep
@@ -191,16 +193,23 @@ impl DetailShell {
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
     }
 
+    /// Writes `head` into both documents.
+    fn show(&self, head: &PageHead, cx: &mut App) {
+        let head = head.state();
+        for binding in &self.bindings {
+            binding.update(cx, |binding, cx| {
+                if *binding.state() != head {
+                    binding.update_state(|state| *state = head.clone(), cx);
+                }
+            });
+        }
+    }
+
     /// The column showing `head` over `pane`; `key` names the scroll region
     /// (one per section).
     pub(crate) fn render(&mut self, key: SharedString, head: PageHead, pane: PaneBuild, window: &mut Window, cx: &mut App) -> AnyElement {
         *self.slot.pane.borrow_mut() = Some(pane);
-        let head = head.state();
-        self.binding.update(cx, |binding, cx| {
-            if *binding.state() != head {
-                binding.update_state(|state| *state = head, cx);
-            }
-        });
+        self.show(&head, cx);
         // EXP-1558 (DEV-ONLY): `settings-assistant-meeting` = the Assistant
         // pane at its end (the Meeting mode rows), web's `scrollToMeetingMode`.
         crate::screens::dev_park_at_end(&self.scroll, &self.dev_parked_end, window);
@@ -240,6 +249,26 @@ mod tests {
             let outcome = surface.set_nested(serde_json::from_value(tree).expect("parses"));
             let issues = super::super::doc::unexpected_issues(&bound, &outcome.issues);
             assert!(issues.is_empty(), "{name}: {issues:?}");
+        }
+    }
+
+    /// #EXP-2998: the pinned head and the column under it both hold the
+    /// page's head (two documents, one state).
+    #[gpui::test]
+    fn both_documents_get_the_head(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let cx = cx.add_empty_window();
+        let shell = cx.update(|window, cx| DetailShell::new(window, cx));
+        let head = PageHead { head: domain::settings_dialog::page_head("general", Some("Acme"), None, None), icon: None };
+        cx.update(|_, cx| shell.show(&head, cx));
+        cx.run_until_parked();
+        for view in [&shell.head, &shell.view] {
+            let shown = cx.update(|_, cx| view.read(cx).surface().get_data("/shell").cloned()).expect("the head's data");
+            assert_eq!(shown["scope"], "Acme");
+            assert_eq!(shown["title"], "General");
         }
     }
 }

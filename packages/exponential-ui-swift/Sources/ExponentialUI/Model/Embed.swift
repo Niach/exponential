@@ -146,6 +146,8 @@ final class EmbedHost: HostPlugin {
         base?.imageMenu(target, onTap: onTap, content: content) ?? content
     }
 
+    func imageFailed(_ src: String, alt: String) -> AnyView? { base?.imageFailed(src, alt: alt) }
+
     func attachment(_ href: String) -> MarkdownAttachmentInfo? { base?.attachment(href) }
 
     var markdownOptions: MarkdownOptions { base?.markdownOptions ?? MarkdownOptions() }

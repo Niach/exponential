@@ -19,6 +19,7 @@ import {
 } from "@exp/ui"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { trpc } from "@/lib/trpc-client"
+import { useMcpSignIn } from "@/components/mcp/use-mcp-sign-in"
 import { GenuiTabs } from "@/components/genui-tabs"
 import type { ConsentApp, ConsentTeam } from "@/lib/emcp/apps-consent"
 import { APPS_COPY } from "@exp/domain-contract/apps"
@@ -114,6 +115,7 @@ export function AppsConsent({
     }
   }, [loadAttempt])
 
+  const { signIn, signInPrompt } = useMcpSignIn()
   const team = tree?.find((t) => t.id === choice.teamId) ?? null
   const chosenApps = team ? (choice.allApps ? team.apps : team.apps.filter((a) => choice.appIds.includes(a.id))) : []
   const canAllow = team !== null && team.apps.length > 0 && chosenApps.length > 0
@@ -131,8 +133,7 @@ export function AppsConsent({
     sessionStorage.setItem(storageKey(oauthQuery), JSON.stringify(choice))
     try {
       const here = `${window.location.pathname}${window.location.search}`
-      const { authorizeUrl } = await trpc.mcpServers.connect.mutate({ serverId, returnTo: here }, SKIP_ERROR_TOAST)
-      window.location.href = authorizeUrl
+      await signIn(serverId, here, () => setPending(null))
     } catch (e) {
       failedAction(`connect`, `the account`, e)
       setPending(null)
@@ -166,6 +167,7 @@ export function AppsConsent({
 
   return (
     <div className="space-y-4" data-testid="apps-consent">
+      {signInPrompt}
       {tree && tree.length > 1 && (
         <Select value={choice.teamId ?? undefined} onValueChange={(teamId) => setChoice({ ...choice, teamId, appIds: [] })}>
           <SelectTrigger className="w-full" aria-label="Team">

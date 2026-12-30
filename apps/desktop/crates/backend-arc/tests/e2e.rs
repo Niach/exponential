@@ -2658,3 +2658,58 @@ fn settings_count_before_the_arc_is_heard_again() {
     talk(&mut r, 5, 60);
     assert_eq!(r.speech_log.lock().unwrap()[0], "begin de");
 }
+
+/// #AOS-5: an app's screen is drawn like any other; a tap and the orange key
+/// go to the apps thread, and the key is never heard as a question.
+#[test]
+fn an_apps_screen_sends_its_presses_to_the_app() {
+    use app_host::Press;
+    use backend_arc::apps::{Ask, Told};
+    use eui_core::catalog::{A2UI_VERSION, CORE_MICRO_CATALOG_ID};
+
+    let (chain, mut r, prompts) = sealed_rig(json!({}));
+    let arc = key32(&chain["arc"]["ed25519_pk"]);
+    let (tx, asks) = flume::unbounded();
+    r.hub = r.hub.with_apps(tx);
+    let screen = |save: bool| {
+        let mut children = vec![json!("plus")];
+        let mut components = vec![json!({"id": "plus", "component": "Button", "label": "Plus",
+            "on": {"press": {"event": {"name": "plus"}}}})];
+        if save {
+            children.push(json!("save"));
+            components.push(json!({"id": "save", "component": "Button", "label": "Save",
+                "on": {"press": {"functionCall": {"@call": "actions_save", "args": {"day": "2026-12-29"}}}}}));
+        }
+        components.push(json!({"id": "root", "component": "Stack", "children": children}));
+        let messages = vec![json!({"version": A2UI_VERSION, "createSurface": {
+            "surfaceId": "app", "catalogId": CORE_MICRO_CATALOG_ID, "components": components, "dataModel": {}}})];
+        Input::Apps(Told::Screen { arc, messages, fresh: true })
+    };
+    let pressed = || match asks.try_recv() {
+        Ok(Ask::Press { arc: from, press, .. }) => {
+            assert_eq!(from, arc);
+            press
+        }
+        other => panic!("no press: {:?}", other.is_ok()),
+    };
+
+    assert!(!r.run(screen(true)).display.is_empty());
+    let (surface, els, frame) = table(&refresh(&mut r, Some(1)));
+    assert_eq!(els.len(), 2);
+    assert_eq!(acks(&tap(&mut r, surface, frame, els[0])), vec![(surface, frame, els[0], true)]);
+    assert_eq!(pressed(), Press::Event("plus".into()));
+
+    // The key presses the button that runs an action, not the first one.
+    talk(&mut r, 5, 20);
+    let args = json!({"day": "2026-12-29"});
+    assert_eq!(pressed(), Press::Call { name: "actions_save".into(), args });
+    assert!(asks.is_empty());
+
+    // No such button: the app decides.
+    r.run(screen(false));
+    talk(&mut r, 6, 20);
+    assert!(matches!(asks.try_recv(), Ok(Ask::Key { arc: from }) if from == arc));
+    assert!(asks.is_empty());
+    assert!(prompts.lock().unwrap().is_empty(), "the agent hears nothing of it");
+    assert!(r.speech_log.lock().unwrap().is_empty(), "the key isn't speech");
+}

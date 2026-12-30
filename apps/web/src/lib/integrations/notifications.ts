@@ -1382,6 +1382,26 @@ export async function notifyAutomationPaused(args: {
   }
 }
 
+/** A team agent's owner left the team and its triggers are off
+ *  (lib/agents/leaver.ts): the team's owners. Best-effort, never throws. */
+export async function notifyAgentPaused(args: { teamId: string; ownerIds: string[]; title: string; body: string }): Promise<void> {
+  if (args.ownerIds.length === 0) return
+  try {
+    const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, args.teamId)).limit(1)
+    if (!team) return
+    await deliverToTeam({
+      teamId: args.teamId,
+      recipientIds: args.ownerIds,
+      type: `agent_message`,
+      title: args.title,
+      body: args.body,
+      pushData: { teamId: args.teamId, teamSlug: team.slug },
+    })
+  } catch (err) {
+    console.error(`[notify] agent paused failed:`, err)
+  }
+}
+
 /** #EXP-2785: the team crossed a storage warning level (80 %, 95 %) or its
  *  first refusal → its owners, once per crossing (`noteStorageLevel`).
  *  Issue-less and team-scoped like a paused automation. Best-effort, never
@@ -1421,6 +1441,35 @@ export async function notifyTriggerPaused(args: { teamId: string; ownerId: strin
     })
   } catch (err) {
     console.error(`[notify] trigger paused failed:`, err)
+  }
+}
+
+/** A computer that worked for these teams was signed out with its member's
+ *  other sign-ins (lib/auth/end-access.ts): the teams' owners and the member
+ *  are told, one row per team. Best-effort, never throws. */
+export async function notifyComputerSignedOut(args: { memberId: string; deviceLabel: string; teamIds: string[] }): Promise<void> {
+  if (args.teamIds.length === 0) return
+  try {
+    const name = await actorName(args.memberId)
+    const rows = await db
+      .select({ id: teams.id, name: teams.name, slug: teams.slug, ownerId: teamMembers.userId })
+      .from(teams)
+      .innerJoin(teamMembers, and(eq(teamMembers.teamId, teams.id), eq(teamMembers.role, `owner`)))
+      .where(inArray(teams.id, args.teamIds))
+    for (const teamId of new Set(rows.map((row) => row.id))) {
+      const owners = rows.filter((row) => row.id === teamId)
+      const team = owners[0]!
+      await deliverToTeam({
+        teamId,
+        recipientIds: [args.memberId, ...owners.map((row) => row.ownerId)],
+        type: `agent_message`,
+        title: `${args.deviceLabel} was signed out`.slice(0, 500),
+        body: `It takes no work for ${team.name} until ${name} signs in on it again.`,
+        pushData: { teamId, teamSlug: team.slug },
+      })
+    }
+  } catch (err) {
+    console.error(`[notify] computer signed out failed:`, err)
   }
 }
 

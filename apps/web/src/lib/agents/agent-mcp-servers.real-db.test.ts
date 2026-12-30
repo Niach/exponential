@@ -13,6 +13,7 @@ import { probeRealDb } from "@/test/real-db"
 vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
 
 vi.mock(`@/lib/steer`, () => ({
+  relayDisconnect: async () => true,
   getSteerRelayConfig: () => null,
   relayPostNudge: async () => {},
   relayPostKill: async () => {},

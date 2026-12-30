@@ -243,6 +243,7 @@ describe(`classifyTeamsForUserDeletion`, () => {
 // The select queue must be seeded in the order the helper queries:
 //   1. memberships (AGAIN behind the locks when a team of theirs goes)
 //   2. team names (ONLY when stranded)
+//   2a. their root sessions on somebody else's machine
 //   2b. the user's personal team (#EXP-1984)
 //   3. the user's email     4. attachment keys (ONLY when a solo team dies)
 //   5. the user's draft attachment keys (EXP-878, always)
@@ -263,6 +264,8 @@ function seedBaseline({
 }) {
   selectQueue.push(memberships)
   if (classifyTeamsForUserDeletion(memberships, USER).solo.length > 0) selectQueue.push(memberships)
+  // No session of theirs on somebody else's machine.
+  selectQueue.push([])
   selectQueue.push(personal)
   selectQueue.push(email === null ? [] : [{ email }])
 }

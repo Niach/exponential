@@ -1,7 +1,7 @@
-// Cloud device clean-up on account deletion. `cloud_devices` goes with its
-// person's `users` row, so what is still to do is written down first, in the
-// SAME transaction (`cloud_device_deletions`: a VM id and a host, no person),
-// and worked off by the scheduler: the host's `delete` (the VM, its disk and
+// Cloud device clean-up, when a person deletes the device or their account.
+// `cloud_devices` goes with its person's `users` row, so what is still to do
+// is written down first, in the SAME transaction (`cloud_device_deletions`: a
+// VM id and a host, no person), and worked off by the scheduler: the host's `delete` (the VM, its disk and
 // its backups) goes out while the host is connected and is repeated until the
 // host confirms it; only then does the row go.
 //
@@ -12,7 +12,7 @@
 // WHICH HOSTS: the one it is on and every one it was ever placed on (a lost
 // host that comes back still has its copy), plus one row without a host for
 // the backups: any host wipes those, also when the device's own never returns.
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
 import { captureMessage } from "@sentry/core"
 import type { db } from "@/db/connection"
 import { cloudDeviceDeletions, cloudDevices, cloudHostCommands, users } from "@/db/schema"
@@ -39,6 +39,16 @@ export async function recordCloudDeviceDeletionsInTx(tx: Db, userId: string): Pr
   await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for(`update`)
   await tx.select({ id: cloudDevices.id }).from(cloudDevices).where(eq(cloudDevices.userId, userId)).for(`update`)
   // A `deleted` device counts too: its host may not have confirmed yet.
+  await record(tx, sql`d.user_id = ${userId}`)
+}
+
+/** The same for one device its person deleted, in the transaction that marks
+ *  their request handled (so it is never lost in between). */
+export async function recordDeviceDeletionInTx(tx: Db, deviceId: string): Promise<void> {
+  await record(tx, sql`d.id = ${deviceId} AND d.state = 'deleted'`)
+}
+
+async function record(tx: Db, which: SQL): Promise<void> {
   await tx.execute(sql`
     INSERT INTO cloud_device_deletions (device_id, host_id)
     SELECT d.id, h.id
@@ -49,14 +59,14 @@ export async function recordCloudDeviceDeletionsInTx(tx: Db, userId: string): Pr
         SELECT 1 FROM cloud_device_events e
         WHERE e.cloud_device_id = d.id AND h.id::text IN (e.detail->>'hostId', e.detail->>'hostLost')
       )
-    WHERE d.user_id = ${userId}
+    WHERE ${which}
     ON CONFLICT DO NOTHING`)
   // The backups. Only a device no host ever saw has none.
   await tx.execute(sql`
     INSERT INTO cloud_device_deletions (device_id)
     SELECT d.id
     FROM cloud_devices d
-    WHERE d.user_id = ${userId}
+    WHERE ${which}
       AND (d.last_backup_at IS NOT NULL
         OR d.disk_key_ciphertext IS NOT NULL
         OR EXISTS (SELECT 1 FROM cloud_device_deletions x WHERE x.device_id = d.id)
@@ -77,21 +87,29 @@ export async function deletionRecorded(database: Db, deviceId: string): Promise<
   return row !== undefined
 }
 
-/** A host reports VMs without a device: those whose deletion is recorded get
- *  a row for this host too (a copy the history didn't name). Returns them. */
-export async function noteReportedCopies(database: Db, hostId: string, vmIds: string[]): Promise<Set<string>> {
-  if (vmIds.length === 0) return new Set()
-  const rows = await database
-    .selectDistinct({ deviceId: cloudDeviceDeletions.deviceId })
-    .from(cloudDeviceDeletions)
-    .where(inArray(cloudDeviceDeletions.deviceId, vmIds))
-  if (rows.length > 0) {
+/** A host reports VMs that are to go: those of a `deleted` device, and those
+ *  without a device whose deletion is recorded. Each gets a row for this host
+ *  too (a copy the history didn't name). Returns them. */
+export async function noteReportedCopies(
+  database: Db,
+  hostId: string,
+  vms: { deleted: string[]; unknown: string[] }
+): Promise<Set<string>> {
+  const recorded =
+    vms.unknown.length === 0
+      ? []
+      : await database
+          .selectDistinct({ deviceId: cloudDeviceDeletions.deviceId })
+          .from(cloudDeviceDeletions)
+          .where(inArray(cloudDeviceDeletions.deviceId, vms.unknown))
+  const ids = [...vms.deleted, ...recorded.map((r) => r.deviceId)]
+  if (ids.length > 0) {
     await database
       .insert(cloudDeviceDeletions)
-      .values(rows.map(({ deviceId }) => ({ deviceId, hostId })))
+      .values(ids.map((deviceId) => ({ deviceId, hostId })))
       .onConflictDoNothing()
   }
-  return new Set(rows.map((r) => r.deviceId))
+  return new Set(ids)
 }
 
 const reported = new Set<string>()
@@ -163,14 +181,19 @@ export async function planDeletions(
   return requests
 }
 
-/** A host's answer to a leftover's delete, in the result's transaction:
- *  confirmed = this host's row and the backups' go. */
+/** A host's answer to a delete, in the result's transaction: confirmed =
+ *  this host's row and the backups' go, and a deleted device lets go of its
+ *  host and its key. */
 export async function settleDeletion(database: Db, pending: PendingCommand, frame: ResultFrame, now: Date): Promise<void> {
   const ofDevice = eq(cloudDeviceDeletions.deviceId, pending.deviceId)
   const here = eq(cloudDeviceDeletions.hostId, pending.hostId)
   const backups = isNull(cloudDeviceDeletions.hostId)
   if (frame.ok) {
     await database.delete(cloudDeviceDeletions).where(and(ofDevice, or(here, backups)))
+    await database
+      .update(cloudDevices)
+      .set({ hostId: null, vmState: null, diskKeyCiphertext: null })
+      .where(and(eq(cloudDevices.id, pending.deviceId), eq(cloudDevices.state, `deleted`)))
     return
   }
   const error = (frame.error ?? `unknown error`).slice(0, 500)

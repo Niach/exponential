@@ -13,7 +13,28 @@
     "cardInfo": "exp/sealed-card/2",
     "maxFiles": 25,
     "maxNameLength": 500,
-    "maxMeasure": 2147483647
+    "maxMeasure": 2147483647,
+    "sessionSender": "session:",
+    "cardOverlay": [
+      "messageId",
+      "sessionId",
+      "issueId",
+      "pullRequestId",
+      "event",
+      "status",
+      "final",
+      "answered",
+      "answeredBy",
+      "dismissed",
+      "withdrawn",
+      "designSystem",
+      "story",
+      "result"
+    ],
+    "cardClosings": [
+      "dismissed",
+      "superseded"
+    ]
   },
   "fileName": {
     "maxBytes": 200,

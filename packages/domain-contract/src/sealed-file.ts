@@ -6,11 +6,12 @@
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js"
 import runtime from "../fixtures-runtime/sealed-file.json" with { type: "json" }
 import {
+  applyCardStamps,
   b64urlDecode,
   b64urlEncode,
+  embedUploads,
   openBody,
   openCard,
-  overlayClear,
   parseSealedValue,
   pushOpen,
   pushSealWith,
@@ -248,7 +249,7 @@ export function sealMessageWith(ephSecret: Uint8Array, treePublic: string, epoch
 
 export type SealedMessageContent = {
   rootId: string
-  /** `messages.author_id`. */
+  /** A person's `messages.author_id`, a session's `sessionSender`. */
   sender: string
   /** Empty when the message is only files. */
   text: string
@@ -261,7 +262,20 @@ export function sealMessage(treePublic: string, epoch: number, content: SealedMe
 }
 
 /** What a row's content was sealed for, as this install synced it. */
-export type SealedRow = { rootId: string; authorId: string | null }
+export type SealedRow = { rootId: string; authorKind: string; authorId: string | null; authorSessionId: string | null }
+
+/** The `sender` of a session's (an agent's) message. */
+export const sessionSender = (sessionId: string): string => `${runtime.message.sessionSender}${sessionId}`
+
+/** Whether the row says who wrote it. A deleted account or session leaves no
+ *  id to compare; whether a person or a session wrote it is always compared. */
+function sentBy(sender: string, row: SealedRow): boolean {
+  if (row.authorKind === `agent`) {
+    return sender.startsWith(runtime.message.sessionSender) && (row.authorSessionId === null || sender === sessionSender(row.authorSessionId))
+  }
+  if (row.authorKind !== `user` || sender.startsWith(runtime.message.sessionSender)) return false
+  return row.authorId === null || sender === row.authorId
+}
 
 /** `wrongMessage` = sealed for another tree or by another sender than the row says. */
 export type MessageStatus = OpenStatus | `wrongMessage`
@@ -286,8 +300,7 @@ export function openMessage(body: string, row: SealedRow, keys: TreeKeys): Opene
   if (typeof rootId !== `string` || typeof sender !== `string` || typeof text !== `string`) {
     return { status: `refused`, epoch, text: null, files: null }
   }
-  // A deleted account leaves its messages with no author: nothing to compare.
-  if (rootId !== row.rootId || (row.authorId !== null && sender !== row.authorId)) {
+  if (rootId !== row.rootId || !sentBy(sender, row)) {
     return { status: `wrongMessage`, epoch, text: null, files: null }
   }
   return { status: `opened`, epoch, text, files: readSealedFiles(content.files) }
@@ -295,19 +308,76 @@ export function openMessage(body: string, row: SealedRow, keys: TreeKeys): Opene
 
 type Card = Record<string, unknown>
 
+const pictureId = (picture: unknown): unknown => (picture as { attachmentId?: unknown } | null)?.attachmentId
+
+/** The clear part of a card with files: `splitCard`'s, with `pictures` only on
+ *  a result, whose labels a pull request's picture check reads. */
+export function clearFileCard(card: Card): Card {
+  const { clear } = splitCard(card)
+  if (card.kind === `surface` && (card.result ?? card.story) !== false) return clear
+  const { pictures: _labels, ...rest } = clear
+  return rest
+}
+
 /** `sealFileCard` with a fixed ephemeral secret: test vectors only. */
-export function sealFileCardWith(ephSecret: Uint8Array, treePublic: string, epoch: number, rootId: string, card: Card, files: SealedFile[]): Card {
-  const { clear, plaintext } = splitCard(card)
-  const content = { rootId, card: JSON.parse(plaintext) as Card, files }
-  return { ...clear, sealed: sealV2(ephSecret, treePublic, epoch, CARD_INFO, content) }
+export function sealFileCardWith(
+  ephSecret: Uint8Array,
+  treePublic: string,
+  epoch: number,
+  rootId: string,
+  card: Card,
+  files: SealedFile[],
+  answerFiles: string[] = []
+): Card {
+  const ids = new Set(files.map((file) => file.attachmentId))
+  const pictures = Array.isArray(card.pictures) ? card.pictures : []
+  if (pictures.some((picture) => !ids.has(pictureId(picture) as string))) throw new Error(`a picture is not among the files`)
+  if (answerFiles.some((id) => !ids.has(id))) throw new Error(`an answer's file is not among the files`)
+  const content = { rootId, card: JSON.parse(splitCard(card).plaintext) as Card, files, ...(answerFiles.length > 0 ? { answerFiles } : {}) }
+  return { ...clearFileCard(card), sealed: sealV2(ephSecret, treePublic, epoch, CARD_INFO, content) }
 }
 
 /** `messages.card` of a card or an answer WITH files; one without keeps `sealCard`. */
-export function sealFileCard(treePublic: string, epoch: number, rootId: string, card: Card, files: SealedFile[]): Card {
-  return sealFileCardWith(randomBytes(32), treePublic, epoch, rootId, card, files)
+export function sealFileCard(
+  treePublic: string,
+  epoch: number,
+  rootId: string,
+  card: Card,
+  files: SealedFile[],
+  answerFiles: string[] = []
+): Card {
+  return sealFileCardWith(randomBytes(32), treePublic, epoch, rootId, card, files, answerFiles)
 }
 
-export type OpenedFileCard = { status: MessageStatus; epoch: number | null; card: Card; files: SealedFile[] | null }
+/** `answerFiles` = the attachment ids of `files` that came with the answer;
+ *  the others belong to the card itself. */
+export type OpenedFileCard = { status: MessageStatus; epoch: number | null; card: Card; files: SealedFile[] | null; answerFiles: string[] }
+
+/** The opened card with what the server alone decides laid over it
+ *  (`message.cardOverlay`); no other clear field reaches the reader. Its
+ *  pictures are those among the files, and its texts embed those alone. */
+function overlayFileCard(inner: Card, clear: Card, files: SealedFile[] | null): Card {
+  const { stamps, ...rest } = clear
+  const over: Card = {}
+  for (const field of runtime.message.cardOverlay) if (rest[field] !== undefined) over[field] = rest[field]
+  // The server closes a card; only the sealed card says it was approved.
+  if (runtime.message.cardClosings.includes(rest.decision as string)) over.decision = rest.decision
+  // Nor that it starts fresh: the server only says that it could not.
+  if (rest.fresh === false) over.fresh = false
+  const card = applyCardStamps({ ...inner, ...over }, stamps)
+  if (!Array.isArray(card.pictures)) return card
+  const ids = new Set((files ?? []).map((file) => file.attachmentId))
+  const pictures = card.pictures.filter((picture) => ids.has(pictureId(picture) as string)) as Card[]
+  const labels = pictures.flatMap(({ label, attachmentId }) => (typeof label === `string` ? [[label, attachmentId as string] as const] : []))
+  // Of two with one label the first: no embed of it is left for the second.
+  return embedUploads({ ...card, pictures }, labels)
+}
+
+function readAnswerFiles(raw: unknown, files: SealedFile[] | null): string[] {
+  if (!Array.isArray(raw) || !files) return []
+  const named = new Set<unknown>(raw)
+  return files.flatMap((file) => (named.has(file.attachmentId) ? [file.attachmentId] : []))
+}
 
 /** As `openCard`, for v1 and v2; `files` as in `OpenedMessage`. */
 export function openFileCard(
@@ -317,18 +387,25 @@ export function openFileCard(
 ): OpenedFileCard {
   if (typeof card.sealed !== `string` || !isV2(card.sealed)) {
     const opened = openCard(card, keys)
-    return { ...opened, files: opened.status === `plain` || opened.status === `opened` ? [] : null }
+    return { ...opened, files: opened.status === `plain` || opened.status === `opened` ? [] : null, answerFiles: [] }
   }
   const { sealed, ...clear } = card
   const opened = openV2(sealed as string, keys, CARD_INFO)
-  if (opened.status !== `opened`) return { ...opened, card: clear, files: null }
+  if (opened.status !== `opened`) return { ...opened, card: clear, files: null, answerFiles: [] }
   const { epoch, content } = opened
   const { rootId, card: inner } = content
   if (typeof rootId !== `string` || !inner || typeof inner !== `object` || Array.isArray(inner) || (inner as Card).kind !== clear.kind) {
-    return { status: `refused`, epoch, card: clear, files: null }
+    return { status: `refused`, epoch, card: clear, files: null, answerFiles: [] }
   }
-  if (rootId !== row.rootId) return { status: `wrongMessage`, epoch, card: clear, files: null }
-  return { status: `opened`, epoch, card: overlayClear(inner as Card, clear), files: readSealedFiles(content.files) }
+  if (rootId !== row.rootId) return { status: `wrongMessage`, epoch, card: clear, files: null, answerFiles: [] }
+  const files = readSealedFiles(content.files)
+  return {
+    status: `opened`,
+    epoch,
+    card: overlayFileCard(inner as Card, clear, files),
+    files,
+    answerFiles: readAnswerFiles(content.answerFiles, files),
+  }
 }
 
 /** What a message shows for each of its files; `gone` = the row no longer

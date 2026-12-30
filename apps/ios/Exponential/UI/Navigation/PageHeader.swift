@@ -32,12 +32,14 @@ extension View {
     }
 
     /// A pushed page with its + and `…` (header-actions.json; after search
-    /// and inbox while it is an iPad column's root).
+    /// and inbox while it is an iPad column's root). `titleWidth` caps a
+    /// title beside a wide `add` (#EXP-3001: a long one pushed both into the
+    /// system's overflow menu).
     func pageHeader<Add: View, More: View>(
-        _ title: String, pushed: Bool, glyph: PageHeaderGlyphKind?,
+        _ title: String, pushed: Bool, glyph: PageHeaderGlyphKind?, titleWidth: CGFloat? = nil,
         @ViewBuilder add: () -> Add, @ViewBuilder more: () -> More
     ) -> some View {
-        modifier(PageHeaderModifier(title: title, pushed: pushed, glyph: glyph, action: add, more: more))
+        modifier(PageHeaderModifier(title: title, pushed: pushed, glyph: glyph, titleWidth: titleWidth, action: add, more: more))
     }
 }
 
@@ -46,8 +48,8 @@ enum PageHeaderGlyphKind: Equatable {
     /// The team's mark.
     case team(iconUrl: String?)
     case folder
-    /// A board's (agent's, app's) glyph in its colour.
-    case icon(String, color: String)
+    /// A board's (agent's, app's) glyph in its colour; nil = the muted white.
+    case icon(String, color: String?)
 }
 
 extension EnvironmentValues {
@@ -71,17 +73,19 @@ private struct PageHeaderModifier<Action: View, More: View>: ViewModifier {
     @Environment(\.pageHeaderAsRoot) private var asRoot
 
     let page: AnyView?
+    let titleWidth: CGFloat?
     let action: Action
     let more: More
 
     init(
-        title: String, pushed: Bool, glyph: PageHeaderGlyphKind?, page: AnyView? = nil,
+        title: String, pushed: Bool, glyph: PageHeaderGlyphKind?, page: AnyView? = nil, titleWidth: CGFloat? = nil,
         @ViewBuilder action: () -> Action, @ViewBuilder more: () -> More
     ) {
         self.title = title
         requestedPushed = pushed
         self.glyph = glyph
         self.page = page
+        self.titleWidth = titleWidth
         self.action = action()
         self.more = more()
     }
@@ -93,7 +97,7 @@ private struct PageHeaderModifier<Action: View, More: View>: ViewModifier {
             .navigationTitle(title)
             .toolbarTitleDisplayMode(pushed ? .inline : .inlineLarge)
             .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .modifier(PushedTitle(title: PushedTitleKey.Title(text: title, glyph: glyph), enabled: pushed))
+            .modifier(PushedTitle(title: PushedTitleKey.Title(text: title, glyph: glyph, maxWidth: titleWidth), enabled: pushed))
         if #available(iOS 26.0, *) {
             // Circles, not one shared capsule: a fixed spacer between them.
             titled.toolbar {
@@ -284,8 +288,14 @@ struct PageHeaderDetailTitle: View {
                 .frame(minWidth: 0, idealWidth: Self.customWidth, maxWidth: Self.customWidth, alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
         } else {
-            WidthCap(width: maxWidth) { plain }
+            WidthCap(width: cap) { plain }
         }
+    }
+
+    /// The page's room, or less when the page caps its title (beside an
+    /// action; the cap is the text's, the glyph and its gap come on top).
+    private var cap: CGFloat? {
+        [maxWidth, title.maxWidth.map { $0 + (title.glyph == nil ? 0 : 34) }].compactMap { $0 }.min()
     }
 
     private var plain: some View {
@@ -299,7 +309,8 @@ struct PageHeaderDetailTitle: View {
                         AppIcon(AppIcons.uiFolder, size: 20)
                             .foregroundStyle(.white.opacity(TextOpacity.secondary))
                     case let .icon(name, color):
-                        AppIcon(name, size: 20).foregroundStyle(Color(hex: color) ?? .gray)
+                        AppIcon(name, size: 20)
+                            .foregroundStyle(color.map { Color(hex: $0) ?? .gray } ?? .white.opacity(TextOpacity.secondary))
                     }
                 }
                 .frame(width: 24, height: 24)

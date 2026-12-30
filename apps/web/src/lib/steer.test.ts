@@ -5,6 +5,7 @@ import {
   getSteerRelayConfig,
   mintSteerTicket,
   relayPostCompact,
+  relayDisconnect,
   relayPostHookCall,
   relayPostKill,
   relayPostNudge,
@@ -450,5 +451,21 @@ describe(`relayPostHookCall (#VAPP-325)`, () => {
     expect(await relayPostHookCall(CONFIG, DEVICE, `c`, old)).toEqual({ delivered: false, reason: `relay_error` })
     const thrown = vi.fn<RelayFetch>().mockRejectedValue(new Error(`boom`))
     expect(await relayPostHookCall(CONFIG, DEVICE, `c`, thrown)).toEqual({ delivered: false, reason: `relay_error` })
+  })
+})
+
+describe(`relayDisconnect`, () => {
+  it(`names the account, the team and the server's clock; tries twice, never throws`, async () => {
+    const ok = vi.fn<RelayFetch>().mockRejectedValueOnce(new Error(`down`)).mockResolvedValue(fakeResponse(200, { ok: true, closed: 1 }))
+    expect(await relayDisconnect(`u`, `t`, CONFIG, ok)).toBe(true)
+    const [url, init] = ok.mock.calls[1]!
+    expect(url).toBe(`https://steer.example.com/disconnect`)
+    const body = JSON.parse(init!.body!) as { issuedBy: number }
+    expect(body).toEqual({ userId: `u`, teamId: `t`, issuedBy: expect.any(Number) })
+    expect(Math.abs(body.issuedBy - Date.now() / 1000)).toBeLessThan(5)
+    const old = vi.fn<RelayFetch>().mockResolvedValue(fakeResponse(404, {}))
+    expect(await relayDisconnect(`u`, undefined, CONFIG, old)).toBe(false)
+    expect(old).toHaveBeenCalledTimes(1)
+    expect(await relayDisconnect(`u`, undefined, null, old)).toBe(false)
   })
 })
