@@ -476,7 +476,7 @@ mod tests {
         let spec = store::ImportSpec { id: "qwen3.5-4b".into(), name: "Qwen3.5 4B".into(), ..Default::default() };
         store::import(&data, &model, &spec, |_| {}).unwrap();
         assert_eq!((ui(&data), offered(&data)), (vec![], false), "the base alone is not shown");
-        let ask = || crate::weights::complete(&data, "qwen3.5-4b", true, &serde_json::json!({"request": "A login form"}), Pass::Draft { attempt: 0 }, Duration::from_secs(1), Duration::ZERO);
+        let ask = || crate::weights::complete(&data, "qwen3.5-4b", &serde_json::json!({"request": "A login form"}), Pass::Draft { attempt: 0 }, Duration::from_secs(1), Duration::ZERO);
         assert!(ask().unwrap_err().contains("no adapter"), "never drawn with the base alone");
         store::remove(&data, "qwen3.5-4b").unwrap();
         assert!(!store::model_dir(&data, "qwen3.5-4b").unwrap().exists());

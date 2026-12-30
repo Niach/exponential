@@ -15,7 +15,7 @@
 //!
 //! [`draw`] walks the job's chain ([`domain::model_jobs::chain`]): per LOCAL
 //! model a draft of the computer's llama-server ([`genui_local::weights`]),
-//! then, with our adapter, (#EXP-2717) ONE critique pass over a valid draft
+//! then (#EXP-2717) ONE critique pass over a valid draft
 //! ([`critique_pass`]); per ACCOUNT model ONE print-mode call of that login's
 //! claude CLI ([`crate::search_translate::run_capped`]: no tools, no MCP, no
 //! session) with eui-core's Express prompt as the system prompt and the
@@ -104,14 +104,13 @@ pub type Ask = Arc<dyn Fn(Option<&str>, &str, &str) -> Result<String, String> + 
 /// [`Ask`] as the walk calls it.
 pub type AskFn<'a> = dyn Fn(Option<&str>, &str, &str) -> Result<String, String> + 'a;
 
-/// #EXP-2302: one LOCAL completion: (model id, with our adapter, the tool's
-/// arguments, the pass: a draft's attempt (0 = first) or #EXP-2717's critique
+/// #EXP-2302: one LOCAL completion: (model id, the tool's arguments, the pass: a draft's attempt (0 = first) or #EXP-2717's critique
 /// of a valid draft) → the raw answer (the training prompt format and the
 /// grammar are the callee's: [`genui_local::weights::complete`]).
-pub type LocalAsk = Arc<dyn Fn(&str, bool, &Value, Pass<'_>) -> Result<String, String> + Send + Sync>;
+pub type LocalAsk = Arc<dyn Fn(&str, &Value, Pass<'_>) -> Result<String, String> + Send + Sync>;
 
 /// [`LocalAsk`] as the walk calls it.
-pub type LocalFn<'a> = dyn Fn(&str, bool, &Value, Pass<'_>) -> Result<String, String> + 'a;
+pub type LocalFn<'a> = dyn Fn(&str, &Value, Pass<'_>) -> Result<String, String> + 'a;
 
 /// What a run reaches the endpoint with.
 #[derive(Clone, PartialEq, Eq)]
@@ -231,7 +230,7 @@ pub fn logins(report: &DoctorReport, settings: &Settings, data_dir: &Path) -> Ve
 pub fn availability(accounts: Vec<AgentLogin>, data_dir: &Path) -> Availability {
     Availability {
         accounts,
-        locals: genui_local::weights::list(data_dir).into_iter().map(|(id, adapter)| LocalHere { id, adapter }).collect(),
+        locals: genui_local::weights::list(data_dir).into_iter().map(|(id, installed)| LocalHere { id, installed }).collect(),
         local_runtime: genui_local::runtime::is_ready(data_dir),
         ram_mb: genui_local::local::ram_mb(),
     }
@@ -254,8 +253,8 @@ pub fn local_warm() -> Duration {
 /// #EXP-2302: the real local call: the machine's llama-server.
 pub fn local_ask(data_dir: &Path) -> LocalAsk {
     let data_dir = data_dir.to_path_buf();
-    Arc::new(move |id: &str, adapter: bool, arguments: &Value, pass: Pass<'_>| {
-        genui_local::weights::complete(&data_dir, id, adapter, arguments, pass, timeout(), local_warm())
+    Arc::new(move |id: &str, arguments: &Value, pass: Pass<'_>| {
+        genui_local::weights::complete(&data_dir, id, arguments, pass, timeout(), local_warm())
     })
 }
 
@@ -392,7 +391,7 @@ pub fn draw(chain: &ModelChain, ask: &AskFn<'_>, local: &LocalFn<'_>, arguments:
         .collect();
     for run in &chain.chain {
         let drawn = match run {
-            ModelRun::Local { id, adapter } => draw_local(id, *adapter, local, arguments),
+            ModelRun::Local { id } => draw_local(id, local, arguments),
             ModelRun::Account { email, model, .. } => draw_account(&|prompt| ask(email.as_deref(), model, prompt), &prompt),
         };
         match drawn {
@@ -409,14 +408,12 @@ type NotDrawn = (&'static str, String);
 /// #EXP-2302: a local model answers in its training format under the
 /// grammar; a retry is the same prompt hotter (as it was benched), and its
 /// stage-A flavour is normalised before the core compile.
-fn draw_local(id: &str, adapter: bool, local: &LocalFn<'_>, arguments: &Value) -> Result<String, NotDrawn> {
+fn draw_local(id: &str, local: &LocalFn<'_>, arguments: &Value) -> Result<String, NotDrawn> {
     let mut last = String::new();
     for attempt in 0..=retries() as u32 {
-        let answer = local(id, adapter, arguments, Pass::Draft { attempt }).map_err(|message| ("failedCall", message))?;
+        let answer = local(id, arguments, Pass::Draft { attempt }).map_err(|message| ("failedCall", message))?;
         match check(&genui_local::flavour::normalize(&answer)) {
-            // Only our adapter learned to critique.
-            Ok(block) if adapter => return Ok(critique_pass(id, arguments, &answer, block, local)),
-            Ok(block) => return Ok(block),
+            Ok(block) => return Ok(critique_pass(id, arguments, &answer, block, local)),
             Err(message) => last = message,
         }
     }
@@ -450,7 +447,7 @@ fn draw_account(ask: &dyn Fn(&str) -> Result<String, String>, prompt: &str) -> R
 /// invalid. Returns the block without tags.
 pub fn critique_pass(id: &str, arguments: &Value, answer: &str, checked: String, local: &LocalFn<'_>) -> String {
     let draft = genui_local::flavour::first_block(answer).unwrap_or_else(|| answer.trim().to_string());
-    let improved = local(id, true, arguments, Pass::Critique { draft: &draft }).and_then(|critique| {
+    let improved = local(id, arguments, Pass::Critique { draft: &draft }).and_then(|critique| {
         let block = genui_local::local::critique_block(&critique).ok_or_else(|| "the critique holds no <a2ui> block".to_string())?;
         check(&genui_local::flavour::normalize(&block))
     });
@@ -483,9 +480,8 @@ mod tests {
         walk(vec![account(model), account(fallback)])
     }
 
-    /// The 4B with our adapter.
     fn local_only() -> ModelChain {
-        walk(vec![ModelRun::Local { id: "qwen3.5-4b".into(), adapter: true }])
+        walk(vec![ModelRun::Local { id: "qwen3.5-4b".into() }])
     }
 
     fn generate(chain: &ModelChain, ask: &AskFn<'_>, local: &LocalFn<'_>, arguments: &Value) -> Result<String, String> {
@@ -578,7 +574,7 @@ mod tests {
         assert_eq!(result["isError"], true);
     }
 
-    fn no_local(_: &str, _: bool, _: &Value, _: Pass<'_>) -> Result<String, String> {
+    fn no_local(_: &str, _: &Value, _: Pass<'_>) -> Result<String, String> {
         panic!("no local model in this chain")
     }
 
@@ -586,10 +582,9 @@ mod tests {
     /// then falls back to the hosted model.
     #[test]
     fn a_local_model_retries_then_falls_back_to_the_hosted_one() {
-        let effective = walk(vec![ModelRun::Local { id: "qwen3.5-4b".into(), adapter: false }, account("haiku")]);
+        let effective = walk(vec![ModelRun::Local { id: "qwen3.5-4b".into() }, account("haiku")]);
         let attempts = Mutex::new(Vec::new());
-        let local = |id: &str, adapter: bool, arguments: &Value, pass: Pass<'_>| -> Result<String, String> {
-            assert!(!adapter);
+        let local = |id: &str, arguments: &Value, pass: Pass<'_>| -> Result<String, String> {
             let Pass::Draft { attempt } = pass else { panic!("no critique of an invalid draft") };
             attempts.lock().unwrap().push((id.to_string(), arguments["request"].as_str().unwrap_or_default().to_string(), attempt));
             Ok(BAD.to_string())
@@ -600,7 +595,7 @@ mod tests {
         assert_eq!(*attempts.lock().unwrap(), vec![("qwen3.5-4b".to_string(), "Hi".to_string(), 0), ("qwen3.5-4b".into(), "Hi".into(), 1), ("qwen3.5-4b".into(), "Hi".into(), 2)]);
         assert_eq!(calls.lock().unwrap().len(), 1);
         // A failed local CALL (the runtime killed) goes straight to the fallback.
-        let dead = |_: &str, _: bool, _: &Value, _: Pass<'_>| -> Result<String, String> { Err("llama-server exited".into()) };
+        let dead = |_: &str, _: &Value, _: Pass<'_>| -> Result<String, String> { Err("llama-server exited".into()) };
         let (ask, _) = scripted(vec![Ok(GOOD)]);
         assert!(generate(&effective, &ask, &dead, &json!({ "request": "Hi" })).is_ok());
         let (ask, _) = scripted(vec![Ok(BAD), Ok(BAD), Ok(BAD)]);
@@ -620,8 +615,8 @@ mod tests {
     /// critique with `critique`; returns the result and the passes seen.
     fn with_critique(critique: Result<&'static str, &'static str>) -> (Result<String, String>, Vec<(String, Option<String>)>) {
         let seen = Mutex::new(Vec::new());
-        let local = |id: &str, adapter: bool, arguments: &Value, pass: Pass<'_>| -> Result<String, String> {
-            assert_eq!((id, adapter, arguments["request"].as_str()), ("qwen3.5-4b", true, Some("Greet Ada")));
+        let local = |id: &str, arguments: &Value, pass: Pass<'_>| -> Result<String, String> {
+            assert_eq!((id, arguments["request"].as_str()), ("qwen3.5-4b", Some("Greet Ada")));
             match pass {
                 Pass::Draft { attempt } => {
                     seen.lock().unwrap().push((format!("draft {attempt}"), None));
@@ -669,17 +664,6 @@ mod tests {
     fn the_critique_prompt_is_the_fixtures() {
         assert_eq!(model::tool()["localCritique"]["system"], genui_local::local::CRITIQUE_SYSTEM);
         assert_eq!(model::tool()["localCritique"]["ask"], genui_local::local::CRITIQUE_ASK);
-    }
-
-    /// Only our adapter learned the critique turn.
-    #[test]
-    fn the_plain_model_draws_without_a_critique() {
-        let plain = walk(vec![ModelRun::Local { id: "qwen3.5-4b".into(), adapter: false }]);
-        let local = |_: &str, _: bool, _: &Value, pass: Pass<'_>| -> Result<String, String> {
-            assert_eq!(pass, Pass::Draft { attempt: 0 });
-            Ok(DRAFT.to_string())
-        };
-        assert_eq!(generate(&plain, &ask_never(), &local, &json!({ "request": "Hi" })).unwrap(), checked(DRAFT));
     }
 
     /// A pick names its login; without one the first is asked.

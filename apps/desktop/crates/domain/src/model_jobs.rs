@@ -79,16 +79,6 @@ fn label(pick: &ModelPick) -> String {
     }
 }
 
-/// Which local models a job takes: none, the plain ones, or the plain ones
-/// with our adapter.
-#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum LocalKind {
-    None,
-    Base,
-    Adapter,
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct JobSpec {
@@ -97,10 +87,19 @@ struct JobSpec {
     subtitle: Option<String>,
     icon: String,
     off: bool,
-    local: LocalKind,
+    local: bool,
     account: bool,
     falls_back: bool,
+    when_local: bool,
     preset: ModelPick,
+}
+
+impl JobSpec {
+    /// Whether the job is there at all: a `whenLocal` one waits for a local
+    /// model of ours, unless a pick is stored for it.
+    fn shown(&self, jobs: &ModelJobs, locals: &[LocalHere]) -> bool {
+        !self.when_local || jobs.get(self.job).is_some() || !locals.is_empty()
+    }
 }
 
 /// The page's title (`copy.title`).
@@ -203,7 +202,7 @@ fn clamp_pick(spec: &JobSpec, input: &Value) -> Option<ModelPick> {
         "off" => spec.off.then_some(ModelPick::Off),
         "local" => {
             let id = input["id"].as_str()?;
-            (spec.local != LocalKind::None && SPEC.locals.iter().any(|local| local.id == id))
+            (spec.local && SPEC.locals.iter().any(|local| local.id == id))
                 .then(|| ModelPick::Local { id: id.to_string() })
         }
         "account" => {
@@ -256,11 +255,12 @@ pub struct AgentLogin {
     pub signed_in: bool,
 }
 
-/// A local model on a computer, `adapter` = ours is there too.
+/// A model of `locals` whose adapter is on a computer (without it the model
+/// isn't listed); `installed` = the model is there too.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct LocalHere {
     pub id: String,
-    pub adapter: bool,
+    pub installed: bool,
 }
 
 // ---- the picker rows ------------------------------------------------------
@@ -270,7 +270,6 @@ pub struct Context {
     pub jobs: ModelJobs,
     /// The logins of the person's computers (one computer's when `here`).
     pub accounts: Vec<AgentLogin>,
-    /// The local models there: absent = not downloaded.
     pub locals: Vec<LocalHere>,
     /// The client is the computer itself.
     pub here: bool,
@@ -299,7 +298,7 @@ fn option(pick: ModelPick, ctx: &Context) -> ModelOption {
     let (label, description) = match &pick {
         ModelPick::Off => (label(&pick), None),
         ModelPick::Local { id } => {
-            let where_ = if !ctx.locals.iter().any(|local| local.id == *id) {
+            let where_ = if !ctx.locals.iter().any(|local| local.id == *id && local.installed) {
                 &copy.local.absent
             } else if ctx.here {
                 &copy.local.here
@@ -313,18 +312,18 @@ fn option(pick: ModelPick, ctx: &Context) -> ModelOption {
     ModelOption { key: pick_key(&pick), label, description, pick }
 }
 
-/// The three rows, in order.
+/// The rows, in order.
 pub fn view(ctx: &Context) -> Vec<ModelJobRow> {
     SPEC.jobs
         .iter()
+        .filter(|spec| spec.shown(&ctx.jobs, &ctx.locals))
         .map(|spec| {
             let mut picks = Vec::new();
             if spec.off {
                 picks.push(ModelPick::Off);
             }
             for LocalModel { id, .. } in &SPEC.locals {
-                let adapter = ctx.locals.iter().any(|local| local.id == *id && local.adapter);
-                if spec.local == LocalKind::Base || (spec.local == LocalKind::Adapter && adapter) {
+                if spec.local && ctx.locals.iter().any(|local| local.id == *id) {
                     picks.push(ModelPick::Local { id: id.clone() });
                 }
             }
@@ -383,8 +382,6 @@ pub struct Availability {
 pub enum ModelRun {
     Local {
         id: String,
-        /// With our adapter; the plain model without.
-        adapter: bool,
     },
     Account {
         agent: String,
@@ -398,7 +395,7 @@ impl ModelRun {
     /// `Claude Opus`, `Qwen3.5 4B`.
     pub fn label(&self) -> String {
         label(&match self.clone() {
-            ModelRun::Local { id, .. } => ModelPick::Local { id },
+            ModelRun::Local { id } => ModelPick::Local { id },
             ModelRun::Account { agent, email, model } => ModelPick::Account { agent, email, model },
         })
     }
@@ -464,19 +461,18 @@ fn resolve(spec: &JobSpec, pick: &ModelPick, a: &Availability) -> Option<Result<
             })
         }
         ModelPick::Local { id } => {
-            let adapter = spec.local == LocalKind::Adapter;
-            let usable = |id: &str| a.locals.iter().any(|local| local.id == id && (!adapter || local.adapter));
+            let installed = |id: &str| a.locals.iter().any(|local| local.id == id && local.installed);
             let low = &SPEC.local_low_ram;
             let small = a.ram_mb.is_some_and(|mb| mb < low.below_ram_mb);
-            let id = if small && *id == low.instead_of && usable(&low.model) { &low.model } else { id };
+            let id = if small && *id == low.instead_of && installed(&low.model) { &low.model } else { id };
             Some(if !a.locals.iter().any(|local| local.id == *id) {
-                Err(SkipReason::NotDownloaded)
-            } else if !usable(id) {
                 Err(SkipReason::NoAdapter)
+            } else if !installed(id) {
+                Err(SkipReason::NotDownloaded)
             } else if !a.local_runtime {
                 Err(SkipReason::NoRuntime)
             } else {
-                Ok(ModelRun::Local { id: id.clone(), adapter })
+                Ok(ModelRun::Local { id: id.clone() })
             })
         }
     }
@@ -503,12 +499,13 @@ pub fn chain(jobs: &ModelJobs, job: ModelJob, a: &Availability) -> ModelChain {
         return out;
     }
     let mut tries = vec![(spec, pick)];
-    if spec.falls_back {
+    if spec.falls_back && ModelJob::Fallback.spec().shown(jobs, &a.locals) {
         tries.push((ModelJob::Fallback.spec(), jobs.pick(ModelJob::Fallback)));
     }
     for (spec, pick) in tries {
         match resolve(spec, &pick, a) {
             None => {}
+            Some(Err(_)) if out.skipped.iter().any(|known| pick_key(&known.pick) == pick_key(&pick)) => {}
             Some(Err(reason)) => out.skipped.push(Skipped { pick, reason }),
             Some(Ok(run)) if out.chain.iter().any(|known| same_run(known, &run)) => {}
             Some(Ok(run)) => out.chain.push(run),

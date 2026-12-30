@@ -451,9 +451,8 @@ pub fn status(data_dir: &Path) -> String {
     if models.is_empty() {
         out.push_str("models: none imported (`arcd genui import`)");
     }
-    let adapters = genui_local::weights::list(data_dir);
     for m in models {
-        let adapter = if adapters.contains(&(m.id.clone(), true)) { " · with adapter" } else { "" };
+        let adapter = if genui_local::weights::has_adapter(data_dir, &m.id) { " · with adapter" } else { "" };
         out.push_str(&format!("model: {} · {} · {} bytes{adapter}\n", m.id, m.name, m.bytes));
     }
     out.trim_end().to_string()
@@ -475,7 +474,7 @@ mod tests {
     }
 
     fn never_local() -> LocalAsk {
-        Arc::new(|_, _, _, _| panic!("no local call expected"))
+        Arc::new(|_, _, _| panic!("no local call expected"))
     }
 
     /// An ARC whose genui.json was never written goes on drawing: the 4B

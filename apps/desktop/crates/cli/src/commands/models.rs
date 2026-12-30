@@ -81,9 +81,8 @@ pub fn run(args: &[String]) -> CommandResult {
             if models.is_empty() {
                 println!("No UI generation models on this machine.");
             }
-            let adapters = genui_local::weights::list(&data_dir);
             for m in models {
-                let adapter = adapters.contains(&(m.id.clone(), true)).then_some("with adapter");
+                let adapter = genui_local::weights::has_adapter(&data_dir, &m.id).then_some("with adapter");
                 let extra = [m.version.as_deref(), m.quant.as_deref(), adapter].into_iter().flatten().collect::<Vec<_>>().join(" · ");
                 println!("{}  {}  {}  {} bytes  sha256 {}", m.id, m.name, extra, m.bytes, m.sha256);
             }
