@@ -29695,6 +29695,22 @@ their terms must not be inferred from the NemotronLabs checkpoint.
 
 
 ------------------------------------------------------------------------------
+Microsoft Visual C++ runtime (in ARC for Windows)
+------------------------------------------------------------------------------
+
+The installer of ARC for Windows (ARC-Setup.exe) puts msvcp140.dll,
+vcruntime140.dll, vcruntime140_1.dll and vcomp140.dll beside the program,
+unmodified and signed by Microsoft: the speech runtime needs them. Copyright
+Microsoft Corporation. They are Distributable Code of Microsoft Visual Studio
+(https://aka.ms/vs/17/redistribution), not open source and not under
+Exponential's licence: they may be used only with this program and only under
+terms that protect them at least as much as the Microsoft Software License
+Terms for Visual Studio (https://visualstudio.microsoft.com/license-terms/),
+which forbid, among other things, to modify them, to reverse engineer them and
+to share them on their own.
+
+
+------------------------------------------------------------------------------
 A2UI specification schemas (vendored, Exponential UI)
 ------------------------------------------------------------------------------
 

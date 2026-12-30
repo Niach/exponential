@@ -109,6 +109,22 @@ export async function createPlaceholderMember(
   return { userId }
 }
 
+/** The unclaimed people `inviterId` invited into the team as owners stay as
+ *  members: the inviter's ownership ended before they joined. */
+export async function seatInvitedAsMembers(tx: DbOrTx, teamId: string, inviterId: string): Promise<void> {
+  await tx
+    .update(teamMembers)
+    .set({ role: `member` })
+    .where(
+      and(
+        eq(teamMembers.teamId, teamId),
+        eq(teamMembers.role, `owner`),
+        sql`EXISTS (SELECT 1 FROM users u WHERE u.id = ${teamMembers.userId} AND u.placeholder_at IS NOT NULL)`,
+        sql`EXISTS (SELECT 1 FROM team_invites i WHERE i.team_id = ${teamId} AND i.invited_by_id = ${inviterId} AND i.placeholder_user_id = ${teamMembers.userId} AND i.accepted_at IS NULL)`
+      )
+    )
+}
+
 /**
  * EXP-1076: the roster row WITHOUT an invitation. The Linear import seats
  * everyone it found so issues and comments are attributed from day one, but
@@ -405,8 +421,8 @@ export async function mergePlaceholderIntoUser(
     userId: string
     teamId: string
     userEmail: string
-    // The invite's role — only used when the placeholder's own membership is
-    // gone (removed meanwhile) and the accepter has none yet.
+    // The invite's role: the accepter never gets more than it says, whatever
+    // seat the placeholder holds (only its own mailbox takes that one over).
     role: `owner` | `member`
   }
 ): Promise<{ merged: boolean; deletedPlaceholder: boolean }> {
@@ -504,7 +520,7 @@ export async function mergePlaceholderIntoUser(
   } else {
     const moved = await tx
       .update(teamMembers)
-      .set({ userId })
+      .set({ userId, ...(input.role === `owner` ? {} : { role: input.role }) })
       .where(
         and(
           eq(teamMembers.teamId, teamId),
@@ -554,6 +570,7 @@ export async function deletePlaceholderIfOrphaned(
       AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.author_id = u.id)
       AND NOT EXISTS (SELECT 1 FROM issue_events e WHERE e.actor_user_id = u.id)
       AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.uploader_id = u.id)
+      AND NOT EXISTS (SELECT 1 FROM cloud_devices cd WHERE cd.user_id = u.id)
       AS orphaned
     FROM users u WHERE u.id = ${userId}
   `)

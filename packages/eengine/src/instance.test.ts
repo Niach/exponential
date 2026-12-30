@@ -1,21 +1,10 @@
 // VAPP-269: the AppInstance twin over local providers, case for case with
-// the crate's `tests/instance.rs`, plus package verification against
-// genUI's signature fixture.
+// the crate's `tests/instance.rs`.
 
 import { describe, expect, test } from "bun:test"
-import { verifyPackageFile } from "@exponential_app/eui/host"
-import hostPackage from "@exponential_app/eui/fixtures/host-package.json" with { type: "json" }
 
-import type { BrokerAuditRow } from "./capabilities"
-import { AppInstance, createsOf, LoadError, screenKey, type EngineHostConfig, type SyncTransport } from "./instance"
+import { AppInstance, createsOf, screenKey, type EngineHostConfig, type SyncTransport } from "./instance"
 import { MemoryBlobStore, MemoryRecordStore, MemoryVault, localDeviceId, type EngineRecordStore } from "./stores"
-import type { NativeCapability } from "./tools"
-
-test(`signatures verify like the TS reference`, async () => {
-  for (const c of (hostPackage as unknown as { signatures: { name: string; signed: unknown; expected: unknown }[] }).signatures) {
-    expect(await verifyPackageFile(c.signed), c.name).toEqual(c.expected as never)
-  }
-})
 
 const pkg = () => ({
   formatVersion: 6,
@@ -23,10 +12,9 @@ const pkg = () => ({
   name: `Album`,
   version: `1.0.0`,
   catalogId: `https://ui.exponential.at/catalogs/core/v1`,
-  functions: [`records_*`, `app_navigate`, `photos_pick`],
+  functions: [`records_*`, `app_navigate`],
   sources: [`records:*`],
   records: { note: { title: `Note`, schema: { type: `object`, properties: { text: { type: `string` } } }, policy: { update: `author`, delete: `owners` } } },
-  capabilities: [{ id: `photos.read`, why: `Pick the photos for an album.` }],
   screens: [
     { template: `albums`, title: `Albums` },
     { template: `page`, title: `Page`, nav: false },
@@ -37,25 +25,10 @@ const pkg = () => ({
   },
 })
 
-const photos = (): NativeCapability & { calls: unknown[] } => {
-  const calls: unknown[] = []
-  return {
-    name: `photos`,
-    calls,
-    // Native results per device-ports.json's `nativeOutputSchema`.
-    async call(tool, args) {
-      calls.push([tool, args])
-      return { structuredContent: { photos: [] } }
-    },
-  }
-}
-
 const setup = (opts: { store?: EngineRecordStore; vault?: MemoryVault; sync?: SyncTransport } = {}) => {
   const opened: [string, Record<string, string>][] = []
-  const audit: BrokerAuditRow[] = []
   const store = opts.store ?? new MemoryRecordStore()
   const vault = opts.vault ?? new MemoryVault()
-  const native = photos()
   const config: EngineHostConfig = {
     host: { kind: `exported`, platform: `web`, formFactor: `desktop`, locale: `en` },
     storage: store,
@@ -66,10 +39,9 @@ const setup = (opts: { store?: EngineRecordStore; vault?: MemoryVault; sync?: Sy
     clock: () => `2026-11-06T10:00:00.000Z`,
     network: `off`,
     sync: opts.sync ?? null,
-    capabilities: [native],
-    audit: { record: (row) => void audit.push(row) },
+    capabilities: [],
   }
-  return { config, opened, audit, store, vault, native }
+  return { config, opened, store, vault }
 }
 
 describe(`AppInstance`, () => {
@@ -96,42 +68,8 @@ describe(`AppInstance`, () => {
     const again = await AppInstance.load(config, pkg())
     await again.event({ type: `launch` })
     expect(opened.at(-1)![0]).toBe(`page`)
-  })
-
-  test(`capability calls go through the broker`, async () => {
-    const { config, vault, native, audit } = setup()
-    const app = await AppInstance.load(config, pkg())
-    await app.event({ type: `launch` })
-    const asked = await app.call(`photos_pick`, {})
-    if (!(`ask` in asked)) throw new Error(JSON.stringify(asked))
-    expect(asked.sheet.components[0]!.title).toBe(`Allow Album to access your photos?`)
-    const answered = await app.answerConsent(`photos_pick`, {}, asked.ask, `allow`)
-    expect(answered).toEqual({ value: { photos: [] } }) // VAPP-271: the structuredContent
-    expect(native.calls).toEqual([[`pick`, { limit: 1 }]]) // the bridge fills the default
-    await app.broker.persisted
-    expect(await vault.read(`eengine/grants/acme.album`)).toContain(`"photos.read":"granted"`)
-    expect(`value` in (await app.call(`photos_pick`, {}))).toBe(true) // granted: no second sheet
-    const bad = await app.call(`photos_pick`, { limit: 0 })
-    expect(bad).toEqual({ refused: { code: `failed`, message: `invalidParams: /limit minimum` } }) // an isError result is a refusal
-    // Only the ConsentUi after a gesture changes a grant.
-    expect(app.setGrant(`agent`, true, `photos.read`, null)).toBe(`onlyConsentUi`)
-    expect(app.setGrant(`consentUi`, false, `photos.read`, null)).toBe(`noGesture`)
-    expect(app.setGrant(`consentUi`, true, `photos.read`, null)).toBeNull()
-    expect(`ask` in (await app.call(`photos_pick`, {}))).toBe(true) // revoked: asks again
-    expect(app.setGrant(`consentUi`, true, `photos.read`, `denied`)).toBeNull()
-    expect(app.permissionsSheet()[1]!.checked).toBe(false)
-    expect(await app.call(`camera_capture`, {})).toEqual({ refused: { code: `FORBIDDEN`, message: `notDeclared` } })
-    expect(audit.map((r) => r.status)).toContain(`denied`)
-  })
-
-  test(`grants survive a reload by the same signer`, async () => {
-    const { config } = setup()
-    const app = await AppInstance.load(config, pkg())
-    await app.event({ type: `launch` })
-    expect(app.setGrant(`consentUi`, true, `photos.read`, `granted`)).toBeNull()
-    await app.broker.persisted
-    const again = await AppInstance.load(config, pkg())
-    expect(again.grants()).toEqual({ "photos.read": `granted` })
+    // A device call is the host's (devices.ts).
+    expect(await again.call(`photos_pick`, {})).toEqual({ refused: { code: `UNKNOWN_TOOL`, message: `unknownTool` } })
   })
 
   test(`a synced instance queues and flushes`, async () => {
@@ -147,17 +85,7 @@ describe(`AppInstance`, () => {
 
   test(`an invalid package does not load`, async () => {
     const { config } = setup()
-    const error = await AppInstance.load(config, { ...pkg(), formatVersion: 4 }).catch((e) => e)
-    expect(error).toBeInstanceOf(LoadError)
-    expect((error as LoadError).kind).toBe(`invalid`)
-    expect((error as LoadError).issues[0]!.path).toBe(`/formatVersion`)
-  })
-
-  test(`a file whose signature does not verify does not load`, async () => {
-    const { config } = setup()
-    const bad = (hostPackage as unknown as { signatures: { signed: unknown; expected: { status: string } }[] }).signatures.find((c) => c.expected.status === `invalid`)!
-    const error = await AppInstance.load(config, bad.signed).catch((e) => e)
-    expect((error as LoadError).kind).toBe(`signature`)
+    await expect(AppInstance.load(config, { ...pkg(), formatVersion: 4 })).rejects.toThrow(`invalid: /formatVersion`)
   })
 
   test(`a refused write and an unknown screen answer refusals`, async () => {

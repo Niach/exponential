@@ -49,7 +49,7 @@ import {
   type DevicePickerDevice,
 } from "@exp/ui"
 import type { SyncedAppVersion, User } from "@/db/schema"
-import { expressApp } from "@/lib/apps/express-run"
+import { expressApp } from "@exp/eengine/express-run"
 import { AppPreview, type AppRunAs } from "@/components/apps/app-preview"
 import { AppSettingsTab } from "@/components/apps/app-settings-tab"
 import { AppDataTab } from "@/components/apps/app-data-tab"

@@ -42,7 +42,11 @@ public struct ChatRowView<Lead: View>: View {
     private let marks: [Chats.ChatMark]
     private let time: String
     /// nil = no preview line (#EXP-1388: the Archived entry row).
+    /// #EXP-2973: with `empty` it is only the row's spoken state.
     private let preview: String?
+    /// #EXP-2973 (chats.json A CHAT WITHOUT MESSAGES): the title alone,
+    /// centred in the row's height; the word and badge trail beside it.
+    private let empty: Bool
     /// #FEED-191: a count Badge in the needs-you tone in the time slot (the
     /// Needs you entry row); nil = the time.
     private let needsYouCount: Int?
@@ -69,6 +73,7 @@ public struct ChatRowView<Lead: View>: View {
         marks: [Chats.ChatMark] = [],
         time: String,
         preview: String?,
+        empty: Bool = false,
         needsYouCount: Int? = nil,
         previewLabel: String? = nil,
         previewItalic: Bool = false,
@@ -85,6 +90,7 @@ public struct ChatRowView<Lead: View>: View {
         self.marks = marks
         self.time = time
         self.preview = preview
+        self.empty = empty
         self.needsYouCount = needsYouCount
         self.previewLabel = previewLabel
         self.previewItalic = previewItalic
@@ -113,7 +119,7 @@ public struct ChatRowView<Lead: View>: View {
                 .accessibilityLabel(team?.name ?? "")
                 .accessibilityHidden(team == nil)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: empty ? .center : .firstTextBaseline, spacing: 8) {
                     HStack(spacing: CGFloat(Chats.Shell.markGap)) {
                         Text(title)
                             .font(.expBody.weight(unread ? .semibold : .medium))
@@ -125,6 +131,8 @@ public struct ChatRowView<Lead: View>: View {
                     Spacer(minLength: 4)
                     if let needsYouCount {
                         CountBadge(count: needsYouCount, tone: .attention)
+                    } else if empty {
+                        trailing
                     } else {
                         Text(time)
                             .font(.expSubheadline)
@@ -133,31 +141,18 @@ public struct ChatRowView<Lead: View>: View {
                             .fixedSize()
                     }
                 }
-                if let preview {
+                if let preview, !empty {
                 HStack(alignment: .center, spacing: 8) {
                     previewText(preview)
                         .font(.expSubheadline)
                         .lineLimit(2)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if let word {
-                        HStack(spacing: 4) {
-                            if let wordIcon {
-                                AppIcon(wordIcon, size: 13)
-                            }
-                            Text(word)
-                                .font(.expSubheadline)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                        // #NEW-49: a long `waiting on …` shares the row with
-                        // the preview and truncates (Android's weight(fill = false)).
-                    }
-                    CountBadge(NavBadges.rowBadge(unreadCount: unreadCount, needsYou: needsYou))
+                    trailing
                 }
                 }
             }
+            .modifier(TwoLineHeight(active: empty))
             .padding(.vertical, ChatListMetrics.rowVerticalPadding)
             .overlay(alignment: .bottom) {
                 // A selected row's band has no line inside it (the
@@ -169,6 +164,27 @@ public struct ChatRowView<Lead: View>: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityValue(empty ? (preview ?? "") : "")
+    }
+
+    /// The row word and the unread badge.
+    @ViewBuilder
+    private var trailing: some View {
+        if let word {
+            HStack(spacing: 4) {
+                if let wordIcon {
+                    AppIcon(wordIcon, size: 13)
+                }
+                Text(word)
+                    .font(.expSubheadline)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            // #NEW-49: a long `waiting on …` shares the row with
+            // the preview and truncates (Android's weight(fill = false)).
+        }
+        CountBadge(NavBadges.rowBadge(unreadCount: unreadCount, needsYou: needsYou))
     }
 
     @ViewBuilder
@@ -201,6 +217,28 @@ public struct ChatRowView<Lead: View>: View {
                 + Text(rest).foregroundStyle(muted)
         }
         return Text(preview).italic(previewItalic).foregroundStyle(muted)
+    }
+}
+
+/// #EXP-2973: a lone title centred in the height of a title over a one-line
+/// preview, whatever the text size (the two lines measure it, hidden).
+private struct TwoLineHeight: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            ZStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: " ").font(.expBody)
+                    Text(verbatim: " ").font(.expSubheadline)
+                }
+                .hidden()
+                .accessibilityHidden(true)
+                content
+            }
+        } else {
+            content
+        }
     }
 }
 

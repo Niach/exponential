@@ -238,6 +238,50 @@ describe(`converging the VM`, () => {
   })
 })
 
+describe(`a restore whose result never came`, () => {
+  // `suspended` = the host kept an older copy and refused the restore.
+  it.each([`failed`, `suspended`] as const)(`%s: counted and retried after the backoff, then the device fails with an alert`, (vmState) => {
+    for (const c of cloudDeviceFixture.restoreCases) {
+      const out = run({ devices: [device({ vmState, restorePending: true, restoreFailures: c.failures - 1 })] })
+      expect(out.commands).toEqual([])
+      const patch = out.patches.get(`d1`)!
+      expect(patch).toMatchObject({ hostId: null, vmState: null, restoreFailures: c.failures })
+      if (c.expected.verdict === `retry`) {
+        expect(patch.state).toBeUndefined()
+        expect(patch.retryAt).toEqual(new Date(NOW.getTime() + c.expected.afterMinutes! * MIN))
+        expect(out.events.map((e) => e.name)).toEqual([`restoreBackupFailed`])
+        expect(out.restoresFailed).toEqual([])
+      } else {
+        expect(patch).toMatchObject({ state: `failed`, retryAt: null })
+        expect(out.events.map((e) => [e.name, e.toState])).toEqual([[`restoreBackupFailed`, null], [`restoreFailed`, `failed`]])
+        expect(out.restoresFailed).toEqual([{ deviceId: `d1`, hostId: `h1`, failures: c.failures, error: `no result` }])
+      }
+    }
+  })
+
+  it(`worked: nothing is left to restore, so a later crash is a crash`, () => {
+    for (const state of [`running`, `suspended`] as const) {
+      const out = run({ devices: [device({ state, restorePending: true, restoreFailures: 2 })] })
+      expect(out.patches.get(`d1`)).toMatchObject({ restorePending: false, restoreFailures: 0 })
+    }
+    const waits = run({ devices: [device({ restorePending: true })], inflight: new Set([`d1`]) })
+    expect(waits.patches.get(`d1`)).toBeUndefined()
+    expect(run({ devices: [device({ vmState: `failed` })] }).events.map((e) => e.name)).toEqual([`crashed`])
+  })
+})
+
+describe(`an older copy where a restore is due`, () => {
+  it(`is neither resumed nor backed up`, () => {
+    const night = new Date(`2026-12-05T03:00:00Z`)
+    const old = { vmState: `suspended` as const, lastBackupAt: new Date(`2026-12-03T03:00:00Z`), lastActiveAt: new Date(`2026-12-04T12:00:00Z`) }
+    const at = (restorePending: boolean) =>
+      run({ now: night, hosts: [host({ lastSeenAt: night })], devices: [device({ ...old, state: `suspended`, restorePending })] }).commands.map((c) => c.type)
+    expect(at(false)).toEqual([`backup`])
+    expect(at(true)).toEqual([])
+    expect(run({ devices: [device({ vmState: `suspended`, restorePending: true })] }).commands).toEqual([])
+  })
+})
+
 describe(`action events`, () => {
   const ev = (name: string) => [{ id: `e1`, deviceId: `d1`, name, createdAt: NOW }]
   it(`a person's restart or reset of a failed restore starts the count over and restores again`, () => {
@@ -251,6 +295,15 @@ describe(`action events`, () => {
     expect(out.commands).toEqual([{ type: `restoreBackup`, deviceId: `d1`, hostId: `h1` }])
   })
 
+  it(`a restart of a failed restore whose result never came restores again, never resets`, () => {
+    for (const vmState of [`failed`, `suspended`] as const) {
+      const out = run({ events: ev(`restart`), devices: [device({ vmState, restorePending: true, restoreFailures: 2 })] })
+      expect(out.commands).toEqual([{ type: `restoreBackup`, deviceId: `d1`, hostId: `h1` }])
+      expect(out.handled).toEqual([`e1`])
+      expect(out.patches.get(`d1`)).toMatchObject({ hostId: `h1`, vmState: null, restoreFailures: 0, retryAt: null })
+    }
+  })
+
   it(`create, wake and suspend are the level rule's`, () => {
     for (const name of [`create`, `wake`, `suspend`]) {
       expect(run({ events: ev(name), devices: [device({ state: `suspended`, vmState: `suspended` })] }).handled).toEqual([`e1`])
@@ -259,29 +312,41 @@ describe(`action events`, () => {
 
   it(`restart suspends a running VM (the level rule resumes it), resets a failed one`, () => {
     expect(run({ events: ev(`restart`) }).commands).toEqual([{ type: `suspend`, deviceId: `d1`, hostId: `h1` }])
-    expect(run({ events: ev(`restart`), devices: [device({ vmState: `failed` })] }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1` }])
+    expect(run({ events: ev(`restart`), devices: [device({ vmState: `failed` })] }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
     expect(run({ events: ev(`restart`), devices: [device({ vmState: `suspended` })] }).commands).toEqual([{ type: `resume`, deviceId: `d1`, hostId: `h1` }])
   })
 
   it(`reset of a placed VM resets it there; unplaced, it is created on a new disk`, () => {
     const placed = run({ events: ev(`reset`), devices: [device({ state: `resetting` })] })
-    expect(placed.commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1` }])
-    expect(placed.handled).toEqual([`e1`])
+    expect(placed.commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
+    expect(placed.handled).toEqual([]) // open until the host answered
     const unplaced = run({ events: ev(`reset`), devices: [device({ state: `resetting`, hostId: null, vmState: null, restorePending: true })] })
     expect(unplaced.commands).toEqual([{ type: `create`, deviceId: `d1`, hostId: `h1` }])
     expect(unplaced.patches.get(`d1`)).toMatchObject({ diskKey: null, restorePending: false })
   })
 
-  it(`delete goes to its host; a lost host's backups to any host; nothing left = only the key`, () => {
-    expect(run({ events: ev(`delete`), devices: [device({ state: `deleted` })] }).commands).toEqual([{ type: `delete`, deviceId: `d1`, hostId: `h1` }])
-    const backups = run({ events: ev(`delete`), devices: [device({ state: `deleted`, hostId: null, vmState: null })] })
-    expect(backups.commands).toEqual([{ type: `delete`, deviceId: `d1`, hostId: `h1` }])
-    const none = run({ events: ev(`delete`), devices: [device({ state: `deleted`, hostId: null, vmState: null, lastBackupAt: null })] })
-    expect(none.commands).toEqual([])
-    expect(none.patches.get(`d1`)).toEqual({ diskKey: null })
-    expect(none.handled).toEqual([`e1`])
-    const waits = run({ events: ev(`delete`), hosts: [host({ connected: false })], devices: [device({ state: `deleted` })] })
-    expect(waits.handled).toEqual([])
+  it(`a reset waits for the device's running backup`, () => {
+    const over = { events: ev(`reset`), devices: [device({ state: `resetting` })] }
+    const waits = run({ ...over, backingUp: new Set([`d1`]) })
+    expect([waits.commands, waits.handled]).toEqual([[], []])
+    expect(run({ ...over, backingUp: new Set([`d2`]) }).commands).toEqual([{ type: `reset`, deviceId: `d1`, hostId: `h1`, eventId: `e1` }])
+  })
+
+  it(`a delete is recorded at once, whatever the host or an older request; nothing else happens`, () => {
+    const cases: Array<Partial<ReconcileInput>> = [
+      { devices: [device({ state: `deleted` })] },
+      { devices: [device({ state: `deleted`, hostId: null, vmState: null })] },
+      { devices: [device({ state: `deleted` })], hosts: [host({ connected: false })] },
+      { devices: [device({ state: `deleted` })], hosts: [host({ lastSeenAt: null })] },
+      { devices: [device({ state: `deleted` })], inflight: new Set([`d1`]), backingUp: new Set([`d1`]) },
+    ]
+    for (const over of cases) {
+      const events = [...ev(`reset`).map((e) => ({ ...e, id: `e0` })), ...ev(`delete`)]
+      const out = run({ ...over, events })
+      expect(out.deletions).toEqual([`d1`])
+      expect(out.handled).toEqual([`e0`, `e1`])
+      expect([out.commands, out.events, [...out.patches]]).toEqual([[], [], []])
+    }
   })
 })
 

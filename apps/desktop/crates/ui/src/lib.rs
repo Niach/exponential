@@ -233,6 +233,7 @@ mod surface_card;
 mod results_tab;
 // #FEED-191: the Needs you page + its rail entry's rows.
 mod needs_you;
+mod issue_signals;
 // #FEED-191: the rail header's Inbox popover.
 mod inbox_popover;
 mod pr_diff;
@@ -449,7 +450,7 @@ pub use navigation::{navigate, Screen};
 pub use oauth::handle_open_urls;
 pub use dev_ready::install_dev_ready_probe;
 pub use update::check_for_updates;
-pub use session::{
+pub use session::{follow_expired_sign_ins, 
     bootstrap as bootstrap_session, sign_out_active, upgrade_required_handler, AuthContext,
 };
 pub use session_holder::follow_accounts;

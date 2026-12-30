@@ -802,6 +802,22 @@
           "message": "missing value for $color.dialog"
         },
         {
+          "path": "modes.light.color.switchTrack",
+          "message": "missing value for $color.switchTrack"
+        },
+        {
+          "path": "modes.dark.color.switchTrack",
+          "message": "missing value for $color.switchTrack"
+        },
+        {
+          "path": "modes.light.color.switchThumb",
+          "message": "missing value for $color.switchThumb"
+        },
+        {
+          "path": "modes.dark.color.switchThumb",
+          "message": "missing value for $color.switchThumb"
+        },
+        {
           "path": "tokens.spacing.none",
           "message": "missing value for $spacing.none"
         },

@@ -4,6 +4,7 @@ import { betterAuth } from "better-auth"
 import { memoryAdapter } from "better-auth/adapters/memory"
 import { passkey } from "@better-auth/passkey"
 import fixture from "@exp/domain-contract/fixtures/step-up.json"
+import { needsFreshSignIn } from "./fresh-sign-in"
 import { stepUpPlugin, type StepUpInstance } from "./step-up"
 
 // #EXP-2143 follow-up: the step-up plugin against a REAL Better Auth instance
@@ -123,11 +124,13 @@ beforeEach(() => {
 })
 
 describe(`step-up (fixtures/step-up.json)`, () => {
-  it(`the fixture's gates are the passkey registration pair, and they refuse a stale session`, async () => {
-    expect(fixture.gates.map((g) => g.path)).toEqual([
-      `/passkey/generate-register-options`,
-      `/passkey/verify-registration`,
-    ])
+  it(`the fixture's gates ask for a fresh sign-in, and they refuse a stale session`, async () => {
+    for (const { path } of fixture.gates) {
+      expect(needsFreshSignIn(path, { provider: `google` }, { githubLoginEnabled: false }), path).toBe(true)
+    }
+    expect(needsFreshSignIn(`/link-social`, { provider: `github` }, { githubLoginEnabled: false })).toBe(false)
+    expect(needsFreshSignIn(`/link-social`, { provider: `github` }, { githubLoginEnabled: true })).toBe(true)
+    expect(needsFreshSignIn(`/get-session`, null, { githubLoginEnabled: true })).toBe(false)
     const { jar } = await staleSession(harness)
     const refused = await call(harness, jar, `GET`, `/passkey/generate-register-options`)
     expect(refused.status).toBe(403)

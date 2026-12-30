@@ -35,7 +35,7 @@ use eui_gpui::host::HostPlugin;
 use eui_gpui::view::{SurfaceView, SurfaceViewOptions};
 use gpui::{
     div, img, prelude::FluentBuilder as _, px, AnyElement, App, AppContext as _, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, SharedString,
+    InteractiveElement as _, Focusable as _, IntoElement, ObjectFit, ParentElement as _, SharedString,
     Styled as _, StyledImage as _, Subscription, Window,
 };
 use gpui_component::{
@@ -300,6 +300,18 @@ pub(crate) fn drop_draft(message_id: &str, cx: &mut App) {
 
 pub(crate) fn picks(message_id: &str, key: &str, cx: &App) -> Vec<String> {
     draft(message_id, cx).and_then(|draft| draft.picks.get(key).cloned()).unwrap_or_default()
+}
+
+/// #EXP-2974 (decision-card.json `editing`): the card is being filled in:
+/// its draft holds something, or one of its fields has the focus.
+pub(crate) fn editing(message_id: &str, window: &Window, cx: &App) -> bool {
+    let Some(draft) = draft(message_id, cx) else { return false };
+    draft.picks.values().any(|labels| !labels.is_empty())
+        || !draft.attachments.is_empty()
+        || draft.fields().iter().any(|(_, state)| {
+            let state = state.read(cx);
+            !state.value().trim().is_empty() || state.focus_handle(cx).is_focused(window)
+        })
 }
 
 /// The card's answer field `key` (a free-text row, or THE notes).

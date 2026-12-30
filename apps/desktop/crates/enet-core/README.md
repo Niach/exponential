@@ -42,7 +42,8 @@ node.send_chat(peer_id, b"hi".to_vec()).await?;   // acked by the peer
   `Event::PeerRefused`, and the dialer gets `NetError::Refused`. `revoke` and
   `set_open(false)` also close the connections already let in whose peer is no
   longer allowed (same code 403), so a cached link cannot outlive its access.
-  Outgoing connections are not gated.
+  Outgoing connections are not gated, except after `Node::cut_off(peer)`: it
+  ends both directions, and nothing dials the peer until `allow`.
 
 ## Channels
 

@@ -21,7 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   EmptyState,
-  GlassSectionHeader,
+  HeaderAction,
   Input,
   ListRow,
   Pill,
@@ -39,17 +39,18 @@ import {
 } from "@exp/ui"
 import { useDesignSystems, type DesignSystemRow } from "@/hooks/use-design-systems"
 import { useApps } from "@/hooks/use-apps"
+import { useTeamBySlug } from "@/hooks/use-team-data"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { designSystemCollection, designSystemDefaultCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
+import { DesignSystemFrame, DesignSystemIcon } from "./design-system-frame"
 import { setPendingScreenshot } from "./pending-screenshot"
 import { createDesignSystem } from "./create-design-system"
 
-// #EXP-2329 (fixtures/design-system-pages.json THE LIST): Settings › Design
-// systems: the band (New = THE Menu of new + the imports) over one row per
-// system (`listRows`); a row opens THE SPECIMEN PAGE. Every member writes.
+// #EXP-2329 (fixtures/design-system-pages.json THE LIST): a page of its own
+// (#EXP-3001): the title with New (THE Menu of new + the imports) over one row
+// per system (`listRows`); a row opens THE SPECIMEN PAGE. Every member writes.
 
-export const DesignSystemIcon = conceptIcon(`settings-design-systems`)
 const AddIcon = conceptIcon(`ui-add`)
 const MENU_ICONS = Object.fromEntries(
   Object.entries(DESIGN_SYSTEM_PAGES.newMenuIcons).map(([id, concept]) => [id, conceptIcon(concept as never)])
@@ -60,7 +61,21 @@ const ITEM_ICONS = Object.fromEntries(
 
 type PasteKind = Exclude<DesignSystemImportKind, `screenshot`>
 
-export function DesignSystemsListBand({ teamId, teamSlug }: { teamId: string; teamSlug: string }) {
+export function DesignSystemsPage({ teamSlug }: { teamSlug: string }) {
+  const navigate = useNavigate()
+  const team = useTeamBySlug(teamSlug)
+  const toTeams = () => void navigate({ to: `/teams` })
+  if (!team) {
+    return (
+      <DesignSystemFrame title={COPY.title} onBackFallback={toTeams} testId="design-systems-page">
+        <SkeletonRows rowHeight={52} />
+      </DesignSystemFrame>
+    )
+  }
+  return <DesignSystemsList teamId={team.id} teamSlug={teamSlug} onBackFallback={toTeams} />
+}
+
+function DesignSystemsList({ teamId, teamSlug, onBackFallback }: { teamId: string; teamSlug: string; onBackFallback: () => void }) {
   const navigate = useNavigate()
   const { rows, isReady } = useDesignSystems(teamId)
   const [importing, setImporting] = useState<PasteKind | null>(null)
@@ -95,10 +110,11 @@ export function DesignSystemsListBand({ teamId, teamSlug }: { teamId: string; te
     else setImporting(id as PasteKind)
   }
   return (
-    <div data-testid={TEST_IDS.list}>
-      <GlassSectionHeader
-        label={COPY.title}
-        trailing={
+    <DesignSystemFrame
+      title={COPY.title}
+      onBackFallback={onBackFallback}
+      testId={TEST_IDS.list}
+      trailing={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Pill mode="action" data-testid={TEST_IDS.new}>
@@ -108,6 +124,7 @@ export function DesignSystemsListBand({ teamId, teamSlug }: { teamId: string; te
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {DESIGN_SYSTEM_PAGES.newMenu.map((id) => {
+                if (id === `separator`) return <DropdownMenuSeparator key={id} />
                 const Icon = MENU_ICONS[id]
                 return (
                   <DropdownMenuItem key={id} onSelect={() => pick(id)} data-testid={`design-systems-new-${id}`}>
@@ -118,8 +135,8 @@ export function DesignSystemsListBand({ teamId, teamSlug }: { teamId: string; te
               })}
             </DropdownMenuContent>
           </DropdownMenu>
-        }
-      />
+      }
+    >
       <input
         ref={fileRef}
         type="file"
@@ -136,14 +153,14 @@ export function DesignSystemsListBand({ teamId, teamSlug }: { teamId: string; te
       ) : rows.length === 0 ? (
         <EmptyState icon={DesignSystemIcon} title={COPY.empty} size="list" />
       ) : (
-        <div className={SETTINGS_LIST_CLASS}>
+        <div className={`${SETTINGS_LIST_CLASS} divide-y divide-glass-stroke`}>
           {rows.map((row) => (
             <ListRow
               key={row.id}
               interactive
               onClick={() =>
                 void navigate({
-                  to: `/t/$teamSlug/settings/design-systems/$designSystemId`,
+                  to: `/t/$teamSlug/design-systems/$designSystemId`,
                   params: { teamSlug, designSystemId: row.id },
                 })
               }
@@ -172,7 +189,7 @@ export function DesignSystemsListBand({ teamId, teamSlug }: { teamId: string; te
           openEditor(id, `details`)
         }}
       />
-    </div>
+    </DesignSystemFrame>
   )
 }
 
@@ -311,9 +328,9 @@ export function DesignSystemMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={`Menu for ${system.name}`} data-testid="design-system-menu">
+          <HeaderAction aria-label={`Menu for ${system.name}`} data-testid="design-system-menu">
             <MoreIcon />
-          </Button>
+          </HeaderAction>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {items.map((id, index) => {

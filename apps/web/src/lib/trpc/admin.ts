@@ -55,7 +55,8 @@ import {
 import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { isCloudInstance } from "@/lib/bootstrap-cloud"
-import { guardAndCleanupTeamsForUserDeletion } from "@/lib/account-deletion"
+import { deleteUserRowInTx, guardAndCleanupTeamsForUserDeletion } from "@/lib/account-deletion"
+import { kickCloudScheduler } from "@/lib/cloud/scheduler"
 import {
   relayKillDeletedBestEffort,
   relayKillSessionsBestEffort,
@@ -63,6 +64,7 @@ import {
   type KillTarget,
 } from "@/lib/sessions/lifecycle"
 import { dropAccountKeysInTx } from "@/lib/sessions/tree-keys"
+import { relayDisconnect } from "@/lib/steer"
 import {
   captureOAuthTokens,
   revokeOAuthTokensBestEffort,
@@ -320,7 +322,7 @@ export const adminRouter = router({
         // Same orphan safety as users.deleteAccount (lib/account-deletion.ts):
         // fail closed when the user is the sole owner of a team that
         // still has other members — an admin delete must not silently strand
-        // a team — delete teams where they are the only member, and scrub the
+        // a team — delete teams where nobody else has joined, and scrub the
         // address out of mentions + email residue.
         // #EXP-2161: their member space, and the ones their machines host.
         endedSpaces = await endAccountSpacesInTx(tx, input.userId)
@@ -335,12 +337,14 @@ export const adminRouter = router({
         endedKillReasons = cleanup.endedKillReasons
         // #EXP-1951: the trees their installs read are due for rotation.
         await dropAccountKeysInTx(tx, input.userId)
-        await tx.delete(users).where(eq(users.id, input.userId))
+        await deleteUserRowInTx(tx, input.userId)
       })
       // Post-commit: the users-row cascade dropped memberships (and possibly
       // whole solo teams), and the dead user's tokens must stop resolving.
       invalidateMembershipCaches()
       invalidateSessionCache()
+      // The host of their cloud device hears of it now, or once it is back.
+      kickCloudScheduler()
 
       // Best-effort AFTER commit: a Creem API failure logs loudly but never
       // leaves the user half-deleted.
@@ -358,6 +362,7 @@ export const adminRouter = router({
       // `ended` rows above are the durable signal either way.
       await relayKillSessionsBestEffort(endedSessionIds, endedKillReasons)
       await finishEndedSpaces(endedSpaces)
+      void relayDisconnect(input.userId)
 
       return { ok: true }
     }),

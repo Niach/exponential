@@ -341,7 +341,7 @@ export async function sendSignInCodeEmail(args: {
   to: string
   code: string
 }): Promise<EmailSendResult> {
-  return await sendEmail({
+  const result = await sendEmail({
     to: args.to,
     subject: `${args.code} is your Exponential code`,
     html: codeEmailHtml({
@@ -351,6 +351,8 @@ export async function sendSignInCodeEmail(args: {
     }),
     text: `Your Exponential code is ${args.code}\n\nEnter it to continue. It expires in 10 minutes and works once. If you didn't request it, ignore this email.`,
   })
+  // What the delivery log keeps.
+  return { ...result, subject: `Your Exponential code` }
 }
 
 // EXP-1126: the code that confirms a NEW primary email (Better Auth's
@@ -360,7 +362,7 @@ export async function sendEmailChangeCodeEmail(args: {
   to: string
   code: string
 }): Promise<EmailSendResult> {
-  return await sendEmail({
+  const result = await sendEmail({
     to: args.to,
     subject: `${args.code} confirms your new Exponential email`,
     html: codeEmailHtml({
@@ -370,30 +372,42 @@ export async function sendEmailChangeCodeEmail(args: {
     }),
     text: `Your Exponential code is ${args.code}\n\nEnter it to make this address your sign-in email. It expires in 10 minutes and works once. If you didn't ask for this, ignore this email.`,
   })
+  // What the delivery log keeps.
+  return { ...result, subject: `Confirm your new Exponential email` }
 }
 
 // The notice the OLD primary address gets once the change above went through
 // (the code alone only ever reaches the new mailbox, so without this the
 // person whose account was re-homed would never hear of it). Plain, no link:
 // a leaked session cannot turn it into a phishing hook.
+/** Who helps with an account here: the address replies go to, on the cloud
+ *  ours, elsewhere whoever runs the server. */
+function whomToContact(): string {
+  const address = process.env.EMAIL_REPLY_TO || ((process.env.CLOUD_INSTANCE ?? ``).toLowerCase() === `true` ? `support@exponential.at` : ``)
+  return address ? `contact ${address}` : `contact the person who runs your server`
+}
+
 export async function sendEmailChangedNoticeEmail(args: {
   to: string
   newEmail: string
 }): Promise<EmailSendResult> {
-  const body = `Your Exponential sign-in email changed to ${args.newEmail}. If this was not you, contact support.`
+  const lines = [
+    `You now sign in to Exponential with ${args.newEmail}. All other devices were signed out.`,
+    `If this wasn't you, ${whomToContact()}.`,
+  ]
   return await sendEmail({
     to: args.to,
-    subject: `Your Exponential sign-in email changed`,
+    subject: `Your sign-in email changed`,
     html: `<!DOCTYPE html>
 <html>
   <body style="margin:0;padding:0;background:#09090b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#fafafa;">
     <div style="max-width:480px;margin:0 auto;padding:40px 24px;">
       <h1 style="margin:0 0 16px;font-size:20px;font-weight:600;">Your sign-in email changed</h1>
-      <p style="margin:0;font-size:14px;line-height:1.6;color:#a1a1aa;">${escapeHtml(body)}</p>
+      ${lines.map((line) => `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#a1a1aa;">${escapeHtml(line)}</p>`).join(``)}
     </div>
   </body>
 </html>`,
-    text: body,
+    text: lines.join(`\n\n`),
   })
 }
 
@@ -447,11 +461,11 @@ export async function sendVerificationEmail(args: {
     subject: `Verify your email for Exponential`,
     html: actionEmailHtml({
       heading: `Verify your email`,
-      body: `Confirm this email address to finish setting up your Exponential account.`,
+      body: `Confirm this email address to finish setting up your Exponential account. If you didn't create an account, ignore this email.`,
       actionLabel: `Verify email`,
       actionUrl: args.url,
     }),
-    text: `Verify your email for Exponential: ${args.url}`,
+    text: `Verify your email for Exponential: ${args.url}\n\nIf you didn't create an account, ignore this email.`,
   })
 }
 

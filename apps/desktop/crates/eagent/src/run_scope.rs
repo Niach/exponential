@@ -350,6 +350,55 @@ pub fn parse_scope_sessions(listing: &str) -> Vec<String> {
     sessions
 }
 
+/// systemd's journal ids (sd-messages.h) for a unit that lost processes to
+/// memory: systemd-oomd (the whole unit), the kernel's OOM killer (one).
+const OOMD_KILL: &str = "d989611b15e44c9dbf31e3c81256e4ed";
+const KERNEL_OOM_KILL: &str = "fe6faa94e7774663a0da52717891d8ef";
+
+/// #EXP-2979: the `journalctl` argv for the memory kills of the last minute.
+/// A run's scope is `--collect`ed, so the journal alone still knows its end.
+fn memory_kills_argv(mode: &ScopeMode) -> Option<Vec<String>> {
+    let ScopeMode::Systemd { user, .. } = mode else { return None };
+    let mut argv = vec!["journalctl".to_string()];
+    if *user {
+        argv.push("--user".to_string());
+    }
+    argv.extend(
+        ["--since=-60s", "--no-pager", "--quiet", "--output=json", "--output-fields=UNIT,USER_UNIT"].map(str::to_string),
+    );
+    argv.extend([OOMD_KILL, KERNEL_OOM_KILL].map(|id| format!("MESSAGE_ID={id}")));
+    Some(argv)
+}
+
+/// Whether `journalctl --output=json` lines name a scope of `session`.
+fn names_session(journal: &str, session: &str) -> bool {
+    journal.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()).any(|entry| {
+        ["USER_UNIT", "UNIT"].iter().any(|key| entry[*key].as_str().and_then(scope_session) == Some(session))
+    })
+}
+
+/// #EXP-2979: whether `session`'s run, which was killed just now, was killed
+/// because memory ran out. BLOCKING, up to two seconds: systemd writes its
+/// line a moment after the processes are gone. False = not, or unknown.
+pub fn memory_killed(session: &str) -> bool {
+    let Some(argv) = memory_kills_argv(ScopeMode::current()) else { return false };
+    for attempt in 0..5 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        }
+        let output = crate::process::background_command(&argv[0])
+            .args(&argv[1..])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output();
+        let Ok(output) = output else { return false };
+        if names_session(&String::from_utf8_lossy(&output.stdout), session) {
+            return true;
+        }
+    }
+    false
+}
+
 /// The command every candidate mode must run: it exits 0 only when its `$0`
 /// still starts with `$`, the `${…}` it was given. An expanding systemd hands
 /// it the empty string (the variable is unset) and it exits 1. The script
@@ -591,6 +640,44 @@ mod tests {
         let seen = std::fs::read_to_string(&out).expect("the child wrote its argv");
         let _ = std::fs::remove_file(&out);
         assert_eq!(seen, "Bearer ${EXP_RUN_SCOPE_TEST_TOKEN}", "{:?}", ScopeMode::current());
+    }
+
+    /// The journal's own words of 2026-12-29 (mint, systemd 255), shortened.
+    #[test]
+    fn a_memory_kill_is_read_from_the_journal() {
+        let line = r#"{"USER_UNIT":"run-exp-aa84429e-281b-47c9-aa91-ae333eeb21a9-2358450x48.scope","__SEQNUM":"36339690"}"#;
+        let journal = format!("{{\"USER_UNIT\":\"expbg.slice\"}}\nnot json\n{line}\n");
+        assert!(names_session(&journal, "aa84429e-281b-47c9-aa91-ae333eeb21a9"));
+        assert!(names_session(&line.replace("USER_UNIT", "UNIT"), "aa84429e-281b-47c9-aa91-ae333eeb21a9"));
+        assert!(!names_session(&journal, "aa84429e"), "another session's kill");
+        assert!(!names_session("", "aa84429e-281b-47c9-aa91-ae333eeb21a9"));
+
+        assert_eq!(memory_kills_argv(&ScopeMode::Off), None);
+        let mode = |user| ScopeMode::Systemd { user, oom_policy: true, no_expand: true, background: true, memory_max: None };
+        assert!(memory_kills_argv(&mode(true)).unwrap().contains(&"--user".to_string()));
+        assert!(!memory_kills_argv(&mode(false)).unwrap().contains(&"--user".to_string()));
+    }
+
+    /// The kernel's killer for real: a scope of 48 MB without swap, and 200 MB
+    /// asked for. By hand (it needs the user's systemd), outside a lane:
+    /// `cargo test -p eagent --lib a_real_memory_kill -- --ignored`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs a user systemd and its journal"]
+    fn a_real_memory_kill_is_found() {
+        let session = format!("memory-test-{}", std::process::id());
+        let run = |session: &str, bytes: u32| {
+            let args = s(&["-c", &format!("head -c {bytes} /dev/zero | tail >/dev/null")]);
+            let mut argv = ScopeMode::current().wrap_for("sh", &args, Some(session));
+            let at = argv.iter().position(|arg| arg == "--").expect("a real wrap");
+            argv.splice(at..at, s(&["-p", "MemoryMax=48M", "-p", "MemorySwapMax=0"]));
+            crate::process::background_command(&argv[0]).args(&argv[1..]).status().expect("the wrap runs");
+        };
+        run(&session, 200_000_000);
+        assert!(memory_killed(&session));
+        let small = format!("{session}-small");
+        run(&small, 1_000);
+        assert!(!memory_killed(&small));
     }
 
     #[cfg(not(target_os = "linux"))]

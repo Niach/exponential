@@ -16,11 +16,10 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
-use crate::broker::CallOutcome;
 use crate::capability::Capability;
 use crate::contract::{strings, PORTS};
 use crate::ports::port::{OpClass, OpSpec, Port, PortContext, PortError, PortErrorCode, PortSpec};
-use crate::tools::{bridge_call, tool_def, BridgeContext};
+use crate::tools::{bridge_call, BridgeContext, CallOutcome, TOOLS};
 
 /// The port kind a format 6 capability migrates to (`photos` → `device.photos`,
 /// `http` → `net`), or `None` when it stays unmapped.
@@ -91,37 +90,36 @@ fn param_type(ty: &str, types: &Map<String, Value>) -> String {
     }
 }
 
-/// The port spec of a capability (`None` = unmapped or not every tool has a v1 definition).
+/// The port spec of a capability (`None` = unmapped).
 pub fn capability_spec(capability: &str) -> Option<PortSpec> {
     let kind = capability_kind(capability).filter(|k| k.starts_with("device."))?;
-    let def = crate::broker::capability_def(capability)?;
+    let mapping = &PORTS["capabilityPorts"];
     let mut types = Map::new();
     let mut ops = Vec::new();
-    for scope in &def.scopes {
-        for tool in &scope.tools {
-            let t = tool_def(capability, tool)?;
-            let class: OpClass = serde_json::from_value(PORTS["capabilityPorts"]["classes"].get(format!("{capability}.{tool}"))?.clone()).ok()?;
-            let mut op = OpSpec::new(tool, class, &scope.verb.replace("{origins}", ""));
-            let required = strings(&t.input_schema, "/required");
-            for (key, prop) in t.input_schema["properties"].as_object().cloned().unwrap_or_default() {
-                let ty = schema_type(&prop, &format!("{tool}_{key}"), &mut types);
-                let ty = param_type(&ty, &types);
-                let mut param = json!({"name": key, "type": ty});
-                if let Some(default) = prop.get("default") {
-                    param["default"] = default.clone();
-                } else if !required.contains(&key) {
-                    param["type"] = json!(optional(param["type"].as_str().unwrap_or_default().to_string()));
-                    param["default"] = Value::Null;
-                }
-                op.params.push(param);
+    for t in TOOLS.iter().filter(|t| t.name.split_once('_').is_some_and(|(c, _)| c == capability)) {
+        let tool = t.tool();
+        let name = format!("{capability}.{tool}");
+        let class: OpClass = serde_json::from_value(mapping["classes"].get(&name)?.clone()).ok()?;
+        let mut op = OpSpec::new(tool, class, mapping["verbs"][&name].as_str()?);
+        let required = strings(&t.input_schema, "/required");
+        for (key, prop) in t.input_schema["properties"].as_object().cloned().unwrap_or_default() {
+            let ty = schema_type(&prop, &format!("{tool}_{key}"), &mut types);
+            let ty = param_type(&ty, &types);
+            let mut param = json!({"name": key, "type": ty});
+            if let Some(default) = prop.get("default") {
+                param["default"] = default.clone();
+            } else if !required.contains(&key) {
+                param["type"] = json!(optional(param["type"].as_str().unwrap_or_default().to_string()));
+                param["default"] = Value::Null;
             }
-            if class != OpClass::Effect {
-                op.result = Some(schema_type(&t.output_schema, &format!("{tool}_result"), &mut types));
-            }
-            ops.push(op);
+            op.params.push(param);
         }
+        if class != OpClass::Effect {
+            op.result = Some(schema_type(&t.output_schema, &format!("{tool}_result"), &mut types));
+        }
+        ops.push(op);
     }
-    Some(PortSpec { kind, label: def.label.clone(), ops, types, scope: Map::new() })
+    Some(PortSpec { kind, label: mapping["labels"][capability].as_str()?.to_string(), ops, types, scope: Map::new() })
 }
 
 /// A format 6 [`Capability`] as a port.
@@ -158,7 +156,7 @@ impl Port for CapabilityPort {
             CallOutcome::Ok => Ok(result.get("structuredContent").cloned().unwrap_or(Value::Null)),
             CallOutcome::InvalidParams => Err(PortError::invalid(message())),
             CallOutcome::IsError => Err(PortError::failed(message())),
-            CallOutcome::RpcError | CallOutcome::Unreachable | CallOutcome::Timeout => Err(PortError::transient(message())),
+            CallOutcome::RpcError => Err(PortError::transient(message())),
         }
     }
 }

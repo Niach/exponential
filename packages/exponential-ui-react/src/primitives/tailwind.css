@@ -76,6 +76,7 @@
   --color-glass-stroke-strong: var(--glass-stroke-strong);
   --color-glass-stroke-active: var(--glass-stroke-active);
   --color-glass-bottom: var(--glass-background-bottom);
+  --color-switch-track: var(--switch-track, var(--glass-fill-active));
   --color-code-text: var(--code-text);
   --color-code-fill: var(--code-fill);
   --color-code-stroke: var(--code-stroke);

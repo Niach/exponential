@@ -15,6 +15,17 @@ deletes; `apps/web/src/lib/emcp/plugin`). Its sign-in starts at
 token minted there is refused everywhere else. The domain check is
 `/.well-known/openai-apps-challenge` (env `OPENAI_APPS_CHALLENGE`).
 
+Keep the client mode `cimd` (`mcp.json`), never `dcr`: ChatGPT then names itself
+by its own address, so the consent page can show where it comes from
+(`chatgpt.com`); a registered client would read "Not verified". OpenAI's portal
+signs in to it with `none` + PKCE (`apps/web/src/lib/auth/metadata-client-auth.ts`).
+
+## Before "Submit for review"
+
+- The draft holds the ZIP packed from master, and its `mcp.json` says `cimd`.
+- Connected, and the scan found 15 tools.
+- Danny has seen the final texts and every declaration, and said yes.
+
 ## Review account
 
 `apps/web/scripts/seed-review-demo.ts` creates it on the target database: a
@@ -33,7 +44,8 @@ demo team after a test run, so WEB-1… start over.
 > 1. Open https://app.exponential.at/auth/login?password and sign in with the
 >    email address and password above ("Continue").
 > 2. In ChatGPT, connect Exponential. You are already signed in, so the
->    "Authorize" screen opens: pick "All teams" and choose "Allow access".
+>    "Authorize" screen opens: leave "Everything" switched on and choose
+>    "Allow access".
 >
 > If ChatGPT's connect step shows Exponential's sign-in page first, add
 > `&password` to the end of that page's address and press Enter: the email and

@@ -50,6 +50,8 @@ if (!ready.ok) console.info(`[cloud scheduler.real-db] skipped: ${ready.reason}`
 const { CloudHostHub } = await import(`@/lib/cloud/hub`)
 const { reconcileCloud, sqlHubStore } = await import(`@/lib/cloud/scheduler`)
 const { runCloudAction, sqlCloudStore } = await import(`@/lib/cloud/devices`)
+const { cloudDeviceRegistered } = await import(`@/lib/cloud/starter`)
+const { claimInstallToken } = await import(`@/lib/auth/cli-install-token`)
 const { wakeCloudDeviceForSend } = await import(`@/lib/cloud/wake`)
 const { cloudDiskKeySlot, openSecret, sealSecret } = await import(`@/lib/emcp/vault`)
 const { listenCommands } = await import(`@/lib/cloud/listen`)
@@ -352,6 +354,183 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     expect((await deviceRow(cd!.id)).state).toBe(`suspended`)
   })
 
+  it(`a reset without an answer is sent again: the device keeps the key of the disk its host has`, async () => {
+    const version = await image()
+    const owner = await user()
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
+    const scope = { userIds: [owner] }
+    const hub = new CloudHostHub(sqlHubStore(), { log: () => {}, signer: TEST_SIGNER, tickMs: 0 })
+    const server = await serveHub(hub)
+    cleanups.push(() => server.close(), () => hub.stop())
+    const host = new FakeHost(`test-${id8()}`)
+    const h = await registerHost(host)
+    cleanups.push(() => host.close())
+
+    for (const action of [`reset`, `restart`] as const) {
+      // A reset of a running device; a restart of one its host could not boot.
+      const vmState = action === `reset` ? (`running` as const) : (`failed` as const)
+      const old = `ab`.repeat(32)
+      const [cd] = await db
+        .insert(cloudDevices)
+        .values({ userId: owner, tier: `s`, state: action === `reset` ? `running` : `failed`, imageVersion: version, hostId: h, vmState, hostPeriodStart: new Date() })
+        .returning({ id: cloudDevices.id })
+      const id = cd!.id
+      await db.update(cloudDevices).set({ diskKeyCiphertext: sealSecret(old, cloudDiskKeySlot(id)) }).where(eq(cloudDevices.id, id))
+      host.vms.set(id, { state: vmState, runningSeconds: 0, egressBytes: 0, diskKey: old, backups: 1 })
+      await host.connect(server.url)
+      await until(() => hub.connected(h))
+
+      host.autoAnswer = false
+      await db.transaction((tx) => runCloudAction(sqlCloudStore(tx), { action, callerId: owner, id }))
+      await reconcileCloud(new Date(), db, hub, scope)
+      const lost = await host.next(`reset`)
+      // The connection ends before the host did anything: its disk stays.
+      await host.close()
+      await until(() => !hub.connected(h))
+      await settled([h])
+      expect(host.vms.get(id)!.diskKey).toBe(old)
+
+      host.autoAnswer = true
+      await host.connect(server.url)
+      await until(() => hub.connected(h))
+      await reconcileCloud(new Date(), db, hub, scope)
+      const again = await host.next(`reset`)
+      expect(again.cmdId).not.toBe(lost.cmdId)
+      await until(async () => (await deviceRow(id)).vmState === `running`)
+      await settled([h])
+      const row = await deviceRow(id)
+      expect(row.state).toBe(`running`)
+      expect(openSecret(row.diskKeyCiphertext, cloudDiskKeySlot(id))).toBe(host.vms.get(id)!.diskKey)
+      expect(host.vms.get(id)!.diskKey).not.toBe(old)
+
+      // Answered: never a third time.
+      await reconcileCloud(new Date(), db, hub, scope)
+      await settled([h])
+      expect(host.received.filter((c) => c.type === `reset`)).toEqual([])
+      await host.close()
+      await until(() => !hub.connected(h))
+      await db.delete(cloudDevices).where(eq(cloudDevices.id, id))
+      host.vms.delete(id)
+    }
+  })
+
+  it(`a failed restore without an answer keeps the backup: it is tried again, and a restart restores`, async () => {
+    const version = await image()
+    const owner = await user()
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
+    const scope = { userIds: [owner] }
+    const hub = new CloudHostHub(sqlHubStore(), { log: () => {}, signer: TEST_SIGNER, tickMs: 0 })
+    const server = await serveHub(hub)
+    cleanups.push(() => server.close(), () => hub.stop())
+    const host = new FakeHost(`test-${id8()}`)
+    const h = await registerHost(host)
+    cleanups.push(() => host.close())
+    await host.connect(server.url)
+    await until(() => hub.connected(h))
+    const [cd] = await db
+      .insert(cloudDevices)
+      .values({ userId: owner, tier: `s`, state: `running`, imageVersion: version, restorePending: true, lastBackupAt: new Date(Date.now() - 60 * MIN) })
+      .returning({ id: cloudDevices.id })
+    const id = cd!.id
+    const key = `cd`.repeat(32)
+    await db.update(cloudDevices).set({ diskKeyCiphertext: sealSecret(key, cloudDiskKeySlot(id)) }).where(eq(cloudDevices.id, id))
+
+    host.autoAnswer = false
+    await reconcileCloud(new Date(), db, hub, scope)
+    expect(await host.next(`restoreBackup`)).toMatchObject({ vmId: id })
+    // It failed on the host while the connection was gone.
+    host.close()
+    await until(async () => !hub.connected(h))
+    await settled([h])
+    host.vms.set(id, { state: `failed`, runningSeconds: 0, egressBytes: 0, diskKey: key, backups: 1 })
+    host.autoAnswer = true
+    await host.connect(server.url)
+    await until(() => hub.connected(h))
+    await until(async () => (await deviceRow(id)).vmState === `failed`)
+
+    await reconcileCloud(new Date(), db, hub, scope)
+    const row = await deviceRow(id)
+    expect(row).toMatchObject({ state: `running`, hostId: null, vmState: null, restorePending: true, restoreFailures: 1 })
+    expect(row.retryAt!.getTime()).toBeGreaterThan(Date.now())
+    expect((await eventsOf(id)).map((e) => e.name)).toEqual([`restoreBackupFailed`])
+
+    // The person does not wait for the backoff.
+    await db.transaction((tx) => runCloudAction(sqlCloudStore(tx), { action: `restart`, callerId: owner, id }))
+    await reconcileCloud(new Date(), db, hub, scope)
+    expect(await host.next(`restoreBackup`)).toMatchObject({ vmId: id, diskKey: key })
+    await until(async () => (await deviceRow(id)).restorePending === false)
+    expect(await deviceRow(id)).toMatchObject({ state: `running`, hostId: h, vmState: `running`, restoreFailures: 0, retryAt: null })
+    expect(host.received.filter((c) => c.type === `reset`)).toEqual([])
+  })
+
+  it(`a reset that ran, its answer lost, is not sent again once the new guest signed in`, async () => {
+    const version = await image()
+    const owner = await user()
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
+    const scope = { userIds: [owner] }
+    const store = sqlHubStore()
+    const hub = new CloudHostHub(store, { log: () => {}, signer: TEST_SIGNER, tickMs: 0 })
+    const server = await serveHub(hub)
+    cleanups.push(() => server.close(), () => hub.stop())
+    const host = new FakeHost(`test-${id8()}`)
+    const h = await registerHost(host)
+    cleanups.push(() => host.close())
+
+    // The guest signs in before the next pass, or after it planned the reset.
+    for (const when of [`before the pass`, `before the claim`] as const) {
+      const old = `ab`.repeat(32)
+      const [cd] = await db
+        .insert(cloudDevices)
+        .values({ userId: owner, tier: `s`, state: `running`, imageVersion: version, hostId: h, vmState: `running`, hostPeriodStart: new Date() })
+        .returning({ id: cloudDevices.id })
+      const id = cd!.id
+      await db.update(cloudDevices).set({ diskKeyCiphertext: sealSecret(old, cloudDiskKeySlot(id)) }).where(eq(cloudDevices.id, id))
+      host.vms.set(id, { state: `running`, runningSeconds: 0, egressBytes: 0, diskKey: old, backups: 1 })
+      await host.connect(server.url)
+      await until(() => hub.connected(h))
+      host.autoAnswer = false
+      await db.transaction((tx) => runCloudAction(sqlCloudStore(tx), { action: `reset`, callerId: owner, id }))
+      const guest = { rowId: crypto.randomUUID(), deviceId: `vm-${id8()}` }
+      // The old guest registers once more: nothing booted anew yet.
+      await cloudDeviceRegistered(db, id, guest)
+      expect((await deviceRow(id)).step).toBe(`reserving`)
+      await reconcileCloud(new Date(), db, hub, scope)
+      const cmd = await host.next(`reset`)
+      if (cmd.type !== `reset`) throw new Error(cmd.type)
+      host.close()
+      await until(() => !hub.connected(h))
+      await settled([h])
+      // It ran on the host all the same, and the new guest signs in.
+      host.vms.set(id, { state: `running`, runningSeconds: 0, egressBytes: 0, diskKey: cmd.diskKey, backups: 0 })
+      const signIn = async () => {
+        expect(await claimInstallToken(db, cmd.installToken)).toEqual({ userId: owner, cloudDeviceId: id })
+        await cloudDeviceRegistered(db, id, guest)
+      }
+      const request = (await eventsOf(id)).find((e) => e.name === `reset`)!
+      expect(request.handledAt).toBeNull()
+      await signIn()
+      if (when === `before the claim`) {
+        await store.enqueue([{ hostId: h, deviceId: id, type: `reset`, meta: { eventId: request.id } }], new Date())
+        expect(await store.claim([h], `elsewhere`, new Date())).toEqual([])
+        expect((await eventsOf(id)).find((e) => e.id === request.id)!.handledAt).not.toBeNull()
+      }
+
+      host.autoAnswer = true
+      await host.connect(server.url)
+      await until(() => hub.connected(h))
+      await reconcileCloud(new Date(), db, hub, scope)
+      await settled([h])
+      expect(host.received.filter((c) => c.type === `reset`)).toEqual([])
+      const row = await deviceRow(id)
+      expect(row).toMatchObject({ state: `running`, vmState: `running`, step: null })
+      expect(openSecret(row.diskKeyCiphertext, cloudDiskKeySlot(id))).toBe(cmd.diskKey)
+      host.close()
+      await until(() => !hub.connected(h))
+      await db.delete(cloudDevices).where(eq(cloudDevices.id, id))
+      host.vms.delete(id)
+    }
+  })
+
   it(`a restore that keeps failing backs off 10 min, 30 min, 2 h, then the device fails`, async () => {
     const version = await image()
     const owner = await user()
@@ -388,15 +567,23 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     const restores = () => host.received.filter((c) => c.type === `restoreBackup`).length
     let t = clock
     for (const c of cloudDeviceFixture.restoreCases.filter((x) => x.failures <= 4)) {
-      host.failNext.restoreBackup = `restic: repository unreachable`
       const before = restores()
+      host.autoAnswer = false
       await tick(t)
-      expect(await host.next(`restoreBackup`)).toMatchObject({ vmId: id, diskKey: key })
+      const cmd = await host.next(`restoreBackup`)
+      expect(cmd).toMatchObject({ vmId: id, diskKey: key })
+      // Another process's pass took the host's older copy for the restored
+      // one meanwhile: the failure still leaves the restore to do.
+      await db.update(cloudDevices).set({ restorePending: false }).where(eq(cloudDevices.id, id))
+      host.autoAnswer = true
+      host.failNext.restoreBackup = `restic: repository unreachable`
+      host.answer(cmd)
+      for (const busy of host.received.filter((x) => x.type === `sessionBusy`)) host.answer(busy)
       // The failure lands in ONE transaction: the count is seen with its
       // backoff (or the failed state), never before it.
       await until(async () => (await deviceRow(id)).restoreFailures === c.failures)
       const row = await deviceRow(id)
-      expect(row).toMatchObject({ hostId: null, vmState: null })
+      expect(row).toMatchObject({ hostId: null, vmState: null, restorePending: true })
       if (c.expected.verdict === `retry`) {
         const after = c.expected.afterMinutes! * MIN
         expect(row.state).toBe(`running`)
@@ -522,7 +709,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     const later = new Date(t.getTime() + 2.5 * MIN)
     await db.update(cloudHosts).set({ lastSeenAt: later }).where(eq(cloudHosts.id, host!.id))
     await reconcileCloud(later, db, a, scope)
-    const after = await db.select().from(cloudHostCommands).where(eq(cloudHostCommands.deviceId, device.id))
+    const after = await db.select().from(cloudHostCommands).where(eq(cloudHostCommands.deviceId, device.id)).orderBy(cloudHostCommands.createdAt)
     expect(after.filter((r) => r.type === `create`).map((r) => r.error)).toEqual([`unclaimed`, null])
   })
 })

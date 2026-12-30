@@ -127,6 +127,14 @@ vi.mock(`@/lib/sessions/lifecycle`, () => ({
 // #EXP-1935: the removed member's voice mirror is re-derived after commit.
 // #EXP-2161: its own real-DB suite (lib/spaces).
 vi.mock(`@/lib/spaces/end`, () => ({ endLeaverSpacesInTx: vi.fn(async () => []), finishEndedSpaces: vi.fn(async () => {}) }))
+// Its own real-DB suite (lib/agents/leaver.real-db.test.ts).
+vi.mock(`@/lib/agents/leaver`, () => ({
+  lockTeamAgentsInTx: vi.fn(async () => {}),
+  endLeaverSessionsInTx: vi.fn(async () => ({ ids: [], rootIds: [] })),
+  finishLeaverSessions: vi.fn(async () => {}),
+  pauseOwnerlessAgentsInTx: vi.fn(async () => []),
+  tellOwnersOfPaused: vi.fn(async () => {}),
+}))
 vi.mock(`@/lib/agents/assistant`, () => ({ syncVoiceMirror: vi.fn(async () => {}) }))
 vi.mock(`@/lib/sessions/host`, () => ({
   lockDeviceShares: vi.fn(async () => {}),
@@ -154,6 +162,7 @@ import {
   issueSubscribers,
   mcpCredentials,
   mcpOauthFlows,
+  teamInvites,
   teamMembers,
 } from "@/db/schema"
 
@@ -218,6 +227,9 @@ describe(`teamMembers.remove — offboarding cleanup (REV-8)`, () => {
     // shape scopes on shared_team_ids single-table and cannot re-check
     // membership the way a server-side team_members join does.
     expect(updates).toEqual([
+      // Their open invite links end with them.
+      { table: teamMembers, values: { role: `member` } },
+      { table: teamInvites, values: { expiresAt: expect.any(Date) } },
       { table: issues, values: { assigneeId: null } },
       {
         table: devices,
@@ -272,6 +284,9 @@ describe(`teamMembers.remove — offboarding cleanup (REV-8)`, () => {
     expect(deletes[2]!.table).toBe(mcpCredentials)
     expect(deletes[3]!.table).toBe(mcpOauthFlows)
     expect(updates).toEqual([
+      // Their open invite links end with them.
+      { table: teamMembers, values: { role: `member` } },
+      { table: teamInvites, values: { expiresAt: expect.any(Date) } },
       { table: issues, values: { assigneeId: null } },
       {
         table: devices,
@@ -312,12 +327,11 @@ describe(`teamMembers.remove — offboarding cleanup (REV-8)`, () => {
   })
 
   it(`still refuses to remove the last owner (guard survives the transaction refactor)`, async () => {
-    // Pre-lock target read, in-tx re-read, then the owners-of-team count —
-    // which finds a single owner: the target.
+    // Pre-lock target read, in-tx re-read, then the team's other owners: none.
     selectQueue.push(
       [targetRow(`owner`)],
       [targetRow(`owner`)],
-      [targetRow(`owner`)]
+      []
     )
 
     await expect(
@@ -334,7 +348,7 @@ describe(`teamMembers.remove — offboarding cleanup (REV-8)`, () => {
     selectQueue.push(
       [targetRow(`owner`)],
       [targetRow(`owner`)],
-      [targetRow(`owner`), { id: `other`, teamId: WS, role: `owner` }]
+      [{ id: `other` }]
     )
 
     await callerFor(`user-a`).remove({ memberId: MEMBER_ID })
@@ -370,7 +384,7 @@ describe(`teamMembers.updateRole — last-owner demote guard (REV-23)`, () => {
     selectQueue.push(
       [targetRow(`owner`)],
       [targetRow(`owner`)],
-      [targetRow(`owner`)]
+      []
     )
 
     await expect(
@@ -389,7 +403,7 @@ describe(`teamMembers.updateRole — last-owner demote guard (REV-23)`, () => {
     selectQueue.push(
       [targetRow(`member`)],
       [targetRow(`owner`)],
-      [targetRow(`owner`), { id: `other`, teamId: WS, role: `owner` }]
+      [{ id: `other` }]
     )
     updateReturningQueue.push([{ ...targetRow(`member`) }])
 
@@ -399,7 +413,11 @@ describe(`teamMembers.updateRole — last-owner demote guard (REV-23)`, () => {
     })
 
     expect(result.member).toMatchObject({ id: MEMBER_ID, role: `member` })
-    expect(updates).toEqual([{ table: teamMembers, values: { role: `member` } }])
+    expect(updates).toEqual([
+      { table: teamMembers, values: { role: `member` } },
+      { table: teamMembers, values: { role: `member` } },
+      { table: teamInvites, values: { expiresAt: expect.any(Date) } },
+    ])
   })
 
   it(`promotions skip the owner count but still serialize on the team lock`, async () => {

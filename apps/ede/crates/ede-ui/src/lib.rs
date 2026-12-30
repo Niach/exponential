@@ -40,7 +40,7 @@ pub use express::{compile_document, decompile_document, validate_express};
 pub use surface::{normalize_surface, SurfaceHeader};
 pub use eui_core::theme::ResolvedTheme;
 pub use git::Commit;
-pub use watch::{watch, Watcher};
+pub use watch::{watch, watch_dir, Watcher};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

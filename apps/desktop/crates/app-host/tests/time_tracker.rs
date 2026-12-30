@@ -1,13 +1,14 @@
 //! The hours face on the time-tracker sample (samples/apps/v7/time-tracker):
 //! read, step, save through the format 7 engine, a lost answer, a refusal,
 //! and the round screen in each state. `APP_HOST_PICTURES=<dir>` writes the
-//! screens as PNG.
+//! screens as PNG. Then the same app over its own `arc` screen (#AOS-5,
+//! `time-tracker-arc.json`).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use app_host::host::{AppRef, Clock, Io, IoError, Running};
-use app_host::{Do, Face, Phase};
+use app_host::{Do, Face, Phase, Press, Shown, SlotApp};
 use serde_json::{json, Value};
 
 fn repo() -> PathBuf {
@@ -341,4 +342,215 @@ fn the_other_screens() {
     let retry = r.tap(&Fixed, "retry");
     perform(&mut r, &io, retry);
     assert_eq!(r.screen().phase(), Phase::Ready);
+}
+
+/// The sample with its `arc` screen, unsigned: the screen isn't in the one
+/// the sample's author signed.
+fn with_arc() -> Value {
+    let text = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/time-tracker-arc.json")).unwrap();
+    let arc: Value = serde_json::from_str(&text).unwrap();
+    let mut e = envelope();
+    for key in ["hash", "signature"] {
+        e.as_object_mut().unwrap().remove(key);
+    }
+    let body = &mut e["body"];
+    for (name, query) in arc["queries"].as_object().unwrap() {
+        body["queries"][name] = query.clone();
+    }
+    body["screens"] = arc["screens"].clone();
+    body["templates"]["arc"] = arc["template"].clone();
+    e
+}
+
+/// An app's own screen on an ARC: what it shows, and what its buttons do.
+struct Arc {
+    slot: SlotApp,
+    /// The screen the ARC has, and its components.
+    micro: eui_micro::MicroSurface,
+    root: Value,
+    pictures: Option<PathBuf>,
+}
+
+impl Arc {
+    fn open(io: &dyn Io) -> Arc {
+        let (slot, todo) = SlotApp::new(app(), Some(with_arc()), "me", "test");
+        let micro = eui_micro::MicroSurface::new(eui_micro::assets::Assets::embedded());
+        let mut arc = Arc { slot, micro, root: Value::Null, pictures: std::env::var_os("APP_HOST_PICTURES").map(PathBuf::from) };
+        arc.draw("loading");
+        arc.perform(io, Some(todo));
+        arc
+    }
+
+    fn perform(&mut self, io: &dyn Io, mut todo: Option<Do>) {
+        while let Some(t) = todo {
+            todo = self.slot.perform(io, &Fixed, t);
+        }
+    }
+
+    /// Sends the screen as the hub does; it must fit the glass.
+    fn draw(&mut self, name: &str) {
+        let surface = arc_core::a2ui::surface_from_messages(&self.slot.messages()).unwrap().unwrap();
+        arc_display::Display::check_drawing(&surface).unwrap_or_else(|e| panic!("{name}: {e}"));
+        if self.root != surface.root {
+            self.micro = eui_micro::MicroSurface::new(eui_micro::assets::Assets::embedded());
+            let outcome = self.micro.surface_mut().set_nested(serde_json::from_value(surface.root.clone()).unwrap());
+            assert!(outcome.issues.is_empty(), "{name}: {:?}", outcome.issues);
+            self.root = surface.root;
+        }
+        let data = surface.data.unwrap_or_default().into_iter().map(|(k, v)| (format!("/{k}"), v)).collect();
+        self.micro.surface_mut().set_data_all(data).unwrap();
+        self.micro.reset();
+        let mut screen = eui_micro::raster::Screen::new(eui_micro::ScreenSpec::DEFAULT);
+        for f in &self.micro.frame(0.0) {
+            screen.apply(eui_micro::assets::Assets::embedded(), &eui_micro::wire::decode(f).unwrap());
+        }
+        let picture = screen.golden();
+        fits_the_circle(&picture, name);
+        if let Some(dir) = &self.pictures {
+            std::fs::create_dir_all(dir).unwrap();
+            picture.save(dir.join(format!("arc-{name}.png"))).unwrap();
+        }
+    }
+
+    /// Taps the component `id`, on the screen the ARC has.
+    fn tap(&mut self, id: &str) -> Option<Do> {
+        use eui_core::surface::OutEvent;
+        let surface = self.micro.surface_mut();
+        let node = surface.nodes().into_iter().find(|n| n.id == id).unwrap_or_else(|| panic!("no {id}"));
+        let mut todo = None;
+        for e in surface.event(node.index, "press", None) {
+            let press = match e {
+                OutEvent::Action { name, .. } => Press::Event(name),
+                OutEvent::DataChanged { path, value } => Press::Set { path, value },
+                OutEvent::FunctionCall { name, args, .. } => Press::Call { name, args },
+                other => panic!("{other:?}"),
+            };
+            todo = self.slot.press(&Fixed, press);
+        }
+        todo
+    }
+
+    fn disabled(&mut self, id: &str) -> bool {
+        let nodes = self.micro.surface_mut().nodes();
+        nodes.iter().find(|n| n.id == id).unwrap_or_else(|| panic!("no {id}")).props.get("disabled") == Some(&json!(true))
+    }
+
+    /// Every text on the screen.
+    fn says(&mut self) -> String {
+        let nodes = self.micro.surface_mut().nodes();
+        let texts: Vec<&str> = nodes.iter().filter_map(|n| n.props.get("text")?.as_str()).collect();
+        texts.join(" | ")
+    }
+}
+
+/// The sample's rows as Exponential has them: written by the person, a
+/// decimal as a number.
+fn mine() -> Fake {
+    let fake = Fake::new();
+    for r in fake.rows.lock().unwrap().iter_mut() {
+        r["authorId"] = json!("me");
+        for key in ["hours", "hours_per_month"] {
+            if let Some(n) = r["data"][key].as_str().and_then(|s| s.parse::<f64>().ok()) {
+                r["data"][key] = json!(n);
+            }
+        }
+    }
+    fake
+}
+
+#[test]
+fn an_apps_own_screen_shows_its_rows_and_saves_once() {
+    let fake = mine();
+    let io = &fake;
+    let mut arc = Arc::open(&io);
+    arc.draw("today");
+    assert_eq!(arc.slot.phase(), Phase::Ready);
+    let says = arc.says();
+    assert!(says.contains("Time tracker") && says.contains("5:00 h") && says.contains("138:30 h left"), "{says}");
+    assert_eq!(arc.tap("save"), None, "nothing to save yet");
+    assert_eq!(arc.slot.back(), Some(Do::Close));
+
+    arc.tap("plus");
+    arc.draw("unsaved");
+    assert!(!["minus", "plus", "save"].iter().any(|id| arc.disabled(id)));
+    arc.tap("plus");
+    arc.draw("unsaved");
+    let says = arc.says();
+    assert!(says.contains("Not saved") && says.contains("5:30 h"), "{says}");
+
+    let save = arc.tap("save");
+    assert!(matches!(save, Some(Do::Run { .. })), "{save:?}");
+    arc.draw("saving");
+    assert!(arc.says().contains("Saving…"));
+    assert!(["minus", "plus", "save"].iter().all(|id| arc.disabled(id)), "greyed out");
+    assert_eq!(arc.tap("plus"), None);
+    arc.perform(&io, save);
+    arc.draw("saved");
+    let says = arc.says();
+    assert!(says.contains("Saved") && says.contains("5:30 h") && says.contains("138:00 h left"), "{says}");
+    assert_eq!(fake.today_hours(), vec![5.5], "the entry is updated, not a second one");
+    assert_eq!(fake.commits.lock().unwrap().len(), 1);
+    assert_eq!(arc.slot.back(), Some(Do::Close));
+}
+
+#[test]
+fn an_apps_own_screen_keeps_an_edit_that_did_not_land() {
+    let fake = mine();
+    let io = &fake;
+    let mut arc = Arc::open(&io);
+    arc.draw("today");
+    // The answer is lost, the write isn't: it goes out again under its id.
+    fake.next.lock().unwrap().push(Next::LandsLost);
+    arc.tap("plus");
+    let save = arc.tap("save");
+    arc.perform(&io, save);
+    assert_eq!(arc.slot.phase(), Phase::Saved);
+    assert_eq!(fake.today_hours(), vec![5.25]);
+    arc.draw("today");
+    // Nothing lands: the edit stays, and the next press is the same save.
+    fake.next.lock().unwrap().extend([Next::Lost, Next::Lost, Next::Lost]);
+    arc.tap("plus");
+    let save = arc.tap("save");
+    arc.perform(&io, save);
+    assert_eq!(arc.slot.phase(), Phase::Failed);
+    arc.draw("failed");
+    let says = arc.says();
+    assert!(says.contains("Couldn’t save") && says.contains("5:30 h"), "{says}");
+    let save = arc.tap("save");
+    arc.perform(&io, save);
+    assert_eq!(arc.slot.phase(), Phase::Saved);
+    assert_eq!(fake.today_hours(), vec![5.5]);
+    let commits = fake.commits.lock().unwrap();
+    assert_eq!(commits.iter().map(|c| &c.1).collect::<std::collections::HashSet<_>>().len(), 2, "two saves");
+}
+
+#[test]
+fn the_hosts_own_pages_and_the_apps_refusal() {
+    let fake = mine();
+    let io = &fake;
+    let mut arc = Arc::open(&io);
+    arc.draw("today");
+    let refused = arc.slot.press(&Fixed, Press::Call { name: "actions_log".into(), args: json!({ "date": TODAY, "hours": 0 }) });
+    arc.perform(&io, refused);
+    arc.draw("refused");
+    assert!(arc.says().contains("Log more than 0 hours"));
+    assert!(fake.commits.lock().unwrap().is_empty());
+
+    arc.tap("plus");
+    assert_eq!(arc.slot.back(), None);
+    arc.draw("discard");
+    arc.tap("keep");
+    arc.draw("unsaved");
+    assert!(arc.says().contains("5:15 h"), "the edit is still there");
+    arc.slot.back();
+    arc.draw("discard");
+    assert_eq!(arc.tap("discard"), Some(Do::Close));
+
+    *fake.offline.lock().unwrap() = true;
+    let mut arc = Arc::open(&io);
+    arc.draw("offline");
+    *fake.offline.lock().unwrap() = false;
+    let retry = arc.tap("retry");
+    arc.perform(&io, retry);
+    assert_eq!(arc.slot.phase(), Phase::Ready);
 }

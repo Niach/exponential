@@ -9,6 +9,8 @@ import { authClient } from "@/lib/auth/client"
 import { authErrorMessage } from "@/lib/auth/error-messages"
 import { oauthLinkErrorMessage } from "@/lib/deep-link"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { STEP_UP_NOT_FRESH, useStepUp } from "@/lib/step-up"
+import { StepUpDialog } from "@/components/account/step-up-dialog"
 import {
   AppleIcon,
   GithubIcon,
@@ -135,8 +137,19 @@ export function SignInMethodsSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkReturn.linked, linkReturn.linkError])
 
+  // A sign-in older than a day confirms it in place, then the link starts.
+  const linkingName = useRef(``)
+  const stepUp = useStepUp((message) =>
+    failedAction(`link`, linkingName.current, undefined, { description: message })
+  )
+
   const link = async (provider: SignInProvider) => {
     if (pendingLink) return
+    linkingName.current = provider.name
+    await stepUp.run(() => startLink(provider))
+  }
+
+  const startLink = async (provider: SignInProvider): Promise<`not-fresh` | void> => {
     setPendingLink(provider.id)
     const callbackURL = `${accountPath}?linked=${encodeURIComponent(provider.id)}`
     const errorCallbackURL = `${accountPath}?link_error=1`
@@ -147,6 +160,10 @@ export function SignInMethodsSection({
         callbackURL,
         errorCallbackURL,
       })
+      if (startError?.code === STEP_UP_NOT_FRESH) {
+        setPendingLink(null)
+        return `not-fresh`
+      }
       if (startError) {
         failedAction(`link`, provider.name, startError, {
           description: authErrorMessage(startError, ``) || undefined,
@@ -278,6 +295,8 @@ export function SignInMethodsSection({
           toast.success(`Your email is now ${email}.`)
         }}
       />
+
+      <StepUpDialog stepUp={stepUp} />
 
       <Prompt
         open={unlinkTarget !== null}

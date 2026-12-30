@@ -24,7 +24,10 @@
 //! [`Mutation`] is the old optimistic write: the local change at once, the
 //! mutation carrying only the changed field, a failure reverted and toasted.
 //! When the email transport is unconfigured (self-host without SES/SMTP)
-//! the email controls disable and the notice shows. EXP-369: the per-type
+//! one group says so once (#EXP-2973, notification-delivery.json EMAIL
+//! UNAVAILABLE): the setup details and the saved, disabled email
+//! preferences fold behind two disclosures, the rows that still work stay.
+//! EXP-369: the per-type
 //! switches gate PUSH as well as email, so they stay live with the master
 //! email switch off — only the digest controls follow it.
 //!
@@ -55,6 +58,7 @@ use domain::contract::{
     NOTIFICATION_TYPE_SESSION_BLOCKED,
 };
 
+use super::mcp_servers::disclosure;
 use super::doc::{and, eq, failed_state, mount, not, path, skeleton, IdeToasts, Ink, SM, XS};
 use crate::coding_flow::CodingHub;
 use crate::queries;
@@ -125,6 +129,11 @@ pub(crate) struct Prefs {
     /// switches' rows.
     teams: Vec<SettingsTeam>,
     agents: Vec<SettingsAgent>,
+    /// #EXP-2973: the unavailable group's two disclosures, and whether a
+    /// settings search draws the pane (its saved rows then stand open).
+    setup_open: bool,
+    saved_open: bool,
+    searching: bool,
 }
 
 impl Prefs {
@@ -183,8 +192,10 @@ fn project(state: &Prefs) -> Value {
     // EXP-1054: ONE list — the per-machine OS switch, the master email
     // switch, the per-type switches and the agents block; only the digest
     // pickers keep a group of their own (the web card fuses the same way).
-    let mut rows = vec![
-        row(ROW_OS, "Desktop notifications", "This computer only.", state.os_notifications, false),
+    // #EXP-2973: without a mail transport the email rows move to `saved`.
+    let no_transport = prefs.is_some() && !transport;
+    let mut rows = vec![row(ROW_OS, "Desktop notifications", "This computer only.", state.os_notifications, false)];
+    let mut email = vec![
         row(ROW_EMAIL, "Email notifications", "Notifications still unread are bundled into one digest email.", prefs.is_some_and(|p| p.email_enabled), !transport || prefs.is_none()),
     ];
     let mut digest = Value::Null;
@@ -193,7 +204,10 @@ fn project(state: &Prefs) -> Value {
         // transport disables them.
         for (kind, label, hint) in TYPE_ROWS {
             // Web: `typePrefs[type] !== false` — missing means ON.
-            rows.push(row(kind, label, hint, prefs.type_prefs.get(kind).copied() != Some(false), !transport));
+            email.push(row(kind, label, hint, prefs.type_prefs.get(kind).copied() != Some(false), !transport));
+        }
+        if !no_transport {
+            rows.append(&mut email);
         }
         // EXP-801: a BLOCK, not a delivery mute: live whatever the transport.
         rows.push(row(ROW_AGENTS, "Messages from teammates' agents", "Let other members' agents send you a notification over MCP. Your own agents can always reach you.", prefs.allow_agent_messages, false));
@@ -207,6 +221,8 @@ fn project(state: &Prefs) -> Value {
             "hourLabel": format!("{}:00", prefs.digest_hour),
             "disabled": !transport || !prefs.email_enabled,
         });
+    } else {
+        rows.append(&mut email);
     }
     for (ix, row) in rows.iter_mut().enumerate() {
         row["first"] = json!(ix == 0);
@@ -216,7 +232,13 @@ fn project(state: &Prefs) -> Value {
         "failed": matches!(state.load, Load::Error),
         "ready": prefs.is_some(),
         // Only once loaded: `transport` is false while they are in flight.
-        "noTransport": prefs.is_some() && !transport,
+        "noTransport": no_transport,
+        "digestShown": prefs.is_some() && transport,
+        "notice": no_transport && !state.searching,
+        "setupOpen": no_transport && !state.searching && state.setup_open,
+        "savedHead": no_transport && !state.searching && state.saved_open,
+        "savedOpen": no_transport && (state.searching || state.saved_open),
+        "saved": email,
         "rows": rows,
         "digest": digest,
         "sources": project_sources(state),
@@ -261,28 +283,56 @@ fn source_block(ink: &Ink, key: &str, band: &str, visible: Value) -> Value {
         "children": [ink.band(&format!("{prefix}_band"), band, None), group]})
 }
 
+/// #EXP-2973 (notification-delivery.json EMAIL UNAVAILABLE): the one group
+/// shown without a mail transport: the notice, then Setup details and Saved
+/// preferences (the stored email rows, disabled) behind disclosures.
+fn email_unavailable(ink: &Ink, digest_items: Vec<Value>, hour_items: Vec<Value>) -> Value {
+    let notice = path("/pane/notice");
+    let header = |id: &str, label: &str, open: &str| {
+        let toggle = disclosure(ink, &format!("{id}_toggle"), json!(label), path(open), not(path(open)), json!({"name": "disclose", "context": {"key": id}}), vec![ink.text(&format!("{id}_title"), json!(label), SM, &ink.foreground)]);
+        ink.shell(id, false, notice.clone(), vec![toggle])
+    };
+    // The sentence word by word (`gap_x 4`), the env names as `text_xs` mono
+    // chips (`px_1`, radius 4, `muted`).
+    let line: Vec<Value> = delivery::copy::EMAIL_SETUP_BODY
+        .split(' ')
+        .enumerate()
+        .map(|(ix, word)| {
+            let id = format!("setup_word_{ix}");
+            if !word.contains('_') {
+                return ink.text(&id, json!(word), SM, &ink.foreground);
+            }
+            let mut text = ink.text(&format!("{id}_text"), json!(word), XS, &ink.foreground);
+            text["style"]["fontFamily"] = json!(ink.mono);
+            json!({"id": id, "component": "Box", "style": {"borderRadius": 4, "paddingHorizontal": ink.r(0.25), "backgroundColor": ink.code}, "children": [text]})
+        })
+        .collect();
+    let line = json!({"id": "setup_line", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "flexWrap": "wrap", "alignItems": "center", "columnGap": 4, "flexGrow": 1, "minWidth": 0}, "children": line});
+    let saved_open = path("/pane/savedOpen");
+    let saved = json!({"id": "saved_list", "component": "List", "visible": saved_open.clone(), "props": {"gap": "none"},
+        "template": {"component": "saved", "path": "/pane/saved", "key": "key"},
+        "children": [{"id": "saved", "component": "Box", "style": {"display": "flex", "flexDirection": "column"},
+            "children": [ink.divider("saved_divider", json!(true)), toggle_row_with(ink, "saved_row", true, "toggle", false)]}]});
+    let daily = and(saved_open.clone(), path("/pane/digest/daily"));
+    let mut group = ink.group("unavailable", vec![
+        ink.shell("unavailable_notice", false, notice.clone(), vec![ink.label_column("unavailable_text", json!(delivery::copy::EMAIL_UNAVAILABLE), json!(delivery::copy::EMAIL_UNAVAILABLE_HINT), true)]),
+        ink.divider("setup_divider", notice.clone()),
+        header("setup", delivery::copy::EMAIL_SETUP, "/pane/setupOpen"),
+        ink.shell("setup_body", false, path("/pane/setupOpen"), vec![line]),
+        ink.divider("saved_head_divider", notice.clone()),
+        header("saved_head", delivery::copy::EMAIL_SAVED, "/pane/savedHead"),
+        saved,
+        ink.divider("saved_delivery_divider", saved_open.clone()),
+        ink.picker_row("saved_delivery", true, saved_open, "Delivery", Some("How often the digest goes out."), path("/pane/digest/label"), "digest", digest_items),
+        ink.divider("saved_hour_divider", daily.clone()),
+        ink.picker_row("saved_hour", true, daily, "Send time", Some("Full hours only, in your timezone."), path("/pane/digest/hourLabel"), "hour", hour_items),
+    ]);
+    group["visible"] = path("/pane/noTransport");
+    group
+}
+
 /// The pane's tree.
 fn document(ink: &Ink) -> Value {
-    // `no_transport_alert`: the sentence word by word (`gap_x 4`), the env
-    // names as `text_xs` mono chips (`px_1`, radius 4, `muted`).
-    let code = |id: &str, name: &str| {
-        let mut text = ink.text(&format!("{id}_text"), json!(name), XS, &ink.foreground);
-        text["style"]["fontFamily"] = json!("$type.family.mono");
-        json!({"id": id, "component": "Box", "style": {"borderRadius": 4, "paddingHorizontal": ink.r(0.25), "backgroundColor": ink.code}, "children": [text]})
-    };
-    let words = |id: &str, text: &str| -> Vec<Value> {
-        text.split(' ').enumerate().map(|(ix, word)| ink.text(&format!("{id}_{ix}"), json!(word), SM, &ink.foreground)).collect()
-    };
-    let mut line = words("alert_lead", "Email sending is not configured on this server. Set");
-    line.push(code("alert_ses", "AWS_SES_REGION"));
-    line.push(ink.text("alert_or", json!("or"), SM, &ink.foreground));
-    line.push(code("alert_smtp", "SMTP_HOST"));
-    line.extend(words("alert_tail", "to enable it."));
-    // `controls::alert(Default)`: the card fill and stroke, `px_3` / `py_2`.
-    let alert = json!({"id": "alert", "component": "Box", "visible": path("/pane/noTransport"),
-        "style": {"display": "flex", "flexDirection": "row", "alignItems": "flex-start", "gap": ink.r(0.75), "paddingHorizontal": ink.r(0.75), "paddingVertical": ink.r(0.5), "borderRadius": ink.radius_md, "borderWidth": 1, "borderColor": ink.stroke_card, "backgroundColor": ink.fill_card},
-        "children": [{"id": "alert_line", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "flexWrap": "wrap", "alignItems": "center", "columnGap": 4, "flexGrow": 1, "minWidth": 0}, "children": line}]});
-
     let row_children: Vec<Value> = ink.row_dividers("row_divider", not(path("first")), path("disabled")).into_iter().chain([toggle_row(ink, false), toggle_row(ink, true)]).collect();
     let rows = ink.group("rows", vec![json!({"id": "rows_list", "component": "List", "props": {"gap": "none"},
         "template": {"component": "row", "path": "/pane/rows", "key": "key"},
@@ -299,15 +349,15 @@ fn document(ink: &Ink) -> Value {
     let delivery = |dim: bool| ink.picker_row(if dim { "delivery_dim" } else { "delivery" }, dim, if dim { disabled.clone() } else { not(disabled.clone()) }, "Delivery", Some("How often the digest goes out."), path("/pane/digest/label"), "digest", digest_items.clone());
     let send_time = |dim: bool| ink.picker_row(if dim { "hour_dim" } else { "hour" }, dim, and(daily.clone(), if dim { disabled.clone() } else { not(disabled.clone()) }), "Send time", Some("Full hours only, in your timezone."), path("/pane/digest/hourLabel"), "hour", hour_items.clone());
     let mut digest = ink.group("digest", [vec![delivery(false), delivery(true)], ink.row_dividers("hour_divider", daily.clone(), disabled.clone()).to_vec(), vec![send_time(false), send_time(true)]].concat());
-    digest["visible"] = path("/pane/ready");
+    digest["visible"] = path("/pane/digestShown");
+    let unavailable = email_unavailable(ink, digest_items, hour_items);
 
     // `settings::section`: `gap_2`.
     json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(0.5), "width": "100%"},
         "children": [
-            alert,
             source_block(ink, "sessions", delivery::copy::SESSIONS_BAND, path("/pane/ready")),
             source_block(ink, "agents", delivery::copy::AGENTS_BAND, and(path("/pane/ready"), path("/pane/sources/hasAgents"))),
-            rows, skeleton, failed, digest,
+            rows, skeleton, failed, digest, unavailable,
         ]})
 }
 
@@ -390,6 +440,15 @@ fn toggle_source(state: &Prefs, event: &ActionEvent, cx: &mut App) -> Option<Mut
     )
 }
 
+/// #EXP-2973: one of the unavailable group's disclosures pressed.
+fn disclose(_: &Prefs, event: &ActionEvent, _: &mut App) -> Option<Mutation<Prefs>> {
+    let setup = event.context.get("key").and_then(Value::as_str)? == "setup";
+    Some(Mutation::local(move |state: &mut Prefs| {
+        let open = if setup { &mut state.setup_open } else { &mut state.saved_open };
+        *open = !*open;
+    }))
+}
+
 fn selected(event: &ActionEvent) -> Option<String> {
     event.payload.as_ref().and_then(|p| p.get("value")).and_then(Value::as_str).map(str::to_string)
 }
@@ -436,11 +495,12 @@ impl NotificationsPrefsPane {
         let os_notifications = hub.read(cx).settings.os_notifications;
         let (teams, agents) = source_inputs(cx);
         let binding = cx.new(|_| {
-            let mut binding = Binding::new(PATH, Prefs { load: Load::Idle, stale: false, generation: 0, account_id: None, retry_pressed: false, os_notifications, teams, agents }, |state, _| project(state));
+            let mut binding = Binding::new(PATH, Prefs { load: Load::Idle, stale: false, generation: 0, account_id: None, retry_pressed: false, os_notifications, teams, agents, setup_open: false, saved_open: false, searching: false }, |state, _| project(state));
             binding.set_toasts(Rc::new(IdeToasts));
             binding.on_action("toggle", toggle);
             binding.on_action("source", toggle_source);
             binding.on_action("digest", set_digest);
+            binding.on_action("disclose", disclose);
             binding.on_action("hour", set_hour);
             binding.on_action("retry", move |_, _, cx| {
                 // FEED-79: the failed load's Retry: the same read, attended.
@@ -616,6 +676,10 @@ impl Render for NotificationsPrefsPane {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "NotificationsPrefsPane").entered();
         self.ensure_loaded(cx);
+        let searching = super::filter::active();
+        if self.binding.read(cx).state().searching != searching {
+            self.binding.update(cx, |binding, cx| binding.update_state(|state| state.searching = searching, cx));
+        }
         if matches!(self.binding.read(cx).state().load, Load::Ready(_)) {
             crate::tab_probe::content("settings", window);
         }
@@ -634,7 +698,7 @@ mod tests {
     }
 
     fn state(load: Load) -> Prefs {
-        Prefs { load, stale: false, generation: 0, account_id: None, retry_pressed: false, os_notifications: true, teams: Vec::new(), agents: Vec::new() }
+        Prefs { load, stale: false, generation: 0, account_id: None, retry_pressed: false, os_notifications: true, teams: Vec::new(), agents: Vec::new(), setup_open: false, saved_open: false, searching: false }
     }
 
     /// #EXP-1815: the Sessions rows always; the Team agents band only with
@@ -690,17 +754,32 @@ mod tests {
         assert_eq!(rows.iter().filter(|r| r["first"] == json!(true)).count(), 1);
     }
 
+    /// #EXP-2973: without a mail transport the working rows stay, the email
+    /// rows fold (closed) into the unavailable group, disabled.
     #[test]
-    fn no_transport_disables_email_and_types_but_never_the_agents_block() {
-        let value = project(&state(Load::Ready(prefs(false))));
+    fn no_transport_folds_the_email_rows_and_keeps_what_works() {
+        let mut state = state(Load::Ready(prefs(false)));
+        let value = project(&state);
         assert_eq!(value["noTransport"], json!(true));
-        let rows = value["rows"].as_array().unwrap();
-        let disabled = |key: &str| rows.iter().find(|r| r["key"] == key).unwrap()["disabled"].clone();
-        assert_eq!(disabled(ROW_EMAIL), json!(true));
-        assert_eq!(disabled(NOTIFICATION_TYPE_PR_OPENED), json!(true));
-        assert_eq!(disabled(ROW_AGENTS), json!(false));
-        assert_eq!(disabled(ROW_OS), json!(false));
+        assert_eq!(value["digestShown"], json!(false));
+        let keys = |rows: &Value| rows.as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(keys(&value["rows"]), [ROW_OS, ROW_AGENTS]);
+        assert!(value["rows"].as_array().unwrap().iter().all(|r| r["disabled"] == json!(false)));
+        assert_eq!(value["saved"].as_array().unwrap().len(), 1 + TYPE_ROWS.len());
+        assert!(value["saved"].as_array().unwrap().iter().all(|r| r["disabled"] == json!(true)));
         assert_eq!(value["digest"]["disabled"], json!(true));
+        assert_eq!((&value["notice"], &value["setupOpen"], &value["savedOpen"]), (&json!(true), &json!(false), &json!(false)));
+        state.saved_open = true;
+        assert_eq!(project(&state)["savedOpen"], json!(true));
+        // A settings search opens the saved rows and drops the group's text.
+        state.saved_open = false;
+        state.searching = true;
+        let value = project(&state);
+        assert_eq!((&value["notice"], &value["savedOpen"]), (&json!(false), &json!(true)));
+        // With a transport the normal controls are back.
+        let value = project(&self::state(Load::Ready(prefs(true))));
+        assert_eq!((&value["noTransport"], &value["digestShown"], &value["savedOpen"]), (&json!(false), &json!(true), &json!(false)));
+        assert!(value["saved"].as_array().unwrap().is_empty());
     }
 
     #[test]

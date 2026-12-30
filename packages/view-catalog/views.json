@@ -201,6 +201,14 @@
       "reason": "S-3: Personal → Voice is gone; the route redirects to the Assistant page, whose Voice section settings-assistant photographs."
     },
     {
+      "route": "/t/$teamSlug/settings/design-systems",
+      "reason": "#EXP-3001: the old settings link; the route redirects to /t/$teamSlug/design-systems, which settings-design-systems photographs."
+    },
+    {
+      "route": "/t/$teamSlug/settings/design-systems/$designSystemId",
+      "reason": "#EXP-3001: the old settings link of one system; it redirects to /t/$teamSlug/design-systems/$designSystemId, which settings-design-system photographs."
+    },
+    {
       "route": "/t/$teamSlug/settings/mcp-servers",
       "reason": "#VAPP-185: the MCP servers page merged into Settings › MCP; the route redirects to /settings/mcp (keeping its query), which settings-mcp photographs."
     },
@@ -807,7 +815,7 @@
         "lane": "styleguide"
       },
       "notes": {
-        "ios": "EXP-1654: the block counts 8 steps, not web's 10 — `Connect your tools` (mcp) and `Feedback widget` are `phones: false` in getting-started.json (platform scope).",
+        "ios": "EXP-1654: the block lists two steps fewer than web — `Connect your tools` (mcp) and `Feedback widget` are `phones: false` in getting-started.json (platform scope).",
         "android": "See ios: the same phone steps (`phones: false` drops mcp + widget)."
       },
       "desktop": {
@@ -2830,11 +2838,11 @@
     {
       "id": "settings-design-systems",
       "group": "settings",
-      "title": "Settings · Design systems",
-      "blurb": "#EXP-2329 (fixtures/design-system-pages.json THE LIST): the team's design systems in the Team group after Prompts: the band with New (new + the imports), one row per system (the palette glyph, its name, the Default pill for the team default, the version meta, the description as the caption).",
+      "title": "Design systems",
+      "blurb": "#EXP-2329 (fixtures/design-system-pages.json THE LIST): the team's design systems, a page of their own (#EXP-3001): the title with New (new + the imports), one row per system (the palette glyph, its name, the Default pill for the team default, the version meta, the description as the caption).",
       "order": 27,
       "web": {
-        "route": "/t/$teamSlug/settings/design-systems",
+        "route": "/t/$teamSlug/design-systems",
         "anchor": {
           "testId": "design-systems-list",
           "timeoutMs": 20000
@@ -2863,11 +2871,11 @@
     {
       "id": "settings-design-system",
       "group": "settings",
-      "title": "Settings · Design system",
+      "title": "Design system",
       "blurb": "#EXP-2329 (THE SPECIMEN PAGE): one design system's specimen: Edit and the … menu, the version Select + Light/Dark, the component specimen and two screen specimens rendered by the genUI renderer with the version's theme, the sources with their warnings, the extensions.",
       "order": 39,
       "web": {
-        "route": "/t/$teamSlug/settings/design-systems/$designSystemId",
+        "route": "/t/$teamSlug/design-systems/$designSystemId",
         "anchor": {
           "testId": "design-system-specimen",
           "timeoutMs": 20000
@@ -3006,7 +3014,7 @@
       "id": "getting-started",
       "group": "getting-started",
       "title": "Getting started",
-      "blurb": "ONE block ×4 (getting-started.json): the title, “4 of 8”, a meter and Docs over flat hairline rows in the order Create a board · Create a repository · Add a device · Push your code · Start a session · See CI pass · Invite your team · Set up a server · Connect your tools · Feedback widget · Connect GitHub (optional, never counted; #EXP-2175) (#EXP-1270 redesign: a vertical path in the list language): done rows muted with a green check and still clickable, the ONE next step expanded with its why sentence and one primary button, later steps plain with a quiet chevron. Here: the sidebar entry’s dialog, 560 wide.",
+      "blurb": "ONE block ×4 (getting-started.json): the title, “1 of 2”, a meter and Docs over flat hairline rows (#EXP-2973): the path (Create a board · Create your first issue; a first session finishes it too) with the ONE next step expanded (its why sentence, one outline button), or, once there is one, the first session or issue with a button that opens it; then the open steps under Optional setup (Create a repository · Add a device · Push your code · Start a session · See CI pass · Invite your team · Set up a server · Connect your tools · Feedback widget · Connect GitHub), never counted, plain with a quiet chevron; the done steps folded behind “{n} completed”, still clickable. Here: the sidebar entry’s dialog, 560 wide.",
       "order": 1,
       "web": {
         "route": "/t/$teamSlug/boards/$boardSlug",
@@ -3038,7 +3046,7 @@
       "notes": {
         "web": "Not a route: the sidebar-footer entry (EXP-88) opens the block in a centred dialog (EXP-1270; the right sheet is gone), and the entry hides once every step is done (EXP-548), so the seed must leave a step open. The same block renders inline on an EMPTY board (`board-empty`) and on the Agent home while the team has no board.",
         "web-mobile": "#EXP-1632: like the natives, the phone Team page's Getting started row opens the block in a bottom sheet (recipe `openGettingStartedPhone`).",
-        "ios": "Settings’ Getting started row opens the block in a bottom sheet (the same rows, full width, Docs as an icon button). EXP-1654: `Connect your tools` (mcp) and `Feedback widget` are `phones: false` in getting-started.json, so the phones count 8 steps, not web's 10 (platform scope, not a seed gap).",
+        "ios": "Settings’ Getting started row opens the block in a bottom sheet (the same rows, full width, Docs as an icon button). EXP-1654: `Connect your tools` (mcp) and `Feedback widget` are `phones: false` in getting-started.json, so the phones list two steps fewer than web (platform scope, not a seed gap).",
         "android": "See ios: the Settings row’s bottom sheet; the same phone steps (`phones: false` drops mcp + widget, EXP-1654).",
         "desktop": "The rail entry opens the block in its own dialog window (`getting_started::open_dialog`); `EXP_DEV_DIALOG=getting-started` opens it on the active team. The old `getting-started` screen and its tabs are gone."
       },
@@ -10349,6 +10357,31 @@
       }
     },
     {
+      "id": "ede-settings-arc",
+      "group": "ede",
+      "title": "Exponential Desktop · ARC settings, none paired",
+      "blurb": "#EXP-2939: System Settings › Exponential › ARC with no ARC paired and no Exponential account: the computer's daemon serves the page (runner::pages, `settings:arc`), Pair shows the code a phone scans; with one paired the page has what the ARC's window has (tray/ui/package.json).",
+      "order": 68,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "arc",
+          "EDE_SHELL_SIGNED_OUT": "1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-settings-coding-clis-unavailable",
       "group": "ede",
       "title": "Exponential Desktop · Coding CLIs settings, no daemon",
@@ -11276,7 +11309,7 @@
       "id": "sidebar-design-system-menu",
       "group": "coding",
       "title": "Sidebar · design system menu",
-      "blurb": "#EXP-2773: a design system row in its team's list (the palette glyph + its name, after the apps) right-clicked: THE sidebar menu table's `design-system`: Open, Edit, Copy link, Move to folder ›.",
+      "blurb": "#EXP-2773: a design system row in its team's list (the palette glyph + its name, after the apps) right-clicked: THE sidebar menu table's `design-system`: Open, Open in new tab, Edit, Copy link, Move to folder ›.",
       "order": 124,
       "web": {
         "route": "/home",
@@ -11897,6 +11930,50 @@
         "env": {
           "EXP_DEV_NEW_COMPOSER_TAB": "assistant",
           "EXP_DEV_COMPOSER_MODEL_OPEN": "1"
+        }
+      }
+    },
+    {
+      "id": "new-composer-agents",
+      "group": "coding",
+      "title": "New composer · Grouped targets",
+      "blurb": "#EXP-2974: THE New composer whose targets no longer fit as tabs: Issue, the picked agent and Device as three fixed places, the agent picker's menu open with the recipient ticked.",
+      "order": 126,
+      "web": {
+        "route": "/home",
+        "anchor": {
+          "testId": "new-composer-agents",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerAgents",
+        "settleMs": 600
+      },
+      "webMobile": {
+        "route": "/home",
+        "anchor": {
+          "testId": "new-composer-agents",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerAgents",
+        "settleMs": 600
+      },
+      "ios": {
+        "shot": "sg_new-composer-agents",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-agents",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "agent",
+          "EXP_DEV_COMPOSER_MENU": "agents"
         }
       }
     },

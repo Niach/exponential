@@ -225,6 +225,8 @@ pub enum Job {
     /// #EXP-1941: `ms` of remote call `id`'s audio were lost before the next
     /// [`Job::Audio`].
     Lost { id: String, ms: u32 },
+    /// Say when every [`Job::Audio`] of call `id` before this one is heard.
+    Flush { id: String },
     Mute { id: String, muted: bool },
     Hangup { id: String },
     /// #NEW-56: listen for `phrase` between Listens (empty = off).
@@ -1832,6 +1834,8 @@ fn handle<H: Hearing>(
                 running.call.lost(ms);
             }
         }
+        // The jobs run in order, and one ends only when its audio is heard.
+        Job::Flush { id } => (links.emit)(&Event::CallFlushed { id }),
         Job::Mute { id, muted } => {
             if !calling(active, &id) {
                 return;
@@ -2682,6 +2686,32 @@ mod tests {
             assert!(texts[0].to_lowercase().contains(expected), "turn {is_turn}: {texts:?}");
             harness.close();
         }
+    }
+
+    /// A flush is answered after everything said before it, and also when
+    /// nothing was.
+    #[test]
+    fn a_flush_comes_after_what_was_said() {
+        let harness = Harness::new();
+        harness.listening.begin_call("c1", true);
+        harness.send(Job::Hear { id: "c1".into(), language: "en".into() });
+        harness.until(|events| events.iter().any(|event| matches!(event, Event::CallListening { .. })));
+        let flushes = |events: &[Event]| events.iter().filter(|event| matches!(event, Event::CallFlushed { .. })).count();
+        harness.send(Job::Audio { id: "c1".into(), samples: tone(0.5, 0.0) });
+        harness.send(Job::Flush { id: "c1".into() });
+        harness.send(Job::Audio { id: "c1".into(), samples: [tone(0.8, 0.3), tone(1.5, 0.0)].concat() });
+        harness.send(Job::Flush { id: "c1".into() });
+        let events = harness.until(|events| flushes(events) == 2);
+        let order: Vec<&str> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::CallFlushed { .. } => Some("flushed"),
+                Event::Said { .. } => Some("said"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(order, ["flushed", "said", "flushed"]);
+        harness.close();
     }
 
     /// EXP-1859: the engines still download: a turn keeps the caller's audio

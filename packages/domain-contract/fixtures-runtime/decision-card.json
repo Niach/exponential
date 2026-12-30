@@ -28,6 +28,10 @@
       "questions": [
         "question",
         "questions"
+      ],
+      "plans": [
+        "plan",
+        "plans"
       ]
     },
     "attach": "Attach file or image",
@@ -85,6 +89,7 @@
     "attach": "decision-card-attach",
     "attachments": "decision-card-attachments",
     "answerField": "decision-card-answer-field",
-    "openChat": "decision-card-open-chat"
+    "openChat": "decision-card-open-chat",
+    "collected": "decision-card-collected"
   }
 }

@@ -287,7 +287,7 @@ extension AgentSessionView {
                 // the card is loaded, centres it, then lights it; the follow
                 // pin stays off while it is pending.
                 .modifier(DeepLinkScroll(
-                    focus: waitingFocus, taken: $deepLinkTaken, link: $deepLink,
+                    focus: transcriptFocus, taken: $deepLinkTaken, link: $deepLink,
                     highlight: $highlightId, targetFrame: deepLinkFrame, proxy: proxy,
                     ready: cardsLoaded, found: { drawsCard($0, model: model) },
                     more: model.canLoadEarlier || transcriptRows?.messagesMore == true,

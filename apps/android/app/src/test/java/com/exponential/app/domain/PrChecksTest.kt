@@ -49,6 +49,7 @@ class PrChecksTest {
         val copy = fixture.getValue("copy").jsonObject
         assertEquals(copy.str("checks"), PrChecks.Copy.CHECKS)
         val summary = copy.getValue("summary").jsonObject
+        assertEquals(summary.str("failed"), PrChecks.Copy.SUMMARY_FAILED)
         assertEquals(summary.str("failing"), PrChecks.Copy.SUMMARY_FAILING)
         assertEquals(summary.str("running"), PrChecks.Copy.SUMMARY_RUNNING)
         assertEquals(summary.str("passed"), PrChecks.Copy.SUMMARY_PASSED)

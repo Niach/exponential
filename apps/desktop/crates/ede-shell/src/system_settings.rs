@@ -18,6 +18,12 @@ pub const APP_ID: &str = "at.exponential.settings";
 /// The grid's categories, in `settings.express`'s `grid` List order.
 pub const GRID_CATEGORIES: [&str; 5] = ["appearance", "preferences", "hardware", "exponential", "administration"];
 
+/// The page key of a module without tabs, or of a tab. Coding CLIs under its
+/// own name is the setup's, which lists the ARC too (#EXP-2939).
+fn page_key(page: &str) -> String {
+    format!("settings:{}", if page == "coding-clis" { "clis" } else { page })
+}
+
 /// The window's place and the tools found on this machine.
 #[derive(Debug, Clone, Default)]
 pub struct Nav {
@@ -35,7 +41,7 @@ pub struct Nav {
 /// #AOS-1: a holder module one of whose pages is the daemon's
 /// ([`api::bus::DAEMON_PAGES`]): it opens with no Exponential account.
 fn has_daemon_page(module: &uicore_model::settings::SettingsModule) -> bool {
-    let key = |page: &str| api::bus::DAEMON_PAGES.contains(&format!("settings:{page}").as_str());
+    let key = |page: &str| api::bus::DAEMON_PAGES.contains(&page_key(page).as_str());
     key(&module.id) || module.tabs.iter().any(|tab| key(&tab.value))
 }
 
@@ -97,7 +103,7 @@ impl Nav {
         }
         let key = match self.doc_stack.last() {
             Some(key) => key.clone(),
-            None => format!("settings:{}", if self.state.tab.is_empty() { &open.id } else { &self.state.tab }),
+            None => page_key(if self.state.tab.is_empty() { &open.id } else { &self.state.tab }),
         };
         // #AOS-1: signed out, only the daemon's pages open.
         (self.signed_in || api::bus::DAEMON_PAGES.contains(&key.as_str())).then_some(key)
@@ -252,7 +258,9 @@ mod tests {
         let mut nav = Nav::probe(false);
         nav.step(&SettingsEvent::Open { id: "agents".into() });
         nav.step(&SettingsEvent::Tab { value: "coding-clis".into() });
-        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:coding-clis")));
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:clis")));
+        nav.step(&SettingsEvent::Open { id: "arc".into() });
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key().as_deref()), (Some("holder"), Some("settings:arc")));
         nav.step(&SettingsEvent::Link { target: "~/settings/computer-use".into() });
         assert_eq!(nav.doc_key().as_deref(), Some("settings:computer-use"));
     }
@@ -293,7 +301,7 @@ mod tests {
         nav.step(&SettingsEvent::Back);
         assert_eq!((nav.doc_key().as_deref(), nav.state.module.as_str()), (Some("settings:agents"), "agents"), "back returns to the index first");
         nav.step(&SettingsEvent::Tab { value: "coding-clis".into() });
-        assert_eq!(nav.doc_key().as_deref(), Some("settings:coding-clis"));
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:clis"));
         nav.go("settings:agent:a1");
         nav.step(&SettingsEvent::Tab { value: "agents".into() });
         assert_eq!(nav.doc_key().as_deref(), Some("settings:agents"), "a tab drops the pages opened inside");

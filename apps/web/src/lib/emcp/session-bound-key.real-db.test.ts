@@ -6,7 +6,7 @@
 // teams; a header naming another session is refused; the key is MCP-only,
 // never listed, and replaced (or swept) per session.
 import { afterAll, describe, expect, it, vi } from "vitest"
-import { eq, sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { apikeys } from "@/db/auth-schema"
 import { boards, devices, sessions, teamMembers, teams } from "@/db/schema"
@@ -47,6 +47,9 @@ if (!ready.ok) console.info(`[session-bound-key.real-db] skipped: ${ready.reason
 const { Route } = await import(`@/routes/api/mcp`)
 const post = (Route.options.server as { handlers: { POST: (ctx: { request: Request }) => Promise<Response> } }).handlers.POST
 const { usersRouter } = await import(`@/lib/trpc/users`)
+const { invalidateMembershipCaches } = await import(`@/lib/auth/membership-cache`)
+const { withinMemberTeams } = await import(`./scope`)
+const { ensureAssistant } = await import(`@/lib/agents/assistant`)
 const { sendSession } = await import(`@/lib/sessions/send`)
 const { resolveSession, invalidateSessionCache } = await import(`@/lib/auth/resolve-bearer`)
 const { BOUND_KEY_MISMATCH_MESSAGE, BOUND_KEY_UNKNOWN_MESSAGE } = await import(`./gate`)
@@ -161,6 +164,59 @@ describe.skipIf(!ready.ok)(`a launcher key bound to its session (#EXP-2028)`, ()
     const gone = await call(key, `exponential_boards`, { op: `list` })
     expect(gone.status).toBe(403)
     expect(await gone.json()).toEqual({ error: BOUND_KEY_UNKNOWN_MESSAGE })
+  })
+
+  it(`outlives its session's end by a moment only; a session running again takes it back`, async () => {
+    const w = await world()
+    const chat = await w.chat()
+    const { key } = await users(w.owner).mintPersonalApiKey({ purpose: `agent`, sessionId: chat })
+    const status = async (values: Partial<typeof sessions.$inferInsert>) => {
+      await db.update(sessions).set(values).where(eq(sessions.id, chat))
+      return (await call(key, `exponential_boards`, { op: `list` })).status
+    }
+    expect(await status({ status: `ended`, endedAt: new Date(Date.now() - 30_000) })).toBe(200)
+    expect(await status({ endedAt: new Date(Date.now() - 180_000) })).toBe(403)
+    expect(await status({ status: `running`, endedAt: null })).toBe(200)
+  })
+
+  it(`a scoped key reaches the teams its person is in now`, async () => {
+    const w = await world()
+    const scoped = await users(w.owner).mintPersonalApiKey({ name: `k`, scope: { teamIds: [w.one.teamId, w.two.teamId], boardIds: [] } } as never)
+    const reached = async () => boardIds(await call(scoped.key, `exponential_boards`, { op: `list` }))
+    expect(await reached()).toEqual(expect.arrayContaining([w.one.boardId, w.two.boardId]))
+    const seat = and(eq(teamMembers.teamId, w.two.teamId), eq(teamMembers.userId, w.owner))
+    await db.delete(teamMembers).where(seat)
+    invalidateMembershipCaches()
+    expect(await reached()).toEqual([w.one.boardId])
+    await db.insert(teamMembers).values({ teamId: w.two.teamId, userId: w.owner, role: `member` })
+    invalidateMembershipCaches()
+    expect(await reached()).toEqual(expect.arrayContaining([w.one.boardId, w.two.boardId]))
+  })
+
+  it(`an Assistant's key reaches the personal team and the joined ones, through the route`, async () => {
+    const w = await world()
+    const assistant = (await ensureAssistant(w.owner))!
+    made.teams.push(assistant.teamId)
+    const { key } = await users(w.owner).mintPersonalApiKey({ purpose: `agent`, teamId: assistant.teamId })
+    const chat = (await sendSession({ userId: w.owner, input: { agentId: assistant.id, text: `Hi` } as never })).sessionId
+    const own = await call(key, `exponential_sessions`, { op: `get`, id: chat }, chat)
+    const body = (await own.json()) as { result: { content: Array<{ text: string }>; isError?: boolean } }
+    expect(body.result.isError, body.result.content[0]!.text).toBeFalsy()
+    expect(await boardIds(await call(key, `exponential_boards`, { op: `list` }, chat))).toEqual(
+      expect.arrayContaining([w.one.boardId, w.two.boardId])
+    )
+  })
+
+  it(`a key for one archived board stops with its person's membership too`, async () => {
+    const w = await world()
+    await db.update(boards).set({ archivedAt: new Date() }).where(eq(boards.id, w.two.boardId))
+    const access = { full: false as const, visibleTeamIds: new Set<string>(), fullTeamIds: new Set<string>(), grantedBoardIds: new Set([w.two.boardId]) } as never
+    const granted = async (userId: string) => {
+      const now = await withinMemberTeams(access, userId)
+      return now.full ? null : now.grantedBoardIds.size
+    }
+    expect(await granted(w.owner)).toBe(1)
+    expect(await granted(w.mate)).toBe(0)
   })
 
   it(`is MCP-only, never listed, replaced per session and swept with ended sessions`, async () => {

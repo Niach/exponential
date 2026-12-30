@@ -142,6 +142,14 @@ class AppExpressPortsTest {
         assertEquals(listOf("failed"), h.log)
     }
 
+    @Test
+    fun `a drawn seq number lands nothing and says so`() {
+        val h = Harness()
+        val result = run(FakeEngine { """{"outcome":"committed","state":{"${'$'}seq":[{"name":"n","next":2}]},"outbox":[]}""" }, h)
+        assertEquals("This app can't give out numbers yet.", result.exceptionOrNull()?.message)
+        assertEquals(listOf("failed"), h.log)
+    }
+
     /** Two reads; a run without both answers rolls back (as the engine does on a port error). */
     private fun readingEngine(seen: MutableList<List<String>>) = FakeEngine(outbox = """{"ui":[{"op":"toast","args":{"message":"Counted"}}],"calls":[]}""") { ports ->
         val answers = listOf("sync", "linear").map { search ->

@@ -34,6 +34,14 @@ final class ImageActionsTests: XCTestCase {
             return policyMediaRequest(resolveUrl(src), options: mediaOptions)
         }
 
+        /// The failed pictures asked for (`imageFailed`).
+        var failed: [String] = []
+
+        func imageFailed(_ src: String, alt: String) -> AnyView? {
+            failed.append(alt)
+            return AnyView(Text("gone"))
+        }
+
         var hasImageMenu: Bool { true }
 
         func imageMenu(_ target: ImageTarget, onTap: (() -> Void)?, content: AnyView) -> AnyView {
@@ -129,6 +137,18 @@ final class ImageActionsTests: XCTestCase {
         XCTAssertEqual(target.alt, "red")
         let bytes = try await target.bytes()
         XCTAssertEqual(bytes, Self.png)
+    }
+
+    func testAFailedMarkdownPictureAsksTheHost() async throws {
+        let host = SourceHost()
+        let m = try model(host)
+        // Bytes that decode as nothing: the load fails.
+        let tree = JSONValue.object(["id": .string("root"), "component": .string("Markdown"), "props": .object(["text": .string("![shot](data:image/png;base64,AAAA)")]) ])
+        try m.setNested(json: tree.json)
+        let window = TestWindow(ExponentialSurface(model: m).frame(width: 320), size: CGSize(width: 320, height: 400))
+        defer { window.close() }
+        try await eventually(timeout: .seconds(30)) { host.failed.contains("shot") }
+        XCTAssertNil(NoHost().imageFailed("a", alt: "b"), "the default changes nothing")
     }
 
     func testTheOriginalDropsOnlyTheThumbnailWidth() {

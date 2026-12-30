@@ -582,6 +582,7 @@ struct Shell {
     composer_sent: bool,
     /// Watches while the shell lives (dropping it ends the hot reload).
     _watcher: ede_ui::Watcher,
+    _apps_watcher: Option<ede_ui::Watcher>,
 }
 
 type SharedShell = Rc<RefCell<Shell>>;
@@ -1705,7 +1706,7 @@ fn overlays_refresh(shell: &SharedShell) {
 fn settings_open_page(shell: &SharedShell, page: &str, cx: &mut App) {
     close(shell, "start-menu", cx);
     dispatch(shell, ShellEvent::StartMenuClose, cx);
-    if page == computer_rows::ARC {
+    if page == computer_rows::ARC_WINDOW {
         return arc_show(shell, cx);
     }
     settings_step(shell, uicore_model::settings::SettingsEvent::Link { target: page.to_string() }, true, cx);
@@ -1715,7 +1716,7 @@ fn settings_open_page(shell: &SharedShell, page: &str, cx: &mut App) {
 /// connected, or no app is there to open it, the page that connects one.
 fn arc_show(shell: &SharedShell, cx: &mut App) {
     if shell.borrow().demo {
-        return settings_open_page(shell, computer_rows::AGENT, cx);
+        return settings_open_page(shell, computer_rows::ARC, cx);
     }
     let (tx, rx) = flume::bounded(1);
     computer_rows::open_arc(start_menu_token(shell), move |went| {
@@ -1725,7 +1726,7 @@ fn arc_show(shell: &SharedShell, cx: &mut App) {
     cx.spawn(async move |cx| {
         if let Ok(Err(why)) = rx.recv_async().await {
             tracing::info!("the ARC's window: {why}");
-            cx.update(|cx| settings_open_page(&shell, computer_rows::AGENT, cx));
+            cx.update(|cx| settings_open_page(&shell, computer_rows::ARC, cx));
         }
     })
     .detach();
@@ -1963,7 +1964,7 @@ fn engine_set(shell: &SharedShell, cx: &mut App) {
     if target.is_none() {
         return;
     }
-    let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.served()).cloned().collect();
+    let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.served() && !a.lasts()).cloned().collect();
     if apps.is_empty() {
         return;
     }
@@ -1997,21 +1998,48 @@ fn demo_widgets() -> bool {
     demo() && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1" || v == "new")
 }
 
-/// #AOS-3: the installed apps that read this computer (the shipped widgets)
-/// run for the shell's life, on an engine of their own.
-fn system_boot(shell: &SharedShell, cx: &mut App) {
-    let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.reads_system()).cloned().collect();
-    if apps.is_empty() {
+/// #AOS-3: the installed apps that run whatever desktop is open
+/// ([`engine::EngineApp::lasts`]), on an engine of their own; one that is
+/// gone from its folder stops.
+fn system_follow(shell: &SharedShell, cx: &mut App) {
+    let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.lasts()).cloned().collect();
+    let running = shell.borrow().system_engine.clone();
+    if apps.is_empty() && running.is_none() {
         return;
     }
-    match engine::Stores::open(engine::data_dir().join("system")) {
-        Ok(stores) => {
-            let eng = engine_empty(shell, cx);
-            engine::add(&eng, apps, &stores, cx);
-            shell.borrow_mut().system_engine = Some(eng);
-        }
-        Err(e) => tracing::warn!("the shipped widgets: {e}"),
+    let stores = match engine::Stores::open(engine::data_dir().join("system")) {
+        Ok(stores) => stores,
+        Err(e) => return tracing::warn!("the apps of this computer: {e}"),
+    };
+    let eng = running.unwrap_or_else(|| engine_empty(shell, cx));
+    engine::retain(&eng, |running| apps.iter().any(|a| a.key() == running.key()), cx);
+    engine::add(&eng, apps, &stores, cx);
+    let max = engine::window_max(output_size(&shell.borrow()));
+    eng.borrow_mut().window_max = max;
+    shell.borrow_mut().system_engine = Some(eng);
+}
+
+/// #AOS-5: a file came to the apps folder, changed or went (an agent saved a
+/// screen): the start menu and the running apps follow.
+fn apps_changed(shell: &SharedShell, cx: &mut App) {
+    let now = engine::scan_installed(&engine::factory_apps_dir(), &engine::apps_dir());
+    let before = std::mem::replace(&mut shell.borrow_mut().engine_apps, now.clone());
+    {
+        let mut s = shell.borrow_mut();
+        s.installed.retain(|entry| !before.iter().any(|a| a.id == entry.id));
+        s.installed.extend(now.iter().filter(|a| !a.reads_system()).map(engine::launcher_entry));
     }
+    system_follow(shell, cx);
+    if !on_local(shell) && shell.borrow().workspaces.session_account().is_some() {
+        engine_login_follow(shell, cx);
+        return;
+    }
+    let desktops_own = |apps: &[engine::EngineApp]| apps.iter().filter(|a| !a.lasts()).map(|a| a.file.clone()).collect::<Vec<_>>();
+    if desktops_own(&before) != desktops_own(&now) {
+        engine_set(shell, cx);
+    }
+    team_apps_set(shell, &TeamApps::default(), cx);
+    widgets::follow(shell, cx);
 }
 
 /// The running set moved: the agent's seats, the window's room.
@@ -2761,7 +2789,7 @@ const EXPONENTIAL_APPS: [&str; 2] = ["at.exponential", "at.exponential.staging"]
 /// opens its window, any other app launches.
 fn launch_or_own(shell: &SharedShell, app: &str, cx: &mut App) {
     let wanted = app.trim_end_matches(".desktop");
-    let running = shell.borrow().engine.clone().filter(|e| e.borrow().has(wanted));
+    let running = widgets::engines(shell).into_iter().find(|e| e.borrow().has(wanted));
     if let Some(engine) = running {
         // #VAPP-273: an app on the Engine: its window, in this process, over
         // the focused one (it is the person's press).
@@ -6353,6 +6381,16 @@ fn main() {
         Err(e) => fail_start("the ui directory could not be watched", format!("watch {}: {e}", dir.display())),
     };
     let demo = std::env::var_os("EDE_SHELL_DEMO").is_some_and(|v| !v.is_empty() && v != "0");
+    // #AOS-5: the person's apps folder, for an app saved while the shell runs.
+    let (apps_tx, apps_rx) = mpsc::channel::<()>();
+    let apps_watcher = (!demo || std::env::var_os("EDE_APPS_DIR").is_some()).then(|| {
+        let dir = engine::apps_dir();
+        std::fs::create_dir_all(&dir)?;
+        ede_ui::watch_dir(&dir, |_, path| engine::is_package_file(path), move || {
+            let _ = apps_tx.send(());
+        })
+    });
+    let apps_watcher = apps_watcher.and_then(|w| w.map_err(|e| tracing::warn!("the apps folder is not watched: {e}")).ok());
 
     // Window events and hotkeys from the compositor on their own connection.
     let (windows_tx, windows_rx) = mpsc::channel::<(Vec<ede_protocol::WindowInfo>, Vec<ede_protocol::WorkspaceInfo>)>();
@@ -6849,6 +6887,7 @@ fn main() {
             picked_tx,
             weather_tx,
             _watcher: watcher,
+            _apps_watcher: apps_watcher,
         }));
         // #EDE-92, #EDE-258: the arrows in the start menu (Cinnamon's columns).
         {
@@ -6879,6 +6918,8 @@ fn main() {
             .detach();
         }
         *shell_cell.borrow_mut() = Some(shell.clone());
+        let opener = Rc::downgrade(&shell);
+        holder_doc.borrow_mut().token = Some(Rc::new(move || start_menu_token(&opener.upgrade()?)));
         let for_escape = shell.clone();
         shell.borrow_mut().surfaces.set_escape(Rc::new(move |document, cx| designer::escape(&for_escape, document, cx)));
         clipboard_feed(&shell);
@@ -6937,7 +6978,7 @@ fn main() {
         // #VAPP-273: the apps on the Engine: booted, the placed widgets with them.
         shell.borrow_mut().engine_apps = engine_apps;
         widgets::computer_follow(&shell, true, cx);
-        system_boot(&shell, cx);
+        system_follow(&shell, cx);
         engine_boot(&shell, cx);
         let open_apps = shell.borrow().options.open_app.clone();
         for app in open_apps {
@@ -6950,6 +6991,7 @@ fn main() {
         // looks every 100 ms whether one did.
         let (wake_tx, wake_rx) = flume::bounded::<()>(1);
         let changes_rx = woken(changes_rx, &wake_tx);
+        let apps_rx = woken(apps_rx, &wake_tx);
         let windows_rx = woken(windows_rx, &wake_tx);
         let hotkeys_rx = woken(hotkeys_rx, &wake_tx);
         let menus_rx = woken(menus_rx, &wake_tx);
@@ -6990,6 +7032,9 @@ fn main() {
                     for change in changes {
                         cx.update(|cx| apply_change(&s, change, cx));
                     }
+                }
+                if apps_rx.try_iter().last().is_some() {
+                    cx.update(|cx| apps_changed(&s, cx));
                 }
                 while let Ok((windows, workspaces)) = windows_rx.try_recv() {
                     cx.update(|cx| windows_changed(&s, windows, workspaces, cx));
@@ -7123,7 +7168,7 @@ fn main() {
                     // #EDE-363: every other link through THE link router
                     // (#EDE-361's New and New issue included).
                     if !mine {
-                        cx.update(|cx| link_open(&s, &url, cx));
+                        cx.update(|cx| link_open(&s, link_router::from_socket(&url), cx));
                     }
                 }
                 // #EDE-226: the app asks for the sign-in (its login is Connect).

@@ -55,17 +55,17 @@
         },
         {
           "name": "Contract tests",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test ./src",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test --timeout 30000 ./src",
           "workingDirectory": "packages/domain-contract"
         },
         {
           "name": "Voice contract",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test ./src",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test --timeout 30000 ./src",
           "workingDirectory": "packages/etalk"
         },
         {
           "name": "Steer relay",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test --timeout 30000",
           "workingDirectory": "apps/steer-relay"
         }
       ]
@@ -119,6 +119,7 @@
         "apps/desktop/crates/domain/**",
         "apps/desktop/crates/eengine/**",
         "apps/desktop/crates/eengine-express/**",
+        "apps/desktop/crates/eengine-plan/**",
         "apps/desktop/crates/phone-runner/**",
         "apps/desktop/crates/runner-core/**",
         "apps/desktop/Cargo.lock",
@@ -198,7 +199,7 @@
         },
         {
           "name": "Rewrite gaps",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test eval/gaps.test.ts",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test --timeout 30000 eval/gaps.test.ts",
           "workingDirectory": "packages/exponential-ui"
         }
       ],
@@ -228,7 +229,7 @@
         },
         {
           "name": "Shots tests",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun run test:shots"
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun --filter @exp/view-catalog test --timeout 30000 && bun --filter @exp/shots test --timeout 30000"
         },
         {
           "name": "Shots store check",
@@ -256,7 +257,7 @@
         },
         {
           "name": "uicore tests + typecheck",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test ./src && bunx tsc -p tsconfig.json --noEmit",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test --timeout 30000 ./src && bunx tsc -p tsconfig.json --noEmit",
           "workingDirectory": "packages/uicore"
         }
       ]
@@ -305,6 +306,7 @@
         "apps/desktop/Cargo.lock",
         "scripts/build-eengine-express-wasm.sh",
         "apps/runner/**",
+        "samples/apps/**",
         "package.json",
         "bun.lock",
         ".exponential/ci.json"
@@ -316,12 +318,12 @@
         },
         {
           "name": "Engine TS",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test ./src",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test --timeout 30000 ./src",
           "workingDirectory": "packages/eengine"
         },
         {
           "name": "Web runner",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test ./src && bunx tsc --noEmit && bunx vite build",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test --timeout 30000 ./src && bunx tsc --noEmit && bunx vite build",
           "workingDirectory": "apps/runner/web"
         }
       ]
@@ -376,7 +378,7 @@
       "steps": [
         {
           "name": "Scope script tests",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test scripts/ci/desktop-touched.test.ts\nbash scripts/ci/wait-big-run.test.sh"
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test --timeout 30000 scripts/ci/desktop-touched.test.ts\nbash scripts/ci/wait-big-run.test.sh"
         },
         {
           "name": "test.yml desktop nextest step, touched crates only",

@@ -173,9 +173,10 @@ export function registerAdminTools(scope: ToolScope) {
   server.registerTool(
     `exponential_invites_create`,
     {
-      description: `Create an invite link for a team, returning the token to share. Owner only. Pass email to have the server mail the link (emailDelivered reports the attempt); an email invite also adds the person to the team at once as a placeholder member (memberUserId, assignable now; their content carries over when they join). name labels that member.`,
+      description: `Invite someone to a team as a member. Owner only. Pass email to have the server mail the link (emailDelivered reports the attempt); without email, or when the mail failed, token is the link to share. Owners are made in the team's settings under Members, by a person. An email invite also adds the person to the team at once as a placeholder member (memberUserId, assignable now; their content carries over when they join). name labels that member.`,
       inputSchema: strictInput({
         teamId: uuidString,
+        // `owner` is still read, to answer it with where owners are made.
         role: z.enum([`owner`, `member`]).default(`member`),
         email: z.string().email().max(255).optional(),
         name: z.string().trim().max(180).optional(),
@@ -184,10 +185,16 @@ export function registerAdminTools(scope: ToolScope) {
     async (input) => {
       try {
         assertTeamFullyGranted(access, input.teamId)
+        if (input.role === `owner`) {
+          throw new Error(`This tool invites members only. Invite them as a member; an owner makes them an owner in the team's settings under Members.`)
+        }
         const result = await caller(user, request).teamInvites.create(input)
+        // The token lets whoever reads it join: a result says it only when
+        // sharing it by hand is the one way left.
+        const { token: _token, ...invite } = result.invite as typeof result.invite & { token?: string }
         return ok({
-          invite: result.invite,
-          token: result.token,
+          invite,
+          ...(result.emailDelivered !== true ? { token: result.token } : {}),
           emailDelivered: result.emailDelivered,
           memberUserId: result.memberUserId,
         })

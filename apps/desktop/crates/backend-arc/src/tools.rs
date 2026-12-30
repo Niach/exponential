@@ -7,6 +7,7 @@
 //! - `tasks_list`, `tasks_add`, `tasks_update`: the tasks module.
 //! - `ci_report`: the latest CI runs (from ecode or any CI the agent reads)
 //!   for the ARC's CI glance.
+//! - `save_app` (#AOS-5): on arcOS, a screen kept as an app ([`crate::save_app`]).
 //! - `generate_ui` (#ARC-27, when the machine's genUI model is on): an
 //!   `<a2ui>` Express block from the machine's genUI model ([`crate::genui`]).
 
@@ -57,6 +58,9 @@ fn str_arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
 impl ToolProvider for ArcTools {
     fn tools(&self) -> Result<Vec<Value>, String> {
         let mut tools = self.arc_tools();
+        if crate::save_app::on_arcos() {
+            tools.push(app_host::save::tool());
+        }
         if self.genui.is_some() {
             tools.push(crate::genui::tool_spec());
         }
@@ -160,6 +164,7 @@ impl ArcTools {
     fn arc_call(&self, _caller: &Caller, name: &str, args: Value) -> Value {
         match name {
             "show" => self.show(&args),
+            app_host::save::TOOL if crate::save_app::on_arcos() => crate::save_app::call(&args),
             "tasks_list" => ok(json!({ "tasks": self.modules.lock().unwrap().tasks() })),
             "tasks_add" => {
                 let r = self.modules.lock().unwrap().add_task(

@@ -171,7 +171,7 @@ final class AppExpressHostTests: XCTestCase {
         XCTAssertEqual(got4, .failed("portUnavailable"))
         fake.outcome = .committed(json: #"{"state":{"$seq":[{"name":"n","next":2}]},"outbox":[]}"#)
         let got5 = await AppExpressHost.press(app: app, appId: "a", action: "log", args: "{}", rows: [], device: "d", engine: fake.engine)
-        XCTAssertEqual(got5, .failed("unavailable"))
+        XCTAssertEqual(got5, .failed("This app can't give out numbers yet."))
         XCTAssertNil(fake.requests["changes"])
     }
 

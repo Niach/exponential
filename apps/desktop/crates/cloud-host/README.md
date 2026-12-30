@@ -34,9 +34,30 @@ v1.18 microVM and dials out to apps/web. The guest side is in
   btrfs), else the result is `deferred:` and it backs up after its next
   suspend. Uploads run one at a time per box, beside the command loop.
   **Reset** wipes the repository (nothing kept); **delete** wipes it too, on
-  any host when the device's host is gone. **Host lost:** `restoreBackup`
+  any host when the device's host is gone. A delete is confirmed only when the
+  disk is closed and its files and backups are gone; otherwise it reports the
+  error and can be sent again. **Host lost:** `restoreBackup`
   places the device on this host from its newest snapshot and boots it
   without an install token; no backup = an error (the scheduler resets).
+
+All hosts of one server share one backup target, because any of them may be the
+one that deletes or restores a device. Two servers never share one: the folders
+are named after the device ID only, so a test server with a copy of another
+server's database would delete that server's backups.
+
+## Commands
+
+The connection never waits for a VM: meters go out every minute whatever the
+VMs do, because a host that is silent for three minutes counts as lost. One
+VM's commands run in the order they came, up to four VMs side by side. A VM
+that is busy with a long job is reported with its last saved state and meters.
+A command that had not started when its connection ended is dropped. The
+scheduler asks again for what follows from the device's state (create, suspend,
+resume, the regular jobs).
+
+A create, restore or reset that ends in an error, or that a restart of the
+daemon cut off, leaves the VM `failed`. The daemon does nothing with it by
+itself: its disk and backups stay until the server sends the next command.
 
 ## Abuse controls (#EXP-2367)
 

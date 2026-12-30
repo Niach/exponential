@@ -140,7 +140,8 @@ describe(`the three eras (#NEW-144)`, () => {
 
 describe(`grantOf`, () => {
   it(`names the credential`, () => {
-    expect(grantOf({ clientId: `c1`, keyId: `k1` })).toBe(`oauth:c1`)
+    expect(grantOf({ clientId: `c1`, signInId: `s1`, keyId: `k1` })).toBe(`oauth:s1`)
+    expect(() => grantOf({ clientId: `c1` })).toThrow(/without a sign-in/)
     expect(grantOf({ clientId: null, keyId: `k1` })).toBe(`key:k1`)
     expect(grantOf({ clientId: null })).toBe(`member`)
   })

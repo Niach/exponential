@@ -71,7 +71,6 @@ import {
   deviceModelsSchema,
   splitDeviceModels,
   deviceKeys,
-  installs,
   deviceFirstSeen,
   deviceRemovals,
   deviceLaunchDefaultsSchema,
@@ -118,11 +117,11 @@ import { notifyAgentSignOuts, notifyDeviceShareRemoved, notifyMergeLeftTeams } f
 import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
-import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
-import { admitDeviceInTx, cutOffDeviceInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
+import { getSteerRelayConfig, relayDisconnect, relayPostNudge } from "@/lib/steer"
+import { admitDeviceInTx, cutOffDeviceInTx, holdSignInInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { deviceRowIsOnline } from "@/lib/steer-devices"
-import { assertMergeSigned, formerDevice, mergeDevicesInTx, settleMergedInTx, type DeviceMergeLeftOut, type DeviceMergePlan } from "@/lib/device-merge"
+import { appStandsUnder, assertMergeSigned, followLookInTx, formerDevice, mergeDevicesInTx, settleMergedInTx, type DeviceMergeLeftOut, type DeviceMergePlan } from "@/lib/device-merge"
 import { syncVoiceMirror } from "@/lib/agents/assistant"
 import { LANE_CLASSES, reportLaneGrants } from "@/lib/sessions/lane-grants"
 import {
@@ -621,13 +620,21 @@ async function settleMerged(db: Context[`db`], session: NonNullable<Context[`ses
  *  here: whether the app brought a service from before the cap is unknown. */
 async function tellLeftShares(db: Context[`db`], userId: string, into: string, label: string): Promise<void> {
   try {
-    const former = await formerDevice(db, userId, into)
+    const former = await formerDevice(db, userId, into, { shared: true })
     if (!former || deviceRowIsOnline(former.lastSeenAt, new Date())) return
-    // Merged: its app registers its install under no device any more.
-    const [app] = await db.select({ id: installs.id }).from(installs).where(and(eq(installs.deviceId, former.id), eq(installs.kind, `desktop`), isNull(installs.revokedAt))).limit(1)
-    if (!app) await notifyMergeLeftTeams({ what: `share`, ownerId: userId, deviceLabel: label, teamIds: former.sharedTeamIds })
+    if (!(await appStandsUnder(db, former.id))) await notifyMergeLeftTeams({ what: `share`, ownerId: userId, deviceLabel: label, teamIds: former.sharedTeamIds })
   } catch (err) {
     console.error(`[devices.merge] what ${into} was left failed:`, err)
+  }
+}
+
+/** #EXP-2956: {@link followLookInTx} at a register, which it never fails. */
+async function followLook(db: Context[`db`], userId: string, into: string, machineName: string): Promise<void> {
+  try {
+    const look = await db.transaction((tx) => followLookInTx(tx, userId, into, machineName, new Date()))
+    if (look) console.info(`[devices.merge] ${look.from} -> ${into}: ${[look.label && `name`, look.icon && `icon`].filter(Boolean).join(` and `)} followed`)
+  } catch (err) {
+    console.error(`[devices.merge] the name of ${into} did not follow:`, err)
   }
 }
 
@@ -667,7 +674,7 @@ function deviceReportsProfile(
  * (FEED-36: a second "Update now" click is the same wish, not an error).
  */
 export async function queueDeviceCommand(
-  db: Context[`db`],
+  db: Pick<Context[`db`], `select` | `insert`>,
   args: {
     deviceRowId: string
     userId: string
@@ -675,6 +682,8 @@ export async function queueDeviceCommand(
     kind: string
     payload: Record<string, string | number | boolean>
     onDuplicate: `conflict` | `reuse`
+    /** false = inside a transaction: the caller nudges once it is committed. */
+    nudge?: boolean
   }
 ): Promise<{ id: string }> {
   const [dup] = await db
@@ -706,7 +715,7 @@ export async function queueDeviceCommand(
       payload: args.payload,
     })
     .returning({ id: deviceCommands.id })
-  nudgeDevice(args.userId, args.deviceId)
+  if (args.nudge !== false) nudgeDevice(args.userId, args.deviceId)
   return { id: command.id }
 }
 
@@ -1333,6 +1342,7 @@ export const devicesRouter = router({
         .returning({
           id: devices.id,
           label: devices.label,
+          icon: devices.icon,
           launchDefaults: devices.launchDefaults,
           launchDefaultsUpdatedAt: devices.launchDefaultsUpdatedAt,
           caps: devices.caps,
@@ -1380,6 +1390,10 @@ export const devicesRouter = router({
       // One the app brought gets them with the merge.
       if (kind === `server` && keyAccepted && caps.includes(DESKTOP_APP_CAP) && row && !row.sandboxDecidedAt && !row.sharedTeamIds?.length && !row.caps.includes(APP_SERVICE_CAP)) {
         await tellLeftShares(ctx.db, userId, input.deviceId, row.label)
+      }
+      // Its owner neither named it nor gave it an icon.
+      if (kind === `server` && keyAccepted && caps.includes(DESKTOP_APP_CAP) && row?.caps.includes(APP_SERVICE_CAP) && row.label === input.label && !row.icon) {
+        await followLook(ctx.db, userId, input.deviceId, input.label)
       }
       // Return the (post-seed) server copy so the device converges
       // immediately instead of waiting a heartbeat.
@@ -2949,6 +2963,7 @@ export const devicesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id
       assertOutsideSpace()
+      await assertNotAgentApiKeySession(ctx.db, ctx.session, `An agent's key cannot remove a device`)
       const { txid, ending, label, spaces } = await ctx.db.transaction(async (tx) => {
         const id = await generateTxId(tx)
         await lockRemovals(tx, userId)
@@ -3027,6 +3042,8 @@ export const devicesRouter = router({
       invalidateSessionCache()
       await finishEndedSpaces(spaces)
       await endHostedSessions(ending, { actorId: userId, deviceLabel: label, cause: `removed` })
+      // After the kills, which go down its socket. The others redial.
+      void relayDisconnect(userId)
       return { ok: true, txid }
     }),
 
@@ -3075,7 +3092,10 @@ export const devicesRouter = router({
         message: `Too many install commands. Try again in ${limit.retryAfterSeconds}s.`,
       })
     }
-    const { token, expiresAt } = await createInstallToken(ctx.db, userId)
+    const { token, expiresAt } = await ctx.db.transaction(async (tx) => {
+      if (!(await holdSignInInTx(tx, userId, ctx.session.session.id))) throw new TRPCError({ code: `UNAUTHORIZED` })
+      return createInstallToken(tx, userId)
+    })
     logSignInEvent({ kind: `install-token-created`, userId, bySessionId: ctx.session.session?.id ?? null })
     return { token, expiresAt: expiresAt.toISOString() }
   }),

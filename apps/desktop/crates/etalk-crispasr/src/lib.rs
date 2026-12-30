@@ -20,6 +20,7 @@ pub mod artifact;
 pub mod gpu_probe;
 pub mod models;
 pub mod platform;
+pub mod windows_parts;
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
@@ -305,6 +306,8 @@ impl Runtime {
         for artifact in build.artifacts() {
             artifact::verify(dir, artifact).map_err(|err| err.to_string())?;
         }
+        #[cfg(windows)]
+        windows_parts::load_own();
         let (library_name, ggml_name) = build.libraries();
         let library = open_library(&dir.join(library_name))?;
         let ggml = open_library(&dir.join(ggml_name))?;

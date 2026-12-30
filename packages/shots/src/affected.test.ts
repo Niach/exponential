@@ -164,6 +164,7 @@ describe(`desktop attribution`, () => {
       `composer-teams-menu`,
       `new-composer-account`,
       `new-composer-agent`,
+      `new-composer-agents`,
       `new-composer-assistant`,
       `new-composer-context`,
       `new-composer-design`,

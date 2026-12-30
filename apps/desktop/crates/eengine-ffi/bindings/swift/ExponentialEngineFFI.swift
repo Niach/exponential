@@ -597,16 +597,20 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol AppInstanceProtocol: AnyObject, Sendable {
     
     /**
-     * The person answered the sheet of an `ask` for this call (the answer is the gesture).
+     * A press of `action` (a view marked `express: {actions}`) over
+     * the app's records, its device reads answered by the capabilities; its
+     * writes land as one batch. `today` = the day it is here (`YYYY-MM-DD`).
+     * Blocks on dialogs: off the main thread, on the one thread that writes.
+     * A failure's `reason` is the toast.
      */
-    func answerConsent(name: String, argsJson: String, verdictJson: String, answer: ConsentAnswer) throws  -> CallResult
+    func action(action: String, argsJson: String, today: String?) throws  -> LandedAction
     
     func appId()  -> String
     
     /**
      * A host function call from the app's UI: `records_upsert` /
-     * `records_delete` / `records_batch`, `app_navigate`, or a capability
-     * (`<capability>.<tool>`, through the broker). `newIds` = the client
+     * `records_delete` / `records_batch`, `app_navigate`, or a device the
+     * app declares (`photos_pick`). `newIds` = the client
      * ids of the creates, in order.
      */
     func call(name: String, argsJson: String, newIds: [String]) throws  -> CallResult
@@ -621,19 +625,15 @@ public protocol AppInstanceProtocol: AnyObject, Sendable {
     func event(eventJson: String) throws  -> String
     
     /**
+     * The rest of a landed action (`LandedAction.after_json`): its device calls
+     * in order, then what is left to show. Blocks like `action`.
+     */
+    func finishAction(afterJson: String) throws  -> ActionEnd
+    
+    /**
      * Flush the outbox now (FIFO; a transport failure stops it).
      */
     func flush() 
-    
-    /**
-     * Scope id → `granted` | `denied` (absent = undecided).
-     */
-    func grantsJson()  -> String
-    
-    /**
-     * The package's capability manifest, the ceiling: `[{id, why, origins?}]`.
-     */
-    func manifestJson()  -> String
     
     /**
      * The outbox entries still pending or acked (JSON array; empty without a sync provider).
@@ -651,11 +651,6 @@ public protocol AppInstanceProtocol: AnyObject, Sendable {
     func pending()  -> UInt32
     
     /**
-     * The Permissions sheet: a genUI surface's components (JSON array).
-     */
-    func permissionsSheetJson()  -> String
-    
-    /**
      * Writes queue (a sync provider) or go straight to the store.
      */
     func queues()  -> Bool
@@ -665,17 +660,6 @@ public protocol AppInstanceProtocol: AnyObject, Sendable {
      * store's rows); None = not a records source.
      */
     func recordsValue(source: String)  -> String?
-    
-    /**
-     * The Permissions sheet's Switch (the host's consent UI, after the
-     * person's gesture); `value` None = revoke.
-     */
-    func setGrant(scope: String, value: GrantValue?) throws 
-    
-    /**
-     * The verified signer's key; None = unsigned.
-     */
-    func signer()  -> String?
     
     /**
      * `{phase, screen, params}`.
@@ -740,17 +724,20 @@ open class AppInstance: AppInstanceProtocol, @unchecked Sendable {
 
     
     /**
-     * The person answered the sheet of an `ask` for this call (the answer is the gesture).
+     * A press of `action` (a view marked `express: {actions}`) over
+     * the app's records, its device reads answered by the capabilities; its
+     * writes land as one batch. `today` = the day it is here (`YYYY-MM-DD`).
+     * Blocks on dialogs: off the main thread, on the one thread that writes.
+     * A failure's `reason` is the toast.
      */
-open func answerConsent(name: String, argsJson: String, verdictJson: String, answer: ConsentAnswer)throws  -> CallResult  {
-    return try  FfiConverterTypeCallResult_lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+open func action(action: String, argsJson: String, today: String?)throws  -> LandedAction  {
+    return try  FfiConverterTypeLandedAction_lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
         uniffiCallStatus in
-    uniffi_eengine_ffi_fn_method_appinstance_answer_consent(
+    uniffi_eengine_ffi_fn_method_appinstance_action(
             self.uniffiCloneHandle(),
-        FfiConverterString.lower(name),
+        FfiConverterString.lower(action),
         FfiConverterString.lower(argsJson),
-        FfiConverterString.lower(verdictJson),
-        FfiConverterTypeConsentAnswer_lower(answer),uniffiCallStatus
+        FfiConverterOptionString.lower(today),uniffiCallStatus
     )
 })
 }
@@ -766,8 +753,8 @@ open func appId() -> String  {
     
     /**
      * A host function call from the app's UI: `records_upsert` /
-     * `records_delete` / `records_batch`, `app_navigate`, or a capability
-     * (`<capability>.<tool>`, through the broker). `newIds` = the client
+     * `records_delete` / `records_batch`, `app_navigate`, or a device the
+     * app declares (`photos_pick`). `newIds` = the client
      * ids of the creates, in order.
      */
 open func call(name: String, argsJson: String, newIds: [String])throws  -> CallResult  {
@@ -800,6 +787,20 @@ open func event(eventJson: String)throws  -> String  {
 }
     
     /**
+     * The rest of a landed action (`LandedAction.after_json`): its device calls
+     * in order, then what is left to show. Blocks like `action`.
+     */
+open func finishAction(afterJson: String)throws  -> ActionEnd  {
+    return try  FfiConverterTypeActionEnd_lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_method_appinstance_finish_action(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(afterJson),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Flush the outbox now (FIFO; a transport failure stops it).
      */
 open func flush()  {try! rustCall() {
@@ -808,30 +809,6 @@ open func flush()  {try! rustCall() {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
-}
-    
-    /**
-     * Scope id → `granted` | `denied` (absent = undecided).
-     */
-open func grantsJson() -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_eengine_ffi_fn_method_appinstance_grants_json(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * The package's capability manifest, the ceiling: `[{id, why, origins?}]`.
-     */
-open func manifestJson() -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_eengine_ffi_fn_method_appinstance_manifest_json(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
 }
     
     /**
@@ -871,18 +848,6 @@ open func pending() -> UInt32  {
 }
     
     /**
-     * The Permissions sheet: a genUI surface's components (JSON array).
-     */
-open func permissionsSheetJson() -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_eengine_ffi_fn_method_appinstance_permissions_sheet_json(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-    /**
      * Writes queue (a sync provider) or go straight to the store.
      */
 open func queues() -> Bool  {
@@ -904,32 +869,6 @@ open func recordsValue(source: String) -> String?  {
     uniffi_eengine_ffi_fn_method_appinstance_records_value(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(source),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * The Permissions sheet's Switch (the host's consent UI, after the
-     * person's gesture); `value` None = revoke.
-     */
-open func setGrant(scope: String, value: GrantValue?)throws   {try rustCallWithError(FfiConverterTypeEngineError_lift) {
-        uniffiCallStatus in
-    uniffi_eengine_ffi_fn_method_appinstance_set_grant(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(scope),
-        FfiConverterOptionTypeGrantValue.lower(value),uniffiCallStatus
-    )
-}
-}
-    
-    /**
-     * The verified signer's key; None = unsigned.
-     */
-open func signer() -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_eengine_ffi_fn_method_appinstance_signer(
-            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1297,211 +1236,7 @@ public func FfiConverterTypeBlobStore_lower(_ value: BlobStore) -> UInt64 {
 
 
 /**
- * Where the broker's audit rows go.
- */
-public protocol CallAudit: AnyObject, Sendable {
-    
-    func record(row: CallAuditRow) 
-    
-}
-/**
- * Where the broker's audit rows go.
- */
-open class CallAuditImpl: CallAudit, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_eengine_ffi_fn_clone_callaudit(self.handle, $0) }
-    }
-    // No primary constructor declared for this class.
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_eengine_ffi_fn_free_callaudit(handle, $0) }
-    }
-
-    
-
-    
-open func record(row: CallAuditRow)  {try! rustCall() {
-        uniffiCallStatus in
-    uniffi_eengine_ffi_fn_method_callaudit_record(
-            self.uniffiCloneHandle(),
-        FfiConverterTypeCallAuditRow_lower(row),uniffiCallStatus
-    )
-}
-}
-    
-
-    
-}
-
-
-
-// Put the implementation in a struct so we don't pollute the top-level namespace
-fileprivate struct UniffiCallbackInterfaceCallAudit {
-
-    // Create the VTable using a series of closures.
-    // Swift automatically converts these into C callback functions.
-    //
-    // Store the vtable directly.
-    static let vtable: UniffiVTableCallbackInterfaceCallAudit = UniffiVTableCallbackInterfaceCallAudit(
-        uniffiFree: { (uniffiHandle: UInt64) -> () in
-            do {
-                try FfiConverterTypeCallAudit.handleMap.remove(handle: uniffiHandle)
-            } catch {
-                print("Uniffi callback interface CallAudit: handle missing in uniffiFree")
-            }
-        },
-        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
-            do {
-                return try FfiConverterTypeCallAudit.handleMap.clone(handle: uniffiHandle)
-            } catch {
-                fatalError("Uniffi callback interface CallAudit: handle missing in uniffiClone")
-            }
-        },
-        record: { (
-            uniffiHandle: UInt64,
-            row: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeCallAudit.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.record(
-                     row: try FfiConverterTypeCallAuditRow_lift(row)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        }
-    )
-
-    // Rust stores this pointer for future callback invocations, so it must live
-    // for the process lifetime (not just for the init function call).
-    //
-    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
-    // This is safe because the pointee is initialized once during static init
-    // and never mutated by either side of the FFI.  Its fields are C function pointers.
-    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceCallAudit> = {
-        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceCallAudit>.allocate(capacity: 1)
-        ptr.initialize(to: vtable)
-        return UnsafePointer(ptr)
-    }()
-}
-
-private func uniffiCallbackInitCallAudit() {
-    uniffi_eengine_ffi_fn_init_callback_vtable_callaudit(UniffiCallbackInterfaceCallAudit.vtablePtr)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeCallAudit: FfiConverter {
-    fileprivate static let handleMap = UniffiHandleMap<CallAudit>()
-
-    typealias FfiType = UInt64
-    typealias SwiftType = CallAudit
-
-    public static func lift(_ handle: UInt64) throws -> CallAudit {
-        if ((handle & 1) == 0) {
-            // Rust-generated handle, construct a new class that uses the handle to implement the
-            // interface
-            return CallAuditImpl(unsafeFromHandle: handle)
-        } else {
-            // Swift-generated handle, get the object from the handle map
-            return try handleMap.remove(handle: handle)
-        }
-    }
-
-    public static func lower(_ value: CallAudit) -> UInt64 {
-         if let rustImpl = value as? CallAuditImpl {
-             // Rust-implemented object.  Clone the handle and return it
-            return rustImpl.uniffiCloneHandle()
-         } else {
-            // Swift object, generate a new vtable handle and return that.
-            return handleMap.insert(obj: value)
-         }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallAudit {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: CallAudit, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeCallAudit_lift(_ handle: UInt64) throws -> CallAudit {
-    return try FfiConverterTypeCallAudit.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeCallAudit_lower(_ value: CallAudit) -> UInt64 {
-    return FfiConverterTypeCallAudit.lower(value)
-}
-
-
-
-
-
-
-/**
- * A native tool provider mounted under its catalog name (`photos`):
+ * A native tool provider mounted under its name (`photos`):
  * MCP tool objects in, MCP call results out.
  */
 public protocol Capability: AnyObject, Sendable {
@@ -1520,7 +1255,7 @@ public protocol Capability: AnyObject, Sendable {
     
 }
 /**
- * A native tool provider mounted under its catalog name (`photos`):
+ * A native tool provider mounted under its name (`photos`):
  * MCP tool objects in, MCP call results out.
  */
 open class CapabilityImpl: Capability, @unchecked Sendable {
@@ -1790,225 +1525,15 @@ public func FfiConverterTypeCapability_lower(_ value: Capability) -> UInt64 {
 
 
 /**
- * A host that answers the sheet inline (it blocks for the answer). Without
- * one, `call` answers `CallResult.ask` and the host answers later.
- */
-public protocol ConsentUi: AnyObject, Sendable {
-    
-    func ask(app: String, sheet: ConsentSheet)  -> ConsentAnswer
-    
-}
-/**
- * A host that answers the sheet inline (it blocks for the answer). Without
- * one, `call` answers `CallResult.ask` and the host answers later.
- */
-open class ConsentUiImpl: ConsentUi, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_eengine_ffi_fn_clone_consentui(self.handle, $0) }
-    }
-    // No primary constructor declared for this class.
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_eengine_ffi_fn_free_consentui(handle, $0) }
-    }
-
-    
-
-    
-open func ask(app: String, sheet: ConsentSheet) -> ConsentAnswer  {
-    return try!  FfiConverterTypeConsentAnswer_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_eengine_ffi_fn_method_consentui_ask(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(app),
-        FfiConverterTypeConsentSheet_lower(sheet),uniffiCallStatus
-    )
-})
-}
-    
-
-    
-}
-
-
-
-// Put the implementation in a struct so we don't pollute the top-level namespace
-fileprivate struct UniffiCallbackInterfaceConsentUi {
-
-    // Create the VTable using a series of closures.
-    // Swift automatically converts these into C callback functions.
-    //
-    // Store the vtable directly.
-    static let vtable: UniffiVTableCallbackInterfaceConsentUi = UniffiVTableCallbackInterfaceConsentUi(
-        uniffiFree: { (uniffiHandle: UInt64) -> () in
-            do {
-                try FfiConverterTypeConsentUi.handleMap.remove(handle: uniffiHandle)
-            } catch {
-                print("Uniffi callback interface ConsentUi: handle missing in uniffiFree")
-            }
-        },
-        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
-            do {
-                return try FfiConverterTypeConsentUi.handleMap.clone(handle: uniffiHandle)
-            } catch {
-                fatalError("Uniffi callback interface ConsentUi: handle missing in uniffiClone")
-            }
-        },
-        ask: { (
-            uniffiHandle: UInt64,
-            app: RustBuffer,
-            sheet: RustBuffer,
-            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> ConsentAnswer in
-                guard let uniffiObj = try? FfiConverterTypeConsentUi.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.ask(
-                     app: try FfiConverterString.lift(app),
-                     sheet: try FfiConverterTypeConsentSheet_lift(sheet)
-                )
-            }
-
-            
-            let writeReturn = { uniffiOutReturn.pointee = FfiConverterTypeConsentAnswer_lower($0) }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        }
-    )
-
-    // Rust stores this pointer for future callback invocations, so it must live
-    // for the process lifetime (not just for the init function call).
-    //
-    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
-    // This is safe because the pointee is initialized once during static init
-    // and never mutated by either side of the FFI.  Its fields are C function pointers.
-    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceConsentUi> = {
-        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceConsentUi>.allocate(capacity: 1)
-        ptr.initialize(to: vtable)
-        return UnsafePointer(ptr)
-    }()
-}
-
-private func uniffiCallbackInitConsentUi() {
-    uniffi_eengine_ffi_fn_init_callback_vtable_consentui(UniffiCallbackInterfaceConsentUi.vtablePtr)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeConsentUi: FfiConverter {
-    fileprivate static let handleMap = UniffiHandleMap<ConsentUi>()
-
-    typealias FfiType = UInt64
-    typealias SwiftType = ConsentUi
-
-    public static func lift(_ handle: UInt64) throws -> ConsentUi {
-        if ((handle & 1) == 0) {
-            // Rust-generated handle, construct a new class that uses the handle to implement the
-            // interface
-            return ConsentUiImpl(unsafeFromHandle: handle)
-        } else {
-            // Swift-generated handle, get the object from the handle map
-            return try handleMap.remove(handle: handle)
-        }
-    }
-
-    public static func lower(_ value: ConsentUi) -> UInt64 {
-         if let rustImpl = value as? ConsentUiImpl {
-             // Rust-implemented object.  Clone the handle and return it
-            return rustImpl.uniffiCloneHandle()
-         } else {
-            // Swift object, generate a new vtable handle and return that.
-            return handleMap.insert(obj: value)
-         }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConsentUi {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: ConsentUi, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeConsentUi_lift(_ handle: UInt64) throws -> ConsentUi {
-    return try FfiConverterTypeConsentUi.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeConsentUi_lower(_ value: ConsentUi) -> UInt64 {
-    return FfiConverterTypeConsentUi.lower(value)
-}
-
-
-
-
-
-
-/**
  * One per host process: the host config every instance runs over.
  */
 public protocol EngineProtocol: AnyObject, Sendable {
     
     /**
-     * Load a package file (`{package, signature?}`) or a bare package:
-     * verify its signature, validate it, reconcile its grants.
+     * Load an app: a format 7 envelope runs under `app_id` (an exported
+     * app's own) with the host's capabilities as its device ports.
      */
-    func load(fileJson: String) throws  -> AppInstance
+    func loadApp(fileJson: String, appId: String) throws  -> AppInstance
     
 }
 /**
@@ -2079,15 +1604,16 @@ public convenience init(host: EngineHost, identity: EngineIdentity, providers: E
 
     
     /**
-     * Load a package file (`{package, signature?}`) or a bare package:
-     * verify its signature, validate it, reconcile its grants.
+     * Load an app: a format 7 envelope runs under `app_id` (an exported
+     * app's own) with the host's capabilities as its device ports.
      */
-open func load(fileJson: String)throws  -> AppInstance  {
+open func loadApp(fileJson: String, appId: String)throws  -> AppInstance  {
     return try  FfiConverterTypeAppInstance_lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
         uniffiCallStatus in
-    uniffi_eengine_ffi_fn_method_engine_load(
+    uniffi_eengine_ffi_fn_method_engine_load_app(
             self.uniffiCloneHandle(),
-        FfiConverterString.lower(fileJson),uniffiCallStatus
+        FfiConverterString.lower(fileJson),
+        FfiConverterString.lower(appId),uniffiCallStatus
     )
 })
 }
@@ -4151,7 +3677,7 @@ public func FfiConverterTypeSyncedRecordStore_lower(_ value: SyncedRecordStore) 
 
 
 /**
- * Where secrets, grants and the last screen live (Keychain, Keystore).
+ * Where secrets and the last screen live (Keychain, Keystore).
  */
 public protocol Vault: AnyObject, Sendable {
     
@@ -4163,7 +3689,7 @@ public protocol Vault: AnyObject, Sendable {
     
 }
 /**
- * Where secrets, grants and the last screen live (Keychain, Keystore).
+ * Where secrets and the last screen live (Keychain, Keystore).
  */
 open class VaultImpl: Vault, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -4648,25 +4174,18 @@ public func FfiConverterTypeWindowHost_lower(_ value: WindowHost) -> UInt64 {
 
 
 /**
- * One broker audit row (audit.json's shape).
+ * What is left to show of an action: its toasts (each surface `toast`'s
+ * components) and the screen it opens. Nothing after a dialog the person closed.
  */
-public struct CallAuditRow: Equatable, Hashable {
-    public var appId: String
-    public var clientId: String
-    public var tool: String
-    public var status: String
-    public var error: String?
-    public var argsHash: String
+public struct ActionEnd: Equatable, Hashable {
+    public var toasts: [String]
+    public var navigate: ActionScreen?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(appId: String, clientId: String, tool: String, status: String, error: String?, argsHash: String) {
-        self.appId = appId
-        self.clientId = clientId
-        self.tool = tool
-        self.status = status
-        self.error = error
-        self.argsHash = argsHash
+    public init(toasts: [String], navigate: ActionScreen?) {
+        self.toasts = toasts
+        self.navigate = navigate
     }
 
     
@@ -4675,32 +4194,24 @@ public struct CallAuditRow: Equatable, Hashable {
 }
 
 #if compiler(>=6)
-extension CallAuditRow: Sendable {}
+extension ActionEnd: Sendable {}
 #endif
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeCallAuditRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallAuditRow {
+public struct FfiConverterTypeActionEnd: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ActionEnd {
         return
-            try CallAuditRow(
-                appId: FfiConverterString.read(from: &buf), 
-                clientId: FfiConverterString.read(from: &buf), 
-                tool: FfiConverterString.read(from: &buf), 
-                status: FfiConverterString.read(from: &buf), 
-                error: FfiConverterOptionString.read(from: &buf), 
-                argsHash: FfiConverterString.read(from: &buf)
+            try ActionEnd(
+                toasts: FfiConverterSequenceString.read(from: &buf), 
+                navigate: FfiConverterOptionTypeActionScreen.read(from: &buf)
         )
     }
 
-    public static func write(_ value: CallAuditRow, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.appId, into: &buf)
-        FfiConverterString.write(value.clientId, into: &buf)
-        FfiConverterString.write(value.tool, into: &buf)
-        FfiConverterString.write(value.status, into: &buf)
-        FfiConverterOptionString.write(value.error, into: &buf)
-        FfiConverterString.write(value.argsHash, into: &buf)
+    public static func write(_ value: ActionEnd, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.toasts, into: &buf)
+        FfiConverterOptionTypeActionScreen.write(value.navigate, into: &buf)
     }
 }
 
@@ -4708,44 +4219,30 @@ public struct FfiConverterTypeCallAuditRow: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeCallAuditRow_lift(_ buf: RustBuffer) throws -> CallAuditRow {
-    return try FfiConverterTypeCallAuditRow.lift(buf)
+public func FfiConverterTypeActionEnd_lift(_ buf: RustBuffer) throws -> ActionEnd {
+    return try FfiConverterTypeActionEnd.lift(buf)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeCallAuditRow_lower(_ value: CallAuditRow) -> RustBuffer {
-    return FfiConverterTypeCallAuditRow.lower(value)
+public func FfiConverterTypeActionEnd_lower(_ value: ActionEnd) -> RustBuffer {
+    return FfiConverterTypeActionEnd.lower(value)
 }
 
 
 /**
- * The ask sheet (consent.json `consentSheet`): a genUI surface.
+ * A screen to open.
  */
-public struct ConsentSheet: Equatable, Hashable {
-    public var scope: String
-    /**
-     * The surface's components (JSON array).
-     */
-    public var componentsJson: String
-    /**
-     * Its data model (JSON object).
-     */
-    public var dataJson: String
+public struct ActionScreen: Equatable, Hashable {
+    public var screen: String
+    public var paramsJson: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(scope: String, 
-        /**
-         * The surface's components (JSON array).
-         */componentsJson: String, 
-        /**
-         * Its data model (JSON object).
-         */dataJson: String) {
-        self.scope = scope
-        self.componentsJson = componentsJson
-        self.dataJson = dataJson
+    public init(screen: String, paramsJson: String) {
+        self.screen = screen
+        self.paramsJson = paramsJson
     }
 
     
@@ -4754,26 +4251,24 @@ public struct ConsentSheet: Equatable, Hashable {
 }
 
 #if compiler(>=6)
-extension ConsentSheet: Sendable {}
+extension ActionScreen: Sendable {}
 #endif
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeConsentSheet: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConsentSheet {
+public struct FfiConverterTypeActionScreen: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ActionScreen {
         return
-            try ConsentSheet(
-                scope: FfiConverterString.read(from: &buf), 
-                componentsJson: FfiConverterString.read(from: &buf), 
-                dataJson: FfiConverterString.read(from: &buf)
+            try ActionScreen(
+                screen: FfiConverterString.read(from: &buf), 
+                paramsJson: FfiConverterString.read(from: &buf)
         )
     }
 
-    public static func write(_ value: ConsentSheet, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.scope, into: &buf)
-        FfiConverterString.write(value.componentsJson, into: &buf)
-        FfiConverterString.write(value.dataJson, into: &buf)
+    public static func write(_ value: ActionScreen, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.screen, into: &buf)
+        FfiConverterString.write(value.paramsJson, into: &buf)
     }
 }
 
@@ -4781,15 +4276,15 @@ public struct FfiConverterTypeConsentSheet: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeConsentSheet_lift(_ buf: RustBuffer) throws -> ConsentSheet {
-    return try FfiConverterTypeConsentSheet.lift(buf)
+public func FfiConverterTypeActionScreen_lift(_ buf: RustBuffer) throws -> ActionScreen {
+    return try FfiConverterTypeActionScreen.lift(buf)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeConsentSheet_lower(_ value: ConsentSheet) -> RustBuffer {
-    return FfiConverterTypeConsentSheet.lower(value)
+public func FfiConverterTypeActionScreen_lower(_ value: ActionScreen) -> RustBuffer {
+    return FfiConverterTypeActionScreen.lower(value)
 }
 
 
@@ -4912,11 +4407,6 @@ public struct EngineProviders {
     public var sync: SyncTransport?
     public var capabilities: [Capability]
     /**
-     * Some = the sheet is answered inline; None = `CallResult.ask`.
-     */
-    public var consent: ConsentUi?
-    public var audit: CallAudit?
-    /**
      * None = the system clock.
      */
     public var clock: EngineClock?
@@ -4935,9 +4425,6 @@ public struct EngineProviders {
          * Some = app writes queue in the outbox and replay through it.
          */sync: SyncTransport? = nil, capabilities: [Capability] = [], 
         /**
-         * Some = the sheet is answered inline; None = `CallResult.ask`.
-         */consent: ConsentUi? = nil, audit: CallAudit? = nil, 
-        /**
          * None = the system clock.
          */clock: EngineClock? = nil) {
         self.vault = vault
@@ -4946,8 +4433,6 @@ public struct EngineProviders {
         self.blobs = blobs
         self.sync = sync
         self.capabilities = capabilities
-        self.consent = consent
-        self.audit = audit
         self.clock = clock
     }
 
@@ -4973,8 +4458,6 @@ public struct FfiConverterTypeEngineProviders: FfiConverterRustBuffer {
                 blobs: FfiConverterOptionTypeBlobStore.read(from: &buf), 
                 sync: FfiConverterOptionTypeSyncTransport.read(from: &buf), 
                 capabilities: FfiConverterSequenceTypeCapability.read(from: &buf), 
-                consent: FfiConverterOptionTypeConsentUi.read(from: &buf), 
-                audit: FfiConverterOptionTypeCallAudit.read(from: &buf), 
                 clock: FfiConverterOptionTypeEngineClock.read(from: &buf)
         )
     }
@@ -4986,8 +4469,6 @@ public struct FfiConverterTypeEngineProviders: FfiConverterRustBuffer {
         FfiConverterOptionTypeBlobStore.write(value.blobs, into: &buf)
         FfiConverterOptionTypeSyncTransport.write(value.sync, into: &buf)
         FfiConverterSequenceTypeCapability.write(value.capabilities, into: &buf)
-        FfiConverterOptionTypeConsentUi.write(value.consent, into: &buf)
-        FfiConverterOptionTypeCallAudit.write(value.audit, into: &buf)
         FfiConverterOptionTypeEngineClock.write(value.clock, into: &buf)
     }
 }
@@ -5009,6 +4490,121 @@ public func FfiConverterTypeEngineProviders_lower(_ value: EngineProviders) -> R
 
 
 /**
+ * A pressed action whose records are written: the sets
+ * are next, then `AppInstance.finishAction` with `after_json`.
+ */
+public struct LandedAction: Equatable, Hashable {
+    public var sets: [SurfaceSet]
+    public var afterJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sets: [SurfaceSet], afterJson: String) {
+        self.sets = sets
+        self.afterJson = afterJson
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LandedAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLandedAction: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LandedAction {
+        return
+            try LandedAction(
+                sets: FfiConverterSequenceTypeSurfaceSet.read(from: &buf), 
+                afterJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LandedAction, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeSurfaceSet.write(value.sets, into: &buf)
+        FfiConverterString.write(value.afterJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLandedAction_lift(_ buf: RustBuffer) throws -> LandedAction {
+    return try FfiConverterTypeLandedAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLandedAction_lower(_ value: LandedAction) -> RustBuffer {
+    return FfiConverterTypeLandedAction.lower(value)
+}
+
+
+/**
+ * A surface's data at `path` (`ui.setSurface`).
+ */
+public struct SurfaceSet: Equatable, Hashable {
+    public var path: String
+    public var valueJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, valueJson: String) {
+        self.path = path
+        self.valueJson = valueJson
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SurfaceSet: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSurfaceSet: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SurfaceSet {
+        return
+            try SurfaceSet(
+                path: FfiConverterString.read(from: &buf), 
+                valueJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SurfaceSet, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterString.write(value.valueJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSurfaceSet_lift(_ buf: RustBuffer) throws -> SurfaceSet {
+    return try FfiConverterTypeSurfaceSet.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSurfaceSet_lower(_ value: SurfaceSet) -> RustBuffer {
+    return FfiConverterTypeSurfaceSet.lower(value)
+}
+
+
+/**
  * What a host function call answers.
  */
 
@@ -5018,12 +4614,6 @@ public enum CallResult: Equatable, Hashable {
      * The call's value (JSON).
      */
     case value(json: String
-    )
-    /**
-     * The person decides first: paint `sheet`, then `answerConsent` with
-     * the same call and `verdictJson`.
-     */
-    case ask(verdictJson: String, sheet: ConsentSheet
     )
     /**
      * Refused (the failed-action toast's reason).
@@ -5054,10 +4644,7 @@ public struct FfiConverterTypeCallResult: FfiConverterRustBuffer {
         case 1: return .value(json: try FfiConverterString.read(from: &buf)
         )
         
-        case 2: return .ask(verdictJson: try FfiConverterString.read(from: &buf), sheet: try FfiConverterTypeConsentSheet.read(from: &buf)
-        )
-        
-        case 3: return .refused(code: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf)
+        case 2: return .refused(code: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -5073,14 +4660,8 @@ public struct FfiConverterTypeCallResult: FfiConverterRustBuffer {
             FfiConverterString.write(json, into: &buf)
             
         
-        case let .ask(verdictJson,sheet):
-            writeInt(&buf, Int32(2))
-            FfiConverterString.write(verdictJson, into: &buf)
-            FfiConverterTypeConsentSheet.write(sheet, into: &buf)
-            
-        
         case let .refused(code,message):
-            writeInt(&buf, Int32(3))
+            writeInt(&buf, Int32(2))
             FfiConverterString.write(code, into: &buf)
             FfiConverterString.write(message, into: &buf)
             
@@ -5101,89 +4682,6 @@ public func FfiConverterTypeCallResult_lift(_ buf: RustBuffer) throws -> CallRes
 #endif
 public func FfiConverterTypeCallResult_lower(_ value: CallResult) -> RustBuffer {
     return FfiConverterTypeCallResult.lower(value)
-}
-
-
-
-/**
- * The person's answer to the consent sheet.
- */
-
-public enum ConsentAnswer: Equatable, Hashable {
-    
-    case allow
-    case once
-    case deny
-    case dismiss
-
-
-
-
-
-}
-
-#if compiler(>=6)
-extension ConsentAnswer: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeConsentAnswer: FfiConverterRustBuffer {
-    typealias SwiftType = ConsentAnswer
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConsentAnswer {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-        
-        case 1: return .allow
-        
-        case 2: return .once
-        
-        case 3: return .deny
-        
-        case 4: return .dismiss
-        
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: ConsentAnswer, into buf: inout [UInt8]) {
-        switch value {
-        
-        
-        case .allow:
-            writeInt(&buf, Int32(1))
-        
-        
-        case .once:
-            writeInt(&buf, Int32(2))
-        
-        
-        case .deny:
-            writeInt(&buf, Int32(3))
-        
-        
-        case .dismiss:
-            writeInt(&buf, Int32(4))
-        
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeConsentAnswer_lift(_ buf: RustBuffer) throws -> ConsentAnswer {
-    return try FfiConverterTypeConsentAnswer.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeConsentAnswer_lower(_ value: ConsentAnswer) -> RustBuffer {
-    return FfiConverterTypeConsentAnswer.lower(value)
 }
 
 
@@ -5389,75 +4887,6 @@ public func FfiConverterTypeEngineIdentity_lift(_ buf: RustBuffer) throws -> Eng
 #endif
 public func FfiConverterTypeEngineIdentity_lower(_ value: EngineIdentity) -> RustBuffer {
     return FfiConverterTypeEngineIdentity.lower(value)
-}
-
-
-
-/**
- * A stored grant.
- */
-
-public enum GrantValue: Equatable, Hashable {
-    
-    case granted
-    case denied
-
-
-
-
-
-}
-
-#if compiler(>=6)
-extension GrantValue: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeGrantValue: FfiConverterRustBuffer {
-    typealias SwiftType = GrantValue
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GrantValue {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-        
-        case 1: return .granted
-        
-        case 2: return .denied
-        
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: GrantValue, into buf: inout [UInt8]) {
-        switch value {
-        
-        
-        case .granted:
-            writeInt(&buf, Int32(1))
-        
-        
-        case .denied:
-            writeInt(&buf, Int32(2))
-        
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeGrantValue_lift(_ buf: RustBuffer) throws -> GrantValue {
-    return try FfiConverterTypeGrantValue.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeGrantValue_lower(_ value: GrantValue) -> RustBuffer {
-    return FfiConverterTypeGrantValue.lower(value)
 }
 
 
@@ -5930,54 +5359,6 @@ fileprivate struct FfiConverterOptionTypeBlobStore: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterOptionTypeCallAudit: FfiConverterRustBuffer {
-    typealias SwiftType = CallAudit?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeCallAudit.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeCallAudit.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterOptionTypeConsentUi: FfiConverterRustBuffer {
-    typealias SwiftType = ConsentUi?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeConsentUi.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeConsentUi.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterOptionTypeEngineClock: FfiConverterRustBuffer {
     typealias SwiftType = EngineClock?
 
@@ -6074,8 +5455,8 @@ fileprivate struct FfiConverterOptionTypeSyncedListener: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterOptionTypeGrantValue: FfiConverterRustBuffer {
-    typealias SwiftType = GrantValue?
+fileprivate struct FfiConverterOptionTypeActionScreen: FfiConverterRustBuffer {
+    typealias SwiftType = ActionScreen?
 
     public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
         guard let value = value else {
@@ -6083,13 +5464,13 @@ fileprivate struct FfiConverterOptionTypeGrantValue: FfiConverterRustBuffer {
             return
         }
         writeInt(&buf, Int8(1))
-        FfiConverterTypeGrantValue.write(value, into: &buf)
+        FfiConverterTypeActionScreen.write(value, into: &buf)
     }
 
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
-        case 1: return try FfiConverterTypeGrantValue.read(from: &buf)
+        case 1: return try FfiConverterTypeActionScreen.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -6140,6 +5521,31 @@ fileprivate struct FfiConverterSequenceTypeCapability: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeCapability.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSurfaceSet: FfiConverterRustBuffer {
+    typealias SwiftType = [SurfaceSet]
+
+    public static func write(_ value: [SurfaceSet], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSurfaceSet.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SurfaceSet] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SurfaceSet]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSurfaceSet.read(from: &buf))
         }
         return seq
     }
@@ -6197,6 +5603,18 @@ public func runnerPackage(packageJson: String, formFactor: RunnerFormFactor)thro
     uniffi_eengine_ffi_fn_func_runner_package(
         FfiConverterString.lower(packageJson),
         FfiConverterTypeRunnerFormFactor_lower(formFactor),uniffiCallStatus
+    )
+})
+}
+/**
+ * The app's own toast's components (`ui.toast`), its words as they are.
+ */
+public func runnerSay(message: String, tone: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_runner_say(
+        FfiConverterString.lower(message),
+        FfiConverterString.lower(tone),uniffiCallStatus
     )
 })
 }
@@ -6509,6 +5927,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_eengine_ffi_checksum_func_runner_package() != 54016) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_eengine_ffi_checksum_func_runner_say() != 31758) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_eengine_ffi_checksum_func_runner_toast() != 62934) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6578,25 +5999,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_eengine_ffi_checksum_func_express_run() != 45649) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_eengine_ffi_checksum_method_appinstance_answer_consent() != 19031) {
+    if (uniffi_eengine_ffi_checksum_method_appinstance_action() != 22696) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_appinstance_app_id() != 65035) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_eengine_ffi_checksum_method_appinstance_call() != 25972) {
+    if (uniffi_eengine_ffi_checksum_method_appinstance_call() != 6548) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_appinstance_event() != 52419) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_eengine_ffi_checksum_method_appinstance_finish_action() != 1956) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_eengine_ffi_checksum_method_appinstance_flush() != 56677) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_eengine_ffi_checksum_method_appinstance_grants_json() != 29800) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_eengine_ffi_checksum_method_appinstance_manifest_json() != 4233) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_appinstance_outbox_json() != 59675) {
@@ -6608,19 +6026,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_eengine_ffi_checksum_method_appinstance_pending() != 4370) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_eengine_ffi_checksum_method_appinstance_permissions_sheet_json() != 44038) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_eengine_ffi_checksum_method_appinstance_queues() != 53030) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_appinstance_records_value() != 4899) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_eengine_ffi_checksum_method_appinstance_set_grant() != 36533) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_eengine_ffi_checksum_method_appinstance_signer() != 2298) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_appinstance_state_json() != 12270) {
@@ -6635,9 +6044,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_eengine_ffi_checksum_method_blobstore_delete() != 10704) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_eengine_ffi_checksum_method_callaudit_record() != 23754) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_eengine_ffi_checksum_method_capability_name() != 47076) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6647,10 +6053,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_eengine_ffi_checksum_method_capability_call() != 21353) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_eengine_ffi_checksum_method_consentui_ask() != 53700) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_eengine_ffi_checksum_method_engine_load() != 22139) {
+    if (uniffi_eengine_ffi_checksum_method_engine_load_app() != 3539) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_method_engineclock_now() != 21232) {
@@ -6739,9 +6142,7 @@ private let initializationResult: InitializationResult = {
     }
 
     uniffiCallbackInitBlobStore()
-    uniffiCallbackInitCallAudit()
     uniffiCallbackInitCapability()
-    uniffiCallbackInitConsentUi()
     uniffiCallbackInitEngineClock()
     uniffiCallbackInitExpressPorts()
     uniffiCallbackInitOutboxLog()

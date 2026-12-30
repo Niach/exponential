@@ -34,6 +34,17 @@ final class PushRouteAction: @unchecked Sendable {
         self.handler = handler
     }
 
+    /// #FEED-421: leaves a running app past every screen of it.
+    private var leaveAppHandler: ((String) -> Void)?
+
+    func setLeaveAppHandler(_ handler: @escaping (String) -> Void) {
+        leaveAppHandler = handler
+    }
+
+    func leaveApp(_ appId: String) {
+        leaveAppHandler?(appId)
+    }
+
     /// A no-op until the handler is set (a preview, a detached host) rather
     /// than a crash.
     func callAsFunction(_ route: AppRoute) {

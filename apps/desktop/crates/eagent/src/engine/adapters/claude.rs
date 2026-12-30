@@ -6061,7 +6061,9 @@ fn claude_config_dir(env: &[(String, String)]) -> Option<PathBuf> {
         .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from))
     {
         Some(dir) => Some(dir),
-        None => Some(PathBuf::from(std::env::var_os("HOME")?).join(".claude")),
+        // Not `$HOME`: Windows has none, and without its transcript no
+        // conversation is ever resumed.
+        None => Some(dirs::home_dir()?.join(".claude")),
     }
 }
 

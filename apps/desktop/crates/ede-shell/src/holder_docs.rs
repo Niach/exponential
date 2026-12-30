@@ -67,7 +67,12 @@ pub struct State {
     toasted: HashMap<String, u64>,
     /// #EDE-361: the seq of each seeded data key (`seeds`) the view took.
     seeded: HashMap<String, u64>,
+    /// EXP-2939: mints the token a window needs to come to the front.
+    pub token: Option<Rc<dyn Fn() -> Option<String>>>,
 }
+
+/// EXP-2939: the pages' actions whose window the holder opens.
+const OPENS: &[&str] = &["arc:logs"];
 
 pub type Shared = Rc<RefCell<State>>;
 
@@ -272,7 +277,7 @@ impl PageHost {
         std::thread::spawn(move || {
             // #AOS-1: the daemon's pages on its socket, the rest on the app's.
             let path = api::bus::socket_for(&api::default_data_dir(), &key);
-            match api::bus::doc_event(&path, &key, event) {
+            match hand_over(&path, &key, event) {
                 Ok(Ok(())) => {}
                 Ok(Err(why)) => tracing::warn!(%key, "holder page event refused: {why}"),
                 Err(e) => tracing::warn!(%key, "holder page event: {e}"),
@@ -310,7 +315,12 @@ impl HostPlugin for PageHost {
             }
             return;
         }
-        self.send(doc_event_of_action(event));
+        let mut event = event.clone();
+        if OPENS.contains(&event.name.as_str()) {
+            let mint = self.state.upgrade().and_then(|state| state.try_borrow().ok()?.token.clone());
+            with_token(&mut event.context, mint.and_then(|mint| mint()));
+        }
+        self.send(doc_event_of_action(&event));
     }
 
     /// #EDE-361: a paste or a drop on the page's Composer.
@@ -327,6 +337,15 @@ impl HostPlugin for PageHost {
         }
         self.send(doc_event_of_input(event));
     }
+}
+
+/// The press carries the token to whoever opens the window.
+fn with_token(context: &mut Value, token: Option<String>) {
+    let Some(token) = token else { return };
+    if !context.is_object() {
+        *context = json!({});
+    }
+    context["activationToken"] = token.into();
 }
 
 pub fn doc_event_of_action(event: &ActionEvent) -> DocEvent {
@@ -366,10 +385,26 @@ pub fn demo_doc(key: &str) -> Value {
     serde_json::from_str::<Value>(DEMO_DOCS).ok().map(|docs| docs[key].clone()).unwrap_or(Value::Null)
 }
 
+/// #EXP-2939: the page a service from before `key` has in its place. After an
+/// update it runs on until nobody works on it.
+fn older(key: &str) -> Option<&'static str> {
+    matches!(key, "settings:clis" | "settings:arc").then_some("settings:coding-clis")
+}
+
+/// An event of page `key`, or of the [`older`] one drawn for it.
+fn hand_over(path: &std::path::Path, key: &str, event: DocEvent) -> std::io::Result<Result<(), String>> {
+    let handed = api::bus::doc_event(path, key, event.clone())?;
+    match older(key) {
+        Some(older) if handed.is_err() => api::bus::doc_event(path, older, event),
+        _ => Ok(handed),
+    }
+}
+
 /// Long-polls `key` on `path` on a thread of its own until `generation`
 /// moves on. Nothing answered after `unavailable_after` (a `null` page
 /// counts as none; an answer that it is not served at once) lands
-/// `{unavailable: true}`.
+/// `{unavailable: true}`. A service that only has the [`older`] page draws
+/// that; the next connection (its new build) is asked for `key` again.
 fn poll(path: std::path::PathBuf, key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<Landed>, unavailable_after: Duration) {
     let spawned = std::thread::Builder::new().name("ede-shell-holder-doc".into()).spawn(move || {
         let live = || current.load(Ordering::SeqCst) == generation;
@@ -380,11 +415,12 @@ fn poll(path: std::path::PathBuf, key: String, current: Arc<AtomicU64>, generati
             let pause = match Client::connect(&path, api::bus::DOC_TIMEOUT) {
                 Ok(mut client) => {
                     let mut after = None;
+                    let mut asked = key.as_str();
                     loop {
                         if !live() {
                             return;
                         }
-                        match client.doc(&key, after) {
+                        match client.doc(asked, after) {
                             // `null` = no such page there (an app too old
                             // for it): asked again, as no answer.
                             Ok(Some((_, doc))) if doc.is_null() => break RETRY,
@@ -398,7 +434,10 @@ fn poll(path: std::path::PathBuf, key: String, current: Arc<AtomicU64>, generati
                                     }
                                 }
                             }
-                            Ok(None) => break RETRY_UNSUPPORTED,
+                            Ok(None) => match older(asked) {
+                                Some(older) => asked = older,
+                                None => break RETRY_UNSUPPORTED,
+                            },
                             Err(_) => break RETRY,
                         }
                     }
@@ -439,6 +478,18 @@ mod tests {
         assert_eq!(state.feed()["ready"], true);
         state.follow(None, &tx);
         assert_eq!(state.feed()["ready"], false);
+    }
+
+    #[test]
+    fn a_press_that_opens_a_window_carries_its_token() {
+        let mut context = Value::Null;
+        with_token(&mut context, None);
+        assert!(context.is_null(), "no compositor: the press as it was");
+        with_token(&mut context, Some("t1".into()));
+        assert_eq!(context, json!({"activationToken": "t1"}));
+        let mut context = json!({"id": "a"});
+        with_token(&mut context, Some("t2".into()));
+        assert_eq!(context, json!({"id": "a", "activationToken": "t2"}));
     }
 
     /// #AOS-1: a device page with no `devices` row, and a page nobody
@@ -488,6 +539,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// #EXP-2939: a service from before the ARC's entry draws its one page
+    /// under both new keys and takes its events; its new build is asked for
+    /// the new page.
+    #[test]
+    fn an_older_service_shows_its_page_until_it_is_replaced() {
+        use api::bus::{Reply, Request};
+        let dir = std::env::temp_dir().join(format!("ede-shell-older-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for key in ["settings:clis", "settings:arc"] {
+            let path = dir.join("daemon.bus");
+            let new = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (events, heard) = mpsc::channel();
+            let (is_new, events) = (new.clone(), std::sync::Mutex::new(events));
+            api::bus::serve(&path, move |_, request| {
+                let is_new = is_new.load(Ordering::SeqCst);
+                match request {
+                    // The old build's end closes its connections.
+                    Request::Doc { key, .. } if is_new && key == "settings:coding-clis" => panic!("the old build ended"),
+                    Request::Doc { key, after } if is_new || key == "settings:coding-clis" => {
+                        if after.is_some() {
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                        Reply::Doc { generation: 1, doc: json!({"root": {}, "page": key.clone()}), key }
+                    }
+                    Request::DocEvent { key, .. } if is_new || key == "settings:coding-clis" => {
+                        let _ = events.lock().unwrap().send(key);
+                        Reply::Done
+                    }
+                    Request::DocEvent { key, .. } => Reply::Refused { message: format!("no page {key}") },
+                    _ => Reply::Unsupported,
+                }
+            })
+            .unwrap();
+            let press = || DocEvent::Action { name: "open".into(), event: "press".into(), component_id: String::new(), context: json!({}), payload: None };
+            let (tx, rx) = mpsc::channel();
+            let current = Arc::new(AtomicU64::new(1));
+            poll(path.clone(), key.into(), current.clone(), 1, tx, Duration::ZERO);
+            let (landed, doc) = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert_eq!((landed.as_str(), doc["page"].as_str()), (key, Some("settings:coding-clis")), "never unavailable first");
+            assert_eq!(hand_over(&path, key, press()).unwrap(), Ok(()));
+            assert_eq!(heard.recv_timeout(Duration::from_secs(5)).unwrap(), "settings:coding-clis");
+            new.store(true, Ordering::SeqCst);
+            let (landed, doc) = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert_eq!((landed.as_str(), doc["page"].as_str()), (key, Some(key)), "its own page by itself");
+            assert_eq!(hand_over(&path, key, press()).unwrap(), Ok(()));
+            assert_eq!(heard.recv_timeout(Duration::from_secs(5)).unwrap(), key);
+            current.store(2, Ordering::SeqCst);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_seeded_key_lands_once_per_seq() {
         let mut state = State { key: Some("new".into()), ..State::default() };
@@ -505,7 +607,7 @@ mod tests {
 
     #[test]
     fn the_demo_pages_are_the_apps_documents() {
-        for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1", "settings:account", "settings:voice", "settings:this-device", "settings:ci-runner", "settings:computer-use"] {
+        for key in ["settings:agents", "settings:coding-clis", "settings:clis", "settings:arc", "settings:agent:a1", "settings:account", "settings:voice", "settings:this-device", "settings:ci-runner", "settings:computer-use"] {
             let doc = demo_doc(key);
             assert!(doc["root"]["component"].is_string(), "{key}: a genUI root");
             // #AOS-1: the daemon's pages carry their own data, no pane projection.

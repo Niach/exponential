@@ -17,7 +17,7 @@ import { and, eq, sql } from "drizzle-orm"
 import protocol from "@exp/emcp/fixtures/protocol.json" with { type: "json" }
 import { EVENTS_ERRORS, EVENTS_EXTENSION, SUBSCRIPTION_ID_META, webhookSubscriptionId } from "@exp/emcp/events"
 import { db } from "@/db/connection"
-import { boards, eventWebhookDeliveries, eventWebhookSubscriptions, mcpGrants, teamMembers, teams } from "@/db/schema"
+import { boards, eventWebhookDeliveries, eventWebhookSubscriptions, mcpSignIns, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 
 vi.mock(`@/lib/conversion/events`, () => ({ recordConversionEvent: async () => {} }))
@@ -37,8 +37,9 @@ const { Route } = await import(`@/routes/api/mcp`)
 const post = (Route.options.server as { handlers: { POST: (ctx: { request: Request }) => Promise<Response> } }).handlers.POST
 const { invalidateMembershipCaches } = await import(`@/lib/auth/membership-cache`)
 const { emitEventInTx } = await import(`@/lib/events`)
-const { enqueueWebhookEvents, deliverDueWebhooks } = await import(`@/lib/events-webhooks`)
+const { enqueueWebhookEvents, deliverDueWebhooks, subscribeWebhook, unsubscribeWebhook } = await import(`@/lib/events-webhooks`)
 const { serveSubscriptionsListen } = await import(`@/lib/emcp/subscriptions-listen`)
+const { FULL_ACCESS } = await import(`@/lib/emcp/scope`)
 const { exponentialToolProvider } = await import(`@/lib/emcp/gate`)
 
 const MODERN = `2026-07-28`
@@ -66,12 +67,12 @@ async function world() {
   made.clients.push(clientId)
   const token = `tok-${crypto.randomUUID()}`
   await db.execute(sql`
-    INSERT INTO oauth2_access_tokens (id, token, client_id, user_id, scopes, expires_at, created_at)
-    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
+    INSERT INTO oauth2_access_tokens (id, token, client_id, authorization_code_id, user_id, scopes, expires_at, created_at)
+    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
   `)
-  await db.insert(mcpGrants).values({ userId, clientId, kind: `builtin`, teamIds: [team!.id] })
+  const [signIn] = await db.insert(mcpSignIns).values({ userId, clientId, authorizationCodeId: clientId, kind: `builtin`, teamIds: [team!.id] }).returning({ id: mcpSignIns.id })
   const [board] = await db.insert(boards).values({ teamId: team!.id, name: `Core`, slug: `core-${id8()}`, prefix: `WH` }).returning({ id: boards.id })
-  return { token, userId, clientId, teamId: team!.id, boardId: board!.id }
+  return { token, userId, clientId, signInId: signIn!.id, teamId: team!.id, boardId: board!.id }
 }
 
 const envelope = () => ({
@@ -208,7 +209,7 @@ describe.skipIf(!ready.ok || !openssl)(`/api/mcp events/subscribe (real db, #EXP
     const first = await subscribe(w, path, { ttlMs: null })
     expect(first.error).toBeUndefined()
     expect(first.result).toMatchObject({ resultType: `complete`, refreshBefore: null, truncated: false })
-    expect(first.result!.id).toBe(webhookSubscriptionId(w.userId, `${base}${path}`, `issue.updated`, {}))
+    expect(first.result!.id).toBe(webhookSubscriptionId(`${w.userId}|${w.signInId}`, `${base}${path}`, `issue.updated`, {}))
     expect(typeof first.result!.cursor).toBe(`string`)
     const verifications = at(path).filter((r) => r.json.type === `verification`)
     expect(verifications).toHaveLength(1)
@@ -233,6 +234,63 @@ describe.skipIf(!ready.ok || !openssl)(`/api/mcp events/subscribe (real db, #EXP
     expect(event.headers[`webhook-signature`]!.split(` `)).toHaveLength(2)
     expect(signed(SECRET, event)).toBe(true)
     expect(signed(SECRET_2, event)).toBe(true)
+  })
+
+  it(`two connections of one client subscribe the same key side by side; ending one leaves the other's`, async () => {
+    const w = await world()
+    const path = `/hooks/two-${id8()}`
+    const token = `tok-${crypto.randomUUID()}`
+    await db.execute(sql`
+      INSERT INTO oauth2_access_tokens (id, token, client_id, authorization_code_id, user_id, scopes, expires_at, created_at)
+      VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${w.clientId}, ${`${w.clientId}-2`}, ${w.userId}, ARRAY['openid'], now() + interval '1 hour', now())
+    `)
+    const [second] = await db.insert(mcpSignIns).values({ userId: w.userId, clientId: w.clientId, authorizationCodeId: `${w.clientId}-2`, allTeams: true }).returning({ id: mcpSignIns.id })
+    const [a, b] = [await subscribe(w, path), await subscribe({ ...w, token }, path)]
+    expect(a.result!.id).not.toBe(b.result!.id)
+    await db.delete(mcpSignIns).where(eq(mcpSignIns.id, second!.id))
+    await enqueueWebhookEvents()
+    const rows = await db.select().from(eventWebhookSubscriptions).where(eq(eventWebhookSubscriptions.userId, w.userId))
+    expect(rows.map((r) => [r.signInId, r.terminatedAt === null]).sort()).toEqual([[w.signInId, true], [second!.id, false]].sort())
+  })
+
+  it(`a connection whose sign-in ran out stops receiving`, async () => {
+    const w = await world()
+    const path = `/hooks/over-${id8()}`
+    expect((await subscribe(w, path, { ttlMs: null })).error).toBeUndefined()
+    const ended = async () => {
+      await enqueueWebhookEvents()
+      return (await db.select().from(eventWebhookSubscriptions).where(eq(eventWebhookSubscriptions.userId, w.userId)))[0]!.terminatedAt !== null
+    }
+    await db.update(mcpSignIns).set({ createdAt: new Date(Date.now() - 3_600_000) }).where(eq(mcpSignIns.id, w.signInId))
+    expect(await ended()).toBe(false)
+    await db.execute(sql`DELETE FROM oauth2_access_tokens WHERE client_id = ${w.clientId}`)
+    // Between a refresh's two writes only the rotated token is there.
+    const rotated = `rt-${id8()}`
+    await db.execute(sql`
+      INSERT INTO oauth2_refresh_tokens (id, token, client_id, authorization_code_id, user_id, scopes, expires_at, created_at, revoked, rotation_replay_expires_at)
+      VALUES (${rotated}, ${rotated}, ${w.clientId}, ${w.clientId}, ${w.userId}, ARRAY['openid'], (now() AT TIME ZONE 'UTC') + interval '1 day', now(), now(), (now() AT TIME ZONE 'UTC') + interval '20 seconds')
+    `)
+    expect(await ended()).toBe(false)
+    await db.execute(sql`UPDATE oauth2_refresh_tokens SET rotation_replay_expires_at = NULL WHERE id = ${rotated}`)
+    expect(await ended()).toBe(true)
+  })
+
+  it(`the member's own key subscribes beside a connection that kept its earlier id`, async () => {
+    const w = await world()
+    const path = `/hooks/own-${id8()}`
+    await subscribe(w, path)
+    const url = `${base}${path}`
+    // As an updated server has it: the id from the member alone, the sign-in known or not.
+    await db.update(eventWebhookSubscriptions).set({ publicId: `sub_earlier`, verifiedAt: null }).where(eq(eventWebhookSubscriptions.clientId, w.clientId))
+    expect((await subscribe(w, path)).result!.id).toBe(`sub_earlier`)
+    expect(at(path).filter((r) => r.json.type === `verification`).at(-1)!.headers[`x-mcp-subscription-id`]).toBe(`sub_earlier`)
+    for (const signInId of [w.signInId, null]) {
+      await db.update(eventWebhookSubscriptions).set({ signInId, publicId: webhookSubscriptionId(w.userId, url, `issue.updated`, {}) }).where(eq(eventWebhookSubscriptions.clientId, w.clientId))
+      const own = await subscribeWebhook({ userId: w.userId, clientId: null, signInId: null, access: FULL_ACCESS }, { name: `issue.updated`, delivery: { mode: `webhook`, url, secret: SECRET } })
+      expect(own.id).toBe(webhookSubscriptionId(`${w.userId}|member`, url, `issue.updated`, {}))
+      await unsubscribeWebhook({ userId: w.userId, clientId: null, signInId: null }, { name: `issue.updated`, delivery: { url } })
+    }
+    expect(await db.select().from(eventWebhookSubscriptions).where(eq(eventWebhookSubscriptions.userId, w.userId))).toHaveLength(1)
   })
 
   it(`refuses a malformed secret, a non-https url, a non-webhook mode with InvalidParams`, async () => {

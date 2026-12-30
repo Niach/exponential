@@ -21,6 +21,7 @@
 // `javascript:` URL or the registration cache at another issuer's slot.
 import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { and, eq } from "drizzle-orm"
+import { getDomain } from "tldts"
 import { mcpOauthClients, type McpOauthClient } from "@/db/schema"
 import type { Context } from "@/lib/trpc"
 import { isPublicHttpsBase } from "@/lib/emcp/upstream/urls"
@@ -35,6 +36,9 @@ export const CIMD_PATH = `/api/mcp-oauth/client.json`
 const CLIENT_NAME = `Exponential`
 
 export class McpOauthError extends Error {}
+
+/** The server names no OAuth provider at all. */
+export class NoOauthProviderError extends McpOauthError {}
 
 export interface Discovery {
   issuer: string
@@ -117,6 +121,30 @@ export function assertEndpointUrl(value: string, serverUrl: string, what: string
   throw new McpOauthError(`the provider's ${what} must be an https:// URL`)
 }
 
+/** A URL's site: its registrable domain (a shared host's customers are sites
+ * of their own), or the bare host for an address or a local name. */
+function siteOf(value: string): string {
+  const { hostname } = new URL(value)
+  return getDomain(hostname, { allowPrivateDomains: true }) ?? hostname
+}
+
+/** The member signs in on one site and the server that gets the access is on
+ *  another: both hosts, to say so first. Null = the same site. */
+export function signInSites(authorizationEndpoint: string, serverUrl: string): { signInAt: string; receiver: string } | null {
+  if (siteOf(authorizationEndpoint) === siteOf(serverUrl)) return null
+  return { signInAt: new URL(authorizationEndpoint).host, receiver: new URL(serverUrl).host }
+}
+
+/** The page a member signs in on belongs to whoever describes it (the
+ * issuer) or to whoever receives its code (the token endpoint). */
+export function assertOneProvider(args: { issuer: string; authorizationEndpoint: string; tokenEndpoint: string }): void {
+  const page = siteOf(args.authorizationEndpoint)
+  if (page === siteOf(args.issuer) || page === siteOf(args.tokenEndpoint)) return
+  throw new McpOauthError(
+    `the sign-in page (${page}) and the server that receives the sign-in (${siteOf(args.tokenEndpoint)}) belong to different providers`
+  )
+}
+
 /** RFC 9728 + RFC 8414 (then OIDC) discovery for `serverUrl`. */
 export async function discover(serverUrl: string): Promise<Discovery> {
   let issuer = new URL(serverUrl).origin
@@ -154,14 +182,14 @@ export async function discover(serverUrl: string): Promise<Discovery> {
       continue
     }
     if (scopes.length === 0) scopes = stringList(doc.scopes_supported)
-    return {
+    const endpoints = {
       issuer,
-      authorizationEndpoint: assertEndpointUrl(
-        authorizationEndpoint,
-        serverUrl,
-        `authorization endpoint`
-      ),
+      authorizationEndpoint: assertEndpointUrl(authorizationEndpoint, serverUrl, `authorization endpoint`),
       tokenEndpoint: assertEndpointUrl(tokenEndpoint, serverUrl, `token endpoint`),
+    }
+    assertOneProvider(endpoints)
+    return {
+      ...endpoints,
       registrationEndpoint:
         typeof doc.registration_endpoint === `string`
           ? assertEndpointUrl(doc.registration_endpoint, serverUrl, `registration endpoint`)
@@ -180,7 +208,7 @@ export async function discover(serverUrl: string): Promise<Discovery> {
       `the authorization server metadata names issuer ${mismatched}, not ${issuer}`
     )
   }
-  throw new McpOauthError(
+  throw new NoOauthProviderError(
     `no OAuth authorization server found for this MCP server (no metadata at ${issuer})`
   )
 }

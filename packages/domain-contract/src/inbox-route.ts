@@ -6,6 +6,10 @@
 // app on its screen. fixtures/inbox-route.json; mirrors: desktop
 // `domain::inbox_route`, iOS `InboxRoute.swift`, Android `domain/InboxRoute.kt`.
 
+import fixture from "../fixtures-runtime/inbox-route.json" with { type: "json" }
+import { DOCK_ICONS } from "./dock"
+import type { NeedsYouRow } from "./needs-you"
+
 export interface InboxRouteRow {
   type: string
   issueId: string | null
@@ -120,4 +124,38 @@ export function sessionTarget(
       : { kind: `session`, sessionId: session.id }
   }
   return { kind: `chat`, chatId: rootId, sessionId: rootId === session.id ? null : session.id }
+}
+
+/** #EXP-2974: the waiting questions and plans over the notifications. */
+export const INBOX_NEEDS_YOU = fixture.needsYou
+
+export interface InboxNeedsYouRow {
+  messageId: string
+  icon: string
+  label: string
+  title: string
+  age: string
+}
+
+/** The section over the notifications of team `teamId`'s inbox (null = every
+ *  team): the newest waiting rows and how many wait in all, null = none.
+ *  `rows` = THE needs-you fold's, newest first; a row's `teamId` null = the
+ *  Assistant's, listed in every team. */
+export function inboxNeedsYou(
+  rows: readonly (Pick<NeedsYouRow, `messageId` | `kind` | `title` | `chat` | `age`> & { teamId: string | null })[],
+  teamId: string | null
+): { count: number; rows: InboxNeedsYouRow[] } | null {
+  const listed = rows.filter((row) => teamId === null || row.teamId === null || row.teamId === teamId)
+  if (listed.length === 0) return null
+  const { copy, max } = INBOX_NEEDS_YOU
+  return {
+    count: listed.length,
+    rows: listed.slice(0, max).map((row) => ({
+      messageId: row.messageId,
+      icon: row.kind === `plan` ? DOCK_ICONS.plan : DOCK_ICONS.question,
+      label: [row.kind === `plan` ? copy.plan : copy.question, row.chat.trim()].filter(Boolean).join(copy.separator),
+      title: row.title,
+      age: row.age,
+    })),
+  }
 }

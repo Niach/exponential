@@ -762,6 +762,7 @@ internal fun AppPackageSurface(
     migrateFrom: String? = null,
     screen: AppEditorViewModel.ScreenRequest,
     onScreen: (screen: String, params: Map<String, String>) -> Unit,
+    onNavigate: AppScreenNavigate? = null,
 ) {
     val projection = remember(envelopeJson) { AppExpress.project(envelopeJson) }
     val projected = projection.getOrNull()
@@ -772,7 +773,7 @@ internal fun AppPackageSurface(
         AppNeedsUpdate(appIcon)
         return
     }
-    AppPackageView(projected.viewJson, appIcon, onOpenTeamSettings, appId, teamId, me, grants, readOnly, migrateFrom, screen, onScreen, express = projected)
+    AppPackageView(projected.viewJson, appIcon, onOpenTeamSettings, appId, teamId, me, grants, readOnly, migrateFrom, screen, onScreen, onNavigate, express = projected)
 }
 
 /** The page-size `copy.needsUpdate` (#VAPP-251). */
@@ -788,6 +789,10 @@ private fun AppNeedsUpdate(appIcon: ImageVector) {
     }
 }
 
+/** `app_navigate` in the run view: the screen on show and the asked one,
+ *  each its template and params as resolved. */
+internal typealias AppScreenNavigate = (shown: Pair<String, Map<String, String>>, target: Pair<String, Map<String, String>>) -> Unit
+
 /** One package on the app host (`applyTemplate`): its default template
  *  (`Apps.previewTemplate`), or with `screens` (VAPP-218) the resolved
  *  screen's template with `{params}`, the phone tab bar under it (phones
@@ -795,7 +800,7 @@ private fun AppNeedsUpdate(appIcon: ImageVector) {
  *  refuses (applied, no surface) = the page-size `copy.needsUpdate` alone;
  *  the validator's issues go to the log. */
 @Composable
-private fun AppPackageView(
+internal fun AppPackageView(
     packageJson: String,
     appIcon: ImageVector,
     onOpenTeamSettings: (teamId: String, section: String) -> Unit,
@@ -807,6 +812,7 @@ private fun AppPackageView(
     migrateFrom: String? = null,
     screen: AppEditorViewModel.ScreenRequest,
     onScreen: (screen: String, params: Map<String, String>) -> Unit,
+    onNavigate: AppScreenNavigate? = null,
     express: AppExpress.Projected? = null,
 ) {
     val parsed = remember(packageJson) { runCatching { JsonValue.parse(packageJson) }.getOrNull() }
@@ -820,9 +826,15 @@ private fun AppPackageView(
     // #VAPP-230: the upstream reads' answers (the "Connect <server>" banners).
     val upstreams = remember { AppUpstreamAnswers() }
     val latestScreen by rememberUpdatedState(onScreen)
+    // #FEED-421: the run view opens an `app_navigate` over the shown screen.
+    val latestNavigate by rememberUpdatedState { target: NavigateTarget ->
+        val next = parsed?.let { Screens.resolve(it, target.screen, target.params) }
+        if (onNavigate == null || resolved == null || next == null) onScreen(target.screen, target.params)
+        else onNavigate(resolved.screen to resolved.params, next.screen to next.params)
+    }
     val navigateToScreen: (NavigateTarget) -> Boolean = remember {
         { target ->
-            latestScreen(target.screen, target.params)
+            latestNavigate(target)
             true
         }
     }
@@ -837,7 +849,6 @@ private fun AppPackageView(
         readOnly = readOnly,
         upstreams = upstreams,
         migrateFrom = migrateFrom,
-        // VAPP-218: `app_navigate` replaces the request (screen + params).
         navigate = if (screens.isEmpty()) null else navigateToScreen,
         express = express,
     )

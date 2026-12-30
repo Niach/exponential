@@ -150,6 +150,8 @@ pub enum Speaks {
     Coming { percent: u8, bytes: u64 },
     /// What speech still has to fetch waits for this much free space.
     NoRoom(String),
+    /// Nor can it hear: Windows lacks this part.
+    Needs(etalk_crispasr::windows_parts::Missing),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

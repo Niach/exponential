@@ -518,6 +518,7 @@ mismatch deletes the file and the voice backs off (1 min doubling to 1 h).
 | Qwen3-TTS 12 Hz tokenizer (codec), F16 GGUF | cstr/qwen3-tts-tokenizer-12hz-GGUF @ 344e279 | Apache-2.0 | Hugging Face | all three |
 | NEW-78: CrispASR CPU-only runtime (`libcrispasr` + ggml; on Linux with libgomp (GCC Runtime Library Exception), OpenBLAS (BSD-3-Clause), libgfortran (GCC Runtime Library Exception) and libquadmath (LGPL-2.1)) | v0.8.55 release assets | MIT (+ the listed) | github.com/CrispStrobe/CrispASR releases | Linux x86_64 and Windows x86_64 without a GPU driver, for push to talk only |
 | NEW-78: GNU OpenMP runtime `libgomp.so.1` (inside every Linux CrispASR archive, CUDA, Vulkan and CPU-only; unmodified, from Ubuntu 22.04's `gcc-12`) | as built into CrispASR v0.8.55 | GPL-3.0-or-later WITH GCC-exception-3.1 (GCC Runtime Library Exception); corresponding source: `apt-get source gcc-12`, gcc.gnu.org, or the CrispASR maintainers (their `THIRD_PARTY_NOTICES.txt`) | github.com/CrispStrobe/CrispASR releases | Linux x86_64 only |
+| ARC-44: Microsoft Visual C++ runtime: `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`, `vcomp140.dll` | the newest `VC\Redist\MSVC` of the build machine (the build prints it) | Microsoft Software License Terms for Visual Studio, Distributable Code: "any of the files within … `VC\redist`" but `debug_nonredist` (learn.microsoft.com/visualstudio/releases/2022/redistribution, read 2026-12-29); unmodified, with an app of our own, under terms that protect them | SHIPPED inside `ARC-Setup.exe`, beside `exponential.exe` (`packaging/vc-runtime.ps1`) | Windows x86_64 only |
 | NEW-78: Parakeet TDT 0.6B v3 (NVIDIA), Q8_0 GGUF | cstr/parakeet-tdt-0.6b-v3-GGUF @ dff69b0 | **CC BY 4.0** (attribution + "converted and quantised by cstr" in the notices) | Hugging Face | all three |
 | NEW-78: Silero VAD v6.2, ggml | ggml-org/whisper-vad @ 9ffd54a | MIT | Hugging Face | all three |
 
@@ -555,7 +556,8 @@ down; both wait on the worker's lock (`etalk::SpeechClient::remove_voice_data`,
 The built-in reference clips (`apps/desktop/crates/etalk-engine/assets/`, in the
 binary, ~0.9 MB) are our own output of Qwen3-TTS 0.6B CustomVoice
 (Apache-2.0), preset speaker `ryan`; no person's voice is in them (see the
-README there). A member's own reference clip never leaves the voice device.
+README there). A member's own reference clip is stored on their Exponential server and used on
+the voice device.
 
 ### Determination (2026-10-26)
 

@@ -6,7 +6,7 @@
 // only sees native arguments (bytes as base64 `data`).
 //
 // USER ACTIVATION: browsers open pickers, the share sheet and the print dialog
-// only within a user gesture. App UI must call through the broker inside the
+// only within a user gesture. App UI must call them inside the
 // click's task (no awaited network round trip before the call); a picker opened
 // without one answers `failed: …` (never hangs).
 

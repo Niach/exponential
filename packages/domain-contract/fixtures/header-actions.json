@@ -62,7 +62,7 @@
   ],
   "menuCases": [
     {"name": "a board: no new issue, no Move to folder (the tree's own)", "entries": ["new-issue", "separator", "copy-link", "move", "separator", "settings", "separator", "archive"], "expected": ["copy-link", "separator", "settings", "separator", "archive"]},
-    {"name": "a team's … without New", "entries": ["new", "new-folder", "separator", "settings"], "expected": ["new-folder", "separator", "settings"]},
+    {"name": "a team's … without New", "entries": ["new", "new-folder", "design-systems", "separator", "settings"], "expected": ["new-folder", "design-systems", "separator", "settings"]},
     {"name": "#EXP-2239: an agent chat's … keeps New conversation after Compact (no + any more)", "entries": ["linkIssue", "separator", "compact", "newConversation", "separator", "settings"], "expected": ["linkIssue", "separator", "compact", "newConversation", "separator", "settings"]},
     {"name": "nothing left = no button", "entries": ["new-issue"], "expected": []}
   ]

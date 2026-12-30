@@ -1,0 +1,70 @@
+name: git-helper-windows
+
+# #EXP-2932: git's `exp://` helper on Windows. The app and the CLI install a
+# script that Git for Windows runs with its own `sh`; no Linux job can tell
+# whether that works. On windows-latest, with the runner's real git against
+# the stand-in server of git-remote-exp's tests: push, clone and fetch through
+# the installed helper, with the small test program, the real `exponential`
+# and the real desktop app (a program without a console) behind it, and the
+# helper found by the app's own git, its children and its sessions.
+# Not part of `gate`. A hosted PR reaches this mirror as a branch push.
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: ['exp/**']
+    paths:
+      - ".github/workflows/git-helper-windows.yml"
+      - "apps/desktop/crates/git-remote-exp/**"
+      - "apps/desktop/crates/ecode/src/exp_git.rs"
+      - "apps/desktop/crates/ecode/src/git.rs"
+      - "apps/desktop/crates/coding/src/ecode_helper.rs"
+      - "apps/desktop/crates/coding/tests/git_helper_windows.rs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: git-helper-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: github git helper windows (${{ matrix.part }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The helper alone + found by the app's git; then each real program.
+        part: [helper, exponential, exp-desktop]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+          workspaces: apps/desktop
+          key: windows-check
+          # The seed (seed-rust-caches-windows-macos.yml) has another job id.
+          add-job-id-key: 'false'
+      - uses: ./.github/actions/cargo-fetch
+      - name: Push, clone, fetch (the helper alone)
+        if: matrix.part == 'helper'
+        shell: bash
+        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p git-remote-exp -- the_installed_helper a_worktree_fetch the_windows_script
+      - name: Found by the app's git, its children and its sessions
+        if: ${{ !cancelled() && matrix.part == 'helper' }}
+        shell: bash
+        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --test git_helper_windows
+      - name: Push, clone, fetch (the real program behind the helper)
+        if: matrix.part != 'helper'
+        shell: bash
+        env:
+          PROGRAM: ${{ matrix.part }}
+        run: |
+          package=exp-cli
+          if [ "$PROGRAM" = exp-desktop ]; then package=app; fi
+          cargo build --locked --manifest-path apps/desktop/Cargo.toml -p "$package" --bin "$PROGRAM"
+          EXP_TEST_HELPER_PROGRAM="$(cygpath -w "$PWD/apps/desktop/target/debug/$PROGRAM.exe")" \
+            cargo test --locked --manifest-path apps/desktop/Cargo.toml -p git-remote-exp --test roundtrip -- the_installed_helper a_worktree_fetch

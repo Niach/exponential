@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use arc_proto::frame::{self, Close, Hello, Kind, Reassembler};
 use arc_proto::identity::{self, IdentityRecord};
 use arc_proto::local::{Local, Screen, Settings};
-use arc_proto::noise::{HandshakePayload, Initiator, Responder, PATTERN, PROLOGUE};
+use arc_proto::noise::{HandshakePayload, Initiator, Responder, WaitsFor, PATTERN, PROLOGUE};
 use arc_proto::pairing::{self, QrLink};
 use arc_proto::relay::{forwards, kind_forwards, Direction, Envelope};
 use arc_proto::sealed::{AgentOption, AppItem, Command, Event, GlanceItem, Priority, Sealed, State, VoiceItem};
@@ -245,7 +245,8 @@ fn handshake() -> Handshake {
             &HandshakePayload {
                 ed25519_pk: ep_pk,
                 cert: None,
-                waits_for: None,
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: false,
             }
             .encode(),
             &mut buf,
@@ -258,7 +259,8 @@ fn handshake() -> Handshake {
             &HandshakePayload {
                 ed25519_pk: arc_pk,
                 cert: None,
-                waits_for: None,
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: false,
             }
             .encode(),
             &mut buf,
@@ -275,7 +277,7 @@ fn handshake() -> Handshake {
     }
 
     // msg3 with what a newer ARC puts into its payload (amendments 30).
-    let msg3_with = |payload: &[u8], waits_for: Option<u32>| -> Value {
+    let msg3_with = |payload: &[u8], waits_for: WaitsFor| -> Value {
         let mut si = snow_state(&arc, &arc_e, true);
         let (mut buf, mut pl) = ([0u8; 1024], [0u8; 1024]);
         si.write_message(&[], &mut buf).unwrap();
@@ -286,17 +288,61 @@ fn handshake() -> Handshake {
         let b = r.read_msg3(&buf[..n], |p| p.ed25519_pk == arc_pk).unwrap();
         assert_eq!(b.peer.waits_for, waits_for);
         assert_eq!((b.transport.recv.key(), b.transport.send.key()), (k1, k2));
-        json!({ "waits_for": waits_for, "msg3_payload": h(payload), "msg3": h(&buf[..n]), "handshake_hash": h(b.handshake_hash) })
+        with_key_3(
+            json!({ "msg3_payload": h(payload), "msg3": h(&buf[..n]), "handshake_hash": h(b.handshake_hash) }),
+            waits_for,
+        )
     };
-    let waits = HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: Some(7) }.encode();
+    let waits = HandshakePayload {
+        ed25519_pk: arc_pk,
+        cert: None,
+        waits_for: WaitsFor::Turn(7),
+        sealed_screens: false,
+    }
+    .encode();
     let (i, _) = Initiator::start_with_ephemeral(&arc, None, &arc_e).unwrap();
-    let (ours, _) = i.waits_for(7).read_msg2(&msg2, |_| true).unwrap();
-    let with_waits = msg3_with(&waits, Some(7));
+    let (ours, _) = i.waits_for(WaitsFor::Turn(7)).read_msg2(&msg2, |_| true).unwrap();
+    let with_waits = msg3_with(&waits, WaitsFor::Turn(7));
     assert_eq!(with_waits["msg3"], h(&ours));
-    // One more key than a decoder knows: `4: "a"`.
+    let nothing = HandshakePayload {
+        ed25519_pk: arc_pk,
+        cert: None,
+        waits_for: WaitsFor::Nothing,
+        sealed_screens: false,
+    }
+    .encode();
+    // One more key than a decoder knows: `5: "a"`.
     let mut later = waits.clone();
     later[0] += 1;
-    later.extend([0x04, 0x61, b'a']);
+    later.extend([0x05, 0x61, b'a']);
+
+    // Amendments 31: both sides say so, the ARC in msg3 and the endpoint in msg2.
+    let (i, _) = Initiator::start_with_ephemeral(&arc, None, &arc_e).unwrap();
+    let (r, msg2_31) =
+        Responder::respond_sealing_screens_with_ephemeral(&ep, None, &msg1, &ep_e).unwrap();
+    let (msg3_31, a31) = i.sealed_screens().read_msg2(&msg2_31, |_| true).unwrap();
+    let b31 = r.read_msg3(&msg3_31, |_| true).unwrap();
+    assert!(a31.peer.sealed_screens && b31.peer.sealed_screens);
+    assert_eq!(
+        a31.transport.send.key(),
+        k1,
+        "the payloads don't change the keys"
+    );
+    let ability = |ed25519_pk| {
+        h(HandshakePayload {
+            ed25519_pk,
+            cert: None,
+            waits_for: WaitsFor::Unsaid,
+            sealed_screens: true,
+        }
+        .encode())
+    };
+    let sealed_screens = json!({
+        "description": "Amendments 31 (#ARC-115): the same handshake when both sides know key 4 (uint, a bit field). Bit 0 in msg3 = the ARC takes screens as sealed SCREEN; in msg2 = the endpoint sends them only so to such an ARC, which then refuses plain DISPLAY. Other bits, and a value that is no uint, are ignored. k1 and k2 stay the same.",
+        "msg2_payload": ability(ep_pk), "msg2": h(&msg2_31),
+        "msg3_payload": ability(arc_pk), "msg3": h(&msg3_31),
+        "handshake_hash": h(b31.handshake_hash),
+    });
 
     let json = json!({
         "description": "Noise_XX_25519_ChaChaPoly_BLAKE2b, prologue \"arc/noise/v1\", ARC = initiator (docs/proto.md#handshake). Static keys = X25519 form of the ed25519 seeds; ephemerals fixed (test only). msg2/msg3 payloads = CBOR {1: ed25519_pk} (no cert). k1 = ARC -> endpoint, k2 = endpoint -> ARC (raw Split, 32 B each).",
@@ -313,15 +359,17 @@ fn handshake() -> Handshake {
             "ephemeral_sk": h(ep_e),
         },
         "msg1": h(&msg1),
-        "msg2_payload": h(HandshakePayload { ed25519_pk: ep_pk, cert: None, waits_for: None }.encode()),
+        "msg2_payload": h(HandshakePayload { ed25519_pk: ep_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false }.encode()),
         "msg2": h(&msg2),
-        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: None }.encode()),
+        "msg3_payload": h(HandshakePayload { ed25519_pk: arc_pk, cert: None, waits_for: WaitsFor::Unsaid, sealed_screens: false }.encode()),
         "msg3": h(&msg3),
         "msg3_variants": {
-            "description": "Amendments 30 (#ARC-109): the same handshake with more in msg3's payload. Key 3 (uint) = the turn the ARC still waits for the answer to; without it (msg3 above) nothing sent before is sent again. An unknown key (here 4) is ignored. k1 and k2 stay the same.",
+            "description": "Amendments 30 (#ARC-109): the same handshake with more in msg3's payload. Key 3 (uint) = the turn the ARC still waits for the answer to, null = for none; the agent works on. Without it (msg3 above; an older ARC, or one that just restarted) an unanswered turn ends. `waits_for` is there exactly when key 3 is. An unknown key (here 5) is ignored. k1 and k2 stay the same.",
             "waits_for": with_waits,
-            "waits_for_and_unknown_key": msg3_with(&later, Some(7)),
+            "waits_for_nothing": msg3_with(&nothing, WaitsFor::Nothing),
+            "waits_for_and_unknown_key": msg3_with(&later, WaitsFor::Turn(7)),
         },
+        "sealed_screens": sealed_screens,
         "handshake_hash": h(a.handshake_hash),
         "k1": h(k1),
         "k2": h(k2),
@@ -783,6 +831,22 @@ fn cbor() -> Value {
         );
         b
     };
+    // Amendments 31: a DISPLAY message as it is, here the longest one too.
+    let longest = vec![0x5a; arc_proto::sealed::MAX_SCREEN];
+    assert_eq!(
+        1 + longest.len() + arc_proto::transport::OVERHEAD,
+        arc_proto::frame::MAX_MESSAGE
+    );
+    assert!(Sealed::Screen(vec![0; longest.len() + 1]).encode().is_err());
+    assert_eq!(
+        Sealed::decode(&Sealed::Screen(longest.clone()).encode().unwrap()).unwrap(),
+        Sealed::Screen(longest)
+    );
+    let screens = vec![sealed(
+        "screen",
+        json!({"message": "010203"}),
+        Sealed::Screen(vec![1, 2, 3]),
+    )];
     let ignored = vec![
         json!({ "name": "unknown_type", "plaintext": h([0x7e, 0x01, 0x02]) }),
         json!({ "name": "unknown_event_t", "plaintext": h(unknown_event) }),
@@ -991,22 +1055,23 @@ fn cbor() -> Value {
         ignored_screen("display_refresh_screen_too_large", refresh_sized(368, 1025, false)),
     ];
 
-    let env = |name: &str, kind: Kind, bytes: Vec<u8>| -> Value {
-        let e = Envelope { arc_pk, kind, bytes };
+    let env = |name: &str, kind: Kind, bytes: Vec<u8>, screen: bool| -> Value {
+        let e = Envelope { arc_pk, kind, bytes, screen };
         let b = e.encode().unwrap();
         assert_eq!(Envelope::decode(&b).unwrap(), e);
-        json!({ "name": name, "arc_pk": h(arc_pk), "kind": kind.to_u8(), "channel": format!("{:?}", e.channel()).to_lowercase(), "bytes": h(&e.bytes), "envelope": h(b) })
+        json!({ "name": name, "arc_pk": h(arc_pk), "kind": kind.to_u8(), "channel": format!("{:?}", e.channel()).to_lowercase(), "bytes": h(&e.bytes), "screen": screen, "envelope": h(b) })
     };
     let relay = vec![
-        env("handshake", Kind::Handshake, seq32(0x80).to_vec()),
-        env("sealed", Kind::Sealed, (0..30u8).collect()),
-        env("sealed_audio", Kind::SealedAudio, (0..40u8).collect()),
+        env("handshake", Kind::Handshake, seq32(0x80).to_vec(), false),
+        env("sealed", Kind::Sealed, (0..30u8).collect(), false),
+        env("sealed_screen", Kind::Sealed, (0..30u8).collect(), true),
+        env("sealed_audio", Kind::SealedAudio, (0..40u8).collect(), false),
     ];
 
     // Amendments 7: LOCAL and DISPLAY across the relay, with the phone's
     // allowlist (`forward`). The dropped cases are there to be replayed too.
     let plain = |name: &str, direction: Direction, kind: Kind, bytes: Vec<u8>| -> Value {
-        let e = Envelope { arc_pk, kind, bytes };
+        let e = Envelope { arc_pk, kind, bytes, screen: false };
         let b = e.encode().unwrap();
         assert_eq!(Envelope::decode(&b).unwrap(), e);
         let forward = kind_forwards(kind, direction)
@@ -1154,7 +1219,10 @@ fn cbor() -> Value {
     let payload = |name: &str, p: HandshakePayload| -> Value {
         let b = p.encode();
         assert_eq!(HandshakePayload::decode(&b).unwrap(), p);
-        json!({ "name": name, "ed25519_pk": h(p.ed25519_pk), "cert": p.cert.as_ref().map(h), "waits_for": p.waits_for, "payload": h(b) })
+        with_key_3(
+            json!({ "name": name, "ed25519_pk": h(p.ed25519_pk), "cert": p.cert.as_ref().map(h), "sealed_screens": p.sealed_screens, "payload": h(b) }),
+            p.waits_for,
+        )
     };
     let payloads = vec![
         payload(
@@ -1162,7 +1230,8 @@ fn cbor() -> Value {
             HandshakePayload {
                 ed25519_pk: ep_pk,
                 cert: None,
-                waits_for: None,
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: false,
             },
         ),
         payload(
@@ -1170,7 +1239,8 @@ fn cbor() -> Value {
             HandshakePayload {
                 ed25519_pk: ep_pk,
                 cert: Some(b"cert".to_vec()),
-                waits_for: None,
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: false,
             },
         ),
         payload(
@@ -1178,7 +1248,26 @@ fn cbor() -> Value {
             HandshakePayload {
                 ed25519_pk: ep_pk,
                 cert: Some(b"cert".to_vec()),
-                waits_for: Some(300),
+                waits_for: WaitsFor::Turn(300),
+                sealed_screens: false,
+            },
+        ),
+        payload(
+            "sealed_screens",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Unsaid,
+                sealed_screens: true,
+            },
+        ),
+        payload(
+            "waits_for_nothing",
+            HandshakePayload {
+                ed25519_pk: ep_pk,
+                cert: Some(b"cert".to_vec()),
+                waits_for: WaitsFor::Nothing,
+                sealed_screens: false,
             },
         ),
     ];
@@ -1188,6 +1277,7 @@ fn cbor() -> Value {
         "commands": commands,
         "events": events,
         "audio": audio,
+        "screens": screens,
         "ignored": ignored,
         "local": locals,
         "local_lenient": local_lenient,
@@ -1195,6 +1285,16 @@ fn cbor() -> Value {
         "relay_plain": relay_plain,
         "handshake_payloads": payloads,
     })
+}
+
+/// `waits_for` in a vector is there exactly when key 3 is.
+fn with_key_3(mut vector: Value, waits_for: WaitsFor) -> Value {
+    match waits_for {
+        WaitsFor::Unsaid => {}
+        WaitsFor::Nothing => vector["waits_for"] = Value::Null,
+        WaitsFor::Turn(turn) => vector["waits_for"] = json!(turn),
+    }
+    vector
 }
 
 fn pairing_vectors(hs: &Handshake) -> Value {

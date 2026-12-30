@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react"
 import type * as React from "react"
+import type { IconConcept } from "@exp/icons"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { inArray, useLiveQuery } from "@tanstack/react-db"
 import type { App, Board, Device, Issue, SyncedRepository } from "@/db/schema"
 import {
   appCollection,
+  designSystemCollection,
   deviceCollection,
   issueCollection,
   repositoryCollection,
@@ -22,7 +24,8 @@ import {
   type MenuEntry,
   type MenuSessionProps,
 } from "@exp/ui"
-import { repositoryName, SIDEBAR_TREE_COPY, sidebarTeams } from "@exp/domain-contract/sidebar-tree"
+import { DESIGN_SYSTEM_PAGES_COPY } from "@exp/domain-contract/design-system-pages"
+import { repositoryName, SIDEBAR_DESIGN_SYSTEM_GLYPH, SIDEBAR_TREE_COPY, sidebarTeams } from "@exp/domain-contract/sidebar-tree"
 import { NEEDS_YOU_COPY } from "@exp/domain-contract/needs-you"
 import { CHATS_COPY } from "@exp/domain-contract/chats"
 import type { Team } from "@/db/schema"
@@ -99,6 +102,7 @@ const TAB_MENU_KIND = `work-tab`
 const NewRunIcon = conceptIcon(`nav-home`)
 const DeviceDefaultIcon = conceptIcon(`ui-device-default`)
 const RepositoryIcon = conceptIcon(`action-repository`)
+const DesignSystemIcon = conceptIcon(SIDEBAR_DESIGN_SYSTEM_GLYPH as IconConcept)
 
 /** The page tabs' leads + titles: the sidebar's nav entries. */
 const PAGE_CHIPS: Record<WorkTabPage, { icon: React.ComponentType<{ className?: string }>; title: string }> = {
@@ -212,6 +216,23 @@ export function WorkTabsStrip({
   const appsById = useMemo(
     () => new Map(((appRows ?? []) as App[]).filter((row) => !row.deletedAt).map((row) => [row.id, row])),
     [appRows]
+  )
+  const designSystemIds = useMemo(
+    () => [...new Set(state.tabs.flatMap((tab) => (tab.kind === `design-system` ? [tab.designSystemId] : [])))].sort(),
+    [state.tabs]
+  )
+  const { data: designSystemRows } = useLiveQuery(
+    (query) =>
+      designSystemIds.length > 0
+        ? query
+            .from({ d: designSystemCollection })
+            .where(({ d }) => inArray(d.id, designSystemIds))
+            .select(({ d }) => ({ id: d.id, name: d.name }))
+        : undefined
+  )
+  const designSystemNames = useMemo(
+    () => new Map(((designSystemRows ?? []) as { id: string; name: string }[]).map((row) => [row.id, row.name])),
+    [designSystemRows]
   )
   const repositoryIds = useMemo(
     () =>
@@ -344,6 +365,14 @@ export function WorkTabsStrip({
             repositoriesById.get(tab.repositoryId)?.slug === path.repoSlug &&
             tabTeamSlug(tab) === path.teamSlug
           )
+        case `design-systems`:
+          return tab.kind === `design-systems` && tabTeamSlug(tab) === path.teamSlug
+        case `design-system`:
+          return (
+            tab.kind === `design-system` &&
+            tab.designSystemId === path.designSystemId &&
+            tabTeamSlug(tab) === path.teamSlug
+          )
       }
     })
     return match ? tabKey(match) : null
@@ -422,6 +451,28 @@ export function WorkTabsStrip({
           title: repository ? repositoryName(repository.fullName) : null,
           lead: repository ? (
             <RepositoryIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <LiveDot tone="muted" />
+          ),
+        }
+      }
+      case `design-systems`:
+        return {
+          key,
+          tab,
+          identifier: null,
+          title: DESIGN_SYSTEM_PAGES_COPY.title,
+          lead: <DesignSystemIcon className="size-3.5 shrink-0 text-muted-foreground" />,
+        }
+      case `design-system`: {
+        const name = designSystemNames.get(tab.designSystemId)
+        return {
+          key,
+          tab,
+          identifier: null,
+          title: name ?? null,
+          lead: name !== undefined ? (
+            <DesignSystemIcon className="size-3.5 shrink-0 text-muted-foreground" />
           ) : (
             <LiveDot tone="muted" />
           ),

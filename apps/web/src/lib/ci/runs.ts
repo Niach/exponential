@@ -19,7 +19,7 @@
 import { linkedTrainId } from "@/lib/merge-train/commit-checks"
 import { createHash, randomBytes } from "node:crypto"
 import { TRPCError } from "@trpc/server"
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm"
 import { ciEnabled } from "@/lib/ci/enabled"
 import { WAITING_JOB_KEY } from "@/lib/ci/waiting-job"
 import { isOwnersDevice, keepsSecrets, ownersDevice, secretsOf } from "@/lib/ci/owner-devices"
@@ -562,10 +562,24 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   return { started: true, runId }
 }
 
+/** The run, under its lock, with its team and repository kept from being
+ *  deleted until `tx` ends; null = gone. A delete takes their rows first and
+ *  then cascades to the run's jobs in an order of its own (#EXP-2963): it
+ *  waits here, before either side holds a job. */
+async function lockRun(tx: Tx, runId: string): Promise<CiRun | null> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ci_run:` + runId}))`)
+  const [run] = await tx.select().from(ciRuns).where(eq(ciRuns.id, runId)).limit(1)
+  if (!run) return null
+  // The team first: its delete cascades to the repository.
+  const team = await tx.select({ id: teams.id }).from(teams).where(eq(teams.id, run.teamId)).for(`key share`)
+  const repo = await tx.select({ id: repositories.id }).from(repositories).where(eq(repositories.id, run.repositoryId)).for(`key share`)
+  return team.length > 0 && repo.length > 0 ? run : null
+}
+
 /** Takes the waiting job off run `runId`; false = it no longer waits
  *  (cancelled, ended, or another instance planned it). */
 async function takeWaitingJob(tx: Tx, runId: string): Promise<boolean> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ci_run:` + runId}))`)
+  if (!(await lockRun(tx, runId))) return false
   const taken = await tx
     .delete(ciJobs)
     .where(and(eq(ciJobs.runId, runId), eq(ciJobs.key, WAITING_JOB_KEY), eq(ciJobs.status, `queued`)))
@@ -608,11 +622,14 @@ async function supersedeWaitingRuns(runId: string): Promise<void> {
  *  whether they wait because none of its runners is online or switched on. */
 async function markWaiting(teamId: string, now: Date = new Date()): Promise<void> {
   const queued = and(eq(ciJobs.teamId, teamId), eq(ciJobs.provider, OWN_CI), eq(ciJobs.status, `queued`))
+  // #EXP-2963: a job that is being changed right now is passed over (the next
+  // tick marks it): waiting for it while holding others could deadlock.
+  const free = (where: SQL | undefined) => inArray(ciJobs.id, db.select({ id: ciJobs.id }).from(ciJobs).where(where).for(`update`, { skipLocked: true }))
   if ((await runnerStanding(teamId, now)).state === `away`) {
     await db
       .update(ciJobs)
       .set({ heldReason: OFFLINE, heldBy: null, heldDeviceId: null })
-      .where(and(queued, sql`${ciJobs.heldReason} IS DISTINCT FROM ${OFFLINE}`))
+      .where(free(and(queued, sql`${ciJobs.heldReason} IS DISTINCT FROM ${OFFLINE}`)))
     return
   }
   // #EXP-2866: a job with secrets waits for an owner's device.
@@ -631,12 +648,12 @@ async function markWaiting(teamId: string, now: Date = new Date()): Promise<void
     await db
       .update(ciJobs)
       .set({ heldReason: OWNER, heldBy: null, heldDeviceId: null })
-      .where(and(queued, inArray(ciJobs.id, forOwners), sql`${ciJobs.heldReason} IS DISTINCT FROM ${OWNER}`))
+      .where(free(and(queued, inArray(ciJobs.id, forOwners), sql`${ciJobs.heldReason} IS DISTINCT FROM ${OWNER}`)))
   }
   await db
     .update(ciJobs)
     .set({ heldReason: null })
-    .where(and(queued, inArray(ciJobs.heldReason, [OFFLINE, OWNER]), ne(ciJobs.key, WAITING_JOB_KEY), forOwners.length > 0 ? notInArray(ciJobs.id, forOwners) : undefined))
+    .where(free(and(queued, inArray(ciJobs.heldReason, [OFFLINE, OWNER]), ne(ciJobs.key, WAITING_JOB_KEY), forOwners.length > 0 ? notInArray(ciJobs.id, forOwners) : undefined)))
 }
 
 /** The team's queued jobs that get secrets now (#EXP-2866). */
@@ -740,7 +757,7 @@ async function planWaitingRun(run: CiRun, spec: CiJobSpec): Promise<`planned` | 
  *  (`started`) have written theirs: never before, or a few finished rows
  *  would read as a green commit. One that is a planned run's own (a broken
  *  file, a job of that name) stays. */
-async function endWaitingRow(run: CiRun, started: string[]): Promise<void> {
+async function endWaitingRow(run: Pick<CiRun, `repositoryId` | `sha` | `pullRequestId`>, started: string[]): Promise<void> {
   const planned = started.length > 0 ? await db.select({ name: ciRuns.name, error: ciRuns.error }).from(ciRuns).where(inArray(ciRuns.id, started)) : []
   const jobs = started.length > 0 ? await db.select({ check: ciJobs.check }).from(ciJobs).where(inArray(ciJobs.runId, started)) : []
   const own = planned.some((row) => row.error && pipelineCheckName(row.name) === PIPELINE_CHECK) || jobs.some((job) => job.check === PIPELINE_CHECK)
@@ -756,29 +773,93 @@ async function endWaitingRow(run: CiRun, started: string[]): Promise<void> {
   mergeTrainEdge({ repositoryId: run.repositoryId })
 }
 
-let planning: Promise<unknown> | null = null
+/** Longer than planning a commit takes once its first pipeline is written. */
+const PLANNING_MAX_MS = 5 * 60_000
 
-/** Plans what waits, in the background, one pass at a time: a read asks a
- *  device and may take a minute, which the clock never waits for. */
-function planWaiting(): void {
-  planning ??= planWaitingRuns()
-    .catch((err: unknown) => console.error(`[ci] planning waiting runs failed`, err))
-    .finally(() => (planning = null))
-}
-
-/** A runner was switched on: its teams' waiting work starts now. */
-export async function runnerBack(): Promise<void> {
-  try {
-    await markAllWaiting(new Date())
-    await dispatchQueued()
-  } catch (err) {
-    console.error(`[ci] dispatch failed`, err)
+/** #EXP-2964: `pipeline` rows whose waiting job is gone. Planning takes that
+ *  job in its transaction and ends the row only once every run has reported
+ *  (`endWaitingRow`). Stopped in between (a restart, a failed write), nothing
+ *  else ended it: the commit and its PR stayed pending for good. So the runs
+ *  there report again and the row goes. → the commits it was ended on. */
+export async function endLostWaits(scope: { teamId?: string } = {}, now: Date = new Date()): Promise<number> {
+  const lost = (table: typeof commitChecks | typeof pullRequestChecks) => {
+    // The job our row links to (`ciRunUrl`); another provider's row has none.
+    const jobId = sql`substring(${table.detailsUrl} from '/ci/[0-9a-f-]{36}[?]job=([0-9a-f-]{36})$')::uuid`
+    return and(eq(table.name, PIPELINE_CHECK), ne(table.status, `completed`), sql`${jobId} IS NOT NULL`, sql`NOT EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.id} = ${jobId})`)
   }
-  planWaiting()
+  const onCommits = await db
+    .select({ repositoryId: commitChecks.repositoryId, sha: commitChecks.sha })
+    .from(commitChecks)
+    .innerJoin(repositories, eq(repositories.id, commitChecks.repositoryId))
+    .where(and(lost(commitChecks), scope.teamId ? eq(repositories.teamId, scope.teamId) : undefined))
+    .limit(100)
+  const onPrs = await db
+    .select({ repositoryId: pullRequests.repositoryId, sha: pullRequestChecks.headSha, pullRequestId: pullRequests.id })
+    .from(pullRequestChecks)
+    .innerJoin(pullRequests, eq(pullRequests.id, pullRequestChecks.pullRequestId))
+    .where(and(lost(pullRequestChecks), inArray(pullRequests.state, [`open`, `draft`]), scope.teamId ? eq(pullRequests.teamId, scope.teamId) : undefined))
+    .limit(100)
+  const commits = new Map([...onCommits, ...onPrs].map((row) => [`${row.repositoryId} ${row.sha}`, row]))
+  let ended = 0
+  for (const { repositoryId, sha } of commits.values()) {
+    try {
+      const at = await db
+        .select()
+        .from(ciRuns)
+        .where(and(eq(ciRuns.repositoryId, repositoryId), eq(ciRuns.sha, sha), eq(ciRuns.provider, OWN_CI)))
+        .orderBy(desc(ciRuns.number))
+      const ids = at.map((run) => run.id)
+      // Maybe still being planned, by this instance or another.
+      const [recent] = ids.length === 0 ? [] : await db
+        .select({ id: ciJobs.id })
+        .from(ciJobs)
+        .where(and(inArray(ciJobs.runId, ids), gt(ciJobs.createdAt, new Date(now.getTime() - PLANNING_MAX_MS))))
+        .limit(1)
+      if (recent) continue
+      // The newest run of each pipeline; a cancelled one's rows stay as they are.
+      const newest = new Map<string, CiRun>()
+      for (const run of at) {
+        const key = `${run.trigger} ${run.pullRequestId} ${run.name}`
+        if (!newest.has(key)) newest.set(key, run)
+      }
+      for (const run of newest.values()) if (run.conclusion !== `cancelled`) await reportRun(run.id, { all: true, keepPipeline: true })
+      const prs = onPrs.filter((row) => row.repositoryId === repositoryId && row.sha === sha).map((row) => row.pullRequestId)
+      for (const pullRequestId of prs.length > 0 ? prs : [null]) await endWaitingRow({ repositoryId, sha, pullRequestId }, ids)
+      ended++
+    } catch (err) {
+      console.error(`[ci] ending the lost wait at ${sha} failed`, err)
+    }
+  }
+  return ended
 }
 
-async function markAllWaiting(now: Date): Promise<void> {
-  for (const teamId of await teamsWithQueuedJobs()) await markWaiting(teamId, now)
+const planning = new Map<string | undefined, Promise<unknown>>()
+
+/** Plans what waits (of one team, or of all), in the background, one pass of
+ *  a kind at a time: a read asks a device and may take a minute, which the
+ *  clock never waits for. */
+function planWaiting(teamId?: string): void {
+  if (planning.has(teamId)) return
+  planning.set(
+    teamId,
+    planWaitingRuns({ teamId })
+      .then(() => endLostWaits({ teamId }))
+      .catch((err: unknown) => console.error(`[ci] planning waiting runs failed`, err))
+      .finally(() => planning.delete(teamId))
+  )
+}
+
+/** A runner was switched on for `teamIds`: their waiting work starts now. */
+export async function runnerBack(teamIds: readonly string[]): Promise<void> {
+  for (const teamId of teamIds) {
+    try {
+      await markWaiting(teamId)
+      await dispatchQueued({ teamId })
+    } catch (err) {
+      console.error(`[ci] dispatch failed`, err)
+    }
+    planWaiting(teamId)
+  }
 }
 
 async function teamsWithQueuedJobs(): Promise<string[]> {
@@ -1125,8 +1206,7 @@ async function applyToRun(
   now: Date
 ): Promise<{ changed: string[]; outcome: ReturnType<typeof schedule> | null; teamId: string | null }> {
   return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ci_run:` + runId}))`)
-    const [run] = await tx.select().from(ciRuns).where(eq(ciRuns.id, runId)).limit(1)
+    const run = await lockRun(tx, runId)
     if (!run) return { changed: [], outcome: null, teamId: null }
     const rows = await tx.select().from(ciJobs).where(eq(ciJobs.runId, runId)).orderBy(asc(ciJobs.position))
     const runnerIds = [...new Set(rows.flatMap((row) => (row.runnerDeviceId ? [row.runnerDeviceId] : [])))]
@@ -1218,10 +1298,10 @@ async function afterChange(runId: string, changed: readonly string[], teamId: st
 /** Each check's last run duration (ms) per repository: the newest job of
  *  that check that actually ran to an end (a cancelled or lost one says
  *  nothing about how long it takes). Keyed `repositoryId` → `check`. */
-async function expectedDurations(teamId: string, repositoryIds: readonly string[], checks: readonly string[]): Promise<Map<string, Map<string, number>>> {
+async function expectedDurations(tx: Tx, teamId: string, repositoryIds: readonly string[], checks: readonly string[]): Promise<Map<string, Map<string, number>>> {
   const out = new Map<string, Map<string, number>>()
   if (repositoryIds.length === 0 || checks.length === 0) return out
-  const rows = await db
+  const rows = await tx
     .selectDistinctOn([ciRuns.repositoryId, ciJobs.check], {
       repositoryId: ciRuns.repositoryId,
       check: ciJobs.check,
@@ -1250,6 +1330,13 @@ async function expectedDurations(teamId: string, repositoryIds: readonly string[
   return out
 }
 
+/** What `dispatchQueued` and `claimJob` hold while they count a runner's jobs
+ *  and add one (#EXP-2953): counted apart, two calls at once both saw the
+ *  same free slot. After `ci_run:`, before `ci_repo:` and any job's row. */
+async function lockRunner(tx: Tx, deviceRowId: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ci_runner:` + deviceRowId}))`)
+}
+
 /** Hand every ready queued job of the team (or of every team) to a runner:
  *  an online, enabled device of a team member with the `ci-runner` cap,
  *  whose labels cover the job's `runsOn` and with a free slot. Across the
@@ -1264,172 +1351,232 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
     for (const teamId of await teamsWithQueuedJobs()) dispatched += await dispatchQueued({ teamId }, now)
     return dispatched
   }
-  const staleBefore = new Date(now.getTime() - CI_DISPATCH_STALE_MS)
+  return dispatchTeam(scope.teamId, now)
+}
+
+const dispatching = new Map<string, { running: Promise<unknown>; next: Promise<number> | null }>()
+
+/** One dispatch per team at a time in this process; calls that come while it
+ *  runs share the one after it, which reads what they wrote. Waiting for the
+ *  runners' locks in Postgres instead, each would hold a pool connection, and
+ *  a burst of finished jobs would stall every other query of the server. */
+function dispatchTeam(teamId: string, now: Date): Promise<number> {
+  const current = dispatching.get(teamId)
+  if (current) return (current.next ??= current.running.then(() => startDispatch(teamId, now)))
+  return startDispatch(teamId, now)
+}
+
+function startDispatch(teamId: string, now: Date): Promise<number> {
+  const result = handOutReady(teamId, now)
+  const entry: { running: Promise<unknown>; next: Promise<number> | null } = { running: Promise.resolve(), next: null }
+  entry.running = result.catch(() => {}).then(() => {
+    if (!entry.next) dispatching.delete(teamId)
+  })
+  dispatching.set(teamId, entry)
+  return result
+}
+
+async function handOutReady(teamId: string, now: Date): Promise<number> {
+  let dispatched = 0
   // #EXP-2866: what waits for an owner's device never fills the list.
-  const forOwners = (await runnerStanding(scope.teamId, now, true)).state === `online` ? [] : await jobsWithSecrets(scope.teamId)
-  const queued = await db
-    .select({ id: ciJobs.id, runId: ciJobs.runId, teamId: ciJobs.teamId })
+  const forOwners = (await runnerStanding(teamId, now, true)).state === `online` ? [] : await jobsWithSecrets(teamId)
+  const ready = readyJobs(teamId, forOwners, new Date(now.getTime() - CI_DISPATCH_STALE_MS))
+  if ((await db.select({ id: ciJobs.id }).from(ciJobs).where(ready).limit(1)).length === 0) return 0
+  const { nudgeDevice, queueDeviceCommand } = await import(`@/lib/trpc/devices`)
+  // One job per transaction: holding several jobs' rows could deadlock with a
+  // change to their whole run, and the device is nudged once it can read the command.
+  let last: RunnerRow | null = null
+  for (;;) {
+    const runner: RunnerRow | null = await db.transaction((tx) => handOutOne(tx, { teamId, ready, now, lastId: last?.id, queueDeviceCommand }))
+    if (!runner) return dispatched
+    nudgeDevice(runner.userId, runner.deviceId)
+    last = runner
+    dispatched++
+  }
+}
+
+/** The team's queued jobs nobody was handed (or not claimed in time). */
+function readyJobs(teamId: string, forOwners: readonly string[], staleBefore: Date) {
+  return and(
+    eq(ciJobs.status, `queued`),
+    eq(ciJobs.provider, OWN_CI),
+    ne(ciJobs.key, WAITING_JOB_KEY),
+    forOwners.length > 0 ? notInArray(ciJobs.id, [...forOwners]) : undefined,
+    eq(ciJobs.teamId, teamId),
+    or(isNull(ciJobs.dispatchedAt), lt(ciJobs.dispatchedAt, staleBefore))
+  )
+}
+
+/** Hands the next job to a runner with a free slot, counted and written under
+ *  the runners' locks. Every read goes through `tx`: one through the pool could
+ *  wait for a connection that calls waiting for these locks hold.
+ *  → the runner it went to; null = nothing more to hand out. */
+async function handOutOne(
+  tx: Tx,
+  args: {
+    teamId: string
+    ready: ReturnType<typeof readyJobs>
+    now: Date
+    /** The runner the last job went to: it is filled up first. */
+    lastId: string | undefined
+    queueDeviceCommand: (typeof import("@/lib/trpc/devices"))[`queueDeviceCommand`]
+  }
+): Promise<RunnerRow | null> {
+  const { teamId, ready, now, lastId } = args
+  const staleBefore = new Date(now.getTime() - CI_DISPATCH_STALE_MS)
+  const runners = (await tx
+    .select({
+      id: devices.id,
+      userId: devices.userId,
+      deviceId: devices.deviceId,
+      platform: devices.platform,
+      caps: devices.caps,
+      runner: devices.runner,
+      lastSeenAt: devices.lastSeenAt,
+      owners: ownersDevice(teamId),
+    })
+    .from(devices)
+    .where(
+      and(
+        servesTeam(teamId),
+        isNull(devices.spaceHostId),
+        sql`${devices.caps} ? ${CI_RUNNER_CAP}`,
+        // #EXP-2193: the desktop app on macOS / Windows runs no jobs yet.
+        sql`NOT (${devices.kind} = 'desktop' AND ${devices.platform} IN ('macos', 'darwin', 'windows'))`,
+        gt(devices.lastSeenAt, new Date(now.getTime() - RUNNER_LOST_MS))
+      )
+    )) as Array<RunnerRow & { owners: boolean }>
+  // One order for everyone, so two dispatches never wait for each other.
+  for (const id of runners.map((runner) => runner.id).sort()) await lockRunner(tx, id)
+  // Busy = running, or dispatched and not stale yet (across every team). Read
+  // before the queue: a slot seen free then goes to what is queued after.
+  const busyRows = runners.length === 0 ? [] : await tx
+    .select({ device: sql<string>`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`, count: sql<number>`count(*)::int` })
     .from(ciJobs)
     .where(
       and(
-        eq(ciJobs.status, `queued`),
-        eq(ciJobs.provider, OWN_CI),
-        ne(ciJobs.key, WAITING_JOB_KEY),
-        forOwners.length > 0 ? notInArray(ciJobs.id, forOwners) : undefined,
-        eq(ciJobs.teamId, scope.teamId),
-        or(isNull(ciJobs.dispatchedAt), lt(ciJobs.dispatchedAt, staleBefore))
+        inArray(sql`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`, runners.map((r) => r.id)),
+        or(
+          eq(ciJobs.status, `in_progress`),
+          and(eq(ciJobs.status, `queued`), gt(ciJobs.dispatchedAt, staleBefore))
+        )
       )
     )
+    .groupBy(sql`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`)
+  const busy = new Map(busyRows.map((row) => [row.device, row.count]))
+  // Least loaded first, so parallel jobs spread over the runners.
+  const order = runners
+    .filter((runner) => (busy.get(runner.id) ?? 0) < runnerSpec(runner, null).slots)
+    .sort((a, b) => Number(b.id === lastId) - Number(a.id === lastId) || (busy.get(a.id) ?? 0) - (busy.get(b.id) ?? 0))
+  if (order.length === 0) return null
+  const queued = await tx
+    .select({ runId: ciJobs.runId })
+    .from(ciJobs)
+    .where(ready)
     .orderBy(asc(ciJobs.queuedAt), asc(ciJobs.position))
     .limit(200)
-  if (queued.length === 0) return 0
+  if (queued.length === 0) return null
 
-  const { queueDeviceCommand } = await import(`@/lib/trpc/devices`)
-  let dispatched = 0
-  for (const teamId of new Set(queued.map((job) => job.teamId))) {
-    const runners = (await db
-      .select({
-        id: devices.id,
-        userId: devices.userId,
-        deviceId: devices.deviceId,
-        platform: devices.platform,
-        caps: devices.caps,
-        runner: devices.runner,
-        lastSeenAt: devices.lastSeenAt,
-        owners: ownersDevice(teamId),
-      })
-      .from(devices)
-      .where(
-        and(
-          servesTeam(teamId),
-          isNull(devices.spaceHostId),
-          sql`${devices.caps} ? ${CI_RUNNER_CAP}`,
-          // #EXP-2193: the desktop app on macOS / Windows runs no jobs yet.
-          sql`NOT (${devices.kind} = 'desktop' AND ${devices.platform} IN ('macos', 'darwin', 'windows'))`,
-          gt(devices.lastSeenAt, new Date(now.getTime() - RUNNER_LOST_MS))
+  const runIds = [...new Set(queued.map((job) => job.runId))]
+  const rowsByRun = new Map<string, CiJob[]>()
+  for (const runId of runIds) {
+    rowsByRun.set(runId, await tx.select().from(ciJobs).where(eq(ciJobs.runId, runId)).orderBy(asc(ciJobs.position)))
+  }
+  const runMeta = await tx
+    .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, trigger: ciRuns.trigger })
+    .from(ciRuns)
+    .where(inArray(ciRuns.id, runIds))
+  const runRepos = new Map(runMeta.map((run) => [run.id, run.repositoryId]))
+  // #EXP-2377: a merge train's jobs before any single PR's.
+  const trainRuns = new Set(runMeta.filter((run) => run.trigger === `merge_train`).map((run) => run.id))
+  // #EXP-2377: a repository's `maxRunning` caps its jobs running (or
+  // dispatched) at once over every runner, so one repo never fills them all.
+  const repoBusy = await repositoryLoad(tx, [...new Set(runRepos.values())], staleBefore)
+  const expected = await expectedDurations(
+    tx,
+    teamId,
+    [...new Set(runRepos.values())],
+    [...new Set([...rowsByRun.values()].flatMap((rows) => rows.filter((row) => row.status === `queued`).map((row) => row.check)))]
+  )
+  const longLoad = await longOptionalLoad(tx, runners.map((r) => r.id), staleBefore, teamId)
+  await longLoad.load(
+    [...new Set(runRepos.values())],
+    [...new Set([...rowsByRun.values()].flatMap((rows) => rows.filter((row) => row.status === `queued`).map((row) => row.check)))]
+  )
+  const optionalTurn = await runnersOwingOptional(tx, runners.map((r) => r.id), now)
+  // #EXP-2866: a job that gets secrets goes to an owner's device only.
+  const { runsGivenSecrets } = await import(`@/lib/ci/secrets`)
+  const given = await runsGivenSecrets([...rowsByRun].flatMap(([id, rows]) => (rows.some((row) => row.status === `queued` && row.spec.secrets?.length > 0) ? [id] : [])), tx)
+  for (const runner of order) {
+    const spec = runnerSpec(runner, null)
+    // A job that changed since it was read is passed over.
+    const gone = new Set<string>()
+    for (;;) {
+      // #EXP-2377: a runner with 2+ slots keeps one free of long optional
+      // jobs, so a train never waits behind them; they still run, one by one.
+      const longFull = spec.slots >= 2 && (longLoad.count.get(runner.id) ?? 0) >= spec.slots - 1
+      // Each run's claim for this runner; the best of them wins.
+      let best: SpecJob | null = null
+      let bestRank = Infinity
+      for (const runId of runIds) {
+        if (repoBusy.full(runRepos.get(runId))) continue
+        const rows = rowsByRun.get(runId)!
+        const repoId = runRepos.get(runId) ?? ``
+        // Jobs dispatched to someone else (and not stale) are not claimable here.
+        const claimable = rows.filter(
+          (row) =>
+            !gone.has(row.id) &&
+            (runner.owners || !given.has(runId) || !(row.spec.secrets?.length > 0)) &&
+            !(row.status === `queued` && row.dispatchedAt && row.dispatchedAt >= staleBefore) &&
+            !(longFull && longLoad.isLongOptional(repoId, row.check, row.timeoutMin))
         )
-      )) as Array<RunnerRow & { owners: boolean }>
-    if (runners.length === 0) continue
-    // Busy = running, or dispatched and not stale yet (across every team).
-    const busyRows = await db
-      .select({ device: sql<string>`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`, count: sql<number>`count(*)::int` })
-      .from(ciJobs)
-      .where(
-        and(
-          inArray(sql`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`, runners.map((r) => r.id)),
-          or(
-            eq(ciJobs.status, `in_progress`),
-            and(eq(ciJobs.status, `queued`), gt(ciJobs.dispatchedAt, staleBefore))
-          )
-        )
-      )
-      .groupBy(sql`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`)
-    const busy = new Map(busyRows.map((row) => [row.device, row.count]))
-
-    const runIds = [...new Set(queued.filter((job) => job.teamId === teamId).map((job) => job.runId))]
-    const rowsByRun = new Map<string, CiJob[]>()
-    for (const runId of runIds) {
-      rowsByRun.set(runId, await db.select().from(ciJobs).where(eq(ciJobs.runId, runId)).orderBy(asc(ciJobs.position)))
-    }
-    const runMeta = await db
-      .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, trigger: ciRuns.trigger })
-      .from(ciRuns)
-      .where(inArray(ciRuns.id, runIds))
-    const runRepos = new Map(runMeta.map((run) => [run.id, run.repositoryId]))
-    // #EXP-2377: a merge train's jobs before any single PR's.
-    const trainRuns = new Set(runMeta.filter((run) => run.trigger === `merge_train`).map((run) => run.id))
-    // #EXP-2377: a repository's `maxRunning` caps its jobs running (or
-    // dispatched) at once over every runner, so one repo never fills them all.
-    const repoBusy = await repositoryLoad([...new Set(runRepos.values())], staleBefore)
-    const expected = await expectedDurations(
-      teamId,
-      [...new Set(runRepos.values())],
-      [...new Set([...rowsByRun.values()].flatMap((rows) => rows.filter((row) => row.status === `queued`).map((row) => row.check)))]
-    )
-    const longLoad = await longOptionalLoad(runners.map((r) => r.id), staleBefore, teamId)
-    await longLoad.load(
-      [...new Set(runRepos.values())],
-      [...new Set([...rowsByRun.values()].flatMap((rows) => rows.filter((row) => row.status === `queued`).map((row) => row.check)))]
-    )
-    // #EXP-2866: a job that gets secrets goes to an owner's device only.
-    const { runsGivenSecrets } = await import(`@/lib/ci/secrets`)
-    const given = await runsGivenSecrets([...rowsByRun].flatMap(([id, rows]) => (rows.some((row) => row.status === `queued` && row.spec.secrets?.length > 0) ? [id] : [])))
-    // Least loaded first, so parallel jobs spread over the runners.
-    const order = [...runners].sort((a, b) => (busy.get(a.id) ?? 0) - (busy.get(b.id) ?? 0))
-    const taken = new Set<string>()
-    for (const runner of order) {
-      const spec = runnerSpec(runner, null)
-      while ((busy.get(runner.id) ?? 0) < spec.slots) {
-        // #EXP-2377: a runner with 2+ slots keeps one free of long optional
-        // jobs, so a train never waits behind them; they still run, one by one.
-        const longFull = spec.slots >= 2 && (longLoad.count.get(runner.id) ?? 0) >= spec.slots - 1
-        // Each run's claim for this runner; the best of them wins.
-        let best: SpecJob | null = null
-        let bestRun: string | undefined
-        for (const runId of runIds) {
-          if (repoBusy.full(runRepos.get(runId))) continue
-          const rows = rowsByRun.get(runId)!
-          const repoId = runRepos.get(runId) ?? ``
-          // Jobs dispatched to someone else (and not stale) are not claimable here.
-          const claimable = rows.filter(
-            (row) =>
-              !taken.has(row.id) &&
-              (runner.owners || !given.has(runId) || !(row.spec.secrets?.length > 0)) &&
-              !(row.status === `queued` && row.dispatchedAt && row.dispatchedAt >= staleBefore) &&
-              !(longFull && longLoad.isLongOptional(repoId, row.check, row.timeoutMin))
-          )
+        const pick = (open: CiJob[]): SpecJob | undefined => {
           const state = runState(
-            rows.map((row) => (claimable.includes(row) || row.status !== `queued` ? row : { ...row, status: `in_progress` as const })),
+            rows.map((row) => (open.includes(row) || row.status !== `queued` ? row : { ...row, status: `in_progress` as const })),
             [{ ...spec, slots: Number.MAX_SAFE_INTEGER }],
             expected.get(runRepos.get(runId) ?? ``)
           )
-          const outcome = schedule(state, `claim`, { runner: runner.id }, now.getTime())
-          const jobId = outcome.result?.job as string | null | undefined
-          const job = jobId ? state.jobs.find((j) => j.id === jobId) : undefined
-          if (!job) continue
-          // #EXP-2377: every required job before any optional one, then a
-          // train's before a single PR's, then the scheduler's order.
-          const rank = claimRank(longLoad.isRequired(repoId, job.check), trainRuns.has(runId))
-          const bestRank = best && bestRun !== undefined ? claimRank(longLoad.isRequired(runRepos.get(bestRun) ?? ``, best.check), trainRuns.has(bestRun)) : 0
-          if (!best || rank < bestRank || (rank === bestRank && claimOrder(job, best) < 0)) {
-            best = job
-            bestRun = runId
-          }
+          const jobId = schedule(state, `claim`, { runner: runner.id }, now.getTime()).result?.job as string | null | undefined
+          return jobId ? state.jobs.find((j) => j.id === jobId) : undefined
         }
-        if (!best) break
-        const jobId = best.id
-        taken.add(jobId)
-        const [moved] = await db
-          .update(ciJobs)
-          .set({ dispatchedDeviceId: runner.id, dispatchedAt: now })
-          .where(
-            and(
-              eq(ciJobs.id, jobId),
-              eq(ciJobs.status, `queued`),
-              or(isNull(ciJobs.dispatchedAt), lt(ciJobs.dispatchedAt, staleBefore))
-            )
-          )
-          .returning({ id: ciJobs.id })
-        if (!moved) continue
-        await queueDeviceCommand(db, {
-          deviceRowId: runner.id,
-          userId: runner.userId,
-          deviceId: runner.deviceId,
-          kind: CI_JOB_COMMAND,
-          payload: { jobId, ...runnerLimits(runner.runner) },
-          onDuplicate: `reuse`,
-        })
-        busy.set(runner.id, (busy.get(runner.id) ?? 0) + 1)
-        repoBusy.add(bestRun ? runRepos.get(bestRun) : undefined)
-        const bestRepo = bestRun ? runRepos.get(bestRun) ?? `` : ``
-        if (longLoad.isLongOptional(bestRepo, best.check, best.timeoutMin)) {
-          longLoad.count.set(runner.id, (longLoad.count.get(runner.id) ?? 0) + 1)
+        // #EXP-2377: a run stands in line with its required job, never with a
+        // shorter optional one: that one's rank kept #727's required check
+        // behind every other PR's for two hours (2026-12-29).
+        const job = pick(claimable.filter((row) => longLoad.isRequired(repoId, row.check))) ?? pick(claimable)
+        if (!job) continue
+        // #EXP-2377: every required job before any optional one, then a
+        // train's before a single PR's, then the scheduler's order.
+        const overdue = optionalTurn.has(runner.id) && now.getTime() - job.queuedAt >= OPTIONAL_TURN_MS
+        const rank = claimRank(longLoad.isRequired(repoId, job.check), trainRuns.has(runId), overdue)
+        if (!best || rank < bestRank || (rank === bestRank && claimOrder(job, best) < 0)) {
+          best = job
+          bestRank = rank
         }
-        dispatched++
       }
+      if (!best) break
+      const jobId = best.id
+      const [moved] = await tx
+        .update(ciJobs)
+        .set({ dispatchedDeviceId: runner.id, dispatchedAt: now })
+        .where(and(eq(ciJobs.id, jobId), ready))
+        .returning({ id: ciJobs.id })
+      if (!moved) {
+        gone.add(jobId)
+        continue
+      }
+      await args.queueDeviceCommand(tx, {
+        deviceRowId: runner.id,
+        userId: runner.userId,
+        deviceId: runner.deviceId,
+        kind: CI_JOB_COMMAND,
+        payload: { jobId, ...runnerLimits(runner.runner) },
+        onDuplicate: `reuse`,
+        nudge: false,
+      })
+      return runner
     }
   }
-  return dispatched
+  return null
 }
 
 /** #EXP-2377: a job expected to run at least this long is "long". */
@@ -1447,17 +1594,24 @@ export function longOptional(required: ReadonlySet<string>, check: string, timeo
   return !required.has(check) && (longestMs ?? timeoutMin * 60_000) >= LONG_JOB_MS
 }
 
+/** #EXP-2979: an optional job that waited this long gets a slot of a runner
+ *  that has run no optional job for as long. */
+export const OPTIONAL_TURN_MS = 30 * 60_000
+
 /** #EXP-2377: the dispatch rank of a run's best job (lower first): required
- *  jobs before optional ones, a train's before a single PR's. */
-export function claimRank(required: boolean, train: boolean): number {
+ *  jobs before optional ones, a train's before a single PR's. #EXP-2979: an
+ *  optional job whose turn it is (`overdue`) goes right after a train's
+ *  required ones, so none waits forever behind other PRs' required jobs. */
+export function claimRank(required: boolean, train: boolean, overdue = false): number {
+  if (overdue && !required) return 0.5
   return (required ? 0 : 2) + (train ? 0 : 1)
 }
 
 /** The longest of each check's last [`LONG_JOB_HISTORY`] finished runs. */
-async function longestRecentDurations(teamId: string, repositoryIds: readonly string[], checks: readonly string[]): Promise<Map<string, Map<string, number>>> {
+async function longestRecentDurations(tx: Tx, teamId: string, repositoryIds: readonly string[], checks: readonly string[]): Promise<Map<string, Map<string, number>>> {
   const out = new Map<string, Map<string, number>>()
   if (repositoryIds.length === 0 || checks.length === 0) return out
-  const ranked = db
+  const ranked = tx
     .select({
       repositoryId: ciRuns.repositoryId,
       check: ciJobs.check,
@@ -1479,7 +1633,7 @@ async function longestRecentDurations(teamId: string, repositoryIds: readonly st
       )
     )
     .as(`ranked`)
-  const rows = await db
+  const rows = await tx
     .select({ repositoryId: ranked.repositoryId, check: ranked.check, ms: sql<number>`max(${ranked.ms})::float8` })
     .from(ranked)
     .where(sql`${ranked.n} <= ${LONG_JOB_HISTORY}`)
@@ -1492,9 +1646,34 @@ async function longestRecentDurations(teamId: string, repositoryIds: readonly st
   return out
 }
 
+/** #EXP-2979: the runners that owe optional jobs a turn: none running or
+ *  handed out now, none run in the last OPTIONAL_TURN_MS. One at a time and
+ *  counted from its end, so a long queue of them never holds up the required
+ *  jobs (#EXP-2377). */
+async function runnersOwingOptional(tx: Tx, runnerIds: readonly string[], now: Date): Promise<Set<string>> {
+  if (runnerIds.length === 0) return new Set()
+  const since = new Date(now.getTime() - OPTIONAL_TURN_MS)
+  const device = sql<string>`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`
+  const required = sql`coalesce(${repositories.ciConfig}->'requiredChecks', '[]'::jsonb)`
+  const served = await tx
+    .selectDistinct({ device })
+    .from(ciJobs)
+    .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+    .innerJoin(repositories, eq(repositories.id, ciRuns.repositoryId))
+    .where(
+      and(
+        inArray(device, [...runnerIds]),
+        or(eq(ciJobs.status, `in_progress`), gt(ciJobs.dispatchedAt, since), gt(ciJobs.completedAt, since)),
+        sql`${required} <> '[]'::jsonb AND NOT (${required} ? ${ciJobs.check})`
+      )
+    )
+  const busy = new Set(served.map((row) => row.device))
+  return new Set(runnerIds.filter((id) => !busy.has(id)))
+}
+
 /** Long optional jobs each runner runs (or was handed) now. */
-async function longOptionalLoad(runnerIds: readonly string[], staleBefore: Date, teamId: string) {
-  const rows = runnerIds.length === 0 ? [] : await db
+async function longOptionalLoad(tx: Tx, runnerIds: readonly string[], staleBefore: Date, teamId: string) {
+  const rows = runnerIds.length === 0 ? [] : await tx
     .select({
       device: sql<string>`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`,
       repositoryId: ciRuns.repositoryId,
@@ -1515,11 +1694,11 @@ async function longOptionalLoad(runnerIds: readonly string[], staleBefore: Date,
   const load = async (ids: readonly string[], checks: readonly string[]) => {
     const missing = ids.filter((id) => id && !required.has(id))
     if (missing.length > 0) {
-      for (const repo of await db.select({ id: repositories.id, ciConfig: repositories.ciConfig }).from(repositories).where(inArray(repositories.id, missing))) {
+      for (const repo of await tx.select({ id: repositories.id, ciConfig: repositories.ciConfig }).from(repositories).where(inArray(repositories.id, missing))) {
         required.set(repo.id, new Set((repo.ciConfig as RepositoryCiConfig | null)?.requiredChecks ?? []))
       }
     }
-    for (const [repositoryId, byCheck] of await longestRecentDurations(teamId, ids.filter(Boolean), checks)) {
+    for (const [repositoryId, byCheck] of await longestRecentDurations(tx, teamId, ids.filter(Boolean), checks)) {
       const into = longest.get(repositoryId) ?? new Map<string, number>()
       for (const [check, ms] of byCheck) into.set(check, ms)
       longest.set(repositoryId, into)
@@ -1538,7 +1717,12 @@ async function longOptionalLoad(runnerIds: readonly string[], staleBefore: Date,
     count,
     load,
     isLongOptional,
-    isRequired: (repositoryId: string, check: string) => requiredOf(repositoryId).has(check),
+    // #EXP-2979: a repository that names no required check has no optional
+    // ones either: its jobs line up with the other repositories' required ones.
+    isRequired: (repositoryId: string, check: string) => {
+      const names = requiredOf(repositoryId)
+      return names.size === 0 || names.has(check)
+    },
   }
 }
 
@@ -1549,12 +1733,12 @@ export function repoMaxRunning(config: RepositoryCiConfig | null | undefined): n
 }
 
 /** The capped repositories' load: jobs running, or dispatched and not stale
- *  yet, over every runner. `full` = no more may start; `add` = one dispatched. */
-async function repositoryLoad(repositoryIds: readonly string[], staleBefore: Date) {
+ *  yet, over every runner. `full` = no more may start. */
+async function repositoryLoad(tx: Tx, repositoryIds: readonly string[], staleBefore: Date) {
   const caps = new Map<string, number>()
   const load = new Map<string, number>()
   if (repositoryIds.length > 0) {
-    for (const repo of await db
+    for (const repo of await tx
       .select({ id: repositories.id, ciConfig: repositories.ciConfig })
       .from(repositories)
       .where(inArray(repositories.id, [...repositoryIds]))) {
@@ -1563,7 +1747,7 @@ async function repositoryLoad(repositoryIds: readonly string[], staleBefore: Dat
     }
   }
   if (caps.size > 0) {
-    const rows = await db
+    const rows = await tx
       .select({ repositoryId: ciRuns.repositoryId, count: sql<number>`count(*)::int` })
       .from(ciJobs)
       .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
@@ -1580,9 +1764,6 @@ async function repositoryLoad(repositoryIds: readonly string[], staleBefore: Dat
     full: (repositoryId: string | undefined) => {
       const max = repositoryId ? caps.get(repositoryId) : undefined
       return max !== undefined && (load.get(repositoryId!) ?? 0) >= max
-    },
-    add: (repositoryId: string | undefined) => {
-      if (repositoryId && caps.has(repositoryId)) load.set(repositoryId, (load.get(repositoryId) ?? 0) + 1)
     },
   }
 }
@@ -1664,8 +1845,9 @@ export async function claimJob(args: { userId: string; deviceId: string; jobId: 
 
   const token = `expci_${randomBytes(32).toString(`base64url`)}`
   const claimed = await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ci_run:` + job.runId}))`)
+    if (!(await lockRun(tx, job.runId))) return null
     const rows = await tx.select().from(ciJobs).where(eq(ciJobs.runId, job.runId)).orderBy(asc(ciJobs.position))
+    await lockRunner(tx, device.id)
     const [{ running }] = await tx
       .select({ running: sql<number>`count(*)::int` })
       .from(ciJobs)
@@ -1947,14 +2129,14 @@ async function fromFork(run: CiRun): Promise<boolean> {
 
 /** fixtures/runner.json `tick` over every open run: timeouts, lost runners,
  *  the queued-too-long flag; then dispatch whatever is ready or stale. */
-export async function ciTick(now: Date = new Date()): Promise<number> {
-  await cancelStaleJobs(now)
-  await markAllWaiting(now)
+export async function ciTick(now: Date = new Date(), scope: { teamId?: string } = {}): Promise<number> {
+  await cancelStaleJobs(now, scope)
+  for (const teamId of scope.teamId ? [scope.teamId] : await teamsWithQueuedJobs()) await markWaiting(teamId, now)
   // What runs first (a lost runner), then the oldest (its queue limit).
   const open = await db
     .select({ runId: ciJobs.runId })
     .from(ciJobs)
-    .where(and(sql`${ciJobs.status} <> 'completed'`, eq(ciJobs.provider, OWN_CI)))
+    .where(and(sql`${ciJobs.status} <> 'completed'`, eq(ciJobs.provider, OWN_CI), scope.teamId ? eq(ciJobs.teamId, scope.teamId) : undefined))
     .groupBy(ciJobs.runId)
     .orderBy(sql`bool_or(${ciJobs.status} = 'in_progress') DESC`, sql`min(${ciJobs.queuedAt}) ASC`)
     .limit(500)
@@ -1964,8 +2146,8 @@ export async function ciTick(now: Date = new Date()): Promise<number> {
     moved += changed.length
     if (changed.length > 0) await reportRun(runId, { jobIds: changed })
   }
-  await dispatchQueued({}, now)
-  planWaiting()
+  await dispatchQueued(scope, now)
+  planWaiting(scope.teamId)
   return moved
 }
 

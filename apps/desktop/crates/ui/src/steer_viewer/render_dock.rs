@@ -827,6 +827,15 @@ impl SteerSessionView {
             .filter(|row| matches!(row.kind, domain::dock::DockKind::Plan | domain::dock::DockKind::Question))
             .map(|row| row.id.as_str())
             .collect();
+        // #EXP-2974: an ask that lands while the reader is off the tail joins
+        // one collected row; nothing they read moves.
+        let following = self.chat.near_tail(cx);
+        let timed: Vec<(String, i64)> = ask_ids
+            .iter()
+            .map(|id| (id.to_string(), asks.iter().find(|(ask, _)| ask.id() == *id).and_then(|(ask, _)| ask_created_at(ask, cx)).unwrap_or(i64::MAX)))
+            .collect();
+        let collected = self.arrivals.settle(&timed, following, window, cx);
+        let ask_ids: Vec<&str> = ask_ids.into_iter().filter(|id| !collected.iter().any(|one| one == id)).collect();
         let front = crate::decision_card::open_front(&ask_ids, cx);
         for row in rows.iter_mut() {
             if let Some((ask, name)) = asks.iter().find(|(ask, _)| ask.id() == row.id) {
@@ -838,15 +847,35 @@ impl SteerSessionView {
             let text = crate::session_chat::ChatText::team(team_id.as_deref()).answering(self.may_message);
             crate::dock::sheet_host(|| crate::decision_card::decision_card(ask, name.as_deref(), &text, self.may_message, &self.images, window, cx))
         });
-        if let Some(front) = &front {
-            rows.retain(|row| row.id != *front);
-        }
-        let on_ask: Rc<dyn Fn(&str, &mut App)> = Rc::new(|id: &str, cx: &mut App| crate::decision_card::bring_front(id, cx));
+        rows.retain(|row| front.as_deref() != Some(row.id.as_str()) && !collected.contains(&row.id));
+        let held: Vec<&domain::session_tree::SessionChatRow> =
+            collected.iter().filter_map(|id| asks.iter().find(|(ask, _)| ask.id() == id).map(|(ask, _)| ask)).collect();
+        rows.extend(crate::decision_card::collected_dock_row(&held, cx));
+        let viewer = cx.entity().downgrade();
+        let review: Rc<dyn Fn(&mut App)> = Rc::new(move |cx: &mut App| {
+            let _ = viewer.update(cx, |this, cx| {
+                this.arrivals.review(cx);
+                cx.notify();
+            });
+        });
+        let on_ask: Rc<dyn Fn(&str, &mut App)> = {
+            let review = review.clone();
+            Rc::new(move |id: &str, cx: &mut App| match id {
+                crate::decision_card::COLLECTED_ROW_ID => review(cx),
+                id => crate::decision_card::bring_front(id, cx),
+            })
+        };
         let sheet = self.render_dock_sheet(&rows, window, cx);
-        let actions = {
+        let mut actions = {
             let _span = tracing::trace_span!("dock.actions").entered();
             self.session_dock_actions(&rows, cx)
         };
+        if !held.is_empty() {
+            actions.push((
+                crate::decision_card::COLLECTED_ROW_ID.to_string(),
+                crate::decision_card::collected_review_button(move |cx| review(cx)),
+            ));
+        }
         let composer = {
             let _span = tracing::trace_span!("dock.composer").entered();
             self.composer_visible().then(|| self.render_composer_card(window, cx)).flatten()
@@ -887,4 +916,12 @@ impl SteerSessionView {
         let content = crate::dock::sheet_host(|| self.render_session_dock_sheet(&row, window, cx))?;
         Some(crate::dock::sheet(&self.dock.clone(), &row, content, window, cx))
     }
+}
+
+/// #EXP-2974: when a band ask was made (its message's time, epoch ms).
+fn ask_created_at(ask: &domain::session_tree::SessionChatRow, cx: &App) -> Option<i64> {
+    use domain::session_tree::SessionChatRow;
+    let (SessionChatRow::Plan { id, session_id, .. } | SessionChatRow::Question { id, session_id, .. }) = ask else { return None };
+    let messages = crate::session_data::messages_of_session(session_id, cx);
+    messages.iter().find(|row| row.id == *id)?.created_at.as_deref().and_then(domain::session_tree::iso_ms)
 }

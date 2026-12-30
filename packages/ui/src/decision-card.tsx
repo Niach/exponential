@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { PLAN_OPTIONS } from "@exp/domain-contract/ask-dock"
 import {
+  collectedRow,
   DECISION_CARD_COPY,
   DECISION_CARD_LAYOUT,
   DECISION_CARD_TEST_IDS,
@@ -28,6 +29,7 @@ import {
 import { annotationSourceId, AnnotateHostProvider, type AnnotateResult, type AnnotateTarget } from "./annotator"
 import { ImagePreviewDialog } from "./image-preview-dialog"
 import { readAnnotations, type AnnotationSource } from "@exp/domain-contract/annotation"
+import type { DockRow } from "@exp/domain-contract/dock"
 import { CheckboxMark } from "./checkbox"
 import { ChoiceTiles } from "./choice-tiles"
 import { cn } from "./cn"
@@ -144,6 +146,23 @@ const subscribe = (listener: () => void) => {
 export function resetDecisionDrafts() {
   drafts.clear()
   for (const listener of listeners) listener()
+}
+/** #EXP-2974 (decisionArrivals `editing`): the card is being filled in: its
+ *  draft holds something, or one of its fields has the focus. */
+export function decisionEditing(id: string): boolean {
+  const draft = drafts.get(id)
+  if (
+    draft &&
+    (draft.notes.trim() !== `` ||
+      draft.attachments.length > 0 ||
+      Object.values(draft.picks).some((picks) => picks.length > 0) ||
+      Object.values(draft.custom).some((text) => text.trim() !== ``))
+  ) {
+    return true
+  }
+  const field = typeof document === `undefined` ? null : document.activeElement
+  if (!field?.matches(`textarea, input, [contenteditable="true"]`)) return false
+  return field.closest<HTMLElement>(`[data-card-id]`)?.dataset.cardId === id
 }
 export function useDecisionDraft(id: string) {
   const read = () => drafts.get(id) ?? EMPTY_DRAFT
@@ -1168,6 +1187,44 @@ export function foldedDecisionRow<T extends { label: string; tint: string; meta:
     title: decisionTitle(card, pages),
     meta: meta === `` ? null : meta,
   }
+}
+
+/** #EXP-2974: THE collected row (decision-card.json ARRIVALS WHILE READING):
+ *  the asks that arrived while the reader was off the tail, as one banner
+ *  DockCard whose `Review` opens the newest. */
+export const COLLECTED_ROW_ID = `collected`
+export function collectedDockRow(cards: readonly DecisionRow[]): DockRow | null {
+  const row = collectedRow(cards.map((card) => ({ kind: card.type, title: decisionFullTitle(card, decisionPagesOf(card)) })))
+  if (!row) return null
+  return {
+    id: COLLECTED_ROW_ID,
+    kind: `banner`,
+    tint: `warning`,
+    icon: row.icon,
+    label: row.label,
+    caption: null,
+    meta: null,
+    title: row.title,
+    expandable: false,
+    action: DECISION_CARD_COPY.review,
+  }
+}
+
+/** The collected row's action. */
+export function CollectedReviewButton({ onReview }: { onReview: () => void }) {
+  return (
+    <Button
+      variant="outline"
+      size="xs"
+      data-testid={DECISION_CARD_TEST_IDS.collected}
+      onClick={(event) => {
+        event.stopPropagation()
+        onReview()
+      }}
+    >
+      {DECISION_CARD_COPY.review}
+    </Button>
+  )
 }
 
 /** The counts line of a plan row (Needs you, inbox, the plan page). */

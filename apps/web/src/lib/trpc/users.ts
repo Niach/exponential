@@ -19,6 +19,7 @@ import {
 } from "@/lib/auth/sign-in-link-ticket"
 import { buildAuthConfig } from "@/lib/auth/config"
 import { auth } from "@/lib/auth"
+import { isFreshSignIn, linkNeedsFreshSignIn, NOT_FRESH_MESSAGE, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import { getReadableUserIdsInTeams } from "@/lib/team-membership"
 import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
@@ -45,8 +46,10 @@ import {
   clampScopeSelection,
   scopeSelectionInput,
 } from "@/lib/emcp/scope-selection"
-import { guardAndCleanupTeamsForUserDeletion } from "@/lib/account-deletion"
+import { deleteUserRowInTx, guardAndCleanupTeamsForUserDeletion } from "@/lib/account-deletion"
+import { kickCloudScheduler } from "@/lib/cloud/scheduler"
 import { relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
+import { relayDisconnect } from "@/lib/steer"
 import { dropAccountKeysInTx } from "@/lib/sessions/tree-keys"
 import {
   captureOAuthTokens,
@@ -426,6 +429,12 @@ export const usersRouter = router({
         })
       }
       const sessionId = ctx.session.session.id
+      if (
+        linkNeedsFreshSignIn(input.provider, config) &&
+        !(await isFreshSignIn((await auth.$context) as unknown as SignInStore, sessionId))
+      ) {
+        throw new TRPCError({ code: `FORBIDDEN`, message: NOT_FRESH_MESSAGE })
+      }
       return {
         ticket: mintSignInLinkTicket({ sessionId, provider: input.provider }),
         expiresInSeconds: SIGN_IN_LINK_TICKET_TTL_MS / 1000,
@@ -579,7 +588,7 @@ export const usersRouter = router({
   // blobs are embedded in surviving descriptions/comments). Their issue
   // DRAFTS do cascade (EXP-878), and the draft attachments' blobs are
   // reclaimed with them (lib/account-deletion.ts). Additionally
-  // removes teams where the caller is the ONLY member (their personal team +
+  // removes teams where NOBODY ELSE has joined (their personal team +
   // solo teams) so no orphaned data survives — the privacy policy promises
   // deletion of "all associated data".
   //
@@ -587,9 +596,10 @@ export const usersRouter = router({
   // Play data-deletion, and billing is web-only so a mobile caller could not
   // resolve a gate): the only subscription it cancels is one funding a solo
   // team it destroys. See lib/billing/billing-handover.ts.
-  deleteAccount: authedProcedure
+  deleteAccount: standingProcedure
     .input(z.object({ confirm: z.literal(true) }))
     .mutation(async ({ ctx }) => {
+      await assertSignedIn(ctx.db, ctx.session, `users.deleteAccount`)
       const userId = ctx.session.user.id
 
       const [me] = await ctx.db
@@ -645,12 +655,14 @@ export const usersRouter = router({
         endedKillReasons = cleanup.endedKillReasons
         // #EXP-1951: the trees their installs read are due for rotation.
         await dropAccountKeysInTx(tx, userId)
-        await tx.delete(users).where(eq(users.id, userId))
+        await deleteUserRowInTx(tx, userId)
       })
       // Post-commit: the users-row cascade dropped memberships (and possibly
       // whole solo teams), and the dead user's tokens must stop resolving.
       invalidateMembershipCaches()
       invalidateSessionCache()
+      // The host of their cloud device hears of it now, or once it is back.
+      kickCloudScheduler()
 
       // Best-effort AFTER commit: a Creem API failure logs loudly but never
       // leaves the account half-deleted.
@@ -668,6 +680,7 @@ export const usersRouter = router({
       // `ended` rows above are the durable signal either way.
       await relayKillSessionsBestEffort(endedSessionIds, endedKillReasons)
       await finishEndedSpaces(endedSpaces)
+      void relayDisconnect(userId)
 
       return { ok: true }
     }),

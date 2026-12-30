@@ -250,17 +250,34 @@ describe(`chatList at scale (#PERF-29)`, () => {
   })
 
   test(`a large account builds in linear time`, () => {
-    const { groups, messages, reads } = account(2_000, 6)
-    const visibleSessionIds = groups[0]!.rows.map((row) => row.sessionId)
-    chatList({ groups, messages, reads, now, utcOffsetMinutes: 60, visibleSessionIds })
-    // CPU time, not wall time (#EXP-2377): a CI runner at idle priority on a
-    // busy desktop waits for the CPU, which says nothing about the algorithm.
-    const start = process.cpuUsage()
-    const list = chatList({ groups, messages, reads, now, utcOffsetMinutes: 60, visibleSessionIds })
-    const used = process.cpuUsage(start)
-    const elapsed = (used.user + used.system) / 1000
-    expect(list.rows.length + list.archived).toBe(2_000)
-    // Per-row scans (and a visible-id set per row): ~270 ms on a desktop; grouped once, ~16 ms.
-    expect(elapsed).toBeLessThan(100)
+    // Reads of the input, not time (#EXP-2940): one run's CPU time tripled on a
+    // starved CI runner. Every element and field `chatList` reads is counted, so
+    // the result is the same on any machine.
+    const inputReads = (roots: number) => {
+      let count = 0
+      const counted = <T extends object>(target: T): T =>
+        new Proxy(target, {
+          get(object, key, receiver) {
+            count++
+            return Reflect.get(object, key, receiver)
+          },
+        })
+      const { groups, messages, reads } = account(roots, 6)
+      const list = chatList({
+        groups,
+        messages: counted(messages.map(counted)),
+        reads: counted(reads.map(counted)),
+        now,
+        utcOffsetMinutes: 60,
+        visibleSessionIds: counted(groups[0]!.rows.map((row) => row.sessionId)),
+      })
+      expect(list.rows.length + list.archived).toBe(roots)
+      return count
+    }
+    // Four times the chats: about 4 times the reads when grouped once, up to 16
+    // times when a row scans every message, read or visible id.
+    const growth = inputReads(400) / inputReads(100)
+    expect(growth).toBeGreaterThan(3)
+    expect(growth).toBeLessThan(5)
   })
 })

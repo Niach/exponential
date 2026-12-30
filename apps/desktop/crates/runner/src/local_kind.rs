@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use elocal::runs::{LocalRuns, Runner};
+use elocal::runs::{HostTools, LocalRuns, Runner};
 use eagent::accounts::AccountStore;
 use runner_core::backends::{Entry, Kind, Kinds, Worker, WorkerMode, EXIT_OK, EXIT_RESTART};
 
@@ -64,21 +64,30 @@ fn read_usage(machine_dir: &Path) -> Option<coding::device_doctor::DeviceDoctor>
     Some(coding::device_doctor::current(&settings, machine_dir, &report))
 }
 
+/// The host's own tools for the desktops' agents, asked for as a desktop
+/// starts (`None` = none on this computer).
+pub type Tools = Arc<dyn Fn() -> Option<HostTools> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct LocalKind {
     runners: Runners,
     chores: Chores,
+    tools: Tools,
 }
 
 impl Default for LocalKind {
     fn default() -> Self {
-        Self { runners: Arc::new(elocal::runs::installed_runners), chores: Chores::default() }
+        Self::with_runners(Arc::new(elocal::runs::installed_runners))
     }
 }
 
 impl LocalKind {
     pub fn with_runners(runners: Runners) -> Self {
-        Self { runners, chores: Chores::default() }
+        Self { runners, chores: Chores::default(), tools: Arc::new(|| None) }
+    }
+
+    pub fn with_tools(self, tools: Tools) -> Self {
+        Self { tools, ..self }
     }
 }
 
@@ -117,7 +126,7 @@ impl Kind for LocalKind {
         }
         std::fs::write(&pidfile, std::process::id().to_string()).map_err(|err| format!("write the pidfile: {err}"))?;
         crate::daemon::install_signal_handler();
-        let mut host = LocalHost::start(&worker.data_dir, Arc::clone(&self.runners), self.chores.clone(), &worker.kinds);
+        let mut host = LocalHost::start(&worker.data_dir, Arc::clone(&self.runners), self.chores.clone(), Arc::clone(&self.tools), &worker.kinds);
         let mut layout = crate::machine::LayoutWatch::new(worker.data_dir.clone(), worker.kinds.clone(), &worker);
         let mut working = crate::background::Working::new(&worker.data_dir, &worker.entry.id);
         let binary = crate::self_update::BinaryStamp::now();
@@ -133,12 +142,14 @@ impl Kind for LocalKind {
                 break;
             }
             host.tick();
-            working.set(host.runs().values().filter(|runs| runs.any_turn()).count());
-            // The sole backend owns the machine: it keeps the runner up to
-            // date, as the supervisor does for several.
-            if worker.mode == WorkerMode::Sole && last_binary.elapsed() >= Duration::from_secs(10) {
+            let turns = host.runs().values().filter(|runs| runs.any_turn()).count();
+            working.set(turns);
+            if last_binary.elapsed() >= Duration::from_secs(10) {
                 last_binary = Instant::now();
-                if updating.as_ref().is_none_or(|check| check.is_finished())
+                // The sole backend owns the machine: it keeps the runner up to
+                // date, as the supervisor does for several.
+                let sole = worker.mode == WorkerMode::Sole;
+                if sole && updating.as_ref().is_none_or(|check| check.is_finished())
                     && crate::self_update::auto_check_due(&worker.data_dir, crate::self_update::DAEMON_CHECK_INTERVAL_SECS)
                 {
                     let (machine_dir, started) = (worker.data_dir.clone(), binary.clone());
@@ -147,7 +158,9 @@ impl Kind for LocalKind {
                         Err(err) => log::warn!("update failed: {err:#}"),
                     }));
                 }
-                if binary.replaced() {
+                // The supervisor's own restart keeps its workers: this one
+                // follows once nobody is at work here.
+                if binary.replaced() && (sole || turns == 0) {
                     log::info!("a new build is installed: restarting the daemon");
                     restart = true;
                     break;
@@ -174,6 +187,7 @@ pub struct LocalHost {
     store: AccountStore,
     runners: Runners,
     chores: Chores,
+    tools: Tools,
     runs: HashMap<String, Arc<LocalRuns>>,
     last_look: Option<Instant>,
     last_usage: Option<Instant>,
@@ -189,7 +203,7 @@ const PAGES_EVERY: Duration = Duration::from_secs(3);
 impl LocalHost {
     /// The machine's identity minted, the CLIs' logins linked, the
     /// desktops' runners started.
-    pub fn start(machine_dir: &Path, runners: Runners, chores: Chores, kinds: &Kinds) -> Self {
+    pub fn start(machine_dir: &Path, runners: Runners, chores: Chores, tools: Tools, kinds: &Kinds) -> Self {
         let _ = api::device_identity::cli_device_id(machine_dir);
         if api::device_identity::cli_device_key(machine_dir).is_none() {
             log::warn!("local backend: this machine has no readable machine key");
@@ -202,6 +216,7 @@ impl LocalHost {
             store: coding::agent_profiles::store(machine_dir),
             runners,
             chores,
+            tools,
             runs: HashMap::new(),
             last_look: None,
             last_usage: None,
@@ -293,7 +308,7 @@ impl LocalHost {
                 }
             };
             let cwd = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-            match LocalRuns::start_with_runners(desktop, runners, cwd, None) {
+            match LocalRuns::start_with_runners(desktop, runners, cwd, (self.tools)()) {
                 Ok(runs) => {
                     log::info!("local backend: desktop {id} runs here{}", if runs.is_runner() { "" } else { " (standing by)" });
                     self.runs.insert(id, runs);
@@ -400,7 +415,7 @@ mod tests {
         assert!(api::accounts::AuthStore::load(dir.clone()).signed_in_accounts().is_empty());
         let desktops = elocal::Desktops::open(dir.join("desktops")).unwrap();
         let echo = Arc::new(Echo::default());
-        let host = LocalHost::start(&dir, echo_runners(&echo), no_chores(), &Kinds::default());
+        let host = LocalHost::start(&dir, echo_runners(&echo), no_chores(), Arc::new(|| None), &Kinds::default());
         assert!(dir.join("cli-device-id").is_file() && dir.join("cli-device-key").is_file(), "the machine's identity exists before any sign-in");
         let id = desktops.current().unwrap().to_string();
         let runs = host.runs().get(&id).expect("the desktop runs in the daemon");
@@ -444,7 +459,7 @@ mod tests {
         let kinds = Kinds::new(vec![Arc::new(crate::exponential_kind::ExponentialKind), Arc::new(LocalKind::default())]);
         assert_eq!(crate::machine::layout(&dir, &kinds), Ok(crate::machine::Layout::Sole(runner_core::backends::implicit_entry(&LocalKind::default()))));
         let echo = Arc::new(Echo::default());
-        let mut host = LocalHost::start(&dir, echo_runners(&echo), no_chores(), &Kinds::default());
+        let mut host = LocalHost::start(&dir, echo_runners(&echo), no_chores(), Arc::new(|| None), &Kinds::default());
         host.stop();
         let device_id = api::device_identity::cli_device_id(&dir);
         let key = api::device_identity::cli_device_key(&dir).unwrap().public_key_hex();

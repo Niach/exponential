@@ -581,6 +581,9 @@ function deriveColors(theme: ResolvedTheme): void {
     if (color.destructiveSubtle === undefined && color.destructive !== undefined) color.destructiveSubtle = withAlpha(color.destructive, 0.1)
     // #EXP-2420: a segmented capsule's hairline = `border` when the chain sets none.
     if (color.strokeSection === undefined && color.border !== undefined) color.strokeSection = color.border
+    // #EXP-2941: an off Switch = `accent` under a `foreground` knob when the chain sets none.
+    if (color.switchTrack === undefined && color.accent !== undefined) color.switchTrack = color.accent
+    if (color.switchThumb === undefined && color.foreground !== undefined) color.switchThumb = color.foreground
     // #EXP-2549: a Dialog's panel fill = `popover` when the chain sets none
     // (the exponential theme sets the app's `bg-card/85`).
     if (color.dialog === undefined && color.popover !== undefined) color.dialog = color.popover

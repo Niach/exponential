@@ -68,6 +68,8 @@ function MarkdownImage(props: { host: HostPlugin; src: string; alt: string; widt
     e.preventDefault()
     press()?.(props.src)
   }
+  const [broken, setBroken] = createSignal<string>()
+  const failed = createMemo(() => (media().error || broken() === props.src ? (props.host.imageFailed?.(props.src, props.alt) ?? null) : null))
   const refused = () => {
     const v = verdict()
     return v.kind === `load` ? null : v
@@ -78,6 +80,15 @@ function MarkdownImage(props: { host: HostPlugin; src: string; alt: string; widt
       when={mediaRequestOf(props.host, props.src) !== null}
       fallback={props.alt ? <p {...mdPart(props.host, props.scope ?? ``, `paragraph`)}>{props.alt}</p> : null}
     >
+      <Show
+        when={!failed()}
+        fallback={
+          <div {...mdPart(props.host, props.scope ?? ``, `image`)} data-sized={sized() ? `` : undefined} data-failed="" style={sized()} role="img" aria-label={failed()?.text}>
+            {failed()?.icon ? <IconGlyph icons={props.host.icons} name={failed()!.icon!} aria-hidden="true" /> : null}
+            <span>{failed()?.text}</span>
+          </div>
+        }
+      >
       <div
         {...mdPart(props.host, props.scope ?? ``, `image`)}
         role={press() ? `button` : `img`}
@@ -89,8 +100,9 @@ function MarkdownImage(props: { host: HostPlugin; src: string; alt: string; widt
         onKeyDown={press() ? onKeyDown : undefined}
         aria-label={props.alt}
       >
-        {media().url && !media().error ? <img alt="" src={media().url} onLoad={(e) => setLoaded({ src: props.src, size: rememberImageSize(props.src, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight) })} /> : <span class="xui-Markdown-imageAlt">{props.alt}</span>}
+        {media().url && !media().error ? <img alt="" src={media().url} onLoad={(e) => setLoaded({ src: props.src, size: rememberImageSize(props.src, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight) })} onError={() => setBroken(props.src)} /> : <span class="xui-Markdown-imageAlt">{props.alt}</span>}
       </div>
+      </Show>
     </Show>
     </Show>
   )

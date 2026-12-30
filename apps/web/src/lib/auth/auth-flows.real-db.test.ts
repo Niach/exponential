@@ -38,6 +38,8 @@ async function mockIdp(providerId: string, opts: { s256: boolean }) {
     challenge: null as string | null,
   }
   const profile = { sub: `idp-${id8()}`, email: `oidc-${id8()}@${providerId}.test`, name: `Ida Provider` }
+  /** What it says about the address. */
+  const says: { email_verified?: unknown } = { email_verified: true }
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? `/`, `http://127.0.0.1`)
     const json = (body: unknown, status = 200) => {
@@ -58,7 +60,7 @@ async function mockIdp(providerId: string, opts: { s256: boolean }) {
       })
     }
     if (url.pathname === `/jwks`) return json({ keys: [jwk] })
-    if (url.pathname === `/userinfo`) return json({ ...profile, email_verified: true })
+    if (url.pathname === `/userinfo`) return json({ ...profile, ...says })
     if (url.pathname === `/token`) {
       let body = ``
       for await (const chunk of req) body += chunk
@@ -76,7 +78,7 @@ async function mockIdp(providerId: string, opts: { s256: boolean }) {
         return json({ error: `invalid_grant`, error_description: `PKCE mismatch` }, 400)
       }
       // A real IdP echoes the authorize request's nonce (the test hands it over).
-      const idToken = await new SignJWT({ email: profile.email, email_verified: true, name: profile.name, ...(seen.nonce ? { nonce: seen.nonce } : {}) })
+      const idToken = await new SignJWT({ email: profile.email, ...says, name: profile.name, ...(seen.nonce ? { nonce: seen.nonce } : {}) })
         .setProtectedHeader({ alg: `RS256`, kid: `k1` })
         .setIssuer(origin)
         .setSubject(profile.sub)
@@ -90,10 +92,11 @@ async function mockIdp(providerId: string, opts: { s256: boolean }) {
   })
   await new Promise<void>((resolve) => server.listen(0, `127.0.0.1`, resolve))
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
-  return { providerId, server, origin, seen, profile }
+  return { providerId, server, origin, seen, profile, says }
 }
 const idp = await mockIdp(`mockidp`, { s256: false })
 const pkceIdp = await mockIdp(`pkceidp`, { s256: true })
+const trustedIdp = await mockIdp(`trustedidp`, { s256: true })
 
 process.env.BETTER_AUTH_URL = BASE
 process.env.BETTER_AUTH_SECRET ||= `real-db-auth-flows-secret-0123456789abcdef`
@@ -102,6 +105,7 @@ process.env.AUTH_SIGNUP_ENABLED = `true`
 process.env.OIDC_PROVIDERS = JSON.stringify([
   { id: `mockidp`, name: `Mock IdP`, clientId: `mock-client`, clientSecret: `mock-secret`, discoveryUrl: `${idp.origin}/.well-known/openid-configuration` },
   { id: `pkceidp`, name: `PKCE IdP`, clientId: `mock-client`, clientSecret: `mock-secret`, discoveryUrl: `${pkceIdp.origin}/.well-known/openid-configuration` },
+  { id: `trustedidp`, name: `Trusted IdP`, clientId: `mock-client`, clientSecret: `mock-secret`, discoveryUrl: `${trustedIdp.origin}/.well-known/openid-configuration`, trustEmail: true },
 ])
 
 const ready = await probeRealDb(`
@@ -113,9 +117,29 @@ if (!ready.ok) console.info(`[auth-flows.real-db] skipped: ${ready.reason}`)
 // own document, on a test host).
 const CIMD_CLIENT = `https://client.example/oauth/claude-code-client-metadata`
 const cimdFetches: string[] = []
+// #EXP-1153: ChatGPT's document: it prefers the signed method and lists `none`;
+// and the same client without that list.
+const CHATGPT_CLIENT = `https://chat.example/oauth/abc/client.json`
+const SIGNED_ONLY_CLIENT = `https://chat.example/oauth/signed/client.json`
+const CHATGPT_CALLBACK = `https://chat.example/connector/callback`
+const CHATGPT_JWKS = `https://chat.example/oauth/jwks.json`
+const chatgptKeys = await generateKeyPair(`RS256`)
+const chatgptDocument = (clientId: string, methods?: string[]) => ({
+  client_id: clientId,
+  client_name: `ChatGPT`,
+  redirect_uris: [CHATGPT_CALLBACK, `http://127.0.0.1/callback`],
+  grant_types: [`authorization_code`, `refresh_token`],
+  response_types: [`code`],
+  token_endpoint_auth_method: `private_key_jwt`,
+  ...(methods ? { token_endpoint_auth_methods_supported: methods } : {}),
+  jwks_uri: CHATGPT_JWKS,
+})
 vi.mock(`./client-metadata-fetch`, () => ({
   clientMetadataFetch: () => async (input: string | URL) => {
     const url = String(input)
+    if (url === CHATGPT_CLIENT) return Response.json(chatgptDocument(url, [`none`, `private_key_jwt`]))
+    if (url === SIGNED_ONLY_CLIENT) return Response.json(chatgptDocument(url))
+    if (url === CHATGPT_JWKS) return Response.json({ keys: [{ ...(await exportJWK(chatgptKeys.publicKey)), kid: `c1`, alg: `RS256`, use: `sig` }] })
     if (url !== CIMD_CLIENT) return new Response(`not found`, { status: 404 })
     cimdFetches.push(url)
     return Response.json({
@@ -139,8 +163,9 @@ const { Route: MobileReturn } = await import(`@/routes/api/mobile-oauth-return`)
 const { mcpGrantsRouter } = await import(`@/lib/trpc/mcp-grants`)
 const { authorizationServerMetadata } = await import(`@/lib/auth/mcp-metadata`)
 const { resolveMcpTokenAccess } = await import(`@/lib/emcp/scope`)
-const { revokeClient } = await import(`@/lib/emcp/revoke`)
+const { revokeSignIn } = await import(`@/lib/emcp/revoke`)
 const { oauthResumeUrlFor } = await import(`./oauth-resume`)
+const { UNSIGNED_REFRESH } = await import(`./metadata-client-auth`)
 const { hashOAuthToken } = await import(`./oauth-token-hash`)
 const { fillLegacyMcpClientSecrets, sealerFor } = await import(`./legacy-mcp-oauth`)
 
@@ -191,7 +216,7 @@ async function call(
   return res
 }
 
-const made = { emails: [] as string[], clients: [] as string[] }
+const made = { emails: [] as string[], clients: [] as string[], teams: [] as string[] }
 
 async function signedUp(): Promise<{ jar: Jar; email: string; password: string; userId: string; token: string }> {
   const email = `flows-${id8()}@auth-flows.test`
@@ -212,10 +237,12 @@ async function sessionOf(jar: Jar): Promise<{ user: { id: string; email: string 
 afterAll(async () => {
   idp.server.close()
   pkceIdp.server.close()
+  trustedIdp.server.close()
   if (!ready.ok) return
   for (const email of [...made.emails, idp.profile.email, pkceIdp.profile.email]) {
     await db.execute(sql`DELETE FROM users WHERE email = ${email}`)
   }
+  for (const id of made.teams) await db.execute(sql`DELETE FROM teams WHERE id = ${id}`)
   for (const clientId of made.clients) {
     await db.execute(sql`DELETE FROM oauth2_clients WHERE client_id = ${clientId}`)
     await db.execute(sql`DELETE FROM oauth_applications WHERE client_id = ${clientId}`)
@@ -304,11 +331,11 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
   }
 
   /** Authorize → login bounce → resume → consent; returns the consent URL. */
-  async function toConsent(jar: Jar, clientId: string, challenge: string, resource = `${BASE}/api/mcp`): Promise<URL> {
+  async function toConsent(jar: Jar, clientId: string, challenge: string, resource = `${BASE}/api/mcp`, redirect = REDIRECT): Promise<URL> {
     const query = new URLSearchParams({
       response_type: `code`,
       client_id: clientId,
-      redirect_uri: REDIRECT,
+      redirect_uri: redirect,
       state: `st-1`,
       code_challenge: challenge,
       code_challenge_method: `S256`,
@@ -328,11 +355,11 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     return consentUrl
   }
 
-  async function consentAs(jar: Jar, consentUrl: URL, clientId: string): Promise<URL> {
+  async function consentAs(jar: Jar, consentUrl: URL, clientId: string, limits: { allTeams?: boolean; teamIds?: string[]; boardIds?: string[] } = { allTeams: true }): Promise<URL> {
     const headers = new Headers({ cookie: jar.header, origin: BASE })
     const session = await auth.api.getSession({ headers })
     const caller = mcpGrantsRouter.createCaller({ session, db, request: new Request(BASE, { headers }) } as never)
-    const { redirectURI } = await caller.grantAndConsent({ clientId, oauthQuery: consentUrl.search, accept: true, allTeams: true })
+    const { redirectURI } = await caller.grantAndConsent({ clientId, oauthQuery: consentUrl.search, accept: true, ...limits })
     return new URL(redirectURI)
   }
 
@@ -377,7 +404,7 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     expect(second.access_token).not.toBe(first.access_token)
     expect(await resolveMcpTokenAccess(second.access_token)).toMatchObject({ userId, clientId })
 
-    expect(await revokeClient(db, userId, clientId)).toBeGreaterThan(0)
+    expect(await revokeSignIn(db, userId, access!.signInId!)).toBe(true)
     expect(await resolveMcpTokenAccess(second.access_token)).toBeNull()
     const dead = await token({ grant_type: `refresh_token`, refresh_token: second.refresh_token, client_id: clientId })
     expect(dead.ok).toBe(false)
@@ -394,7 +421,11 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     const consentUrl = await toConsent(jar, CIMD_CLIENT, challenge)
     const headers = new Headers({ cookie: jar.header, origin: BASE })
     const caller = mcpGrantsRouter.createCaller({ session: await auth.api.getSession({ headers }), db, request: new Request(BASE, { headers }) } as never)
-    expect((await caller.consentInfo({ clientId: CIMD_CLIENT })).name).toBe(`Claude Code (client.example)`)
+    expect(await caller.consentInfo({ clientId: CIMD_CLIENT, redirectUri: consentUrl.searchParams.get(`redirect_uri`)! })).toMatchObject({
+      name: `Claude Code`,
+      host: `client.example`,
+      answersTo: `an app on this device`,
+    })
     const callback = await consentAs(jar, consentUrl, CIMD_CLIENT)
     // The loopback callback keeps the port of THIS run (RFC 8252).
     expect(callback.origin + callback.pathname).toBe(REDIRECT)
@@ -406,7 +437,6 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     expect(refreshed.status).toBe(200)
     // One fetch for the whole flow.
     expect(cimdFetches).toEqual([CIMD_CLIENT])
-    expect(await revokeClient(db, userId, CIMD_CLIENT)).toBeGreaterThan(0)
 
     // A callback the document does not name is refused, on no redirect.
     const evil = await call(`GET`, `/api/auth/oauth2/authorize?client_id=${encodeURIComponent(CIMD_CLIENT)}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=${encodeURIComponent(`https://evil.test/cb`)}`)
@@ -416,6 +446,176 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     await call(`GET`, `/api/auth/oauth2/authorize?client_id=${encodeURIComponent(missing)}&response_type=code&redirect_uri=${encodeURIComponent(REDIRECT)}`)
     const rows = await db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM oauth2_clients WHERE client_id = ${missing}`)
     expect(rows.rows[0]!.n).toBe(0)
+  })
+
+  describe(`sign-ins of one client id`, () => {
+    async function world() {
+      const { jar, userId } = await signedUp()
+      if (!made.clients.includes(CIMD_CLIENT)) made.clients.push(CIMD_CLIENT)
+      const team = async (name: string) => {
+        const slug = `flows-${id8()}`
+        const { rows } = await db.execute<{ id: string }>(sql`INSERT INTO teams (name, slug) VALUES (${name}, ${slug}) RETURNING id`)
+        made.teams.push(rows[0]!.id)
+        await db.execute(sql`INSERT INTO team_members (team_id, user_id, role) VALUES (${rows[0]!.id}, ${userId}, 'owner')`)
+        return rows[0]!.id
+      }
+      const [core, beta] = [await team(`Core`), await team(`Beta`)]
+      const { rows } = await db.execute<{ id: string }>(sql`INSERT INTO boards (team_id, name, slug, prefix) VALUES (${core}, 'Web', ${`web-${id8()}`}, 'WEB') RETURNING id`)
+      const signIn = async (limits: Parameters<typeof consentAs>[3]) => {
+        const { verifier, challenge } = pkce()
+        const callback = await consentAs(jar, await toConsent(jar, CIMD_CLIENT, challenge), CIMD_CLIENT, limits)
+        const res = await token({ grant_type: `authorization_code`, code: callback.searchParams.get(`code`)!, redirect_uri: REDIRECT, client_id: CIMD_CLIENT, code_verifier: verifier })
+        expect(res.status).toBe(200)
+        return (await res.json()) as Tokens
+      }
+      return { userId, core, beta, web: rows[0]!.id, signIn }
+    }
+    type Tokens = { access_token: string; refresh_token: string }
+    const refresh = (refresh_token: string) => token({ grant_type: `refresh_token`, refresh_token, client_id: CIMD_CLIENT })
+    const refreshed = async (tokens: Tokens) => {
+      const res = await refresh(tokens.refresh_token)
+      expect(res.status).toBe(200)
+      return (await res.json()) as Tokens
+    }
+    const reach = async (tokens: Tokens) => {
+      const access = (await resolveMcpTokenAccess(tokens.access_token))?.access
+      return access ? { full: access.full, teams: [...access.fullTeamIds], boards: [...access.grantedBoardIds] } : null
+    }
+
+    it(`each keeps the limit its own consent chose, through every refresh`, async () => {
+      const w = await world()
+      let onBoard = await w.signIn({ boardIds: [w.web] })
+      let onTeam = await w.signIn({ teamIds: [w.beta] })
+      let onAll = await w.signIn({ allTeams: true })
+      for (let round = 0; round < 3; round++) {
+        expect(await reach(onBoard)).toEqual({ full: false, teams: [], boards: [w.web] })
+        expect(await reach(onTeam)).toEqual({ full: false, teams: [w.beta], boards: [] })
+        expect(await reach(onAll)).toMatchObject({ full: true })
+        ;[onBoard, onTeam, onAll] = [await refreshed(onBoard), await refreshed(onTeam), await refreshed(onAll)]
+      }
+    })
+
+    it(`revoking one, or the client dropping its own token, leaves the other working`, async () => {
+      const w = await world()
+      const [first, second, third] = [await w.signIn({ boardIds: [w.web] }), await w.signIn({ teamIds: [w.beta] }), await w.signIn({ allTeams: true })]
+      expect(await revokeSignIn(db, w.userId, (await resolveMcpTokenAccess(first.access_token))!.signInId!)).toBe(true)
+      expect(await reach(first)).toBeNull()
+      expect((await refresh(first.refresh_token)).ok).toBe(false)
+      const dropped = await call(`POST`, `/api/auth/oauth2/revoke`, { form: { token: second.refresh_token, token_type_hint: `refresh_token`, client_id: CIMD_CLIENT } })
+      expect(dropped.status).toBe(200)
+      expect(await reach(second)).toBeNull()
+      expect(await reach(await refreshed(third))).toMatchObject({ full: true })
+    })
+
+    it.each([`/api/auth/oauth2/token`, `/api/auth/oauth2/revoke`])(`a replayed refresh token at %s ends its own sign-in only`, async (path) => {
+      const w = await world()
+      const [first, second] = [await w.signIn({ boardIds: [w.web] }), await w.signIn({ teamIds: [w.beta] })]
+      const renewed = await refreshed(first)
+      // Past the provider's reuse window.
+      await db.execute(sql`UPDATE oauth2_refresh_tokens SET rotation_replay_expires_at = now() - interval '1 day' WHERE user_id = ${w.userId} AND revoked IS NOT NULL`)
+      const form: Record<string, string> = path.endsWith(`token`) ? { grant_type: `refresh_token`, refresh_token: first.refresh_token } : { token: first.refresh_token, token_type_hint: `refresh_token` }
+      await call(`POST`, path, { form: { ...form, client_id: CIMD_CLIENT } })
+      expect(await reach(renewed)).toBeNull()
+      expect((await refresh(renewed.refresh_token)).ok).toBe(false)
+      expect(await reach(second)).toEqual({ full: false, teams: [w.beta], boards: [] })
+      expect(await reach(await refreshed(second))).toEqual({ full: false, teams: [w.beta], boards: [] })
+    })
+
+    it(`a token whose sign-in is gone answers like an unknown one, and its refresh token ends with it`, async () => {
+      const w = await world()
+      const tokens = await w.signIn({ allTeams: true })
+      await db.execute(sql`DELETE FROM mcp_sign_ins WHERE user_id = ${w.userId}`)
+      await db.execute(sql`INSERT INTO mcp_grants (user_id, client_id, kind, all_teams) VALUES (${w.userId}, ${CIMD_CLIENT}, 'builtin', true)`)
+      const other = await w.signIn({ boardIds: [w.web] })
+      expect(await reach(tokens)).toBeNull()
+      // No endless 401 + refresh: the client has to sign in again.
+      const res = await refresh(tokens.refresh_token)
+      expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([400, `invalid_grant`])
+      expect(await reach(await refreshed(other))).toEqual({ full: false, teams: [], boards: [w.web] })
+    })
+  })
+
+  describe(`#EXP-1153: a metadata client that prefers a signature`, () => {
+    async function codeFor(clientId: string, redirect = CHATGPT_CALLBACK) {
+      const { jar, userId } = await signedUp()
+      if (!made.clients.includes(clientId)) made.clients.push(clientId)
+      const { verifier, challenge } = pkce()
+      const callback = await consentAs(jar, await toConsent(jar, clientId, challenge, `${BASE}/api/mcp/plugin`, redirect), clientId)
+      return { userId, verifier, form: { grant_type: `authorization_code`, code: callback.searchParams.get(`code`)!, redirect_uri: redirect, client_id: clientId } }
+    }
+    const assertion = (clientId: string, key = chatgptKeys.privateKey) =>
+      new SignJWT({ jti: id8() })
+        .setProtectedHeader({ alg: `RS256`, kid: `c1` })
+        .setIssuer(clientId)
+        .setSubject(clientId)
+        .setAudience(`${BASE}/api/auth/oauth2/token`)
+        .setIssuedAt()
+        .setExpirationTime(`2m`)
+        .sign(key)
+    const ASSERTION_TYPE = `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`
+    const refresh = (refresh_token: string, proof: Record<string, string> = {}) =>
+      token({ grant_type: `refresh_token`, refresh_token, client_id: CHATGPT_CLIENT, ...proof })
+    const storedMethod = async (clientId: string) =>
+      (await db.execute<{ m: string }>(sql`SELECT token_endpoint_auth_method AS m FROM oauth2_clients WHERE client_id = ${clientId}`)).rows[0]!.m
+
+    it(`signs in with none and PKCE when its document lists none, and refreshes`, async () => {
+      const { userId, verifier, form } = await codeFor(CHATGPT_CLIENT)
+      const exchanged = await token({ ...form, code_verifier: verifier })
+      expect(exchanged.status).toBe(200)
+      const first = (await exchanged.json()) as { access_token: string; refresh_token: string }
+      expect(await resolveMcpTokenAccess(first.access_token)).toMatchObject({ userId, clientId: CHATGPT_CLIENT, resources: [`${BASE}/api/mcp/plugin`] })
+      const refreshed = await token({ grant_type: `refresh_token`, refresh_token: first.refresh_token, client_id: CHATGPT_CLIENT })
+      expect(refreshed.status).toBe(200)
+      const second = (await refreshed.json()) as { refresh_token: string }
+      expect((await refresh(second.refresh_token)).status).toBe(200)
+      expect(await storedMethod(CHATGPT_CLIENT)).toBe(`private_key_jwt`)
+    })
+
+    it(`keeps the refresh token of a signed sign-in behind the signature`, async () => {
+      const { verifier, form } = await codeFor(CHATGPT_CLIENT)
+      const signed = await token({ ...form, code_verifier: verifier, client_assertion: await assertion(CHATGPT_CLIENT), client_assertion_type: ASSERTION_TYPE })
+      expect(signed.status).toBe(200)
+      const { refresh_token } = (await signed.json()) as { refresh_token: string }
+      expect(refresh_token).not.toContain(UNSIGNED_REFRESH)
+      const stolen = await refresh(refresh_token)
+      expect([stolen.status, ((await stolen.json()) as { error: string }).error]).toEqual([400, `invalid_client`])
+      // The mark can't be added: the whole token is what the row's hash covers.
+      const forged = await refresh(`${UNSIGNED_REFRESH}${refresh_token}`)
+      expect([forged.status, ((await forged.json()) as { error: string }).error]).toEqual([400, `invalid_grant`])
+      const rotated = await refresh(refresh_token, { client_assertion: await assertion(CHATGPT_CLIENT), client_assertion_type: ASSERTION_TYPE })
+      expect(rotated.status).toBe(200)
+      expect(((await rotated.json()) as { refresh_token: string }).refresh_token).not.toContain(UNSIGNED_REFRESH)
+    })
+
+    it(`refuses none for a loopback callback`, async () => {
+      const { verifier, form } = await codeFor(CHATGPT_CLIENT, REDIRECT)
+      const refused = await token({ ...form, code_verifier: verifier })
+      expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([400, `invalid_client`])
+    })
+
+    it(`never reads a bad proof as none, and never skips PKCE`, async () => {
+      const { verifier, form } = await codeFor(CHATGPT_CLIENT)
+      const stranger = await generateKeyPair(`RS256`)
+      const refused = [
+        await token({ ...form, code_verifier: verifier, client_assertion: await assertion(CHATGPT_CLIENT, stranger.privateKey), client_assertion_type: ASSERTION_TYPE }),
+        await token({ ...form, code_verifier: verifier, client_assertion: `junk` }),
+        await token({ ...form, code_verifier: verifier, client_secret: `guess` }),
+        await token({ ...form, code_verifier: verifier }, undefined, { authorization: `Basic ${btoa(`x:y`)}` }),
+        await token(form),
+      ]
+      expect(refused.map((res) => res.ok)).toEqual(refused.map(() => false))
+      const wrong = await token({ ...form, code_verifier: pkce().verifier })
+      expect(((await wrong.json()) as { error: string }).error).toBe(`invalid_grant`)
+    })
+
+    it(`refuses none for a document that does not list it`, async () => {
+      const { verifier, form } = await codeFor(SIGNED_ONLY_CLIENT)
+      const refused = await token({ ...form, code_verifier: verifier })
+      expect(refused.status).toBe(400)
+      expect(((await refused.json()) as { error: string }).error).toBe(`invalid_client`)
+      const signed = await token({ ...form, code_verifier: verifier, client_assertion: await assertion(SIGNED_ONLY_CLIENT), client_assertion_type: ASSERTION_TYPE })
+      expect(signed.status).toBe(200)
+    })
   })
 
   it(`keeps the apps resource on the consent page's signed query`, async () => {
@@ -509,6 +709,7 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     await db.execute(sql`
       INSERT INTO mcp_grants (user_id, client_id, kind, all_teams) VALUES (${userId}, ${pub}, 'builtin', true), (${userId}, ${conf}, 'builtin', true)
     `)
+    await adoptGrants(userId)
 
     const { rows } = await db.execute<{ token: string }>(sql`SELECT token FROM oauth2_refresh_tokens WHERE client_id = ${pub}`)
     expect(rows[0]!.token).toBe(hashOAuthToken(rt))
@@ -592,7 +793,94 @@ describe.skipIf(!ready.ok)(`generic OIDC sign-in (the 1.6 callback URI kept, PKC
       expect(location).not.toContain(`error=`)
     })
   }
+
+  describe(`an account that already has the address`, () => {
+    /** An account with a confirmed address; the provider now has it too. */
+    async function known(target: Idp) {
+      const account = await signedUp()
+      await db.execute(sql`UPDATE users SET email_verified = true WHERE id = ${account.userId}`)
+      Object.assign(target.profile, { sub: `idp-${id8()}`, email: account.email })
+      return account
+    }
+    async function through(target: Idp, path: string, jar: Jar) {
+      const start = await call(`POST`, path, { jar, json: { provider: target.providerId, callbackURL: `/after` } })
+      expect(start.status).toBe(200)
+      const authorize = authorized(target, ((await start.json()) as { url: string }).url)
+      const back = await call(`GET`, `/api/auth/oauth2/callback/${target.providerId}?code=c3&state=${authorize.searchParams.get(`state`)}`, { jar })
+      expect(back.status).toBe(302)
+      return back.headers.get(`location`)!
+    }
+    const signIn = async (target: Idp) => {
+      const jar = new Jar()
+      const location = await through(target, `/api/auth/sign-in/social`, jar)
+      return { location, userId: (await sessionOf(jar))?.user.id ?? null }
+    }
+    const says = (target: Idp, email_verified?: unknown) => {
+      delete target.says.email_verified
+      if (email_verified !== undefined) target.says.email_verified = email_verified
+    }
+
+    it(`is joined when the provider confirms the address, and only then`, async () => {
+      const warn = vi.spyOn(console, `warn`).mockImplementation(() => {})
+      for (const word of [false, undefined, `false`]) {
+        await known(pkceIdp)
+        says(pkceIdp, word)
+        expect(await signIn(pkceIdp)).toMatchObject({ location: expect.stringContaining(`error=account_not_linked`), userId: null })
+        expect(warn.mock.lastCall?.[0]).toContain(`"trustEmail": true in the "pkceidp" entry of OIDC_PROVIDERS`)
+        warn.mockClear()
+      }
+      for (const word of [true, `true`]) {
+        const { userId } = await known(pkceIdp)
+        says(pkceIdp, word)
+        expect((await signIn(pkceIdp)).userId).toBe(userId)
+      }
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
+    })
+
+    it(`is joined through a provider the admin trusts`, async () => {
+      const { userId } = await known(trustedIdp)
+      says(trustedIdp, false)
+      expect((await signIn(trustedIdp)).userId).toBe(userId)
+    })
+
+    it(`links any provider while signed in, and then signs in with it`, async () => {
+      const { userId, jar } = await known(pkceIdp)
+      says(pkceIdp, false)
+      expect(await through(pkceIdp, `/api/auth/link-social`, jar)).not.toContain(`error=`)
+      expect((await signIn(pkceIdp)).userId).toBe(userId)
+      // For that account only.
+      await known(pkceIdp)
+      expect((await signIn(pkceIdp)).userId).toBeNull()
+    })
+
+    it(`a new address makes a new account either way`, async () => {
+      const email = `new-${id8()}@auth-flows.test`
+      made.emails.push(email)
+      Object.assign(pkceIdp.profile, { sub: `idp-${id8()}`, email })
+      says(pkceIdp, false)
+      expect((await signIn(pkceIdp)).userId).toBeTruthy()
+      // Confirmed only through a provider the admin trusts.
+      const other = `new-${id8()}@auth-flows.test`
+      made.emails.push(other)
+      Object.assign(trustedIdp.profile, { sub: `idp-${id8()}`, email: other })
+      says(trustedIdp, false)
+      expect((await signIn(trustedIdp)).userId).toBeTruthy()
+      const verified = async (address: string) => (await db.execute(sql`SELECT email_verified FROM users WHERE email = ${address}`)) as unknown
+      expect(JSON.stringify(await verified(email))).toContain(`"email_verified":false`)
+      expect(JSON.stringify(await verified(other))).toContain(`"email_verified":true`)
+    })
+  })
 })
+
+/** What migration 0366 does for a pair with one consent, for `userId` alone
+ *  (the whole of it is replayed in mcp-sign-ins-migration.real-db.test.ts). */
+async function adoptGrants(userId: string) {
+  for (const table of [`oauth2_refresh_tokens`, `oauth2_access_tokens`]) {
+    await db.execute(sql`UPDATE ${sql.identifier(table)} t SET authorization_code_id = 'imported-' || g.id FROM mcp_grants g WHERE g.user_id = ${userId} AND t.user_id = g.user_id AND t.client_id = g.client_id`)
+  }
+  await db.execute(sql`INSERT INTO mcp_sign_ins (user_id, client_id, authorization_code_id, all_teams) SELECT user_id, client_id, 'imported-' || id, all_teams FROM mcp_grants WHERE user_id = ${userId}`)
+}
 
 /** Migration 0267's statements that copy the 1.6 clients, consents and tokens. */
 function legacyCopyStatements(): string[] {

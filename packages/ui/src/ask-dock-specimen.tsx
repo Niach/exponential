@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import type { SessionChatRow } from "@exp/domain-contract/session-tree"
 import { dockRows, type DockSource } from "@exp/domain-contract/dock"
-import { DecisionCard, foldedDecisionRow } from "./decision-card"
+import { CollectedReviewButton, collectedDockRow, DecisionCard, foldedDecisionRow } from "./decision-card"
 import { DockPile } from "./dock"
 import planCardFixture from "@exp/domain-contract/fixtures-runtime/plan-card.json"
 import type { CardSurface } from "@exp/domain-contract/plan-card"
@@ -155,6 +155,16 @@ export function AskDockSpecimen() {
   ]).map((row) => (row.id === folded.id ? foldedDecisionRow(row, folded) : row))
   return (
     <div data-testid="ask-dock-specimen" className="flex max-w-2xl flex-col gap-6 text-sm">
+      <Case label="Arrived while reading earlier messages: one row">
+        <DockPile
+          rows={[collectedDockRow([folded, QUESTION])!]}
+          expanded
+          single
+          onExpandedChange={noop}
+          onOpen={noop}
+          renderAction={() => <CollectedReviewButton onReview={noop} />}
+        />
+      </Case>
       <Case label="A waiting plan over the composer: its second page">
         <DecisionCard
           row={plan(`specimen-plan-page`)}

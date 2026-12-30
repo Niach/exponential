@@ -181,13 +181,16 @@ public enum AttachmentFiles {
         return text.utf16.count > markdownPreviewMaxBytes ? .tooLarge : .ready(text)
     }
 
+    /// A 404's copy ×4: the file was deleted.
+    public static let goneMessage = "This file is no longer available."
+
     /// The preview's error copy, byte-identical to the web dialog's.
     public static func markdownPreviewErrorMessage(_ error: Error) -> String {
         if let attachmentsError = error as? AttachmentsError,
            case let .httpError(code, _) = attachmentsError
         {
             return code == 404
-                ? "This file is no longer available."
+                ? goneMessage
                 : "Couldn't load this file (HTTP \(code))."
         }
         let message = error.userFacingMessage

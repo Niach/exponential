@@ -11,19 +11,20 @@
 //! The Exponential app draws the same tray itself ([`run_in_app`]); on arcOS
 //! the panel's device popup has the first page's rows ([`panel`]), the ARC's
 //! page is a window of the app's ([`run_window`]), and this one has nothing
-//! to show.
+//! to show. Settings there has the ARC's pages too ([`page`]).
 //!
 //! It ends when its stdin closes, or when an update replaced this binary:
 //! the app then starts the new one.
 
 mod app;
+mod page;
 pub mod panel;
 mod ui;
 pub(crate) mod view;
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -66,6 +67,9 @@ const START_GRACE: Duration = Duration::from_secs(20);
 /// counted from the pairing: the service starts and the phone comes back.
 /// An older app never does.
 const PHONE_ASKS: Duration = Duration::from_secs(20);
+/// How long after a try for a code that found no connection the next one
+/// starts by itself (#ARC-116); the try itself takes about 10 s.
+const OFFLINE_RETRY: Duration = Duration::from_secs(3);
 /// How often the switch is read again (the IDE turns it too).
 const BACKGROUND_READ: Duration = Duration::from_secs(10);
 
@@ -311,6 +315,8 @@ struct Tray {
     /// Asks the CLIs; `true` = soon again.
     ask: flume::Sender<bool>,
     asked: Instant,
+    /// The pairing [`Tray::info`] is about: another place may pair, too.
+    about: Option<String>,
     /// What runs beside: only the newest one's events count.
     run: u64,
     stop: Arc<AtomicBool>,
@@ -328,6 +334,8 @@ struct Tray {
     scanned: bool,
     /// When it was paired: it may sign this computer in now.
     asks: Option<Instant>,
+    /// When the last try for a code found nobody ([`offline`]).
+    offline: Option<Instant>,
     /// Held by every sign-out that runs: the tray stays for its end.
     signing_out: Arc<()>,
     /// Somebody just signed out: Settings says so until it closes.
@@ -365,6 +373,7 @@ impl Tray {
         });
         let _ = ask.send(true);
         Tray {
+            about: pairing(&data_dir),
             app: App::new(&data_dir),
             pages,
             in_app: false,
@@ -388,6 +397,7 @@ impl Tray {
             starting: None,
             scanned: false,
             asks: None,
+            offline: None,
             signing_out: Arc::default(),
             signed_out: false,
             background: background::is_on(),
@@ -570,7 +580,6 @@ impl Tray {
                 .collect();
         }
         if let Some(account) = self.account() {
-            computer.scan_account = self.entry().and_then(|entry| Settings::of(&entry, &self.data_dir).ok()).is_some_and(|settings| settings.store.came_from_scan(&account.id));
             computer.emails.insert(Who::Exponential.id().into(), account.email);
         }
         self.signed_out &= computer.emails.is_empty();
@@ -581,9 +590,20 @@ impl Tray {
     /// What changes without anybody pressing: files, time.
     fn look(&mut self) {
         self.app.look();
+        let about = pairing(&self.data_dir);
+        if about != self.about {
+            self.about = about;
+            self.info = None;
+            self.ask_now();
+        }
         let waiting = matches!(self.setup, Some(Setup::Steps { .. })) || self.info.as_ref().is_some_and(|info| view::speaks(info).is_some());
         if self.asked.elapsed() >= if waiting { ASK_SOON } else { ASK_IDLE } {
             self.ask_now();
+        }
+        // #ARC-116: tries again behind the words that it is offline, until the
+        // code is there.
+        if self.offline.is_some_and(|since| since.elapsed() >= OFFLINE_RETRY) && self.setup == Some(offline()) {
+            self.start_pairing();
         }
         if let Some(Setup::Hello { since }) = &self.setup {
             if self.here().answered.is_some_and(|at| at >= *since) {
@@ -636,7 +656,9 @@ impl Tray {
                 }
                 Err(err) => {
                     log::warn!("tray: pairing: {err}");
-                    self.setup = Some(trouble("Couldn’t connect", true));
+                    let offline_now = err == kind::OFFLINE;
+                    self.offline = offline_now.then(Instant::now);
+                    self.setup = Some(if offline_now { offline() } else { trouble("Couldn’t connect", true) });
                 }
             },
             Event::Installed { run } if run == self.run => {
@@ -761,6 +783,7 @@ impl Tray {
                 // Read: on with the first setup, else that was it.
                 Some(Setup::Left(_)) if self.first && self.entry().is_some() => self.steps(),
                 Some(Setup::Left(_)) => self.setup = None,
+                Some(Setup::Steps { .. }) if self.get_part() => {}
                 _ => {
                     self.hear_again();
                     self.start_service();
@@ -770,20 +793,28 @@ impl Tray {
             "need" => {
                 if runner_core::host::daemon_pid(&self.data_dir).is_none() {
                     self.start_service();
-                } else {
+                } else if !self.get_part() {
                     self.hear_again();
                     self.steps();
                 }
             }
-            "disconnect" => {
-                let sign_out = press["signOut"] == true;
-                match &self.setup {
-                    Some(Setup::Remove { .. }) => self.remove("Removing…", Setup::Remove { failed: true }, sign_out),
-                    Some(Setup::Disconnect { phone, others, .. }) => {
-                        let failed = Setup::Disconnect { phone: phone.clone(), others: *others, failed: true, back: None };
-                        self.remove("Disconnecting…", failed, sign_out);
-                    }
-                    _ => {}
+            // The tick is kept here: every place that draws it sends it first.
+            "leave" => {
+                if let (Some(Setup::Remove { leave, .. } | Setup::Disconnect { leave, .. }), Some(on)) = (&mut self.setup, press["value"].as_bool()) {
+                    *leave = on;
+                }
+            }
+            "disconnect" => match &self.setup {
+                Some(Setup::Remove { leave, .. }) => self.remove("Removing…", Setup::Remove { failed: true, leave: *leave }, *leave),
+                Some(Setup::Disconnect { phone, others, leave, .. }) => {
+                    let failed = Setup::Disconnect { phone: phone.clone(), others: *others, failed: true, leave: *leave, back: None };
+                    self.remove("Disconnecting…", failed, *leave);
+                }
+                _ => {}
+            },
+            "manage" => {
+                if let Some(back) = self.setup.take_if(|setup| matches!(setup, Setup::Steps { .. })) {
+                    self.setup = Some(Setup::Devices { back: Box::new(back) });
                 }
             }
             "connected" if press["what"] == "account" => self.sign_out(),
@@ -793,13 +824,22 @@ impl Tray {
                     self.setup = back.map(|back| *back);
                 }
             }
+            "later" if matches!(self.setup, Some(Setup::Devices { .. })) => {
+                if let Some(Setup::Devices { back }) = self.setup.take() {
+                    self.setup = Some(*back);
+                    self.ask_now();
+                }
+            }
             "later" | "done" => {
                 self.stop_running();
                 self.first = false;
                 self.asks = None;
                 self.setup = None;
             }
-            "remove" => self.setup = Some(Setup::Remove { failed: false }),
+            "remove" => {
+                self.hold_retry();
+                self.setup = Some(Setup::Remove { failed: false, leave: false });
+            }
             "set" if press["key"] == "autoUpdate" => {
                 if let Some(on) = press["value"].as_bool() {
                     prefs::set_auto_update(&self.data_dir, on);
@@ -811,7 +851,7 @@ impl Tray {
                 }
             }
             "logs" => {
-                let _ = open::that_detached(coding::logging::logs_dir(&self.data_dir));
+                let _ = open_folder(&coding::logging::logs_dir(&self.data_dir), press["activationToken"].as_str());
             }
             other => log::warn!("tray: unknown press `{other}`"),
         }
@@ -849,6 +889,16 @@ impl Tray {
     /// The setup window, on whatever is missing.
     fn deaf(&self) -> bool {
         self.info.as_ref().is_some_and(|info| info.voice == answers::Voice::Deaf)
+    }
+
+    /// Opens the page of a part of Windows that is missing; once it is there
+    /// the service hears by itself. `false` = that isn't it.
+    fn get_part(&self) -> bool {
+        let Some(link) = view::get_part(self.info.as_ref()) else { return false };
+        if let Err(err) = open::that_detached(link) {
+            log::warn!("tray: open {link}: {err}");
+        }
+        true
     }
 
     /// The service tries again to fetch and load what hearing needs.
@@ -900,13 +950,19 @@ impl Tray {
     fn pair(&mut self) {
         // #AOS-2: on arcOS the ARC pairs on the Agent page (the daemon's,
         // in System Settings): no second copy here.
-        if open_agent_page() {
+        if open_arc_page() {
             return;
         }
+        self.setup = Some(Setup::Connecting { title: "One moment…".into() });
+        self.start_pairing();
+    }
+
+    /// [`Tray::pair`] behind what the setup shows, until there is a code.
+    fn start_pairing(&mut self) {
         let run = self.stop_running();
+        self.offline = None;
         let (stop, stopped) = oneshot::channel::<()>();
         self.stop_pairing = Some(stop);
-        self.setup = Some(Setup::Connecting { title: "One moment…".into() });
         let (data_dir, tx) = (self.data_dir.clone(), self.tx.clone());
         std::thread::spawn(move || {
             let result = pair(&data_dir, stopped, |progress| {
@@ -916,16 +972,27 @@ impl Tray {
         });
     }
 
+    /// Before a question takes the place of [`offline`]: the try that runs
+    /// behind those words would put its result over it. Back on them, the
+    /// tries go on. Only there: a sign-in in the browser goes on behind one.
+    fn hold_retry(&mut self) {
+        if self.setup == Some(offline()) {
+            self.stop_running();
+            self.offline = Some(Instant::now());
+        }
+    }
+
     /// The setup's sign-in in the browser, also behind the question whether
-    /// to disconnect.
+    /// to disconnect and the list that leads to it.
     fn browser_now(&mut self) -> Option<&mut Option<Browser>> {
         let mut setup = self.setup.as_mut()?;
-        if let Setup::Disconnect { back, .. } = setup {
-            setup = back.as_deref_mut()?;
-        }
-        match setup {
-            Setup::Steps { browser, .. } => Some(browser),
-            _ => None,
+        loop {
+            setup = match setup {
+                Setup::Steps { browser, .. } => return Some(browser),
+                Setup::Disconnect { back, .. } => back.as_deref_mut()?,
+                Setup::Devices { back } => back,
+                _ => return None,
+            };
         }
     }
 
@@ -1034,11 +1101,12 @@ impl Tray {
     fn ask_disconnect(&mut self, id: &str) {
         let phones = self.computer().phones;
         let Some(phone) = phones.iter().find(|phone| phone.id == id) else { return };
+        self.hold_retry();
         let back = match self.setup.take() {
             Some(Setup::Disconnect { back, .. }) => back,
             before => before.map(Box::new),
         };
-        self.setup = Some(Setup::Disconnect { phone: phone.name.clone(), others: phones.len() > 1, failed: false, back });
+        self.setup = Some(Setup::Disconnect { phone: phone.name.clone(), others: phones.len() > 1, failed: false, leave: false, back });
     }
 
     /// The pairing goes, with everything it could do. It is all of it also
@@ -1072,6 +1140,12 @@ impl Tray {
 /// Something went wrong on the way through the internet.
 fn trouble(title: &str, connect: bool) -> Setup {
     Setup::Trouble { title: title.into(), line: "Check your internet connection, then try again.", connect }
+}
+
+/// No code without the internet: [`kind::OFFLINE`] on the setup's screen.
+fn offline() -> Setup {
+    let (title, line) = kind::OFFLINE.split_once(". ").unwrap_or((kind::OFFLINE, ""));
+    Setup::Trouble { title: title.into(), line, connect: true }
 }
 
 /// Something on this computer went wrong.
@@ -1117,9 +1191,36 @@ fn arc_entry(data_dir: &Path) -> Option<Entry> {
     registry.backends.into_iter().find(|entry| entry.kind == "arc")
 }
 
+/// Which pairing: each has a key of its own.
+fn pairing(data_dir: &Path) -> Option<String> {
+    arc_entry(data_dir)?.config_str("device").map(str::to_string)
+}
+
 /// Whether an ARC is connected to this computer.
 pub fn paired(data_dir: &Path) -> bool {
     arc_entry(data_dir).is_some()
+}
+
+/// The folder in the person's file manager. `token` brings it to the front
+/// where a window needs one for that (arcOS).
+fn open_folder(path: &Path, token: Option<&str>) -> std::io::Result<()> {
+    let Some(token) = token else { return open::that_detached(path) };
+    let mut last = Ok(());
+    for mut open in open::commands(path) {
+        open.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        match with_token(&mut open, token).spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+                return Ok(());
+            }
+            Err(e) => last = Err(e),
+        }
+    }
+    last
+}
+
+fn with_token<'a>(command: &'a mut Command, token: &str) -> &'a mut Command {
+    command.env("XDG_ACTIVATION_TOKEN", token).env("DESKTOP_STARTUP_ID", token)
 }
 
 fn on_arcos() -> bool {
@@ -1127,25 +1228,25 @@ fn on_arcos() -> bool {
 }
 
 /// The ARC app opened on arcOS: the same window its panel opens, or the
-/// Agent page while no ARC is connected.
+/// ARC's page in Settings while none is connected.
 fn open_on_arcos(data_dir: &Path) {
     let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
     match api::bus::arc_open(&api::bus::socket_path(data_dir), token) {
         Ok(Ok(())) => {}
         Ok(Err(why)) => {
             log::info!("tray: the ARC's window: {why}");
-            open_agent_page();
+            open_arc_page();
         }
         Err(err) => {
             log::warn!("tray: the ARC's window: {err}");
-            open_agent_page();
+            open_arc_page();
         }
     }
 }
 
-/// #AOS-2: on arcOS, asks its shell to open the Agent page (the daemon's
-/// `settings:coding-clis`); `false` = not on arcOS, or no shell answers.
-fn open_agent_page() -> bool {
+/// #AOS-2: on arcOS, asks its shell to open the ARC's page in Settings (the
+/// daemon's `settings:arc`); `false` = not on arcOS, or no shell answers.
+fn open_arc_page() -> bool {
     if !on_arcos() {
         return false;
     }
@@ -1154,14 +1255,25 @@ fn open_agent_page() -> bool {
         let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else { return false };
         let path = Path::new(&dir).join(api::holder::URL_SOCKET);
         let Ok(sock) = std::os::unix::net::UnixDatagram::unbound() else { return false };
-        sock.send_to(b"settings:coding-clis", &path).map_err(|err| log::warn!("tray: open the Agent page: {err}")).is_ok()
+        sock.send_to(b"settings:arc", &path).map_err(|err| log::warn!("tray: open the ARC's page: {err}")).is_ok()
     }
     #[cfg(not(unix))]
     false
 }
 
 /// #AOS-2: the Agent page's ARC pairing (`runner::pages`), this tray's.
-pub struct PagesArc;
+#[derive(Default)]
+pub struct PagesArc {
+    /// While somebody looks at a connected ARC.
+    page: std::sync::Mutex<Option<page::ArcPage>>,
+}
+
+impl PagesArc {
+    fn with<T>(&self, dir: &Path, then: impl FnOnce(&mut page::ArcPage) -> T) -> T {
+        let mut page = self.page.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        then(page.get_or_insert_with(|| page::ArcPage::new(dir)))
+    }
+}
 
 #[cfg(unix)]
 impl runner::pages::ArcPairing for PagesArc {
@@ -1177,18 +1289,16 @@ impl runner::pages::ArcPairing for PagesArc {
         arc_entry(dir).map(|entry| entry.config_str("name").filter(|name| !name.is_empty()).unwrap_or("ARC").to_string())
     }
 
-    fn phones(&self, dir: &Path) -> Vec<String> {
-        let settings = arc_entry(dir).and_then(|entry| Settings::of(&entry, dir).ok());
-        settings.map(|settings| settings.phones().into_iter().map(|phone| phone.name).collect()).unwrap_or_default()
+    fn page(&self, dir: &Path) -> Vec<Value> {
+        self.with(dir, page::ArcPage::draw)
     }
 
-    fn scan_account(&self, dir: &Path, account: &str) -> bool {
-        let settings = arc_entry(dir).and_then(|entry| Settings::of(&entry, dir).ok());
-        settings.is_some_and(|settings| settings.store.came_from_scan(account))
+    fn press(&self, dir: &Path, name: &str, context: &Value) -> Option<String> {
+        self.with(dir, |page| page.press(name, context))
     }
 
-    fn disconnect(&self, dir: &Path) -> Result<(), String> {
-        arc_entry(dir).map_or(Ok(()), |entry| disconnect(dir, &entry))
+    fn leave(&self) {
+        *self.page.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 
     fn pair(&self, dir: &Path, stop: std::sync::mpsc::Receiver<()>, on_step: &mut dyn FnMut(runner::pages::ArcStep)) -> Result<String, String> {

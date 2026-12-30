@@ -90,7 +90,6 @@ pub(crate) fn section_for_page(id: &str) -> Option<SettingsSection> {
         "statuses" => S::Statuses,
         "repositories" => S::Repositories,
         "prompts" => S::Prompts,
-        "design-systems" => S::DesignSystems,
         "mcp" => S::Mcp,
         "skills" => S::Skills,
         "widget" => S::Widget,
@@ -126,7 +125,6 @@ pub(crate) fn page_for_section(section: &SettingsSection, assistant: Option<&str
         S::Statuses => "statuses",
         S::Repositories | S::Repository(_) => "repositories",
         S::Prompts | S::Prompt(_) | S::NewPrompt => "prompts",
-        S::DesignSystems | S::DesignSystem(_) | S::DesignSystemEditor(_) => "design-systems",
         S::Mcp | S::McpActivity => "mcp",
         S::Skills | S::Skill(_) | S::NewSkill => "skills",
         S::Widget => "widget",
@@ -159,7 +157,6 @@ pub(crate) fn sub_section(page: &str, sub: &str, team_id: Option<&str>, cx: &App
         }
         "prompts" => Some(if first == "new" { S::NewPrompt } else { S::Prompt(first.to_string()) }),
         "skills" => Some(if first == "new" { S::NewSkill } else { S::Skill(first.to_string()) }),
-        "design-systems" => Some(S::DesignSystem(first.to_string())),
         "agents" => Some(if first == "new" { S::NewAgent } else { S::Agent(first.to_string()) }),
         "mcp" if first == "activity" => Some(S::McpActivity),
         "repositories" => Some(S::Repository(first.to_string())),

@@ -53,7 +53,7 @@ export const installTokenRedeemLimiter = new TokenBucketLimiter({
 })
 
 export async function createInstallToken(
-  database: Database,
+  database: Pick<Database, `delete` | `insert`>,
   userId: string,
   now = new Date()
 ): Promise<{ token: string; expiresAt: Date }> {

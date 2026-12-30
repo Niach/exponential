@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use api::accounts::AuthStore;
 use api::login::AuthClient;
 use arc_proto::sealed::Command;
-use enet_core::{EndpointId, NetConfig, RelayChoice};
+use enet_core::EndpointId;
 use serde_json::{json, Value};
 
 use phone::{Info, Phone};
@@ -252,10 +252,15 @@ async fn disconnects(tray: &mut Tray, phone: &Phone, computer: EndpointId) {
     tokio::task::block_in_place(|| {
         tray.shows("the account's part", |state| {
             let data = &state["setup"]["data"];
-            (data["first"] == "Disconnect and sign out" && data["account"].as_str()?.contains('@')).then(String::new)
+            (data["button"] == "Disconnect" && data["signOut"] == false && data["account"].as_str()?.contains('@')).then(String::new)
         })
     });
-    tray.press(json!({"do": "disconnect", "signOut": false}));
+    // Ticked and unticked again: the account stays.
+    for (on, button) in [(true, "Disconnect and sign out"), (false, "Disconnect")] {
+        tray.press(json!({"do": "leave", "value": on}));
+        tokio::task::block_in_place(|| tray.shows(button, |state| (state["setup"]["data"]["button"] == button).then(String::new)));
+    }
+    tray.press(json!({"do": "disconnect"}));
     tokio::task::block_in_place(|| tray.shows("no ARC", |state| (state["tray"]["noArc"] == true && state["setup"].is_null()).then(String::new)));
     let took = from.elapsed();
     assert!(!phone.say(computer, Command::AgentLink).await, "nobody is there");
@@ -284,8 +289,6 @@ async fn one_scan_against_a_real_server() {
     };
     println!("the server is {}", if stand_in.is_some() { "the stand-in" } else { "a real one" });
     let rounds: usize = set("LINK_REAL_ROUNDS").parse().unwrap();
-    // Every address, no relay: this network has only the test's machines.
-    let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
     let mut seed = [0u8; 2];
     getrandom::fill(&mut seed).unwrap();
     let who = format!("anna-{}", hex::encode(seed));
@@ -296,8 +299,8 @@ async fn one_scan_against_a_real_server() {
     // New computers, one after the other.
     let (mut signed_in, mut slowest) = (0, Duration::ZERO);
     for round in 0..rounds {
-        let mut phone = Phone::new(seed[0], seed[1], net(), &secrets).await;
-        let other = Phone::new(seed[0].wrapping_add(1), seed[1], net(), &[]).await;
+        let mut phone = Phone::new(seed[0], seed[1], rig::net(), &secrets).await;
+        let other = Phone::new(seed[0].wrapping_add(1), seed[1], rig::net(), &[]).await;
         let mut tray = Tray::start(&bin, &server, &root.join(format!("new-{round}")));
         let from = Instant::now();
         let computer = scan(&tray, &mut phone, &other).await;
@@ -320,8 +323,8 @@ async fn one_scan_against_a_real_server() {
 
     // One computer: another phone, cancelled, declined, signed in, signed
     // out, started again.
-    let mut phone = Phone::new(seed[0], seed[1], net(), &secrets).await;
-    let mut other = Phone::new(seed[0].wrapping_add(1), seed[1], net(), &[]).await;
+    let mut phone = Phone::new(seed[0], seed[1], rig::net(), &secrets).await;
+    let mut other = Phone::new(seed[0].wrapping_add(1), seed[1], rig::net(), &[]).await;
     let dir = root.join("same");
     let mut tray = Tray::start(&bin, &server, &dir);
     let computer = scan(&tray, &mut phone, &other).await;
@@ -403,20 +406,23 @@ async fn disconnect_and_sign_out() {
     let set = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}"));
     let (bin, server, root) = (set("LINK_REAL_BIN"), set("LINK_REAL_SERVER"), PathBuf::from(set("LINK_REAL_DIR")));
     let server = if server == "stand-in" { rig::serve().0 } else { server };
-    let net = || NetConfig { relay: RelayChoice::Disabled, ..NetConfig::default() };
     let mut seed = [0u8; 2];
     getrandom::fill(&mut seed).unwrap();
     let who = format!("berta-{}", hex::encode(seed));
     let berta = Person::new(&server, &who);
     let sessions = || {
         let (status, said) = call(&server, Some(&berta.token), "GET", "/api/auth/list-sessions", None);
+        // Only the stand-in counts them: a real server lists no sign-ins.
+        if status == 404 {
+            return 0;
+        }
         assert_eq!(status, 200, "list-sessions");
         said.as_array().expect("sessions").len()
     };
     let (sessions_before, keys_before) = (sessions(), berta.keys().len());
     let secrets = [berta.token.as_str(), "@example.test"];
-    let mut phone = Phone::new(seed[0], seed[1], net(), &secrets).await;
-    let other = Phone::new(seed[0].wrapping_add(1), seed[1], net(), &[]).await;
+    let mut phone = Phone::new(seed[0], seed[1], rig::net(), &secrets).await;
+    let other = Phone::new(seed[0].wrapping_add(1), seed[1], rig::net(), &[]).await;
     let mut tray = Tray::start(&bin, &server, &root.join("out"));
     let computer = scan(&tray, &mut phone, &other).await;
     berta.approve(&code(&phone.asks(computer).await, &server));
@@ -434,9 +440,11 @@ async fn disconnect_and_sign_out() {
         })
     });
     tray.press(json!({"do": "connected", "what": "phone", "id": id}));
-    tokio::task::block_in_place(|| tray.says("Disconnect and sign out"));
+    tokio::task::block_in_place(|| tray.shows("nothing ticked", |state| (state["setup"]["data"]["signOut"] == false).then(String::new)));
     let from = Instant::now();
-    tray.press(json!({"do": "disconnect", "signOut": true}));
+    // In one go: the tick counts, also before the button says so.
+    tray.press(json!({"do": "leave", "value": true}));
+    tray.press(json!({"do": "disconnect"}));
     tokio::task::block_in_place(|| tray.shows("no ARC", |state| (state["tray"]["noArc"] == true && state["setup"].is_null()).then(String::new)));
     let took = from.elapsed();
     assert!(!phone.say(computer, Command::AgentLink).await, "nobody is there");

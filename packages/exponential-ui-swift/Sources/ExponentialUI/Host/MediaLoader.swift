@@ -428,6 +428,8 @@ struct MediaImage<Content: View, Placeholder: View>: View {
     let options: MediaOptions?
     /// VAPP-271: the host's app files (`SurfaceModel.appFile`).
     var appFile: AppFileLoader? = nil
+    /// What a FAILED load shows; nil (or a nil view) = `placeholder`.
+    var failed: (() -> AnyView?)? = nil
     @ViewBuilder let content: (Image) -> Content
     @ViewBuilder let placeholder: () -> Placeholder
     @State private var image: PlatformImage?
@@ -438,6 +440,8 @@ struct MediaImage<Content: View, Placeholder: View>: View {
         Group {
             if let shown = (key != nil && loadedKey == key) ? image : request.flatMap({ MediaLoader.shared.cached($0) }) {
                 content(Self.swiftUI(shown))
+            } else if key != nil, loadedKey == key, let view = failed?() {
+                view
             } else {
                 placeholder()
             }

@@ -19,8 +19,8 @@ import { APIError, createAuthMiddleware } from "better-auth/api"
 //     told: accepted, because the list holds only the review account, whose
 //     defence is its random password. Password sign-UP stays closed for every
 //     address, listed ones included. The login page offers the password form
-//     only behind `/auth/login?password`; reset and change keep their own
-//     proofs (a mailed link or code, the current password) as before.
+//     only behind `/auth/login?password`. A reset link goes to a listed address
+//     only; a change keeps its own proof (the current password).
 //
 // Addresses compare after trimming and lower-casing ASCII letters only: no
 // plus- or dot-folding, and no Unicode case mapping (`toLowerCase` folds the
@@ -68,6 +68,12 @@ export function isPasswordSignInAllowed(body: unknown, env: Record<string, strin
   return typeof email === `string` && parsePasswordAllowlist(env.AUTH_PASSWORD_ALLOWLIST).has(normalizeListedEmail(email))
 }
 
+/** Pure: may this address be mailed a reset link? Not where it has no password
+ *  to sign in with. */
+export function isPasswordResetAllowed(body: unknown, env: Record<string, string | undefined>): boolean {
+  return passwordSignInFrom(env) !== `off` && isPasswordSignInAllowed(body, env)
+}
+
 /** Refuses an unlisted address on `/sign-in/email` with the same status,
  *  code and message Better Auth answers when password sign-in is off. */
 export function passwordAllowlistPlugin(): BetterAuthPlugin {
@@ -80,6 +86,15 @@ export function passwordAllowlistPlugin(): BetterAuthPlugin {
           handler: createAuthMiddleware(async (ctx) => {
             if (isPasswordSignInAllowed(ctx.body, process.env)) return
             throw new APIError(`BAD_REQUEST`, { code: PASSWORD_DISABLED_CODE, message: PASSWORD_DISABLED_MESSAGE })
+          }),
+        },
+        {
+          // Nobody else has a password to reset: no link goes out. The answer
+          // is the one every address gets.
+          matcher: (ctx) => ctx.path === `/request-password-reset`,
+          handler: createAuthMiddleware(async (ctx) => {
+            if (isPasswordResetAllowed(ctx.body, process.env)) return
+            return ctx.json({ status: true, message: `If this email exists in our system, check your email for the reset link` })
           }),
         },
       ],

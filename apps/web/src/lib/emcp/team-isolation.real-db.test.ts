@@ -290,13 +290,27 @@ async function callerTools(w: World): Promise<(name: string) => Call> {
   const request = new Request(`https://x.test/api/mcp`, { headers: { "x-exp-session-id": w.callerId } })
   const access = await confineMcpAccessToActingSession(FULL_ACCESS, request, w.u.id, w.callerId)
   expect(access.full).toBe(false)
-  const handlers = new Map<string, (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>>()
-  const server = {
-    registerTool: (name: string, _def: unknown, handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>) => {
-      handlers.set(name, handler)
-    },
-  }
-  registerNounTools(server as never, w.u, request, access, w.callerId)
+  const handlers: Handlers = new Map()
+  registerNounTools(serverOf(handlers) as never, w.u, request, access, w.callerId)
+  return callsOf(handlers)
+}
+
+/** The same tools as somebody signed in who is in none of the teams sees
+ *  them: their own full credential, no session. */
+async function outsiderTools(who: McpUser): Promise<(name: string) => Call> {
+  const handlers: Handlers = new Map()
+  registerNounTools(serverOf(handlers) as never, who, new Request(`https://x.test/api/mcp`), FULL_ACCESS, null)
+  return callsOf(handlers)
+}
+
+type Handlers = Map<string, (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>>
+const serverOf = (handlers: Handlers) => ({
+  registerTool: (name: string, _def: unknown, handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>) => {
+    handlers.set(name, handler)
+  },
+})
+
+function callsOf(handlers: Handlers): (name: string) => Call {
   return (name) => async (args) => {
     const handler = handlers.get(`exponential_${name}`)
     if (!handler) throw new Error(`no tool ${name}`)
@@ -666,6 +680,35 @@ describe.skipIf(!ready.ok)(`an agent-tree caller of team A never reaches team B 
       .from(sessions)
       .where(eq(sessions.id, sessionId))
     expect(row).toMatchObject({ teamId: w.teamA, deviceId: w.personal })
+  })
+})
+
+describe.skipIf(!ready.ok)(`somebody in none of the teams reaches nothing of team B`, () => {
+  let w: World
+  let tools: (name: string) => Call
+  beforeAll(async () => {
+    vi.stubGlobal(`fetch`, async () => {
+      throw new Error(`network disabled in this test`)
+    })
+    w = await world()
+    await runRepository(w.b.repositoryId)
+    tools = await outsiderTools(await user())
+  }, 60_000)
+  afterAll(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each(Object.entries(CASES))(`%s`, async (_name, testCase) => {
+    const [noun] = testCase.covers.split(`.`)
+    const before = await snapshotB(w)
+    const args = testCase.args(w)
+    const result = await tools(noun!)(args)
+    const text = result.content.map((part) => part.text ?? ``).join(`\n`)
+    expect(text, `the marker leaked`).not.toContain(MARK)
+    // What the caller named may come back; nothing they did not know.
+    const named = JSON.stringify(args)
+    if (!result.isError) for (const id of secretIds(w)) if (!named.includes(id)) expect(text, `an id of B leaked`).not.toContain(id)
+    expect(await snapshotB(w), `a row of B changed`).toEqual(before)
   })
 })
 

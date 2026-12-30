@@ -11,7 +11,6 @@ use serde_json::{Map, Value};
 
 use eui_core::host::{RecordRow, RecordsDelta};
 
-use crate::broker::capability_name_valid;
 use crate::contract::{strings, PROVIDERS};
 
 /// A refusal or a failure a provider answers (eCore's shape: a code + a message).
@@ -217,7 +216,7 @@ pub enum Presentation {
     Replace,
     /// Push it (a detail screen: a nav stack on phones, the same window on desktop).
     Push,
-    /// A sheet over the current screen (the consent sheet).
+    /// A sheet over the current screen.
     Sheet,
 }
 
@@ -307,12 +306,8 @@ pub struct HostConfig {
     pub zone: Option<Arc<dyn HostZone>>,
     pub network: NetworkPolicy,
     pub sync: Option<Arc<dyn SyncTransport>>,
-    /// The native capabilities this host provides (VAPP-262), each under its catalog name.
+    /// The native capabilities this host provides, each under its own name.
     pub capabilities: Vec<Arc<dyn crate::capability::Capability>>,
-    /// Answers the consent sheet inline; `None` = the host paints it and answers later.
-    pub consent: Option<Arc<dyn crate::capability::ConsentUi>>,
-    /// Where the broker's audit rows go.
-    pub audit: Option<Arc<dyn crate::capability::CallAudit>>,
     /// The ids of the extension catalogs this host paints beyond genUI's own:
     /// a package built on any other is refused.
     pub extensions: Vec<String>,
@@ -328,6 +323,15 @@ pub struct HostConfigIssue {
 /// The provider keys in providers.json's order.
 pub fn provider_keys() -> Vec<String> {
     PROVIDERS["providers"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
+}
+
+/// May a capability be mounted under `name`? Lowercase letters, digits and
+/// `-`, at most 32, and not one of the Engine's own function families.
+pub fn capability_name_valid(name: &str) -> bool {
+    name.len() <= 32
+        && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !strings(&PROVIDERS, "/reservedCapabilities").iter().any(|r| r == name)
 }
 
 /// Every problem with a host config in its JSON spelling (what a runner's

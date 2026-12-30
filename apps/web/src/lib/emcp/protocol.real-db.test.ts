@@ -8,12 +8,12 @@ import { afterAll, describe, expect, it, vi } from "vitest"
 import { sql } from "drizzle-orm"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import { db } from "@/db/connection"
-import { mcpGrants, teamMembers, teams } from "@/db/schema"
+import { mcpSignIns, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 
 vi.mock(`@/lib/conversion/events`, () => ({ recordConversionEvent: async () => {} }))
 
-const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'mcp_grants') AS ok`)
+const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'mcp_sign_ins') AS ok`)
 if (!ready.ok) console.info(`[protocol.real-db] skipped: ${ready.reason}`)
 
 const { Route } = await import(`@/routes/api/mcp`)
@@ -41,10 +41,10 @@ async function world(): Promise<{ token: string; teamId: string }> {
   made.clients.push(clientId)
   const token = `tok-${crypto.randomUUID()}`
   await db.execute(sql`
-    INSERT INTO oauth2_access_tokens (id, token, client_id, user_id, scopes, expires_at, created_at)
-    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
+    INSERT INTO oauth2_access_tokens (id, token, client_id, authorization_code_id, user_id, scopes, expires_at, created_at)
+    VALUES (${`at-${id8()}`}, ${hashOAuthToken(token)}, ${clientId}, ${clientId}, ${userId}, ARRAY['openid'], now() + interval '1 hour', now())
   `)
-  await db.insert(mcpGrants).values({ userId, clientId, kind: `builtin`, teamIds: [team!.id] })
+  await db.insert(mcpSignIns).values({ userId, clientId, authorizationCodeId: clientId, kind: `builtin`, teamIds: [team!.id] })
   return { token, teamId: team!.id }
 }
 

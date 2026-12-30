@@ -1,11 +1,11 @@
 // VAPP-265: capabilities v1. The tools' schemas, the JSON-schema subset that
-// checks them, and THE BRIDGE between the broker's `call` verdict and a host's
-// native provider (the same for app UI and agents). Pure and browser-safe;
+// checks them, and THE BRIDGE between a call and a host's native provider. Pure and browser-safe;
 // locked by `fixtures/device-ports.json` (`tools`, `validateCases`, `bridgeCases`).
 
 import type { HubOutcome } from "@exp/emcp"
 
 import fixture from "../fixtures/device-ports.json" with { type: "json" }
+import type { PortKinds } from "./express-host"
 import { renderPdf } from "./pdf"
 
 export type JsonSchema = Record<string, unknown>
@@ -31,6 +31,19 @@ export const toolDef = (name: string): CapabilityTool | null => CAPABILITY_TOOLS
 export interface NativeCapability {
   name: string
   call(tool: string, args: Record<string, unknown>): Promise<unknown>
+}
+
+/** The device port kinds a host serves (device-ports.json): every exported
+ *  app's (`exported`), or the named ones. */
+export const deviceKinds = (kinds: readonly string[] = fixture.exported): PortKinds =>
+  Object.fromEntries(Object.entries(fixture.portKinds as unknown as PortKinds).filter(([kind]) => kinds.includes(kind)))
+
+/** Did the person close the dialog of `name` (device-ports.json `cancelled`:
+ *  its field answers false or empty)? Not a failure: the action ends there, quietly. */
+export function cancelled(name: string, answer: unknown): boolean {
+  const field = Object.entries(fixture.cancelled).find(([f]) => f === name)?.[1]
+  const value = field && isObject(answer) ? answer[field] : undefined
+  return value === false || (Array.isArray(value) && value.length === 0)
 }
 
 /** `bridgeCall`'s `native` over a host's capabilities: `photos_pick` → the
@@ -369,7 +382,7 @@ async function storeFiles(input: BridgeInput, value: unknown): Promise<unknown> 
   return out
 }
 
-/** One capability call from the broker's `call` verdict to its answer. */
+/** One capability call, from its arguments to its answer. */
 export async function bridgeCall(input: BridgeInput): Promise<BridgeOutput> {
   const validated = validateToolArguments(input.tool, input.arguments)
   if (`error` in validated) return { result: toolError(validated.error), outcome: validated.error === `unknownTool` ? `unknown` : `invalidParams` }

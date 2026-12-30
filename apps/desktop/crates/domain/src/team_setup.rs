@@ -259,6 +259,22 @@ pub fn primary_label(step: SetupStep, count: usize) -> String {
     }
 }
 
+/// The people step's buttons (`peopleNavCases`, #EXP-2973).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeopleNav {
+    pub primary: Option<String>,
+    pub skip: bool,
+}
+
+/// The empty form only skips; a copied link counts as inviting, so it just
+/// continues.
+pub fn people_nav(count: usize, link_copied: bool) -> PeopleNav {
+    if count == 0 && !link_copied {
+        return PeopleNav { primary: None, skip: true };
+    }
+    PeopleNav { primary: Some(primary_label(SetupStep::People, count)), skip: count > 0 }
+}
+
 /// One of the person's devices, as the devices step reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupDevice {
@@ -450,6 +466,15 @@ mod tests {
             let step = SetupStep::from_key(case["step"].as_str().unwrap()).unwrap();
             let got = primary_label(step, case["count"].as_u64().unwrap() as usize);
             assert_eq!(got, case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn people_nav_cases() {
+        for case in cases("peopleNavCases") {
+            let got = people_nav(case["count"].as_u64().unwrap() as usize, case["linkCopied"].as_bool().unwrap());
+            let expected = PeopleNav { primary: case["expected"]["primary"].as_str().map(String::from), skip: case["expected"]["skip"].as_bool().unwrap() };
+            assert_eq!(got, expected, "{}", case["name"]);
         }
     }
 

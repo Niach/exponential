@@ -932,7 +932,7 @@ internal fun ActivityFeed(
                                                 // Waiting = THE decision card (web DecisionCard);
                                                 // answered = the Conversation's compact row.
                                                 val waiting = askActions?.let {
-                                                    com.exponential.app.ui.components.waitingDecisionAsks(listOf(origin)) { askRelay?.name }.firstOrNull()
+                                                    com.exponential.app.ui.components.waitingDecisionAsks(listOf(origin), sessionName = { askRelay?.name }).firstOrNull()
                                                 }
                                                 if (waiting != null && askActions != null) {
                                                     androidx.compose.runtime.key(waiting.id) {

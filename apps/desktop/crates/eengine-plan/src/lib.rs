@@ -19,6 +19,12 @@
 //!
 //! Tested where it runs: crate ui `app_express`, over the same envelopes.
 
+mod app;
+mod devices;
+
+pub use app::{is_envelope, view, ActionRun, App, Kinds7};
+pub use devices::Devices;
+
 use eengine::express_ports;
 use eengine_express::host;
 use serde_json::{json, Map, Value};

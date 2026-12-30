@@ -8,6 +8,9 @@
 //! - `0x12` PAIR (phone → ARC, amendments 11): `proof[32]`
 //!   ([`crate::pairing::proof`]), the first transport message of a session
 //!   started from a scanned QR
+//! - `0x13` SCREEN (endpoint → ARC, amendments 31): one DISPLAY message, only
+//!   to an ARC that said so
+//!   ([`crate::noise::HandshakePayload::sealed_screens`])
 //!
 //! Unknown types and unknown `"t"` values decode to `Unknown` and are
 //! ignored, not errors. AUDIO and AUDIO_END travel in SEALED_AUDIO link
@@ -24,6 +27,9 @@ pub const TYPE_AUDIO_END: u8 = 0x02;
 pub const TYPE_COMMAND: u8 = 0x10;
 pub const TYPE_EVENT: u8 = 0x11;
 pub const TYPE_PAIR: u8 = 0x12;
+pub const TYPE_SCREEN: u8 = 0x13;
+/// The longest DISPLAY message that still fits a link message once sealed.
+pub const MAX_SCREEN: usize = crate::frame::MAX_MESSAGE - crate::transport::OVERHEAD - 1;
 /// The last ARC → endpoint (mic) stream id; higher ids are endpoint → ARC (TTS).
 pub const MAX_UPLINK_STREAM: u8 = 0x7f;
 
@@ -44,6 +50,8 @@ pub enum Sealed {
     Pair {
         proof: [u8; crate::pairing::PROOF_LEN],
     },
+    /// Part of a screen: a DISPLAY message, at most [`MAX_SCREEN`] bytes.
+    Screen(Vec<u8>),
     /// A type this version doesn't know: ignore it.
     Unknown(u8),
 }
@@ -72,6 +80,13 @@ impl Sealed {
             Sealed::Pair { proof } => {
                 v.push(TYPE_PAIR);
                 v.extend_from_slice(proof);
+            }
+            Sealed::Screen(message) => {
+                if message.len() > MAX_SCREEN {
+                    return Err(Error::TooLarge(message.len()));
+                }
+                v.push(TYPE_SCREEN);
+                v.extend_from_slice(message);
             }
             Sealed::Unknown(_) => return Err(Error::Malformed("unknown type")),
         }
@@ -105,6 +120,7 @@ impl Sealed {
             TYPE_PAIR => Sealed::Pair {
                 proof: body.try_into().map_err(|_| Error::Malformed("pair"))?,
             },
+            TYPE_SCREEN => Sealed::Screen(body.to_vec()),
             t => Sealed::Unknown(t),
         })
     }

@@ -53,6 +53,8 @@ final class DecisionAttachments: ComposerAttachmentStaging {
     @ObservationIgnored private var writers: [String: (String) -> Void] = [:]
 
     var isEmpty: Bool { pendingImages.isEmpty && pendingFiles.isEmpty }
+    /// One of the card's fields has the focus.
+    var focused: Bool { editors.values.contains(where: \.isEditing) }
     var stripItems: [PendingStripItem] { PendingStripItem.steer(images: pendingImages, files: pendingFiles) }
 
     /// The field `key`'s editor, made once from the draft's text.

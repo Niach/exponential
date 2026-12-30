@@ -1,6 +1,6 @@
 import { useState } from "react"
-import { useNavigate } from "@tanstack/react-router"
-import { APPS_COPY, APPS_RUN, APPS_TEST_IDS, screenPath } from "@exp/domain-contract/apps"
+import { useNavigate, useRouter } from "@tanstack/react-router"
+import { APPS_COPY, APPS_RUN, APPS_TEST_IDS, screenPath, screenStep } from "@exp/domain-contract/apps"
 import { BoardGlyph, conceptIcon, EmptyState, getActionIcon, Menu, type MenuEntry, Prompt, useIsMobile } from "@exp/ui"
 import { AppPreview } from "@/components/apps/app-preview"
 import { AppExportDialog } from "@/components/apps/app-export-dialog"
@@ -16,8 +16,9 @@ import { trpc } from "@/lib/trpc-client"
 // FULL SCREEN: the PUBLISHED format 7 envelope (#VAPP-324) through THE SAME preview pieces and app
 // host as the editor (records as the viewer, the published grants, the access
 // level's read-only paint, the HostBanner, the consent card), with the
-// `screens` shell; no toolbar. A screen tap or `app_navigate` REPLACES the
-// route with `screenPath`. Phones: the detail header with the `…` menu
+// `screens` shell; no toolbar. A screen tap REPLACES the route with
+// `screenPath`; `app_navigate` pushes it, so Back returns through the app's
+// own screens (#FEED-421, `screenStep`). Phones: the detail header with the `…` menu
 // (`run.menu`: Edit app, Export, Delete app); web ≥ md: no header (the
 // sidebar's app row is the active one).
 
@@ -43,6 +44,7 @@ export function AppRunView({
   requestedScreen: ScreenRequest | null
 }) {
   const navigate = useNavigate()
+  const router = useRouter()
   const isMobile = useIsMobile()
   const access = useAppAccess(app.id)
   const [exportOpen, setExportOpen] = useState(false)
@@ -52,7 +54,13 @@ export function AppRunView({
   // #VAPP-324: members run the PUBLISHED format 7 envelope, never `package`.
   const published = (app.row?.express as Record<string, unknown> | null | undefined) ?? null
   const openScreen = (request: ScreenRequest) =>
-    void navigate({ href: screenPath(teamSlug, app.slug, request.screen, request.params), replace: true })
+    void navigate({ href: screenPath(teamSlug, app.slug, request.screen, request.params), replace: true, state: true })
+  // The screen Back returns to rides the history entry: a reload keeps it.
+  const navigateScreen = (shown: ScreenRequest, target: ScreenRequest) => {
+    const step = screenStep(shown, router.state.location.state.appOver ?? null, target)
+    if (step === `back`) router.history.back()
+    else if (step === `push`) void navigate({ href: screenPath(teamSlug, app.slug, target.screen, target.params), state: { appOver: shown } })
+  }
   const edit = () => void navigate({ to: `/t/$teamSlug/app-editor/$appSlug`, params: { teamSlug, appSlug: app.slug } })
 
   const confirmDelete = async () => {
@@ -78,6 +86,7 @@ export function AppRunView({
       phone={isMobile}
       screen={requestedScreen}
       onScreen={openScreen}
+      onNavigateScreen={navigateScreen}
       appId={app.id}
       teamId={teamId}
       me={me}
@@ -136,7 +145,7 @@ export function AppRunView({
             <span className="truncate">{app.name}</span>
           </span>
         }
-        onBack={() => void navigate({ to: `/t/$teamSlug/team`, params: { teamSlug } })}
+        onBack={() => (router.state.location.state.appOver ? router.history.back() : void navigate({ to: `/t/$teamSlug/team`, params: { teamSlug } }))}
         menu={
           entries.length > 0 ? (
             <Menu

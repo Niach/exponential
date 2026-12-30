@@ -27,7 +27,7 @@ import { rateAllows } from "@exp/emcp/automations"
 import { db } from "@/db/connection"
 import { agents, appEventCursors, appEventRuns, apps, events, teams, users, type Event } from "@/db/schema"
 import { runInAutomation, type RecordTriggerOp } from "@/lib/apps/automation-scope"
-import { expressApp } from "@/lib/apps/express-run"
+import { expressApp } from "@exp/eengine/express-run"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
@@ -83,10 +83,23 @@ export function logEvent(row: Pick<Event, `seq` | `name` | `boardId` | `subject`
   return { seq: row.seq, name: row.name, boardId: row.boardId, subject: row.subject, origin: row.origin, payload: row.payload ?? {} }
 }
 
-/** Claims one (app, seq, handler): true = this caller runs it. */
+/** #VAPP-369: `write` inserts a row of an app read earlier; null = the app was
+ *  deleted since (the app is the only foreign key of the rows written here). */
+async function unlessAppGone<T>(write: PromiseLike<T>): Promise<T | null> {
+  try {
+    return await write
+  } catch (err) {
+    const e = err as { code?: string; cause?: { code?: string } } | null
+    if ((e?.code ?? e?.cause?.code) === `23503`) return null
+    throw err
+  }
+}
+
+/** Claims one (app, seq, handler): true = this caller runs it. A deleted app
+ *  runs nothing, and the event goes on to the team's other apps. */
 async function claim(appId: string, seq: number, handler: string): Promise<boolean> {
-  const [row] = await db.insert(appEventRuns).values({ appId, seq, handler }).onConflictDoNothing().returning({ seq: appEventRuns.seq })
-  return !!row
+  const rows = await unlessAppGone(db.insert(appEventRuns).values({ appId, seq, handler }).onConflictDoNothing().returning({ seq: appEventRuns.seq }))
+  return !!rows?.[0]
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -223,7 +236,7 @@ export async function catchUpAppEvents(now = new Date()): Promise<number> {
           .where(and(eq(events.teamId, teamId), sql`${events.txId} < pg_snapshot_xmin(pg_current_snapshot())`))
           .orderBy(desc(events.txId), desc(events.seq))
           .limit(1)
-        await db.insert(appEventCursors).values({ appId: app.id, txId: head?.txId ?? `0`, seq: head?.seq ?? 0 }).onConflictDoNothing()
+        await unlessAppGone(db.insert(appEventCursors).values({ appId: app.id, txId: head?.txId ?? `0`, seq: head?.seq ?? 0 }).onConflictDoNothing())
         continue
       }
       const batch = await db

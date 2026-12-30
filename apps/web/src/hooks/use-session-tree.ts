@@ -718,6 +718,8 @@ function useChatMessageLimit(key: string | null | undefined): number {
 export interface MessagePage {
   more: boolean
   loaded: number
+  /** The loaded messages themselves (the band asks' times). */
+  rows: readonly SyncedMessageRow[]
   ready: boolean
   loadMore: () => void
 }
@@ -985,6 +987,7 @@ export function useSessionChat(
     messagePage: {
       more: newest.more,
       loaded: newest.rows.length,
+      rows: newest.rows,
       ready: newest.isReady,
       loadMore: () => {
         if (rootId) loadEarlierMessages(rootId)
@@ -1128,6 +1131,7 @@ export function useTreeMessages(rootId: string | null | undefined): MessageRow[]
         page: {
           more: newest.more,
           loaded: newest.rows.length,
+          rows: newest.rows,
           ready: newest.isReady,
           loadMore: () => {
             if (rootId) loadEarlierMessages(rootId)

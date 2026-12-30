@@ -116,16 +116,29 @@ export const appRouter = router({
 
 export type AppRouter = typeof appRouter
 
-const serve = ({ request }: { request: Request }) => {
+const serve = async ({ request }: { request: Request }) => {
   // Gate outdated native clients with a real HTTP 426 — a tRPC middleware
   // can only produce a 200-wrapped error envelope, which clients can't
   // reliably distinguish at their HTTP layer.
   const upgradeRequired = checkClientVersion(request)
   if (upgradeRequired) return upgradeRequired
+  // No procedure takes a form.
+  if (request.headers.get(`content-type`)?.trim().toLowerCase().startsWith(`multipart/`)) {
+    return new Response(`Unsupported Media Type`, { status: 415 })
+  }
+
+  // The body first, then whose request it is: a sign-in that ends while the
+  // body comes is refused.
+  let req = request
+  if (request.method === `POST`) {
+    const body = await request.arrayBuffer().catch(() => null)
+    if (!body) return new Response(`The request ended early`, { status: 400 })
+    req = new Request(request.url, { method: `POST`, headers: request.headers, signal: request.signal, body })
+  }
 
   return fetchRequestHandler({
     endpoint: `/api/trpc`,
-    req: request,
+    req,
     router: appRouter,
     createContext: async () => {
       // FEED-76: a scoped `expu_` key is MCP-only — unauthenticated here,

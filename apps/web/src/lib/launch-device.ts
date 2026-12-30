@@ -53,10 +53,13 @@ export function resolveLaunchDeviceId(
   {
     requested,
     picked,
-  }: { requested?: string | null; picked?: string | null } = {}
+    only,
+  }: { requested?: string | null; picked?: string | null; only?: string | null } = {}
 ): string | null {
   const known = (id: string | null | undefined) =>
     Boolean(id) && devices.some((device) => device.deviceId === id)
+  // #EXP-2974: a target the person sees named never becomes another machine.
+  if (only) return known(only) ? only : null
   if (known(requested)) return requested!
   if (known(picked)) return picked!
   return defaultCandidateId(devices) ?? devices[0]?.deviceId ?? null

@@ -248,6 +248,7 @@ impl SteerSessionView {
             own_asks: Vec::new(),
             conv_base: 0,
             tree_asks: None,
+            arrivals: crate::decision_card::BandArrivals::new(crate::session_data::now_ms()),
             dock: cx.new(|_| crate::dock::DockState::default()),
             waits: Default::default(),
             replies: None,

@@ -331,6 +331,10 @@ final class AgentComposerModel {
     /// device and repository stay (they may be the cue).
     func carryDraft(from previous: AgentComposerModel, keepPicks: Bool = false) {
         if previous.teamId == nil { subjectState = previous.subjectState }
+        // The account's agents are every team's: known until the pools load.
+        agentRows = previous.agentRows
+        syncedTeamIds = previous.syncedTeamIds
+        teamRows = previous.teamRows
         if keepPicks {
             if let id = previous.deviceId { selectDevice(id) }
             repoPick = previous.repoPick
@@ -653,6 +657,9 @@ final class AgentComposerModel {
         return effectiveChecked.compactMap { byId[$0] }
     }
 
+    /// The agents are in (the viewer always has the Assistant).
+    var agentsLoaded: Bool { !agentRows.isEmpty }
+
     var selectedPrompt: PromptEntity? {
         guard let promptId else { return nil }
         return prompts.first(where: { $0.id == promptId })
@@ -755,10 +762,11 @@ final class AgentComposerModel {
         }
     }
 
+    /// The machine a send runs on. new-composer.json #EXP-2974: a PICKED
+    /// device is this one or none, never another; only while nothing was
+    /// picked does the request, the default machine or the first one stand in.
     var device: SteerDevice? {
-        if let deviceId, let match = candidateDevices.first(where: { $0.deviceId == deviceId }) {
-            return match
-        }
+        if let deviceId { return candidateDevices.first { $0.deviceId == deviceId } }
         if let preferredDeviceId,
            let match = candidateDevices.first(where: { $0.deviceId == preferredDeviceId }) {
             return match
@@ -777,6 +785,9 @@ final class AgentComposerModel {
         // EXP-836: a human pick retires the seed's REQUEST — a one-shot
         // preference never reasserts itself over a choice.
         preferredDeviceId = nil
+        // Not here now (offline, still loading): `reconcileDevice` seeds it
+        // once it is.
+        guard let device else { return }
         // The newly selected desktop may not run the chosen agent; a
         // DIFFERENT machine brings its own coding defaults (EXP-437).
         launch.clampAgent(to: device)
@@ -786,7 +797,10 @@ final class AgentComposerModel {
     /// After anything that can implicitly re-resolve `device` (a heartbeat
     /// dropping the picked machine, the pool arriving): the view calls this
     /// on every change of the resolved id.
+    /// #EXP-2974: a picked machine that is gone keeps its options for when it
+    /// is back.
     func reconcileDevice() {
+        if deviceId != nil, device == nil { return }
         launch.reconcile(device: device)
     }
 
@@ -934,13 +948,16 @@ final class AgentComposerModel {
         syncInlineIssues()
         guard canSubmit, let teamId else { return }
         let messagedAgentId = agentId
-        guard messagedAgentId != nil || device != nil else { return }
+        // The machine Send saw: one that drops during the uploads never
+        // hands the message to another (#EXP-2974).
+        let target = messagedAgentId == nil ? device : nil
+        guard messagedAgentId != nil || target != nil else { return }
         sending = true
         touched = true
         dismissErrorToast()
         // A DM never starts on one of the caller's machines: no starting row.
-        if messagedAgentId == nil, let device {
-            starting = Starting(deviceLabel: LaunchVocabulary.deviceName(device), since: Date())
+        if let target {
+            starting = Starting(deviceLabel: LaunchVocabulary.deviceName(target), since: Date())
         }
         // EXP-1537: what Send saw (the UNTRIMMED text, the picks); the
         // field stays editable while the send is out.
@@ -1010,11 +1027,11 @@ final class AgentComposerModel {
                 )
                 return
             }
-            guard let device = self.device else { return }
+            guard let target else { return }
             do {
                 let result = try await deps.sessionsApi.send(
                     accountId: accountId,
-                    sendInput(teamId: teamId, deviceId: device.deviceId, text: text, attachmentIds: attachmentIds)
+                    sendInput(teamId: teamId, deviceId: target.deviceId, text: text, attachmentIds: attachmentIds)
                 )
                 settleDraft(sent: sent)
                 // #EXP-2263: a chat sent = the chat surface's recent pick.

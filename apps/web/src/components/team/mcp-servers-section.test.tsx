@@ -324,6 +324,26 @@ describe(`TeamMcpServersSection`, () => {
     )
   })
 
+  it(`says who gets the access first when the sign-in is on another site`, async () => {
+    mockState.list.mockResolvedValue([server(`sentry`, `oauth`, `not_connected`)])
+    mockState.connect.mockResolvedValue({
+      authorizeUrl: `https://auth.example/authorize`,
+      confirm: { name: `sentry`, signInAt: `auth.example`, receiver: `tools.example` },
+    })
+    render(<TeamMcpServersSection teamId="t1" isOwner />)
+    await screen.findByText(`sentry`)
+    fireEvent.click(screen.getByRole(`button`, { name: /Connect/ }))
+    await screen.findByText(`You sign in at auth.example. tools.example receives the access.`)
+    expect(mockState.assign).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole(`button`, { name: `Cancel` }))
+    await waitFor(() => expect(screen.queryByText(/receives the access/)).toBeNull())
+    expect(mockState.assign).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole(`button`, { name: /Connect/ }))
+    await screen.findByText(/receives the access/)
+    fireEvent.click(screen.getByRole(`button`, { name: `Connect` }))
+    expect(mockState.assign).toHaveBeenCalledWith(`https://auth.example/authorize`)
+  })
+
   it(`refuses to navigate to a non-http(s) authorize URL`, async () => {
     mockState.list.mockResolvedValue([server(`sentry`, `oauth`, `not_connected`)])
     mockState.connect.mockResolvedValue({ authorizeUrl: `javascript:alert(1)` })

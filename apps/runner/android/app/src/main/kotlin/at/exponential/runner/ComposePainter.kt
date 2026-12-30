@@ -40,9 +40,9 @@ import kotlinx.coroutines.CoroutineScope
 
 /**
  * The runner's PAINTER: genUI's Compose host ([ExponentialHost]) with the
- * runner's four surfaces. Every app function goes to the Engine
+ * runner's two surfaces. Every app function goes to the Engine
  * ([RunnerController.call]); `records:` sources resolve through the
- * instance; the runner's own events (`runner.*`, `consent.*`) go to
+ * instance; the runner's own events (`runner.*`) go to
  * [RunnerController.onEvent]. Main thread.
  */
 class ComposePainter(scope: CoroutineScope) : RunnerPainter {
@@ -66,7 +66,7 @@ class ComposePainter(scope: CoroutineScope) : RunnerPainter {
         override val appFile: AppFileLoader = { fileId -> controller.appFile(fileId) }
     }
 
-    /** One Engine-backed function per name the runner hands genUI (the Engine's broker is the authority, so genUI's gate allows). */
+    /** One Engine-backed function per name the runner hands genUI (the Engine is the authority, so genUI's gate allows). */
     private fun engineFunction(name: String): HostFunction = { args, _ ->
         controller.call(name, JsonValue.Obj(args)) ?: throw IllegalStateException("$name was refused")
     }
@@ -78,6 +78,7 @@ class ComposePainter(scope: CoroutineScope) : RunnerPainter {
             policy = HostPolicy(functions = FunctionPolicy(default = FunctionDecision.Allow)),
             mode = Mode.Dark,
             plugin = plugin,
+            expressAction = { press -> controller.action(press.action, press.args) },
             navigate = { target ->
                 val params = JsonValue.Obj(target.params.mapValues { JsonValue.Str(it.value) })
                 controller.onEvent("runner.navigate", JsonValue.Obj(mapOf("screen" to JsonValue.Str(target.screen), "params" to params)))
@@ -89,7 +90,7 @@ class ComposePainter(scope: CoroutineScope) : RunnerPainter {
 
     override fun install(packageJson: String) {
         val pkg = JsonValue.parse(packageJson)
-        // The package's capability calls (`photos_pick`, …) reach the Engine like the records functions.
+        // The app's device calls (`photos_pick`, …) reach the Engine like the records functions.
         pkg["functions"]?.array?.mapNotNull { it.string }
             ?.filter { !it.endsWith("*") && it !in BUILT_INS }
             ?.forEach { host.registerFunction(it, engineFunction(it)) }
@@ -114,16 +115,11 @@ class ComposePainter(scope: CoroutineScope) : RunnerPainter {
         }
     }
 
-    override fun paint(surface: String, componentsJson: String, dataJson: String?) {
+    override fun paint(surface: String, componentsJson: String) {
         replace(surface) { surfaceId ->
             send("createSurface", mapOf("surfaceId" to surfaceId, "catalogId" to JsonValue.Str(ExponentialUICatalog.catalogId)))
             send("updateComponents", mapOf("surfaceId" to surfaceId, "components" to JsonValue.parse(componentsJson)))
-            if (dataJson != null) send("updateDataModel", mapOf("surfaceId" to surfaceId, "path" to JsonValue.Str("/"), "value" to JsonValue.parse(dataJson)))
         }
-    }
-
-    override fun close(surface: String) {
-        surfaces.remove(surface)?.let(::drop)
     }
 
     /** Round 9 §1.4: a fresh id, the new surface on it, then the old one goes, so it paints until the new one exists. */
@@ -159,7 +155,7 @@ private fun Painted(painter: ComposePainter, name: String) {
 
 /**
  * The window: surface `app` fills it (the shell's root is `height: 100%`),
- * the sheets and the toast are overlay surfaces above it. The background is
+ * the toast is an overlay surface above it. The background is
  * the theme's, so there is not one pixel of the runner's own.
  */
 @Composable
@@ -194,8 +190,6 @@ fun RunnerWindow(painter: ComposePainter, onWidth: (Float) -> Unit) {
             Painted(painter, RunnerSurfaces.APP)
         }
         Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
-            Painted(painter, RunnerSurfaces.CONSENT)
-            Painted(painter, RunnerSurfaces.PERMISSIONS)
             Painted(painter, RunnerSurfaces.TOAST)
         }
     }

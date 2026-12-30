@@ -2549,6 +2549,34 @@
       "when": 1798457028248,
       "tag": "0364_aos4_user_model_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 364,
+      "version": "7",
+      "when": 1798570549733,
+      "tag": "0365_cloud_device_deletions",
+      "breakpoints": true
+    },
+    {
+      "idx": 365,
+      "version": "7",
+      "when": 1798578481940,
+      "tag": "0366_exp2967_mcp_sign_ins",
+      "breakpoints": true
+    },
+    {
+      "idx": 366,
+      "version": "7",
+      "when": 1798599109558,
+      "tag": "0367_exp2970_access_ends",
+      "breakpoints": true
+    },
+    {
+      "idx": 367,
+      "version": "7",
+      "when": 1798604481596,
+      "tag": "0368_exp3000_merge_approved_head",
+      "breakpoints": true
     }
   ]
 }

@@ -599,7 +599,7 @@ fn privacy(ink: &Ink) -> Value {
 fn danger_zone(ink: &Ink, chrome: &Chrome) -> Value {
     let mut label = ink.text("danger_band_label", json!("Danger zone"), SM, &chrome.danger);
     label["style"]["fontWeight"] = json!(500);
-    let mut sentence = ink.text("danger_text", json!("Permanently delete your account and every team where you are the only member."), SM, &ink.muted);
+    let mut sentence = ink.text("danger_text", json!("Permanently delete your account and every team where nobody else has joined."), SM, &ink.muted);
     sentence["style"]["flexGrow"] = json!(1);
     sentence["style"]["flexShrink"] = json!(1);
     sentence["style"]["minWidth"] = json!(0);

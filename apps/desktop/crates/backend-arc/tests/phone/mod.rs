@@ -41,7 +41,7 @@ impl Phone {
     /// The user's devices: this phone, and another one.
     fn registry(&self, other: &Phone) -> Registry {
         let mut registry = Registry::new(self.approver.user());
-        for (phone, name) in [(self, "Anna's iPhone"), (other, "Anna's iPad")] {
+        for (phone, name) in [(self, "Anna's iPhone"), (other, "A phone with a very long name 32")] {
             let device = *phone.node.endpoint_id().as_bytes();
             let request = CertRequest { device, kind: DeviceKind::Phone, caps: Caps::NONE, name: name.into() };
             registry.add_cert(self.approver.certify(&request, now_secs(), None).unwrap()).unwrap();

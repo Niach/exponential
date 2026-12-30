@@ -45,7 +45,8 @@ export function StepBody({ children }: { children: React.ReactNode }) {
 
 /** #EXP-2277 (team-setup.json): the row under every form step: Back
  *  (ghost, leading, never into a created team), Skip for now (ghost, a
- *  skippable step), the primary (`onboarding-advance`). */
+ *  skippable step; the filled secondary where it stands alone, #EXP-2973),
+ *  the primary (`onboarding-advance`). */
 export function StepNav({
   onBack,
   onSkip,
@@ -81,7 +82,7 @@ export function StepNav({
       {onSkip && (
         <Button
           type="button"
-          variant="ghost"
+          variant={primary ? `ghost` : `secondary`}
           onClick={onSkip}
           disabled={busy}
           data-testid={TEAM_SETUP.testIds.skip}

@@ -10,7 +10,7 @@ import { convertPackage6, envelopeHash } from "@exponential_app/eui/host/package
 import { expressEngine, type ExpressWasm } from "@exp/eengine/express"
 import * as wasm from "@exp/eengine/wasm/eengine_express_wasm.js"
 import type { StoredRow } from "@exp/eengine/express-host"
-import { expressApp, runExpressAction, type CommitWrite } from "./express-run"
+import { expressApp, runExpressAction, type CommitWrite } from "@exp/eengine/express-run"
 import { engineFindings } from "./express-migrate/engine-check"
 
 wasm.initSync({ module: readFileSync(resolve(__dirname, `../../../../../packages/eengine/wasm/eengine_express_wasm_bg.wasm`)) })

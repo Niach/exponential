@@ -104,6 +104,8 @@ fi
 
 # --- Install -----------------------------------------------------------------
 mkdir -p "$INSTALL_DIR"
+# The ARC app notes that it brought the binary; from here on it is the person's.
+rm -f "$INSTALL_DIR/.exponential-from-arc"
 install -m 755 "$tmp/$BIN_NAME-$target" "$INSTALL_DIR/$BIN_NAME"
 say "Installed $INSTALL_DIR/$BIN_NAME"
 

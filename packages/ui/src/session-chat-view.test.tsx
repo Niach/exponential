@@ -682,6 +682,72 @@ describe(`ChatConversation EXP-1323`, () => {
   })
 })
 
+// #EXP-2974 (decision-card.json ARRIVALS WHILE READING).
+describe(`ChatDock: asks arriving while the reader is further up`, () => {
+  const question = (id: string, text: string) => ({ ...(ROWS.find((row) => row.type === `question`) as object), id, question: text }) as SessionChatRow
+  const planRow = ROWS.find((row) => row.type === `plan`)!
+  const dock = (rows: SessionChatRow[], over: Record<string, unknown> = {}) => (
+    <TooltipProvider>
+      <ChatDock
+        rows={rows}
+        asks
+        sessionName={() => null}
+        renderText={(text) => <p>{text}</p>}
+        onAnswer={vi.fn()}
+        onDecide={vi.fn()}
+        {...over}
+      />
+    </TooltipProvider>
+  )
+  const openId = () => screen.queryByTestId(`decision-card`)?.dataset.cardId ?? null
+  const collected = () => screen.queryAllByTestId(`dock-card`).find((node) => node.dataset.id === `collected`)
+
+  it(`collects them in one row; the tail opens the newest`, () => {
+    const view = render(dock([], { following: false }))
+    view.rerender(dock([question(`a`, `Which devices?`)], { following: false }))
+    expect(openId()).toBeNull()
+    view.rerender(dock([question(`a`, `Which devices?`), planRow], { following: false }))
+    expect(openId()).toBeNull()
+    expect(collected()!.textContent).toContain(`1 question · 1 plan`)
+    expect(screen.queryAllByTestId(`dock-card`)).toHaveLength(1)
+    view.rerender(dock([question(`a`, `Which devices?`), planRow], { following: true }))
+    expect(collected()).toBeUndefined()
+    expect(openId()).toBe(`p1`)
+  })
+
+  it(`the card already open stays; Review opens the newest`, () => {
+    const first = question(`a`, `Which devices?`)
+    const view = render(dock([first], { following: false }))
+    expect(openId()).toBe(`a`)
+    view.rerender(dock([first, question(`b`, `Ship it?`)], { following: false }))
+    expect(openId()).toBe(`a`)
+    fireEvent.click(collected()!)
+    expect(openId()).toBe(`b`)
+    expect(collected()).toBeUndefined()
+  })
+
+  it(`a card being filled in stays open at the tail`, () => {
+    const first = question(`a`, `Which devices?`)
+    const view = render(dock([first], { following: false }))
+    fireEvent.click(screen.getAllByTestId(`decision-card-option`)[0]!)
+    view.rerender(dock([first, question(`b`, `Ship it?`)], { following: false }))
+    view.rerender(dock([first, question(`b`, `Ship it?`)], { following: true }))
+    expect(openId()).toBe(`a`)
+  })
+
+  it(`a link opens its card; an ask older than the view is no arrival`, () => {
+    const rows = [question(`a`, `Which devices?`), question(`b`, `Ship it?`)]
+    const view = render(dock([], { following: false }))
+    view.rerender(dock(rows, { following: false, frontRequest: { id: `a`, nonce: 1 } }))
+    expect(openId()).toBe(`a`)
+    expect(collected()!.textContent).toContain(`Ship it?`)
+    view.unmount()
+    const late = render(dock([], { following: false }))
+    late.rerender(dock([rows[0]!], { following: false, askTimes: new Map([[`a`, 1]]) }))
+    expect(openId()).toBe(`a`)
+  })
+})
+
 describe(`ChatsListItem EXP-1323`, () => {
   it(`bolds an unread title and carries the caption`, () => {
     render(

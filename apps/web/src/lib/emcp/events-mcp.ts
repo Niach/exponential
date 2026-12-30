@@ -22,6 +22,11 @@ import {
   SUBSCRIPTION_ID_META,
   type EventFilter,
 } from "@exp/emcp/events"
+import { eq } from "drizzle-orm"
+import { db } from "@/db/connection"
+import { apikeys } from "@/db/auth-schema"
+import { mcpSignIns } from "@/db/schema"
+import { hasEndedSince } from "@/lib/auth/access-ends"
 import { getUserTeamIds } from "@/lib/auth/membership"
 import { eventDispatcher, type EventDispatcher } from "@/lib/events-dispatcher"
 import {
@@ -36,7 +41,7 @@ import {
   readableTeamIds,
 } from "@/lib/events-feed"
 import { subscribeWebhook, unsubscribeWebhook } from "@/lib/events-webhooks"
-import type { EmcpContext } from "./request-context"
+import type { EmcpContext, Principal } from "./request-context"
 import type { McpAccess } from "./scope"
 
 const looseParams = z.looseObject({})
@@ -93,9 +98,8 @@ export function parseSubscriptionParams(params: Record<string, unknown>): Parsed
   }
 }
 
-
-/** The OAuth client of a principal's credential (`oauth:<clientId>`). */
-const clientOf = (grant: string): string | null => (grant.startsWith(`oauth:`) ? grant.slice(`oauth:`.length) : null)
+/** Who subscribes: the member, through one OAuth sign-in or their own credential. */
+const subscriberOf = ({ userId, oauth }: Principal) => ({ userId, clientId: oauth?.clientId ?? null, signInId: oauth?.signInId ?? null })
 
 /** events/list + events/poll on the SDK server (external callers, 2026-07-28);
  *  #EXP-2679: + events/subscribe and events/unsubscribe (§Webhook-Based
@@ -135,7 +139,7 @@ export function registerEvents(server: McpServer, access: McpAccess, ctx: EmcpCo
   server.server.setRequestHandler(`events/subscribe`, { params: looseParams }, async (params: Record<string, unknown>) => {
     modernOnly()
     try {
-      const caller = { userId: ctx.principal.userId, clientId: clientOf(ctx.principal.grant), access }
+      const caller = { ...subscriberOf(ctx.principal), access, since: ctx.principal.since }
       return { ...(await subscribeWebhook(caller, params)) }
     } catch (error) {
       throw eventsProtocolError(error)
@@ -144,7 +148,7 @@ export function registerEvents(server: McpServer, access: McpAccess, ctx: EmcpCo
   server.server.setRequestHandler(`events/unsubscribe`, { params: looseParams }, async (params: Record<string, unknown>) => {
     modernOnly()
     try {
-      return { resultType: `complete`, ...(await unsubscribeWebhook({ userId: ctx.principal.userId }, params)) }
+      return { resultType: `complete`, ...(await unsubscribeWebhook(subscriberOf(ctx.principal), params)) }
     } catch (error) {
       throw eventsProtocolError(error)
     }
@@ -158,6 +162,22 @@ const openStreams = new Map<string, number>()
 export interface StreamCaller {
   userId: string
   access: McpAccess
+  /** When its request came (unix ms), and its credential (`Principal.grant`). */
+  since?: number
+  grant?: string
+}
+
+/** The credential that opened a stream is gone: everything of the member's
+ *  ended, or this key or connection. */
+async function streamEnded(caller: StreamCaller): Promise<boolean> {
+  if (caller.since !== undefined && (await hasEndedSince(db, caller.userId, caller.since))) return true
+  const [kind, id] = (caller.grant ?? ``).split(`:`)
+  if (!id) return false
+  const rows =
+    kind === `oauth`
+      ? await db.select({ id: mcpSignIns.id }).from(mcpSignIns).where(eq(mcpSignIns.id, id)).limit(1)
+      : await db.select({ id: apikeys.id }).from(apikeys).where(eq(apikeys.id, id)).limit(1)
+  return rows.length === 0
 }
 
 const rpcError = (id: unknown, code: number, message: string, data?: unknown) =>
@@ -250,7 +270,11 @@ export async function serveEventsStream(
       })
       timer = setInterval(() => {
         void (async () => {
-          // Access is rechecked at each beat: a lost team ends the stream.
+          // Access is rechecked at each beat: an ended credential or a lost team ends the stream.
+          if (await streamEnded(caller).catch(() => false)) {
+            close({ code: EVENTS_ERRORS.forbidden, message: `Access was revoked` })
+            return
+          }
           const ids = await getUserTeamIds(caller.userId).catch(() => null)
           const teams = ids ? new Set(eventReach(ids, caller.access, sub.filter)) : null
           if (teams && teamIds.some((teamId) => !teams.has(teamId))) {

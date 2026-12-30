@@ -96,7 +96,7 @@ function ResetPasswordPage() {
         </p>
       ) : done ? (
         <p className="text-sm text-muted-foreground">
-          Your password has been updated. You can sign in with it now.
+          Your password has been updated. All devices, API keys and connected apps were signed out. You can sign in with the new password now.
         </p>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">

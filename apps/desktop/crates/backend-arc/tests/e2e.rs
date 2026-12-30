@@ -18,20 +18,21 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use arc_display::Display;
 use arc_proto::frame::{fragment, Fragmenter, Kind, Reassembler};
 use arc_proto::local::{Local, Screen};
-use arc_proto::noise::{HandshakePayload, Initiator};
+use arc_proto::noise::{HandshakePayload, Initiator, WaitsFor};
 use arc_proto::relay::{forwards, Direction, Envelope};
 use arc_proto::sealed::{Command, Event, Priority, Sealed, State};
 use arc_proto::transport::Transport;
 use backend_arc::accounts::{Moved, Why};
 use backend_arc::agent::{Agent, AgentEvent};
 use backend_arc::hub::{
-    cannot_hear, Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, HOLD_MAX, IDLE_WAIT, LOAD_HOLD, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
+    cannot_hear, Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, HEAR_WAIT, HOLD_MAX, IDLE_WAIT, LOAD_HOLD, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, TALK_STALL,
     THINKING_BEAT,
 };
 use backend_arc::modules::Modules;
@@ -78,8 +79,8 @@ struct ScriptedSpeech {
     /// The flush after talk.end says `last`; `false` = every utterance was
     /// already said before the key came up.
     flush_heard: bool,
-    /// An utterance opens (`Open`) at this frame and is never said.
-    open_at: Option<usize>,
+    /// It isn't done with the sound when the turn ends: the test says when.
+    slow: bool,
     /// What speech was asked: `begin <hint>` and `speak <lang> <voice file>`.
     log: Arc<Mutex<Vec<String>>>,
 }
@@ -104,12 +105,6 @@ impl Speech for ScriptedSpeech {
         if !self.listens {
             return;
         }
-        if Some(self.frames) == self.open_at {
-            self.q
-                .lock()
-                .unwrap()
-                .push_back(Input::Speech(SpeechEvent::Open { turn }));
-        }
         if self.frames == self.after {
             self.q.lock().unwrap().push_back(Input::Speech(SpeechEvent::Heard {
                 turn,
@@ -118,13 +113,17 @@ impl Speech for ScriptedSpeech {
         }
     }
     fn finish(&mut self, turn: u32) {
-        if !self.listens || !self.flush_heard {
+        if !self.listens || self.slow {
             return;
         }
-        self.q.lock().unwrap().push_back(Input::Speech(SpeechEvent::Heard {
-            turn,
-            text: self.last.clone(),
-        }));
+        let mut q = self.q.lock().unwrap();
+        if self.flush_heard {
+            q.push_back(Input::Speech(SpeechEvent::Heard {
+                turn,
+                text: self.last.clone(),
+            }));
+        }
+        q.push_back(Input::Speech(SpeechEvent::Flushed { turn }));
     }
     fn speak(&mut self, turn: u32, _text: &str, how: &backend_arc::speech::SpeakAs) {
         let voice = how.voice.as_ref().map_or("builtin".into(), |v| {
@@ -164,6 +163,7 @@ struct ScriptedAgent {
     silent: bool,
     /// It can't answer, because of this.
     fails: Option<Trouble>,
+    interrupts: Arc<AtomicUsize>,
 }
 
 impl Agent for ScriptedAgent {
@@ -184,7 +184,9 @@ impl Agent for ScriptedAgent {
         }));
     }
     fn answer(&mut self, _ask: &str, _option: u32) {}
-    fn interrupt(&mut self) {}
+    fn interrupt(&mut self) {
+        self.interrupts.fetch_add(1, Ordering::SeqCst);
+    }
     fn reset(&mut self) {
         self.prompts.lock().unwrap().push("(reset)".into());
     }
@@ -205,6 +207,8 @@ struct Got {
     events: Vec<Event>,
     audio: Vec<Sealed>,
     display: Vec<eui_micro::wire::Message>,
+    /// How many of them came sealed (amendments 31).
+    sealed_screens: usize,
     local: Vec<Local>,
     /// Amendments 14: the endpoint's `AV1` messages to the phone's app.
     phone: Vec<Vec<u8>>,
@@ -244,6 +248,7 @@ impl PhoneRelay {
             arc_pk: self.arc_pk,
             kind: m.kind,
             bytes: m.body,
+            screen: false,
         };
         Some(env.encode().unwrap())
     }
@@ -255,6 +260,7 @@ impl PhoneRelay {
         match env.kind {
             Kind::Display => (vec![], self.display.push(Kind::Display, &env.bytes).unwrap()),
             Kind::Local if !forwards(&Local::decode(&env.bytes).unwrap(), Direction::ToArc) => (vec![], vec![]),
+            kind if env.screen => (vec![], self.display.push(kind, &env.bytes).unwrap()),
             kind => (self.down.push(kind, &env.bytes).unwrap(), vec![]),
         }
     }
@@ -289,6 +295,8 @@ struct Rig {
     arc: FakeArc,
     now: Instant,
     speech_log: Arc<Mutex<Vec<String>>>,
+    /// How often the agent's work was stopped.
+    interrupts: Arc<AtomicUsize>,
 }
 
 impl Rig {
@@ -343,8 +351,24 @@ impl Rig {
             }
             for v in display {
                 if let Some(m) = self.arc.display.push(&v).unwrap() {
-                    assert_eq!(m.kind, Kind::Display);
-                    got.display.push(eui_micro::wire::decode(&m.body).unwrap());
+                    let message = if m.kind == Kind::Sealed {
+                        let plain = self
+                            .arc
+                            .transport
+                            .as_mut()
+                            .expect("sealed")
+                            .open(&m.body)
+                            .unwrap();
+                        let Sealed::Screen(message) = Sealed::decode(&plain).unwrap() else {
+                            panic!("only screens go to the display characteristic");
+                        };
+                        got.sealed_screens += 1;
+                        message
+                    } else {
+                        assert_eq!(m.kind, Kind::Display);
+                        m.body
+                    };
+                    got.display.push(eui_micro::wire::decode(&message).unwrap());
                 }
             }
         }
@@ -364,6 +388,7 @@ impl Rig {
                 got.events.extend(g.events);
                 got.audio.extend(g.audio);
                 got.display.extend(g.display);
+                got.sealed_screens += g.sealed_screens;
                 got.local.extend(g.local);
                 got.phone.extend(g.phone);
             }
@@ -443,9 +468,11 @@ fn rig_with(
         listens: script["listens"].as_bool().unwrap_or(true),
         fetched: script["fetched"].as_bool().unwrap_or(true),
         flush_heard: script["flush_heard"].as_bool().unwrap_or(true),
-        open_at: script["open_at_frame"].as_u64().map(|n| n as usize),
+        slow: script["slow"].as_bool().unwrap_or(false),
     };
+    let interrupts: Arc<AtomicUsize> = Arc::default();
     let agent = ScriptedAgent {
+        interrupts: interrupts.clone(),
         q: q.clone(),
         reply: script["reply"].as_str().unwrap().into(),
         prompts,
@@ -495,6 +522,7 @@ fn rig_with(
             arc,
             now: Instant::now(),
             speech_log,
+            interrupts,
         },
         init,
         msg1,
@@ -693,20 +721,20 @@ fn voice_turn_and_display_through_a_simulated_phone() {
 
 /// The ARC connects again: a fresh handshake of the same identity.
 fn reconnect(r: &mut Rig, chain: &Value) -> Got {
-    reconnect_for(r, chain, None)
+    reconnect_for(r, chain, WaitsFor::Unsaid)
 }
 
-/// [`reconnect`] of an ARC that still waits for the answer to `turn`.
-fn reconnect_for(r: &mut Rig, chain: &Value, turn: Option<u32>) -> Got {
+/// [`reconnect`] of an ARC that says which answer it still waits for.
+fn reconnect_for(r: &mut Rig, chain: &Value, waits_for: WaitsFor) -> Got {
     let (init, msg1) = Initiator::start_with_ephemeral(
         &key32(&chain["arc"]["ed25519_seed"]),
         Some(unhex(&chain["arc"]["cert"])),
         &key32(&chain["arc"]["ephemeral_sk"]),
     )
     .unwrap();
-    match turn {
-        None => handshake(r, chain, init, &msg1),
-        Some(turn) => handshake_msg3(r, chain, init.waits_for(turn), &msg1, None),
+    match waits_for {
+        WaitsFor::Unsaid => handshake(r, chain, init, &msg1),
+        said => handshake_msg3(r, chain, init.waits_for(said), &msg1, None),
     }
 }
 
@@ -729,6 +757,48 @@ fn show(r: &mut Rig, root: Value) -> Got {
         surface: Some(surface),
         reply: None,
     })
+}
+
+/// Amendments 31 (#ARC-115): an ARC that takes sealed screens gets no other,
+/// however it is asked; an older one still gets plain ones.
+#[test]
+fn screens_go_inside_the_session() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let hi = || json!({"id": "t", "component": "Text", "props": {"text": "Hi"}});
+    for sealed in [true, false] {
+        let (mut r, init, msg1) = rig(&chain, Arc::default(), &script(), false);
+        if sealed {
+            handshake_msg3(&mut r, &chain, init.sealed_screens(), &msg1, None);
+        } else {
+            handshake(&mut r, &chain, init, &msg1);
+        }
+        let all = |got: &Got| {
+            assert!(!got.display.is_empty() && got.display[0].key);
+            assert_eq!(
+                got.sealed_screens,
+                if sealed { got.display.len() } else { 0 }
+            );
+        };
+        all(&show(&mut r, hi()));
+        // Asked in plain, as anyone on the way could.
+        all(&refresh(&mut r, Some(1)));
+        all(&refresh(&mut r, None));
+
+        // A part that never got to the phone: a keyframe with the next word.
+        let surface = serde_json::from_value(json!({"version": "1.0", "root": hi()})).unwrap();
+        let out = r.hub.handle(
+            Input::Show {
+                surface: Some(surface),
+                reply: None,
+            },
+            r.now,
+        );
+        for Output::Send { to, bytes, .. } in out {
+            r.run(Input::Undelivered { to, bytes });
+        }
+        all(&ping(&mut r));
+        assert!(ping(&mut r).display.is_empty(), "once");
+    }
 }
 
 /// Amendments 15: `display.refresh` is always answered, and the surface's
@@ -996,6 +1066,7 @@ fn a_tap_is_answered_fast() {
             arc_pk: key32(&chain["arc"]["ed25519_pk"]),
             kind: Kind::Sealed,
             bytes: body,
+            screen: false,
         }
         .encode()
         .unwrap();
@@ -1034,6 +1105,7 @@ fn local_messages_other_than_refresh_are_ignored() {
         arc_pk: key32(&chain["arc"]["ed25519_pk"]),
         kind: Kind::Local,
         bytes: Local::Time { unix: 1, tz: 0 }.encode().unwrap(),
+        screen: false,
     };
     let got = r.run(Input::Relay {
         from: PHONE.into(),
@@ -1099,20 +1171,71 @@ fn a_turn_said_before_the_key_came_up_closes_after_settle() {
     }));
 }
 
-/// Speech still open at talk.end: its end (the flush's utterance) closes the
-/// turn; with none coming, FINAL_WAIT does, never SETTLE.
+/// A computer without a graphics card is still at it long after the question:
+/// it is waited for, the ARC shows that it thinks, and all of the words count.
 #[test]
-fn an_open_utterance_waits_for_its_end_up_to_final_wait() {
-    let chain = fixture("fixtures/registry/chain.json");
-    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
-    let script = quick_script(json!({"flush_heard": false, "open_at_frame": 40}));
-    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script, false);
-    handshake(&mut r, &chain, init, &msg1);
+fn a_slow_computer_hears_the_whole_question() {
+    let (_, mut r, prompts) = sealed_rig(json!({"slow": true, "heard_after_frames": 0}));
+    let speech = |e| Input::Speech(e);
+    let heard = |turn, text: &str| speech(SpeechEvent::Heard { turn, text: text.into() });
+    let thinking = vec![Event::State { s: State::Thinking }];
+    let idle = Event::State { s: State::Idle };
     talk(&mut r, 4, 60);
-    r.tick(SETTLE);
-    assert!(prompts.lock().unwrap().is_empty(), "an open utterance is waited for");
-    r.tick(FINAL_WAIT - SETTLE);
-    assert_eq!(*prompts.lock().unwrap(), vec!["what's on my list".to_string()]);
+    assert_eq!(r.tick(FINAL_WAIT).events, vec![]);
+    assert_eq!(r.tick(THINKING_BEAT - FINAL_WAIT).events, thinking);
+    r.run(heard(4, "merge it"));
+    assert_eq!(r.tick(THINKING_BEAT).events, thinking, "more may follow");
+    r.run(heard(4, "and tell me"));
+    assert!(prompts.lock().unwrap().is_empty());
+    let got = r.run(speech(SpeechEvent::Flushed { turn: 4 }));
+    assert_eq!(*prompts.lock().unwrap(), vec!["merge it and tell me".to_string()]);
+    assert!(got.events.contains(&thinking[0]));
+
+    // It never gets through: the ARC says so.
+    let (_, mut r, prompts) = sealed_rig(json!({"slow": true, "heard_after_frames": 0}));
+    talk(&mut r, 5, 60);
+    assert!(!r.tick(HEAR_WAIT - Duration::from_millis(1)).events.contains(&idle));
+    let got = r.tick(Duration::from_millis(1));
+    assert!(matches!(&got.events[..], [Event::Reply { turn: 5, text }, last] if text.starts_with("Didn't catch that") && *last == idle), "{:?}", got.events);
+    // What it still says of it is nobody's.
+    assert_eq!(r.run(heard(5, "too late")).events, vec![]);
+    assert_eq!(r.run(speech(SpeechEvent::Flushed { turn: 5 })).events, vec![]);
+
+    // Nothing was said: back to idle as ever, without a word.
+    talk(&mut r, 6, 60);
+    r.run(speech(SpeechEvent::Flushed { turn: 6 }));
+    assert_eq!(r.tick(FINAL_WAIT - Duration::from_millis(1)).events, vec![]);
+    assert_eq!(r.tick(Duration::from_millis(1)).events, vec![idle.clone()]);
+
+    // A cancel and a new question end the wait at once.
+    talk(&mut r, 7, 60);
+    assert_eq!(r.seal(&Sealed::Command(Command::TalkCancel { turn: 7 })).events, vec![idle]);
+    talk(&mut r, 8, 60);
+    let got = r.seal(&Sealed::Command(Command::TalkStart { turn: 9 }));
+    assert_eq!(got.events, vec![Event::State { s: State::Listening }]);
+    r.run(heard(8, "the old one"));
+    r.run(speech(SpeechEvent::Flushed { turn: 8 }));
+    assert!(prompts.lock().unwrap().is_empty());
+}
+
+/// An ARC that restarted counts its turns from the start: what speech still
+/// says of a dropped one is not the new one's with the same number.
+#[test]
+fn old_words_are_not_the_next_question_of_that_number() {
+    let (_, mut r, prompts) = sealed_rig(json!({"listens": false}));
+    let heard = |text: &str| Input::Speech(SpeechEvent::Heard { turn: 5, text: text.into() });
+    let listens = || Input::Speech(SpeechEvent::Listening { turn: 5 });
+    let flushed = || Input::Speech(SpeechEvent::Flushed { turn: 5 });
+    talk(&mut r, 5, 60);
+    r.run(listens());
+    r.seal(&Sealed::Command(Command::TalkCancel { turn: 5 }));
+    talk(&mut r, 5, 60);
+    assert_eq!(r.run(heard("the old one")).events, vec![]);
+    assert_eq!(r.run(flushed()).events, vec![]);
+    r.run(listens());
+    r.run(heard("the new one"));
+    r.run(flushed());
+    assert_eq!(*prompts.lock().unwrap(), vec!["the new one".to_string()]);
 }
 
 /// Speech that cannot listen yet (its models still downloading): the ARC is
@@ -1232,7 +1355,7 @@ fn speech_that_listens_late_still_gets_the_turn() {
         turn: 6,
         text: "late but heard".into(),
     }));
-    r.tick(SETTLE);
+    r.run(Input::Speech(SpeechEvent::Flushed { turn: 6 }));
     assert_eq!(*prompts.lock().unwrap(), vec!["late but heard".to_string()]);
 }
 
@@ -1261,7 +1384,7 @@ fn a_question_is_held_while_speech_loads() {
     r.tick(SETTLE);
     r.run(heard("and tell me"));
     assert!(prompts.lock().unwrap().is_empty(), "more may follow");
-    r.tick(SETTLE);
+    r.run(Input::Speech(SpeechEvent::Flushed { turn: 6 }));
     assert_eq!(*prompts.lock().unwrap(), vec!["merge it and tell me".to_string()]);
 }
 
@@ -1596,6 +1719,17 @@ fn only_the_idle_after_a_burst_of_speech_waits() {
     assert_eq!(got.events, vec![st(State::Idle)]);
     assert_eq!(r.tick(IDLE_WAIT).events, vec![]);
     assert!(!r.hub.busy());
+
+    // The same cancel again, or an old one: nobody answers it.
+    let again = |r: &mut Rig, turn| r.seal(&Sealed::Command(Command::TalkCancel { turn })).events;
+    assert_eq!(again(&mut r, 8), vec![]);
+    spoken(&mut r, 9);
+    assert_eq!(again(&mut r, 8), vec![]);
+    assert_eq!(r.tick(IDLE_WAIT).events, vec![st(State::Idle)]);
+    let got = r.seal(&Sealed::Command(Command::TalkStart { turn: 10 }));
+    assert_eq!(got.events, vec![st(State::Listening)]);
+    assert_eq!(again(&mut r, 9), vec![]);
+    assert!(r.hub.busy());
 }
 
 // ---- the phone goes away and comes back (amendments 27, #ARC-94) ----
@@ -1754,7 +1888,7 @@ fn a_held_question_is_not_lost_while_the_phone_is_away() {
     r.tick(THINKING_BEAT);
     r.run(Input::Speech(SpeechEvent::Listening { turn: 6 }));
     r.run(Input::Speech(SpeechEvent::Heard { turn: 6, text: "merge it".into() }));
-    r.tick(SETTLE);
+    r.run(Input::Speech(SpeechEvent::Flushed { turn: 6 }));
     assert_eq!(*prompts.lock().unwrap(), vec!["merge it".to_string()]);
 }
 
@@ -1937,7 +2071,7 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
         options: vec!["Yes".into(), "No".into()],
     }));
     for _ in 0..2 {
-        let got = reconnect_for(&mut r, &chain, Some(5));
+        let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(5));
         assert_eq!(states(&got), [thinking.clone()]);
         assert_eq!(got.events.iter().filter(|e| matches!(e, Event::Ask { .. })).count(), 1, "{:?}", got.events);
     }
@@ -1949,10 +2083,10 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
     // Said, and not understood yet.
     let (chain, mut r, prompts) = sealed_rig(json!({"listens": false}));
     talk(&mut r, 6, 60);
-    assert_eq!(states(&reconnect_for(&mut r, &chain, Some(6))), [thinking]);
+    assert_eq!(states(&reconnect_for(&mut r, &chain, WaitsFor::Turn(6))), [thinking]);
     r.run(Input::Speech(SpeechEvent::Listening { turn: 6 }));
     r.run(Input::Speech(SpeechEvent::Heard { turn: 6, text: "merge it".into() }));
-    r.tick(SETTLE);
+    r.run(Input::Speech(SpeechEvent::Flushed { turn: 6 }));
     assert_eq!(*prompts.lock().unwrap(), vec!["merge it".to_string()]);
 
     // The answer went into the dead session, spoken in part or to its end:
@@ -1966,7 +2100,7 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
             r.tick(Duration::from_millis(500));
             left -= Duration::from_millis(500);
         }
-        let got = reconnect_for(&mut r, &chain, Some(7));
+        let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(7));
         assert_eq!(replies(&got, 7), 1, "{heard:?}: {:?}", got.events);
         assert!(!states(&got).contains(&idle), "an idle first would close the answer on the ARC");
         assert!(!hear_out(&mut r, got).audio.is_empty());
@@ -1979,14 +2113,14 @@ fn a_new_handshake_that_waits_for_the_turn_keeps_it() {
     let got = r.run(answer(7));
     hear_out(&mut r, got);
     r.tick(2 * MINUTE);
-    let got = reconnect_for(&mut r, &chain, Some(7));
+    let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(7));
     assert_eq!((replies(&got, 7), states(&got)), (1, vec![idle.clone()]));
     assert!(hear_out(&mut r, got).audio.is_empty());
 
     // Still speaking: those words are lost, the turn is over.
     let (chain, mut r, prompts) = sealed_rig(json!({}));
     r.seal(&Sealed::Command(Command::TalkStart { turn: 8 }));
-    assert_eq!(states(&reconnect_for(&mut r, &chain, Some(8))), [idle]);
+    assert_eq!(states(&reconnect_for(&mut r, &chain, WaitsFor::Turn(8))), [idle]);
     r.tick(MINUTE);
     assert!(prompts.lock().unwrap().is_empty());
 }
@@ -2004,17 +2138,17 @@ fn a_new_handshake_gets_no_answer_it_does_not_wait_for() {
             let got = r.run(answer(5));
             hear_out(&mut r, got);
         }
-        let got = reconnect_for(&mut r, &chain, Some(4));
+        let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(4));
         assert_eq!(states(&got), idle, "{finished}");
         assert!(!got.events.contains(&reply(5)));
-        assert!(!r.hub.busy());
-        assert!(!reconnect_for(&mut r, &chain, Some(5)).events.contains(&reply(5)), "it was thrown away");
+        // Only its work goes on.
+        assert_eq!(r.hub.busy(), !finished);
+        if finished {
+            assert!(!reconnect_for(&mut r, &chain, WaitsFor::Turn(5)).events.contains(&reply(5)), "it was thrown away");
+        }
     }
-    // Without the key: as ever.
+    // Without the key: an unanswered turn is over, and nothing goes out twice.
     let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
-    talk(&mut r, 5, 60);
-    assert_eq!(states(&reconnect(&mut r, &chain)), idle);
-    assert!(!r.hub.busy());
     talk(&mut r, 6, 60);
     let got = r.run(answer(6));
     hear_out(&mut r, got);
@@ -2024,7 +2158,7 @@ fn a_new_handshake_gets_no_answer_it_does_not_wait_for() {
     // The ARC restarted and counts from the start: the old answer to 6 is
     // not the new question's.
     r.seal(&Sealed::Command(Command::TalkStart { turn: 6 }));
-    let got = reconnect_for(&mut r, &chain, Some(6));
+    let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(6));
     assert_eq!(states(&got), idle);
     assert!(!got.events.contains(&reply(6)), "{:?}", got.events);
 }
@@ -2048,8 +2182,119 @@ fn a_taps_question_survives_a_new_handshake() {
         options: vec!["Yes".into(), "No".into()],
     }));
     assert!(got.events.contains(&ask), "{:?}", got.events);
-    let got = reconnect_for(&mut r, &chain, Some(9));
+    let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(9));
     assert!(got.events.contains(&ask), "{:?}", got.events);
+}
+
+/// Amendments 30: the new handshake of an ARC that says a lost cancel again
+/// never stops the agent. What stops it is a new question, a cancel, or the
+/// ARC's removal.
+#[test]
+fn a_new_handshake_never_stops_the_agent() {
+    let (thinking, idle) = (Event::State { s: State::Thinking }, Event::State { s: State::Idle });
+    let replies = |got: &Got| got.events.iter().filter(|e| **e == reply(5)).count();
+    let stops = |r: &Rig| r.interrupts.load(Ordering::SeqCst);
+
+    // It waits for nothing, or for another one.
+    for (waits_for, first) in [(WaitsFor::Nothing, &thinking), (WaitsFor::Turn(4), &idle)] {
+        let (chain, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+        talk(&mut r, 5, 60);
+        r.run(Input::Agent(AgentEvent::Ask {
+            ask: "q1".into(),
+            text: "Merge it?".into(),
+            options: vec!["Yes".into(), "No".into()],
+        }));
+        for _ in 0..2 {
+            let got = reconnect_for(&mut r, &chain, waits_for);
+            assert_eq!(states(&got), [first.clone()], "{waits_for:?}");
+            assert_eq!(got.events.iter().filter(|e| matches!(e, Event::Ask { .. })).count(), 1);
+        }
+        assert!(states(&r.tick(Duration::from_secs(4))).contains(&thinking), "something still runs");
+        // Nobody waits for it: shown, not spoken.
+        let got = r.run(answer(5));
+        assert_eq!((replies(&got), states(&got)), (1, vec![idle.clone()]));
+        assert!(hear_out(&mut r, got).audio.is_empty() && !r.hub.busy());
+        assert_eq!((stops(&r), prompts.lock().unwrap().len()), (0, 1));
+    }
+
+    // The answer is out, the agent works on and says more: shown once, also
+    // when the phone is away by then, whatever turn the ARC waits for.
+    for waits_for in [WaitsFor::Unsaid, WaitsFor::Nothing, WaitsFor::Turn(4), WaitsFor::Turn(5)] {
+        for away in [false, true] {
+            let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+            talk(&mut r, 5, 60);
+            let got = r.run(answer(5));
+            hear_out(&mut r, got);
+            reconnect_for(&mut r, &chain, waits_for);
+            let more = Input::Agent(AgentEvent::Reply { turn: 5, text: "Merged.".into() });
+            let merged = Event::Reply { turn: 5, text: "Merged.".into() };
+            let got = if away {
+                gone(&mut r);
+                r.run(more);
+                reconnect_for(&mut r, &chain, waits_for)
+            } else {
+                r.run(more)
+            };
+            assert_eq!(got.events.iter().filter(|e| **e == merged).count(), 1, "{waits_for:?} {away}");
+            assert_eq!(stops(&r), 0);
+        }
+    }
+
+    // Later words don't silence the answer the ARC waits for.
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    let got = r.run(answer(5));
+    hear_out(&mut r, got);
+    r.run(Input::Agent(AgentEvent::Reply { turn: 5, text: "Merged.".into() }));
+    let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(5));
+    assert_eq!(replies(&got), 1);
+    assert!(!hear_out(&mut r, got).audio.is_empty());
+
+    // The cancel that got lost comes again, first thing in the new session.
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    reconnect_for(&mut r, &chain, WaitsFor::Nothing);
+    let got = r.seal(&Sealed::Command(Command::TalkCancel { turn: 5 }));
+    assert_eq!((states(&got), stops(&r), r.hub.busy()), (vec![idle.clone()], 1, false));
+
+    // An older ARC can't say it again, nor can one that restarted: over. That
+    // one counts from the start: the old words are not the new answer.
+    let (chain, mut r, prompts) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    assert_eq!(states(&reconnect(&mut r, &chain)), [idle]);
+    assert_eq!((stops(&r), r.hub.busy()), (1, false));
+    r.seal(&Sealed::Command(Command::TalkStart { turn: 5 }));
+    assert_eq!(replies(&r.run(answer(5))), 0, "the old question's");
+    assert_eq!(prompts.lock().unwrap().len(), 1);
+
+    // Another number the ARC did name: only that one is cancelled.
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    reconnect_for(&mut r, &chain, WaitsFor::Turn(4));
+    r.seal(&Sealed::Command(Command::TalkCancel { turn: 4 }));
+    assert_eq!((stops(&r), r.hub.busy()), (0, true));
+    // Removed: at once.
+    revoke_arc(&r, &chain);
+    ping(&mut r);
+    r.tick(Duration::from_secs(1));
+    assert!(!r.hub.busy());
+    assert_eq!(stops(&r), 1);
+}
+
+/// Another device's handshake under the ARC's name: refused, and the ARC's
+/// question isn't touched.
+#[test]
+fn a_strangers_handshake_ends_nobodys_work() {
+    let (chain, mut r, _) = sealed_rig(json!({"agent": "silent"}));
+    talk(&mut r, 5, 60);
+    let (init, msg1) = Initiator::start(&[0x77; 32], None).unwrap();
+    let got = r.uplink(Kind::Handshake, &msg1);
+    let (msg3, _) = init.read_msg2(&got.handshake[0], |_| true).unwrap();
+    assert_eq!(r.uplink(Kind::Handshake, &msg3).events, vec![]);
+    assert!(r.hub.sealed_arcs().is_empty());
+    assert_eq!((r.interrupts.load(Ordering::SeqCst), r.hub.busy()), (0, true));
+    let got = reconnect_for(&mut r, &chain, WaitsFor::Turn(5));
+    assert_eq!(states(&got), [Event::State { s: State::Thinking }]);
 }
 
 /// The key gets a removed ARC nothing, and another ARC of the same user
@@ -2061,7 +2306,7 @@ fn a_turn_is_only_for_the_arc_that_asked() {
     gone(&mut r);
     r.run(answer(5));
     revoke_arc(&r, &chain);
-    assert!(reconnect_for(&mut r, &chain, Some(5)).events.is_empty());
+    assert!(reconnect_for(&mut r, &chain, WaitsFor::Turn(5)).events.is_empty());
     assert!(r.hub.sealed_arcs().is_empty());
 
     for answered in [false, true] {
@@ -2104,7 +2349,7 @@ fn second_arc(r: &mut Rig, chain: &Value) -> Got {
     };
     let (init, msg1) = Initiator::start(&seed, Some(cert.encode())).unwrap();
     let got = r.uplink(Kind::Handshake, &msg1);
-    let (msg3, est) = init.waits_for(5).read_msg2(&got.handshake[0], |_| true).unwrap();
+    let (msg3, est) = init.waits_for(WaitsFor::Turn(5)).read_msg2(&got.handshake[0], |_| true).unwrap();
     r.arc.transport = Some(est.transport);
     r.uplink(Kind::Handshake, &msg3)
 }
@@ -2239,6 +2484,7 @@ fn a_garbled_handshake_ends_no_session() {
         arc_pk: key32(&chain["arc"]["ed25519_pk"]),
         kind: Kind::Handshake,
         bytes: vec![7; 5],
+        screen: false,
     };
     for from in [PHONE, "another-device"] {
         let (from, bytes) = (from.to_string(), garbled.encode().unwrap());
@@ -2411,4 +2657,59 @@ fn settings_count_before_the_arc_is_heard_again() {
     );
     talk(&mut r, 5, 60);
     assert_eq!(r.speech_log.lock().unwrap()[0], "begin de");
+}
+
+/// #AOS-5: an app's screen is drawn like any other; a tap and the orange key
+/// go to the apps thread, and the key is never heard as a question.
+#[test]
+fn an_apps_screen_sends_its_presses_to_the_app() {
+    use app_host::Press;
+    use backend_arc::apps::{Ask, Told};
+    use eui_core::catalog::{A2UI_VERSION, CORE_MICRO_CATALOG_ID};
+
+    let (chain, mut r, prompts) = sealed_rig(json!({}));
+    let arc = key32(&chain["arc"]["ed25519_pk"]);
+    let (tx, asks) = flume::unbounded();
+    r.hub = r.hub.with_apps(tx);
+    let screen = |save: bool| {
+        let mut children = vec![json!("plus")];
+        let mut components = vec![json!({"id": "plus", "component": "Button", "label": "Plus",
+            "on": {"press": {"event": {"name": "plus"}}}})];
+        if save {
+            children.push(json!("save"));
+            components.push(json!({"id": "save", "component": "Button", "label": "Save",
+                "on": {"press": {"functionCall": {"@call": "actions_save", "args": {"day": "2026-12-29"}}}}}));
+        }
+        components.push(json!({"id": "root", "component": "Stack", "children": children}));
+        let messages = vec![json!({"version": A2UI_VERSION, "createSurface": {
+            "surfaceId": "app", "catalogId": CORE_MICRO_CATALOG_ID, "components": components, "dataModel": {}}})];
+        Input::Apps(Told::Screen { arc, messages, fresh: true })
+    };
+    let pressed = || match asks.try_recv() {
+        Ok(Ask::Press { arc: from, press, .. }) => {
+            assert_eq!(from, arc);
+            press
+        }
+        other => panic!("no press: {:?}", other.is_ok()),
+    };
+
+    assert!(!r.run(screen(true)).display.is_empty());
+    let (surface, els, frame) = table(&refresh(&mut r, Some(1)));
+    assert_eq!(els.len(), 2);
+    assert_eq!(acks(&tap(&mut r, surface, frame, els[0])), vec![(surface, frame, els[0], true)]);
+    assert_eq!(pressed(), Press::Event("plus".into()));
+
+    // The key presses the button that runs an action, not the first one.
+    talk(&mut r, 5, 20);
+    let args = json!({"day": "2026-12-29"});
+    assert_eq!(pressed(), Press::Call { name: "actions_save".into(), args });
+    assert!(asks.is_empty());
+
+    // No such button: the app decides.
+    r.run(screen(false));
+    talk(&mut r, 6, 20);
+    assert!(matches!(asks.try_recv(), Ok(Ask::Key { arc: from }) if from == arc));
+    assert!(asks.is_empty());
+    assert!(prompts.lock().unwrap().is_empty(), "the agent hears nothing of it");
+    assert!(r.speech_log.lock().unwrap().is_empty(), "the key isn't speech");
 }

@@ -121,7 +121,7 @@ public enum DesignSystems {
     }
 
     /// THE New menu in order (`newMenu`) and its icons (`newMenuIcons`).
-    public static let newMenu = ["new", "css", "tailwind", "app", "package", "screenshot"]
+    public static let newMenu = ["new", "separator", "css", "tailwind", "app", "package", "screenshot"]
     public static let newMenuIcons: [String: String] = [
         "new": "ui-add", "css": "ui-file", "tailwind": "ui-file", "app": "nav-apps", "package": "ui-file",
         "screenshot": "ui-photos",

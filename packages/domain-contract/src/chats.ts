@@ -365,6 +365,12 @@ function rootPreview(
 
 const pad2 = (n: number) => String(n).padStart(2, `0`)
 
+/** #EXP-2973: a row without a message has no time (its creation date read as
+ *  a message's). */
+function rowTime(preview: ChatPreview, at: string | null, now: string, utcOffsetMinutes: number): string {
+  return at && preview.kind !== `empty` ? chatTimeLabel(at, now, utcOffsetMinutes) : ``
+}
+
 /** The trailing time label (`timeCases`): the viewer's local day by
  *  `utcOffsetMinutes`. */
 export function chatTimeLabel(at: string, now: string, utcOffsetMinutes: number): string {
@@ -437,6 +443,17 @@ export function chatList(input: {
       const prStates = input.prStates?.[row.sessionId] ?? []
       const pr = mark === `waiting` ? chatRowLeadPr(prStates) : null
       const lead: ChatLead = mark === `needs_you` ? `needs_you` : mark === `working` ? `working` : (pr ?? `waiting`)
+      const preview = rootPreview(
+        {
+          rootId: row.sessionId,
+          messages: messagesBySession.get(row.sessionId) ?? [],
+          needsYou: row.needsYou,
+          busy: row.busy,
+          me: input.me,
+          members: input.members,
+        },
+        visible
+      )
       return {
         sessionId: row.sessionId,
         teamId: row.teamId,
@@ -444,19 +461,9 @@ export function chatList(input: {
         deviceId: row.deviceId ?? null,
         group,
         lead,
-        preview: rootPreview(
-          {
-            rootId: row.sessionId,
-            messages: messagesBySession.get(row.sessionId) ?? [],
-            needsYou: row.needsYou,
-            busy: row.busy,
-            me: input.me,
-            members: input.members,
-          },
-          visible
-        ),
+        preview,
         activityAt: row.activityAt,
-        time: chatTimeLabel(row.activityAt, input.now, input.utcOffsetMinutes),
+        time: rowTime(preview, row.activityAt, input.now, input.utcOffsetMinutes),
         unreadCount: unreadCount(row.sessionId, messagesBySession.get(row.sessionId) ?? [], readBySession.get(row.sessionId) ?? []),
         needsYou: row.needsYou,
         busy: row.busy,
@@ -555,6 +562,9 @@ export function agentChatRows(input: {
           .reduce<string | null>((at, m) => ((ms(m.createdAt) ?? 0) > (ms(at) ?? -1) ? m.createdAt : at), null)
       : null
     const activityAt = newest ?? conversation?.createdAt ?? null
+    const preview: ChatPreview = id
+      ? chatPreview({ rootId: id, messages, needsYou: agent.needsYou, busy: agent.busy, me: input.me, members: input.members })
+      : { kind: `empty`, text: fixture.copy.preview.empty }
     return {
       agentId: agent.agentId,
       sessionId: id,
@@ -562,10 +572,8 @@ export function agentChatRows(input: {
       icon: agent.icon,
       color: agent.color,
       assistant: agent.assistant,
-      preview: id
-        ? chatPreview({ rootId: id, messages, needsYou: agent.needsYou, busy: agent.busy, me: input.me, members: input.members })
-        : { kind: `empty`, text: fixture.copy.preview.empty },
-      time: activityAt ? chatTimeLabel(activityAt, input.now, input.utcOffsetMinutes) : ``,
+      preview,
+      time: rowTime(preview, activityAt, input.now, input.utcOffsetMinutes),
       activityAt,
       unreadCount: id ? unreadCount(id, messages, reads) : 0,
       needsYou: agent.needsYou,
@@ -625,6 +633,9 @@ export function appChatRows(input: {
             .reduce<string | null>((at, m) => ((ms(m.createdAt) ?? 0) > (ms(at) ?? -1) ? m.createdAt : at), null)
         : null
       const activityAt = newest ?? session?.createdAt ?? null
+      const preview: ChatPreview = id
+        ? chatPreview({ rootId: id, messages: input.messages, needsYou, busy, me: input.me, members: input.members })
+        : { kind: `empty`, text: fixture.copy.preview.empty }
       return {
         appId: app.appId,
         slug: app.slug,
@@ -632,10 +643,8 @@ export function appChatRows(input: {
         name: app.name,
         icon: app.icon,
         color: app.color,
-        preview: id
-          ? chatPreview({ rootId: id, messages: input.messages, needsYou, busy, me: input.me, members: input.members })
-          : { kind: `empty`, text: fixture.copy.preview.empty },
-        time: activityAt ? chatTimeLabel(activityAt, input.now, input.utcOffsetMinutes) : ``,
+        preview,
+        time: rowTime(preview, activityAt, input.now, input.utcOffsetMinutes),
         activityAt,
         unreadCount: id ? unreadCount(id, input.messages, reads) : 0,
         needsYou,

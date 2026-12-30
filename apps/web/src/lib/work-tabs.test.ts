@@ -136,6 +136,12 @@ describe(`routePathFromLocation`, () => {
     expect(routePathFromLocation(`/t/acme/repos/%E0%A4%A`, null)).toBeNull()
   })
 
+  it(`#EXP-3001: names the design systems list and one's page, not the editor`, () => {
+    expect(routePathFromLocation(`/t/acme/design-systems/y%201/`, `x`)).toEqual({ kind: `design-system`, teamSlug: `acme`, designSystemId: `y 1`, from: null })
+    expect(routePathFromLocation(`/t/acme/design-systems/`, null)).toEqual({ kind: `design-systems`, teamSlug: `acme`, from: null })
+    expect(routePathFromLocation(`/t/acme/design-system-editor/y1`, null)).toBeNull()
+  })
+
   it(`names the entity's team off the route (#EXP-2027)`, () => {
     expect(routePathFromLocation(`/t/beta/sessions/s1`, null)).toMatchObject({ teamSlug: `beta` })
     expect(routePathFromLocation(`/t/%E0%A4%A/agents/a1`, null)).toBeNull()
@@ -247,6 +253,17 @@ describe(`#EXP-2124: page tabs`, () => {
       `page:needs-you`,
       `repository:r1`,
     ])
+  })
+
+  it(`#EXP-3001: a design system's tab opens its page and survives a reload`, () => {
+    const tab: WorkTab = { kind: `design-system`, designSystemId: `y1`, from: null, ...T }
+    expect(tabKey(tab)).toBe(`design-system:y1`)
+    expect(tabHref(tab, () => null)).toEqual({ to: `/t/$teamSlug/design-systems/$designSystemId`, params: { teamSlug: T.teamSlug, designSystemId: `y1` }, search: {} })
+    const list: WorkTab = { kind: `design-systems`, from: null, ...T }
+    expect(tabKey(list)).toBe(`design-systems:t1`)
+    expect(tabHref(list, () => null)).toEqual({ to: `/t/$teamSlug/design-systems`, params: { teamSlug: T.teamSlug }, search: {} })
+    expect(parseWorkTabsState(JSON.stringify(state([tab, list])))).toEqual(state([tab, list]))
+    expect(parseWorkTabsState(JSON.stringify({ tabs: [{ kind: `design-system`, from: null, teamId: `t1` }] }))).toEqual(EMPTY_WORK_TABS)
   })
 
   it(`#EXP-2171: opens a repository once, re-teams it, lands it from Home`, () => {

@@ -1,7 +1,7 @@
 import Foundation
 
 // #VAPP-324 (packages/eengine/fixtures/express-host.json, the web's
-// lib/apps/express-run.ts): the iOS host of a synced FORMAT 7 app. The run
+// packages/eengine/src/express-run.ts): the iOS host of a synced FORMAT 7 app. The run
 // view paints `expressHostView(envelope).view` through the existing eUI host;
 // a press of one of the envelope's actions (`actions_<name>`, or a plain
 // `Event(name)`) runs the ENGINE once (origin `gesture`) over the app's
@@ -36,6 +36,9 @@ public enum AppExpressHost {
 
     /// The engine's port answers: every `read` / `reserve` op of the host.
     public static let portUnavailable = "unavailable"
+
+    /// The words of an action that draws a `seq` number (express-host.json `seqRefused`).
+    public static let seqRefused = "This app can't give out numbers yet."
 
     /// A projected format 7 app (`expressHostView` said ok).
     public struct App: Equatable, Sendable {
@@ -325,7 +328,7 @@ public enum AppExpressHost {
         guard let post = JSONRaw.member(answer, "state") else { return .failed("state") }
         // `seq` lives in the engine state (`$seq`), which no host stores yet: a
         // number drawn here would be drawn again next time (the web's rule).
-        if !sameJson(JSONRaw.member(state, "$seq"), JSONRaw.member(post, "$seq")) { return .failed(portUnavailable) }
+        if !JSONRaw.elements(JSONRaw.member(post, "$seq") ?? "[]").isEmpty { return .failed(seqRefused) }
         // The outbox in step order: `ui` effects and `exponential` calls; any other port lands nothing.
         let released: String
         do {
@@ -426,16 +429,6 @@ public enum AppExpressHost {
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         f.timeZone = TimeZone(identifier: "UTC")
         return f.string(from: date)
-    }
-
-    /// Absent = `[]` (the web's `JSON.stringify(a ?? [])`).
-    private static func sameJson(_ a: String?, _ b: String?) -> Bool {
-        let (a, b) = (a ?? "[]", b ?? "[]")
-        if a == b { return true }
-        guard let x = try? JSONSerialization.jsonObject(with: Data(a.utf8), options: .fragmentsAllowed) as? NSObject,
-              let y = try? JSONSerialization.jsonObject(with: Data(b.utf8), options: .fragmentsAllowed) as? NSObject
-        else { return false }
-        return x.isEqual(y)
     }
 }
 

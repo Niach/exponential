@@ -168,15 +168,40 @@ fn git(dir: &Path, args: &[&str], server: &str) -> (bool, String) {
 }
 
 fn git_with_tmp(dir: &Path, args: &[&str], server: &str, tmp: Option<&Path>) -> (bool, String) {
-    let helper = PathBuf::from(env!("CARGO_BIN_EXE_git-remote-exp"));
-    let path = format!("{}:{}", helper.parent().unwrap().display(), std::env::var("PATH").unwrap_or_default());
+    static INSTALLED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let helper_dir = INSTALLED.get_or_init(|| {
+        let dir = tempdir("installed");
+        git_remote_exp::install_link(&helper_program(), &dir).unwrap();
+        dir
+    });
+    git_with_helper(helper_dir, dir, args, server, tmp)
+}
+
+/// The program that answers as the helper: this crate's own, or (#EXP-2932)
+/// the built CLI or desktop app the Windows workflow names.
+fn helper_program() -> PathBuf {
+    std::env::var_os("EXP_TEST_HELPER_PROGRAM").map_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_git-remote-exp")), PathBuf::from)
+}
+
+fn git_with_helper(helper_dir: &Path, dir: &Path, args: &[&str], server: &str, tmp: Option<&Path>) -> (bool, String) {
+    // Git for Windows puts only its `cmd` on a person's PATH: a build
+    // machine's `usr\bin` (with `sh`) must not help the helper start.
+    let base = std::env::var_os("PATH").unwrap_or_default();
+    // Nor may an installed Exponential's own helper answer for a missing one.
+    let base = std::env::split_paths(&base).filter(|entry| std::fs::symlink_metadata(entry.join("git-remote-exp")).is_err()).filter(|entry| {
+        let entry = entry.to_string_lossy().to_lowercase().replace('/', "\\");
+        !cfg!(windows) || entry.trim_end_matches('\\').ends_with(r"git\cmd") || !(entry.contains(r"\git\") || entry.contains("msys") || entry.contains("mingw"))
+    });
+    let path = std::env::join_paths(std::iter::once(helper_dir.to_path_buf()).chain(base)).unwrap();
     let mut command = Command::new("git");
     if let Some(tmp) = tmp {
-        command.env("TMPDIR", tmp);
+        for key in if cfg!(windows) { &["TMP", "TEMP"][..] } else { &["TMPDIR"] } {
+            command.env(key, tmp);
+        }
     }
     let out = command
         .current_dir(dir)
-        .args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", "-c", "core.hooksPath=/dev/null"])
+        .args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false"])
         // A newer git's maintenance repacks in the background after a fetch.
         .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
         .args(args)
@@ -389,6 +414,82 @@ fn clone_fetch_push_jobs_and_a_restored_backup() {
         ok(&restored, &["cat-file", "-e", sha.as_str()], &server.url);
     }
     assert_eq!(std::fs::read_to_string(restored.join("b.txt")).unwrap(), "topic\n");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Puts the helper's program at `to`. Unix: a link, never a copy (a test
+/// that forks while the copy is open makes its start fail, ETXTBSY).
+#[cfg(unix)]
+fn place_program(to: &Path, _console: bool) {
+    std::os::unix::fs::symlink(helper_program(), to).unwrap();
+}
+
+/// `console` false: without one, as the desktop app is on Windows (the
+/// subsystem in the PE header, console (3) to GUI (2)).
+#[cfg(windows)]
+fn place_program(to: &Path, console: bool) {
+    let mut bytes = std::fs::read(helper_program()).unwrap();
+    if console {
+        return std::fs::write(to, bytes).unwrap();
+    }
+    let header = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+    assert_eq!(&bytes[header..header + 4], b"PE\0\0");
+    bytes[header + 0x5c..header + 0x5e].copy_from_slice(&2u16.to_le_bytes());
+    std::fs::write(to, bytes).unwrap();
+}
+
+/// #EXP-2932: the helper as the app and the CLI install it, from paths a
+/// shell could trip over, through a program update at the same path and a
+/// move of the program: git pushes, clones, fetches and deletes.
+#[test]
+fn the_installed_helper_pushes_clones_and_fetches() {
+    if !ecode::git_available() {
+        eprintln!("skipped: no git");
+        return;
+    }
+    let root = tempdir("installed helper's $HOME");
+    let server = Server::start(&root);
+    let url = "exp://team/app";
+    let bin = root.join("data dir").join("bin");
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let (first, moved) = (root.join(format!("program one{suffix}")), root.join(format!("program two{suffix}")));
+    let run = |dir: &Path, args: &[&str]| {
+        let (success, out) = git_with_helper(&bin, dir, args, &server.url, None);
+        assert!(success, "git {args:?} failed:\n{out}");
+        out.trim().to_string()
+    };
+
+    // No program behind the helper yet: git finds it, and it fails.
+    git_remote_exp::install_link(&first, &bin).unwrap();
+    assert!(!git_with_helper(&bin, &root, &["ls-remote", url], &server.url, None).0);
+    place_program(&first, true);
+
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    run(&work, &["init", "-q"]);
+    let c1 = commit(&work, &server.url, "a.txt", "one\n");
+    run(&work, &["remote", "add", "origin", url]);
+    run(&work, &["push", "-q", "origin", "main"]);
+    assert_eq!(server.state.lock().unwrap().refs.get("refs/heads/main"), Some(&c1));
+    let clone = root.join("a clone");
+    run(&root, &["clone", "-q", url, clone.to_str().unwrap()]);
+    assert_eq!(std::fs::read_to_string(clone.join("a.txt")).unwrap(), "one\n");
+
+    // An update: another file at the same path, nothing reinstalled.
+    std::fs::remove_file(&first).unwrap();
+    place_program(&first, false);
+    let c2 = commit(&clone, &server.url, "a.txt", "one\ntwo\n");
+    run(&clone, &["push", "-q", "origin", "main", "main:topic"]);
+    run(&work, &["fetch", "-q", "origin"]);
+    assert_eq!(run(&work, &["rev-parse", "origin/main"]), c2);
+
+    // The program moved: its next start points the helper at the new place.
+    std::fs::rename(&first, &moved).unwrap();
+    assert!(!git_with_helper(&bin, &work, &["ls-remote", url], &server.url, None).0);
+    git_remote_exp::install_link(&moved, &bin).unwrap();
+    run(&work, &["push", "-q", "origin", ":topic"]);
+    assert_eq!(server.state.lock().unwrap().refs.keys().collect::<Vec<_>>(), ["refs/heads/main"]);
+    assert_eq!(named(&bin, ""), ["git-remote-exp"], "nothing else is left in the helper's dir");
     let _ = std::fs::remove_dir_all(&root);
 }
 

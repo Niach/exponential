@@ -22,6 +22,8 @@ struct PushedTitleKey: PreferenceKey {
     struct Title: Equatable {
         let text: String
         var glyph: PageHeaderGlyphKind?
+        /// Caps the text (`pageHeader(titleWidth:)`); nil = its own width.
+        var maxWidth: CGFloat?
         /// `detailHeaderTitle`'s own view.
         var custom: Custom?
     }
@@ -113,5 +115,11 @@ private final class SwipeBackDelegate: NSObject, UIGestureRecognizerDelegate {
         MainActor.assumeIsolated {
             (nav?.viewControllers.count ?? 0) > 1
         }
+    }
+
+    /// A pager under the finger waits for the edge swipe, else it takes it
+    /// (#FEED-421: an app with a tab bar was never left).
+    nonisolated func gestureRecognizer(_: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        MainActor.assumeIsolated { other.view is UIScrollView }
     }
 }

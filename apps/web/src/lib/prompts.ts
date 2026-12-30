@@ -256,6 +256,9 @@ export const deleteAccountPrompt = (server?: string) => {
     : copyOf(entry, entry.title, entry.body)
 }
 
+/** The body's last two sentences, an item of web's list. */
+export const DELETE_ACCOUNT_CHATS = P[`delete-account`].body.slice(P[`delete-account`].body.indexOf(`Any chats`))
+
 export const removeServerPrompt = (server: string) =>
   copyOf(P[`remove-server`], P[`remove-server`].title, P[`remove-server`].body, {
     server,
@@ -398,6 +401,8 @@ export const WEB_PROMPTS = {
       `delete`,
       `Delete`
     ),
+  connectMcpServer: (name: string, signInAt: string, receiver: string) =>
+    primaryConfirm(`Connect to ${name}?`, `You sign in at ${signInAt}. ${receiver} receives the access.`, `connect`, `Connect`),
   removeMcpServer: (name: string) =>
     destructiveConfirm(
       `Remove "${name}"?`,

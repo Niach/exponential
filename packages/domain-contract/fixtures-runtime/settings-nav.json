@@ -58,14 +58,6 @@
       "phone": true
     },
     {
-      "id": "design-systems",
-      "label": "Design systems",
-      "icon": "settings-design-systems",
-      "group": "team",
-      "visible": "all",
-      "phone": true
-    },
-    {
       "id": "widget",
       "label": "Widget",
       "icon": "settings-widget",
@@ -122,7 +114,6 @@
     "labels",
     "repositories",
     "prompts",
-    "design-systems",
     "boards",
     "agents",
     "mcp",
@@ -144,7 +135,6 @@
           "issues",
           "repositories",
           "prompts",
-          "design-systems",
           "widget",
           "storage",
           "import"
@@ -345,7 +335,6 @@
             "issues",
             "repositories",
             "prompts",
-            "design-systems",
             "mcp",
             "skills",
             "widget",
@@ -377,7 +366,6 @@
         "labels",
         "repositories",
         "prompts",
-        "design-systems",
         "boards",
         "agents",
         "mcp",
@@ -519,12 +507,6 @@
         "description": "Saved prompts anyone in {team} can start.",
         "visible": "all"
       },
-      "design-systems": {
-        "label": "Design systems",
-        "icon": "settings-design-systems",
-        "description": "{team}'s design systems for generated UI.",
-        "visible": "all"
-      },
       "mcp": {
         "label": "MCP",
         "icon": "settings-mcp",
@@ -640,7 +622,6 @@
           "statuses",
           "repositories",
           "prompts",
-          "design-systems",
           "mcp",
           "skills",
           "widget",
@@ -687,7 +668,6 @@
             "labels",
             "repositories",
             "prompts",
-            "design-systems",
             "boards",
             "agents",
             "mcp",
@@ -733,7 +713,6 @@
         "all-boards": "board",
         "prompts": "prompt",
         "skills": "skill",
-        "design-systems": "design-system",
         "agents": "agent",
         "mcp": "activity"
       }
@@ -801,7 +780,7 @@
           },
           {
             "label": "Delete account",
-            "description": "Permanently delete your account and every team where you are the only member."
+            "description": "Permanently delete your account and every team where nobody else has joined."
           }
         ]
       },
@@ -1296,31 +1275,6 @@
         "rows": [
           {
             "label": "New prompt"
-          }
-        ]
-      },
-      "design-systems": {
-        "sections": [
-          "Design systems"
-        ],
-        "rows": [
-          {
-            "label": "New design system"
-          },
-          {
-            "label": "Import CSS variables"
-          },
-          {
-            "label": "Import Tailwind config"
-          },
-          {
-            "label": "Import from an app"
-          },
-          {
-            "label": "Import App Express package"
-          },
-          {
-            "label": "Import a screenshot"
           }
         ]
       },

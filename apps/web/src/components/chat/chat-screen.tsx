@@ -77,6 +77,7 @@ import {
   type PullRequestRow,
   type SessionRow,
   type SessionChatView,
+  messageTimes,
   sessionWaitingOf,
 } from "@/lib/session-tree"
 import type { SessionChatRow } from "@exp/domain-contract/session-tree"
@@ -449,6 +450,7 @@ function ChatScreenBody({
       ),
     [view.rows]
   )
+  const askTimes = useMemo(() => messageTimes(messagePage.rows), [messagePage.rows])
   const [frontRequest, setFrontRequest] = useState<{ id: string; nonce: number } | null>(null)
   const bringToFront = (id: string) => setFrontRequest((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }))
   const selectWaiting = (id: string) => {
@@ -532,6 +534,7 @@ function ChatScreenBody({
         renderIssueRef: renderFiledIssue,
         bandAsks,
         frontRequest,
+        askTimes,
       }}
     />
     </FindInChatContext.Provider>

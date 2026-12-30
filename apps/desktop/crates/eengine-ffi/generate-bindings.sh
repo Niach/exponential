@@ -16,7 +16,7 @@ case "$PROFILE" in dev|debug) PROFILE=dev; PROFILE_DIR=debug ;; *) PROFILE_DIR="
 LIB="$TARGET/$PROFILE_DIR/libeengine_ffi.$EXT"
 BINDINGS="$HERE/bindings"
 
-# EENGINE_FFI_FEATURES="sqlite,hub" (or "" for none) replaces the default
+# EENGINE_FFI_FEATURES="" (none) replaces the default
 # features (`sqlite`); the shipped products keep the defaults.
 FEATURES=()
 if [ -n "${EENGINE_FFI_FEATURES+x}" ]; then FEATURES=(--no-default-features --features "$EENGINE_FFI_FEATURES"); fi

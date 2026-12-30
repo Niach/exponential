@@ -83,6 +83,14 @@ pub enum Screen {
     /// (repo-page.json; web `/t/$teamSlug/repos/$slug`) as a work tab,
     /// opened from its sidebar row.
     Repository { repository_id: String },
+    /// #EXP-3001 (design-system-pages.json `routes`): the design systems of
+    /// `team_id` (empty = the dev drive's team). Tab-less like a CI run.
+    DesignSystems { team_id: String },
+    /// #EXP-3001: one design system's page, a work tab (`tabs.pages`). `id`
+    /// empty = the team's first (the dev drive).
+    DesignSystem { id: String },
+    /// #EXP-3001: that system's EDITOR, in the same tab.
+    DesignSystemEditor { id: String },
     /// #EXP-2027: a team menu's New › Board | Agent | App: the creation
     /// PAGE of `kind` in `team_id` (never a dialog; New › Session is Home
     /// with the team as its Teams pick).
@@ -220,7 +228,8 @@ impl Screen {
 
     /// #EXP-2124 (sidebar-menus.json `tabs.pages`): a PAGE that is a tab
     /// too: Home (the new session tab), Needs you, Chats, Drafts, a device,
-    /// a board, an app (its run view and its editor share the one tab).
+    /// a board, an app (its run view and its editor share the one tab), a
+    /// team's design systems, a design system (its page and its editor too).
     pub(crate) fn is_tab_page(&self) -> bool {
         matches!(
             self,
@@ -234,6 +243,9 @@ impl Screen {
                 | Screen::BoardIssues { .. }
                 | Screen::AppRun { .. }
                 | Screen::App { .. }
+                | Screen::DesignSystems { .. }
+                | Screen::DesignSystem { .. }
+                | Screen::DesignSystemEditor { .. }
         )
     }
 
@@ -434,6 +446,8 @@ pub(crate) fn screen_title(screen: &Screen, cx: &App) -> gpui::SharedString {
             .repository(repository_id, cx)
             .map(|repo| gpui::SharedString::from(domain::sidebar_tree::repository_name(&repo.full_name).to_string()))
             .unwrap_or_else(|| domain::sidebar_tree::sidebar_tree_copy().repository.clone().into()),
+        Screen::DesignSystems { .. } => domain::design_systems::copy("/title").into(),
+        Screen::DesignSystem { id } | Screen::DesignSystemEditor { id } => crate::settings::design_systems::system_title(id, cx),
         Screen::NewItem { kind, .. } => crate::new_item_page::new_item_title(*kind).into(),
         Screen::Drafts => "Drafts".into(),
         Screen::Ci => domain::ci_page::copy("title").into(),
@@ -745,6 +759,13 @@ impl Navigation {
             .as_deref()
             .and_then(parse_dev_screen)
             .or_else(legacy_tool_screen);
+        // #EXP-3001: the captures' `settings` drive of the design systems
+        // opens their own pages.
+        let moved = std::env::var("EXP_DEV_SETTINGS").ok().as_deref().and_then(dev_design_system_screen);
+        let screen = match (screen, moved) {
+            (Some(Screen::Settings), Some(moved)) => Some(moved),
+            (screen, _) => screen,
+        };
         // #EXP-2549: `EXP_DEV_SCREEN=settings` (the captures' `settings`
         // drive) = the Settings DIALOG up over the default screen.
         let settings_open = matches!(screen, Some(Screen::Settings));
@@ -941,6 +962,9 @@ impl Navigation {
 /// of a tree, an agent root) | `specimen:<entry id>` (EXP-1259: one dev-only
 /// specimen, full-window) (anything else = no pre-route).
 pub(crate) fn parse_dev_screen(spec: &str) -> Option<Screen> {
+    if let Some(screen) = dev_design_system_screen(spec) {
+        return Some(screen);
+    }
     match spec {
         "settings" => Some(Screen::Settings),
         // EXP-238: Account merged into Settings — the dev value keeps working.
@@ -1049,6 +1073,18 @@ pub(crate) fn parse_dev_screen(spec: &str) -> Option<Screen> {
             }
             None
         }
+    }
+}
+
+/// DEV-ONLY (#EXP-3001): `design-systems`, `design-system[:<id>]`,
+/// `design-system-editor[:<id>]`.
+fn dev_design_system_screen(spec: &str) -> Option<Screen> {
+    let (kind, id) = spec.trim().split_once(':').unwrap_or((spec.trim(), ""));
+    match kind {
+        "design-systems" => Some(Screen::DesignSystems { team_id: id.to_string() }),
+        "design-system" => Some(Screen::DesignSystem { id: id.to_string() }),
+        "design-system-editor" => Some(Screen::DesignSystemEditor { id: id.to_string() }),
+        _ => None,
     }
 }
 
@@ -2393,6 +2429,8 @@ pub(crate) fn team_of_screen(screen: &Screen, nav: &Entity<Navigation>, cx: &App
         Screen::Chat { session_id } | Screen::Session { session_id } => crate::session_data::session(session_id, cx).and_then(|session| session.team_id),
         Screen::Settings => nav.read(cx).settings_team.clone(),
         Screen::NewItem { team_id, .. } => Some(team_id.clone()),
+        Screen::DesignSystems { team_id } => Some(team_id.clone()).filter(|id| !id.is_empty()),
+        Screen::DesignSystem { id } | Screen::DesignSystemEditor { id } => collections.design_systems.read(cx).get(id).and_then(|row| row.team_id.clone()),
         Screen::Repository { repository_id } => collections.repository(repository_id, cx).map(|repo| repo.team_id),
         _ => None,
     }
@@ -2577,6 +2615,11 @@ mod tests {
         assert_eq!(parse_dev_screen("run:working-hours"), Some(Screen::AppRun { app: "working-hours".into() }));
         assert_eq!(parse_dev_screen("run:crm/contacts"), Some(Screen::AppRun { app: "crm".into() }));
         assert!(!Screen::AppRun { app: "a".into() }.is_detail());
+        // #EXP-3001: the design systems' pages.
+        assert_eq!(parse_dev_screen("design-systems"), Some(Screen::DesignSystems { team_id: String::new() }));
+        assert_eq!(parse_dev_screen("design-system"), Some(Screen::DesignSystem { id: String::new() }));
+        assert_eq!(parse_dev_screen("design-system:d1"), Some(Screen::DesignSystem { id: "d1".into() }));
+        assert_eq!(parse_dev_screen("design-system-editor:d1"), Some(Screen::DesignSystemEditor { id: "d1".into() }));
         // VAPP-93: every specimen id of the site (view `exponential-ui-<x>`).
         assert_eq!(
             parse_dev_screen("exponential-ui-button"),
@@ -3188,6 +3231,9 @@ mod tests {
             Screen::BoardIssues { board_id: "b1".into() },
             Screen::AppRun { app: "a".into() },
             Screen::App { app: "a".into() },
+            Screen::DesignSystems { team_id: "t".into() },
+            Screen::DesignSystem { id: "d".into() },
+            Screen::DesignSystemEditor { id: "d".into() },
         ] {
             assert!(page.holds_tab() && page.is_tab_page() && !page.is_detail(), "{page:?}");
         }

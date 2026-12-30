@@ -40,7 +40,7 @@ class TeamSetupTest {
     fun `every Cases list is replayed here`() {
         val replayed = setOf(
             "entryCases", "resumeCases", "slugCases", "copyFromCases",
-            "emailCases", "labelCases", "deviceCases", "doneCases",
+            "emailCases", "labelCases", "peopleNavCases", "deviceCases", "doneCases",
         )
         assertEquals(replayed, fixture.keys.filter { it.endsWith("Cases") }.toSet())
     }
@@ -99,6 +99,15 @@ class TeamSetupTest {
         for (case in cases("labelCases")) {
             val got = TeamSetup.primaryLabel(step(case.string("step")), case.getValue("count").jsonPrimitive.int)
             assertEquals(case.string("name"), case.string("expected"), got)
+        }
+    }
+
+    @Test
+    fun `peopleNavCases`() {
+        for (case in cases("peopleNavCases")) {
+            val expected = case.getValue("expected").jsonObject
+            val got = TeamSetup.peopleNav(case.getValue("count").jsonPrimitive.int, case.bool("linkCopied"))
+            assertEquals(case.string("name"), TeamSetup.PeopleNav(expected.getValue("primary").jsonPrimitive.contentOrNull, expected.bool("skip")), got)
         }
     }
 

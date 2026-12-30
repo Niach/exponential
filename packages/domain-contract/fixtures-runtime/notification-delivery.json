@@ -18,7 +18,12 @@
     "sessionsBand": "Sessions",
     "assistant": "Personal Assistant",
     "temporary": "Temporary sessions",
-    "agentsBand": "Team agents"
+    "agentsBand": "Team agents",
+    "emailUnavailable": "Email notifications unavailable",
+    "emailUnavailableHint": "Your server administrator needs to set up email delivery.",
+    "emailSetup": "Setup details",
+    "emailSetupBody": "Set AWS_SES_REGION or SMTP_HOST on the server.",
+    "emailSaved": "Saved preferences"
   },
   "channels": {
     "assistant": {

@@ -13,6 +13,13 @@ export interface ScreenRequest {
   params: Record<string, string>
 }
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** #FEED-421: the app screen this one was opened over by `app_navigate`. */
+    appOver?: ScreenRequest
+  }
+}
+
 /** The router's parsed search → the screen's params (strings, sorted, the
  *  editor's `tab`/`frame` dropped). */
 export function routeScreenParams(search: Record<string, unknown>): Record<string, string> {

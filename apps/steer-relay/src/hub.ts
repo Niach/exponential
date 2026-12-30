@@ -48,6 +48,7 @@ import {
   CLOSE_REPLACED,
   CLOSE_SESSION_ENDED,
   CLOSE_TUNNEL_ENDED,
+  CLOSE_UNAUTHORIZED,
   describeClientFrameRejection,
   isContentFrameType,
   parseClientFrame,
@@ -100,7 +101,26 @@ interface Tunnel {
   tunnelId: string
   viewer: Conn
   control: Conn
+  /** Fires at TUNNEL_MAX_MS: the viewer redials with a fresh ticket. */
+  lengthTimer: ReturnType<typeof setTimeout>
 }
+
+/** Whose sockets the web server ends: all of an account's, or with `teamId`
+ *  its tunnels to that team's sessions. `issuedBy` = the server's own clock
+ *  in seconds: a ticket from up to then opens nothing any more. */
+export interface DisconnectAsk {
+  userId: string
+  teamId?: string
+  issuedBy: number
+}
+
+/** A ticket's connect window (web `STEER_TICKET_TTL_SECONDS`), with room for
+ *  two clocks: how long a `DisconnectAsk` is remembered. */
+export const DISCONNECT_MEMORY_MS = 5 * 60_000
+
+/** A tunnel is reopened (a new ticket, the access rule asked again) at
+ *  least this often. */
+export const TUNNEL_MAX_MS = 30 * 60_000
 
 /** #EXP-1525: a tunnel viewer with more than this queued is cut (it redials
  *  and gets a fresh replay) rather than buffered without bound. */
@@ -288,6 +308,12 @@ function frame(msg: ServerFrame): string {
 /** Serialized once: the answer to every refused content frame. */
 const CONTENT_REFUSED_FRAME = frame({ t: `error`, code: `content_refused` })
 
+/** A socket (its ticket's claims) an ask ends: a ticket minted later stays. */
+function disconnects(ask: DisconnectAsk, claims: SteerTicketClaims): boolean {
+  if (claims.sub !== ask.userId || claims.iat > ask.issuedBy) return false
+  return ask.teamId === undefined || (claims.role === `tunnel` && claims.team === ask.teamId)
+}
+
 export class Hub {
   private conns = new Map<RelaySocket, Conn>()
   /** userId → deviceId → control connection: the routing table nudge, kill,
@@ -351,6 +377,8 @@ export class Hub {
   private callReportsLost = 0
   /** EXP-1929: pongs from call sockets (every client answers the beat's ping). */
   private callPongs = 0
+  /** The latest asks, by account and team (DISCONNECT_MEMORY_MS). */
+  private disconnected = new Map<string, { ask: DisconnectAsk; until: number }>()
   /** #EXP-1525: tunnels opened, refused (device offline / unsupported), cut
    *  for backpressure, and sealed frames forwarded each way. */
   private tunnelsOpened = 0
@@ -365,6 +393,7 @@ export class Hub {
     for (const call of [...this.calls.values()]) {
       this.removeCall(call)
     }
+    for (const tunnel of this.tunnels.values()) clearTimeout(tunnel.lengthTimer)
     for (const sessionId of [...this.compactAsks.keys()]) {
       this.settleCompactAsk(sessionId, { delivered: false, reason: `device_offline` })
     }
@@ -382,6 +411,11 @@ export class Hub {
     const conn: Conn = { sock, claims }
     this.conns.set(sock, conn)
     this.connectionsAccepted += 1
+    if (this.endedBefore(claims)) {
+      this.conns.delete(sock)
+      sock.close(CLOSE_UNAUTHORIZED, `ended`)
+      return
+    }
 
     if (claims.role === `caller`) {
       // NEW-55: a caller rings on connect — its ticket is the whole ask.
@@ -552,6 +586,7 @@ export class Hub {
     if (conn.tunnelId) {
       const tunnel = this.tunnels.get(conn.tunnelId)
       if (tunnel?.viewer === conn) {
+        clearTimeout(tunnel.lengthTimer)
         this.tunnels.delete(tunnel.tunnelId)
         tunnel.control.sock.send(frame({ t: `tunnel_close`, tunnelId: tunnel.tunnelId }))
       }
@@ -770,15 +805,61 @@ export class Hub {
     }
     const tunnelId = crypto.randomUUID()
     conn.tunnelId = tunnelId
-    this.tunnels.set(tunnelId, { tunnelId, viewer: conn, control })
+    const tunnel: Tunnel = {
+      tunnelId,
+      viewer: conn,
+      control,
+      lengthTimer: setTimeout(() => this.cutTunnel(tunnel, `renew`), TUNNEL_MAX_MS),
+    }
+    this.tunnels.set(tunnelId, tunnel)
     this.tunnelsOpened += 1
     control.sock.send(frame({ t: `tunnel_open`, tunnelId, sessionId, userId: sub }))
   }
 
   /** Remove a tunnel and close its viewer socket. */
   private endTunnel(tunnel: Tunnel, reason: string) {
+    clearTimeout(tunnel.lengthTimer)
     this.tunnels.delete(tunnel.tunnelId)
     tunnel.viewer.sock.close(CLOSE_TUNNEL_ENDED, reason)
+  }
+
+  /** End a tunnel from here: the viewer's socket, then the device's half. */
+  private cutTunnel(tunnel: Tunnel, reason: string) {
+    if (this.tunnels.get(tunnel.tunnelId) !== tunnel) return
+    this.endTunnel(tunnel, reason)
+    tunnel.control.sock.send(frame({ t: `tunnel_close`, tunnelId: tunnel.tunnelId }))
+  }
+
+  // ── Ending an account's sockets ────────────────────────────────────────────
+
+  /** Close what `ask` names, and refuse its older tickets from here on.
+   *  Whoever may still connect redials with a new one. Returns how many
+   *  sockets were closed. */
+  disconnect(ask: DisconnectAsk): number {
+    const now = Date.now()
+    for (const [key, entry] of [...this.disconnected]) {
+      if (entry.until <= now) this.disconnected.delete(key)
+    }
+    const key = JSON.stringify([ask.userId, ask.teamId ?? null])
+    const issuedBy = Math.max(ask.issuedBy, this.disconnected.get(key)?.ask.issuedBy ?? 0)
+    this.disconnected.set(key, { ask: { ...ask, issuedBy }, until: now + DISCONNECT_MEMORY_MS })
+    let closed = 0
+    for (const conn of [...this.conns.values()]) {
+      if (!disconnects(ask, conn.claims)) continue
+      closed += 1
+      const tunnel = conn.tunnelId ? this.tunnels.get(conn.tunnelId) : undefined
+      if (tunnel?.viewer === conn) this.cutTunnel(tunnel, `ended`)
+      else conn.sock.close(CLOSE_UNAUTHORIZED, `ended`)
+    }
+    return closed
+  }
+
+  private endedBefore(claims: SteerTicketClaims): boolean {
+    const now = Date.now()
+    for (const { ask, until } of this.disconnected.values()) {
+      if (until > now && disconnects(ask, claims)) return true
+    }
+    return false
   }
 
   // ── Admin (server-to-server HTTP, secret-authed) ──────────────────────────

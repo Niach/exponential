@@ -202,6 +202,9 @@ object AppExpress {
         put("data", dataJson?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: JsonObject(emptyMap()))
     }
 
+    /** The words of an action that draws a `seq` number (express-host.json `seqRefused`). */
+    const val SEQ_REFUSED = "This app can't give out numbers yet."
+
     /** The failure of a run: refused or rolled back (the package's message, else the code). */
     class Failed(message: String) : Exception(message)
 
@@ -259,8 +262,8 @@ object AppExpress {
         }
         // `seq` lives in the engine state (`$seq`), which no host stores yet:
         // a number drawn here would be drawn again next time.
-        fun seq(o: JsonElement?): JsonElement = (o as? JsonObject)?.get("\$seq") ?: JsonArray(emptyList())
-        if (seq(state) != seq(answer["state"])) throw Failed("portUnavailable")
+        val drawn = (answer["state"] as? JsonObject)?.get("\$seq") as? JsonArray
+        if (!drawn.isNullOrEmpty()) throw Failed(SEQ_REFUSED)
         val released = json.parseToJsonElement(
             engine.outbox(buildJsonObject { put("body", body); put("outbox", answer["outbox"] ?: JsonArray(emptyList())) }.toString()),
         ).jsonObject

@@ -11,6 +11,7 @@ import {
   ASK_NAME_HEADER,
   NAME_REQUIRED_CODE,
   SIGN_UP_NAME_COPY,
+  TOO_MANY_CODES_CODE,
 } from "@/lib/auth/sign-up-copy"
 import { oauthErrorMessage } from "@/lib/deep-link"
 import {
@@ -253,6 +254,11 @@ function LoginPage() {
       )
       if (sendError) {
         setError(authErrorMessage(sendError, `Couldn't send the code. Try again.`))
+        // The latest code still works: on to the field for it.
+        if (sendError.code === TOO_MANY_CODES_CODE) {
+          setSentTo(target)
+          setStep(`code`)
+        }
         return
       }
       setSentTo(target)
@@ -388,7 +394,7 @@ function LoginPage() {
     step === `name`
       ? SIGN_UP_NAME_COPY.body
       : step === `code`
-        ? `We sent a 6-digit code to ${sentTo}.`
+        ? `We sent a code to ${sentTo}.`
         : nativeHandoff
           ? `You'll be sent back to the app once you continue.`
           : undefined
@@ -598,7 +604,7 @@ function LoginPage() {
                 autoComplete="one-time-code"
                 autoFocus
                 required
-                maxLength={6}
+                maxLength={12}
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ``))}
                 placeholder="123456"

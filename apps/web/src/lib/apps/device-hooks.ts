@@ -13,9 +13,11 @@
 // body or the token; the per (device, token) rate cap counts those rows.
 import { createHash, randomUUID } from "node:crypto"
 import ports from "@exp/eengine/fixtures/ports.json" with { type: "json" }
-import { and, eq, gt, lt, sql } from "drizzle-orm"
+import { and, between, eq, exists, gt, isNull, lt, notBetween, or, sql } from "drizzle-orm"
+import { alias } from "drizzle-orm/pg-core"
 import { db as defaultDb } from "@/db/connection"
 import { deviceHookDeliveries, devices } from "@/db/schema"
+import { TokenBucketLimiter } from "@/lib/widget/rate-limit"
 import { getSteerRelayConfig, relayPostHookCall, type RelayDevice, type RelayHookOutcome } from "@/lib/steer"
 
 type Db = typeof defaultDb
@@ -29,6 +31,8 @@ const PATH_MAX = 1024
 // A path segment run: no control characters, no backslash.
 const PATH = /^[^\u0000-\u001f\u007f\\]*$/
 const DAY_MS = 24 * 60 * 60 * 1000
+/** How long a token the device took a delivery for keeps its own limit. */
+const TAKEN_MS = DEVICE_HOOK.takenDays * DAY_MS
 
 export type DeviceHookError = `tooLarge` | `unknown` | `rateLimited` | `offline`
 
@@ -56,6 +60,10 @@ interface PendingHook {
   body: Uint8Array
   expiresAt: number
 }
+
+/** A device's deliveries for tokens it has not taken lately, together (the
+ *  server cannot tell a token of its own from any other). */
+const newTokens = new TokenBucketLimiter({ capacity: DEVICE_HOOK.newCallsPerMinute, refillPerHour: DEVICE_HOOK.newCallsPerMinute * 60 })
 
 const calls = new Map<string, PendingHook>()
 
@@ -88,6 +96,8 @@ export interface DeviceHookStore {
   findDevice(id: string): Promise<{ userId: string; steerDeviceId: string } | null>
   /** Deliveries for (device, token digest) since `since`. */
   countSince(deviceId: string, tokenDigest: string, since: Date): Promise<number>
+  /** Whether the device took a delivery for the token since `since`. */
+  taken(deviceId: string, tokenDigest: string, since: Date): Promise<boolean>
   /** Opens a delivery row (status null = in flight); returns its id. */
   begin(row: { deviceId: string; tokenDigest: string; bytes: number; createdAt: Date }): Promise<string>
   /** Settles it. */
@@ -106,6 +116,21 @@ export function dbDeviceHookStore(db: Db = defaultDb): DeviceHookStore {
         .from(deviceHookDeliveries)
         .where(and(eq(deviceHookDeliveries.deviceId, deviceId), eq(deviceHookDeliveries.tokenDigest, tokenDigest), gt(deviceHookDeliveries.createdAt, since)))
       return row?.n ?? 0
+    },
+    async taken(deviceId, tokenDigest, since) {
+      const [row] = await db
+        .select({ id: deviceHookDeliveries.id })
+        .from(deviceHookDeliveries)
+        .where(
+          and(
+            eq(deviceHookDeliveries.deviceId, deviceId),
+            eq(deviceHookDeliveries.tokenDigest, tokenDigest),
+            gt(deviceHookDeliveries.createdAt, since),
+            between(deviceHookDeliveries.status, 200, 299)
+          )
+        )
+        .limit(1)
+      return row !== undefined
     },
     async begin(row) {
       const [inserted] = await db.insert(deviceHookDeliveries).values(row).returning({ id: deviceHookDeliveries.id })
@@ -185,6 +210,8 @@ export async function handleDeviceHookDelivery(request: Request, hook: string, r
   if (!device) return refuse(`unknown`)
   const now = deps.now?.() ?? new Date()
   const digest = tokenDigest(token)
+  const taken = await store.taken(deviceId.toLowerCase(), digest, new Date(now.getTime() - TAKEN_MS))
+  if (!taken && !newTokens.tryTake(deviceId.toLowerCase(), now.getTime()).ok) return refuse(`rateLimited`)
   if ((await store.countSince(deviceId.toLowerCase(), digest, new Date(now.getTime() - 60_000))) >= DEVICE_HOOK.callsPerMinute) return refuse(`rateLimited`)
   // The row lands before the relay's wait, so in-flight deliveries count.
   const rowId = await store.begin({ deviceId: deviceId.toLowerCase(), tokenDigest: digest, bytes: body.byteLength, createdAt: now })
@@ -222,11 +249,36 @@ export async function handleDeviceHookDelivery(request: Request, hook: string, r
   }
 }
 
-/** The watchdog: delivery rows older than a day. */
+/** The watchdog: delivery rows older than a day, but for the last one the
+ *  device took per token (`TAKEN_MS`). */
 export async function pruneDeviceHookDeliveries(now: Date = new Date(), db: Db = defaultDb): Promise<number> {
+  const old = new Date(now.getTime() - DAY_MS)
+  const newer = alias(deviceHookDeliveries, `newer`)
   const gone = await db
     .delete(deviceHookDeliveries)
-    .where(lt(deviceHookDeliveries.createdAt, new Date(now.getTime() - DAY_MS)))
+    .where(
+      and(
+        lt(deviceHookDeliveries.createdAt, old),
+        or(
+          lt(deviceHookDeliveries.createdAt, new Date(now.getTime() - TAKEN_MS)),
+          isNull(deviceHookDeliveries.status),
+          notBetween(deviceHookDeliveries.status, 200, 299),
+          exists(
+            db
+              .select({ id: newer.id })
+              .from(newer)
+              .where(
+                and(
+                  eq(newer.deviceId, deviceHookDeliveries.deviceId),
+                  eq(newer.tokenDigest, deviceHookDeliveries.tokenDigest),
+                  gt(newer.createdAt, deviceHookDeliveries.createdAt),
+                  between(newer.status, 200, 299)
+                )
+              )
+          )
+        )
+      )
+    )
     .returning({ id: deviceHookDeliveries.id })
   return gone.length
 }

@@ -11,7 +11,16 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use enet_core::{NetConfig, RelayChoice};
 use serde_json::{json, Value};
+
+/// The scripted phone's network: every address of its own, and the relay in
+/// `LINK_REAL_RELAY`. A computer pairs through its relay only (#700), so a
+/// program that shows a code to scan has to be built for that same one.
+pub fn net() -> NetConfig {
+    let relay = std::env::var("LINK_REAL_RELAY").map_or(RelayChoice::Disabled, |url| RelayChoice::Custom(vec![url]));
+    NetConfig { relay, ..NetConfig::default() }
+}
 
 /// Where the ARC's part of the service listens: the relay, which finds it
 /// otherwise, isn't on the run's network.
@@ -66,13 +75,25 @@ pub fn stop(pid: u32) {
     assert!(runner_service::win::request_stop(pid), "the runner {pid} hears no stop");
 }
 
+/// Windows keeps the number of a parent that ended and gives it out again: a
+/// parent that started after its child is another process (`winlogon.exe` once
+/// counted as one of the service's).
+#[cfg(windows)]
+const PROCESSES: &str = r#"$all = Get-CimInstance Win32_Process; $since = @{}
+foreach ($one in $all) { $since[$one.ProcessId] = $one.CreationDate }
+foreach ($one in $all) {
+  $parent = $one.ParentProcessId
+  if ($since[$parent] -and $one.CreationDate -and $since[$parent] -gt $one.CreationDate) { $parent = 0 }
+  "$($one.ProcessId) $parent $($one.CommandLine)"
+}"#;
+
 /// The processes that run now: pid → its parent's, and what it runs.
 pub fn processes() -> BTreeMap<u32, (u32, String)> {
     #[cfg(not(windows))]
     let said = Command::new("ps").args(["-eo", "pid=,ppid=,args="]).output();
     #[cfg(windows)]
     let said = Command::new("powershell")
-        .args(["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)\" }"])
+        .args(["-NoProfile", "-Command", PROCESSES])
         .output();
     let rows = String::from_utf8_lossy(&said.expect("the processes").stdout).into_owned();
     let row = |line: &str| {

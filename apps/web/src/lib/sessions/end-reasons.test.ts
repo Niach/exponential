@@ -85,6 +85,7 @@ describe(`kill reasons`, () => {
       groupChatMove: `group-chat-move`,
       assistantDetached: `assistant-detached`,
       agentRepository: `agent-repository`,
+      memberLeft: `member-left`,
     })
     expect(deviceReportedKillReason()).toBe(`device-reported-gone`)
     expect(deviceReportedKillReason(null)).toBe(`device-reported-gone`)

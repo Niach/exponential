@@ -1,20 +1,19 @@
 import { TRPCError } from "@trpc/server"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import {
   DEVICE_SANDBOX_COPY,
   isSandboxed,
   sandboxAvailable,
   sandboxDoctorState,
 } from "@exp/domain-contract/device-sandbox"
-import { db } from "@/db/connection"
-import { sessions } from "@/db/schema"
+import { sessions, type Session } from "@/db/schema"
+import { isMemberInTx } from "@/lib/auth/membership"
+import type { Tx } from "@/lib/sessions/tx"
 
 // #EXP-2231 (fixtures/device-sandbox.json STARTS + COMPUTER USE): every
 // session start (a root, a child, a move, a continuation) decides here
 // whether it runs in its device's sandbox, from the HOST row (the account
 // that runs it) and the person its TREE works for (the root's `user_id`).
-
-type Exec = Pick<typeof db, `select`>
 
 /** What a start needs of its host row's sandbox. */
 export interface HostSandbox {
@@ -53,14 +52,36 @@ export function startSandboxed(device: { ownerId: string; sandbox?: HostSandbox 
   return true
 }
 
-/** The person a session's tree works for: its root's `user_id`. */
-export async function treeUserIdOf(
-  exec: Exec,
+export const SANDBOXED_CHAT_OVER = `The person who started this chat is no longer in the team. Start a new chat to go on.`
+
+type TreeRoot = Pick<Session, `id` | `userId` | `teamId` | `endReason`>
+
+/** A tree with anything that ran in the sandbox for its starter goes on only
+ *  while they are in the team. Once they left, or their account's deletion
+ *  handed the tree to the device's owner (`handed_over`), nothing starts in it
+ *  again, on any device. */
+export async function assertSandboxedTreeGoesOn(tx: Tx, root: TreeRoot): Promise<void> {
+  if (root.endReason !== `handed_over`) {
+    if (await isMemberInTx(tx, root.userId, root.teamId)) return
+    const [boxed] = await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.rootId, root.id), eq(sessions.sandboxed, true)))
+      .limit(1)
+    if (!boxed) return
+  }
+  throw new TRPCError({ code: `PRECONDITION_FAILED`, message: SANDBOXED_CHAT_OVER })
+}
+
+/** `startSandboxed` for a start inside `session`'s tree. */
+export async function startSandboxedInTree(
+  tx: Tx,
+  device: { ownerId: string; sandbox?: HostSandbox | null },
   session: { id: string; rootId: string; userId: string }
-): Promise<string> {
-  if (session.rootId === session.id) return session.userId
-  const [root] = await exec.select({ userId: sessions.userId }).from(sessions).where(eq(sessions.id, session.rootId)).limit(1)
-  return root?.userId ?? session.userId
+): Promise<boolean> {
+  const [root] = await tx.select().from(sessions).where(eq(sessions.id, session.rootId)).limit(1)
+  if (root) await assertSandboxedTreeGoesOn(tx, root)
+  return startSandboxed(device, root?.userId ?? session.userId)
 }
 
 /** A sandboxed session never gets computer use: an explicit request over

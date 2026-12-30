@@ -1,6 +1,6 @@
 // VAPP-269: the web runner's controller with fakes for the browser: the
 // bundle as a map, memory stores, a fake photos provider. What it paints is
-// runner.json's surfaces (the shell, the failures, the sheets, the toast).
+// runner.json's surfaces (the shell, the failures, the toast).
 
 import { describe, expect, test } from "bun:test"
 import { MemoryBlobStore, MemoryRecordStore, MemoryVault, runnerFailure, runnerToast, type NativeCapability } from "@exp/eengine"
@@ -27,6 +27,7 @@ const setup = (bundle: Record<string, string | null> = {}, opts: Partial<RunnerO
     readBundle: async (name) => files[name] ?? null,
     openStorage: async () => ({ records, vault, blobs: new MemoryBlobStore() }),
     capabilities: [photos],
+    loadEngine: () => Promise.reject(new Error(`no action runs here`)),
     formFactor: `wide`,
     setTimeout: (fn) => timers.push(fn),
     clearTimeout: () => {},
@@ -54,20 +55,16 @@ describe(`the bundle`, () => {
     const missing = setup({ "package.app.json": null })
     await missing.runner.start()
     expect(missing.runner.failure).toBe(`missing`)
-    const invalid = setup({ "package.app.json": JSON.stringify({ ...album, formatVersion: 4 }) })
+    const invalid = setup({ "package.app.json": JSON.stringify({ ...album, body: { ...album.body, templates: {} } }) })
     await invalid.runner.start()
     expect(invalid.runner.failure).toBe(`invalid`)
-    const forged = setup({ "package.app.json": JSON.stringify({ package: album, author: { name: `Mallory`, key: `ed25519:${`A`.repeat(43)}` }, signature: { alg: `ed25519`, value: `A`.repeat(86) } }) })
+    const old = setup({ "package.app.json": JSON.stringify({ formatVersion: 6, id: `acme.album`, name: `Album` }) })
+    await old.runner.start()
+    expect(old.runner.failure).toBe(`invalid`)
+    const forged = setup({ "package.app.json": JSON.stringify({ ...album, hash: `blake3:${`0`.repeat(64)}` }) })
     await forged.runner.start()
     expect(forged.runner.failure).toBe(`signature`)
     expect(components(forged.runner, `app`)).toEqual(runnerFailure(`signature`) as never)
-  })
-
-  test(`round 9: a format 6 package runs, as its format 5 form does`, async () => {
-    const { runner } = setup({ "package.app.json": JSON.stringify(album) })
-    await runner.start()
-    expect(runner.failure).toBeNull()
-    expect(ids(runner, `app`)).toContain(`runner_nav`)
   })
 
   test(`the device uuid of the local identity is created once under storage.deviceKey`, async () => {
@@ -83,7 +80,6 @@ describe(`the shell`, () => {
     const { runner } = setup()
     await runner.start()
     expect(ids(runner, `app`)).toContain(`runner_nav`)
-    expect(ids(runner, `app`)).toContain(`runner_permissions`)
     expect(components(runner, `app`)!.find((c) => c.id === `runner_screen_0`)!.selected).toBe(true)
     runner.setFormFactor(`compact`)
     expect(ids(runner, `app`)).toContain(`runner_tabs`)
@@ -123,50 +119,20 @@ describe(`calls`, () => {
   test(`records writes go to the instance and the bound source re-resolves`, async () => {
     const { runner, records } = setup()
     await runner.start()
-    const outcome = await runner.host.callFunction({ surfaceId: runner.surfaceId(`app`), componentId: `create`, name: `records_upsert`, args: { kind: `album`, data: { title: `Vienna`, photos: 0 } } })
+    const outcome = await runner.host.callFunction({ surfaceId: runner.surfaceId(`app`), componentId: `create`, name: `records_upsert`, args: { kind: `Album`, data: { title: `Vienna`, photos: 0 } } })
     expect(outcome.error).toBeUndefined()
-    const rows = await records.rows(`acme.album`)
+    const rows = await records.rows(`at.acme.album`)
     expect(rows.map((r) => r.data.title)).toEqual([`Vienna`])
     await tick()
     expect((runner.host.surface(runner.surfaceId(`app`))!.data as { albums: { count: number } }).albums.count).toBe(1)
   })
 
-  test(`a capability asks on the consent surface, the answer runs it`, async () => {
+  test(`a device call of a declared port runs at once`, async () => {
     const { runner, picked } = setup()
     await runner.start()
-    const call = runner.host.callFunction({ surfaceId: runner.surfaceId(`app`), componentId: `pick`, name: `photos_pick`, args: { limit: 5 } })
-    await tick()
-    expect(components(runner, `consent`)![0]!.title).toBe(`Allow Album to access your photos?`)
-    action(runner, `consent`, `consent.answer`, { answer: `allow` })
-    const outcome = await call
+    const outcome = await runner.host.callFunction({ surfaceId: runner.surfaceId(`app`), componentId: `pick`, name: `photos_pick`, args: { limit: 5 } })
     expect(outcome.error).toBeUndefined()
     expect(picked).toEqual([[`pick`, { limit: 5 }]])
-    expect(runner.host.surface(runner.surfaceId(`consent`))).toBeUndefined()
-    expect(runner.instance!.grants()).toEqual({ "photos.read": `granted` })
-  })
-
-  test(`a denied answer refuses the call with the toast`, async () => {
-    const { runner, picked } = setup()
-    await runner.start()
-    const call = runner.host.callFunction({ surfaceId: runner.surfaceId(`app`), componentId: `pick`, name: `photos_pick`, args: {} })
-    await tick()
-    action(runner, `consent`, `consent.answer`, { answer: `deny` })
-    expect((await call).error).toBe(`consentDenied`)
-    expect(picked).toEqual([])
-    expect(components(runner, `toast`)).toEqual(runnerToast(`consentDenied`) as never)
-  })
-
-  test(`Permissions paints the manage sheet; a toggle writes the grant with the gesture`, async () => {
-    const { runner } = setup()
-    await runner.start()
-    action(runner, `app`, `runner.permissions`)
-    const sheet = () => components(runner, `permissions`)!
-    expect(sheet()[1]!.checked).toBe(false)
-    action(runner, `permissions`, `consent.toggle`, { scope: `photos.read` })
-    expect(sheet()[1]!.checked).toBe(true)
-    action(runner, `permissions`, `consent.toggle`, { scope: `photos.read` })
-    expect(sheet()[1]!.checked).toBe(false)
-    expect(runner.instance!.grants()).toEqual({})
   })
 })
 
@@ -253,7 +219,7 @@ describe(`app files`, () => {
     const blobs = new MemoryBlobStore()
     const { runner } = setup({}, { openStorage: async () => ({ records: new MemoryRecordStore(), vault: new MemoryVault(), blobs }) })
     await runner.start()
-    const id = await blobs.put(`acme.album`, `a.png`, `image/png`, new Uint8Array([1, 2, 3]))
+    const id = await blobs.put(`at.acme.album`, `a.png`, `image/png`, new Uint8Array([1, 2, 3]))
     expect(new Uint8Array(await (await runner.appFile(id))!.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]))
     expect(await runner.appFile(`nope`)).toBeNull()
   })

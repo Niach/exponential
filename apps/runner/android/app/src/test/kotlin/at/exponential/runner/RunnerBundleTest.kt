@@ -61,6 +61,6 @@ class RunnerBundleTest {
         assertTrue(harness.controller.start(load) { harness.engine(it) })
         val pkg = JsonValue.parse(harness.controller.app!!.packageJson())
         assertEquals(listOf("notes", "photos"), pkg["screens"]!!.array!!.map { it["template"]!!.string })
-        assertTrue("an ask scope = the Permissions entry", pkg["capabilities"]!!.array!!.isNotEmpty())
+        assertTrue(pkg["functions"]!!.array!!.any { it.string == "photos_pick" })
     }
 }

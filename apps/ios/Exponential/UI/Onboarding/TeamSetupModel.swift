@@ -140,9 +140,26 @@ final class TeamSetupModel {
 
     // MARK: - Primary
 
+    /// #EXP-2973: the empty people form only skips.
+    private var peopleNav: TeamSetup.PeopleNav {
+        TeamSetup.peopleNav(count: inviteCount, linkCopied: linkCopied)
+    }
+
+    var showSkip: Bool {
+        TeamSetup.isSkippable(step) && (step != .people || peopleNav.skip)
+    }
+
+    var showPrimary: Bool {
+        switch step {
+        case .join: !(inviteExpired || inviteUsed)
+        case .people: peopleNav.primary != nil
+        default: true
+        }
+    }
+
     var primaryLabel: String {
         switch step {
-        case .people: TeamSetup.primaryLabel(.people, count: inviteCount)
+        case .people: peopleNav.primary ?? ""
         case .devices: TeamSetup.primaryLabel(.devices, count: newlySharedRows.count)
         case .join: TeamSetup.Copy.fill(TeamSetup.Copy.Join.accept, team: invite?.teamName ?? "")
         default: TeamSetup.primaryLabel(step, count: 0)

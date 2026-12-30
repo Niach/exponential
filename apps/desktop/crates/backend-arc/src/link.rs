@@ -37,8 +37,6 @@ const PAUSE: Duration = if cfg!(test) { Duration::from_millis(300) } else { Dura
 /// How often an open window looks whether its phone is still the user's.
 const LOOK: Duration = Duration::from_secs(1);
 
-/// The account a phone's scan signed in (its id), in the backend's store.
-pub const ACCOUNT_FILE: &str = "signed-in.json";
 /// The scan's file in the backend's store.
 pub const FILE: &str = "scanned.json";
 /// How far the start of this computer may seem to move (its wall clock gets
@@ -140,8 +138,6 @@ pub struct ComputerSignIn {
     pub machine_dir: PathBuf,
     pub instance: String,
     pub signed_in: Option<SignedIn>,
-    /// The pairing's: keeps which account came from its phone's scan.
-    pub store: Store,
 }
 
 impl SignIn for ComputerSignIn {
@@ -164,13 +160,6 @@ impl SignIn for ComputerSignIn {
         let client = AuthClient::new();
         let token = client.wait_for_device(&self.instance, grant, stopped)?;
         client.sign_in_computer(&self.machine_dir, &self.instance, &token, stopped)?;
-        // Nobody was signed in before, so it is this one.
-        let accounts = api::accounts::AuthStore::load(self.machine_dir.clone()).signed_in_accounts();
-        if let Some(account) = accounts.iter().find(|account| !account.is_local()) {
-            if let Err(err) = self.store.save_scan_account(&account.id) {
-                log::warn!("arc: {ACCOUNT_FILE}: {err}");
-            }
-        }
         if let Some(signed_in) = &self.signed_in {
             signed_in(&self.machine_dir);
         }

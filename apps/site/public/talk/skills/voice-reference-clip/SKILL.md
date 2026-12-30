@@ -11,9 +11,9 @@ description: >
 # A reference clip for your Exponential voice
 
 Exponential speaks replies in English and German, both cloned from ONE short
-clip: no training and no upload. The clip stays on your voice device, and
-Settings → Voice only stores its path and its transcript. With the Voice file
-empty, each language uses its built-in clip.
+clip, without training. A clip you pick in the settings is uploaded to your
+Exponential server with its transcript, and the voice device fetches it from
+there. Without a clip, each language uses its built-in one.
 
 Speech out runs on the voice device's GPU only (at least 4 GB). Without one,
 replies are shown, not spoken, in either language.
@@ -54,11 +54,8 @@ out filler you can't hear clearly.
 In Settings → Voice, pick your desktop as the voice device. Then:
 
 - **Language:** English or Deutsch.
-- **Voice file:** the WAV's full path on that desktop, e.g.
-  `/home/you/voice/ref.wav`.
+- **Voice:** press it and pick the WAV; it's uploaded.
 - **Transcript:** the text from step 3.
 
-The voice device accepts only an absolute path to a local `.wav` of at most
-10 MB, with a transcript: no URL, no `..`, on Windows no network share.
-Anything else is ignored and the built-in voice speaks. Leave Voice file empty
-for the built-in voice.
+A clip is a `.wav` of at most 5 MB, with a transcript. Remove clip brings the
+built-in voice back.

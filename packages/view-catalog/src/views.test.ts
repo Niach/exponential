@@ -102,6 +102,7 @@ const PINNED_RECIPES = [
   `openNewComposerDesign`,
   `openNewComposerAccount`,
   `openNewComposerModel`,
+  `openNewComposerAgents`,
   `typeSessionComposerDraft`,
   `attachComposerFiles`,
   `openComposerSkillsMenu`,

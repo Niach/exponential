@@ -165,9 +165,15 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
             crate::decision_card::fold_row(row, &folded, None, cx);
         }
     }
+    let collected: Vec<_> = crate::decision_card::collected_dock_row(&[&folded, &question_row], cx).into_iter().collect();
     v_flex()
         .w(px(672.))
         .gap_6()
+        .child(case(
+            "Arrived while reading earlier messages: one row",
+            super::dock_card::pile_specimen("sg-ask-dock-collected", &collected, true, window, cx),
+            cx,
+        ))
         .child(case("A waiting plan over the composer: its second page", page, cx))
         .child(case("Review: the answers, notes, Request changes or Approve", review, cx))
         .child(case("A question", asked, cx))

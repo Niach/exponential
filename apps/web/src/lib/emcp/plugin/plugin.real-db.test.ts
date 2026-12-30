@@ -24,7 +24,7 @@ vi.mock(`@/lib/integrations/notifications`, () => ({
 }))
 vi.mock(`@/lib/conversion/events`, () => ({ recordConversionEvent: async () => {} }))
 
-const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'mcp_grants') AS ok`)
+const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'mcp_sign_ins') AS ok`)
 if (!ready.ok) console.info(`[plugin.real-db] skipped: ${ready.reason}`)
 
 const { registerPluginTools } = await import(`./server`)

@@ -282,7 +282,7 @@ Clients that render MCP Apps show \`exponential_issues\` op \`show\`, \`exponent
 
 **Full size and long lists.** \`exponential_issues\` op \`show\` and a running app open full size (Claude's side pane or full page); everything else stays inline and any view can be expanded from its title bar. Rows open in place (an issue row opens the issue, with a way back). Outside a session the list ops answer the model with a summary, one line per row and the next \`offset\`, and hand every row to the view, which pages with Show more. Ops that answer no list or issue (delete, labels, subscribe, mark_read) draw no view.
 
-Session content is end-to-end encrypted: a client connected straight to \`/api/mcp\` sees a session's metadata (who, when, state) and none of its text.
+The text of an encrypted chat stays closed to a client connected straight to \`/api/mcp\`: it sees the session's metadata (who, when, state). A chat such a client starts itself is not end-to-end encrypted: the client and Exponential's server can read it.
 
 ## App tools
 

@@ -18,8 +18,8 @@ fn stand_in_kit(dir: &Path) {
     std::fs::write(dir.join("app/package.app.json"), "{}").unwrap();
     std::fs::write(dir.join("sw.js"), "// Generated\nconst CACHE = \"exp-runner-kit\"\nconst FILES = [\"./\"]\nself.addEventListener(\"install\", () => {})\n").unwrap();
     let glyphs = serde_json::json!({
-        "icons": {"image": [["rect", {"width": "18"}]], "circle-x": [["circle", {"r": "10"}]], "shield-check": [["path", {"d": "M1"}]], "camera": [["circle", {"r": "3"}]]},
-        "alias": {"ui-photos": "image", "ui-error": "circle-x", "ui-permission": "shield-check", "edit": "camera"}
+        "icons": {"image": [["rect", {"width": "18"}]], "circle-x": [["circle", {"r": "10"}]], "camera": [["circle", {"r": "3"}]]},
+        "alias": {"ui-photos": "image", "ui-error": "circle-x", "edit": "camera"}
     });
     std::fs::write(dir.join("glyphs.json"), glyphs.to_string()).unwrap();
     std::fs::write(dir.join("NOTICES.txt"), "stub notices\n").unwrap();
@@ -70,8 +70,8 @@ fn bundles_the_album_sample() {
     // glyphs.json: what the album and the shell draw, nothing else.
     let glyphs: Value = serde_json::from_slice(&std::fs::read(dir.join("glyphs.json")).unwrap()).unwrap();
     let icons = glyphs["icons"].as_object().unwrap();
-    // The album draws `ui-photos`, the shell `ui-error` and `ui-permission`.
-    for name in ["ui-photos", "ui-error", "ui-permission"] {
+    // The album draws `ui-photos`, the shell `ui-error`.
+    for name in ["ui-photos", "ui-error"] {
         let glyph = glyphs["alias"][name].as_str().unwrap_or_else(|| panic!("{name}: {glyphs}"));
         assert!(icons.contains_key(glyph), "{name}: {glyphs}");
     }
