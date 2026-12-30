@@ -219,10 +219,10 @@ struct DeviceSettingsSheet: View {
             // #EXP-2998: the device's own icon and name (settings-nav.json `dialog` HEAD).
             .pageHeader(deviceName(device), pushed: true, glyph: .icon(DeviceIconDisplay.iconName(for: device), color: "#ffffff"))
         } else {
-            // EXP-686: the static sheet title — the machine's name is already
-            // the first field below it.
+            // #EXP-2998: the same head as the page.
             GlassSheetChrome(
-                title: "Device settings",
+                title: deviceName(device),
+                titleIcon: DeviceIconDisplay.iconName(for: device),
                 height: .full,
                 content: { form(device) }
             )
@@ -688,7 +688,7 @@ struct DeviceSettingsSheet: View {
             PropertySelectControl(
                 props: props,
                 disabled: row.disabled || savingTeams,
-                layoutWidth: 160,
+                layoutWidth: 192,
                 onDismiss: { commitTeams(row.id, device: device) },
                 onChange: { raw in teamDrafts[row.id] = DeviceSharing.change(teams: options, value: raw) }
             )

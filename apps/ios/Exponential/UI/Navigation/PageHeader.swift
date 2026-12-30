@@ -264,9 +264,17 @@ private struct PushedTitle: ViewModifier {
 /// The detail header's leading part after the back arrow.
 struct PageHeaderDetailTitle: View {
     let title: PushedTitleKey.Title
+    /// The widest glyph and plain title together; nil = not measured yet.
+    var maxWidth: CGFloat?
     /// A custom title's width (the phone's bar between THE round back and
     /// one trailing circle).
     static let customWidth: CGFloat = 240
+
+    /// #EXP-2998: what a page of `page` points leaves beside THE round back:
+    /// the bar's 16 pt margin, the circle and its gap, 8 pt to the edge.
+    static func plainMaxWidth(page: CGFloat?) -> CGFloat? {
+        page.map { max(0, $0 - 16 - CGFloat(HeaderActions.circle + HeaderActions.gap) - 8) }
+    }
 
     var body: some View {
         if let custom = title.custom {
@@ -276,7 +284,7 @@ struct PageHeaderDetailTitle: View {
                 .frame(minWidth: 0, idealWidth: Self.customWidth, maxWidth: Self.customWidth, alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
         } else {
-            plain
+            WidthCap(width: maxWidth) { plain }
         }
     }
 
@@ -300,8 +308,24 @@ struct PageHeaderDetailTitle: View {
                 .font(.exp(size: 17, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .fixedSize()
                 .accessibilityAddTraits(.isHeader)
         }
+    }
+}
+
+/// Its own width, at most `width`: a bar item proposes none, so a long title
+/// would run off the screen instead of truncating.
+private struct WidthCap: Layout {
+    let width: CGFloat?
+
+    func sizeThatFits(proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let ideal = view.sizeThatFits(.unspecified)
+        guard let width, ideal.width > width else { return ideal }
+        return CGSize(width: width, height: ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
