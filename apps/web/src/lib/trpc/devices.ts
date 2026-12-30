@@ -118,7 +118,7 @@ import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues, foldRetiredModel } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
-import { admitDeviceInTx, cutOffDeviceInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
+import { admitDeviceInTx, cutOffDeviceInTx, holdSignInInTx, lockRemovals, noteDeviceSignIn, noteMergedSignInInTx } from "@/lib/auth/device-sign-ins"
 import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { deviceRowIsOnline } from "@/lib/steer-devices"
 import { appStandsUnder, assertMergeSigned, followLookInTx, formerDevice, mergeDevicesInTx, settleMergedInTx, type DeviceMergeLeftOut, type DeviceMergePlan } from "@/lib/device-merge"
@@ -2963,6 +2963,7 @@ export const devicesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id
       assertOutsideSpace()
+      await assertNotAgentApiKeySession(ctx.db, ctx.session, `An agent's key cannot remove a device`)
       const { txid, ending, label, spaces } = await ctx.db.transaction(async (tx) => {
         const id = await generateTxId(tx)
         await lockRemovals(tx, userId)
@@ -3089,7 +3090,10 @@ export const devicesRouter = router({
         message: `Too many install commands. Try again in ${limit.retryAfterSeconds}s.`,
       })
     }
-    const { token, expiresAt } = await createInstallToken(ctx.db, userId)
+    const { token, expiresAt } = await ctx.db.transaction(async (tx) => {
+      if (!(await holdSignInInTx(tx, userId, ctx.session.session.id))) throw new TRPCError({ code: `UNAUTHORIZED` })
+      return createInstallToken(tx, userId)
+    })
     logSignInEvent({ kind: `install-token-created`, userId, bySessionId: ctx.session.session?.id ?? null })
     return { token, expiresAt: expiresAt.toISOString() }
   }),

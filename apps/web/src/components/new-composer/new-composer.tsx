@@ -1,7 +1,7 @@
 import { kindIcon } from "@exp/domain-contract/cloud-device"
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { SESSIONS_SEND_TEXT_MAX } from "@exp/db-schema/domain"
-import { NEW_COMPOSER, teamFilterLabel, teamFilterShown, type ComposerPresentation, type ComposerTab } from "@exp/domain-contract/new-composer"
+import { composerRow, NEW_COMPOSER, teamFilterLabel, teamFilterShown, type ComposerPresentation, type ComposerTab } from "@exp/domain-contract/new-composer"
 import {
   Button,
   ComposerSubmit,
@@ -27,16 +27,18 @@ import { LaunchNotes } from "@/components/launch-dialog/launch-notes"
 import { SlashCommandMenu, useSlashCommandMenu } from "@/components/steer-command-menu"
 import type { SteerCommand } from "@/lib/steer-commands"
 import { ChipField } from "@/components/new-composer/chip-field"
-import { useFittedTabs } from "@/components/new-composer/use-fitted-tabs"
+import { ComposerPlaces, type PlaceGlyph } from "@/components/new-composer/composer-places"
+import { useTabsFit } from "@/components/new-composer/use-fitted-tabs"
 import { NewComposerFields } from "@/components/new-composer/new-composer-fields"
-import { NEW_COMPOSER_CONTEXT_LABEL, NEW_COMPOSER_COPY, NEW_COMPOSER_TEST_IDS, newComposerPlaceholder } from "@/components/new-composer/new-composer-model"
+import { formFactorOf, NEW_COMPOSER_CONTEXT_LABEL, NEW_COMPOSER_COPY, NEW_COMPOSER_TEST_IDS, newComposerPlaceholder } from "@/components/new-composer/new-composer-model"
 import type { NewComposerModel } from "@/components/new-composer/use-new-composer"
 
 // #EXP-2696 (new-composer.json): THE New composer, one for issues and chats
-// behind the one New button. TOP ROW: genUI Tabs `quiet` (Issue, the
-// viewer's agents, a divider, the online coding devices; the rest in `···`),
-// then on md+ the team filter, expand and close. THE CARD: the Issue tab's
-// title, then ONE field for every tab (chips inline), the pending files, and
+// behind the one New button. TOP ROW (`composerRow`): genUI Tabs `quiet`
+// (Issue, the viewer's agents, a divider, the online coding devices), or,
+// too many or too wide, the three places (`ComposerPlaces`); `···` holds
+// only draft actions; then on md+ the team filter, expand and close. THE
+// CARD: the Issue tab's title, then ONE field for every tab (chips inline), the pending files, and
 // the action cluster pinned bottom right (`+`, send / Create), which never
 // shrinks. UNDER the box (plan v4) the quiet row of the tab's Selects
 // (each ellipsizes, then the row scrolls behind a fade). No title line, no
@@ -51,9 +53,8 @@ const CollapseIcon = conceptIcon(`ui-minimize`)
 const CloseIcon = conceptIcon(`ui-close`)
 const ChevronIcon = conceptIcon(`ui-chevron-down`)
 
-/** The tab's glyph: Issue's concept, an agent's icon, a device. */
 /** An agent tab's colour (its glyph's, `agentGlyph`); none for the rest. */
-function tabIconColor(tab: ComposerTab, model: NewComposerModel): string | undefined {
+function tabIconColor(tab: Pick<ComposerTab, `kind` | `value`>, model: NewComposerModel): string | undefined {
   if (tab.kind !== `agent`) return undefined
   const id = tab.value.slice(`agent:`.length)
   const agent = model.launch.agentRow?.agents.find((row) => row.id === id)
@@ -61,7 +62,8 @@ function tabIconColor(tab: ComposerTab, model: NewComposerModel): string | undef
   return agentGlyph(agent).color
 }
 
-function tabIcon(tab: ComposerTab, model: NewComposerModel): string {
+/** The tab's glyph: Issue's concept, an agent's icon, a device. */
+function tabIcon(tab: Pick<ComposerTab, `kind` | `value`>, model: NewComposerModel): string {
   if (tab.kind === `issue`) return `nav-create-issue`
   // #EXP-2746: a phone wears `smartphone` (cloud-device.json `kindIcons`).
   if (tab.kind === `device`) {
@@ -116,8 +118,7 @@ export function NewComposer({
   const showTeamFilter = teamFilterShown({ kind: target.kind, teamCount: model.teams.length })
   const busy = model.busy
   const pendingShown = useDelayedFlag(busy)
-  const all = [...tabs.visible, ...tabs.overflow]
-  const selectedTab = all.find((tab) => tab.value === tabs.selected) ?? null
+  const selectedTab = tabs.tabs.find((tab) => tab.value === tabs.selected) ?? null
 
   const addFiles = (files: File[]) => {
     if (files.length === 0) return
@@ -142,35 +143,26 @@ export function NewComposer({
     },
   })
 
-  // The row never clips a tab: what does not fit its width joins `···`.
+  // One tab per target while all fit, else the three places. Never moves
+  // the selection.
   const tabsBoxRef = useRef<HTMLDivElement>(null)
-  const fitted = useFittedTabs(tabsBoxRef, tabs.visible, tabs.selected)
-  const overflowTabs = [...fitted.hidden, ...tabs.overflow]
-  const genuiTabs: GenuiTab[] = fitted.shown.map((tab) => ({
-    value: tab.value,
-    label: tab.label,
-    icon: tabIcon(tab, model),
-    iconColor: tabIconColor(tab, model),
-    separatorBefore: tab.separatorBefore,
-  }))
+  const signature = JSON.stringify(tabs)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const targets = useMemo(() => tabs.tabs, [signature])
+  const fits = useTabsFit(tabsBoxRef, targets)
+  const row = useMemo(
+    () => composerRow({ tabs: targets, selected: tabs.selected, state: tabs.state, formFactor: formFactorOf(phone), fits }),
+    [targets, tabs.selected, tabs.state, phone, fits]
+  )
+  const glyphOf = useCallback(
+    (tab: Pick<ComposerTab, `kind` | `value`>): PlaceGlyph => ({ icon: tabIcon(tab, model), color: tabIconColor(tab, model) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [model.launch.agentRow, model.launch.candidateDevices]
+  )
 
-  // ── `···`: the overflow tabs, Discard draft (#EXP-2763: a phone's team
-  // filter is the + menu's first row) ─────────
+  // ── `···`: draft actions only (#EXP-2763: a phone's team filter is the
+  // + menu's first row) ─────────
   const moreEntries: MenuEntry[] = [
-    ...overflowTabs.flatMap((tab, index): MenuEntry[] => [
-      // The row's divider, in the menu: the devices after the agents.
-      ...(tab.kind === `device` && index > 0 && overflowTabs[index - 1]!.kind !== `device`
-        ? [{ kind: `separator`, id: `devices` } as MenuEntry]
-        : []),
-      {
-        kind: `item`,
-        id: tab.value,
-        label: tab.label,
-        checked: tab.value === tabs.selected,
-        onSelect: () => model.selectTab(tab.value),
-      },
-    ]),
-    { kind: `separator` },
     {
       kind: `item`,
       id: `discard`,
@@ -186,21 +178,22 @@ export function NewComposer({
 
   const topRow = (
     <div className="flex min-w-0 items-center gap-1" data-testid={NEW_COMPOSER_TEST_IDS.tabs + `-row`}>
-      <div ref={tabsBoxRef} className="min-w-0 flex-1 overflow-hidden">
-        <GenuiTabs
-          surfaceId="new-composer-tabs"
-          data-testid={NEW_COMPOSER_TEST_IDS.tabs}
-          variant="quiet"
-          // The selected tab alone, wider than the row: its label ellipsizes.
-          className={
-            genuiTabs.length === 1
-              ? `max-w-full [&>*]:min-w-0 [&_.xui-Tabs-tab]:!min-w-0 [&_.xui-Tabs-tab]:!shrink [&_.xui-Tabs-tab-body]:max-w-full [&_.xui-Tabs-tab-body]:min-w-0 [&_.xui-Tabs-tab-body>span]:truncate`
-              : undefined
-          }
-          tabs={genuiTabs}
-          value={tabs.selected}
-          onChange={model.selectTab}
-        />
+      <div ref={tabsBoxRef} className={cn(`min-w-0 flex-1`, !row.grouped && `overflow-hidden`)}>
+        {row.grouped ? (
+          <ComposerPlaces places={row.places} tabs={targets} glyphOf={glyphOf} onPick={model.selectTab} />
+        ) : (
+          <GenuiTabs
+            surfaceId="new-composer-tabs"
+            data-testid={NEW_COMPOSER_TEST_IDS.tabs}
+            variant="quiet"
+            tabs={targets.map((tab): GenuiTab => {
+              const { icon, color } = glyphOf(tab)
+              return { value: tab.value, label: tab.label, icon, iconColor: color, separatorBefore: tab.separatorBefore }
+            })}
+            value={tabs.selected}
+            onChange={model.selectTab}
+          />
+        )}
       </div>
       <Menu
         align="end"
@@ -246,7 +239,7 @@ export function NewComposer({
     <Button
       size="sm"
       data-testid={NEW_COMPOSER_TEST_IDS.action}
-      disabled={!issue.canCreate}
+      disabled={model.blocked || !issue.canCreate}
       aria-busy={issue.creating || undefined}
       onClick={send}
     >
@@ -260,7 +253,7 @@ export function NewComposer({
       data-testid={NEW_COMPOSER_TEST_IDS.action}
       data-pending={pendingShown || undefined}
       aria-busy={busy || undefined}
-      disabled={launch.blocked}
+      disabled={model.blocked}
       onClick={send}
     >
       {pendingShown ? (
@@ -448,7 +441,12 @@ export function NewComposer({
           <NewComposerFields model={model} me={me} disabled={busy} />
         </div>
       </div>
-      {target.kind === `device` && <LaunchNotes model={launch} />}
+      {tabs.notice && (
+        <p data-testid="new-composer-notice" role="status" className="px-1 text-xs text-yellow-400">
+          {tabs.notice}
+        </p>
+      )}
+      {target.kind === `device` && tabs.state === `ready` && <LaunchNotes model={launch} />}
       {steeringUnavailable && (target.kind === `device` || model.wantsDevice) && (
         <p data-testid="new-composer-steering-unavailable" className="px-3 pt-2 text-xs text-muted-foreground">
           {STEERING_UNAVAILABLE}

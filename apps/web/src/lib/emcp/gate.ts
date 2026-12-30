@@ -34,12 +34,14 @@ import { deviceHistoryOn, resolveMcpToolGates, type McpToolGates } from "@/lib/e
 import { MCP_SESSION_HEADER, parseMcpSessionHeader } from "@/lib/emcp/session-header"
 import { actingSession } from "@exp/emcp/access"
 import { createExponentialMcpServer, type McpUser } from "@/lib/emcp/server"
+import { hasEndedSince } from "@/lib/auth/access-ends"
 import { grantOf, NO_CLIENT, principalOf, type ClientContext } from "@/lib/emcp/request-context"
 import { callOf, type McpCall } from "@/lib/emcp/mrtr"
 import {
   FULL_ACCESS,
   resolveMcpAccessForGrant,
   resolveMcpTokenAccess,
+  withinMemberTeams,
   type McpAccess,
 } from "@/lib/emcp/scope"
 import {
@@ -75,6 +77,8 @@ export interface EmcpCaller {
   client?: ClientContext
   /** #NEW-144: the one call this request serves (what an MRTR state binds). */
   call?: McpCall
+  /** When the request came, before its credential was read (unix ms). */
+  since?: number
 }
 
 /** #VAPP-181: what an endpoint adds to its audit rows: the team, the app of
@@ -172,7 +176,7 @@ async function resolveCredential(
     return {
       userId,
       clientId: null,
-      access: await resolveMcpAccessForGrant(grant, keyKind === `agent` ? `agent` : `apiKey`),
+      access: await withinMemberTeams(await resolveMcpAccessForGrant(grant, keyKind === `agent` ? `agent` : `apiKey`), userId),
       key: { id: session.session?.id ?? null, kind: keyKind ?? null, scope: keyScope },
     }
   }
@@ -249,7 +253,15 @@ function unauthorized(request: Request): Response {
 /** #EXP-2028: the refusal of a session-bound key's request that names
  *  another session, or whose session no longer resolves as the caller's. */
 export const BOUND_KEY_MISMATCH_MESSAGE = `This key speaks for one session only: the request named another one.`
-export const BOUND_KEY_UNKNOWN_MESSAGE = `This key's session no longer exists or is no longer yours.`
+export const BOUND_KEY_UNKNOWN_MESSAGE = `This key's session has ended, no longer exists or is no longer yours.`
+
+/** How long a session's key outlives its end: the agent's last calls. */
+const ENDED_KEY_GRACE_MS = 2 * 60_000
+
+async function endedAWhileAgo(sessionId: string): Promise<boolean> {
+  const [row] = await db.select({ status: sessions.status, endedAt: sessions.endedAt }).from(sessions).where(eq(sessions.id, sessionId)).limit(1)
+  return row?.status === `ended` && row.endedAt !== null && Date.now() - row.endedAt.getTime() > ENDED_KEY_GRACE_MS
+}
 
 /** The same request, carrying `X-Exp-Session-Id: sessionId` (what every
  *  tool and tRPC procedure behind the gate reads). */
@@ -305,7 +317,7 @@ export async function authenticateMcpRequest(
   let request = incoming
   if (keySessionId) {
     const bound = await actingSessionForRequest(incoming, user.id, keySessionId)
-    const verdict = actingSession({ keySessionId, headerSessionId, resolves: bound !== null })
+    const verdict = actingSession({ keySessionId, headerSessionId, resolves: bound !== null && !(await endedAWhileAgo(keySessionId)) })
     if (`refused` in verdict) {
       const message = verdict.refused === `mismatch` ? BOUND_KEY_MISMATCH_MESSAGE : BOUND_KEY_UNKNOWN_MESSAGE
       return { response: jsonResponse(403, { error: message }) }
@@ -388,8 +400,10 @@ export async function serveMcp(
   provider: ToolProvider,
   options: ServeOptions = {}
 ): Promise<Response> {
+  const since = Date.now()
   const gated = await authenticateMcpRequest(incoming)
   if (`response` in gated) return gated.response
+  gated.caller.since = since
   // #EXP-2161: every read and write of the call narrows to its space.
   return gated.space
     ? runInSpace(gated.space, () => serveGated(gated.caller, gated.request, provider, options))
@@ -457,12 +471,17 @@ export async function handleMcpPost(server: McpServer | Server, request: Request
   }
 }
 
+const SLOW_BODY_MS = 1000
+
 async function serveGated(gatedCaller: EmcpCaller, request: Request, provider: ToolProvider, options: ServeOptions): Promise<Response> {
 
   const body: unknown = await request
     .clone()
     .json()
     .catch(() => null)
+  // A body that took its time: the credential was read before it came.
+  const { since } = gatedCaller
+  if (since !== undefined && Date.now() - since > SLOW_BODY_MS && (await hasEndedSince(db, gatedCaller.user.id, since))) return unauthorized(request)
   // #NEW-144: the client's declared capabilities, read ONCE (ctx.client).
   const call = callOf(body)
   const caller: EmcpCaller = { ...gatedCaller, client: clientContextOf(body), ...(call ? { call } : {}) }
@@ -473,7 +492,7 @@ async function serveGated(gatedCaller: EmcpCaller, request: Request, provider: T
   if ((body as { method?: unknown } | null)?.method === `events/stream`) {
     if (provider === exponentialToolProvider && !caller.sessionId && caller.client?.era === `modern`) {
       const message = body as { id?: unknown; params?: unknown }
-      return serveEventsStream({ userId: caller.user.id, access: caller.access }, message, { signal: request.signal })
+      return serveEventsStream({ userId: caller.user.id, access: caller.access, since: caller.since, grant: caller.grant }, message, { signal: request.signal })
     }
     return jsonResponse(200, { jsonrpc: `2.0`, id: (body as { id?: unknown } | null)?.id ?? null, error: { code: -32601, message: `Method not found` } })
   }

@@ -6,6 +6,7 @@ import {
   composerDismiss,
   composerHasContent,
   composerPresentation,
+  composerRow,
   composerTabs,
   teamFilterLabel,
   teamFilterPick,
@@ -21,6 +22,14 @@ describe(`new-composer.json`, () => {
     test(`tabs: ${c.name}`, () => {
       const input = c.input as Parameters<typeof composerTabs>[0]
       expect(composerTabs(input)).toEqual(c.expected as ReturnType<typeof composerTabs>)
+    })
+  }
+  for (const c of fixture.rowCases) {
+    test(`row: ${c.name}`, () => {
+      const input = c.input as Parameters<typeof composerRow>[0]
+      expect(composerRow(input)).toEqual(c.expected as ReturnType<typeof composerRow>)
+      // Regrouping never retargets: exactly the selected target is lit.
+      expect(composerRow(input).places.filter((place) => place.selected).map((place) => place.value)).toEqual([input.selected])
     })
   }
   for (const c of fixture.bottomRowCases) {

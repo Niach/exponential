@@ -2,8 +2,8 @@
 // (server/discover, the per-request `_meta` envelope + headers, no
 // session) and asks `events/*` only of a server that advertises them.
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { eventsRequest, listMcpServerTools, withUpstream } from "@/lib/emcp/upstream/mcp-client"
-import { EVENTS_URL, fakeEventsServer } from "@/lib/emcp/upstream/test-provider"
+import { eventsRequest, listMcpServerTools, probeMcpServer, withUpstream } from "@/lib/emcp/upstream/mcp-client"
+import { EVENTS_URL, fakeEventsServer, fakeProvider, MCP_URL } from "@/lib/emcp/upstream/test-provider"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -37,5 +37,20 @@ describe(`mcp-client on MCP 2026-07-28`, () => {
     vi.stubGlobal(`fetch`, server.fetch)
     const list = await withUpstream(EVENTS_URL, {}, (client) => eventsRequest(client, `events/list`, {}))
     expect((list.events as { name: string }[]).map((e) => e.name)).toEqual([`issue.created`])
+  })
+})
+
+describe(`a server that asks for a sign-in`, () => {
+  const probed = async (provider: Parameters<typeof fakeProvider>[0]) => {
+    vi.stubGlobal(`fetch`, fakeProvider(provider).fetch)
+    return probeMcpServer(MCP_URL)
+  }
+
+  it(`says why its provider can't be used`, async () => {
+    expect(await probed({})).toMatchObject({ auth: `oauth`, error: null })
+    expect(await probed({ metadata: { authorization_endpoint: `https://login.other.com/a` } })).toMatchObject({
+      auth: `none`,
+      error: expect.stringContaining(`different providers`),
+    })
   })
 })

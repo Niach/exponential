@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { useStepUp } from "@/lib/step-up"
+import { StepUpDialog } from "@/components/account/step-up-dialog"
 import {
   openGithubPopup,
   POPUP_BLOCKED_MESSAGE,
@@ -159,18 +161,19 @@ export function GithubConnectFlow({
     return () => window.removeEventListener(`focus`, onFocus)
   }, [refresh])
 
-  const connect = async () => {
+  const stepUp = useStepUp((message) => failedAction(`connect`, `GitHub`, message))
+  const startConnect = async (): Promise<`not-fresh` | void> => {
     setBusy(true)
-    const message = await startGithubLink(
+    const failed = await startGithubLink(
       callbackURL,
       `${callbackURL}${callbackURL.includes(`?`) ? `&` : `?`}link_error=1`
     )
-    if (message) {
-      failedAction(`connect`, `GitHub`, message, { retry: () => void connect() })
-      setBusy(false)
-    }
-    // On success the browser is navigating to GitHub.
+    if (!failed) return // the browser is navigating to GitHub
+    setBusy(false)
+    if (failed === `not-fresh`) return failed
+    failedAction(`connect`, `GitHub`, failed.error, { retry: () => void connect() })
   }
+  const connect = () => stepUp.run(startConnect)
 
   // Back from GitHub's error callback (`link_error=1`): the connect failed.
   // Toast it once on arrival; Retry starts the link again.
@@ -362,6 +365,7 @@ export function GithubConnectFlow({
       )}
 
       {done && <div className="flex justify-center p-6">{doneAction}</div>}
+      <StepUpDialog stepUp={stepUp} />
     </GlassGroup>
   )
 }

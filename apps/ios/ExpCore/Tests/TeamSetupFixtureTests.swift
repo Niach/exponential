@@ -26,7 +26,7 @@ final class TeamSetupFixtureTests: XCTestCase {
     }
 
     func testTheEveryCaseListIsReplayed() throws {
-        let replayed: Set<String> = ["entryCases", "resumeCases", "slugCases", "copyFromCases", "emailCases", "labelCases", "deviceCases", "doneCases"]
+        let replayed: Set<String> = ["entryCases", "resumeCases", "slugCases", "copyFromCases", "emailCases", "labelCases", "peopleNavCases", "deviceCases", "doneCases"]
         let lists = Set(try fixture().keys.filter { $0.hasSuffix("Cases") })
         XCTAssertEqual(lists, replayed)
     }
@@ -139,6 +139,14 @@ final class TeamSetupFixtureTests: XCTestCase {
         for c in try cases("labelCases") {
             let step = try XCTUnwrap(TeamSetup.Step(rawValue: try XCTUnwrap(c["step"] as? String)))
             XCTAssertEqual(TeamSetup.primaryLabel(step, count: try XCTUnwrap(c["count"] as? Int)), c["expected"] as? String, c["name"] as? String ?? "")
+        }
+    }
+
+    func testPeopleNavCases() throws {
+        for c in try cases("peopleNavCases") {
+            let expected = try XCTUnwrap(c["expected"] as? [String: Any])
+            let got = TeamSetup.peopleNav(count: try XCTUnwrap(c["count"] as? Int), linkCopied: try XCTUnwrap(c["linkCopied"] as? Bool))
+            XCTAssertEqual(got, TeamSetup.PeopleNav(primary: expected["primary"] as? String, skip: try XCTUnwrap(expected["skip"] as? Bool)), c["name"] as? String ?? "")
         }
     }
 

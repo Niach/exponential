@@ -207,6 +207,16 @@ describe(`GET /api/mcp-oauth/callback`, () => {
     expect(provider.tokenForms).toHaveLength(0)
   })
 
+  it(`an answer that names another issuer fails the flow, its own is fine`, async () => {
+    const state = await startFlow()
+    await handleMcpOauthCallback(request({ state, code: `C`, iss: `https://auth.other.com` }))
+    expect(provider.tokenForms).toHaveLength(0)
+    expect(db.rows(`mcp_oauth_flows`)[0]).toMatchObject({ status: `failed` })
+    const own = await startFlow()
+    await handleMcpOauthCallback(request({ state: own, code: `C`, iss: `https://auth.example.com/` }))
+    expect(provider.tokenForms).toHaveLength(1)
+  })
+
   it(`a redirect without a code fails the flow too`, async () => {
     const state = await startFlow()
     const res = await handleMcpOauthCallback(request({ state }))

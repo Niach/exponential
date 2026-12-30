@@ -165,11 +165,17 @@ fn nest(
     for (k, v) in flat.iter() {
         match k.as_str() {
             "children" => {
-                let ids = v.as_array().ok_or_else(|| {
-                    format!(
-                        "{id}: children must be a list of component ids (the ARC takes no templates: list each child)"
-                    )
-                })?;
+                // `{componentId, path, key?}`: the child is drawn once per item.
+                if let Some(c) = v["componentId"].as_str() {
+                    let mut template = v.clone();
+                    template["component"] = c.into();
+                    node.insert("template".into(), template);
+                    node.insert(k.clone(), Value::Array(vec![nest(c, by_id, used, depth + 1)?]));
+                    continue;
+                }
+                let ids = v
+                    .as_array()
+                    .ok_or_else(|| format!("{id}: children must be a list of component ids, or {{componentId, path}}"))?;
                 let kids = ids
                     .iter()
                     .map(|c| {
@@ -302,10 +308,7 @@ mod tests {
             .unwrap_err()
         };
         assert!(bad(json!([{ "id": "x", "component": "Text" }])).contains("\"root\""));
-        assert!(bad(
-            json!([{ "id": "root", "component": "List", "children": { "path": "/rows", "componentId": "r" } }])
-        )
-        .contains("no templates"));
+        assert!(bad(json!([{ "id": "root", "component": "List", "children": { "path": "/rows" } }])).contains("componentId"));
         assert!(bad(json!([{ "id": "root", "component": "Stack", "children": ["root"] }])).contains("inside itself"));
         assert!(bad(json!([{ "id": "root", "component": "Stack", "children": ["nope"] }])).contains("nope"));
         let other = surface_from_messages(&[

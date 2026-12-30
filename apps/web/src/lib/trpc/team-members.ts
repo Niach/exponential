@@ -8,10 +8,11 @@ import {
   issueSubscribers,
   mcpCredentials,
   mcpOauthFlows,
+  teamInvites,
   teamMembers,
   users,
 } from "@/db/schema"
-import { and, arrayContains, eq, sql } from "drizzle-orm"
+import { and, arrayContains, eq, gt, isNull, ne, sql } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
 import { assertTeamMember } from "@/lib/team-membership"
 import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
@@ -23,6 +24,7 @@ import {
   addPlaceholderToRoster,
   deletePlaceholderIfOrphaned,
   normalizeInviteEmail,
+  seatInvitedAsMembers,
 } from "@/lib/placeholder-members"
 import { assertWebForProtectingTeam } from "@/lib/ecode/protected-branch"
 import { isUniqueViolation } from "@/lib/trpc/db-errors"
@@ -65,16 +67,34 @@ type Tx = Parameters<
 // row locks here: demote and remove would otherwise lock target-row-then-
 // owner-rows in opposite member order and deadlock. xact-scoped — released
 // at commit.
-async function lockTeamMembers(tx: Tx, teamId: string): Promise<void> {
+export async function lockTeamMembers(tx: Tx, teamId: string): Promise<void> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext(${`team_members:${teamId}`}))`
   )
 }
 
+/** An invite link stands as long as its maker owns the team; whom they invited
+ *  as an owner and who has not joined yet stays in the list as a member. */
+async function endInvitesBy(tx: Tx, teamId: string, userId: string): Promise<void> {
+  const now = new Date()
+  await seatInvitedAsMembers(tx, teamId, userId)
+  await tx
+    .update(teamInvites)
+    .set({ expiresAt: now })
+    .where(
+      and(
+        eq(teamInvites.teamId, teamId),
+        eq(teamInvites.invitedById, userId),
+        isNull(teamInvites.acceptedAt),
+        gt(teamInvites.expiresAt, now)
+      )
+    )
+}
+
 /**
  * Under the team lock: re-read the target row (the pre-lock snapshot may be
  * stale by the time the lock is granted) and, when the write would end an
- * ownership, verify another owner remains. Returns the fresh target row.
+ * ownership, verify another owner who has joined remains. Returns the fresh target row.
  */
 async function assertNotLastOwner(
   tx: Tx,
@@ -91,16 +111,18 @@ async function assertNotLastOwner(
     throw new TRPCError({ code: `NOT_FOUND`, message: `Member not found` })
   }
   if (endsOwnership(fresh.role)) {
-    const owners = await tx
-      .select()
+    const others = await tx
+      .select({ id: teamMembers.id })
       .from(teamMembers)
       .where(
         and(
           eq(teamMembers.teamId, fresh.teamId),
-          eq(teamMembers.role, `owner`)
+          eq(teamMembers.role, `owner`),
+          ne(teamMembers.id, memberId),
+          sql`EXISTS (SELECT 1 FROM users u WHERE u.id = ${teamMembers.userId} AND u.placeholder_at IS NULL)`
         )
       )
-    if (owners.length <= 1) {
+    if (others.length === 0) {
       throw new TRPCError({ code: `BAD_REQUEST`, message })
     }
   }
@@ -247,6 +269,7 @@ export const teamMembersRouter = router({
           .set({ role: input.role })
           .where(eq(teamMembers.id, input.memberId))
           .returning()
+        if (row && row.role !== `owner`) await endInvitesBy(tx, target.teamId, target.userId)
         return row
       })
 
@@ -305,6 +328,7 @@ export const teamMembersRouter = router({
           `Cannot remove the last owner of a team`
         )
         await tx.delete(teamMembers).where(eq(teamMembers.id, input.memberId))
+        await endInvitesBy(tx, target.teamId, target.userId)
         await tx
           .delete(issueSubscribers)
           .where(

@@ -51,6 +51,7 @@ final class PrChecksTests: XCTestCase {
         let copy = try XCTUnwrap(fixture["copy"] as? [String: Any])
         XCTAssertEqual(copy["checks"] as? String, PrChecks.Copy.checks)
         let summary = try XCTUnwrap(copy["summary"] as? [String: String])
+        XCTAssertEqual(summary["failed"], PrChecks.Copy.summaryFailed)
         XCTAssertEqual(summary["failing"], PrChecks.Copy.summaryFailing)
         XCTAssertEqual(summary["running"], PrChecks.Copy.summaryRunning)
         XCTAssertEqual(summary["passed"], PrChecks.Copy.summaryPassed)

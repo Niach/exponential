@@ -25,11 +25,20 @@ final class ImageActionsTests: XCTestCase {
             "copyImage": ImageActions.Copy.copyImage, "share": ImageActions.Copy.share,
             "copied": ImageActions.Copy.copied, "copyFailed": ImageActions.Copy.copyFailed,
             "shareFailed": ImageActions.Copy.shareFailed, "linkHost": ImageActions.Copy.linkHost,
+            "unavailable": ImageActions.Copy.unavailable, "unavailableNamed": ImageActions.Copy.unavailableNamed,
         ])
         XCTAssertEqual(fixture["icons"] as? [String: String], ["copyImage": ImageActions.Icons.copyImage, "share": ImageActions.Icons.share])
         XCTAssertEqual(fixture["testIds"] as? [String: String], ["copyImage": ImageActions.TestIds.copyImage, "share": ImageActions.TestIds.share])
         let inputs = try XCTUnwrap(fixture["inputs"] as? [String: [String]])
         XCTAssertEqual(inputs["ios"], ["touch"])
+    }
+
+    func testUnavailableCases() throws {
+        let cases = try XCTUnwrap(try fixture()["unavailableCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            XCTAssertEqual(ImageActions.unavailableText(try XCTUnwrap(c["alt"] as? String)), c["expected"] as? String, "\(c)")
+        }
     }
 
     func testMenuCases() throws {

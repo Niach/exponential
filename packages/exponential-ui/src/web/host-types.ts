@@ -120,6 +120,10 @@ export interface HostPlugin<Icon = unknown, Markdown = unknown> {
    *  `link` = an ordinary link in the picture's place, `text` = the alt as
    *  plain text. Unset (or null) = `load`. */
   imageSource?: (src: string, alt: string) => ImageSourceVerdict | null
+  /** What a Markdown block image whose load FAILED shows in its box (asked
+   *  with the src and alt as written): the text, with an icon over it; the
+   *  box is then not pressable. Unset (or null) = the alt text. */
+  imageFailed?: (src: string, alt: string) => { text: string; icon?: string } | null
   /** #VAPP-258: a Markdown paragraph that is exactly one link (asked with the
    *  destination as written) painted as a video, audio or file block; null =
    *  the paragraph. */

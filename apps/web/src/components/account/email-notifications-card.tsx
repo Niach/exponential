@@ -1,12 +1,13 @@
 import { useState } from "react"
 import { trpc } from "@/lib/trpc-client"
 import {
-  Alert,
-  AlertDescription,
+  DisclosureHeader,
   Picker,
   GlassGroup,
   GlassToggleRow,
 } from "@exp/ui"
+import { NOTIFICATION_DELIVERY_COPY as COPY } from "@exp/domain-contract/notification-delivery"
+import { useSettingsFiltering } from "@/components/settings-dialog/settings-filter"
 import type { NotificationType } from "@/lib/domain"
 import type { DigestCadence } from "@/lib/notification-email-policy"
 
@@ -14,6 +15,8 @@ export type EmailPrefs = Awaited<
   ReturnType<typeof trpc.notifications.emailPrefs.query>
 >
 
+/** An env name in the setup sentence, set as inline code. */
+const ENV_NAME = /([A-Z]+(?:_[A-Z]+)+)/
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => hour)
 
 const TYPE_ROWS: Array<{ type: NotificationType; label: string; hint: string }> =
@@ -91,6 +94,8 @@ export function EmailNotificationsCard({
     emailPrefs.allowAgentMessages !== false
   )
   const transportConfigured = emailPrefs.transportConfigured
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [savedOpen, setSavedOpen] = useState(false)
 
   const handleEmailEnabled = (next: boolean) => {
     setEmailEnabled(next)
@@ -128,107 +133,154 @@ export function EmailNotificationsCard({
       .catch((err) => console.error(`[prefs] update failed:`, err))
   }
 
+  const filtering = useSettingsFiltering()
+
+  const emailRow = (
+    <GlassToggleRow
+      id="email-enabled"
+      label="Email notifications"
+      description="Notifications still unread are bundled into one digest email."
+      checked={emailEnabled}
+      onCheckedChange={handleEmailEnabled}
+      disabled={!transportConfigured}
+    />
+  )
+  const typeRows = TYPE_ROWS.map((row) => (
+    <GlassToggleRow
+      key={row.type}
+      id={`type-${row.type}`}
+      label={row.label}
+      description={row.hint}
+      checked={typePrefs[row.type] !== false}
+      onCheckedChange={(next) => handleTypeToggle(row.type, next)}
+      disabled={!transportConfigured}
+    />
+  ))
+  // EXP-801: a BLOCK, not a delivery mute — off means another member's
+  // agent cannot message this user over MCP at all (no inbox row, no
+  // push). The user's own agents always get through, so the row stays
+  // live whatever the email transport says.
+  const agentsRow = (
+    <GlassToggleRow
+      id="allow-agent-messages"
+      label="Messages from teammates' agents"
+      description="Let other members' agents send you a notification over MCP. Your own agents can always reach you."
+      checked={allowAgentMessages}
+      onCheckedChange={handleAllowAgentMessages}
+    />
+  )
+  const deliveryRow = (
+    <div className="flex flex-col">
+      <Picker
+        mode="single"
+        triggerVariant="row"
+        mobileTitle="Delivery"
+        value={digest}
+        onChange={(next) => {
+          if (next !== null) handleDigest(next as DigestCadence)
+        }}
+        items={[
+          { value: `off`, label: `Hourly digest` },
+          { value: `daily`, label: `Daily digest` },
+        ]}
+        disabled={!transportConfigured || !emailEnabled}
+      />
+      <p className="px-4 pb-3 text-xs text-foreground/50">
+        How often the digest goes out.
+      </p>
+    </div>
+  )
+  const sendTimeRow = digest === `daily` && (
+    <div className="flex flex-col">
+      <Picker
+        mode="single"
+        triggerVariant="row"
+        mobileTitle="Send time"
+        value={String(digestHour)}
+        onChange={(next) => {
+          if (next !== null) handleDigestHour(Number(next))
+        }}
+        items={HOUR_OPTIONS.map((hour) => ({
+          value: String(hour),
+          label: `${hour}:00`,
+        }))}
+        disabled={!transportConfigured || !emailEnabled}
+      />
+      <p className="px-4 pb-3 text-xs text-foreground/50">
+        Full hours only, in your timezone.
+      </p>
+    </div>
+  )
+
+  // #EXP-2973 (notification-delivery.json EMAIL UNAVAILABLE): said once, the
+  // server's settings and the stored preferences folded; what still works
+  // stays above.
+  if (!transportConfigured) {
+    return (
+      <div className="space-y-3">
+        <GlassGroup>{agentsRow}</GlassGroup>
+        <GlassGroup data-testid="email-unavailable">
+          <div className="flex flex-col gap-0.5 px-4 py-3">
+            <p className="text-sm">{COPY.emailUnavailable}</p>
+            <p className="text-xs text-foreground/50">
+              {COPY.emailUnavailableHint}
+            </p>
+          </div>
+          <DisclosureHeader
+            className="px-4 py-3 text-sm"
+            open={setupOpen}
+            onToggle={() => setSetupOpen((open) => !open)}
+          >
+            {COPY.emailSetup}
+          </DisclosureHeader>
+          {setupOpen && (
+            <p className="px-4 py-3 text-sm">
+              {COPY.emailSetupBody.split(ENV_NAME).map((part, index) =>
+                index % 2 === 1 ? (
+                  <code key={part} className="rounded bg-muted px-1 py-0.5 text-xs">
+                    {part}
+                  </code>
+                ) : (
+                  part
+                )
+              )}
+            </p>
+          )}
+          <DisclosureHeader
+            className="px-4 py-3 text-sm"
+            open={savedOpen}
+            onToggle={() => setSavedOpen((open) => !open)}
+          >
+            {COPY.emailSaved}
+          </DisclosureHeader>
+          {(savedOpen || filtering) && (
+            <>
+              {emailRow}
+              {typeRows}
+              {deliveryRow}
+              {sendTimeRow}
+            </>
+          )}
+        </GlassGroup>
+      </div>
+    )
+  }
+
   // EXP-1054: ONE list — the master email switch, the per-type switches and
   // the agents block are rows of the same group (the IDE's
   // notifications_prefs.rs twin); only Delivery + Send time keep a shell of
-  // their own. The "no mail transport" notice sits above, not inside.
+  // their own.
   return (
     <div className="space-y-3">
-      {!transportConfigured && (
-        // The shared Alert above the group (×2 with the IDE's
-        // `controls::alert`), the env var names as inline code.
-        <Alert>
-          <AlertDescription>
-            <p>
-              Email sending is not configured on this server. Set{` `}
-              <code className="rounded bg-muted px-1 py-0.5 text-xs">
-                AWS_SES_REGION
-              </code>
-              {` `}or{` `}
-              <code className="rounded bg-muted px-1 py-0.5 text-xs">
-                SMTP_HOST
-              </code>
-              {` `}to enable it.
-            </p>
-          </AlertDescription>
-        </Alert>
-      )}
-
       <GlassGroup>
-        <GlassToggleRow
-          id="email-enabled"
-          label="Email notifications"
-          description="Notifications still unread are bundled into one digest email."
-          checked={emailEnabled}
-          onCheckedChange={handleEmailEnabled}
-          disabled={!transportConfigured}
-        />
-        {TYPE_ROWS.map((row) => (
-          <GlassToggleRow
-            key={row.type}
-            id={`type-${row.type}`}
-            label={row.label}
-            description={row.hint}
-            checked={typePrefs[row.type] !== false}
-            onCheckedChange={(next) => handleTypeToggle(row.type, next)}
-            disabled={!transportConfigured}
-          />
-        ))}
-        {/* EXP-801: a BLOCK, not a delivery mute — off means another member's
-            agent cannot message this user over MCP at all (no inbox row, no
-            push). The user's own agents always get through, so the row stays
-            live whatever the email transport says. */}
-        <GlassToggleRow
-          id="allow-agent-messages"
-          label="Messages from teammates' agents"
-          description="Let other members' agents send you a notification over MCP. Your own agents can always reach you."
-          checked={allowAgentMessages}
-          onCheckedChange={handleAllowAgentMessages}
-        />
+        {emailRow}
+        {typeRows}
+        {agentsRow}
       </GlassGroup>
 
       <GlassGroup>
-        <div className="flex flex-col">
-          <Picker
-            mode="single"
-            triggerVariant="row"
-            mobileTitle="Delivery"
-            value={digest}
-            onChange={(next) => {
-              if (next !== null) handleDigest(next as DigestCadence)
-            }}
-            items={[
-              { value: `off`, label: `Hourly digest` },
-              { value: `daily`, label: `Daily digest` },
-            ]}
-            disabled={!transportConfigured || !emailEnabled}
-          />
-          <p className="px-4 pb-3 text-xs text-foreground/50">
-            How often the digest goes out.
-          </p>
-        </div>
-
-        {digest === `daily` && (
-          <div className="flex flex-col">
-            <Picker
-              mode="single"
-              triggerVariant="row"
-              mobileTitle="Send time"
-              value={String(digestHour)}
-              onChange={(next) => {
-                if (next !== null) handleDigestHour(Number(next))
-              }}
-              items={HOUR_OPTIONS.map((hour) => ({
-                value: String(hour),
-                label: `${hour}:00`,
-              }))}
-              disabled={!transportConfigured || !emailEnabled}
-            />
-            <p className="px-4 pb-3 text-xs text-foreground/50">
-              Full hours only, in your timezone.
-            </p>
-          </div>
-        )}
+        {deliveryRow}
+        {sendTimeRow}
       </GlassGroup>
     </div>
   )

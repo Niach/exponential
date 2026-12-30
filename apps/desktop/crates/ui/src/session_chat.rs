@@ -2649,7 +2649,9 @@ pub(crate) fn with_needs_you_dot(mark: impl IntoElement, needs_you: bool, badge:
 
 /// The issue page's `Chats` chip: a small glass pill — the root's mark
 /// and the chat title; a click opens the chat.
-fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
+/// #EXP-2974 (issue-signal.json THE CHATS CHIP): while a decision waits in it,
+/// that decision's dot and word, opening there.
+fn issue_chat_chip(index: usize, root: &SessionRow, waiting: &[domain::needs_you::NeedsYouRow], cx: &App) -> AnyElement {
     use crate::surface::{glass_pill, PillMode, PillSize};
     let tree = crate::session_data::tree_of_root(&root.id, cx);
     let live = tree.iter().filter(|session| !session.is_ended());
@@ -2657,9 +2659,19 @@ fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
         live.fold((false, false), |(busy, needs), session| (busy || session.busy, needs || session.needs_input));
     let title = crate::session_data::session_title_of(&root.id, cx).unwrap_or_else(|| SESSION_CHAT.copy.untitled.clone());
     let root_id = root.id.clone();
+    let ask = domain::issue_signal::issue_chat_ask(
+        waiting.iter().map(|row| (row.message_id.as_str(), row.kind, row.root_id.as_str())),
+        &root.id,
+        &title,
+    );
+    let ask_row = ask.as_ref().and_then(|ask| waiting.iter().find(|row| row.message_id == ask.message_id)).cloned();
+    let title = ask.map_or(title, |ask| ask.label);
     glass_pill(("issue-chat-chip", index), PillSize::Sm, PillMode::Action, cx)
         .max_w(px(260.))
-        .child(root_mark(root, busy, needs_you, CHIP_MARK_PX, CHIP_BADGE_PX))
+        .map(|chip| match &ask_row {
+            Some(_) => chip.child(crate::surface::pill_dot(theme::tokens::YELLOW.to_hsla())),
+            None => chip.child(root_mark(root, busy, needs_you, CHIP_MARK_PX, CHIP_BADGE_PX)),
+        })
         .child(
             div()
                 .min_w_0()
@@ -2669,6 +2681,10 @@ fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
                 .child(SharedString::from(title)),
         )
         .on_click(move |_, window, cx| {
+            if let Some(row) = &ask_row {
+                crate::needs_you::open_row(row, window, cx);
+                return;
+            }
             crate::navigation::navigate(
                 window,
                 cx,
@@ -2682,11 +2698,13 @@ fn issue_chat_chip(index: usize, root: &SessionRow, cx: &App) -> AnyElement {
 
 /// The issue page's `Chats` row: the muted label (the list's own name)
 /// and one chip per chat root linking the issue. `None` while none does.
-pub(crate) fn issue_chats_row(issue_id: &str, cx: &App) -> Option<AnyElement> {
+pub(crate) fn issue_chats_row(issue_id: &str, cx: &mut App) -> Option<AnyElement> {
     let roots = crate::session_data::roots_of_issue(issue_id, cx);
     if roots.is_empty() {
         return None;
     }
+    let waiting = crate::needs_you::rows_in_all_teams(cx);
+    let cx: &App = cx;
     Some(
         h_flex()
             .id("issue-chats-row")
@@ -2703,7 +2721,7 @@ pub(crate) fn issue_chats_row(issue_id: &str, cx: &App) -> Option<AnyElement> {
                 roots
                     .iter()
                     .enumerate()
-                    .map(|(index, root)| issue_chat_chip(index, root, cx)),
+                    .map(|(index, root)| issue_chat_chip(index, root, &waiting, cx)),
             )
             .into_any_element(),
     )

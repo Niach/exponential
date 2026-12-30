@@ -80,6 +80,13 @@ export function primaryLabel(step: SetupStep, count: number): string {
   return c.continue
 }
 
+/** The people step's buttons (`peopleNavCases`, #EXP-2973): the empty form
+ * only skips; a copied link counts as inviting, so it just continues. */
+export function peopleNav(count: number, linkCopied: boolean): { primary: string | null; skip: boolean } {
+  if (count === 0 && !linkCopied) return { primary: null, skip: true }
+  return { primary: primaryLabel(`people`, count), skip: count > 0 }
+}
+
 export type SetupDevice = {
   deviceId: string
   label: string

@@ -155,6 +155,13 @@ abstract class IssueDao(private val db: RoomDatabase) {
     /** Everything assigned to [userId], brief (as [observeByBoard]). */
     fun observeByAssignee(userId: String): Flow<List<IssueEntity>> = briefByAssignee(userId).sharingBriefRows()
 
+    // #EXP-2973: a team's first issue (Getting started's work row).
+    @Query(
+        "SELECT i.* FROM issues i JOIN boards b ON b.id = i.board_id " +
+            "WHERE b.team_id = :teamId AND b.deleted_at IS NULL ORDER BY i.created_at, i.id LIMIT 1"
+    )
+    abstract fun observeFirstByTeam(teamId: String): Flow<IssueEntity?>
+
     // VAPP-119: a team's issues (through their boards), the app host's `exp:issues`.
     @Query("SELECT i.* FROM issues i JOIN boards b ON b.id = i.board_id WHERE b.team_id = :teamId")
     abstract fun observeByTeamForApps(teamId: String): Flow<List<IssueEntity>>

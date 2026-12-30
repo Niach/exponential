@@ -759,6 +759,10 @@ impl HostPlugin for AppMarkdownHost {
         self.media.image_source(src, alt)
     }
 
+    fn image_failed(&self, _src: &str, alt: &str) -> Option<eui_gpui::host::ImageFailed> {
+        Some(eui_gpui::host::ImageFailed { text: domain::image_actions::unavailable_text(alt), icon: Some("editor-image".into()) })
+    }
+
     fn has_image_menu(&self, cx: &App) -> bool {
         self.media.has_image_menu(cx)
     }

@@ -2,6 +2,8 @@
   "testIds": {
     "root": "new-composer",
     "tabs": "new-composer-tabs",
+    "agentPlace": "new-composer-agents",
+    "devicePlace": "new-composer-devices",
     "more": "new-composer-more",
     "teamFilter": "new-composer-teams",
     "expand": "new-composer-expand",
@@ -14,6 +16,8 @@
   },
   "copy": {
     "issue": "Issue",
+    "agent": "Agent",
+    "device": "Device",
     "createIssue": "Create issue",
     "create": "Create",
     "allTeams": "All teams",
@@ -29,7 +33,12 @@
     "titlePlaceholder": "Issue title",
     "descriptionPlaceholder": "Add description…",
     "agentPlaceholder": "Message {name}…",
-    "devicePlaceholder": "What should we build on {device}?"
+    "devicePlaceholder": "What should we build on {device}?",
+    "unavailable": "{name} is not available.",
+    "agentUnavailable": "This agent is not available.",
+    "deviceUnavailable": "This device is not available.",
+    "deviceOffline": "{name} is offline.",
+    "deviceNoAgent": "No agent is signed in on {name}."
   },
   "presentation": {
     "floatingWidth": 880,

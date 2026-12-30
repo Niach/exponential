@@ -71,8 +71,12 @@ pub(crate) fn text_blocker(subject: &SubjectKind, text: &str, image_count: usize
 /// it just stops being printed. Every other blocker says something the reader
 /// cannot see for themselves.
 pub(crate) fn note_for_blocker(blocker: Option<&str>) -> Option<&str> {
-    blocker.filter(|reason| *reason != TYPE_A_MESSAGE)
+    blocker.filter(|reason| *reason != TYPE_A_MESSAGE && *reason != TARGET_HELD)
 }
+
+/// #EXP-2974: the blocker while the composer's target is not in yet: it
+/// holds the send and prints nothing.
+pub(crate) const TARGET_HELD: &str = "Waiting for the recipient.";
 
 /// D8: the blocker while the team's actions have not loaded. The note
 /// renders it as the INLINE status (spinner + `Loading`), never a
@@ -429,6 +433,7 @@ mod tests {
     #[test]
     fn the_empty_draft_blocker_earns_no_note() {
         assert_eq!(note_for_blocker(None), None);
+        assert_eq!(note_for_blocker(Some(TARGET_HELD)), None);
         assert_eq!(note_for_blocker(text_blocker(&SubjectKind::Chat, "", 0)), None);
         assert!(text_blocker(&SubjectKind::Chat, "", 0).is_some());
         assert_eq!(

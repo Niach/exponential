@@ -29,6 +29,7 @@ import {
   mergeNowRefusal,
   mergeMenuEntries,
   mergeStep,
+  approvalStands,
   noChecksVerdict,
   mergeWait,
   subtreeHolders,
@@ -71,6 +72,10 @@ describe(`merge-train fixture`, () => {
   it.each(fixture.steps)(`step: $name`, ({ pr, event, expected }) => {
     expect(mergeStep(pr as never, event as never)).toEqual(expected as never)
   })
+  it.each(fixture.approval)(`approval: $name`, ({ input, expected }) => {
+    expect(approvalStands(input)).toBe(expected)
+  })
+
   it.each(fixture.noChecks)(`no CI: $name`, ({ input, expected }) => {
     expect(noChecksVerdict({ expected: input.expected, ciSeen: (input as { ciSeen?: boolean }).ciSeen, headRuns: (input as { headRuns?: boolean }).headRuns, mergeable: input.mergeable, ageMs: input.ageMinutes * 60_000 })).toBe(expected)
   })

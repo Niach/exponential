@@ -7,6 +7,18 @@
     {
       "path": "/passkey/verify-registration",
       "action": "passkey.add"
+    },
+    {
+      "path": "/email-otp/request-email-change",
+      "action": "email.change"
+    },
+    {
+      "path": "/email-otp/change-email",
+      "action": "email.change"
+    },
+    {
+      "path": "/link-social",
+      "action": "provider.link"
     }
   ],
   "server": {

@@ -56,6 +56,9 @@ fun IssueScreen(
     onOpenAgent: (AgentComposerSeed) -> Unit,
     /** The issue's `Chats` row and a PR row's chat. */
     onOpenChat: (rootSessionId: String) -> Unit,
+    /** #EXP-2974: THE Needs you rows, for the `Chats` row's chips. */
+    waitingAsks: List<com.exponential.app.domain.NeedsYou.Row> = emptyList(),
+    onOpenAsk: (com.exponential.app.domain.NeedsYou.Row) -> Unit = {},
     /** EXP-1121: the "Ready to code?" fixes that leave the screen; null hides. */
     /** #EXP-1381: [section] = the settings category the fix lives on. */
     onOpenTeamSettings: ((teamId: String, section: String) -> Unit)? = null,
@@ -135,6 +138,8 @@ fun IssueScreen(
                 issue?.let { parent -> { create(parent.boardId, parent.id) } }
             },
             onOpenChat = if (embedded) null else onOpenChat,
+            waitingAsks = waitingAsks,
+            onOpenAsk = onOpenAsk,
         )
     }
     val hazeState = rememberHazeState()

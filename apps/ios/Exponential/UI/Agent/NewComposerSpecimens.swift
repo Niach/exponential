@@ -16,7 +16,9 @@ import SwiftUI
 /// `account` = #EXP-2782 the device tab's Account pick open: THE account
 /// picker, each login over its usage (one with a 5h window, one week-only),
 /// `model` = the Assistant tab's Model pick open (owner 2026-12-21): Fable,
-/// Opus (= Opus 5.6, checked) and Haiku, the contract's `codingModel`.
+/// Opus (= Opus 5.6, checked) and Haiku, the contract's `codingModel`,
+/// `agents` = #EXP-2974 the grouped top row (four agents, a long device name)
+/// with its agent picker's menu open, the recipient ticked.
 struct NewComposerSpecimens: View {
     let kind: String
 
@@ -24,6 +26,7 @@ struct NewComposerSpecimens: View {
         "new-composer-issue", "new-composer-assistant", "new-composer-agent",
         "new-composer-device", "new-composer-teams", "new-composer-context", "new-composer-plus",
         "new-composer-design", "new-composer-account", "new-composer-model",
+        "new-composer-agents",
     ]
 
     private struct Agent: AgentRoleOrdered {
@@ -91,6 +94,7 @@ struct NewComposerSpecimens: View {
         switch kind {
         case "new-composer-issue": NewComposer.issueValue
         case "new-composer-agent": "agent:a1"
+        case "new-composer-agents": "agent:a3"
         // #EXP-2782 (`teamFilterShown`): the team filter is a device (or
         // issue) tab's, never an agent's.
         case "new-composer-device", "new-composer-design", "new-composer-account", "new-composer-teams",
@@ -101,13 +105,13 @@ struct NewComposerSpecimens: View {
     }
 
     private var tabs: NewComposer.Tabs {
-        NewComposer.composerTabs(agents: Self.agents, me: "u1", devices: [Self.device], picked: picked, formFactor: .phone)
+        NewComposer.composerTabs(agents: Self.agents, me: "u1", devices: [Self.device], picked: picked)
     }
 
     private var tabKind: NewComposer.TabKind { NewComposer.kind(tabs.selected) ?? .issue }
 
     private var row: NewComposer.BottomRow {
-        NewComposer.composerBottomRow(kind: tabKind, assistant: tabs.selected == "agent:a0", pinsModel: tabs.selected == "agent:a1")
+        NewComposer.composerBottomRow(kind: tabKind, assistant: tabs.selected == "agent:a0", pinsModel: tabs.selected == "agent:a1" || tabs.selected == "agent:a3")
     }
 
     private var placeholder: String {
@@ -137,8 +141,10 @@ struct NewComposerSpecimens: View {
             }
             NewComposerLayout(
                 tabs: tabs,
+                formFactor: .phone,
                 icons: Self.icons,
                 iconColors: Self.iconColors,
+                opensPlace: kind == "new-composer-agents" ? .agent : nil,
                 showsTitle: tabKind == .issue,
                 title: $title,
                 action: NewComposerLayout.Action(

@@ -1456,7 +1456,8 @@ its `vault.json` without one).
 - **Saved screens (#AOS-5):** an agent (the ARC's, or a Local desktop's on
   arcOS) keeps a screen it drew with the tool `save_app` (crate `app-host`,
   `save`): `saved-<name>.app.json` in that folder, with the data the screen
-  had, and the `arc` slot when it fits the ARC. A button that messages the
+  had, and the `arc` slot when it fits the ARC (the phone's Apps page then
+  lists it). A button that messages the
   agent is refused; `set` and `openUrl` work. The shell watches the folder:
   a package that comes, changes or goes is in the start menu, or out of it,
   without a restart. An app with no records of its own runs whatever desktop

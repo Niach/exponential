@@ -1,5 +1,5 @@
 {
-  "$comment": "EXP-1270 (EXP-1259 D6): Getting started x4 = ONE block: a header row (the title `title`, the muted `{done} of {total}`, a `meter` px wide progress meter, trailing a Docs button (`docs.label`, concept `docs.icon`, opens `docs.url`)) over flat hairline-divided ROWS in `steps` order, one per visible step, in the list language (Danny 2026-10-12, the #EXP-1270 redesign: a vertical path replacing the row of square cards). The band is the group band every list wears; phones show Docs as an icon button. A DONE row: the step icon and title muted, a green check trailing; still clickable (do it again). The ONE NEXT row (first not done, `next`) is EXPANDED: the hover/glass-active fill with a hairline top and bottom, the icon + the title (medium) + a small `Next` label trailing (`nextLabel`), under the title ONE sentence of the step's `why` (13px muted) and ONE outline button labelled with its `cta` (#EXP-2429: outline, never primary; the surface's one default Button is its own, e.g. the empty board's New issue); the row and the button both run the step's target. LATER rows: plain, the foreground title, a quiet chevron trailing (muted at 45%); no numbers, no locks, no descriptions. Rows are at least `row.height` px (phones `row.heightPhone`), the step icon `row.iconSize`, horizontal padding `row.padding`, the expanded row `row.expandedPadding` vertically; the block is at most `maxWidth` px wide (the dialog is `maxWidth`), full width in the phone sheet; it scrolls vertically only, never sideways. A click runs the step's `target` (a step with `needsDevice` and no device opens `add-device` instead; else one with `needsRepository` and no repository opens `new-repository`; else one with `needsRunner` and no runner opens `add-device`, whose block holds the runner switch, runner-settings.json `onboarding`); targets: create-board = the create-board dialog, new-repository = New › Repository (repo-page.json, hosted preselected), push = the `push` dialog (a `Dialog`, phones a `Drawer`, titled `push.title`, holding ONE copyable `CodeBlock` (`push.language`) of `push.commands` joined by newlines, {team} = the team's slug, {repository} = the team's first HOSTED repository's name (its full name after the last `/`; sidebar order), {branch} = its default branch; pure `pushCommands(team, fullName, branch)` replays `push.cases`), ci = the CI page (ci-page.json), github = the GitHub connect step (web /integrations/github, desktop Settings > Repositories, phones open the web page), add-device = the ONE device-setup block, agent = the Agent page with the composer focused, invite = the invite dialog, add-server = the device-setup block on its server tab, mcp = the per-client MCP setup instructions in a dialog (web + IDE; done once an MCP grant or API key exists), widget = Settings > Widget. Visibility: `visibleWhen` names a permission (owner-only surfaces); `phones: false` steps never render on a phone (iOS, Android, the web below md, #EXP-1676: every phone lists the same steps and count). Where it shows: on an EMPTY board (under the empty state), on the Agent home while the team has NO board (composer-home.json), and behind the sidebar entry `Getting started` (web + IDE rail; phones, the phone web included (#EXP-1632): the `Getting started` row in Settings, on the phone web the Team page), which opens the same block in a centred dialog (phones: a bottom sheet); the web right sheet is gone. The block (and the entry) disappears once `complete`. Removed x4 with it: the lightbulb suggestion surfaces (action-suggestion concept rows), the action suggestion seeds (action-suggestions.ts + the natives) and the composer's suggestion rows. #EXP-2175 (onboarding without GitHub, plan rev. 2 §9): `repository` replaces Connect GitHub as the second step (done once the team has ANY repository, hosted or linked); `push` = done once a repository holds code (`repositories.hasCode`: a linked GitHub repository, or a hosted one with a ref; re-asked on focus); `ci` = done once a team CI run is `success` (ci_runs shape); `hasRunner` = a device the caller syncs (devices shape: their own or one shared with the team) has `runner.enabled`. An `optional` step (github, last) is listed but never NEXT and never counted in `{done} of {total}` nor in `complete`. Signal sources: hasRepository = the repositories shape; hasGreenRun = the ci_runs shape; hasPushedCode = the one-shot tRPC `repositories.hasCode{teamId}`. Model = pure `deriveGettingStarted(signals, permissions, platform)` (web components/getting-started/getting-started-model.ts, desktop getting_started.rs, iOS GettingStartedProgress.swift, Android GettingStartedModel.kt), every mirror replays `cases` (compare the WHOLE expected object).",
+  "$comment": "EXP-1270 (EXP-1259 D6): Getting started x4 = ONE block: a header row (the title `title`, the muted `{done} of {total}`, a `meter` px wide progress meter, trailing a Docs button (`docs.label`, concept `docs.icon`, opens `docs.url`)) over flat hairline-divided ROWS, in the list language (Danny 2026-10-12, the #EXP-1270 redesign: a vertical path replacing the row of square cards). The band is the group band every list wears; phones show Docs as an icon button. A DONE row: the step icon and title muted, a green check trailing; still clickable (do it again). The ONE NEXT row (the first open core step, `next`) is EXPANDED: the hover/glass-active fill with a hairline top and bottom, the icon + the title (medium) + a small `Next` label trailing (`nextLabel`), under the title ONE sentence of the step's `why` (13px muted) and ONE outline button labelled with its `cta` (#EXP-2429: outline, never primary; the surface's one default Button is its own, e.g. the empty board's New issue); the row and the button both run the step's target. The other open rows: plain, the foreground title, a quiet chevron trailing (muted at 45%); no numbers, no locks, no descriptions. Rows are at least `row.height` px (phones `row.heightPhone`), the step icon `row.iconSize`, horizontal padding `row.padding`, the expanded row `row.expandedPadding` vertically; the block is at most `maxWidth` px wide (the dialog is `maxWidth`), full width in the phone sheet; it scrolls vertically only, never sideways. A click runs the step's `target` (a step with `needsDevice` and no device opens `add-device` instead; else one with `needsRepository` and no repository opens `new-repository`; else one with `needsRunner` and no runner opens `add-device`, whose block holds the runner switch, runner-settings.json `onboarding`); targets: create-board = the create-board dialog, new-repository = New › Repository (repo-page.json, hosted preselected), push = the `push` dialog (a `Dialog`, phones a `Drawer`, titled `push.title`, holding ONE copyable `CodeBlock` (`push.language`) of `push.commands` joined by newlines, {team} = the team's slug, {repository} = the team's first HOSTED repository's name (its full name after the last `/`; sidebar order), {branch} = its default branch; pure `pushCommands(team, fullName, branch)` replays `push.cases`), ci = the CI page (ci-page.json), github = the GitHub connect step (web /integrations/github, desktop Settings > Repositories, phones open the web page), add-device = the ONE device-setup block, agent = the Agent page with the composer focused, invite = the invite dialog, add-server = the device-setup block on its server tab, mcp = the per-client MCP setup instructions in a dialog (web + IDE; done once an MCP grant or API key exists), widget = Settings > Widget. Visibility: `visibleWhen` names a permission (owner-only surfaces); `phones: false` steps never render on a phone (iOS, Android, the web below md, #EXP-1676: every phone lists the same steps and count). Where it shows: on an EMPTY board (under the empty state), on the Agent home while the team has NO board (composer-home.json), and behind the sidebar entry `Getting started` (web + IDE rail; phones, the phone web included (#EXP-1632): the `Getting started` row in Settings, on the phone web the Team page), which opens the same block in a centred dialog (phones: a bottom sheet); the web right sheet is gone. The block (and the entry) disappears once `complete`. #EXP-2973 (Danny 2026-12-29: the next useful step, not the finished ones; finish with real work): the PATH is the `core` steps: Create a board, then Create your first issue (done by the team's first issue OR its first session, `hasIssue || hasCodingSession`); only it is counted in `{done} of {total}` and only it holds the NEXT row. Every other step is OPTIONAL SETUP: never next, never counted. `entries` come in display order by `group`: `path` (the open core steps, the next one first and expanded), `optional` (the open other steps, plain rows under the quiet band `optionalLabel`), `done` (every done step, folded CLOSED behind ONE disclosure row `completed` with its {n}, the catalog DisclosureHeader; still tappable once open). `work` = what finished the path: `session` when the team has a session (a root chat; an agent's own conversation and an app's editor are none), else `issue` when it has an issue, else null. With `work` the path is over: nothing is next, an open core step moves to `optional`, the count reads complete ({total} of {total}; no count and no meter at all while `total` is 0) and the block LEADS with the work row (the expanded row's geometry): the green check, the title of the team's FIRST such session or issue (none synced = only the label), under it the muted `workRows[work].label` and ONE outline button `workRows[work].cta` opening it. JOINING: only an owner is ever asked to create a board (`visibleWhen: canManageMembers`); a `needsBoard` step without a board opens `create-board` for an owner and is hidden for everyone else, so a member of a board-less team has no path, only optional setup. A session alone finishes the path without an issue, so `issue` is then not listed as done. `new-issue` = THE New composer on its Issue tab, on the team's first board. Removed x4 with it: the lightbulb suggestion surfaces (action-suggestion concept rows), the action suggestion seeds (action-suggestions.ts + the natives) and the composer's suggestion rows. #EXP-2175 (onboarding without GitHub, plan rev. 2 §9): `repository` replaces Connect GitHub as the second step (done once the team has ANY repository, hosted or linked); `push` = done once a repository holds code (`repositories.hasCode`: a linked GitHub repository, or a hosted one with a ref; re-asked on focus); `ci` = done once a team CI run is `success` (ci_runs shape); `hasRunner` = a device the caller syncs (devices shape: their own or one shared with the team) has `runner.enabled`. An `optional` step (github, last) never counts in `complete` (every other visible step does). Signal sources: hasRepository = the repositories shape; hasGreenRun = the ci_runs shape; hasPushedCode = the one-shot tRPC `repositories.hasCode{teamId}`. Model = pure `deriveGettingStarted(signals, permissions, platform)` (web components/getting-started/getting-started-model.ts, desktop getting_started.rs, iOS GettingStartedProgress.swift, Android GettingStartedModel.kt), every mirror replays `cases` (compare the WHOLE expected object).",
   "title": "Getting started",
   "progress": "{done} of {total}",
   "meter": 160,
@@ -9,6 +9,18 @@
     "url": "https://exponential.at/docs/get-started/"
   },
   "nextLabel": "Next",
+  "optionalLabel": "Optional setup",
+  "completed": "{n} completed",
+  "workRows": {
+    "session": {
+      "label": "First session started",
+      "cta": "Open chat"
+    },
+    "issue": {
+      "label": "First issue created",
+      "cta": "Open issue"
+    }
+  },
   "maxWidth": 560,
   "row": {
     "height": 44,
@@ -22,7 +34,10 @@
     "docs": "getting-started-docs",
     "entry": "getting-started-entry",
     "row": "getting-started-row-{key}",
-    "cta": "getting-started-cta"
+    "cta": "getting-started-cta",
+    "work": "getting-started-work",
+    "optional": "getting-started-optional",
+    "completed": "getting-started-completed"
   },
   "steps": [
     {
@@ -33,7 +48,21 @@
       "phones": true,
       "doneWhen": "hasBoard",
       "why": "A board holds the issues your agents work on.",
-      "cta": "Create a board"
+      "cta": "Create a board",
+      "visibleWhen": "canManageMembers",
+      "core": true
+    },
+    {
+      "key": "issue",
+      "title": "Create your first issue",
+      "icon": "ui-add",
+      "target": "new-issue",
+      "needsBoard": true,
+      "phones": true,
+      "doneWhen": "hasIssue || hasCodingSession",
+      "why": "Describe what you want done. An agent or a teammate picks it up.",
+      "cta": "New issue",
+      "core": true
     },
     {
       "key": "repository",
@@ -148,6 +177,7 @@
       "name": "a fresh owner's team: Create a board is next, Push opens the device step, See CI pass opens it too",
       "signals": {
         "hasBoard": false,
+        "hasIssue": false,
         "hasRepository": false,
         "hasDesktopDevice": false,
         "hasServerDevice": false,
@@ -171,79 +201,665 @@
             "key": "board",
             "done": false,
             "target": "create-board",
-            "next": true
+            "next": true,
+            "group": "path"
+          },
+          {
+            "key": "issue",
+            "done": false,
+            "target": "create-board",
+            "next": false,
+            "group": "path"
           },
           {
             "key": "repository",
             "done": false,
             "target": "new-repository",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "device",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "push",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "run",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "ci",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "invite",
             "done": false,
             "target": "invite",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "server",
             "done": false,
             "target": "add-server",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "mcp",
             "done": false,
             "target": "mcp",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "widget",
             "done": false,
             "target": "widget",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "github",
             "done": false,
             "target": "github",
-            "next": false
+            "next": false,
+            "group": "optional"
           }
         ],
+        "work": null,
         "done": 0,
-        "total": 10,
-        "progress": "0 of 10",
+        "total": 2,
+        "progress": "0 of 2",
         "complete": false
       }
     },
     {
-      "name": "no GitHub: a hosted repository, a device and a push done, Start a session is next",
+      "name": "a new board: Create your first issue is next, 1 of 2",
       "signals": {
         "hasBoard": true,
+        "hasIssue": false,
+        "hasRepository": false,
+        "hasDesktopDevice": false,
+        "hasServerDevice": false,
+        "hasPushedCode": false,
+        "hasCodingSession": false,
+        "hasRunner": false,
+        "hasGreenRun": false,
+        "hasInvitedTeam": false,
+        "mcpConnected": false,
+        "hasWidget": false,
+        "githubInstalled": false
+      },
+      "permissions": {
+        "canManageMembers": true,
+        "canManageWidgets": true
+      },
+      "platform": "pointer",
+      "expected": {
+        "entries": [
+          {
+            "key": "issue",
+            "done": false,
+            "target": "new-issue",
+            "next": true,
+            "group": "path"
+          },
+          {
+            "key": "repository",
+            "done": false,
+            "target": "new-repository",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "device",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "push",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "run",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "ci",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "invite",
+            "done": false,
+            "target": "invite",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "server",
+            "done": false,
+            "target": "add-server",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "mcp",
+            "done": false,
+            "target": "mcp",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "widget",
+            "done": false,
+            "target": "widget",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "github",
+            "done": false,
+            "target": "github",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "board",
+            "done": true,
+            "target": "create-board",
+            "next": false,
+            "group": "done"
+          }
+        ],
+        "work": null,
+        "done": 1,
+        "total": 2,
+        "progress": "1 of 2",
+        "complete": false
+      }
+    },
+    {
+      "name": "the first issue finishes the path: no next, the rest optional",
+      "signals": {
+        "hasBoard": true,
+        "hasIssue": true,
+        "hasRepository": false,
+        "hasDesktopDevice": false,
+        "hasServerDevice": false,
+        "hasPushedCode": false,
+        "hasCodingSession": false,
+        "hasRunner": false,
+        "hasGreenRun": false,
+        "hasInvitedTeam": false,
+        "mcpConnected": false,
+        "hasWidget": false,
+        "githubInstalled": false
+      },
+      "permissions": {
+        "canManageMembers": true,
+        "canManageWidgets": true
+      },
+      "platform": "pointer",
+      "expected": {
+        "entries": [
+          {
+            "key": "repository",
+            "done": false,
+            "target": "new-repository",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "device",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "push",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "run",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "ci",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "invite",
+            "done": false,
+            "target": "invite",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "server",
+            "done": false,
+            "target": "add-server",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "mcp",
+            "done": false,
+            "target": "mcp",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "widget",
+            "done": false,
+            "target": "widget",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "github",
+            "done": false,
+            "target": "github",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "board",
+            "done": true,
+            "target": "create-board",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "issue",
+            "done": true,
+            "target": "new-issue",
+            "next": false,
+            "group": "done"
+          }
+        ],
+        "work": "issue",
+        "done": 2,
+        "total": 2,
+        "progress": "2 of 2",
+        "complete": false
+      }
+    },
+    {
+      "name": "a session finishes it too, the issue step is not listed as done",
+      "signals": {
+        "hasBoard": true,
+        "hasIssue": false,
+        "hasRepository": true,
+        "hasDesktopDevice": true,
+        "hasServerDevice": false,
+        "hasPushedCode": false,
+        "hasCodingSession": true,
+        "hasRunner": false,
+        "hasGreenRun": false,
+        "hasInvitedTeam": false,
+        "mcpConnected": false,
+        "hasWidget": false,
+        "githubInstalled": false
+      },
+      "permissions": {
+        "canManageMembers": true,
+        "canManageWidgets": true
+      },
+      "platform": "pointer",
+      "expected": {
+        "entries": [
+          {
+            "key": "push",
+            "done": false,
+            "target": "push",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "ci",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "invite",
+            "done": false,
+            "target": "invite",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "server",
+            "done": false,
+            "target": "add-server",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "mcp",
+            "done": false,
+            "target": "mcp",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "widget",
+            "done": false,
+            "target": "widget",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "github",
+            "done": false,
+            "target": "github",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "board",
+            "done": true,
+            "target": "create-board",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "repository",
+            "done": true,
+            "target": "new-repository",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "device",
+            "done": true,
+            "target": "add-device",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "run",
+            "done": true,
+            "target": "agent",
+            "next": false,
+            "group": "done"
+          }
+        ],
+        "work": "session",
+        "done": 2,
+        "total": 2,
+        "progress": "2 of 2",
+        "complete": false
+      }
+    },
+    {
+      "name": "a session wins over an issue as the work to open",
+      "signals": {
+        "hasBoard": true,
+        "hasIssue": true,
+        "hasRepository": false,
+        "hasDesktopDevice": true,
+        "hasServerDevice": false,
+        "hasPushedCode": false,
+        "hasCodingSession": true,
+        "hasRunner": false,
+        "hasGreenRun": false,
+        "hasInvitedTeam": false,
+        "mcpConnected": false,
+        "hasWidget": false,
+        "githubInstalled": false
+      },
+      "permissions": {
+        "canManageMembers": true,
+        "canManageWidgets": true
+      },
+      "platform": "pointer",
+      "expected": {
+        "entries": [
+          {
+            "key": "repository",
+            "done": false,
+            "target": "new-repository",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "push",
+            "done": false,
+            "target": "new-repository",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "ci",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "invite",
+            "done": false,
+            "target": "invite",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "server",
+            "done": false,
+            "target": "add-server",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "mcp",
+            "done": false,
+            "target": "mcp",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "widget",
+            "done": false,
+            "target": "widget",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "github",
+            "done": false,
+            "target": "github",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "board",
+            "done": true,
+            "target": "create-board",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "issue",
+            "done": true,
+            "target": "new-issue",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "device",
+            "done": true,
+            "target": "add-device",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "run",
+            "done": true,
+            "target": "agent",
+            "next": false,
+            "group": "done"
+          }
+        ],
+        "work": "session",
+        "done": 2,
+        "total": 2,
+        "progress": "2 of 2",
+        "complete": false
+      }
+    },
+    {
+      "name": "a session without a board: Create a board becomes optional, the count is complete",
+      "signals": {
+        "hasBoard": false,
+        "hasIssue": false,
+        "hasRepository": false,
+        "hasDesktopDevice": true,
+        "hasServerDevice": false,
+        "hasPushedCode": false,
+        "hasCodingSession": true,
+        "hasRunner": false,
+        "hasGreenRun": false,
+        "hasInvitedTeam": false,
+        "mcpConnected": false,
+        "hasWidget": false,
+        "githubInstalled": false
+      },
+      "permissions": {
+        "canManageMembers": true,
+        "canManageWidgets": true
+      },
+      "platform": "pointer",
+      "expected": {
+        "entries": [
+          {
+            "key": "board",
+            "done": false,
+            "target": "create-board",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "repository",
+            "done": false,
+            "target": "new-repository",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "push",
+            "done": false,
+            "target": "new-repository",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "ci",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "invite",
+            "done": false,
+            "target": "invite",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "server",
+            "done": false,
+            "target": "add-server",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "mcp",
+            "done": false,
+            "target": "mcp",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "widget",
+            "done": false,
+            "target": "widget",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "github",
+            "done": false,
+            "target": "github",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "device",
+            "done": true,
+            "target": "add-device",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "run",
+            "done": true,
+            "target": "agent",
+            "next": false,
+            "group": "done"
+          }
+        ],
+        "work": "session",
+        "done": 2,
+        "total": 2,
+        "progress": "2 of 2",
+        "complete": false
+      }
+    },
+    {
+      "name": "no GitHub: a repository, a device and a push done, Create your first issue is still next",
+      "signals": {
+        "hasBoard": true,
+        "hasIssue": false,
         "hasRepository": true,
         "hasDesktopDevice": true,
         "hasServerDevice": false,
@@ -264,82 +880,102 @@
       "expected": {
         "entries": [
           {
-            "key": "board",
-            "done": true,
-            "target": "create-board",
-            "next": false
-          },
-          {
-            "key": "repository",
-            "done": true,
-            "target": "new-repository",
-            "next": false
-          },
-          {
-            "key": "device",
-            "done": true,
-            "target": "add-device",
-            "next": false
-          },
-          {
-            "key": "push",
-            "done": true,
-            "target": "push",
-            "next": false
+            "key": "issue",
+            "done": false,
+            "target": "new-issue",
+            "next": true,
+            "group": "path"
           },
           {
             "key": "run",
             "done": false,
             "target": "agent",
-            "next": true
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "ci",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "invite",
             "done": false,
             "target": "invite",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "server",
             "done": false,
             "target": "add-server",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "mcp",
             "done": false,
             "target": "mcp",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "widget",
             "done": false,
             "target": "widget",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "github",
             "done": false,
             "target": "github",
-            "next": false
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "board",
+            "done": true,
+            "target": "create-board",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "repository",
+            "done": true,
+            "target": "new-repository",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "device",
+            "done": true,
+            "target": "add-device",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "push",
+            "done": true,
+            "target": "push",
+            "next": false,
+            "group": "done"
           }
         ],
-        "done": 4,
-        "total": 10,
-        "progress": "4 of 10",
+        "work": null,
+        "done": 1,
+        "total": 2,
+        "progress": "1 of 2",
         "complete": false
       }
     },
     {
-      "name": "a device but no repository: Push opens New repository",
+      "name": "a device but no repository: Push opens New repository, the setup stays optional",
       "signals": {
         "hasBoard": true,
+        "hasIssue": false,
         "hasRepository": false,
         "hasDesktopDevice": true,
         "hasServerDevice": false,
@@ -360,75 +996,94 @@
       "expected": {
         "entries": [
           {
-            "key": "board",
-            "done": true,
-            "target": "create-board",
-            "next": false
+            "key": "issue",
+            "done": false,
+            "target": "new-issue",
+            "next": true,
+            "group": "path"
           },
           {
             "key": "repository",
             "done": false,
             "target": "new-repository",
-            "next": true
-          },
-          {
-            "key": "device",
-            "done": true,
-            "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "push",
             "done": false,
             "target": "new-repository",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "run",
             "done": false,
             "target": "agent",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "ci",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "invite",
             "done": false,
             "target": "invite",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "server",
             "done": false,
             "target": "add-server",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "mcp",
             "done": false,
             "target": "mcp",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "widget",
             "done": false,
             "target": "widget",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "github",
             "done": false,
             "target": "github",
-            "next": false
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "board",
+            "done": true,
+            "target": "create-board",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "device",
+            "done": true,
+            "target": "add-device",
+            "next": false,
+            "group": "done"
           }
         ],
-        "done": 2,
-        "total": 10,
-        "progress": "2 of 10",
+        "work": null,
+        "done": 1,
+        "total": 2,
+        "progress": "1 of 2",
         "complete": false
       }
     },
@@ -436,6 +1091,7 @@
       "name": "a server alone counts as a device, Start a session opens the composer",
       "signals": {
         "hasBoard": false,
+        "hasIssue": false,
         "hasRepository": false,
         "hasDesktopDevice": false,
         "hasServerDevice": true,
@@ -459,72 +1115,91 @@
             "key": "board",
             "done": false,
             "target": "create-board",
-            "next": true
+            "next": true,
+            "group": "path"
+          },
+          {
+            "key": "issue",
+            "done": false,
+            "target": "create-board",
+            "next": false,
+            "group": "path"
           },
           {
             "key": "repository",
             "done": false,
             "target": "new-repository",
-            "next": false
-          },
-          {
-            "key": "device",
-            "done": true,
-            "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "push",
             "done": false,
             "target": "new-repository",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "run",
             "done": false,
             "target": "agent",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "ci",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "invite",
             "done": false,
             "target": "invite",
-            "next": false
-          },
-          {
-            "key": "server",
-            "done": true,
-            "target": "add-server",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "mcp",
             "done": false,
             "target": "mcp",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "widget",
             "done": false,
             "target": "widget",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "github",
             "done": false,
             "target": "github",
-            "next": false
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "device",
+            "done": true,
+            "target": "add-device",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "server",
+            "done": true,
+            "target": "add-server",
+            "next": false,
+            "group": "done"
           }
         ],
-        "done": 2,
-        "total": 10,
-        "progress": "2 of 10",
+        "work": null,
+        "done": 0,
+        "total": 2,
+        "progress": "0 of 2",
         "complete": false
       }
     },
@@ -532,6 +1207,7 @@
       "name": "a runner on, a session ran: See CI pass opens the CI page",
       "signals": {
         "hasBoard": true,
+        "hasIssue": false,
         "hasRepository": true,
         "hasDesktopDevice": true,
         "hasServerDevice": false,
@@ -552,75 +1228,87 @@
       "expected": {
         "entries": [
           {
-            "key": "board",
-            "done": true,
-            "target": "create-board",
-            "next": false
-          },
-          {
-            "key": "repository",
-            "done": true,
-            "target": "new-repository",
-            "next": false
-          },
-          {
-            "key": "device",
-            "done": true,
-            "target": "add-device",
-            "next": false
-          },
-          {
-            "key": "push",
-            "done": true,
-            "target": "push",
-            "next": false
-          },
-          {
-            "key": "run",
-            "done": true,
-            "target": "agent",
-            "next": false
-          },
-          {
             "key": "ci",
             "done": false,
             "target": "ci",
-            "next": true
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "invite",
             "done": false,
             "target": "invite",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "server",
             "done": false,
             "target": "add-server",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "mcp",
             "done": false,
             "target": "mcp",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "widget",
             "done": false,
             "target": "widget",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "github",
             "done": false,
             "target": "github",
-            "next": false
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "board",
+            "done": true,
+            "target": "create-board",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "repository",
+            "done": true,
+            "target": "new-repository",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "device",
+            "done": true,
+            "target": "add-device",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "push",
+            "done": true,
+            "target": "push",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "run",
+            "done": true,
+            "target": "agent",
+            "next": false,
+            "group": "done"
           }
         ],
-        "done": 5,
-        "total": 10,
-        "progress": "5 of 10",
+        "work": "session",
+        "done": 2,
+        "total": 2,
+        "progress": "2 of 2",
         "complete": false
       }
     },
@@ -628,6 +1316,7 @@
       "name": "a member never sees Invite or the widget",
       "signals": {
         "hasBoard": true,
+        "hasIssue": false,
         "hasRepository": false,
         "hasDesktopDevice": false,
         "hasServerDevice": false,
@@ -648,63 +1337,73 @@
       "expected": {
         "entries": [
           {
-            "key": "board",
-            "done": true,
-            "target": "create-board",
-            "next": false
+            "key": "issue",
+            "done": false,
+            "target": "new-issue",
+            "next": true,
+            "group": "path"
           },
           {
             "key": "repository",
             "done": false,
             "target": "new-repository",
-            "next": true
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "device",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "push",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "run",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "ci",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "server",
             "done": false,
             "target": "add-server",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "mcp",
             "done": false,
             "target": "mcp",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "github",
             "done": false,
             "target": "github",
-            "next": false
+            "next": false,
+            "group": "optional"
           }
         ],
-        "done": 1,
-        "total": 8,
-        "progress": "1 of 8",
+        "work": null,
+        "done": 0,
+        "total": 1,
+        "progress": "0 of 1",
         "complete": false
       }
     },
@@ -712,6 +1411,7 @@
       "name": "phones list every phone step for an owner",
       "signals": {
         "hasBoard": true,
+        "hasIssue": false,
         "hasRepository": false,
         "hasDesktopDevice": false,
         "hasServerDevice": false,
@@ -732,70 +1432,88 @@
       "expected": {
         "entries": [
           {
-            "key": "board",
-            "done": true,
-            "target": "create-board",
-            "next": false
+            "key": "issue",
+            "done": false,
+            "target": "new-issue",
+            "next": true,
+            "group": "path"
           },
           {
             "key": "repository",
             "done": false,
             "target": "new-repository",
-            "next": true
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "device",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "push",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "run",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "ci",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "invite",
             "done": false,
             "target": "invite",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "server",
             "done": false,
             "target": "add-server",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "github",
             "done": false,
             "target": "github",
-            "next": false
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "board",
+            "done": true,
+            "target": "create-board",
+            "next": false,
+            "group": "done"
           }
         ],
+        "work": null,
         "done": 1,
-        "total": 8,
-        "progress": "1 of 8",
+        "total": 2,
+        "progress": "1 of 2",
         "complete": false
       }
     },
     {
-      "name": "done steps stay listed out of order, the first open one is next",
+      "name": "done steps fold last whatever their order, Create a board is next",
       "signals": {
         "hasBoard": false,
+        "hasIssue": false,
         "hasRepository": false,
         "hasDesktopDevice": false,
         "hasServerDevice": true,
@@ -819,79 +1537,99 @@
             "key": "board",
             "done": false,
             "target": "create-board",
-            "next": true
+            "next": true,
+            "group": "path"
+          },
+          {
+            "key": "issue",
+            "done": false,
+            "target": "create-board",
+            "next": false,
+            "group": "path"
           },
           {
             "key": "repository",
             "done": false,
             "target": "new-repository",
-            "next": false
-          },
-          {
-            "key": "device",
-            "done": true,
-            "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "push",
             "done": false,
             "target": "new-repository",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "run",
             "done": false,
             "target": "agent",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "ci",
             "done": false,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "invite",
             "done": false,
             "target": "invite",
-            "next": false
-          },
-          {
-            "key": "server",
-            "done": true,
-            "target": "add-server",
-            "next": false
-          },
-          {
-            "key": "mcp",
-            "done": true,
-            "target": "mcp",
-            "next": false
+            "next": false,
+            "group": "optional"
           },
           {
             "key": "widget",
             "done": false,
             "target": "widget",
-            "next": false
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "device",
+            "done": true,
+            "target": "add-device",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "server",
+            "done": true,
+            "target": "add-server",
+            "next": false,
+            "group": "done"
+          },
+          {
+            "key": "mcp",
+            "done": true,
+            "target": "mcp",
+            "next": false,
+            "group": "done"
           },
           {
             "key": "github",
             "done": true,
             "target": "github",
-            "next": false
+            "next": false,
+            "group": "done"
           }
         ],
-        "done": 3,
-        "total": 10,
-        "progress": "3 of 10",
+        "work": null,
+        "done": 0,
+        "total": 2,
+        "progress": "0 of 2",
         "complete": false
       }
     },
     {
-      "name": "GitHub is optional: never next, never counted, complete without it",
+      "name": "GitHub never counts: complete without it",
       "signals": {
         "hasBoard": true,
+        "hasIssue": false,
         "hasRepository": true,
         "hasDesktopDevice": true,
         "hasServerDevice": true,
@@ -912,75 +1650,87 @@
       "expected": {
         "entries": [
           {
+            "key": "github",
+            "done": false,
+            "target": "github",
+            "next": false,
+            "group": "optional"
+          },
+          {
             "key": "board",
             "done": true,
             "target": "create-board",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "repository",
             "done": true,
             "target": "new-repository",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "device",
             "done": true,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "push",
             "done": true,
             "target": "push",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "run",
             "done": true,
             "target": "agent",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "ci",
             "done": true,
             "target": "ci",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "invite",
             "done": true,
             "target": "invite",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "server",
             "done": true,
             "target": "add-server",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "mcp",
             "done": true,
             "target": "mcp",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "widget",
             "done": true,
             "target": "widget",
-            "next": false
-          },
-          {
-            "key": "github",
-            "done": false,
-            "target": "github",
-            "next": false
+            "next": false,
+            "group": "done"
           }
         ],
-        "done": 10,
-        "total": 10,
-        "progress": "10 of 10",
+        "work": "session",
+        "done": 2,
+        "total": 2,
+        "progress": "2 of 2",
         "complete": true
       }
     },
@@ -988,6 +1738,7 @@
       "name": "everything done: complete, nothing is next",
       "signals": {
         "hasBoard": true,
+        "hasIssue": false,
         "hasRepository": true,
         "hasDesktopDevice": true,
         "hasServerDevice": true,
@@ -1011,73 +1762,254 @@
             "key": "board",
             "done": true,
             "target": "create-board",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "repository",
             "done": true,
             "target": "new-repository",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "device",
             "done": true,
             "target": "add-device",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "push",
             "done": true,
             "target": "push",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "run",
             "done": true,
             "target": "agent",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "ci",
             "done": true,
             "target": "ci",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "invite",
             "done": true,
             "target": "invite",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "server",
             "done": true,
             "target": "add-server",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "mcp",
             "done": true,
             "target": "mcp",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "widget",
             "done": true,
             "target": "widget",
-            "next": false
+            "next": false,
+            "group": "done"
           },
           {
             "key": "github",
             "done": true,
             "target": "github",
-            "next": false
+            "next": false,
+            "group": "done"
           }
         ],
-        "done": 10,
-        "total": 10,
-        "progress": "10 of 10",
+        "work": "session",
+        "done": 2,
+        "total": 2,
+        "progress": "2 of 2",
         "complete": true
+      }
+    },
+    {
+      "name": "someone who joined a board-less team is never asked to create one: no path, no count",
+      "signals": {
+        "hasBoard": false,
+        "hasIssue": false,
+        "hasRepository": false,
+        "hasDesktopDevice": false,
+        "hasServerDevice": false,
+        "hasPushedCode": false,
+        "hasCodingSession": false,
+        "hasRunner": false,
+        "hasGreenRun": false,
+        "hasInvitedTeam": true,
+        "mcpConnected": false,
+        "hasWidget": false,
+        "githubInstalled": false
+      },
+      "permissions": {
+        "canManageMembers": false,
+        "canManageWidgets": false
+      },
+      "platform": "phone",
+      "expected": {
+        "entries": [
+          {
+            "key": "repository",
+            "done": false,
+            "target": "new-repository",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "device",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "push",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "run",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "ci",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "server",
+            "done": false,
+            "target": "add-server",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "github",
+            "done": false,
+            "target": "github",
+            "next": false,
+            "group": "optional"
+          }
+        ],
+        "work": null,
+        "done": 0,
+        "total": 0,
+        "progress": "",
+        "complete": false
+      }
+    },
+    {
+      "name": "someone who joined a team at work starts with its work",
+      "signals": {
+        "hasBoard": true,
+        "hasIssue": true,
+        "hasRepository": false,
+        "hasDesktopDevice": false,
+        "hasServerDevice": false,
+        "hasPushedCode": false,
+        "hasCodingSession": false,
+        "hasRunner": false,
+        "hasGreenRun": false,
+        "hasInvitedTeam": true,
+        "mcpConnected": false,
+        "hasWidget": false,
+        "githubInstalled": false
+      },
+      "permissions": {
+        "canManageMembers": false,
+        "canManageWidgets": false
+      },
+      "platform": "phone",
+      "expected": {
+        "entries": [
+          {
+            "key": "repository",
+            "done": false,
+            "target": "new-repository",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "device",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "push",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "run",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "ci",
+            "done": false,
+            "target": "add-device",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "server",
+            "done": false,
+            "target": "add-server",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "github",
+            "done": false,
+            "target": "github",
+            "next": false,
+            "group": "optional"
+          },
+          {
+            "key": "issue",
+            "done": true,
+            "target": "new-issue",
+            "next": false,
+            "group": "done"
+          }
+        ],
+        "work": "issue",
+        "done": 1,
+        "total": 1,
+        "progress": "1 of 1",
+        "complete": false
       }
     }
   ],

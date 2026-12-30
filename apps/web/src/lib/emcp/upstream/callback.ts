@@ -138,6 +138,14 @@ export async function handleMcpOauthCallback(
     })
   }
 
+  // RFC 9207: an answer that names its issuer must name this flow's.
+  const iss = url.searchParams.get(`iss`)
+  if (iss !== null && flow.issuer && iss.replace(/\/+$/, ``) !== flow.issuer.replace(/\/+$/, ``)) {
+    const error = `the answer came from another provider`
+    if (!(await claimFlow(db, flow.id, { ok: false, error }))) return expiredPage()
+    return fail(error)
+  }
+
   // The provider refused (or the user cancelled): the flow fails with the
   // provider's error code; nothing to exchange.
   const providerError = url.searchParams.get(`error`)

@@ -17,7 +17,7 @@ import { attachmentIdFromSrc, stripQuery, widthParamFromSrc } from "@/lib/markdo
 import { isOwnAttachmentHref } from "@/lib/markdown-media"
 import { isAudioContentType, isVideoContentType } from "@/lib/storage/issue-attachments"
 import { ownPrivateHosts } from "@exponential_app/eui/web"
-import { imageSource, imageSourceAllowed } from "@exp/domain-contract/image-actions"
+import { imageSource, imageSourceAllowed, unavailableText } from "@exp/domain-contract/image-actions"
 
 // #VAPP-258: every read-only Markdown of the web app (descriptions, comments,
 // chats, plans, results) is genUI's Markdown (`AppMarkdown`, @exp/ui) with
@@ -273,6 +273,7 @@ export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolea
       // picture's place (the app's link path), anything else its alt.
       mediaRequest: (src) => (imageSourceAllowed(src, origin) ? { url: new URL(src, origin).href, headers: {} } : null),
       imageSource: (src, alt) => imageSource(src, alt, origin),
+      imageFailed: (_src, alt) => ({ text: unavailableText(alt), icon: `editor-image` }),
       urls: { baseUrl: origin, allowPrivate, ...(team ? { linkBase: `/t/${encodeURIComponent(team)}` } : {}) },
       imageSize: (src) => {
         const id = attachmentIdFromSrc(src)

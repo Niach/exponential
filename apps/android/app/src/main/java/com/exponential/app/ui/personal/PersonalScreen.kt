@@ -50,6 +50,10 @@ fun PersonalScreen(
     onOpenApp: (InboxRoute.AppTarget) -> Unit = {},
     // EXP-933: an agent message's issue row opens that issue's Results face.
     onOpenIssueGuide: (String) -> Unit = onOpenIssue,
+    /** #EXP-2974: the waiting questions and plans over the notifications. */
+    needsYou: InboxRoute.NeedsYouSection? = null,
+    onOpenNeedsYouRow: (messageId: String) -> Unit = {},
+    onOpenNeedsYou: () -> Unit = {},
     inboxViewModel: InboxViewModel = hiltViewModel(),
 ) {
     val inboxState by inboxViewModel.state.collectAsStateWithLifecycle()
@@ -83,6 +87,9 @@ fun PersonalScreen(
                 onOpenDevice = onOpenDevice,
                 onOpenApp = onOpenApp,
                 onOpenIssueGuide = onOpenIssueGuide,
+                needsYou = needsYou,
+                onOpenNeedsYouRow = onOpenNeedsYouRow,
+                onOpenNeedsYou = onOpenNeedsYou,
                 viewModel = inboxViewModel,
                 modifier = Modifier.fillMaxSize(),
             )

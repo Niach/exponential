@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   isMobile: false,
   kind: `agent` as `issue` | `agent` | `device`,
   onDone: undefined as (() => void) | undefined,
-  calls: [] as { seed: unknown; formFactor: string; me: string | null }[],
+  calls: [] as { seed: unknown; me: string | null }[],
   toasts: [] as { message: string; action?: { label: string; onClick: () => void } }[],
 }))
 
@@ -36,8 +36,8 @@ vi.mock(`@exp/ui`, async (importOriginal) => ({
   },
 }))
 vi.mock(`@/components/new-composer/use-new-composer`, () => ({
-  useNewComposer: (args: { seed: unknown; formFactor: string; me: string | null; onDone?: () => void }) => {
-    state.calls.push({ seed: args.seed, formFactor: args.formFactor, me: args.me })
+  useNewComposer: (args: { seed: unknown; me: string | null; onDone?: () => void }) => {
+    state.calls.push({ seed: args.seed, me: args.me })
     state.onDone = args.onDone
     return {
       busy: state.busy,
@@ -103,7 +103,7 @@ describe(`LaunchDialogHost = the New composer's host`, () => {
     act(() => requestLaunchDialog({ issueIds: [`i1`], deviceId: `d1` }))
     expect(screen.getByTestId(`launch-dialog`)).toBeTruthy()
     expect(screen.getByTestId(`new-composer`).getAttribute(`data-presentation`)).toBe(`floating`)
-    expect(state.calls[0]).toMatchObject({ seed: { issueIds: [`i1`], deviceId: `d1` }, formFactor: `wide`, me: `u1` })
+    expect(state.calls[0]).toMatchObject({ seed: { issueIds: [`i1`], deviceId: `d1` }, me: `u1` })
     expect(screen.getByTestId(`launch-dialog`).textContent).not.toContain(`Start a session`)
   })
 
@@ -130,7 +130,6 @@ describe(`LaunchDialogHost = the New composer's host`, () => {
     act(() => openNewComposer({ tab: `issue` }))
     expect(screen.getByTestId(`new-composer`).getAttribute(`data-presentation`)).toBe(`fullscreen`)
     expect(screen.getByTestId(`launch-dialog`).getAttribute(`data-presentation`)).toBe(`fullscreen`)
-    expect(state.calls[0]?.formFactor).toBe(`phone`)
     act(() => fireEvent.click(screen.getByRole(`button`, { name: `Back` })))
     expect(screen.queryByTestId(`launch-dialog`)).toBeNull()
   })

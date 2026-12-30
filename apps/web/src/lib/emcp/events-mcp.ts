@@ -22,6 +22,11 @@ import {
   SUBSCRIPTION_ID_META,
   type EventFilter,
 } from "@exp/emcp/events"
+import { eq } from "drizzle-orm"
+import { db } from "@/db/connection"
+import { apikeys } from "@/db/auth-schema"
+import { mcpSignIns } from "@/db/schema"
+import { hasEndedSince } from "@/lib/auth/access-ends"
 import { getUserTeamIds } from "@/lib/auth/membership"
 import { eventDispatcher, type EventDispatcher } from "@/lib/events-dispatcher"
 import {
@@ -134,7 +139,7 @@ export function registerEvents(server: McpServer, access: McpAccess, ctx: EmcpCo
   server.server.setRequestHandler(`events/subscribe`, { params: looseParams }, async (params: Record<string, unknown>) => {
     modernOnly()
     try {
-      const caller = { ...subscriberOf(ctx.principal), access }
+      const caller = { ...subscriberOf(ctx.principal), access, since: ctx.principal.since }
       return { ...(await subscribeWebhook(caller, params)) }
     } catch (error) {
       throw eventsProtocolError(error)
@@ -157,6 +162,22 @@ const openStreams = new Map<string, number>()
 export interface StreamCaller {
   userId: string
   access: McpAccess
+  /** When its request came (unix ms), and its credential (`Principal.grant`). */
+  since?: number
+  grant?: string
+}
+
+/** The credential that opened a stream is gone: everything of the member's
+ *  ended, or this key or connection. */
+async function streamEnded(caller: StreamCaller): Promise<boolean> {
+  if (caller.since !== undefined && (await hasEndedSince(db, caller.userId, caller.since))) return true
+  const [kind, id] = (caller.grant ?? ``).split(`:`)
+  if (!id) return false
+  const rows =
+    kind === `oauth`
+      ? await db.select({ id: mcpSignIns.id }).from(mcpSignIns).where(eq(mcpSignIns.id, id)).limit(1)
+      : await db.select({ id: apikeys.id }).from(apikeys).where(eq(apikeys.id, id)).limit(1)
+  return rows.length === 0
 }
 
 const rpcError = (id: unknown, code: number, message: string, data?: unknown) =>
@@ -249,7 +270,11 @@ export async function serveEventsStream(
       })
       timer = setInterval(() => {
         void (async () => {
-          // Access is rechecked at each beat: a lost team ends the stream.
+          // Access is rechecked at each beat: an ended credential or a lost team ends the stream.
+          if (await streamEnded(caller).catch(() => false)) {
+            close({ code: EVENTS_ERRORS.forbidden, message: `Access was revoked` })
+            return
+          }
           const ids = await getUserTeamIds(caller.userId).catch(() => null)
           const teams = ids ? new Set(eventReach(ids, caller.access, sub.filter)) : null
           if (teams && teamIds.some((teamId) => !teams.has(teamId))) {

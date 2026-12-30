@@ -790,6 +790,7 @@ private fun AuthenticatedNav(
                     ?: navController.selectTab(MainTabs.TEAMS, tabSwitch)
                 // Session 58cb32df: the inbox is a page, pushed.
                 EntityTarget.Inbox -> navController.navigate(MainTabs.INBOX) { launchSingleTop = true }
+                is EntityTarget.NewIssue -> navController.openNewComposer(NewComposer.ISSUE_TAB, target.boardId)
                 is EntityTarget.NewRepository -> navController.navigate(Routes.newRepository(target.teamId))
                 EntityTarget.Ci -> navController.navigate(Routes.CI) { launchSingleTop = true }
                 is EntityTarget.NewChat -> navController.navigateDeepLink(
@@ -1054,6 +1055,8 @@ private fun AuthenticatedNav(
             val inboxDeepLinks = applicationDeepLinkBus()
             // #EXP-2782: the inbox holds every server's rows; each opens on its own.
             val inbox: com.exponential.app.ui.inbox.InboxViewModel = hiltViewModel()
+            // #EXP-2974: THE Needs you list's own rows, the shell's one read.
+            val waiting by chatsVm.needsYou.collectAsStateWithLifecycle()
             PersonalScreen(
                 onOpenIssue = { id -> ScreenAccounts.open(inbox.accountOf(id)) { navController.navigate("issue/$id") } },
                 onBack = { navController.popBackStack() },
@@ -1066,6 +1069,17 @@ private fun AuthenticatedNav(
                 onOpenApp = { app -> inboxDeepLinks.openApp(app, account = inbox.accountOf(app.appId)) },
                 // EXP-1291: an agent message's issue row opens the issue.
                 onOpenIssueGuide = { id -> ScreenAccounts.open(inbox.accountOf(id)) { navController.navigate("issue/$id") } },
+                needsYou = remember(waiting) {
+                    com.exponential.app.domain.InboxRoute.inboxNeedsYou(waiting.rows, teamId = null) { row ->
+                        waiting.teamOf[row.messageId]?.takeIf { it in waiting.teams }
+                    }
+                },
+                onOpenNeedsYouRow = { id ->
+                    waiting.rows.firstOrNull { it.messageId == id }?.let { row ->
+                        ScreenAccounts.open(chatsVm.accountOf(id)) { navController.openFromNeedsYou(row) }
+                    }
+                },
+                onOpenNeedsYou = { navController.navigate(Routes.chatsNeedsYou()) { launchSingleTop = true } },
                 inboxViewModel = inbox,
             )
         }
@@ -1441,7 +1455,11 @@ private fun AuthenticatedNav(
             ),
         ) { entry ->
             val issueId = entry.arguments?.getString("issueId").orEmpty()
+            // #EXP-2974: THE Needs you list's own rows, the shell's one read.
+            val waiting by chatsVm.needsYou.collectAsStateWithLifecycle()
             IssueScreen(
+                waitingAsks = waiting.rows,
+                onOpenAsk = { row -> ScreenAccounts.open(chatsVm.accountOf(row.messageId)) { navController.openFromNeedsYou(row) } },
                 issueId = issueId,
                 focusCommentId = entry.arguments?.getString("comment"),
                 onBack = { navController.popBackStack() },

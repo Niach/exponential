@@ -1289,7 +1289,10 @@ impl Hub {
             Sealed::Command(Command::TalkStart { turn }) if self.app_on.contains(&arc) => {
                 // The orange key saves the app's screen; nothing is heard.
                 log::debug!("arc: turn {turn}: the orange key on an app");
-                self.ask_apps(crate::apps::Ask::Key { arc });
+                match self.display.press_call(&arc, app_host::slot::ACTION) {
+                    Some(events) => self.app_pressed(arc, events),
+                    None => self.ask_apps(crate::apps::Ask::Key { arc }),
+                }
                 self.state(arc, State::Idle);
             }
             Sealed::Command(Command::TalkStart { turn }) => {
@@ -1496,12 +1499,7 @@ impl Hub {
         let messages = self.display.after_tap(&arc);
         self.send_display(arc, messages);
         if self.app_on.contains(&arc) {
-            for e in events {
-                if let OutEvent::Action { name, .. } = e {
-                    self.ask_apps(crate::apps::Ask::Tap { arc, name });
-                }
-            }
-            return;
+            return self.app_pressed(arc, events);
         }
         for e in events {
             match e {
@@ -1520,6 +1518,20 @@ impl Hub {
                 OutEvent::OpenUrl { .. } => log::info!("arc: a tap asked to open a link, not done"),
                 _ => {}
             }
+        }
+    }
+
+    /// A press on an app's screen goes to the apps thread.
+    fn app_pressed(&self, arc: [u8; 32], events: Vec<OutEvent>) {
+        use app_host::Press;
+        for e in events {
+            let press = match e {
+                OutEvent::Action { name, .. } => Press::Event(name),
+                OutEvent::DataChanged { path, value } => Press::Set { path, value },
+                OutEvent::FunctionCall { name, args, .. } => Press::Call { name, args },
+                _ => continue,
+            };
+            self.ask_apps(crate::apps::Ask::Press { arc, press, at: Instant::now() });
         }
     }
 

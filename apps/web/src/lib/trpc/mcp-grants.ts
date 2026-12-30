@@ -25,6 +25,7 @@ import {
   appsLimits,
 } from "@/lib/emcp/apps-consent"
 import { authedProcedure, router, type Context, standingProcedure } from "@/lib/trpc"
+import { callbackPlace, clientLabel } from "@/lib/auth/callback-place"
 import { metadataClientHost } from "@/lib/auth/mcp-oauth-config"
 
 
@@ -134,12 +135,13 @@ export const mcpGrantsRouter = router({
   // Client display info for the consent screen. Authed-only and limited to
   // name/icon — never the secret.
   consentInfo: authedProcedure
-    .input(z.object({ clientId: z.string().min(1).max(2048) }))
+    .input(z.object({ clientId: z.string().min(1).max(2048), redirectUri: z.string().max(2048).optional() }))
     .query(async ({ input }) => {
       const [client] = await db
         .select({
           name: oauthClients.name,
           icon: oauthClients.icon,
+          redirectUris: oauthClients.redirectUris,
           disabled: oauthClients.disabled,
         })
         .from(oauthClients)
@@ -151,11 +153,15 @@ export const mcpGrantsRouter = router({
           message: `Unknown OAuth client. Re-run authentication from your MCP client.`,
         })
       }
-      // #NEW-141: a metadata-document client's name is its own claim; the host
-      // serving the document is what is proven, so both are named.
-      const host = metadataClientHost(input.clientId)
-      const name = client.name ?? `MCP client`
-      return { name: host ? `${name} (${host})` : name, icon: client.icon }
+      // #NEW-141: a client's name is its own claim. Proven is the host that
+      // serves its metadata document (null = it only registered), and where
+      // the answer goes (a request without a callback uses its only one).
+      return {
+        name: clientLabel(client.name),
+        icon: client.icon,
+        host: metadataClientHost(input.clientId),
+        answersTo: callbackPlace(input.redirectUri ?? client.redirectUris?.[0]),
+      }
     }),
 
   // Everything the signed-in user could grant: their teams with each
@@ -236,7 +242,7 @@ export const mcpGrantsRouter = router({
       // can exchange it before the row exists. If the write fails, the code is
       // never delivered and the user re-runs the flow.
       const consent = await completeConsentOnce()
-      await writeSignIn(db, userId, input.clientId, consent.redirectURI, { kind: `builtin`, allTeams, teamIds, boardIds })
+      await writeSignIn(db, { userId, signInId: ctx.session.session.id }, input.clientId, consent.redirectURI, { kind: `builtin`, allTeams, teamIds, boardIds })
       return consent
     }),
 
@@ -281,7 +287,7 @@ export const mcpGrantsRouter = router({
       }
       // Consent first (see grantAndConsent): a failed hop writes nothing.
       const consent = await completeConsent(ctx, true, input.oauthQuery, input.clientId)
-      await writeSignIn(db, ctx.session.user.id, input.clientId, consent.redirectURI, appsLimits(selection))
+      await writeSignIn(db, { userId: ctx.session.user.id, signInId: ctx.session.session.id }, input.clientId, consent.redirectURI, appsLimits(selection))
       return consent
     }),
 })

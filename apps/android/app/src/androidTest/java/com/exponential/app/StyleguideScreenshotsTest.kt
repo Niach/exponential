@@ -58,7 +58,6 @@ import com.exponential.app.domain.ResultsTab
 import com.exponential.app.domain.SearchList
 import androidx.activity.compose.setContent
 import com.exponential.app.ui.gettingstarted.GettingStartedCopy
-import com.exponential.app.ui.gettingstarted.GettingStartedStepKey
 import com.exponential.app.ui.styleguide.ComposerAddFileSpecimenScreen
 import com.exponential.app.ui.styleguide.ComposerAddFileSpecimenTestId
 import com.exponential.app.ui.styleguide.FeedbackStatesScreen
@@ -304,6 +303,8 @@ class StyleguideScreenshotsTest {
             "sg_new-composer-account",
             // Opus 5.6: the Assistant tab's Model pick open (Fable, Opus, Haiku).
             "sg_new-composer-model",
+            // #EXP-2974: the grouped targets, the agent picker's menu open.
+            "sg_new-composer-agents",
             // EXP-1553: THE PR row (a tree, a stack, an unlinked PR).
             "sg_pr-row",
             // Session 20b7fdc2: THE session row (web's `session-row` island).
@@ -1098,14 +1099,22 @@ class StyleguideScreenshotsTest {
             // issue › PUSHES THE search list inside the same sheet, whose
             // `Implement N issues` button closes the menu with the picks as the
             // subject: two issue chips. Nothing is submitted.
-            // #EXP-2696: the demo device's tab (a Temporary session there; on a
-            // phone it may sit in `···`) carries the launch's full menu.
+            // #EXP-2696: the demo device's tab (a Temporary session there)
+            // carries the launch's full menu; #EXP-2974: past three targets
+            // it is a row of the device picker's sheet.
             val deviceTab = hasText(DEMO_DEVICE_NAME, substring = true)
-            if (!flow.exists(deviceTab and hasAnyAncestor(hasTestTag(NewComposer.TestIds.TABS)))) {
-                composeRule.onNode(hasTestTag(NewComposer.TestIds.MORE)).performClick()
-                flow.waitFor(deviceTab, NETWORK_TIMEOUT)
+            if (flow.exists(deviceTab and hasAnyAncestor(hasTestTag(NewComposer.TestIds.TABS)))) {
+                composeRule.onAllNodes(deviceTab and hasAnyAncestor(hasTestTag(NewComposer.TestIds.TABS))).onFirst().performClick()
+            } else {
+                fun rows() = composeRule.onAllNodes(deviceTab, useUnmergedTree = true).fetchSemanticsNodes().size
+                val before = rows()
+                flow.waitFor(hasTestTag(NewComposer.TestIds.DEVICE_PLACE), NETWORK_TIMEOUT)
+                composeRule.onNode(hasTestTag(NewComposer.TestIds.DEVICE_PLACE)).performClick()
+                composeRule.waitUntil(NETWORK_TIMEOUT) { rows() > before }
+                flow.settle()
+                // The sheet is the last window: its row, not the page behind.
+                composeRule.onAllNodes(deviceTab, useUnmergedTree = true).onLast().performClick()
             }
-            composeRule.onAllNodes(deviceTab).onFirst().performClick()
             flow.waitFor(hasContentDescription(AgentComposerPrompt.submitTitle(AgentComposerPrompt.Subject.None)), NAV_TIMEOUT)
             composeRule.onNode(hasTestTag(NewComposer.TestIds.PLUS)).performClick()
             flow.waitFor(hasTestTag(ComposerMenu.MENU_TEST_ID), NAV_TIMEOUT)
@@ -1667,7 +1676,7 @@ class StyleguideScreenshotsTest {
             flow.waitFor(hasTestTag(GettingStartedCopy.ENTRY_TEST_ID), SYNC_TIMEOUT)
             tapClearOfBar(hasTestTag(GettingStartedCopy.ENTRY_TEST_ID))
             flow.waitFor(hasTestTag("getting-started-sheet"), NAV_TIMEOUT)
-            flow.waitFor(hasTestTag(GettingStartedCopy.rowTestId(GettingStartedStepKey.Board)), NAV_TIMEOUT)
+            flow.waitFor(hasTestTag(GettingStartedCopy.COMPLETED_TEST_ID), NAV_TIMEOUT)
             flow.settle()
             flow.screenshot("sg_getting-started")
             Espresso.pressBack()
@@ -2149,6 +2158,11 @@ class StyleguideScreenshotsTest {
         showNewComposer(NewComposerSpecimenKind.Model)
         flow.settle(longer = true)
         flow.screenshot("sg_new-composer-model")
+        // #EXP-2974: Issue · the picked agent · Device, the agent menu open
+        // (its rows are the eUI surface's too).
+        showNewComposer(NewComposerSpecimenKind.Agents)
+        flow.settle(longer = true)
+        flow.screenshot("sg_new-composer-agents")
         show(com.exponential.app.ui.styleguide.SessionComposerSpecimenTestId) { com.exponential.app.ui.styleguide.SessionComposerSpecimenScreen() }
         flow.settle(longer = true)
         flow.screenshot("sg_session-composer")

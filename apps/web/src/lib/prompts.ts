@@ -401,6 +401,8 @@ export const WEB_PROMPTS = {
       `delete`,
       `Delete`
     ),
+  connectMcpServer: (name: string, signInAt: string, receiver: string) =>
+    primaryConfirm(`Connect to ${name}?`, `You sign in at ${signInAt}. ${receiver} receives the access.`, `connect`, `Connect`),
   removeMcpServer: (name: string) =>
     destructiveConfirm(
       `Remove "${name}"?`,

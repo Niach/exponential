@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks"
+import { APIError } from "better-auth/api"
 
 // REV2-20: Better Auth's customSession plugin SWALLOWS a failed session
 // lookup. Its /get-session endpoint re-invokes the core handler wrapped in
@@ -40,7 +41,8 @@ export function noteAuthDbFailure(): void {
 }
 
 // Wraps a Better Auth adapter factory so every failing adapter call bumps the
-// counter. Pass-through in every other respect: the original error is
+// counter; an APIError is a refusal (access-ends.ts), not a failure.
+// Pass-through in every other respect: the original error is
 // rethrown untouched and non-function members are returned as-is.
 export function withAuthDbFailureSignal<
   F extends (...args: never[]) => object,
@@ -63,13 +65,13 @@ function countAdapterFailures<A extends object>(adapter: A): A {
           const result = method.apply(target, args)
           if (result instanceof Promise) {
             return result.catch((err: unknown) => {
-              noteAuthDbFailure()
+              if (!(err instanceof APIError)) noteAuthDbFailure()
               throw err
             })
           }
           return result
         } catch (err) {
-          noteAuthDbFailure()
+          if (!(err instanceof APIError)) noteAuthDbFailure()
           throw err
         }
       }

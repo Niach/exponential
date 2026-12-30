@@ -10,6 +10,8 @@ public enum PrChecks {
 
     public enum Copy {
         public static let checks = "Checks"
+        /// #EXP-2973: exactly one failing check, by name.
+        public static let summaryFailed = "{name} failed"
         public static let summaryFailing = "{count} failing"
         public static let summaryRunning = "{count} running"
         public static let summaryPassed = "{count} passed"
@@ -187,7 +189,12 @@ public enum PrChecks {
         }
         switch aggregate(checks) {
         case DomainContract.prChecksStateFailure:
-            return Summary(glyph: .failed, tone: .red, value: fill(Copy.summaryFailing, checks.filter(isFailing).count))
+            // #EXP-2973: the ONE failing check by name, several as a count.
+            let failing = checks.filter(isFailing)
+            let value = failing.count == 1
+                ? Copy.summaryFailed.replacingOccurrences(of: "{name}", with: failing[0].name)
+                : fill(Copy.summaryFailing, failing.count)
+            return Summary(glyph: .failed, tone: .red, value: value)
         case DomainContract.prChecksStatePending:
             let running = checks.filter(isPending).count
             return Summary(glyph: .running, tone: .muted, value: fill(Copy.summaryRunning, running))

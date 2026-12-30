@@ -197,6 +197,12 @@
                 },
                 "dialog": {
                   "$ref": "#/$defs/hex"
+                },
+                "switchTrack": {
+                  "$ref": "#/$defs/hex"
+                },
+                "switchThumb": {
+                  "$ref": "#/$defs/hex"
                 }
               }
             },
@@ -391,6 +397,12 @@
                   "$ref": "#/$defs/hex"
                 },
                 "dialog": {
+                  "$ref": "#/$defs/hex"
+                },
+                "switchTrack": {
+                  "$ref": "#/$defs/hex"
+                },
+                "switchThumb": {
                   "$ref": "#/$defs/hex"
                 }
               }
@@ -594,6 +606,12 @@
                 },
                 "dialog": {
                   "$ref": "#/$defs/hex"
+                },
+                "switchTrack": {
+                  "$ref": "#/$defs/hex"
+                },
+                "switchThumb": {
+                  "$ref": "#/$defs/hex"
                 }
               }
             },
@@ -788,6 +806,12 @@
                   "$ref": "#/$defs/hex"
                 },
                 "dialog": {
+                  "$ref": "#/$defs/hex"
+                },
+                "switchTrack": {
+                  "$ref": "#/$defs/hex"
+                },
+                "switchThumb": {
                   "$ref": "#/$defs/hex"
                 }
               }

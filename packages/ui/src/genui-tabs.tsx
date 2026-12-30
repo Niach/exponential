@@ -178,6 +178,9 @@ const tabIcons = (glyphNames: () => Readonly<Record<string, ReactNode>>) =>
         ? hostGlyph(name)
         : (hostIcons(name) ?? (BOARD_ICON_COMPONENTS as Record<string, unknown>)[name])) as IconMap
 
+/** A tab glyph by name outside a Tabs (the agent and device menus). */
+export const genuiTabIcons: IconMap = tabIcons(() => NO_GLYPHS)
+
 /** Sets (or, null, removes) one attribute only when it differs. */
 function setAttr(el: HTMLElement, name: string, value: string | null | undefined) {
   if (value === null || value === undefined) {

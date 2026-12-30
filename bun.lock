@@ -194,6 +194,7 @@
         "sonner": "^2.0.7",
         "tailwindcss": "^4.1.13",
         "tiptap-markdown": "^0.9.0",
+        "tldts": "^7.0.30",
         "zod": "^4.0.14",
       },
       "devDependencies": {

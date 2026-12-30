@@ -504,6 +504,11 @@ pub(crate) struct ChatScreenView {
     /// #EXP-2696 (new-composer.json): the tab picked (`None` = the default:
     /// the Assistant, else the first agent, else Issue).
     tab_pick: Option<String>,
+    /// #EXP-2974: the picked tab's last known name, for when it is gone.
+    tab_name: Option<String>,
+    /// #EXP-2974: a launch that named no device takes the settled one as its
+    /// tab once the device list is in.
+    seeking_device: bool,
     /// #EXP-2696: THE team filter (All teams by default).
     team_filter: domain::new_composer::TeamFilter,
     /// #EXP-2696: the Issue tab's title (kept while another tab shows).
@@ -734,6 +739,8 @@ impl ChatScreenView {
             slash_scroll: gpui::ScrollHandle::new(),
             slash_dismissed_for: None,
             tab_pick: None,
+            tab_name: None,
+            seeking_device: false,
             team_filter: domain::new_composer::TeamFilter::All,
             title,
             issue_props: None,
@@ -1068,6 +1075,8 @@ impl ChatScreenView {
             self.pending_issue_seed = Some(domain::composer_draft::DraftIssue { status: Some(status), ..Default::default() });
         }
         let seeded_tab = seed.tab.clone();
+        let seeded_device = seed.device_id.clone();
+        let launches = !seed.issue_ids.is_empty() || seed.device_id.is_some() || seed.team_id.is_some();
         // S-3 (`agentRow.seedCases`): a seeded launch starts the agent row on
         // Temporary session, so the send is a launch with the subject, never
         // a message to the Assistant.
@@ -1106,7 +1115,7 @@ impl ChatScreenView {
         }
         // #EXP-2696: the opener seeds the tab (New issue = Issue, a launch =
         // its device).
-        self.seed_tab(seeded_tab);
+        self.seed_tab(seeded_tab, seeded_device, launches);
         self.settle_tab(window, cx);
         if self.tab_pick.as_deref() == Some(domain::new_composer::ISSUE_TAB) {
             let title = self.title.read(cx).focus_handle(cx);
@@ -1401,23 +1410,10 @@ impl ChatScreenView {
 
     // ── subject: agent (NEW-3) ────────────────────────────────────────────
 
-    /// S-3: the agent row above the card (composer-home.json `agentRow`):
-    /// the viewer's Assistant first, the team agents they see, then the
-    /// dotted Temporary session; `agent_pick` = the last tap.
-    fn team_agent_defs(&self, cx: &App) -> Vec<domain::rows::AgentDefRow> {
-        // #EXP-1714: the team's own rows plus the viewer's global Assistant.
-        let Some(team_id) = self.team_id.as_deref() else {
-            return Vec::new();
-        };
-        crate::session_data::team_agent_defs(team_id, cx)
-    }
-
-    /// The agent the row picks (`None` = Temporary session).
+    /// The agent the send goes to (`None` = Temporary session): #EXP-2974 the
+    /// selected tab's own, whatever team it is in, never a fallback.
     fn selected_agent(&self, cx: &App) -> Option<domain::rows::AgentDefRow> {
-        let defs = self.team_agent_defs(cx);
-        let me = crate::queries::active_account(cx).map(|account| account.user_id);
-        let state = domain::composer_agent_row::composer_agent_row(&defs, me.as_deref(), self.agent_pick.as_deref());
-        state.agent.cloned()
+        self.tab_agent(cx)
     }
 
     /// Whether the send goes to an agent (no device, no runner rows).
@@ -1992,6 +1988,17 @@ impl ChatScreenView {
         if self.team_id.is_none() {
             return Some("Sign in and wait for sync before starting a session.".into());
         }
+        // #EXP-2974: a target that is gone says so, one that is not in yet
+        // holds the send quietly; nothing goes to another.
+        if !self.on_issue_tab(cx) {
+            let tabs = self.new_tabs(cx);
+            if let Some(notice) = tabs.notice {
+                return Some(notice.into());
+            }
+            if !self.target_ready(cx) {
+                return Some(chat_launch::TARGET_HELD.into());
+            }
+        }
         // NEW-3: a DM runs on the agent's own device and login: the
         // composer's machine and its readiness never gate it.
         if self.to_agent(cx) {
@@ -2229,6 +2236,10 @@ impl ChatScreenView {
         let Some(team_id) = self.team_id.clone() else {
             return Err(StartBlocked::Silent);
         };
+        // #EXP-2974: only ever the lit target.
+        if !self.target_ready(cx) {
+            return Err(StartBlocked::Silent);
+        }
         // S-3: an agent picked in the row = ONE sessions.send({agentId})
         // into the viewer's conversation with it; EXP-1450: the chipped
         // issues are forwarded as its `issueIds` (web `buildSendInput`).
@@ -3140,6 +3151,11 @@ impl ChatScreenView {
         // row (with its action) instead of a sentence.
         // NEW-3: a DM runs on the agent's own device: no machine notes.
         let to_agent = self.to_agent(cx);
+        // #EXP-2974: a target that is gone or not in yet has no machine notes
+        // either, only its own line.
+        let tabs = self.new_tabs(cx);
+        let target_notice = tabs.notice.clone().map(SharedString::from);
+        let to_agent = to_agent || tabs.state != domain::new_composer::ComposerTargetState::Ready;
         // EXP-1375: else the low-disk warning row (the start stays enabled).
         let readiness = self
             .readiness_blocker(cx)
@@ -3299,7 +3315,10 @@ impl ChatScreenView {
         let blocker_note = blocker
             .filter(|_| !self.sending)
             .filter(|reason| chat_launch::note_for_blocker(Some(reason.as_ref())).is_some());
-        let blocker_note = blocker_note.filter(|reason| Some(reason) != readiness_summary.as_ref());
+        let blocker_note = blocker_note.filter(|reason| Some(reason) != readiness_summary.as_ref() && Some(reason) != target_notice.as_ref());
+        if let Some(note) = target_notice {
+            notes = notes.child(div().text_color(cx.theme().warning).child(note));
+        }
         if let Some((row, target)) = readiness {
             // #EXP-1770: the shared readiness document, its row alone.
             let props = Self::readiness_row_props(target, cx);

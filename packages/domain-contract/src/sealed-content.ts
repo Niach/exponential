@@ -58,8 +58,8 @@ function sharedSecret(secret: Uint8Array, pub: Uint8Array): Uint8Array {
   return shared
 }
 
-function pushKey(shared: Uint8Array, ephPub: Uint8Array, recipientPub: Uint8Array) {
-  const okm = hkdf(sha256, shared, concat(ephPub, recipientPub), PUSH_INFO, 44)
+function pushKey(shared: Uint8Array, ephPub: Uint8Array, recipientPub: Uint8Array, info: Uint8Array) {
+  const okm = hkdf(sha256, shared, concat(ephPub, recipientPub), info, 44)
   return { key: okm.subarray(0, 32), nonce: okm.subarray(32, 44) }
 }
 
@@ -68,12 +68,19 @@ export function pushPublicKey(secret: Uint8Array): Uint8Array {
   return x25519.getPublicKey(key32(secret, `X25519 secret`))
 }
 
-/** `pushSeal` with a caller-chosen ephemeral secret: test vectors only. */
-export function pushSealWith(ephSecret: Uint8Array, recipientPublic: Uint8Array, plaintext: Uint8Array): Uint8Array {
+/** `pushSeal` with a caller-chosen ephemeral secret: test vectors only.
+ *  Another `info` = another kind of content (sealed-file.ts): what was sealed
+ *  under one never opens under the other. */
+export function pushSealWith(
+  ephSecret: Uint8Array,
+  recipientPublic: Uint8Array,
+  plaintext: Uint8Array,
+  info: Uint8Array = PUSH_INFO
+): Uint8Array {
   const eph = key32(ephSecret, `ephemeral secret`)
   const recipient = key32(recipientPublic, `recipient public key`)
   const ephPub = x25519.getPublicKey(eph)
-  const { key, nonce } = pushKey(sharedSecret(eph, recipient), ephPub, recipient)
+  const { key, nonce } = pushKey(sharedSecret(eph, recipient), ephPub, recipient, info)
   const ct = chacha20poly1305(key, nonce, PUSH_AAD).encrypt(new Uint8Array(plaintext))
   return concat(PUSH_AAD, ephPub, ct)
 }
@@ -84,12 +91,12 @@ export function pushSeal(recipientPublic: Uint8Array, plaintext: Uint8Array): Ui
 }
 
 /** Opens a `pushSeal`ed payload; throws on an unknown version, truncation or tampering. */
-export function pushOpen(recipientSecret: Uint8Array, sealed: Uint8Array): Uint8Array {
+export function pushOpen(recipientSecret: Uint8Array, sealed: Uint8Array, info: Uint8Array = PUSH_INFO): Uint8Array {
   if (sealed.length < PUSH_OVERHEAD) throw new Error(`sealed payload too short`)
   if (sealed[0] !== PUSH_VERSION) throw new Error(`unknown push format version ${sealed[0]}`)
   const secret = key32(recipientSecret, `recipient secret`)
   const ephPub = sealed.slice(1, 33)
-  const { key, nonce } = pushKey(sharedSecret(secret, ephPub), ephPub, x25519.getPublicKey(secret))
+  const { key, nonce } = pushKey(sharedSecret(secret, ephPub), ephPub, x25519.getPublicKey(secret), info)
   try {
     return chacha20poly1305(key, nonce, PUSH_AAD).decrypt(sealed.slice(33))
   } catch {
@@ -334,14 +341,19 @@ export function resolveClearPictures(card: Card, clear: unknown): Card {
     resolved.push([label as string, id])
     return { ...(picture as Card), attachmentId: id }
   })
-  if (resolved.length === 0) return card
-  const next: Card = { ...card, pictures }
+  return resolved.length === 0 ? card : embedUploads({ ...card, pictures }, resolved)
+}
+
+/** Every `](upload:<label>)` embed of the card's texts pointed at the
+ *  attachment `resolved` names for the label; any other stays as it is. */
+export function embedUploads(card: Card, resolved: ReadonlyArray<readonly [label: string, attachmentId: string]>): Card {
+  const next: Card = { ...card }
   // #EXP-2374: EVERY text that may embed `upload:<label>` (plan-card.ts
   // `resolveUpload`): a plan's `plan` AND each page's `text`, a question
   // card's `text`. Only `plan` resolved before, so a sealed paged plan kept
   // its page pictures pending forever.
   const embed = (text: string) =>
-    resolved.reduce((out, [label, id]) => out.split(`](upload:${label})`).join(`](/api/attachments/${id})`), text)
+    resolved.reduce<string>((out, [label, id]) => out.split(`](upload:${label})`).join(`](/api/attachments/${id})`), text)
   if (card.kind === `plan`) {
     if (typeof card.plan === `string`) next.plan = embed(card.plan)
     if (Array.isArray(card.pages)) {

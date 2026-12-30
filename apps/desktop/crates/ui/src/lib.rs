@@ -233,6 +233,7 @@ mod surface_card;
 mod results_tab;
 // #FEED-191: the Needs you page + its rail entry's rows.
 mod needs_you;
+mod issue_signals;
 // #FEED-191: the rail header's Inbox popover.
 mod inbox_popover;
 mod pr_diff;

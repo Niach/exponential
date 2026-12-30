@@ -42,7 +42,7 @@ use crate::queries;
 
 /// Web copy, byte for byte.
 const TOO_LARGE_COPY: &str = "This file is too large to preview here. Download it to read it.";
-const NOT_FOUND_COPY: &str = "This file is no longer available.";
+pub(crate) const NOT_FOUND_COPY: &str = "This file is no longer available.";
 /// The body after a failed load (web parity).
 const NO_PREVIEW_COPY: &str = "No preview. Download it to read it.";
 const LOAD_FAILED_COPY: &str = "Couldn't load this file.";

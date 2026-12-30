@@ -353,6 +353,7 @@
   "copy": {
     "checks": "Checks",
     "summary": {
+      "failed": "{name} failed",
       "failing": "{count} failing",
       "running": "{count} running",
       "passed": "{count} passed"
@@ -640,7 +641,32 @@
       "expected": {
         "glyph": "ci-failed",
         "tone": "red",
-        "value": "1 failing"
+        "value": "gate failed"
+      }
+    },
+    {
+      "name": "#EXP-2973: several failing keep the count",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "name": "e2e",
+          "status": "completed",
+          "conclusion": "timed_out"
+        },
+        {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "expected": {
+        "glyph": "ci-failed",
+        "tone": "red",
+        "value": "2 failing"
       }
     },
     {
