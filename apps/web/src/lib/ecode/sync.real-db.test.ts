@@ -11,6 +11,8 @@ import { probeRealDb, retryingConflict } from "@/test/real-db"
 // event, a change made while the job ran queues the next one, the watchdog
 // re-queues what no device took, and import only goes into an empty repo.
 
+// Whether anybody can read a remote is public-remote.test.ts's.
+vi.mock(`@/lib/ecode/public-remote`, () => ({ remoteReach: async () => `public` }))
 vi.mock(`@/lib/steer`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/steer")>()),
   relayPostNudge: async () => ({ delivered: false }),
