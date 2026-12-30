@@ -2584,6 +2584,13 @@
       "when": 1798616626086,
       "tag": "0369_exp2975_viewed_files",
       "breakpoints": true
+    },
+    {
+      "idx": 369,
+      "version": "7",
+      "when": 1798633498974,
+      "tag": "0370_exp2970_signed_in_with",
+      "breakpoints": true
     }
   ]
 }

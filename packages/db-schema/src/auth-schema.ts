@@ -112,6 +112,8 @@ export const authSessions = pgTable(`auth_sessions`, {
   userId: text(`user_id`)
     .notNull()
     .references(() => users.id, { onDelete: `cascade` }),
+  // The passkey or linked login it was made with (lib/auth/signed-in-with.ts).
+  signedInWith: text(`signed_in_with`),
 })
 
 export const accounts = pgTable(`accounts`, {
@@ -410,6 +412,8 @@ export const deviceCodes = pgTable(
     pollingInterval: integer(`polling_interval`),
     clientId: text(`client_id`),
     scope: text(`scope`),
+    // The approving sign-in's (lib/auth/signed-in-with.ts).
+    signedInWith: text(`signed_in_with`),
   },
   (table) => [
     index(`device_codes_device_code_idx`).on(table.deviceCode),
@@ -464,6 +468,8 @@ export const apikeys = pgTable(
     // with that sign-in (lib/auth/device-sign-ins.ts). No FK: a sign-in
     // that expires leaves its keys.
     mintedBySignInId: text(`minted_by_sign_in_id`),
+    // That sign-in's (lib/auth/signed-in-with.ts).
+    signedInWith: text(`signed_in_with`),
   },
   (table) => [
     index(`apikeys_config_id_idx`).on(table.configId),

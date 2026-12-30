@@ -32,6 +32,9 @@ export const KILL_REASONS = {
   groupChatMove: `group-chat-move`,
   /** #EXP-2161: the Assistant's conversation, detached as its member picked a space. */
   assistantDetached: `assistant-detached`,
+  /** The host's owner ended every sign-in: the server ends no row for it
+   *  (the computer may still report a cut child's end after a new sign-in). */
+  hostSignedOut: `host-signed-out`,
   /** #FEED-365: a team agent's conversation, ended as its repository changed. */
   agentRepository: `agent-repository`,
   /** The person who started it left the team, or was removed from it. */

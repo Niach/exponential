@@ -503,7 +503,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
       // It ran on the host all the same, and the new guest signs in.
       host.vms.set(id, { state: `running`, runningSeconds: 0, egressBytes: 0, diskKey: cmd.diskKey, backups: 0 })
       const signIn = async () => {
-        expect(await claimInstallToken(db, cmd.installToken)).toEqual({ userId: owner, cloudDeviceId: id })
+        expect(await claimInstallToken(db, cmd.installToken)).toEqual({ userId: owner, cloudDeviceId: id, signedInWith: null })
         await cloudDeviceRegistered(db, id, guest)
       }
       const request = (await eventsOf(id)).find((e) => e.name === `reset`)!

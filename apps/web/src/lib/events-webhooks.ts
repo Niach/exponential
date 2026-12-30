@@ -71,6 +71,7 @@ import {
 } from "@/lib/events-feed"
 import { signInIsLive } from "@/lib/emcp/sign-ins"
 import { endedSince } from "@/lib/auth/access-ends"
+import { signInStandsNow, wayOfSignIn } from "@/lib/auth/signed-in-with"
 import { listenChannel } from "@/lib/pg-listen"
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -93,6 +94,8 @@ export interface WebhookCaller {
   access: McpAccess
   /** When the request came (unix ms). */
   since?: number
+  /** The member's own session or key. */
+  credentialId?: string | null
 }
 
 /** The teams a credential reads now: the member's, narrowed by its grant. */
@@ -451,6 +454,7 @@ export async function subscribeWebhook(
   const start = await resolveStart(cursor, maxAgeMs, now, horizon)
   const position = start.start ?? (start.since ? await positionSince(start.since, teamIds, horizon) : horizon)
   const id = randomUUID()
+  const signedInWith = caller.credentialId ? await wayOfSignIn(db, caller.credentialId) : null
   const inserted = await db
     .insert(eventWebhookSubscriptions)
     .values({
@@ -459,6 +463,7 @@ export async function subscribeWebhook(
       userId: caller.userId,
       clientId: caller.clientId,
       signInId: caller.signInId,
+      signedInWith,
       name: key.name,
       arguments: key.filter as Record<string, string>,
       argumentsKey: canonicalJson(key.filter),
@@ -476,7 +481,8 @@ export async function subscribeWebhook(
     .onConflictDoNothing()
     .returning({ id: eventWebhookSubscriptions.id })
   // The receiver was asked in between: the member's access may have ended.
-  if (await endedSince(db, caller.userId, startedAt)) {
+  const gone = caller.credentialId ? !(await signInStandsNow(db, caller.userId, caller.credentialId)) : false
+  if (gone || (await endedSince(db, caller.userId, startedAt))) {
     await db.delete(eventWebhookSubscriptions).where(eq(eventWebhookSubscriptions.id, id))
     throw invalid(`the credential that subscribes has ended`)
   }
@@ -542,11 +548,17 @@ async function terminate(tx: Tx, sub: EventWebhookSubscription, error: { code: n
 
 /** A person's access ended: so do their subscriptions, and each receiver is
  *  told with the signed `terminated` envelope. */
-export async function terminateWebhooksInTx(tx: Tx, userId: string, now: Date): Promise<void> {
+export async function terminateWebhooksInTx(tx: Tx, userId: string, now: Date, signedInWith?: string): Promise<void> {
   const rows = await tx
     .select()
     .from(eventWebhookSubscriptions)
-    .where(and(eq(eventWebhookSubscriptions.userId, userId), isNull(eventWebhookSubscriptions.terminatedAt)))
+    .where(
+      and(
+        eq(eventWebhookSubscriptions.userId, userId),
+        isNull(eventWebhookSubscriptions.terminatedAt),
+        signedInWith === undefined ? undefined : eq(eventWebhookSubscriptions.signedInWith, signedInWith)
+      )
+    )
     .orderBy(eventWebhookSubscriptions.id)
     .for(`update`)
   for (const sub of rows) await terminate(tx, sub, ACCESS_REVOKED, now)

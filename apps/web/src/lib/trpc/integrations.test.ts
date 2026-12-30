@@ -44,6 +44,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 vi.mock(`@/db/auth-schema`, () => ({ accounts: {} }))
+vi.mock(`@/lib/auth/access-ends`, () => ({ lockRemovals: async () => {} }))
+vi.mock(`@/lib/auth/signed-in-with`, () => ({ endWayInTx: async () => {}, providerWay: (id: string) => id }))
+vi.mock(`@/lib/auth/resolve-bearer`, () => ({ invalidateSessionCache: () => {} }))
 vi.mock(`@/lib/auth/api-key-kind`, () => ({
   assertNotApiKeySession: vi.fn(async () => {}),
 }))

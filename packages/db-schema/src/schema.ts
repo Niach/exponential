@@ -1085,6 +1085,8 @@ export const fcmTokens = pgTable(
     // #EXP-1639 (live-activity.json): the build draws Live Activities / Live
     // Updates (iOS: it set its push-to-start token on the relay install).
     liveActivities: boolean(`live_activities`).notNull().default(false),
+    // The sign-in that registered it: it ends with that one.
+    signInId: text(`sign_in_id`),
     ...timestamps,
   },
   (table) => [
@@ -2148,6 +2150,8 @@ export const cliInstallTokens = pgTable(
     cloudDeviceId: uuid(`cloud_device_id`).references((): AnyPgColumn => cloudDevices.id, {
       onDelete: `cascade`,
     }),
+    // The minting sign-in's (lib/auth/signed-in-with.ts).
+    signedInWith: text(`signed_in_with`),
     expiresAt: timestamp(`expires_at`, { withTimezone: true }).notNull(),
     usedAt: timestamp(`used_at`, { withTimezone: true }),
     createdAt: timestamp(`created_at`, { withTimezone: true })
@@ -3298,6 +3302,8 @@ export const eventWebhookSubscriptions = pgTable(
     /** The `mcp_sign_ins` row that subscribed (null = the member's own
      *  credential); no FK, a revoked sign-in's subscription is terminated. */
     signInId: uuid(`sign_in_id`),
+    /** The subscribing key's or session's (lib/auth/signed-in-with.ts). */
+    signedInWith: text(`signed_in_with`),
     name: varchar({ length: 128 }).notNull(),
     arguments: jsonb().$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
     argumentsKey: text(`arguments_key`).notNull(),
@@ -5464,7 +5470,8 @@ export const emailDeliveries = pgTable(
       onDelete: `set null`,
     }),
     // digest|reporter_reply|reporter_confirmation|widget_resolution
-    // |team_invite|password_reset|email_verification|contact — documented
+    // |team_invite|password_reset|password_changed|email_verification
+    // |contact — documented
     // varchar (legacy rows: notification, support_reply,
     // support_confirmation).
     kind: varchar({ length: 32 }).notNull(),
@@ -5846,6 +5853,8 @@ export const mcpSignIns = pgTable(
       .notNull()
       .references(() => oauthClients.clientId, { onDelete: `cascade` }),
     authorizationCodeId: text(`authorization_code_id`).notNull().unique(),
+    // The consenting browser's sign-in's (lib/auth/signed-in-with.ts).
+    signedInWith: text(`signed_in_with`),
     allTeams: boolean(`all_teams`).notNull().default(false),
     teamIds: jsonb(`team_ids`)
       .$type<string[]>()

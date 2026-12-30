@@ -16,6 +16,7 @@
 // clients.
 import { createHash, timingSafeEqual } from "node:crypto"
 import { APIError, createAuthMiddleware } from "better-auth/api"
+import { noteStart } from "./access-ends"
 import { ASK_NAME_HEADER, NAME_REQUIRED_CODE } from "./sign-up-copy"
 
 export const EMAIL_OTP_SIGN_IN_PATH = `/sign-in/email-otp`
@@ -112,6 +113,8 @@ export function askNameBeforeHook(options: {
   countTry?: (body: unknown, headers: Headers | undefined, adapter: AskNameAdapter, signUpDisabled: boolean) => Promise<void>
 }) {
   return createAuthMiddleware(async (ctx) => {
+    // This hook runs before every plugin's: here a request has just begun.
+    noteStart(ctx)
     if (ctx.path !== EMAIL_OTP_SIGN_IN_PATH) return
     await options.countTry?.(ctx.body, ctx.headers ?? ctx.request?.headers, ctx.context.internalAdapter, options.signUpDisabled)
     const required = await nameRequiredForOtpSignIn(

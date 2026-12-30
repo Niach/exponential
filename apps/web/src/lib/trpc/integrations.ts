@@ -1,3 +1,7 @@
+import { lockRemovals } from "@/lib/auth/access-ends"
+import { endWayInTx, providerWay } from "@/lib/auth/signed-in-with"
+import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
+import { relayDisconnect } from "@/lib/steer"
 import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 import { TRPCError } from "@trpc/server"
@@ -301,7 +305,13 @@ async function unlinkGithubAccount(ctx: {
   const tokens = (await captureOAuthTokens(ctx.db, userId)).filter(
     (t) => t.providerId === GITHUB_PROVIDER_ID
   )
-  await ctx.db.delete(accounts).where(eq(accounts.id, row.id))
+  await ctx.db.transaction(async (tx) => {
+    await lockRemovals(tx, userId)
+    await tx.delete(accounts).where(eq(accounts.id, row.id))
+    await endWayInTx(tx, userId, providerWay(GITHUB_PROVIDER_ID), ctx.session.session.id)
+  })
+  invalidateSessionCache()
+  void relayDisconnect(userId)
   await revokeOAuthTokensBestEffort(tokens)
   invalidateGithubDiscovery(userId)
 }

@@ -26,7 +26,7 @@ export interface RedeemDeps {
   claim: (token: unknown) => Promise<InstallTokenClaim | null>
   createSession: (
     userId: string,
-    meta: { ipAddress: string; userAgent: string },
+    meta: { ipAddress: string; userAgent: string; signedInWith: string | null },
     startedAt: number
   ) => Promise<{ token: string; id: string } | null>
   /** #EXP-2363: a cloud device's token binds the new session to the device. */
@@ -75,7 +75,7 @@ export async function redeemInstallTokenRequest(
   const token = (body as { token?: unknown } | null)?.token
   const claim = await deps.claim(token)
   if (!claim) return invalidToken()
-  const meta = { ipAddress: ip === `unknown` ? `` : ip, userAgent: request.headers.get(`user-agent`) ?? `` }
+  const meta = { ipAddress: ip === `unknown` ? `` : ip, userAgent: request.headers.get(`user-agent`) ?? ``, signedInWith: claim.signedInWith }
   let session: Awaited<ReturnType<RedeemDeps[`createSession`]>>
   try {
     session = await deps.createSession(claim.userId, meta, startedAt)

@@ -38,6 +38,8 @@ import { invalidateSessionCache } from "@/lib/auth/resolve-bearer"
 import { notifyComputerSignedOut } from "@/lib/integrations/notifications"
 import { lockSignIns } from "@/lib/emcp/revoke"
 import { terminateWebhooksInTx } from "@/lib/events-webhooks"
+import { KILL_REASONS } from "@/lib/sessions/end-reasons"
+import type { KillTarget } from "@/lib/sessions/lifecycle"
 import type { Tx } from "@/lib/sessions/tx"
 import { endSpacesInTx, finishEndedSpaces, spaceIdsOf, type EndedSpace } from "@/lib/spaces/end"
 
@@ -71,11 +73,13 @@ async function teamComputers(tx: Tx, userId: string, keepSignInId: string | null
   })
 }
 
-async function endAccessInTx(tx: Tx, userId: string, keepSignInId: string | null): Promise<{ spaces: EndedSpace[]; computers: TeamComputer[] }> {
+async function endAccessInTx(tx: Tx, userId: string, keepSignInId: string | null): Promise<{ spaces: EndedSpace[]; computers: TeamComputer[]; running: KillTarget[] }> {
+  const { signedOutKillTargets } = await import(`@/lib/sessions/lifecycle`)
   await lockRemovals(tx, userId)
   await lockSignIns(tx, userId)
   const now = new Date()
   const computers = await teamComputers(tx, userId, keepSignInId, now)
+  const running = await signedOutKillTargets(tx, userId, keepSignInId)
   // The sign-ins first: what is being made on one waits for this, or is seen.
   await tx.delete(authSessions).where(and(eq(authSessions.userId, userId), keepSignInId ? ne(authSessions.id, keepSignInId) : undefined))
   // Their Assistant's place on a team-mate's machine runs on their key.
@@ -97,7 +101,7 @@ async function endAccessInTx(tx: Tx, userId: string, keepSignInId: string | null
   await tx.delete(fcmTokens).where(eq(fcmTokens.userId, userId))
   // Its time comes last: what used up a code before it went here is older.
   await noteAccessEndedInTx(tx, userId, new Date())
-  return { spaces, computers }
+  return { spaces, computers, running }
 }
 
 /** Postgres ended one of two transactions that waited for each other. */
@@ -114,10 +118,18 @@ export async function endAccess(db: Db, userId: string, keepSignInId: string | n
     if (!deadlocked(err)) throw err
     return run()
   }
-  const { spaces, computers } = await run().catch(again).catch(again)
+  const { spaces, computers, running } = await run().catch(again).catch(again)
   invalidateSessionCache()
   // All has ended: what follows only tells others.
   try {
+    // A computer that isn't updated goes on with what runs, and takes input
+    // for it: stopped there. Nobody waits for the relay.
+    const { relayKillTargets } = await import(`@/lib/sessions/lifecycle`)
+    const { relayDisconnect } = await import(`@/lib/steer`)
+    void relayKillTargets(running, KILL_REASONS.hostSignedOut)
+      .catch((err) => console.error(`[end-access] stopping what runs failed:`, err))
+      // After the kills, which go down these sockets. Who stays signed in redials.
+      .then(() => relayDisconnect(userId))
     await finishEndedSpaces(spaces)
     for (const computer of computers) await notifyComputerSignedOut({ memberId: userId, ...computer })
   } catch (err) {
