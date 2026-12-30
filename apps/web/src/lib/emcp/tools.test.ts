@@ -733,14 +733,6 @@ const descriptors: Array<Descriptor> = [
     expected: { invite: { id: INV }, token: `tok-abc`, emailDelivered: false, memberUserId: null },
     calledWith: { teamId: WS, role: `member`, email: `ada@example.com` },
   },
-  {
-    tool: `exponential_invites_create`,
-    pick: () => caller.teamInvites.create,
-    args: { teamId: WS, role: `owner`, email: `ada@example.com` },
-    resolved: { invite: { id: INV, token: `tok-abc` }, token: `tok-abc`, emailDelivered: false, memberUserId: null },
-    expected: { invite: { id: INV }, emailDelivered: false, memberUserId: null, note: expect.stringContaining(`Send it again`) },
-    calledWith: { teamId: WS, role: `owner`, email: `ada@example.com` },
-  },
   // FEED-108: the member row comes back bare (the preview's `member@` ref
   // resolves to its id + name); txId stays server-side.
   {
@@ -884,6 +876,17 @@ describe.each(descriptors)(
     })
   }
 )
+
+describe(`exponential_invites_create`, () => {
+  it(`invites nobody as an owner and says where owners are made`, async () => {
+    for (const email of [undefined, `ada@example.com`]) {
+      const result = await tool(`exponential_invites_create`)({ teamId: WS, role: `owner`, ...(email ? { email } : {}) })
+      expect(result.isError).toBe(true)
+      expect(result.content[0].text).toContain(`an owner makes them an owner in the team's settings under Members`)
+    }
+    expect(caller.teamInvites.create).not.toHaveBeenCalled()
+  })
+})
 
 // ── EXP-1657: agents get ────────────────────────────────────────────────────
 

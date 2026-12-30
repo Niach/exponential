@@ -13,6 +13,7 @@ import { randomBytes } from "crypto"
 import { TRPCError } from "@trpc/server"
 import { db } from "@/db/connection"
 import { assertTeamMember } from "@/lib/team-membership"
+import { lockTeamMembers } from "@/lib/trpc/team-members"
 import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
 import { buildAuthConfig } from "@/lib/auth/config"
 import {
@@ -155,6 +156,7 @@ export const teamInvitesRouter = router({
       const createInTx = () =>
         ctx.db.transaction(async (tx) => {
           let placeholderUserId: string | null = null
+          let role = input.role
 
           // Same per-address lock as addPlaceholderToRoster: an invite and
           // an add-by-hand of one NEW address at once serialize here instead
@@ -173,6 +175,7 @@ export const teamInvitesRouter = router({
                 id: users.id,
                 email: users.email,
                 placeholderAt: users.placeholderAt,
+                role: teamMembers.role,
               })
               .from(users)
               .innerJoin(
@@ -263,6 +266,11 @@ export const teamInvitesRouter = router({
               .where(eq(users.id, target.id))
             await deleteSupersededInvitesFor(tx, input.teamId, target.id)
             placeholderUserId = target.id
+            // A resent link is for the seat the person already has.
+            if (target.role === `owner` && role !== `owner`) {
+              await assertWebForProtectingTeam({ ...ctx, db: tx as never }, input.teamId)
+              role = `owner`
+            }
           } else if (email) {
             const [addressOwner] = await tx
               .select({ id: users.id, placeholderAt: users.placeholderAt })
@@ -347,7 +355,7 @@ export const teamInvitesRouter = router({
             .values({
               teamId: input.teamId,
               invitedById: ctx.session.user.id,
-              role: input.role,
+              role,
               token,
               email,
               placeholderUserId,
@@ -478,6 +486,10 @@ export const teamInvitesRouter = router({
           })
         }
 
+        // A placeholder's owner seat may change hands below: the last-owner
+        // rule's lock, like every other write to the roster's owners.
+        if (invite.placeholderUserId) await lockTeamMembers(tx, invite.teamId)
+
         // Check if already a member
         const [existing] = await tx
           .select()
@@ -596,6 +608,11 @@ export const teamInvitesRouter = router({
             await claimPlaceholder(tx, ctx.session.user.id, now)
             joinedFresh = true
           } else {
+            const [seat] = await tx
+              .select({ role: teamMembers.role })
+              .from(teamMembers)
+              .where(and(eq(teamMembers.teamId, invite.teamId), eq(teamMembers.userId, invite.placeholderUserId)))
+              .limit(1)
             // The placeholder's membership, handed over.
             const { merged } = await mergePlaceholderIntoUser(tx, {
               placeholderId: invite.placeholderUserId,
@@ -607,6 +624,20 @@ export const teamInvitesRouter = router({
             // The flag was NULL inside the tx (a claim raced this accept):
             // nothing to merge — an ordinary join instead.
             if (!merged) joinedFresh = true
+            // The seat gave up its owner role: another owner must be left.
+            else if (seat?.role === `owner` && invite.role !== `owner`) {
+              const [owner] = await tx
+                .select({ id: teamMembers.id })
+                .from(teamMembers)
+                .where(and(eq(teamMembers.teamId, invite.teamId), eq(teamMembers.role, `owner`)))
+                .limit(1)
+              if (!owner) {
+                throw new TRPCError({
+                  code: `BAD_REQUEST`,
+                  message: `This invite was for the team's only owner. Sign in with the address it was sent to.`,
+                })
+              }
+            }
           }
           if (joinedFresh) {
             await tx.insert(teamMembers).values({
