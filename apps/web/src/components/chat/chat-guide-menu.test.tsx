@@ -98,7 +98,7 @@ describe(`ChatGuideMenu`, () => {
 
   it(`#EXP-1611: the Checks submenu leads for any viewer, then Close`, () => {
     checks.rows = prChecks.specimen.checks
-    expect(openMenu(`open`, false)).toEqual([`${prChecks.copy.checks}1 failing`])
+    expect(openMenu(`open`, false)).toEqual([`${prChecks.copy.checks}gate failed`])
   })
 
   it(`#EXP-1611: the Checks rows in checksList order; a pick opens the logs; no url = disabled`, () => {
@@ -109,7 +109,7 @@ describe(`ChatGuideMenu`, () => {
     vi.setSystemTime(new Date(prChecks.specimen.now))
     checks.rows = prChecks.specimen.checks
     const open = vi.spyOn(window, `open`).mockImplementation(() => null)
-    expect(openMenu(`open`, true)).toEqual([`${prChecks.copy.checks}1 failing`, `Hold auto-merge`, closePrCopy.menuItem])
+    expect(openMenu(`open`, true)).toEqual([`${prChecks.copy.checks}gate failed`, `Hold auto-merge`, closePrCopy.menuItem])
     const trigger = screen.getByTestId(prChecks.testIds.checksMenu)
     trigger.focus()
     fireEvent.keyDown(trigger, { key: `ArrowRight` })

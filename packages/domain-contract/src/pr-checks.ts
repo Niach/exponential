@@ -391,8 +391,15 @@ export function checksSummary(
   switch (state) {
     case `none`:
       return null
-    case `failure`:
-      return { glyph: `ci-failed`, tone: `red`, value: fill(PR_CHECKS_COPY.summary.failing, checks.filter(isFailingCheck).length) }
+    case `failure`: {
+      // #EXP-2973: the ONE failing check by name, several as a count.
+      const failing = checks.filter(isFailingCheck)
+      const value =
+        failing.length === 1
+          ? PR_CHECKS_COPY.summary.failed.replace(`{name}`, () => failing[0]!.name)
+          : fill(PR_CHECKS_COPY.summary.failing, failing.length)
+      return { glyph: `ci-failed`, tone: `red`, value }
+    }
     case `pending`:
       return {
         glyph: `ci-running`,
