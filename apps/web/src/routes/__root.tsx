@@ -126,7 +126,7 @@ export const Route = createRootRoute({
       {
         rel: `icon`,
         type: `image/svg+xml`,
-        href: `/logo-light.svg`,
+        href: `/favicon.svg`,
       },
       {
         rel: `icon`,

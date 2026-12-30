@@ -13,6 +13,7 @@ log = "0.4"
 serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
+dirs.workspace = true
 libc.workspace = true
 # #EXP-2653: names the hung main thread's native frames (already in the
 # lock through sentry's `backtrace`).

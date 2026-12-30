@@ -1,6 +1,7 @@
 //! End-to-end tests: real nodes in one process over localhost UDP, relays
 //! disabled, peers introduced by ticket.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use enet_core::{CallEndReason, Clock, Event, Identity, NetConfig, NetError, Node, PathKind, Record, RelayChoice, Ticket, IDLE_TIMEOUT};
@@ -83,6 +84,43 @@ async fn chat_round_trip_in_order() {
     }
     // and back
     b.send_chat(a.endpoint_id(), b"pong".to_vec()).await.unwrap();
+    a.shutdown().await.unwrap();
+    b.shutdown().await.unwrap();
+}
+
+/// #ARC-128: several messages in one round trip, in the same order as the ones
+/// sent alone; what a lost peer didn't acknowledge isn't counted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_of_chat_messages_arrives_in_order() {
+    let (a, _ea) = node().await;
+    let (b, mut eb) = node().await;
+    pair(&a, &b);
+    let arrived = AtomicUsize::new(0);
+    let run = |from: u8, to: u8| (from..to).map(|i| vec![i; 100]).collect::<Vec<_>>();
+    assert!(a.send_chat_run(b.endpoint_id(), &run(0, 40), &arrived).await.unwrap());
+    let link = a.chat_link_id(&b.endpoint_id());
+    a.send_chat(b.endpoint_id(), vec![40]).await.unwrap();
+    assert!(a.send_chat_run(b.endpoint_id(), &run(41, 60), &arrived).await.unwrap());
+    assert_eq!(arrived.load(Ordering::SeqCst), 59);
+    assert_eq!(a.chat_link_id(&b.endpoint_id()), link, "one link for both");
+    for want in 0..60 {
+        let got = next_matching(&mut eb, |e| match e {
+            Event::Chat { message, .. } => Some(message.body[0]),
+            _ => None,
+        })
+        .await;
+        assert_eq!(got, want);
+    }
+
+    // It lets us in no more: said at once, and nothing counts as arrived.
+    b.cut_off(&a.endpoint_id());
+    let arrived = AtomicUsize::new(0);
+    let mut went = a.send_chat_run(b.endpoint_id(), &run(0, 3), &arrived).await;
+    if matches!(went, Ok(false)) {
+        went = a.send_chat_run(b.endpoint_id(), &run(0, 3), &arrived).await;
+    }
+    assert!(matches!(went, Err(NetError::Refused(_))), "{went:?}");
+    assert_eq!(arrived.load(Ordering::SeqCst), 0);
     a.shutdown().await.unwrap();
     b.shutdown().await.unwrap();
 }

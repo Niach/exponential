@@ -186,8 +186,37 @@ class InstallTrustKeeper(
         return counts
     }
 
+    /** Accounts inside [saveOnce] (how deep), and the ones with something to save after it. */
+    private val holding = mutableMapOf<String, Int>()
+    private val unsaved = mutableSetOf<String>()
+
+    /**
+     * #ERR-59: everything [block] records is saved once, after it. The store
+     * is sealed and written whole, so a new install taking in thousands of
+     * keys wrote it thousands of times (about 100 s of CPU for 3,500).
+     */
+    fun <T> saveOnce(accountId: String, block: () -> T): T {
+        synchronized(lock) { holding[accountId] = (holding[accountId] ?: 0) + 1 }
+        try {
+            return block()
+        } finally {
+            val due = synchronized(lock) {
+                val depth = holding.getValue(accountId) - 1
+                if (depth > 0) holding[accountId] = depth else holding.remove(accountId)
+                depth == 0 && unsaved.remove(accountId)
+            }
+            if (due) persist(accountId)
+        }
+    }
+
     private fun persist(accountId: String) {
-        val store = synchronized(lock) { accounts[accountId]?.takeIf { !it.unreadable }?.store } ?: return
+        val store = synchronized(lock) {
+            if (accountId in holding) {
+                unsaved += accountId
+                return
+            }
+            accounts[accountId]?.takeIf { !it.unreadable }?.store
+        } ?: return
         persistence.save(accountId, json.encodeToString(TrustStore.serializer(), store))
     }
 

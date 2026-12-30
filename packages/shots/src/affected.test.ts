@@ -140,7 +140,7 @@ describe(`desktop attribution`, () => {
     // `composer-slash-menu` (its `/` menu) the same way, and EXP-1659
     // `composer-skills-menu` (its + menu's Skills submenu), #EXP-1715
     // `composer-teams-menu` (its Teams submenu). EXP-1733: the chat screen's
-    // views (`chat-screen`, `chat-replies`, `chat-results`) share the stem too,
+    // views (`chat-screen`, `chat-replies`, `chat-results`, `review-diff`) share the stem too,
     // and `session-slash-menu` drives `chat:$chat` (#EXP-2075 `session-synced-tail`
     // `chat:$awaySession`), the same harmless over-capture. #EXP-2696: the
     // New composer IS this page, so its seven `new-composer-*` views drive it (#EXP-2772 adds `new-composer-design`, the account hotfix `new-composer-account`).
@@ -172,6 +172,7 @@ describe(`desktop attribution`, () => {
       `new-composer-issue`,
       `new-composer-model`,
       `new-composer-teams`,
+      `review-diff`,
       `search-list`,
       `session-details`,
       `session-slash-menu`,

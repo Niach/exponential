@@ -3,18 +3,16 @@ import ExpCore
 #endif
 import SwiftUI
 
-/// (4) THE MARK (EXP-1271, EXP-1259 D8.4): the logo disc whose three cut
-/// stripes sweep in turn — vector, from the logo's own bezier data
-/// (`FeedbackStates.Mark.stripes`, the one copy `ExpLogoMark` draws too), on
-/// the shared timeline (`FeedbackStates.Mark.stripeSpan`, replayed against
-/// `feedback-states.json` `mark.cases`). Each visible span of a stripe's
-/// cubic is sampled at `samples` steps and cut out of the disc
-/// (`destinationOut`), so the caller's ground shows through. A 1.2 s linear
-/// loop entered at its rest (`phase(sinceStart:)`): the first frame is the
-/// static logo, so a timeline that never advances still shows the logo, never
-/// the loop's plain-disc phase 0. Reduce Motion, `animated: false`, a paused
-/// or slowed timeline and the UI-test capture seam (`-uiTesting`, so a shot
-/// never freezes a random frame) = the static logo, all three cuts whole.
+/// (4) THE MARK (#EXP-3002, EXP-1259 D8.4): the logo's two blades sweep in
+/// turn over a faint copy of the whole, from the logo's own edges
+/// (`LogoMark.blades`, which `ExpLogoMark` draws too) on the shared timeline
+/// (`FeedbackStates.Mark.bladeSpan`, replayed against `feedback-states.json`
+/// `mark.cases`). A 1.2 s linear loop entered at its rest
+/// (`phase(sinceStart:)`): the first frame is the static logo, so a timeline
+/// that never advances still shows the logo, never the loop's faint phase 0.
+/// Reduce Motion, `animated: false`, a paused or slowed timeline and the
+/// UI-test capture seam (`-uiTesting`, so a shot never freezes a random
+/// frame) = the static logo.
 ///
 /// Used for `starting` (the composer after Start, a run's status row before
 /// its first turn) and `blocking` (`BlockingOverlay`).
@@ -73,50 +71,47 @@ public struct FeedbackMark: View {
     }
 }
 
-/// The disc with the given stripe spans cut out of it.
-struct MarkCanvas: View {
+/// The logo with the given part of each blade filled, the rest faint.
+public struct MarkCanvas: View {
     let color: Color
-    /// Per stripe, the visible part of its cut; nil = not drawn.
+    /// Per blade, its visible part; nil = not drawn.
     let spans: [ClosedRange<Double>?]
 
-    private static let grid: CGFloat = 100
+    public init(color: Color, spans: [ClosedRange<Double>?] = FeedbackStates.Mark.staticSpans) {
+        self.color = color
+        self.spans = spans
+    }
 
-    var body: some View {
+    private static let grid: CGFloat = 100
+    private static let blades: [Path] = LogoMark.blades.map { blade in
+        let point = { (p: (x: Double, y: Double)) in CGPoint(x: p.x, y: p.y) }
+        var path = Path()
+        path.move(to: point(blade.inner[0]))
+        path.addCurve(to: point(blade.inner[3]), control1: point(blade.inner[1]), control2: point(blade.inner[2]))
+        path.addLine(to: point(blade.outer[3]))
+        path.addCurve(to: point(blade.outer[0]), control1: point(blade.outer[2]), control2: point(blade.outer[1]))
+        path.closeSubpath()
+        return path
+    }
+
+    public var body: some View {
         Canvas { context, canvasSize in
             let scale = min(canvasSize.width, canvasSize.height) / Self.grid
             let transform = CGAffineTransform(scaleX: scale, y: scale)
-            context.fill(
-                Path(ellipseIn: CGRect(x: 0, y: 0, width: Self.grid, height: Self.grid)).applying(transform),
-                with: .color(color)
-            )
-            context.blendMode = .destinationOut
-            for (index, span) in spans.enumerated() {
+            for (index, blade) in Self.blades.enumerated() {
+                let span = spans[index]
+                if span == 0...1 {
+                    context.fill(blade.applying(transform), with: .color(color))
+                    continue
+                }
+                context.fill(blade.applying(transform), with: .color(color.opacity(FeedbackStates.Mark.trackOpacity)))
                 guard let span, span.upperBound > span.lowerBound else { continue }
-                context.stroke(
-                    Self.path(index, span: span).applying(transform),
-                    with: .color(.black),
-                    style: StrokeStyle(
-                        lineWidth: CGFloat(FeedbackStates.Mark.stripeWidth) * scale,
-                        lineCap: .butt,
-                        lineJoin: .round
-                    )
-                )
+                var path = Path()
+                path.addLines(FeedbackStates.Mark.outline(index, span: span).map { CGPoint(x: $0.x, y: $0.y) })
+                path.closeSubpath()
+                context.fill(path.applying(transform), with: .color(color))
             }
         }
-    }
-
-    /// The stripe's cubic between `span`'s parameters, as a polyline of
-    /// `samples` steps.
-    static func path(_ index: Int, span: ClosedRange<Double>) -> Path {
-        var path = Path()
-        let steps = FeedbackStates.Mark.samples
-        for step in 0...steps {
-            let t = span.lowerBound + (span.upperBound - span.lowerBound) * Double(step) / Double(steps)
-            let point = FeedbackStates.Mark.stripePoint(index, t: t)
-            let cg = CGPoint(x: point.x, y: point.y)
-            if step == 0 { path.move(to: cg) } else { path.addLine(to: cg) }
-        }
-        return path
     }
 }
 

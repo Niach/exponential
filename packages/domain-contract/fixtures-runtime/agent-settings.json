@@ -288,6 +288,18 @@
     "page": "agent-settings-page",
     "assistantPage": "assistant-settings-page"
   },
+  "listRow": {
+    "copy": {
+      "none": "No triggers",
+      "paused": "Triggers paused",
+      "more": "+{count}"
+    },
+    "testIds": {
+      "trigger": "agent-row-trigger",
+      "more": "agent-row-more",
+      "device": "agent-row-device"
+    }
+  },
   "actor": {},
   "assignee": {
     "copy": {
@@ -390,6 +402,7 @@
       },
       "inset": 16,
       "size": 60,
+      "mark": 32,
       "entrance": {
         "durationMs": 700,
         "riseY": 12,

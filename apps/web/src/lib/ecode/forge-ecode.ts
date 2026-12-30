@@ -397,7 +397,7 @@ export function createEcodeForge(host: EcodeHost): Forge {
     async files(repo, number) {
       const { pr } = await livePr(repo, number)
       const { head, base } = await tips(repo, pr)
-      return filesBetween(repo, base, head)
+      return (await filesBetween(repo, base, head)).map((file) => ({ ...file, headSha: head }))
     },
 
     async branchFiles(repo, { base, branch }) {

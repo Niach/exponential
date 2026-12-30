@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/chats.json"
 import type { AgentChatRow, AppChatRow, ChatRow as ChatRowModel } from "@exp/domain-contract/chats"
 import { CHAT_AGENT_ROW_TEST_ID, CHAT_APP_ROW_TEST_ID, ChatList, ChatsHeader } from "./chat-list"
+import { LOGO_PATH } from "./logo-mark.generated"
 import { PhoneTab, PhoneTabBar } from "./phone-tab-bar"
 
 // Chat 58cb32df (chats.json): the phone Chats pieces paint the contract's
@@ -70,7 +71,7 @@ describe(`ChatList`, () => {
     // a needs_you (the glyph + the amber badge), b working, c/d PR glyphs.
     expect(painted[0]!.querySelector(`[data-slot=chat-lead-glyph]`)).toBeTruthy()
     expect(painted[0]!.querySelector(`[data-slot=run-mark-badge]`)).toBeTruthy()
-    expect(painted.some((row) => row.querySelector(`svg mask`))).toBe(false)
+    expect(painted.some((row) => row.querySelector(`svg path[d="${LOGO_PATH}"]`))).toBe(false)
   })
 
   it(`S-3: pins the agent rows on top under the section headers`, () => {
@@ -90,7 +91,7 @@ describe(`ChatList`, () => {
     )
     // The Assistant (first) wears the brand mark, never selectable / dim.
     expect(painted[0]!.getAttribute(`data-assistant`)).toBe(`true`)
-    expect(painted[0]!.querySelector(`svg mask`)).toBeTruthy()
+    expect(painted[0]!.querySelector(`svg path[d="${LOGO_PATH}"]`)).toBeTruthy()
     expect(painted.every((row) => row.getAttribute(`data-menu`) === `agent`)).toBe(true)
     expect(painted.some((row) => row.getAttribute(`data-dim`))).toBe(false)
     fireEvent.click(painted[1]!)

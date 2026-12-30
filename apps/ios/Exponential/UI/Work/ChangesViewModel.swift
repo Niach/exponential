@@ -19,6 +19,8 @@ final class ChangesViewModel {
     let pullRequestId: String
     private(set) var pullRequest: PullRequestEntity?
     private(set) var load: LoadState = .loading
+    /// #EXP-2975: the reader's viewed marks over the loaded files.
+    private(set) var marks = DiffViewed.Marks()
 
     /// The loaded files, or nil while the fetch is out / failed.
     var loadedFiles: [Diff.File]? {
@@ -33,6 +35,10 @@ final class ChangesViewModel {
     private var observationTask: Task<Void, Never>?
     /// The head + state the files were last loaded for; a change re-fetches.
     private var loadedKey: String?
+    /// The latest read; an older answer is dropped.
+    private var readSeq = 0
+    /// One write at a time, so a mark and its undo land in the order pressed.
+    private var lastWrite: Task<Void, Never>?
 
     init(
         accountId: String,
@@ -58,7 +64,7 @@ final class ChangesViewModel {
                 for try await row in observation.values(in: pool) {
                     guard let self, let row else { continue }
                     self.pullRequest = row
-                    let key = "\(row.head)|\(row.state)"
+                    let key = "\(row.base)|\(row.head)|\(row.state)|\(row.checksState)"
                     if key != self.loadedKey {
                         self.loadedKey = key
                         Task { await self.refresh() }
@@ -73,11 +79,20 @@ final class ChangesViewModel {
         observationTask = nil
     }
 
+    /// Reads the files; the ones on show stay until the answer.
     func refresh() async {
-        load = .loading
+        readSeq += 1
+        let read = readSeq
+        let known = marks.settledMarks
         do {
-            let files = try await pullRequestsApi.files(accountId: accountId, pullRequestId: pullRequestId)
-            load = .loaded(files.map {
+            let answer = try await pullRequestsApi.files(accountId: accountId, pullRequestId: pullRequestId)
+            guard read == readSeq else { return }
+            marks.load(
+                answer.files.map { DiffViewed.File(key: $0.viewKey, viewed: $0.viewed ?? false) },
+                complete: answer.complete ?? false,
+                known: known
+            )
+            load = .loaded(answer.files.map {
                 Diff.fromPullFile(
                     filename: $0.path,
                     previousFilename: nil,
@@ -88,7 +103,36 @@ final class ChangesViewModel {
                 )
             })
         } catch {
+            guard read == readSeq, loadedFiles == nil else { return }
             load = .failed(error.userFacingMessage)
+        }
+    }
+
+    /// A refused mark: why, and the same mark once more.
+    typealias MarkFailure = @MainActor (_ error: Error, _ retry: @escaping @MainActor @Sendable () -> Void) -> Void
+
+    /// #EXP-2975: mark the file at `index` as viewed, or take the mark back.
+    /// A refusal puts it back and lands in `onError` with its retry, which
+    /// names the patch: the list may have moved on by then.
+    func setViewed(_ index: Int, _ viewed: Bool, onError: @escaping MarkFailure) {
+        guard marks.files.indices.contains(index), let key = marks.files[index].key else { return }
+        setViewed(key: key, viewed, onError: onError)
+    }
+
+    private func setViewed(key: String, _ viewed: Bool, onError: @escaping MarkFailure) {
+        let id = marks.set(key, viewed: viewed)
+        let before = lastWrite
+        lastWrite = Task { [accountId, pullRequestId, pullRequestsApi] in
+            await before?.value
+            do {
+                try await pullRequestsApi.setFileViewed(
+                    accountId: accountId, pullRequestId: pullRequestId, viewKey: key, viewed: viewed
+                )
+                marks.settle(key, id: id, saved: true)
+            } catch {
+                marks.settle(key, id: id, saved: false)
+                onError(error) { [weak self] in self?.setViewed(key: key, viewed, onError: onError) }
+            }
         }
     }
 }

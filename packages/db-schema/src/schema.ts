@@ -5410,6 +5410,30 @@ export const userVoiceSettings = pgTable(`user_voice_settings`, {
   ),
 ])
 
+// #EXP-2975 (fixtures/diff/viewed.json): the files of a pull request one
+// person marked as viewed. SERVER-ONLY and private: read with
+// `pullRequests.files`, written with `pullRequests.setFileViewed`, only ever
+// the caller's own rows. `file_key` is the hash of the file's patch
+// (lib/pr-viewed-files.ts), so a patch that changed has no row and reads as
+// unread. Never consulted by approvals, checks or the merge train.
+export const pullRequestViewedFiles = pgTable(
+  `pull_request_viewed_files`,
+  {
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    pullRequestId: uuid(`pull_request_id`)
+      .notNull()
+      .references(() => pullRequests.id, { onDelete: `cascade` }),
+    fileKey: varchar(`file_key`, { length: 64 }).notNull(),
+    viewedAt: timestamp(`viewed_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.pullRequestId, table.fileKey] }),
+    index(`idx_pull_request_viewed_files_pr`).on(table.pullRequestId),
+  ]
+)
+
 // #AOS-4: the person's ONE model per job (`fixtures/model-jobs.json`),
 // SERVER-ONLY like the voice settings: read with `modelJobs.get`, written
 // with `modelJobs.update`, handed to the person's computers on every

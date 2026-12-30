@@ -228,6 +228,9 @@ struct Turn {
     tts: Option<TtsOut>,
     /// The first TTS packet went out (and `state speaking` with it).
     speaking_sent: bool,
+    /// How the phone was reached while it spoke, and how often that changed.
+    path: Option<&'static str>,
+    path_changes: u32,
     /// Speech said the reply is done.
     spoken: bool,
     /// Since when speech owes sound: the last of it, or the start.
@@ -375,6 +378,8 @@ pub struct Hub {
     ignored: HashSet<String>,
     turn: Option<Turn>,
     out: Vec<Output>,
+    /// Phones whose waiting speech is of no use any more ([`Hub::take_quiet`]).
+    quiet: Vec<String>,
     /// An answer's closing `state idle`: its ARC, its turn and when it goes
     /// out ([`IDLE_WAIT`]).
     idle_waits: Option<([u8; 32], u32, Instant)>,
@@ -438,6 +443,7 @@ impl Hub {
             ignored: HashSet::new(),
             turn: None,
             out: Vec::new(),
+            quiet: Vec::new(),
             idle_waits: None,
             voice: None,
             speech_of: HashMap::new(),
@@ -656,6 +662,13 @@ impl Hub {
         }
         self.feed_agent(now);
         std::mem::take(&mut self.out)
+    }
+
+    /// Since the last [`Hub::handle`] an answer ended early at these phones:
+    /// its speech that hasn't left yet is dropped ([`crate::outbox`]), before
+    /// anything newer is sent.
+    pub fn take_quiet(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.quiet)
     }
 
     // ---- the wire ----
@@ -1254,6 +1267,8 @@ impl Hub {
             flushed: false,
             tts: None,
             speaking_sent: false,
+            path: None,
+            path_changes: 0,
             spoken: false,
             voiced: None,
             work: None,
@@ -1300,6 +1315,8 @@ impl Hub {
                     // Barge-in: the ARC already stopped playing.
                     self.drop_turn(true);
                 }
+                // The last answer may have ended here and still be on its way.
+                self.hush(&arc);
                 // This computer's own ARC goes first.
                 self.listen_fail("busy");
                 self.stop_warming();
@@ -1328,6 +1345,8 @@ impl Hub {
                     flushed: false,
                     tts: None,
                     speaking_sent: false,
+                    path: None,
+                    path_changes: 0,
                     spoken: false,
                     voiced: None,
                     work: None,
@@ -1434,9 +1453,17 @@ impl Hub {
         }
     }
 
+    /// Speech of `arc` that still waits to be sent isn't wanted any more.
+    fn hush(&mut self, arc: &[u8; 32]) {
+        if let Some(c) = self.arcs.get(arc) {
+            self.quiet.push(c.via.clone());
+        }
+    }
+
     /// Ends the current turn; `interrupt` = stop the agent's run too.
     fn drop_turn(&mut self, interrupt: bool) {
         let Some(t) = self.turn.take() else { return };
+        self.hush(&t.arc);
         self.speech.end(t.turn);
         self.questions.retain(|q| q.arc != t.arc);
         let waited = self.voice_waiting.take().is_some();
@@ -1813,6 +1840,13 @@ impl Hub {
         if first {
             t.speaking_sent = true;
         }
+        if t.tts.is_some() {
+            let path = self.arcs.get(&arc).and_then(|c| self.trust.path(&c.via));
+            if path.is_some() && path != t.path {
+                t.path_changes += u32::from(t.path.is_some());
+                t.path = path;
+            }
+        }
         let finished = t.spoken && t.tts.as_ref().is_none_or(TtsOut::done);
         let burst = t.tts.as_ref().is_some_and(|tts| tts.stats().packets >= BURST);
         if first {
@@ -1823,7 +1857,18 @@ impl Hub {
             self.seal_to(arc, msg);
         }
         if finished {
-            log::debug!("arc: turn {turn}: reply fully sent, idle");
+            if let Some(s) = t.tts.as_ref().map(TtsOut::stats) {
+                log::info!(
+                    "arc: turn {turn}: spoke {:.1} s in {} packets; {} gaps ({:.1} s), at most {:.1} s ahead; path {}, changed {}x",
+                    s.audio.as_secs_f32(),
+                    s.packets,
+                    s.gaps,
+                    s.dry.as_secs_f32(),
+                    s.max_lead.as_secs_f32(),
+                    t.path.unwrap_or("unknown"),
+                    t.path_changes
+                );
+            }
             self.speech.end(turn);
             self.turn = None;
             if burst {

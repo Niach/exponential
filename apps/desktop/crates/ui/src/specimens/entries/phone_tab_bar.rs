@@ -90,8 +90,9 @@ fn bar(selected: &str, cx: &App) -> Div {
         .h(px(CHATS.shell.dock.height))
         .px(px(6.))
         .bg(cx.theme().popover)
-        .border_t_1()
-        .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
+        // A child, not a border: gpui draws a border over the Assistant's disc.
+        .relative()
+        .child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(theme::tokens::glass::STROKE_CARD.to_hsla()))
         .children(CHATS.shell.tabs.iter().map(|tab| cell(tab, tab == selected, cx)))
 }
 

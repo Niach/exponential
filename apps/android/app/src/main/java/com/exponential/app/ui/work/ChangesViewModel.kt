@@ -11,6 +11,7 @@ import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.PullRequestIssueEntity
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
+import com.exponential.app.domain.DiffViewed
 import com.exponential.app.domain.MergeFailure
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -22,7 +23,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 
@@ -72,6 +79,24 @@ class ChangesViewModel @AssistedInject constructor(
     private val _load = MutableStateFlow<ChangesLoadState>(ChangesLoadState.Loading)
     val load: StateFlow<ChangesLoadState> = _load
 
+    /** #EXP-2975: the reader's viewed marks over the loaded files. */
+    private val _marks = MutableStateFlow(DiffViewed.Marks())
+    val marks: StateFlow<DiffViewed.Marks> = _marks
+
+    /** A mark the server refused: the patch it names, whether it said viewed,
+     *  and why. */
+    data class MarkError(val key: String, val viewed: Boolean, val message: String)
+
+    private val _markError = MutableStateFlow<MarkError?>(null)
+    val markError: StateFlow<MarkError?> = _markError
+
+    /** One write at a time (a fair lock), so a mark and its undo land in the
+     *  order pressed. */
+    private val writes = Mutex()
+
+    /** The latest read; an older answer is dropped. */
+    private var readSeq = 0
+
     private val _merging = MutableStateFlow(false)
     val merging: StateFlow<Boolean> = _merging
     private val _closing = MutableStateFlow(false)
@@ -90,29 +115,73 @@ class ChangesViewModel @AssistedInject constructor(
 
     init {
         refresh()
+        // A push moves the PR's checks, a retarget its base.
+        viewModelScope.launch {
+            pullRequest.filterNotNull()
+                .map { Triple(it.base, it.state, it.checksState) }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { refresh() }
+        }
     }
 
+    /** Reads the files; the ones on show stay until the answer. */
     fun refresh() {
+        readSeq += 1
+        val read = readSeq
+        val known = _marks.value.settledMarks
         viewModelScope.launch {
-            _load.value = ChangesLoadState.Loading
             try {
                 val accountId = screenAccountId.value
                     ?: throw IllegalStateException("No active account")
-                val files = pullRequestsApi.files(accountId, pullRequestId).map { file ->
-                    PullFile(
-                        filename = file.path,
-                        status = "modified",
-                        additions = file.additions,
-                        deletions = file.deletions,
-                        patch = file.patch,
-                    )
-                }
-                _load.value = ChangesLoadState.Loaded(files)
+                val answer = pullRequestsApi.files(accountId, pullRequestId)
+                if (read != readSeq) return@launch
+                val rows = answer.files.map { DiffViewed.File(it.viewKey, it.viewed) }
+                _marks.update { it.loaded(rows, answer.complete, known) }
+                _load.value = ChangesLoadState.Loaded(
+                    answer.files.map { file ->
+                        PullFile(
+                            filename = file.path,
+                            status = "modified",
+                            additions = file.additions,
+                            deletions = file.deletions,
+                            patch = file.patch,
+                        )
+                    },
+                )
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
-                _load.value = ChangesLoadState.Failed(trpcErrorMessage(t, ""))
+                if (read == readSeq && _load.value !is ChangesLoadState.Loaded) {
+                    _load.value = ChangesLoadState.Failed(trpcErrorMessage(t, ""))
+                }
             }
         }
+    }
+
+    /** #EXP-2975: mark the file at [index] as viewed, or take the mark back. A
+     *  refusal puts it back and lands in [markError]. */
+    fun setViewed(index: Int, viewed: Boolean) {
+        _marks.value.files.getOrNull(index)?.key?.let { setViewed(it, viewed) }
+    }
+
+    /** By patch: a refused mark's Retry, however the list moved since. */
+    fun setViewed(key: String, viewed: Boolean) {
+        val accountId = screenAccountId.value ?: return
+        _marks.update { it.set(key, viewed) }
+        val id = _marks.value.lastId
+        viewModelScope.launch {
+            writes.withLock {
+                val failure = runCatching { pullRequestsApi.setFileViewed(accountId, pullRequestId, key, viewed) }
+                    .exceptionOrNull()
+                if (failure is CancellationException) throw failure
+                _marks.update { it.settled(key, id, saved = failure == null) }
+                if (failure != null) _markError.value = MarkError(key, viewed, trpcErrorMessage(failure, ""))
+            }
+        }
+    }
+
+    fun markErrorShown() {
+        _markError.value = null
     }
 
     /**

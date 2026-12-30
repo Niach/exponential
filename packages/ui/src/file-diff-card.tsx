@@ -36,6 +36,7 @@ import { conceptIcon } from "./icons.generated"
 // it CAPS and expands, so a 20k-line file never hard-freezes the tab.
 
 const ChevronDownGlyph = conceptIcon(`ui-chevron-down`)
+const ViewedGlyph = conceptIcon(`ui-success`)
 
 /** EXP-916: how far ahead of the viewport an OPEN card builds its rows. Every
  *  card of a review starts open, and a 60-file review would otherwise commit
@@ -131,6 +132,18 @@ const GRID_CLASS: Record<DiffDensity, string> = {
 
 const GUTTER_CLASS = `select-none pr-2 text-right tabular-nums text-diff-gutter-fg`
 
+/** #EXP-2975: the check a viewed file wears in place of its status letter. */
+export function FileViewedMark() {
+  return (
+    <ViewedGlyph
+      className="size-3 shrink-0 text-diff-add-fg"
+      role="img"
+      aria-label={contract.diffUi.viewed}
+      data-testid="file-viewed-mark"
+    />
+  )
+}
+
 /** EXP-916: a card without a patch. `pending` = the call is still running,
  *  `done` = it settled carrying none (a delete, a move, an edit that changed
  *  nothing), `failed` = the call itself failed. All three are header-only. */
@@ -145,6 +158,9 @@ export function FileDiffCard({
   state = `ready`,
   flush = false,
   eager = false,
+  viewed = false,
+  onMarkUnread,
+  footer,
   className,
 }: {
   file: DiffFile
@@ -165,6 +181,13 @@ export function FileDiffCard({
    *  wait — for the handful of short cards a transcript's edited-files card
    *  stacks, where the observer is pure overhead. */
   eager?: boolean
+  /** #EXP-2975 (fixtures/diff/viewed.json): the reader marked this patch as
+   *  viewed: the check leads the header, `Viewed` takes the counts' place
+   *  and a press on it takes the mark back. */
+  viewed?: boolean
+  onMarkUnread?: () => void
+  /** Under the open body (the review's `Viewed & next` row). */
+  footer?: ReactNode
   className?: string
 }) {
   const ready = state === `ready`
@@ -340,7 +363,7 @@ export function FileDiffCard({
             !isOpen && `border-b-transparent`
           )}
         >
-          <DiffStatusLetter status={file.status} />
+          {viewed ? <FileViewedMark /> : <DiffStatusLetter status={file.status} />}
           <DiffPath path={file.path} />
           {file.previousPath && (
             <span
@@ -353,8 +376,14 @@ export function FileDiffCard({
           <span className="ml-auto" />
           {/* A card with no patch has no counts to show — only what happened
               to the call that would have carried them. */}
-          {ready && (
+          {ready && !viewed && (
             <DiffCounts additions={file.additions} deletions={file.deletions} />
+          )}
+          {/* The room of the button below: a button can't sit in the trigger. */}
+          {viewed && (
+            <span aria-hidden className="invisible shrink-0 px-1.5">
+              {contract.diffUi.viewed}
+            </span>
           )}
           {state === `failed` && (
             <span className="shrink-0 text-caption">failed</span>
@@ -377,6 +406,20 @@ export function FileDiffCard({
             />
           )}
         </CollapsibleTrigger>
+        {viewed && (
+          <Button
+            variant="ghost"
+            size="xs"
+            // Before the chevron: `px-3` + its 14px + `gap-2`.
+            className="absolute inset-y-0 right-[34px] my-auto h-5 px-1.5 text-xs font-normal text-muted-foreground"
+            onClick={onMarkUnread}
+            title={contract.diffUi.markUnread}
+            aria-label={contract.diffUi.markUnread}
+            data-testid="file-diff-viewed"
+          >
+            {contract.diffUi.viewed}
+          </Button>
+        )}
       </div>
       <CollapsibleContent>
         {file.hunks.length > 0 ? (
@@ -415,6 +458,7 @@ export function FileDiffCard({
             {noHunksNote(file)}
           </div>
         )}
+        {footer}
       </CollapsibleContent>
     </Collapsible>
   )

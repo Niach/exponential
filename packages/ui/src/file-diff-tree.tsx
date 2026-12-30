@@ -6,6 +6,7 @@ import { diffFileTree, type DiffTreeNode } from "@exp/domain-contract/diff-tree"
 import { Button } from "./button"
 import { cn } from "./cn"
 import { DiffCounts, DiffStatusLetter } from "./diff-counts"
+import { FileViewedMark } from "./file-diff-card"
 import { conceptIcon } from "./icons.generated"
 import { SearchField } from "./search-field"
 
@@ -32,6 +33,7 @@ export function FileDiffTree({
   files,
   selected,
   onSelect,
+  viewed,
   flush = false,
   className,
 }: {
@@ -39,6 +41,8 @@ export function FileDiffTree({
   /** The path the caller is showing — highlighted in the list. */
   selected?: string | null
   onSelect: (path: string) => void
+  /** #EXP-2975: the reader's viewed marks, one per file. */
+  viewed?: readonly boolean[]
   /** EXP-916: no card chrome and the rows fill the height — the tree as
    *  a column (the Guide section page's tree), whose frame is the
    *  parent's. Default: a bordered card beside the diff. */
@@ -76,9 +80,13 @@ export function FileDiffTree({
               selected === node.path && `bg-glass-active`
             )}
           >
-            <DiffStatusLetter
-              status={files[node.index]?.status ?? `modified`}
-            />
+            {viewed?.[node.index] ? (
+              <FileViewedMark />
+            ) : (
+              <DiffStatusLetter
+                status={files[node.index]?.status ?? `modified`}
+              />
+            )}
             <span className="min-w-0 truncate font-mono">{node.name}</span>
             <span className="ml-auto" />
             <DiffCounts

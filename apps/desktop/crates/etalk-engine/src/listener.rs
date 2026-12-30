@@ -340,7 +340,8 @@ pub enum Mode {
     /// Push to talk: replies are refused while it runs.
     Listen,
     /// A call: replies play (barge-in stops them); `remote` ones stream.
-    Call { remote: bool },
+    /// `paced` = its replies leave at real time.
+    Call { remote: bool, paced: bool },
 }
 
 /// The Listen or Call the reader asked for and the listener has not ended
@@ -397,7 +398,7 @@ impl Listening {
         if current.is_some() {
             return false;
         }
-        *current = Some((id.to_string(), Mode::Call { remote: false }));
+        *current = Some((id.to_string(), Mode::Call { remote: false, paced: true }));
         true
     }
 
@@ -405,7 +406,7 @@ impl Listening {
     /// Listen from here on (false = it is not what runs).
     pub fn fall_back(&self, id: &str) -> bool {
         let mut current = self.lock();
-        if !matches!(&*current, Some((current, Mode::Call { remote: false })) if current == id) {
+        if !matches!(&*current, Some((current, Mode::Call { remote: false, .. })) if current == id) {
             return false;
         }
         *current = Some((id.to_string(), Mode::Listen));
@@ -414,7 +415,18 @@ impl Listening {
 
     /// NEW-55: the reader sent `Call { id, remote }`.
     pub fn begin_call(&self, id: &str, remote: bool) {
-        *self.lock() = Some((id.to_string(), Mode::Call { remote }));
+        *self.lock() = Some((id.to_string(), Mode::Call { remote, paced: true }));
+    }
+
+    /// #ARC-128: remote call `id` whose host holds the replies itself
+    /// ([`etalk::Request::Hear`]).
+    pub fn begin_hear(&self, id: &str) {
+        *self.lock() = Some((id.to_string(), Mode::Call { remote: true, paced: false }));
+    }
+
+    /// Whether a remote call's replies leave at real time.
+    pub fn paced(&self) -> bool {
+        !matches!(*self.lock(), Some((_, Mode::Call { paced: false, .. })))
     }
 
     /// `id` ended (heard, empty, failed, cancelled or replaced); a newer
@@ -443,14 +455,14 @@ impl Listening {
     /// #NEW-92: the id of the LOCAL call that runs, if one does.
     pub fn local_call(&self) -> Option<String> {
         match &*self.lock() {
-            Some((id, Mode::Call { remote: false })) => Some(id.clone()),
+            Some((id, Mode::Call { remote: false, .. })) => Some(id.clone()),
             _ => None,
         }
     }
 
     /// NEW-55: a remote call runs: replies stream as SpeechAudio.
     pub fn remote_call(&self) -> bool {
-        matches!(*self.lock(), Some((_, Mode::Call { remote: true })))
+        matches!(*self.lock(), Some((_, Mode::Call { remote: true, .. })))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<(String, Mode)>> {

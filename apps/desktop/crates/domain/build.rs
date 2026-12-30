@@ -29,7 +29,7 @@ const RUNTIME_KEYS: &[(&str, &[&str])] = &[
     // #EXP-2493 (P5a): the agent settings, dock and prompt group. Their
     // nested blocks carry test vectors too: `prune` drops every `*Cases` /
     // `cases` key and `$comment` below the kept keys.
-    ("agent-settings.json", &["fields", "copy", "testIds", "mcpRow", "assistant", "coordinator", "lead", "voice", "repository", "rotationAccounts"]),
+    ("agent-settings.json", &["fields", "copy", "testIds", "mcpRow", "listRow", "assistant", "coordinator", "lead", "voice", "repository", "rotationAccounts"]),
     ("dock.json", &["copy", "icons", "testIds", "stack", "sheet", "motion", "order", "autoOpenGraceMs"]),
     ("ask-dock.json", &["copy", "icons", "planOptions"]),
     ("schedule-picker.json", &["repeatValues", "dayOfMonthMax", "everyValues", "defaults", "copy", "testIds"]),
