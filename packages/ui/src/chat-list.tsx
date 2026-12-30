@@ -36,6 +36,7 @@ import { conceptIcon } from "./icons.generated"
 import { menuProps } from "./menu"
 import { SkeletonRows } from "./skeleton"
 import { WindowedList } from "@exponential_app/eui-react"
+import { useInk } from "./color-mode"
 
 /** #FEED-263: a row's wall as its word reads it (`chatRowWordText`). */
 export interface ChatWallWord {
@@ -581,7 +582,8 @@ export function AgentChatRowButton({
 /** An app's glyph (the web apps sidebar's `AppIcon`): its icon in its colour. */
 function AppChatGlyph({ icon, color }: { icon: string | null; color: string | null }) {
   const Icon = getAppIcon({ icon })
-  return <Icon className="size-6 shrink-0" style={{ color: color ?? undefined }} />
+  const ink = useInk()
+  return <Icon className="size-6 shrink-0" style={{ color: ink(color) ?? undefined }} />
 }
 
 /** #EXP-1733: the app rows' test id (chats.json `testIds.appRow`). */

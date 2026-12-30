@@ -52,6 +52,11 @@
       "screen": "ask"
     },
     {
+      "slot": "dock-right",
+      "app": "at-exponential-devices",
+      "screen": "arc"
+    },
+    {
       "slot": "desktop",
       "app": "at-exponential-devices",
       "screen": "devices"

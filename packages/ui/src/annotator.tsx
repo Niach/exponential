@@ -468,7 +468,7 @@ export function Annotator({
     <div
       ref={root}
       data-testid="annotator"
-      className={cn(`flex h-full min-h-0 w-full flex-col bg-black/95 text-foreground`, className)}
+      className={cn(`dark flex h-full min-h-0 w-full flex-col bg-black/95 text-foreground`, className)}
       onKeyDown={(event) => {
         if (event.key === `Escape`) {
           event.preventDefault()

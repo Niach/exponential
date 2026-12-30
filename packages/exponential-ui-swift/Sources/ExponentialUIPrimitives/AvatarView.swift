@@ -11,6 +11,9 @@ public enum AvatarFallback {
     /// the hash lands on).
     public static let palette: [RGBA] = ["#F87171", "#FB923C", "#FACC15", "#4ADE80", "#2DD4BF", "#60A5FA", "#A78BFA", "#F472B6"].map { RGBA(hex: $0)! }
 
+    /// The same hues where the surface is light: dark enough to read on white.
+    public static let paletteLight: [RGBA] = ["#B91C1C", "#9A3412", "#854D0E", "#166534", "#115E59", "#1D4ED8", "#6D28D9", "#9D174D"].map { RGBA(hex: $0)! }
+
     /// The hue's alpha in the fallback's fill.
     public static let fillAlpha: Double = 0.2
 
@@ -48,9 +51,9 @@ public enum AvatarFallback {
         return picked.isEmpty ? "?" : picked.uppercased()
     }
 
-    /// The fill and the letter colour for a seed (the same in both modes).
+    /// The fill and the letter colour for a seed; a light surface reads `paletteLight`.
     public static func tint(seed: String, dark: Bool = true) -> (fill: RGBA, ink: RGBA) {
-        let hue = palette[hueIndex(seed)]
+        let hue = (dark ? palette : paletteLight)[hueIndex(seed)]
         var fill = hue
         fill.a = fillAlpha
         return (fill, hue)

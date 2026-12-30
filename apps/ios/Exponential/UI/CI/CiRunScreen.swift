@@ -53,6 +53,9 @@ struct CiRunScreen: View {
     @State private var repository: String?
     /// Phones: drilled into the selected job (its Card alone).
     @State private var jobOpen = false
+    /// #EXP-2997: the log line asked for, of one job.
+    @State private var asked: (job: String, anchor: String)?
+    private var anchor: String? { asked.flatMap { $0.job == selected ? $0.anchor : nil } }
     /// #EXP-2724: a finished run's jobs from `ci.runJobs` (never in GRDB) and
     /// their runner devices' labels.
     @State private var readJobs: [CiJobEntity] = []
@@ -147,6 +150,7 @@ struct CiRunScreen: View {
         CiRunPage(
             model: model, selected: selected, log: shownLog, now: now, busy: busy, phone: phone, jobOpen: open,
             onSelect: { job in
+                asked = nil
                 picked = job
                 if phone { jobOpen = true }
             },
@@ -156,7 +160,13 @@ struct CiRunScreen: View {
             onOpenExternal: {
                 if let url = rows.run?.externalUrl.flatMap(URL.init(string:)) { openURL(url) }
             },
-            onOpenPr: openPullRequest
+            onOpenPr: openPullRequest,
+            anchor: anchor,
+            onGoToLine: { job, line in
+                asked = (job, CiRun.lineAnchor(line, current: anchor))
+                picked = job
+                if phone { jobOpen = true }
+            }
         )
     }
 
@@ -337,10 +347,13 @@ struct CiRunPage: View {
     var onOpenPr: (String) -> Void = { _ in }
     /// #EXP-2439: the jobs filter field's text.
     @State private var filter = ""
+    /// #EXP-2997: the selected job's log line asked for.
+    var anchor: String?
+    var onGoToLine: (_ job: String, _ line: Int) -> Void = { _, _ in }
 
     var body: some View {
         let tree = CiRunView.ciRunTree(
-            model, selected: selected, log: log, now: now, phone: phone, busy: busy, jobOpen: phone && jobOpen, filter: filter
+            model, selected: selected, log: log, now: now, phone: phone, busy: busy, jobOpen: phone && jobOpen, filter: filter, anchor: anchor
         )
         ScrollView {
             CiSurface(surfaceId: "ci-run-\(model.run.id)\(jobOpen ? "-job" : "")", tree: tree) { name, context, payload in
@@ -351,6 +364,9 @@ struct CiRunPage: View {
                     guard case let .string(job)? = context?["job"] else { return }
                     // Phones drill in on every press; wide, a new pick only.
                     if phone || job != selected { onSelect(job) }
+                case CiRunView.Events.goToLine:
+                    guard case let .string(job)? = context?["job"], case let .number(line)? = context?["line"] else { return }
+                    onGoToLine(job, Int(line))
                 case CiRunView.Events.graph:
                     // #EXP-2665: a JobGraph node picks its job (wide only).
                     guard case let .string(job)? = payload?["id"] ?? payload?["value"] else { return }

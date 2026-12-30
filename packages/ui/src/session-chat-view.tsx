@@ -2120,7 +2120,7 @@ export function ChannelMessageRow({
       <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-glass-row">
         {lead}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1 rounded-xl border border-glass-stroke-card bg-glass-row px-4 py-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 rounded-xl border border-glass-stroke-card bg-glass-group px-4 py-3">
         <div className="flex items-baseline gap-2">
           <span className="truncate text-sm font-semibold text-foreground">{name}</span>
           {time && <span className="shrink-0 text-xs text-muted-foreground">{time}</span>}

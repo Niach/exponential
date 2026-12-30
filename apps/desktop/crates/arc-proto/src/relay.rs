@@ -1,8 +1,9 @@
 //! The eNet relay envelope (phone ↔ runner, when the phone is not the
 //! endpoint): CBOR `{1: ARC ed25519_pk (bstr 32), 2: link kind (uint 2
 //! HANDSHAKE | 3 SEALED | 7 SEALED_AUDIO | 5 LOCAL | 6 DISPLAY), 3: bytes}`.
-//! The phone tags but can't read the sealed bytes; SEALED_AUDIO goes on the
-//! `call` channel (datagrams), everything else on `chat`. Key 4 `true`
+//! The phone tags but can't read the sealed bytes. The phone's SEALED_AUDIO
+//! goes on the `call` channel (datagrams), everything else on `chat`, also the
+//! runner's (#ARC-128: it has to arrive in order). Key 4 `true`
 //! (amendments 31) = the SEALED bytes are a screen.
 //!
 //! Amendments 7 (#ARC-3): a runner endpoint reaches the display too. DISPLAY
@@ -103,8 +104,9 @@ pub enum Direction {
 
 /// Whether the phone forwards this LOCAL message across the relay in
 /// `direction` (amendments 7): only `display.clear` to the ARC, and
-/// `display.refresh` and (#ARC-19) the ARC's `settings` snapshot to the
-/// endpoint, which speaks in its `lang` and `voice`.
+/// `display.refresh`, (#ARC-19) the ARC's `settings` snapshot and (#AOS-5)
+/// its `battery` to the endpoint, which speaks in its `lang` and `voice` and
+/// shows how full it is.
 pub fn forwards(local: &crate::local::Local, direction: Direction) -> bool {
     use crate::local::Local;
     matches!(
@@ -112,6 +114,7 @@ pub fn forwards(local: &crate::local::Local, direction: Direction) -> bool {
         (Local::DisplayClear, Direction::ToArc)
             | (Local::DisplayRefresh { .. }, Direction::ToEndpoint)
             | (Local::Settings(_), Direction::ToEndpoint)
+            | (Local::Battery { .. }, Direction::ToEndpoint)
     )
 }
 

@@ -1,8 +1,8 @@
 // @vitest-environment node
 // #EXP-2934 against the REAL migrated Postgres, the production auth config
 // and the real routes: removing a computer ends its sign-in and its keys, it
-// comes back only after a new sign-in, and the device that stays is never
-// signed out with it (#EXP-2919).
+// comes back only after a new sign-in, and the app it is removed in stays
+// signed in (#EXP-2919).
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { probeRealDb } from "@/test/real-db"
@@ -153,7 +153,7 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     expect((await heartbeat(id, again.token)).data).toMatchObject({ ok: true })
   })
 
-  it(`the leftover device of one computer goes, the remaining one stays signed in (#EXP-2919)`, async () => {
+  it(`the leftover device of one computer goes in its own app, which stays signed in (#EXP-2919)`, async () => {
     const me = await person()
     const shared = await signIn(me)
     const [app, service] = [box(), box()]
@@ -161,7 +161,7 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     await register(service, shared.token)
     const key = await mint(shared.token)
     const revoked = await install(me.userId, (await listed(me.userId, app))!)
-    expect((await remove(app, me.browser.token)).status).toBe(200)
+    expect((await remove(app, shared.token)).status).toBe(200)
     expect([await signInStands(shared.id), await keyStands(key.id), await revoked()]).toEqual([true, true, false])
     expect((await heartbeat(service, shared.token)).data).toMatchObject({ ok: true })
     // The leftover doesn't return on the same sign-in, and asking ends nothing.
@@ -173,6 +173,79 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     await remove(service, me.browser.token)
     expect([await signInStands(shared.id), await signInStands(later.id), await keyStands(key.id)]).toEqual([false, false, false])
   })
+
+  it(`removed from anywhere else, its sign-in ends though another device in use has it too`, async () => {
+    const me = await person()
+    const shared = await signIn(me)
+    const [gone, other] = [box(), box()]
+    await register(gone, shared.token)
+    await register(other, shared.token)
+    const key = await mint(shared.token)
+    const revoked = await install(me.userId, (await listed(me.userId, gone))!)
+    expect((await remove(gone, me.browser.token)).status).toBe(200)
+    expect([await signInStands(shared.id), await keyStands(key.id), await revoked()]).toEqual([false, false, true])
+    expect((await heartbeat(other, shared.token)).status).toBe(401)
+    // The other device is still listed and goes on after a new sign-in.
+    const again = await signIn(me)
+    expect((await register(other, again.token)).data).toMatchObject({ ok: true })
+    expect((await register(gone, again.token)).data).toMatchObject({ ok: true })
+  })
+
+  it(`only the sign-in that asks stays, and only beside a device in use`, async () => {
+    const me = await person()
+    const [asks, second] = [await signIn(me), await signIn(me)]
+    const [gone, other] = [box(), box()]
+    for (const { token } of [asks, second]) {
+      await register(gone, token)
+      await register(other, token)
+    }
+    await remove(gone, asks.token)
+    expect([await signInStands(asks.id), await signInStands(second.id)]).toEqual([true, false])
+    const last = box()
+    await register(last, asks.token)
+    await seen(other, 60 * 24)
+    await remove(last, asks.token)
+    expect(await signInStands(asks.id)).toBe(false)
+  })
+
+  it(`an install that registered again on a key made there ends too, at any depth`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const id = box()
+    await register(id, pc.token)
+    const key = await mint(pc.token, { purpose: `personal` })
+    const [under] = await db.insert(apikeys).values({ id: crypto.randomUUID(), configId: `default`, referenceId: me.userId, name: `Under`, key: randomBytes(16).toString(`hex`), mintedByKeyId: key.id, createdAt: new Date(), updatedAt: new Date() }).returning({ id: apikeys.id })
+    const [onKey, below, browsers] = [await install(me.userId, null, key.id), await install(me.userId, null, under!.id), await registerInstall(me.userId, me.browser.token)]
+    await remove(id, me.browser.token)
+    expect([await onKey(), await below(), await browsers()]).toEqual([true, true, false])
+    expect([await keyStands(key.id), await keyStands(under!.id)]).toEqual([false, false])
+  })
+
+  it(`a revoked key takes its installs along`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const key = await mint(pc.token, { purpose: `personal` })
+    const [onKey, onSignIn] = [await install(me.userId, null, key.id), await install(me.userId, null, pc.id)]
+    expect((await call(`users.revokePersonalApiKey`, { id: key.id }, me.browser.token)).status).toBe(200)
+    expect([await onKey(), await onSignIn(), await keyStands(key.id)]).toEqual([true, false, false])
+    // Only a key: a sign-in's id does nothing here.
+    expect((await call(`users.revokePersonalApiKey`, { id: pc.id }, me.browser.token)).status).toBe(200)
+    expect(await signInStands(pc.id)).toBe(true)
+  })
+
+  it(`any number of keys ends with the computer`, async () => {
+    const me = await person()
+    const pc = await signIn(me)
+    const id = box()
+    await register(id, pc.token)
+    await db.execute(sql`INSERT INTO apikeys (id, config_id, reference_id, name, key, minted_by_sign_in_id, enabled, rate_limit_enabled, request_count, created_at, updated_at)
+      SELECT gen_random_uuid()::text, 'default', ${me.userId}, 'Many', gen_random_uuid()::text, ${pc.id}, true, false, 0, now(), now() FROM generate_series(1, 40000)`)
+    await db.execute(sql`INSERT INTO device_sign_ins (user_id, device_id, sign_in_id)
+      SELECT ${me.userId}, ${id}, gen_random_uuid()::text FROM generate_series(1, 70000)`)
+    expect((await remove(id, me.browser.token)).status).toBe(200)
+    expect(await signInStands(pc.id)).toBe(false)
+    expect(await db.$count(apikeys, eq(apikeys.referenceId, me.userId))).toBe(0)
+  }, 30_000)
 
   it(`the computer itself goes while its leftover is still listed: signed out all the same`, async () => {
     const me = await person()
@@ -202,7 +275,7 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     expect(await signInStands(shared.id)).toBe(false)
   })
 
-  it(`the leftover goes while the computer is off: the sign-in waits for it`, async () => {
+  it(`the leftover goes before the computer's service is back: the sign-in waits for it`, async () => {
     const me = await person()
     const shared = await signIn(me)
     const [leftover, computer] = [box(), box()]
@@ -211,7 +284,7 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     // Both off for a day; the app's last beat a little after the service's.
     await seen(leftover, 60 * 24 - 5)
     await seen(computer, 60 * 24)
-    await remove(leftover, me.browser.token)
+    await remove(leftover, shared.token)
     expect(await signInStands(shared.id)).toBe(true)
     // Back on, the old app asks before the service does.
     expect((await register(leftover, shared.token)).data).toMatchObject({ ok: false, removed: true })
@@ -264,7 +337,7 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     const [one, two] = [box(), box()]
     await register(one, pc.token)
     await register(two, pc.token)
-    const answers = await Promise.all([one, two].map((id) => remove(id, me.browser.token)))
+    const answers = await Promise.all([one, two].map((id) => remove(id, pc.token)))
     expect(answers.map((answer) => answer.status)).toEqual([200, 200])
     expect(await signInStands(pc.id)).toBe(false)
   })
@@ -276,7 +349,7 @@ describe.skipIf(!ready.ok)(`removing a computer`, () => {
     await register(from, app.token)
     await register(into, service.token)
     await db.transaction((tx) => noteMergedSignInInTx(tx, me.userId, [from, into], app.id))
-    await remove(from, me.browser.token)
+    await remove(from, app.token)
     expect(await signInStands(app.id)).toBe(true)
     await remove(into, me.browser.token)
     expect([await signInStands(app.id), await signInStands(service.id)]).toEqual([false, false])

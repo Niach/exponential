@@ -1,6 +1,6 @@
 import { boardForSlug } from "@exp/domain-contract/renames"
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent, type SVGProps } from "react"
-import { AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog, useAnnotateTarget, useIsMobile } from "@exp/ui"
+import { AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog, useAnnotateTarget, useIsMobile, useInk } from "@exp/ui"
 import type { HostPlugin, IconComponent } from "@exponential_app/eui-react"
 import type { MarkdownOptions, TextLinkSegment } from "@exponential_app/eui/web"
 import type { IconName } from "@exp/icons"
@@ -246,7 +246,10 @@ function statusIcon(name: string): IconComponent | undefined {
     const [, icon, color] = name.split(`|`)
     const Glyph = ((ICON_COMPONENTS[icon as IconName] as IconComponent | undefined) ?? appIcon(icon!)) as ComponentType<SVGProps<SVGSVGElement>> | undefined
     if (!Glyph) return undefined
-    hit = (props) => <Glyph {...props} style={{ ...props.style, color }} />
+    hit = function StatusInkGlyph(props) {
+      const ink = useInk()
+      return <Glyph {...props} style={{ ...props.style, color: ink(color) }} />
+    }
     statusIcons.set(name, hit)
   }
   return hit

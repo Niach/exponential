@@ -84,7 +84,7 @@ function Header({ mark, watermark }: { mark: string; watermark: string }) {
         style={{ position: `absolute`, right: `-160px`, top: `-60px`, opacity: 0.07 }}
       />
       <div style={{ display: `flex`, alignItems: `center`, gap: `28px` }}>
-        <img src={mark} width={84} height={84} style={{ borderRadius: `9999px` }} />
+        <img src={mark} width={84} height={84} />
         <span style={{ fontSize: `76px`, fontWeight: 700, color: FG, letterSpacing: `-0.03em` }}>
           The next generation dev platform
         </span>
@@ -175,7 +175,7 @@ function CardPanel({ copy, shot, mark }: { copy: Card; shot: string; mark: strin
           padding: `56px 80px 14px`,
         }}
       >
-        <img src={mark} width={56} height={56} style={{ borderRadius: `9999px` }} />
+        <img src={mark} width={56} height={56} />
         <span style={{ fontSize: `58px`, fontWeight: 700, color: FG, letterSpacing: `-0.03em` }}>
           {copy.headline}
         </span>

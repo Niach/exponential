@@ -10,7 +10,7 @@ import {
   type HostPlugin,
   type SurfaceActionEvent,
 } from "@exponential_app/eui-react"
-import { getDeviceIconName, useIsMobile } from "@exp/ui"
+import { getDeviceIconName, useColorMode, useIsMobile } from "@exp/ui"
 import {
   SETTINGS_DIALOG_FRAME,
   SETTINGS_DIALOG_PAGES,
@@ -567,5 +567,5 @@ function SettingsSurface({ tree, query, onAction }: { tree: NestedNode; query: s
   )
   // `settings-dialog-surface` (styles.css): the overlay layer at z-50, the
   // app overlays' tier, so opening order (the <body> portal above) decides.
-  return <ExponentialSurface surface={surface} host={host} theme={DEFAULT_THEME_ID} mode="dark" extensions={EXTENSIONS} width={width} className="settings-dialog-surface" />
+  return <ExponentialSurface surface={surface} host={host} theme={DEFAULT_THEME_ID} mode={useColorMode()} extensions={EXTENSIONS} width={width} className="settings-dialog-surface" />
 }

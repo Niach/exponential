@@ -124,6 +124,7 @@ impl Hub {
 
     /// `phone`'s connection closed: its ARCs' sessions are kept.
     pub(super) fn phone_away(&mut self, phone: &str, now: Instant) {
+        self.batteries.retain(|_, (via, _)| via != phone);
         for arc in self.arcs_via(phone) {
             let c = self.arcs.get_mut(&arc).expect("just listed");
             if c.session.is_sealed() {
@@ -214,6 +215,7 @@ impl Hub {
     pub(super) fn end_session(&mut self, arc: [u8; 32], why: &str) {
         log::warn!("arc: the session of ARC {} is over: {why}", &hex(&arc)[..8]);
         self.arcs.remove(&arc);
+        self.batteries.remove(&arc);
         self.display.away(&arc);
         // Later words of the agent are for nobody.
         if let Some(asked) = self.asked.as_mut().filter(|a| a.arc == arc) {
@@ -444,6 +446,8 @@ impl Hub {
             flushed: false,
             tts: None,
             speaking_sent: false,
+            path: None,
+            path_changes: 0,
             spoken: false,
             voiced: None,
             work: None,

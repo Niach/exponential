@@ -16,11 +16,19 @@ pub struct Here {
     pub arcs: BTreeMap<String, String>,
     /// Their names (device key, hex), as the person's devices have them.
     pub names: BTreeMap<String, String>,
+    /// How full they are (device key, hex), of those that said it.
+    pub batteries: BTreeMap<String, Battery>,
     /// The phone signs this computer in (#ARC-44): `None` = it doesn't, or
     /// it did.
     pub link: Option<Link>,
     /// When the agent last answered (unix s).
     pub answered: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Battery {
+    pub pct: u8,
+    pub charging: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

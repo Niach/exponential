@@ -18,7 +18,7 @@ export interface PlaceGlyph {
   color?: string
 }
 
-const PLACE = `inline-flex h-7 w-full min-w-0 cursor-pointer items-center justify-center gap-1 rounded-[0.5625rem] px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none transition-colors duration-standard ease-standard hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 data-[selected]:bg-white/[0.055] data-[selected]:text-foreground`
+const PLACE = `inline-flex h-7 w-full min-w-0 cursor-pointer items-center justify-center gap-1 rounded-[0.5625rem] px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none transition-colors duration-standard ease-standard hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 data-[selected]:bg-black/[0.055] dark:data-[selected]:bg-white/[0.055] data-[selected]:text-foreground`
 
 function Glyph({ glyph }: { glyph: PlaceGlyph }) {
   const Icon = (genuiTabIcons as (name: string) => ElementType | undefined)(glyph.icon)

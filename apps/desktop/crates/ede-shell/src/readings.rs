@@ -50,6 +50,7 @@ enum Ask {
     Color(String),
     Agent,
     Devices,
+    Arc,
 }
 
 impl Ask {
@@ -66,6 +67,7 @@ impl Ask {
             "color" => Some(Ask::Color(param("placement"))),
             "agent" => Some(Ask::Agent),
             "devices" => Some(Ask::Devices),
+            "arc" => Some(Ask::Arc),
             _ => None,
         }
     }
@@ -151,12 +153,13 @@ impl System {
             Ask::Color(placement) => feed::color(self.colors.get(&(app.to_string(), placement.clone())).copied()),
             Ask::Agent => self.computer.agent_reading(),
             Ask::Devices => self.computer.devices_reading(),
+            Ask::Arc => self.computer.arc_reading(),
         }
     }
 
-    /// Does a widget on screen show the agent or the devices?
+    /// Does a widget on screen show the agent, the devices or the ARC?
     pub fn computer_shown(&self) -> bool {
-        self.bound.iter().any(|b| matches!(b.ask, Ask::Agent | Ask::Devices))
+        self.bound.iter().any(|b| matches!(b.ask, Ask::Agent | Ask::Devices | Ask::Arc))
     }
 
     pub fn computer(&self) -> &Computer {

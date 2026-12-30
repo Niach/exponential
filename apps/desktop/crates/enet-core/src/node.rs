@@ -334,6 +334,14 @@ impl Node {
     pub async fn send_chat(&self, peer: EndpointId, body: Vec<u8>) -> Result<ChatMessage> {
         chat::send(&self.shared, peer, body).await
     }
+    /// Several chat messages in this order, in one round trip (#ARC-128: for
+    /// what [`Node::send_chat`], one at a time, is too slow for). `arrived`
+    /// counts those the peer acknowledged, while they are under way too.
+    /// `Ok(false)` = the link broke before the last one: the rest may be sent
+    /// again. Nothing is sent twice by itself.
+    pub async fn send_chat_run(&self, peer: EndpointId, bodies: &[Vec<u8>], arrived: &std::sync::atomic::AtomicUsize) -> Result<bool> {
+        chat::send_run(&self.shared, peer, bodies, arrived).await
+    }
 
     /// The path our chat link to `peer` runs on right now (`None` = no
     /// live link yet).

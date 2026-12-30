@@ -1121,6 +1121,18 @@ fn cbor() -> Value {
             Kind::Local,
             lb(refresh_icons()),
         ),
+        plain(
+            "battery",
+            Direction::ToEndpoint,
+            Kind::Local,
+            lb(Local::Battery { pct: 87, charging: false }),
+        ),
+        plain(
+            "dropped_battery_to_arc",
+            Direction::ToArc,
+            Kind::Local,
+            lb(Local::Battery { pct: 87, charging: false }),
+        ),
         // The phone judges nothing: also this body goes on unchanged.
         plain(
             "display_refresh_screen_invalid",

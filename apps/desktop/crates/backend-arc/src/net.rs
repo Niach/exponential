@@ -1,27 +1,26 @@
 //! The worker's eNet side: this runner's node in the user's registry space
 //! (`RegistryNode::join`: the access list follows the user's devices, so
 //! only the user's phones reach it), the phones' relay envelopes in and the
-//! hub's messages out (`chat` for everything but SEALED_AUDIO, which rides
-//! the `call` channel's datagrams).
+//! hub's messages out.
+//!
+//! #ARC-128: speech goes out on `chat` like everything else. On the `call`
+//! channel's datagrams it got lost or overtook itself, and neither the phone
+//! nor the ARC puts it back in order. The mic's sound still comes in on the
+//! call, which the phone rings.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use arc_proto::noise::HandshakePayload;
-use arc_proto::relay::Channel;
 use device_registry::{Caps, Change, DeviceKind, Registry, RegistryNode};
-use enet_core::{CallId, EndpointId, Event, Node};
-use tokio::sync::Mutex;
+use enet_core::{CallId, EndpointId, Event, Node, PathKind};
 
-use crate::hub::{Input, Output};
+use crate::hub::Input;
+use crate::outbox::Went;
 use crate::session::Trust;
-
-/// Audio frames kept while a call rings: 5 s of 20 ms frames. Speech goes out
-/// 3 s ahead (`arc_audio::TTS_LEAD`), 150 of them at once, and the start of
-/// the sentence must not be lost (#ARC-59).
-const MAX_PENDING_FRAMES: usize = 250;
 
 /// The registry as the Noise trust callback: the ARC's handshake cert must
 /// be a current, unrevoked device of this user with cap `remote`.
@@ -38,6 +37,14 @@ impl Trust for RegistryTrust {
 
     fn is_phone(&self, endpoint: &str) -> bool {
         self.0.with(|r| is_phone(r, endpoint))
+    }
+
+    fn path(&self, endpoint: &str) -> Option<&'static str> {
+        let id = EndpointId::from_str(endpoint).ok()?;
+        self.0.node().path_kind(&id).map(|path| match path {
+            PathKind::Direct => "direct",
+            PathKind::IrohRelay => "relay",
+        })
     }
 }
 
@@ -64,14 +71,6 @@ fn is_phone(registry: &Registry, endpoint: &str) -> bool {
     cert.is_ok_and(|cert| cert.kind == DeviceKind::Phone)
 }
 
-#[derive(Default)]
-struct CallSlot {
-    id: Option<CallId>,
-    accepted: bool,
-    ringing: bool,
-    pending: VecDeque<Vec<u8>>,
-}
-
 /// How long a phone that comes back may take to hand over its device list:
 /// the ARC waits 3 s for its `pong`.
 const LIST_WAIT: Duration = Duration::from_secs(2);
@@ -86,12 +85,12 @@ struct Returning {
     fetches: u64,
 }
 
-/// The node, its registry space and one call per phone.
+/// The node, its registry space and each phone's call (its mic).
 pub struct Net {
     node: Arc<Node>,
     registry: Arc<RegistryNode>,
-    calls: Mutex<HashMap<EndpointId, CallSlot>>,
-    returning: std::sync::Mutex<Returning>,
+    calls: Mutex<HashMap<EndpointId, CallId>>,
+    returning: Mutex<Returning>,
 }
 
 impl Net {
@@ -164,25 +163,12 @@ impl Net {
             Event::CallIncoming { call, from } => {
                 // Only the user's devices get here (the access list); a
                 // phone rings us with its first audio.
-                let mut calls = self.calls.lock().await;
-                let slot = calls.entry(from).or_default();
-                if let Some(old) = slot.id.replace(call) {
-                    if old != call {
-                        let _ = self.node.hang_up(old);
-                    }
+                let old = self.calls.lock().expect("calls lock").insert(from, call);
+                if let Some(old) = old.filter(|old| *old != call) {
+                    let _ = self.node.hang_up(old);
                 }
-                if self.node.accept_call(call).await.is_ok() {
-                    slot.accepted = true;
-                    slot.ringing = false;
-                    self.flush(slot).await;
-                }
-            }
-            Event::CallAccepted { call } => {
-                let mut calls = self.calls.lock().await;
-                if let Some(slot) = calls.values_mut().find(|s| s.id == Some(call)) {
-                    slot.accepted = true;
-                    slot.ringing = false;
-                    self.flush(slot).await;
+                if let Err(e) = self.node.accept_call(call).await {
+                    log::debug!("arc: call from {from}: {e}");
                 }
             }
             Event::CallFrame { call, data, .. } => {
@@ -191,7 +177,7 @@ impl Net {
                 }
             }
             Event::CallEnded { call, .. } => {
-                self.calls.lock().await.retain(|_, s| s.id != Some(call));
+                self.calls.lock().expect("calls lock").retain(|_, id| *id != call);
             }
             Event::PeerDisconnected { peer } => {
                 {
@@ -251,61 +237,19 @@ impl Net {
         });
     }
 
-    async fn flush(&self, slot: &mut CallSlot) {
-        let Some(id) = slot.id else { return };
-        while let Some(f) = slot.pending.pop_front() {
-            if self.node.send_frame(id, &f).await.is_err() {
-                break;
-            }
-        }
-    }
-
-    /// `phone` is gone: a call that still rang there is over.
-    pub async fn forget(&self, phone: &str) {
-        if let Ok(peer) = EndpointId::from_str(phone) {
-            self.calls.lock().await.remove(&peer);
-        }
-    }
-
-    /// One hub output; `false` = a chat message the phone did not get.
-    pub async fn send(&self, out: Output) -> bool {
-        let Output::Send { to, channel, bytes } = out;
-        let Ok(peer) = EndpointId::from_str(&to) else {
+    /// The hub's messages to one phone, in order; `arrived` counts them.
+    pub async fn send(&self, to: &str, run: &[Vec<u8>], arrived: &AtomicUsize) -> Went {
+        let Ok(peer) = EndpointId::from_str(to) else {
             log::warn!("arc: bad peer id {to}");
-            return true;
+            return Went::Nowhere;
         };
-        match channel {
-            Channel::Chat => {
-                if let Err(e) = self.node.send_chat(peer, bytes).await {
-                    log::debug!("arc: chat to {to}: {e}");
-                    return false;
-                }
-            }
-            Channel::Call => {
-                let mut calls = self.calls.lock().await;
-                let slot = calls.entry(peer).or_default();
-                if let (Some(id), true) = (slot.id, slot.accepted) {
-                    if self.node.send_frame(id, &bytes).await.is_ok() {
-                        return true;
-                    }
-                    *slot = CallSlot::default();
-                }
-                if slot.pending.len() == MAX_PENDING_FRAMES {
-                    slot.pending.pop_front();
-                }
-                slot.pending.push_back(bytes);
-                if !slot.ringing {
-                    slot.ringing = true;
-                    match self.node.start_call(peer).await {
-                        Ok(id) => slot.id = Some(id),
-                        Err(e) => {
-                            slot.ringing = false;
-                            log::debug!("arc: call {to}: {e}");
-                        }
-                    }
-                }
+        match self.node.send_chat_run(peer, run, arrived).await {
+            Ok(true) => Went::All,
+            Ok(false) => Went::Cut,
+            Err(e) => {
+                log::debug!("arc: chat to {to}: {e}");
+                Went::Nowhere
             }
         }
-        true
     }
 }
