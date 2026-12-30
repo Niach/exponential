@@ -60,5 +60,15 @@ class AppIconCountTest {
         }
         assertEquals(8, opened)
         assertEquals(null, slot)
+        // Opened and hidden again while one count ran: its number is an old one.
+        front = false
+        val badge = process()
+        runBlocking {
+            badge.count(listOf("a"), { front }) {
+                badge.forget()
+                AppIconCount.Read(8, true)
+            }
+        }
+        assertEquals(null, slot)
     }
 }

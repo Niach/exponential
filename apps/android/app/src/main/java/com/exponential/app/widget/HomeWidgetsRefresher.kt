@@ -207,21 +207,26 @@ class HomeWidgetsRefresher @Inject constructor(
 
     private val hiddenRead = Mutex()
 
+    /** Whether [readHidden]'s data has the issues (a Board or My issues widget placed later needs them). */
+    private var hiddenIssues = false
+
     /**
      * #ERR-59: the data in a process that was never on screen: nothing synced
      * since the app was open, so only the sessions the last read found waiting
      * are read and opened, and the issues only for a widget that lists them.
      */
     private suspend fun readHidden() = hiddenRead.withLock {
-        if (AppFront.shown.value || data.value != null) return@withLock
-        val accounts = auth.accounts.value.filter { it.token != null }
-        SealedKeys.preload(treeKeys.vault, accounts.map { it.id })
+        if (AppFront.shown.value) return@withLock
         val manager = AppWidgetManager.getInstance(context)
         val listsIssues = listOf(HomeWidgetKind.Board, HomeWidgetKind.MyIssues)
             .any { manager.getAppWidgetIds(ComponentName(context, it.providerClass())).isNotEmpty() }
+        if (data.value != null && (hiddenIssues || !listsIssues)) return@withLock
+        val accounts = auth.accounts.value.filter { it.token != null }
+        SealedKeys.preload(treeKeys.vault, accounts.map { it.id })
         val read = mergeWidgetData(accounts.map { hiddenData(it.id, it.userId, listsIssues) })
         if (AppFront.shown.value) return@withLock
         data.value = read
+        hiddenIssues = listsIssues
         drawAll()
     }
 
@@ -342,8 +347,11 @@ class HomeWidgetsRefresher @Inject constructor(
         refreshPlaced()
         scope.launch {
             try {
-                if (!AppFront.shown.value) scope.launch { runCatching { readHidden() } }
-                withTimeoutOrNull(FIRST_READ_MS) { data.first { it != null } }
+                val hidden = if (AppFront.shown.value) null else scope.launch { runCatching { readHidden() } }
+                withTimeoutOrNull(FIRST_READ_MS) {
+                    hidden?.join()
+                    data.first { it != null }
+                }
                 draw(kind, ids)
             } finally {
                 done()

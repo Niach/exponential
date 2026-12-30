@@ -13,6 +13,8 @@ internal class AppIconCount(private val load: () -> String?, private val save: (
     class Read(val number: Int, val whole: Boolean)
 
     private val lock = Mutex()
+    private val slot = Any()
+    private var opened = 0
 
     suspend fun count(accounts: List<String>, inFront: () -> Boolean, read: suspend () -> Read): Int {
         if (inFront()) return read().number
@@ -20,12 +22,16 @@ internal class AppIconCount(private val load: () -> String?, private val save: (
             val key = accounts.sorted().joinToString(",") + "="
             val kept = load()?.takeIf { it.startsWith(key) }?.removePrefix(key)?.toIntOrNull()
             if (kept != null) return@withLock kept
+            val before = synchronized(slot) { opened }
             val now = read()
-            // Opened meanwhile: the rows change again.
-            if (now.whole && !inFront()) save("$key${now.number}")
+            // Opened meanwhile (hidden again or not): the rows changed.
+            synchronized(slot) { if (now.whole && !inFront() && opened == before) save("$key${now.number}") }
             now.number
         }
     }
 
-    fun forget() = save(null)
+    fun forget() = synchronized(slot) {
+        opened++
+        save(null)
+    }
 }

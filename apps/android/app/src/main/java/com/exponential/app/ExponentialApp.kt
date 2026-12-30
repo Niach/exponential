@@ -134,9 +134,9 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 // #ERR-59: what was kept for the hidden app is over: rows change now.
-                appIconBadge.forget()
                 homeWidgetsRefresher.forget()
                 AppFront.set(true)
+                appIconBadge.forget()
                 // Order matters and must stay this way (EXP-656): setForeground
                 // stamps lastKickAt, which the steer store fans out to its
                 // connections, and setForeground(true) below then calls
