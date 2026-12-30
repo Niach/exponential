@@ -36,7 +36,7 @@
 //! (`Screen::Chat`) the moment the send answers, a dialog closes and lands
 //! its opener there.
 //!
-//! FEED-100: the page wears the DAWN — the faint brand mark's top half over
+//! FEED-100: the page wears the DAWN — the faint brand mark over
 //! the composer — and nothing else of its own: no greeting, no history
 //! button. While the team has no board the Getting started block follows
 //! the composer.
@@ -101,23 +101,15 @@ const HEADLINE_GAP_Y: f32 = 6.;
 /// EXP-1551 (web subject-chips.tsx `max-w-[20rem]`): a subject chip's cap.
 const SUBJECT_CHIP_MAX_W: f32 = 320.;
 
-/// FEED-100 (EXP-1249's mark, restored): the DAWN above the page's composer
-/// column — the brand mark's edge, the half of it that shows (a clip of half
-/// its height, the logo aligned to the clip's top) and its ink (the
-/// foreground at ~2.5%). It stands on the card, no gap (EXP-1314); every
-/// client draws the same (web `HomeDawn`, iOS `HomeDawn`, Android
-/// `AgentHomeDawn`).
-const PAGE_MARK_SIZE: f32 = 440.;
+/// FEED-100, #EXP-3002: the DAWN above the page's composer column: the whole
+/// brand mark, its ink (the foreground at 2.5%), the clear space under it and
+/// the band it stands in (web `HomeDawn` draws the same).
+const PAGE_MARK_SIZE: f32 = 160.;
 const PAGE_MARK_ALPHA: f32 = 0.025;
-/// The share of the mark's height the dawn shows (its top half).
-const PAGE_MARK_SHOWN: f32 = 0.5;
-
-/// #LOGS-5: start the dawn mark's raster at app start (see `dawn_mark`).
-pub(crate) fn warm_dawn(cx: &App) {
-    crate::dawn_mark::warm(PAGE_MARK_SIZE, PAGE_MARK_SHOWN, cx);
-}
-/// How many slices the half mark's fade is painted in (gpui has no mask).
-const PAGE_MARK_FADE_STEPS: usize = 12;
+const PAGE_MARK_CLEAR: f32 = 28.;
+const PAGE_MARK_BAND: f32 = 220.;
+/// A window too short for the band drops the mark, never clips it.
+const PAGE_MARK_MIN_WINDOW_H: f32 = 600.;
 
 /// EXP-1249: the composer "+" menu's words (web `launch-composer.tsx`'s
 /// menu, the styleguide `menu` entry's composer specimen).
@@ -3396,9 +3388,8 @@ impl ChatScreenView {
                     .gap_6()
                     .min_h_full()
                     .justify_center()
-                    // EXP-1314: the dawn stands ON the card (its fade ends
-                    // at the card's top edge), so no gap between the two.
-                    .child(v_flex().w_full().items_center().child(dawn(cx)).child(column))
+                    // The dawn's band ends at the card's top edge.
+                    .child(v_flex().w_full().items_center().children(dawn(window, cx)).child(column))
                     // #EXP-1860: clear of the Assistant FAB (web `PAGE_END_CLEARANCE`).
                     .child(crate::assistant_fab::page_end(window, cx)),
             ))
@@ -3475,48 +3466,24 @@ impl ChatScreenView {
     }
 }
 
-/// FEED-100 — the DAWN: the faint brand mark's TOP HALF above the card, the
-/// page only (never the dialog), with no hitbox so it never takes a click.
-/// The half FADES out toward the card (solid for its top third, transparent
-/// at the clip's bottom edge): gpui paints no alpha mask, so the clip is
-/// [`PAGE_MARK_FADE_STEPS`] horizontal slices, each the icon offset up by
-/// its row and inked a step fainter (web's `mask-image: linear-gradient(
-/// black 33%, transparent)`).
-pub(crate) fn dawn(cx: &App) -> AnyElement {
-    let slice_h = PAGE_MARK_SIZE * PAGE_MARK_SHOWN / PAGE_MARK_FADE_STEPS as f32;
-    let foreground = cx.theme().foreground;
-    v_flex()
-        .id(home_greeting::TEST_ID_MARK)
-        .w(px(PAGE_MARK_SIZE))
-        .max_w_full()
-        .flex_shrink_0()
-        .overflow_hidden()
-        .children((0..PAGE_MARK_FADE_STEPS).map(|row| {
-            let top = (row as f32 + 0.5) / PAGE_MARK_FADE_STEPS as f32;
-            let fade = ((1. - top) / (1. - 0.33)).clamp(0., 1.);
-            div()
-                .w_full()
-                .h(px(slice_h))
-                .flex_shrink_0()
-                .overflow_hidden()
-                .flex()
-                .justify_center()
-                .items_start()
-                .child({
-                    // #LOGS-5: the logo `Icon`'s box, its tile rasterized off the main thread.
-                    let color = foreground.opacity(PAGE_MARK_ALPHA * fade);
-                    gpui::canvas(
-                        |_, _, _| (),
-                        move |bounds, (), window, cx| {
-                            crate::dawn_mark::paint(bounds, color, PAGE_MARK_SHOWN, window, cx)
-                        },
-                    )
-                    .size(px(PAGE_MARK_SIZE))
-                    .flex_shrink_0()
-                    .mt(px(-(row as f32) * slice_h))
-                })
-        }))
-        .into_any_element()
+/// FEED-100, #EXP-3002: the DAWN, the faint whole brand mark above the card,
+/// the page only (never the dialog), with no hitbox so it never takes a click.
+pub(crate) fn dawn(window: &Window, cx: &App) -> Option<AnyElement> {
+    if window.viewport_size().height <= px(PAGE_MARK_MIN_WINDOW_H) {
+        return None;
+    }
+    let ink = cx.theme().foreground.opacity(PAGE_MARK_ALPHA);
+    Some(
+        div()
+            .id(home_greeting::TEST_ID_MARK)
+            .h(px(PAGE_MARK_BAND))
+            .pb(px(PAGE_MARK_CLEAR))
+            .flex_shrink_0()
+            .flex()
+            .items_end()
+            .child(Icon::from(crate::icons::ExpIcon::Logo).size(px(PAGE_MARK_SIZE)).text_color(ink))
+            .into_any_element(),
+    )
 }
 
 /// EXP-1037 — the composer that is currently open in a dialog window. WEAK:

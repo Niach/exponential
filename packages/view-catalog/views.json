@@ -1152,7 +1152,7 @@
       "id": "chat",
       "group": "coding",
       "title": "Agent",
-      "blurb": "The Agent page, HOME on every client (EXP-1253): the dawn (EXP-1293: the big Exponential mark's top half, no greeting) over the agent row and the composer (the ONE launcher), empty here, a free prompt bound to no issue that needs no repository; nothing renders under the options line (no Recent, no suggestion rows, no watermark); what is RUNNING is a section of the sidebar.",
+      "blurb": "The Agent page, HOME on every client (EXP-1253): the dawn (EXP-1293: the faint Exponential mark, no greeting) over the agent row and the composer (the ONE launcher), empty here, a free prompt bound to no issue that needs no repository; nothing renders under the options line (no Recent, no suggestion rows, no watermark); what is RUNNING is a section of the sidebar.",
       "order": 4,
       "web": {
         "route": "/home",
@@ -1194,7 +1194,7 @@
       "id": "agent-home",
       "group": "coding",
       "title": "Agent home",
-      "blurb": "Where every client lands (EXP-1253, composer-home.json): the dawn (EXP-1293: the big Exponential mark's top half, no greeting line), the agent row, “What do you want to build?” in the composer, and nothing under the options line: recent sessions live behind the history button and the Agent › Recent sidebar.",
+      "blurb": "Where every client lands (EXP-1253, composer-home.json): the dawn (EXP-1293: the faint Exponential mark, no greeting line), the agent row, “What do you want to build?” in the composer, and nothing under the options line: recent sessions live behind the history button and the Agent › Recent sidebar.",
       "order": 3,
       "web": {
         "route": "/home",

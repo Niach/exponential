@@ -64,7 +64,6 @@ mod chat_list;
 mod chat_tab_transcript;
 mod chat_window;
 mod chat_screen;
-mod dawn_mark;
 mod duty_cycle;
 mod tab_probe;
 pub mod coding_flow;
@@ -470,8 +469,6 @@ pub fn init(cx: &mut App) {
     eui_gpui::view::init(cx);
     // #EXP-2700: Tab walks the window's tab stops with nothing focused.
     window_tab::init(cx);
-    // #LOGS-5: Home is the landing screen; its dawn mark rasters meanwhile.
-    chat_screen::warm_dawn(cx);
     // #LOGS-6: the fonts an issue page shapes load off the main thread.
     font_warm::warm(cx);
     // Session 58cb32df: every motion token honours the OS's Reduce Motion.
