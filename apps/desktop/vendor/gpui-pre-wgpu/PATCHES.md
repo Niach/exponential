@@ -1,4 +1,4 @@
-# Vendored gpui-pre-wgpu (Exponential patches, #EDE-65, #VAPP-166, #EDE-155, #EDE-237, #EXP-2211, #PERF-17, #EXP-2629, #EXP-2555)
+# Vendored gpui-pre-wgpu (Exponential patches, #EDE-65, #VAPP-166, #EDE-155, #EDE-237, #EXP-2211, #PERF-17, #EXP-2629, #EXP-2555, #ERR-62)
 
 Source: the `gpui-pre-wgpu` crate 0.3.11 as published on crates.io, a
 snapshot of the `gpui_wgpu` crate (`crates/gpui_wgpu`) of
@@ -233,3 +233,24 @@ Marked `Exponential patch (DESKTOP-2)` in `src/wgpu_renderer.rs` and
   `Occluded`, so the window can present the scene again later
   (vendor/gpui-pre-linux/PATCHES.md, "A draw never waits for a surface
   image").
+
+## ERR-62: a texture the driver could not make is not kept
+
+Marked `Exponential patch (#ERR-62)` in `src/damage.rs`,
+`src/wgpu_renderer.rs` and `src/gpui_wgpu.rs`.
+
+- wgpu's `create_texture` and `create_buffer` never fail: out of memory they
+  return an invalid object, and every submit that uses it is an error. The
+  kept frame's texture (#EXP-2629) was reused by size and format alone, so
+  one failed allocation left the window erroring on every frame ("Texture
+  with 'kept_frame' label is invalid") until it was resized.
+- **`create_checked`:** a creation inside error scopes, returning the error.
+- **`KeptTexture`:** holds only a texture the driver really made. Without
+  one, `draw` draws the whole frame straight to the surface and the next
+  frame tries again; the reason is logged once.
+- The recovery after repeated errors also drops the kept texture and its
+  clear pipeline, and the frame after any GPU error is a whole one.
+- The instance buffer's growth keeps the old buffer when the new one can't
+  be made.
+- **Test:** `apps/desktop/crates/eui-gpui/tests/kept_texture.rs` (wgpu's
+  `noop` backend, no GPU).
