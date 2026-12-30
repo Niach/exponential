@@ -108,7 +108,7 @@ All configured by appending vars to `.env` (the whole file reaches the web conta
   curl -fsS https://issues.example.com/steer/healthz
   ```
 
-  Caddy proxies the relay under `/steer` on your app domain (it is not exposed on any other port), so it shares the site's Let's Encrypt certificate and the WebSocket is TLS-encrypted — required, because that socket carries bearer steer tickets and voice call audio. Session content never crosses the relay: watching and steering a session goes over P2P, end-to-end encrypted, between the viewer and the device that runs it. Plain `ws://` is cleartext: only use it on a trusted LAN with the no-domain plain-HTTP setup (`STEER_RELAY_URL=ws://<host>/steer`, health check `http://localhost/steer/healthz`), never across the internet.
+  Caddy proxies the relay under `/steer` on your app domain (it is not exposed on any other port), so it shares the site's Let's Encrypt certificate and the WebSocket is TLS-encrypted — required, because that socket carries bearer steer tickets and voice call audio. The relay never sees session content in clear: watching and steering a session goes over P2P, end-to-end encrypted, between the viewer and the device that runs it, and when that connection drops the relay forwards the encrypted bytes. Plain `ws://` is cleartext: only use it on a trusted LAN with the no-domain plain-HTTP setup (`STEER_RELAY_URL=ws://<host>/steer`, health check `http://localhost/steer/healthz`), never across the internet.
 
   The same plain-HTTP LAN setup boots, but MCP OAuth (connecting Claude Code and other MCP clients by signing in) needs HTTPS: most clients refuse a plain-`http://` authorization server, and the web container logs one warning saying so at start. Connect MCP clients there with a personal API key instead, or serve the app over HTTPS.
 
@@ -201,7 +201,7 @@ Development checkouts: the same steps against the repo's `docker-compose.yaml` (
 
 ## Backup and restore
 
-Session content is end-to-end encrypted on the clients: the database holds ciphertext for message bodies, cards, titles and previews, and only the members' devices hold the keys. A backup restores what the clients can open again; it never makes that content readable on the server. MCP call audit rows (`mcp_calls`) are kept 90 days and purged by a daily sweep.
+A backup contains readable data, so protect it like the server itself. The text of end-to-end encrypted chats (messages, cards, titles) is ciphertext in the database, and the members' devices hold the keys: a restore brings back what the clients can open again and makes none of it readable on the server. Everything else is readable: issues, comments, drafts, issues forwarded to an agent, files in the bucket, chats that never received a key and chats started by an outside MCP client. MCP call audit rows (`mcp_calls`) are kept 90 days and purged by a daily sweep.
 
 Four named volumes (`pgdata`, `electric_data`, `caddy_data`, `caddy_config`) plus your
 external S3 bucket hold all state; `.env` holds the secrets that make them

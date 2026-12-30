@@ -5,9 +5,9 @@ description: "Make a reference clip for your Exponential voice: pick 8 to 15 sec
 
 ## How it works
 
-Voice speaks in a voice cloned from one short clip, in English and in German. Cloning needs no training and no upload. The clip stays on your voice device; Settings → Assistant → Voice stores only its path and its transcript.
+Voice speaks in a voice cloned from one short clip, in English and in German. Cloning needs no training and runs on your voice device. A clip you pick for an agent in the settings is uploaded to your Exponential server with its transcript, so the voice device can fetch it; it is not end-to-end encrypted.
 
-Leave the Voice file empty and each language uses its built-in clip. Cloning, like all speech out, runs only on a GPU.
+Without a clip, each language uses its built-in clip. Cloning, like all speech out, runs only on a GPU.
 
 For an agent: [the same guide as a skill file](/talk/skills/voice-reference-clip/SKILL.md).
 
@@ -45,9 +45,9 @@ In Settings → Assistant → Voice, with your desktop as the voice device:
 | Row | Value |
 |---|---|
 | **Language** | English or Deutsch |
-| **Voice file** | the WAV's full path on that desktop, e.g. `/home/you/voice/ref.wav` |
+| **Voice** | press it and pick the WAV: it's uploaded |
 | **Transcript** | the text from the step before |
 
-:::note[What the voice device accepts]
-An absolute path to a local `.wav` of at most 10 MB, with a transcript. URLs, `..` and (on Windows) network shares are refused. Anything else is ignored and the built-in voice speaks.
+:::note[What a clip can be]
+A `.wav` of at most 5 MB, with a transcript. Remove clip brings the built-in voice back.
 :::
