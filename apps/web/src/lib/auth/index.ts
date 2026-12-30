@@ -3,6 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { withAccountTokenVault } from "@/lib/emcp/account-vault"
 import { openAccountToken } from "@/lib/emcp/vault"
 import { assertLinkStands, assertSignInStands, endAccessNow, endAccessPlugin } from "@/lib/auth/end-access-plugin"
+import { assertProven, beforeFirstProof, resetProof } from "@/lib/auth/first-proof"
 import { FRESH_SIGN_IN_SECONDS, noteDerivedSignIn, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import { codeLimitsPlugin, countCodeTry, EMAIL_CODE_TRIES, longerCode } from "@/lib/auth/code-limits"
 import { withRefreshFamilies } from "@/lib/auth/refresh-family"
@@ -230,7 +231,7 @@ export const auth = betterAuth({
     // passwords while reset-password.tsx and error-messages.ts promised 8.
     minPasswordLength: 8,
     revokeSessionsOnPasswordReset: true,
-    onPasswordReset: async ({ user }) => endAccessNow(db, user.id),
+    onPasswordReset: async ({ user }) => resetProof(db, user, () => endAccessNow(db, user.id)),
     sendResetPassword: async ({ user, url, token }) => {
       if (!(await resetLinkStands(user, token))) return
       const result = await sendPasswordResetEmail({ to: user.email, url })
@@ -468,6 +469,7 @@ export const auth = betterAuth({
       create: {
         after: async (session, ctx) => {
           await assertSignInStands(db, session, startOf(ctx))
+          await assertProven(db, session, ctx)
           if (ctx?.path === `/device/token`) {
             await noteDerivedSignIn(ctx.context as unknown as SignInStore, session.id)
             logSignInEvent({ kind: `sign-in`, via: `device-code`, userId: session.userId, sessionId: session.id })
@@ -544,6 +546,7 @@ export const auth = betterAuth({
       // this account for good: a changed address never grants admin.
       update: {
         before: async (data, ctx) => {
+          await beforeFirstProof(db, data, ctx)
           if (typeof data.email !== `string`) return
           // Tell the OLD address (the requester's session still carries it)
           // that the account moved. Fire-and-forget: a mail failure never

@@ -73,6 +73,8 @@ const started = new WeakMap<Headers, number>()
 type RequestCtx = { headers?: Headers } | null | undefined
 /** When the auth request began (noted by `endAccessPlugin`). */
 export const noteStart = (ctx: RequestCtx): void => void (ctx?.headers && !started.has(ctx.headers) && started.set(ctx.headers, Date.now()))
+/** This request ended the access itself, and what it makes next stands. */
+export const restart = (ctx: RequestCtx): void => void (ctx?.headers && started.set(ctx.headers, Date.now() + 1))
 export const startOf = (ctx: RequestCtx): number | undefined => (ctx?.headers ? started.get(ctx.headers) : undefined)
 
 const RESETS = new Set([`/reset-password`, `/email-otp/reset-password`])
