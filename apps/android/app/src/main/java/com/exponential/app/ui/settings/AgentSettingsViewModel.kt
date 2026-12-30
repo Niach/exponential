@@ -139,7 +139,7 @@ class AgentSettingsViewModel @Inject constructor(
         dbFlow.scopedQuery(emptyList<AgentDefinitionEntity>()) { it.agentDefinitionDao().observeAll() },
         steerDeviceFlow(dbFlow, teamId, screenUserId),
     ) { defs, devices ->
-        val labels = devices.orEmpty().associate { it.deviceId to it.label }
+        val labels = devices.orEmpty().associate { it.deviceId to it.deviceLabel }
         defs.associate { def ->
             def.id to AgentStart(
                 AgentSettings.listTriggers(parseAgentTriggers(def.triggers)),
