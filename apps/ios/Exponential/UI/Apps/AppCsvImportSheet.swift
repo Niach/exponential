@@ -212,16 +212,13 @@ struct AppCsvImportSheet: View {
                 }
             }
             if members != nil {
-                VStack(alignment: .leading, spacing: 6) {
-                    label(AppRecords.DataTab.Copy.author, required: true)
-                    columnPicker(
-                        title: AppRecords.DataTab.Copy.author,
-                        value: authorColumn,
-                        none: AppRecords.CsvImport.Copy.me,
-                        noneFirst: true
-                    ) { next in
-                        authorColumn = next
-                    }
+                columnPicker(
+                    title: AppRecords.DataTab.Copy.author,
+                    value: authorColumn,
+                    none: AppRecords.CsvImport.Copy.me,
+                    noneFirst: true
+                ) { next in
+                    authorColumn = next
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(AppRecords.CsvImport.TestIds.author)
