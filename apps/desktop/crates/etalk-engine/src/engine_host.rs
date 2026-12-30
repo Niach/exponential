@@ -3,8 +3,9 @@
 //! first asked for.
 //!
 //! Its memory on the graphics card is freed by ending it: [`Limits::idle`]
-//! after the last request, and with the worker that started it. A request
-//! that was taken is always answered first.
+//! after the last request, and with the worker that started it, though not
+//! between two sentences of another one's reply ([`Limits::linger`]). A
+//! request that was taken is always answered first.
 //!
 //! A game beside it is fine. Only while the card has too little room
 //! ([`crate::gpu_memory`]) the recognizer loads on the processor. The voice
@@ -14,14 +15,14 @@
 
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use etalk::{Event, VoiceChoice};
+use etalk::VoiceChoice;
 use etalk_crispasr::Device;
 
-use crate::engine_link::{decode, encode, meeting_path, Answer, Ask, Conn, Meeting};
+use crate::engine_link::{decode, encode, meeting_path, Answer, Ask, Conn, Meeting, SHARED};
 use crate::listen::Transcriber as _;
 use crate::listener::Engines;
 use crate::{bring_up, install_voice, retry_after, Loaded, NotUp, MIN_GPU_BYTES, TOO_SLOW_RETEST, VOICE_MODELS};
@@ -36,13 +37,24 @@ pub(crate) trait Models: Send + Sync {
 pub(crate) struct Limits {
     /// The models go this long after the last request.
     pub idle: Duration,
-    /// How long the starter's end waits for what is being answered.
+    /// Once the starter ended: this long after the last request.
+    pub linger: Duration,
+    /// Nothing more is taken this long after the starter's end, and as long
+    /// again what is being answered is waited for.
     pub grace: Duration,
     pub look: Duration,
 }
 
-const LIMITS: Limits =
-    Limits { idle: Duration::from_secs(600), grace: Duration::from_secs(10), look: Duration::from_secs(3) };
+const LIMITS: Limits = Limits {
+    idle: Duration::from_secs(600),
+    linger: Duration::from_secs(if SHARED { 3 } else { 0 }),
+    grace: Duration::from_secs(10),
+    look: Duration::from_secs(3),
+};
+
+/// So many connections may still have to show who they are; more are hung up
+/// on.
+const STRANGERS: u32 = 32;
 
 /// What is being answered, and whether anything more is taken.
 struct Work {
@@ -70,26 +82,24 @@ impl Desk {
 
     /// Whether it is time to leave; from then on nothing is taken.
     fn leaves(&self, limits: &Limits, starter_gone: bool) -> Option<String> {
-        let (running, idle) = {
-            let work = lock(&self.0);
-            (work.running, work.last.elapsed())
-        };
-        let why = if running > 0 {
+        let mut work = lock(&self.0);
+        let idle = work.last.elapsed();
+        let why = if work.running > 0 {
             return None;
-        } else if starter_gone {
+        } else if work.leaving || starter_gone && idle >= limits.linger {
             "its starter ended".to_string()
         } else if idle >= limits.idle {
             format!("nobody spoke for {} s", limits.idle.as_secs())
         } else {
             return None;
         };
-        let mut work = lock(&self.0);
-        // Asked for something while we looked?
-        if work.running > 0 || work.last.elapsed() < idle {
-            return None;
-        }
         work.leaving = true;
         Some(why)
+    }
+
+    /// Take nothing more: whoever asks now starts the next process.
+    fn close(&self) {
+        lock(&self.0).leaving = true;
     }
 }
 
@@ -119,14 +129,16 @@ fn attend(mut conn: Conn, desk: &Desk, models: &dyn Models) {
 }
 
 /// Serve until it is time to leave, and say why. `up` runs once workers can
-/// come. When this returns, everything taken is answered.
-pub(crate) fn serve(data_dir: &Path, models: Arc<dyn Models>, limits: Limits, starter_gone: &AtomicBool, up: impl FnOnce()) -> Result<String, String> {
+/// come; when not `shared`, only it is told where. When this returns,
+/// everything taken is answered.
+pub(crate) fn serve(data_dir: &Path, models: Arc<dyn Models>, limits: Limits, shared: bool, starter_gone: &AtomicBool, up: impl FnOnce(&Meeting)) -> Result<String, String> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|err| err.to_string())?;
     let meeting = Meeting::new(listener.local_addr().map_err(|err| err.to_string())?.port());
     let path = meeting_path(data_dir);
     let desk = Arc::new(Desk(Mutex::new(Work { running: 0, last: Instant::now(), leaving: false })));
     let (door, known) = (desk.clone(), meeting.clone());
     let asked = models.clone();
+    let strangers = Arc::new(AtomicU32::new(0));
     std::thread::Builder::new()
         .name("speech-door".into())
         .spawn(move || {
@@ -139,31 +151,46 @@ pub(crate) fn serve(data_dir: &Path, models: Arc<dyn Models>, limits: Limits, st
                     std::thread::sleep(Duration::from_millis(100));
                     continue;
                 };
-                let (door, known, asked) = (door.clone(), known.clone(), asked.clone());
+                if strangers.load(Ordering::SeqCst) >= STRANGERS {
+                    continue;
+                }
+                strangers.fetch_add(1, Ordering::SeqCst);
+                let (door, known, asked, unknown) = (door.clone(), known.clone(), asked.clone(), strangers.clone());
                 let attended = std::thread::Builder::new().name("speech-worker".into()).spawn(move || {
                     // A panic in here ends the process, as in a worker: a
                     // model it left half used must not answer the next one.
                     let _ends = crate::EndsWorker;
-                    if let Some(conn) = Conn::accept(stream, &known) {
+                    let conn = Conn::accept(stream, &known);
+                    unknown.fetch_sub(1, Ordering::SeqCst);
+                    if let Some(conn) = conn {
                         attend(conn, &door, &*asked);
                     }
                 });
                 if let Err(err) = attended {
+                    strangers.fetch_sub(1, Ordering::SeqCst);
                     eprintln!("speech engine: no thread for a worker: {err}");
                 }
             }
         })
         .map_err(|err| err.to_string())?;
-    meeting.write(&path).map_err(|err| format!("{}: {err}", path.display()))?;
-    up();
+    if shared {
+        meeting.write(&path).map_err(|err| format!("{}: {err}", path.display()))?;
+    }
+    up(&meeting);
     let mut gone_since = None;
     let why = loop {
         let gone = starter_gone.load(Ordering::SeqCst);
         if let Some(why) = desk.leaves(&limits, gone) {
             break why;
         }
-        if gone && gone_since.get_or_insert_with(Instant::now).elapsed() >= limits.grace {
-            break "its starter ended while it was busy".into();
+        if gone {
+            let since = gone_since.get_or_insert_with(Instant::now).elapsed();
+            if since >= limits.grace {
+                desk.close();
+            }
+            if since >= 2 * limits.grace {
+                break "its starter ended while it was busy".into();
+            }
         }
         // The starter's end is seen at once.
         let next = Instant::now() + limits.look;
@@ -174,7 +201,9 @@ pub(crate) fn serve(data_dir: &Path, models: Arc<dyn Models>, limits: Limits, st
             }
         }
     };
-    meeting.remove(&path);
+    if shared {
+        meeting.remove(&path);
+    }
     Ok(why)
 }
 
@@ -189,7 +218,10 @@ pub(crate) fn run(data_dir: PathBuf) -> ! {
         starter.store(true, Ordering::SeqCst);
     });
     let models = Arc::new(Loads::new(data_dir.clone()));
-    let served = serve(&data_dir, models, LIMITS, &gone, || crate::emit(&Event::Ready { protocol: etalk::PROTOCOL }));
+    let served = serve(&data_dir, models, LIMITS, SHARED, &gone, |meeting| {
+        // The starter's pipe; what the secret opens is in the link's docs.
+        println!("{}", serde_json::to_string(meeting).expect("a port and a string"));
+    });
     let code = match served {
         Ok(why) => {
             eprintln!("speech models unloaded: {why}");
@@ -213,9 +245,54 @@ pub(crate) fn run(data_dir: PathBuf) -> ! {
 
 /// The recognizer, and whether it is on the processor only for lack of room on
 /// the card.
-struct Recognizer {
-    engines: Engines,
+struct Recognizer<R = Engines> {
+    engines: R,
     made_do: bool,
+}
+
+/// What [`recognize`] needs of [`Engines`].
+trait Recognizes: crate::listen::Transcriber + Sized {
+    fn load(data_dir: &Path, cpu: bool) -> Result<Self, String>;
+    fn on_card(&self) -> bool;
+}
+
+impl Recognizes for Engines {
+    fn load(data_dir: &Path, cpu: bool) -> Result<Self, String> {
+        Engines::load(data_dir, cpu)
+    }
+
+    fn on_card(&self) -> bool {
+        self.device() != Device::Cpu
+    }
+}
+
+/// The recognizer, loaded when it isn't: on the processor when `short` says
+/// what the card has too little room for, or when it fails there.
+fn recognizer<'a, R: Recognizes>(there: &'a mut Option<Recognizer<R>>, data_dir: &Path, short: impl FnOnce() -> Result<(), String>) -> Result<&'a mut Recognizer<R>, String> {
+    if there.is_none() {
+        let loaded = short().and_then(|()| R::load(data_dir, false));
+        let made_do = loaded.is_err();
+        let engines = loaded.or_else(|why| {
+            eprintln!("listening on the processor: {why}");
+            R::load(data_dir, true)
+        })?;
+        *there = Some(Recognizer { engines, made_do });
+    }
+    Ok(there.as_mut().expect("loaded above"))
+}
+
+/// What was said. The card may run out of memory over it: then the processor
+/// hears the same sound, and nobody has to say it twice.
+fn recognize<R: Recognizes>(there: &mut Option<Recognizer<R>>, data_dir: &Path, short: impl FnOnce() -> Result<(), String>, pcm: &[f32], language: &str) -> Result<String, String> {
+    let on = recognizer(there, data_dir, short)?;
+    match on.engines.transcribe(pcm, language) {
+        Err(why) if on.engines.on_card() => {
+            // What it holds on the card goes back first.
+            *there = None;
+            recognizer(there, data_dir, || Err(why))?.engines.transcribe(pcm, language)
+        }
+        heard => heard,
+    }
 }
 
 /// The voice: up, or why not and until when.
@@ -284,20 +361,6 @@ impl Loads {
         Loads { data_dir, recognizer: Mutex::default(), voice: Mutex::default() }
     }
 
-    fn hear<T>(&self, then: impl FnOnce(&mut Engines) -> Result<T, String>) -> Result<T, String> {
-        let mut recognizer = lock(&self.recognizer);
-        if recognizer.is_none() {
-            let short = crate::gpu_memory::room_for(RECOGNIZER);
-            if let Err(why) = &short {
-                eprintln!("listening on the processor: {why}");
-            }
-            let engines = Engines::load(&self.data_dir, short.is_err())?;
-            let made_do = short.is_err() && engines.device() == Device::Cpu;
-            *recognizer = Some(Recognizer { engines, made_do });
-        }
-        then(&mut recognizer.as_mut().expect("loaded above").engines)
-    }
-
     /// The voice, brought up when it is not; `Err` = why it isn't. `again` =
     /// a reply broke off and waits for it.
     fn voice<'a>(&self, voice: &'a mut Voice, before: u32, now: bool, again: bool, say: &mut dyn FnMut(Answer)) -> Result<&'a mut Loaded, Answer> {
@@ -321,7 +384,7 @@ impl Loads {
         if again {
             // All these models hold goes back first.
             voice.loaded = None;
-            lock(&self.recognizer).take_if(|there| there.engines.device() != Device::Cpu);
+            lock(&self.recognizer).take_if(|there| there.engines.on_card());
         }
         let loaded = self.voice(&mut voice, 0, false, again, say)?;
         if loaded.voice.as_ref() != Some(choice) {
@@ -333,8 +396,9 @@ impl Loads {
     }
 }
 
-/// What the recognizer takes on the card.
-const RECOGNIZER: u64 = etalk_crispasr::models::PARAKEET_TDT_0_6B_V3.size;
+fn recognizer_fits() -> Result<(), String> {
+    crate::gpu_memory::room_for(etalk_crispasr::models::PARAKEET_TDT_0_6B_V3.size)
+}
 
 impl Models for Loads {
     fn answer(&self, ask: Ask, say: &mut dyn FnMut(Answer)) -> Answer {
@@ -342,17 +406,15 @@ impl Models for Loads {
         match ask {
             Ask::Fetch => Engines::download(&self.data_dir, |received, total| say(Answer::Progress { received, total })).map_or_else(failed, |()| Answer::Done),
             Ask::Hear => {
-                {
-                    // There is room again: off the processor.
-                    let mut recognizer = lock(&self.recognizer);
-                    if recognizer.as_ref().is_some_and(|there| there.made_do) && crate::gpu_memory::room_for(MIN_GPU_BYTES).is_ok() {
-                        *recognizer = None;
-                    }
+                let mut there = lock(&self.recognizer);
+                // There is room again: off the processor.
+                if there.as_ref().is_some_and(|there| there.made_do) && crate::gpu_memory::room_for(MIN_GPU_BYTES).is_ok() {
+                    *there = None;
                 }
-                self.hear(|engines| Ok(engines.partials())).map_or_else(failed, |partials| Answer::Hears { partials })
+                recognizer(&mut there, &self.data_dir, recognizer_fits).map(|on| on.engines.partials()).map_or_else(failed, |partials| Answer::Hears { partials })
             }
             Ask::Transcribe { pcm, language } => match decode(&pcm) {
-                Ok(pcm) => self.hear(|engines| engines.transcribe(&pcm, &language)).map_or_else(failed, |text| Answer::Text { text }),
+                Ok(pcm) => recognize(&mut lock(&self.recognizer), &self.data_dir, recognizer_fits, &pcm, &language).map_or_else(failed, |text| Answer::Text { text }),
                 Err(err) => failed(err),
             },
             Ask::Voice { failures, now } => {
@@ -369,13 +431,12 @@ impl Models for Loads {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicU32;
-
     use super::*;
     use crate::engine_link::Link;
 
     const QUICK: Limits = Limits {
         idle: Duration::from_millis(400),
+        linger: Duration::ZERO,
         grace: Duration::from_secs(5),
         look: Duration::from_millis(50),
     };
@@ -385,14 +446,26 @@ mod tests {
         asked: AtomicU32,
         together: AtomicU32,
         seeds: Mutex<Vec<u64>>,
+        voice: Mutex<()>,
     }
+
+    /// More than the system keeps between two processes.
+    const MUCH: (usize, usize) = (100, 100_000);
 
     impl Models for Fake {
         fn answer(&self, ask: Ask, say: &mut dyn FnMut(Answer)) -> Answer {
             self.asked.fetch_add(1, Ordering::SeqCst);
             match ask {
                 Ask::Transcribe { pcm, language } => Answer::Text { text: format!("{language} {}", decode(&pcm).unwrap().len()) },
+                Ask::Say { text, .. } if text == "much" => {
+                    let _voice = lock(&self.voice);
+                    self.together.fetch_add(1, Ordering::SeqCst);
+                    let pcm = encode(&vec![0.5; MUCH.1]);
+                    (0..MUCH.0).for_each(|_| say(Answer::Audio { pcm: pcm.clone() }));
+                    Answer::Done
+                }
                 Ask::Say { text, seed, again, .. } => {
+                    let _voice = lock(&self.voice);
                     self.together.fetch_add(1, Ordering::SeqCst);
                     lock(&self.seeds).push(seed);
                     let breaks = text == "breaks twice" || text == "breaks once" && !again;
@@ -418,16 +491,23 @@ mod tests {
         starts: Arc<AtomicU32>,
         left: Arc<Mutex<Vec<String>>>,
         limits: Limits,
+        shared: bool,
     }
 
     impl Computer {
         fn new(name: &str, limits: Limits) -> Self {
             let dir = std::env::temp_dir().join(format!("speech-engine-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
-            Computer { dir, models: Arc::default(), gone: Arc::default(), starts: Arc::default(), left: Arc::default(), limits }
+            Computer { dir, models: Arc::default(), gone: Arc::default(), starts: Arc::default(), left: Arc::default(), limits, shared: true }
         }
 
+        /// A worker with one link.
         fn link(&self) -> Link {
+            self.link_of(&Arc::default())
+        }
+
+        fn link_of(&self, worker: &Arc<Mutex<Option<Meeting>>>) -> Link {
+            let shared = self.shared;
             let (models, gone, starts, left, limits) = (self.models.clone(), self.gone.clone(), self.starts.clone(), self.left.clone(), self.limits);
             Link::with(
                 self.dir.clone(),
@@ -437,11 +517,13 @@ mod tests {
                     let (dir, models, gone, left) = (dir.to_path_buf(), models.clone(), gone.clone(), left.clone());
                     let (up, is_up) = std::sync::mpsc::channel();
                     std::thread::spawn(move || {
-                        let why = serve(&dir, models, limits, &gone, || up.send(()).unwrap()).unwrap();
+                        let why = serve(&dir, models, limits, shared, &gone, |meeting| up.send(meeting.clone()).unwrap()).unwrap();
                         lock(&left).push(why);
                     });
                     is_up.recv().map_err(|err| err.to_string())
                 }),
+                shared,
+                worker.clone(),
             )
         }
 
@@ -518,6 +600,134 @@ mod tests {
         computer.wait_until_left(1);
         hears(&mut other);
         assert_eq!(computer.starts.load(Ordering::SeqCst), 2);
+    }
+
+    /// Another one's reply goes on over the starter's end; whoever never stops
+    /// asking gets the next process.
+    #[test]
+    fn it_does_not_leave_between_two_sentences() {
+        let limits = Limits { idle: Duration::from_secs(60), linger: Duration::from_millis(600), grace: Duration::from_millis(1500), ..QUICK };
+        let computer = Computer::new("linger", limits);
+        let mut link = computer.link();
+        hears(&mut link);
+        computer.gone.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(300));
+        hears(&mut link);
+        assert_eq!(computer.starts.load(Ordering::SeqCst), 1);
+        let since = Instant::now();
+        while computer.starts.load(Ordering::SeqCst) == 1 {
+            assert!(since.elapsed() < Duration::from_secs(5), "it stays without its starter");
+            hears(&mut link);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(computer.wait_until_left(1), ["its starter ended"]);
+    }
+
+    /// A Mac: the links of a worker share its process, another worker has its
+    /// own, and no file says where either is.
+    #[test]
+    fn unshared_a_worker_only_uses_what_it_started() {
+        let computer = Computer { shared: false, ..Computer::new("unshared", Limits { idle: Duration::from_secs(60), ..QUICK }) };
+        let path = meeting_path(&computer.dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Somebody who would like to be asked.
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let planted = serde_json::to_vec(&Meeting::new(listener.local_addr().unwrap().port())).unwrap();
+        std::fs::write(&path, &planted).unwrap();
+        let worker = Arc::default();
+        hears(&mut computer.link_of(&worker));
+        hears(&mut computer.link_of(&worker));
+        assert_eq!(computer.starts.load(Ordering::SeqCst), 1);
+        hears(&mut computer.link());
+        assert_eq!(computer.starts.load(Ordering::SeqCst), 2);
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock, "nobody came");
+        assert_eq!(std::fs::read(&path).unwrap(), planted);
+    }
+
+    /// The voice is everybody's: one worker plays its sentence out in its own
+    /// time, another gets its own meanwhile.
+    #[test]
+    fn a_slow_listener_holds_nobody_up() {
+        let computer = Computer::new("slow", Limits { idle: Duration::from_secs(60), ..QUICK });
+        let (mut slow, mut other) = (computer.link(), computer.link());
+        let (go_on, plays) = std::sync::mpsc::channel::<()>();
+        let slow = std::thread::spawn(move || {
+            let mut heard = 0;
+            let said = slow.say(&VoiceChoice::default(), "much", &mut |pcm| {
+                if heard == 0 {
+                    plays.recv_timeout(Duration::from_secs(20)).expect("the other one spoke");
+                }
+                heard += pcm.len();
+            }, &mut |_, _| {});
+            (said, heard)
+        });
+        while computer.models.together.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(say(&mut other, "x"), (Ok(()), [0.5, -0.25].repeat(3)));
+        go_on.send(()).unwrap();
+        assert_eq!(slow.join().unwrap(), (Ok(()), MUCH.0 * MUCH.1));
+    }
+
+    /// A worker that hangs altogether is given up.
+    #[test]
+    fn a_worker_that_hangs_loses_the_voice() {
+        let computer = Computer::new("hangs", Limits { idle: Duration::from_secs(60), ..QUICK });
+        hears(&mut computer.link());
+        let meeting = serde_json::from_slice(&std::fs::read(meeting_path(&computer.dir)).unwrap()).unwrap();
+        let mut hangs = Conn::join(&meeting).unwrap();
+        hangs.send(&Ask::Say { voice: VoiceChoice::default(), text: "much".into(), seed: 1, again: false }).unwrap();
+        while computer.models.together.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(say(&mut computer.link(), "x"), (Ok(()), [0.5, -0.25].repeat(3)));
+        assert_eq!(computer.starts.load(Ordering::SeqCst), 1);
+    }
+
+    /// A recognizer whose card runs out of memory over a long sound.
+    struct Hears {
+        cpu: bool,
+    }
+
+    impl crate::listen::Transcriber for Hears {
+        fn transcribe(&mut self, pcm: &[f32], _: &str) -> Result<String, String> {
+            if self.cpu || pcm.len() < 10 { Ok(format!("{} {}", if self.cpu { "processor" } else { "card" }, pcm.len())) } else { Err("out of memory".into()) }
+        }
+
+        fn partials(&self) -> bool {
+            !self.cpu
+        }
+    }
+
+    impl Recognizes for Hears {
+        fn load(data_dir: &Path, cpu: bool) -> Result<Self, String> {
+            if cpu || data_dir != Path::new("full") { Ok(Hears { cpu }) } else { Err("out of memory".into()) }
+        }
+
+        fn on_card(&self) -> bool {
+            !self.cpu
+        }
+    }
+
+    /// What was said is never lost to a full card, and the recognizer may go
+    /// back there later.
+    #[test]
+    fn the_processor_hears_what_the_card_could_not() {
+        let mut there = None::<Recognizer<Hears>>;
+        let mut hear = |dir: &str, short: Result<(), String>, samples: usize| {
+            let heard = recognize(&mut there, Path::new(dir), || short, &vec![0.0; samples], "en").unwrap();
+            (heard, there.as_ref().unwrap().made_do)
+        };
+        assert_eq!(hear("", Ok(()), 5), ("card 5".into(), false));
+        assert_eq!(hear("", Ok(()), 50), ("processor 50".into(), true));
+        assert_eq!(hear("", Ok(()), 5), ("processor 5".into(), true));
+        // It doesn't even load there.
+        let mut there = None::<Recognizer<Hears>>;
+        assert_eq!(recognize(&mut there, Path::new("full"), || Ok(()), &[0.0; 5], "en"), Ok("processor 5".into()));
+        let mut there = None::<Recognizer<Hears>>;
+        assert_eq!(recognize(&mut there, Path::new(""), || Err("a game".into()), &[0.0; 5], "en"), Ok("processor 5".into()));
+        assert!(there.unwrap().made_do);
     }
 
     #[test]

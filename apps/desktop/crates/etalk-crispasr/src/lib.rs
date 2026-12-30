@@ -536,7 +536,9 @@ unsafe extern "C" fn log_warnings(level: c_int, text: *const c_char, _user: *mut
         let line = c_text(text);
         let line = line.trim_end();
         if !line.is_empty() {
-            eprintln!("crispasr: {line}");
+            use std::io::Write as _;
+            // Not `eprintln!`: a panic in here would end the process.
+            let _ = writeln!(std::io::stderr(), "crispasr: {line}");
         }
     }
 }

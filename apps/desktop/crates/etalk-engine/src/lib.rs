@@ -66,6 +66,16 @@
 //! ([`listener::Job::Dial`]). No recognizer and no voice, so nothing waits
 //! for a download.
 
+/// #ERR-55, #ARC-46: the log may be gone (the models process outlives its
+/// starter for a moment). std's would panic then, in the middle of somebody's
+/// sentence.
+macro_rules! eprintln {
+    ($($line:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($line)*);
+    }};
+}
+
 pub mod builtin;
 pub mod capture;
 pub mod device_models;

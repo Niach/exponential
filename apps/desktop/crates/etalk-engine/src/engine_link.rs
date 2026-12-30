@@ -11,13 +11,15 @@
 //!
 //! The way there is a socket on 127.0.0.1. Its port and a secret are in a
 //! file only the person can read; both sides prove that they know the
-//! secret before anything is said ([`proof`]).
+//! secret before anything is said ([`proof`]). On a Mac there is no file
+//! ([`SHARED`]): a worker only uses the process it started itself, which
+//! tells it both over its stdout.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use etalk::{Event, VoiceChoice};
@@ -88,6 +90,11 @@ pub(crate) fn decode(pcm: &str) -> Result<Vec<f32>, String> {
     let (samples, rest) = bytes.as_chunks::<4>();
     if rest.is_empty() { Ok(samples.iter().map(|sample| f32::from_le_bytes(*sample)).collect()) } else { Err("half a sample".into()) }
 }
+
+/// Whether the workers of a computer share one models process. Not on a Mac:
+/// there the microphone is allowed per app, so what one app hears stays with
+/// the processes it started.
+pub(crate) const SHARED: bool = cfg!(not(target_os = "macos"));
 
 /// Where a models process of this build can be reached.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,28 +168,48 @@ fn same(one: &str, other: &str) -> bool {
     one.len() == other.len() && one.bytes().zip(other.bytes()).fold(0, |all, (a, b)| all | (a ^ b)) == 0
 }
 
-/// How long the other side may take to show who it is.
+/// How long the other side may take to show who it is, all in all.
 const GREETING: Duration = Duration::from_secs(5);
 /// The longest line of a greeting: nobody unknown gets more.
-const GREETING_LINE: u64 = 256;
+const GREETING_LINE: usize = 256;
+/// A worker takes its sound at once ([`Link::say`]). One that hangs this long
+/// is given up: the voice is everybody's.
+const TAKES: Duration = Duration::from_secs(5);
 
 /// Both ends of a connection.
 pub(crate) struct Conn {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
+    /// The greeting's end.
+    until: Instant,
 }
 
 impl Conn {
     fn new(stream: TcpStream) -> std::io::Result<Self> {
         stream.set_nodelay(true)?;
-        stream.set_read_timeout(Some(GREETING))?;
-        Ok(Conn { reader: BufReader::new(stream.try_clone()?), writer: stream })
+        Ok(Conn { reader: BufReader::new(stream.try_clone()?), writer: stream, until: Instant::now() + GREETING })
     }
 
     fn greeting(&mut self) -> std::io::Result<Vec<String>> {
-        let mut line = String::new();
-        (&mut self.reader).take(GREETING_LINE).read_line(&mut line)?;
-        Ok(line.split_whitespace().map(str::to_string).collect())
+        let mut line = Vec::new();
+        loop {
+            let left = self.until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            self.writer.set_read_timeout(Some(left))?;
+            let there = self.reader.fill_buf()?;
+            let end = there.iter().position(|byte| *byte == b'\n');
+            let taken = end.map_or(there.len(), |end| end + 1);
+            line.extend_from_slice(&there[..taken]);
+            self.reader.consume(taken);
+            if taken == 0 || line.len() > GREETING_LINE {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            if end.is_some() {
+                return Ok(String::from_utf8_lossy(&line).split_whitespace().map(str::to_string).collect());
+            }
+        }
     }
 
     fn known(self) -> std::io::Result<Self> {
@@ -192,7 +219,7 @@ impl Conn {
 
     /// The worker's side. The process proves itself first: whoever took a
     /// dead one's port gets nothing.
-    fn join(meeting: &Meeting) -> std::io::Result<Self> {
+    pub(crate) fn join(meeting: &Meeting) -> std::io::Result<Self> {
         let refused = || std::io::Error::other("not our speech engine");
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, meeting.port));
         let mut conn = Conn::new(TcpStream::connect_timeout(&address, GREETING)?)?;
@@ -219,6 +246,7 @@ impl Conn {
         if !same(theirs, &proof(&meeting.secret, "worker", asked, &answered)) {
             return None;
         }
+        conn.writer.set_write_timeout(Some(TAKES)).ok()?;
         conn.known().ok()
     }
 
@@ -246,12 +274,22 @@ enum Lost {
     Midway,
 }
 
-pub(crate) type Start = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+/// Starts a models process and says where it is.
+pub(crate) type Start = Arc<dyn Fn(&Path) -> Result<Meeting, String> + Send + Sync>;
+
+/// What comes before a sentence's end.
+enum Part {
+    Audio(Vec<f32>),
+    Progress(u64, u64),
+}
 
 /// A worker's way to the models: one connection, one request at a time.
 pub(crate) struct Link {
     data_dir: PathBuf,
     start: Start,
+    shared: bool,
+    /// The models process this worker started last.
+    mine: Arc<Mutex<Option<Meeting>>>,
     conn: Option<Conn>,
 }
 
@@ -260,28 +298,38 @@ const START_TURN: Duration = Duration::from_secs(30);
 
 impl Link {
     pub(crate) fn new(data_dir: PathBuf) -> Self {
-        Self::with(data_dir, Arc::new(start_process))
+        static MINE: OnceLock<Arc<Mutex<Option<Meeting>>>> = OnceLock::new();
+        Self::with(data_dir, Arc::new(start_process), SHARED, MINE.get_or_init(Arc::default).clone())
     }
 
-    pub(crate) fn with(data_dir: PathBuf, start: Start) -> Self {
-        Link { data_dir, start, conn: None }
+    pub(crate) fn with(data_dir: PathBuf, start: Start, shared: bool, mine: Arc<Mutex<Option<Meeting>>>) -> Self {
+        Link { data_dir, start, shared, mine, conn: None }
     }
 
     fn connect(&self) -> Result<Conn, String> {
-        let path = meeting_path(&self.data_dir);
-        let join = || Meeting::read(&path).and_then(|meeting| Conn::join(&meeting).ok());
-        if let Some(conn) = join() {
-            return Ok(conn);
-        }
         // One start at a time; whoever waited finds the other's process.
-        let talk = etalk::voice_data_dir(&self.data_dir);
-        let _ = std::fs::create_dir_all(&talk);
-        let _turn = crate::turn(&talk.join("engine.lock"), START_TURN);
-        if let Some(conn) = join() {
-            return Ok(conn);
-        }
-        (self.start)(&self.data_dir)?;
-        join().ok_or_else(|| "the speech engine did not answer".to_string())
+        let mut mine = self.mine.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _turn = if self.shared {
+            let path = meeting_path(&self.data_dir);
+            let join = || Meeting::read(&path).and_then(|meeting| Conn::join(&meeting).ok());
+            if let Some(conn) = join() {
+                return Ok(conn);
+            }
+            let talk = etalk::voice_data_dir(&self.data_dir);
+            let _ = std::fs::create_dir_all(&talk);
+            let turn = crate::turn(&talk.join("engine.lock"), START_TURN);
+            if let Some(conn) = join() {
+                return Ok(conn);
+            }
+            turn
+        } else {
+            if let Some(conn) = mine.as_ref().and_then(|meeting| Conn::join(meeting).ok()) {
+                return Ok(conn);
+            }
+            None
+        };
+        let meeting = mine.insert((self.start)(&self.data_dir)?);
+        Conn::join(meeting).map_err(|err| format!("the speech engine did not answer: {err}"))
     }
 
     fn once(&mut self, ask: &Ask, each: &mut dyn FnMut(Answer)) -> Result<Answer, Result<Lost, String>> {
@@ -328,7 +376,28 @@ impl Link {
     /// process (the runtime aborts when the graphics memory runs out): it is
     /// said the same way, so what `on_audio` had is left out and it goes on
     /// where it was.
+    ///
+    /// `on_audio` may take as long as the sound plays. The process must not
+    /// wait for that, as it speaks for the others too: what it makes is taken
+    /// at once and kept here, a sentence at most.
     pub(crate) fn say(&mut self, voice: &VoiceChoice, text: &str, on_audio: &mut dyn FnMut(&[f32]), progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
+        let (taken, parts) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let saying = std::thread::Builder::new()
+                .name("speech-taken".into())
+                .spawn_scoped(scope, move || self.take(voice, text, &taken))
+                .map_err(|err| err.to_string())?;
+            for part in parts {
+                match part {
+                    Part::Audio(pcm) => on_audio(&pcm),
+                    Part::Progress(received, total) => progress(received, total),
+                }
+            }
+            saying.join().unwrap_or_else(|_| Err("the speech engine's answer was lost".into()))
+        })
+    }
+
+    fn take(&mut self, voice: &VoiceChoice, text: &str, to: &mpsc::Sender<Part>) -> Result<(), String> {
         let seed = uuid::Uuid::new_v4().as_u64_pair().0;
         let mut heard = 0usize;
         for again in [false, true] {
@@ -336,17 +405,18 @@ impl Link {
             let (mut at, mut unreadable) = (0, None);
             let last = self.ask(&ask, &mut |answer| match answer {
                 Answer::Audio { pcm } => match decode(&pcm) {
-                    Ok(pcm) => {
+                    Ok(mut pcm) => {
                         let known = heard.saturating_sub(at).min(pcm.len());
                         at += pcm.len();
                         heard = heard.max(at);
                         if known < pcm.len() {
-                            on_audio(&pcm[known..]);
+                            pcm.drain(..known);
+                            let _ = to.send(Part::Audio(pcm));
                         }
                     }
                     Err(err) => unreadable = Some(err),
                 },
-                Answer::Progress { received, total } => progress(received, total),
+                Answer::Progress { received, total } => _ = to.send(Part::Progress(received, total)),
                 _ => {}
             });
             let why = match (last, unreadable) {
@@ -360,7 +430,7 @@ impl Link {
             if again {
                 return Err(why);
             }
-            eprintln!("a sentence broke off, once more: {why}");
+            eprintln!("a sentence broke off, once more: {}", crate::scrub(&why, text));
         }
         unreachable!("the second time returns")
     }
@@ -387,7 +457,7 @@ pub(crate) fn hide_gpu() {
 /// before).
 const START: Duration = Duration::from_secs(20);
 
-fn start_process(data_dir: &Path) -> Result<(), String> {
+fn start_process(data_dir: &Path) -> Result<Meeting, String> {
     let failed = |err: std::io::Error| format!("the speech engine did not start: {err}");
     // Linux: this very program, also when an update replaced its file.
     let exe = if cfg!(target_os = "linux") { PathBuf::from("/proc/self/exe") } else { std::env::current_exe().map_err(failed)? };
@@ -407,16 +477,16 @@ fn start_process(data_dir: &Path) -> Result<(), String> {
         .map_err(failed)?;
     let stdin = child.stdin.take();
     let stdout = child.stdout.take().expect("piped");
-    let (up, is_up) = std::sync::mpsc::channel();
+    let (up, is_up) = mpsc::channel();
     std::thread::Builder::new()
         .name("speech-engine".into())
         .spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                match serde_json::from_str::<Event>(&line) {
-                    Ok(Event::Ready { .. }) => _ = up.send(()),
+                if let Ok(meeting) = serde_json::from_str::<Meeting>(&line) {
+                    let _ = up.send(meeting);
+                } else if let Ok(event @ Event::Panicked { .. }) = serde_json::from_str(&line) {
                     // Its panics are this worker's to report.
-                    Ok(event @ Event::Panicked { .. }) => crate::emit(&event),
-                    _ => {}
+                    crate::emit(&event);
                 }
             }
             match child.wait() {
@@ -428,7 +498,7 @@ fn start_process(data_dir: &Path) -> Result<(), String> {
         .map_err(failed)?;
     *STARTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = stdin;
     let started = Instant::now();
-    is_up.recv_timeout(START).map_err(|_| "the speech engine did not start".to_string())?;
+    let meeting = is_up.recv_timeout(START).map_err(|_| "the speech engine did not start".to_string())?;
     eprintln!("speech engine started in {} ms", started.elapsed().as_millis());
-    Ok(())
+    Ok(meeting)
 }
