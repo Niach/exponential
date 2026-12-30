@@ -245,6 +245,10 @@ public protocol HostPlugin: AnyObject {
     /// through to what is around it). Only asked when `hasImageMenu`.
     /// Default: `content` as it is.
     func imageMenu(_ target: ImageTarget, onTap: (() -> Void)?, content: AnyView) -> AnyView
+    /// What a Markdown block image whose load FAILED shows, filling the
+    /// image's box (asked with the src and alt as written; it names itself to
+    /// VoiceOver). nil (the default) = the alt text.
+    func imageFailed(_ src: String, alt: String) -> AnyView?
     /// #VAPP-258: a top-level Markdown paragraph that is exactly one link
     /// (asked with the raw destination): a video / audio / file attachment
     /// paints the media natives' look instead. nil = a paragraph.
@@ -316,6 +320,7 @@ public extension HostPlugin {
     func imageSource(_ src: String, alt: String) -> ImageSource? { nil }
     var hasImageMenu: Bool { false }
     func imageMenu(_ target: ImageTarget, onTap: (() -> Void)?, content: AnyView) -> AnyView { content }
+    func imageFailed(_ src: String, alt: String) -> AnyView? { nil }
     func attachment(_ href: String) -> MarkdownAttachmentInfo? { nil }
     var markdownOptions: MarkdownOptions { MarkdownOptions() }
     var urlPolicy: UrlPolicy? { nil }

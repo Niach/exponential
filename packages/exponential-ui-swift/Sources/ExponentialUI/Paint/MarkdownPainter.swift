@@ -514,11 +514,12 @@ struct MarkdownView: View {
             let unsized = block.imageSize == nil
             let press = model.host.onImagePress
             let menu = model.host.hasImageMenu
-            let image = MediaImage(request: model.mediaRequest(src), options: model.mediaPolicy, appFile: model.appFile) { image in
+            let image = MediaImage(request: model.mediaRequest(src), options: model.mediaPolicy, appFile: model.appFile, failed: { model.host.imageFailed(src, alt: alt) }) { image in
                 image.resizable().scaledToFit().frame(maxWidth: boxWidth, maxHeight: box.height, alignment: .topLeading)
                     // #EXP-1926: a rendered picture carries the host's image
                     // menu, which then owns its tap too.
                     .hostImageMenu(model, src: src, alt: alt, onTap: menu ? press.map { p in { p(src) } } : nil)
+                    .accessibilityLabel(alt)
                     // #VAPP-258: the picture decoded while its box was the
                     // placeholder: the leaf measures again at its aspect.
                     .onAppear {
@@ -527,6 +528,7 @@ struct MarkdownView: View {
                     }
             } placeholder: {
                 Text(alt).font(.system(size: spec.size)).foregroundStyle(muted).lineLimit(2)
+                    .accessibilityLabel(alt)
             }
             .frame(width: boxWidth, height: box.height, alignment: .topLeading)
             // #VAPP-258: the `Markdown/image` recipe's corners and border
@@ -538,7 +540,6 @@ struct MarkdownView: View {
                     RoundedRectangle(cornerRadius: styles.imageRadius).strokeBorder(color, lineWidth: frame.borderWidth)
                 }
             }
-            .accessibilityLabel(alt)
             // #VAPP-258: a press calls the host's `onImagePress` (raw src);
             // under an image menu the rendered picture owns it (above).
             if let press, !menu {

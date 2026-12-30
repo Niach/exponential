@@ -185,6 +185,8 @@ object DomainContract {
     const val imageActionsCopyFailed: String = "Couldn't copy image"
     const val imageActionsShareFailed: String = "Couldn't share image"
     const val imageActionsLinkHost: String = "Image: {host}"
+    const val imageActionsUnavailable: String = "Image unavailable"
+    const val imageActionsUnavailableNamed: String = "Image unavailable: {name}"
 
     const val issueStatusCategoryBacklog: String = "backlog"
     const val issueStatusCategoryUnstarted: String = "unstarted"

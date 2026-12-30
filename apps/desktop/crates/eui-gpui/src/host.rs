@@ -145,6 +145,14 @@ pub enum ImageSourceVerdict {
     Text(String),
 }
 
+/// What stands in for a Markdown block image whose load failed, the host's
+/// answer to [`HostPlugin::image_failed`]: the words and an icon concept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageFailed {
+    pub text: String,
+    pub icon: Option<String>,
+}
+
 /// #EXP-1947: a RENDERED content picture the host's image menu acts on
 /// ([`HostPlugin::image_menu`]): its RAW `src` and `alt`, a stable element
 /// `id` for the menu, and [`Self::bytes`] = the ORIGINAL picture's bytes
@@ -336,6 +344,13 @@ pub trait HostPlugin: 'static {
     /// neither is ever fetched. `None` (the default) = the media policy alone
     /// decides. Avatars and video posters are never asked. Answer purely.
     fn image_source(&self, _src: &str, _alt: &str) -> Option<ImageSourceVerdict> {
+        None
+    }
+
+    /// A Markdown block image's load failed (the RAW src and its alt): the
+    /// words painted in its box, muted and not pressable (the web renderers'
+    /// `imageFailed`). Default `None`: the alt text, as before.
+    fn image_failed(&self, _src: &str, _alt: &str) -> Option<ImageFailed> {
         None
     }
 
