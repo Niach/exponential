@@ -84,9 +84,8 @@ struct AppEditorScreen: View {
     @State private var pendingMenu: SessionScreen.MenuEntry?
     /// The menu's Publish: the version its row named when it was tapped.
     @State private var pendingPublish: Int?
-    /// #VAPP-256: the rollback the prompt asks about.
-    @State private var rollbackOpen = false
-    @State private var rollbackTarget = 0
+    /// #VAPP-256: the version the rollback prompt asks about.
+    @State private var rollbackTarget: Int?
     /// #EXP-1732: the `…`'s settings page on an editor with no session yet.
     @State private var settingsOpen = false
     /// VAPP-121: the Export sheet.
@@ -214,14 +213,14 @@ struct AppEditorScreen: View {
             Color.clear
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
-                .glassAlert(isPresented: $rollbackOpen) {
+                .glassAlert(item: $rollbackTarget) { target in
                     GlassAlert(
-                        title: Apps.Copy.rollbackTitle(rollbackTarget),
-                        message: Apps.Copy.rollbackBody(rollbackTarget),
+                        title: Apps.Copy.rollbackTitle(target),
+                        message: Apps.Copy.rollbackBody(target),
                         actions: [
                             GlassAlertAction("Cancel", role: .outline, isDefault: true, isCancel: true, id: "cancel") {},
-                            GlassAlertAction(Apps.publishLabel(rollbackTarget), role: .primary, isDefault: false, id: "app-rollback-confirm") {
-                                if let app = model.app { publish(app, number: rollbackTarget) }
+                            GlassAlertAction(Apps.publishLabel(target), role: .primary, isDefault: false, id: "app-rollback-confirm") {
+                                if let app = model.app { publish(app, number: target) }
                             },
                         ]
                     )
@@ -631,7 +630,6 @@ struct AppEditorScreen: View {
             return
         }
         rollbackTarget = number
-        rollbackOpen = true
     }
 
     /// eApps V1 `apps.publish` of version `number` (the menu's head, a
