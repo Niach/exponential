@@ -19,6 +19,15 @@ import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
 import { endHostedSessions, foreignHostedSessionIds } from "@/lib/sessions/lifecycle"
 import { dropReaderKeysInTx } from "@/lib/sessions/tree-keys"
 import { lockDeviceShares } from "@/lib/sessions/host"
+import {
+  endLeaverSessionsInTx,
+  lockTeamAgentsInTx,
+  finishLeaverSessions,
+  pauseOwnerlessAgentsInTx,
+  tellOwnersOfPaused,
+  type EndedOfLeaver,
+  type PausedAgent,
+} from "@/lib/agents/leaver"
 import { syncVoiceMirror } from "@/lib/agents/assistant"
 import {
   addPlaceholderToRoster,
@@ -315,9 +324,12 @@ export const teamMembersRouter = router({
       // assignee_changed events: this is bulk offboarding hygiene, not an
       // editorial change by the remover.
       let ending: string[] = []
+      let own: EndedOfLeaver = { ids: [], rootIds: [] }
+      let paused: PausedAgent[] = []
       let endedSpaces: EndedSpace[] = []
       await ctx.db.transaction(async (tx) => {
         await lockTeamMembers(tx, target.teamId)
+        await lockTeamAgentsInTx(tx, target.teamId)
         // Prevent removing the last owner — inside the team-locked
         // transaction (REV-23), so a concurrent remove/demote of the other
         // owner serializes and the loser fails this count.
@@ -395,6 +407,9 @@ export const teamMembersRouter = router({
           )
         const deviceIds = sharing.map((row) => row.deviceId).sort()
         for (const deviceId of deviceIds) await lockDeviceShares(tx, deviceId)
+        // What runs in their name ends, their agents pause (lib/agents/leaver.ts).
+        own = await endLeaverSessionsInTx(tx, target.userId, target.teamId, isSelfRemove)
+        paused = await pauseOwnerlessAgentsInTx(tx, { ownerIds: [target.userId], teamId: target.teamId, left: isSelfRemove })
         ending = await foreignHostedSessionIds(tx, target.userId, target.teamId, deviceIds)
         await tx
           .update(devices)
@@ -440,6 +455,8 @@ export const teamMembersRouter = router({
       // The share was the consent that let teammates run sessions on the
       // ex-member's box — end the still-live foreign-hosted runs read above.
       // #EXP-2335: each run says why it ended (its host left the team).
+      await finishLeaverSessions(own)
+      await tellOwnersOfPaused(paused)
       await endHostedSessions(ending, { actorId: target.userId, deviceLabel: ``, cause: `left` })
       await finishEndedSpaces(endedSpaces)
       // #EXP-1935: their Assistant in this team is no longer theirs to talk

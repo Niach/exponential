@@ -9,11 +9,10 @@ import {
   sql,
 } from "drizzle-orm"
 import {
+  agents,
   attachments,
   comments,
-  conversations,
   messages,
-  sessionIssues,
   sessions,
   emailBounces,
   issueDrafts,
@@ -25,12 +24,13 @@ import {
   verifications,
 } from "@/db/schema"
 import type { db as Database } from "@/db/connection"
+import { lockTeamAgentsInTx } from "@/lib/agents/leaver"
 import { recordCloudDeviceDeletionsInTx } from "@/lib/cloud/deletions"
 import { closeAskMirrorsOf } from "@/lib/sessions/bus"
 import { hostedByCondition } from "@/lib/sessions/host"
 import { END_LINES, KILL_REASONS, postEndLinesInTx } from "@/lib/sessions/end-reasons"
 import type { Tx } from "@/lib/sessions/tx"
-import { inSessions } from "@/lib/sessions/messages"
+import { followStartersInTx } from "@/lib/sessions/messages"
 import { collectTeamStorageKeys } from "@/lib/storage/team-storage-keys"
 import { collectAttachmentStorageKeys } from "@/lib/storage/issue-attachments"
 import {
@@ -261,40 +261,51 @@ export async function guardAndCleanupTeamsForUserDeletion(
   // the session's machine that shares the session's team
   // (`lib/sessions/host.ts`, FEED-148).
   const hostOfSession = sql`(SELECT d.user_id FROM devices d WHERE d.device_id = ${sessions.deviceId} AND d.user_id <> ${userId} AND ${sessions.teamId} = ANY(d.shared_team_ids) ORDER BY d.created_at, d.id LIMIT 1)`
+  const handedOver = and(
+    eq(sessions.userId, userId),
+    sql`NOT EXISTS (SELECT 1 FROM devices d WHERE d.device_id = ${sessions.deviceId} AND d.user_id = ${userId})`,
+    sql`EXISTS ${hostOfSession}`
+  )
+  const roots = await tx
+    .select({
+      id: sessions.id,
+      teamId: sessions.teamId,
+      talk: sql<boolean>`(${sessions.agentId} IS NOT NULL OR ${sessions.appId} IS NOT NULL)`,
+      sandboxed: sql<boolean>`EXISTS (SELECT 1 FROM sessions s WHERE s.root_id = ${sessions.id} AND s.sandboxed)`,
+    })
+    .from(sessions)
+    .where(and(handedOver, isNull(sessions.parentId)))
+  // Their chat with an agent or an app leaves it first (the host may have one
+  // of their own) and ends here; the next message opens a new one.
+  const talks = roots.filter((row) => row.talk).map((row) => row.id)
+  if (talks.length > 0) {
+    for (const teamId of [...new Set(roots.filter((row) => row.talk).map((row) => row.teamId))].sort()) await lockTeamAgentsInTx(tx, teamId)
+    await tx.update(agents).set({ groupChatId: null }).where(inArray(agents.groupChatId, talks))
+    await tx.update(sessions).set({ agentId: null, appId: null }).where(inArray(sessions.rootId, talks))
+  }
+  // What ran in the sandbox for them is over: kept to read, never gone on with.
+  const over = roots.filter((row) => row.sandboxed).map((row) => row.id)
   const requested = await tx
     .update(sessions)
     .set({ userId: hostOfSession, updatedAt: now })
-    .where(
-      and(
-        eq(sessions.userId, userId),
-        sql`NOT EXISTS (SELECT 1 FROM devices d WHERE d.device_id = ${sessions.deviceId} AND d.user_id = ${userId})`,
-        sql`EXISTS ${hostOfSession}`
-      )
-    )
+    .where(handedOver)
     .returning({ id: sessions.id })
   if (requested.length > 0) {
     const ids = requested.map((row) => row.id)
-    await tx
-      .update(messages)
-      .set({
-        ownerId: sql`(SELECT s.user_id FROM conversations c JOIN sessions s ON s.id = c.session_id WHERE c.id = ${messages.conversationId})`,
-      })
-      .where(inSessions(ids))
-    await tx
-      .update(sessionIssues)
-      .set({ ownerId: sql`(SELECT s.user_id FROM sessions s WHERE s.id = ${sessionIssues.sessionId})` })
-      .where(inArray(sessionIssues.sessionId, ids))
-    // The conversation row too: it cascades with its owner and takes every
-    // message with it.
-    await tx
-      .update(conversations)
-      .set({ ownerId: sql`(SELECT s.user_id FROM sessions s WHERE s.id = ${conversations.sessionId})` })
-      .where(inArray(conversations.sessionId, ids))
+    await followStartersInTx(tx, ids)
+    const trees = [...new Set([...talks, ...over])]
     const ended = await tx
       .update(sessions)
       .set({ status: `ended`, endedAt: now, endReason: `stopped`, busy: false, needsInput: false })
-      .where(and(inArray(sessions.id, ids), ne(sessions.status, `ended`), isNull(sessions.agentId)))
+      .where(
+        and(
+          or(inArray(sessions.id, ids), trees.length > 0 ? inArray(sessions.rootId, trees) : undefined),
+          ne(sessions.status, `ended`),
+          isNull(sessions.agentId)
+        )
+      )
       .returning({ id: sessions.id })
+    if (over.length > 0) await tx.update(sessions).set({ endReason: `handed_over` }).where(inArray(sessions.id, over))
     endedSessionIds.push(...ended.map((row) => row.id))
     // #EXP-2335: each says why it ended (it has no summary of its own).
     await postEndLinesInTx(tx, ended.map((row) => row.id), END_LINES.starterDeleted)

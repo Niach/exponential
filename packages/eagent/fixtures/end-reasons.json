@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2583 (team flow analysis on #EXP-2565): WHY A SESSION ENDED, the typed `sessions.end_reason` the server stamps as a row flips to ended (server-only: behind the sessions shape's columns allowlist, never synced, so no client floor; MCP `sessions` list/get carry it as `endReason`, null on a live row or one ended before it existed). The END PATH names a base: `done` = an End with its own summary or sealed report (and a voice call's end); `stopped` = a person's or a parent's End, a Stop of unstarted work, a cascade, a hosted share going away; `watchdog` = its device ended a turn that stalled (`sessions.report` endReason stalled); `gone` = its process went away without a reason. The row's state at that moment then wins, first match: its usage wall (`blocked.kind` rate_limit) = `usage`; its login (the host device's profile health for its account) signed_out or needs_relogin = `login`; a watchdog flag device_offline or unclaimed = `offline`; stuck, restarted or start_failed = `watchdog`; anything else keeps the base.",
+  "$comment": "#EXP-2583 (team flow analysis on #EXP-2565): WHY A SESSION ENDED, the typed `sessions.end_reason` the server stamps as a row flips to ended (server-only: behind the sessions shape's columns allowlist, never synced, so no client floor; MCP `sessions` list/get carry it as `endReason`, null on a live row or one ended before it existed). The END PATH names a base: `done` = an End with its own summary or sealed report (and a voice call's end); `stopped` = a person's or a parent's End, a Stop of unstarted work, a cascade, a hosted share going away; `watchdog` = its device ended a turn that stalled (`sessions.report` endReason stalled); `gone` = its process went away without a reason. `handed_over` stands apart, set by account deletion alone: a chat that ran in the sandbox for the deleted account, now kept by its device's owner to read; nothing starts in it again. The row's state at that moment then wins, first match: its usage wall (`blocked.kind` rate_limit) = `usage`; its login (the host device's profile health for its account) signed_out or needs_relogin = `login`; a watchdog flag device_offline or unclaimed = `offline`; stuck, restarted or start_failed = `watchdog`; anything else keeps the base.",
   "values": [
     "done",
     "usage",
@@ -7,7 +7,8 @@
     "offline",
     "watchdog",
     "stopped",
-    "gone"
+    "gone",
+    "handed_over"
   ],
   "cases": [
     {

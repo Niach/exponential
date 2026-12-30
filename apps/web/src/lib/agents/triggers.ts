@@ -19,6 +19,7 @@ import { insertMessage } from "@/lib/sessions/messages"
 import type { Tx } from "@/lib/sessions/tx"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { triggerCardHint } from "@exp/domain-contract/agent-settings"
+import { agentHasOwner } from "@/lib/agents/leaver"
 import { firedEntry, noteTriggerFailure, noteWakeFired } from "@/lib/agents/trigger-failures"
 
 // NEW-2: the SERVER fires an agent's triggers (the device armed nothing
@@ -286,7 +287,7 @@ export async function fireScheduledTriggers(now: Date = new Date(), ownerIds?: s
     const rows = await tx
       .select()
       .from(agents)
-      .where(and(sql`${agents.triggers} @> '[{"kind": "schedule", "enabled": true}]'::jsonb`, ownerIds ? inArray(agents.ownerId, ownerIds) : undefined))
+      .where(and(sql`${agents.triggers} @> '[{"kind": "schedule", "enabled": true}]'::jsonb`, agentHasOwner(), ownerIds ? inArray(agents.ownerId, ownerIds) : undefined))
       // No key changes: a conversation's foreign key check passes meanwhile.
       .for(`no key update`, { skipLocked: true })
     let count = 0
@@ -414,6 +415,7 @@ export async function fireEventTriggersInTx(
     .where(
       and(
         eq(agents.teamId, event.teamId),
+        agentHasOwner(),
         sql`${agents.triggers} @> ${JSON.stringify([{ kind: `event`, enabled: true, name: event.name }])}::jsonb`
       )
     )

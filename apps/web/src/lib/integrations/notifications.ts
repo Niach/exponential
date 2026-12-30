@@ -1382,6 +1382,26 @@ export async function notifyAutomationPaused(args: {
   }
 }
 
+/** A team agent's owner left the team and its triggers are off
+ *  (lib/agents/leaver.ts): the team's owners. Best-effort, never throws. */
+export async function notifyAgentPaused(args: { teamId: string; ownerIds: string[]; title: string; body: string }): Promise<void> {
+  if (args.ownerIds.length === 0) return
+  try {
+    const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, args.teamId)).limit(1)
+    if (!team) return
+    await deliverToTeam({
+      teamId: args.teamId,
+      recipientIds: args.ownerIds,
+      type: `agent_message`,
+      title: args.title,
+      body: args.body,
+      pushData: { teamId: args.teamId, teamSlug: team.slug },
+    })
+  } catch (err) {
+    console.error(`[notify] agent paused failed:`, err)
+  }
+}
+
 /** #EXP-2785: the team crossed a storage warning level (80 %, 95 %) or its
  *  first refusal → its owners, once per crossing (`noteStorageLevel`).
  *  Issue-less and team-scoped like a paused automation. Best-effort, never

@@ -190,6 +190,12 @@ export function isTeamMemberSql(userId: SQLWrapper, teamId: SQLWrapper): SQL {
   return sql`(exists (select 1 from ${teamMembers} where ${teamMembers.userId} = ${userId} and ${teamMembers.teamId} = ${teamId}) or exists (select 1 from ${teams} where ${teams.id} = ${teamId} and ${teams.ownerId} = ${userId} and ${teams.kind} = 'personal'))`
 }
 
+/** Is `userId` in the team right now, read in this transaction (no cache). */
+export async function isMemberInTx(tx: Pick<Awaited<ReturnType<typeof getDb>>, `select`>, userId: string, teamId: string): Promise<boolean> {
+  const [row] = await tx.select({ ok: isTeamMemberSql(sql`${userId}`, sql`${teamId}::uuid`) }).from(sql`(select 1) as one`)
+  return row?.ok === true
+}
+
 export async function getTeamMember(userId: string, teamId: string) {
   const space = spaceOf(userId)
   if (space && !space.reach.includes(teamId)) return undefined

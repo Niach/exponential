@@ -56,6 +56,7 @@ import { publishedReader, readerPackage, readerUpstreams, type AppReader } from 
 import { recordMcpCalls } from "@/lib/emcp/audit"
 import { loadRoutedServer } from "@/lib/emcp/upstream/device-call"
 import { notifyAutomationPaused } from "@/lib/integrations/notifications"
+import { ownerlessInTx } from "@/lib/agents/leaver"
 import { noteTriggerFailure, noteTriggerSuccess, noteWakeFired } from "@/lib/agents/trigger-failures"
 import { triggerCardHint } from "@exp/domain-contract/agent-settings"
 import { appBaseUrl } from "@/lib/notification-email-policy"
@@ -382,8 +383,13 @@ export async function wakeAppAgent(app: AutomationApp, trigger: AgentTrigger, in
     const host = await db.transaction(async (tx) => {
       const [agent] = await tx.select().from(agents).where(eq(agents.id, app.agentId)).limit(1)
       if (!agent) return null
+      if (await ownerlessInTx(tx, agent)) return `ownerless` as const
       return postAgentInputInTx(tx, agent, agent.ownerId, wakeBody(trigger, input), { triggerId: trigger.id, eventId: null, name: null })
     })
+    if (host === `ownerless`) {
+      await auditFiring(app, name, tool, app.ownerId, `denied`, `sponsorGone`, startedAt, input)
+      return `denied`
+    }
     nudgeAgentHost(host)
     await auditFiring(app, name, tool, app.ownerId, `ok`, null, startedAt, input)
     // #FEED-365: a wake after one that reported nothing resets its count.
