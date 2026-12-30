@@ -38,7 +38,7 @@ import {
   type ApiKeyScope,
 } from "@/lib/auth/api-key-kind"
 import { assertTeamMember, getPersonalTeamId, getUserTeamIds } from "@/lib/auth/membership"
-import { tieKeyToSignIn } from "@/lib/auth/device-sign-ins"
+import { endSignInsInTx, tieKeyToSignIn } from "@/lib/auth/device-sign-ins"
 import { isSessionBoundKey, sweepSessionBoundKeys } from "@/lib/auth/session-bound-keys"
 import { loadActingSession } from "@/lib/sessions/acting"
 import { boardVisible } from "@/lib/board-visibility"
@@ -562,14 +562,16 @@ export const usersRouter = router({
         ctx.session,
         AGENT_KEY_MANAGES_KEYS_MESSAGE
       )
-      await ctx.db
-        .delete(apikeys)
-        .where(
-          and(
-            eq(apikeys.id, input.id),
-            eq(apikeys.referenceId, ctx.session.user.id)
-          )
-        )
+      const userId = ctx.session.user.id
+      // With the keys made under it and the installs that registered on them.
+      await ctx.db.transaction(async (tx) => {
+        const [key] = await tx
+          .select({ id: apikeys.id })
+          .from(apikeys)
+          .where(and(eq(apikeys.id, input.id), eq(apikeys.referenceId, userId)))
+          .limit(1)
+        if (key) await endSignInsInTx(tx, userId, [key.id])
+      })
       // The revoked key must stop resolving in-process immediately (REV2-7 —
       // resolveSession caches token-credential sessions for 30s).
       invalidateSessionCache()
