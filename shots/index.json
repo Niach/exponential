@@ -383,8 +383,8 @@
         "file": "shots/app-csv-import/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 33344,
-        "sha256": "3f7f7f92648b11dabfbcb0aadc3607e1f7eef1b9248ce1500b35a91986e47b00"
+        "bytes": 33006,
+        "sha256": "b0bda9486d6b2b19bce2989ff175416ed04913d5ec8111d9eb1f1b187eeb82ac"
       },
       "web": {
         "file": "shots/app-csv-import/web.webp",
