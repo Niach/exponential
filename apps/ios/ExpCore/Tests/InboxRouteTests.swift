@@ -168,6 +168,53 @@ final class InboxRouteTests: XCTestCase {
         }
     }
 
+    // #EXP-2974: the waiting rows over the notifications (`needsYouCases`),
+    // the whole value.
+    func testReplaysEveryNeedsYouCase() throws {
+        let cases = try XCTUnwrap(try fixture()["needsYouCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = testCase["name"] as? String ?? ""
+            let rows = try XCTUnwrap(testCase["rows"] as? [[String: Any]], name).map { raw in
+                InboxRoute.Waiting.Input(
+                    messageId: try XCTUnwrap(raw["messageId"] as? String, name),
+                    kind: try XCTUnwrap(NeedsYou.Kind(rawValue: raw["kind"] as? String ?? ""), name),
+                    title: try XCTUnwrap(raw["title"] as? String, name),
+                    chat: try XCTUnwrap(raw["chat"] as? String, name),
+                    age: try XCTUnwrap(raw["age"] as? String, name),
+                    teamId: raw["teamId"] as? String
+                )
+            }
+            let expected = try (testCase["expected"] as? [String: Any]).map { raw in
+                InboxRoute.Waiting.Section(
+                    count: try XCTUnwrap(raw["count"] as? Int, name),
+                    rows: try XCTUnwrap(raw["rows"] as? [[String: String]], name).map { row in
+                        InboxRoute.Waiting.Row(
+                            messageId: try XCTUnwrap(row["messageId"], name), icon: try XCTUnwrap(row["icon"], name),
+                            label: try XCTUnwrap(row["label"], name), title: try XCTUnwrap(row["title"], name),
+                            age: try XCTUnwrap(row["age"], name)
+                        )
+                    }
+                )
+            }
+            XCTAssertEqual(InboxRoute.inboxNeedsYou(rows, teamId: testCase["teamId"] as? String), expected, name)
+        }
+    }
+
+    func testNeedsYouConstants() throws {
+        let needsYou = try XCTUnwrap(try fixture()["needsYou"] as? [String: Any])
+        XCTAssertEqual(needsYou["max"] as? Int, InboxRoute.Waiting.max)
+        typealias Copy = InboxRoute.Waiting.Copy
+        XCTAssertEqual(needsYou["copy"] as? [String: String], [
+            "title": Copy.title, "viewAll": Copy.viewAll, "updates": Copy.updates,
+            "plan": Copy.plan, "question": Copy.question, "separator": Copy.separator,
+        ])
+        typealias TestIds = InboxRoute.Waiting.TestIds
+        XCTAssertEqual(needsYou["testIds"] as? [String: String], [
+            "section": TestIds.section, "row": TestIds.row, "viewAll": TestIds.viewAll, "updates": TestIds.updates,
+        ])
+    }
+
     /// The push payload reads the same rule: a `sessionId` routes to the
     /// session whatever the type.
     func testPushWithASessionOpensItWhateverItsType() {

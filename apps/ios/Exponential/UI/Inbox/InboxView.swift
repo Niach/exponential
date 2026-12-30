@@ -19,6 +19,8 @@ struct InboxListContent: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
     @Environment(\.pushRoute) private var pushRoute
+    @Environment(SessionListsModel.self) private var lists
+    @Environment(\.accountScopes) private var scopes
     let viewModel: InboxViewModel
     /// #EXP-2782: the other signed-in servers' inboxes, whose rows follow
     /// this account's (every server together; a row opens in its own account).
@@ -26,6 +28,9 @@ struct InboxListContent: View {
     /// #EXP-2782: another server's block inside the list: its name over its
     /// rows, nothing while it has none.
     var embedded = false
+
+    /// The clock the waiting rows' ages read.
+    @State private var now = Date()
 
     var body: some View {
         if embedded {
@@ -35,14 +40,62 @@ struct InboxListContent: View {
                     rows
                 }
             }
-        } else if others.isEmpty || viewModel.entries.isEmpty && !viewModel.notificationsSynced {
-            single
+        } else {
+            page
+                .task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(60))
+                        now = Date()
+                    }
+                }
+        }
+    }
+
+    /// #EXP-2974 (inbox-route.json NEEDS YOU FIRST): THE Needs you list's own
+    /// rows, every signed-in server's together, each with its account.
+    private var waiting: [AllAccounts.Tagged<NeedsYou.Row>] {
+        AllAccounts.needsYou(
+            ([(accountId, lists)] + (scopes?.others ?? []).map { ($0.accountId, $0.sessionLists) }).map { id, lists in
+                AllAccounts.Tagged(
+                    accountId: id, value: lists.needsYou(me: deps.auth.userId(forAccountId: id), now: now)
+                )
+            }
+        )
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        let waiting = waiting
+        // The phones' inbox lists every team, so no row's team decides.
+        let section = InboxRoute.inboxNeedsYou(waiting.map { InboxRoute.Waiting.Input($0.value, teamId: nil) }, teamId: nil)
+        let loading = viewModel.entries.isEmpty && !viewModel.notificationsSynced
+        if section == nil, loading {
+            // EXP-1275 (D8): the first load is skeleton rows.
+            SkeletonRows()
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else if section == nil, others.isEmpty, viewModel.entries.isEmpty {
+            EmptyState(.inbox)
+                .frame(maxHeight: .infinity)
         } else {
             ScrollView {
                 VStack(spacing: 0) {
-                    rows
-                    ForEach(others, id: \.accountId) { other in
-                        InboxListContent(viewModel: other, embedded: true).accountScope(other.accountId)
+                    if let section {
+                        needsYouSection(section, waiting: waiting)
+                        if !viewModel.entries.isEmpty || others.contains(where: { !$0.entries.isEmpty }) {
+                            GlassSectionBand(InboxRoute.Waiting.Copy.updates)
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier(InboxRoute.Waiting.TestIds.updates)
+                        }
+                    }
+                    if loading {
+                        SkeletonRows()
+                    } else {
+                        rows
+                        ForEach(others, id: \.accountId) { other in
+                            InboxListContent(viewModel: other, embedded: true).accountScope(other.accountId)
+                        }
                     }
                 }
                 .padding()
@@ -50,25 +103,83 @@ struct InboxListContent: View {
         }
     }
 
-    @ViewBuilder
-    private var single: some View {
-        if viewModel.entries.isEmpty, !viewModel.notificationsSynced {
-            // EXP-1275 (D8): the first load is skeleton rows.
-            SkeletonRows()
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        } else if viewModel.entries.isEmpty {
-            EmptyState(.inbox)
-                .frame(maxHeight: .infinity)
-        } else {
-            ScrollView {
-                rows
-                    .padding()
+    /// The section: its header with every waiting row's count and View all,
+    /// then the newest rows. Nothing is answered here.
+    private func needsYouSection(
+        _ section: InboxRoute.Waiting.Section, waiting: [AllAccounts.Tagged<NeedsYou.Row>]
+    ) -> some View {
+        VStack(spacing: 0) {
+            GlassSectionBand(InboxRoute.Waiting.Copy.title, count: section.count) {
+                EmptyView()
+            } trailing: {
+                Button {
+                    pushRoute(.needsYou(accountId: accountId))
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(InboxRoute.Waiting.Copy.viewAll)
+                            .font(.expCaption)
+                        AppIcon(AppIcons.uiChevronRight, size: 12)
+                    }
+                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    // A finger's target without a taller band.
+                    .padding(12)
+                    .contentShape(Rectangle())
+                    .padding(-12)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(InboxRoute.Waiting.TestIds.viewAll)
             }
-            // Clearance for the floating tab bar (EXP-36) — the last
-            // row was fully hidden under it before.
+            ForEach(section.rows) { row in
+                Button {
+                    guard let source = waiting.first(where: { $0.value.messageId == row.messageId }) else { return }
+                    Task { pushRoute(await AppRoute.openingNeedsYou(source.value, accountId: source.accountId, deps: deps)) }
+                } label: {
+                    waitingRow(row)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(InboxRoute.Waiting.TestIds.row)
+            }
         }
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(InboxRoute.Waiting.TestIds.section)
+    }
+
+    /// The inbox's own row: the icon in the needs-you tone, the muted label
+    /// over the title, the age and a chevron.
+    private func waitingRow(_ row: InboxRoute.Waiting.Row) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            AppIcon(row.icon == Dock.Icons.plan ? AppIcons.codingPlan : AppIcons.uiHelp, size: AppIcon.Size.small)
+                .foregroundStyle(DesignTokens.Semantic.yellow)
+                .frame(width: 28, height: 28)
+                .background(Color.white.opacity(0.08), in: Circle())
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(row.label)
+                    .font(.expCaption)
+                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .lineLimit(1)
+                Text(row.title)
+                    .font(.expSubheadline.weight(.medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 6) {
+                Text(row.age)
+                    .font(.expCaption2)
+                AppIcon(AppIcons.uiChevronRight, size: 12)
+            }
+            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .padding(.top, 3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .flatRow()
+        // The blank between the texts and the age is the row too.
+        .contentShape(Rectangle())
     }
 
     /// The account's rows.
@@ -187,6 +298,7 @@ struct InboxListContent: View {
         // EXP-818: the flat list row — the material card these three rows used
         // to wear is gone (glass is tokens, never a system material).
         .flatRow()
+        .contentShape(Rectangle())
         .opacity(unread ? 1 : 0.6)
     }
 
@@ -242,6 +354,7 @@ struct InboxListContent: View {
         // EXP-818: the flat list row — the material card these three rows used
         // to wear is gone (glass is tokens, never a system material).
         .flatRow()
+        .contentShape(Rectangle())
         .opacity(unread ? 1 : 0.6)
     }
 
@@ -299,6 +412,7 @@ struct InboxListContent: View {
         // EXP-818: the flat list row — the material card these rows used to
         // wear is gone (glass is tokens, never a system material).
         .flatRow()
+        .contentShape(Rectangle())
         .opacity(unread ? 1 : 0.6)
     }
 

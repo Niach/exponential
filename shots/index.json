@@ -6307,15 +6307,15 @@
         "file": "shots/inbox/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 43198,
-        "sha256": "b0c8a82fb88a32a7367c5a652333e9beff24846f7cc5a9b16af252557ebb6083"
+        "bytes": 54854,
+        "sha256": "021b28f6da2c5c37be594b6ed33e1340592176737eeb370a157ae1a0e51d4e59"
       },
       "desktop": {
         "file": "shots/inbox/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 49862,
-        "sha256": "0fb1ad0e9c7887e3f504a2732d3a73232d86eb5a519c0d7ad9ffe84b91f48467"
+        "bytes": 53718,
+        "sha256": "56f8f5e5b4ebdfe474f885e5312bbc6452847ae275f9ed8cc7d077d21864d5f1"
       },
       "ios": {
         "file": "shots/inbox/ios.webp",
@@ -6335,15 +6335,15 @@
         "file": "shots/inbox/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 56082,
-        "sha256": "31ef4770e5470530e0adc690cd5a57d1e63cb23f29eeaeb8d5425d9d88759b1f"
+        "bytes": 59634,
+        "sha256": "cd8b61f8fe877bd26a53173a93e2cdf49ba14e12c3c7ec693241345153bc656e"
       },
       "web-mobile": {
         "file": "shots/inbox/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 40420,
-        "sha256": "2c392a5ad086914ede8043a5810c7287d4ca3f5391675df3fe45668efc8a32ad"
+        "bytes": 53784,
+        "sha256": "67726dc17f8ff45d2a7d6f634ebd18a891cc739893e08c323eba45377a52de1c"
       }
     },
     "install-approval": {

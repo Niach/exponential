@@ -3,13 +3,14 @@ import { useMemo, useState } from "react"
 import { isGroupChatRoot } from "@/lib/group-chat"
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { inArray, useLiveQuery } from "@tanstack/react-db"
-import { Button, conceptIcon, ListRow, LiveDot } from "@exp/ui"
+import { Button, conceptIcon, GlassSectionHeader, ListRow, LiveDot } from "@exp/ui"
+import type { IconConcept } from "@exp/icons"
 import { Empty } from "@/components/empty"
 import type { NotificationType } from "@exp/db-schema/domain"
 import { notificationTypeValues } from "@exp/db-schema/domain"
 import type { Issue, Notification, Board, Team } from "@/db/schema"
 import { PAGE_END_CLEARANCE } from "@/components/team/mobile-tab-bar"
-import { inboxRowListed, inboxRowTarget, type AppTarget } from "@exp/domain-contract/inbox-route"
+import { INBOX_NEEDS_YOU, inboxNeedsYou, inboxRowListed, inboxRowTarget, type AppTarget } from "@exp/domain-contract/inbox-route"
 import { appTargetLink } from "@/lib/app-target-link"
 import { chatTeamSlug } from "@/lib/chat-teams"
 import { planPageFor } from "@exp/domain-contract/plan-page"
@@ -23,6 +24,8 @@ import {
   teamCollection,
 } from "@/lib/collections"
 import { useSession } from "@/hooks/use-session"
+import { useMemberTeams } from "@/components/home/use-member-teams"
+import { useCrossTeamNeedsYou, useOpenNeedsYouIn } from "@/hooks/use-needs-you"
 import { useDigestMessages } from "@/hooks/use-session-tree"
 import { sessionTarget } from "@/lib/session-back"
 import type { SessionRow } from "@/lib/session-tree"
@@ -30,6 +33,7 @@ import { cn } from "@/lib/utils"
 import { compactRelativeTime as relativeTime } from "@/lib/relative-time"
 
 const Bell = conceptIcon(`nav-notifications`)
+const ChevronRight = conceptIcon(`ui-chevron-right`)
 
 // EXP-273: derived from the shared registry rather than hand-listed, so the
 // inbox can't drift from the other three clients (it had: `issue_mention`
@@ -56,16 +60,73 @@ const PAGE_READING_ROW = `items-start px-3 py-2`
 function RowGlyph({
   icon: Icon,
   compact,
+  tone = `text-muted-foreground`,
 }: {
   icon: typeof Bell
   compact: boolean
+  tone?: string
 }) {
   if (compact) {
-    return <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+    return <Icon className={cn(`size-3.5 shrink-0`, tone)} />
   }
   return (
     <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
-      <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+      <Icon className={cn(`h-3.5 w-3.5`, tone)} />
+    </div>
+  )
+}
+
+/** #EXP-2974 (inbox-route.json NEEDS YOU FIRST): the newest waiting questions
+ *  and plans, each opening where Needs you opens it; never answered here. */
+function InboxNeedsYouSection({
+  section,
+  compact,
+  onOpen,
+  onViewAll,
+}: {
+  section: NonNullable<ReturnType<typeof inboxNeedsYou>>
+  compact: boolean
+  onOpen: (messageId: string) => void
+  onViewAll: () => void
+}) {
+  const { copy, testIds } = INBOX_NEEDS_YOU
+  return (
+    <div data-testid={testIds.section} className="mb-2 flex flex-col">
+      <GlassSectionHeader
+        label={copy.title}
+        count={section.count}
+        trailing={
+          <Button variant="ghost" size="xs" className="-my-1 -mr-2 text-muted-foreground" data-testid={testIds.viewAll} onClick={onViewAll}>
+            {copy.viewAll}
+            <ChevronRight className="size-3.5" />
+          </Button>
+        }
+      />
+      {section.rows.map((row) => (
+        <ListRow
+          key={row.messageId}
+          interactive
+          density={compact ? `compact` : `list`}
+          className={cn(!compact && PAGE_READING_ROW)}
+          data-testid={testIds.row}
+          onClick={() => onOpen(row.messageId)}
+        >
+          <RowGlyph icon={conceptIcon(row.icon as IconConcept)} compact={compact} tone="text-yellow-400" />
+          {compact ? (
+            <>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{row.title}</span>
+              <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{row.label}</span>
+            </>
+          ) : (
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs text-muted-foreground">{row.label}</div>
+              <div className="mt-0.5 truncate text-sm font-medium">{row.title}</div>
+            </div>
+          )}
+          <span className="shrink-0 text-xs text-muted-foreground">{row.age}</span>
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+        </ListRow>
+      ))}
     </div>
   )
 }
@@ -332,6 +393,18 @@ export function InboxView({
     }
     void navigate({ to: `/t/$teamSlug/sessions/$sessionId`, params: session, search })
   }
+  // #EXP-2974: THE Needs you list's own rows (never a second read of a card).
+  const memberTeams = useMemberTeams(viewerId)
+  const waiting = useCrossTeamNeedsYou(memberTeams.teamIds, viewerId)
+  const needsYouSection = useMemo(() => inboxNeedsYou(waiting.rows, teamId ?? null), [waiting.rows, teamId])
+  const openNeedsYou = useOpenNeedsYouIn(viewerId)
+  const openWaiting = (messageId: string) => {
+    const row = waiting.rows.find((entry) => entry.messageId === messageId)
+    const slug = (row?.teamId ? memberTeams.byId.get(row.teamId)?.slug : undefined) ?? routeTeamSlug ?? memberTeams.teams[0]?.slug
+    if (!row || !slug) return
+    onRowOpen?.()
+    openNeedsYou(row, slug)
+  }
   const markGroupRead = async (g: Group) => {
     if (g.unread === 0) return
     if (g.kind === `issue`) {
@@ -359,7 +432,23 @@ export function InboxView({
           !compact && PAGE_END_CLEARANCE
         )}
       >
-        {groups.length === 0 ? (
+        {needsYouSection && (
+          <InboxNeedsYouSection
+            section={needsYouSection}
+            compact={compact}
+            onOpen={openWaiting}
+            onViewAll={() => {
+              onRowOpen?.()
+              void navigate({ to: `/needs-you` })
+            }}
+          />
+        )}
+        {needsYouSection && groups.length > 0 && (
+          <div data-testid={INBOX_NEEDS_YOU.testIds.updates}>
+            <GlassSectionHeader label={INBOX_NEEDS_YOU.copy.updates} />
+          </div>
+        )}
+        {groups.length === 0 && needsYouSection ? null : groups.length === 0 ? (
           // EXP-851: the sidebar slot has no room for the disc — the list size.
           <Empty id="inbox" size={compact ? `list` : undefined} />
         ) : (

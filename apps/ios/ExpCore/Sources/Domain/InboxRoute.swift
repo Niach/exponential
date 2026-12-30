@@ -137,6 +137,102 @@ public enum InboxRoute {
 }
 
 extension InboxRoute {
+    /// #EXP-2974 NEEDS YOU FIRST: the newest waiting questions and plans above
+    /// the notifications (`needsYou`, `needsYouCases`).
+    public enum Waiting {
+        public static let max = 2
+
+        public enum Copy {
+            public static let title = "Needs you"
+            public static let viewAll = "View all"
+            public static let updates = "Updates"
+            public static let plan = "Plan"
+            public static let question = "Question"
+            public static let separator = " · "
+        }
+
+        public enum TestIds {
+            public static let section = "inbox-needs-you"
+            public static let row = "inbox-needs-you-row"
+            public static let viewAll = "inbox-needs-you-all"
+            public static let updates = "inbox-updates"
+        }
+
+        /// One of THE Needs you list's rows with its session's team (nil =
+        /// the Assistant's).
+        public struct Input: Equatable, Sendable {
+            public let messageId: String
+            public let kind: NeedsYou.Kind
+            public let title: String
+            public let chat: String
+            public let age: String
+            public let teamId: String?
+
+            public init(messageId: String, kind: NeedsYou.Kind, title: String, chat: String, age: String, teamId: String?) {
+                self.messageId = messageId
+                self.kind = kind
+                self.title = title
+                self.chat = chat
+                self.age = age
+                self.teamId = teamId
+            }
+
+            public init(_ row: NeedsYou.Row, teamId: String?) {
+                self.init(messageId: row.messageId, kind: row.kind, title: row.title, chat: row.chat, age: row.age, teamId: teamId)
+            }
+        }
+
+        public struct Row: Equatable, Sendable, Identifiable {
+            public let messageId: String
+            /// An icon concept (`Dock.Icons`).
+            public let icon: String
+            public let label: String
+            public let title: String
+            public let age: String
+            public var id: String { messageId }
+
+            public init(messageId: String, icon: String, label: String, title: String, age: String) {
+                self.messageId = messageId
+                self.icon = icon
+                self.label = label
+                self.title = title
+                self.age = age
+            }
+        }
+
+        public struct Section: Equatable, Sendable {
+            /// Every listed waiting row, shown or not.
+            public let count: Int
+            public let rows: [Row]
+
+            public init(count: Int, rows: [Row]) {
+                self.count = count
+                self.rows = rows
+            }
+        }
+    }
+
+    /// The section over the notifications of team `teamId`'s inbox (nil =
+    /// every team); nil = nothing waits, no section.
+    public static func inboxNeedsYou(_ rows: [Waiting.Input], teamId: String?) -> Waiting.Section? {
+        let listed = rows.filter { teamId == nil || $0.teamId == nil || $0.teamId == teamId }
+        guard !listed.isEmpty else { return nil }
+        return Waiting.Section(count: listed.count, rows: listed.prefix(Waiting.max).map { row in
+            let plan = row.kind == .plan
+            return Waiting.Row(
+                messageId: row.messageId,
+                icon: plan ? Dock.Icons.plan : Dock.Icons.question,
+                label: [plan ? Waiting.Copy.plan : Waiting.Copy.question, row.chat.trimmingCharacters(in: .whitespacesAndNewlines)]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: Waiting.Copy.separator),
+                title: row.title,
+                age: row.age
+            )
+        })
+    }
+}
+
+extension InboxRoute {
     /// `sessionTarget` over the local store: the row, then its root's
     /// `agentId` + `userId`. A session this client has not synced opens as a
     /// session (the session route's not-found state), never nothing.
