@@ -34,6 +34,7 @@ import { deviceHistoryOn, resolveMcpToolGates, type McpToolGates } from "@/lib/e
 import { MCP_SESSION_HEADER, parseMcpSessionHeader } from "@/lib/emcp/session-header"
 import { actingSession } from "@exp/emcp/access"
 import { createExponentialMcpServer, type McpUser } from "@/lib/emcp/server"
+import { hasEndedSince } from "@/lib/auth/access-ends"
 import { grantOf, NO_CLIENT, principalOf, type ClientContext } from "@/lib/emcp/request-context"
 import { callOf, type McpCall } from "@/lib/emcp/mrtr"
 import {
@@ -75,6 +76,8 @@ export interface EmcpCaller {
   client?: ClientContext
   /** #NEW-144: the one call this request serves (what an MRTR state binds). */
   call?: McpCall
+  /** When the request came, before its credential was read (unix ms). */
+  since?: number
 }
 
 /** #VAPP-181: what an endpoint adds to its audit rows: the team, the app of
@@ -388,8 +391,10 @@ export async function serveMcp(
   provider: ToolProvider,
   options: ServeOptions = {}
 ): Promise<Response> {
+  const since = Date.now()
   const gated = await authenticateMcpRequest(incoming)
   if (`response` in gated) return gated.response
+  gated.caller.since = since
   // #EXP-2161: every read and write of the call narrows to its space.
   return gated.space
     ? runInSpace(gated.space, () => serveGated(gated.caller, gated.request, provider, options))
@@ -457,12 +462,17 @@ export async function handleMcpPost(server: McpServer | Server, request: Request
   }
 }
 
+const SLOW_BODY_MS = 1000
+
 async function serveGated(gatedCaller: EmcpCaller, request: Request, provider: ToolProvider, options: ServeOptions): Promise<Response> {
 
   const body: unknown = await request
     .clone()
     .json()
     .catch(() => null)
+  // A body that took its time: the credential was read before it came.
+  const { since } = gatedCaller
+  if (since !== undefined && Date.now() - since > SLOW_BODY_MS && (await hasEndedSince(db, gatedCaller.user.id, since))) return unauthorized(request)
   // #NEW-144: the client's declared capabilities, read ONCE (ctx.client).
   const call = callOf(body)
   const caller: EmcpCaller = { ...gatedCaller, client: clientContextOf(body), ...(call ? { call } : {}) }
@@ -473,7 +483,7 @@ async function serveGated(gatedCaller: EmcpCaller, request: Request, provider: T
   if ((body as { method?: unknown } | null)?.method === `events/stream`) {
     if (provider === exponentialToolProvider && !caller.sessionId && caller.client?.era === `modern`) {
       const message = body as { id?: unknown; params?: unknown }
-      return serveEventsStream({ userId: caller.user.id, access: caller.access }, message, { signal: request.signal })
+      return serveEventsStream({ userId: caller.user.id, access: caller.access, since: caller.since, grant: caller.grant }, message, { signal: request.signal })
     }
     return jsonResponse(200, { jsonrpc: `2.0`, id: (body as { id?: unknown } | null)?.id ?? null, error: { code: -32601, message: `Method not found` } })
   }

@@ -236,7 +236,7 @@ export const mcpGrantsRouter = router({
       // can exchange it before the row exists. If the write fails, the code is
       // never delivered and the user re-runs the flow.
       const consent = await completeConsentOnce()
-      await writeSignIn(db, userId, input.clientId, consent.redirectURI, { kind: `builtin`, allTeams, teamIds, boardIds })
+      await writeSignIn(db, { userId, signInId: ctx.session.session.id }, input.clientId, consent.redirectURI, { kind: `builtin`, allTeams, teamIds, boardIds })
       return consent
     }),
 
@@ -281,7 +281,7 @@ export const mcpGrantsRouter = router({
       }
       // Consent first (see grantAndConsent): a failed hop writes nothing.
       const consent = await completeConsent(ctx, true, input.oauthQuery, input.clientId)
-      await writeSignIn(db, ctx.session.user.id, input.clientId, consent.redirectURI, appsLimits(selection))
+      await writeSignIn(db, { userId: ctx.session.user.id, signInId: ctx.session.session.id }, input.clientId, consent.redirectURI, appsLimits(selection))
       return consent
     }),
 })

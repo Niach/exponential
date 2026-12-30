@@ -70,6 +70,7 @@ import {
   resolveStart,
 } from "@/lib/events-feed"
 import { signInIsLive } from "@/lib/emcp/sign-ins"
+import { endedSince } from "@/lib/auth/access-ends"
 import { listenChannel } from "@/lib/pg-listen"
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -90,6 +91,8 @@ export interface WebhookCaller {
   /** The OAuth sign-in it subscribes through; null = the member's own credential. */
   signInId: string | null
   access: McpAccess
+  /** When the request came (unix ms). */
+  since?: number
 }
 
 /** The teams a credential reads now: the member's, narrowed by its grant. */
@@ -333,6 +336,7 @@ export async function subscribeWebhook(
   params: Record<string, unknown>,
   opts: { now?: Date; retried?: boolean } = {}
 ): Promise<WebhookSubscribeResult> {
+  const startedAt = caller.since ?? Date.now()
   const now = opts.now ?? new Date()
   const key = parseKey(params)
   if (key.delivery.mode !== `webhook`) throw invalid(`delivery.mode must be "webhook"`)
@@ -471,6 +475,11 @@ export async function subscribeWebhook(
     })
     .onConflictDoNothing()
     .returning({ id: eventWebhookSubscriptions.id })
+  // The receiver was asked in between: the member's access may have ended.
+  if (await endedSince(db, caller.userId, startedAt)) {
+    await db.delete(eventWebhookSubscriptions).where(eq(eventWebhookSubscriptions.id, id))
+    throw invalid(`the credential that subscribes has ended`)
+  }
   if (inserted.length === 0) {
     // A concurrent subscribe with the same key won: refresh it instead.
     if (opts.retried) throw invalid(`subscription is being created concurrently`)
@@ -512,6 +521,8 @@ async function currentReach(sub: EventWebhookSubscription): Promise<string[]> {
   return eventReach(mine, await resolveMcpAccessForGrant(grant), sub.arguments as EventFilter)
 }
 
+const ACCESS_REVOKED = { code: EVENTS_ERRORS.forbidden, message: `Forbidden`, data: { reason: `Access revoked` } }
+
 /** §Subscription Termination (webhook): queue the signed `terminated`
  *  envelope; nothing else is sent, the row goes once it is. */
 async function terminate(tx: Tx, sub: EventWebhookSubscription, error: { code: number; message: string; data?: Record<string, unknown> }, now: Date) {
@@ -529,6 +540,18 @@ async function terminate(tx: Tx, sub: EventWebhookSubscription, error: { code: n
   await tx.update(eventWebhookSubscriptions).set({ terminatedAt: now, updatedAt: now }).where(eq(eventWebhookSubscriptions.id, sub.id))
 }
 
+/** A person's access ended: so do their subscriptions, and each receiver is
+ *  told with the signed `terminated` envelope. */
+export async function terminateWebhooksInTx(tx: Tx, userId: string, now: Date): Promise<void> {
+  const rows = await tx
+    .select()
+    .from(eventWebhookSubscriptions)
+    .where(and(eq(eventWebhookSubscriptions.userId, userId), isNull(eventWebhookSubscriptions.terminatedAt)))
+    .orderBy(eventWebhookSubscriptions.id)
+    .for(`update`)
+  for (const sub of rows) await terminate(tx, sub, ACCESS_REVOKED, now)
+}
+
 async function enqueueOne(id: string, horizon: EventPosition, now: Date): Promise<number> {
   return db.transaction(async (tx) => {
     const [sub] = await tx
@@ -539,7 +562,7 @@ async function enqueueOne(id: string, horizon: EventPosition, now: Date): Promis
     if (!sub) return 0
     const reach = new Set(await currentReach(sub))
     if (sub.teamIds.length === 0 || sub.teamIds.some((teamId) => !reach.has(teamId))) {
-      await terminate(tx, sub, { code: EVENTS_ERRORS.forbidden, message: `Forbidden`, data: { reason: `Access revoked` } }, now)
+      await terminate(tx, sub, ACCESS_REVOKED, now)
       return 1
     }
     const [{ pending }] = (await tx

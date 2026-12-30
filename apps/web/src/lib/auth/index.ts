@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { withAccountTokenVault } from "@/lib/emcp/account-vault"
 import { openAccountToken } from "@/lib/emcp/vault"
+import { assertLinkStands, assertSignInStands, endAccessNow, endAccessPlugin } from "@/lib/auth/end-access-plugin"
 import { FRESH_SIGN_IN_SECONDS, noteDerivedSignIn, type SignInStore } from "@/lib/auth/fresh-sign-in"
 import { withRefreshFamilies } from "@/lib/auth/refresh-family"
 import { presentedApiKey } from "@/lib/auth/api-key-kind"
@@ -39,6 +40,7 @@ import {
 } from "@/lib/auth/config"
 import { androidPasskeyOrigins, parseFingerprints } from "@/lib/app-links"
 import { logSignInEvent } from "./sign-in-log"
+import { startOf, withAccessEnds } from "./access-ends"
 import { stepUpPlugin } from "./step-up"
 import {
   recordEmailDelivery,
@@ -199,13 +201,15 @@ export const auth = betterAuth({
   // #EXP-1491: the `accounts` tokens are sealed by the eMCP vault at the
   // adapter (lib/emcp/account-vault.ts); better-auth reads plaintext.
   database: withAuthDbFailureSignal(
-    withAccountTokenVault(
-      withRefreshFamilies(
-        drizzleAdapter(db, {
-          provider: `pg`,
-          usePlural: true,
-          schema,
-        })
+    withAccessEnds(db, (on) =>
+      withAccountTokenVault(
+        withRefreshFamilies(
+          drizzleAdapter(on, {
+            provider: `pg`,
+            usePlural: true,
+            schema,
+          })
+        )
       )
     )
   ),
@@ -224,6 +228,7 @@ export const auth = betterAuth({
     // passwords while reset-password.tsx and error-messages.ts promised 8.
     minPasswordLength: 8,
     revokeSessionsOnPasswordReset: true,
+    onPasswordReset: async ({ user }) => endAccessNow(db, user.id),
     sendResetPassword: async ({ user, url }) => {
       const result = await sendPasswordResetEmail({ to: user.email, url })
       await recordEmailDelivery({
@@ -441,7 +446,8 @@ export const auth = betterAuth({
     // ordinary accounts.
     account: {
       create: {
-        after: async (account) => {
+        after: async (account, ctx) => {
+          await assertLinkStands(db, account, ctx)
           if (!account.idToken) return
           try {
             await adoptProviderProfile(
@@ -458,6 +464,7 @@ export const auth = betterAuth({
     session: {
       create: {
         after: async (session, ctx) => {
+          await assertSignInStands(db, session, startOf(ctx))
           if (ctx?.path === `/device/token`) {
             await noteDerivedSignIn(ctx.context as unknown as SignInStore, session.id)
             logSignInEvent({ kind: `sign-in`, via: `device-code`, userId: session.userId, sessionId: session.id })
@@ -879,6 +886,7 @@ export const auth = betterAuth({
         session,
       }
     }),
+    endAccessPlugin(db),
     // Must be last so it can capture Set-Cookie from any plugin's hooks.after.
     tanstackStartCookies(),
   ],
