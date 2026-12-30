@@ -157,23 +157,26 @@ class TreeKeyHolder(
         val mine = api.mine(installId, rootIds)
         noteUnsigned(mine)
         val before = mutableListOf<Pair<String, Int>>()
-        for (wrap in mine) {
-            if (held[wrap.rootId]?.containsKey(wrap.epoch) == true) {
-                before += wrap.rootId to wrap.epoch
-                continue
-            }
-            val secret = if (trust != null) {
-                // R1 (install-trust.json `keepCases`): kept and recorded, or refused.
-                when (val verdict = trust.keep(accountId, wrap, installSecret)) {
-                    is InstallTrust.KeepVerdict.Keep -> verdict.secret
-                    is InstallTrust.KeepVerdict.Refuse -> continue
+        fun take() {
+            for (wrap in mine) {
+                if (held[wrap.rootId]?.containsKey(wrap.epoch) == true) {
+                    before += wrap.rootId to wrap.epoch
+                    continue
                 }
-            } else {
-                // A wrap that does not open (another identity's, tampered) is skipped.
-                runCatching { crypto.unwrapTreeKey(installSecret, wrap.wrapped) }.getOrNull() ?: continue
+                val secret = if (trust != null) {
+                    // R1 (install-trust.json `keepCases`): kept and recorded, or refused.
+                    when (val verdict = trust.keep(accountId, wrap, installSecret)) {
+                        is InstallTrust.KeepVerdict.Keep -> verdict.secret
+                        is InstallTrust.KeepVerdict.Refuse -> continue
+                    }
+                } else {
+                    // A wrap that does not open (another identity's, tampered) is skipped.
+                    runCatching { crypto.unwrapTreeKey(installSecret, wrap.wrapped) }.getOrNull() ?: continue
+                }
+                fresh.getOrPut(wrap.rootId) { mutableMapOf() }[wrap.epoch] = secret
             }
-            fresh.getOrPut(wrap.rootId) { mutableMapOf() }[wrap.epoch] = secret
         }
+        if (trust != null) trust.saveOnce(accountId, ::take) else take()
         // Decision (c): a key held before the pin store knew it stays, `legacy`.
         if (before.isNotEmpty()) trust?.recordLegacy(accountId, before)
         if (fresh.isEmpty()) return
