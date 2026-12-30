@@ -209,7 +209,8 @@ pub enum Request {
     /// Call `id` as a remote [`Self::Call`] that only listens for now: it
     /// neither brings the voice up nor waits for it (its models are far
     /// larger than the recognizer's). For a host that shows replies as text
-    /// until the voice is there.
+    /// until the voice is there. Its replies leave as fast as they are made
+    /// (#ARC-128): this host sends them on at its own pace.
     Hear { id: String, language: String },
     /// NEW-55: caller audio of remote call `id`: base64 of i16 little-endian
     /// mono [`CALL_RATE`] samples ([`encode_pcm`]). #EXP-1941: `lost_ms` =

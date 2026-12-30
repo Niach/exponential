@@ -444,6 +444,8 @@ impl Hub {
             flushed: false,
             tts: None,
             speaking_sent: false,
+            path: None,
+            path_changes: 0,
             spoken: false,
             voiced: None,
             work: None,

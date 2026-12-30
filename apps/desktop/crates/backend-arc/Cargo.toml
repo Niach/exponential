@@ -53,6 +53,10 @@ arc-proto = { path = "../arc-proto", features = ["test-vectors"] }
 eui-micro = { path = "../eui-micro", features = ["raster"] }
 hex = "0.4.3"
 
+# The slow path of tests/speech_order.rs.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc = { workspace = true }
+
 # The runs with the real `exponential` (tests/rig) stop it as its launcher does.
 [target.'cfg(windows)'.dev-dependencies]
 runner-service = { path = "../runner-service" }
