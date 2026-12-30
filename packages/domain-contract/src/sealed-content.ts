@@ -58,8 +58,8 @@ function sharedSecret(secret: Uint8Array, pub: Uint8Array): Uint8Array {
   return shared
 }
 
-function pushKey(shared: Uint8Array, ephPub: Uint8Array, recipientPub: Uint8Array) {
-  const okm = hkdf(sha256, shared, concat(ephPub, recipientPub), PUSH_INFO, 44)
+function pushKey(shared: Uint8Array, ephPub: Uint8Array, recipientPub: Uint8Array, info: Uint8Array) {
+  const okm = hkdf(sha256, shared, concat(ephPub, recipientPub), info, 44)
   return { key: okm.subarray(0, 32), nonce: okm.subarray(32, 44) }
 }
 
@@ -68,12 +68,19 @@ export function pushPublicKey(secret: Uint8Array): Uint8Array {
   return x25519.getPublicKey(key32(secret, `X25519 secret`))
 }
 
-/** `pushSeal` with a caller-chosen ephemeral secret: test vectors only. */
-export function pushSealWith(ephSecret: Uint8Array, recipientPublic: Uint8Array, plaintext: Uint8Array): Uint8Array {
+/** `pushSeal` with a caller-chosen ephemeral secret: test vectors only.
+ *  Another `info` = another kind of content (sealed-file.ts): what was sealed
+ *  under one never opens under the other. */
+export function pushSealWith(
+  ephSecret: Uint8Array,
+  recipientPublic: Uint8Array,
+  plaintext: Uint8Array,
+  info: Uint8Array = PUSH_INFO
+): Uint8Array {
   const eph = key32(ephSecret, `ephemeral secret`)
   const recipient = key32(recipientPublic, `recipient public key`)
   const ephPub = x25519.getPublicKey(eph)
-  const { key, nonce } = pushKey(sharedSecret(eph, recipient), ephPub, recipient)
+  const { key, nonce } = pushKey(sharedSecret(eph, recipient), ephPub, recipient, info)
   const ct = chacha20poly1305(key, nonce, PUSH_AAD).encrypt(new Uint8Array(plaintext))
   return concat(PUSH_AAD, ephPub, ct)
 }
@@ -84,12 +91,12 @@ export function pushSeal(recipientPublic: Uint8Array, plaintext: Uint8Array): Ui
 }
 
 /** Opens a `pushSeal`ed payload; throws on an unknown version, truncation or tampering. */
-export function pushOpen(recipientSecret: Uint8Array, sealed: Uint8Array): Uint8Array {
+export function pushOpen(recipientSecret: Uint8Array, sealed: Uint8Array, info: Uint8Array = PUSH_INFO): Uint8Array {
   if (sealed.length < PUSH_OVERHEAD) throw new Error(`sealed payload too short`)
   if (sealed[0] !== PUSH_VERSION) throw new Error(`unknown push format version ${sealed[0]}`)
   const secret = key32(recipientSecret, `recipient secret`)
   const ephPub = sealed.slice(1, 33)
-  const { key, nonce } = pushKey(sharedSecret(secret, ephPub), ephPub, x25519.getPublicKey(secret))
+  const { key, nonce } = pushKey(sharedSecret(secret, ephPub), ephPub, x25519.getPublicKey(secret), info)
   try {
     return chacha20poly1305(key, nonce, PUSH_AAD).decrypt(sealed.slice(33))
   } catch {
