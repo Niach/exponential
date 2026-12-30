@@ -15,7 +15,8 @@
 //!
 //! gpui-free: the IDE's banner ("Computer use in progress · Esc to abort")
 //! follows [`set_presence_observer`]; a host without one (the daemon) says
-//! it with a system notification ([`notice`], #EDE-69). #EXP-2842: every
+//! it with a system notification, on Windows with a window of its own
+//! ([`notice`], #EDE-69, #FEED-429). #EXP-2842: every
 //! call on the person's screen waits until the banner is on it.
 
 mod ax;
@@ -645,6 +646,13 @@ pub fn permissions() -> Vec<(Permission, bool)> {
 fn readiness_of(permissions: &[(Permission, bool)]) -> Readiness {
     if let Some(reason) = backend::unsupported() {
         return Readiness::Unsupported(reason);
+    }
+    // #FEED-429: without its banner every call is refused. A host with an
+    // observer draws its own.
+    if PRESENCE.get().is_none() {
+        if let Some(reason) = notice::blocked() {
+            return Readiness::Unsupported(reason);
+        }
     }
     match permissions.iter().find(|(_, granted)| !granted) {
         Some((Permission::ScreenRecording, _)) => {

@@ -80,7 +80,35 @@ impl Banner {
     /// banner that was taken down since is dropped.
     pub fn visible(&self, on_screen: bool) {
         if let Some(host) = self.host.upgrade() {
-            host.banner_visible(self.shown, on_screen);
+            host.banner_visible(self.shown, on_screen.then_some(On::Any));
+        }
+    }
+
+    /// #FEED-429: [`Banner::visible`] for an observer that knows where: this
+    /// banner is on the display [`crate::banner_index`] named when it was
+    /// placed. A call that works on another one waits until it is there.
+    pub fn visible_on(&self, display: Option<usize>) {
+        if let Some(host) = self.host.upgrade() {
+            host.banner_visible(self.shown, Some(On::Display(display)));
+        }
+    }
+}
+
+/// Where the observer says the banner is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum On {
+    /// On the person's screen; it does not say which display.
+    Any,
+    /// The display of [`crate::banner_index`] (`None` = the primary).
+    Display(Option<usize>),
+}
+
+impl On {
+    /// Whether that is where a call on `display` needs it.
+    fn covers(self, display: Option<usize>) -> bool {
+        match self {
+            On::Any => true,
+            On::Display(on) => on == display,
         }
     }
 }
@@ -107,8 +135,15 @@ struct BannerState {
     users: HashSet<String>,
     /// The number of the banner told now (`None` = none is shown).
     shown: Option<u64>,
-    /// The number the observer confirmed on screen.
-    visible: Option<u64>,
+    /// The number the observer confirmed on screen, and where.
+    visible: Option<(u64, On)>,
+}
+
+impl BannerState {
+    /// The banner told now is confirmed where `target`'s run works.
+    fn on_screen(&self, target: Target) -> bool {
+        self.visible.is_some_and(|(shown, on)| self.shown == Some(shown) && on.covers(crate::work_screen::banner_index(target)))
+    }
 }
 
 /// What [`Host::tell`] told last.
@@ -339,14 +374,14 @@ impl Host {
     }
 
     /// #EXP-2842: the observer's word on banner number `shown`.
-    fn banner_visible(&self, shown: u64, on_screen: bool) {
+    fn banner_visible(&self, shown: u64, on_screen: Option<On>) {
         let mut banner = self.banner.lock().unwrap();
         if banner.shown != Some(shown) {
             return;
         }
-        let now = on_screen.then_some(shown);
+        let now = on_screen.map(|on| (shown, on));
         if banner.visible != now {
-            log::info!("[computer] the banner is {}", if on_screen { "on screen" } else { "not on screen" });
+            log::info!("[computer] the banner is {}", if on_screen.is_some() { "on screen" } else { "not on screen" });
         }
         banner.visible = now;
         drop(banner);
@@ -355,8 +390,7 @@ impl Host {
 
     /// #EXP-2842: whether the banner is on the person's screen now.
     pub(crate) fn banner_on_screen(&self) -> bool {
-        let banner = self.banner.lock().unwrap();
-        banner.shown.is_some() && banner.visible == banner.shown
+        self.banner.lock().unwrap().on_screen(self.target)
     }
 
     /// #EXP-2842: raise the banner for `session_id`'s screen call and wait
@@ -384,7 +418,7 @@ impl Host {
         let deadline = Instant::now() + BANNER_WAIT;
         let mut banner = self.banner.lock().unwrap();
         loop {
-            if banner.shown.is_some() && banner.visible == banner.shown {
+            if banner.on_screen(self.target) {
                 return Ok(presented);
             }
             if let Some(stop) = self.stop(session_id) {
@@ -2045,6 +2079,31 @@ mod banner_tests {
         assert_eq!(told.lock().unwrap().last().cloned(), Some(None), "the banner outlived its last run");
     }
 
+    /// #FEED-429: a host without an observer (the background service) gets
+    /// the screen on Windows: its own window confirms the banner, and goes
+    /// with the run.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_services_own_banner_lets_a_call_through() {
+        let host = Host::new();
+        host.set_presence(crate::notice::presence());
+        host.admit("s1");
+        // The fake's one display: the primary of the real screen.
+        let reply = host.call_on(&FakeBackend::default(), "s1", "FEED-429", "screenshot", json!({}));
+        assert!(has_image(&reply), "{reply}");
+        assert!(host.banner_on_screen());
+        host.end("s1");
+        assert!(!host.banner_on_screen());
+    }
+
+    /// #FEED-429: a banner on one display is none for a call on another.
+    #[test]
+    fn a_banner_covers_only_the_display_it_is_on() {
+        assert!(On::Any.covers(Some(1)) && On::Any.covers(None));
+        assert!(On::Display(Some(1)).covers(Some(1)) && On::Display(None).covers(None));
+        assert!(!On::Display(Some(0)).covers(Some(1)) && !On::Display(None).covers(Some(1)));
+    }
+
     /// The banner left the screen (hidden, closed): the next call waits for
     /// it again and is refused; once it is back, calls go through.
     #[test]
@@ -2055,12 +2114,12 @@ mod banner_tests {
         shows.store(false, std::sync::atomic::Ordering::SeqCst);
         // The observer's next word (the IDE says it every tick).
         let shown = host.banner.lock().unwrap().shown.unwrap();
-        host.banner_visible(shown, false);
+        host.banner_visible(shown, None);
         backend.log.lock().unwrap().clear();
         let reply = host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
         assert_eq!(reply["structuredContent"]["kind"], BANNER_NOT_SHOWN, "{reply}");
         assert!(backend.log.lock().unwrap().is_empty());
-        host.banner_visible(shown, true);
+        host.banner_visible(shown, Some(On::Any));
         assert!(has_image(&host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}))));
     }
 
@@ -2074,7 +2133,7 @@ mod banner_tests {
         host.take_banner(None);
         assert!(!host.banner_on_screen());
         shows.store(false, std::sync::atomic::Ordering::SeqCst);
-        host.banner_visible(old, true);
+        host.banner_visible(old, Some(On::Any));
         let reply = host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
         assert_eq!(reply["structuredContent"]["kind"], BANNER_NOT_SHOWN, "{reply}");
     }
