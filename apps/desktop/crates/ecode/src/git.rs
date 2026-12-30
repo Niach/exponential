@@ -80,6 +80,14 @@ impl GitCommand {
             .args(["-c", "core.hooksPath=/dev/null"])
             .args(&self.args)
             .stdin(Stdio::null());
+        // #EXP-2932: started from a program without a console (the desktop
+        // app, also as git's helper), each git would open a console window.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
         for key in &self.unset {
             command.env_remove(key);
         }
