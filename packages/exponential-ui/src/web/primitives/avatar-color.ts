@@ -29,6 +29,14 @@ export function avatarHueIndex(userId: string | null | undefined): number {
 // has no `--avatar-N` vars (the eUI natives), in the hash's order.
 export const AVATAR_PALETTE = [`#F87171`, `#FB923C`, `#FACC15`, `#4ADE80`, `#2DD4BF`, `#60A5FA`, `#A78BFA`, `#F472B6`] as const
 
+/** The same hues where the surface is light: dark enough to read on white. */
+export const AVATAR_PALETTE_LIGHT = [`#B91C1C`, `#9A3412`, `#854D0E`, `#166534`, `#115E59`, `#1D4ED8`, `#6D28D9`, `#9D174D`] as const
+
+/** The palette hue at `index` in `mode`. */
+export function avatarPaletteHue(index: number, mode: `light` | `dark`): string {
+  return (mode === `light` ? AVATAR_PALETTE_LIGHT : AVATAR_PALETTE)[index]!
+}
+
 /** The hue's alpha in the fallback's fill. */
 export const AVATAR_FILL_ALPHA = 0.2
 

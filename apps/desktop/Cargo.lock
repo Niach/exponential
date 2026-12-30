@@ -4322,6 +4322,7 @@ dependencies = [
  "unicode-linebreak",
  "unicode-segmentation",
  "url",
+ "wgpu",
 ]
 
 [[package]]

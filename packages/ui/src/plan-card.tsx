@@ -33,6 +33,7 @@ import { useCardTheme } from "./card-design-system"
 import { Skeleton } from "./skeleton"
 import { TranscriptMarker } from "./surface-card"
 import { Textarea } from "./textarea"
+import { useColorMode } from "./color-mode"
 
 // EXP-1280 custom plan mode: THE rich plan / question card's form parts ×web
 // (fixtures/plan-card.json; desktop `crates/ui/src/plan_card.rs`, iOS
@@ -183,11 +184,6 @@ export function planCardHost(
   }
 }
 
-function documentMode(): `light` | `dark` {
-  if (typeof document === `undefined`) return `dark`
-  return document.documentElement.classList.contains(`dark`) ? `dark` : `light`
-}
-
 /** The agent's inline surface in its labelled frame (`copy.surface`), the
  *  card's full content width. `dataRef` holds the live data model (the
  *  answer snapshots it); `disabled` = an answered card (read-only). A surface
@@ -281,7 +277,7 @@ function PlanCardThemedSurface({
           surface={state}
           host={host}
           theme={(stableTheme ?? DEFAULT_THEME_ID) as never}
-          mode={documentMode()}
+          mode={useColorMode()}
           density={picked}
         />
       </div>

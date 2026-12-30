@@ -627,6 +627,99 @@ impl KeptFrame {
     }
 }
 
+/// Exponential patch (#ERR-62): runs `create` and returns the error it
+/// raised. wgpu's `create_*` never fail: out of memory they return an invalid
+/// object, and every submit that uses it fails.
+pub(crate) fn create_checked<T>(device: &wgpu::Device, create: impl FnOnce() -> T) -> Result<T, wgpu::Error> {
+    // In a browser an error scope answers only after the frame.
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = device;
+        Ok(create())
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let made = create();
+        // Popped in reverse; natively each answer is there at once.
+        let errors = [
+            gpui::block_on(memory.pop()),
+            gpui::block_on(validation.pop()),
+            gpui::block_on(internal.pop()),
+        ];
+        match errors.into_iter().flatten().next() {
+            Some(error) => Err(error),
+            None => Ok(made),
+        }
+    }
+}
+
+/// Exponential patch (#ERR-62): the texture a window's last frame is kept in.
+/// It only ever holds one the driver really made. Public for
+/// `crates/eui-gpui/tests/kept_texture.rs`.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct KeptTexture {
+    texture: Option<wgpu::Texture>,
+    /// The last creation failed: logged once, not on every frame.
+    failing: bool,
+}
+
+impl KeptTexture {
+    /// The texture for a surface image of `size` and `format`, and whether it
+    /// is the previous frame's (false = a new one). `None` = it can't be made
+    /// now; the next frame tries again.
+    pub fn ensure(
+        &mut self,
+        device: &wgpu::Device,
+        size: wgpu::Extent3d,
+        format: wgpu::TextureFormat,
+    ) -> Option<(&wgpu::Texture, bool)> {
+        let fits = self
+            .texture
+            .as_ref()
+            .is_some_and(|texture| texture.size() == size && texture.format() == format);
+        if !fits {
+            // The old one's memory goes first.
+            self.texture = None;
+            let made = create_checked(device, || {
+                device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("kept_frame"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                })
+            });
+            match made {
+                Ok(texture) => {
+                    self.texture = Some(texture);
+                    self.failing = false;
+                }
+                Err(error) => {
+                    if !std::mem::replace(&mut self.failing, true) {
+                        log::error!(
+                            "no {}x{} texture for the kept frame, drawing whole frames without it: {error}",
+                            size.width,
+                            size.height
+                        );
+                    }
+                }
+            }
+        }
+        self.texture.as_ref().map(|texture| (texture, fits))
+    }
+
+    pub fn clear(&mut self) {
+        self.texture = None;
+    }
+}
+
 /// `EXP_REDRAW_CHECK=1` (a diagnostic for a driver the gate never saw):
 /// every window frame is also drawn whole and read back, and a kept frame
 /// that differs from it is logged.

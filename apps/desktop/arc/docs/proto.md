@@ -366,7 +366,12 @@ After both HELLOs the phone sends `time`, `cert`, `revoked`, `trust`
 
 ARC → phone:
 
-- `battery {pct: uint, charging: bool}`
+- `battery {pct: uint, charging: bool}`: once per connection, then when `pct`
+  moved by 2 or `charging` changed, else every 5 minutes; not for a new session
+  on a standing connection. From amendments 33 the endpoint gets it too: the
+  phone keeps each ARC's last one and sends it again on every new connection to
+  the endpoint, as it does with `settings`. The endpoint only shows it (the ARC
+  doesn't sign it) and forgets it with the phone.
 - `status {endpoint: bstr 32 | null, sealed: bool, reason?: text}`:
   `reason` only when `sealed` is false because the endpoint was refused:
   `cert_layout` | `cert_user` | `cert_key` | `cert_sig` | `cert_caps` |
@@ -495,6 +500,7 @@ too, and the phone enforces their direction:
 | 5 LOCAL `display.clear` | forwarded | dropped |
 | 5 LOCAL `display.refresh` | dropped | forwarded unchanged, every key included (the ARC asks for a keyframe) |
 | 5 LOCAL `settings` | dropped | forwarded, and the app gets it too (amendments 13: the endpoint speaks in the ARC's `lang` and `voice`) |
+| 5 LOCAL `battery` | dropped | forwarded, and the app gets it too (amendments 33: the computer shows how full the ARC is) |
 | any other LOCAL | dropped | dropped |
 
 `relay::{Envelope, Channel, Direction, forwards, kind_forwards}`. Vectors:

@@ -801,6 +801,26 @@
     },
     {
       "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a361746762617474657279637063741857686368617267696e67f4",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020503581ba361746762617474657279637063741857686368617267696e67f4",
+      "forward": true,
+      "kind": 5,
+      "name": "battery"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a361746762617474657279637063741857686368617267696e67f4",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020503581ba361746762617474657279637063741857686368617267696e67f4",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_battery_to_arc"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "bytes": "a561746f646973706c61792e7265667265736865696e70757401617719017061681901c065726f756e64f5",
       "channel": "chat",
       "direction": "to_endpoint",

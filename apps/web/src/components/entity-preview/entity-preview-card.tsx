@@ -22,6 +22,7 @@ import {
   getDeviceIcon,
   type EntityPreviewRow,
   type LiveDotTone,
+  useInk,
 } from "@exp/ui"
 import type { SyncedPrompt } from "@exp/db-schema/schema"
 import type {
@@ -310,13 +311,14 @@ function SessionPreviewCard({ session }: { session: SessionRow }) {
 // ── Label / status ──────────────────────────────────────────────────────────
 
 function LabelCard({ label }: { label: Label }) {
+  const ink = useInk()
   return (
     <EntityPreviewCard
       icon={
         <span
           aria-hidden
           className="size-2.5 rounded-full"
-          style={{ backgroundColor: label.color }}
+          style={{ backgroundColor: ink(label.color) }}
         />
       }
       eyebrow={nounEyebrow(`label`)}

@@ -277,7 +277,7 @@ function AssistantFabButton({
         data-testid={ASSISTANT_FAB_TEST_IDS.widget}
         // px literals: the md+ root font is not 16px (app-shell.ts).
         style={{ width: size.width, height: size.height, borderRadius: ASSISTANT_WIDGET.radius }}
-        className="relative flex flex-col gap-0 overflow-hidden bg-glass-card-ground p-0 shadow-[0_12px_32px_-12px_oklch(0_0_0/0.45)]"
+        className="relative flex flex-col gap-0 overflow-hidden bg-glass-card-ground p-0 shadow-[0_12px_32px_-12px_var(--glass-shadow)]"
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
         {RESIZE_EDGES.map((edge) => (

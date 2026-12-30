@@ -43,6 +43,7 @@ packages/eagent/wasm/
 # Raw capture output for the screenshot store (EXP-566) — only the optimized
 # shots/**.webp are committed; regenerate with `bun run shots`.
 /.shots-raw/
+/.shots-raw-light/
 .conformance/
 
 # VAPP-108: the ergonomics eval's web renders (regenerate with `bun run --filter @exponential_app/eui eval:render`)

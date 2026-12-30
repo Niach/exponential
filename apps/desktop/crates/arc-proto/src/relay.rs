@@ -104,8 +104,9 @@ pub enum Direction {
 
 /// Whether the phone forwards this LOCAL message across the relay in
 /// `direction` (amendments 7): only `display.clear` to the ARC, and
-/// `display.refresh` and (#ARC-19) the ARC's `settings` snapshot to the
-/// endpoint, which speaks in its `lang` and `voice`.
+/// `display.refresh`, (#ARC-19) the ARC's `settings` snapshot and (#AOS-5)
+/// its `battery` to the endpoint, which speaks in its `lang` and `voice` and
+/// shows how full it is.
 pub fn forwards(local: &crate::local::Local, direction: Direction) -> bool {
     use crate::local::Local;
     matches!(
@@ -113,6 +114,7 @@ pub fn forwards(local: &crate::local::Local, direction: Direction) -> bool {
         (Local::DisplayClear, Direction::ToArc)
             | (Local::DisplayRefresh { .. }, Direction::ToEndpoint)
             | (Local::Settings(_), Direction::ToEndpoint)
+            | (Local::Battery { .. }, Direction::ToEndpoint)
     )
 }
 

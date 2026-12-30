@@ -2745,3 +2745,24 @@ fn an_apps_screen_sends_its_presses_to_the_app() {
     assert!(prompts.lock().unwrap().is_empty(), "the agent hears nothing of it");
     assert!(r.speech_log.lock().unwrap().is_empty(), "the key isn't speech");
 }
+
+/// #AOS-5: the phone passes the ARC's battery on, and this computer's own
+/// screens get it while the ARC is here.
+#[test]
+fn a_connected_arcs_battery_is_told_here() {
+    use backend_arc::here::Battery;
+    let (chain, mut r, _) = sealed_rig(json!({}));
+    let arc = hex::encode(key32(&chain["arc"]["ed25519_pk"]));
+    assert!(r.hub.here().batteries.is_empty(), "it said nothing yet");
+    for (pct, charging) in [(87, false), (88, true)] {
+        r.uplink(Kind::Local, &Local::Battery { pct, charging }.encode().unwrap());
+        assert_eq!(r.hub.here().batteries.get(&arc), Some(&Battery { pct, charging }));
+    }
+    reconnect(&mut r, &chain);
+    assert!(r.hub.here().batteries.contains_key(&arc), "a new session, the same phone: nobody says it again");
+    gone(&mut r);
+    assert!(r.hub.here().batteries.is_empty(), "it isn't here");
+    ping(&mut r);
+    let here = r.hub.here();
+    assert!(here.arcs.contains_key(&arc) && here.batteries.is_empty(), "back, and no old number");
+}

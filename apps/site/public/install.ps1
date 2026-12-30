@@ -29,18 +29,35 @@
     function Invoke-Exponential { & $bin @args; if ($LASTEXITCODE -ne 0) { throw "exponential $($args[0]) failed" } }
 
     Write-Host 'Looking up the latest CLI release...'
-    $releases = Invoke-RestMethod "https://api.github.com/repos/$repo/releases?per_page=100" -UseBasicParsing
-    $release = $releases | Where-Object {
-        $_.tag_name -like 'cli-v*' -and -not $_.draft -and ($_.assets.name -contains "exponential-$target.exe")
-    } | Sort-Object { [version]($_.tag_name -replace '^cli-v', '') } -Descending | Select-Object -First 1
-    if (-not $release) { throw "No release for Windows found on github.com/$repo." }
-    $version = $release.tag_name -replace '^cli-v', ''
+    $downloads = "https://github.com/$repo/releases/download"
+    # Our own server names it. api.github.com allows 60 requests an hour per network,
+    # too few for an office. GitHub's `releases/latest` is the desktop app's release.
+    $version = $null
+    try {
+        $latest = [string](Invoke-RestMethod 'https://app.exponential.at/api/version' -UseBasicParsing -TimeoutSec 15).cli.latest
+        if ($latest -match '\A[0-9]+(\.[0-9]+)+\z') {
+            Invoke-WebRequest "$downloads/cli-v$latest/exponential-$target.exe" -Method Head -UseBasicParsing | Out-Null
+            $version = $latest
+        }
+    } catch { }
+    if (-not $version) {
+        try {
+            $releases = Invoke-RestMethod "https://api.github.com/repos/$repo/releases?per_page=100" -UseBasicParsing
+        } catch {
+            throw 'Could not look up the latest version: asked app.exponential.at and api.github.com, got no usable answer. Nothing was installed. Check your connection and try again later.'
+        }
+        $release = $releases | Where-Object {
+            $_.tag_name -like 'cli-v*' -and -not $_.draft -and ($_.assets.name -contains "exponential-$target.exe")
+        } | Sort-Object { [version]($_.tag_name -replace '^cli-v', '') } -Descending | Select-Object -First 1
+        if (-not $release) { throw "No release for Windows found on github.com/$repo." }
+        $version = $release.tag_name -replace '^cli-v', ''
+    }
     Write-Host "Installing exponential $version"
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())
     New-Item -ItemType Directory $tmp | Out-Null
     try {
-        $base = "https://github.com/$repo/releases/download/$($release.tag_name)"
+        $base = "$downloads/cli-v$version"
         Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile "$tmp\SHA256SUMS.txt" -UseBasicParsing
         $files = [ordered]@{ "exponential-$target.exe" = 'exponential.exe'; "exponential-service-$target.exe" = 'exponential-service.exe' }
         foreach ($asset in $files.Keys) {

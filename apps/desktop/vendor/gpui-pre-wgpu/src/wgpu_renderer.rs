@@ -1,5 +1,5 @@
 // Modified for gpui-pre (snapshot of zed@f816e1f): adapt device queues and sRGB detection to wgpu 30.0.1.
-use crate::damage::{Damage, KeptFrame};
+use crate::damage::{Damage, KeptFrame, KeptTexture};
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
@@ -352,7 +352,7 @@ pub struct WgpuRenderer {
     acquire_timed_out: bool,
     /// Exponential patch (#EXP-2629): the last frame, kept in a texture of
     /// the surface's size and format (see `damage`), and what it shows.
-    kept_texture: Option<wgpu::Texture>,
+    kept_texture: KeptTexture,
     kept: KeptFrame,
 }
 
@@ -627,7 +627,7 @@ impl WgpuRenderer {
             last_surface_error: None,
             needs_redraw: false,
             acquire_timed_out: false,
-            kept_texture: None,
+            kept_texture: KeptTexture::default(),
             kept: KeptFrame::default(),
         })
     }
@@ -1284,6 +1284,9 @@ impl WgpuRenderer {
                 "GPU error during frame (failure {} of 10): {error}",
                 self.failed_frame_count
             );
+            // Exponential patch (#ERR-62): the kept frame may miss what the
+            // failed one drew.
+            self.kept.reset();
 
             // TBD. Does retrying more actually help?
             if self.failed_frame_count > 10 {
@@ -1291,7 +1294,10 @@ impl WgpuRenderer {
             } else if self.failed_frame_count > 5 {
                 core.resources.invalidate_intermediate_textures();
                 self.atlas.clear();
-                self.kept.reset(); // Exponential patch (#EXP-2629)
+                // Exponential patch (#ERR-62): the kept texture and its clear
+                // pipeline too, whatever made them unusable.
+                self.kept_texture.clear();
+                self.kept = KeptFrame::default();
                 self.needs_redraw = true;
                 self.failed_frame_count = 0;
                 return false;
@@ -1353,23 +1359,15 @@ impl WgpuRenderer {
                 );
             });
         }
-        if self.surface_config.usage.contains(wgpu::TextureUsages::COPY_DST) {
-            let fits = self.kept_texture.as_ref().is_some_and(|texture| {
-                texture.size() == frame.texture.size() && texture.format() == frame.texture.format()
-            });
-            if !fits {
-                self.kept_texture = Some(core.resources.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("kept_frame"),
-                    size: frame.texture.size(),
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: frame.texture.format(),
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                }));
-            }
-            let kept_texture = self.kept_texture.as_ref().expect("just made");
+        // Exponential patch (#ERR-62): a kept texture the driver has no memory
+        // for is not used; this frame goes straight to the surface.
+        let kept_texture = if self.surface_config.usage.contains(wgpu::TextureUsages::COPY_DST) {
+            self.kept_texture
+                .ensure(&core.resources.device, frame.texture.size(), frame.texture.format())
+        } else {
+            None
+        };
+        if let Some((kept_texture, fits)) = kept_texture {
             let (damage, signature) = self.kept.plan(scene, size, self.atlas.epoch(), fits);
             if let Some(damage) = damage {
                 let kept_view = kept_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -1419,15 +1417,18 @@ impl WgpuRenderer {
                 frame.texture.size(),
             );
             core.resources.queue.submit(std::iter::once(encoder.finish()));
-        } else if let Err(error) = core.render_frame(
-            scene,
-            &frame_view,
-            size,
-            premultiplied_alpha,
-            wgpu::Color::TRANSPARENT,
-        ) {
-            log::error!("{error:#}");
-            return false;
+        } else {
+            self.kept.reset(); // Exponential patch (#ERR-62)
+            if let Err(error) = core.render_frame(
+                scene,
+                &frame_view,
+                size,
+                premultiplied_alpha,
+                wgpu::Color::TRANSPARENT,
+            ) {
+                log::error!("{error:#}");
+                return false;
+            }
         }
 
         core.resources.queue.present(frame);
@@ -2405,13 +2406,20 @@ impl WgpuRendererCore {
             resources.instance_data = instance_data;
             self.instance_data_capacity = actual_capacity;
         } else {
-            resources.instance_data =
-                InstanceData::Storage(resources.device.create_buffer(&wgpu::BufferDescriptor {
+            // Exponential patch (#ERR-62): a buffer that could not be made is
+            // not kept (every later frame would fail with it); this frame is
+            // skipped and the next one tries again.
+            let device = &resources.device;
+            let buffer = crate::damage::create_checked(device, || {
+                device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("instance_buffer"),
                     size: capacity,
                     usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
-                }));
+                })
+            })
+            .map_err(|error| anyhow::anyhow!("no {capacity}-byte instance buffer: {error}"))?;
+            resources.instance_data = InstanceData::Storage(buffer);
             self.instance_data_capacity = capacity;
         }
         Ok(())

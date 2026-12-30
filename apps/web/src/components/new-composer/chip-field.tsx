@@ -11,7 +11,7 @@ import {
   type KeyboardEvent,
   type SVGProps,
 } from "react"
-import { ICON_COMPONENTS } from "@exp/ui"
+import { ICON_COMPONENTS, useInk } from "@exp/ui"
 import type { IconName } from "@exp/icons"
 import type { User } from "@/db/schema"
 import { MentionTextarea, type MentionTextareaHandle } from "@/components/mention-textarea"
@@ -66,6 +66,7 @@ export const ChipField = forwardRef<MentionTextareaHandle, ChipFieldProps>(funct
   const mirror = useRef<HTMLDivElement>(null)
   const field = () => wrap.current?.querySelector(`textarea`) ?? null
   const issueRefs = useIssueRefs()
+  const ink = useInk()
   const view = useMemo<ChipDisplay>(
     () => chipDisplay(value, (identifier) => issueRefs?.resolve(identifier)?.title ?? null),
     [value, issueRefs]
@@ -222,7 +223,7 @@ export const ChipField = forwardRef<MentionTextareaHandle, ChipFieldProps>(funct
                   <Icon
                     aria-hidden
                     className="absolute top-1/2 left-0.5 size-3.5 -translate-y-1/2"
-                    style={{ color: ref?.statusColor }}
+                    style={{ color: ink(ref?.statusColor) }}
                   />
                 )}
               </span>

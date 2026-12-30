@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { conceptIcon, Pill, DatePicker, BoardGlyph } from "@exp/ui"
+import { conceptIcon, Pill, DatePicker, BoardGlyph, useInk } from "@exp/ui"
 import type { User } from "@/db/schema"
 import type { IssueEstimation, IssuePriority, IssueSource } from "@/lib/domain"
 import { useTeamStatusesContext } from "@/hooks/use-team-statuses"
@@ -207,6 +207,7 @@ function SourceChip({ source }: { source: string }) {
 }
 
 export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
+  const ink = useInk()
   const {
     status,
     onStatusChange,
@@ -311,7 +312,7 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
                       <span
                         key={label.id}
                         className="h-2 w-2 shrink-0 rounded-full ring-1 ring-background"
-                        style={{ backgroundColor: label.color }}
+                        style={{ backgroundColor: ink(label.color) }}
                       />
                     ))}
                   </span>

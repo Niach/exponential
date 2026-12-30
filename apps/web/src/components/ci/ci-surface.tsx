@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react"
 import { CORE_CATALOG_ID, DEFAULT_THEME_ID, type NestedNode } from "@exponential_app/eui"
 import { ExponentialSurface, useSurface, type HostPlugin, type SurfaceActionEvent, type SurfaceState } from "@exponential_app/eui-react"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
+import { useColorMode } from "@exp/ui"
 
 // #EXP-1804: a genUI tree the app rebuilds from live data (the CI run page,
 // the CI runner section), painted by the core catalog like every other
@@ -44,5 +45,5 @@ export function CiSurface({
     }),
     []
   )
-  return <ExponentialSurface surface={surface} host={host} theme={DEFAULT_THEME_ID} mode="dark" />
+  return <ExponentialSurface surface={surface} host={host} theme={DEFAULT_THEME_ID} mode={useColorMode()} />
 }

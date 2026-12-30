@@ -6,8 +6,9 @@ import {
   useRouter,
 } from "@tanstack/react-router"
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools"
-import { CardDesignSystemProvider, DecisionAttachProvider, ImageMenuHost, Toaster, TooltipProvider, useIsMobile } from "@exp/ui"
+import { CardDesignSystemProvider, ColorModeProvider, DecisionAttachProvider, ImageMenuHost, Toaster, TooltipProvider, useIsMobile } from "@exp/ui"
 import { HostFormFactorContext } from "@exponential_app/eui-react/host-form-factor"
+import { APPEARANCE_BOOT, THEME_COLOR, useAppearanceMode } from "@/lib/appearance"
 import { classifyPendingFile } from "@/lib/pending-images"
 import { trpc } from "@/lib/trpc-client"
 import { SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -50,7 +51,7 @@ export const Route = createRootRoute({
       },
       {
         name: `theme-color`,
-        content: `#09090b`,
+        content: THEME_COLOR.dark,
       },
       {
         name: `description`,
@@ -160,10 +161,12 @@ function RootComponent() {
   // #EXP-2427: genUI's phone density follows the VIEWPORT (web-mobile),
   // never a surface's own width: a narrow card or pane on desktop stays wide.
   const isMobile = useIsMobile()
+  const mode = useAppearanceMode()
 
   return (
     <SessionProvider>
       <ObservabilityBridge />
+      <ColorModeProvider value={mode}>
       <HostFormFactorContext.Provider value={isMobile ? `phone` : `wide`}>
       <TooltipProvider>
         {/* The Toaster comes BEFORE the Outlet: effects run in tree order,
@@ -185,6 +188,7 @@ function RootComponent() {
         {showRouterDevtools && <TanStackRouterDevtools />}
       </TooltipProvider>
       </HostFormFactorContext.Provider>
+      </ColorModeProvider>
     </SessionProvider>
   )
 }
@@ -204,9 +208,12 @@ function ObservabilityBridge() {
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark">
+    // The class is the mode (lib/appearance); the boot script may drop it
+    // before React hydrates.
+    <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOT }} />
       </head>
       <body>
         {children}

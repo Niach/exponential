@@ -6,9 +6,10 @@
 # filters by tag prefix.
 #
 # A TEST build: run it by hand on master with `test_version`. It publishes a
-# prerelease `cli-test-v<version>`, ARC installers included. Installed CLIs and
-# install.sh / install.ps1 take the newest `cli-v*` release, offered or not, so
-# a build for testers must never carry that prefix. Create the tag first, on the
+# prerelease `cli-test-v<version>`, ARC installers included. install.sh and
+# install.ps1 take the version /api/version offers; without it they, and installed
+# CLIs, take the newest `cli-v*` release, offered or not, so a build for testers
+# must never carry that prefix. Create the tag first, on the
 # commit to build: only an admin may create `*-v*` tags, a workflow may not.
 #   gh api repos/Niach/exponential/git/refs -f ref=refs/tags/cli-test-v<version> -f sha=<master's sha>
 name: build-cli

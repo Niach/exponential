@@ -1860,36 +1860,36 @@
         "file": "shots/ci-run/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 33678,
-        "sha256": "6cca0199340ab8d41a21f7abed99d8d5a3265ed1f0a3a1b82f7d30266384157d"
+        "bytes": 41620,
+        "sha256": "9ba31678c50784932f8794cbdd86d580fe6b314c77a6f5de2a9a0adf2488228e"
       },
       "desktop": {
         "file": "shots/ci-run/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 69852,
-        "sha256": "925ea2a7a2390d704ac83b3a806b24bacb324af6bc62332c6f7ad2b34c655c0c"
+        "bytes": 75286,
+        "sha256": "93e71dcd99383630479cd3c604712f71be59c16425056485385481ea61651b75"
       },
       "ios": {
         "file": "shots/ci-run/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 33944,
-        "sha256": "ff447a58b281dac87e0b223a10c5d5f596bbfaf8de860708b39e47f8ee6979bc"
+        "bytes": 41050,
+        "sha256": "e804d5ea56c2c95c0e70b7d7b00386355df46448c980ec2c5ea21960c86d43b1"
       },
       "web": {
         "file": "shots/ci-run/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 78756,
-        "sha256": "98918faa52b2cb308af0531a4761cd5bb03e0f88a89ca8e7478f4cc288e65439"
+        "bytes": 85474,
+        "sha256": "27268ac68035604252994f05a1447784c310837462d279ff0f0697ff01cb890a"
       },
       "web-mobile": {
         "file": "shots/ci-run/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 30132,
-        "sha256": "0613407e626ce3f57b91e0250a0bb5366b49dddbc2df36a9a8efd1c038e8fb92"
+        "bytes": 37296,
+        "sha256": "9feac67638b89f037b75f97331914082826b1f4a0e5c9f96f7d3425f4afdacdb"
       }
     },
     "cloud-device": {
@@ -2673,8 +2673,8 @@
         "file": "shots/ede-first-run-desktop/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 17510,
-        "sha256": "7b1d1579236b6d3915c9c829aa9bd8615b379774703d0d1193ad4a8cf2866004"
+        "bytes": 17640,
+        "sha256": "d755399bbba10b8cdbf7ea7e0e42e86d08f57b04c925a8f4ab5bc2e510d91ec4"
       }
     },
     "ede-first-run-done": {
@@ -2862,8 +2862,8 @@
         "file": "shots/ede-settings-desktop-add/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 18694,
-        "sha256": "7641c7e22cdfc2bc4b91612ff85cd1cb8574a6552d53b4ce47cd923626795ef9"
+        "bytes": 19746,
+        "sha256": "a1bd8d66ba3fa6483a40163390985979d7082ce012fa88280e9b6e10c3668044"
       }
     },
     "ede-settings-desktop-place": {

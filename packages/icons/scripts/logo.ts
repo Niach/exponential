@@ -179,6 +179,9 @@ export function textFiles(): Record<string, string> {
     "apps/web/public/logo-light.svg": bare(WHITE),
     "apps/web/public/logo-dark.svg": bare(INK),
     "apps/web/public/favicon.svg": FAVICON,
+    "apps/site/public/logo-light.svg": bare(WHITE),
+    "apps/site/public/logo-dark.svg": bare(INK),
+    "apps/site/public/favicon.svg": FAVICON,
     "packages/ui/src/logo-mark.generated.ts": TS,
     "apps/ios/ExpCore/Sources/Domain/LogoMark.generated.swift": SWIFT,
     [`${android}/java/com/exponential/app/domain/LogoMark.generated.kt`]: KOTLIN,
@@ -223,7 +226,14 @@ async function flat(source: string, size: number, format: `png` | `jpeg`): Promi
 
 /** The new mark over the old one in a finished picture on a flat ground. */
 export interface Patch { file: string; box: [x: number, y: number, side: number]; ground: string }
-const PATCHES: Patch[] = [{ file: `apps/web/public/og-card.png`, box: [72, 72, 64], ground: PLATE }]
+const OG = [`default`, `home`, `docs`, `download`, `pricing`, `blog`, `blog-exponentialos`, `blog-session-as-interface`, `blog-ui-as-data-down-to-the-compositor`]
+/** The share cards' headline mark: its left edge differs with the headline. */
+const CARDS = { actions: 343, board: 394, inbox: 585, issues: 443, reviews: 510, steering: 363, support: 552 }
+const PATCHES: Patch[] = [
+  { file: `apps/web/public/og-card.png`, box: [72, 72, 64], ground: PLATE },
+  ...OG.map((name): Patch => ({ file: `apps/site/public/og/og-${name}.png`, box: [72, 72, 64], ground: PLATE })),
+  ...Object.entries(CARDS).map(([name, x]): Patch => ({ file: `apps/site/public/social/card-${name}.png`, box: [x, 60, 58], ground: `#0a0a0c` })),
+]
 
 async function patch({ file, box: [x, y, side], ground }: Patch): Promise<Buffer> {
   const { default: sharp } = await import(`sharp`)
@@ -231,7 +241,7 @@ async function patch({ file, box: [x, y, side], ground }: Patch): Promise<Buffer
   return sharp(join(ROOT, file)).composite([{ input: png(cover, side), left: x, top: y }]).png().toBuffer()
 }
 
-async function pictures(): Promise<Record<string, Buffer>> {
+export async function pictures(): Promise<Record<string, Buffer>> {
   const ios = `apps/ios/Exponential/Assets.xcassets`
   const plugin = png(ROUNDED, 512)
   return {
@@ -241,6 +251,11 @@ async function pictures(): Promise<Record<string, Buffer>> {
     "apps/web/public/icon-maskable-512.png": await flat(BLEED, 512, `png`),
     "apps/web/public/apple-touch-icon.png": await flat(BLEED, 180, `png`),
     "apps/web/public/favicon.ico": icoOf([16, 32, 48]),
+    "apps/site/public/icon-192.png": png(ROUNDED, 192),
+    "apps/site/public/icon-512.png": png(ROUNDED, 512),
+    "apps/site/public/icon-maskable-512.png": await flat(BLEED, 512, `png`),
+    "apps/site/public/apple-touch-icon.png": await flat(BLEED, 180, `png`),
+    "apps/site/public/favicon.ico": icoOf([16, 32, 48]),
     [`${ios}/AppIcon.appiconset/icon-1024.png`]: await flat(BLEED, 1024, `png`),
     [`${ios}/shortcut-assistant.imageset/shortcut-assistant.png`]: png(padded(`#000000`, 0.86), 105),
     "apps/ios/LiveActivity/Assets.xcassets/AppMark.imageset/app-mark.png": await flat(BLEED, 120, `png`),
