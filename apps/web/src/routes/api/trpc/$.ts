@@ -122,6 +122,10 @@ const serve = async ({ request }: { request: Request }) => {
   // reliably distinguish at their HTTP layer.
   const upgradeRequired = checkClientVersion(request)
   if (upgradeRequired) return upgradeRequired
+  // No procedure takes a form.
+  if (request.headers.get(`content-type`)?.trim().toLowerCase().startsWith(`multipart/`)) {
+    return new Response(`Unsupported Media Type`, { status: 415 })
+  }
 
   // The body first, then whose request it is: a sign-in that ends while the
   // body comes is refused.

@@ -137,6 +137,37 @@ describe.skipIf(!ready.ok)(`app webhooks (real db)`, () => {
     expect(await pruneHookNonces(new Date(NOW.getTime() + 3 * WEBHOOK.toleranceSeconds * 1000))).toBeGreaterThanOrEqual(1)
   })
 
+  it(`deliveries without the secret use up nobody's cap and stop leaving rows`, async () => {
+    const w = await world()
+    const { secret } = await rotateHookSecret(w.owner, w.app, `stripe`)
+    const at = new Date()
+    const denied = Array.from({ length: WEBHOOK.callsPerMinute }, () => ({
+      teamId: w.teamId, userId: w.owner, clientId: w.cid, appId: w.app.id, tool: `webhook:stripe`,
+      status: `denied`, error: `badSignature`, latencyMs: 1, argsHash: `x`, createdAt: at,
+    }))
+    await db.insert(mcpCalls).values(denied as never)
+    expect((await deliver(w.app.id, `{}`, null, at)).status).toBe(401)
+    expect(await calls(w.app.id)).toHaveLength(WEBHOOK.callsPerMinute)
+    const body = JSON.stringify({ data: { customer: `cus_3`, amount: 1 } })
+    const signed = await deliver(w.app.id, body, webhookSignature(secret, Math.floor(at.getTime() / 1000), body), at)
+    expect(signed.status).toBe(202)
+    expect(await signed.json()).toMatchObject({ runs: [{ status: `ok` }] })
+    expect(await payments(w.app.id)).toHaveLength(1)
+  })
+
+  it(`deliveries with the secret keep to the cap, also when their runs are refused`, async () => {
+    const w = await world()
+    const { secret } = await rotateHookSecret(w.owner, w.app, `stripe`)
+    const statuses: number[] = []
+    for (let n = 0; n < WEBHOOK.callsPerMinute + 5; n++) {
+      const body = JSON.stringify({ data: { customer: `cus_${n}`, amount: n } })
+      const at = new Date()
+      statuses.push((await deliver(w.app.id, body, webhookSignature(secret, Math.floor(at.getTime() / 1000), body), at)).status)
+    }
+    expect(statuses.filter((status) => status === 202)).toHaveLength(WEBHOOK.callsPerMinute)
+    expect(statuses.slice(WEBHOOK.callsPerMinute)).toEqual(Array.from({ length: 5 }, () => 429))
+  })
+
   it(`over the per-hook cap answers 429 and audits nothing more`, async () => {
     const w = await world()
     await rotateHookSecret(w.owner, w.app, `stripe`)

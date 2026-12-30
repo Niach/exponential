@@ -21,7 +21,7 @@
 // `trigger`, as the owner, its calls behind the app's grants); any other
 // run trigger runs its own binding through the broker, checked against the
 // envelope's kinds and upstreams.
-import { and, eq, gt, inArray, isNull, like, sql } from "drizzle-orm"
+import { and, eq, gt, inArray, isNull, like, not, sql } from "drizzle-orm"
 import {
   automationClientId,
   automationExpose,
@@ -170,6 +170,10 @@ export async function auditAutomation(app: AutomationApp, automation: Automation
   await auditFiring(app, automation.name, await runTool(app, automation), userId, status, error, startedAt, input)
 }
 
+/** The row of a webhook delivery that was refused (signature, window, replay,
+ *  size, JSON) and so ran nothing; a run's own refusal names its tool. */
+export const refusedDelivery = () => sql`(${mcpCalls.status} = 'denied' AND ${mcpCalls.tool} LIKE 'webhook:%')`
+
 /** Runs of the app's triggers in the last minute (the rate cap).
  *  #VAPP-257: only runs that RAN count; the cap's own `rateLimited`
  *  refusal rows never keep the window full. */
@@ -182,7 +186,8 @@ export async function runsLastMinute(appId: string): Promise<number> {
         eq(mcpCalls.appId, appId),
         like(mcpCalls.clientId, `automation:%`),
         gt(mcpCalls.createdAt, new Date(Date.now() - 60_000)),
-        sql`${mcpCalls.error} IS DISTINCT FROM 'rateLimited'`
+        sql`${mcpCalls.error} IS DISTINCT FROM 'rateLimited'`,
+        not(refusedDelivery())
       )
     )
   return row?.n ?? 0
