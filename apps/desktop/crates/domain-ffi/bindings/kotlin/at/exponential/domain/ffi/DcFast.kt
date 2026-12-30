@@ -1323,17 +1323,29 @@ internal object FcTypeDcCiFailureSummary: FfiConverterRustBuffer<DcCiFailureSumm
         return DcCiFailureSummary(
             FcString.read(buf),
             FcString.read(buf),
+            FcOptionalString.read(buf),
+            FcOptionalString.read(buf),
+            FcOptionalLong.read(buf),
+            FcOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: DcCiFailureSummary) = (
             FcString.allocationSize(value.`title`) +
-            FcString.allocationSize(value.`message`)
+            FcString.allocationSize(value.`message`) +
+            FcOptionalString.allocationSize(value.`file`) +
+            FcOptionalString.allocationSize(value.`test`) +
+            FcOptionalLong.allocationSize(value.`line`) +
+            FcOptionalString.allocationSize(value.`exitCode`)
     )
 
     override fun write(value: DcCiFailureSummary, buf: ByteBuffer) {
             FcString.write(value.`title`, buf)
             FcString.write(value.`message`, buf)
+            FcOptionalString.write(value.`file`, buf)
+            FcOptionalString.write(value.`test`, buf)
+            FcOptionalLong.write(value.`line`, buf)
+            FcOptionalString.write(value.`exitCode`, buf)
     }
 }
 
@@ -2114,6 +2126,7 @@ internal object FcTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimits> {
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
         )
     }
 
@@ -2121,7 +2134,8 @@ internal object FcTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimits> {
             FfiConverterLong.allocationSize(value.`liveTailMs`) +
             FfiConverterLong.allocationSize(value.`logMaxLinesWide`) +
             FfiConverterLong.allocationSize(value.`logMaxLinesPhone`) +
-            FfiConverterLong.allocationSize(value.`jobFilterAbove`)
+            FfiConverterLong.allocationSize(value.`jobFilterAbove`) +
+            FfiConverterLong.allocationSize(value.`failureLines`)
     )
 
     override fun write(value: DcCiRunLimits, buf: ByteBuffer) {
@@ -2129,6 +2143,7 @@ internal object FcTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimits> {
             FfiConverterLong.write(value.`logMaxLinesWide`, buf)
             FfiConverterLong.write(value.`logMaxLinesPhone`, buf)
             FfiConverterLong.write(value.`jobFilterAbove`, buf)
+            FfiConverterLong.write(value.`failureLines`, buf)
     }
 }
 

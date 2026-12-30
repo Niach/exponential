@@ -1,6 +1,6 @@
-// EXP-1275 / EXP-1271 (EXP-1259 D8.4): "the mark" — Exponential's disc whose
-// three cut stripes sweep in turn while a run starts. Vector only, ×4 from the
-// logo's own bezier data; no Lottie, no GIF. This is the pure TIMELINE every
+// EXP-1275 / EXP-1271 (EXP-1259 D8.4): "the mark": the logo's two
+// blades sweep in turn while a run starts. Vector only, ×4 from the
+// logo's own bezier data (#EXP-3002); no Lottie, no GIF. This is the pure TIMELINE every
 // client paints from, byte-locked by `fixtures/feedback-states.json`
 // (`mark.cases`): desktop `ui::feedback::mark`, iOS `ExpUI FeedbackMark`,
 // Android `components/FeedbackMark.kt`, web `@exp/ui` `<FeedbackMark>`.
@@ -10,7 +10,7 @@ import fixture from "../fixtures-runtime/feedback-states.json" with { type: "jso
 export const FEEDBACK_STATES = fixture
 export const MARK = fixture.mark
 
-/** A visible part of one stripe's cut, in the cubic's parameter t (0..1). */
+/** A visible part of one blade, in its edges' shared parameter t (0..1). */
 export type MarkSpan = [number, number] | null
 
 function easeInOutCubic(x: number): number {
@@ -22,33 +22,32 @@ function round(value: number): number {
 }
 
 /**
- * The visible span of stripe `index` (0 = lower-left) at loop `phase` (0..1):
- * the cut DRAWS IN from t=0 during its draw window, stays whole, then ERASES
+ * The visible span of blade `index` (0 = the small one) at loop `phase` (0..1):
+ * it DRAWS IN from t=0 during its draw window, stays whole, then ERASES
  * from t=0 during its erase window, and is absent outside them, so the loop
- * starts and ends on the plain disc. Rounded to 4 decimals.
+ * starts and ends on the faint track alone. Rounded to 4 decimals.
  */
-export function markStripeSpan(index: number, phase: number): MarkSpan {
-  const stripe = MARK.stripes[index]
-  if (!stripe) return null
+export function markBladeSpan(index: number, phase: number): MarkSpan {
+  const blade = MARK.blades[index]
+  if (!blade) return null
   const p = ((phase % 1) + 1) % 1
-  const [drawFrom, drawTo] = stripe.draw
-  const [eraseFrom, eraseTo] = stripe.erase
+  const [drawFrom, drawTo] = blade.draw
+  const [eraseFrom, eraseTo] = blade.erase
   if (p < drawFrom || p >= eraseTo) return null
   if (p < drawTo) return [0, round(easeInOutCubic((p - drawFrom) / (drawTo - drawFrom)))]
   if (p < eraseFrom) return [0, 1]
   return [round(easeInOutCubic((p - eraseFrom) / (eraseTo - eraseFrom))), 1]
 }
 
-/** A point on a stripe's cubic at parameter t, in the logo's 100×100 grid. */
-export function markStripePoint(index: number, t: number): [number, number] {
-  const [p0, p1, p2, p3] = MARK.stripes[index].cubic as unknown as [number, number][]
+const cubicAt = (cubic: readonly (readonly number[])[], t: number): [number, number] => {
   const u = 1 - t
-  const a = u * u * u
-  const b = 3 * u * u * t
-  const c = 3 * u * t * t
-  const d = t * t * t
-  return [
-    a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0],
-    a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1],
-  ]
+  const [a, b, c, d] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
+  const axis = (i: number) => a * cubic[0]![i]! + b * cubic[1]![i]! + c * cubic[2]![i]! + d * cubic[3]![i]!
+  return [axis(0), axis(1)]
+}
+
+/** The two edge points of a blade at parameter t, in the logo's 100×100 grid. */
+export function markBladeEdges(index: number, t: number): { inner: [number, number]; outer: [number, number] } {
+  const blade = MARK.blades[index]!
+  return { inner: cubicAt(blade.inner, t), outer: cubicAt(blade.outer, t) }
 }

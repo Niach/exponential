@@ -3,6 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { Slot } from "radix-ui"
 
 import { cn } from "./cn"
+import { useInk } from "./color-mode"
 
 // EXP-698 — the ONE small capsule. Every chip, badge, header button, filter
 // pill, property chip and role label on the web is a `Pill`:
@@ -92,13 +93,14 @@ function Pill({
   type,
   ...props
 }: PillProps) {
+  const ink = useInk()
   const body = (
     <>
       {dot !== undefined && (
         <span
           aria-hidden
           className="size-1.5 shrink-0 rounded-full"
-          style={{ backgroundColor: dot }}
+          style={{ backgroundColor: ink(dot) }}
         />
       )}
       {leading}
@@ -143,7 +145,7 @@ function Pill({
                   <span
                     aria-hidden
                     className="size-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: dot }}
+                    style={{ backgroundColor: ink(dot) }}
                   />
                 )}
                 {leading}

@@ -14,16 +14,16 @@ import { ExponentialSurface } from "./surface"
 afterEach(cleanup)
 
 type KeyCase = { case: string; id?: string; name?: string; email?: string; key: string | null; hue: number | null }
-const rule = fixture as unknown as { palette: string[]; fillAlpha: number; keys: KeyCase[]; hues: [string, number][]; initials: [string, string][] }
+const rule = fixture as unknown as { palette: string[]; paletteLight: string[]; fillAlpha: number; keys: KeyCase[]; hues: [string, number][]; initials: [string, string][] }
 
 /** The hex → the rgb() jsdom normalises a style colour to. */
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(`, `)})`
 
-function paint(nodes: { id: string; props: Record<string, unknown> }[]) {
+function paint(nodes: { id: string; props: Record<string, unknown> }[], mode: `dark` | `light` = `dark`) {
   const tree = { id: `root`, component: `Stack`, children: nodes.map((n) => ({ ...n, component: `Avatar` })) } as unknown as NestedNode
   const r = reduceNested(tree, { catalogId: CORE_CATALOG_ID })
   expect(r.issues).toEqual([])
-  const { container } = render(() => <ExponentialSurface root={r.root} templates={r.templates} theme="neutral" id="av" />)
+  const { container } = render(() => <ExponentialSurface root={r.root} templates={r.templates} theme="neutral" mode={mode} id="av" />)
   return (id: string) => container.querySelector<HTMLElement>(`[data-xui-id="${id}"] .xui-Avatar-fallback`)!
 }
 
@@ -37,6 +37,12 @@ describe(`Avatar (fixtures/avatar.json)`, () => {
       expect(el.style.color).toBe(rgb(hex))
       expect(el.style.backgroundColor).toBe(`color-mix(in srgb, ${rgb(hex)} ${rule.fillAlpha * 100}%, transparent)`)
     })
+  })
+
+  it(`the light mode paints the same seed in the light palette`, () => {
+    const seeded = rule.hues.filter(([seed]) => seed !== ``)
+    const fallback = paint(seeded.map(([seed], i) => ({ id: `a${i}`, props: { name: `Jane Doe`, seed } })), `light`)
+    seeded.forEach(([, index], i) => expect(fallback(`a${i}`).style.color).toBe(rgb(rule.paletteLight[index]!)))
   })
 
   it(`the keys: the seed, else the name (or an email), else the muted recipe`, () => {

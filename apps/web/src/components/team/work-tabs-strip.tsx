@@ -23,6 +23,7 @@ import {
   type MenuAnchor,
   type MenuEntry,
   type MenuSessionProps,
+  useInk,
 } from "@exp/ui"
 import { DESIGN_SYSTEM_PAGES_COPY } from "@exp/domain-contract/design-system-pages"
 import { repositoryName, SIDEBAR_DESIGN_SYSTEM_GLYPH, SIDEBAR_TREE_COPY, sidebarTeams } from "@exp/domain-contract/sidebar-tree"
@@ -153,6 +154,7 @@ export function WorkTabsStrip({
   /** Every member team's boards. */
   boards: Board[] | undefined
 }) {
+  const ink = useInk()
   const navigate = useNavigate()
   const state = useWorkTabs()
   // The teams the open tabs belong to: the chats and agents lists read
@@ -426,7 +428,7 @@ export function WorkTabsStrip({
           title: board ? board.name : null,
           lead:
             board && BoardGlyph ? (
-              <BoardGlyph className="size-3.5 shrink-0" style={{ color: board.color }} />
+              <BoardGlyph className="size-3.5 shrink-0" style={{ color: ink(board.color) }} />
             ) : (
               <LiveDot tone="muted" />
             ),

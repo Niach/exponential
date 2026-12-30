@@ -2,11 +2,12 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { AVATAR_FILL_ALPHA, AVATAR_HUE_COUNT, AVATAR_PALETTE, avatarHueIndex, avatarHueKey, avatarInitials } from "./avatar-color"
+import { AVATAR_FILL_ALPHA, AVATAR_HUE_COUNT, AVATAR_PALETTE, AVATAR_PALETTE_LIGHT, avatarHueIndex, avatarHueKey, avatarInitials } from "./avatar-color"
 
 // #EXP-1629: the Avatar fallback rule every renderer replays.
 const fixture = JSON.parse(readFileSync(join(import.meta.dir, `../../../fixtures/avatar.json`), `utf8`)) as {
   palette: string[]
+  paletteLight: string[]
   fillAlpha: number
   keys: { case: string; id?: string; name?: string; email?: string; key: string | null; hue: number | null }[]
   hues: [string, number][]
@@ -19,6 +20,7 @@ describe(`fixtures/avatar.json`, () => {
     const tokens = Object.entries(design.avatar).filter(([k]) => !k.startsWith(`$`)).map(([, v]) => v)
     expect(fixture.palette).toEqual(tokens)
     expect([...AVATAR_PALETTE] as string[]).toEqual(fixture.palette)
+    expect([...AVATAR_PALETTE_LIGHT] as string[]).toEqual(fixture.paletteLight)
     expect(AVATAR_HUE_COUNT).toBe(fixture.palette.length)
     expect(AVATAR_FILL_ALPHA).toBe(fixture.fillAlpha)
   })

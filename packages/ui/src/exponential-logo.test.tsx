@@ -17,10 +17,10 @@ describe(`ExponentialLogo`, () => {
 
   it(`fills the mark dark by default and with the text color on light`, () => {
     const { container, rerender } = render(<ExponentialLogo />)
-    expect(svgOf(container).querySelector(`circle[mask]`)!.getAttribute(`fill`))
+    expect(svgOf(container).querySelector(`path`)!.getAttribute(`fill`))
       .toBe(`#222326`)
     rerender(<ExponentialLogo variant="light" />)
-    expect(svgOf(container).querySelector(`circle[mask]`)!.getAttribute(`fill`))
+    expect(svgOf(container).querySelector(`path`)!.getAttribute(`fill`))
       .toBe(`currentColor`)
   })
 
@@ -28,27 +28,8 @@ describe(`ExponentialLogo`, () => {
     const { container } = render(<ExponentialLogo variant="light" sheen />)
     const svg = svgOf(container)
     const gradient = svg.querySelector(`linearGradient`)!
-    expect(svg.querySelector(`circle[mask]`)!.getAttribute(`fill`)).toBe(`url(#${gradient.id})`)
+    expect(svg.querySelector(`path`)!.getAttribute(`fill`)).toBe(`url(#${gradient.id})`)
     expect([gradient.getAttribute(`y1`), gradient.getAttribute(`y2`)]).toEqual([`0`, `1`])
     expect([...gradient.querySelectorAll(`stop`)].map((s) => (s as SVGStopElement).style.stopColor)).toEqual([`var(--sheen-from)`, `var(--sheen-to)`])
-  })
-
-  it(`keeps its clip and mask ids unique across two instances`, () => {
-    const { container } = render(
-      <>
-        <ExponentialLogo />
-        <ExponentialLogo />
-      </>
-    )
-    const ids = [...container.querySelectorAll(`clipPath, mask`)].map((node) =>
-      node.getAttribute(`id`)
-    )
-    expect(ids).toHaveLength(4)
-    expect(new Set(ids).size).toBe(4)
-    // and each mark points at its OWN mask.
-    const marks = [...container.querySelectorAll(`circle[mask]`)]
-    expect(marks[0]!.getAttribute(`mask`)).not.toBe(
-      marks[1]!.getAttribute(`mask`)
-    )
   })
 })

@@ -621,6 +621,30 @@ public enum AgentSettings {
         triggers.filter { $0.preset?.isEmpty ?? true }
     }
 
+    /// #EXP-2997 (`listRow`): what starts an agent, on its row in the list.
+    public enum ListRow {
+        public static let none = "No triggers"
+        public static let paused = "Triggers paused"
+        public static let moreTemplate = "+{count}"
+        public static let triggerTestId = "agent-row-trigger"
+        public static let moreTestId = "agent-row-more"
+        public static let deviceTestId = "agent-row-device"
+
+        public static func more(_ count: Int) -> String {
+            moreTemplate.replacingOccurrences(of: "{count}", with: String(count))
+        }
+    }
+
+    /// `listRow.cases`: the first enabled trigger's summary and how many more
+    /// are enabled (web `listTriggers`).
+    public static func listTriggers(_ triggers: [AgentTrigger]) -> (text: String, more: Int) {
+        let enabled = triggers.filter(\.enabled)
+        guard let first = enabled.first else {
+            return (triggers.isEmpty ? ListRow.none : ListRow.paused, 0)
+        }
+        return (triggerSummary(first), enabled.count - 1)
+    }
+
     public static func isAssistant(role: String?) -> Bool {
         AgentOrdering.isAssistant(role: role)
     }

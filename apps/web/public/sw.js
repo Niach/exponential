@@ -67,7 +67,7 @@ async function staticFile(request) {
     return (await caches.match(request)) ?? Response.error()
   }
 }
-const STATIC_ASSETS = [`/icon-192.png`, `/icon-512.png`, `/apple-touch-icon.png`, `/logo-dark.svg`, `/logo-light.svg`]
+const STATIC_ASSETS = [`/icon-192.png`, `/icon-512.png`, `/apple-touch-icon.png`, `/favicon.svg`, `/logo-dark.svg`, `/logo-light.svg`]
 
 // EXP-1635: the manifest's `share_target` POST. The one pending share (fields
 // + files) waits in its OWN cache, `lib/share/pending-share.ts` is the reader,

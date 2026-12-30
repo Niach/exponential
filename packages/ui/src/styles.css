@@ -287,8 +287,10 @@ html {
   --switch-track: #8A8A90;
   /* The soft drop and the inset top highlight of a floating glass layer. */
   --glass-shadow: oklch(0 0 0 / 0.18);
+  --floating-shadow: oklch(0 0 0 / 0.2);
   --glass-highlight: oklch(1 0 0 / 60%);
   /* Scrollbar thumbs (rest, hover). */
+  --scrollbar-color: oklch(0 0 0 / 26%);
   --scrollbar-thumb: oklch(0 0 0 / 22%);
   --scrollbar-thumb-hover: oklch(0 0 0 / 36%);
   /* EXP-523 motion tokens. THEME-INVARIANT, so unlike --glass-* these
@@ -515,7 +517,9 @@ html {
   --hue-zinc-500: oklch(55.2% 0.016 285.938);
   --switch-track: oklch(1 0 0 / 11%);
   --glass-shadow: oklch(0 0 0 / 0.45);
+  --floating-shadow: oklch(0 0 0 / 0.42);
   --glass-highlight: oklch(1 0 0 / 6%);
+  --scrollbar-color: oklch(1 0 0 / 18%);
   --scrollbar-thumb: oklch(1 0 0 / 14%);
   --scrollbar-thumb-hover: oklch(1 0 0 / 24%);
 }
@@ -816,6 +820,16 @@ html {
   );
 }
 
+/* #EXP-2976: a group's or a card's fill: a white card in light, the row fill in
+   dark. Not `bg-glass-card`: inside a genUI surface (the settings dialog) the
+   two fills differ in dark too. `:where` keeps it as weak as any other `bg-*`. */
+@utility bg-glass-group {
+  background-color: var(--glass-fill-card);
+  &:where(.dark, .dark *) {
+    background-color: var(--glass-fill-row);
+  }
+}
+
 /* #EXP-1876 (agent-settings.json `assistant.fab.widget`): THE CONTENT CARD's
    own ground for a surface floating INSIDE the card (the Assistant widget):
    the page gradient, pinned to the viewport like body::before, under the
@@ -1006,12 +1020,13 @@ main[data-fab-corner] .fab-foot {
 }
 
 /* #EXP-1876 look (b): THE mark button (genUI Button `variant: fab`,
-   `size: lg` of the exponential theme): the ground under the mark's gaps
-   and the theme's `shadow.lg` lift; the mark itself wears the sheen
+   `size: lg` of the exponential theme): the raised round ground, its hairline
+   and the theme's `shadow.lg` lift; the mark on it wears the sheen
    (`<ExponentialLogo sheen>`, `--sheen-from` → `--sheen-to`). */
 .fab-mark {
+  border: 1px solid var(--border);
   border-radius: 9999px;
-  background-color: var(--background);
+  background-color: var(--popover);
   box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.08);
 }
 .dark .fab-mark {

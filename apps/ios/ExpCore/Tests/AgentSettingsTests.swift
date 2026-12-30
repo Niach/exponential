@@ -125,6 +125,34 @@ final class AgentSettingsTests: XCTestCase {
         }
     }
 
+    // #EXP-2997: what starts an agent, on its row in the list.
+    func testListTriggersReplaysEveryCase() throws {
+        let row = try XCTUnwrap(try fixture()["listRow"] as? [String: Any])
+        XCTAssertEqual(
+            row["copy"] as? [String: String],
+            ["none": AgentSettings.ListRow.none, "paused": AgentSettings.ListRow.paused, "more": AgentSettings.ListRow.moreTemplate]
+        )
+        XCTAssertEqual(
+            row["testIds"] as? [String: String],
+            [
+                "trigger": AgentSettings.ListRow.triggerTestId, "more": AgentSettings.ListRow.moreTestId,
+                "device": AgentSettings.ListRow.deviceTestId,
+            ]
+        )
+        let cases = try XCTUnwrap(row["cases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            // The stored triggers carry an id (`parseList` drops one without).
+            let triggers = try XCTUnwrap(testCase["triggers"] as? [[String: Any]]).enumerated()
+                .map { index, trigger in trigger.merging(["id": "t\(index)"]) { $1 } }
+            let raw = try JSONSerialization.data(withJSONObject: triggers)
+            let listed = AgentSettings.listTriggers(AgentTrigger.parseList(String(decoding: raw, as: UTF8.self)))
+            let expected = try XCTUnwrap(testCase["expected"] as? [String: Any])
+            XCTAssertEqual(listed.text, expected["text"] as? String, "\(testCase["name"] ?? "")")
+            XCTAssertEqual(listed.more, expected["more"] as? Int, "\(testCase["name"] ?? "")")
+        }
+    }
+
     // #EXP-1850: a `run` trigger's second line.
     func testTriggerDetailReplaysEveryCase() throws {
         let cases = try XCTUnwrap(try fixture()["detailCases"] as? [[String: Any]])

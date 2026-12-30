@@ -189,7 +189,7 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(chips.first { $0.id == "runner" }?.label, "mint")
             },
             "ci_run_failure_summary": {
-                XCTAssertEqual(try ciRunFailureSummary(check: "build", log: "ok\n##[error]Error: boom\n"), DcCiFailureSummary(title: "Failed in build", message: "Error: boom"))
+                XCTAssertEqual(try ciRunFailureSummary(check: "build", log: "ok\n##[error]Error: boom\n"), DcCiFailureSummary(title: "Failed in build", message: "Error: boom", file: nil, test: nil, line: nil, exitCode: nil))
             },
             "ci_run_default_job": { XCTAssertEqual(try ciRunDefaultJob(jobs: [self.passed, self.job], requested: nil), "j1") },
             "ci_run_steps_of": {
@@ -227,7 +227,7 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(page.selected, "j1")
                 XCTAssertEqual(page.jobStatuses, [.passed, .failed])
                 XCTAssertEqual(page.selectedSummary, "Failed after 8m 25s on mint")
-                XCTAssertEqual(page.failureSummary, DcCiFailureSummary(title: "Failed in test (linux)", message: "Error: boom"))
+                XCTAssertEqual(page.failureSummary, DcCiFailureSummary(title: "Failed in test (linux)", message: "Error: boom", file: nil, test: nil, line: nil, exitCode: nil))
             },
             "ci_run_actions": { XCTAssertEqual(try ciRunActions(run: self.ciRun), DcCiRunActions(primary: .rerunFailed, menu: ["rerunAll"])) },
             "ci_run_link": {

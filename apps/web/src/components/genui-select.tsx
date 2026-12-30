@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { cn, type MenuAnchor } from "@exp/ui"
+import { cn, useColorMode, type MenuAnchor } from "@exp/ui"
 import { DEFAULT_THEME_ID, type NestedNode } from "@exponential_app/eui"
 import { ExponentialSurface, useSurface, type HostPlugin, type IconMap } from "@exponential_app/eui-react"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
@@ -180,7 +180,7 @@ function SelectSurface({
       surface={surface}
       host={host}
       theme={DEFAULT_THEME_ID}
-      mode="dark"
+      mode={useColorMode()}
       width="auto"
       {...(hidden ? { style: { width: `100%`, height: `100%` } } : {})}
     />

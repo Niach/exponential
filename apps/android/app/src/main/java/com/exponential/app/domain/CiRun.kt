@@ -74,6 +74,8 @@ object CiRun {
         val SUMMARY_SKIPPED = ciRunCopy("jobSummary.skipped")
         val SUMMARY_ON = ciRunCopy("jobSummary.on")
         val FAILURE_TITLE = ciRunCopy("failure.title")
+        val GO_TO_LINE = ciRunCopy("failure.goToLine")
+        val EXIT_CODE = ciRunCopy("failure.exitCode")
         val OPEN_EXTERNAL = ciRunCopy("openExternal")
         val BREADCRUMB_ROOT = ciRunCopy("breadcrumbRoot")
         val PULL_REQUEST = ciRunCopy("pullRequest")
@@ -106,6 +108,7 @@ object CiRun {
         val MORE = ciRunTestId("more")
         val FAILURE = ciRunTestId("failure")
         val JOB_CARD = ciRunTestId("jobCard")
+        val GO_TO_LINE = ciRunTestId("goToLine")
     }
 
     private val limits = ciRunLimits()
@@ -119,6 +122,9 @@ object CiRun {
 
     /** #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs. */
     val JOB_FILTER_ABOVE: Int = limits.jobFilterAbove.toInt()
+
+    /** #EXP-2997: the most lines a diagnostic's message takes. */
+    val FAILURE_LINES: Int = limits.failureLines.toInt()
 
     enum class RunStatus(val wire: String) {
         Queued("queued"), Running("running"), Passed("passed"), Failed("failed"), Cancelled("cancelled")
@@ -200,7 +206,20 @@ object CiRun {
     /** One chip under the title (`dot` = the status chip's colour token). */
     data class Chip(val id: String, val label: String, val icon: String?, val dot: String?)
 
-    data class Failure(val title: String, val message: String)
+    /** [file], [test] and [line] (as LogView numbers it) only with a
+     *  recognised diagnostic (#EXP-2997: [line] is set). */
+    data class Failure(
+        val title: String,
+        val message: String,
+        val file: String? = null,
+        val test: String? = null,
+        val line: Int? = null,
+        val exitCode: String? = null,
+    )
+
+    /** #EXP-2997 `ciLineAnchor`: a log line as LogView's `selection`. The same
+     *  line again is spelled `L6-L6`, so LogView shows it again. */
+    fun lineAnchor(line: Int, current: String?): String = if (current == "L$line") "L$line-L$line" else "L$line"
 
     data class PullRequest(val number: Int, val base: String)
 
@@ -314,9 +333,9 @@ object CiRun {
             nowMs,
         ).map { Chip(it.id, it.label, it.icon, it.dot) }
 
-    /** `Failed in {job}` and the first error line of its log as read. */
+    /** The failed step's diagnostic, else the first error line of its log as read. */
     fun failureSummary(jobCheck: String?, log: String?): Failure? =
-        ciRunFailureSummary(jobCheck, log)?.let { Failure(it.title, it.message) }
+        ciRunFailureSummary(jobCheck, log)?.let { Failure(it.title, it.message, it.file, it.test, it.line?.toInt(), it.exitCode) }
 
     /** The selected job: the requested one, else the first failing, running, any. */
     fun defaultJob(jobs: List<Job>, requested: String?): String? = ciRunDefaultJob(jobs.map { it.toDc() }, requested)

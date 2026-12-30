@@ -413,6 +413,7 @@ internal fun AvatarLeaf(cx: LeafContext) {
             ringWidth = (ring?.borderWidth ?: 0f).dp,
             picture = picture?.let { bmp -> { Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } },
             pictureFill = ring?.background,
+            dark = cx.model.mode == at.exponential.ui.theme.Mode.Dark,
         )
     }
 }

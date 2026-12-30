@@ -122,6 +122,8 @@ libc.workspace = true
 # #EXP-2555: tests/wgpu_shaders.rs validates the vendored renderer's WGSL
 # (its own unit tests read zed's assets and do not build here); wgpu's naga.
 naga = { version = "30", features = ["wgsl-in"] }
+# #ERR-62: tests/kept_texture.rs, a wgpu device without a GPU.
+wgpu = { version = "30.0.1", default-features = false, features = ["noop"] }
 
 # Mac platform on the process main thread (see the file's header).
 [[test]]

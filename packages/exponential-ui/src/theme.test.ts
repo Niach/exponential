@@ -373,12 +373,12 @@ describe(`#EDE-65 the IDE's chat bubble`, () => {
     expect(issues({ borderTopLeftRadius: `16%` })[0]).toMatch(/expected a number or a \$radius\|\$spacing token/)
   })
 
-  test(`#EXP-1876: the fab lg mark button = a 60 px circle, its glyph the sheen`, () => {
+  test(`#EXP-1876: the fab lg mark button = a 60 px raised circle, its glyph a 36 px mark with the sheen`, () => {
     for (const id of [`neutral`, `exponential`]) {
       const theme = builtinTheme(id)
       const q = (part: string, states: string[] = []) => resolveRecipe(theme, { component: `Button`, part, props: { variant: `fab`, size: `lg` }, states }, `dark`)
-      expect(q(`root`)).toMatchObject({ width: 60, height: 60, borderWidth: 0, borderRadius: 9999, backgroundColor: theme.modes.dark.color.background, color: theme.modes.dark.color.foreground, boxShadow: theme.modes.dark.shadow.lg })
-      expect(q(`icon`)).toMatchObject({ width: 72, height: 72, backgroundClip: `text` })
+      expect(q(`root`)).toMatchObject({ width: 60, height: 60, borderWidth: 1, borderRadius: 9999, backgroundColor: theme.modes.dark.color.popover, color: theme.modes.dark.color.foreground, boxShadow: theme.modes.dark.shadow.lg })
+      expect(q(`icon`)).toMatchObject({ width: 36, height: 36, backgroundClip: `text` })
       const dark = glyphGradient(q(`icon`))
       expect(dark).toEqual({ x1: 0.5, y1: 0, x2: 0.5, y2: 1, stops: [{ color: `#ffffff`, offset: 0 }, { color: `#c4c4cc`, offset: 1 }] })
       const light = glyphGradient(resolveRecipe(theme, { component: `Button`, part: `icon`, props: { variant: `fab`, size: `lg` } }, `light`))

@@ -1160,14 +1160,14 @@ mod tests {
     }
 
     #[test]
-    fn the_windows_icon_carries_a_dark_ring() {
-        let svg = etalk::tray_svg::ringed(&String::from_utf8_lossy(ICON_SVG));
+    fn the_windows_icon_carries_a_dark_plate() {
+        let svg = etalk::tray_svg::plated(&String::from_utf8_lossy(ICON_SVG));
         let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).unwrap();
         let mut pixmap = resvg::tiny_skia::Pixmap::new(64, 64).unwrap();
         let scale = 64.0 / tree.size().width();
         resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
         let dark = pixmap.pixels().iter().filter(|pixel| pixel.alpha() > 200 && pixel.red() < 80).count();
-        assert!(dark > 50, "the ring reads on a light taskbar ({dark} dark pixels)");
+        assert!(dark > 50, "the plate reads on a light taskbar ({dark} dark pixels)");
     }
 
     #[test]
@@ -1236,16 +1236,16 @@ mod tests {
         assert_ne!(recording.rgba, listening.rgba, "distinct from the microphone dot");
         // The record dot's core and ring are red, the gap between them dark.
         let at = |frame: &IconFrame, units: f32| {
-            let px = ((units + 11.0) * frame.width as f32 / 122.0) as u32;
+            let px = (units * frame.width as f32 / 100.0) as u32;
             let i = ((px * frame.width + px) * 4) as usize;
             [frame.rgba[i], frame.rgba[i + 1], frame.rgba[i + 2]]
         };
         let red = eui_core::themes::default_theme().modes.dark.color["destructive"].clone();
         assert_eq!(red, etalk::tray_svg::RED);
         let byte = |ix: usize| u8::from_str_radix(&red[ix..ix + 2], 16).unwrap();
-        assert_eq!(at(&recording, 84.0), [byte(1), byte(3), byte(5)], "the core");
-        // 15 units out along the diagonal: between the core (12) and the ring (18..24).
-        assert!(at(&recording, 84.0 + 10.6)[0] < 80, "the gap");
+        assert_eq!(at(&recording, 79.0), [byte(1), byte(3), byte(5)], "the core");
+        // 13 units out along the diagonal: between the core (10) and the ring (15.5..20.5).
+        assert!(at(&recording, 79.0 + 9.2)[0] < 80, "the gap");
         assert!(templated(TrayIcon::App) && templated(TrayIcon::Listening) && !templated(TrayIcon::Recording));
         if let Ok(dir) = std::env::var("EXP_TRAY_ICON_DIR") {
             std::fs::create_dir_all(&dir).unwrap();

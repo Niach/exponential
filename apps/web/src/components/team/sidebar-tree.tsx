@@ -41,6 +41,7 @@ import {
   treeGuides,
   type MenuEntry,
   type MenuSessionProps,
+  useInk,
 } from "@exp/ui"
 import type { Board, Team } from "@/db/schema"
 import type { ChatsListRow } from "@/lib/session-tree"
@@ -1089,12 +1090,13 @@ function SidebarBoardRow({
 }) {
   const density = useSidebarTreeDensity()
   const TypeIcon = getBoardIcon(board)
+  const ink = useInk()
   return (
     <SidebarMenuItem {...itemProps} data-testid="sidebar-board-row">
       {guides}
       <SidebarMenuButton asChild density={density} isActive={active}>
         <Link to="/t/$teamSlug/boards/$boardSlug" params={{ teamSlug, boardSlug: board.slug }} {...menu}>
-          <TypeIcon className="h-4 w-4 shrink-0" style={{ color: board.color }} />
+          <TypeIcon className="h-4 w-4 shrink-0" style={{ color: ink(board.color) }} />
           <span className="min-w-0 flex-1 truncate">{board.name}</span>
         </Link>
       </SidebarMenuButton>

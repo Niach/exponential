@@ -17,6 +17,9 @@ struct TeamAgentsSection: View {
     /// order. Assistants in it are dropped.
     let agents: [AgentDefinitionEntity]
     let isOwner: Bool
+    /// #EXP-2997: the label of every device the viewer sees in this team, by
+    /// its steer id.
+    let deviceLabels: [String: String]
     /// #EXP-1788: the agents have not synced yet: skeleton rows in the
     /// rows' geometry (feedback-states.json `placeholder`).
     var loading = false
@@ -40,7 +43,7 @@ struct TeamAgentsSection: View {
             }
 
             if loading {
-                SkeletonRows(rows: 2, rowHeight: Self.rowHeight)
+                SkeletonRows(rows: 2, rowHeight: Self.agentRowHeight)
                     .settingsChrome()
             }
 
@@ -51,10 +54,13 @@ struct TeamAgentsSection: View {
                     HStack(spacing: 10) {
                         AppIcon(Self.iconName(agent), size: 16)
                             .foregroundStyle(Self.tint(agent))
-                        Text(agent.name)
-                            .font(.expSubheadline)
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(agent.name)
+                                .font(.expSubheadline)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            startLines(agent)
+                        }
                         Spacer(minLength: 8)
                     }
                     .padding(.horizontal, 12)
@@ -73,7 +79,35 @@ struct TeamAgentsSection: View {
         .settingsBand()
     }
 
-    /// A row's height: `.subheadline` (20 pt) + 2 × 10 pt padding.
+    /// #EXP-2997 (agent-settings.json `listRow`): what starts the agent (and
+    /// how many more triggers are enabled), then the device it runs on.
+    @ViewBuilder
+    private func startLines(_ agent: AgentDefinitionEntity) -> some View {
+        let starts = AgentSettings.listTriggers(AgentTrigger.parseList(agent.triggers))
+        HStack(spacing: 6) {
+            Text(starts.text)
+                .font(.expCaption)
+                .lineLimit(1)
+                .accessibilityIdentifier(AgentSettings.ListRow.triggerTestId)
+            if starts.more > 0 {
+                DeviceTag(AgentSettings.ListRow.more(starts.more))
+                    .accessibilityIdentifier(AgentSettings.ListRow.moreTestId)
+            }
+        }
+        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+        if let device = agent.deviceId.flatMap({ deviceLabels[$0] }), !device.isEmpty {
+            Text(device)
+                .font(.expCaption)
+                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .lineLimit(1)
+                .accessibilityIdentifier(AgentSettings.ListRow.deviceTestId)
+        }
+    }
+
+    /// An agent row's height: `.subheadline` (20 pt), two `.caption` lines
+    /// (16 pt, 2 pt apart) + 2 × 10 pt padding.
+    static let agentRowHeight: CGFloat = 76
+    /// A one-line row's: `.subheadline` + the padding.
     static let rowHeight: CGFloat = 40
 
     /// The agent's curated glyph, else the contract default (`bot`).

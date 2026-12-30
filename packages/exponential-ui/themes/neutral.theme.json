@@ -1318,8 +1318,9 @@
             "width": 60,
             "paddingHorizontal": "$spacing.none",
             "borderRadius": "$radius.full",
-            "borderWidth": "$border.none",
-            "backgroundColor": "$color.background",
+            "borderWidth": "$border.hairline",
+            "borderColor": "$color.border",
+            "backgroundColor": "$color.popover",
             "color": "$color.foreground",
             "boxShadow": "$shadow.lg"
           }
@@ -1331,7 +1332,7 @@
             "state": "pressed"
           },
           "style": {
-            "backgroundColor": "$color.background",
+            "backgroundColor": "$color.popover",
             "opacity": 0.85
           }
         },
@@ -1384,8 +1385,8 @@
             "size": "lg"
           },
           "style": {
-            "width": 72,
-            "height": 72,
+            "width": 36,
+            "height": 36,
             "backgroundGradient": {
               "angle": 180,
               "stops": [

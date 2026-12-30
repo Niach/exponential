@@ -96,7 +96,7 @@ fn bindable(dir: &Path, data_dir: &Path) -> Result<PathBuf, &'static str> {
     if real.parent().is_none() {
         return Err("it is the root of the file system");
     }
-    if std::env::var_os("HOME").and_then(|h| PathBuf::from(h).canonicalize().ok()).is_some_and(|home| home == real) {
+    if dirs::home_dir().and_then(|home| home.canonicalize().ok()).is_some_and(|home| home == real) {
         return Err("it is the home directory");
     }
     let data = data_dir.canonicalize().unwrap_or_else(|_| data_dir.to_path_buf());

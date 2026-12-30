@@ -26,7 +26,7 @@ class FeedbackMarkTest {
     private fun JsonObject.num(key: String): Double = getValue(key).jsonPrimitive.double
 
     @Test
-    fun `markStripeSpan replays every case`() {
+    fun `markBladeSpan replays every case`() {
         val cases = fixture.obj("mark").getValue("cases").jsonArray
         assertTrue(cases.isNotEmpty())
         for (element in cases) {
@@ -34,37 +34,37 @@ class FeedbackMarkTest {
             val phase = case.num("phase")
             val spans = case.getValue("spans").jsonArray
             spans.forEachIndexed { index, want ->
-                val got = FeedbackStates.markStripeSpan(index, phase)
+                val got = FeedbackStates.markBladeSpan(index, phase)
                 if (want is JsonNull) {
-                    assertNull("phase $phase stripe $index", got)
+                    assertNull("phase $phase blade $index", got)
                 } else {
                     val pair = (want as JsonArray).map { it.jsonPrimitive.double }
-                    val span = got ?: error("phase $phase stripe $index: expected $pair, got null")
-                    assertEquals("phase $phase stripe $index from", pair[0], span.from, 1e-9)
-                    assertEquals("phase $phase stripe $index to", pair[1], span.to, 1e-9)
+                    val span = got ?: error("phase $phase blade $index: expected $pair, got null")
+                    assertEquals("phase $phase blade $index from", pair[0], span.from, 1e-9)
+                    assertEquals("phase $phase blade $index to", pair[1], span.to, 1e-9)
                 }
             }
         }
     }
 
     @Test
-    fun `the stripes are the fixture's`() {
+    fun `the blades are the fixture's`() {
         val mark = fixture.obj("mark")
-        val stripes = mark.getValue("stripes").jsonArray.map { it.jsonObject }
-        assertEquals(stripes.size, FeedbackStates.STRIPES.size)
-        stripes.zip(FeedbackStates.STRIPES).forEach { (want, got) ->
-            val cubic = want.getValue("cubic").jsonArray.map { p ->
-                p.jsonArray.let { it[0].jsonPrimitive.double to it[1].jsonPrimitive.double }
-            }
-            assertEquals(cubic, got.cubic)
-            val draw = want.getValue("draw").jsonArray.map { it.jsonPrimitive.double }
-            val erase = want.getValue("erase").jsonArray.map { it.jsonPrimitive.double }
-            assertEquals(draw[0] to draw[1], got.draw)
-            assertEquals(erase[0] to erase[1], got.erase)
+        val blades = mark.getValue("blades").jsonArray.map { it.jsonObject }
+        assertEquals(blades.size, LogoMark.BLADES.size)
+        assertEquals(blades.size, FeedbackStates.MARK_TIMINGS.size)
+        fun JsonObject.edge(key: String) = getValue(key).jsonArray.map { p ->
+            p.jsonArray.let { it[0].jsonPrimitive.double to it[1].jsonPrimitive.double }
+        }
+        fun JsonObject.window(key: String) = getValue(key).jsonArray.let { it[0].jsonPrimitive.double to it[1].jsonPrimitive.double }
+        blades.forEachIndexed { index, want ->
+            assertEquals(want.edge("inner"), LogoMark.BLADES[index].inner)
+            assertEquals(want.edge("outer"), LogoMark.BLADES[index].outer)
+            assertEquals(MarkTiming(want.window("draw"), want.window("erase")), FeedbackStates.MARK_TIMINGS[index])
         }
         assertEquals(mark.getValue("loopMs").jsonPrimitive.int, FeedbackStates.MARK_LOOP_MS)
         assertEquals(mark.getValue("samples").jsonPrimitive.int, FeedbackStates.MARK_SAMPLES)
-        assertEquals(mark.num("stripeWidth"), FeedbackStates.MARK_STRIPE_WIDTH, 0.0)
+        assertEquals(mark.num("trackOpacity"), FeedbackStates.MARK_TRACK_OPACITY, 0.0)
         val sizes = mark.obj("sizes")
         assertEquals(sizes.getValue("inline").jsonPrimitive.int, FeedbackStates.MARK_SIZE_INLINE)
         assertEquals(sizes.getValue("status").jsonPrimitive.int, FeedbackStates.MARK_SIZE_STATUS)
@@ -72,15 +72,11 @@ class FeedbackMarkTest {
     }
 
     @Test
-    fun `markStripePoint walks the cubic end to end`() {
-        FeedbackStates.STRIPES.forEachIndexed { index, stripe ->
-            val start = FeedbackStates.markStripePoint(index, 0.0)
-            val end = FeedbackStates.markStripePoint(index, 1.0)
-            assertEquals(stripe.cubic[0].first, start.first, 1e-9)
-            assertEquals(stripe.cubic[0].second, start.second, 1e-9)
-            assertEquals(stripe.cubic[3].first, end.first, 1e-9)
-            assertEquals(stripe.cubic[3].second, end.second, 1e-9)
-        }
+    fun `a blade's outline walks both edges`() {
+        val outline = FeedbackStates.markBladeOutline(0, MarkSpan(0.0, 1.0))
+        assertEquals((FeedbackStates.MARK_SAMPLES + 1) * 2, outline.size)
+        assertEquals(4.0 to 42.0, outline.first())
+        assertEquals(4.0 to 62.0, outline.last())
     }
 
     @Test
