@@ -8,6 +8,7 @@ import at.exponential.chatstore.ffi.CatchUpSession
 import at.exponential.chatstore.ffi.ChatStore
 import at.exponential.chatstore.ffi.deleteAccountStore
 import at.exponential.chatstore.ffi.isCatchUpPage
+import com.exponential.app.AppFront
 import com.exponential.app.data.api.TeamInstall
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.ArrivedMessage
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
@@ -157,6 +159,8 @@ class ChatStoreManager internal constructor(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val timings: ChatStoreTimings = ChatStoreTimings(),
+    /** #ERR-59: the app was on screen in this process: before that nothing synced, so there is nothing to take in. */
+    private val shown: Flow<Boolean> = flowOf(true),
 ) {
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -181,6 +185,7 @@ class ChatStoreManager internal constructor(
         unmetered = UnmeteredNetwork.watch(context),
         messageBody = { row -> SealedContent.openMessage(row).let { if (it.locked != null) null else it.body } },
         keys = SealedKeys.keys,
+        shown = AppFront.shown,
     )
 
     /** One account's open store and everything feeding it. */
@@ -261,14 +266,19 @@ class ChatStoreManager internal constructor(
         // RETENTION at store open (due from the start, see [Opened.asked]).
         within.launch { maintenanceLoop(opened) }
         within.launch { writer(opened) }
-        within.launch { catchUpMessages(opened, slow = true) }
         within.launch {
+            awaitShown()
+            catchUpMessages(opened, slow = true)
+        }
+        within.launch {
+            awaitShown()
             rows.messagesStamp(accountId).drop(1).debounce(timings.messagesDebounceMs).collect {
                 catchUpMessages(opened, slow = false)
             }
         }
         within.launch {
             // Keys arrived: the still-sealed messages open now.
+            awaitShown()
             keys.drop(1).debounce(timings.keysDebounceMs).collect {
                 catchUpMessages(opened, slow = true)
             }
@@ -283,6 +293,11 @@ class ChatStoreManager internal constructor(
         within.launch { serve(opened) }
         within.launch { foregroundLoop(opened, within) }
         Log.i(TAG, "store open")
+    }
+
+    /** On screen once, or inside the background window. */
+    private suspend fun awaitShown() {
+        combine(shown, window) { seen, granted -> seen || granted }.first { it }
     }
 
     private suspend fun close(opened: Opened) {
