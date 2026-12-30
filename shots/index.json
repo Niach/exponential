@@ -383,8 +383,8 @@
         "file": "shots/app-csv-import/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 32610,
-        "sha256": "1284ed3a1782b2640478cb168c581e3597f83eeebeccd5254619e9530b95902c"
+        "bytes": 33344,
+        "sha256": "3f7f7f92648b11dabfbcb0aadc3607e1f7eef1b9248ce1500b35a91986e47b00"
       },
       "web": {
         "file": "shots/app-csv-import/web.webp",
@@ -457,8 +457,8 @@
         "file": "shots/app-draft/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 27934,
-        "sha256": "7faac7fa5151dd5c0557e89ab7aa8607034298b90816f706ef88cebfba64eb61"
+        "bytes": 26748,
+        "sha256": "11787eac20d7c2ed6cc6fbb9ced0ddd3626f62a99f2c0e2e173e89adaf73fa3d"
       },
       "web": {
         "file": "shots/app-draft/web.webp",
@@ -637,8 +637,8 @@
         "file": "shots/app-publish/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 10746,
-        "sha256": "85290201e7a3120946bcaa524df097e02673a459678a8cbfaa583937e427bb09"
+        "bytes": 11420,
+        "sha256": "b2feedac2697b3c203d28fde369ab04ba94cdc9ecedccd31163070bbc2677612"
       },
       "web": {
         "file": "shots/app-publish/web.webp",
@@ -1007,8 +1007,8 @@
         "file": "shots/app-version-preview/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 21608,
-        "sha256": "3878fa0f0dee2b62a61bfc722d6e61394fb41270370cd006003fd02fcfe7206b"
+        "bytes": 20854,
+        "sha256": "ce0771a03c041427a081cb84e02767b7c52af110e088d5715576f8bc8bf929c8"
       },
       "web": {
         "file": "shots/app-version-preview/web.webp",
@@ -1044,8 +1044,8 @@
         "file": "shots/app-versions/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 41408,
-        "sha256": "f4036206ba552c26715b9d9ba955b08c43bca91932e78007f16351cd266b8649"
+        "bytes": 47154,
+        "sha256": "48170b61d90cc4705f020fcdadd592350720ece25d5eb7ce4b9d3f7c3371af43"
       },
       "web": {
         "file": "shots/app-versions/web.webp",
@@ -1081,8 +1081,8 @@
         "file": "shots/app-versions-sweep/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 29812,
-        "sha256": "9f1d07b32c1fb3fcb39b46648fc830a5bba2c72b9efb58a9d5dd89b0c3a0e8a3"
+        "bytes": 42320,
+        "sha256": "6ca9d84e84fcba55612391962f563debac2572d226cc6d19b340861ebe284d1d"
       },
       "web": {
         "file": "shots/app-versions-sweep/web.webp",
